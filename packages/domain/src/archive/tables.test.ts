@@ -31,14 +31,15 @@ test("every table the schema declares has its place in the map, and the map name
 test("a table in two places says what splits it, one that stays says why, and every kind comes from a table", () => {
   const places = Object.entries(TABLES);
   const split = places.filter(([, to]) => to.length > 1);
-  expect(split.map(([name]) => name).sort()).toEqual(["events", "memories", "pages", "spending_limits", "workflow_versions", "workflows"]);
+  expect(split.map(([name]) => name).sort()).toEqual(["events", "fields", "memories", "pages", "spending_limits", "tables", "workflow_versions", "workflows"]);
   for (const [name, to] of split) {
     expect(new Set(to.map((p) => p.to)).size, name).toBe(to.length);
     for (const place of to) expect("which" in place && place.which, name).toBeTruthy();
   }
   for (const [name, [place]] of places) if (place?.to === "stays") expect(place.because.length, name).toBeGreaterThan(20);
   const kinds = places.flatMap(([, to]) => to.flatMap((p) => ("as" in p && p.as !== "manifest" ? p.as : [])));
-  expect([...new Set(kinds)].sort()).toEqual([...KINDS].sort());
+  // A long text is of whichever record names it.
+  expect([...new Set(kinds), "texts"].sort()).toEqual([...KINDS].sort());
 });
 
 test("the document lists each table where the map puts it", () => {

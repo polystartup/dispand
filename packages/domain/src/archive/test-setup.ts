@@ -4,6 +4,7 @@ import { type MemoryArchive, memoryArchive } from "./entries.ts";
 import { type ArchiveModel, recordsEntry, SETUP_KINDS, type SetupKind } from "./format.ts";
 import { inCode } from "./ids.ts";
 import { readArchive } from "./read.ts";
+import type { Repair } from "./repairs.ts";
 import type { SetupModel, SetupRecord } from "./setup.ts";
 import { all, each, forge, forgeRecord, problems } from "./test-support.ts";
 import { writeArchive } from "./write.ts";
@@ -93,7 +94,7 @@ export const poll: SetupRecord<"triggers">["config"] = {
   kind: "poll",
   toolId: "tl1",
   action: "search",
-  arguments: { query: "after:{{lastPollEpoch}}", nested: { list: [1, null, true] } },
+  arguments: JSON.stringify({ query: "after:{{lastPollEpoch}}", nested: { list: [1, null, true] } }),
   itemsPath: "messages",
   idPath: "id",
   interval: 300,
@@ -101,7 +102,14 @@ export const poll: SetupRecord<"triggers">["config"] = {
 };
 const tool = {
   ownerId: "p1",
-  actions: [{ name: "search", description: "Searches", inputSchema: { type: "object", properties: { query: { type: "string" } } }, readOnly: true as const }],
+  actions: [
+    {
+      name: "search",
+      description: "Searches",
+      inputSchema: JSON.stringify({ type: "object", properties: { query: { type: "string" } } }),
+      readOnly: true as const,
+    },
+  ],
   actionsLeftOut: ["huge"],
   refreshedAt: T(3),
   disabled: ["send"],
@@ -124,6 +132,8 @@ const cloud = {
 const plugin = { ownerId: "p1", description: "Greets", marketplaceId: "mk1", url: "https://example.com/plugins.git", sha: SHA, community: false };
 const step = (id: string) => ({ id, key: id, name: id });
 const from = { type: "output" as const, nodeId: "start", name: "text" };
+
+const sent = (id: string) => ({ id, toolId: "tl3" });
 
 const RECORDS: Omit<SetupModel, "items" | "changes"> & { items: SetupRecord<"items">[]; changes: SetupRecord<"changes">[] } = {
   people: [
@@ -161,14 +171,6 @@ const RECORDS: Omit<SetupModel, "items" | "changes"> & { items: SetupRecord<"ite
         triggers: [{ triggerId: "tr1", from: null }],
         tools: [{ toolId: "tl2", from: "server:files" }],
       },
-      tables: [
-        {
-          tableId: "t1",
-          component: "Companies",
-          definition: { name: "Companies", primitive: true, fields: [{ name: "Name", type: "text" }] },
-          fields: [{ fieldId: "f1", name: "Name" }],
-        },
-      ],
     },
     {
       ...plugin,
@@ -179,7 +181,6 @@ const RECORDS: Omit<SetupModel, "items" | "changes"> & { items: SetupRecord<"ite
       source: "site",
       community: true,
       created: { tables: [], fields: [], agents: [], triggers: [], tools: [] },
-      tables: [],
       files: [{ path: "greet/SKILL.md", fileId: "a1" }],
     },
     {
@@ -189,10 +190,16 @@ const RECORDS: Omit<SetupModel, "items" | "changes"> & { items: SetupRecord<"ite
       description: "What approved proposals created for sales",
       source: "generated",
       created: { tables: [], fields: [], agents: [], triggers: [], tools: [] },
-      tables: [],
       drafts: [
         { name: "Builder", description: "", systemPrompt: "Build.", harness: "cli", bundles: ["data"], skills: [], tools: [], tables: "all", consults: [] },
       ],
+    },
+  ],
+  pluginTables: [
+    {
+      ...{ id: "pt1", pluginId: "pl1", tableId: "t1", component: "Companies", fields: [{ fieldId: "f1", name: "Name" }] },
+      // As an update keeps it while its parent waits for a table that isn't there yet.
+      definition: { name: "Companies", primitive: true, fields: [{ name: "Name", type: "text" }], parent: { field: "Account", required: false } },
     },
   ],
   tools: [
@@ -451,20 +458,18 @@ const RECORDS: Omit<SetupModel, "items" | "changes"> & { items: SetupRecord<"ite
       toolId: "tl3",
       field: "oauth",
       value: {
-        issuers: [
-          {
-            issuer: "https://auth.example.com",
-            client: { client_id: "dispand", client_secret: MARK },
-            tokens: { access_token: MARK, refresh_token: MARK, token_type: "Bearer" },
-          },
-        ],
         current: "https://auth.example.com",
         signIn: "sign-in-1",
-        discovery: { authorizationServerUrl: "https://auth.example.com" },
         entered: { client_id: "dispand", client_secret: MARK, issuer: null },
         provided: null,
       },
     },
+    { ...sent("s11"), field: "oauthClient", issuer: "https://auth.example.com", value: JSON.stringify({ client_id: "dispand", client_secret: MARK }) },
+    {
+      ...{ ...sent("s12"), field: "oauthTokens", issuer: "https://auth.example.com" },
+      value: JSON.stringify({ access_token: MARK, refresh_token: MARK, token_type: "Bearer" }),
+    },
+    { ...sent("s13"), field: "oauthDiscovery", value: JSON.stringify({ authorizationServerUrl: "https://auth.example.com" }) },
     { id: "s10", toolId: "tl7", field: "pluginUrl", value: `https://docs.example.com/mcp?design=${MARK}` },
     { id: "s7", triggerId: "tr6", field: "signingSecret", value: MARK },
     { id: "s8", triggerId: "tr6", field: "webhookUrlHash", value: HASH },
@@ -474,13 +479,20 @@ const RECORDS: Omit<SetupModel, "items" | "changes"> & { items: SetupRecord<"ite
 export const setup = () => JSON.parse(JSON.stringify(RECORDS)) as typeof RECORDS;
 export type Setup = ReturnType<typeof setup>;
 
-export async function written(over: Partial<Setup> = {}, fields: ArchiveModel["fields"] = [], archive = memoryArchive()): Promise<MemoryArchive> {
+/** An archive of the fixture so changed; what the writer changed in it is added to `repaired`. */
+export async function written(
+  over: Partial<Setup> = {},
+  fields: ArchiveModel["fields"] = [],
+  archive = memoryArchive(),
+  repaired: Repair[] = [],
+): Promise<MemoryArchive> {
   const { items, changes, ...held } = { ...setup(), ...over };
-  await writeArchive(
+  const { repairs } = await writeArchive(
     archive,
     { ...DATA, fields: [...DATA.fields, ...fields], rows: each(ROWS), files: FILES, ...held, items: each(items), changes: each(changes) },
     "dispand 0.1.0",
   );
+  repaired.push(...repairs);
   return archive;
 }
 

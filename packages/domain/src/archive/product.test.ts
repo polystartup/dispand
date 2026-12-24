@@ -7,6 +7,7 @@ import { Engine } from "../engine/engine.ts";
 import { Scheduler } from "../engine/scheduler.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
 import { withoutCredentials } from "../harnesses/model.ts";
+import { shapeProblem } from "../plugins/definition-shape.ts";
 import { buildPage } from "../pages/build.ts";
 import { pinnedFiles } from "../plugins/runner-servers.ts";
 import { hasPlaceholder } from "../plugins/components.ts";
@@ -21,6 +22,7 @@ import { JOB, type TriggerConfig } from "../triggers/model.ts";
 import { memoryArchive } from "./entries.ts";
 import { type ArchiveModel, ID, type Kind, KINDS, SETUP_KINDS, type SetupKind } from "./format.ts";
 import { inCode } from "./ids.ts";
+import { COUNTS, PRODUCT } from "./product.ts";
 import { readArchive } from "./read.ts";
 import type { SetupModel, SetupRecord } from "./setup.ts";
 import { all, each } from "./test-support.ts";
@@ -96,7 +98,8 @@ async function modelOf(context: Context) {
       }),
     ) as ArchiveModel["rows"] extends AsyncIterable<{ cells: infer C }> ? C : never;
   const configOf = (config: TriggerConfig): SetupRecord<"triggers">["config"] => {
-    if (config.kind === "poll") return { ...config, toolId: to("tools", config.toolId), continuation: config.continuation ?? null };
+    if (config.kind === "poll")
+      return { ...config, toolId: to("tools", config.toolId), arguments: JSON.stringify(config.arguments), continuation: config.continuation ?? null };
     if (config.kind !== "primitive") return config;
     if (config.tableId === JOB) return { kind: "job", operations: config.operations as never };
     const watched = config.fields?.map((id) => to("fields", id) ?? `f${numbered.fields.size + 1}`) ?? null;
@@ -143,12 +146,6 @@ async function modelOf(context: Context) {
         const common = {
           ...{ id: its("plugins", p.id), ownerId: to("people", p.ownerId), name: p.name, description: p.description },
           created: { tables: list("table"), fields: list("field"), agents: list("agent"), triggers: list("trigger"), tools: list("tool") },
-          tables: tables
-            .filter((t) => t.pluginId === p.id)
-            .map((t) => ({
-              ...{ tableId: its("tables", t.id), component: t.pluginComponent, definition: t.definition },
-              fields: fields.filter((f) => f.tableId === t.id && f.pluginField).map((f) => ({ fieldId: its("fields", f.id), name: f.pluginField! })),
-            })),
         };
         if (p.source === "generated") return { ...common, source: "generated" as const, drafts: p.definitions.agents };
         const entry = marketplaces.find((m) => m.id === p.marketplaceId)!.entries.find((e) => e.name === p.entryName);
@@ -161,10 +158,17 @@ async function modelOf(context: Context) {
         };
       }),
     ),
+    pluginTables: tables
+      .filter((t) => t.pluginId !== null)
+      .map((t, i) => ({
+        ...{ id: `pt${i + 1}`, pluginId: its("plugins", t.pluginId!), tableId: its("tables", t.id), component: t.pluginComponent, definition: t.definition },
+        fields: fields.filter((f) => f.tableId === t.id && f.pluginField).map((f) => ({ fieldId: its("fields", f.id), name: f.pluginField! })),
+      })),
     tools: tools.map(
       (t) =>
         ({
           ...{ ...t, id: its("tools", t.id), ownerId: to("people", t.ownerId), runnerId: to("runners", t.runnerId), catalog: t.catalogId },
+          actions: t.actions.map(({ inputSchema, ...action }) => ({ ...action, inputSchema: JSON.stringify(inputSchema) })),
           ...{ refreshedAt: iso(t.refreshedAt), signedInAt: iso(t.signedInAt), plugin: kept(t) },
         }) as never,
     ),
@@ -339,12 +343,14 @@ async function modelOf(context: Context) {
 async function exported(context: Context) {
   const { model, its } = await modelOf(context);
   const archive = memoryArchive();
-  await writeArchive(archive, model, "dispand 0.1.0");
+  const { repairs } = await writeArchive(archive, model, "dispand 0.1.0");
   const read = await readArchive(archive);
   if (!read.ok) throw new Error(JSON.stringify(read.problems));
-  const bytes = async (fileId: string) => Buffer.concat(await all(read.model.files.find((f) => f.id === fileId)!.bytes));
+  const files = await all(read.model.files);
+  const bytes = async (fileId: string) => Buffer.concat(await all(files.find((f) => f.id === fileId)!.bytes));
   const setup = Object.fromEntries(await Promise.all(SETUP_KINDS.map(async (kind) => [kind, await all(read.model[kind] as AsyncIterable<unknown>)] as const)));
-  return { ...read.model, ...(setup as { [K in SetupKind]: SetupRecord<K>[] }), bytes, rows: await all(read.model.rows), its };
+  const [tables, rows] = [await all(read.model.tables), await all(read.model.rows)];
+  return { ...read.model, ...(setup as { [K in SetupKind]: SetupRecord<K>[] }), bytes, files, tables, rows, its, repairs };
 }
 
 /** A workspace with an agent on a CLI, whose $0 a day budget holds what its triggers would start. */
@@ -435,7 +441,7 @@ test("a field edited, a row deleted and a file swept while changes of rows still
   await sweepAttachments(context.db, context.files, new Date(Date.now() + 48 * 3600_000));
   expect(await context.db.select().from(db.attachments)).toEqual([]);
 
-  const { its, changes, rows, triggers, workflows, pages } = await exported(context);
+  const { its, changes, rows, triggers, workflows, pages, repairs } = await exported(context);
   const of = (id: string) => its("fields", id);
   const converted = { [of(stage.id)]: null, [of(amount.id)]: 12.5, [of(note.id)]: null, [of(size.id)]: "3", [of(logo.id)]: null, [of(parent.id)]: null };
   // As the rows were converted.
@@ -454,6 +460,18 @@ test("a field edited, a row deleted and a file swept while changes of rows still
   expect(pages[0]!.approvals[0]!.code).toBe(
     `<script>show("${inCode(its("tables", table.id))}", "${inCode(of(stage.id))}", "${gone.id}", "dispand:f999 dispand:r999")</script>`,
   );
+  // Each is said: of what, and where in it.
+  const said = new Set(repairs.map((r) => `${r.kind} ${r.name}: ${r.at} ${r.change}`));
+  for (const repair of [
+    "changes Deals: changedFieldIds removed",
+    `changes Deals: after.${of(stage.id)} removed`,
+    `changes Deals: after.${of(amount.id)} changed`,
+    `changes Deals: after.${of(logo.id)} removed`,
+    "triggers On change: config.fieldIds removed",
+    "workflows Add a deal: def.steps.0.inputs.0.fieldId removed",
+    "pages Deals: approvals.0.code changed",
+  ])
+    expect([...said], repair).toContain(repair);
 });
 
 /** A marketplace of one plugin in a repository of its own, whose entry says what `entry` does. */
@@ -488,7 +506,9 @@ test("a plugin's addresses with a setting or a query, its entry's large manifest
   const many = `${NOWHERE}?${Array.from({ length: 105 }, (_, i) => `key${i}=v${i}`).join("&")}&token=a%00b&k}key=v`;
   await call(router.tools.create, { name: "Many", url: many, transport: "streamable-http", headers: {} }, { context });
 
-  const { tools, plugins, secrets } = await exported(context);
+  const { tools, plugins, secrets, texts, repairs } = await exported(context);
+  // One secret decodes to what no text may hold, and says nothing of it.
+  expect(repairs.map(({ kind, at, now }) => [kind, at, now])).toEqual([["secrets", "value.secrets", null]]);
   const http = (name: string) => tools.find((t) => t.name === name) as Extract<SetupRecord<"tools">, { kind: "http" }>;
   const secretOf = (name: string) => secrets.find((s) => s.field === "url" && s.toolId === http(name).id)?.value as { url: string; secrets: string[] };
   expect(http("crm")).toMatchObject({ url: `${NOWHERE}?auth=\${auth}`, plugin: { upstream: { url: `${NOWHERE}?auth=\${auth}` } } });
@@ -498,7 +518,9 @@ test("a plugin's addresses with a setting or a query, its entry's large manifest
   expect(secretOf("Many")).toMatchObject({ url: many });
   expect(secretOf("Many").secrets).toEqual(expect.arrayContaining(["v0", "v104", "a%00b"]));
   const git = plugins.find((p) => p.source === "git")!;
-  expect(JSON.parse(git.entry!.manifest!)).toEqual(manifest);
+  // It is too long for its plugin's record.
+  expect(git.entry!.manifest).toEqual({ textId: "tx1" });
+  for await (const { bytes } of texts) expect(JSON.parse(Buffer.concat(await all(bytes)).toString())).toEqual(manifest);
 });
 
 /** Puts a tool's addresses back as an import does (`docs/architecture/workspace-archive.md`), and nothing else of it. */
@@ -576,8 +598,10 @@ test("an address a plugin gives that no tool can have, kept by an update under i
   plugin.commit(servers(long));
   await updatePlugin(context, pluginId);
   expect((await context.db.select().from(db.tools))[0]!.upstream).toMatchObject({ url: long });
-  const { tools } = await exported(context);
-  expect(tools[0]!.plugin!.upstream).toEqual({ name: "search", transport: "streamable-http" });
+  const { tools, repairs } = await exported(context);
+  // As the update keeps it: the tool can be set back to it no more than before.
+  expect(tools[0]!.plugin!.upstream).toEqual({ name: "search", url: long, transport: "streamable-http" });
+  expect(repairs).toEqual([]);
 });
 
 test("an agent whose plugin's file is named with a space alone, and what was stored under a blank name before", async () => {
@@ -596,11 +620,12 @@ test("an agent whose plugin's file is named with a space alone, and what was sto
     .where(eq(db.agents.id, made!.id));
   await context.db.update(db.plugins).set({ name: " ", entryName: " " });
   await context.db.update(db.marketplaces).set({ name: "\t" }).where(eq(db.marketplaces.id, ref.marketplaceId));
-  const { agents, plugins, marketplaces, its } = await exported(context);
-  expect(agents.find((a) => a.id === its("agents", made!.id))).toMatchObject({ name: "Agent", plugin: { component: " ", upstream: { name: "Agent" } } });
-  expect(plugins).toMatchObject([{ name: "Plugin pl1", entryName: "Plugin pl1" }]);
-  const market2 = its("marketplaces", ref.marketplaceId);
-  expect(marketplaces.find((m) => m.id === market2)!.name).toBe(`Marketplace ${market2}`);
+  const { agents, plugins, marketplaces, its, repairs } = await exported(context);
+  // They work so, and an export changes none.
+  expect(agents.find((a) => a.id === its("agents", made!.id))).toMatchObject({ name: " ", plugin: { component: " ", upstream: { name: " " } } });
+  expect(plugins).toMatchObject([{ name: " ", entryName: " " }]);
+  expect(marketplaces.find((m) => m.id === its("marketplaces", ref.marketplaceId))!.name).toBe("\t");
+  expect(repairs).toEqual([]);
 });
 
 test("a marketplace that names itself or a plugin with spaces alone: none of it is listed", async () => {
@@ -629,9 +654,10 @@ test("a plugin's table and one of the workspace's own under the same name, and n
     () => [],
   );
   expect(second).toHaveLength(onPostgres ? 0 : 1);
-  const { tables, plugins } = await exported(context);
+  const { tables, pluginTables, repairs } = await exported(context);
   expect(tables.map((t) => t.name)).toEqual(["NOTES", "Notes", "\u24B6", ...second]);
-  expect(plugins[0]!.tables.map((t) => t.tableId)).toEqual([tables[1]!.id]);
+  expect(pluginTables.map((t) => t.tableId)).toEqual([tables[1]!.id]);
+  expect(repairs.map((r) => [r.kind, r.name, r.at, r.now])).toEqual(second.map((now) => ["tables", "\u24D0", "name", now]));
 });
 
 test("a native plugin a manager approved, once a Job's update moved the plugin to another repository and folder", async () => {
@@ -722,4 +748,199 @@ test("a model's address saved with a password in it", async () => {
   const shown = (await call(router.harnesses.list, undefined, { context })).find((h) => h.id === id) as { baseUrl?: string };
   expect(harnesses.find((h) => h.id === its("harnesses", id))).toMatchObject({ baseUrl: shown.baseUrl });
   expect(secrets).toMatchObject([{ field: "baseUrl", harnessId: its("harnesses", id), value: saved }]);
+});
+
+test("a plugin's table whose new parent waits for a table the update adds, updated with its default ticks, then offered again", async () => {
+  const { context, agent } = await workspace();
+  const definition = (parent: string, required = true) =>
+    JSON.stringify({
+      ...{ name: "Deals", primitive: true, parent: { field: parent, required } },
+      fields: [
+        { name: "Name", type: "text" },
+        { name: parent, type: "reference", references: parent === "Company" ? "Companies" : "Accounts" },
+      ],
+    });
+  const own = (name: string) => JSON.stringify({ name, primitive: true, fields: [{ name: "Name", type: "text" }] });
+  const file = (name: string) => `com.dispand/primitives/${name}.json`;
+  const standard = JSON.stringify({ $schema: "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json", name: "crm", version: "1.0.0" });
+  const { plugin, ref } = await market(context, {
+    "plugin.json": standard,
+    [file("companies")]: own("Companies"),
+    [file("deals")]: definition("Company", false),
+  });
+  const { pluginId } = await installReviewed(context, { ...ref });
+  const [stored] = await context.db.select().from(db.plugins).where(eq(db.plugins.id, pluginId));
+  // As its setup makes them, each through the procedures of the grid.
+  const made: Record<string, string> = {};
+  for (const table of stored!.definitions.primitives.toSorted((a) => (a.name === "Companies" ? -1 : 1))) {
+    const pluginElement = { pluginId, component: table.name, definition: table };
+    const { id, fields } = await call(router.tables.create, { name: table.name }, { context: { ...context, pluginElement } as never });
+    made[table.name] = id;
+    await context.db.update(db.fields).set({ pluginField: "Name" }).where(eq(db.fields.id, fields[0]!.id));
+    await call(router.tables.setPrimitive, { id, primitive: true }, { context });
+  }
+  const element = { ...context, pluginElement: { pluginId, component: "Company" } } as never;
+  await call(router.fields.create, { tableId: made.Deals!, name: "Company", type: "reference", referencesTableId: made.Companies! }, { context: element });
+  await call(router.tables.setPrimitive, { id: made.Deals!, primitive: true, parent: { tableId: made.Companies!, required: false } }, { context });
+  expect(agent.id).toBeTruthy();
+
+  plugin.commit({ [file("deals")]: definition("Account", false), [file("accounts")]: own("Accounts") });
+  const { reviewed, tables } = await call(router.plugins.updatePreview, { id: pluginId }, { context });
+  const changes = tables.find((t) => t.tableId === made.Deals)!.changes;
+  expect(changes.map((c) => [c.key, c.ticked, c.waiting])).toEqual([
+    ["add:Account", false, "Accounts"],
+    ["remove:Company", false, undefined],
+    ["parent", false, "Accounts"],
+  ]);
+  const ticks = changes.filter((c) => c.ticked).map((c) => c.key);
+  await call(router.plugins.update, { id: pluginId, reviewed, tables: { [made.Deals!]: ticks } }, { context });
+  const kept = async () => (await context.db.select().from(db.tables).where(eq(db.tables.id, made.Deals!)))[0]!.definition!;
+  // The parent it keeps still names a field of it, and what waits is offered again once the table is there.
+  expect(await kept()).toMatchObject({ parent: { field: "Company" }, fields: [{ name: "Name" }, { name: "Company" }] });
+  expect(shapeProblem(await kept())).toBeNull();
+  const { pluginTables, repairs, its } = await exported(context);
+  expect(pluginTables.find((t) => t.tableId === its("tables", made.Deals!))!.definition).toEqual(await kept());
+  expect(repairs).toEqual([]);
+  await call(router.tables.create, { name: "Accounts" }, { context });
+  const again = await call(router.plugins.updatePreview, { id: pluginId }, { context });
+  expect(again.tables.find((t) => t.tableId === made.Deals)!.changes.map((c) => [c.key, c.waiting, c.stale])).toEqual([
+    ["add:Account", undefined, undefined],
+    ["remove:Company", undefined, undefined],
+    ["parent", undefined, undefined],
+  ]);
+
+  // One an update kept before, whose parent names a field it doesn't have: the product runs with it, and so it travels.
+  const before = { ...(await kept()), fields: [{ name: "Name", type: "text" as const }] };
+  expect(shapeProblem(before)).not.toBeNull();
+  await context.db.update(db.tables).set({ definition: before }).where(eq(db.tables.id, made.Deals!));
+  expect((await call(router.plugins.updatePreview, { id: pluginId }, { context })).tables).not.toEqual([]);
+  const old = await exported(context);
+  expect(old.pluginTables.find((t) => t.tableId === old.its("tables", made.Deals!))!.definition).toEqual(before);
+  expect(old.repairs).toEqual([]);
+});
+
+const AS_MADE = "Every procedure that makes or changes one parses it with this same schema, and nothing else writes it";
+/**
+ * Each check of `product.ts`, with what drives the product to the state it refuses, which the product then doesn't store, or
+ * why it can't be reached. A state it does store is no check of the reader's: it is a test above.
+ */
+const REFUSED: Record<string, string | ((context: Context, agentId: string) => Promise<unknown>)> = {
+  "people.fields": "An address is held to `Email` by each way to make an account, and a profile to `Description` by the one procedure that writes it",
+  "invitations.fields": AS_MADE,
+  "runners.fields": AS_MADE,
+  "harnesses.cli": AS_MADE,
+  "harnesses.cloud": AS_MADE,
+  // A temperature, then a provider whose models take none.
+  "harnesses.temperature": async (context) => {
+    const model = { type: "cloud" as const, name: "Gateway", model: "m", systemPrompt: "", temperature: 0.5 };
+    const { id } = await call(router.harnesses.create, { ...model, kind: "openai-compatible", baseUrl: "https://models.example.com" }, { context });
+    return call(router.harnesses.update, { ...model, id, kind: "openai", apiKey: "k" }, { context });
+  },
+  // An address in clear, then a key to send there.
+  "harnesses.address": async (context) => {
+    const model = {
+      type: "cloud" as const,
+      name: "Local",
+      kind: "openai-compatible" as const,
+      model: "m",
+      systemPrompt: "",
+      baseUrl: "http://models.example.com",
+    };
+    const { id } = await call(router.harnesses.create, model, { context });
+    return call(router.harnesses.update, { ...model, id, apiKey: "k" }, { context });
+  },
+  "marketplaces.fields": "The one procedure that adds one parses its address with it, and no other changes it",
+  "plugins.address": "It is an address its marketplace's file gave, held to 2,000 characters as it is read (`gitUrl`), or its site's own",
+  "plugins.drafts": "A draft is made of an approved item its schema parsed, and `plugins/drafts.ts` keeps at most as many",
+  "plugins.site": "`readWellKnownSkills` keeps only the skills `validatePackage` takes, and one of no skill has nothing to install",
+  "plugins.native": "`readRunnerFiles` gives none past the size, and the plugin is installed without them",
+  "pluginTables.definition": "A file's definition is held to it as it is read, and `definitionAfter` makes its fields of two that were, each once",
+  "tools.actions": "A server that lists more is refused whole, before what is too large is left out",
+  "tools.fields": AS_MADE,
+  "tools.address": "`tools.create` and `tools.update` parse it, and an update of its plugin goes through the second",
+  "skills.files": "Every write of a package runs `validatePackage` on the whole of it",
+  "skills.upstream": "They are a plugin's skill as it was read, which `validatePackage` took",
+  "agents.fields": "Each write goes through `agents.create` or `agents.update`, an update of its plugin's too, or adds one table up to the most",
+  "agents.consultsItself": (context, id) => call(router.agents.update, { id, consultMode: "whitelist", consults: [{ agentId: id }] } as never, { context }),
+  "agents.nativePlugins": async (context, agentId) => {
+    const id = "plg_generated";
+    await context.db
+      .insert(db.plugins)
+      .values({ id, workspaceId: context.workspaceId, ownerId: context.ownerId, name: "Generated", source: "generated", layout: "standard" } as never);
+    return call(router.agents.setNativePlugins, { agentId, pluginIds: [id] }, { context });
+  },
+  "agents.remembered": "`writeNative` remembers none past the most, in the transaction that counts them",
+  "triggers.fields": AS_MADE,
+  "triggers.config": AS_MADE,
+  "triggers.schedule": async (context, agentId) =>
+    call(
+      router.triggers.create,
+      { agentId, name: "Never", instructions: "Go.", config: { kind: "schedule", cron: "0 9 31 2 *", timezone: "UTC" } },
+      { context },
+    ),
+  "triggers.upstream": "It is made of a plugin's definition, whose config is parsed by the same options",
+  // An item is of a poll or a webhook, whose trigger can't become another kind.
+  "items.trigger": async (context, agentId) => {
+    const webhook = await call(router.triggers.create, { agentId, name: "Hook", instructions: "Go.", config: { kind: "webhook" } }, { context });
+    return call(router.triggers.update, { id: webhook.id, config: { kind: "manual", placement: "button" } }, { context });
+  },
+  "items.delivery": "`receiveDelivery` alone writes one, as JSON of a body the route read up to the most",
+  "items.polled": "An item too long is kept without its content, and said so",
+  "changes.operation": "`recordEvent` is given one of the three by each write of a row",
+  "workflows.fields": AS_MADE,
+  "workflows.definition": async (context) => {
+    const { id, def } = await call(router.workflows.create, { name: "Loop" }, { context });
+    return call(router.workflows.update, { id, name: "Loop", def: { ...def, edges: [{ from: "nowhere", to: "elsewhere" }] } }, { context });
+  },
+  "pages.title": AS_MADE,
+  "pages.approvals": "`buildPage` alone writes a version, of an approved item its schema parsed; a table deleted since leaves its id there",
+  "memories.fields": "Every write goes through `memory/store.ts`, which parses its input, or puts an earlier revision back",
+  "settings.checkpoint": AS_MADE,
+  "settings.timeZone": AS_MADE,
+  "budgets.fields": AS_MADE,
+  "prices.harness": "A CLI is never made a provider, nor the other way: `harnesses.update` refuses it, and the price is set on a provider",
+  "prices.free": "A price goes when its provider or address changes, in the write that changes it (below), and is refused where one charges",
+  "prices.fields": AS_MADE,
+  "decisions.action": AS_MADE,
+  "decisions.decision": "Its column takes no other",
+  "secrets.apiKey": AS_MADE,
+  "secrets.modelAddress": "It was parsed as an address when addresses took a password, and no more is stored since",
+  "secrets.toolAddress": "The whole address is the one `tools.create` or `tools.update` parsed",
+  // Another way to sign in, with the header it had.
+  "secrets.headerOf": async (context) => {
+    const { id } = await call(router.tools.create, { name: "Mail", url: NOWHERE, transport: "streamable-http", headers: { "x-key": "k" } }, { context });
+    return call(router.tools.update, { id, auth: "oauth", headers: { "x-key": "k" } }, { context });
+  },
+  "secrets.header": AS_MADE,
+  "secrets.entered": AS_MADE,
+  "secrets.signing": AS_MADE,
+  "count of pages": "`pages.create` and `buildPage` count them in the transaction that adds one",
+  "count of memories": "A write, a restore and a revert each count the live ones in their transaction (`full`)",
+  "count of secrets": "`tools.update` counts a tool's headers, those it keeps included",
+  "count of items": "`receiveDelivery` counts those that wait, and turns the rest away",
+};
+
+test("the product stores nothing the reader's checks of it refuse: each is driven there, or says why it can't be", async () => {
+  const checks = Object.entries(PRODUCT).flatMap(([kind, of]) => Object.keys(of).map((name) => `${kind}.${name}`));
+  expect(Object.keys(REFUSED).sort()).toEqual([...checks, ...Object.keys(COUNTS).map((kind) => `count of ${kind}`)].sort());
+  const { context, agent } = await workspace();
+  for (const [name, drive] of Object.entries(REFUSED)) {
+    if (typeof drive === "string") expect(drive.length, name).toBeGreaterThan(20);
+    else await expect(drive(context, agent.id), name).rejects.toThrow();
+    // Whatever it did store on the way is written and read.
+    if (typeof drive !== "string") expect((await exported(context)).repairs, name).toEqual([]);
+  }
+});
+
+test("a price of a model that charges nothing goes with its provider, and a tool's headers with the way it signs in", async () => {
+  const { context } = await workspace();
+  const model = { type: "cloud" as const, name: "Gateway", model: "m", systemPrompt: "" };
+  const { id } = await call(router.harnesses.create, { ...model, kind: "openai-compatible", baseUrl: "https://models.example.com" }, { context });
+  await call(router.spending.setPrice, { harnessId: id, model: "m", price: { free: true } }, { context });
+  expect(await context.db.select().from(db.modelPrices)).toHaveLength(1);
+  await call(router.harnesses.update, { ...model, id, kind: "openai", apiKey: "k" }, { context });
+  expect(await context.db.select().from(db.modelPrices)).toEqual([]);
+  const tool = await call(router.tools.create, { name: "Mail", url: NOWHERE, transport: "streamable-http", headers: { "x-key": "k" } }, { context });
+  await call(router.tools.update, { id: tool.id, auth: "none" }, { context });
+  expect((await exported(context)).secrets.filter((s) => s.field === "header")).toEqual([]);
 });

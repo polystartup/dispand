@@ -9,42 +9,47 @@ import { KEPT_VERSIONS } from "../pages/versions.ts";
 import { MAX_PAGES } from "../pages/procedures.ts";
 import { MAX_AGENT_TABLES } from "../platform/bundles.ts";
 import { MAX_DEFINITIONS } from "../plugins/definitions.ts";
-import { MAX_RUNNER_FILES } from "../plugins/fs.ts";
+import { MAX_RUNNER_BYTES, MAX_RUNNER_FILES } from "../plugins/fs.ts";
 import { MAX_SKILL_FOLDER, MAX_SKILL_FOLDERS } from "../plugins/marketplace.ts";
 import { MAX_DESCRIPTION, MAX_FILE_BYTES, MAX_FILES } from "../skills/package.ts";
 import { MAX_REQUIRED_TOOLS } from "../skills/procedures.ts";
-import { MAX_PERSON_NAME } from "../text.ts";
 import { MAX_ACTIONS } from "../tools/inbound.ts";
+import { MAX_SCHEMA_BYTES } from "../tools/mcp.ts";
 import { MAX_ITEM_BYTES, MAX_ITEM_ID, MAX_TOKEN } from "../tools/poll.ts";
 import { MAX_HEADERS } from "../tools/store.ts";
 import { MAX_POLL_ARGUMENTS } from "../triggers/model.ts";
 import { MAX_WAITING_DELIVERIES, MAX_WEBHOOK_BODY_BYTES } from "../triggers/webhooks.ts";
 import { MAX_ITERATIONS } from "../workflows/loop.ts";
 import { SETUP_KINDS, type SetupKind } from "./format.ts";
-import { Known } from "./known.ts";
-import { PRODUCT } from "./product.ts";
+import { Ids } from "./held.ts";
+import { KEPT_KINDS, Known } from "./known.ts";
+import { PRODUCT, productProblem } from "./product.ts";
 import type { SetupRecord } from "./setup.ts";
 import { forged, handmade, put, readBack, refusal, type Setup, setup, T, written } from "./test-setup.ts";
+import { forge, problems } from "./test-support.ts";
 
 // The reader takes what the product takes, and no more: `product.ts`, its one check, against the product's own limits.
 
-/** What the checks know of the fixture. */
-function known() {
-  const found = new Known(new Map([1, 2].map((n) => [`a${n}`, { size: 10 }])));
+/** What the checks know of the fixture, its files of these sizes. */
+function known(sizeOf: (id: string) => number = () => 10) {
   const model = setup();
-  for (const kind of SETUP_KINDS) for (const record of model[kind]) found.add(kind, record as never);
+  const ids = Object.fromEntries(KEPT_KINDS.map((kind) => [kind, new Ids(kind)])) as Record<(typeof KEPT_KINDS)[number], Ids>;
+  for (const kind of KEPT_KINDS) for (const { id } of model[kind]) ids[kind].add(id);
+  const found = new Known(ids, sizeOf);
+  for (const kind of KEPT_KINDS) for (const record of model[kind]) found.add(kind, record as never);
   return found;
 }
-const unchecked = (checks: object) => SETUP_KINDS.filter((kind) => typeof (checks as Record<string, unknown>)[kind] !== "function");
+const unchecked = (checks: object) => SETUP_KINDS.filter((kind) => Object.keys((checks as Record<string, object | undefined>)[kind] ?? {}).length === 0);
 
 /** For each kind, a value no procedure of the product takes, whatever the record's own schema says of it. */
 const REFUSED: Record<SetupKind, [id: string, at: string, value: unknown]> = {
-  people: ["p1", "name", " "],
+  people: ["p1", "email", "nobody"],
   invitations: ["in1", "role", "owner"],
   runners: ["rn1", "name", " "],
   harnesses: ["h3", "temperature", 0.5],
-  marketplaces: ["mk1", "name", " "],
-  plugins: ["pl1", "tables.0.definition", { name: "T", primitive: true, fields: [{ name: "F", type: "reference" }] }],
+  marketplaces: ["mk1", "url", " "],
+  plugins: ["pl2", "files", [{ path: "greet/notes.md", fileId: "a2" }]],
+  pluginTables: ["pt1", "definition", { name: "T", primitive: true, fields: [{ name: "F", type: "reference" }] }],
   tools: ["tl1", "url", "not an address"],
   skills: ["sk1", "files", [{ path: "greet/notes.md", fileId: "a2" }]],
   agents: ["ag1", "nativePluginIds", ["pl3"]],
@@ -68,7 +73,7 @@ test("every kind of the setup is checked against the product", () => {
   expect(Object.keys(PRODUCT).filter((kind) => !(SETUP_KINDS as readonly string[]).includes(kind))).toEqual([]);
   // Each takes the fixture's records, and refuses what the product does: none is there in name alone.
   for (const kind of SETUP_KINDS) {
-    const check = PRODUCT[kind] as (record: unknown, known: Known) => unknown;
+    const check = (record: unknown, known: Known) => productProblem(kind, record as never, known);
     for (const record of setup()[kind]) expect(check(record, known()), `${kind} ${record.id}`).toBeUndefined();
     const [id, at, value] = REFUSED[kind];
     const record = setup()[kind].find((r) => r.id === id)!;
@@ -123,13 +128,13 @@ const LIMITS: Record<string, Limit | Limit[]> = {
   "memory/model.ts MAX_MEMORY_BODY": { max: MAX_MEMORY_BODY, of: one("memories", "me1", "body", x) },
   "tools/store.ts MAX_HEADERS": { max: MAX_HEADERS, of: headers },
   "tools/inbound.ts MAX_ACTIONS": [
-    { max: MAX_ACTIONS, of: one("tools", "tl1", "actions", (n) => nth(n - 1, (i) => ({ name: `a${i}`, description: "", inputSchema: {} }))) },
+    { max: MAX_ACTIONS, of: one("tools", "tl1", "actions", (n) => nth(n - 1, (i) => ({ name: `a${i}`, description: "", inputSchema: "{}" }))) },
     { max: MAX_ACTIONS, of: one("tools", "tl2", "actionsLeftOut", (n) => ids("a", n - 1)) },
   ],
   "tools/poll.ts MAX_ITEM_BYTES": { max: MAX_ITEM_BYTES, of: one("items", "it2", "content", x) },
   "tools/poll.ts MAX_ITEM_ID": { max: MAX_ITEM_ID, of: one("items", "it2", "key", x) },
   "tools/poll.ts MAX_TOKEN": { max: MAX_TOKEN, of: one("triggers", "tr5", "pollCursor.nextPage", x) },
-  "triggers/model.ts MAX_POLL_ARGUMENTS": { max: MAX_POLL_ARGUMENTS, of: one("triggers", "tr5", "config.arguments", (n) => ({ a: x(n - 8) })) },
+  "triggers/model.ts MAX_POLL_ARGUMENTS": { max: MAX_POLL_ARGUMENTS, of: one("triggers", "tr5", "config.arguments", (n) => JSON.stringify({ a: x(n - 8) })) },
   "triggers/webhooks.ts MAX_WAITING_DELIVERIES": { max: MAX_WAITING_DELIVERIES, of: deliveries },
   "triggers/webhooks.ts MAX_WEBHOOK_BODY_BYTES": {
     max: MAX_WEBHOOK_BODY_BYTES,
@@ -139,7 +144,7 @@ const LIMITS: Record<string, Limit | Limit[]> = {
   "skills/package.ts MAX_DESCRIPTION": { max: MAX_DESCRIPTION, of: one("skills", "sk1", "description", x) },
   "plugins/marketplace.ts MAX_SKILL_FOLDERS": { max: MAX_SKILL_FOLDERS, of: one("plugins", "pl1", "entry.skills", (n) => ids("./s", n)) },
   "plugins/marketplace.ts MAX_SKILL_FOLDER": { max: MAX_SKILL_FOLDER, of: one("plugins", "pl1", "entry.skills", (n) => [x(n)]) },
-  "text.ts MAX_PERSON_NAME": { max: MAX_PERSON_NAME, of: one("people", "p1", "name", x) },
+  "tools/mcp.ts MAX_SCHEMA_BYTES": { max: MAX_SCHEMA_BYTES, of: one("tools", "tl1", "actions.0.inputSchema", (n) => JSON.stringify({ a: x(n - 8) })) },
   "workflows/loop.ts MAX_ITERATIONS": { max: MAX_ITERATIONS, of: one("workflows", "w1", "def.steps.2.maxIterations", (n) => n) },
 };
 /** Limits on a list of ids or files, which the fixture would need as many records for: held by the list's own maximum. */
@@ -152,7 +157,13 @@ const LISTS: Record<string, [kind: SetupKind, id: string, path: string, max: num
   "skills/procedures.ts MAX_REQUIRED_TOOLS": ["skills", "sk1", "requiredToolIds", MAX_REQUIRED_TOOLS, (i) => `tl${i + 1}`],
   "skills/package.ts MAX_FILES": ["skills", "sk1", "files", MAX_FILES, (i) => ({ path: `greet/${i}.md`, fileId: "a1" })],
   "plugins/fs.ts MAX_RUNNER_FILES": ["plugins", "pl1", "native.files", MAX_RUNNER_FILES, (i) => ({ path: `${i}.md`, fileId: "a1" })],
-  "plugins/definitions.ts MAX_DEFINITIONS": ["plugins", "pl1", "tables", MAX_DEFINITIONS, (i) => ({ ...setup().plugins[0]!.tables[0]!, tableId: `t${i + 1}` })],
+  "plugins/definitions.ts MAX_DEFINITIONS": [
+    "plugins",
+    "pl3",
+    "drafts",
+    MAX_DEFINITIONS,
+    () => (setup().plugins[2] as Extract<SetupRecord<"plugins">, { source: "generated" }>).drafts[0],
+  ],
   "plugins/drafts.ts MAX_DRAFTS": [
     "plugins",
     "pl3",
@@ -163,12 +174,13 @@ const LISTS: Record<string, [kind: SetupKind, id: string, path: string, max: num
 };
 /** The other limits of those folders, each with what it bounds instead of a record of the setup. */
 const ELSEWHERE: Record<string, string> = {
+  "plugins/fs.ts MAX_RUNNER_BYTES": "The native files' sizes together, below",
   "skills/package.ts MAX_FILE_BYTES": "A file's own size, below",
   "skills/package.ts MAX_PACKAGE_BYTES": "The files' sizes together, below",
-  "tools/inbound.ts MAX_RESPONSE_BYTES": "A listing's size, which the writer repairs: `setup.test.ts`",
-  "tools/mcp.ts MAX_SCHEMA_BYTES": "The protocol's own schema of an action (`McpAction`)",
+  "tools/inbound.ts MAX_RESPONSE_BYTES": "What a sign-in's servers sent: `setup.test.ts`",
+  "text.ts MAX_PERSON_NAME": "What a person types: a name stored before it is kept as it is",
   "tools/mcp.ts MAX_DESCRIPTION": "The protocol's own schema of an action (`McpAction`)",
-  "plugins/marketplace.ts MAX_MARKETPLACE_BYTES": "An entry's manifest: `setup.test.ts`",
+  "plugins/marketplace.ts MAX_MARKETPLACE_BYTES": "A file's size, whose numbers a manifest may write longer: `setup.test.ts`",
   "plugins/definitions.ts MAX_NAMES": "In the schema of a definition, which a record takes whole",
   "plugins/read-plugin.ts MAX_AGENT_PROMPT": "An agent's prompt has the same (`AgentFields`)",
   ...Object.fromEntries(
@@ -176,7 +188,7 @@ const ELSEWHERE: Record<string, string> = {
       [
         "The read of a repository or a site, kept nowhere",
         "plugins",
-        "file-parts.ts MAX_EDITS|well-known.ts MAX_INDEX_BYTES|well-known.ts MAX_SKILLS|well-known.ts MAX_TOTAL_BYTES|well-known.ts MAX_REDIRECTS|read-plugin.ts MAX_SERVERS|read-plugin.ts MAX_AGENTS|fs.ts MAX_JSON_BYTES|fs.ts MAX_ENTRIES|fs.ts MAX_READ_BYTES|fs.ts MAX_SKILLS|fs.ts MAX_NOT_IMPORTED|fs.ts MAX_RUNNER_BYTES|release-notes.ts MAX_CHANGELOG|release-notes.ts MAX_SECTION|git.ts MAX_STDOUT|git.ts MAX_CLONES|marketplace.ts MAX_ENTRIES|skills-directory.ts MAX_QUERIES|skills-directory.ts MAX_BYTES|native-code.ts MAX_SHOWN_TEXT|standard.ts MAX_SERVERS",
+        "file-parts.ts MAX_EDITS|well-known.ts MAX_INDEX_BYTES|well-known.ts MAX_SKILLS|well-known.ts MAX_TOTAL_BYTES|well-known.ts MAX_REDIRECTS|read-plugin.ts MAX_SERVERS|read-plugin.ts MAX_AGENTS|fs.ts MAX_JSON_BYTES|fs.ts MAX_ENTRIES|fs.ts MAX_READ_BYTES|fs.ts MAX_SKILLS|fs.ts MAX_NOT_IMPORTED|release-notes.ts MAX_CHANGELOG|release-notes.ts MAX_SECTION|git.ts MAX_STDOUT|git.ts MAX_CLONES|marketplace.ts MAX_ENTRIES|skills-directory.ts MAX_QUERIES|skills-directory.ts MAX_BYTES|native-code.ts MAX_SHOWN_TEXT|standard.ts MAX_SERVERS",
       ],
       [
         "A call or a listing under way",
@@ -228,8 +240,7 @@ test("the reader and the writer take as many as the product does, and not one mo
       const [kind] = Object.keys(most) as [SetupKind];
       const read = await readBack(await written(most));
       expect(read[kind].length, name).toBe(most[kind]!.length);
-      // Past it, the writer says what the reader does; a person's name, which it can mend, it cuts.
-      if (name.startsWith("text.ts")) continue;
+      // Past it, the writer says what the reader does.
       expect((await refusal(of(max + 1))).key, name).toMatch(/^archive\.(limit|record)$/);
     }
   for (const [name, [kind, id, path, max, item]] of Object.entries(LISTS)) {
@@ -283,12 +294,53 @@ test("a skill's files are a package the product would store: their paths, their 
     await expect(written({ skills })).rejects.toMatchObject({ say: at(path)[0] });
   }
   const sized = (sizes: number[]) => {
-    const files = sizes.map((size, i) => ({ id: `a${i + 1}`, size }));
-    const listed = files.map(({ id }, i) => file(i === 0 ? "greet/SKILL.md" : `greet/${i}.md`, id));
-    return PRODUCT.skills({ ...skill, files: listed, upstream: [] }, new Known(new Map(files.map((f) => [f.id, f]))));
+    const listed = sizes.map((_, i) => file(i === 0 ? "greet/SKILL.md" : `greet/${i}.md`, `a${i + 1}`));
+    return productProblem(
+      "skills",
+      { ...skill, files: listed, upstream: [] },
+      known((id) => sizes[Number(id.slice(1)) - 1]!),
+    );
   };
   expect([sized([1, MAX_FILE_BYTES]), sized([1, MAX_FILE_BYTES + 1])]).toEqual([undefined, { at: "files" }]);
   expect([sized([0, ...Array<number>(4).fill(MAX_FILE_BYTES)]), sized([1, ...Array<number>(4).fill(MAX_FILE_BYTES)])]).toEqual([undefined, { at: "files" }]);
+});
+
+test("a SKILL.md of more values than any has is refused before it is read as YAML, which takes a kilobyte for each", async () => {
+  const bytes = new TextEncoder().encode(`---\nname: greet\ndescription: Greets\nmore: [${"0,".repeat(900_000)}0]\n---\n`);
+  const archive = await written();
+  archive.bytes.set("files/a1", bytes);
+  forge(archive, "files/a1", (text) => text);
+  const before = process.resourceUsage().maxRSS;
+  expect(await problems(archive)).toContainEqual({ key: "archive.limit", values: { record: "sk1", at: "files", max: 50_000 } });
+  expect((process.resourceUsage().maxRSS - before) / 1024).toBeLessThan(300);
+});
+
+test("a plugin's files are ones the product keeps: a skill site's as packages, and native ones of a session's size together", async () => {
+  const at = (record: string, path: string) => ({ key: "archive.record", values: { record, at: path } });
+  const file = (path: string, fileId = "a1") => ({ path, fileId });
+  for (const files of [
+    [],
+    [file("x/notes.txt")],
+    [file("x/SKILL.md"), file("x/notes.txt", "a2"), file("x/NOTES.txt", "a2")],
+    [file("greet/SKILL.md"), file("other/notes.txt", "a2")],
+  ])
+    expect(await forged("plugins", "pl2", (r) => (r.files = files)), JSON.stringify(files)).toEqual([at("pl2", "files")]);
+  // Each skill of a site is a package of its own, of as many bytes.
+  const [git, site] = setup().plugins;
+  const large = known(() => MAX_FILE_BYTES);
+  const files = ["a", "b"].flatMap((folder) => ["SKILL.md", "1", "2", "3"].map((name) => file(`${folder}/${name}`)));
+  expect(productProblem("plugins", { ...site!, files } as never, large)).toBeUndefined();
+  expect(productProblem("plugins", { ...site!, files: [...files, file("b/4")] } as never, large)).toEqual({ at: "files" });
+  const native = (count: number, size: number) => {
+    const files = Array.from({ length: count }, (_, i) => file(`${i}.bin`));
+    return productProblem(
+      "plugins",
+      { ...git!, native: { ...(git as { native: object }).native, files } } as never,
+      known(() => size),
+    );
+  };
+  expect(native(3, 10 * 1024 * 1024)).toEqual({ at: "native.files", max: MAX_RUNNER_BYTES });
+  expect([native(11, 1024 * 1024), native(1, MAX_RUNNER_BYTES)]).toEqual([undefined, undefined]);
 });
 
 test("what one record allows depends on another: keys, headers and prices go only where the product sends them", async () => {

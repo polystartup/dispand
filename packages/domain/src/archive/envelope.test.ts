@@ -11,8 +11,9 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { FIELD_TYPES } from "../data/fields.ts";
 import { english, type Message, rendered } from "../messages/index.ts";
 import { type ArchiveKey, type ArchiveLock, moveKey, openArchive, SCRYPT_LOG_N, sealArchive } from "./envelope.ts";
-import { type ArchiveField, type ArchiveModel, type ArchiveRow, KINDS, MAX_ENTRY_BYTES, MAX_LINE_BYTES } from "./format.ts";
+import { type ArchiveField, type ArchiveModel, type ArchiveRow, KINDS, MAX_MANIFEST_BYTES } from "./format.ts";
 import { readArchive } from "./read.ts";
+import { each as again } from "./test-support.ts";
 import { writeArchive } from "./write.ts";
 
 let dir: string;
@@ -25,6 +26,8 @@ afterEach(async () => {
   await rm(dir, { recursive: true });
 });
 
+/** As many bytes as any archive here may take of the disk. */
+const ROOM = 2 ** 30;
 const PASSPHRASE = { passphrase: "correct horse battery staple" };
 
 async function* each<T>(items: Iterable<T>): AsyncGenerator<T> {
@@ -92,13 +95,13 @@ const model = (): ArchiveModel => ({
   workspace: "Acme",
   tables: TABLES,
   fields: FIELDS,
-  rows: each(ROWS),
-  files: FILES.map((f) => ({ ...f, bytes: each([f.bytes]) })),
+  rows: again(ROWS),
+  files: FILES.map((f) => ({ ...f, bytes: again([f.bytes]) })),
 });
 const sealed = (lock: ArchiveLock) => bytesOf(sealArchive(lock, dir, (out) => writeArchive(out, model(), "dispand 0.1.0")));
 
 async function problems(bytes: Uint8Array | AsyncIterable<Uint8Array>, key: ArchiveKey): Promise<Message[]> {
-  const archive = await openArchive(bytes instanceof Uint8Array ? each([bytes]) : bytes, key, dir);
+  const archive = await openArchive(bytes instanceof Uint8Array ? each([bytes]) : bytes, key, dir, ROOM);
   try {
     const read = await readArchive(archive);
     if (read.ok) throw new Error("the archive was accepted");
@@ -119,13 +122,15 @@ test("a workspace reads back as written through the encrypted container, with a 
   ] as const) {
     const bytes = await sealed(lock);
     expect(Buffer.from(bytes).toString("latin1")).not.toMatch(/Acme|manifest|ustar/);
-    const archive = await openArchive(each([bytes]), key, dir);
+    const archive = await openArchive(each([bytes]), key, dir, ROOM);
     const read = await readArchive(archive);
     if (!read.ok) throw new Error(JSON.stringify(read.problems));
-    expect(read.model).toMatchObject({ workspace: "Acme", tables: TABLES, fields: FIELDS });
+    expect(read.model).toMatchObject({ workspace: "Acme" });
+    expect([await all(read.model.tables), await all(read.model.fields)]).toEqual([TABLES, FIELDS]);
     expect(await all(read.model.rows)).toEqual(ROWS);
     // In another order than the container's, and twice.
-    for (const at of [1, 0, 0]) expect(await bytesOf(read.model.files[at]!.bytes)).toEqual(FILES[at]!.bytes);
+    const files = await all(read.model.files);
+    for (const at of [1, 0, 0]) expect(await bytesOf(files[at]!.bytes)).toEqual(FILES[at]!.bytes);
     await archive.close();
   }
 });
@@ -155,12 +160,12 @@ test("what waits on disk, while writing and while reading, is encrypted", async 
   }
   const bytes = await bytesOf(
     sealArchive({ recipient }, dir, (out) =>
-      writeArchive(out, { ...model(), tables: [TABLES[0]!], fields: [FIELDS[0]!], rows: rows(), files: [] }, "dispand 0.1.0"),
+      writeArchive(out, { ...model(), tables: [TABLES[0]!], fields: [FIELDS[0]!], rows: { [Symbol.asyncIterator]: rows }, files: [] }, "dispand 0.1.0"),
     ),
   );
   expect(seen).toBeGreaterThan(0);
   seen = 0;
-  const archive = await openArchive(each([bytes]), { identity }, dir);
+  const archive = await openArchive(each([bytes]), { identity }, dir, ROOM);
   expect((await readArchive(archive)).ok).toBe(true);
   await check();
   // The manifest, the README and an entry per kind.
@@ -169,7 +174,7 @@ test("what waits on disk, while writing and while reading, is encrypted", async 
 });
 
 test("a passphrase is the same however its accents were typed", async () => {
-  const archive = await openArchive(each([await sealed({ passphrase: "caf\u00e9" })]), { passphrase: "cafe\u0301" }, dir);
+  const archive = await openArchive(each([await sealed({ passphrase: "caf\u00e9" })]), { passphrase: "cafe\u0301" }, dir, ROOM);
   expect((await readArchive(archive)).ok).toBe(true);
   await archive.close();
 });
@@ -186,7 +191,7 @@ test("a writer or a source that fails gives its own error, and a reader that sto
   await expect(problems(cut(), { identity })).rejects.toBe(broken);
   for await (const _ of sealArchive({ recipient }, dir, (out) => writeArchive(out, model(), "dispand 0.1.0"))) break;
   // A disk that fails is no problem of the archive's.
-  const archive = await openArchive(each([bytes]), { identity }, dir);
+  const archive = await openArchive(each([bytes]), { identity }, dir, ROOM);
   await archive.close();
   await expect(readArchive(archive)).rejects.toMatchObject({ code: "ENOENT" });
 });
@@ -308,9 +313,10 @@ test("a tar made to harm, encrypted as it should be, is refused at the entry it 
   // Smaller than declared: the tar ends within it.
   expect(await refused(raw("files/a1", octal(5_000), "x"))).toEqual([{ key: "archive.container" }]);
   const huge = (entry: string, max: number) => [{ key: "archive.tooLarge", values: { entry, max } }];
-  expect(await refused(raw("workspace/rows.jsonl", octal(MAX_ENTRY_BYTES + 1)))).toEqual(huge("workspace/rows.jsonl", MAX_ENTRY_BYTES));
+  // Whatever its size, an entry of records is read a line at a time: it is held to the room its reader has on disk.
+  expect(await refused(raw("workspace/rows.jsonl", octal(ROOM + 1)))).toEqual([{ key: "archive.tooLargeInAll", values: { max: ROOM } }]);
   expect(await refused(raw("files/a1", "77777777777"))).toEqual(huge("files/a1", 11 * 1024 * 1024));
-  expect(await refused(raw("manifest.json", octal(MAX_LINE_BYTES + 1)))).toEqual(huge("manifest.json", MAX_LINE_BYTES));
+  expect(await refused(raw("manifest.json", octal(MAX_MANIFEST_BYTES + 1)))).toEqual(huge("manifest.json", MAX_MANIFEST_BYTES));
 
   // GNU's long name, then an extended header's name, size and a global one's: each over a harmless plain header.
   const plain = raw("files/a1", octal(1), "x");
@@ -345,7 +351,7 @@ test("an extended header whose size can't be read counts as empty: a body is ref
   for (const type of ["x", "g", "L", "K"]) {
     for (const size of UNREADABLE) {
       expect(await refused(Buffer.concat([raw("files/a1", size, "x", type), next, END]))).toEqual([{ key: "archive.container" }]);
-      const archive = await openArchive(each([await encrypter.encrypt(Buffer.concat([raw("files/a1", size, "", type), next, END]))]), { identity }, dir);
+      const archive = await openArchive(each([await encrypter.encrypt(Buffer.concat([raw("files/a1", size, "", type), next, END]))]), { identity }, dir, ROOM);
       expect(await all(archive.entries())).toEqual([{ name: "files/a2", size: 512 }]);
       expect(Buffer.from(await bytesOf(archive.open("files/a2"))).toString()).toBe("x".repeat(512));
       await archive.close();
@@ -411,15 +417,16 @@ test("an archive of many small files is read, though most of it is their headers
   const encrypter = new Encrypter();
   encrypter.addRecipient(recipient);
   const tar = Buffer.concat([...names.map((name, n) => raw(name, octal(n % 2), "x".repeat(n % 2))), END]);
-  const archive = await openArchive(each([await encrypter.encrypt(tar)]), { identity }, dir);
+  const archive = await openArchive(each([await encrypter.encrypt(tar)]), { identity }, dir, ROOM);
   expect((await all(archive.entries())).map((entry) => entry.name)).toEqual(names);
   await archive.close();
 });
 
-test("an entry kept for reading holds less than 1.5 KiB of memory", async () => {
+test("a file kept for reading holds less than 100 bytes of memory", async () => {
   const heap = () => {
     (globalThis as { gc?: () => void }).gc!();
-    return process.memoryUsage().heapUsed;
+    const { heapUsed, arrayBuffers } = process.memoryUsage();
+    return heapUsed + arrayBuffers;
   };
   const { identity, recipient } = await moveKey();
   const encrypter = new Encrypter();
@@ -428,22 +435,27 @@ test("an entry kept for reading holds less than 1.5 KiB of memory", async () => 
   const tar = Buffer.concat([...Array.from({ length: count }, (_, n) => raw(`files/a${n + 1}`, octal(1), "x")), END]);
   const source = await encrypter.encrypt(tar);
   const before = heap();
-  const archive = await openArchive(each([source]), { identity }, dir);
+  const archive = await openArchive(each([source]), { identity }, dir, ROOM);
   let n = 0;
   for await (const _ of archive.entries()) n++;
   const perEntry = (heap() - before) / count;
   await archive.close();
   expect(n).toBe(count);
-  expect(perEntry).toBeLessThan(1536);
+  expect(perEntry).toBeLessThan(100);
 });
 
-test("a cancelled export stops reading its rows, and leaves nothing on disk", async () => {
+test.for([
+  ["checked", 1],
+  ["written", 2],
+] as const)("an export cancelled while its rows are %s stops reading them, and leaves nothing on disk", async ([, at]) => {
   const { recipient } = await moveKey();
   const cancel = new AbortController();
   let read = 0;
+  let pass = 0;
   async function* rows(): AsyncGenerator<ArchiveRow> {
-    for (let n = 1; n <= 300_000; n++) {
-      if (n === 5_005) {
+    const now = ++pass;
+    for (let n = 1; n <= (now < at ? 6_000 : 300_000); n++) {
+      if (now === at && n === 5_005) {
         cancel.abort();
         out.destroy();
       }
@@ -455,7 +467,13 @@ test("a cancelled export stops reading its rows, and leaves nothing on disk", as
     sealArchive(
       { recipient },
       dir,
-      (entries) => writeArchive(entries, { ...model(), tables: [TABLES[0]!], fields: [FIELDS[0]!], rows: rows(), files: [] }, "dispand 0.1.0"),
+      (entries) =>
+        writeArchive(
+          entries,
+          { ...model(), tables: [TABLES[0]!], fields: [FIELDS[0]!], rows: { [Symbol.asyncIterator]: rows }, files: [] },
+          "dispand 0.1.0",
+          cancel.signal,
+        ),
       cancel.signal,
     ),
   );
@@ -464,6 +482,7 @@ test("a cancelled export stops reading its rows, and leaves nothing on disk", as
   await closed;
   // `close` says the stream is gone, not that the generator behind it has cleaned up.
   await vi.waitFor(async () => expect(await readdir(dir)).toEqual([]), { timeout: 30_000 });
+  expect(pass).toBe(at);
   expect(read).toBeGreaterThanOrEqual(5_005);
   expect(read).toBeLessThan(5_005 + 500);
 });
@@ -502,7 +521,7 @@ test("100,000 rows and some files go through a file on disk with bounded memory"
   }));
   await pipeline(
     sealArchive({ recipient }, dir, (out) =>
-      writeArchive(out, { workspace: "Acme", tables: [TABLES[0]!], fields: [FIELDS[0]!], rows: rows(), files }, "dispand 0.1.0"),
+      writeArchive(out, { workspace: "Acme", tables: [TABLES[0]!], fields: [FIELDS[0]!], rows: { [Symbol.asyncIterator]: rows }, files }, "dispand 0.1.0"),
     ),
     async function* (bytes: AsyncIterable<Uint8Array>) {
       let n = 0;
@@ -514,7 +533,7 @@ test("100,000 rows and some files go through a file on disk with bounded memory"
     createWriteStream(path),
   );
   expect((await stat(path)).size).toBeGreaterThan(200_000_000);
-  const archive = await openArchive(createReadStream(path), { identity }, dir);
+  const archive = await openArchive(createReadStream(path), { identity }, dir, ROOM);
   const read = await readArchive(archive);
   if (!read.ok) throw new Error(JSON.stringify(read.problems));
   let n = 0;
@@ -523,7 +542,7 @@ test("100,000 rows and some files go through a file on disk with bounded memory"
     if (row.id !== `r${n}`) throw new Error(`${row.id} at ${n}`);
   }
   expect(n).toBe(count);
-  for (const file of read.model.files) for await (const _ of file.bytes);
+  for await (const file of read.model.files) for await (const _ of file.bytes);
   await archive.close();
   expect(peak).toBeLessThan(80 * 1024 * 1024);
 });

@@ -19,19 +19,20 @@ The format writes to and reads from named entries (`EntryWriter`, `EntryReader` 
 | `README.txt` | What the archive is, for a person who opens it |
 | `workspace/tables.jsonl`, `fields.jsonl`, `rows.jsonl`, `files.jsonl` | One JSON record per line |
 | `files/<file id>` | A file's bytes: one in a cell, in a skill or in a plugin |
+| `workspace/texts.jsonl`, `texts/<text id>` | The texts too long for the record they are of (below), and each one's bytes, in UTF-8 |
 | `workspace/<kind>.jsonl` | The setup, one entry per kind (below) |
 | `secrets/secrets.jsonl` | The setup's secrets, each with the record it is of |
-| `manifest.json` | Written last: `format`, `writtenBy` (the build), `createdAt`, `workspace` (its name), `counts` of each kind, and `entries`: every other entry's `name`, `size` in bytes and `sha256` |
+| `manifest.json` | Written last: `format`, `writtenBy` (the build), `createdAt`, `workspace` (its name), `counts` of each kind, the number of `choices` of all fields, and `entries`: the `name`, `size` in bytes and `sha256` of the README and of each entry of records. A file's and a long text's are in their records, so that the manifest is as small whatever the workspace holds |
 
 ## Records
 
-Ids are `t1`, `f3`, `r120` or `a7`: a table's, a field's, a row's or a file's. The setup's have their own prefixes.
+Ids are `t1`, `f3`, `r120` or `a7`: a table's, a field's, a row's or a file's, of at most twelve digits. The setup's have their own prefixes.
 
 ```json
 {"id":"t2","ownerId":"p1","name":"Contacts","primitive":true,"parentFieldId":"f11","parentRequired":true}
 {"id":"f8","ownerId":"p1","tableId":"t1","name":"Status","type":"single-select","choices":[{"id":"c1","label":"Active"}],"position":7,"referencesTableId":null}
 {"id":"r1","tableId":"t1","ownerId":"p2","createdAt":"2026-01-02T03:04:05.123456Z","updatedAt":"2026-01-05T06:07:08Z","cells":{"f1":"Acme","f7":["a1"],"f8":"c1","f9":"r3"}}
-{"id":"a1","ownerId":null,"name":"logo.png","mediaType":"image/png","size":8120,"entry":"files/a1"}
+{"id":"a1","ownerId":null,"name":"logo.png","mediaType":"image/png","size":8120,"sha256":"5f1c…","entry":"files/a1"}
 ```
 
 `ownerId` is whose each is: the id of one of the archive's `people` (below), or `null` once they are gone. A file's is who
@@ -39,7 +40,7 @@ uploaded it, `null` for one in a skill or a plugin.
 
 - **Table:** nested under another when `parentFieldId` names its reference field to that table; `parentRequired` says
   whether every row must name a parent row. Only a `primitive` table is nested. A table is of one plugin at most
-  (`plugins`, below), and has its name alone, as the database compares them (`databaseLower`), among the tables of that plugin,
+  (`pluginTables`, below), and has its name alone, as the database compares them (`databaseLower`), among the tables of that plugin,
   or of none: a plugin's may share one with a person's.
 - **Field:** `choices` only for a single select, whose cells hold a choice's id; `referencesTableId` only for a reference.
   Fields of a table have different names, as the database compares them (`databaseLower`), and positions 0 to one
@@ -58,7 +59,16 @@ part but the last has `"more":true`; and each adds
 at least one key or list item. A list goes on where the part before left it. When its last item is an object that has
 `"more":true` too, the next part's first item goes on with that one. What a line has room for is never cut, so a cell is
 always whole: the largest, a long text of 100,000 characters each escaped in six bytes, is 600,002 bytes. A text too large
-for a line (an item's `content`, a page's `code`, a plugin entry's `manifest`) is a list of its pieces. `counts` counts lines: each part is one.
+for a line is a list of its pieces, joined once all are there. `counts` counts lines: each part is one.
+
+`LONG` (`long.ts`) lists the places that may hold such a text, each with its limit: an item's `content`, a page's `code`, a
+plugin entry's `manifest`, the address a plugin gives its tool, and what a sign-in's servers sent. Where the place says so
+(`manifest`), one of more than 1,000,000 characters isn't in its record at all: it is an entry of its own, named by
+`{"textId":"tx1"}` in its place, and is read a piece at a time. One text is of one place.
+
+**JSON someone else defines is a text**: an action's schemas, a poll's `arguments`, an entry's `manifest`, a sign-in's documents.
+The reader checks that it is JSON the database stores without parsing it (`json.ts`), so what it holds is its length, never
+what its values would take.
 
 ```json
 {"id":"r2","tableId":"t1","ownerId":"p2","createdAt":"2026-01-02T03:04:05.123456Z","updatedAt":"2026-01-05T06:07:08Z","cells":{"f1":"Acme","f2":"A very long text…"},"more":true}
@@ -74,7 +84,7 @@ These columns have no place in a record, and an import fills them in:
 | Column | Why |
 | --- | --- |
 | `workspace_id` of tables and attachments | The workspace it is loaded into |
-| `plugin_id`, `plugin_component` and `definition` of tables, `plugin_field` of fields | They are in the plugin's own record (below) |
+| `plugin_id`, `plugin_component` and `definition` of tables, `plugin_field` of fields | They are in the plugin's tables' own records (`pluginTables`, below) |
 | `created_at` and `updated_at` of tables | No page shows them. `tables.list` gives when a table or its fields last changed: once loaded, that is the load |
 | `created_at` of attachments | Never shown. The sweep of unused files counts from it, so a file loaded starts anew |
 | `table_id` of attachments | The table whose cells name the file |
@@ -92,15 +102,15 @@ These kinds may pass it, each character counted at six bytes:
 | `items` | 1.96 MB | A webhook's body of 256 KiB, escaped twice |
 | `pages` | 25 MB | 20 versions of 200,000 characters |
 | `workflows` | 605 MB by its schema, 1.25 MiB by the request that saves it | 50 steps of 200 inputs |
-| `plugins` | 64 MiB, its entry's ceiling | Its tables' definitions, its entry's manifest, or the agents it drafted |
-| `tools` | 16 MiB, the answer that lists them | 200 actions, each with two schemas |
+| `plugins` | 60 MB | The 100 agents it drafted |
+| `pluginTables` | 15 MB | A definition of 200 fields with 100 choices each |
+| `tools` | 160 MB | 200 actions, each with two schemas of 64 KiB |
 | `agents` | 6.1 MB | Two system prompts, and 800 rules |
 | `triggers` | 1.4 MB | Two texts of instructions |
-| `secrets` | 11 MB | The sign-ins to 20 issuers |
+| `secrets` | 113 MB | An answer of 16 MiB of a sign-in's server, or a plugin's address |
 | `skills` | 1.6 MB | The paths of 500 files, twice |
 
-Any other fits a line. They are split rather than moved to files: a file counts towards the
-100,000 entries that a workspace's own files share, and what a page's code names is checked with its record.
+Any other fits a line. They are split rather than moved to files, as what a page's code names is checked with its record.
 
 ## The setup
 
@@ -114,6 +124,7 @@ Any other fits a line. They are split rather than moved to files: a file counts 
 | `harnesses` | `h1` | A CLI on a runner, or a provider's API, with its settings |
 | `marketplaces` | `mk1` | Where it is read from. Its list of plugins is read again |
 | `plugins` | `pl1` | See below |
+| `pluginTables` | `pt1` | A table of a plugin's: its name there, the definition it was last merged with, and the plugin's names of its fields |
 | `tools` | `tl1` | Its address without secrets, or its runner's server; its actions as last listed, and which are off or may be polled |
 | `skills` | `sk1` | A package: its files in effect, by file id, the tools it needs, and whether it came from the skill directory (`community`, as on its plugin), whose own list never travels. A plugin's has the plugin's own files too (`upstream`), so that its next update still merges what its owner changed. The built-in one has no files, as each install has its own |
 | `agents` | `ag1` | Its settings, and what it may use. Stem has `builtIn: "assistant"` |
@@ -130,7 +141,7 @@ Any other fits a line. They are split rather than moved to files: a file counts 
 
 - **Plugins** travel as the smallest record they can be made from again. `git`: the repository and the commit it was
   installed at, and what its marketplace's entry says of it (`entry`: its skills' folders, and the parts of a manifest it
-  carries, as the text of their JSON, up to the 5 MiB the product reads of a marketplace's file), as that is in the
+  carries, as the text of their JSON), as that is in the
   marketplace's repository, which may be another and changes; what it offers, its definitions and its own files are read
   from there. The files a manager approved for agents' sessions (`native`) have a commit of their own, as a Job's update
   moves the plugin without them, to another repository or folder too: `native` says where they are read again, its `url` and
@@ -138,7 +149,8 @@ Any other fits a line. They are split rather than moved to files: a file counts 
   any more where they were read. Either way an import takes them only if their content has the `digest` approved. `site` (a
   skill site, which serves only its latest version): with its files. `generated` (what an approved setup made): with the
   agents it drafted, as it has no package. An element of a plugin keeps the plugin's values and which of them its owner
-  changed (`plugin`); a table's are in the plugin's record.
+  changed (`plugin`); a table's are in `pluginTables`. A definition is as the product keeps it, its parent waiting for a field or a
+  table that the next update offers again included.
 - **Triggers go on from where they were.** `enabled`, `nextFireAt`, `lastCheckedAt`, `pollCursor` and every item seen travel
   as they are, so an import turns on what was on, with no new baseline and no item twice. What was waiting is an item with
   the status `deferred`, or a change: `matched: false` when no trigger was matched with it yet, else `waitingTriggerIds`.
@@ -148,6 +160,8 @@ Any other fits a line. They are split rather than moved to files: a file counts 
   `fieldIds` watches no field, and `null` any.
 - **A page's code** calls tables and fields by their ids. Each is written `{{dispand:t1}}` in it, and an import puts the new
   id there.
+- **A sign-in** is several secrets: what it is at (`oauth`), and each document its servers sent, a record each as long as the
+  product takes an answer (`oauthClient` and `oauthTokens` of each issuer, `oauthDiscovery`).
 - **Secrets** are given already opened: the format opens and seals nothing. A record names whose it is, the `field`, and for
   a header its name and the `origin` it was sealed under, which must be the tool's. A model's address with a user name or a
   password must be the one its harness shows, without them, so that prompts and keys go nowhere else. A webhook's URL
@@ -171,62 +185,67 @@ schema and fails for a place missing from it.
 carries is written, and checks it with the reader's schemas. It splits a record only when it would pass
 the ceiling of a line.
 
-**What the product can store, the writer writes or repairs; it never refuses it.** An owner can't always change the value
-that would stop their export: nobody edits a change that waits. Only an archive someone else made is refused, by the reader.
-The writer still stops at the first problem the reader would find, since no archive that can't be read is worth writing: such
-a problem is a mistake of its caller, or a workspace past a ceiling below. `product.test.ts` holds the rule: it makes a
-workspace through the product's own procedures, drives it into each state that once broke it, and reads its archive back.
+**What the product stores, the archive carries.** An owner can't always change the value that would stop their export: nobody
+edits a change that waits. So what the product stores and runs with is written as it is, and the reader takes it: a plugin's table
+whose parent waits, a name of spaces alone or of more than a person may type now, a tool's `disabled` and `pollable` with
+names twice or more than a server may offer, an address a plugin gives that no tool could have, a tool's actions and an entry's
+manifest however many values they hold. Only an archive someone else made is refused, by the reader.
 
-What is repaired (`REPAIRS` and `fitChange`):
+**What no install could run with is repaired, and every repair is said.** The writer compares each record with what it was
+given and lists every difference (`repairs.ts`), so whatever changes a value, none goes unsaid. `planArchive` reads and checks the whole
+workspace before anything is written, and gives the list, for an export to show its owner before they confirm it; `writeArchive`
+gives it too. Each `Repair` has the record's `kind`, `id` in the archive and `name`, where in it (`at`), whether that was `changed` or
+`removed`, what is there `now`, and a sentence (`say`). It never holds what was there, nor a secret.
+
+```json
+{"kind":"changes","id":"ch1","name":"Deals","at":"after.f2","change":"removed","now":null,"say":{"key":"archive.repair.removed","values":{"item":"Deals","at":"after.f2"}}}
+{"kind":"fields","id":"f9","name":"ⓐ","at":"name","change":"changed","now":"ⓐ (2)","say":{"key":"archive.repair.now","values":{"item":"ⓐ","at":"name","now":"ⓐ (2)"}}}
+```
+
+What is repaired (`REPAIRS`, `fitChange` and `tellApart`):
 
 - **What an edit of a table left behind.** Removing a choice, retyping or deleting a field converts the rows, but no change
   that waits for a trigger, nor what names the field. A change's cell is converted as its row's was, as far as its text says,
   else it is `null`; so is one naming a row that is gone, and a file that is gone leaves its list. A field that is gone is left
   out of a change, a trigger's `fieldIds` (the plugin's too) and a plugin's lists, and is `null` in a workflow's step. A poll's
   items hold only text.
-- **A blank name.** A plugin's agent, a plugin or a marketplace whose files name it with spaces alone was stored so: they are
-  written `Agent`, `Plugin pl1` and `Marketplace mk1`. Any other name is trimmed and refused empty where it is made.
-- **What a server sent, past what a record may have.** A tool's `actions` of more than 16 MiB, or of more values than a
-  record may have, are left out with `refreshedAt`: they are listed again.
-- **What was stored before a limit.** A person's name is cut to 200 characters, or taken from their address when it is empty; a
-  tool's `disabled` and `pollable` lose names twice in them, and past 200 the oldest its server no longer offers; an id a list
-  holds twice is there once.
-- **An address that holds a secret.** A tool's, and its plugin's own (`upstream`), are written as the product shows them
-  (`splitSecretUrl`): the value of each parameter whose name says it is secret is that name. The caller gives the whole
-  address as the tool's `url` secret, whether the product had sealed it or not; the writer adds the plugin's as `pluginUrl`. An
-  address no tool can have (3,000 characters), which an update keeps under the owner's all the same, is left out: the tool
-  couldn't be set back to it. Of the parts kept to mask it in answers, one
-  that decodes to what no text may hold goes.
-- **An entry's manifest** whose numbers are longer as the database gives them than in its file, and pass 5 MiB, is left out: the
-  marketplace is read again anyway.
+- **An id a list holds twice** is there once, as an import keeps each in a table of its own.
+- **What no text of a database holds.** Of the parts of an address kept to mask it in answers, one that decodes to that goes.
 - **Names an install on PGlite tells apart** (`Ⓐ` and `ⓐ`) and every reader takes for the same: the second table, field or tool
   of such a name gets a number, `ⓐ (2)`.
 - **What only looks like the archive's.** A mark in a page's code (`{{dispand:t9}}`) that names nothing is left as `dispand:t9`.
 
-Before any entry is added, it checks:
+An address that holds a secret isn't repaired but said otherwise: a tool's, and its plugin's own (`upstream`), are written as the
+product shows them (`splitSecretUrl`), the value of each parameter whose name says it is secret being that name. The caller gives the
+whole address as the tool's `url` secret, whether the product had sealed it or not; the writer adds the plugin's as `pluginUrl`.
 
-- the number of files, whose entries must leave room for its own;
+`product.test.ts` holds both rules. It makes a workspace through the product's own procedures, drives it into each state that
+once broke an export, and reads its archive back. For every check of `product.ts` it then drives the product towards the state that
+check refuses, to see it refused there too, or says why the product never stores it: a check without either fails the test.
+
+Before any entry is added, it checks everything the reader will, so that what can't be written is said by its record and its place in
+it, never halfway:
+
+- how much of the reader's room the records would take;
 - the tables and fields against each other, and the tables against the plugins;
+- the rows: their tables, cells, files, parents, and the rows they name;
 - the whole setup: each record, what it names (`IDS`, a change's cells, a page's code), what a workspace has only one of,
-  which record has which secret, what the product takes, and the ceilings of its entries. A `SKILL.md` is read as its bytes
-  are written.
+  which record has which secret, and what the product takes; and each `SKILL.md`.
 
-So items and changes are read more than once, and the rows once more when a page or a change names one: these streams must
+Only a file whose bytes aren't those the workspace says stops it later. So the streams are read more than once, and must
 give their records again, and the same: each pass is counted and hashed, and one that differs from the first stops the
 writer. So the caller reads the whole workspace inside one `REPEATABLE READ` transaction, where every query sees the same
-data, a row deleted or an item added meanwhile included. Only the tables of the rows and files so named are kept. Each row
-is checked as it is written: its table, its files, and its parent where its table requires one. Only two checks are left to
-the caller, as they would take every row's id: that no two rows have the same one, and that the row a reference in another
-row names is there.
+data, a row deleted or an item added meanwhile included. An `AbortSignal` stops the check at the next record. The writer holds the
+tables, the fields, the files' records and the setup but its items and changes, as its caller gives them, and the ids of the rest.
 
 ## Reading
 
 `readArchive` returns the model or its problems (keyed messages, `archive.*`, at most 100 and one saying there are more).
 It trusts nothing in the archive. In order, each only once the one before found nothing:
 
-1. The entries the container lists, the manifest and its format, then each listed entry's name, size and presence. An
-   entry the manifest doesn't list is refused.
-2. Each entry's bytes against its size and SHA-256, never reading past the size.
+1. The entries the container lists, the manifest and its format, what the reader would hold of as many records, then each listed
+   entry's name, size and presence. An entry the manifest doesn't list is refused, and a file or a long text no record has.
+2. Each entry's bytes against its size and SHA-256, never reading past the size: those of records, then the files' and the long texts'.
 3. Each record against its schema. A key or kind the format doesn't have is damage, and refused.
 4. What records name: tables, fields, rows, files and entries, then what the setup names (`IDS`), and what a workspace has
    only one of (`checks.ts`), such as a tool's name or a webhook's address. No id is used twice, and a list
@@ -239,68 +258,76 @@ It trusts nothing in the archive. In order, each only once the one before found 
 
 An archive must load into a product whose pages and procedures work on it. So the format has no limits of its own on what a
 person or an agent makes: `product.ts` gives each record back the form its procedure takes, and checks it with that procedure's
-own schema, rules and counts, imported. `PRODUCT` has one function for each kind, and `COUNTS` what is counted across records:
+own schema, rules and counts, imported. `PRODUCT` has the checks of each kind by name, and `COUNTS` what is counted across records:
 a workspace's pages, the live entries of one memory, the headers of a tool, the deliveries that wait for a webhook. A test
 fails for a kind without a check, and for a limit declared in the folders the setup is made in that no record is held to and
 that doesn't say what else it bounds. The writer checks the same, so an archive it writes is one the reader takes.
 
 What the product refuses at creation but may keep later isn't checked: a poll whose action its server dropped, an agent's effort
 on a model that has none any more, a consult its agent's rights no longer allow, a key that no longer opens. Nor is what stops a
-new page (an `onclick` attribute, which never runs).
+new page (an `onclick` attribute, which never runs). A plugin's files are held to what keeps them: a skill site's to a package for each
+of its skills, native ones to the 11 MiB a session mounts.
 
-The ceilings (`format.ts`) are checked from the manifest, then again while reading:
+A check that a hostile value sends too deep is a problem, never an error: JSON is read to a depth of 10,000, and what a schema of
+the product's can't follow is refused as a value it doesn't take.
 
-| Ceiling | Value |
-| --- | --- |
-| Entries besides the manifest | 100,000: `README.txt`, the 24 of records, and up to 99,975 files |
-| Tables | 10,000 |
-| Fields, all tables together | 100,000 |
-| Rows | 2,000,000 |
-| Rows, items, changes and pages entries, each | 4 GiB |
-| Tables and fields entries, each | 32 MiB |
-| Files entry | 2 KiB for each of the 100,000 entries |
-| Values of the tables, fields and files, together | 3,000,000 |
-| Items, and changes | 1,000,000 records each |
-| Decisions | 500,000 |
-| Any other kind of the setup | 100,000 records and 64 MiB |
-| An item's content | 1.5 MiB and 2,000 bytes |
-| A sign-in's client, tokens or discovery | 256 KiB each, as JSON |
-| A file | 11 MiB, as much as a plugin's native files take; an upload has 10 |
-| All entries together | 16 GiB |
-| A line: one record, or a part of one | 1 MiB |
-| Lists and objects in a line of tables, fields, rows or files | 202: a row's own, its cells, and a list of files in each of 200 |
-| A record, its parts together | 41,048,576 characters of text, and 400,000 values |
-| The manifest | 32 MiB |
-| Lists, objects and commas in the manifest | Four for each of the 100,000 entries, and 100 |
+### The ceilings
 
-Every size is in bytes; a limit in characters is one the product has on what a person types.
+**A ceiling bounds what is in memory at once, never how large a workspace is.** Entries, files' bytes and the archive have no size of their
+own, and no kind has a number of records: what the reader keeps of them all is one sum with one ceiling. Beside each, what the product allows:
 
-A line is parsed at once, so its ceiling bounds how long one parse holds the process. Its bytes don't bound the memory: 32 MiB
-of nested brackets take about 900 MB once parsed, and as many of flat keys over 300 MB. So a line's values are counted before
-each parse, and before a part is joined to those before it: its lists, objects, commas and keys, and in the
-manifest all but the keys. Those in strings don't count, but the strings' characters do, each two bytes of memory
-at most.
+| Ceiling (`format.ts`) | Value | The product's own |
+| --- | --- | --- |
+| What the reader holds of all records (`heldBytes`) | 128 MiB: 16 million rows, or 1.8 million files, or as many of each as fit | None |
+| A record's characters, a text in pieces counted twice | 41,048,576 | 40,000,000: a change of a row of 200 cells of 100,000, before and after |
+| A record's values: its lists, objects, commas and keys | 200,000 | 101,000: a plugin's table of 200 fields with 100 choices each |
+| A line: one record, or a part of one | 1 MiB | None: a longer record is several |
+| Lists and objects in a line of tables, fields, rows or files | 202 | 202: a row's own, its cells, and a list of files in each |
+| A text kept in its record, where it may have an entry of its own | 1,000,000 characters | None: a longer one is streamed |
+| A plugin entry's `manifest` | 31,457,280 characters | 5 MiB of a file, whose numbers may be written longer |
+| A document of a sign-in, a plugin's address | 18,874,368 characters | 16 MiB for an answer; 1 MiB for a plugin's file of servers |
+| An item's content | 1.5 MiB and 2,000 bytes | 256 KiB, escaped twice |
+| An action's schema; a poll's `arguments` | 65,536; 16,384 characters | The same |
+| A file | 11 MiB | 11 MiB for a plugin's native files together, 10 for an upload |
+| Values in a `SKILL.md`'s frontmatter | 50,000 of the marks that part them | None but the file's 2 MiB: a million of them take 1 GB as YAML |
+| A list the product sets no limit to | 100,000 items | None |
+| The manifest | 64 KiB | |
+
+Every size is in bytes; a limit in characters is one the product has on what a person types. A text past its limit is refused
+as its pieces come, before they are joined.
+
+A line is parsed at once, so its ceiling bounds how long one parse holds the process. Its bytes don't bound the memory: an object
+under a key of its own takes eight bytes of text and 176 of memory. So a line's values are counted before
+each parse, and before a part is joined to those before it: its lists, objects, commas and keys. Those in strings don't count, but
+the strings' characters do, each two bytes of memory at most.
 
 ### Memory
 
-**The reader holds no record of the setup.** It reads each kind twice, once for the ids and what other records are checked by
-(`Known`: kinds, and digests of addresses), then to check it, and its model gives each as a stream read again from the archive.
-What it holds is the tables, fields and files; an id and a table for each row, an id for any other record, and a hash for what
-there is one of, all in typed arrays outside the heap (`numbers.ts`); and one record at a time.
+**The reader holds no record.** It reads every kind for its ids, then to check it, and its model gives each as a stream read again
+from the archive. What it holds is a sum of the ceilings, whatever the archive:
 
-So the largest archive taken fits beside the app in a container of 1 GB, where Node's heap is 562 MB. Measured, each in a
-process of its own, at the most it held once garbage was collected:
+| What | At most |
+| --- | --- |
+| Of all records together, in typed arrays outside the heap (`numbers.ts`, `held.ts`, `known.ts`): 8 bytes for each id, sorted; at the place of its id, what others are checked by; and while a kind is checked, 15 for each thing there is one of, or that is counted, dropped after it | 128 MiB (`MAX_HELD_BYTES`) |
+| The texts of the largest record, two bytes a character | 78.3 MiB (2 × `MAX_RECORD_CHARACTERS`) |
+| Its values, 90 bytes each, as they were parsed and as the schema gives them | 34.3 MiB (2 × 90 × `MAX_RECORD_VALUES`) |
+| A line, a `SKILL.md`, a file's piece, and what a check makes and drops | 16 MiB |
+| **In all (`MOST_HELD`)** | **256.6 MiB** |
 
-| A valid archive with | Heap | Outside it |
-| --- | --- | --- |
-| Tools' schemas of 59 MiB, objects nested under keys of their own, and 172 MiB of prompts with one character past Latin-1 each | 50 MB | 2 MB |
-| 50 pages of 20 versions of 200,000 Chinese characters (572 MiB), and 2,500 memories as full | 1 MB | 32 MB |
-| Everything held at once: 99,000 files with names of 250 characters past Latin-1, 340,000 choices, 2,000,000 rows, 1,000,000 items, 500,000 changes, one of them 200 cells of 100,000 Chinese characters before and after, 99,000 harnesses and triggers, 70,000 tools, and two whose schemas nest 370,000 values | 274 MB | 156 MB |
+`heldBytes` (`checks.ts`) computes the first from the manifest's counts, before any record is read: a table takes 19 bytes, a
+field 17, a choice 15, a file 73, a tool 44, a trigger 10, any other 8, and the most of 15 or 30 more for each record of one kind.
+The writer computes it too, and refuses such a workspace before it writes anything. Two records are never held at once: every loop
+over them drops one before the next is read (`each`).
 
-The last was read in such a container beside 220 MB of other objects, at a peak of 919 MB in all. When the setup was held whole,
-a valid one of 484 MiB took 1,786 MB of heap.
+In a container of 1 GB, Node's heap is 536 MB. Were all of the sum in it, it would leave the app 267 MB; half of it is outside.
 
-A key that no form of a kind has is refused at the part that has it, so nothing is kept of it.
+Measured, each in a process of its own, at the most held once garbage was collected:
+
+| A valid archive, or one refused | Heap | Outside it | Both, of 256.6 MiB |
+| --- | --- | --- | --- |
+| Two changes of 398 cells of 100,000 Chinese characters each, and little else | 78 MiB | 0 | 78 MiB |
+| A sign-in's document of 38,000,000 Chinese characters, refused at the piece that passes its limit, beside those two | 76 MiB | 0 | 76 MiB |
+| **The room nearly full**, 1.1 GiB: 1,890,473 records and 3,960,100 choices, names of 80 Chinese characters, and those two | 77 MiB | 87 MiB | **164 MiB** |
 
 ## The encrypted container
 
@@ -324,7 +351,8 @@ be deleted.
   needs room for the largest entry. No byte is given meanwhile, so `sealArchive` takes an `AbortSignal`: aborted when the
   consumer goes away, it stops the reading of the entry, and what waited is deleted. A cancel waits for the database or
   file read in progress, so the export route must put a timeout on its reads, or pass them the same signal.
-- Reading: a tar is read from its start, its manifest is last, and the format opens entries in any order and more than
+- Reading: the caller says how many bytes of the disk an archive may take (`room`), as the format has no size of its own: past
+  it, the archive is refused. What waits there is as large as the archive, never larger. A tar is read from its start, its manifest is last, and the format opens entries in any order and more than
   once. Going through the source again for each would decrypt all of it as many times as there are files. So it is
   decrypted once, and each entry kept. `dir` needs room for the whole archive, and is on a disk: in the reference
   deployment `/tmp` is in memory.
@@ -340,7 +368,7 @@ anyone can encrypt to a public key or choose a passphrase. Each is a problem `re
 | An entry that isn't a plain file: a link, a directory, a device | The format has none |
 | An entry with an extended (pax) header | It could change the name or size; the writer never needs one. A global one alone changes nothing |
 | A name the format doesn't write, after a long-name header is applied, or one used twice | A name is never a path |
-| A size over the entry's ceiling, or the archive's in all | Refused from the entry's header, before its bytes are read |
+| A file's size over its ceiling, or the archive's over the `room` its caller gives it | Refused from the entry's header, before its bytes are read |
 | More than 256 KiB of tar outside the entries' headers and bytes | The library merges a global pax header into each later one without a pause: a few megabytes held the server for half a minute. The parser takes these bytes 4 KiB at a time, with a turn of the event loop between |
 | An entry's size that isn't a whole number | The tar library gives one it can't read as `null`, and such an entry would never end. An extended or long-name header with a size it can't read, or below zero, isn't refused: it counts as empty, so the block after it is read as the next header |
 | A tar that is broken, or an entry longer than its header says | What is over isn't a header |
@@ -360,7 +388,7 @@ neither the setup's entries nor their counts reads as a workspace with none.
 `TABLES` (`tables.ts`) gives every table of the database its place, and a test fails for one it lacks:
 
 - **Format (tables, rows, files):** `tables`, `fields`, `rows`, `attachments`.
-- **Setup:** `user` (name, address, description; passwords never), `workspaces` (its name), `workspace_members` (roles), `workspace_invitations` (no token), `workspace_settings`, `harnesses`, `marketplaces`, `tools`, `plugins`, `plugin_files`, `plugin_native_files`, `skill_packages`, `skill_package_tools`, `skills`, `skill_files`, `skill_file_upstream`, `agents`, `agent_skills`, `agent_tools`, `agent_tables`, `agent_consults`, `agent_escalations`, `agent_native_plugins`, `agent_tool_decisions`, `triggers`, `schedules`, `poll_items`, `events` (those not yet matched or still waiting for a Job), `workflows` not deleted and their current `workflow_versions`, the workspace's `pages` and `page_versions`, shared `memories`, `spending_limits` but those of deleted triggers, `model_prices`, `runners` (name only).
+- **Setup:** `user` (name, address, description; passwords never), `workspaces` (its name), `workspace_members` (roles), `workspace_invitations` (no token), `workspace_settings`, `harnesses`, `marketplaces`, `tools`, `plugins`, `plugin_files`, `plugin_native_files`, `skill_packages`, `skill_package_tools`, `skills`, `skill_files`, `skill_file_upstream`, what a plugin's keep of it in `tables` and `fields`, `agents`, `agent_skills`, `agent_tools`, `agent_tables`, `agent_consults`, `agent_escalations`, `agent_native_plugins`, `agent_tool_decisions`, `triggers`, `schedules`, `poll_items`, `events` (those not yet matched or still waiting for a Job), `workflows` not deleted and their current `workflow_versions`, the workspace's `pages` and `page_versions`, shared `memories`, `spending_limits` but those of deleted triggers, `model_prices`, `runners` (name only).
 - **History and private records (a later piece):** `events` already processed, deleted `workflows`, earlier `workflow_versions` and those of deleted workflows, `spending_limits` of deleted triggers, a person's own `pages`, `widgets` (on those pages only), `page_pins`, private `memories`, `memory_revisions`, `runs`, `step_runs`, `messages`, `message_parts`, `artifacts`, `artifact_consents`, `conversation_reads`, `chat_queue`, `cloud_sessions`, `questions`, `proposals`, `setup_steps`, `plugin_conflicts`, `roots`, `trigger_fires`, `schedule_fires`, `event_fires`, `polls`, `audit`, `spending`, `spending_calls`.
 - **Follow their runner or person (a later piece that moves runners):** `subscription_enrollments`, `subscription_limits`,
   `personal_grants`.

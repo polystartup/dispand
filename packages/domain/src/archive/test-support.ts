@@ -21,7 +21,7 @@ export async function all<T>(items: AsyncIterable<T>): Promise<T[]> {
 export const encode = (text: string) => new TextEncoder().encode(text);
 export const decode = (bytes: Uint8Array | undefined) => new TextDecoder().decode(bytes);
 
-export type Manifest = { format: number; counts: Record<string, number>; entries: { name: string; size: number; sha256: string }[] };
+export type Manifest = { format: number; counts: Record<string, number>; choices: number; entries: { name: string; size: number; sha256: string }[] };
 export const manifestOf = (archive: MemoryArchive) => JSON.parse(decode(archive.bytes.get("manifest.json"))) as Manifest;
 export function editManifest(archive: MemoryArchive, edit: (manifest: Manifest) => void) {
   const manifest = manifestOf(archive);
@@ -33,10 +33,17 @@ export function editManifest(archive: MemoryArchive, edit: (manifest: Manifest) 
 export function forge(archive: MemoryArchive, name: string, edit: (text: string) => string) {
   const bytes = encode(edit(decode(archive.bytes.get(name))));
   archive.bytes.set(name, bytes);
+  const sum = { size: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") };
+  const [folder, id] = name.split("/");
+  if (folder === "files" || folder === "texts")
+    return forge(archive, `workspace/${folder}.jsonl`, (text) =>
+      text.replace(new RegExp(`^{"id":"${id}",.*$`, "m"), (line) => JSON.stringify({ ...(JSON.parse(line) as object), ...sum })),
+    );
   editManifest(archive, (m) => {
-    const entry = m.entries.find((e) => e.name === name)!;
-    entry.size = bytes.length;
-    entry.sha256 = createHash("sha256").update(bytes).digest("hex");
+    Object.assign(
+      m.entries.find((e) => e.name === name)!,
+      sum,
+    );
     const kind = /^\w+\/(\w+)\.jsonl$/.exec(name)?.[1];
     if (kind) m.counts[kind] = decode(bytes).split("\n").length - 1;
   });

@@ -4,7 +4,7 @@ import { call } from "@orpc/server";
 import { sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { expect, test } from "vitest";
-import { CELL_LIMITS, FIELD_TYPES, MAX_CHOICES, MAX_FIELDS, MAX_FILE_NAME } from "../data/fields.ts";
+import { CELL_LIMITS, FIELD_TYPES, MAX_CHOICES, MAX_FIELDS } from "../data/fields.ts";
 import { orderOf } from "../data/rows.ts";
 import { rows as rowsTable } from "../db/schema.ts";
 import { english, type Message, SayError } from "../messages/index.ts";
@@ -19,18 +19,13 @@ import {
   checkCells,
   FORMAT,
   KINDS,
-  MAX_ALL_FIELDS,
-  MAX_ENTRIES,
-  MAX_ENTRY_BYTES,
+  MAX_HELD_BYTES,
   MAX_LINE_BYTES,
   MAX_LINE_LISTS,
   MAX_MANIFEST_BYTES,
-  MAX_ROWS,
-  MAX_TABLES,
-  MAX_TOTAL_BYTES,
-  maxBytes,
   TableRecord,
 } from "./format.ts";
+import { heldBytes } from "./checks.ts";
 import { readArchive } from "./read.ts";
 import { upgraded, UPGRADES } from "./upgrades.ts";
 import { all, decode, each, editManifest, encode, forge, forgeRecord, type Manifest, manifestOf, problems } from "./test-support.ts";
@@ -126,10 +121,10 @@ test("a workspace's tables, fields, rows and files read back as written", async 
   const read = await readArchive(await written());
   if (!read.ok) throw new Error(JSON.stringify(read.problems));
   expect(read.model.workspace).toBe("Acme");
-  expect(read.model.tables).toEqual(TABLES);
-  expect(read.model.fields).toEqual(FIELDS);
+  expect(await all(read.model.tables)).toEqual(TABLES);
+  expect(await all(read.model.fields)).toEqual(FIELDS);
   expect(await all(read.model.rows)).toEqual(ROWS);
-  const files = await Promise.all(read.model.files.map(async (f) => ({ ...f, bytes: new Uint8Array(Buffer.concat(await all(f.bytes))) })));
+  const files = await Promise.all((await all(read.model.files)).map(async (f) => ({ ...f, bytes: new Uint8Array(Buffer.concat(await all(f.bytes))) })));
   expect(files).toEqual(FILES);
 });
 
@@ -207,21 +202,32 @@ test("a row's times are ones the database stores, on its first part and no other
 
 test("an empty workspace reads back empty", async () => {
   const read = await readArchive(await written({ tables: [], fields: [], rows: each([]), files: [] }));
-  expect(read).toMatchObject({ ok: true, model: { tables: [], fields: [], files: [] } });
+  if (!read.ok) throw new Error(JSON.stringify(read.problems));
+  for (const kind of ["tables", "fields", "files"] as const) expect(await all(read.model[kind] as AsyncIterable<unknown>), kind).toEqual([]);
 });
 
-test("the manifest comes last and lists every other entry with its size and hash", async () => {
+test("the manifest comes last and lists every other entry with its size and hash, but the files', which are in their records", async () => {
   const archive = await written();
   const names = [...archive.bytes.keys()];
   expect(names.at(-1)).toBe("manifest.json");
   const manifest = manifestOf(archive);
   expect(manifest).toMatchObject({ format: 1, writtenBy: "dispand 0.1.0", workspace: "Acme", counts: { tables: 2, fields: 11, rows: 4, files: 2 } });
+  const listed = (name: string) => {
+    const bytes = archive.bytes.get(name)!;
+    return { name, size: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") };
+  };
+  const isFile = (name: string) => name.startsWith("files/");
   expect(manifest.entries).toEqual(
-    names.slice(0, -1).map((name) => {
-      const bytes = archive.bytes.get(name)!;
-      return { name, size: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") };
-    }),
+    names
+      .slice(0, -1)
+      .filter((name) => !isFile(name))
+      .map(listed),
   );
+  const files = decode(archive.bytes.get("workspace/files.jsonl"))
+    .split("\n")
+    .slice(0, -1)
+    .map((line) => JSON.parse(line) as { entry: string; size: number; sha256: string });
+  expect(files.map(({ entry: name, size, sha256 }) => ({ name, size, sha256 }))).toEqual(names.filter(isFile).map(listed));
   expect(decode(archive.bytes.get("README.txt"))).toContain("IT HOLDS THE WORKSPACE'S SECRETS");
 });
 
@@ -269,7 +275,7 @@ test("100,000 rows and their files stream through without being held", { timeout
   const archive = await written({
     tables: [TABLES[0]!],
     fields: [field("f1", "t1", 0), field("f9", "t1", 1, { type: "reference", referencesTableId: "t1" })],
-    rows: rows(),
+    rows: { [Symbol.asyncIterator]: rows },
     files: [1, 2, 3].map((n) => ({
       id: `a${n}`,
       ownerId: null,
@@ -310,10 +316,16 @@ test("a missing entry is named, a kind's own included", async () => {
   expect(await problems(memoryArchive())).toEqual([{ key: "archive.missing", values: { entry: "manifest.json" } }]);
 });
 
-test("an entry the manifest doesn't list is refused", async () => {
+test("an entry the manifest doesn't list, or a file no record has, is refused", async () => {
   const archive = await written();
   archive.bytes.set("files/a9", PNG);
-  expect(await problems(archive)).toEqual([{ key: "archive.unlisted", values: { entry: "files/a9" } }]);
+  archive.bytes.set("texts/tx9", PNG);
+  expect(await problems(archive)).toEqual([
+    { key: "archive.unused", values: { entry: "files/a9" } },
+    { key: "archive.unused", values: { entry: "texts/tx9" } },
+  ]);
+  archive.bytes.set("notes.txt", PNG);
+  expect(await problems(archive)).toEqual([{ key: "archive.unlisted", values: { entry: "notes.txt" } }]);
 });
 
 test("an entry larger than declared is refused, and never read past its declared size", async () => {
@@ -417,7 +429,6 @@ test("a file's record must name its own entry, of its size, and every file has a
   expect(await problems(swapped)).toEqual([{ key: "archive.record", values: { record: "a1", at: "entry" } }]);
   const gone = await written();
   gone.bytes.delete("files/a1");
-  editManifest(gone, (m) => (m.entries = m.entries.filter((e) => e.name !== "files/a1")));
   expect(await problems(gone)).toEqual([{ key: "archive.missing", values: { entry: "files/a1" } }]);
   const size = await written();
   forgeRecord(size, "files", "a1", (f) => (f.size = 7));
@@ -670,7 +681,7 @@ test("a line that isn't JSON is named by its place, one past the ceiling isn't r
 
 test("an entry name that isn't one of the format's is refused, in the manifest and in the container", async () => {
   const listed = await written();
-  editManifest(listed, (m) => (m.entries.find((e) => e.name === "files/a1")!.name = "files/../../a1"));
+  editManifest(listed, (m) => (m.entries.find((e) => e.name === "README.txt")!.name = "files/../../a1"));
   expect(await problems(listed)).toContainEqual({ key: "archive.entryName", values: { entry: "files/../../a1" } });
   const held = await written();
   held.bytes.set("../a1", PNG);
@@ -685,7 +696,7 @@ test("a manifest that lies about its counts is refused, too few or too many", as
   }
 });
 
-test("the ceilings are checked from the manifest, before any entry is read", async () => {
+test("what the reader would hold of the records is checked from the manifest, before any entry is read", async () => {
   const opened: string[] = [];
   const refused = async (edit: (m: Manifest) => void) => {
     const archive = await written();
@@ -694,22 +705,25 @@ test("the ceilings are checked from the manifest, before any entry is read", asy
     archive.open = (name) => (opened.push(name), open(name));
     return problems(archive);
   };
-  expect(await refused((m) => (m.entries.find((e) => e.name === "workspace/rows.jsonl")!.size = MAX_ENTRY_BYTES + 1))).toContainEqual({
-    key: "archive.tooLarge",
-    values: { entry: "workspace/rows.jsonl", max: MAX_ENTRY_BYTES },
+  const MIB = 2 ** 20;
+  const room = MAX_HELD_BYTES / MIB;
+  // Whichever kinds they are of: as many rows alone as fill it with their ids, and not one more.
+  const most = MAX_HELD_BYTES / 8;
+  expect(heldBytes({ rows: most }, 0)).toBe(MAX_HELD_BYTES);
+  expect(await refused((m) => (m.counts = { ...m.counts, tables: 0, fields: 0, files: 0, rows: most + 1 }))).toContainEqual({
+    key: "archive.tooManyHeld",
+    values: { held: room + 1, max: room },
   });
-  const sha256 = "0".repeat(64);
-  const listed = (n: number, size: number) => Array.from({ length: n }, (_, i) => ({ name: `files/a${i + 10}`, size, sha256 }));
-  const fileBytes = 10 * 1024 * 1024;
-  expect(await refused((m) => m.entries.push(...listed(Math.floor(MAX_TOTAL_BYTES / fileBytes) + 1, fileBytes)))).toEqual([
-    { key: "archive.tooLargeInAll", values: { max: MAX_TOTAL_BYTES } },
-  ]);
-  expect(await refused((m) => m.entries.push(...listed(MAX_ENTRIES, 0)))).toEqual([{ key: "archive.tooManyEntries", values: { max: MAX_ENTRIES } }]);
-  expect(await refused((m) => (m.counts.rows = MAX_ROWS + 1))).toEqual([{ key: "archive.tooManyRows", values: { max: MAX_ROWS } }]);
-  expect(await refused((m) => (m.counts.tables = MAX_TABLES + 1))).toEqual([{ key: "archive.tooManyTables", values: { max: MAX_TABLES } }]);
-  expect(await refused((m) => (m.counts.fields = MAX_ALL_FIELDS + 1))).toEqual([{ key: "archive.tooManyFields", values: { max: MAX_ALL_FIELDS } }]);
-  expect(await refused((m) => (m.counts.files = MAX_ENTRIES + 1))).toEqual([{ key: "archive.tooManyEntries", values: { max: MAX_ENTRIES } }]);
+  for (const [kind, more] of [
+    ["tables", { choices: 10_000_000 }],
+    ["items", {}],
+    ["files", {}],
+  ] as const)
+    expect(await refused((m) => Object.assign(m, more, { counts: { ...m.counts, [kind]: 6_000_000 } })), kind).toMatchObject([{ key: "archive.tooManyHeld" }]);
   expect(new Set(opened)).toEqual(new Set(["manifest.json"]));
+  const lying = await written();
+  editManifest(lying, (m) => (m.choices = 7));
+  expect(await problems(lying)).toEqual([{ key: "archive.choices", values: { listed: 7, held: 1 } }]);
 });
 
 test("the writer refuses the tables and fields the reader would, before it writes anything", async () => {
@@ -750,21 +764,6 @@ test("the writer refuses a row of no table, without its required parent, or nami
   }
 });
 
-test("the files entry has room for the longest record of as many files as an archive may have", async () => {
-  // Each character of a name takes up to six bytes.
-  const file = {
-    id: `a${"9".repeat(15)}`,
-    ownerId: null,
-    name: "\u0001".repeat(MAX_FILE_NAME),
-    mediaType: "application/octet-stream" as const,
-    size: 0,
-    bytes: each([]),
-  };
-  const record = (await written({ rows: each([]), files: [file] })).bytes.get("workspace/files.jsonl")!.length;
-  // Its size takes up to eight digits, and its owner's id eighteen bytes where none takes four.
-  expect((record + 7 + 14) * MAX_ENTRIES).toBeLessThanOrEqual(maxBytes("workspace/files.jsonl"));
-});
-
 test("names an install took for different, and no other would, are told apart as they are written", async () => {
   // As PGlite's `lower()` keeps them apart, and PostgreSQL's builtin locale doesn't.
   const db = await testDb();
@@ -779,29 +778,25 @@ test("names an install took for different, and no other would, are told apart as
   ];
   const read = await readArchive(await written({ tables, fields, rows: each([]), files: [] }));
   if (!read.ok) throw new Error(JSON.stringify(read.problems));
-  expect(read.model.tables.map((t) => t.name)).toEqual(["\u24B6", "\u24D0 (2)", "\u24D0 (2) (2)"]);
-  expect(read.model.fields.map((f) => f.name)).toEqual([long("\u24B6"), `${"\u24D0".repeat(96)} (2)`, "\u24B6", "Field f4"]);
+  expect((await all(read.model.tables)).map((t) => t.name)).toEqual(["\u24B6", "\u24D0 (2)", "\u24D0 (2) (2)"]);
+  expect((await all(read.model.fields)).map((f) => f.name)).toEqual([long("\u24B6"), `${"\u24D0".repeat(96)} (2)`, "\u24B6", "Field f4"]);
 });
 
-test("the writer refuses more tables than the reader takes", async () => {
-  const tables = Array.from({ length: MAX_TABLES + 1 }, (_, i) => ({ ...TABLES[0]!, id: `t${i + 1}` }));
-  await expect(written({ tables })).rejects.toMatchObject({ say: { key: "archive.tooManyTables", values: { max: MAX_TABLES } } });
-});
-
-test("the writer refuses files whose entries leave no room for its own, before it writes anything", { timeout: 120_000 }, async () => {
-  // The README and an entry of records per kind count too.
-  const most = MAX_ENTRIES - 1 - KINDS.length;
-  const files = (n: number) => Array.from({ length: n }, (_, i) => ({ ...FILES[1]!, id: `a${i + 1}`, bytes: each<Uint8Array>([]) }));
-  for (const n of [most + 1, MAX_ENTRIES]) {
-    const archive = memoryArchive();
-    await expect(writeArchive(archive, model({ rows: each([]), files: files(n) }), "dispand 0.1.0")).rejects.toMatchObject({
-      say: { key: "archive.tooManyEntries", values: { max: MAX_ENTRIES } },
-    });
-    expect(archive.bytes.size).toBe(0);
-  }
-  const full = await written({ rows: each([]), files: files(most) });
-  expect(manifestOf(full).entries).toHaveLength(MAX_ENTRIES);
-  expect((await readArchive(full)).ok).toBe(true);
+test("a workspace of more tables, fields and files than an archive once took is written and read", { timeout: 120_000 }, async () => {
+  const [tables, files] = [12_000, 20_000];
+  const archive = await written({
+    tables: Array.from({ length: tables }, (_, i) => ({ ...TABLES[0]!, id: `t${i + 1}`, name: `T${i}` })),
+    fields: Array.from({ length: tables * 10 }, (_, i) => field(`f${i + 1}`, `t${Math.floor(i / 10) + 1}`, i % 10)),
+    rows: each([]),
+    files: Array.from({ length: files }, (_, i) => ({ ...FILES[1]!, id: `a${i + 1}`, bytes: each<Uint8Array>([]) })),
+  });
+  // Whatever it holds, its manifest is read whole.
+  expect(archive.bytes.get("manifest.json")!.length).toBeLessThan(MAX_MANIFEST_BYTES / 4);
+  const read = await readArchive(archive);
+  if (!read.ok) throw new Error(JSON.stringify(read.problems));
+  let count = 0;
+  for await (const _ of read.model.fields) count++;
+  expect(count).toBe(tables * 10);
 });
 
 /** The problems of an archive, found in little time and memory: a list checked item by item took a minute and 8 GB. */
@@ -819,16 +814,12 @@ const manyKeys = (max: number) => Array.from({ length: Math.floor((max - 1000) /
 
 test("a list as long as a record or the manifest may be is refused by its length, not item by item", { timeout: 120_000 }, async () => {
   const choices = await written();
-  forge(choices, "workspace/fields.jsonl", (text) => text.replace('[{"id":"c1","label":"Active"}]', zeros(MAX_LINE_BYTES / 2)));
+  forge(choices, "workspace/fields.jsonl", (text) => text.replace('[{"id":"c1","label":"Active"}]', zeros(MAX_LINE_BYTES / 4)));
   expect(await soon(choices)).toEqual([{ key: "archive.limit", values: { record: "f8", at: "choices", max: MAX_CHOICES } }]);
   const files = await written();
-  forge(files, "workspace/rows.jsonl", (text) => text.replace('["a1","a2"]', zeros(MAX_LINE_BYTES / 2)));
+  forge(files, "workspace/rows.jsonl", (text) => text.replace('["a1","a2"]', zeros(MAX_LINE_BYTES / 4)));
   expect(await soon(files)).toEqual([{ key: "archive.limit", values: { record: "r1", at: "Field f7", max: CELL_LIMITS.attachments } }]);
   const entries = await written();
-  const manifest = decode(entries.bytes.get("manifest.json"));
-  entries.bytes.set("manifest.json", encode(manifest.replace(/"entries":\[.*\]/s, `"entries":${zeros(MAX_MANIFEST_BYTES)}`)));
-  expect(await soon(entries)).toEqual([{ key: "archive.tooManyEntries", values: { max: MAX_ENTRIES } }]);
-  // With nothing else in it.
   entries.bytes.set("manifest.json", encode(`{"format":1,"entries":${zeros(MAX_MANIFEST_BYTES)}}`));
   expect(await soon(entries)).toHaveLength(1);
 });
@@ -837,9 +828,8 @@ test("a record as long as it may be, of keys the format doesn't have, is refused
   const cells = await written();
   forge(cells, "workspace/rows.jsonl", (text) => text.replace('"cells":{}', `"cells":{${manyKeys(MAX_LINE_BYTES)}}`));
   expect(await soon(cells)).toEqual([{ key: "archive.noField", values: { record: "r4", id: "k00000000000" } }]);
-  // A manifest has room for fewer: more are refused before it is parsed, below.
   const manifest = await written();
-  manifest.bytes.set("manifest.json", encode(`{"format":1,${manyKeys(17 * 4 * MAX_ENTRIES)}}`));
+  manifest.bytes.set("manifest.json", encode(`{"format":1,${manyKeys(MAX_MANIFEST_BYTES)}}`));
   expect(await soon(manifest)).toEqual([{ key: "archive.unknownKey", values: { record: "manifest.json", key: "k00000000000" } }]);
 });
 
@@ -853,29 +843,12 @@ async function heapTaken(archive: MemoryArchive): Promise<[Message[], number]> {
   return [read.problems, megabytes];
 }
 
-test("a manifest of more keys or values than its entries need is refused before it is parsed", { timeout: 120_000 }, async () => {
-  const room = MAX_MANIFEST_BYTES;
-  for (const flat of [`{"format":1,${manyKeys(room)}}`, `{"format":1,"entries":${zeros(room)}}`]) {
-    const archive = await written();
-    archive.bytes.set("manifest.json", encode(flat));
-    const [found, megabytes] = await heapTaken(archive);
-    expect(found).toEqual([{ key: "archive.tooManyEntries", values: { max: MAX_ENTRIES } }]);
-    // Parsed, the keys take hundreds.
-    expect(megabytes).toBeLessThan(10);
-  }
-});
-
-test("a manifest of more lists and objects than its entries need is refused before it is parsed", { timeout: 120_000 }, async () => {
-  const nested = (n: number) => "[".repeat(n) + "]".repeat(n);
-  const room = MAX_MANIFEST_BYTES - 100;
-  for (const entries of [nested(room / 2), `[${"{},".repeat(room / 3 - 1)}{}]`, `${'{"a":'.repeat(room / 6)}0${"}".repeat(room / 6)}`]) {
-    const archive = await written();
-    archive.bytes.set("manifest.json", encode(`{"format":1,"entries":${entries}}`));
-    const [found, megabytes] = await heapTaken(archive);
-    expect(found).toEqual([{ key: "archive.tooManyEntries", values: { max: MAX_ENTRIES } }]);
-    // Parsed, each takes hundreds.
-    expect(megabytes).toBeLessThan(10);
-  }
+test("a manifest larger than any is refused without being held", async () => {
+  const archive = await written();
+  archive.bytes.set("manifest.json", encode(`{"format":1,${manyKeys(32 * 2 ** 20)}}`));
+  const [found, megabytes] = await heapTaken(archive);
+  expect(found).toEqual([{ key: "archive.tooLarge", values: { entry: "manifest.json", max: MAX_MANIFEST_BYTES } }]);
+  expect(megabytes).toBeLessThan(10);
 });
 
 test("a record of more lists and objects than its kind can hold is refused before it is parsed, in every kind", { timeout: 120_000 }, async () => {
@@ -911,7 +884,7 @@ test("a record of as many lists and objects as the product allows is read, whate
   const read = await readArchive(archive);
   if (!read.ok) throw new Error(JSON.stringify(read.problems));
   expect(await all(read.model.rows)).toEqual([{ id: "r1", tableId: "t1", ...TIMES, cells }]);
-  expect(read.model.fields.at(-1)!.choices).toEqual(choices);
+  expect((await all(read.model.fields)).at(-1)!.choices).toEqual(choices);
 });
 
 test("a record's keys are read no further than the first the format doesn't have", () => {
@@ -922,38 +895,12 @@ test("a record's keys are read no further than the first the format doesn't have
       throw new Error("read past the first");
     },
   });
-  expect(() => checkCells({ id: "r1", tableId: "t1", cells }, new Map())).toThrow(SayError);
+  expect(() => checkCells({ id: "r1", tableId: "t1", cells }, { field: () => undefined, requiredParent: () => undefined })).toThrow(SayError);
   // A 32 MB key is cut before its characters are listed, which took a second.
-  const key = "k".repeat(MAX_MANIFEST_BYTES);
+  const key = "k".repeat(32 * 2 ** 20);
   const at = performance.now();
   expect(oneLine(key)).toHaveLength(255);
   expect(performance.now() - at).toBeLessThan(200);
-});
-
-test("as many fields as an archive may have are held in little memory", { timeout: 120_000 }, async () => {
-  const gc = (globalThis as { gc?: () => void }).gc!;
-  const tables = Array.from({ length: MAX_ALL_FIELDS / MAX_FIELDS }, (_, i) => ({ ...TABLES[0]!, id: `t${i + 1}` }));
-  const archive = await written({
-    tables,
-    fields: Array.from({ length: MAX_ALL_FIELDS }, (_, i) => field(`f${i + 1}`, `t${Math.floor(i / MAX_FIELDS) + 1}`, i % MAX_FIELDS, { type: "url" })),
-    rows: each([]),
-    files: [],
-  });
-  gc();
-  const before = process.memoryUsage().heapUsed;
-  let held = 0;
-  const open = archive.open;
-  // The rows are opened to be parsed once every field is held.
-  archive.open = (name) => {
-    if (name === "workspace/rows.jsonl") {
-      gc();
-      held = process.memoryUsage().heapUsed - before;
-    }
-    return open(name);
-  };
-  expect((await readArchive(archive)).ok).toBe(true);
-  expect(held).toBeGreaterThan(1024 * 1024);
-  expect(held).toBeLessThan(100 * 1024 * 1024);
 });
 
 test("two field names are the same exactly when the database's index takes them for the same", async () => {
@@ -988,12 +935,17 @@ test("a field's position is one the database can store", async () => {
 
 test("a container with endless entries is refused without listing them all", async () => {
   const archive = await written();
-  let listed = 0;
-  archive.entries = async function* () {
-    for (;;) yield { name: `files/a${++listed}`, size: 0 };
+  const endless = async (name: (n: number) => string) => {
+    let listed = 0;
+    archive.entries = async function* () {
+      for (;;) yield { name: name(++listed), size: 0 };
+    };
+    return [(await problems(archive))[0]!.key, listed] as const;
   };
-  expect(await problems(archive)).toEqual([{ key: "archive.tooManyEntries", values: { max: MAX_ENTRIES } }]);
-  expect(listed).toBe(MAX_ENTRIES + 2);
+  expect(await endless((n) => `files/${n}`)).toEqual(["archive.entryName", 2 * KINDS.length + 2]);
+  const [key, listed] = await endless((n) => `files/a${n}`);
+  expect(key).toBe("archive.tooManyHeld");
+  expect(heldBytes({ files: listed - 1 }, 0)).toBeLessThanOrEqual(MAX_HELD_BYTES);
 });
 
 test("the list of problems is bounded", async () => {
