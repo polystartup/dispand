@@ -44,23 +44,51 @@ test("StepPanel › a workflow's new schedule starts in the workspace's budget t
   }
 });
 
-test("StepPanel › the arrow keys move through the trigger's types and pick one", async () => {
+test("StepPanel › the arrow keys only move through the trigger's types; Space, Enter or a click picks one, and picking it again keeps it", async () => {
   fake.spending.workspace.mockResolvedValue({ timeZone: "UTC", timeZoneSet: true } as never);
+  const onChange = vi.fn();
   function Harness() {
-    const [def, setDef] = useState(button);
-    return <StepPanel def={def} nodeId="start" agents={[]} expected={{}} issues={[]} tables={[]} tableList={[]} onChange={setDef} onClose={() => {}} />;
+    const [def, setDef] = useState<WorkflowDef>({
+      ...button,
+      trigger: { type: "schedule", field: { type: "schedule", id: "start", key: "start", label: "Start", cron: "0 9 * * *", timezone: "UTC" } },
+    });
+    const change = (next: WorkflowDef) => {
+      onChange(next.trigger.field.type);
+      setDef(next);
+    };
+    return <StepPanel def={def} nodeId="start" agents={[]} expected={{}} issues={[]} tables={[]} tableList={[]} onChange={change} onClose={() => {}} />;
   }
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <Harness />
     </QueryClientProvider>,
   );
-  screen.getByRole("radio", { name: "Button" }).focus();
-  await userEvent.keyboard("{ArrowRight>}");
-  const chat = screen.getByRole("radio", { name: "Chat" });
-  // Held until the focus has moved, as a key press is.
-  await waitFor(() => expect(document.activeElement).toBe(chat));
-  expect(chat.getAttribute("aria-checked")).toBe("true");
+  const [toButton, toChat, toSchedule] = ["Button", "Chat", "Schedule"].map((name) => screen.getByRole<HTMLButtonElement>("radio", { name })) as [
+    HTMLButtonElement,
+    HTMLButtonElement,
+    HTMLButtonElement,
+  ];
+  await waitFor(() => expect(toSchedule.disabled).toBe(false));
+  const arrowTo = async (key: string, to: HTMLElement) => {
+    // Held until the focus has moved, as a key press is.
+    await userEvent.keyboard(`{${key}>}`);
+    await waitFor(() => expect(document.activeElement).toBe(to));
+    await userEvent.keyboard(`{/${key}}`);
+  };
+  toSchedule.focus();
+  await arrowTo("ArrowLeft", toChat);
+  // A type picked in passing would be saved, and the saved schedule deleted with its pause and its owner.
+  expect(onChange).not.toHaveBeenCalled();
+  expect(toSchedule.getAttribute("aria-checked")).toBe("true");
+  await userEvent.keyboard(" ");
+  expect(onChange.mock.calls).toEqual([["chat"]]);
+  expect(toChat.getAttribute("aria-checked")).toBe("true");
+  await arrowTo("ArrowLeft", toButton);
+  await userEvent.keyboard("{Enter}");
+  await userEvent.click(toSchedule);
+  await userEvent.click(toSchedule);
+  expect(onChange.mock.calls).toEqual([["chat"], ["button"], ["schedule"]]);
+  expect(toSchedule.getAttribute("aria-checked")).toBe("true");
 });
 
 test.each([

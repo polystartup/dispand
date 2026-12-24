@@ -3,7 +3,7 @@ import type { WorkflowIssue } from "@dispand/domain/workflows/derive";
 import { nodesOf, removeStep, renameNode, type WorkflowDef } from "@dispand/domain/workflows/model";
 import { Link } from "@tanstack/react-router";
 import { CircleAlert, Trash2, X } from "lucide-react";
-import { RadioGroup } from "radix-ui";
+import { ToggleGroup } from "radix-ui";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -57,7 +57,7 @@ export function StepPanel({
   const { t } = useTranslation("workflows");
   const text = useText();
   const timezone = useScheduleTimezone();
-  // Each type's settings as last left, given back when it is picked again: the arrow keys pick every type they pass.
+  // Each type's settings as last left, given back when it is picked again.
   const [left, setLeft] = useState<Partial<Record<(typeof TRIGGER_KINDS)[number], WorkflowDef["trigger"]>>>({});
   const node = nodesOf(def).find((n) => n.id === nodeId);
   if (!node) return null;
@@ -110,23 +110,26 @@ export function StepPanel({
       {isTrigger && (
         <div>
           <p className="mb-1.5 text-[13px] font-medium text-muted">{t("step.type")}</p>
-          <RadioGroup.Root
+          {/* Radios the arrow keys only move through: leaving Schedule deletes the saved schedule, its pause and its owner. */}
+          <ToggleGroup.Root
+            type="single"
             value={trigger.type}
-            onValueChange={(kind) => setTriggerType(kind as (typeof TRIGGER_KINDS)[number])}
+            // Empty when the picked type is pressed again: it stays picked.
+            onValueChange={(kind) => kind && setTriggerType(kind as (typeof TRIGGER_KINDS)[number])}
             aria-label={t("step.triggerType")}
             className="grid grid-cols-3 gap-1 rounded-xl bg-active p-1"
           >
             {TRIGGER_KINDS.map((kind) => (
-              <RadioGroup.Item
+              <ToggleGroup.Item
                 key={kind}
                 value={kind}
                 disabled={kind === "schedule" && !timezone}
-                className="min-h-11 rounded-lg py-1.5 text-[13px] font-medium transition text-muted hover:text-fg data-[state=checked]:bg-surface data-[state=checked]:text-fg data-[state=checked]:shadow-card"
+                className="min-h-11 rounded-lg py-1.5 text-[13px] font-medium transition text-muted hover:text-fg data-[state=on]:bg-surface data-[state=on]:text-fg data-[state=on]:shadow-card"
               >
                 {t(`step.triggerKind.${kind}`)}
-              </RadioGroup.Item>
+              </ToggleGroup.Item>
             ))}
-          </RadioGroup.Root>
+          </ToggleGroup.Root>
         </div>
       )}
 
