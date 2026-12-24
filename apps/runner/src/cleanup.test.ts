@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Options, query, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
@@ -21,6 +21,8 @@ vi.mock("node:fs/promises", async (original) => {
 
 const DAY = 24 * 60 * 60 * 1000;
 const NOW = Date.parse("2026-06-15T12:00:00Z");
+/** When the state files of a `machine` were last written. */
+const WRITTEN = new Date(NOW - DAY);
 
 const made: string[] = [];
 /** Every line the runner logged. */
@@ -68,6 +70,8 @@ async function machine(keepRunsDays: number | undefined, runs: Record<string, nu
   await writeFile(join(state, "sessions.json"), JSON.stringify(Object.fromEntries(ages.map(([key]) => [`cli-${key}`, key]))));
   const used = ages.flatMap(([key, days]) => (days === undefined ? [] : [[key, NOW - days * DAY]]));
   await writeFile(join(state, "last-use.json"), JSON.stringify({ runs: Object.fromEntries(used) }));
+  // As the runner last wrote them, before the tests' clock.
+  for (const name of ["sessions.json", "last-use.json"]) await utimes(join(state, name), WRITTEN, WRITTEN);
   const events: [string, HarnessEvent][] = [];
   /** Ends each live session's turn. */
   const release: (() => void)[] = [];
@@ -86,6 +90,7 @@ async function machine(keepRunsDays: number | undefined, runs: Record<string, nu
       (sessionId, event) => events.push([sessionId, event]),
       { claude: { query: fake as unknown as typeof query }, resumeMap: join(state, "sessions.json"), claudeVersion: "2.1.311" },
     );
+  const kept = () => JSON.parse(readFileSync(join(state, "last-use.json"), "utf8")) as { runs: Record<string, number>; open?: string[] };
   return {
     base,
     root,
@@ -93,14 +98,34 @@ async function machine(keepRunsDays: number | undefined, runs: Record<string, nu
     events,
     release,
     runner,
+    /** A runner past the sweep at its start, which removes nothing. */
+    swept: async (now = NOW) => {
+      const sessions = runner();
+      await sessions.cleanUpRuns(now);
+      return sessions;
+    },
     left: async () => (await readdir(join(root, "runs"))).sort(),
-    lastUse: () => (JSON.parse(readFileSync(join(state, "last-use.json"), "utf8")) as { runs: Record<string, number> }).runs,
+    lastUse: () => kept().runs,
+    /** The run keys marked in use, or with no known date. */
+    open: () => kept().open,
   };
 }
 
+type Machine = Awaited<ReturnType<typeof machine>>;
+/** As on a full disk: these files of the state can't be written, until `free`. */
+const block = (m: Machine, names: string[]) => Promise.all(names.map((n) => mkdir(join(m.state, n))));
+const free = (m: Machine, names: string[]) => Promise.all(names.map((n) => rm(join(m.state, n), { recursive: true })));
+const LAST_USE = ["last-use.json.tmp"];
+const BOTH = [...LAST_USE, "sessions.json.tmp"];
+
 test("a run folder unused for longer than keepRunsDays goes, with its transcripts and records; one used since stays whole", async () => {
   const m = await machine(90, { "old-1": 91, "old-2": 400, recent: 89 });
-  await m.runner().cleanUpRuns(NOW);
+  const sessions = m.runner();
+  await sessions.cleanUpRuns(NOW);
+  // The sweep at the runner's start removes nothing.
+  expect(await m.left()).toEqual(["old-1", "old-2", "recent"]);
+  expect(logged).toEqual([]);
+  await sessions.cleanUpRuns(NOW);
   expect(await m.left()).toEqual(["recent"]);
   expect(await readdir(join(m.root, "cli"))).toEqual(["recent"]);
   expect(await readdir(join(m.state, "usage"))).toEqual(["cli-recent.json"]);
@@ -111,7 +136,7 @@ test("a run folder unused for longer than keepRunsDays goes, with its transcript
 
 test("the period is the config's; one folder and one day are said so", async () => {
   const m = await machine(1, { old: 2, today: 0 });
-  await m.runner().cleanUpRuns(NOW);
+  await (await m.swept()).cleanUpRuns(NOW);
   expect(await m.left()).toEqual(["today"]);
   expect(logged).toEqual(["Cleanup: removed 1 run folder unused for 1 day (1.0 MB)."]);
 });
@@ -122,10 +147,11 @@ test("a folder with no last use on record is given now, whatever its files' date
   expect(m.lastUse()).toEqual({ before: NOW });
   expect(((await stat(join(m.state, "last-use.json"))).mode & 0o777).toString(8)).toBe("600");
   // Kept across a restart of the runner.
-  await m.runner().cleanUpRuns(NOW + 90 * DAY);
+  const sessions = await m.swept(NOW + 90 * DAY);
+  await sessions.cleanUpRuns(NOW + 90 * DAY);
   expect(await m.left()).toEqual(["before"]);
   expect(logged).toEqual([]);
-  await m.runner().cleanUpRuns(NOW + 90 * DAY + 1);
+  await sessions.cleanUpRuns(NOW + 90 * DAY + 1);
   expect(await m.left()).toEqual([]);
 });
 
@@ -133,62 +159,120 @@ test("records the runner can't read count as none: nothing is removed", async ()
   const m = await machine(90, { old: 400 });
   for (const text of ["{", "[]", '{"runs":{"old":"1970-01-01"}}']) {
     await writeFile(join(m.state, "last-use.json"), text);
-    await m.runner().cleanUpRuns(NOW);
+    await utimes(join(m.state, "last-use.json"), WRITTEN, WRITTEN);
+    await (await m.swept()).cleanUpRuns(NOW);
     expect(m.lastUse()).toEqual({ old: NOW });
   }
   expect(await m.left()).toEqual(["old"]);
 });
 
-test("a live session's folder stays however long it runs, and its start, each sweep and its end count as uses", async () => {
+test("a live session's folder stays however long it runs: marked in use from its start, dated at its end", async () => {
   const m = await machine(90, { run_a: 400 });
-  const sessions = m.runner();
-  const before = Date.now();
+  const sessions = await m.swept();
   await sessions.handle({ type: "session.start", start: start("ses_1", "run_a", "cli-run_a") });
   await vi.waitFor(() => expect(m.release).toHaveLength(1), { timeout: 20_000 });
-  const started = m.lastUse().run_a!;
-  expect(started).toBeGreaterThanOrEqual(before);
-  await vi.waitFor(() => expect(Date.now()).toBeGreaterThan(started));
-  m.release[0]!();
-  await vi.waitFor(() => expect(sessions.ids()).toEqual([]), { timeout: 20_000 });
-  expect(m.lastUse().run_a).toBeGreaterThan(started);
-  await sessions.handle({ type: "session.start", start: start("ses_2", "run_a", "cli-run_a") });
-  await vi.waitFor(() => expect(m.release).toHaveLength(2), { timeout: 20_000 });
+  // The date before stays beside the mark.
+  expect([m.lastUse(), m.open()]).toEqual([{ run_a: NOW - 400 * DAY }, ["run_a"]]);
   const later = Date.now() + 200 * DAY;
   await sessions.cleanUpRuns(later);
   expect(await m.left()).toEqual(["run_a"]);
-  expect(m.lastUse().run_a).toBe(later);
-  m.release[1]!();
+  expect(m.open()).toEqual(["run_a"]);
+  vi.spyOn(Date, "now").mockReturnValue(later + DAY);
+  m.release[0]!();
   await vi.waitFor(() => expect(sessions.ids()).toEqual([]), { timeout: 20_000 });
-  // An end earlier than the last use saved never lowers it.
-  expect(m.lastUse().run_a).toBe(later);
+  expect([m.lastUse(), m.open()]).toEqual([{ run_a: later + DAY }, []]);
 });
 
-test("a clock behind never lowers a last use: once it is right again, the folder still has its whole period", async () => {
-  // Used 10 days ahead of what the clock now says.
+test("a folder two sessions use is dated once the last one ends", async () => {
+  const m = await machine(90, { run_a: 1 });
+  const sessions = m.runner();
+  for (const id of ["ses_1", "ses_2"]) await sessions.handle({ type: "session.start", start: start(id, "run_a", "cli-run_a") });
+  await vi.waitFor(() => expect(m.release).toHaveLength(2), { timeout: 20_000 });
+  m.release[0]!();
+  await vi.waitFor(() => expect(sessions.ids()).toHaveLength(1), { timeout: 20_000 });
+  expect(m.open()).toEqual(["run_a"]);
+  m.release[1]!();
+  await vi.waitFor(() => expect(sessions.ids()).toEqual([]), { timeout: 20_000 });
+  expect(m.open()).toEqual([]);
+});
+
+test("a start that fails dates its folder: no mark is left", async () => {
+  const m = await machine(90, { run_a: 91 });
+  const sessions = await m.swept();
+  const before = Date.now();
+  // A new session never starts in a folder that is there.
+  await sessions.handle({ type: "session.start", start: start("ses_1", "run_a") });
+  expect(m.events).toEqual([["ses_1", expect.objectContaining({ type: "error" })]]);
+  expect(m.lastUse().run_a).toBeGreaterThanOrEqual(before);
+  expect(m.open()).toEqual([]);
+});
+
+test("a use ended with the clock behind has no date until a sweep whose clock is right", async () => {
   const ahead = Date.now() + 10 * DAY;
   const m = await machine(90, { run_a: undefined });
   await writeFile(join(m.state, "last-use.json"), JSON.stringify({ runs: { run_a: ahead } }));
-  const sessions = m.runner();
+  const sessions = await m.swept();
   await sessions.handle({ type: "session.start", start: start("ses_1", "run_a", "cli-run_a") });
   await vi.waitFor(() => expect(m.release).toHaveLength(1), { timeout: 20_000 });
-  expect(m.lastUse().run_a).toBe(ahead);
   m.release[0]!();
   await vi.waitFor(() => expect(sessions.ids()).toEqual([]), { timeout: 20_000 });
-  await m.runner().cleanUpRuns(ahead + 90 * DAY);
+  await sessions.cleanUpRuns(ahead - DAY);
+  expect([m.lastUse(), m.open()]).toEqual([{ run_a: ahead }, ["run_a"]]);
+  await sessions.cleanUpRuns(ahead + 100 * DAY);
+  expect([m.lastUse(), m.open()]).toEqual([{ run_a: ahead + 100 * DAY }, []]);
   expect(await m.left()).toEqual(["run_a"]);
 });
 
-test("a folder first seen while the clock is behind is given the newest last use saved: it stays once the clock is right", async () => {
+test("a clock set back while a session runs, even to after every date on record, dates nothing", async () => {
+  const m = await machine(90, { run_a: 80 });
+  const sessions = await m.swept();
+  const clock = vi.spyOn(Date, "now").mockReturnValue(NOW);
+  await sessions.handle({ type: "session.start", start: start("ses_1", "run_a", "cli-run_a") });
+  await vi.waitFor(() => expect(m.release).toHaveLength(1), { timeout: 20_000 });
+  clock.mockReturnValue(NOW - 50 * DAY);
+  m.release[0]!();
+  await vi.waitFor(() => expect(sessions.ids()).toEqual([]), { timeout: 20_000 });
+  expect(m.open()).toEqual(["run_a"]);
+  // Across a restart too.
+  await (await m.swept(NOW + 45 * DAY)).cleanUpRuns(NOW + 45 * DAY);
+  expect(await m.left()).toEqual(["run_a"]);
+});
+
+test("a folder first seen while the clock is behind has no date until it is right", async () => {
   const m = await machine(90, { recent: 0, unseen: undefined });
   await m.runner().cleanUpRuns(NOW - 200 * DAY);
-  expect(m.lastUse()).toEqual({ recent: NOW, unseen: NOW });
-  await m.runner().cleanUpRuns(NOW);
+  expect([m.lastUse(), m.open()]).toEqual([{ recent: NOW }, ["unseen"]]);
+  await (await m.swept()).cleanUpRuns(NOW);
+  expect([m.lastUse(), m.open()]).toEqual([{ recent: NOW, unseen: NOW }, []]);
   expect(await m.left()).toEqual(["recent", "unseen"]);
+});
+
+test("a sweep that can't save the last uses removes nothing", async () => {
+  const m = await machine(90, { old: 91 });
+  const sessions = await m.swept();
+  await block(m, LAST_USE);
+  await sessions.cleanUpRuns(NOW);
+  expect(await m.left()).toEqual(["old"]);
+  await free(m, LAST_USE);
+  await sessions.cleanUpRuns(NOW);
+  expect(await m.left()).toEqual([]);
+});
+
+test("a resume refused as its use can't be saved keeps its folder while the runner runs, then dates it", async () => {
+  const m = await machine(90, { run_a: 91 });
+  const sessions = await m.swept();
+  vi.spyOn(Date, "now").mockReturnValue(NOW);
+  await block(m, LAST_USE);
+  await sessions.handle({ type: "session.start", start: start("ses_1", "run_a", "cli-run_a") });
+  await free(m, LAST_USE);
+  await sessions.cleanUpRuns(NOW);
+  expect(await m.left()).toEqual(["run_a"]);
+  expect([m.lastUse(), m.open()]).toEqual([{ run_a: NOW }, []]);
 });
 
 test("a resume of a removed folder, or of one being removed, says it can't resume", async () => {
   const m = await machine(90, { run_a: 91 });
-  const sessions = m.runner();
+  const sessions = await m.swept();
   const sweep = sessions.cleanUpRuns(NOW);
   // As soon as its removal has begun, and once it is over.
   await vi.waitFor(() => expect(existsSync(join(m.root, "runs", "run_a", "src", "a.txt"))).toBe(false), { timeout: 20_000, interval: 0 });
@@ -205,12 +289,12 @@ test("a resume of a removed folder, or of one being removed, says it can't resum
 test("a runner stopped partway through a removal can't resume in what is left; its next sweep removes the rest", async () => {
   const m = await machine(90, { run_a: 91 });
   killAt = join(m.root, "runs", "run_a");
-  void m.runner().cleanUpRuns(NOW);
+  void (await m.swept()).cleanUpRuns(NOW);
   await vi.waitFor(() => expect(existsSync(join(m.root, "runs", "run_a", "src", "a.txt"))).toBe(false), { timeout: 20_000 });
   expect(await m.left()).toEqual(["run_a"]);
   killAt = undefined;
   // Started again on what the stopped one left.
-  const restarted = m.runner();
+  const restarted = await m.swept();
   await restarted.handle({ type: "session.start", start: start("ses_1", "run_a", "cli-run_a") });
   expect(m.events).toEqual([["ses_1", expect.objectContaining({ type: "error", kind: "cannot-resume" })]]);
   await restarted.cleanUpRuns(NOW);
@@ -219,8 +303,7 @@ test("a runner stopped partway through a removal can't resume in what is left; i
 
 test("a session whose use can't be saved is refused, and no folder goes meanwhile, across a restart", async () => {
   const m = await machine(90, { run_a: 91 });
-  // As on a full disk: no file of the state can be written.
-  for (const name of ["last-use.json.tmp", "sessions.json.tmp"]) await mkdir(join(m.state, name));
+  await block(m, LAST_USE);
   const sessions = m.runner();
   await sessions.handle({ type: "session.start", start: start("ses_1", "run_a", "cli-run_a") });
   await sessions.handle({ type: "session.start", start: start("ses_2", "run_b") });
@@ -231,21 +314,29 @@ test("a session whose use can't be saved is refused, and no folder goes meanwhil
     ["ses_2", refused],
   ]);
   expect(sessions.ids()).toEqual([]);
+  await free(m, LAST_USE);
   await m.runner().cleanUpRuns(NOW);
   expect(await m.left()).toEqual(["run_a"]);
   expect(existsSync(join(m.root, "runs", "run_a", "src", "a.txt"))).toBe(true);
 });
 
-test("a session's end whose use can't be saved ends all the same", async () => {
+test("a session's end whose use can't be saved ends all the same, and its folder outlives the next sweeps", async () => {
   const m = await machine(90);
   const sessions = m.runner();
   await sessions.handle({ type: "session.start", start: start("ses_1", "run_a") });
   await vi.waitFor(() => expect(m.release).toHaveLength(1), { timeout: 20_000 });
-  await mkdir(join(m.state, "last-use.json.tmp"));
+  await block(m, LAST_USE);
   m.release[0]!();
   await vi.waitFor(() => expect(sessions.ids()).toEqual([]), { timeout: 20_000 });
   expect(m.events.at(-1)).toEqual(["ses_1", expect.objectContaining({ type: "result" })]);
   expect(logged).toContainEqual(expect.stringMatching(/ended: succeeded$/));
+  await free(m, LAST_USE);
+  // The mark its start saved is still there, and is what a runner started again reads.
+  expect(m.open()).toEqual(["run_a"]);
+  const later = Date.now() + 100 * DAY;
+  await (await m.swept(later)).cleanUpRuns(later);
+  expect(await m.left()).toEqual(["run_a"]);
+  expect(m.lastUse()).toEqual({ run_a: later });
 });
 
 test("a link in runs/ is removed once unused, never what it points to; a link inside a run folder likewise", async () => {
@@ -255,8 +346,8 @@ test("a link in runs/ is removed once unused, never what it points to; a link in
   await writeFile(join(outside, "keep.txt"), "mine");
   await symlink(outside, join(m.root, "runs", "linked"));
   await symlink(outside, join(m.root, "runs", "old", "inner"));
-  const sessions = m.runner();
   // First seen now.
+  const sessions = await m.swept();
   await sessions.cleanUpRuns(NOW);
   expect(await m.left()).toEqual(["linked"]);
   await sessions.cleanUpRuns(NOW + 91 * DAY);
@@ -271,10 +362,11 @@ test.each(["runs", "cli"])("a %s folder that is itself a link is never swept", a
   await writeFile(join(outside, "old", "keep.txt"), "mine");
   await rm(join(m.root, name), { recursive: true });
   await symlink(outside, join(m.root, name));
-  await m.runner().cleanUpRuns(NOW);
+  await (await m.swept()).cleanUpRuns(NOW);
   expect(existsSync(join(outside, "old", "keep.txt"))).toBe(true);
   expect(existsSync(join(m.root, name === "runs" ? "cli" : "runs", "old"))).toBe(true);
-  expect(logged).toEqual([expect.stringMatching(/^Cleanup: this sweep failed/)]);
+  const failed = expect.stringMatching(/^Cleanup: this sweep failed/);
+  expect(logged).toEqual([failed, failed]);
   expect(logged.join()).not.toContain(m.base);
 });
 
@@ -285,7 +377,7 @@ test("a file in runs/, a name that is no run key, and a record naming a path are
   await mkdir(join(m.root, "other"));
   const old = NOW - 400 * DAY;
   await writeFile(join(m.state, "last-use.json"), JSON.stringify({ runs: { notes: old, "my folder": old, "../other": old, ".": old, "..": old } }));
-  await m.runner().cleanUpRuns(NOW);
+  await (await m.swept()).cleanUpRuns(NOW);
   expect(await m.left()).toEqual(["my folder", "notes"]);
   expect(existsSync(join(m.root, "other"))).toBe(true);
   expect(logged).toEqual([]);
@@ -316,7 +408,7 @@ test("a folder that can't be removed is counted, never named, and the others sti
   // Its usage record can't be removed as a file.
   await rm(join(m.state, "usage", "cli-bad.json"));
   await mkdir(join(m.state, "usage", "cli-bad.json"));
-  const sessions = m.runner();
+  const sessions = await m.swept();
   await sessions.cleanUpRuns(NOW);
   expect(existsSync(join(m.root, "runs", "good"))).toBe(false);
   expect(m.lastUse()).toEqual({ bad: NOW - 91 * DAY });
@@ -328,4 +420,69 @@ test("a folder that can't be removed is counted, never named, and the others sti
   await sessions.cleanUpRuns(NOW);
   expect(m.lastUse()).toEqual({});
   expect(JSON.parse(await readFile(join(m.state, "sessions.json"), "utf8"))).toEqual({});
+});
+
+test("refused resume, disk has room again, restart: folder kept", async () => {
+  const m = await machine(90, { run_a: 91 });
+  await block(m, BOTH);
+  await m.runner().handle({ type: "session.start", start: start("ses_1", "run_a", "cli-run_a") });
+  expect(m.events[0]![1]).toMatchObject({ message: expect.stringContaining("can't save") });
+  await free(m, BOTH);
+  await m.runner().cleanUpRuns(NOW);
+  expect(await m.left()).toEqual(["run_a"]);
+});
+test("only last-use.json can't be saved, restart: folder kept", async () => {
+  const m = await machine(90, { run_a: 91 });
+  await block(m, LAST_USE);
+  await m.runner().handle({ type: "session.start", start: start("ses_1", "run_a", "cli-run_a") });
+  expect(m.events[0]![1]).toMatchObject({ message: expect.stringContaining("can't save") });
+  await m.runner().cleanUpRuns(NOW);
+  expect(await m.left()).toEqual(["run_a"]);
+});
+test.each([1, 90])("a live session's sweeps and end can't be saved, then restart: folder kept (keep %s)", async (keep) => {
+  const m = await machine(keep);
+  const s = m.runner();
+  const t0 = Date.now();
+  await s.handle({ type: "session.start", start: start("ses_1", "run_a") });
+  await vi.waitFor(() => expect(m.release).toHaveLength(1), { timeout: 20_000 });
+  await block(m, LAST_USE);
+  const clock = vi.spyOn(Date, "now").mockReturnValue(t0 + keep * DAY);
+  await s.cleanUpRuns();
+  m.release[0]!();
+  await vi.waitFor(() => expect(s.ids()).toEqual([]), { timeout: 20_000 });
+  expect(m.events.at(-1)![1].type).toBe("result");
+  await free(m, LAST_USE);
+  clock.mockReturnValue(t0 + keep * DAY + 60_000); // one minute after it ended
+  await (await m.swept(Date.now())).cleanUpRuns();
+  expect(await m.left()).toEqual(["run_a"]);
+});
+test("runner killed during a live session, back a minute later (keep 1): folder kept", async () => {
+  const m = await machine(1);
+  const s = m.runner();
+  const t0 = Date.now();
+  await s.handle({ type: "session.start", start: start("ses_1", "run_a") });
+  await vi.waitFor(() => expect(m.release).toHaveLength(1), { timeout: 20_000 });
+  const back = t0 + DAY + 60_000;
+  await (await m.swept(back)).cleanUpRuns(back);
+  expect(await m.left()).toEqual(["run_a"]);
+});
+test("first sweep with the clock behind and nothing on record, then corrected: folder kept", async () => {
+  const m = await machine(90, { run_a: undefined });
+  await (await m.swept(NOW - 200 * DAY)).cleanUpRuns(NOW - 200 * DAY);
+  expect([m.lastUse(), m.open()]).toEqual([{}, ["run_a"]]);
+  await (await m.swept()).cleanUpRuns(NOW);
+  expect(m.lastUse()).toEqual({ run_a: NOW });
+  expect(await m.left()).toEqual(["run_a"]);
+});
+test("used while the clock is behind, corrected after: kept 11 days after that use", async () => {
+  const m = await machine(90, { run_a: 80 });
+  const s = await m.swept();
+  const clock = vi.spyOn(Date, "now").mockReturnValue(NOW - 100 * DAY);
+  await s.handle({ type: "session.start", start: start("ses_1", "run_a", "cli-run_a") });
+  await vi.waitFor(() => expect(m.release).toHaveLength(1), { timeout: 20_000 });
+  m.release[0]!();
+  await vi.waitFor(() => expect(s.ids()).toEqual([]), { timeout: 20_000 });
+  clock.mockReturnValue(NOW + 11 * DAY);
+  await s.cleanUpRuns();
+  expect(await m.left()).toEqual(["run_a"]);
 });

@@ -1,6 +1,6 @@
 // The cleanup of run folders nobody used for `keepRunsDays` days (docs/security/sessions.md): what the sweep may
 // remove, and when. Its lines say counts and bytes only, never a path or a run key.
-import { lstatSync, mkdirSync, readFileSync } from "node:fs";
+import { lstatSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { lstat, readdir, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { z } from "zod";
@@ -15,12 +15,40 @@ export const DEFAULT_KEEP_RUNS_DAYS = 90;
 /** A run key as the protocol has it: one path segment, never `.` or `..`. */
 const RUN_KEY = /^[A-Za-z0-9_-]+$/;
 
-const Kept = z.object({ runs: z.record(z.string(), z.number()), told: z.string().optional() });
+const Kept = z.object({
+  runs: z.record(z.string(), z.number()),
+  /** Run keys in use, or whose last use isn't known. */
+  open: z.array(z.string()).optional(),
+  /** The newest time this runner's clock showed. */
+  newest: z.number().optional(),
+  told: z.string().optional(),
+});
 
-/** When each run key was last used, in the runner's state: a folder's age is counted from here, never from file dates. */
+/** When the newest of the runner's own files in `dir`, which no agent can write, was last written. */
+function newestFile(dir: string): number {
+  let newest = 0;
+  try {
+    for (const name of readdirSync(dir)) {
+      const entry = lstatSync(join(dir, name), { throwIfNoEntry: false });
+      if (entry?.isFile()) newest = Math.max(newest, Math.floor(entry.mtimeMs));
+    }
+  } catch {
+    // No state yet: nothing says the clock is behind.
+  }
+  return newest;
+}
+
+/**
+ * When each run key was last used, in the runner's state: a folder's age is counted from here, never from file dates.
+ * A date counts only when written with no session in the folder and a clock not behind the newest time on record. Any other
+ * last use is unknown (`of`), and an unknown one is never old: the next sweep whose clock is right dates it.
+ */
 export class LastUse {
   private readonly path: string;
   private readonly runs: Map<string, number>;
+  /** The keys marked in use or undated. The date before stays in `runs`, and doesn't count. */
+  private readonly open: Set<string>;
+  private newest: number;
   /** The day (UTC) an off cleanup last said what it would remove. */
   private told: string | undefined;
 
@@ -30,28 +58,41 @@ export class LastUse {
     try {
       kept = Kept.parse(JSON.parse(readFileSync(path, "utf8")));
     } catch {
-      // None yet, or unreadable: every folder is then given now, and nothing is removed for a whole period.
+      // None yet, or unreadable: no last use is known, and nothing is removed for a whole period.
     }
     this.runs = new Map(Object.entries(kept.runs));
+    this.open = new Set(kept.open);
+    this.newest = kept.newest ?? newestFile(dirname(path));
+    for (const at of this.runs.values()) this.newest = Math.max(this.newest, at);
     this.told = kept.told;
   }
 
   keys(): string[] {
-    return [...this.runs.keys()];
+    return [...new Set([...this.runs.keys(), ...this.open])];
   }
 
-  /** The time of a key's last use, or undefined with none on record. */
+  /** The time of a key's last use, or undefined when it isn't known. */
   of(runKey: string): number | undefined {
-    return this.runs.get(runKey);
+    return this.open.has(runKey) ? undefined : this.runs.get(runKey);
   }
 
-  /** Whether the use was saved: a start is refused when it wasn't (`Sessions.start`), as a restart would read the time before it. */
-  touch(runKeys: string[], now = Date.now()): boolean {
-    if (runKeys.length === 0) return true;
-    // The clock may be behind: a time saved is never lowered, and a key first seen gets at least the newest one saved.
-    let newest = now;
-    for (const at of this.runs.values()) newest = Math.max(newest, at);
-    for (const key of runKeys) this.runs.set(key, Math.max(now, this.runs.get(key) ?? newest));
+  /** Marks a key in use from now on. Whether that was saved: a start is refused when it wasn't (`Sessions.start`), as a restart would read the date before it. */
+  use(runKey: string): boolean {
+    this.open.add(runKey);
+    this.newest = Math.max(this.newest, Date.now());
+    return this.save();
+  }
+
+  /** Dates keys no session uses, or leaves them unknown while the clock is behind. Whether that was saved. */
+  date(runKeys: string[], now = Date.now()): boolean {
+    for (const key of runKeys) {
+      if (now < this.newest) this.open.add(key);
+      else {
+        this.runs.set(key, now);
+        this.open.delete(key);
+      }
+    }
+    this.newest = Math.max(this.newest, now);
     return this.save();
   }
 
@@ -74,7 +115,7 @@ export class LastUse {
   private save(): boolean {
     try {
       mkdirSync(dirname(this.path), { recursive: true, mode: 0o700 });
-      writeDurable(this.path, JSON.stringify({ runs: Object.fromEntries(this.runs), told: this.told }), 0o600);
+      writeDurable(this.path, JSON.stringify({ runs: Object.fromEntries(this.runs), open: [...this.open], newest: this.newest, told: this.told }), 0o600);
       return true;
     } catch (err) {
       console.error(`dispand-runner: can't save when its run folders were last used: ${(err as NodeJS.ErrnoException).code}`);
@@ -102,12 +143,14 @@ const counted = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`
 
 /**
  * One sweep of `<root>/runs`: each run folder last used more than `keepDays` days before `now` goes, with its transcripts
- * (`<root>/cli/<run key>`). One a live session uses, or with no last use on record, is used now (`LastUse.touch`). With `keepDays` 0, it
- * only says what it would remove. `removing` wraps each removal with that of the key's other records.
+ * (`<root>/cli/<run key>`). One a live session uses stays, and one whose last use isn't known is dated now (`LastUse.date`). With
+ * `keepDays` 0, it only says what it would remove. It removes nothing either as the runner starts (`atStart`), nor when the dates
+ * can't be saved. `removing` wraps each removal with that of the key's other records.
  */
 export async function sweepRuns(o: {
   root: string;
   keepDays: number;
+  atStart: boolean;
   lastUse: LastUse;
   inUse: (runKey: string) => boolean;
   removing: (runKey: string, remove: () => Promise<void>) => Promise<void>;
@@ -133,11 +176,15 @@ export async function sweepRuns(o: {
   };
   // The keys on record too: a start that failed left its transcripts' folder, not its run folder.
   const keys = [...new Set([...listed, ...lastUse.keys()])].filter((key) => RUN_KEY.test(key) && at(key) !== "file");
-  lastUse.touch(
-    keys.filter((key) => o.inUse(key) || lastUse.of(key) === undefined),
+  const saved = lastUse.date(
+    keys.filter((key) => !o.inUse(key) && lastUse.of(key) === undefined),
     now,
   );
-  const old = (key: string) => now - lastUse.of(key)! > days * DAY_MS;
+  if (o.keepDays && (o.atStart || !saved)) return;
+  const old = (key: string) => {
+    const used = lastUse.of(key);
+    return used !== undefined && !o.inUse(key) && now - used > days * DAY_MS;
+  };
 
   let folders = 0;
   let bytes = 0;
@@ -168,7 +215,8 @@ export async function sweepRuns(o: {
     folders += 1;
     bytes += size;
   }
-  lastUse.forget(gone);
+  // Not one a session took up since: its mark stays.
+  lastUse.forget(gone.filter(old));
 
   const what = counted(folders, "run folder");
   if (!o.keepDays) {

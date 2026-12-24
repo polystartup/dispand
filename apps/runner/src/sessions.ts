@@ -175,7 +175,7 @@ class ResumeMap {
   }
 }
 
-/** A start whose use of its run folder can't be saved (`LastUse.touch`). Not `cannot-resume`: the folder is still here. */
+/** A start whose use of its run folder can't be saved (`LastUse.use`). Not `cannot-resume`: the folder is still here. */
 const USE_NOT_SAVED: HarnessEvent = {
   type: "error",
   message: "can't start: this runner can't save when its run folders were last used: the runner's log says why",
@@ -256,6 +256,8 @@ export class Sessions {
   private readonly lastUse: LastUse;
   /** Run keys whose folder is being removed: none resumes. */
   private readonly removing = new Set<string>();
+  /** Whether the sweep at this runner's start has begun. */
+  private swept = false;
   /** Bumped by `stopAll`, with its message: a start that was still preparing when it ran never launches. */
   private stops = 0;
   private shuttingDown = false;
@@ -519,18 +521,24 @@ export class Sessions {
     return false;
   }
 
-  /** A session that ended uses its run folder no more: its last use is now. */
-  private leaveFolder(start: SessionStart): void {
-    this.folders.delete(start.sessionId);
-    this.lastUse.touch([start.cwd.runKey]);
+  /**
+   * A start over (`starting`) or a session that ended (`folders`) uses its run folder no more: its last use is now, unless
+   * the run is still in use, by that start's own live session or another.
+   */
+  private leaveFolder(from: Map<string, unknown>, start: SessionStart): void {
+    from.delete(start.sessionId);
+    if (!this.runInUse(start.cwd.runKey, "")) this.lastUse.date([start.cwd.runKey]);
   }
 
-  /** Removes the run folders nobody used for `keepRunsDays` days, with all this runner keeps of them (`sweepRuns`). Never throws. */
+  /** Removes the run folders nobody used for `keepRunsDays` days, with all this runner keeps of them (`sweepRuns`); the first call, at its start, only dates them. Never throws. */
   async cleanUpRuns(now = Date.now()): Promise<void> {
+    const atStart = !this.swept;
+    this.swept = true;
     try {
       await sweepRuns({
         root: this.config.roots[0]!,
         keepDays: this.config.keepRunsDays ?? 0,
+        atStart,
         lastUse: this.lastUse,
         inUse: (runKey) => this.runInUse(runKey, ""),
         removing: async (runKey, remove) => {
@@ -843,7 +851,7 @@ export class Sessions {
     if (start.resumeCliSessionId !== undefined && !resuming) {
       return emit({ type: "error", kind: "cannot-resume", message: "can't resume: this runner didn't run that CLI session in that folder" });
     }
-    if (!this.lastUse.touch([start.cwd.runKey])) return emit(USE_NOT_SAVED);
+    if (!this.lastUse.use(start.cwd.runKey)) return emit(USE_NOT_SAVED);
     this.starting.set(start.sessionId, start);
     let created: string | undefined;
     let worker: Worker | undefined;
@@ -1088,7 +1096,7 @@ export class Sessions {
           this.held.delete(start.sessionId);
           this.inputs.end(start.sessionId);
           this.bridges.delete(start.sessionId);
-          this.leaveFolder(start);
+          this.leaveFolder(this.folders, start);
           this.staged.delete(start.sessionId);
           this.ending.delete(ended);
           if (this.grantRuns.get(start.cwd.runKey) === ended) this.grantRuns.delete(start.cwd.runKey);
@@ -1107,7 +1115,7 @@ export class Sessions {
       // The server learns why the session didn't start, in words that hold nothing of this machine.
       emit(failure("start", err, start.sessionId));
     } finally {
-      this.starting.delete(start.sessionId);
+      this.leaveFolder(this.starting, start);
     }
   }
 }

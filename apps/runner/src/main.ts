@@ -300,7 +300,7 @@ async function stoppable<T>(wait: () => Promise<T>): Promise<T> {
   }
 }
 
-/** Removes the run folders nobody used for `keepRunsDays` days: now, then once a day. */
+/** Removes the run folders nobody used for `keepRunsDays` days, once a day; the sweep now only dates them. */
 async function cleanUpDaily(sessions: Sessions): Promise<never> {
   for (;;) {
     await sessions.cleanUpRuns();

@@ -1,5 +1,5 @@
 import { execFile, spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -285,7 +285,7 @@ test("run reports installed CLIs and launches a Codex installed after startup on
   }
 });
 
-test("a runner sweeps its old run folders at its start; the commands that rewrite its config never turn cleanup on", async () => {
+test("a runner counts its old run folders at its start and removes none then; the commands that rewrite its config never turn cleanup on", async () => {
   const base = await realpath(await mkdtemp(join(SCRATCH, "sweep-")));
   const configDir = join(base, "config");
   const [old, state] = [join(base, "root", "runs", "old"), join(configDir, "state", "r")];
@@ -293,16 +293,16 @@ test("a runner sweeps its old run folders at its start; the commands that rewrit
   // Nothing listens there: the sweep doesn't wait for Dispand.
   const config = { server: "http://127.0.0.1:9", roots: [join(base, "root")], token: "tok", runnerId: "r" };
   const path = join(configDir, "config.json");
-  /** What a run logs until it says `line`. */
-  const runUntil = async (line: string) => {
+  /** Runs a runner until it says `line` and `done` passes. */
+  const runUntil = async (line: string, done = () => {}) => {
     const runner = spawn(process.execPath, [resolve("src/main.ts"), "run", "--config", configDir], { env, stdio: ["ignore", "pipe", "pipe"] });
     let out = "";
     for (const stream of [runner.stdout, runner.stderr]) stream.on("data", (d) => (out += String(d)));
     try {
-      await vi.waitFor(() => expect(out).toContain(line), { timeout: 15_000 });
+      await vi.waitFor(() => (expect(out).toContain(line), done()), { timeout: 15_000 });
     } finally {
       runner.kill("SIGTERM");
-      await new Promise((done) => runner.once("exit", done));
+      await new Promise((exited) => runner.once("exit", exited));
     }
   };
   try {
@@ -322,8 +322,10 @@ test("a runner sweeps its old run folders at its start; the commands that rewrit
     await runUntil("Cleanup is off: 1 run folder (0.0 MB) was last used more than 90 days ago.");
     expect(existsSync(old)).toBe(true);
     await writeFile(path, JSON.stringify({ ...config, keepRunsDays: 90 }));
-    await runUntil("Cleanup: removed 1 run folder unused for 90 days (0.0 MB).");
-    expect(existsSync(old)).toBe(false);
+    // Dated by that sweep.
+    await mkdir(join(base, "root", "runs", "unseen"));
+    await runUntil("connecting to", () => expect(readFileSync(join(state, "last-use.json"), "utf8")).toContain("unseen"));
+    expect(existsSync(old)).toBe(true);
   } finally {
     await rm(base, { recursive: true, force: true });
   }
