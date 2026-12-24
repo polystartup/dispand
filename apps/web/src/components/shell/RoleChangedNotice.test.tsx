@@ -119,3 +119,14 @@ test("a role the person changed themselves is applied at the next read, with no 
   expect(screen.getByRole("button", { name: "member" })).toBeTruthy();
   expect(screen.queryByRole("status")).toBeNull();
 });
+
+test("only the Reload button takes taps, so the notice leaves a panel's Close and the text outside taps alone; it is announced politely, once", async () => {
+  await renderWorkspaceRouter([member], "/", Page);
+  await act(async () => refuseChange());
+  const notice = screen.getByRole("status");
+  expect(notice.className).toContain("pointer-events-none");
+  expect(notice.className).not.toContain("pointer-events-auto");
+  expect(screen.getByRole("button", { name: "Reload" }).className).toContain("pointer-events-auto");
+  expect(notice.getAttribute("aria-live")).toBe("polite");
+  expect(notice.querySelectorAll("[aria-live],[role=status],[role=alert]")).toHaveLength(0);
+});
