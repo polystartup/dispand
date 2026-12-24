@@ -61,10 +61,13 @@ export async function resolveRule(
 
 /**
  * Whether, with a budget spent, `rule` leaves this work only connections that budget holds. Any other (its person's own
- * subscription, an endpoint that doesn't charge) is the one `resolveRule` then takes.
+ * subscription, an endpoint that doesn't charge) is the one `resolveRule` then takes. A subscription to sign in to again
+ * is no way past the budget while the rule has another connection: the work would stay on it for good.
  */
 export async function ruleHeld(db: Db | Tx, run: RunFacts, rule: ModelRule, toolIds: string[]): Promise<boolean> {
-  return matches(rule, await factsOf(db, run, rule, { toolIds, held: true })).every((c) => c.blocked === "budget");
+  const all = matches(rule, await factsOf(db, run, rule, { toolIds, held: true }));
+  const usable = all.filter((c) => c.blocked !== "signIn");
+  return (usable.length ? usable : all).every((c) => c.blocked === "budget");
 }
 
 /** How the choice went, for its counter: taken now, waiting for its harness, or held by a budget. */

@@ -2,7 +2,20 @@ import { givePermissions } from "../agents/test-support.ts";
 import { call } from "@orpc/server";
 import { and, eq, inArray } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { agents, eventFires, events, pollItems, runs, spending, spendingLimits, stepRuns, subscriptionEnrollments, tools, triggers } from "../db/schema.ts";
+import {
+  agents,
+  eventFires,
+  events,
+  pollItems,
+  runners,
+  runs,
+  spending,
+  spendingLimits,
+  stepRuns,
+  subscriptionEnrollments,
+  tools,
+  triggers,
+} from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { harnessIn, ownerContext, runnerWithClis, secondWorkspace } from "../runners/test-support.ts";
 import { stored } from "../messages/index.ts";
@@ -229,6 +242,42 @@ test("a spent budget never holds a person's schedule on their own subscription, 
   expect(steps).toEqual([placed, placed]);
   const listed = await call(router.triggers.list, { agentId: s.agent.id }, { context: s.context });
   expect(Object.fromEntries(listed.map((t) => [t.id, t.waitingForBudget]))).toEqual({ [own]: false, [onKey]: true });
+});
+
+test("a spent budget holds a rule's schedule while its owner's subscription needs a new sign-in, and it runs on the workspace's key once the budget goes", async () => {
+  const s = await setup(thisMonth());
+  await s.db.insert(subscriptionEnrollments).values({
+    id: "enr",
+    workspaceId: s.workspaceId,
+    runnerId: s.runnerId,
+    userId: s.ownerId,
+    harness: "claude-code",
+    identity: `sha256:${"a".repeat(64)}`,
+    signInNeeded: true,
+  });
+  await s.db
+    .update(runners)
+    .set({ clis: { claude: "2.1.248", modelKeys: ["anthropic"] } })
+    .where(eq(runners.id, s.runnerId));
+  await s.db
+    .update(agents)
+    .set({ modelRule: { v: 1, class: [], provider: ["anthropic"], billing: [], harness: [], effort: null } })
+    .where(eq(agents.id, s.agent.id));
+  const schedule = await s.trigger("schedule", { nextFireAt: PAST, lastCheckedAt: new Date("2026-11-05T07:30:00Z") });
+  expect(await s.scheduler.claim()).toEqual([]);
+  expect(await s.jobsOf(schedule)).toBe(0);
+
+  await call(router.spending.setBudget, { scope: "workspace", cents: null }, { context: s.context });
+  // Its schedules come due at that change's instant.
+  s.clock.set(new Date());
+  const started = await s.scheduler.claim();
+  expect(await s.jobsOf(schedule)).toBe(1);
+  for (const runId of started) await s.engine.continueRun(runId);
+  const steps = await s.db
+    .select({ matched: stepRuns.matched, placement: stepRuns.placement })
+    .from(stepRuns)
+    .where(and(inArray(stepRuns.runId, started), eq(stepRuns.nodeId, JOB_STEP)));
+  expect(steps).toEqual([{ matched: expect.objectContaining({ billing: "workspace" }), placement: { kind: "workspace" } }]);
 });
 
 test("21 held schedules don't keep another workspace's due one from firing", async () => {
