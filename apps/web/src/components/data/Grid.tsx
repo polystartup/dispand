@@ -507,10 +507,12 @@ export function Grid({
     focusGrid();
   };
 
-  const endEdit = (value: Cell | undefined, move?: CommitMove) => {
+  const endEdit = (value: Cell | undefined, how?: CommitMove | "blur") => {
     if (active && value !== undefined) commit(active, value);
     setEditing(null);
-    if (active && move) setActive(nextCell(active, move, { rows: rows.length, cols: fields.length }));
+    // What took the focus keeps it: a menu opened by the same click would close.
+    if (how === "blur") return;
+    if (active && how) setActive(nextCell(active, how, { rows: rows.length, cols: fields.length }));
     focusGrid();
   };
 
@@ -710,7 +712,7 @@ export function Grid({
                           field={field}
                           value={value}
                           initialText={editing.initialText}
-                          onCommit={(v, move) => endEdit(v, move)}
+                          onCommit={endEdit}
                           onCancel={() => endEdit(undefined)}
                         />
                       )}

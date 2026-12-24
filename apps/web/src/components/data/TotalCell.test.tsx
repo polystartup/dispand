@@ -272,6 +272,19 @@ test("the keyboard: Down from the last row reaches it, Enter opens it, Escape co
   expect(screen.getByRole("gridcell", { name: "1200" }).getAttribute("aria-selected")).toBe("true");
 });
 
+test("one click on a total while a cell is edited saves the cell and opens the menu", async () => {
+  const { user } = show();
+  fake.rows.update.mockResolvedValue({ ...row, values: { ...row.values, f_amount: 5 } });
+  await user.dblClick(await screen.findByRole("gridcell", { name: "1200" }));
+  const editor = screen.getByRole("textbox", { name: "Amount" });
+  await user.clear(editor);
+  await user.type(editor, "5");
+  await user.click(await cell(NONE));
+  expect(await screen.findByRole("menuitemradio", { name: "Sum" })).toBeTruthy();
+  expect(screen.queryByRole("textbox", { name: "Amount" })).toBeNull();
+  expect(fake.rows.update).toHaveBeenCalledExactlyOnceWith({ id: "row_1", values: { f_amount: 5 } });
+});
+
 test("on a phone the menu is a sheet from the bottom", async () => {
   const media = window.matchMedia;
   window.matchMedia = ((query: string) => ({ matches: query.includes("639px"), addEventListener: () => {}, removeEventListener: () => {} })) as never;

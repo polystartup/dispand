@@ -13,8 +13,11 @@ export type CommitMove = "Tab" | "ShiftTab" | "Enter";
 type Props = {
   field: FieldSchema;
   value: Cell;
-  /** May answer whether the value was saved: a text box takes back a text that was refused. */
-  onCommit: (value: Cell, move?: CommitMove) => void | Promise<boolean>;
+  /**
+   * `"blur"`: the focus went elsewhere, and stays there. May answer whether the value was saved:
+   * a text box takes back a text that was refused.
+   */
+  onCommit: (value: Cell, how?: CommitMove | "blur") => void | Promise<boolean>;
   onCancel: () => void;
   /** In the grid, the editor sits over the cell; in the row detail it is a plain form control. */
   inline?: boolean;
@@ -72,7 +75,7 @@ function TextEditor({ field, value, onCommit, onCancel, inline, initialText }: P
     }
   }
 
-  const commit = async (move?: CommitMove) => {
+  const commit = async (how?: CommitMove | "blur") => {
     if (!inline && !edited) return;
     const parsed = parseCellText(field, text);
     if (!parsed.ok) {
@@ -83,7 +86,7 @@ function TextEditor({ field, value, onCommit, onCancel, inline, initialText }: P
     setEdited(false);
     const mine = ++turn.current;
     const typed = text;
-    const saved = await onCommit(parsed.value, move);
+    const saved = await onCommit(parsed.value, how);
     if (saved !== false || turn.current !== mine) return;
     done.current = false;
     setEdited(true);
@@ -131,10 +134,12 @@ function TextEditor({ field, value, onCommit, onCancel, inline, initialText }: P
     value: text,
     onKeyDown,
     // Leaving the field saves what fits; what doesn't stays, with its reason, until it is fixed.
-    onBlur: () => {
+    onBlur: (e: { target: Element }) => {
       if (done.current) return;
+      // Another window took the focus: the editor is still the page's active element, and nothing else here took its place.
+      const how = e.target === document.activeElement ? undefined : "blur";
       const parsed = parseCellText(field, text);
-      if (parsed.ok) void commit();
+      if (parsed.ok) void commit(how);
       else setProblem(reasonText(parsed.reason));
     },
     onChange: (e: { target: { value: string } }) => {
