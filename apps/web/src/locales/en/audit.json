@@ -290,6 +290,7 @@
     "maxWorking": "Sessions working at once",
     "item": "Item",
     "items": "Items",
+    "uses": "Uses of what changed",
     "jobs": "Jobs",
     "fields": "Fields",
     "events": "Events",
