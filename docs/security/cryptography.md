@@ -26,6 +26,9 @@ updates this page.
 - **Browser sessions are Better Auth's**: a random token, stored in the database as issued, travels
   in a cookie signed with HMAC-SHA256 under `BETTER_AUTH_SECRET` (`DISPAND_AUTH_SECRET` in
   `deploy/`), so a token alone makes no cookie without that secret.
+- **Two-factor secrets and backup codes are encrypted by Better Auth** with XChaCha20-Poly1305 under a key derived
+  from the same `BETTER_AUTH_SECRET`, so changing it makes them unreadable. The codes are RFC 6238's: HMAC-SHA1,
+  six digits, 30 seconds.
 
 ## Web Push
 
