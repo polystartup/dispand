@@ -246,6 +246,7 @@ test("SetupPart › an item a partly applied proposal didn't make is a step, wit
   const unmade = [
     { kind: "item-refused" as const, tool: "tables_create", name: "Issues" },
     { kind: "item-not-made" as const, tool: "fields_create", name: null },
+    { kind: "item-refused" as const, tool: "agents_create", name: "Mailer", interrupted: true as const },
   ];
   fake.tools.setupReadiness.mockResolvedValue({ made: true, title: "Software factory", steps: unmade, done: [], asked: [], waiting: 0, ready: false });
   mount("owner");
@@ -253,7 +254,8 @@ test("SetupPart › an item a partly applied proposal didn't make is a step, wit
   expect(within(card()).getByText("Refused when it was made. Ask in this conversation to propose it again.")).toBeTruthy();
   expect(within(card()).getByText("Add a field to a table")).toBeTruthy();
   expect(within(card()).getByText("Not made yet. Ask in this conversation to go on.")).toBeTruthy();
-  expect(within(card()).getByRole("status").textContent).toBe("2 steps before it can run");
+  expect(within(card()).getByText("Cut short when the server stopped, so it may have been made. Ask in this conversation to check.")).toBeTruthy();
+  expect(within(card()).getByRole("status").textContent).toBe("3 steps before it can run");
   // The agent's to propose again, not a person's to do.
   expect(within(card()).queryByText(/ of \d done/)).toBeNull();
 });

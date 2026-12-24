@@ -9,7 +9,7 @@ export function RecordedProposalScope({ proposal, defaultOpen = false }: { propo
   const { t } = useTranslation("questions");
   const [open, setOpen] = useState(defaultOpen);
   const trigger = useRef<HTMLButtonElement>(null);
-  const refused = proposal.items.filter((item) => item.used && !item.pending && item.failed).length;
+  const refused = proposal.items.filter((item) => item.used && !item.pending && item.failed && !item.interrupted).length;
   return (
     <Collapsible.Root
       open={open}

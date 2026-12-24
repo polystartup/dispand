@@ -7,6 +7,7 @@ import type { Db } from "../db/client.ts";
 import {
   agents,
   artifacts,
+  audit,
   type CREATED_KINDS,
   fields,
   harnesses,
@@ -33,6 +34,8 @@ import { assistantGuard } from "../agents/builtin.ts";
 import { memberOf } from "../agents/escalations.ts";
 import { addresseeOf } from "../engine/addressee.ts";
 import { lockRun } from "../engine/step-rows.ts";
+import { eachScope } from "../db/scope.ts";
+import { workspaceScopes } from "../engine/discovery.ts";
 import { assertSameWorkspace } from "../db/same-workspace.ts";
 import { newId } from "../ids.ts";
 import { declared, destroys, type PageShown, type Powers } from "../pages/powers.ts";
@@ -888,6 +891,57 @@ export async function recordOutcome(db: Db, at: ItemAt, outcome: { createdId?: s
   });
 }
 
+/** The writes whose Audit row, naming the item, commits with the change (`InitialContext.auditCall`): without it, nothing was made. */
+const ROW_WITH_CHANGE = /^(tables|fields|rows)_/;
+
+/**
+ * On boot, before anything calls a tool: the items still `pending` were being made by the process that ended, whose
+ * outcome nobody records any more. Each is closed: made, or free to be made again, as its Audit row says; for a tool
+ * whose row doesn't commit with its change, `interrupted`, as it may have been made. Only for the one process of a
+ * database: another's calls would be closed under it.
+ */
+export async function closeInterruptedItems(db: Db): Promise<void> {
+  await eachScope(db, workspaceScopes, async () => {
+    const cut = await db
+      .select({ id: proposals.id, runId: proposals.runId })
+      .from(proposals)
+      .where(sql`${proposals.items} @> '[{"pending": true}]'::jsonb`);
+    for (const { id, runId } of cut) {
+      await db.transaction(async (tx) => {
+        const [row] = await tx.select({ items: proposals.items }).from(proposals).where(eq(proposals.id, id)).for("update");
+        const items: ProposalItem[] = [];
+        for (const [index, item] of (row?.items ?? []).entries())
+          items.push(item.pending ? await closedItem(tx, { proposalId: id, runId, index }, item) : item);
+        await tx.update(proposals).set({ items }).where(eq(proposals.id, id));
+      });
+      await recordInPlugin(db, runId, id);
+    }
+  });
+}
+
+async function closedItem(tx: Tx, at: { proposalId: string; runId: string; index: number }, taken: ProposalItem): Promise<ProposalItem> {
+  const item = { ...taken, pending: undefined };
+  if (!ROW_WITH_CHANGE.test(item.tool)) return { ...item, failed: true, interrupted: true };
+  const [made] = await tx
+    .select({ id: audit.resourceId })
+    .from(audit)
+    .where(
+      and(
+        eq(audit.jobId, at.runId),
+        eq(audit.action, "platform.call"),
+        eq(audit.result, "ok"),
+        sql`${audit.details} @> ${JSON.stringify({ proposalId: at.proposalId, item: at.index })}::jsonb`,
+      ),
+    );
+  if (!made) return { ...item, usedAt: undefined };
+  if (!createsOf(item.tool) || !made.id) return item;
+  const [name] =
+    item.tool === "tables_create"
+      ? await tx.select({ id: fields.id }).from(fields).where(eq(fields.tableId, made.id)).orderBy(asc(fields.position)).limit(1)
+      : [];
+  return { ...item, createdId: made.id, ...(name ? { nameFieldId: name.id } : {}) };
+}
+
 /** A proposal of the Job's, for `proposal_apply`: its items when approved, or why not. */
 export async function approvedItems(db: Db, job: JobIdentity, proposalId: string): Promise<ProposalItem[] | string> {
   const [row] = await db
@@ -1611,6 +1665,7 @@ function itemView(item: ProposalItem, before: Record<string, unknown> | undefine
     used: usedAt !== undefined,
     pending: item.pending === true,
     failed: failed === true,
+    ...(item.interrupted ? { interrupted: true } : {}),
     refs: Object.keys(REFS[tool] ?? {}),
     creates: createsOf(tool) ?? null,
     createdId: createdId ?? null,

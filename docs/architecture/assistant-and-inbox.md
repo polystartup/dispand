@@ -380,7 +380,8 @@
   (`APPLY`, also handled in `callPlatformTool`) checks the proposal is the Job's and approved,
   then calls `callPlatformTool` for each unused item in order with that item's position (`at`:
   only that item may be taken, and a call that can't take it is refused), stops at the first
-  refusal or at a `pending` item (another call is making it), and
+  refusal or at a `pending` item (another call is making it; the ones a process left so when it ended are
+  closed at the next start by `closeInterruptedItems`: made or free again as their Audit row says, else `interrupted`), and
   returns each item's outcome; no transaction spans items (some reach the
   network), so a later call goes on from the first unused one. It is traced
   (`platform.proposal_apply`), counted (`dispand.proposals.applied`) and logged when it stops. `request_approval` takes

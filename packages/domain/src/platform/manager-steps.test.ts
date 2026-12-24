@@ -11,7 +11,7 @@ import { ALL_TOOLS, callPlatformTool, type JobIdentity } from "./call.ts";
 import { managerStepTitle } from "./manager-items.ts";
 import { applyManagerStep } from "./manager-steps.ts";
 import { sentState } from "./readiness.ts";
-import { proposalView } from "./proposals.ts";
+import { closeInterruptedItems, proposalView } from "./proposals.ts";
 import { nextStep } from "./setup-next.ts";
 
 // A member's setup goes ahead without what only a manager may approve: those items become a manager's step on its card,
@@ -307,6 +307,25 @@ test("manager steps › approved but cut short before its items were made, the s
   expect(step!.state).toBe("done");
   // Made from the approved proposal: no second Approval.
   expect(await w.db.select({ id: proposals.id }).from(proposals)).toHaveLength(1);
+});
+
+test("manager steps › an item a restart cut stops the step, which its person can then send again", async () => {
+  const w = await world();
+  const stepId = (await w.propose([GMAIL])).managerStep!.stepId;
+  expect(await w.tool("setup_steps", { send: { stepId, to: "mia" } })).toMatchObject({ ok: true });
+  const [approval] = await w.db.select({ id: questions.id, proposalId: questions.proposalId }).from(questions).where(isNotNull(questions.proposalId));
+  await w.mia.engine.answer(approval!.id, { kind: "permission", decision: "allow" }, { type: "user", userId: "mia" });
+  // Its item claimed, the process gone before its outcome.
+  await w.db
+    .update(proposals)
+    .set({ items: [{ ...GMAIL, usedAt: new Date().toISOString(), pending: true }] })
+    .where(eq(proposals.id, approval!.proposalId!));
+  await closeInterruptedItems(w.db);
+  expect(await w.tool("setup_steps", { send: { stepId, to: "mia" } })).toMatchObject({ ok: true });
+  expect((await w.read()).steps).toMatchObject([{ kind: "item-refused", interrupted: true }]);
+  // Nothing says it was made: a manager is asked again rather than it being made twice.
+  expect(await w.tool("setup_steps", { send: { stepId, to: "mia" } })).toMatchObject({ ok: true });
+  expect(await w.db.select({ id: questions.id }).from(questions).where(eq(questions.status, "pending"))).toHaveLength(1);
 });
 
 test("manager steps › a manager's setup is unchanged, and spending items for a manager keep today's order and words", async () => {

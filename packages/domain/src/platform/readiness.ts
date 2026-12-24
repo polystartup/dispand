@@ -47,7 +47,7 @@ const counts = meter("platform");
  */
 export type SetupStep =
   | { kind: "tool-sign-in" | "tool-settings"; toolId: string; name: string; refused?: true }
-  | { kind: "item-refused" | "item-not-made"; tool: string; name: string | null }
+  | { kind: "item-refused" | "item-not-made"; tool: string; name: string | null; /** A restart cut its call: it may have been made. */ interrupted?: true }
   | { kind: "harness" | "runner"; name: string; draft: boolean; pluginId?: string }
   | { kind: "set-up"; name: string; pluginId: string };
 
@@ -219,7 +219,7 @@ function appliedItems(applied: Pick<typeof proposals.$inferSelect, "items" | "pl
   let first: string | null = null;
   let made = false;
   // Unmade items, as of their proposal's last apply (`since`), and made items, as of their own.
-  const unmade: { tool: string; about: string | null; name: string | null; refused: boolean; since: string; proposal: number }[] = [];
+  const unmade: { tool: string; about: string | null; name: string | null; refused: boolean; interrupted?: true; since: string; proposal: number }[] = [];
   const madeItems: { tool: string; about: string | null; usedAt: string; proposal: number }[] = [];
   for (const [index, proposal] of applied.entries()) {
     const { items } = proposal;
@@ -237,6 +237,7 @@ function appliedItems(applied: Pick<typeof proposals.$inferSelect, "items" | "pl
           about: aboutOf(item.tool, item.input),
           name: id((item.input as { name?: unknown } | null)?.name),
           refused: item.failed === true,
+          ...(item.interrupted ? { interrupted: true as const } : {}),
           since: (item.failed && item.usedAt) || since,
           proposal: index,
         });
@@ -371,7 +372,12 @@ export async function readinessOf({ db, hub }: ReadinessApp, workspaceId: string
       const left = unmade.filter((u) => !replaced.has(u));
       const rows = toolRows.filter((t) => s.toolIds.has(t.id));
       const steps: SetupStep[] = [
-        ...left.map((u): SetupStep => ({ kind: u.refused ? "item-refused" : "item-not-made", tool: u.tool, name: u.name })),
+        ...left.map((u): SetupStep => ({
+          kind: u.refused ? "item-refused" : "item-not-made",
+          tool: u.tool,
+          name: u.name,
+          ...(u.interrupted ? { interrupted: true as const } : {}),
+        })),
         // An agent made on a harness that can't run now: its CLI's runner isn't connected.
         ...madeAgents.flatMap((a): SetupStep[] => {
           const harness = s.agentIds.has(a.id) && models.find((h) => h.id === a.harnessId);

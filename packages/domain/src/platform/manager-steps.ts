@@ -179,9 +179,8 @@ async function resolved(db: PlatformApp["db"], held: ManagerStep): Promise<Manag
  * woken to tell its person. Never throws: the answer stands whatever happens here.
  */
 export async function applyManagerStep(app: PlatformApp, questionId: string): Promise<void> {
-  // A process crash between the answer and the end of this leaves the items unmade: sending the step again makes them.
-  // shortcut: an item a crash left claimed reads "being made" for good, as it does for any proposal_apply; a claim with
-  // an age would let it be taken again, once one is seen.
+  // A process crash between the answer and the end of this leaves the items unmade: sending the step again makes them,
+  // once the next start settled the one it cut (`closeInterruptedItems`).
   await inSpan(traces, "platform.manager_step_apply", {}, errorKind, async (span) => {
     const [found] = await app.db
       .select({ stepId: setupSteps.id, runId: setupSteps.runId, proposalId: proposals.id, status: proposals.status })

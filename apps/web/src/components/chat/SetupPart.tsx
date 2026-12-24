@@ -420,7 +420,9 @@ function UnmadeStep({ step, mine }: { step: Extract<Step, { tool: string }>; min
   return (
     <li className="py-3">
       <p className="break-words font-medium">{step.name ? t("setup.itemNamed", { what, name: step.name }) : what}</p>
-      {mine && <p className="text-muted">{t(step.kind === "item-refused" ? "setup.itemRefused" : "setup.itemNotMade")}</p>}
+      {mine && (
+        <p className="text-muted">{t(step.interrupted ? "setup.itemInterrupted" : step.kind === "item-refused" ? "setup.itemRefused" : "setup.itemNotMade")}</p>
+      )}
     </li>
   );
 }

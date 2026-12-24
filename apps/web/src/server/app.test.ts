@@ -47,6 +47,7 @@ vi.mock("@dispand/domain", () => ({
   DatabaseLocked,
   lockDatabase,
   closeDb: async () => order.push("closeDb"),
+  closeInterruptedItems: async () => step("closeInterruptedItems")(),
   createAuth: () => ({}),
   RunnerHub: class {
     updates = {};
@@ -132,6 +133,8 @@ test("a retry after a failed start reuses the built app, so one engine drives it
   await expect(getApp()).rejects.toThrow("deadlock");
   await getApp();
   expect(createDb).toHaveBeenCalledTimes(1);
+  // Nor are the items its Jobs are making by then taken for the former process's.
+  expect(order.filter((name) => name === "closeInterruptedItems")).toHaveLength(1);
   // `createEngine` returns a new engine on every call: the same one means it was built once.
   expect(seenAtRecovery).toHaveLength(2);
   expect(seenAtRecovery[1]!.engine).toBe(seenAtRecovery[0]!.engine);
@@ -145,6 +148,7 @@ test("getApp opens and migrates, then starts the background work in order; close
     "startTelemetry",
     "lockDatabase",
     "createDb",
+    "closeInterruptedItems",
     "syncPlatformSkills",
     "resealToolHeaders",
     "sealToolUrls",

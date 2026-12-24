@@ -261,6 +261,7 @@
     "unreadable": "une adresse illisible",
     "recorded": "Ce que ces éléments créent est enregistré dans le plugin <0>{{plugin}}</0>.",
     "refused": "refusé",
+    "interrupted": "interrompu, peut-être fait",
     "done": "fait",
     "undone": "Cette action est irréversible.",
     "notKept": "Le brouillon ne garde pas : {{fields}}. À ajouter une fois l’agent créé.",

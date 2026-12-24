@@ -35,7 +35,7 @@ import type { Bundle } from "./bundles.ts";
 import { callPlatformTool, toolsOf, type JobIdentity } from "./call.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
 import { PLATFORM_TOOLS } from "./tools.ts";
-import { CONSEQUENCES, consequencesOf, harnessDetail, itemsView, proposable, proposalView } from "./proposals.ts";
+import { closeInterruptedItems, CONSEQUENCES, consequencesOf, harnessDetail, itemsView, proposable, proposalView } from "./proposals.ts";
 import { ALL_TOOLS } from "./call.ts";
 import { sweepContent } from "../retention/sweep.ts";
 import { retarget } from "../tools/store.ts";
@@ -1932,6 +1932,68 @@ test("apply waits for an item another call is still making: what comes after it 
   expect(applied.output.items.map((i) => i.outcome)).toEqual(["being made", "not made"]);
   expect(applied.output.next).toMatch(/^Item 1 \(tables_create\) is being made by another call/);
   expect(await s.context.db.select().from(tablesTable)).toHaveLength(0);
+});
+
+/** Item `index` as a process that ended during its call leaves it: taken, its outcome never recorded. */
+async function cut(s: Awaited<ReturnType<typeof setup>>, id: string, index: number) {
+  const [row] = await s.context.db.select().from(proposals).where(eq(proposals.id, id));
+  const items = row!.items.map((item, i) => (i === index ? { ...item, usedAt: new Date().toISOString(), pending: true as const } : item));
+  delete items[index]!.createdId;
+  delete items[index]!.nameFieldId;
+  await s.context.db.update(proposals).set({ items }).where(eq(proposals.id, id));
+}
+
+test("an item a restart cut before it made anything is made by the next apply, with those after it", async () => {
+  const s = await setup();
+  const id = await approve(s, [
+    { tool: "tables_create", input: { name: "Clients" } },
+    { tool: "fields_create", input: { tableId: { $item: 0 }, name: "Email", type: "text" } },
+    { tool: "tables_create", input: { name: "Orders" } },
+  ]);
+  await cut(s, id, 0);
+  await closeInterruptedItems(s.context.db);
+  expect(outcomes(await s.tool("proposal_apply", { proposalId: id }))).toEqual(["made", "made", "made"]);
+  expect((await s.context.db.select({ name: tablesTable.name }).from(tablesTable)).map((t) => t.name).sort()).toEqual(["Clients", "Orders"]);
+});
+
+test("an item a restart cut once it was made, its outcome unrecorded, reads as made: what names it is made, and its plugin lists it", async () => {
+  const s = await setup(["configure", "data"]);
+  const { db } = s.context;
+  const id = await approveFor(s, "Shop", [
+    { tool: "tables_create", input: { name: "Clients" } },
+    { tool: "fields_create", input: { tableId: { $item: 0 }, name: "Email", type: "text" } },
+    { tool: "rows_create", input: { tableId: { $item: 0 }, values: { Name: "Acme" } } },
+  ]);
+  // The table is made by a call of its own, then the process ends.
+  expect(await s.tool("tables_create", { name: "Clients" })).toMatchObject({ ok: true });
+  const [table] = await db.select().from(tablesTable);
+  await cut(s, id, 0);
+  await db.delete(pluginsTable);
+  await closeInterruptedItems(db);
+  expect((await proposalView(db, s.context.ownerId, id))!.items[0]).toMatchObject({ used: true, pending: false, failed: false, createdId: table!.id });
+  expect((await db.select().from(pluginsTable))[0]!.created).toMatchObject({ table: [table!.id] });
+  expect(outcomes(await s.tool("proposal_apply", { proposalId: id }))).toEqual(["made before", "made", "made"]);
+  expect(await db.select().from(tablesTable)).toHaveLength(1);
+});
+
+test("an item a restart cut that may have been made is never made again by itself: the agent is told to check, and the items after it are made", async () => {
+  const s = await setup();
+  const id = await approve(s, [
+    { tool: "agents_create", input: s.newAgent },
+    { tool: "tables_create", input: { name: "Orders" } },
+  ]);
+  await cut(s, id, 0);
+  await closeInterruptedItems(s.context.db);
+  const applied = (await s.tool("proposal_apply", { proposalId: id })) as Applied;
+  expect(applied.output.items.map((i) => i.outcome)).toEqual(["interrupted", "made"]);
+  expect(applied.output.next).toMatch(/item 1 was cut short by a restart of Dispand and may have been made: check/);
+  expect((await proposalView(s.context.db, s.context.ownerId, id))!.items[0]).toMatchObject({ pending: false, failed: true, interrupted: true });
+  expect(
+    await s.context.db
+      .select()
+      .from(agents)
+      .where(eq(agents.name, (s.newAgent as { name: string }).name)),
+  ).toHaveLength(0);
 });
 
 test("applying again after a refusal never says every item is made", async () => {

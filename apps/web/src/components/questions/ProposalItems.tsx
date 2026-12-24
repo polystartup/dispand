@@ -35,6 +35,7 @@ export type ProposalView = {
     createdId?: string | null;
     nameFieldId?: string;
     failed?: boolean;
+    /** With `failed`: a restart cut its call, which may have made it all the same. */ interrupted?: boolean;
     tools?: { toolId: string | { $item: number }; runs: string[] }[];
     shown?: unknown;
     /** Retention removed the row values or the memory entry it held: its input is only where it wrote. */ contentRemoved?: boolean;
@@ -789,7 +790,7 @@ export function ProposalItems({ proposal: askedProposal, only, label: askedLabel
                 {word(`proposal.titles.${item.tool}`, item.tool)}
                 {item.used && !item.pending && (
                   <span className={`ml-2 text-[12px] font-normal ${item.failed ? "text-danger" : "text-faint"}`}>
-                    {item.failed ? t("proposal.refused") : t("proposal.done")}
+                    {item.interrupted ? t("proposal.interrupted") : item.failed ? t("proposal.refused") : t("proposal.done")}
                   </span>
                 )}
               </p>
