@@ -4,14 +4,12 @@ import { type Message, SayError } from "../messages/index.ts";
 import { oneLine } from "../text.ts";
 import type { EntryReader } from "./entries.ts";
 import {
-  type ArchiveRow,
   type Attempt,
   checkCells,
   checkCount,
   checkFiles,
   checkImage,
   checkParent,
-  checkTimes,
   FieldRecord,
   FileRecord,
   FORMAT,
@@ -20,7 +18,6 @@ import {
   isHeldSetup,
   type Kind,
   KINDS,
-  kindOf,
   MANIFEST,
   Manifest,
   MAX_ENTRIES,
@@ -33,7 +30,6 @@ import {
   parseRecord,
   recordsEntry,
   refuse,
-  type RowPart,
   RowRecord,
   SETUP_KINDS,
   TableRecord,
@@ -41,6 +37,7 @@ import {
 } from "./format.ts";
 import { checkChange, checkReferences, checkTables, setupChecker } from "./checks.ts";
 import { checkIds, type Has } from "./ids.ts";
+import { joined, type Line } from "./parts.ts";
 import { type HeldSetupKind, SETUP, type SetupRecord, type StreamedKind, type WorkspaceModel } from "./setup.ts";
 import { upgraded } from "./upgrades.ts";
 
@@ -82,13 +79,12 @@ export async function readArchive(archive: EntryReader): Promise<{ ok: true; mod
     for (const entry of manifest.entries) await hashed(archive, entry).then((head) => heads.set(entry.name, head), keep);
     if (problems.length > 0) return;
 
-    const { records, parse } = recordReader(archive, manifest, entries, format);
+    const { records, again } = recordReader(archive, manifest, entries, format);
     async function readAll<T extends { id: string }>(kind: Kind, schema: z.ZodType<T>): Promise<Map<string, T>> {
       const found = new Map<string, T>();
-      for await (const record of records(kind)) {
+      for await (const whole of records(kind, attempt, once())) {
         attempt(() => {
-          const item = parse(kind, schema, record);
-          if (found.has(item.id)) refuse("archive.twice", { record: item.id });
+          const item = parseRecord(schema, whole.raw, whole.record);
           found.set(item.id, item);
         });
       }
@@ -109,59 +105,23 @@ export async function readArchive(archive: EntryReader): Promise<{ ok: true; mod
     if (problems.length > 0) return;
 
     const tableOfFile = new Map<string, string>();
-    /** The row whose last part said another follows: its cells so far, and whether a part of it was wrong. */
-    let open = undefined as (Pick<RowPart, "id" | "tableId" | "cells"> & { wrong: boolean }) | undefined;
-    for await (const record of records("rows")) {
+    const begin = (id: string, { tableId }: Record<string, unknown>) => {
+      if (tableOfRow.has(id)) refuse("archive.twice", { record: id });
+      // The table's own string, so the map keeps one per table.
+      tableOfRow.set(id, tables.get(tableId as string)?.id ?? "");
+    };
+    for await (const { raw, record } of records("rows", attempt, begin)) {
       attempt(() => {
-        const { more, ...part } = parse("rows", RowRecord, record);
-        if (open && open.id !== part.id) {
-          const { id } = open;
-          open = undefined;
-          attempt(() => refuse("archive.partsApart", { record: id }));
-        }
-        const first = !open;
-        const row = open ?? { id: part.id, tableId: part.tableId, cells: {}, wrong: false };
-        open = more ? row : undefined;
-        const { wrong } = row;
-        row.wrong = true;
-        if (first && tableOfRow.has(row.id)) refuse("archive.twice", { record: row.id });
-        const table = tables.get(row.tableId);
-        // The table's own string, so the map keeps one per table.
-        tableOfRow.set(row.id, table?.id ?? "");
+        const row = parseRecord(RowRecord, raw, record);
         checkIds("rows", row, has);
-        if (!table) return;
-        if (part.tableId !== row.tableId) refuse("archive.partOfOther", { record: row.id, id: part.tableId });
-        checkTimes(part, first);
-        checkCells(part, fields);
-        const ids = Object.keys(part.cells);
-        if ((more || !first) && ids.length === 0) refuse("archive.partEmpty", { record: row.id });
-        for (const id of ids) {
-          if (Object.hasOwn(row.cells, id)) refuse("archive.cellTwice", { record: row.id, field: fields.get(id)!.name });
-        }
-        checkFiles(part, fields, files, tableOfFile);
-        Object.assign(row.cells, part.cells);
-        row.wrong = wrong;
-        if (!more && !wrong) checkParent(row, table, fields);
+        checkCells(row, fields);
+        checkFiles(row, fields, files, tableOfFile);
+        checkParent(row, tables.get(row.tableId)!, fields);
       });
     }
-    const left = open?.id;
-    if (left !== undefined) attempt(() => refuse("archive.partMissing", { record: left }));
     if (problems.length > 0) return;
 
-    const rows = {
-      async *[Symbol.asyncIterator]() {
-        let row: ArchiveRow | undefined;
-        for await (const record of records("rows")) {
-          const { more, ...part } = parse("rows", RowRecord, record);
-          if (row) Object.assign(row.cells, part.cells);
-          // The first part gives the times: `checkTimes`.
-          else row = part as ArchiveRow;
-          if (more) continue;
-          yield row;
-          row = undefined;
-        }
-      },
-    };
+    const rows = again("rows", RowRecord);
     // A row may name one further on, so references wait until every id is known: a second pass, rather than a list of them all.
     if ([...fields.values()].some((f) => f.type === "reference")) for await (const row of rows) attempt(() => checkReferences(row, fields, tableOfRow));
     if (problems.length > 0) return;
@@ -171,21 +131,14 @@ export async function readArchive(archive: EntryReader): Promise<{ ok: true; mod
     /** Checks a kind that is read as a stream, only its ids held, and gives it to be read again. */
     async function streamed<K extends StreamedKind>(kind: K, more?: (record: SetupRecord<K>) => void): Promise<AsyncIterable<SetupRecord<K>>> {
       const schema = SETUP[kind] as unknown as z.ZodType<SetupRecord<K>>;
-      const found = new Set<string>();
-      for await (const record of records(kind)) {
+      for await (const { raw, record } of records(kind, attempt, once())) {
         attempt(() => {
-          const item = parse(kind, schema, record);
-          if (found.has(item.id)) refuse("archive.twice", { record: item.id });
-          found.add(item.id);
+          const item = parseRecord(schema, raw, record);
           check(kind, item);
           more?.(item);
         });
       }
-      return {
-        async *[Symbol.asyncIterator]() {
-          for await (const record of records(kind)) yield parse(kind, schema, record);
-        },
-      };
+      return again(kind, schema);
     }
     const items = await streamed("items");
     const changes = await streamed("changes", (change) => checkChange(change, fields, files, tableOfFile, tableOfRow));
@@ -356,28 +309,42 @@ function parseJson(bytes: Uint8Array, record: string): unknown {
   }
 }
 
+/** Refuses an id it was given before. */
+function once() {
+  const ids = new Set<string>();
+  return (id: string) => {
+    if (ids.has(id)) refuse("archive.twice", { record: id });
+    ids.add(id);
+  };
+}
+
 /** Reads the records of an archive whose entries are checked. */
 function recordReader(archive: EntryReader, { counts }: Manifest, entries: Map<string, Entry>, format: number) {
+  async function* linesOf(kind: Kind): AsyncGenerator<Line> {
+    const listed = counts[kind];
+    if (listed === undefined) return;
+    const entry = entries.get(recordsEntry(kind))!;
+    let n = 0;
+    for await (const line of lines(contents(archive, entry), entry.name)) {
+      if (++n > listed) refuse("archive.count", { entry: entry.name, listed });
+      const at = `${entry.name}:${n}`;
+      const read = () => {
+        // The setup's records have lists of their own, each with its limit.
+        if (isData(kind) && marksPass(line, MAX_LINE_LISTS)) refuse("archive.tooManyLists", { record: at, max: MAX_LINE_LISTS });
+        return upgraded(kind, parseJson(line, at), format);
+      };
+      yield { read, size: line.length, at };
+    }
+    if (n < listed) refuse("archive.count", { entry: entry.name, listed });
+  }
   return {
-    /** A kind's records in order, each unchecked with the name its problems give it. */
-    async *records(kind: Kind) {
-      const listed = counts[kind];
-      if (listed === undefined) return;
-      const entry = entries.get(recordsEntry(kind))!;
-      let n = 0;
-      for await (const line of lines(contents(archive, entry), entry.name)) {
-        if (++n > listed) refuse("archive.count", { entry: entry.name, listed });
-        yield { line, at: `${entry.name}:${n}` };
-      }
-      if (n < listed) refuse("archive.count", { entry: entry.name, listed });
-    },
-    parse<T>(kind: Kind, schema: z.ZodType<T>, { line, at }: { line: Uint8Array; at: string }): T {
-      // The setup's records have lists of their own, each with its limit.
-      if (isData(kind) && marksPass(line, MAX_LINE_LISTS)) refuse("archive.tooManyLists", { record: at, max: MAX_LINE_LISTS });
-      const raw = upgraded(kind, parseJson(line, at), format);
-      const id = (raw as { id?: unknown } | null)?.id;
-      return parseRecord(schema, raw, kindOf(id) ? (id as string) : at);
-    },
+    records: (kind: Kind, attempt: Attempt, begin?: Parameters<typeof joined>[3]) => joined(kind, linesOf(kind), attempt, begin),
+    /** A kind whose records are checked, to be read again: it throws what is wrong now. */
+    again: <T>(kind: Kind, schema: z.ZodType<T>): AsyncIterable<T> => ({
+      async *[Symbol.asyncIterator]() {
+        for await (const { raw, record } of joined(kind, linesOf(kind), (check) => check())) yield parseRecord(schema, raw, record);
+      },
+    }),
   };
 }
 

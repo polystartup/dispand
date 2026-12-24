@@ -42,20 +42,25 @@ Ids are `t1`, `f3`, `r120` or `a7`: a table's, a field's, a row's or a file's. T
   less than their number; the one at 0 is the primary field.
 - **Row:** `createdAt` and `updatedAt`, ISO times in UTC with up to six decimals, as the database keeps them: a row's page
   shows both, and a table's default order is the first. Rows made in the same microsecond go by id there, so an export
-  writes a table's rows in that order, and an import makes their ids in the archive's. `cells` by field id. A reference holds a row's id, an attachment a list of file ids, any other cell its value as
-  the product stores it (`data/fields.ts`). An empty cell is `null` or absent. A row too large for a line is several
-  records, below.
+  writes a table's rows in that order, and an import makes their ids in the archive's. `cells` by field id. A reference
+  holds a row's id, an attachment a list of file ids, any other cell its value as the product stores it
+  (`data/fields.ts`). An empty cell is `null` or absent. A row too large for a line is several, as any record, below.
 - **File:** `mediaType` is the image type its first bytes gave, else `application/octet-stream`. The writer and the reader both refuse a file given as an image that doesn't start as one. Cells of one
   table only name it.
 
-A row the product allows may pass the ceiling of a line many times over. It is then written in parts, one record each, one
-after the other: every part repeats `id` and `tableId`, the first alone has the two times, every part but the last has `"more":true`, and each adds at least one cell,
-so a row has at most as many parts as its table has fields. The largest cell, a long text of 100,000 characters each
-escaped in six bytes, is 600,002 bytes, so a cell never needs two. `counts` counts records: each part is one.
+A record may pass the ceiling of a line many times over. It is then written in parts (`parts.ts`), one line each, one after
+the other: every part repeats the `id`, and a row's its `tableId`, while a row's first part alone has its two times; every
+part but the last has `"more":true`; and each adds
+at least one key or list item. A list goes on where the part before left it. When its last item is an object that has
+`"more":true` too, the next part's first item goes on with that one. What a line has room for is never cut, so a cell is
+always whole: the largest, a long text of 100,000 characters each escaped in six bytes, is 600,002 bytes. A text too large
+for a line (an item's `content`, a page's `code`) is a list of its pieces. `counts` counts lines: each part is one.
 
 ```json
 {"id":"r2","tableId":"t1","createdAt":"2026-01-02T03:04:05.123456Z","updatedAt":"2026-01-05T06:07:08Z","cells":{"f1":"Acme","f2":"A very long text…"},"more":true}
 {"id":"r2","tableId":"t1","cells":{"f12":"Another…"}}
+{"id":"w1","ownerId":"p1",…,"def":{"trigger":{…},"steps":[{"id":"add","type":"data",…,"inputs":[{"fieldId":"f1",…}],"more":true}]},"more":true}
+{"id":"w1","def":{"steps":[{"inputs":[{"fieldId":"f2",…}]},{"id":"ask","type":"agent",…}],"edges":[…]},"schedule":null}
 ```
 
 ### What the database has besides
@@ -72,6 +77,27 @@ These columns have no place in a record, and an import fills them in:
 | `table_id` of attachments | The table whose cells name the file |
 | `job_id` of attachments | Jobs aren't in the archive, and a file in a cell is its table's |
 | `image` of attachments | Whether `mediaType` is an image's |
+
+### The largest records
+
+These kinds may pass it, each character counted at six bytes:
+
+| Kind | Its largest record | What makes it large |
+| --- | --- | --- |
+| `rows` | 120 MB | 200 cells |
+| `changes` | 248 MB | The cells before and after, and what waits on it |
+| `items` | 1.96 MB | A webhook's body of 256 KiB, escaped twice |
+| `pages` | 25 MB | 20 versions of 200,000 characters |
+| `workflows` | 605 MB by its schema, 1.25 MiB by the request that saves it | 50 steps of 200 inputs |
+| `plugins` | 64 MiB, its entry's ceiling | Its tables' definitions, or the agents it drafted |
+| `tools` | 84 MB by its schema, 16 MiB by the answer that lists them | 200 actions, each with two schemas |
+| `agents` | 6.1 MB | Two system prompts, and 800 rules |
+| `triggers` | 1.4 MB | Two texts of instructions |
+| `secrets` | 11 MB | The sign-ins to 20 issuers |
+
+Any other fits a line: the largest is a skill, at 0.83 MB. They are split rather than moved to files: a file counts towards the
+100,000 entries that a workspace's own files share, and what a page's code names is checked with its record.
+
 ## The setup
 
 `setup.ts` holds the schemas. A key is `null` when the thing has none. Times are ISO 8601, UTC.
@@ -124,8 +150,8 @@ schema and fails for a place missing from it.
 ## Writing
 
 `writeArchive` streams rows, items, changes and files' bytes. It makes each record key by key, so nothing else an object
-carries is written, and checks it with the reader's schemas. It splits a row only when its one record would pass the
-ceiling of a line.
+carries is written, and checks it with the reader's schemas. It splits a record only when it would pass
+the ceiling of a line.
 
 It stops at the first problem the reader would find, so an owner learns it while the workspace can still be changed.
 The number of files is checked, and the tables and fields against each other, before any entry is added: an install on
@@ -145,9 +171,9 @@ It trusts nothing in the archive. In order, each only once the one before found 
 3. Each record against its schema, with the limits of the procedures that make those things by hand. A key or kind the
    format doesn't have is damage, and refused.
 4. What records name: tables, fields, rows, files and entries, then what the setup names (`IDS`), and what a workspace has
-   only one of (`checks.ts`), such as a tool's name. No id is used twice. The parts of a row are joined, and refused when
-   one names another table, gives a cell again or adds none, when a time is missing from the first or on a later one, when
-   they don't follow each other, or when the last is missing.
+   only one of (`checks.ts`), such as a tool's name. No id is used twice. The parts of a record are joined, and refused
+   when one names another table, gives a key or a cell again or adds nothing, when a row's time is missing from the first
+   or on a later one, when they don't follow each other, or when the last is missing.
 
 The ceilings (`format.ts`) are checked from the manifest, then again while reading:
 
@@ -166,8 +192,9 @@ The ceilings (`format.ts`) are checked from the manifest, then again while readi
 | The setup's entries but items and changes, together | 512 MiB |
 | A file | 10 MiB, as an upload |
 | All entries together | 16 GiB |
-| A line: one record | 1 MiB |
+| A line: one record, or a part of one | 1 MiB |
 | Lists and objects in a line of tables, fields, rows or files | 202: a row's own, its cells, and a list of files in each of 200 |
+| A record, its parts together | 256 MiB |
 | The manifest | 32 MiB |
 | Lists, objects and commas in the manifest | Four for each of the 100,000 entries, and 100 |
 

@@ -40,6 +40,8 @@ export const MAX_TOTAL_BYTES = 16 * GIB;
 export const MAX_LINE_BYTES = MIB;
 /** The lists and objects of one line at most: a row's own, its cells, and a list of files in each. A field has fewer, for its choices. */
 export const MAX_LINE_LISTS = 2 + MAX_FIELDS;
+/** One record, its parts together. The largest is a change, whose cells before and after take 240 MB: twice 200 of the largest. */
+export const MAX_RECORD_BYTES = 256 * MIB;
 /** The manifest is one line, of about 15 MB for `MAX_ENTRIES`. */
 export const MAX_MANIFEST_BYTES = 32 * MIB;
 /** The reader holds every row's id, to check what names it: about 200 MB of memory for this many. */
@@ -163,7 +165,7 @@ export function checkCount(kind: Kind, count: number): void {
   if (count > max) refuse("archive.tooManyRecords", { max, entry: recordsEntry(kind) });
 }
 
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+export const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** The form of a discriminated union that `value` says it has. */
 const formOf = (union: z.core.$ZodDiscriminatedUnion, value: Record<string, unknown>) => {
@@ -248,16 +250,13 @@ export const FieldRecord = only({
 const Time = z.iso.datetime().regex(/^(?!0).{19}(\.\d{1,6})?Z$/);
 /** By field id. Checked by `checkCells`, against its table's fields. */
 export const Cells = z.custom<Record<string, Cell>>(isObject);
-/** A row, or a part of one too large for a line. */
 export const RowRecord = only({
   id: Id("rows"),
   tableId: Id("tables"),
-  /** When the row was made and last changed, on its first record only: `checkTimes`. */
-  createdAt: Time.optional(),
-  updatedAt: Time.optional(),
+  /** When the row was made and last changed, in its first part only: `checkTimes`. */
+  createdAt: Time,
+  updatedAt: Time,
   cells: Cells,
-  /** The next record is the row's too, with others of its cells. */
-  more: z.literal(true).optional(),
 });
 export const FileRecord = only({
   id: Id("files"),
@@ -286,10 +285,9 @@ export type Manifest = z.infer<typeof Manifest>;
 
 export type ArchiveTable = z.infer<typeof TableRecord>;
 export type ArchiveField = z.infer<typeof FieldRecord>;
-export type RowPart = z.infer<typeof RowRecord>;
-export type ArchiveRow = Required<Omit<RowPart, "more">>;
-/** What a row and each part of one have. */
-export type RowCells = Pick<RowPart, "id" | "tableId" | "cells">;
+export type ArchiveRow = z.infer<typeof RowRecord>;
+/** What a row's checks read of it, or of a change of one. */
+export type RowCells = Pick<ArchiveRow, "id" | "tableId" | "cells">;
 export type ArchiveFile = Omit<z.infer<typeof FileRecord>, "entry"> & { bytes: AsyncIterable<Uint8Array> };
 /** The data an archive holds; its setup is `SetupModel` (`setup.ts`). Rows and files' bytes are streams, so a large workspace is never held whole. */
 export type ArchiveModel = { workspace: string; tables: ArchiveTable[]; fields: ArchiveField[]; rows: AsyncIterable<ArchiveRow>; files: ArchiveFile[] };
@@ -353,9 +351,9 @@ export function checkImage(entry: string, mediaType: string, head: Uint8Array): 
   if (mediaType !== "application/octet-stream" && detectImage(head) !== mediaType) refuse("archive.notImage", { entry });
 }
 
-/** Checks that a row's first record gives both its times, and that a later part gives none. */
-export function checkTimes(row: RowPart, first: boolean): void {
-  for (const at of ["createdAt", "updatedAt"] as const) if ((row[at] !== undefined) !== first) refuse("archive.record", { record: row.id, at });
+/** Checks that the first part of a row in several gives both its times, and that a later one gives none. */
+export function checkTimes(part: Record<string, unknown>, record: string, first: boolean): void {
+  for (const at of ["createdAt", "updatedAt"]) if ((part[at] !== undefined) !== first) refuse("archive.record", { record, at });
 }
 
 /** Checks that each cell is of a field of the row's table, and holds a value that field takes. */

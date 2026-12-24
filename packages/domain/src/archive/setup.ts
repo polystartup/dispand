@@ -86,6 +86,10 @@ const MAX_ITEM_KEY = 16 * 1024;
 /** A delivery's body as JSON, where a control character takes six, and its content type. */
 const MAX_ITEM_CONTENT = 6 * Math.max(MAX_ITEM_BYTES, MAX_WEBHOOK_BODY_BYTES) + 2000;
 
+/** A text that may pass the ceiling of a line alone: in parts, a list of its pieces (`parts.ts`). */
+const LongText = <T extends z.ZodType>(text: T) =>
+  z.preprocess((value) => (Array.isArray(value) && value.every((piece) => typeof piece === "string") ? value.join("") : value), text);
+
 const At = z.iso.datetime();
 /** What someone else defines, as JSON: measured before anything reads it. It holds no id of the archive. */
 const JsonObject = (max: number) =>
@@ -360,7 +364,7 @@ const ItemRecord = only({
   triggerId: Id("triggers"),
   /** What its source calls it. */
   key: StorableText(MAX_ITEM_KEY).min(1),
-  content: StorableText(MAX_ITEM_CONTENT),
+  content: LongText(StorableText(MAX_ITEM_CONTENT)),
   firstSeen: At,
   status: z.enum(POLL_ITEM_STATUSES),
   message: StorableText(SHORT).nullable(),
@@ -479,7 +483,7 @@ const PageRecord = only({
       only({
         version: z.int32().min(1),
         /** An id of the workspace's in it is written `{{dispand:<archive id>}}` (`ids.ts`). */
-        code: ShowInput.shape.code,
+        code: LongText(ShowInput.shape.code),
         powers: only({
           deleteTables: Tables.optional(),
           deleteRows: Tables.optional(),

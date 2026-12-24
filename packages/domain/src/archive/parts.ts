@@ -1,0 +1,194 @@
+import { oneLine } from "../text.ts";
+import { type Attempt, checkTimes, isObject, type Kind, kindOf, MAX_LINE_BYTES, MAX_RECORD_BYTES, refuse } from "./format.ts";
+
+// A record too large for a line is several, its parts, one after the other. Each repeats the id and adds
+// at least one key or list item; all but the last have `more`. A list goes on where the part before left it, and so
+// does its last item where that one has `more` too. A text too large for a line is a list of its pieces.
+
+/** Kept of each line for what a part repeats: the ids, the keys it is under, each `more`. */
+const REPEATED_BYTES = 2048;
+/** Of a text, in one piece: at most six bytes each. */
+const PIECE_CHARACTERS = 100_000;
+/** No record nests what is split deeper: a plugin's `tables[].definition.fields[].choices[]`. */
+const MAX_DEPTH = 10;
+
+/** What each part of a record repeats. */
+const headOf = (kind: Kind, record: Record<string, unknown>) => (kind === "rows" ? { id: record.id, tableId: record.tableId } : { id: record.id });
+
+/** The bytes of a value as JSON, never made as one string: a change may take 240 MB. */
+function bytesOf(value: unknown): number {
+  if (typeof value !== "object" || value === null) return Buffer.byteLength(JSON.stringify(value));
+  let size = 0;
+  if (Array.isArray(value)) for (const item of value) size += bytesOf(item) + 1;
+  else for (const [key, item] of Object.entries(value)) size += bytesOf(key) + bytesOf(item) + 2;
+  // Its brackets, less the comma its last one doesn't have.
+  return size === 0 ? 2 : size + 1;
+}
+
+function* pieces(text: string) {
+  for (let from = 0, to = 0; from < text.length; from = to) {
+    to = from + PIECE_CHARACTERS;
+    // Never between the two halves of a character.
+    if (/[\uD800-\uDBFF]/.test(text.charAt(to - 1))) to--;
+    yield text.slice(from, to);
+  }
+}
+
+/** The records a checked one is written as: itself, or as few parts as hold it in order when it would pass the ceiling of a line. */
+export function* partsOf(kind: Kind, record: { id: string }): Generator<object> {
+  // With its line feed.
+  if (bytesOf(record) < MAX_LINE_BYTES) return yield record;
+  const head = headOf(kind, record);
+  type Node = Record<string, unknown> | unknown[];
+  /** What the current part is being added to: the record, then each object or list open in it. */
+  let open: { key: string; node: Node }[] = [];
+  let left = 0;
+  let added = false;
+  const put = (key: string, value: unknown, size: number) => {
+    const { node } = open.at(-1)!;
+    if (Array.isArray(node)) node.push(value);
+    else node[key] = value;
+    left -= size;
+  };
+  const enter = (key: string, node: Node) => {
+    put(key, node, bytesOf(key) + bytesOf({ more: true }) + 2);
+    open.push({ key, node });
+  };
+  const start = () => {
+    const under = open.slice(1);
+    open = [{ key: "", node: { ...head } }];
+    left = MAX_LINE_BYTES - bytesOf({ ...head, more: true }) - 1;
+    added = false;
+    for (const { key, node } of under) enter(key, Array.isArray(node) ? [] : {});
+  };
+  /** Ends the current part, and opens in the next one what is open in it. */
+  const next = () => {
+    const part = open[0]!.node;
+    for (const [i, { node }] of open.entries()) if (!Array.isArray(node) && (i === 0 || Array.isArray(open[i - 1]!.node))) node.more = true;
+    start();
+    return part;
+  };
+  function* add(key: string, value: unknown): Generator<object> {
+    const size = bytesOf(key) + bytesOf(value) + 2;
+    // What a line has room for is never cut.
+    const whole = size <= MAX_LINE_BYTES - REPEATED_BYTES;
+    if (added && left < (whole ? size : REPEATED_BYTES)) yield next();
+    if (whole) {
+      put(key, value, size);
+      added = true;
+      return;
+    }
+    if (typeof value === "object" && !Array.isArray(value)) {
+      enter(key, {});
+      for (const [k, v] of Object.entries(value!)) yield* add(k, v);
+    } else {
+      enter(key, []);
+      for (const item of Array.isArray(value) ? value : pieces(value as string)) yield* add("", item);
+    }
+    open.pop();
+  }
+  start();
+  for (const [key, value] of Object.entries(record)) if (!Object.hasOwn(head, key)) yield* add(key, value);
+  yield open[0]!.node;
+}
+
+type Json = Record<string, unknown>;
+
+/** Adds what a part has to the record so far, and says how many keys and list items that is. A cell is in one part only. */
+function join(whole: Json, part: Json, record: string, path = "", depth = 0): number {
+  let added = 0;
+  for (const [key, value] of Object.entries(part)) {
+    const at = path + key;
+    const twice = () => refuse("archive.partTwice", { record, at: oneLine(at) });
+    if (!Object.hasOwn(whole, key)) {
+      // Never `whole[key] =`, which would lose a `__proto__` that the schema refuses.
+      Object.defineProperty(whole, key, { value, configurable: true, enumerable: true, writable: true });
+      added++;
+      continue;
+    }
+    const had = whole[key];
+    if (depth >= MAX_DEPTH || ["cells.", "before.", "after."].includes(path)) return twice();
+    if (isObject(had) && isObject(value)) added += join(had, value, record, `${at}.`, depth + 1);
+    else if (Array.isArray(had) && Array.isArray(value)) {
+      const last: unknown = had.at(-1);
+      let from = 0;
+      if (isObject(last) && last.more === true && value.length > 0) {
+        if (!isObject(value[0])) return twice();
+        const { more, ...rest } = value[0];
+        delete last.more;
+        if (join(last, rest, record, `${at}[].`, depth + 1) === 0) refuse("archive.partEmpty", { record });
+        if (more !== undefined) last.more = more;
+        from = 1;
+        added++;
+      }
+      for (; from < value.length; from++, added++) had.push(value[from]);
+    } else return twice();
+  }
+  return added;
+}
+
+/** A line of an entry: what reads its JSON, its bytes, and its place, which names it in a problem when its id can't. */
+export type Line = { read: () => unknown; size: number; at: string };
+/** A record in one piece, unchecked but for its parts, with the name its problems give it. */
+export type Whole = { raw: unknown; record: string };
+
+/**
+ * A kind's records in order, each joined from its parts. Every kind is read through this. `begin` is called at a record's
+ * first part, with its id. A record with a wrong part is one problem, and isn't given.
+ */
+export async function* joined(
+  kind: Kind,
+  lines: AsyncIterable<Line>,
+  attempt: Attempt,
+  begin: (id: string, raw: Json) => void = () => {},
+): AsyncGenerator<Whole> {
+  type Open = { id: unknown; record: string; whole: Json; size: number; wrong: boolean };
+  let open = undefined as Open | undefined;
+  for await (const { read, size, at } of lines) {
+    let done = undefined as Whole | undefined;
+    attempt(() => {
+      const raw = read();
+      const json: Json = isObject(raw) ? raw : {};
+      if (open && open.id !== json.id) {
+        const { record } = open;
+        open = undefined;
+        attempt(() => refuse("archive.partsApart", { record }));
+      }
+      const { more, ...part } = json;
+      const first = !open;
+      const known = kindOf(json.id) !== undefined;
+      const head = headOf(kind, json);
+      const now = open ?? { id: json.id, record: known ? (json.id as string) : at, whole: { ...head }, size: 0, wrong: false };
+      open = more === true ? now : undefined;
+      const { record, whole, wrong } = now;
+      if (wrong) return;
+      now.wrong = true;
+      if (more !== undefined && more !== true) refuse("archive.record", { record, at: "more" });
+      if (first && known) begin(json.id as string, json);
+      if (first && !more) {
+        done = { raw, record };
+        return;
+      }
+      now.size += size;
+      if (now.size > MAX_RECORD_BYTES) refuse("archive.recordTooLarge", { record, max: MAX_RECORD_BYTES });
+      for (const [key, value] of Object.entries(head)) {
+        if (typeof value !== "string") refuse("archive.record", { record, at: key });
+        if (value !== whole[key]) refuse("archive.partOfOther", { record, id: oneLine(value) });
+        delete part[key];
+      }
+      if (kind === "rows") checkTimes(json, record, first);
+      // A row without a cell is whole, so a part without one adds nothing, whatever its times.
+      if (kind === "rows" && first) {
+        Object.assign(whole, { createdAt: part.createdAt, updatedAt: part.updatedAt, cells: {} });
+        delete part.createdAt;
+        delete part.updatedAt;
+      }
+      if (join(whole, part, record) === 0) refuse("archive.partEmpty", { record });
+      now.wrong = false;
+      if (!more) done = { raw: whole, record };
+    });
+    if (done) yield done;
+  }
+  const left = open?.record;
+  if (left !== undefined) attempt(() => refuse("archive.partMissing", { record: left }));
+}
