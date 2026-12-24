@@ -95,7 +95,9 @@ export async function answerItem(app: PlatformApp, { userId, workspaceId }: Answ
     .where(and(eq(questions.id, questionId), inbox(db, userId, workspaceId)));
   // A notice is acknowledged (`acknowledge`), never answered: it has no run to deliver to.
   if (!q || !isRunBound(q)) throw new ORPCError("NOT_FOUND", message("questions.notFound"));
-  if (!(await runningWaits(db, q))) await refuseHeld(db, eq(workspaces.id, workspaceId));
+  // "Always" changes the agent for its later Jobs, which a running one doesn't need to end.
+  const forGood = answer.kind === "permission" && answer.remember === "always";
+  if (forGood || !(await runningWaits(db, q))) await refuseHeld(db, eq(workspaces.id, workspaceId));
   // Before anything reads its payload: a closed question takes no answer, and an escalation answers only to whom it
   // goes now, checked at use (`Engine.checkEscalation`), as listing it is.
   if (!q.route && q.status !== "pending") throw new ORPCError("CONFLICT", message("questions.answer.notPending"));

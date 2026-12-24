@@ -156,7 +156,8 @@
   - The answer its session waits for reaches it (`pastHold` in `engine/slots.ts`): the free places of a held
     workspace's harness go to steps owed one, and to no other. A person may give it (`questions.answer`, and
     `questions.consent` for a personal action), to a question a running session asked or its root's checkpoint; an
-    Approval no session waits on (a manager's step, a connected app's) is refused (`runningWaits`). A lost
+    Approval no session waits on (a manager's step, a connected app's) is refused (`runningWaits`), and so is an
+    answer remembered for always, which changes the agent for its later Jobs. A lost
     session's resume waits. Whoever may stop a Job still may (`runs.stop`).
   - People and connected apps read it and change nothing else. `rpc/kinds.ts` classes every
     procedure, and every tool that is none, as reading a workspace, changing one, going on for a running Job

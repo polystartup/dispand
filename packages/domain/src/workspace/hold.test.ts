@@ -2,6 +2,7 @@ import { call, isProcedure, ORPCError } from "@orpc/server";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { ensureAssistant } from "../agents/builtin.ts";
+import { permissionsOf } from "../agents/test-support.ts";
 import { storedToken } from "../connector/grants.ts";
 import { memoryRateLimits } from "../connector/limits.ts";
 import { type ConnectorApp, handleConnectorMcp } from "../connector/mcp.ts";
@@ -35,7 +36,7 @@ import { JOB_STEP } from "../engine/job-def.ts";
 import { Scheduler } from "../engine/scheduler.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
 import { ALL_TOOLS, callPlatformTool } from "../platform/call.ts";
-import { askedName } from "../platform/exposed.ts";
+import { askedName, exposedName } from "../platform/exposed.ts";
 import { handleJobFiles } from "../platform/job-files.ts";
 import { handleJobToolsMcp } from "../platform/tools-mcp.ts";
 import { jobTokenOf } from "../platform/token.ts";
@@ -549,6 +550,32 @@ test("a running Job's consult waits while held, and its consulted Job starts onc
   await s.tick();
   expect((await consult()).consultRunId).not.toBeNull();
   expect(s.adapter.starts).toHaveLength(2);
+});
+
+test("while held, a running Job's Approval is answered once or for this Job, never for every later one", async () => {
+  const s = await mailDesk();
+  const { context, db, agent } = s;
+  const runId = await s.start();
+  const [mail] = await db.select().from(toolsTable).where(eq(toolsTable.name, "Mail"));
+  const toolName = askedName(exposedName(mail!, "send_reply"));
+  const asks = (text: string) => s.ask(runId, { kind: "permission", toolName, input: { text }, canAlwaysAllow: false });
+  const once = await asks("One.");
+  const forJob = await asks("Two.");
+  // Offered for good, so only the hold refuses it.
+  expect(forJob.remember?.scopes).toEqual(["run", "always"]);
+  const before = await permissionsOf(db, agent.id, mail!.id);
+  await hold(context);
+  const answer = (questionId: string, given: { decision: "allow" | "deny"; remember?: "run" | "always" }) =>
+    call(router.questions.answer, { questionId, answer: { kind: "permission", ...given } }, { context });
+  for (const decision of ["allow", "deny"] as const) await expect(answer(forJob.id, { decision, remember: "always" })).rejects.toMatchObject(heldError);
+  expect(await permissionsOf(db, agent.id, mail!.id)).toEqual(before);
+  expect(await db.select({ status: questions.status }).from(questions).where(eq(questions.id, forJob.id))).toEqual([{ status: "pending" }]);
+  await answer(once.id, { decision: "allow" });
+  await answer(forJob.id, { decision: "allow", remember: "run" });
+  await s.engine.idle();
+  expect(s.adapter.answers.map(([, id]) => id)).toEqual([once.runnerQuestionId, forJob.runnerQuestionId]);
+  expect((await db.select({ remembered: runs.remembered }).from(runs).where(eq(runs.id, runId)))[0]!.remembered.allow).toHaveLength(1);
+  expect(await permissionsOf(db, agent.id, mail!.id)).toEqual(before);
 });
 
 test("while held, an answer takes the next free place before any new start, which gets none", async () => {

@@ -12,7 +12,7 @@ While it is paused, every page of it says at its top: "Acme is paused for a few 
 ## What you can still do
 
 - Read everything: tables, pages, Jobs, chats, the Inbox.
-- Answer a Question or an Approval that a running Job waits for, so that it can finish. An Approval that no running Job waits for, such as a manager's step of a setup, is refused until the pause ends.
+- Answer a Question or an Approval that a running Job waits for, so that it can finish. An Approval that no running Job waits for, such as a manager's step of a setup, is refused until the pause ends, and so is a choice remembered for all future runs: allow or deny this call only, or for this run.
 - Stop a running Job, if you may stop it at other times.
 - Change your own profile and this device's notifications.
 

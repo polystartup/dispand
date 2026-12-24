@@ -268,7 +268,7 @@ export const WRITES: string[] = [
 
 /** Changes a workspace, and goes on while it is held: what a running Job needs of a person to end. */
 export const FOR_RUNNING: string[] = [
-  // Of a running Job's question only: any other is refused as it is found (`answerItem`).
+  // Of a running Job's question only, and never "always": any other is refused as it is found (`answerItem`).
   "questions.answer",
   // The second half of an answer another person gave a personal action.
   "questions.consent",
