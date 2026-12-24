@@ -15,6 +15,7 @@ import { router } from "../rpc/router.ts";
 import { permissionsOf } from "../agents/test-support.ts";
 import { ownerContext, runnerWithClis } from "../runners/test-support.ts";
 import type { SetupPick } from "./setup.ts";
+import { unreadTable } from "./fs.ts";
 import { fixtureRepo, installReviewed, lawFirmMarket, removePlugin } from "./test-support.ts";
 import { say } from "../messages/index.ts";
 import { catalogEntry } from "../tools/catalog.ts";
@@ -774,4 +775,55 @@ test("what names a table whose file wasn't read isn't made on the owner's own ta
     plugin.remove();
     repo.remove();
   }
+});
+
+test.each([
+  ["the file", "", ["com.dispand/primitives/deals.json"]],
+  ["the folder", "", ["com.dispand/primitives"]],
+  ["the file, of a plugin in a subfolder", "plugins/notes/", ["com.dispand/primitives/deals.json"]],
+  ["the folder, of a plugin in a subfolder", "plugins/notes/", ["com.dispand/primitives"]],
+])("a table file that is a link, or in one, isn't taken for the owner's own table of that name: %s", async (_what, prefix, [link]) => {
+  const ctx = { ...(await ownerContext()), gitFileUrls: true };
+  const deals = JSON.stringify({ name: "Deals", primitive: true, fields: [{ name: "Fee", type: "number" }] });
+  const repo = fixtureRepo({
+    ".claude-plugin/marketplace.json": JSON.stringify({ name: "m", plugins: [{ name: "notes", source: `./${prefix}` }] }),
+    [`${prefix}plugin.json`]: JSON.stringify({ $schema: "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json", name: "notes" }),
+    [`${prefix}tables/deals.json`]: deals,
+    [`${prefix}${link}`]: { symlink: link!.endsWith(".json") ? "../../tables/deals.json" : "../tables" },
+    [`${prefix}com.dispand/agents/closer.md`]: "---\nname: Closer\ndescription: Helps.\nbundles: [data]\ntables: [Deals]\n---\n\nYou help.\n",
+    [`${prefix}com.dispand/triggers/deal.json`]: JSON.stringify({
+      agent: "Closer",
+      name: "Deal added",
+      instructions: "Look.",
+      config: { kind: "primitive", table: "Deals", operations: ["created"] },
+    }),
+  });
+  try {
+    const { id } = await call(router.tables.create, { name: "Deals" }, { context: ctx });
+    await call(router.tables.setPrimitive, { id, primitive: true }, { context: ctx });
+    const market = await call(router.marketplaces.add, { url: repo.url }, { context: ctx });
+    const { pluginId } = await installReviewed(ctx, { marketplaceId: market.id, entryName: "notes" });
+    const pick = { agents: [{ name: "Closer", harnessId: await cloudHarness(ctx) }], triggers: ["Deal added"] };
+    const shown = await call(router.plugins.setupPreview, { id: pluginId, pick }, { context: ctx });
+    expect(shown.items).toEqual([]);
+    expect(shown.waiting[0]).toEqual({ definition: "agent:Closer", reason: say("plugins.setup.waiting.tableUnread", { table: "Deals", file: link! }) });
+    expect(shown.waiting.map((w) => w.definition)).toEqual(["agent:Closer", "trigger:Deal added"]);
+  } finally {
+    repo.remove();
+  }
+});
+
+test("a link that is no table file leaves the owner's own table to what names it", () => {
+  const plugin = (name: string) => ({
+    definitions: { primitives: [] },
+    notImported: [{ component: "file" as const, name, reason: say("notImported.symlink") }],
+  });
+  for (const name of ["com.dispand/agents/x.md", "com.dispand/primitives/old/deals.json", "docs/com.dispand/primitives/deals.json", "deals.json"])
+    expect(unreadTable(plugin(name), "Deals")).toBeUndefined();
+  // A file a runner can't write was read all the same.
+  const runner = {
+    definitions: { primitives: [] },
+    notImported: [{ component: "file" as const, name: "com.dispand/primitives/a\\b.json", reason: say("notImported.runnerPath") }],
+  };
+  expect(unreadTable(runner, "Deals")).toBeUndefined();
 });
