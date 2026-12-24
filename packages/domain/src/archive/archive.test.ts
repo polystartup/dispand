@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { call } from "@orpc/server";
 import { sql } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { CELL_LIMITS, FIELD_TYPES, MAX_CHOICES, MAX_FIELDS } from "../data/fields.ts";
+import { CELL_LIMITS, FIELD_TYPES, MAX_CHOICES, MAX_FIELDS, MAX_FILE_NAME } from "../data/fields.ts";
 import { english, type Message, SayError } from "../messages/index.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, testDb } from "../runners/test-support.ts";
@@ -22,6 +22,7 @@ import {
   MAX_ROWS,
   MAX_TABLES,
   MAX_TOTAL_BYTES,
+  maxBytes,
   TableRecord,
 } from "./format.ts";
 import { readArchive } from "./read.ts";
@@ -686,6 +687,14 @@ test("the writer refuses a row of no table, without its required parent, or nami
   ] as [ArchiveRow, Message][]) {
     await expect(written({ fields, rows: each([ROWS[0]!, row]) })).rejects.toMatchObject({ say });
   }
+});
+
+test("the files entry has room for the longest record of as many files as an archive may have", async () => {
+  // Each character of a name takes up to six bytes.
+  const file = { id: `a${"9".repeat(15)}`, name: "\u0001".repeat(MAX_FILE_NAME), mediaType: "application/octet-stream" as const, size: 0, bytes: each([]) };
+  const record = (await written({ rows: each([]), files: [file] })).bytes.get("workspace/files.jsonl")!.length;
+  // Its size takes up to eight digits.
+  expect((record + 7) * MAX_ENTRIES).toBeLessThanOrEqual(maxBytes("workspace/files.jsonl"));
 });
 
 test("two fields an install took for different, and no other would, stop the export and are named", async () => {

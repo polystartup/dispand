@@ -30,8 +30,10 @@ const GIB = 1024 * MIB;
 export const MAX_ENTRIES = 100_000;
 /** The rows entry, the only large one: `MAX_ROWS` rows of 2 KiB each. A file has its own limit, `MAX_FILE_BYTES`. */
 export const MAX_ENTRY_BYTES = 4 * GIB;
-/** The tables, fields and files entries, which the reader holds whole: 100,000 file records take about 20 MiB. */
+/** The tables and fields entries, which the reader holds whole. */
 export const MAX_HELD_BYTES = 64 * MIB;
+/** The files entry: a record takes at most 1,654 bytes, with a name of 255 characters each escaped in six. */
+export const MAX_FILES_BYTES = MAX_ENTRIES * 2048;
 /** The default files quota (10 GiB), a full rows entry (4 GiB), and room for the rest. */
 export const MAX_TOTAL_BYTES = 16 * GIB;
 /** The largest cell, a long text of 100,000 characters each escaped in six bytes, is 600,002. A row past this is several lines. */
@@ -64,6 +66,7 @@ export const isEntryName = (name: string) =>
 /** The most bytes an entry of this name may have. */
 export function maxBytes(name: string): number {
   if (name.startsWith("files/")) return MAX_FILE_BYTES;
+  if (name === recordsEntry("files")) return MAX_FILES_BYTES;
   return name === recordsEntry("rows") ? MAX_ENTRY_BYTES : MAX_HELD_BYTES;
 }
 

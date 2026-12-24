@@ -88,7 +88,8 @@ The ceilings (`format.ts`) are checked from the manifest, then again while readi
 | Fields, all tables together | 100,000 |
 | Rows | 2,000,000 |
 | Rows entry | 4 GiB |
-| Tables, fields and files entries, each | 64 MiB |
+| Tables and fields entries, each | 64 MiB |
+| Files entry | 2 KiB for each of the 100,000 entries |
 | A file | 10 MiB, as an upload |
 | All entries together | 16 GiB |
 | A line: one record | 1 MiB |
