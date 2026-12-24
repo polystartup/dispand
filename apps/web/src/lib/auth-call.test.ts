@@ -117,6 +117,18 @@ test("leaving for a provider tells no other tab, and is noted for the page it co
   }
 });
 
+test("a provider sign-in that couldn't start leaves no note", async () => {
+  const kept = new Map<string, string>();
+  vi.stubGlobal("sessionStorage", { setItem: (k: string, v: string) => kept.set(k, v), removeItem: (k: string) => kept.delete(k) });
+  try {
+    client.signIn.social.mockResolvedValueOnce({ data: null, error: { status: 404 } });
+    await expect(signInWithProvider("oidc", "/", "/login?provider=oidc")).rejects.toBeInstanceOf(AuthCallError);
+    expect(kept.size).toBe(0);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 test("a password that still needs a code tells no other tab: the code's own sign-in does", async () => {
   const heard = vi.fn();
   const channel = new BroadcastChannel("dispand-sign-out");

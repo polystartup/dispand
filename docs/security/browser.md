@@ -187,7 +187,7 @@
   - **A provider that is down locks nobody out**: its discovery document is read at the first request that names it, for 10
     seconds at most, never at start. Without its settings it is gone, and its `account` rows do nothing.
   - **On a shared browser**, a page back from a provider with a session tells the other tabs, as a password sign-in does, so the
-    previous person's screens go. The tab notes in its own storage that it left for a provider: no link can pretend it.
+    previous person's screens go. The tab notes in its own storage that it left for a provider: no link can pretend it. A sign-in that doesn't start, or is given up, clears the note: opening the sign-in page does.
   - **Two-factor:** a provider sign-in asks for no Dispand code. So it is too for a person who turned two-factor on after linking: only the provider's own second step, if it has one, stands there.
   - **Someone who leaves:** removing them at the provider only stops new sign-ins through it. Their sessions last up
     to 7 days, renewed while they use the app, and their password still signs in. Removing them in **People** ends their access; an archived person gets no session through a provider either.
