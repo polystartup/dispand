@@ -94,8 +94,9 @@ These kinds may pass it, each character counted at six bytes:
 | `agents` | 6.1 MB | Two system prompts, and 800 rules |
 | `triggers` | 1.4 MB | Two texts of instructions |
 | `secrets` | 11 MB | The sign-ins to 20 issuers |
+| `skills` | 1.6 MB | The paths of 500 files, twice |
 
-Any other fits a line: the largest is a skill, at 0.83 MB. They are split rather than moved to files: a file counts towards the
+Any other fits a line. They are split rather than moved to files: a file counts towards the
 100,000 entries that a workspace's own files share, and what a page's code names is checked with its record.
 
 ## The setup
@@ -110,7 +111,7 @@ Any other fits a line: the largest is a skill, at 0.83 MB. They are split rather
 | `marketplaces` | `mk1` | Where it is read from. Its list of plugins is read again |
 | `plugins` | `pl1` | See below |
 | `tools` | `tl1` | Its address without secrets, or its runner's server; its actions as last listed, and which are off or may be polled |
-| `skills` | `sk1` | A package: its files in effect, by file id, and the tools it needs. The built-in one has no files, as each install has its own |
+| `skills` | `sk1` | A package: its files in effect, by file id, and the tools it needs. A plugin's has the plugin's own files too (`upstream`), so that its next update still merges what its owner changed. The built-in one has no files, as each install has its own |
 | `agents` | `ag1` | Its settings, and what it may use. Stem has `builtIn: "assistant"` |
 | `triggers` | `tr1` | What starts an agent, on or off, with its times |
 | `items` | `it1` | An item a poll saw, or a webhook's delivery |
@@ -124,7 +125,9 @@ Any other fits a line: the largest is a skill, at 0.83 MB. They are split rather
 | `secrets` | `s1` | See below |
 
 - **Plugins** travel as the smallest record they can be made from again. `git`: the repository and the commit it was
-  installed at; what it offers, its definitions and its own files are read from there. `site` (a skill site, which serves
+  installed at, and what its marketplace's entry says of it (`entry`: its skills' folders, the parts of a manifest it
+  carries), as that is in the marketplace's repository, which may be another and changes; what it offers, its definitions and
+  its own files are read from there. `site` (a skill site, which serves
   only its latest version): with its files. `generated` (what an approved setup made): with the agents it drafted, as it has
   no package. An element of a plugin keeps the plugin's values and which of them its owner changed (`plugin`); a table's are
   in the plugin's record.

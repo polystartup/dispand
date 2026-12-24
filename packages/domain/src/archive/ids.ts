@@ -27,7 +27,7 @@ export const IDS: Record<Kind, Record<string, Kind>> = {
     "files[].fileId": "files",
   },
   tools: { ownerId: "people", runnerId: "runners", "plugin.pluginId": "plugins" },
-  skills: { ownerId: "people", pluginId: "plugins", "requiredToolIds[]": "tools", "files[].fileId": "files" },
+  skills: { ownerId: "people", pluginId: "plugins", "requiredToolIds[]": "tools", "files[].fileId": "files", "upstream[].fileId": "files" },
   agents: {
     ownerId: "people",
     "dataTables[]": "tables",

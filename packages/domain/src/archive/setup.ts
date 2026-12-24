@@ -28,7 +28,7 @@ import { KEPT_VERSIONS } from "../pages/versions.ts";
 import { BUNDLES, MAX_AGENT_TABLES } from "../platform/bundles.ts";
 import { AgentFrontmatter, MAX_DEFINITIONS, PrimitiveDefinition } from "../plugins/definitions.ts";
 import { EntryRef, SourceUrl } from "../plugins/marketplace-procedures.ts";
-import { allStorable } from "../plugins/marketplace.ts";
+import { allStorable, MAX_SKILL_FOLDER, MAX_SKILL_FOLDERS } from "../plugins/marketplace.ts";
 import { ELEMENT_FIELDS } from "../plugins/overrides.ts";
 import { Name as RunnerName } from "../runners/procedures.ts";
 import { MAX_DESCRIPTION, MAX_FILES, SKILL_NAME } from "../skills/package.ts";
@@ -97,6 +97,8 @@ const MAX_ISSUERS = 20;
 const MAX_URL_SECRETS = 100;
 // Sizes, in bytes. Where the product counts characters, each may take three.
 const MAX_OAUTH_JSON = 256 * 1024;
+/** What a line has room for whole: parts can't split what someone else defines. */
+const MAX_ENTRY_JSON = 1000 * 1024;
 const MAX_ARGUMENTS_JSON = 3 * MAX_POLL_ARGUMENTS;
 /** A poll's key is at most 500 characters, a delivery's 204. */
 const MAX_ITEM_KEY = 16 * 1024;
@@ -217,6 +219,14 @@ const PluginRecord = oneOf("source", [
     source: z.literal("git"),
     /** Its folder in the repository. */
     root: StorableText(SHORT).nullable(),
+    /**
+     * What its marketplace's entry says of it that the repository doesn't, as that may be another one: its skills' folders,
+     * and the parts of a manifest it carries. Null when it says neither.
+     */
+    entry: only({
+      skills: z.array(StorableText(MAX_SKILL_FOLDER)).max(MAX_SKILL_FOLDERS).optional(),
+      manifest: JsonObject(MAX_ENTRY_JSON).optional(),
+    }).nullable(),
     /** The files a manager approved for agents' sessions, and the commit they were read at. */
     native: only({ sha: z.string().regex(/^[0-9a-f]{40}$/), digest: z.string().regex(/^sha256:[0-9a-f]{64}$/) }).nullable(),
   }),
@@ -271,7 +281,10 @@ const ToolRecord = oneOf("kind", [
   z.strictObject({ ...tool, kind: z.literal("runner"), runnerId: Id("runners").nullable(), runnerTool: McpServerName.nullable() }),
 ]);
 
-/** The files in effect. The built-in one has none: each install brings its own. */
+/**
+ * The files in effect, and for a plugin's skill the plugin's own (`upstream`), which its next update compares both with. A file
+ * its owner left alone is one file of the archive, named in both. The built-in one has none: each install brings its own.
+ */
 const SkillRecord = only({
   id: Id("skills"),
   ownerId: Person,
@@ -282,6 +295,7 @@ const SkillRecord = only({
   community: z.boolean(),
   requiredToolIds: z.array(Id("tools")).max(MAX_REQUIRED_TOOLS),
   files: z.array(PackageFile).max(MAX_FILES),
+  upstream: z.array(PackageFile).max(MAX_FILES),
 }).refine((s) => s.builtIn === (s.files.length === 0), { path: ["files"] });
 
 const configured = {
