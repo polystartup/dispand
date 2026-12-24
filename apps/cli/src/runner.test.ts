@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { expect, test, vi } from "vitest";
 
@@ -221,6 +222,16 @@ test("a key step that fails after the approval says the runner is paired, and ho
       "  tart exec box sudo docker restart dispand-runner",
     ].join("\n"),
   );
+});
+
+test.each(["tart", "multipass"])("the Mac page gives the commands that set the key in a %s VM, as this command prints them", async (tool) => {
+  const { io } = fake([tool === "tart" ? "1" : "2", "anthropic", "sk-SENTINEL"], undefined, (args) => args.includes("model-key"));
+  const stopped = addRunner(io, { server: "https://dispand.example", name: "dispand-runner", platform: "darwin", arch: "arm64", cloudInit: CLOUD_INIT });
+  const { message } = (await stopped.catch((err: unknown) => err)) as Stop;
+  const commands = message.split("\n").slice(2);
+  expect(commands).toEqual([expect.stringContaining(`| ${tool} exec`), expect.stringContaining(`${tool} exec`)]);
+  const page = readFileSync(new URL("../../../docs/user/runners/add-a-runner-on-a-mac.md", import.meta.url), "utf8");
+  for (const command of commands) expect(page).toContain(command.trim());
 });
 
 test("this Linux machine: it says what changes, asks, then installs with sudo, pairs, and the self-test on gVisor decides", async () => {

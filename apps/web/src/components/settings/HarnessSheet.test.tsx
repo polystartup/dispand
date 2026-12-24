@@ -52,6 +52,7 @@ test.each([
   const without = shown([provider === "openai" ? "anthropic" : "openai"]);
   expect(without).toContain(version);
   expect(without).toContain(`sudo docker exec -it dispand-runner dispand-runner model-key ${provider} && sudo docker restart dispand-runner`);
+  expect(without).toContain("If `npx dispand runner` made this runner in a VM, run it inside that VM");
   expect(without).not.toMatch(/signed in|codex login/);
   expect(shown([provider])).not.toContain("model-key");
 });

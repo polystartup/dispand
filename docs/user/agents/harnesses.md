@@ -73,7 +73,7 @@ If plugins you installed can install natively on this harness, a **Native plugin
 The hint under **Runner** tells you what to fix:
 
 - A CLI that is too old: update it on the runner to the minimum version (see [Update a runner](../runners/update.md)), then choose **Refresh CLIs** on the runner: open the account menu, then **Harnesses**, then the **Runners** tab. See [Manage runners](../runners/manage.md).
-- A container runner without the key of the CLI's provider: run the command the hint shows on the runner's machine. It sets the key and restarts the runner. Signing in to a CLI inside the container does nothing.
+- A container runner without the key of the CLI's provider: run the command the hint shows on the runner's machine, or [inside its VM](../runners/add-a-runner-on-a-mac.md#set-or-change-the-model-key) if `npx dispand runner` made one. It sets the key and restarts the runner. Signing in to a CLI inside the container does nothing.
 - Codex not signed in, on a bare install: run `codex login` as the runner's user, then refresh the CLIs. See [Model keys and machine logins](../runners/credentials.md).
 
 A harness can't change between CLI and cloud. Create a new one instead.

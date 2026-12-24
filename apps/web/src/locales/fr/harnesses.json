@@ -71,7 +71,7 @@
     "cliNotReported": "{{runner}} n’a pas signalé {{cli}}.",
     "cliTooOld": "{{cli}} {{version}} est trop ancien pour exécuter des Jobs ou des conversations : mettez-le à jour en version {{min}} ou ultérieure sur {{runner}}, puis actualisez les CLI dans Harnais › Runners.",
     "codexSignedIn": "Codex {{version}}, connecté.",
-    "noKey": "{{cli}}. {{runner}} n’a pas de clé {{provider}}, nécessaire sauf pour le travail fait sur l’abonnement d’une personne. Sur sa machine, lancez `sudo docker exec -it dispand-runner dispand-runner model-key {{key}} && sudo docker restart dispand-runner`.",
+    "noKey": "{{cli}}. {{runner}} n’a pas de clé {{provider}}, nécessaire sauf pour le travail fait sur l’abonnement d’une personne. Sur sa machine, lancez `sudo docker exec -it dispand-runner dispand-runner model-key {{key}} && sudo docker restart dispand-runner`. Si `npx dispand runner` a créé ce runner dans une VM, lancez-la dans cette VM : la page « Add a runner on a Mac » de la documentation donne la commande.",
     "codexSignedOut": "Codex {{version}}. Non connecté : lancez `codex login` sur {{runner}}, puis actualisez les CLI dans Harnais › Runners.",
     "saveFailed": "Impossible d’enregistrer le harnais. Vérifiez les détails et réessayez.",
     "inUse": "Un agent utilise ce harnais. Supprimez ou déplacez d’abord l’agent.",

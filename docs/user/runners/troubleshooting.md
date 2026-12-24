@@ -83,7 +83,7 @@ The runner installs Claude Code at its first start, from the npm registry. Until
 
 ## The model key is refused
 
-`The <provider> API refused the model key of <runner>: …`. The key is mistyped, revoked or for another provider. The step fails at the provider's first refusal, without retries. Set the key again with the command in the message, restart the runner, then start the work again. See [Set a model key](credentials.md#container-runner-set-a-model-key).
+`The <provider> API refused the model key of <runner>: …`. The key is mistyped, revoked or for another provider. The step fails at the provider's first refusal, without retries. Set the key again with the command in the message, restart the runner, then start the work again. For a runner that `npx dispand runner` made in a VM, use [the commands that run inside it](add-a-runner-on-a-mac.md#set-or-change-the-model-key). See [Set a model key](credentials.md#container-runner-set-a-model-key).
 
 ## Codex says it is not signed in
 

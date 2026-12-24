@@ -643,7 +643,7 @@
       "cliTooOld": "{{cli}} on {{runner}} is too old: update it to {{min}} or later there, then refresh the CLIs in Harnesses › Runners.",
       "personalOnly": "The CLI on {{runner}} runs only its subscriber's own work: for the rest, set the runner's model key there, with `dispand-runner model-key anthropic` for Claude Code or `dispand-runner model-key openai` for Codex.",
       "codexSignIn": "Sign in to Codex on {{runner}}: run `codex login` there, then refresh the CLIs in Harnesses › Runners.",
-      "modelKeyRefused": "The {{provider}} API refused the model key of {{runner}}: on its machine, set it again with `sudo docker exec -it dispand-runner dispand-runner model-key {{provider}}`, then run `sudo docker restart dispand-runner`.",
+      "modelKeyRefused": "The {{provider}} API refused the model key of {{runner}}: on its machine, set it again with `sudo docker exec -it dispand-runner dispand-runner model-key {{provider}}`, then run `sudo docker restart dispand-runner`. If `npx dispand runner` made this runner in a VM, run both inside that VM: the docs page “Add a runner on a Mac” gives the commands.",
       "modelKeyMissing": "{{runner}} has no {{provider}} model key, which every run there needs except a subscriber's own work, run on their subscription: set it with `dispand-runner model-key {{provider}}` on that runner.",
       "scope": {
         "poll": "The agent may no longer read the tool's action that found this item.",

@@ -25,6 +25,8 @@ sudo docker exec -it dispand-runner dispand-runner model-key anthropic
 sudo docker restart dispand-runner
 ```
 
+If `npx dispand runner` made the runner in a VM, the container is inside that VM: use [the commands for a Tart or Multipass VM](add-a-runner-on-a-mac.md#set-or-change-the-model-key) instead.
+
 Use `openai` instead of `anthropic` for Codex. The command asks `anthropic API key:` (or `openai API key:`) and reads the key from your terminal. To give it without typing, set the `DISPAND_MODEL_KEY` environment variable for the command. The key is never accepted as an argument, where other users could read it.
 
 - The command needs a paired runner: it edits the runner's saved configuration.
