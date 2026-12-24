@@ -275,7 +275,9 @@ scheduled_for)`, so a time never fires twice: `skipped-overlap` while a run of t
   workspace's backlog never holds up another's), then, once the Jobs started so far went on, the rest
   of those that waited as the claim began, 100 of each workspace in turn, until none is left or
   10 s are spent (`drainEvents`; the workspaces left with some are the tick's
-  `dispand.scheduler.backlogs`). A batch marks the events no trigger watches processed in one
+  `dispand.scheduler.backlogs`). A batch that leaves an event due (its claim failed, or another
+  transaction holds its root) is its workspace's last of the tick, so the next tick tries that event
+  before the later batches. A batch marks the events no trigger watches processed in one
   statement; each other one is matched against its workspace's enabled
   `primitive` triggers (`{ tableId, operations, fields? }`: an update fires only when one of
   `fields` changed). Each match is one `event_fires` row (unique on `(trigger_id, event_id)`)

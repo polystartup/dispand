@@ -1084,8 +1084,9 @@ export class Scheduler {
   /**
    * One batch of a workspace's due events, oldest first: those no trigger of its agents watches marked
    * processed together, in one statement, then each other one claimed (`claimEvent`). It stays in
-   * `claims.backlogs` while it may have more; not once a claim failed, so the next tick tries that
-   * event again before the later ones of its row.
+   * `claims.backlogs` while it may have more; not once one of them is left due, its claim failed or its
+   * root held, so the next tick tries that event again before the later batches. The later events of its
+   * own batch still go ahead of it, those of its row included.
    */
   private async claimBatch(backlog: Backlog, now: Date, allowed: Allowed, claims: Claims): Promise<void> {
     claims.backlogs.delete(backlog);
@@ -1143,7 +1144,19 @@ export class Scheduler {
       return [];
     });
     for (const id of watched) await this.unit(claims, (tx) => this.claimEvent(tx, id, now, allowed, watching));
-    if (more && claims.failed === failed) claims.backlogs.add(more);
+    if (!more || claims.failed > failed) return;
+    const next = more;
+    await this.unit(claims, async (tx) => {
+      // Still due, not only unprocessed: one whose root was paused meanwhile holds up nothing.
+      const [left] = await tx
+        .select({ id: events.id })
+        .from(events)
+        .leftJoin(roots, eq(roots.id, events.rootId))
+        .where(and(oneOf(events.id, watched), dueEvent))
+        .limit(1);
+      if (!left) claims.backlogs.add(next);
+      return [];
+    });
   }
 
   /**

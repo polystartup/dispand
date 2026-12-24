@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { agents, eventFires, events, harnesses, runs, workspaces } from "../db/schema.ts";
+import { agents, eventFires, events, harnesses, roots, runs, workspaces } from "../db/schema.ts";
 import { forced, settled, waitingSessions } from "../db/test-support.ts";
 import { callPlatformTool } from "../platform/call.ts";
 import { tableScope } from "../platform/rights.ts";
@@ -10,6 +10,7 @@ import { runnerWithClis, asCli, ownerContext, inDataBlock } from "../runners/tes
 import { onPostgres } from "../runners/test-tags.ts";
 import { JOB, type TriggerConfig } from "../triggers/model.ts";
 import { Engine } from "./engine.ts";
+import { newRoot } from "./roots.ts";
 import { FakeAdapter } from "./test-support.ts";
 import { Scheduler } from "./scheduler.ts";
 import { stored } from "../messages/index.ts";
@@ -485,6 +486,43 @@ test("a change whose claim fails is tried again before the batches after its own
   failing.mockRestore();
   await s.scheduler.tick();
   expect(await eventsOf(s, trigger.id)).toEqual(ids);
+});
+
+/** Gives the event a root of its own, as its first claim does. */
+async function rooted(s: Awaited<ReturnType<typeof setup>>, eventId: string) {
+  const rootId = await newRoot(s.context.db, s.context.ownerId, s.context.workspaceId, "event", null);
+  await s.context.db.update(events).set({ rootId }).where(eq(events.id, eventId));
+  return rootId;
+}
+
+// On PostgreSQL behind a pool only: PGlite's one connection never interleaves two transactions.
+test.skipIf(!onPostgres)("a change whose root another transaction holds is tried again before the batches after its own", async () => {
+  const s = await setup();
+  const trigger = await s.watch(s.clerk.id, {}, { rateCap: 1000 });
+  const ids = await backlog(s, 250, { rowOf: () => "row_1" });
+  const rootId = await rooted(s, ids[99]!);
+  await s.context.db.transaction(async (tx) => {
+    await tx.select({ id: roots.id }).from(roots).where(eq(roots.id, rootId)).for("no key update");
+    expect(await s.scheduler.tick()).toHaveLength(99);
+  });
+  await s.scheduler.tick();
+  expect(await eventsOf(s, trigger.id)).toEqual(ids);
+});
+
+test("a change whose root is paused as its batch is claimed holds up none of the batches after", async () => {
+  const s = await setup();
+  await s.watch(s.clerk.id, {}, { rateCap: 1000 });
+  const ids = await backlog(s, 150, {});
+  const rootId = await rooted(s, ids[99]!);
+  const claims = s.scheduler as unknown as { claimEvent: (...args: unknown[]) => Promise<string[]> };
+  const claimEvent = claims.claimEvent.bind(s.scheduler);
+  let claimed = 0;
+  vi.spyOn(claims, "claimEvent").mockImplementation(async (...args) => {
+    if (++claimed === 1) await (args[0] as typeof s.context.db).update(roots).set({ state: "paused" }).where(eq(roots.id, rootId));
+    return claimEvent(...args);
+  });
+  expect(await s.scheduler.tick()).toHaveLength(149);
+  expect((await s.unprocessed()).map((e) => e.id)).toEqual([ids[99]]);
 });
 
 test("a workspace's backlog doesn't hold up another workspace's trigger, whatever the time budget", async () => {
