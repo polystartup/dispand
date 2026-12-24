@@ -368,10 +368,12 @@ test("a later read that is refused takes the editor off the page, and it stays o
   const client = createQueryClient({ defaultOptions: { queries: { retry: false } } });
   const router = show("wf_1", client);
   await screen.findByRole("textbox", { name: "Workflow name" });
+  expect(document.title).toBe("Invoices · Dispand");
   fake.workflows.get.mockRejectedValue(new ORPCError("NOT_FOUND", { message: "Not found" }));
   await failedRead(client, orpc.workflows.get.key());
   expect(screen.queryByRole("textbox", { name: "Workflow name" })).toBeNull();
   expect(screen.getByRole("alert").textContent).toBe("Could not load the workflow.");
+  expect(document.title).toBe("Dispand");
   await act(() => router.navigate({ to: "/settings/workflows" } as never));
   await screen.findByRole("heading", { name: "The list" });
   act(() => router.history.back());

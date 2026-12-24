@@ -103,12 +103,12 @@ const askOf = (pending: SaveInput | null): Ask => ({
 function Editor({ workflow, gone }: { workflow: Workflow; gone: boolean }) {
   const { t } = useTranslation("workflows");
   const [name, setName] = useState(workflow.name);
-  usePageTitle(name);
   const [def, setDef] = useState<WorkflowDef>(workflow.def);
   const [selected, setSelected] = useState<string | null>(workflow.def.trigger.field.id);
   const [saving, setSaving] = useState<SaveState>("saved");
   // The steps are saved under the last name while there is none, but the empty name isn't.
   const state = saving === "saved" && !name.trim() ? "unsaved" : saving;
+  usePageTitle(gone && state === "saved" ? undefined : name);
   const agents = useQuery(orpc.agents.list.queryOptions());
   const queryClient = useQueryClient();
   const [edited, setEdited] = useState(false);
