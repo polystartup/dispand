@@ -55,6 +55,25 @@ Open the account menu, then **Your profile**. Write what you know and can answer
 
 A short, concrete profile works best: what you decide, which systems you know, which questions to send you. See [When agents ask agents or people](../agents/asking.md).
 
+## Sign-in methods
+
+**Your profile** has a **Sign-in methods** section. The **Password** row has **Change password** (see below). Your password is never removed: it has no **Unlink**.
+
+When your install offers an identity provider, the section has one row for it. A provider never creates an account and never matches you by e-mail address: you link it yourself.
+
+:::self-hosted
+The person who runs the server sets one OpenID Connect provider with the `OIDC_` variables. See [Configuration](../self-hosting/configuration.md#sign-in-with-an-identity-provider).
+:::
+
+
+- **Link it.** The row says "Acme ID: not linked". Choose **Link Acme ID**, enter your password in the dialog "Enter your password to link Acme ID", and choose **Continue to Acme ID**. A wrong password shows "That password isn't right." and the dialog stays. Cancel, or press Escape, to leave. At the provider you sign in, and Dispand brings you back to **Your profile**. The provider must give the same e-mail address as your account, marked verified. Otherwise the line under **Sign-in methods** says "Acme ID didn't confirm you@example.com as this account's address, so it wasn't linked." If that provider account is already linked to another Dispand account, it says so and links nothing.
+- **Sign in with it.** On the sign-in page, choose **Continue with Acme ID** below the form. If the account isn't linked, the page says "This Acme ID account isn't linked to Dispand. Sign in with your password, then link Acme ID in Your profile." If the provider refuses or doesn't answer, it says "Signing in with Acme ID didn't finish. Try again, or sign in with your password." You can always sign in with your password, also while the provider is down. A sign-in through the provider doesn't ask for a two-factor code.
+- **Unlink it.** The row says "Acme ID: linked, since" and the date. Choose **Unlink**, then **Unlink Acme ID** to confirm. You then sign in with your password. If your session is more than a day old, Dispand says "Sign in again to remove this provider." Choose **Sign out**, sign in again, and retry.
+
+Linking and unlinking are recorded in Audit as "Identity provider linked" and "Identity provider unlinked", naming the provider only.
+
+If you leave a company, removing you at the provider only stops new sign-ins through it. Your sessions last until they end, and your password still signs in. A manager removes you from the workspace in [People](people.md#remove-someones-access-to-a-workspace), which ends your access to it. An archived person can't sign in through a provider either.
+
 ## Change your password
 
 Open the account menu, then **Your profile**, then **Change password**. Enter your **Current password** and a **New password** (8 to 128 characters), then choose **Save password**. Your other devices are signed out.

@@ -44,7 +44,7 @@ There is no public sign-up. On a fresh install, the first visit opens a setup sc
 Anyone can sign up at `app.dispand.com/signup`: you enter your e-mail address, open the link Dispand e-mails you (it works for 24 hours), choose a name and a password, and then pick a plan on the Billing page. Sign-in and sign-up are protected by a robot check. See [Sign up](sign-up.md).
 :::
 
-In both editions, sign-in uses an e-mail address and a password. You change your password and turn on [two-factor sign-in](../workspace/account.md#two-factor-sign-in) from **Your profile**. There is no single sign-on and no passkey.
+In both editions, sign-in uses an e-mail address and a password. You change your password and turn on [two-factor sign-in](../workspace/account.md#two-factor-sign-in) from **Your profile**. A self-hosted install can also offer one OpenID Connect provider, which people link to their account with their password (see [Sign-in methods](../workspace/account.md#sign-in-methods)). There is no passkey, and a provider never creates an account.
 
 ## E-mail
 
@@ -83,7 +83,7 @@ In both editions you connect Gmail or Microsoft 365 to an agent through the tool
 ## What neither edition has
 
 - Hosted workers: agents that use Claude Code or Codex need a runner that stays on.
-- Dispand has no SOC 2 report, no single sign-on and no mobile app.
+- Dispand has no SOC 2 report and no mobile app.
 - There is no tool to move data from one edition to the other. To move to or from app.dispand.com, write to hello@dispand.com first.
 
 ## Which one to pick
