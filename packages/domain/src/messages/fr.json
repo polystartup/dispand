@@ -671,6 +671,7 @@
       "noIdAndPages_one": "{{count}} élément sans identifiant à « {{path}} » écarté ; {{pages}} pages lues : le reste à la prochaine interrogation.",
       "noIdAndPages_other": "{{count}} éléments sans identifiant à « {{path}} » écartés ; {{pages}} pages lues : le reste à la prochaine interrogation.",
       "cutShort": "Le serveur a écourté son résultat : des éléments peuvent manquer.",
+      "firstCutShort": "La source renvoie plus que le serveur n’envoie en une fois : la première interrogation ne peut pas enregistrer tout ce qui existe, et aucun Job ne démarre. Ajoutez {{lastPoll}} aux arguments, ou restreignez la requête.",
       "noIdAndCutShort_one": "{{count}} élément sans identifiant à « {{path}} » écarté ; le serveur a écourté son résultat : des éléments peuvent manquer.",
       "noIdAndCutShort_other": "{{count}} éléments sans identifiant à « {{path}} » écartés ; le serveur a écourté son résultat : des éléments peuvent manquer."
     },

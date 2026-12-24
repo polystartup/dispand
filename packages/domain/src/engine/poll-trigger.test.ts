@@ -936,22 +936,64 @@ test("a first poll the server cut short stays a baseline until its rest is read:
   expect(await scheduler.tick()).toHaveLength(1);
 });
 
-test("a first poll the server always cuts short ends after a few polls, though new items keep coming: the later ones start their Jobs", async () => {
+test("a first poll the server always cuts short fails after a few polls, then at its interval, and starts no Job for what it left out", async () => {
+  const s = await setup();
+  const trigger = await watchPaged(s, 10, { continuation: undefined, arguments: {} });
+  s.mailbox.push(...mails("old", 25, "2026-11-12T08:30:00.000Z"));
+  // The latest 10, whatever was read before.
+  const polls: PollCaller = {
+    call: async () => ({ ok: true, data: { value: s.mailbox.slice(-10) }, hasMore: s.mailbox.length > 10 }),
+  };
+  const scheduler = s.scheduler(polls);
+  const started: string[] = [];
+  for (let i = 0; i < 10; i++) {
+    started.push(...(await scheduler.tick()));
+    s.time.add(SCHEDULER_TICK_MS);
+  }
+  const failed = { status: "failed", message: stored("engine.poll.firstCutShort", { lastPoll: "{{lastPoll}}" }) };
+  expect(await s.pollsOf(trigger.id)).toMatchObject([
+    { status: "baseline", found: 10, fresh: 10, message: stored("engine.poll.cutShort") },
+    { status: "baseline", found: 10, fresh: 0 },
+    { ...failed, found: 10, fresh: 0 },
+  ]);
+  // The newest ones read, older ones come into view: recorded, and the trigger still fails.
+  s.mailbox.splice(-10);
+  s.time.add(5 * MINUTE);
+  started.push(...(await scheduler.tick()));
+  s.time.add(SCHEDULER_TICK_MS);
+  started.push(...(await scheduler.tick()));
+  expect((await s.pollsOf(trigger.id)).slice(3)).toMatchObject([{ ...failed, found: 10, fresh: 10 }]);
+  // Whole at last: the rest is the baseline's too, and only what comes later starts a Job.
+  s.mailbox.splice(-10);
+  s.time.add(5 * MINUTE);
+  started.push(...(await scheduler.tick()));
+  expect((await s.pollsOf(trigger.id)).at(-1)).toMatchObject({ status: "baseline", found: 5, fresh: 5, message: null });
+  expect((await s.itemsOf(trigger.id)).map((i) => i.status)).toEqual(Array(25).fill("baseline"));
+  expect(started).toEqual([]);
+  s.mailbox.push(...mails("new", 1, s.time.now().toISOString()));
+  s.time.add(5 * MINUTE);
+  expect(await scheduler.tick()).toHaveLength(1);
+});
+
+test("a first poll that failed for being cut short asks next for what came since its last items, so one with `{{lastPoll}}` recovers", async () => {
   const s = await setup();
   const trigger = await watchPaged(s, 10, { continuation: undefined });
   s.mailbox.push(...mails("old", 25, "2026-11-12T08:30:00.000Z"));
-  // The latest 10, whatever the query.
-  const { polls } = cutting(s, () => ({ value: s.mailbox.slice(-10), hasMore: true }));
+  const { queries, polls } = cutting(s, (matching) => ({ value: matching.slice(-10), hasMore: matching.length > 10 }));
   const scheduler = s.scheduler(polls);
-  for (let i = 0; i < 20; i++) {
+  for (let i = 0; i < MAX_CUT_SHORT; i++) {
     await scheduler.tick();
     s.time.add(SCHEDULER_TICK_MS);
-    s.mailbox.push({ id: `new${i}`, subject: "x", receivedDateTime: s.time.now().toISOString() });
   }
-  expect((await s.pollsOf(trigger.id)).filter((p) => p.status === "baseline")).toHaveLength(MAX_CUT_SHORT);
+  expect((await s.pollsOf(trigger.id)).at(-1)).toMatchObject({ status: "failed" });
   s.time.add(5 * MINUTE);
   await scheduler.tick();
-  expect((await s.jobsOf(trigger.id)).length).toBeGreaterThan(0);
+  expect(queries).toEqual([...Array(MAX_CUT_SHORT).fill("receivedDateTime ge 2026-11-12T08:00:00.000Z"), "receivedDateTime ge 2026-11-12T09:00:00.000Z"]);
+  expect((await s.pollsOf(trigger.id)).at(-1)).toMatchObject({ status: "baseline", message: null });
+  s.mailbox.push(...mails("new", 1, s.time.now().toISOString()));
+  s.time.add(5 * MINUTE);
+  expect(await scheduler.tick()).toHaveLength(1);
+  expect((await s.jobsOf(trigger.id)).map((j) => j.cause)).toMatchObject([{ itemId: "new01" }]);
 });
 
 test("a poll without a continuation reads one call's result, its next link left alone", async () => {

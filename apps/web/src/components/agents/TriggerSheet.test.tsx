@@ -413,6 +413,14 @@ test("TriggerSheet edits a poll trigger as one, and shows what its latest polls 
         ],
       },
       { at: new Date("2026-11-12T09:00:00Z"), status: "skipped", found: 0, fresh: 0, message: "The agent doesn't have this tool", items: [] },
+      {
+        at: new Date("2026-11-12T08:55:00Z"),
+        status: "failed",
+        found: 10,
+        fresh: 0,
+        message: JSON.stringify({ key: "engine.poll.firstCutShort", values: { lastPoll: "{{lastPoll}}" } }),
+        items: [],
+      },
     ],
   });
   expect(screen.queryByRole("radio", { name: "Chat" })).toBeNull();
@@ -421,6 +429,7 @@ test("TriggerSheet edits a poll trigger as one, and shows what its latest polls 
   expect(polls.textContent).toContain("m3");
   expect(polls.textContent).toContain("Waiting: the workspace reached its budget");
   expect(polls.textContent).toContain("Skipped: The agent doesn't have this tool");
+  expect(polls.textContent).toContain("Add {{lastPoll}} to the arguments, or narrow the query.");
   await screen.findByRole("option", { name: "list_mail" });
   await user.click(screen.getByRole("button", { name: "Save" }));
   expect(fake.triggers.update.mock.calls[0]![0]).toMatchObject({ id: "trigger_1", rateCap: 5, enabled: true, config });

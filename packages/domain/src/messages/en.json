@@ -671,6 +671,7 @@
       "noIdAndPages_one": "{{count}} item without an id at “{{path}}” left out; {{pages}} pages read: the rest at the next poll.",
       "noIdAndPages_other": "{{count}} items without an id at “{{path}}” left out; {{pages}} pages read: the rest at the next poll.",
       "cutShort": "The server cut its result short: items may be missing.",
+      "firstCutShort": "The source returns more than the server sends at once, so the first poll can’t record everything that exists, and no Job starts. Add {{lastPoll}} to the arguments, or narrow the query.",
       "noIdAndCutShort_one": "{{count}} item without an id at “{{path}}” left out; the server cut its result short: items may be missing.",
       "noIdAndCutShort_other": "{{count}} items without an id at “{{path}}” left out; the server cut its result short: items may be missing."
     },

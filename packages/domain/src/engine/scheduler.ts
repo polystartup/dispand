@@ -223,7 +223,7 @@ const POLLS_KEPT = 20;
 const INSERT_CHUNK = 1000;
 /** Pages one poll reads of a walk; past them, the walk goes on at its next interval, or on the next tick once it lost a token between two polls. */
 export const MAX_WALK_PAGES = 20;
-/** Polls in a row that the server cut short and that found nothing new (in a first walk, whatever they found), before the walk ends without the rest. */
+/** Polls in a row that the server cut short and that found nothing new, before the walk ends without the rest; in a first walk, whatever they found, before it fails until one is whole. */
 export const MAX_CUT_SHORT = 3;
 
 type EventRow = typeof events.$inferSelect;
@@ -657,7 +657,10 @@ export class Scheduler {
       // A walk under way goes on with its own query, from its next page (from its first again
       // when its continuation changed, a page failed or the server cut it short: `token` null).
       const cursor = t.pollCursor;
-      if (cursor) {
+      // But a first walk failing because it is always cut short: it asks anew, from its newest item
+      // on, so one whose query holds `{{lastPoll}}` narrows until it is whole.
+      const failing = t.lastCheckedAt === null && cursor?.token === null && (cursor.cutShort ?? 0) >= MAX_CUT_SHORT;
+      if (cursor && !failing) {
         claimed.push({
           pollId,
           workspaceId,
@@ -686,7 +689,7 @@ export class Scheduler {
         lastPoll: (newest?.at ?? t.createdAt).toISOString(),
         startedAt: now,
         token: null,
-        cutShort: 0,
+        cutShort: cursor?.cutShort ?? 0,
       });
     }
     return claimed;
@@ -796,7 +799,9 @@ export class Scheduler {
    * starts it over from its first page (the first walk only when its token came from an earlier poll:
    * else the next poll asks for that page again); and a result the server cut short (`more`) keeps it too,
    * asked again from its first page on the next tick, until `MAX_CUT_SHORT` such polls in a row
-   * found nothing new (in the first walk, whatever they found). A trigger turned off or changed during the call records nothing. The poll's
+   * found nothing new. In the first walk they count whatever they found, and from then on each cut
+   * one is `failed`, at the interval, its items still `baseline`: what it never saw must start no
+   * Job once it comes into view. A trigger turned off or changed during the call records nothing. The poll's
    * row counts all its pages.
    */
   private async recordPoll(
@@ -881,9 +886,11 @@ export class Scheduler {
     const more = token !== null && walk.last ? { pages: walk.pages } : null;
     // The walk's last page, cut short by the server: what it left out is asked for with the same query.
     const cut = walk.more && token === null;
-    // A first read counts each: what keeps arriving would else keep it a baseline for good.
+    // A first read counts each: what keeps arriving would else have it asked again on every tick.
     const cutShort = !cut ? c.cutShort : baseline || walk.totals.fresh === 0 ? c.cutShort + 1 : 0;
     const again = cut && cutShort < MAX_CUT_SHORT;
+    // A first read never ends without the rest: it fails, at its interval, until one is whole.
+    const incomplete = baseline && cut && !again;
     const note = polled.noId
       ? more
         ? stored("engine.poll.noIdAndPages", { ...noId, ...more })
@@ -897,7 +904,7 @@ export class Scheduler {
     // Where the walk is: its token kept for the next page, none to start over, or the walk ended.
     const tokenLost = trigger.pollCursor?.tokenLost;
     const cursor: PollCursor | null =
-      token === null && !again
+      token === null && !again && !incomplete
         ? null
         : { lastPoll: c.lastPoll, startedAt: c.startedAt.toISOString(), token, ...(cutShort ? { cutShort } : {}), ...(tokenLost ? { tokenLost } : {}) };
     await tx
@@ -910,6 +917,7 @@ export class Scheduler {
         ...(again || (more && tokenLost) ? { nextFireAt: now } : {}),
       })
       .where(eq(triggers.id, trigger.id));
+    if (incomplete) return finish("failed", { ...set, message: stored("engine.poll.firstCutShort", { lastPoll: "{{lastPoll}}" }) });
     if (baseline) return finish("baseline", set, [], token);
     const deferred = fresh.filter((i) => i.status === "deferred");
     const runIds = deferred.length ? await this.fireItems(tx, trigger, deferred, now, await this.room(tx, trigger, now)) : [];
