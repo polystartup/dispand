@@ -147,6 +147,17 @@ test("a row of the Audit is never refused for its action: one this install doesn
 
 test("a conversation can't pass for the workspace's, nor a step for another Job's", async () => {
   expect(await forged("jobs", "j11", (r) => (r.conversationId = null))).toEqual([{ key: "archive.record", values: { record: "j11", at: "conversationId" } }]);
+  // An agent's chat and a workflow's are each their own conversation; any other Job is in one that is.
+  for (const [id, conversationId] of [
+    ["j11", "j1"],
+    ["j5", "j1"],
+    ["j5", null],
+    ["j3", "j4"],
+    ["j3", "j6"],
+  ] as const)
+    expect(await forged("jobs", id, (r) => (r.conversationId = conversationId)), `${id} in ${conversationId}`).toEqual([
+      { key: "archive.record", values: { record: id, at: "conversationId" } },
+    ]);
   expect(await forged("messages", "m11", (r) => (r.stepId = "sr1"))).toEqual([{ key: "archive.record", values: { record: "m11", at: "stepId" } }]);
   // A Job runs a version that is there.
   expect(await forged("jobs", "j5", (r) => (r.version = 9))).toEqual([{ key: "archive.record", values: { record: "j5", at: "version" } }]);

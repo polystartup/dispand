@@ -224,7 +224,7 @@ transcripts and setup steps, that is the only order there is.
 
   | What | Whose it is |
   | --- | --- |
-  | `jobs` | Everyone's in the workspace while `conversationId` is `null`. Else as the Job it names says: its `ownerId`'s alone, and everyone's once its `sharedAt` is set (`readableRun`). A chat names itself, a consulted Job the chat that asked, and a chat that names none is refused |
+  | `jobs` | Everyone's in the workspace while `conversationId` is `null`. Else as the Job it names says: its `ownerId`'s alone, and everyone's once its `sharedAt` is set (`readableRun`). A chat, an agent's or a workflow's, names itself, and a consulted Job the chat that asked. A chat that names none or another is refused, and any Job that names one that doesn't name itself |
   | `steps`, `messages`, `artifacts`, `reads`, `queued`, `questions`, `proposals`, `setupSteps`; `sessions` and `transcript` | As their Job's. A record of one Job that names a step of another is refused |
   | `questions` | Also in the Inbox of `addresseeId` |
   | `files` | As the Job of its `jobId`'s, until a table takes it |
@@ -402,7 +402,7 @@ from the archive. What it holds is a sum of the ceilings, whatever the archive:
 | **An import in all (`MOST_HELD_OPENING`)** | **546.3 MiB** |
 
 `heldBytes` (`checks.ts`) computes the first from the manifest's counts, before any record is read: a table takes 19 bytes, a
-field 17, a choice 15, a file 73, a tool 44, a step 12, a trigger 10, any other 8, and the most of 15 or 30 more for each record of one kind.
+field 17, a choice 15, a file 73, a tool 44, a workflow or a version of one 38, a Job or a step 12, a trigger 10, any other 8, and the most of 15 or 30 more for each record of one kind.
 The writer computes it too, and refuses such a workspace before it writes anything. Two records are never held at once: every loop
 over them drops one before the next is read (`each`).
 

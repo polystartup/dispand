@@ -825,7 +825,8 @@ const HISTORY: History = {
       failureSeenAt: T(5),
       failureSeenById: "p1",
     }),
-    job("j5", { source: "workflow", workflowId: "w1", version: 2, agentId: null, def: null, cause: null, contentRemovedAt: T(9) }),
+    // A workflow's chat, which is a conversation too.
+    job("j5", { source: "workflow", workflowId: "w1", version: 2, agentId: null, def: null, cause: null, contentRemovedAt: T(9), conversationId: "j5" }),
     job("j6", {
       cause: { kind: "event", eventId: "ch2", jobId: "j2", rootJobId: "j2", depth: 1 },
       trigger: { type: "event", eventId: "ev1", outputs: [{ name: "row_id", value: inCode("r1") }] },

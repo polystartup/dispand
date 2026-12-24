@@ -239,7 +239,7 @@ export async function planArchive(given: Model, signal?: AbortSignal): Promise<P
   for (const kind of NUMBERED) ids[kind].check(stop);
   for (const file of files.values()) checkIds("files", file, has);
 
-  const check = recordChecker(known, has, ids);
+  const { check, checkConversations } = recordChecker(known, has, ids);
   for (const kind of SETUP_KINDS) {
     if (kind === "items")
       for await (const item of items) {
@@ -266,6 +266,7 @@ export async function planArchive(given: Model, signal?: AbortSignal): Promise<P
       check(kind, record as never);
       count(kind, record);
     }
+    if (kind === "jobs") checkConversations(stop);
   }
   counts.texts = texts;
   checkHeld(counts, choices);

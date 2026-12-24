@@ -7,6 +7,7 @@ import { oneLine } from "../text.ts";
 import { originOf, splitSecretUrl } from "../tools/store.ts";
 import {
   type ArchiveField,
+  type Attempt,
   cellIssue,
   checkCells,
   checkFiles,
@@ -48,9 +49,10 @@ const KEPT_BYTES: Partial<Record<Kind, number>> = {
   // Its size, the table whose rows name it, and the folder a `SKILL.md` was read for.
   files: ENTRY_BYTES + 4 + 4 + DIGEST_BYTES,
   texts: ENTRY_BYTES + 1,
-  // The versions of a workflow that are there, and the Job of a step.
-  workflows: SEEN_BYTES,
-  versions: SEEN_BYTES,
+  // The versions of a workflow that are there, and those a chat opens; the conversation of a Job, and the Job of a step.
+  workflows: 2 * SEEN_BYTES,
+  versions: 2 * SEEN_BYTES,
+  jobs: 4,
   steps: 4,
   ...KNOWN_BYTES,
 };
@@ -256,6 +258,9 @@ export class SkillTexts {
   }
 }
 
+/** A Job in no conversation, which everyone in the workspace reads. No place is as high. */
+const IN_NONE = 2 ** 32 - 1;
+
 /**
  * Checks parsed records of the setup and the history against the rest of the archive and the product: what each names, what
  * there is one of, and what the product takes. Kind after kind, in the order of `KINDS`: a step is given before what names it,
@@ -269,6 +274,10 @@ export function recordChecker(known: Known, has: Has, ids: Record<Numbered, Ids>
   let counted = new Tally();
   /** Each workflow's versions there are: a Job runs one of them. */
   let versions = new Seen(room("workflows") + room("versions"));
+  /** Those a chat opens: a run of one is a conversation. */
+  let chats = new Seen(room("workflows") + room("versions"));
+  /** At each Job's place, one more than that of its conversation, or `IN_NONE`: 0 for a Job that isn't checked. */
+  let conversations = new Uint32Array();
   /** One more than the place of each step's Job, at the step's: 0 for a step that isn't checked. */
   let jobOfStep = new Uint32Array();
   function begin(kind: Kind): void {
@@ -278,8 +287,10 @@ export function recordChecker(known: Known, has: Has, ids: Record<Numbered, Ids>
     counted = new Tally();
     taken = new Map(Object.keys(ONE[kind as SetupKind] ?? {}).map((at) => [at, new Seen(room(kind))]));
     if (kind in COUNTS) counted = new Tally(room(kind));
+    if (kind === "jobs") conversations = new Uint32Array(ids.jobs.size);
     if (kind !== "steps") return;
     versions = new Seen();
+    chats = new Seen();
     jobOfStep = new Uint32Array(ids.steps.size);
   }
   /** Refuses a record of one Job that names a step of another: who may read it is read of its Job. */
@@ -294,16 +305,29 @@ export function recordChecker(known: Known, has: Has, ids: Record<Numbered, Ids>
     checkStep(record);
     if (kind === "steps") jobOfStep[ids.steps.place(record.id)] = ids.jobs.place((record as HistoryRecord<"steps">).jobId) + 1;
     if (kind === "versions") {
-      const { workflowId, version } = record as HistoryRecord<"versions">;
+      const { workflowId, version, def } = record as HistoryRecord<"versions">;
+      if (def.trigger.field.type === "chat") chats.add([workflowId, version]);
       // The current one of a workflow that isn't deleted is with it.
       if (!versions.add([workflowId, version])) refuse("archive.oneOnly", { record: record.id, at: "version" });
     }
     if (kind === "jobs") {
-      const { workflowId, version } = record as HistoryRecord<"jobs">;
-      if (workflowId !== null && !versions.has([workflowId, version])) refuse("archive.record", { record: record.id, at: "version" });
+      const { id, workflowId, version, conversationId, def } = record as HistoryRecord<"jobs">;
+      conversations[ids.jobs.place(id)] = conversationId === null ? IN_NONE : ids.jobs.place(conversationId) + 1;
+      if (workflowId !== null && !versions.has([workflowId, version])) refuse("archive.record", { record: id, at: "version" });
+      // A chat, an agent's or a workflow's, is its own conversation (`createJob`, `createRun`): in another, that one's person would read it.
+      const isChat = workflowId === null ? def?.trigger.field.type === "chat" : chats.has([workflowId, version]);
+      if (isChat && conversationId !== id) refuse("archive.record", { record: id, at: "conversationId" });
     }
   }
-  return <K extends SetupKind | HistoryKind>(kind: K, record: RecordOf<K>): void => {
+  /** Refuses each Job in a conversation that isn't one, once all are checked: who may read it is read of that Job, which names itself. */
+  function checkConversations(attempt: Attempt): void {
+    for (const [place, of] of conversations.entries()) {
+      if (of === 0 || of === IN_NONE || conversations[of - 1] === of || conversations[of - 1] === 0) continue;
+      attempt(() => refuse("archive.record", { record: ids.jobs.at(place), at: "conversationId" }));
+    }
+    conversations = new Uint32Array();
+  }
+  function check<K extends SetupKind | HistoryKind>(kind: K, record: RecordOf<K>): void {
     if (kind !== current) begin(kind);
     checkIds(kind, record, has);
     checkRepeats(kind, record);
@@ -314,8 +338,9 @@ export function recordChecker(known: Known, has: Has, ids: Record<Numbered, Ids>
     }
     if (isHistory(kind)) checkHistory(kind, record as HistoryRecord<HistoryKind>);
     if (kind === "workflows") {
-      const { id, version } = record as SetupRecord<"workflows">;
+      const { id, version, def } = record as SetupRecord<"workflows">;
       versions.add([id, version]);
+      if (def.trigger.field.type === "chat") chats.add([id, version]);
     }
     if (kind === "secrets") checkSecret(record as SetupRecord<"secrets">, known);
     if (kind === "pages") {
@@ -324,5 +349,6 @@ export function recordChecker(known: Known, has: Has, ids: Record<Numbered, Ids>
           if (!named.kind || !has(named.kind, named.id)) refuse("archive.noRecord", { record: record.id, at: "approvals[].code", id: named.id });
     }
     checkProduct(kind, record, known, counted);
-  };
+  }
+  return { check, checkConversations };
 }
