@@ -183,10 +183,11 @@ test("on hold, nothing starts by itself, polls are read, and all that came start
     ["Leads", 0, 1, []],
     ["Mail triage", 1, 0, []],
   ]);
-  const ten = new Date("2026-11-05T10:00:00Z");
+  // The latest time each missed, for which it starts.
+  const noon = new Date("2026-11-05T12:00:00Z");
   expect(waits.schedules!.sort((a, b) => a.name.localeCompare(b.name))).toEqual([
-    { id: s.workflow.id, name: "Digest", since: ten },
-    { id: ids.schedule, name: "Hourly", since: ten },
+    { id: s.workflow.id, name: "Digest", since: noon },
+    { id: ids.schedule, name: "Hourly", since: noon },
   ]);
 
   expect(await release(context)).toEqual({ held: false });
@@ -536,4 +537,24 @@ test("changes already waiting for a trigger past its cap stay its own when what 
   await release(context);
   await s.tick("2026-11-05T10:30:00Z");
   expect((await s.started()).table).toBe(2);
+});
+
+test("a budget changed during the hold makes no schedule look due: one that missed no time isn't counted, and starts nothing", async () => {
+  const s = await desk();
+  const { context, db } = s;
+  // `setBudget` reads the machine's clock: a schedule half a year from it.
+  s.at.now = new Date();
+  const config = { kind: "schedule" as const, cron: `0 0 1 ${((s.at.now.getUTCMonth() + 6) % 12) + 1} *`, timezone: "UTC" };
+  const { id } = await call(router.triggers.create, { agentId: s.agent.id, name: "Yearly", instructions: "Go.", config }, { context });
+  await hold(context);
+  await call(router.spending.setBudget, { scope: "workspace", cents: 100_000 }, { context });
+  s.at.now = new Date(Date.now() + 60_000);
+  const [row] = await db.select({ next: triggers.nextFireAt }).from(triggers).where(eq(triggers.id, id));
+  expect(row!.next!.getTime()).toBeLessThan(s.at.now.getTime());
+  const waits = await call(router.spending.waits, { subject: { scope: "automations" } }, { context });
+  expect(waits.schedules!.map((w) => w.name).sort()).toEqual(["Digest", "Hourly"]);
+  expect((await banner(context)).waiting!.count).toBe(2);
+  await release(context);
+  await s.tick();
+  expect(await db.select().from(runs).where(eq(runs.triggerId, id))).toEqual([]);
 });

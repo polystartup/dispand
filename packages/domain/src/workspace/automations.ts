@@ -6,6 +6,7 @@ import { deferredEventFire, deferredPollItem, dueSchedule, dueTrigger, pollFull 
 import { managerProcedure, notJob } from "../rpc/context.ts";
 import { closeAutomationsHeld, openAutomationsHeld } from "../spending/items.ts";
 import type { WhatWaits } from "../spending/waits.ts";
+import { latestFireBetween } from "../workflows/schedule.ts";
 import { hasRole } from "./authorize.ts";
 import { refuseHeld } from "./gate.ts";
 
@@ -71,23 +72,37 @@ export async function automationsWait(
       if (last! > at.lastSeen) at.lastSeen = last!;
       items.set(triggerId, at);
     }
+  return {
+    items: [...items.values()].sort((a, b) => a.firstSeen.getTime() - b.firstSeen.getTime()),
+    schedules: await schedulesMissed(db, workspaceId, now),
+  };
+}
+
+/** The enabled schedules with a time missed since they were last looked at, and the latest one, for which each starts: due alone isn't enough, as a budget's change makes every one due (`BudgetHolds.budgetChanged`). */
+async function schedulesMissed(db: Db, workspaceId: string, now: Date): Promise<NonNullable<WhatWaits["schedules"]>> {
   const due = [
     ...(await db
-      .select({ id: triggers.id, name: triggers.name, since: triggers.nextFireAt })
+      .select({ id: triggers.id, name: triggers.name, config: triggers.config, checked: triggers.lastCheckedAt })
       .from(triggers)
       .innerJoin(agents, eq(agents.id, triggers.agentId))
-      .where(and(ours, dueTrigger("schedule", now)))),
+      .where(and(eq(agents.workspaceId, workspaceId), dueTrigger("schedule", now)))),
     ...(await db
-      .select({ id: workflows.id, name: workflows.name, since: schedules.nextFireAt })
+      .select({ id: workflows.id, name: workflows.name, config: { cron: schedules.cron, timezone: schedules.timezone }, checked: schedules.lastCheckedAt })
       .from(schedules)
       .innerJoin(workflows, eq(workflows.id, schedules.workflowId))
       .where(and(eq(workflows.workspaceId, workspaceId), isNull(workflows.archivedAt), dueSchedule(now)))),
   ];
-  return {
-    items: [...items.values()].sort((a, b) => a.firstSeen.getTime() - b.firstSeen.getTime()),
-    // Due: its next time is set.
-    schedules: due.map(({ since, ...s }) => ({ ...s, since: since! })).sort((a, b) => a.since.getTime() - b.since.getTime()),
-  };
+  const missed = due.flatMap(({ id, name, config, checked }) => {
+    if (!("cron" in config) || !checked) return [];
+    try {
+      const since = latestFireBetween(config.cron, config.timezone, checked, now);
+      return since ? [{ id, name, since }] : [];
+    } catch {
+      // Its times can't be read now: the scheduler starts nothing for it either, and logs it (`dueTimes`).
+      return [];
+    }
+  });
+  return missed.sort((a, b) => a.since.getTime() - b.since.getTime());
 }
 
 /** What every page of a workspace whose automations are on hold says: since when, who held them, how much waits, and the polls that stopped reading. All null while they aren't. */
