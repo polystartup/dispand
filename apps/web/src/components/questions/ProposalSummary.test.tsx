@@ -644,6 +644,16 @@ test("a workflow's card says when it runs, the agents it starts, what each Tool 
   expect(card.textContent).toContain("Mark overwrites values of rows of Requests on every run, rows nobody sees here.");
 });
 
+test("among several changes, turning off a trigger on hold says in the open what it drops", () => {
+  const items: ProposalView["items"] = [
+    { tool: "triggers_update", input: { id: "trg_1", enabled: false }, refs: ["id"], used: false, drops: 3 },
+    { tool: "triggers_update", input: { id: "trg_2", name: "Mail" }, refs: ["id"], used: false },
+  ];
+  const names = { trg_1: { kind: "trigger", name: "Calls" }, trg_2: { kind: "trigger", name: "Post" } };
+  render(<ProposalSummary proposal={{ id: "prop_off", status: "asked", outcome: "Quiet", items, names, consequences: [{ item: 0, kind: "loss" }] }} />);
+  expect(document.querySelector("[data-consequences]")!.textContent).toContain("Turn off and drop 3 waiting? They start no Job and can't be brought back.");
+});
+
 test("a manager's step says whose setup it is, and without a setup's name, only whose", () => {
   const step: ProposalView = { id: "prop_step", status: "asked", from: "Lea", setup: "Mail desk", items: [], names: {} };
   render(<ProposalSummary proposal={step} />);

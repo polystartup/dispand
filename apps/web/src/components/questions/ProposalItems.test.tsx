@@ -1121,3 +1121,43 @@ test("an item reads each field as the items before it leave it, and the others a
   expect(first).not.toContain("now");
   expect(order).toMatch(/Home \(now “Work”\).*Spare \(now “Home”\)/);
 });
+
+test.each([
+  ["en" as const, "triggers_update", { enabled: false }, "Turn off and drop 3 waiting? They start no Job and can't be brought back."],
+  ["en" as const, "triggers_delete", {}, "3 waiting on its hold are dropped if you delete it or turn it off: they start no Job and can't be brought back."],
+  [
+    "en" as const,
+    "triggers_update",
+    { config: { kind: "webhook" } },
+    "Saving drops the 3 items that wait: they were found under the former settings, and start no Job.",
+  ],
+  [
+    "fr" as const,
+    "triggers_update",
+    { enabled: false },
+    "Désactiver et abandonner 3 en attente ? Aucun Job ne démarre pour eux, et ils ne peuvent pas être récupérés.",
+  ],
+])(
+  "proposals › a change of a trigger on hold says how many waiting items it drops, as the person's own dialog does (%s, %s)",
+  async (lang, tool, input, words) => {
+    const { I18nextProvider } = await import("react-i18next");
+    const { createI18n } = await import("../../lib/i18n.ts");
+    const view = (drops?: number): ProposalView => ({
+      id: "prop_drops",
+      status: "asked",
+      names: { trg_1: { kind: "trigger", name: "Calls" } },
+      items: [{ tool, input: { id: "trg_1", ...input }, refs: ["id"], used: false, ...(drops ? { drops } : {}) }],
+    });
+    const card = (drops?: number) => (
+      <I18nextProvider i18n={createI18n(lang)}>
+        <ProposalItems proposal={view(drops)} />
+      </I18nextProvider>
+    );
+    const { container, rerender } = render(card(3));
+    expect(container.textContent).toContain(words);
+    rerender(card(4));
+    expect(container.textContent).toContain(words.replace("3", "4"));
+    rerender(card());
+    expect(container.textContent).not.toContain(words.slice(0, 12));
+  },
+);

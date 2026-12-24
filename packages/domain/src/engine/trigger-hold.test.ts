@@ -5,8 +5,9 @@ import { expect, onTestFinished, test } from "vitest";
 import { audit, eventFires, pollItems, polls, runs, spending, spendingLimits, tools, triggers } from "../db/schema.ts";
 import { stored } from "../messages/index.ts";
 import { router } from "../rpc/router.ts";
-import { ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
+import { approveAs, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
 import { callPlatformTool } from "../platform/call.ts";
+import { proposalView } from "../platform/proposals.ts";
 import { waitingCounts } from "../spending/waits.ts";
 import type { PollCaller } from "../tools/poll.ts";
 import type { TriggerConfig } from "../triggers/model.ts";
@@ -104,7 +105,13 @@ async function setup() {
     const trigger = await call(router.triggers.create, button, { context });
     const { runId } = await call(router.jobs.start, { triggerId: trigger.id }, { context });
     const identity = { runId, ownerId, workspaceId, agentId: agent.id };
-    return { identity, tool: (name: string, input: unknown) => callPlatformTool(context, identity, name, input) };
+    const tool = (name: string, input: unknown) => callPlatformTool(context, identity, name, input);
+    /** Proposes one write; gives the proposal's id. */
+    const propose = async (name: string, input: unknown) => {
+      const made = await tool("propose", { outcome: "Quiet it", difference: "It starts nothing.", items: [{ tool: name, input }] });
+      return (made as { output: { proposalId: string } }).output.proposalId;
+    };
+    return { identity, tool, propose };
   };
   return {
     context,
@@ -377,6 +384,39 @@ test("trigger hold › an agent's turn-off, deletion or dropping change of a tri
   // On its own hold, the agent still turns its trigger off at once.
   await tool("triggers_hold", { id: hook.id });
   expect(await tool("triggers_update", { id: hook.id, enabled: false })).toMatchObject({ ok: true, output: { enabled: false } });
+});
+
+test("trigger hold › the card of a proposal says how many waiting items it would drop, counted each time it is shown", async () => {
+  const s = await setup();
+  const [hook, poll, change, free] = [await s.watch("webhook"), await s.watch("poll"), await s.watch("primitive"), await s.watch("webhook")];
+  const send = await s.sender(hook.id);
+  await s.scheduler.tick();
+  for (const t of [hook, poll, change]) await s.hold(t.id);
+  for (const body of ["a", "b", "c"]) await send(body);
+  s.mailbox.push({ id: "m1" }, { id: "m2" });
+  await s.write("Ada");
+  s.time.add(2 * MINUTE);
+  await s.scheduler.tick();
+  const { propose } = await s.job();
+  const shown = async (proposalId: string) => {
+    const view = (await proposalView(s.db, s.context.ownerId, proposalId))!;
+    return { drops: view.items[0]!.drops, lost: view.consequences.filter((c) => c.kind === "loss").length };
+  };
+  const off = await propose("triggers_update", { id: hook.id, enabled: false });
+  const gone = await propose("triggers_delete", { id: hook.id });
+  for (const id of [off, gone]) expect(await shown(id)).toEqual({ drops: 3, lost: 1 });
+  await send("d");
+  for (const id of [off, gone]) expect(await shown(id)).toEqual({ drops: 4, lost: 1 });
+  expect(await shown(await propose("triggers_update", { id: poll.id, config: { ...poll.config, itemsPath: "items" } }))).toEqual({ drops: 2, lost: 1 });
+  // A table change that still watches what waits loses none of it.
+  const watching = (operations: string[]) => propose("triggers_update", { id: change.id, config: { ...change.config, operations } });
+  expect(await shown(await watching(["deleted"]))).toEqual({ drops: 1, lost: 1 });
+  expect(await shown(await watching(["created", "deleted"]))).toEqual({ drops: undefined, lost: 0 });
+  // What loses nothing says nothing, nor does a trigger that isn't on hold, nor a proposal once decided.
+  expect(await shown(await propose("triggers_update", { id: hook.id, name: "Calls" }))).toEqual({ drops: undefined, lost: 0 });
+  expect(await shown(await propose("triggers_update", { id: free.id, enabled: false }))).toEqual({ drops: undefined, lost: 0 });
+  await approveAs(s.db, off, s.context.ownerId);
+  expect(await shown(off)).toEqual({ drops: undefined, lost: 0 });
 });
 
 test("trigger hold › a person's turn-off about fewer than wait now changes nothing; about as many, what waits goes", async () => {

@@ -111,6 +111,12 @@ export function canonicalJson(value: unknown): string {
   );
 }
 
+/** Whether a primitive trigger's config watches this event: its table, its operation and, for an update, one of its fields. */
+export function watches(config: TriggerConfig, event: { tableId: string; operation: string; changedFieldIds: string[] }): boolean {
+  if (config.kind !== "primitive" || config.tableId !== event.tableId || !(config.operations as string[]).includes(event.operation)) return false;
+  return event.operation !== "updated" || !config.fields || config.fields.some((f) => event.changedFieldIds.includes(f));
+}
+
 /** Whether a trigger's fires are items (`poll_items`): a poll's, or a webhook's deliveries. */
 export const takesItems = (kind: string): boolean => kind === "poll" || kind === "webhook";
 

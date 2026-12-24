@@ -2,7 +2,19 @@ import { ORPCError } from "@orpc/server";
 import { and, asc, count, desc, eq, inArray, min, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, eventFires, fields, plugins, pollItems, polls, tables, triggerFires, triggers as triggersTable, WEBHOOK_SIGNATURES } from "../db/schema.ts";
+import {
+  agents,
+  eventFires,
+  events,
+  fields,
+  plugins,
+  pollItems,
+  polls,
+  tables,
+  triggerFires,
+  triggers as triggersTable,
+  WEBHOOK_SIGNATURES,
+} from "../db/schema.ts";
 import { triggerHold } from "../spending/holds.ts";
 import { deleteTriggers } from "../spending/kept.ts";
 import { lockFires } from "../engine/step-rows.ts";
@@ -18,7 +30,7 @@ import { calledBy, recordAudit } from "../audit/record.ts";
 import type { AuditAction } from "../audit/model.ts";
 import { pages, user, widgets, workspaces } from "../db/schema.ts";
 import { authorize } from "../workspace/authorize.ts";
-import { canonicalJson, Concurrency, configChecked, JOB, needsPrimitive, RateCap, takesItems, TriggerConfig, TriggerFields } from "./model.ts";
+import { canonicalJson, Concurrency, configChecked, JOB, needsPrimitive, RateCap, takesItems, TriggerConfig, TriggerFields, watches } from "./model.ts";
 import { markWaiting } from "../spending/waits.ts";
 import { replaceWebhookSecret } from "./webhooks.ts";
 import { signingSecretAad } from "./signatures.ts";
@@ -510,11 +522,41 @@ function waitingOn(row: Pick<Row, "id" | "kind">) {
   return { table, where: and(eq(table.triggerId, row.id), eq(table.status, "deferred")) };
 }
 
+async function countWaiting(db: Db | Tx, row: Pick<Row, "id" | "kind">): Promise<number> {
+  const { table, where } = waitingOn(row);
+  const [waiting] = await db.select({ n: count() }).from(table).where(where);
+  return waiting!.n;
+}
+
 /** Refuses an answer about fewer than wait now, the trigger locked. */
 async function refuseMoreWaiting(tx: Tx, row: Pick<Row, "id" | "kind">, expected: number) {
-  const { table, where } = waitingOn(row);
-  const [waiting] = await tx.select({ n: count() }).from(table).where(where);
-  if (waiting!.n > expected) throw new ORPCError("CONFLICT", message("triggers.moreWaiting"));
+  if ((await countWaiting(tx, row)) > expected) throw new ORPCError("CONFLICT", message("triggers.moreWaiting"));
+}
+
+/**
+ * How many of the items that wait on a trigger on hold a proposed change (its `triggers.update` input), or its deletion
+ * (`change` null), would drop now, for the proposal's card. A table change that still watches what waits drops none of it.
+ */
+export async function wouldDrop(
+  db: Db,
+  workspaceId: string,
+  id: string,
+  change: { enabled?: boolean | undefined; config?: TriggerConfig | undefined } | null,
+): Promise<number> {
+  const [row] = await db
+    .select()
+    .from(triggersTable)
+    .where(and(eq(triggersTable.id, id), inWorkspace(db, workspaceId)));
+  if (!row?.heldAt || !row.enabled) return 0;
+  const { enabled = true, config = row.config } = change ?? { enabled: false };
+  if (!dropsWaiting(row, config, enabled)) return 0;
+  if (!enabled || config.kind !== "primitive") return countWaiting(db, row);
+  const waiting = await db
+    .select({ tableId: events.tableId, operation: events.operation, changedFieldIds: events.changedFieldIds })
+    .from(eventFires)
+    .innerJoin(events, eq(events.id, eventFires.eventId))
+    .where(waitingOn(row).where);
+  return waiting.filter((event) => !watches(config, event)).length;
 }
 
 /** What waited on a trigger on hold says once a person dropped it: it starts no Job. */

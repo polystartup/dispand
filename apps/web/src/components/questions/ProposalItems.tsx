@@ -37,6 +37,7 @@ export type ProposalView = {
     shown?: unknown;
     /** Retention removed the row values or the memory entry it held: its input is only where it wrote. */ contentRemoved?: boolean;
     /** A page to build: the code being approved, for the person deciding. */ code?: string;
+    /** How many items waiting on a trigger on hold it would drop now, until it is decided. */ drops?: number;
     /** An agent update's fields as they are now. */ before?: Record<string, unknown>;
     /** The names the fields it names by id have once the items before it are made, where they aren't their names now. */ fieldNames?: Record<string, string>;
     /** A row's values by the names of their fields: `field` null for one deleted since, `text` what a choice, a row or a file is called (null once gone, or for a file the reader may not open). */
@@ -705,6 +706,23 @@ export function DeletionHolds({ item }: { item: Items[number] }) {
   ));
 }
 
+/** What a change of a trigger on hold drops of what waits, in the words of the person's own dialogs (`TurnOffHeld`, `DeleteTrigger`, `DropsWaiting`). */
+export function ItemDrops({ item }: { item: Items[number] }) {
+  const { t } = useTranslation("agents");
+  const count = item.drops;
+  if (!count) return null;
+  const off = (item.input as { enabled?: boolean }).enabled === false;
+  return (
+    <p className="mt-1 text-[13px] font-medium text-danger">
+      {item.tool === "triggers_delete"
+        ? t("deleteTrigger.waiting", { count })
+        : off
+          ? `${t("triggers.hold.turnOffTitle", { count })} ${t("triggers.hold.dropText", { count })}`
+          : t("sheet.dropsWaiting", { count })}
+    </p>
+  );
+}
+
 /** The settings of an agent kept as a draft that a draft can't hold, by their keys. */
 const notKept = (item: Items[number]) => (item.shown as { notKept?: string[] } | undefined)?.notKept ?? [];
 
@@ -741,6 +759,7 @@ export function ProposalItems({ proposal, only, label }: { proposal: ProposalVie
               </p>
               {SPENDING.has(item.tool) ? <SpendingLine item={item} /> : <Sentence item={item} items={proposal.items} names={names} />}
               {(item.tool === "triggers_delete" || item.tool === "agents_delete") && <DeletionHolds item={item} />}
+              <ItemDrops item={item} />
               {item.tool === "agents_draft" && notKept(item).length > 0 && (
                 <p className="mt-1 text-[13px] text-muted">
                   {t("proposal.notKept", { fields: format.list(notKept(item).map((key) => word(`proposal.labels.${key}`, key))) })}

@@ -48,7 +48,8 @@ import { type ById, NEW_TABLE, tableOf, toFieldIds } from "./field-names.ts";
 import { FieldWalk, madeId, type Shape } from "./proposal-fields.ts";
 import { tableScope } from "./rights.ts";
 import { splitSecretUrl } from "../tools/store.ts";
-import { configChecked, needsPrimitive } from "../triggers/model.ts";
+import { configChecked, needsPrimitive, type TriggerConfig } from "../triggers/model.ts";
+import { wouldDrop } from "../triggers/procedures.ts";
 import { tableIdsOf } from "../workflows/data-steps.ts";
 import { agentIdsOf, type WorkflowDef, workflowEffects } from "../workflows/model.ts";
 import { toolIdsOf } from "../workflows/tool-steps.ts";
@@ -1095,6 +1096,13 @@ const BEFORE_KEYS = [
 /** The fields of a trigger an update shows before and after. */
 const TRIGGER_BEFORE_KEYS = ["name", "instructions", "config", "enabled", "rateCap", "concurrency"] as const;
 
+/** How many waiting items an item that turns off, changes or deletes a trigger on hold would drop now. */
+async function dropsOf(db: Db, workspaceId: string, { tool, input }: ProposalItem): Promise<number> {
+  const { id, ...change } = (input ?? {}) as { id?: unknown; enabled?: boolean; config?: TriggerConfig };
+  if ((tool !== "triggers_update" && tool !== "triggers_delete") || typeof id !== "string") return 0;
+  return wouldDrop(db, workspaceId, id, tool === "triggers_delete" ? null : change);
+}
+
 /** What each creating tool creates (its output's `id`): what `{ "$item": n }` may name, and how a reference reads: "the new table “Tasks” (item 3)". */
 export const CREATES: Record<string, (typeof CREATED_KINDS)[number]> = {
   tables_create: "table",
@@ -1158,7 +1166,10 @@ export async function proposalView(db: Db, reader: string | Pick<JobIdentity, "r
     ).map((a) => [a.id, a.code]),
   );
   // The tables it changes, as they are now, until it is decided: once made, they hold its changes already.
-  const now = person && (row.status === "draft" || row.status === "asked") ? await tablesOf(db, workspaceId, row.items) : null;
+  const undecided = person && (row.status === "draft" || row.status === "asked");
+  const now = undecided ? await tablesOf(db, workspaceId, row.items) : null;
+  // What waits on a trigger on hold and goes with a change of it, counted at each reading: more may arrive meanwhile.
+  const drops = undecided ? await Promise.all(row.items.map((item) => dropsOf(db, workspaceId, item))) : [];
   // A manager's step is asked in the member's name: the card says whose, to a reader who isn't them.
   const [asker] =
     typeof reader === "string" && ownerId && ownerId !== readerId && (await heldByStep(db, proposalId))
@@ -1175,10 +1186,15 @@ export async function proposalView(db: Db, reader: string | Pick<JobIdentity, "r
     groups: row.groups,
     ...view,
     ...(now ? { tables: now.tables, names: { ...view.names, ...now.names } } : {}),
-    items: view.items.map((item) => {
+    items: view.items.map((item, i) => {
       const code = codes.get(pageOf(item)[0] ?? "");
-      return code === undefined ? item : { ...item, code };
+      return { ...item, ...(code === undefined ? {} : { code }), ...(drops[i] ? { drops: drops[i] } : {}) };
     }),
+    // A deletion is a loss already (`CONSEQUENCES`); a turn-off or a change is one while it drops something.
+    consequences: [
+      ...view.consequences,
+      ...view.items.flatMap((item, i) => (drops[i] && item.tool === "triggers_update" ? [{ item: i, kind: "loss" as const }] : [])),
+    ],
   };
 }
 

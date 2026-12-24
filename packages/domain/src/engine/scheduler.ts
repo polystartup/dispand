@@ -32,7 +32,7 @@ import { annotate, meter, recordError, spanEvent, tracer } from "../telemetry/in
 import { fillLastPoll, itemsOf, MAX_ITEM_BYTES, nextToken, noPolls, type PollCaller } from "../tools/poll.ts";
 import { pollProblemText } from "../tools/pollable.ts";
 import { signInOf } from "../tools/catalog.ts";
-import { canonicalJson, JOB, takesItems, type TriggerConfig } from "../triggers/model.ts";
+import { canonicalJson, JOB, takesItems, type TriggerConfig, watches } from "../triggers/model.ts";
 import { MAX_HELD_POLL_ITEMS } from "../triggers/webhooks.ts";
 import { latestFireBetween, nextFireAfter } from "../workflows/schedule.ts";
 import {
@@ -242,13 +242,6 @@ async function agentNameOf(tx: Tx, agentId: unknown): Promise<string> {
   if (typeof agentId !== "string") return "";
   const [agent] = await tx.select({ name: agents.name }).from(agents).where(eq(agents.id, agentId));
   return agent?.name ?? "";
-}
-
-/** Whether a primitive trigger watches this event: its table, its operation and, for an update, one of its fields. */
-function watches(trigger: TriggerRow, event: EventRow): boolean {
-  const config = trigger.config;
-  if (config.kind !== "primitive" || config.tableId !== event.tableId || !(config.operations as string[]).includes(event.operation)) return false;
-  return event.operation !== "updated" || !config.fields || config.fields.some((f) => event.changedFieldIds.includes(f));
 }
 
 /**
@@ -1100,7 +1093,7 @@ export class Scheduler {
         rows.map((r) => r.trigger),
       );
     }
-    const matching = watching.get(event.workspaceId)!.filter((t) => watches(t, event));
+    const matching = watching.get(event.workspaceId)!.filter((t) => watches(t.config, event));
     const started: string[] = [];
     if (matching.length > 0) {
       // Its root's state is read once, here: every Job its triggers call for is made, even past
@@ -1231,7 +1224,7 @@ export class Scheduler {
     if (root.state === "stopped") return record("stopped", { message: ROOT_STOPPED });
     const [trigger] = await tx.select().from(triggers).where(eq(triggers.id, triggerId));
     read.trigger = trigger;
-    if (!trigger?.enabled || !watches(trigger, event)) return record("refused", { message: stored("engine.fire.notWatching") });
+    if (!trigger?.enabled || !watches(trigger.config, event)) return record("refused", { message: stored("engine.fire.notWatching") });
     const writerId = event.actor.type === "user" ? null : event.actor.runId;
     const writer = writerId
       ? (await tx.select({ id: runs.id, agentId: runs.agentId, source: runs.source, cause: runs.cause }).from(runs).where(eq(runs.id, writerId)))[0]

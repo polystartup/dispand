@@ -79,7 +79,7 @@ If more arrive while you choose, **Release** and **Drop** change nothing: Dispan
 
 Editing a trigger on hold leaves it on hold. What waits is dropped if you change what a **Poll** reads (its tool, action, arguments, **Items at** or **Item id at**): the sheet says so before you save. It is dropped too if you turn the trigger off or delete it. When you turn it off, Dispand first asks "Turn off and drop {count} waiting?": choose **Turn off and drop** to go on, or **Keep on hold** to change nothing. If more arrive while you choose, nothing changes and Dispand shows the new number.
 
-An agent with the right [**Change tables and fields**](../agents/agents.md) can hold its own triggers, and release those it held itself, without asking. To release a trigger a person put on hold, turn it off, delete it or change it in a way that loses what waits, or to hold or release another agent's trigger, it needs your approval. An agent can never drop what waits.
+An agent with the right [**Change tables and fields**](../agents/agents.md) can hold its own triggers, and release those it held itself, without asking. To release a trigger a person put on hold, turn it off, delete it or change it in a way that loses what waits, or to hold or release another agent's trigger, it needs your approval. In the [Inbox](../inbox/inbox.md#a-proposal), a proposal that would lose what waits says how many go with it, in the same words, counted when you open it. An agent can never drop what waits.
 
 ## Chat
 
