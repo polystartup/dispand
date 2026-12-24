@@ -297,7 +297,7 @@ test("private memory › its person alone lists, finds, changes and is shown the
   const { entries } = await call(router.memories.list, where, { context: s.ana });
   expect(entries).toMatchObject([{ id: s.id, body: PRIVATE.body, author: { agentId: s.quill.id, runId: s.chat.runId, name: "Quill" } }]);
   await call(router.memories.accept, { id: s.id, revision: s.row.revision }, { context: s.ana });
-  await call(router.memories.write, { where, entry: { ...PRIVATE, body: "Mine" } as never }, { context: s.ana });
+  await call(router.memories.write, { where, entry: { ...PRIVATE, body: "Mine" } as never, revision: 1 }, { context: s.ana });
   await call(router.memories.revert, { id: s.id }, { context: s.ana });
   await call(router.memories.remove, { id: s.id }, { context: s.ana });
   expect(await call(router.memories.mine, undefined, { context: s.ana })).toHaveLength(1);
@@ -316,7 +316,7 @@ test("private memory › its person moves an entry to a shared memory, Stem's ow
   const where = { scope: "person" as const, agentId: s.quill.id };
   const table = await call(router.tables.create, { name: "Clients" }, { context: s.owner });
   const body = "As it reads now";
-  await call(router.memories.write, { where, entry: { ...PRIVATE, body } as never }, { context: s.ana });
+  await call(router.memories.write, { where, entry: { ...PRIVATE, body } as never, revision: 1 }, { context: s.ana });
   const agent = (agentId: string) => ({ scope: "agent" as const, agentId });
   for (const to of [{ scope: "workspace" as const }, agent(s.clerk.id), agent(s.stem), { scope: "table" as const, tableId: table.id }]) {
     const { id } = await call(router.memories.move, { id: s.id, revision: await revisionOf(s, s.id), to }, { context: s.ana });
