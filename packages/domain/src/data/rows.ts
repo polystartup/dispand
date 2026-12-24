@@ -24,7 +24,7 @@ import { StorableText } from "../text.ts";
 import { type Cell, CELL_LIMITS, cellSchema, cellText, type FieldSchema, takes } from "./fields.ts";
 import { adoptAttachments, attachmentBytes, attachmentsById, lockAttachments, MAX_FILE_BYTES, type AttachmentView } from "./files.ts";
 import { ColumnMap, type CsvFile, fieldNames, guessMap, mapProblem, readCsv, rowsOf } from "./import.ts";
-import { type Filter, filterValue, Measure, queryProblem, RowQuery, type Sort, summaryProblem } from "./query.ts";
+import { type Filter, filterValue, GroupBy, Measure, queryProblem, RowQuery, type Sort, summaryProblem } from "./query.ts";
 import { MAX_FIELDS, publish } from "./tables.ts";
 import { DEFAULT_TIME_ZONE } from "../spending/limits.ts";
 import type { TableScope } from "../platform/bundles.ts";
@@ -480,13 +480,6 @@ const MAX_GROUPS = 200;
 /** The most characters of a referenced row's name a group gives. */
 const GROUP_LABEL = 200;
 
-const Step = z.enum(["day", "week", "month"]).default("day");
-const GroupBy = z.union([
-  z.object({ fieldId: z.string().max(100), step: Step.describe("For a date field; a week starts on Monday") }),
-  z.object({ createdAt: z.literal(true).describe("When the rows were created, in the workspace's time zone"), step: Step }),
-]);
-type GroupBy = z.infer<typeof GroupBy>;
-
 /** What each measure makes of the numbers `n`: exact, as decimal text; null when there are none. */
 const MEASURES = {
   count: sql`count(*)::text`,
@@ -535,12 +528,9 @@ const summary = readerProcedure
     const fields = await fieldSchemas(db, table.id);
     const filters = input.query?.filters ?? [];
     const { measure, groupBy } = input;
-    const problem = summaryProblem(filters, measure, fields);
+    const problem = summaryProblem(filters, measure, fields, groupBy);
     if (problem) throw new ORPCError("BAD_REQUEST", message(problem.key, problem.values));
     const grouped = groupBy && "fieldId" in groupBy ? fields.find((f) => f.id === groupBy.fieldId) : undefined;
-    if (groupBy && "fieldId" in groupBy && !grouped) throw new ORPCError("BAD_REQUEST", message("data.field.notFound"));
-    if (grouped && !["single-select", "checkbox", "reference", "date"].includes(grouped.type))
-      throw new ORPCError("BAD_REQUEST", message("data.summary.notGroupable", { field: grouped.name }));
     annotate({
       "dispand.table.id": table.id,
       "dispand.summary.measure": measure.op,
