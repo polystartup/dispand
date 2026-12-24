@@ -23,6 +23,8 @@ function useSize() {
 
 const largest = (groups: Group[]) => groups.reduce((best, g, i) => ((g.value ?? -Infinity) > (groups[best]!.value ?? -Infinity) ? i : best), 0);
 
+type Picked = { key: string | null; tip: boolean };
+
 type Props = {
   /** What the chart shows, in words: its name, read on focus. */
   label: string;
@@ -42,18 +44,24 @@ export function SummaryChart({ label, groups, line, dated, whole }: Props) {
   const { number } = useFormat();
   const { ref, size } = useSize();
   const [focused, setFocused] = useState(false);
-  // By its key: a refresh may move it.
-  const [picked, setPicked] = useState<{ key: string | null; tip: boolean } | null>(null);
+  // By their keys: a refresh may move them. The pointer's goes when it leaves, and the one the keys reached shows again.
+  const [reached, setReached] = useState<Picked | null>(null);
+  const [pointed, setPointed] = useState<Picked | null>(null);
+  const picked = pointed ?? reached;
   const found = picked ? groups.findIndex((g) => g.key === picked.key) : -1;
   const at = found < 0 ? largest(groups) : found;
   const read = t("chart.readout", { group: groups[at]!.name, value: groups[at]!.text });
   const drawing =
     size.width > 0 ? plot({ ...size, groups, line, dated, whole, tickText: (n) => number(n, { notation: "compact", maximumSignificantDigits: 3 }) }) : null;
 
-  const go = (i: number) => {
-    setPicked({ key: groups[i]!.key, tip: true });
-    // A row the keys reach comes into view.
+  // A row the keys reach comes into view.
+  const scrollTo = (i: number) => {
     if (drawing?.lying) ref.current!.scrollTo({ top: i * ROW - size.height / 2 });
+  };
+  const go = (i: number) => {
+    setReached({ key: groups[i]!.key, tip: true });
+    setPointed(null);
+    scrollTo(i);
   };
   const onKeyDown = (e: KeyboardEvent) => {
     const last = groups.length - 1;
@@ -76,10 +84,14 @@ export function SummaryChart({ label, groups, line, dated, whole }: Props) {
               aria-valuetext={read}
               onChange={(e) => go(Number(e.target.value))}
               onKeyDown={onKeyDown}
-              onFocus={() => setFocused(true)}
+              onFocus={() => {
+                setFocused(true);
+                scrollTo(at);
+              }}
               onBlur={() => {
                 setFocused(false);
-                setPicked(null);
+                setReached(null);
+                setPointed(null);
               }}
               className="pointer-events-none absolute inset-0 size-full opacity-0"
             />
@@ -88,8 +100,8 @@ export function SummaryChart({ label, groups, line, dated, whole }: Props) {
               at={at}
               focused={focused}
               pointed={picked !== null}
-              onPick={(i, tip) => setPicked({ key: groups[i]!.key, tip })}
-              onLeave={() => setPicked(null)}
+              onPick={(i, tip) => setPointed({ key: groups[i]!.key, tip })}
+              onLeave={() => setPointed(null)}
             />
             {(focused || picked?.tip) && <Tooltip drawing={drawing} at={at} text={read} />}
           </div>

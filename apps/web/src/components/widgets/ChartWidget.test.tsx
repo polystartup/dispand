@@ -497,3 +497,30 @@ test("a table that could not be read says so instead of loading for ever", async
   await screen.findByText("Could not load this table.");
   expect(screen.queryByText("Loading…")).toBeNull();
 });
+
+test("Tab into a chart that scrolls brings the group being read into view", async () => {
+  fake.rows.summary.mockResolvedValue(summary(Array.from({ length: 200 }, (_, i) => ({ key: `c_${i}`, label: `Choice ${i}`, value: i === 150 ? "9" : "1" }))));
+  show();
+  await chart();
+  const scrolled = vi.spyOn(Element.prototype, "scrollTo");
+  await userEvent.setup().tab();
+  expect(readout()).toBe("Choice 150: 9");
+  expect(scrolled).toHaveBeenCalledWith({ top: 150 * 28 - 120 });
+});
+
+test("the mouse leaving the chart gives back the group the keys reached", async () => {
+  fake.rows.summary.mockResolvedValue(statuses);
+  show();
+  await chart();
+  const user = userEvent.setup();
+  await user.tab();
+  await user.keyboard("{Home}");
+  point("pointermove", 630, "mouse");
+  expect(readout()).toBe("(empty): 300");
+  fireEvent.pointerLeave(marks("chart-plot")[0]!);
+  expect(readout()).toBe("Draft: 90");
+  // A key pressed over the mouse's group goes on from it.
+  point("pointermove", 630, "mouse");
+  await user.keyboard("{ArrowLeft}");
+  expect(readout()).toBe("Paid: 4,210");
+});
