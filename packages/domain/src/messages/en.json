@@ -181,7 +181,7 @@
       "sent": "It was sent already, and waits for that manager's answer.",
       "notManager": "Send it to a person who manages the workspace: {{managers}}.",
       "needsSetup": "It needs what the setup's own proposal makes: approve and apply that first, then send it.",
-      "over": "This conversation is over."
+      "over": "This conversation has ended. Send a message in it to go on, then send this step."
     },
     "mail": {
       "address": "Enter a valid email address.",

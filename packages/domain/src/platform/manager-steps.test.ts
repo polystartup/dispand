@@ -2,13 +2,14 @@ import type { HarnessEvent } from "@dispand/runner-protocol";
 import { call } from "@orpc/server";
 import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { agents, agentTools, audit, messages, proposals, questions, setupSteps, stepRuns, tools, user, workspaceMembers } from "../db/schema.ts";
+import { agents, agentTools, audit, messages, proposals, questions, runs, setupSteps, stepRuns, tools, user, workspaceMembers } from "../db/schema.ts";
 import { Engine } from "../engine/engine.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
 import { ALL_TOOLS, callPlatformTool, type JobIdentity } from "./call.ts";
 import { managerStepTitle } from "./manager-items.ts";
+import { applyManagerStep } from "./manager-steps.ts";
 import { sentState } from "./readiness.ts";
 import { proposalView } from "./proposals.ts";
 import { nextStep } from "./setup-next.ts";
@@ -353,4 +354,45 @@ test("manager steps › a step its manager may still approve stays when its item
   await call(router.questions.answer, { questionId: approval!.id, answer: { kind: "permission", decision: "deny" } }, { context: w.mia });
   const last = (await w.propose([GMAIL])).managerStep!.stepId;
   expect((await w.read()).asked.map((s) => s.id)).toEqual([last]);
+});
+
+/** The chat of `w`, quiet since `minutes` ago, as the scheduler's tick finds it: its run's status then. */
+async function tickQuiet(w: Awaited<ReturnType<typeof world>>, minutes = 31) {
+  await w.db
+    .update(stepRuns)
+    .set({ idleSince: new Date(Date.now() - minutes * 60_000) })
+    .where(eq(stepRuns.runId, w.runId));
+  await w.owner.engine.settleIdleChats();
+  return (await w.db.select({ status: runs.status }).from(runs).where(eq(runs.id, w.runId)))[0]!.status;
+}
+
+test("manager steps › sent once the chat completed, it says to write there first, and an approval already given is kept", async () => {
+  const w = await world();
+  const { stepId } = (await w.propose([GMAIL])).managerStep!;
+  const send = () => call(router.tools.sendSetupStep, { runId: w.runId, stepId, managerId: "mia" }, { context: w.lea });
+  expect(await tickQuiet(w)).toBe("succeeded");
+  await expect(send()).rejects.toMatchObject({ code: "BAD_REQUEST", message: expect.stringContaining("Send a message in it") });
+  await w.lea.engine.sendChat(w.runId, "I'm back.");
+  await send();
+  // Approved, then the process gone before the items were made, and the chat completed since: the approval waits for the chat.
+  const [approval] = await w.db.select({ id: questions.id }).from(questions).where(isNotNull(questions.proposalId));
+  await w.mia.engine.answer(approval!.id, { kind: "permission", decision: "allow" }, { type: "user", userId: "mia" });
+  await w.db.update(runs).set({ status: "succeeded" }).where(eq(runs.id, w.runId));
+  await expect(send()).rejects.toMatchObject({ message: expect.stringContaining("Send a message in it") });
+  const [step] = await w.db.select({ manager: setupSteps.manager }).from(setupSteps);
+  expect(step!.manager!.stopped).toBeUndefined();
+  await w.db.update(runs).set({ status: "running" }).where(eq(runs.id, w.runId));
+  await send();
+  expect(await w.db.select({ state: setupSteps.state }).from(setupSteps)).toEqual([{ state: "done" }]);
+});
+
+test("manager steps › a chat quiet for long isn't completed between a manager's approval and the making of its items", async () => {
+  const w = await world();
+  const { stepId } = (await w.propose([GMAIL])).managerStep!;
+  expect(await w.tool("setup_steps", { send: { stepId, to: "mia" } })).toMatchObject({ ok: true });
+  const [approval] = await w.db.select({ id: questions.id }).from(questions).where(isNotNull(questions.proposalId));
+  await w.mia.engine.answer(approval!.id, { kind: "permission", decision: "allow" }, { type: "user", userId: "mia" });
+  expect(await tickQuiet(w)).toBe("running");
+  await applyManagerStep(w.mia, approval!.id);
+  expect(await w.db.select({ state: setupSteps.state }).from(setupSteps)).toEqual([{ state: "done" }]);
 });

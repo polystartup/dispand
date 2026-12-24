@@ -63,6 +63,9 @@ export function sendManagerStep(
     if (!held) return say("tools.managerStep.notFound");
     const out = await stateOf(app.db, held, job.workspaceId);
     if (out.state === "waiting") return say("tools.managerStep.sent");
+    // Before an approval already given is applied: a chat that completed would refuse its items, and use it up.
+    const rights = await rightsOf(app.db, job);
+    if (!rights) return say("tools.managerStep.over");
     // Approved, its items unmade (an apply cut short, or one still going): made now, through the same path.
     if (out.state === "approved" && out.questionId) {
       await applyManagerStep(app, out.questionId);
@@ -71,8 +74,6 @@ export function sendManagerStep(
     if (!(await manages(app.db, job.workspaceId, to))) return say("tools.managerStep.notManager", { managers: (await managerNames(app.db, runId)).join(", ") });
     const items = await resolved(app.db, held);
     if (!items) return say("tools.managerStep.needsSetup");
-    const rights = await rightsOf(app.db, job);
-    if (!rights) return say("tools.managerStep.over");
     const made = await createProposal(
       app,
       job,
