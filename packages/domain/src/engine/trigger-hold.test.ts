@@ -45,13 +45,19 @@ async function setup() {
   const mailbox: { id: string }[] = [];
   /** What each poll asked: `top` items a page, `from` the token the page before gave; without `top`, the whole mailbox. */
   const calls: { top?: number; from?: string }[] = [];
+  /** What the service's page tokens begin with: changed, it refuses those it gave before. */
+  const tokens = { prefix: "" };
   const caller: PollCaller = {
     call: (_tool: unknown, _action: string, args: { top?: number; from?: string }) => {
       calls.push(args);
       if (!args.top) return Promise.resolve({ ok: true, data: [...mailbox] });
-      const from = Number(args.from ?? 0);
+      if (args.from && !args.from.startsWith(tokens.prefix)) return Promise.resolve({ ok: false, error: "The page token expired." });
+      const from = Number(args.from?.slice(tokens.prefix.length) ?? 0);
       const next = from + args.top;
-      return Promise.resolve({ ok: true, data: { items: mailbox.slice(from, next), ...(next < mailbox.length ? { next: String(next) } : {}) } });
+      return Promise.resolve({
+        ok: true,
+        data: { items: mailbox.slice(from, next), ...(next < mailbox.length ? { next: `${tokens.prefix}${next}` } : {}) },
+      });
     },
   } as never;
   const scheduler = new Scheduler(db, engine, { now: time.now, polls: caller });
@@ -98,6 +104,7 @@ async function setup() {
     scheduler,
     mailbox,
     calls,
+    tokens,
     watch,
     sender,
     write: (value: string) => call(router.rows.create, { tableId: clients.id, values: { [name.id]: value } }, { context }),
@@ -399,6 +406,46 @@ test("trigger hold › a held poll with 1,000 items waiting takes no claim and k
   expect(s.calls.slice(3).map((c) => c.from)).toEqual(["1200", "1600", "2000"]);
   expect(await s.rowOf(walk.id)).toMatchObject({ pollCursor: null });
   expect(await s.db.$count(pollItems, eq(pollItems.triggerId, walk.id))).toBe(2_100);
+});
+
+test("trigger hold › a poll whose service refuses the page token kept through a hold reads its walk again from the first page: nothing is lost, and what arrives next starts its Job", async () => {
+  const s = await setup();
+  const walk = await s.watch("walk");
+  await s.scheduler.tick();
+  await s.hold(walk.id);
+  s.mailbox.push(...Array.from({ length: 2_100 }, (_, i) => ({ id: `m${i}` })));
+  s.time.add(2 * MINUTE);
+  await s.scheduler.tick();
+  const stopped = (await s.rowOf(walk.id)).pollCursor!;
+  expect(stopped.token).toBe("1200");
+  expect(await s.drop(walk.id, 1_200)).toEqual({ items: 1_200 });
+  s.tokens.prefix = "week2:";
+  s.time.add(7 * DAY);
+  await s.release(walk.id);
+  s.calls.length = 0;
+  await s.scheduler.tick();
+  expect(s.calls.map((c) => c.from)).toEqual(["1200"]);
+  // The walk's query and its start stay: only its token goes.
+  expect((await s.rowOf(walk.id)).pollCursor).toEqual({ ...stopped, token: null });
+  s.time.add(2 * MINUTE);
+  await s.scheduler.tick();
+  expect(s.calls.slice(1).map((c) => c.from)).toEqual([undefined, "week2:400", "week2:800", "week2:1200", "week2:1600", "week2:2000"]);
+  expect((await s.rowOf(walk.id)).pollCursor).toBeNull();
+  const items = await s.db.select({ itemId: pollItems.itemId, status: pollItems.status }).from(pollItems).where(eq(pollItems.triggerId, walk.id));
+  expect(items.map((i) => i.itemId).sort()).toEqual(s.mailbox.map((m) => m.id).sort());
+  // What was dropped stays dropped, and what the walk had left starts as usual.
+  expect(items.filter((i) => i.status === "stopped")).toHaveLength(1_200);
+  expect(await s.jobsOf(walk.id)).toHaveLength(60);
+  // The rest of the backlog out of the way, one that arrives after a release starts its Job.
+  await s.hold(walk.id);
+  expect(await s.drop(walk.id, 840)).toEqual({ items: 840 });
+  await s.release(walk.id);
+  s.mailbox.push({ id: "later" });
+  s.time.add(61 * MINUTE);
+  await s.scheduler.tick();
+  const jobs = await s.jobsOf(walk.id);
+  expect(jobs).toHaveLength(61);
+  expect(jobs.at(-1)!.cause).toMatchObject({ itemId: "later" });
 });
 
 test("trigger hold › a held poll stops at exactly as many as it keeps, and reads again once some are dropped", async () => {

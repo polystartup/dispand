@@ -774,7 +774,8 @@ export class Scheduler {
    * `baseline`; later ones record new items `deferred` and start what the trigger has room for,
    * each Job in the same transaction as its item's row. A page with a `token` keeps the walk on the
    * trigger; one without ends it (the next walk's `{{lastPoll}}` moves only then), and a result
-   * the server cut short (`more`) is polled again on the next tick. A trigger turned off or
+   * the server cut short (`more`) is polled again on the next tick. A failed page keeps the walk where it is, or from its
+   * first page when the failure is the first call of a walk gone on with. A trigger turned off or
    * changed during the call records nothing. The poll's row counts all its pages.
    */
   private async recordPoll(
@@ -813,7 +814,17 @@ export class Scheduler {
     const repointed = !tool || tool.runnerId !== walk.tool.runnerId || tool.permissionRevision !== walk.tool.permissionRevision;
     if (!trigger?.enabled || canonicalJson(trigger.config) !== canonicalJson(c.trigger.config) || repointed)
       return finish("skipped", { message: stored("engine.poll.changed") });
-    if ("error" in polled) return finish("failed", { message: polled.error });
+    if ("error" in polled) {
+      // The first call of a walk gone on with: its server may take its token no more (expired during a long hold), so the
+      // walk starts over from its first page, its query and its start kept; what it recorded already is dropped as seen.
+      const cursor = trigger.pollCursor;
+      if (walk.pages === 1 && c.token !== null && cursor?.token === c.token)
+        await tx
+          .update(triggers)
+          .set({ pollCursor: { ...cursor, token: null } })
+          .where(eq(triggers.id, trigger.id));
+      return finish("failed", { message: polled.error });
+    }
     const baseline = trigger.lastCheckedAt === null;
     const values = polled.items.map((item) => ({
       id: newId("item"),
