@@ -382,6 +382,17 @@ test("a file's record must name its own entry, of its size, and every file has a
   expect(await problems(orphan)).toEqual([{ key: "archive.unused", values: { entry: "files/a2" } }]);
 });
 
+test("a file is in the cells of one table only, however many of its rows name it", async () => {
+  const twoTables = () => ({
+    fields: [...FIELDS, field("f12", "t2", 2, { type: "attachment" })],
+    rows: each([ROWS[0]!, { id: "r2", tableId: "t1", cells: { f7: ["a1"] } }, { id: "r3", tableId: "t2", cells: { f11: "r1" } }]),
+  });
+  const archive = await written(twoTables());
+  expect((await readArchive(archive)).ok).toBe(true);
+  forgeRecord(archive, "rows", "r3", (r) => (r.cells.f12 = ["a1"]));
+  expect(await problems(archive)).toEqual([{ key: "archive.fileOfOther", values: { record: "r3", field: "Field f12", id: "a1" } }]);
+});
+
 test("a table nests only under a reference field of its own, and its rows name their parent when it is required", async () => {
   for (const edit of [
     (t: Record<string, unknown>) => (t.parentFieldId = "f10"),

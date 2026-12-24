@@ -1128,6 +1128,7 @@
     "noRow": "{{record}}: “{{field}}” names the row {{id}}, which isn't in the archive.",
     "otherTable": "{{record}}: “{{field}}” names the row {{id}}, which isn't in the table this field refers to.",
     "noFile": "{{record}}: “{{field}}” names the file {{id}}, which isn't in the archive.",
+    "fileOfOther": "{{record}}: “{{field}}” names the file {{id}}, which is in the rows of another table: a file is in one table's only.",
     "fieldLimit": "{{record}} has more than {{max}} fields, the most a table has.",
     "noFields": "{{record}} has no field: a table keeps at least one.",
     "nameTwice": "{{record}}: another field of its table is already called “{{name}}”.",
