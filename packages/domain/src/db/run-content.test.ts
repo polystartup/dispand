@@ -43,6 +43,7 @@ const LISTED: [string, string][] = [
   ["packages/domain/src/harnesses/procedures.ts", COUNTS],
   ["packages/domain/src/jobs/consults.ts", RULE],
   ["packages/domain/src/jobs/did.ts", COUNTS],
+  ["packages/domain/src/jobs/counts.ts", RULE],
   ["packages/domain/src/jobs/failures.ts", RULE],
   ["packages/domain/src/jobs/procedures.ts", RULE],
   ["packages/domain/src/jobs/show.ts", RULE],
