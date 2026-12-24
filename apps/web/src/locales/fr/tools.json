@@ -99,7 +99,7 @@
     "install": "Installer",
     "runnerSteps": "{{name}} tourne sur votre propre machine. Ajoutez ceci sous <0>mcpServers</0> dans le <1>config.json</1> du runner là-bas, puis redémarrez le runner.",
     "runnerStepsKey": "{{name}} tourne sur votre propre machine. Ajoutez ceci sous <0>mcpServers</0> dans le <1>config.json</1> du runner là-bas, avec votre clé à la place de « <2/> » : elle reste sur cette machine, puis redémarrez le runner.",
-    "runnerStepsImage": "{{name}} tourne sur votre propre runner en conteneur sous gVisor, dans un conteneur à lui. Ajoutez ceci sous <0>mcpServers</0> dans le <1>config.json</1> du runner là-bas, puis redémarrez le runner : le redémarrage télécharge son image, environ 1,7 Go, une seule fois.",
+    "runnerStepsImage": "{{name}} tourne sur votre propre runner en conteneur sous gVisor, dans un conteneur à lui. Mettez d'abord le runner à jour avec l'image que nomme Harnais › Runners : un runner plus ancien refuse cette configuration et ne démarre pas. Ajoutez ensuite ceci sous <0>mcpServers</0> dans le <1>config.json</1> du runner là-bas, puis redémarrez le runner : le redémarrage télécharge son image, environ 1,7 Go, une seule fois.",
     "snippet": "Configuration du runner pour {{name}}",
     "copy": "Copier",
     "pickNote": "Une fois le runner redémarré, choisissez-le : les agents sur ses harnais pourront alors utiliser {{name}}.",
