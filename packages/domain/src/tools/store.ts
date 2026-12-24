@@ -407,13 +407,13 @@ const rowMark = (secrets: SecretBox, row: Row) =>
 /**
  * Where a call of the tool goes and as whom, as one mark: its address, its headers and the sign-in chosen for the call, its
  * tokens refreshed or not. An approval is kept with it, and holds only while the call is still that one: a person's own
- * sign-in has another mark than anyone else's, than their next one, and than none.
+ * sign-in has another mark than anyone else's, than their next one, and than none; and another once the agent calling with it changed.
  */
 export function toolMark(secrets: SecretBox, chosen: SignIn | NoSignIn): string {
   const row = rowMark(secrets, chosen.tool);
   if ("refused" in chosen) return canonicalHash([row, null]);
-  const { mine } = chosen;
-  return mine ? canonicalHash([row, mine.id, signInMark(secrets, mine.toolId, mine.oauthSealed, mine.userId)]) : row;
+  const { mine, agent } = chosen;
+  return mine ? canonicalHash([row, mine.id, signInMark(secrets, mine.toolId, mine.oauthSealed, mine.userId), agent?.print ?? null]) : row;
 }
 
 /** Whether a tool read twice is still at the same address, with the same headers and the same sign-in: the same seal, when no key opens it. */

@@ -1,6 +1,6 @@
 import { and, eq, isNull, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
-import type { Db } from "../db/client.ts";
+import type { Db, Tx } from "../db/client.ts";
 import {
   agentConsults,
   agentEscalations,
@@ -37,9 +37,10 @@ const sorted = (list: PgColumn) => sql`(select jsonb_agg(v order by v) from json
 
 /**
  * The hash: its instructions, model, harness, skills, tools, permissions and access, each as it is (`agent-print.test.ts` lists
- * the columns left out, with why). One statement, so all of it at one moment.
+ * the columns left out, with why). One statement, so all of it at one moment. `placed`: with where it runs too, whose machine or
+ * model provider reads what it does: for a person's own sign-in (`tools/sign-in-for.ts`), as a chat says a move in a line of its own.
  */
-export function printOf(db: Db, agentId: string) {
+export function printOf(db: Db | Tx, agentId: string, { placed = false } = {}) {
   const strict = sql`coalesce(${workspaceSettings.strictPermissions}, false)`;
   const own = (table: { agentId: PgColumn }) => sql`${table} where ${table.agentId} = ${agentId}`;
   const schemas = sql`case when ${strict} then jsonb_build_array(a -> 'inputSchema', a -> 'outputSchema') end`;
@@ -65,7 +66,8 @@ export function printOf(db: Db, agentId: string) {
     each(own(agentTables), agentTables.tableId),
     each(own(agentConsults), agentConsults.consultedId),
     each(own(agentEscalations), agentEscalations.userId),
-    each(sql`${own(triggers)} and ${triggers.config} ->> 'placement' = 'chat' and ${triggers.instructions} <> ''`, triggers.id, triggers.instructions),
+    // Each one's text is told to the Jobs it starts, on or off now.
+    each(sql`${own(triggers)} and ${triggers.instructions} <> ''`, triggers.id, triggers.instructions),
     each(
       sql`${plugins} join ${agentNativePlugins} on ${agentNativePlugins.pluginId} = ${plugins.id} where ${agentNativePlugins.agentId} = ${agentId}`,
       ...[plugins.id, plugins.nativeDigest, plugins.community],
@@ -90,6 +92,7 @@ export function printOf(db: Db, agentId: string) {
         ...[agentToolDecisions.action, agentToolDecisions.decision, agentToolDecisions.strictTarget],
       ),
     ),
+    ...(placed ? [harnesses.type, harnesses.kind, harnesses.runnerId, harnesses.baseUrl] : []),
   ];
   return db
     .select({ print: sql<string>`encode(sha256(convert_to(jsonb_build_array(${sql.join(parts, sql`, `)})::text, 'UTF8')), 'hex')` })

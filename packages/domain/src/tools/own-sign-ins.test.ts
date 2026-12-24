@@ -131,7 +131,7 @@ test("connecting again is another sign-in: no agent has used it, and it goes by 
   const [first] = await signIns(owner, id);
   const { harnessId } = await harnessIn(owner.db, owner.workspaceId, owner.ownerId);
   const { agentId } = await stemOf(owner, harnessId);
-  await owner.db.insert(toolSignInAgents).values({ signInId: first!.id, agentId, revision: 0 });
+  await owner.db.insert(toolSignInAgents).values({ signInId: first!.id, agentId, agentPrint: "as approved" });
   await connect(pat, id);
   const [second] = await signIns(owner, id);
   expect(second!.id).not.toBe(first!.id);

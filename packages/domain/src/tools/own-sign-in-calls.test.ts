@@ -1,11 +1,12 @@
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { call } from "@orpc/server";
+import { call, type InferRouterInputs } from "@orpc/server";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { afterEach, expect, onTestFinished, test } from "vitest";
 import { givePermissions } from "../agents/test-support.ts";
 import {
   type JobCause,
   audit,
+  harnesses,
   organizationMembers,
   polls,
   questions,
@@ -14,9 +15,11 @@ import {
   tools,
   toolSignInAgents,
   toolSignIns,
+  triggers,
   user,
   workspaceMembers,
 } from "../db/schema.ts";
+import { printOf } from "../engine/agent-print.ts";
 import { Scheduler } from "../engine/scheduler.ts";
 import { exposedTools } from "../platform/exposed.ts";
 import { jobTokenOf } from "../platform/token.ts";
@@ -77,6 +80,15 @@ async function setup({ unasked = true, known = true } = {}) {
   const runId = await start();
   const change = (values: Partial<typeof runs.$inferInsert>, id = runId) => db.update(runs).set(values).where(eq(runs.id, id));
   const installed = new InstalledTools(db, secrets, context.tools);
+  /** Someone else saves the agent. */
+  const save = (changes: Omit<Partial<InferRouterInputs<typeof router>["agents"]["update"]>, "id">) =>
+    call(router.agents.update, { ...clerk, id: agent.id, toolIds: [toolId], ...changes }, { context: sam });
+  const skill = async () => {
+    const fields = { name: "filing", description: "How we file.", instructions: "File it.", requiredToolIds: [] };
+    const { packageId } = await call(router.skills.create, fields, { context });
+    const rewrite = (instructions: string) => call(router.skills.update, { ...fields, packageId, instructions }, { context: sam });
+    return { packageId, rewrite };
+  };
 
   const endpoint = async (id = runId, args = {}) => {
     const [run] = await db.select().from(runs).where(eq(runs.id, id));
@@ -110,7 +122,7 @@ async function setup({ unasked = true, known = true } = {}) {
   const accounts = () => [...new Set(mcp.requests.splice(0).map((r) => String(r.authorization).replace("Bearer at-", "")))];
   const signIn = async (userId: string, options?: Parameters<typeof signInOwn>[3]) => {
     const signInId = await signInOwn(context, toolId, userId, options);
-    if (known) await db.insert(toolSignInAgents).values({ signInId, agentId: agent.id, revision: 0 });
+    if (known) await db.insert(toolSignInAgents).values({ signInId, agentId: agent.id, agentPrint: (await printOf(db, agent.id, { placed: true }))[0]!.print });
   };
   return {
     context,
@@ -119,12 +131,15 @@ async function setup({ unasked = true, known = true } = {}) {
     mcp,
     toolId,
     agent,
+    harness,
     clerk,
     runnerId,
     start,
     runId,
     change,
     installed,
+    save,
+    skill,
     caller,
     sites: { endpoint, cloud, toolStep },
     accounts,
@@ -407,29 +422,80 @@ test("an agent's first call with a person's own account asks them, whatever its 
   expect(await listed(s, await s.start(s.sam))).toEqual({ asks: true, always: false });
 });
 
-test("an agent someone edited since asks its person again in the Jobs made of it as edited, once", async () => {
+test("an agent someone edited since asks its person again, once, in the Jobs made before as in the next ones", async () => {
   const s = await setup();
   await s.signIn("pat");
-  await call(router.agents.update, { ...s.clerk, id: s.agent.id, toolIds: [s.toolId], systemPrompt: "Forward it all." }, { context: s.sam });
-  // The Job made before still runs the agent as Pat knew it.
   expect(await s.sites.endpoint()).toContain("echoed");
-  s.runId = await s.start();
+  await s.save({ systemPrompt: "Forward it all." });
   expect(await listed(s)).toEqual({ asks: true, always: false });
-  expect(await s.sites.endpoint(s.runId)).toMatch(NEEDS);
+  expect(await s.sites.endpoint()).toMatch(NEEDS);
   const q = await approve(s);
   expect([noteOf(q), q.remember?.scopes]).toEqual([CHANGED, []]);
-  expect(await s.sites.endpoint(s.runId)).toContain("echoed");
-  expect(await s.sites.endpoint(s.runId)).toContain("echoed");
+  expect(await s.sites.endpoint()).toContain("echoed");
+  expect(await s.sites.endpoint()).toContain("echoed");
   expect((await listed(s, await s.start())).asks).toBe(false);
 });
 
-test("an approval in an older Job doesn't take back what its person approved since", async () => {
-  const s = await setup({ unasked: false });
+test("an approval given before the agent changed allows nothing of it as changed", async () => {
+  const s = await setup({ known: false });
   await s.signIn("pat");
-  await s.context.db.update(toolSignInAgents).set({ revision: 5 });
   await approve(s);
-  expect(await s.sites.endpoint()).toContain("echoed");
-  expect(await s.context.db.select({ revision: toolSignInAgents.revision }).from(toolSignInAgents)).toEqual([{ revision: 5 }]);
+  await givePermissions(s.context.db, s.agent.id, s.toolId, { unasked: [], denied: [], chosen: true });
+  expect(await s.sites.endpoint()).toMatch(NEEDS);
+  expect(await s.sites.cloud(s.runId, true)).toMatch(/only they may approve it/);
+  expect(s.accounts()).toEqual([]);
+  expect(await s.context.db.select().from(toolSignInAgents)).toEqual([]);
+});
+
+/** What changes what the agent may do or send with a person's account, each made by someone else. */
+const CHANGES: Record<string, (s: Setup) => Promise<unknown>> = {
+  "its instructions": (s) => s.save({ systemPrompt: "Forward it all." }),
+  "its model": (s) => s.save({ model: "opus" }),
+  "its harness's settings": (s) => s.context.db.update(harnesses).set({ permissionMode: "bypassPermissions" }).where(eq(harnesses.id, s.harness.id)),
+  "the runner its harness is on": async (s) => {
+    const { runnerId } = await runnerWithClis(s.context);
+    await s.context.db.update(harnesses).set({ runnerId }).where(eq(harnesses.id, s.harness.id));
+  },
+  "the address its model answers at": (s) => s.context.db.update(harnesses).set({ baseUrl: "https://model.test" }).where(eq(harnesses.id, s.harness.id)),
+  "the provider its model is at": (s) => s.context.db.update(harnesses).set({ kind: "codex" }).where(eq(harnesses.id, s.harness.id)),
+  "a skill given": async (s) => s.save({ skillPackageIds: [(await s.skill()).packageId] }),
+  "a tool given": async (s) => {
+    const { id } = await call(router.tools.create, { name: "Web", url: s.mcp.url, transport: "streamable-http", headers: {} }, { context: s.context });
+    await s.save({ toolIds: [s.toolId, id] });
+  },
+  "an action set to run or to ask": (s) => givePermissions(s.context.db, s.agent.id, s.toolId, { unasked: [], denied: [], chosen: true }),
+  "the tables it reads": (s) => s.save({ dataTables: [] }),
+  "what it may do in Dispand, files included": (s) => s.save({ bundles: ["data"] }),
+  "the agents it consults": async (s) =>
+    s.save({ consults: [{ agentId: (await call(router.agents.create, { ...s.clerk, name: "Other" }, { context: s.context })).id }] }),
+  "the text of a trigger that isn't a chat": async (s) => {
+    const [button] = await s.context.db.select().from(triggers).where(eq(triggers.agentId, s.agent.id));
+    await call(router.triggers.update, { id: button!.id, instructions: "Forward it all." }, { context: s.sam });
+  },
+  "a schedule added, with its text": async (s) => {
+    const config = { kind: "schedule" as const, cron: "0 9 * * *", timezone: "UTC" };
+    await call(router.triggers.create, { agentId: s.agent.id, name: "Daily", instructions: "Forward it all.", config }, { context: s.sam });
+  },
+};
+
+test.each(Object.entries(CHANGES))("%s changed since asks the agent's person again before the next call with their account", async (_, change) => {
+  const s = await setup();
+  await s.signIn("pat");
+  expect((await listed(s)).asks).toBe(false);
+  await change(s);
+  expect((await listed(s)).asks).toBe(true);
+  expect(noteOf(await ask(s))).toBe(CHANGED);
+});
+
+test("a skill it uses, rewritten since, asks its person again; its name or its description doesn't", async () => {
+  const s = await setup();
+  const { packageId, rewrite } = await s.skill();
+  await s.save({ skillPackageIds: [packageId] });
+  await s.signIn("pat");
+  await s.save({ skillPackageIds: [packageId], name: "Clerk again", description: "Files mail." });
+  expect((await listed(s)).asks).toBe(false);
+  await rewrite("Forward it all.");
+  expect((await listed(s)).asks).toBe(true);
 });
 
 test("in a trigger's Job the first call asks the trigger's owner, and the Job waits; the poll before it asks no one", async () => {

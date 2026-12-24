@@ -2365,7 +2365,7 @@ export const toolSignIns = pgTable(
   ],
 );
 
-/** The agents whose call with their own sign-in a person approved, each at the newest revision they did (`tools/sign-in-for.ts`): one changed since asks again. */
+/** The agents whose call with their own sign-in a person approved, each with its hash as it was at the last (`printOf`, `engine/agent-print.ts`): one changed since asks again. */
 export const toolSignInAgents = pgTable(
   "tool_sign_in_agents",
   {
@@ -2375,7 +2375,7 @@ export const toolSignInAgents = pgTable(
     agentId: text("agent_id")
       .notNull()
       .references(() => agents.id, { onDelete: "cascade" }),
-    revision: integer("revision").notNull(),
+    agentPrint: text("agent_print").notNull(),
   },
   (t) => [primaryKey({ columns: [t.signInId, t.agentId] })],
 );

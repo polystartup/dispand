@@ -141,11 +141,11 @@
   cover it. `tools/call-sites.test.ts` lists every caller. `tools.get` and `list` give `signInMode`, `mine` (the caller's own
   status and `forTriggers`, or null) and, to a manager only, `people`: each member's name and whether they are
   connected. **An agent asks before its first call with a person's own sign-in, and again once it changed:** `tool_sign_in_agents`
-  keeps the agent's `revision`, as its Job's snapshot holds it (a run without one: as it is now), of the person's last approved call
-  (`keepApproved`, never lowered). While it has none, or an older one, `signInFor` says `asks`: that tool alone then asks as a
-  steered Job's tools do (nothing unasked, no "always"), in what a session lists and at the call, and the question's
-  `about.note` says why. A Tool step and a poll's own call ask no one. Only an agent's save moves its `revision`: a
-  permission set on its page, or an edit of its skills or harness, doesn't ask again.
+  keeps the hash of what the agent was made of at the person's last approved call (`keepApproved`): the one behind "This agent was updated"
+  (`printOf`, `engine/agent-print.ts`), with where its harness runs too (`placed`). While it has none, or another than the agent's now, `signInFor` says `asks`:
+  that tool alone then asks as a steered Job's tools do (nothing unasked, no "always"), in what a session lists and at the call, and the
+  question's `about.note` says why. It is the agent as it is now, in a Job made before the change too, and `toolMark` holds it: an approval given before a
+  change allows nothing after it. A Tool step and a poll's own call ask no one.
   The catalog (`tools/catalog.ts`) is a code constant: `github`
   (`https://api.githubcopilot.com/mcp/`) and `firecrawl` (`https://mcp.firecrawl.dev/v2/mcp`) are
   HTTP entries whose header templates (`Authorization: Bearer {token}`) are filled from the

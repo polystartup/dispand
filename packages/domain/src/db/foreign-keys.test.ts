@@ -97,7 +97,7 @@ const LISTED: Record<string, [Kind, string]> = {
   "step_runs.run_id → runs": ["child", "the run's steps"],
   "tables.parent_field_id → fields": ["written", "a field of the table itself"],
   "tables.plugin_id → plugins": ["one workspace", "plugins/setup.ts"],
-  "tool_sign_in_agents.agent_id → agents": ["checked", "nothing writes it yet"],
+  "tool_sign_in_agents.agent_id → agents": ["written", "keepApproved: the agent of the run whose person's sign-in it is"],
   "tool_sign_in_agents.sign_in_id → tool_sign_ins": ["child", "the sign-in's agents"],
   "tool_sign_ins.tool_id → tools": ["written", "ownSignIn: the tool's workspace"],
   "tools.plugin_id → plugins": ["one workspace", "plugins/setup.ts"],

@@ -75,7 +75,7 @@ Under that line, an open chat says "This agent was updated since your last messa
 whoever updated it, its reader included: not who, nor what, which the Audit holds. A hash of what the agent is made of is kept with the
 conversation as its person writes there (`runs.agent_print`), and compared with the agent's own as the page asks, every few seconds:
 
-- **In it:** its instructions, those of its chats and its harness's; its model and its harness's settings; its skills and what they say;
+- **In it:** its instructions, those of its triggers and its harness's; its model and its harness's settings; its skills and what they say;
   its tools, where each sends its calls, the account it is signed in to and the actions it has; what it may run, with or without
   asking; its tables, rights and whom it may ask. An update undone before the next message says nothing.
 - **Not in it:** names and descriptions, a token refreshed on its own, a listing that found nothing new, and its runner or model

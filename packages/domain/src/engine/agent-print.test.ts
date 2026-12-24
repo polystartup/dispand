@@ -16,7 +16,7 @@ import { FakeAdapter } from "./test-support.ts";
 
 const ROW = "which row it is, whose, since when, and where it came from";
 const NAME = "a name or a description: cosmetic";
-const MOVED = "where it runs: a line of its own says it (`movedOf`)";
+const MOVED = "where it runs: a line of its own says it (`movedOf`), and it is in with `placed`";
 const WORK = "when and how much it works";
 const LISTED = "when its actions were listed: what was listed is in";
 const CALLER = "who may call a webhook's URL: never told to a Job";
@@ -40,7 +40,8 @@ const LEFT_OUT: Partial<Record<keyof typeof schema, Record<string, string>>> = {
       changedBy: ROW,
       workspaceKey: WORK,
       kind: ROW,
-      enabled: "its instructions are the chat's, on or off",
+      enabled: "its instructions are in, on or off",
+      config: "when it fires, and on what",
       name: NAME,
       concurrency: WORK,
       rateCap: WORK,
@@ -90,6 +91,9 @@ test("everything an agent is made of is in the hash, or says why not", async () 
     else if (getTableConfig(table as PgTable).foreignKeys.some((key) => key.reference().foreignTable === agents)) others.push(name);
   }
   expect(others.sort()).toEqual(NOT_OF_IT);
+  // For a person's own sign-in, where it runs is in too.
+  const placed = printOf(await testDb(), "agent_1", { placed: true }).toSQL().sql;
+  for (const column of ["type", "runner_id", "kind", "base_url"]) expect(placed).toContain(`"harnesses"."${column}"`);
 });
 
 async function quill() {
@@ -155,6 +159,8 @@ async function quill() {
 
 test("what an agent is made of is said once changed, and no more once put back; its names are not", { timeout: 120_000 }, async () => {
   const q = await quill();
+  const button = { agentId: q.agent.id, name: "Go", instructions: "Go.", config: { kind: "manual" as const, placement: "button" as const } };
+  const { id: buttonId } = await call(router.triggers.create, button, { context: q.ben });
   const open = await q.start();
   await q.write(open);
   const other = await startFakeMcp(q.listed);
@@ -166,6 +172,7 @@ test("what an agent is made of is said once changed, and no more once put back; 
   const strict = (on: boolean) => call(router.workspace.setStrictPermissions, { strict: on }, { context: q.ben });
   const native = (pluginIds: string[]) => call(router.agents.setNativePlugins, { agentId: q.agent.id, pluginIds }, { context: q.ben });
   const chat = (instructions: string) => call(router.triggers.update, { id: q.triggerId, instructions }, { context: q.ben });
+  const push = (instructions: string) => call(router.triggers.update, { id: buttonId, instructions }, { context: q.ben });
   const relist = () => call(router.tools.refresh, { id: q.tool.id }, { context: q.ben });
   const failRelist = async () => {
     await other.close();
@@ -179,6 +186,7 @@ test("what an agent is made of is said once changed, and no more once put back; 
   const changes: [string, () => Promise<unknown>, (() => Promise<unknown>) | "kept"][] = [
     ["its instructions", () => q.save({ systemPrompt: "Write, and tell Ben." }), () => q.save({})],
     ["its chat's instructions", () => chat("Greet."), () => chat("")],
+    ["the text of a trigger that isn't a chat", () => push("Sort."), () => push("Go.")],
     ["its model", () => q.save({ model: "opus" }), () => q.save({ model: null })],
     ["its harness's model", () => q.setHarness("default", q.ben, { model: "opus" }), () => q.setHarness("default")],
     ["its harness's permission mode", () => q.setHarness("plan"), () => q.setHarness("default")],
