@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { MAX_FIELDS } from "../data/fields.ts";
+import { databaseLower, MAX_FIELDS } from "../data/fields.ts";
 import { type Message, SayError } from "../messages/index.ts";
 import { oneLine } from "../text.ts";
 import type { EntryReader } from "./entries.ts";
@@ -289,7 +289,7 @@ function checkTables(tables: Map<string, ArchiveTable>, fields: Map<string, Arch
       if (taken.count === MAX_FIELDS + 1) attempt(() => refuse("archive.fieldLimit", { record: field.tableId, max: MAX_FIELDS }));
       continue;
     }
-    const name = field.name.toLowerCase();
+    const name = databaseLower(field.name);
     if (taken.names.has(name)) attempt(() => refuse("archive.nameTwice", { record, name: field.name }));
     if (taken.positions.has(field.position)) attempt(() => refuse("archive.positionTwice", { record, position: field.position }));
     taken.names.add(name);
