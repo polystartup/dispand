@@ -237,3 +237,11 @@ test("a skill the plugin drops where the owner has files is one question, about 
   await userEvent.click(within(conflict).getByRole("radio", { name: "Take the plugin's" }));
   expect(take).toHaveBeenCalledWith(dropped.key, true);
 });
+
+test("a changed file of a skill the owner removed says the skill stays removed, and names no agent", async () => {
+  const file = { ...at("skill", "legal", "file:x/SKILL.md"), class: "wording" as const, before: "a", after: "b", reaches: [], removed: true };
+  render(<UpdatePlan conflicts={[]} changes={[file]} names={{}} take={[]} busy={false} onTake={vi.fn()} />);
+  await userEvent.click(screen.getByText(/1 wording change/));
+  expect(screen.getByText("You removed this skill, and it stays removed. Resetting this file would bring in its new text.")).toBeTruthy();
+  expect(screen.queryByText("No agent uses this skill yet")).toBeNull();
+});

@@ -68,6 +68,7 @@ type ShownChange = Shown & {
   before: unknown;
   after: unknown;
   reaches?: string[];
+  /** A file of a skill the owner removed: kept for a reset only, it reaches no agent. */ removed?: boolean;
   /** For skills an agent gains: each package's files as text, since their text reaches the agent. */ gained?: {
     name: string;
     files: { path: string; text: string | null }[];
@@ -81,7 +82,7 @@ type ShownConflict = Shown & { old: unknown; mine: unknown; next: unknown; reach
  * plugin's own, and what the owner must see. A file they left alone follows the plugin (wording);
  * one they changed, added or removed that the plugin changed too is a conflict, which stays
  * theirs unless its key is in `take`. A skill they removed whole stays removed, the plugin's
- * files of it kept underneath for a reset. One the plugin drops where they have files is one
+ * files of it kept underneath for a reset, and shown as they change since a reset brings them in. One the plugin drops where they have files is one
  * conflict (`folder:<skill>`): it stays whole, their own, or goes with those files.
  */
 async function skillPlan(db: Db | Tx, row: PluginRow, contents: PluginContents, take: string[], lock = false) {
@@ -137,10 +138,11 @@ async function skillPlan(db: Db | Tx, row: PluginRow, contents: PluginContents, 
     const [was, now, own] = [at(old, path), at(next, path), at(mine, path)];
     if (same(was, now)) continue;
     changed.push(path);
-    // Nothing to decide on this file: its skill was asked about whole, or the owner removed it whole, or has the file as the plugin has it now.
-    if (dropped.includes(skillOf(path)) || !mineOf.has(skillOf(path)) || same(own, now)) continue;
+    // Nothing to decide on this file: its skill was asked about whole, or the owner has the file as the plugin has it now.
+    if (dropped.includes(skillOf(path)) || same(own, now)) continue;
     const shown = { key: `skill:${pkg.id}:file:${path}`, kind: "skill" as const, id: pkg.id, name: pkg.name, field: `file:${path}`, reaches };
-    if (same(own, was)) changes.push({ ...shown, class: "wording", before: shownFile(was), after: shownFile(now) });
+    if (!mineOf.has(skillOf(path))) changes.push({ ...shown, class: "wording", before: shownFile(was), after: shownFile(now), reaches: [], removed: true });
+    else if (same(own, was)) changes.push({ ...shown, class: "wording", before: shownFile(was), after: shownFile(now) });
     else if (take.includes(shown.key)) files = [...files.filter((f) => f.path !== path), ...(now ? [{ path, content: now }] : [])];
     else {
       conflicts.push({ ...shown, old: shownFile(was), mine: shownFile(own), next: shownFile(now) });

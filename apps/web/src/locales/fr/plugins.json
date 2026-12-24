@@ -281,6 +281,7 @@
     "dotKind": "· {{kind}}",
     "wholeSkill": "la compétence {{name}}",
     "skillDropped": "Cette version n’a plus cette compétence, et vous y avez ajouté ou modifié des fichiers. « Garder la mienne » garde toute la compétence, qui devient la vôtre ; « Prendre celle du plugin » la retire, avec vos fichiers.",
+    "skillRemoved": "Vous avez retiré cette compétence, et elle le reste. Rétablir ce fichier y mettrait son nouveau texte.",
     "conflicts": "Vous les avez modifiés, et le plugin aussi",
     "reaches": "Atteint {{agents}}",
     "noAgent": "Aucun agent n’utilise encore cette compétence",

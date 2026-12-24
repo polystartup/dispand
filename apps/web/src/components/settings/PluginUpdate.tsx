@@ -10,6 +10,7 @@ export type UpdateChange = At & {
   before: unknown;
   after: unknown;
   reaches?: string[];
+  removed?: boolean;
   gained?: { name: string; files: { path: string; text: string | null }[] }[];
 };
 export type UpdateConflict = At & { old: unknown; mine: unknown; next: unknown; reaches?: string[] };
@@ -214,7 +215,11 @@ export function UpdatePlan({
                 <p>
                   <span className="font-medium text-fg">{c.name}</span> <span className="text-faint">{t("update.dotField", { field: label(t, c.field) })}</span>
                 </p>
-                {c.reaches && <p className="text-muted">{c.reaches.length ? t("update.reaches", { agents: list(c.reaches) }) : t("update.noAgent")}</p>}
+                {c.reaches && (
+                  <p className="text-muted">
+                    {c.removed ? t("update.skillRemoved") : c.reaches.length ? t("update.reaches", { agents: list(c.reaches) }) : t("update.noAgent")}
+                  </p>
+                )}
                 <Text title={t("update.wordingBefore")} value={c.before} names={names} />
                 <Text title={t("update.wordingAfter")} value={c.after} names={names} />
               </div>

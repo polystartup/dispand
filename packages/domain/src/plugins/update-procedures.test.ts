@@ -998,7 +998,16 @@ test("a skill its owner removed from the package stays removed through updates, 
   // The plugin works on that skill: a file it changes or adds there comes back only with the skill.
   s.plugin.commit({ "skills/b/run.py": "print(2)\n", "skills/b/more.md": "More.\n" });
   const second = await s.preview();
-  expect(second).toMatchObject({ conflicts: [], changes: [] });
+  // Reset would bring these texts back: the screen shows them, with nothing to decide and no agent they reach.
+  const removed = { kind: "skill", class: "wording", reaches: [], removed: true };
+  expect(second).toMatchObject({
+    conflicts: [],
+    changes: [
+      { ...removed, field: "file:b/more.md", before: null, after: "More.\n" },
+      { ...removed, field: "file:b/run.py", before: "print(1)\n", after: "print(2)\n" },
+    ],
+  });
+  await expect(call(router.plugins.update, { id: s.pluginId }, { context: s.ctx })).rejects.toMatchObject({ code: "CONFLICT" });
   await call(router.plugins.update, { id: s.pluginId, reviewed: second.reviewed }, { context: s.ctx });
   expect(await s.view()).toEqual({ files: ["a/SKILL.md"], removed: ["b/SKILL.md", "b/more.md", "b/run.py"] });
   await s.reset("b/SKILL.md");
@@ -1009,7 +1018,7 @@ test("a skill its owner removed from the package stays removed through updates, 
 
   // The plugin drops it as well: both agree, nothing to ask.
   s.plugin.commit({}, ["skills/b/SKILL.md", "skills/b/run.py", "skills/b/more.md"]);
-  expect((await s.preview()).conflicts).toEqual([]);
+  expect(await s.preview()).toMatchObject({ conflicts: [], changes: [] });
   await updatePlugin(s.ctx, s.pluginId);
   expect(await s.view()).toEqual({ files: ["a/SKILL.md"], removed: [] });
 });
