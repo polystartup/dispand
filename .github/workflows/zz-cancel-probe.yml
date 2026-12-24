@@ -1,0 +1,28 @@
+# Throwaway probe, never merged: how a cancelled run's summary job reports.
+name: Cancel probe
+on:
+  pull_request:
+  push:
+    branches: [ci-cancel-probe]
+permissions:
+  contents: read
+concurrency:
+  group: cancel-probe-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  slow:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github
+      - run: sleep 75; test ! -f .github/probe-fail
+  agg:
+    name: Probe aggregate
+    needs: slow
+    if: ${{ github.event_name != 'pull_request' && always() || !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "$RESULT" = success
+        env:
+          RESULT: ${{ needs.slow.result }}
