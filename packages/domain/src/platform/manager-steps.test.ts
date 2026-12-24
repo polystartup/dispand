@@ -2,13 +2,14 @@ import type { HarnessEvent } from "@dispand/runner-protocol";
 import { call } from "@orpc/server";
 import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { agents, agentTools, audit, messages, proposals, questions, setupSteps, stepRuns, tools, user, workspaceMembers } from "../db/schema.ts";
+import { agents, agentTools, audit, messages, proposals, questions, runs, setupSteps, stepRuns, tools, user, workspaceMembers } from "../db/schema.ts";
 import { Engine } from "../engine/engine.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
 import { ALL_TOOLS, callPlatformTool, type JobIdentity } from "./call.ts";
 import { managerStepTitle } from "./manager-items.ts";
+import { applyManagerStep } from "./manager-steps.ts";
 import { sentState } from "./readiness.ts";
 import { proposalView } from "./proposals.ts";
 import { nextStep } from "./setup-next.ts";
@@ -318,4 +319,239 @@ test("manager steps › a manager's setup is unchanged, and spending items for a
   const late = await w.tool("propose", { outcome: "x", difference: "y", items: [{ tool: "tables_create", input: { name: "T" } }, BUDGET] });
   expect(late).toMatchObject({ ok: false, error: expect.stringContaining("come first in a proposal, before any other write: move it up") });
   expect(await w.db.select({ id: questions.id }).from(questions).where(isNotNull(questions.proposalId))).toEqual([]);
+});
+
+test("manager steps › a declined setup proposed again replaces its unsent step", async () => {
+  const w = await world();
+  const items = [GMAIL, { tool: "tables_create", input: { name: "Leads" } }];
+  const first = await w.propose(items);
+  const mine = await w.tool("setup_steps", { add: [{ title: "Add a sender" }] });
+  expect(mine).toMatchObject({ ok: true });
+  await w.db.update(proposals).set({ status: "declined" }).where(eq(proposals.id, first.proposalId!));
+  // Revised: another tool too, so the items differ from the declined ones.
+  const second = await w.propose([{ tool: "tools_add_from_catalog", input: { catalogId: "github" } }, ...items.slice(1)]);
+  expect((await w.read()).asked.map((s) => s.title)).toEqual(["Add a sender", "A manager adds GitHub"]);
+  expect(await w.tool("setup_steps", { send: { stepId: first.managerStep!.stepId, to: "mia" } })).toMatchObject({ ok: false });
+  expect(await w.tool("setup_steps", { send: { stepId: second.managerStep!.stepId, to: "mia" } })).toMatchObject({ ok: true });
+});
+
+test("manager steps › a step with no proposal of its own is replaced once its items are proposed again, and only then", async () => {
+  const w = await world();
+  await w.propose([GMAIL]);
+  await w.propose([BUDGET]);
+  expect((await w.read()).asked.map((s) => s.title)).toEqual(["A manager adds Gmail", "A manager adds a budget"]);
+  await w.propose([BUDGET, GMAIL]);
+  expect((await w.read()).asked.map((s) => s.title)).toEqual(["A manager adds a budget, Gmail"]);
+});
+
+test("manager steps › a step its manager may still approve stays when its items are proposed again; one they declined is replaced", async () => {
+  const w = await world();
+  const { stepId } = (await w.propose([GMAIL])).managerStep!;
+  expect(await w.tool("setup_steps", { send: { stepId, to: "mia" } })).toMatchObject({ ok: true });
+  const again = (await w.propose([GMAIL])).managerStep!.stepId;
+  expect((await w.read()).asked.map((s) => s.id)).toEqual([stepId, again]);
+  const [approval] = await w.db.select({ id: questions.id }).from(questions).where(isNotNull(questions.proposalId));
+  await call(router.questions.answer, { questionId: approval!.id, answer: { kind: "permission", decision: "deny" } }, { context: w.mia });
+  const last = (await w.propose([GMAIL])).managerStep!.stepId;
+  expect((await w.read()).asked.map((s) => s.id)).toEqual([last]);
+});
+
+/** The chat of `w`, quiet since `minutes` ago, as the scheduler's tick finds it: its run's status then. */
+async function tickQuiet(w: Awaited<ReturnType<typeof world>>, minutes = 31) {
+  await w.db
+    .update(stepRuns)
+    .set({ idleSince: new Date(Date.now() - minutes * 60_000) })
+    .where(eq(stepRuns.runId, w.runId));
+  await w.owner.engine.settleIdleChats();
+  return (await w.db.select({ status: runs.status }).from(runs).where(eq(runs.id, w.runId)))[0]!.status;
+}
+
+test("manager steps › sent once the chat completed, it says to write there first, and an approval already given is kept", async () => {
+  const w = await world();
+  const { stepId } = (await w.propose([GMAIL])).managerStep!;
+  const send = () => call(router.tools.sendSetupStep, { runId: w.runId, stepId, managerId: "mia" }, { context: w.lea });
+  expect(await tickQuiet(w)).toBe("succeeded");
+  await expect(send()).rejects.toMatchObject({ code: "BAD_REQUEST", message: expect.stringContaining("Send a message in it") });
+  await w.lea.engine.sendChat(w.runId, "I'm back.");
+  await send();
+  // Approved, then the process gone before the items were made, and the chat completed since: the approval waits for the chat.
+  const [approval] = await w.db.select({ id: questions.id }).from(questions).where(isNotNull(questions.proposalId));
+  await w.mia.engine.answer(approval!.id, { kind: "permission", decision: "allow" }, { type: "user", userId: "mia" });
+  await w.db.update(runs).set({ status: "succeeded" }).where(eq(runs.id, w.runId));
+  await expect(send()).rejects.toMatchObject({ message: expect.stringContaining("Send a message in it") });
+  const [step] = await w.db.select({ manager: setupSteps.manager }).from(setupSteps);
+  expect(step!.manager!.stopped).toBeUndefined();
+  await w.db.update(runs).set({ status: "running" }).where(eq(runs.id, w.runId));
+  await send();
+  expect(await w.db.select({ state: setupSteps.state }).from(setupSteps)).toEqual([{ state: "done" }]);
+});
+
+test("manager steps › sent once a conversation held in an AI host ended, it says so and advises no message, which nobody can send there", async () => {
+  const w = await world();
+  const { stepId } = (await w.propose([GMAIL])).managerStep!;
+  await w.db
+    .update(runs)
+    .set({ status: "succeeded", trigger: sql`jsonb_set(${runs.trigger}, '{type}', '"connector"')` })
+    .where(eq(runs.id, w.runId));
+  await expect(call(router.tools.sendSetupStep, { runId: w.runId, stepId, managerId: "mia" }, { context: w.lea })).rejects.toMatchObject({
+    code: "BAD_REQUEST",
+    message: "This conversation is over.",
+  });
+});
+
+test("manager steps › a chat quiet for long isn't completed between a manager's approval and the making of its items", async () => {
+  const w = await world();
+  const { stepId } = (await w.propose([GMAIL])).managerStep!;
+  expect(await w.tool("setup_steps", { send: { stepId, to: "mia" } })).toMatchObject({ ok: true });
+  const [approval] = await w.db.select({ id: questions.id }).from(questions).where(isNotNull(questions.proposalId));
+  await w.mia.engine.answer(approval!.id, { kind: "permission", decision: "allow" }, { type: "user", userId: "mia" });
+  expect(await tickQuiet(w)).toBe("running");
+  await applyManagerStep(w.mia, approval!.id);
+  expect(await w.db.select({ state: setupSteps.state }).from(setupSteps)).toEqual([{ state: "done" }]);
+});
+
+test("manager steps › outside a chat, a member's Job is refused every item only a manager may approve, naming who can", async () => {
+  const w = await world();
+  const trigger = await call(
+    router.triggers.create,
+    { agentId: w.job.agentId, name: "Press", instructions: "Help.", config: { kind: "manual", placement: "button" } },
+    { context: w.owner },
+  );
+  const start = async (context: typeof w.lea) => ({
+    ...w.job,
+    ownerId: context.ownerId,
+    runId: (await call(router.jobs.start, { triggerId: trigger.id }, { context })).runId,
+  });
+  const ask = { outcome: "Mail", difference: "Mail is answered.", items: [{ tool: "tables_create", input: { name: "Leads" } }, GMAIL] };
+  expect(await callPlatformTool(w.lea, await start(w.lea), "propose", ask)).toEqual({
+    ok: false,
+    error: expect.stringMatching(/^Item 2 \(tools_add_from_catalog\): Only a person who manages the workspace can approve this.*: Ada, mia\./),
+  });
+  expect(await w.db.select().from(proposals)).toEqual([]);
+  // A manager's own Job proposes it as before.
+  expect(await callPlatformTool(w.mia, await start(w.mia), "propose", ask)).toMatchObject({ ok: true });
+});
+
+test("manager steps › an agent kept as a draft keeps whom it asks, and what a draft can't hold is named in the result and on the card", async () => {
+  const w = await world();
+  const routing = { consultMode: "auto", escalateMode: "auto", preferAgents: true };
+  const mailer = { name: "Mailer", harnessId: w.harness.id, systemPrompt: "Answer mail.", toolIds: [{ $item: 0 }], skillPackageIds: [], ...routing };
+  const made = (await w.tool("propose", {
+    outcome: "Mail",
+    difference: "Mail is answered.",
+    items: [GMAIL, { tool: "agents_create", input: { ...mailer, model: "opus", effort: null, consults: [{ agentId: w.job.agentId }] } }],
+  })) as { output: { proposalId: string; next: string } };
+  expect(made).toMatchObject({ output: { managerStep: { drafted: ["Mailer"], notKept: [{ agent: "Mailer", fields: ["model", "consults"] }] } } });
+  expect(made.output.next).toContain("Mailer's model, consults");
+  const [item] = (await proposalView(w.db, w.lea.ownerId, made.output.proposalId))!.items;
+  expect(item).toMatchObject({ tool: "agents_draft", input: routing, shown: { notKept: ["model", "consults"] } });
+  // An agent a draft holds whole says nothing more.
+  expect((await w.propose([GMAIL, { tool: "agents_create", input: mailer }])).managerStep).toMatchObject({ drafted: ["Mailer"], notKept: [] });
+});
+
+/** A workflow of the owner's, "Refunds" at version 2 ("Refund."), and a member's proposal of its save with Gmail, for a manager. */
+async function savedThroughStep() {
+  const w = await world();
+  const { id } = await call(router.workflows.create, { name: "Refunds" }, { context: w.owner });
+  const def = (prompt: string, toolId?: unknown) => ({
+    trigger: { type: "manual" as const, field: { id: "n_start", key: "start", type: "button" as const, label: "Start" } },
+    steps: [
+      { id: "n_agent", key: "refund", type: "agent" as const, name: "Refund", agentId: w.job.agentId, prompt },
+      ...(toolId ? [{ id: "n_mail", key: "mail", type: "tool" as const, name: "Mail", toolId: toolId as string, action: "list_labels", inputs: [] }] : []),
+    ],
+    edges: [{ from: "n_start", to: "n_agent" }, ...(toolId ? [{ from: "n_agent", to: "n_mail" }] : [])],
+  });
+  const save = (prompt: string) => call(router.workflows.update, { id, name: "Refunds", def: def(prompt) }, { context: w.owner });
+  const now = async () => {
+    const { version, def } = await call(router.workflows.get, { id }, { context: w.owner });
+    return { version, prompt: (def.steps[0] as { prompt: string }).prompt };
+  };
+  await save("Refund.");
+  const items = [GMAIL, { tool: "workflows_save", input: { id, name: "Refunds", def: def("Refund at once.", { $item: 0 }) } }];
+  const { stepId } = (await w.propose(items)).managerStep!;
+  const send = () => w.tool("setup_steps", { send: { stepId, to: "mia" } });
+  const approve = async () => {
+    const [approval] = await w.db.select({ id: questions.id }).from(questions).where(eq(questions.status, "pending"));
+    await call(router.questions.answer, { questionId: approval!.id, answer: { kind: "permission", decision: "allow" } }, { context: w.mia });
+  };
+  return { ...w, items, stepId, save, now, send, approve };
+}
+
+test("manager steps › a workflow's save goes through a manager's step while nobody changed the workflow", async () => {
+  const w = await savedThroughStep();
+  expect(await w.send()).toMatchObject({ ok: true });
+  await w.approve();
+  expect(await w.now()).toEqual({ version: 3, prompt: "Refund at once." });
+});
+
+test("manager steps › a workflow changed between a save's proposal and its sending keeps that change: the step isn't sent until proposed again", async () => {
+  const w = await savedThroughStep();
+  await w.save("Never refund more than 50 euros.");
+  expect(await w.send()).toMatchObject({ ok: false, error: expect.stringContaining("changed since") });
+  expect(await w.db.select().from(questions)).toEqual([]);
+  // Proposed again, over the workflow as it is now: the new step replaces the old one, and goes through.
+  const again = (await w.propose(w.items)).managerStep!.stepId;
+  expect((await w.read()).asked.map((s) => s.id)).toEqual([again]);
+  expect(await w.tool("setup_steps", { send: { stepId: again, to: "mia" } })).toMatchObject({ ok: true });
+  await w.approve();
+  expect(await w.now()).toEqual({ version: 4, prompt: "Refund at once." });
+});
+
+test("manager steps › a workflow changed while its save's Approval waits keeps that change, however often the step is sent", async () => {
+  const w = await savedThroughStep();
+  expect(await w.send()).toMatchObject({ ok: true });
+  await w.save("Never refund more than 50 euros.");
+  await w.approve();
+  // Gmail was made, the save refused: what is left is still the save of the version it was proposed over.
+  expect(await w.now()).toEqual({ version: 3, prompt: "Never refund more than 50 euros." });
+  expect(await w.send()).toMatchObject({ ok: false, error: expect.stringContaining("changed since") });
+  expect(await w.now()).toEqual({ version: 3, prompt: "Never refund more than 50 euros." });
+});
+
+/** An agent of the member's own to make, with a trigger on Gmail's polls, which goes to the manager's step with Gmail. */
+const polled = (harnessId: string, name: string, at = 0) => [
+  { tool: "agents_create", input: { name, harnessId, systemPrompt: "Answer mail." } },
+  GMAIL,
+  {
+    tool: "triggers_create",
+    input: {
+      agentId: { $item: at },
+      name: "New mail",
+      instructions: "Answer it.",
+      config: { kind: "poll", toolId: { $item: at + 1 }, action: "search_threads", arguments: {}, itemsPath: "threads", idPath: "id", intervalMinutes: 5 },
+    },
+  },
+];
+
+test("manager steps › the same setup proposed for another agent leaves the first agent's step, made or not", async () => {
+  const w = await world();
+  const mailer = await w.propose(polled(w.harness.id, "Mailer"));
+  const billing = await w.propose(polled(w.harness.id, "Billing"));
+  const ids = [mailer.managerStep!.stepId, billing.managerStep!.stepId];
+  expect((await w.read()).asked.map((s) => s.id)).toEqual(ids);
+  // Mailer made, its step not sent yet.
+  await w.db.update(proposals).set({ status: "approved" }).where(eq(proposals.id, mailer.proposalId!));
+  expect(await w.tool("proposal_apply", { proposalId: mailer.proposalId })).toMatchObject({ ok: true });
+  const support = await w.propose(polled(w.harness.id, "Support"));
+  expect((await w.read()).asked.map((s) => s.id)).toEqual([...ids, support.managerStep!.stepId]);
+  expect(await w.tool("setup_steps", { send: { stepId: ids[0], to: "mia" } })).toMatchObject({ ok: true });
+});
+
+test("manager steps › a setup revised before it was asked for replaces its step, though its items moved", async () => {
+  const w = await world();
+  await w.propose(polled(w.harness.id, "Mailer"));
+  const { stepId } = (await w.propose([BUDGET, ...polled(w.harness.id, "Mailer", 1)])).managerStep!;
+  expect((await w.read()).asked.map((s) => s.id)).toEqual([stepId]);
+});
+
+test("manager steps › what is left of a step is replaced once proposed again by the ids of what was made", async () => {
+  const w = await world();
+  const made = await w.propose(polled(w.harness.id, "Mailer"));
+  await w.db.update(proposals).set({ status: "approved" }).where(eq(proposals.id, made.proposalId!));
+  expect(await w.tool("proposal_apply", { proposalId: made.proposalId })).toMatchObject({ ok: true });
+  const [mailer] = await w.db.select({ id: agents.id }).from(agents).where(eq(agents.name, "Mailer"));
+  const [, gmail, trigger] = polled(w.harness.id, "Mailer");
+  const input = { ...trigger!.input, agentId: mailer!.id, config: { ...(trigger!.input as { config: object }).config, toolId: { $item: 0 } } };
+  const { stepId } = (await w.propose([gmail, { ...trigger, input }])).managerStep!;
+  expect((await w.read()).asked.map((s) => s.id)).toEqual([stepId]);
 });

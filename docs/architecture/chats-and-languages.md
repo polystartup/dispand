@@ -4,7 +4,8 @@
 
 The scheduler checks for idle chats every 15 seconds. After a chat has been idle for 30 minutes,
 the engine completes it and releases its session. An active turn, work awaiting delivery or an
-unanswered question (including an approval) keeps the chat open. A workflow chat also stays
+unanswered question (including an approval) keeps the chat open, and one answered in the last 30
+minutes does too: what a manager's step approved is made after the answer. A workflow chat also stays
 open while it owes outputs or has downstream steps to run. The deadline survives runner reconnects. On startup the same check runs before recovery, including for existing chats.
 
 The transitions of a step that move several columns under one rule (its session replaced, its

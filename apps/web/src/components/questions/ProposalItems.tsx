@@ -703,6 +703,9 @@ export function DeletionHolds({ item }: { item: Items[number] }) {
   ));
 }
 
+/** The settings of an agent kept as a draft that a draft can't hold, by their keys. */
+const notKept = (item: Items[number]) => (item.shown as { notKept?: string[] } | undefined)?.notKept ?? [];
+
 /**
  * The writes of a proposal, each whole: what the owner approves, read from the server and not
  * from the agent's words. `only`: the indexes of one group's items, numbered as in the proposal.
@@ -736,6 +739,11 @@ export function ProposalItems({ proposal, only, label }: { proposal: ProposalVie
               </p>
               {SPENDING.has(item.tool) ? <SpendingLine item={item} /> : <Sentence item={item} items={proposal.items} names={names} />}
               {(item.tool === "triggers_delete" || item.tool === "agents_delete") && <DeletionHolds item={item} />}
+              {item.tool === "agents_draft" && notKept(item).length > 0 && (
+                <p className="mt-1 text-[13px] text-muted">
+                  {t("proposal.notKept", { fields: format.list(notKept(item).map((key) => word(`proposal.labels.${key}`, key))) })}
+                </p>
+              )}
               {IRREVERSIBLE.has(item.tool) && <p className="mt-1 text-[13px] font-medium text-danger">{t("proposal.undone")}</p>}
               {SPENDING.has(item.tool) ? null : item.tool === "plugins_install" ? (
                 <PluginInstallItem input={item.input as never} shown={item.shown as never} />

@@ -1,6 +1,6 @@
 import type { ChatSelection } from "../harnesses/model.ts";
 import { checkChatSelection } from "./chat-selection.ts";
-import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lte, notExists, or, type SQL, sql } from "drizzle-orm";
 import { invokedSnapshot } from "../assistant/invoke.ts";
 import { recordAudit } from "../audit/record.ts";
 import { takeChatFiles } from "../data/files.ts";
@@ -271,12 +271,18 @@ export class Chats {
 
   /** Complete a quiet chat and retire its harness while the transcript is still resumable. */
   async settleIdleChats(): Promise<void> {
-    const due = and(eq(stepRuns.status, "running"), lte(stepRuns.idleSince, new Date(Date.now() - 30 * 60_000)));
+    const cutoff = new Date(Date.now() - 30 * 60_000);
+    const due = and(eq(stepRuns.status, "running"), lte(stepRuns.idleSince, cutoff));
+    // A manager's answer starts no turn, and the items it approves are made after it (`platform/manager-steps.ts`): it counts as activity.
+    const answered = this.db
+      .select({ id: questions.id })
+      .from(questions)
+      .where(and(eq(questions.runId, stepRuns.runId), gt(questions.answeredAt, cutoff)));
     const candidates = await inScope(SYSTEM, () => this.db.select({ id: stepRuns.id, runId: stepRuns.runId }).from(stepRuns).where(due));
     for (const { id, runId } of candidates)
       await inRunScope(this.db, runId, async () => {
         const out: Out[] = [];
-        const eligible = and(eq(stepRuns.id, id), due, idleChat);
+        const eligible = and(eq(stepRuns.id, id), due, idleChat, notExists(answered));
         const [candidate] = await this.db.select({ id: stepRuns.id }).from(stepRuns).where(eligible);
         if (!candidate) return;
         const settled = await this.db.transaction(async (tx) => {

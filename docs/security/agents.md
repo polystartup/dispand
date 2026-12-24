@@ -155,7 +155,8 @@
   model's and fails on one left out, and an unknown one shows as unclassified): a schedule runs it at
   its time, a chat field and an agent step run the agent they name, a Tool step gives access (its action,
   with the tool's sign-in) and information (each parameter with its written value or the step and field it
-  comes from), an update-row is a loss (rows nobody sees at approval, overwritten on every run).
+  comes from), an update-row is a loss (rows nobody sees at approval, overwritten on every run). The item keeps the
+  workflow's version and name from when it was proposed, and is refused if either changed since.
   "Let Stem deal with it" hands an update's conflicts to one Job of Stem's that holds a
   single tool, `plugin_decide`, and nothing else of Dispand's (no row, configuration, proposal or
   memory tool, no skill, installed tool or consult), because its prompt carries the plugin's new
@@ -350,12 +351,14 @@
   drafts (a draft is a definition of the setup's plugin: it holds no right, so `agents.draft` is a
   member's write, as `agents.create` is), and drops what names a draft or a dropped item; any other
   item naming a left-out one (an `agents_update` giving the agent the proposed tool) goes to the step
-  with it. A draft replaces one of the same name in the same setup's plugin, whoever's proposal made
+  with it. A Job with no chat has no step to leave them on: a proposal holding such an item is refused when it is
+  made, the agent told the names of those who can approve it. A draft replaces one of the same name in the same setup's plugin, whoever's proposal made
   that one: drafts run nothing, and making an agent of one is a proposal of its own. The left-out
   items go to a manager's step on the conversation's setup card (`platform/manager-steps.ts`), which
   no tick completes. Its person sends it to a manager they pick (`tools.sendSetupStep`, or the agent's
   `setup_steps` for them): the items, references to what the member's proposal made resolved, are
-  proposed again as Dispand's and checked against the workspace then, and asked of that manager as an
+  proposed again as Dispand's and checked against the workspace then (a workflow's save against the version the member's
+  proposal was made over: once a colleague changed it, the step is refused until the agent proposes again), and asked of that manager as an
   Approval no session waits on, which lists the items and nothing of the conversation. Only that
   manager's approval through the one answer path (below) makes them, each through `callPlatformTool`
   as an item they approved (the write checks the role again as it would for any approved item: a

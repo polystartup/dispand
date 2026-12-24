@@ -4,6 +4,7 @@ import { heldInHost } from "../engine/steering.ts";
 import { harnesses, stepRuns, tables, tools as toolsTable, type ManagerStep, type ProposalGroup, type ProposalItem } from "../db/schema.ts";
 import type { z } from "zod";
 import { catalogEntry } from "../tools/catalog.ts";
+import { canonicalHash } from "./approvals.ts";
 
 // A member's setup goes ahead without what only a manager may approve (`PlatformTool.manager`): `createProposal` leaves
 // those items out of the member's proposal for a manager's step (`platform/manager-steps.ts`), turns the agents that need
@@ -27,6 +28,27 @@ function mapRefs(value: unknown, to: (ref: Ref) => unknown): unknown {
   if (Array.isArray(value)) return value.map((v) => mapRefs(v, to));
   if (value !== null && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, mapRefs(v, to)]));
   return value;
+}
+
+/**
+ * What each item is, wherever it stands in its proposal: the id it created, else a hash of its tool and input, each
+ * reference in it read the same way (`{ "$kept": n }` among `kept`, what the items of the member's proposal are). A
+ * workflow's save is the workflow it saves: a later one holds the whole definition, so it replaces an earlier one.
+ */
+export function identities(items: { tool: string; input: unknown; createdId?: string }[], kept: string[] = []): string[] {
+  const all: string[] = [];
+  const read = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(read);
+    if (value === null || typeof value !== "object") return value;
+    if (Object.hasOwn(value, "$kept")) return kept[(value as { $kept: number }).$kept];
+    if (isRef(value)) return value.$field ? { ...value, $item: all[value.$item] } : all[value.$item];
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, read(v)]));
+  };
+  for (const { tool, input, createdId } of items) {
+    const { id } = (input ?? {}) as { id?: unknown };
+    all.push(createdId ?? canonicalHash({ tool, input: read(tool === "workflows_save" && id ? { id } : input) }));
+  }
+  return all;
 }
 
 /**
@@ -86,7 +108,24 @@ export type LeftOut = {
   /** Names of the agents kept as drafts, and the tools of the items dropped. */
   drafted: string[];
   dropped: string[];
+  /** The settings given that a draft can't hold, by agent, each by its key in `agents_create`. */
+  notKept: { agent: string; fields: string[] }[];
 };
+
+/** What `draftOf` keeps of an `agents_create`. */
+const DRAFT_KEEPS = new Set([
+  "name",
+  "description",
+  "harnessId",
+  "systemPrompt",
+  "bundles",
+  "selfLearning",
+  "toolIds",
+  "dataTables",
+  "consultMode",
+  "escalateMode",
+  "preferAgents",
+]);
 
 /**
  * Splits a proposal whose Approval goes to a member: the items `managerOnly` says only a manager may make go to the step,
@@ -117,7 +156,7 @@ export async function leaveOut(
     // A step item may refer to kept ones, never the other way: what refers to it goes with it.
     else fates.push("step");
   }
-  if (!fates.includes("step")) return { items, groups, step: [], drafted: [], dropped: [] };
+  if (!fates.includes("step")) return { items, groups, step: [], drafted: [], dropped: [], notKept: [] };
   const keptAt = new Map<number, number>();
   const stepAt = new Map<number, number>();
   for (const [i, fate] of fates.entries()) {
@@ -135,10 +174,14 @@ export async function leaveOut(
         : {}),
     } as ProposalItem;
   });
-  const step = [...stepAt.keys()].map((i) => ({
-    tool: items[i]!.tool,
-    input: mapRefs(items[i]!.input, (ref) => (stepAt.has(ref.$item) ? { ...ref, $item: stepAt.get(ref.$item)! } : { $kept: keptAt.get(ref.$item)! })),
-  }));
+  const step = [...stepAt.keys()].map((i) => {
+    const { current } = (items[i]!.shown ?? {}) as Pick<ManagerStep["items"][number], "current">;
+    return {
+      tool: items[i]!.tool,
+      input: mapRefs(items[i]!.input, (ref) => (stepAt.has(ref.$item) ? { ...ref, $item: stepAt.get(ref.$item)! } : { $kept: keptAt.get(ref.$item)! })),
+      ...(current ? { current } : {}),
+    };
+  });
   const regrouped = groups?.map((g) => ({ ...g, items: g.items.flatMap((n) => (keptAt.has(n) ? [keptAt.get(n)!] : [])) })).filter((g) => g.items.length > 0);
   return {
     items: kept,
@@ -146,13 +189,17 @@ export async function leaveOut(
     step,
     drafted: [...drafts.values()].map((d) => String((d.input as { name: unknown }).name)),
     dropped: fates.flatMap((f, i) => (f === "dropped" ? [items[i]!.tool] : [])),
+    notKept: [...drafts.values()].flatMap((d) => {
+      const { notKept } = (d.shown ?? {}) as { notKept?: string[] };
+      return notKept ? [{ agent: String((d.input as { name: unknown }).name), fields: notKept }] : [];
+    }),
   };
 }
 
 /**
  * An `agents_create` item as the `agents_draft` item that keeps it for later, in the setup's plugin: its tools by catalog id
  * (`catalog:<id>`) or name, its tables by name, parsed by `agents_draft`'s own input (`draftInput`). Null when it can't be
- * one: the Job can't draft, or a field a draft can't hold.
+ * one: the Job can't draft, or its input is refused. What it can't hold (`shown.notKept`) is said to the agent and on the card.
  */
 async function draftOf(
   db: Db,
@@ -198,6 +245,9 @@ async function draftOf(
     ...(input.description !== undefined ? { description: input.description } : {}),
     ...(input.bundles !== undefined ? { bundles: input.bundles } : {}),
     ...(input.selfLearning !== undefined ? { selfLearning: input.selfLearning } : {}),
+    ...(input.consultMode !== undefined ? { consultMode: input.consultMode } : {}),
+    ...(input.escalateMode !== undefined ? { escalateMode: input.escalateMode } : {}),
+    ...(input.preferAgents !== undefined ? { preferAgents: input.preferAgents } : {}),
     harness: harness?.type === "cloud" ? "cloud" : "cli",
     systemPrompt: input.systemPrompt,
     tools: toolIds.map(toolName).filter((n): n is string => n !== null),
@@ -207,5 +257,8 @@ async function draftOf(
         ? { tables: dataTables.map(tableName).filter((n): n is string => n !== null) }
         : {}),
   });
-  return draft.success ? { tool: "agents_draft", input: draft.data } : null;
+  if (!draft.success) return null;
+  const given = (v: unknown) => v !== undefined && v !== null && !(Array.isArray(v) && v.length === 0);
+  const notKept = Object.keys(input).filter((key) => !DRAFT_KEEPS.has(key) && given(input[key]));
+  return { tool: "agents_draft", input: draft.data, ...(notKept.length ? { shown: { notKept } } : {}) };
 }

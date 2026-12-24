@@ -1,6 +1,7 @@
 import { JOB_SERVER_NAME, storable } from "@dispand/runner-protocol";
 import { randomBytes } from "node:crypto";
-import { and, asc, eq, getTableColumns, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, asc, eq, getTableColumns, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import type { Db } from "../db/client.ts";
 import {
@@ -24,12 +25,14 @@ import {
   user,
   workflows,
   workspaceMembers,
+  type ManagerStep,
   type PluginCreated,
   type ProposalItem,
 } from "../db/schema.ts";
 import { assistantGuard } from "../agents/builtin.ts";
 import { memberOf } from "../agents/escalations.ts";
 import { addresseeOf } from "../engine/addressee.ts";
+import { lockRun } from "../engine/step-rows.ts";
 import { assertSameWorkspace } from "../db/same-workspace.ts";
 import { newId } from "../ids.ts";
 import { declared, destroys, type PageShown, type Powers } from "../pages/powers.ts";
@@ -52,7 +55,7 @@ import { toolIdsOf } from "../workflows/tool-steps.ts";
 import { readableRun } from "../workspace/access.ts";
 import { manages, placeOfRun } from "../workspace/authorize.ts";
 import { workspacePeopleRows } from "../workspace/people.ts";
-import { isConversation, leaveOut, managerStepTitle } from "./manager-items.ts";
+import { identities, isConversation, leaveOut, type LeftOut, managerStepTitle } from "./manager-items.ts";
 import type { JobIdentity, PlatformApp } from "./call.ts";
 import type { PlatformTool } from "./tools.ts";
 
@@ -426,13 +429,13 @@ async function guardedItem(db: Db, workspaceId: string, tool: string, input: unk
 }
 
 /**
- * Why a change of what the workspace may spend could never be made as this Job would ask it: its
+ * Why what only a manager may approve (`PlatformTool.manager`) could never be made as this Job would ask it: its
  * Approval goes to someone (`addresseeOf`, as the Approval reads it) who doesn't manage the
  * workspace, and it is a single call stored for them (`proposeCall`). Names who does, for the agent to say; the write
  * checks the approver again.
  */
 async function unapprovable(db: Db, job: JobIdentity): Promise<string> {
-  return `Only a person who manages the workspace can approve a change of what it may spend, and an approval you ask for goes to someone who doesn't. Tell them who can: ${(await managerNames(db, job.runId)).join(", ")}. One of them makes the change in Spending, or asks an agent for it in a chat of their own.`;
+  return `Only a person who manages the workspace can approve this, and an approval you ask for goes to someone who doesn't. Tell them who can: ${(await managerNames(db, job.runId)).join(", ")}. One of them makes the change themselves, or asks an agent for it in a chat of their own.`;
 }
 
 /** The people who manage the workspace a run is in, now: whom to ask for what only they may approve. */
@@ -466,7 +469,7 @@ export const proposable = (tool: PlatformTool): boolean =>
 type Reach = { tools: PlatformTool[]; scope: TableScope };
 
 /** What a member's proposal left for a manager (`platform/manager-items.ts`): the step that holds it, and what it changed. */
-export type ManagerStepMade = { stepId: string; title: string; drafted: string[]; dropped: string[] };
+export type ManagerStepMade = { stepId: string; title: string } & Pick<LeftOut, "drafted" | "dropped" | "notKept">;
 
 /**
  * Stores the writes a Job's agent proposes, as a draft. Each must be a configuration write the
@@ -476,14 +479,15 @@ export type ManagerStepMade = { stepId: string; title: string; drafted: string[]
  *
  * When its Approval goes to someone who doesn't manage the workspace, the agent's proposal leaves out what only a manager
  * may make, for a manager's step on the conversation's setup card (`leaveOut`): with nothing else, there is no proposal
- * (`proposalId` null), only the step. `{ to }`: Dispand's words, asked of `to` rather than the Job's addressee (a manager's step sent).
+ * (`proposalId` null), only the step. `{ to }`: Dispand's words, asked of `to` rather than the Job's addressee (a manager's step sent);
+ * `over`: by item, the workflow its save was first proposed over, refused once changed.
  */
 export async function createProposal(
   app: PlatformApp,
   job: JobIdentity,
   { tools, scope }: Reach,
   input: unknown,
-  as: "agent" | "server" | { to: string } = "agent",
+  as: "agent" | "server" | { to: string; over: ManagerStep["items"][number]["current"][] } = "agent",
 ): Promise<{ proposalId: string | null; managerStep?: ManagerStepMade } | { error: string }> {
   const { db } = app;
   const words = as === "agent" ? "agent" : "server";
@@ -521,7 +525,7 @@ export async function createProposal(
       return {
         error: `${at}: changes of what the workspace may spend (budgets, limits per Job, prices, the time zone, the checkpoint) come first in a proposal, before any other write: move it up`,
       };
-    if (tool.spending && !managing && !split) return { error: `${at}: ${await unapprovable(db, job)}` };
+    if (tool.manager && !managing && !split) return { error: `${at}: ${await unapprovable(db, job)}` };
     // Each reference names an earlier item that creates something.
     const placeholders = new Map<string, ItemRef>();
     const place = (ref: ItemRef) => {
@@ -550,6 +554,12 @@ export async function createProposal(
     // about it. A table an earlier item creates is outside a Job limited to some tables.
     const touched = await tool.tables(db, job.workspaceId, given.data);
     if (touched.some((id) => id === null || (scope !== "all" && !scope.includes(id)))) return { error: `${at}: Not found` };
+    // The second would undo the first, and find the workflow changed since it was proposed (`definitionChecked`).
+    const { id: workflowId } = given.data as { id?: unknown };
+    const saved =
+      tool.name === "workflows_save" && workflowId ? items.findIndex((e) => e.tool === tool.name && (e.input as { id?: unknown }).id === workflowId) : -1;
+    if (saved >= 0)
+      return { error: `${at}: item ${saved + 1} saves this workflow already, and a save holds the whole definition: put every change of it in one item` };
     // Refused now, with the reason, not after a person approved it.
     const refused = await guardedItem(db, job.workspaceId, tool.name, given.data);
     if (refused) return { error: `${at}: ${sentence(refused)}` };
@@ -573,6 +583,8 @@ export async function createProposal(
     if (typeof prepared === "string") return { error: `${at}: ${prepared}` };
     const shown = tool.shown ? await tool.shown(app, job, kept) : undefined;
     if (typeof shown === "string") return { error: `${at}: ${shown}` };
+    const over = typeof as === "object" ? as.over[i] : undefined;
+    if (over && canonical(over) !== canonical((shown as { current?: unknown } | undefined)?.current)) return { error: `${at}: ${english("workflows.moved")}` };
     items.push(shown === undefined ? prepared : { ...prepared, shown });
     walk.apply(prepared, i);
   }
@@ -610,7 +622,8 @@ export async function createProposal(
         difference: difference ?? null,
         groups: groups ?? null,
       });
-    if (step)
+    if (step) {
+      await dropReplacedSteps(tx, job.runId, left!.step, items);
       await tx.insert(setupSteps).values({
         id: step.id,
         runId: job.runId,
@@ -620,8 +633,58 @@ export async function createProposal(
         required: true,
         manager: { items: left!.step, from: id, plugin: parsed.data.plugin ?? null },
       });
+    }
   });
-  return { proposalId: id, ...(step ? { managerStep: { stepId: step.id, title: step.title, drafted: left!.drafted, dropped: left!.dropped } } : {}) };
+  return {
+    proposalId: id,
+    ...(step ? { managerStep: { stepId: step.id, title: step.title, drafted: left!.drafted, dropped: left!.dropped, notKept: left!.notKept } } : {}),
+  };
+}
+
+/**
+ * Deletes the manager's steps of `runId` that a new one holding `items`, left out of a proposal of `kept`, replaces: left by a
+ * proposal its person declined, or with every item not made yet proposed again (`identities`). One a manager may still
+ * approve, or whose items are being made (`sentState`), stays.
+ */
+async function dropReplacedSteps(tx: Tx, runId: string, items: ManagerStep["items"], kept: ProposalItem[]): Promise<void> {
+  // A step being sent now is seen as sent (`sendManagerStep`).
+  await lockRun(tx, runId);
+  const from = alias(proposals, "step_from");
+  const sent = alias(proposals, "step_sent");
+  const steps = await tx
+    .select({
+      id: setupSteps.id,
+      manager: setupSteps.manager,
+      declined: sql<boolean>`${from.status} is not distinct from 'declined'`,
+      from: from.items,
+      sent: sent.items,
+    })
+    .from(setupSteps)
+    .leftJoin(from, sql`${from.id} = ${setupSteps.manager} ->> 'from'`)
+    .leftJoin(sent, sql`${sent.id} = ${setupSteps.manager} ->> 'proposalId'`)
+    .where(
+      and(
+        eq(setupSteps.runId, runId),
+        ne(setupSteps.state, "done"),
+        isNotNull(setupSteps.manager),
+        sql`${sent.status} is distinct from 'asked'`,
+        sql`(${sent.status} is distinct from 'approved' or ${setupSteps.manager} ->> 'stopped' is not null)`,
+      ),
+    );
+  const proposed = new Set(identities(items, identities(kept)));
+  const replaced = steps.filter(({ manager, declined, from, sent }) => {
+    // Once sent, the step holds its items in that proposal's order: what each made is read there.
+    const held = manager!.items.map((item, i) => ({ ...item, createdId: sent?.[i]?.createdId }));
+    const made = (i: number) => sent?.[i]?.usedAt && !sent[i].pending && !sent[i].failed;
+    return declined || identities(held, identities(from ?? [])).every((identity, i) => made(i) || proposed.has(identity));
+  });
+  if (replaced.length)
+    await tx.delete(setupSteps).where(
+      inArray(
+        setupSteps.id,
+        replaced.map((s) => s.id),
+      ),
+    );
 }
 
 /** Under a manager's step's title: who does it, and how. */

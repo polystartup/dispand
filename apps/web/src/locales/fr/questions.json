@@ -260,6 +260,7 @@
     "refused": "refusé",
     "done": "fait",
     "undone": "Cette action est irréversible.",
+    "notKept": "Le brouillon ne garde pas : {{fields}}. À ajouter une fois l’agent créé.",
     "runsWithout": "S’exécute sans demander : {{runs}}",
     "othersAsk": "Les autres actions activées demandent",
     "titles": {
@@ -431,7 +432,11 @@
       "consultMode": "Mode de consultation",
       "selfLearning": "Apprend",
       "escalateMode": "Peut solliciter",
-      "preferAgents": "Préfère les agents"
+      "preferAgents": "Préfère les agents",
+      "effort": "Effort",
+      "modelRule": "Règle de modèle",
+      "toolPermissions": "Permissions des outils",
+      "escalations": "Personnes qu’il peut solliciter"
     },
     "sentences": {
       "workspace_set_checkpoint": "Mettre en pause le travail lancé par un même départ après {{checkpoint}} Jobs, jusqu’à ce que quelqu’un dise de continuer (aujourd’hui {{before}}).",

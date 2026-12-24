@@ -330,11 +330,21 @@ async function workflowTables(db: Db, workspaceId: string, input: unknown): Prom
   return [...tableIdsOf(def), ...(current ? tableIdsOf(current.def) : [])];
 }
 
-/** A definition the editor would refuse is refused as it is proposed, not once a person approved it. */
+/**
+ * A definition the editor would refuse is refused as it is proposed, not once a person approved it. `current`: the workflow's
+ * version and name now, which its save compares (`approvedOver`): a change made while the Approval waits is never undone.
+ */
 async function definitionChecked(app: PlatformApp, job: JobIdentity, input: unknown): Promise<unknown> {
-  const { def } = input as { def: WorkflowDef };
+  const { id, def } = input as { id?: string; def: WorkflowDef };
   const problem = definitionProblem(def, await loadTableSchemas(app.db, job.workspaceId, tableIdsOf(def)));
-  return problem ? sentence(problem) : runsOnShown(app, job, input, "workflow");
+  if (problem) return sentence(problem);
+  const runsOn = await runsOnShown(app, job, input, "workflow");
+  if (!id || typeof runsOn === "string") return runsOn;
+  const [current] = await app.db
+    .select({ version: workflowsTable.currentVersion, name: workflowsTable.name })
+    .from(workflowsTable)
+    .where(and(eq(workflowsTable.id, id), eq(workflowsTable.workspaceId, job.workspaceId)));
+  return { ...(runsOn as object | undefined), current };
 }
 
 /**

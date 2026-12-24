@@ -183,7 +183,8 @@
       "sent": "It was sent already, and waits for that manager's answer.",
       "notManager": "Send it to a person who manages the workspace: {{managers}}.",
       "needsSetup": "It needs what the setup's own proposal makes: approve and apply that first, then send it.",
-      "over": "This conversation is over."
+      "over": "This conversation has ended. Send a message in it to go on, then send this step.",
+      "overInHost": "This conversation is over."
     },
     "mail": {
       "address": "Enter a valid email address.",
@@ -469,6 +470,7 @@
   "workflows": {
     "notFound": "This workflow doesn't exist.",
     "versionNotFound": "This version of the workflow doesn't exist.",
+    "moved": "This workflow changed since this change was proposed: read it again, then propose the change again.",
     "runNotFound": "This run doesn't exist.",
     "triggerNotFound": "This trigger doesn't exist.",
     "agentNotFound": "This agent doesn't exist.",

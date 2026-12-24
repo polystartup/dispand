@@ -183,7 +183,8 @@
       "sent": "Elle a déjà été envoyée, et attend la réponse de ce responsable.",
       "notManager": "Envoyez-la à un responsable de l’espace de travail : {{managers}}.",
       "needsSetup": "Elle a besoin de ce que fait la proposition de la configuration : approuvez-la et appliquez-la d’abord, puis envoyez-la.",
-      "over": "Cette conversation est terminée."
+      "over": "Cette conversation est terminée. Envoyez-y un message pour la reprendre, puis envoyez cette étape.",
+      "overInHost": "Cette conversation est terminée."
     },
     "mail": {
       "address": "Saisissez une adresse e-mail valide.",
@@ -469,6 +470,7 @@
   "workflows": {
     "notFound": "Ce workflow n’existe pas.",
     "versionNotFound": "Cette version du workflow n’existe pas.",
+    "moved": "Ce workflow a changé depuis que cette modification a été proposée : relisez-le, puis proposez-la à nouveau.",
     "runNotFound": "Cette exécution n’existe pas.",
     "triggerNotFound": "Ce déclencheur n’existe pas.",
     "agentNotFound": "Cet agent n’existe pas.",
