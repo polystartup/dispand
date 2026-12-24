@@ -503,6 +503,7 @@ const READ_FIELDS = [
   "toolIds",
   "consults",
   "escalations",
+  "modelRule",
 ] as const;
 
 const update = memberProcedure
@@ -540,7 +541,9 @@ const update = memberProcedure
       if (read) {
         // Who it may ask is a right too, kept apart from its settings.
         const now = { ...before, ...("escalations" in read ? { escalations: (await escalationsOf(tx, id)).map(({ userId }) => ({ userId })) } : {}) };
-        if (Object.entries(read).some(([field, value]) => !sameValue("agent", field, now[field as keyof typeof now] ?? null, value ?? null)))
+        // Its model rule too, as the row holds it.
+        const current = { ...now, modelRule: held!.modelRule };
+        if (Object.entries(read).some(([field, value]) => !sameValue("agent", field, current[field as keyof typeof current] ?? null, value ?? null)))
           throw new ORPCError("CONFLICT", message("agent.changedSinceRead"));
       }
       // A plugin's agent: what now differs from the plugin's values is the owner's override.

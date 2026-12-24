@@ -110,6 +110,27 @@ test("a save names the values it was made from: one whose field moved since is r
   await expect(call(router.agents.update, back, { context })).rejects.toMatchObject({ code: "CONFLICT" });
 });
 
+test("two people who change the same agent's tags from one read: the second save is refused, not written over the first", async () => {
+  const { context, harness } = await setup();
+  const fields = { name: "Writer", harnessId: harness.id, systemPrompt: "" };
+  const agent = await call(router.agents.create, { ...fields, modelRule: { v: 1, class: ["economy"] } }, { context });
+  const read = { modelRule: agent.modelRule };
+  const first = await call(router.agents.update, { ...fields, id: agent.id, modelRule: { v: 1, class: ["frontier"] }, read }, { context });
+  const second = call(router.agents.update, { ...fields, id: agent.id, modelRule: { v: 1, class: ["premium"] }, read }, { context });
+  await expect(second).rejects.toMatchObject({ code: "CONFLICT" });
+  // Switching to Fixed from the rule as read is refused too.
+  await expect(call(router.agents.update, { ...fields, id: agent.id, modelRule: null, read }, { context })).rejects.toMatchObject({ code: "CONFLICT" });
+  expect((await call(router.agents.get, { id: agent.id }, { context })).modelRule).toEqual(first.modelRule);
+});
+
+test("a save from an agent with no rule (Fixed) read as none goes through", async () => {
+  const { context, harness } = await setup();
+  const fields = { name: "Writer", harnessId: harness.id, systemPrompt: "" };
+  const agent = await call(router.agents.create, { ...fields, modelRule: null }, { context });
+  const saved = await call(router.agents.update, { ...fields, id: agent.id, modelRule: { v: 1, class: ["economy"] }, read: { modelRule: null } }, { context });
+  expect(saved.modelRule).toMatchObject({ class: ["economy"] });
+});
+
 test("cannot reference another workspace's harness", async () => {
   const { context, harness } = await setup();
   await context.db.insert(user).values({ id: "user_other", name: "Eve", email: "eve@example.com" });
