@@ -32,7 +32,8 @@ export function Field({ label, ...props }: { label: string } & React.ComponentPr
 // Nothing to subscribe to: the answer is false on the server and while hydrating, true after.
 const unchanging = () => () => {};
 
-export function SubmitButton({ busy, children }: { busy: boolean; children: ReactNode }) {
+/** `busyLabel`: said while the form's call runs, the button keeping its focus; the form then ignores a second press itself. */
+export function SubmitButton({ busy, busyLabel, children }: { busy: boolean; busyLabel?: string; children: ReactNode }) {
   // The form submits through JS: before hydration, a click would post the page and lose the form.
   const hydrated = useSyncExternalStore(
     unchanging,
@@ -42,10 +43,11 @@ export function SubmitButton({ busy, children }: { busy: boolean; children: Reac
   return (
     <button
       type="submit"
-      disabled={busy || !hydrated}
-      className="mt-2 min-h-11 w-full rounded-xl bg-accent py-2.5 text-[15px] font-medium text-accent-foreground transition hover:brightness-110 active:scale-[0.99] disabled:opacity-60"
+      disabled={!hydrated || (busy && !busyLabel)}
+      aria-disabled={busyLabel ? busy : undefined}
+      className="mt-2 min-h-11 w-full rounded-xl bg-accent py-2.5 text-[15px] font-medium text-accent-foreground transition hover:brightness-110 active:scale-[0.99] disabled:opacity-60 aria-disabled:opacity-60"
     >
-      {children}
+      {(busy && busyLabel) || children}
     </button>
   );
 }

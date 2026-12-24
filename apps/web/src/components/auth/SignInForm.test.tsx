@@ -37,58 +37,97 @@ test("a password alone signs in when no code is asked", async () => {
   expect(screen.queryByLabelText("Code")).toBeNull();
 });
 
-test("a correct password then asks for a code, under the email, with the focus in its field; the code signs in", async () => {
+const WRONG = "That code didn't work. Codes change every 30 seconds, so enter the latest one.";
+const LOST = "Lost your phone? Enter a backup code.";
+const described = (code: HTMLElement) =>
+  code
+    .getAttribute("aria-describedby")!
+    .split(" ")
+    .map((id) => document.getElementById(id)!.textContent)
+    .join(" ");
+
+test("a correct password then asks for a code, saying who signs in, with the focus in its field; the code signs in", async () => {
   const { user, onSuccess, code } = await atCode();
   expect(onSuccess).not.toHaveBeenCalled();
   expect(document.activeElement).toBe(code);
-  expect(code.autocomplete).toBe("one-time-code");
+  expect(screen.getByRole("heading", { name: "Enter your code" })).toBeTruthy();
+  expect(screen.getByText("Signing in as ada@example.com")).toBeTruthy();
   expect(screen.queryByLabelText("Password")).toBeNull();
-  const email = screen.getByLabelText<HTMLInputElement>("Email");
-  expect([email.value, email.readOnly]).toEqual(["ada@example.com", true]);
-  expect(document.getElementById(code.getAttribute("aria-describedby")!)!.textContent).toBe(
-    "Open your authenticator app. Lost your phone? Enter a backup code.",
-  );
+  // Letters too: a backup code is typed here. No length limit: a pasted code with spaces would be cut.
+  expect(["inputmode", "autocapitalize", "autocorrect", "spellcheck", "autocomplete", "maxlength"].map((name) => code.getAttribute(name))).toEqual([
+    "text",
+    "off",
+    "off",
+    "false",
+    "one-time-code",
+    null,
+  ]);
+  expect(described(code)).toBe(`Open your authenticator app. ${LOST}`);
+  expect(screen.getByText("No backup code? Ask the owner of your organization to turn it off.")).toBeTruthy();
   // Nothing offers to trust this device.
   expect(screen.queryByRole("checkbox")).toBeNull();
-  await user.type(code, "123 456{Enter}");
+  await user.type(code, "123 456");
+  // Six digits typed send nothing by themselves.
+  expect(auth.signInWithCode).not.toHaveBeenCalled();
+  await user.keyboard("{Enter}");
   expect(auth.signInWithCode).toHaveBeenCalledWith("123 456");
   await vi.waitFor(() => expect(onSuccess).toHaveBeenCalledOnce());
 });
 
-test("a wrong code is said in place, tied to the field, focused, and what was typed stays", async () => {
+test("while a code is checked, the button says so and a second press does nothing", async () => {
+  const { user, onSuccess, code } = await atCode();
+  let done!: () => void;
+  auth.signInWithCode.mockImplementation(() => new Promise<void>((resolve) => (done = resolve)));
+  await user.type(code, "123456{Enter}");
+  const button = screen.getByRole<HTMLButtonElement>("button", { name: "Checking code…" });
+  expect([button.getAttribute("aria-disabled"), button.disabled]).toEqual(["true", false]);
+  await user.click(button);
+  await user.type(code, "{Enter}");
+  // Nor does Back leave: the code would still sign them in.
+  await user.click(screen.getByRole("button", { name: "Back" }));
+  expect(screen.getByLabelText("Code")).toBe(code);
+  expect(auth.signInWithCode).toHaveBeenCalledOnce();
+  done();
+  await vi.waitFor(() => expect(onSuccess).toHaveBeenCalledOnce());
+});
+
+test("a wrong code is said in place, tied to the field, which keeps the focus with its text selected", async () => {
   const { user, onSuccess, code } = await atCode();
   auth.signInWithCode.mockRejectedValue(new AuthCallError(401, "INVALID_CODE"));
-  await user.type(code, "000000{Enter}");
-  const alert = await screen.findByRole("alert");
-  expect(alert.textContent).toBe("That code is wrong or expired. Codes change every 30 seconds.");
-  expect(document.activeElement).toBe(alert);
-  expect(code.getAttribute("aria-describedby")!.split(" ")).toContain(alert.id);
+  await user.type(code, "000000");
+  await user.click(screen.getByRole("button", { name: "Sign in" }));
+  expect((await screen.findByRole("alert")).textContent).toBe(WRONG);
+  expect(document.activeElement).toBe(code);
+  expect([code.value, code.selectionStart, code.selectionEnd]).toEqual(["000000", 0, 6]);
+  expect(described(code)).toBe(`${WRONG} Open your authenticator app. ${LOST}`);
   expect(code.getAttribute("aria-invalid")).toBe("true");
-  expect(code.value).toBe("000000");
   expect(onSuccess).not.toHaveBeenCalled();
 });
 
-test("a locked account stays at the code; a sign-in with no tries left goes back to the password, with the same words", async () => {
+test("a locked account stays at the code, without the offer of a backup code, which the lock covers too", async () => {
   const { user, code } = await atCode();
   auth.signInWithCode.mockRejectedValueOnce(new AuthCallError(429, "ACCOUNT_TEMPORARILY_LOCKED"));
   await user.type(code, "000000{Enter}");
-  expect((await screen.findByRole("alert")).textContent).toBe("Too many tries. Wait a few minutes and try again.");
-  expect(screen.getByLabelText("Code")).toBe(code);
-  auth.signInWithCode.mockRejectedValueOnce(new AuthCallError(400, "TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE"));
+  expect((await screen.findByRole("alert")).textContent).toBe("Too many attempts. Wait a few minutes, then try again.");
+  expect(document.activeElement).toBe(code);
+  expect(screen.queryByText(/Lost your phone\?/)).toBeNull();
+  auth.signInWithCode.mockRejectedValueOnce(new AuthCallError(401, "INVALID_CODE"));
   await user.type(code, "{Enter}");
-  expect(await screen.findByLabelText("Password")).toBeTruthy();
-  expect(screen.getByRole("alert").textContent).toBe("Too many tries. Wait a few minutes and try again.");
+  await vi.waitFor(() => expect(screen.getByRole("alert").textContent).toBe(WRONG));
+  expect(described(code)).toContain(LOST);
 });
 
-test("a code step left too long goes back to the password, the email kept and the reason focused", async () => {
+test.each([
+  ["left too long", new AuthCallError(401, "INVALID_TWO_FACTOR_COOKIE"), "This sign-in took too long. Enter your password again."],
+  ["with no tries left", new AuthCallError(400, "TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE"), "Too many attempts. Wait a few minutes, then try again."],
+])("a code step %s goes back to the password, focused, the email kept and the reason said", async (_, refusal, words) => {
   const { user, code } = await atCode();
-  auth.signInWithCode.mockRejectedValue(new AuthCallError(401, "INVALID_TWO_FACTOR_COOKIE"));
+  auth.signInWithCode.mockRejectedValue(refusal);
   await user.type(code, "123456{Enter}");
-  expect(await screen.findByLabelText("Password")).toBeTruthy();
+  const password = await screen.findByLabelText("Password");
+  expect(document.activeElement).toBe(password);
   expect(screen.getByLabelText<HTMLInputElement>("Email").value).toBe("ada@example.com");
-  const alert = screen.getByRole("alert");
-  expect(alert.textContent).toBe("This sign-in took too long. Enter your password again.");
-  expect(document.activeElement).toBe(alert);
+  expect(screen.getByRole("alert").textContent).toBe(words);
 });
 
 test("Back returns to the password step to use another account", async () => {
@@ -109,7 +148,15 @@ test("the code step reads in French", async () => {
     </I18nextProvider>,
   );
   await user.type(screen.getByLabelText("Mot de passe"), "x{Enter}");
-  await screen.findByLabelText("Code");
-  expect(screen.getByText("Ouvrez votre application d’authentification. Téléphone perdu ? Saisissez un code de secours.")).toBeTruthy();
+  const code = await screen.findByLabelText("Code");
+  expect(screen.getByRole("heading", { name: "Saisissez votre code" })).toBeTruthy();
+  expect(screen.getByText("Connexion en tant que ada@example.com")).toBeTruthy();
+  expect(described(code)).toBe("Ouvrez votre application d’authentification. Téléphone perdu ? Saisissez un code de secours.");
+  expect(screen.getByText("Pas de code de secours ? Demandez au propriétaire de votre organisation de la désactiver.")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Retour" })).toBeTruthy();
+  auth.signInWithCode.mockRejectedValue(new AuthCallError(401, "INVALID_CODE"));
+  await user.type(code, "000000{Enter}");
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "Ce code n’a pas fonctionné. Les codes changent toutes les 30 secondes : saisissez le dernier affiché.",
+  );
 });

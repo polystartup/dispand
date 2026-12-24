@@ -5,7 +5,7 @@ import { encode } from "uqr";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SaveButton } from "@/components/ui/save";
-import { codeErrorMessage, confirmTwoFactor, hasTwoFactor, renewBackupCodes, startTwoFactor, stopTwoFactor } from "../../lib/auth-call.ts";
+import { codeErrorMessage, confirmTwoFactor, renewBackupCodes, startTwoFactor, stopTwoFactor, twoFactorState } from "../../lib/auth-call.ts";
 import { FormError } from "../auth/AuthCard.tsx";
 import { focusOnMount } from "../settings/parts.tsx";
 
@@ -20,7 +20,7 @@ export function TwoFactorForm() {
   const { t } = useTranslation("shell");
   const { t: authText } = useTranslation("auth");
   const client = useQueryClient();
-  const state = useQuery({ queryKey: STATE, queryFn: hasTwoFactor, gcTime: 0 });
+  const state = useQuery({ queryKey: STATE, queryFn: async () => (await twoFactorState()).on, gcTime: 0 });
   const [step, setStep] = useState<Step | null>(null);
   // Once a step has been opened, the focus comes back to the state line.
   const [left, setLeft] = useState(false);

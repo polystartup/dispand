@@ -7,7 +7,7 @@ import { afterEach, expect, test, vi } from "vitest";
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 vi.mock("../../lib/auth-call.ts", async (original) => ({
   ...(await original<typeof import("../../lib/auth-call.ts")>()),
-  hasTwoFactor: async () => false,
+  twoFactorState: async () => ({ on: false, email: "ada@example.com" }),
 }));
 const { fake } = await import("../../test/fake-api.ts");
 const { ProfileForm } = await import("./ProfileForm.tsx");
