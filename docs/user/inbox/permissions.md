@@ -14,6 +14,8 @@ Open the account menu, then **Agents**, then the agent. On its **Settings** tab,
 - A checkbox in front of the action's name. Unticked means off: the agent can't use the action, and a call is refused.
 - A switch, **Ask before use**, shown when the action is enabled. On means the agent asks first. Off means it runs without asking.
 
+Between the two, [limits](#limits-on-an-action) let some calls run and refuse others.
+
 Under each action, one line says how it was used by this agent in the last 30 days:
 
 - "Asked 41 times in 30 days: 41 allowed, 0 declined, by 2 people.": the Approvals the agent's Jobs asked for this action, how many were allowed and declined, and how many different people answered. An Approval nobody answered counts as asked only. When nobody has answered, or who did isn't known, the line leaves the people out.
@@ -33,6 +35,34 @@ Ticking an action back on starts it at **Ask before use**. An action may say "re
 A tool you added says "Save the agent to choose which of its actions ask before use." until you save the agent. A tool that comes with one of the agent's skills says "from skill *name*".
 
 Changes apply at once: disabled actions stop immediately. A re-enabled action is available in a new CLI session.
+
+### Limits on an action
+
+For a tool reached by a URL, you can say which calls of an action run without asking and which never run, by what the call contains. Under the action, open **Limits** (it reads "2 limits" once some are set). There are two lists, each with **Add** and at most three rules:
+
+- **Run without asking when…**: while the action is set to **Ask before use**, a call runs without a question only if every rule here holds. When the action already runs without asking, this list is grey: "Applies when set to Ask."
+- **Never when…**: a call is refused if any rule here holds, even when the action runs without asking or you allowed it for the run. Nobody is asked.
+
+A rule is an argument of the action, a comparison and a value. Only the action's arguments that are a number or a text can have one:
+
+- A number: "is at most" or "is at least".
+- A text: "is one of" or "is not one of" (up to 20 values, separated by commas), or "ends with".
+
+For example, "Run without asking when amount is at most 50" and "Never when to ends with @example.com". **Save limits** saves both lists.
+
+What to know before you rely on them:
+
+- A call missing one of these arguments, or with something unexpected (another type, an argument the action doesn't list), asks. This holds for **Never when…** too: a call it can't check asks, even when the action runs without asking.
+- Limits look at one call at a time: an agent could split one payment into several smaller ones.
+- Texts are compared exactly, capitals included, except that "Never when… ends with" ignores capitals. An ending with an @ is checked only when the argument is one plain address: several addresses, or a name with an address, ask. Start the ending with the @, as "acme.com" also fits "other-acme.com".
+- On a Claude Code or Codex session, only **Never when…** applies; the other calls still ask. If the action runs without asking there, a call that **Never when…** can't check is refused, as that session can't ask.
+- A poll and a workflow's Tool step aren't an agent's calls: limits don't apply to them.
+
+A call that asks although the action has limits says why on its card, such as "Asked because amount is above 50." A call a limit let run or refused says so in the Job's steps: "Ran without asking: within your limits." or "Refused by a limit: never when to ends with @example.com." When a limit let a call run and the tool's server asks for a confirmation, Dispand declines it, as for any call nobody approved.
+
+Limits end when the agent no longer has the tool, when the tool points to another server, when the server stops listing the action or when the action's input changes. Under [strict permissions](#strict-permissions), they also end when a choice to run would. Dispand then asks, and the page shows the old rules: "These limits ended because the action's input changed. Set them again." Changing the action between run, ask and off keeps its limits, and so does a remembered answer.
+
+Any member can set limits. Agents, Stem included, can't: not on their own, and not through a proposal you approve.
 
 ### Starting values
 
@@ -84,7 +114,7 @@ Switching it writes "Strict permissions switched on" or "Strict permissions swit
 
 ## Steered Jobs
 
-A Job becomes **steered** when it receives text from outside the workspace: a skill directory search, a marketplace's entries, a plugin preview, a marketplace added, a community skill or plugin, or a consult's answer. A consult's answer steers the Job when the agent that answers lacks **Change tables and fields** and the agent that asked has it, or when the answering Job was steered itself. From then on its tools ask before every action, whatever was saved, and offer no remembering. The Audit records "Job steered: it asks before every change".
+A Job becomes **steered** when it receives text from outside the workspace: a skill directory search, a marketplace's entries, a plugin preview, a marketplace added, a community skill or plugin, or a consult's answer. A consult's answer steers the Job when the agent that answers lacks **Change tables and fields** and the agent that asked has it, or when the answering Job was steered itself. From then on its tools ask before every action, whatever was saved, **Run without asking when…** limits included, and offer no remembering. What **Never when…** refuses stays refused. The Audit records "Job steered: it asks before every change".
 
 ## Workspace-wide switches
 

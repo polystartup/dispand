@@ -114,7 +114,9 @@ test("a failed CLI removal keeps the rule visible and gives a retry message", as
 
 test("a refused change to Ask before use says so, by its tool, and leaves the switch as it is saved", async () => {
   const last30Days = { asked: 0, allowed: 0, declined: 0, people: 0, ran: 0 };
-  const asks: Asks = [{ toolId: "tool_mail", name: "Mail", actions: [{ name: "send", description: "", readOnly: false, permission: "run", last30Days }] }];
+  const asks: Asks = [
+    { toolId: "tool_mail", name: "Mail", actions: [{ name: "send", description: "", readOnly: false, permission: "run", last30Days, limits: null }] },
+  ];
   const mail = { ...agent, tools: [{ toolId: "tool_mail", name: "Mail", explicit: true }] } as unknown as Agent;
   const user = mount(mail, undefined, undefined, undefined, asks);
   fake.agents.setToolPermission.mockRejectedValue(new Error("private failure"));
