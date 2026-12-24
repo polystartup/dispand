@@ -1,4 +1,4 @@
-import { eq, inArray, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { monotonicFactory } from "ulid";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
@@ -80,7 +80,7 @@ const Entry = z.object({
 
 /** The details as stored: strings cut, any value equal to an opened secret dropped, the whole within `MAX_DETAILS`. */
 function cutDetails(details: AuditDetails): AuditDetails {
-  const out: Record<string, string | number | true> = {};
+  const out: Record<string, string | number> = {};
   for (const [key, value] of Object.entries(details)) {
     if (value === undefined) continue;
     if (typeof value === "string") {
@@ -93,7 +93,7 @@ function cutDetails(details: AuditDetails): AuditDetails {
   return out;
 }
 
-async function insert(db: Db | Tx, entry: AuditEntry): Promise<string> {
+async function insert(db: Db | Tx, entry: AuditEntry): Promise<void> {
   // Throws on an entry outside the schema: its transaction fails with it.
   const parsed = Entry.parse(entry);
   const agentId =
@@ -107,9 +107,8 @@ async function insert(db: Db | Tx, entry: AuditEntry): Promise<string> {
   const workspaceId = parsed.workspaceId ?? (await db.select({ workspaceId: runs.workspaceId }).from(runs).where(eq(runs.id, parsed.jobId!)))[0]?.workspaceId;
   if (!workspaceId) throw new Error("audit row with no workspace");
   const resourceId = parsed.resource.id && !isOpenedSecret(parsed.resource.id) ? parsed.resource.id : null;
-  const id = `aud_${nextUlid()}`;
   await db.insert(audit).values({
-    id,
+    id: `aud_${nextUlid()}`,
     workspaceId,
     ownerId: parsed.ownerId,
     actor: parsed.actor,
@@ -122,24 +121,12 @@ async function insert(db: Db | Tx, entry: AuditEntry): Promise<string> {
     details: cutDetails(parsed.details),
     traceId: currentTraceId() ?? null,
   });
-  return id;
 }
 
-/** Writes a row in `tx`, with the change it records, and gives its id. Throws on an invalid entry, so the change fails with it. */
-export async function recordAudit(tx: Tx | Db, entry: AuditEntry): Promise<string> {
-  const id = await insert(tx, entry);
+/** Writes a row in `tx`, with the change it records. Throws on an invalid entry, so the change fails with it. */
+export async function recordAudit(tx: Tx | Db, entry: AuditEntry): Promise<void> {
+  await insert(tx, entry);
   counts.counter("dispand.audit.rows").add(1, { "dispand.audit.action": entry.action, "dispand.result": "ok" });
-  return id;
-}
-
-/** Marks an invitation's rows as sent by e-mail, known only after the transaction that wrote them. Never throws: a failure is logged. */
-export async function recordEmailed(db: Db, ids: string[]): Promise<void> {
-  const emailed: AuditDetails = { emailed: true };
-  await db
-    .update(audit)
-    .set({ details: sql`${audit.details} || ${JSON.stringify(emailed)}::jsonb` })
-    .where(inArray(audit.id, ids))
-    .catch((err: unknown) => logError("audit write failed", err));
 }
 
 /** Writes a row for what already happened outside the database. Never throws: a failure is logged and counted. */
