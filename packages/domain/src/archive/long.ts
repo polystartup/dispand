@@ -5,7 +5,7 @@ import { MAX_MARKETPLACE_BYTES } from "../plugins/marketplace.ts";
 import { MAX_RESPONSE_BYTES } from "../tools/inbound.ts";
 import { MAX_ITEM_BYTES } from "../tools/poll.ts";
 import { MAX_WEBHOOK_BODY_BYTES } from "../triggers/webhooks.ts";
-import type { Kind } from "./format.ts";
+import { type Kind, MAX_INLINE } from "./format.ts";
 import { maxOf } from "./max.ts";
 
 /** A text that may pass the ceiling of a line alone. */
@@ -34,11 +34,14 @@ const START = {
   "start.initialContext": FREE,
   "start.askTargets[].description": TOLD,
 };
+/** What a sign-in's provider gave: in its record, as every secret is. */
+const GIVEN: Long = { max: MAX_INLINE };
 /** What a session asks, under `at`. */
 const asked = (at: string): Record<string, Long> => ({ [`${at}.input`]: MADE, [`${at}.values[].value`]: FREE, [`${at}.question`]: TOLD });
 
 /** Each place of a record that may hold a text longer than a line, which is then in pieces: a list of them, joined as the record is. */
 export const LONG: Partial<Record<Kind, Record<string, Long>>> = {
+  people: { image: FREE },
   items: { content: { max: MAX_ITEM_CONTENT } },
   pages: { "approvals[].code": { max: maxOf(ShowInput.shape.code) } },
   // The numbers of a file may be longer once written again: `1e20` takes 21 characters.
@@ -67,4 +70,10 @@ export const LONG: Partial<Record<Kind, Record<string, Long>>> = {
   fires: { message: TOLD },
   eventFires: { message: TOLD },
   polls: { message: TOLD },
+  accounts: { accessToken: GIVEN, refreshToken: GIVEN, idToken: GIVEN },
+  clients: { jwks: MADE, metadata: MADE },
+  resources: { customClaims: MADE, metadata: MADE },
+  clientResources: { metadata: MADE },
+  refreshTokens: { confirmation: MADE },
+  accessTokens: { confirmation: MADE },
 };

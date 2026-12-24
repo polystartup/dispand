@@ -13,13 +13,14 @@ import {
   checkFiles,
   ENTRY_BYTES,
   type Held,
-  HISTORY_KINDS,
   type HistoryKind,
   ID_BYTES,
   isHistory,
   type Kind,
   kindOf,
   KINDS,
+  LATER_KINDS,
+  type LaterKind,
   MAX_HELD_BYTES,
   refuse,
   type RowCells,
@@ -40,7 +41,7 @@ import type { SetupRecord } from "./setup.ts";
 export type TableOfRow = { get(id: string): string | undefined };
 
 /** The kinds the writer takes as streams, which others name, in any order: their ids are read before any is checked. */
-export const NUMBERED = ["items", "changes", ...HISTORY_KINDS] as const;
+export const NUMBERED = ["items", "changes", ...LATER_KINDS] as const;
 type Numbered = (typeof NUMBERED)[number];
 
 /** What the reader holds of each record besides its id, for as long as it reads: what others are checked by, as `known.ts`, `held.ts` and `read.ts` keep it. */
@@ -138,8 +139,8 @@ export function fitChange(change: SetupRecord<"changes">, fields: Map<string, Ar
 /** A time as every other text of the same one. */
 const sameTime = (time: string) => time.replace(/(?:\.0*|(\.\d*[1-9])0*)?Z$/, "$1");
 /** What a workspace has one of, by what says so in the problem: the database's unique keys, and what an import finds a record by. Null: not held to it. */
-const ONE: { [K in SetupKind | HistoryKind]?: Record<string, (record: RecordOf<K>) => unknown[] | null> } = {
-  people: { email: (p) => [p.email] },
+const ONE: { [K in SetupKind | LaterKind]?: Record<string, (record: RecordOf<K>) => unknown[] | null> } = {
+  people: { email: (p) => [p.email], owner: (p) => (p.organizationRole === "owner" ? [] : null) },
   invitations: { email: (i) => [i.email] },
   marketplaces: { url: (m) => [m.url] },
   pluginTables: { tableId: (t) => [t.tableId] },
@@ -154,10 +155,11 @@ const ONE: { [K in SetupKind | HistoryKind]?: Record<string, (record: RecordOf<K
   decisions: { action: (d) => [d.agentId, d.toolId, d.action] },
   secrets: {
     field: (s) => [
-      ...[s.field, "harnessId" in s ? s.harnessId : "toolId" in s ? s.toolId : s.triggerId],
+      ...[s.field, "harnessId" in s ? s.harnessId : "toolId" in s ? s.toolId : "runnerId" in s ? s.runnerId : s.triggerId],
       s.field === "header" ? s.name : "issuer" in s ? s.issuer : null,
     ],
     webhookUrlHash: (s) => (s.field === "webhookUrlHash" ? [s.value] : null),
+    runnerTokenHash: (s) => (s.field === "runnerTokenHash" ? [s.value] : null),
   },
   jobs: { rerunOfId: (j) => (j.rerunOfId ? [j.rerunOfId] : null) },
   steps: { nodeId: (s) => [s.jobId, s.nodeId, s.iteration], sessionId: (s) => (s.sessionId ? [s.sessionId] : null) },
@@ -180,6 +182,17 @@ const ONE: { [K in SetupKind | HistoryKind]?: Record<string, (record: RecordOf<K
   privateMemories: { path: (m) => [m.personId, m.agentId, m.path] },
   revisions: { revision: (r) => [r.memoryId, r.revision] },
   pins: { pageId: (p) => [p.pageId, p.personId] },
+  enrollments: { harness: (e) => [e.runnerId, e.harness] },
+  clients: { identifier: (c) => [c.identifier] },
+  resources: { identifier: (r) => [r.identifier] },
+  refreshTokens: { hash: (t) => [t.hash] },
+  accessTokens: { hash: (t) => (t.hash === null ? null : [t.hash]) },
+  assertions: { digest: (a) => [a.digest] },
+  pushSubscriptions: { endpoint: (s) => [s.endpoint] },
+  pushDeliveries: { aboutId: (d) => [d.aboutId, d.subscriptionId] },
+  notificationSettings: { personId: (s) => [s.personId] },
+  emailSends: { personId: (s) => [s.personId] },
+  emailDeliveries: { aboutId: (d) => [d.aboutId, d.personId] },
 };
 
 /** A secret is of a record that has such a one, and of the address it was kept for: it goes to no other. */
@@ -193,7 +206,7 @@ function checkSecret(secret: SetupRecord<"secrets">, known: Known) {
   } else if ("triggerId" in secret) {
     const trigger = known.trigger(secret.triggerId);
     if (trigger.kind !== "webhook" || (field === "signingSecret" && !trigger.signed)) missing(secret.triggerId);
-  } else {
+  } else if ("toolId" in secret) {
     const tool = known.tool(secret.toolId);
     if (tool.auth === null || (field.startsWith("oauth") && tool.auth !== "oauth") || (field === "pluginUrl" && !tool.hasPluginAddress))
       return missing(secret.toolId);
@@ -205,7 +218,7 @@ function checkSecret(secret: SetupRecord<"secrets">, known: Known) {
 }
 
 /** Checks a record against what the product takes (`product.ts`), and that it isn't one more than the product has. `counted`: how many there are so far. */
-function checkProduct<K extends SetupKind | HistoryKind>(kind: K, record: RecordOf<K>, known: Known, counted: Tally): void {
+function checkProduct<K extends SetupKind | LaterKind>(kind: K, record: RecordOf<K>, known: Known, counted: Tally): void {
   // What every procedure refuses first: a text the database can't store. How deep it nests is the schemas' to bound.
   const refused = inputRefusal(record);
   if (refused?.key === "validation.unstorable") refuse("archive.record", { record: record.id, at: oneLine(String(refused.values?.field)) });
@@ -267,7 +280,7 @@ export class SkillTexts {
 const IN_NONE = 2 ** 32 - 1;
 
 /**
- * Checks parsed records of the setup and the history against the rest of the archive and the product: what each names, what
+ * Checks parsed records of the setup, the history and the install against the rest of the archive and the product: what each names, what
  * there is one of, and what the product takes. Kind after kind, in the order of `KINDS`: a step is given before what names it,
  * and a workflow's versions before the Jobs that run them. So what one kind alone is checked with is dropped after it. `ids`:
  * those of `NUMBERED`, all read. `jobOfFile`: one more than the place of a file's Job, 0 for none.
@@ -338,7 +351,7 @@ export function recordChecker(known: Known, has: Has, ids: Record<Numbered, Ids>
       attempt(() => refuse("archive.record", { record: ids.jobs.at(place), at: "conversationId" }));
     }
   }
-  function check<K extends SetupKind | HistoryKind>(kind: K, record: RecordOf<K>): void {
+  function check<K extends SetupKind | LaterKind>(kind: K, record: RecordOf<K>): void {
     if (kind !== current) begin(kind);
     checkIds(kind, record, has);
     checkRepeats(kind, record);
