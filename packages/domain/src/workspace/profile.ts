@@ -14,7 +14,8 @@ import { mine } from "./authorize.ts";
 import { signedInProcedure, notJob } from "../rpc/context.ts";
 
 /** What the person knows and can answer, at most 1,000 characters (the column's check says the same). Empty clears it. */
-const Description = z.string().trim().pipe(StorableText(1000));
+/** What a person says of themselves. */
+export const Description = z.string().trim().pipe(StorableText(1000));
 
 /**
  * Records what a person did to their own account, once it is done. An account is the person's, not a

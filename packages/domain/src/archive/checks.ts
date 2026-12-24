@@ -76,6 +76,7 @@ export function checkChange(
 /** What a workspace has one of, by what says so in the problem: the database's unique keys, and what an import finds a record by. Null: not held to it. */
 const ONE: { [K in SetupKind]?: Record<string, (record: SetupRecord<K>) => unknown[] | null> } = {
   people: { email: (p) => [p.email] },
+  invitations: { email: (i) => [i.email] },
   marketplaces: { url: (m) => [m.url] },
   plugins: { name: (p) => (p.source === "generated" ? [p.name] : null), entryName: (p) => (p.source === "generated" ? null : [p.marketplaceId, p.entryName]) },
   tools: { name: (t) => [t.plugin?.pluginId, databaseLower(t.name)] },

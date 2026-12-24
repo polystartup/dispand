@@ -156,9 +156,11 @@ const from = { type: "output" as const, nodeId: "start", name: "text" };
 /** A setup with each kind, and each form of the kinds that have several. */
 const setup = (): Omit<SetupModel, "items" | "changes"> & { items: SetupRecord<"items">[]; changes: SetupRecord<"changes">[] } => ({
   people: [
-    { id: "p1", name: "Ada Example", email: "ada@example.com" },
-    { id: "p2", name: "Bob Example", email: "bob@example.com" },
+    { id: "p1", name: "Ada Example", email: "ada@example.com", role: "manager", description: "Billing and refunds." },
+    // Someone who left, and is still named.
+    { id: "p2", name: "Bob Example", email: "bob@example.com", role: null, description: null },
   ],
+  invitations: [{ id: "in1", email: "eve@example.com", role: "member", inviterId: "p1", expiresAt: T(9) }],
   runners: [{ id: "rn1", name: "Office machine" }],
   harnesses: [
     { ...cli, id: "h1", name: "Claude Code", kind: "claude-code", permissionMode: "acceptEdits" },
@@ -606,6 +608,7 @@ const ids = (prefix: string, n: number) => Array.from({ length: n }, (_, i) => `
 /** For each kind: a record, a place whose id then names nothing (none for a kind that names nothing), and a value over a limit. */
 const HOSTILE: Record<SetupKind, { id: string; named?: [at: string, id: string, inMap?: string]; over: [at: string, value: unknown, max: number] }> = {
   people: { id: "p1", over: ["email", "x".repeat(255), 254] },
+  invitations: { id: "in1", named: ["inviterId", "p9"], over: ["email", "x".repeat(255), 254] },
   runners: { id: "rn1", over: ["name", "x".repeat(101), 100] },
   harnesses: { id: "h1", named: ["runnerId", "rn9"], over: ["maxWorking", 101, 100] },
   marketplaces: { id: "mk1", named: ["ownerId", "p9"], over: ["url", "x".repeat(2001), 2000] },
@@ -749,6 +752,7 @@ test("tokens, codes and sessions have no place in an archive, and a secret none 
   for (const [kind, id, keys] of [
     ["runners", "rn1", ["token", "tokenHash", "pairingCode"]],
     ["people", "p1", ["userId", "password", "session", "invitationToken"]],
+    ["invitations", "in1", ["token", "tokenHash", "invited"]],
     ["harnesses", "h3", ["apiKey", "apiKeySealed"]],
     ["triggers", "tr6", ["webhookSecretHash", "webhookSigningSecretSealed"]],
     ["changes", "ch1", ["runId", "tokenHash"]],
@@ -930,9 +934,11 @@ async function repeated<K extends SetupKind>(kind: K, record: Setup[K][number]) 
 }
 
 test("what a workspace has one of is refused twice", async () => {
-  const { people, tools, skills, agents, items, memories, settings, budgets, prices, decisions, marketplaces, plugins, triggers, secrets } = setup();
+  const { people, invitations, tools, skills, agents, items, memories, settings, budgets, prices, decisions, marketplaces, plugins, triggers, secrets } =
+    setup();
   for (const [found, record, at] of [
     [await repeated("people", { ...people[0]!, id: "p3" }), "p3", "email"],
+    [await repeated("invitations", { ...invitations[0]!, id: "in2" }), "in2", "email"],
     [await repeated("marketplaces", { ...marketplaces[0]!, id: "mk3" }), "mk3", "url"],
     [await repeated("plugins", { ...plugins[0]!, id: "pl4" }), "pl4", "entryName"],
     [await repeated("tools", { ...tools[0]!, id: "tl6", name: "MAIL" }), "tl6", "name"],
@@ -1409,7 +1415,7 @@ test("what the product stored past a limit is repaired as it is written, never r
   const { people, tools, agents } = setup();
   const old = Array.from({ length: 200 }, (_, i) => `old_${i}`);
   const [mail, ...others] = tools as [(typeof tools)[number], ...typeof tools];
-  const named = (id: string, name: string, email: string) => ({ id, name, email });
+  const named = (id: string, name: string, email: string) => ({ id, name, email, role: "member" as const, description: null });
   const long = [
     ...people,
     named("p3", "x".repeat(250), "long@example.com"),
@@ -1493,3 +1499,20 @@ test("every list of ids or of files' paths refuses a repeat, whichever record it
       else expect((await readBack(await written({ [kind]: over[kind] })))[kind], `${kind} ${at}`).toEqual(setup()[kind]);
     }
 });
+
+test("a plugin and a skill from the skill directory stay marked, so an import needs no list of the directory's own", async () => {
+  const { plugins, skills } = await readBack(await written());
+  expect(plugins.map((p) => p.source !== "generated" && p.community)).toEqual([false, true, false]);
+  expect(skills.map((s) => s.community)).toEqual([true, false]);
+  // Never left out: an import can't take one for the workspace's own.
+  for (const [kind, id] of [
+    ["plugins", "pl2"],
+    ["skills", "sk1"],
+  ] as const)
+    expect(await problems(await unmarked(kind, id))).toEqual([{ key: "archive.record", values: { record: id, at: "community" } }]);
+});
+async function unmarked(kind: SetupKind, id: string) {
+  const archive = await written();
+  forgeRecord(archive, kind, id, (r) => delete r.community);
+  return archive;
+}
