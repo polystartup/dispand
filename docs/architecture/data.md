@@ -205,7 +205,8 @@
   which the thread shows. A file held before a chat's first message goes to the Job that message
   starts. Delivery goes through the harness: the cloud runner queues the message with its files
   and, at each model call, reads their bytes (`attachmentBytes`) into the user item (`ChatFile`):
-  by first bytes, a raster image is image input, a PDF document input, UTF-8 text a text part,
+  by first bytes, a raster image is image input, a PDF document input, UTF-8 text a text part, a Word or
+  Excel file its text (`officeRead` in `data/office.ts`, once per attachment, in a child process: 128 MB heap, 384 MB in all, 10 s, 8 MB of text),
   anything else (or a file gone) a line saying so, for Anthropic, OpenAI Responses and chat
   completions alike (`fileInput`). Within bounds that keep a call from being refused, which would
   end the session and every later turn (the history is sent again): an image of at most 3.75 MB,

@@ -25,6 +25,9 @@ export const REPLIED =
 /** Sent as the first message of a session resumed after its runner lost it. */
 export const RESUME_PROMPT = "Dispand reconnected after an interruption. Continue where you left off.";
 
+/** A Word or Excel file by its name: only a hint for the agent, `files_read` tells one by its bytes. */
+const OFFICE_NAME = /\.(docx|xlsx|xlsm)$/i;
+
 /**
  * A chat message to a CLI session with its files: each at a path Dispand makes in the run folder
  * (`attachmentPath`), which the text names, the original name only as words beside it. A path
@@ -35,7 +38,9 @@ export function chatFiles(text: string, files: MessageFile[]): { text: string; f
   if (files.length === 0) return { text };
   const sent = files.map((f) => ({ attachmentId: f.id, path: attachmentPath(f.id, f.name) }));
   if (sent.some((f) => !isAttachmentPath(f.path))) throw new Error("an attachment's path isn't one a session may get");
-  const lines = sent.map((f, i) => `- ${f.path} (attached as “${oneLine(files[i]!.name)}”)`);
+  // Stem has no `files_read`: the words hold for it too.
+  const how = (f: MessageFile) => (OFFICE_NAME.test(f.name) ? `; where you have files_read, use files_read with ${f.id} for its text` : "");
+  const lines = sent.map((f, i) => `- ${f.path} (attached as “${oneLine(files[i]!.name)}”${how(files[i]!)})`);
   return { text: `${text}\n\nFiles attached to this message, copied into your working folder (paths relative to it):\n${lines.join("\n")}`, files: sent };
 }
 
