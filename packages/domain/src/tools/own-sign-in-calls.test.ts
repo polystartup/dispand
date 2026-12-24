@@ -1,9 +1,10 @@
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { call, ORPCError } from "@orpc/server";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import { givePermissions } from "../agents/test-support.ts";
 import {
+  audit,
   type JobCause,
   organizationMembers,
   pollItems,
@@ -22,7 +23,7 @@ import { exposedTools } from "../platform/exposed.ts";
 import { jobTokenOf } from "../platform/token.ts";
 import { handleJobToolsMcp } from "../platform/tools-mcp.ts";
 import { router } from "../rpc/router.ts";
-import { asCli, jobStepOf, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
+import { asCli, jobStepOf, ownerContext, personContext, runnerWithClis, secondWorkspace } from "../runners/test-support.ts";
 import { stopTelemetry } from "../telemetry/index.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
 import { sentence, storedSentence } from "../messages/index.ts";
@@ -487,4 +488,52 @@ test("an account connected again asks again, whatever its person allowed the las
   expect(await listed(s)).toEqual({ asks: true, always: false });
   expect(await s.sites.endpoint()).toMatch(NEEDS);
   expect(noteOf(await approve(s))).toBe(NOTE);
+});
+
+test("a person lists the agents they allowed on their private account and removes one, which then asks again; nobody else can", async () => {
+  const s = await setup({ known: false });
+  const { context: owner, pat, sam, toolId: id, agent } = s;
+  const mine = (context: typeof pat) => call(router.tools.allowedAgents, { id }, { context });
+  const remove = (context: typeof pat) => call(router.tools.removeAllowedAgent, { id, agentId: agent.id }, { context });
+  expect(await mine(pat)).toEqual([]);
+  await s.signIn("pat");
+  await s.signIn("sam");
+  await approve(s);
+  expect(await s.sites.endpoint()).toContain("echoed");
+  expect(await mine(pat)).toEqual([{ id: agent.id, name: "Clerk" }]);
+
+  // A colleague, or a manager, sees and removes none but their own; no Job reads or changes a person's.
+  for (const other of [sam, owner]) {
+    expect(await mine(other)).toEqual([]);
+    await remove(other);
+    expect(JSON.stringify(await call(router.tools.get, { id }, { context: other }))).not.toContain(agent.id);
+  }
+  const job = { runId: s.runId, workspaceId: owner.workspaceId, agentId: agent.id };
+  for (const as of [mine, remove]) await expect(as({ ...pat, job } as unknown as typeof pat)).rejects.toMatchObject({ code: "FORBIDDEN" });
+  expect(await allowed(s)).toHaveLength(1);
+
+  await remove(pat);
+  await remove(pat);
+  expect(await mine(pat)).toEqual([]);
+  expect(await listed(s)).toEqual({ asks: true, always: false });
+  expect(await s.sites.endpoint()).toMatch(NEEDS);
+  expect(noteOf(await approve(s))).toBe(NOTE);
+  expect(await s.sites.endpoint()).toContain("echoed");
+  // The Audit, which managers read, says that they removed one, not which.
+  const rows = await owner.db.select().from(audit).where(eq(audit.resourceId, id));
+  const removed = rows.filter((r) => r.details.operation === "agent-removed");
+  expect(removed.map((r) => [r.ownerId, r.details])).toEqual([["pat", { operation: "agent-removed", userId: "pat" }]]);
+  expect(JSON.stringify(removed)).not.toContain(agent.id);
+});
+
+test("no one lists or removes allowed agents on another workspace's tool", async () => {
+  const s = await setup();
+  await s.signIn("pat");
+  const { b } = await secondWorkspace(s.context);
+  for (const as of [
+    call(router.tools.allowedAgents, { id: s.toolId }, { context: b }),
+    call(router.tools.removeAllowedAgent, { id: s.toolId, agentId: s.agent.id }, { context: b }),
+  ])
+    await expect(as).rejects.toMatchObject({ code: "NOT_FOUND" });
+  expect(await allowed(s)).toHaveLength(1);
 });

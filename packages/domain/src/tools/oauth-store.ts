@@ -220,8 +220,8 @@ const traces = tracer("tools");
 const counts = meter("tools");
 
 export type OAuthStep = "authorize" | "callback" | "refresh" | SignInChange;
-/** What a person changes of their sign-in besides making it: ends it, or shares it. */
-type SignInChange = "disconnect" | "share";
+/** What a person changes of their sign-in besides making it: ends it, shares it, or removes an agent they allowed to use it. */
+type SignInChange = "disconnect" | "share" | "remove-agent";
 
 /** Counts a step of a sign-in and how it ended: never a token, code, verifier, secret or the server's words. */
 export function countOAuth(step: OAuthStep, result: string): void {

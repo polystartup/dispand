@@ -83,7 +83,7 @@
   last one saved; a connection gives its turn back as it ends, or, when it had sent a refresh,
   once that one is saved or fails (30 s at most), so no other sends the same token meanwhile (a turn that
   comes after the connection ended is given back at once, and that attempt stops). Telemetry: `tool.oauth.<step>` spans and
-  `dispand.tool.oauth` (step, result), also for a disconnection and a sharing (`signInChange`, which logs them). Settings → Tools
+  `dispand.tool.oauth` (step, result), also for a disconnection, a sharing and the removal of an allowed agent (`signInChange`, which logs them). Settings → Tools
   (`_app.settings.tools.tsx`, `ToolSheet.tsx`) lists the tools, adds and edits them (header
   values are password fields, shown as "Set" once stored) and shows each action's parameters.
   A page may be open since before someone else's save, so a save sends only what its person
@@ -161,6 +161,8 @@
   asks as a steered Job's tools do (nothing unasked, no "always"), in what a session lists and at the call, and the question's `about.note` says why. The row stands,
   whatever changes of the agent, until its person removes it or their sign-in ends; one made again has none. Each action's Ask or Run applies on top.
   A CLI session under way when they allow it still prompts for the actions set to run, as for any permission loosened meanwhile: the next session doesn't.
+  `tools.allowedAgents` lists the caller's own on a tool and `tools.removeAllowedAgent` removes one, for that person alone, never a Job: the tool's view names none, and
+  the Audit row of a removal, which managers read, says no agent (`operation` `agent-removed`).
   The catalog (`tools/catalog.ts`) is a code constant: `github`
   (`https://api.githubcopilot.com/mcp/`) and `firecrawl` (`https://mcp.firecrawl.dev/v2/mcp`) are
   HTTP entries whose header templates (`Authorization: Bearer {token}`) are filled from the

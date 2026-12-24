@@ -1,10 +1,10 @@
 import { ORPCError } from "@orpc/server";
-import { and, asc, eq, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { askAgain } from "../agents/tool-ask.ts";
 import { toolHolder } from "../agents/usage.ts";
 import { McpServerName } from "@dispand/runner-protocol";
-import { runs, SETUP_STEP_STATES, SIGN_IN_MODES, type SignInMode, tools as toolsTable, toolSignIns } from "../db/schema.ts";
+import { agents, runs, SETUP_STEP_STATES, SIGN_IN_MODES, type SignInMode, tools as toolsTable, toolSignInAgents, toolSignIns } from "../db/schema.ts";
 import type { AuditDetails } from "../audit/model.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
 import { recordSignedIn } from "../audit/tool-call.ts";
@@ -782,6 +782,46 @@ const disconnectMine = memberProcedure.input(z.object({ id: z.string() })).handl
   }),
 );
 
+/** The agents the caller allowed to use their private account on a tool, by name: theirs alone to read, never a manager's nor a Job's. */
+const allowedAgents = memberProcedure
+  .use(notJob)
+  .input(z.object({ id: z.string() }))
+  .handler(async ({ input, context }) => {
+    const row = await find(context.db, context.access.workspaceId, input.id);
+    return context.db
+      .select({ id: agents.id, name: agents.name })
+      .from(toolSignInAgents)
+      .innerJoin(toolSignIns, eq(toolSignIns.id, toolSignInAgents.signInId))
+      .innerJoin(agents, eq(agents.id, toolSignInAgents.agentId))
+      .where(and(eq(toolSignIns.toolId, row.id), eq(toolSignIns.userId, context.actorId)))
+      .orderBy(asc(agents.name), asc(agents.id));
+  });
+
+/** Takes back what the caller allowed an agent with their private account: its next call with it asks them again. */
+const removeAllowedAgent = memberProcedure
+  .use(notJob)
+  .input(z.object({ id: z.string(), agentId: z.string().max(100) }))
+  .handler(({ input, context }) =>
+    signInChange("remove-agent", input.id, async () => {
+      const removed = await context.db.transaction(async (tx) => {
+        const row = await find(tx, context.access.workspaceId, input.id);
+        const mine = tx
+          .select({ id: toolSignIns.id })
+          .from(toolSignIns)
+          .where(and(eq(toolSignIns.toolId, row.id), eq(toolSignIns.userId, context.actorId)));
+        const gone = await tx
+          .delete(toolSignInAgents)
+          .where(and(inArray(toolSignInAgents.signInId, mine), eq(toolSignInAgents.agentId, input.agentId)))
+          .returning({ agentId: toolSignInAgents.agentId });
+        // Managers read the Audit: it says that one was removed, never which.
+        if (gone.length) await recordToolUpdated(tx, context, row.id, { operation: "agent-removed", userId: context.actorId });
+        return gone.length > 0;
+      });
+      // Sessions of it under way ask again too.
+      if (removed) await context.engine.narrowSessions(input.agentId, context.db);
+    }),
+  );
+
 /**
  * Makes the caller's private account a shared one: a tool of its own with the name they give, that no agent has yet, which takes
  * their tokens sealed for it as their private sign-in goes. Their own only: nobody else, a manager included, shares it.
@@ -1018,6 +1058,8 @@ export const tools = {
   authorize,
   connect,
   disconnectMine,
+  allowedAgents,
+  removeAllowedAgent,
   shareMine,
   deleteMine,
   setupReadiness: setupReadinessOf,
