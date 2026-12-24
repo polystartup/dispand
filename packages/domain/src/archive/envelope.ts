@@ -4,6 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { ReadableStream } from "node:stream/web";
+import { setImmediate } from "node:timers/promises";
 import { extract, type Header, pack } from "tar-stream";
 import { type MessageKey, SayError } from "../messages/index.ts";
 import { oneLine } from "../text.ts";
@@ -20,6 +21,13 @@ import { isEntryName, MANIFEST, MAX_LINE_BYTES, MAX_TOTAL_BYTES, maxBytes, refus
 export const SCRYPT_LOG_N = 18;
 /** An age header for one recipient is about 200 bytes. The library reads one of any length into memory, so it is bounded here. */
 const MAX_HEADER_BYTES = 1024 * 1024;
+/**
+ * The most a tar may hold outside its entries' headers and bytes. This writer's holds 1 KiB, its end; what
+ * is given ahead of the parser counts here too, until its entries are reached.
+ */
+const MAX_BETWEEN_ENTRIES = 256 * 1024;
+/** What the tar parser takes at a time there: it merges a global extended header into each later one, without a pause. */
+const BETWEEN_STEP = 4 * 1024;
 /** What age encrypts and authenticates at a time. */
 const PIECE = 64 * 1024;
 
@@ -123,9 +131,21 @@ export async function openArchive(source: AsyncIterable<Uint8Array>, key: Archiv
   return {
     async *entries() {
       let upstream: Error | undefined;
+      // Bytes given to the tar parser that no entry accounts for; below zero, what is left of the current entry.
+      let between = 0;
       async function* authenticated() {
         try {
-          yield* decrypted(source, key);
+          for await (const piece of decrypted(source, key)) {
+            for (let at = 0; at < piece.length;) {
+              const part = piece.subarray(at, at + Math.max(BETWEEN_STEP, -between));
+              at += part.length;
+              between += part.length;
+              if (between > MAX_BETWEEN_ENTRIES) refuse("archive.container");
+              yield part;
+              // The rest of the server gets its turn, whatever the parser just did.
+              await setImmediate();
+            }
+          }
         } catch (err) {
           upstream = err as Error;
           throw err;
@@ -142,6 +162,7 @@ export async function openArchive(source: AsyncIterable<Uint8Array>, key: Archiv
           if (held.has(name)) refuse("archive.twice", { record: name });
           if (name !== MANIFEST) total += size;
           if (total > MAX_TOTAL_BYTES) refuse("archive.tooLargeInAll", { max: MAX_TOTAL_BYTES });
+          between -= 512 + Math.ceil(size / 512) * 512;
           held.set(name, await spool.put(entry as AsyncIterable<Uint8Array>));
           yield { name, size };
         }

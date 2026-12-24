@@ -322,6 +322,60 @@ test("a size that is no whole number is refused, in an entry's header and in an 
   }
 });
 
+/** The longest the event loop was held while `work` ran, in ms. */
+async function longestBlock(work: () => Promise<void>): Promise<number> {
+  let longest = 0;
+  let last = performance.now();
+  const turn = () => {
+    const now = performance.now();
+    longest = Math.max(longest, now - last);
+    last = now;
+  };
+  const timer = setInterval(turn, 1);
+  await work();
+  turn();
+  clearInterval(timer);
+  return longest;
+}
+
+/** An extended header's records, each a key of its own and no value. */
+function paxKeys(bytes: number): string {
+  const records: string[] = [];
+  for (let n = 0, length = 0; length < bytes - 12; n++) {
+    const key = n.toString(36);
+    // The record's length counts its own digits.
+    const size = key.length + 4 + (key.length > 5 ? 1 : 0);
+    records.push(`${size} ${key}=\n`);
+    length += size;
+  }
+  return records.join("");
+}
+
+test("extended headers are refused before they hold the event loop for half a second", { timeout: 120_000 }, async () => {
+  const pax = raw("pax", octal(8), "8 a=bcd\n", "x");
+  // A global header at the library's own ceiling, then the costliest one that fits this reader's.
+  for (const [bytes, count] of [
+    [4 * 1024 * 1024, 40],
+    [120_000, 5_000],
+  ] as const) {
+    const keys = paxKeys(bytes);
+    const tar = Buffer.concat([raw("pax", octal(keys.length), keys, "g"), ...Array<Buffer>(count).fill(pax), END]);
+    const longest = await longestBlock(async () => expect(await refused(tar)).toEqual([{ key: "archive.container" }]));
+    expect(longest).toBeLessThan(500);
+  }
+});
+
+test("an archive of many small files is read, though most of it is their headers", async () => {
+  const { identity, recipient } = await moveKey();
+  const names = Array.from({ length: 1_000 }, (_, n) => `files/a${n + 1}`);
+  const encrypter = new Encrypter();
+  encrypter.addRecipient(recipient);
+  const tar = Buffer.concat([...names.map((name, n) => raw(name, octal(n % 2), "x".repeat(n % 2))), END]);
+  const archive = await openArchive(each([await encrypter.encrypt(tar)]), { identity }, dir);
+  expect((await all(archive.entries())).map((entry) => entry.name)).toEqual(names);
+  await archive.close();
+});
+
 test("100,000 rows and some files go through a file on disk with bounded memory", { timeout: 180_000 }, async () => {
   const gc = (globalThis as { gc?: () => void }).gc!;
   const used = () => {
