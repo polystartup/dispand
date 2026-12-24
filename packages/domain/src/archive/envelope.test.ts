@@ -1,11 +1,13 @@
 import { Encrypter } from "age-encryption";
+import { once } from "node:events";
 import { mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { createReadStream, createWriteStream } from "node:fs";
 import { type Header, pack } from "tar-stream";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { FIELD_TYPES } from "../data/fields.ts";
 import { english, type Message, rendered } from "../messages/index.ts";
 import { type ArchiveKey, type ArchiveLock, moveKey, openArchive, SCRYPT_LOG_N, sealArchive } from "./envelope.ts";
@@ -374,6 +376,37 @@ test("an archive of many small files is read, though most of it is their headers
   const archive = await openArchive(each([await encrypter.encrypt(tar)]), { identity }, dir);
   expect((await all(archive.entries())).map((entry) => entry.name)).toEqual(names);
   await archive.close();
+});
+
+test("a cancelled export stops reading its rows, and leaves nothing on disk", async () => {
+  const { recipient } = await moveKey();
+  const cancel = new AbortController();
+  let read = 0;
+  async function* rows(): AsyncGenerator<ArchiveRow> {
+    for (let n = 1; n <= 300_000; n++) {
+      if (n === 5_005) {
+        cancel.abort();
+        out.destroy();
+      }
+      read = n;
+      yield { id: `r${n}`, tableId: "t1", cells: { f1: "x".repeat(1_000) } };
+    }
+  }
+  const out = Readable.from(
+    sealArchive(
+      { recipient },
+      dir,
+      (entries) => writeArchive(entries, { ...model(), tables: [TABLES[0]!], fields: [FIELDS[0]!], rows: rows(), files: [] }, "dispand 0.1.0"),
+      cancel.signal,
+    ),
+  );
+  const closed = once(out, "close");
+  out.resume();
+  await closed;
+  // `close` says the stream is gone, not that the generator behind it has cleaned up.
+  await vi.waitFor(async () => expect(await readdir(dir)).toEqual([]), { timeout: 30_000 });
+  expect(read).toBeGreaterThanOrEqual(5_005);
+  expect(read).toBeLessThan(5_005 + 500);
 });
 
 test("100,000 rows and some files go through a file on disk with bounded memory", { timeout: 180_000 }, async () => {

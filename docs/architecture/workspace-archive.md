@@ -138,7 +138,8 @@ key that only the process's memory holds, and deleted at the end. After a crash 
 be deleted.
 
 - Writing: a tar entry starts with its size, known only once its stream ended, so each entry waits there until then. `dir`
-  needs room for the largest entry.
+  needs room for the largest entry. No byte is given meanwhile, so `sealArchive` takes an `AbortSignal`: aborted when the
+  consumer goes away, it stops the reading of the entry, and what waited is deleted.
 - Reading: a tar is read from its start, its manifest is last, and the format opens entries in any order and more than
   once. Going through the source again for each would decrypt all of it as many times as there are files. So it is
   decrypted once, and each entry kept. `dir` needs room for the whole archive, and is on a disk: in the reference
