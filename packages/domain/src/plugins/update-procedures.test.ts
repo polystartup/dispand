@@ -10,7 +10,7 @@ import { router } from "../rpc/router.ts";
 import { permissionsOf } from "../agents/test-support.ts";
 import { failingAudit, ownerContext } from "../runners/test-support.ts";
 import { startFakeMcp } from "../tools/test-server.ts";
-import { installReviewed, lawFirm, lawFirmMarket, removePlugin } from "./test-support.ts";
+import { fixtureRepo, installReviewed, lawFirm, lawFirmMarket, removePlugin, skillMd, updatePlugin } from "./test-support.ts";
 
 const AGENTS = ["Intake and research", "Drafting", "Matter upkeep"];
 const DRAFTING = "com.dispand/agents/drafting.md";
@@ -949,4 +949,67 @@ test("Set up makes a trigger naming a field its owner renamed, on the field made
   } finally {
     remove();
   }
+});
+
+/** A plugin installed with its two skills: `a`, and `b`, which has a script too. */
+async function twoSkills() {
+  const ctx = { ...(await ownerContext()), gitFileUrls: true };
+  const plugin = fixtureRepo({
+    ".claude-plugin/plugin.json": JSON.stringify({ name: "pair" }),
+    "skills/a/SKILL.md": skillMd("a"),
+    "skills/b/SKILL.md": skillMd("b"),
+    "skills/b/run.py": "print(1)\n",
+  });
+  const repo = fixtureRepo({
+    ".claude-plugin/marketplace.json": JSON.stringify({ name: "m", plugins: [{ name: "pair", source: { source: "url", url: plugin.url } }] }),
+  });
+  onTestFinished(() => (plugin.remove(), repo.remove()));
+  const market = await call(router.marketplaces.add, { url: repo.url }, { context: ctx });
+  const { pluginId } = await installReviewed(ctx, { marketplaceId: market.id, entryName: "pair", skills: ["a", "b"] });
+  const [pkg] = await ctx.db.select().from(schema.skillPackages).where(eq(schema.skillPackages.pluginId, pluginId));
+  const packageId = pkg!.id;
+  const view = async () => {
+    const { files, removed } = await call(router.skills.get, { packageId }, { context: ctx });
+    return { files: files.map((f) => f.path), removed };
+  };
+  return {
+    ctx,
+    pluginId,
+    packageId,
+    plugin,
+    view,
+    preview: () => call(router.plugins.updatePreview, { id: pluginId }, { context: ctx }),
+    write: (path: string, text: string) => call(router.skills.setFile, { packageId, path, base64: Buffer.from(text).toString("base64") }, { context: ctx }),
+    remove: (path: string) => call(router.skills.removeFile, { packageId, path }, { context: ctx }),
+    reset: (path: string) => call(router.plugins.resetOverride, { kind: "skill", id: packageId, field: `file:${path}` }, { context: ctx }),
+  };
+}
+
+test("a skill its owner removed from the package stays removed through updates, with no conflict, and Reset still brings it back", async () => {
+  const s = await twoSkills();
+  await s.remove("b/run.py");
+  await s.remove("b/SKILL.md");
+  s.plugin.commit({ "skills/a/SKILL.md": skillMd("a", "Does a, better.") });
+  const first = await s.preview();
+  expect(first.conflicts).toEqual([]);
+  await call(router.plugins.update, { id: s.pluginId, reviewed: first.reviewed }, { context: s.ctx });
+  expect(await s.view()).toEqual({ files: ["a/SKILL.md"], removed: ["b/SKILL.md", "b/run.py"] });
+
+  // The plugin works on that skill: a file it changes or adds there comes back only with the skill.
+  s.plugin.commit({ "skills/b/run.py": "print(2)\n", "skills/b/more.md": "More.\n" });
+  const second = await s.preview();
+  expect(second).toMatchObject({ conflicts: [], changes: [] });
+  await call(router.plugins.update, { id: s.pluginId, reviewed: second.reviewed }, { context: s.ctx });
+  expect(await s.view()).toEqual({ files: ["a/SKILL.md"], removed: ["b/SKILL.md", "b/more.md", "b/run.py"] });
+  await s.reset("b/SKILL.md");
+  await s.reset("b/run.py");
+  expect((await s.view()).files).toEqual(["a/SKILL.md", "b/SKILL.md", "b/run.py"]);
+  await s.remove("b/run.py");
+  await s.remove("b/SKILL.md");
+
+  // The plugin drops it as well: both agree, nothing to ask.
+  s.plugin.commit({}, ["skills/b/SKILL.md", "skills/b/run.py", "skills/b/more.md"]);
+  expect((await s.preview()).conflicts).toEqual([]);
+  await updatePlugin(s.ctx, s.pluginId);
+  expect(await s.view()).toEqual({ files: ["a/SKILL.md"], removed: [] });
 });

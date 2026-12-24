@@ -80,7 +80,8 @@ type ShownConflict = Shown & { old: unknown; mine: unknown; next: unknown; reach
  * The plugin's skill package under an update to `contents`: the files in effect afterwards, the
  * plugin's own, and what the owner must see. A file they left alone follows the plugin (wording);
  * one they changed, added or removed that the plugin changed too is a conflict, which stays
- * theirs unless its key is in `take`.
+ * theirs unless its key is in `take`. A skill they removed whole stays removed, the plugin's
+ * files of it kept underneath for a reset.
  */
 async function skillPlan(db: Db | Tx, row: PluginRow, contents: PluginContents, take: string[], lock = false) {
   const query = db.select().from(skillPackages).where(eq(skillPackages.pluginId, row.id));
@@ -88,14 +89,16 @@ async function skillPlan(db: Db | Tx, row: PluginRow, contents: PluginContents, 
   const [pkg] = lock ? await query.for("update") : await query;
   if (!pkg) return null;
   const current = await db.select({ name: skillsTable.name }).from(skillsTable).where(eq(skillsTable.packageId, pkg.id));
-  const kept = current.map((s) => s.name).filter((name) => contents.skills.some((s) => s.name === name));
-  if (kept.length === 0) throw new ORPCError("BAD_REQUEST", message("plugins.update.nothingLeft", { plugin: row.name }));
-  const next = chosenSkills(contents, kept).files;
+  const has = (name: string) => contents.skills.some((s) => s.name === name);
+  if (!current.some((s) => has(s.name))) throw new ORPCError("BAD_REQUEST", message("plugins.update.nothingLeft", { plugin: row.name }));
   const mine = await db.select({ path: skillFiles.path, content: skillFiles.content }).from(skillFiles).where(eq(skillFiles.packageId, pkg.id));
   const old = await db
     .select({ path: skillFileUpstream.path, content: skillFileUpstream.content })
     .from(skillFileUpstream)
     .where(eq(skillFileUpstream.packageId, pkg.id));
+  const skillOf = (path: string) => path.split("/")[0]!;
+  const mineOf = new Set(current.map((s) => s.name));
+  const next = chosenSkills(contents, [...new Set([...mineOf, ...old.map((f) => skillOf(f.path))])].filter(has)).files;
   const at = (files: { path: string; content: Uint8Array }[], path: string) => files.find((f) => f.path === path)?.content;
   const same = (a: Uint8Array | undefined, b: Uint8Array | undefined) => (a === undefined || b === undefined ? a === b : Buffer.from(a).equals(Buffer.from(b)));
   const changes: ShownChange[] = [];
@@ -112,11 +115,13 @@ async function skillPlan(db: Db | Tx, row: PluginRow, contents: PluginContents, 
       .where(eq(agentSkills.packageId, pkg.id))
       .orderBy(asc(agentsTable.name))
   ).map((a) => a.name);
-  let files = rebaseFiles(mine, old, next);
+  let files = rebaseFiles(mine, old, next).filter((f) => mineOf.has(skillOf(f.path)));
   for (const path of [...new Set([...old, ...next].map((f) => f.path))].sort()) {
     const [was, now, own] = [at(old, path), at(next, path), at(mine, path)];
     if (same(was, now)) continue;
     changed.push(path);
+    // Nothing to decide: the owner removed the whole skill, or has the file as the plugin has it now.
+    if (!mineOf.has(skillOf(path)) || same(own, now)) continue;
     const shown = { key: `skill:${pkg.id}:file:${path}`, kind: "skill" as const, id: pkg.id, name: pkg.name, field: `file:${path}`, reaches };
     if (same(own, was)) changes.push({ ...shown, class: "wording", before: shownFile(was), after: shownFile(now) });
     else if (take.includes(shown.key)) files = [...files.filter((f) => f.path !== path), ...(now ? [{ path, content: now }] : [])];
