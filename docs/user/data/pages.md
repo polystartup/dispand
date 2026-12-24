@@ -112,11 +112,12 @@ The widget shows the figure, what it is ("Sum of Amount") and how many rows it c
 The widget is named after your choices, such as "Amount by Status". Each group has its own bar or point:
 
 - Choices keep the order of the field, a checkbox reads **Not checked** then **Checked**, linked rows go from the largest figure to the smallest, and dates from the oldest. Rows with an empty cell form one group, **(empty)**, at the end.
-- A line joins only the days, weeks or months that have rows. The others are left out, not counted as 0. The **(empty)** group is a separate point beside the line.
+- Between the first and the last date, a day, week or month without rows shows too. **Number of rows** and **Sum** give it 0. **Average**, **Smallest** and **Largest** have no figure for it: it has no bar, a line breaks there, and it reads "No value".
+- In a line, the **(empty)** group is a separate point beside it.
 - Point at a bar or tap it to read its group and figure under the chart. At rest, the largest one shows there. With the keyboard, press Tab to reach the chart, then the arrow keys, Home and End.
 - **Show as table** replaces the chart with the same figures in a table. Your choice is kept in this browser for that widget.
 - In a narrow widget, or with too many names to fit side by side, the bars of a field that isn't a date lie down, one per row, and scroll.
-- Past 200 groups, the chart shows the 200 with the most rows and says "Showing the 200 largest groups".
+- Past 200 groups, days, weeks or months without rows included, the chart shows the 200 with the most rows and says "Showing the 200 largest groups".
 
 A chart shows one measure of one table. Creation times follow the workspace's time zone, which is the **Budget time zone** in **Spending**, or UTC until a manager sets one. Refreshes, exact sums and the 5 second limit work as in a Number widget.
 

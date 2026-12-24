@@ -154,16 +154,19 @@ function standing({ groups, width, height, line, dated, whole, tickText }: Input
       .range([start + 8, right - 8]);
     const places = [...days.map((day) => time(day)), ...(right < width ? [width - APART / 2] : [])];
     const crowded = days.some((day, i) => i > 0 && time(day) - time(days[i - 1]!) < CROWDED);
-    const marks: Mark[] = groups.map(({ key, value }, i) => {
+    // Whether the line goes from the group before to this one: it breaks where there is no figure, and leaves the empty group apart.
+    const joined = (i: number) => [groups[i - 1], groups[i]].every((g) => g && g.key !== null && g.value !== null);
+    const marks: Mark[] = groups.map(({ value }, i) => {
       const [x, y] = [places[i]!, scale(value ?? 0)];
-      const dot = crowded && key !== null ? "read" : "always";
+      // A point that no line reaches is always drawn.
+      const alone = !joined(i) && !joined(i + 1);
+      const dot = crowded && !alone ? "read" : "always";
       return { x, y, ...(value !== null && { dot }), focus: { x: x - 8, y: y - 8, width: 16, height: 16 } };
     });
-    const drawn = marks.filter((_, i) => groups[i]!.key !== null && groups[i]!.value !== null);
     const empty = groups.slice(dates.length).map((g) => ({ text: g.short, left: right, top: bottom, width: APART }));
     return {
       ...{ ...plot, marks },
-      line: drawn.map(({ x, y }, i) => `${i === 0 ? "M" : "L"}${x},${y}`).join(""),
+      line: dates.map(({ value }, i) => (value === null ? "" : `${joined(i) ? "L" : "M"}${marks[i]!.x},${marks[i]!.y}`)).join(""),
       labels: [...dateLabels(dates, places.slice(0, dates.length), 0, right, bottom), ...empty],
     };
   }

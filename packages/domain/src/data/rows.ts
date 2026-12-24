@@ -24,7 +24,7 @@ import { StorableText } from "../text.ts";
 import { type Cell, CELL_LIMITS, cellSchema, cellText, type FieldSchema, takes } from "./fields.ts";
 import { adoptAttachments, attachmentBytes, attachmentsById, lockAttachments, MAX_FILE_BYTES, type AttachmentView } from "./files.ts";
 import { ColumnMap, type CsvFile, fieldNames, guessMap, mapProblem, readCsv, rowsOf } from "./import.ts";
-import { type Filter, filterValue, GroupBy, Measure, queryProblem, RowQuery, type Sort, summaryProblem } from "./query.ts";
+import { type Filter, filterValue, GroupBy, MAX_GROUPS, Measure, queryProblem, RowQuery, type Sort, summaryProblem } from "./query.ts";
 import { MAX_FIELDS, publish } from "./tables.ts";
 import { DEFAULT_TIME_ZONE } from "../spending/limits.ts";
 import type { TableScope } from "../platform/bundles.ts";
@@ -476,7 +476,6 @@ const list = readerProcedure
 
 /** How long a summary may take before it is refused (`data.summary.tooSlow`). */
 const SUMMARY_TIMEOUT_MS = 5000;
-const MAX_GROUPS = 200;
 /** The most characters of a referenced row's name a group gives. */
 const GROUP_LABEL = 200;
 

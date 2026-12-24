@@ -176,25 +176,156 @@ test("pointing at a bar fills the read-out and shows a tooltip; a tap fills the 
   expect(marks("chart-tooltip")).toHaveLength(0);
 });
 
-test("a line joins the dates that have rows, spaced as the calendar is, and leaves the empty group apart", async () => {
+test("a line goes through 0 where a month has no rows, spaced as the calendar is, and leaves the empty group apart", async () => {
   fake.rows.summary.mockResolvedValue(months);
   show({ groupBy: by("f_due", "month"), showAs: "line" });
   expect((await chart()).getAttribute("aria-label")).toBe(
-    "Line chart: Sum of Amount by Due, per month, from Jan 2026 to Dec 2026. Highest: Feb 2026, 40. Lowest: (empty), 5.",
+    "Line chart: Sum of Amount by Due, per month, from Jan 2026 to Dec 2026. Highest: Feb 2026, 40. Lowest: Mar 2026, 0.",
   );
   expect(marks("chart-bar")).toHaveLength(0);
   const [line] = marks("chart-line");
-  // Three dates on the line: ten missing months aren't drawn as 0.
-  expect(line!.getAttribute("d")!.match(/[ML]/g)).toEqual(["M", "L", "L"]);
+  // Twelve months on the line, nine of them without rows.
+  expect(line!.getAttribute("d")!.match(/[ML]/g)).toEqual(["M", ...Array<string>(11).fill("L")]);
   expect(line!.getAttribute("stroke-width")).toBe("2");
   const points = marks("chart-point").map((p) => Number(p.getAttribute("cx")));
-  expect(points).toHaveLength(4);
-  expect(points[2]! - points[1]!).toBeGreaterThan(8 * (points[1]! - points[0]!));
-  expect(points[3]!).toBeGreaterThan(points[2]!);
+  expect(points).toHaveLength(13);
+  // January has 31 days, February 28.
+  expect((points[1]! - points[0]!) / (points[2]! - points[1]!)).toBeCloseTo(31 / 28);
+  expect(points[12]!).toBeGreaterThan(points[11]!);
   for (const p of marks("chart-point")) expect(Number(p.getAttribute("r"))).toBeGreaterThanOrEqual(4);
   expect(labels().at(-1)).toBe("(empty)");
   await userEvent.setup().tab();
   expect(marks("chart-crosshair")).toHaveLength(1);
+});
+
+const tableRows = () => {
+  const cells = (role: string) => screen.getAllByRole(role).map((c) => c.textContent);
+  const figures = cells("cell");
+  return cells("rowheader").map((name, i) => [name, figures[i]]);
+};
+const showTable = () => userEvent.setup().click(screen.getByRole("switch"));
+
+test("a month without rows is 0 for a sum, as a bar's place and in the table, before the empty group", async () => {
+  const gaps = summary([
+    { key: "2025-11-01", value: "10.5" },
+    { key: "2026-02-01", value: "40" },
+    { key: null, value: "5" },
+  ]);
+  fake.rows.summary.mockResolvedValue({ ...gaps, decimals: 1 });
+  show({ groupBy: by("f_due", "month") });
+  expect((await chart()).getAttribute("aria-label")).toContain("5 groups.");
+  expect(marks("chart-bar")).toHaveLength(5);
+  await showTable();
+  expect(tableRows()).toEqual([
+    ["Nov 2025", "10.5"],
+    ["Dec 2025", "0"],
+    ["Jan 2026", "0"],
+    ["Feb 2026", "40"],
+    ["(empty)", "5"],
+  ]);
+});
+
+test("a month without rows is a gap for an average: the line breaks there, no bar, and the table says no value", async () => {
+  fake.rows.summary.mockResolvedValue(
+    summary([
+      { key: "2026-01-01", value: "10" },
+      { key: "2026-02-01", value: "20" },
+      { key: "2026-04-01", value: "30" },
+      { key: "2026-05-01", value: "40" },
+    ]),
+  );
+  const average = { measure: { op: "average" as const, fieldId: "f_amount" }, groupBy: by("f_due", "month") };
+  show({ ...average, showAs: "line" });
+  await chart();
+  expect(marks("chart-line")[0]!.getAttribute("d")!.match(/[ML]/g)).toEqual(["M", "L", "M", "L"]);
+  expect(marks("chart-point")).toHaveLength(4);
+  await showTable();
+  expect(tableRows()).toEqual([
+    ["Jan 2026", "10"],
+    ["Feb 2026", "20"],
+    ["Mar 2026", "No value"],
+    ["Apr 2026", "30"],
+    ["May 2026", "40"],
+  ]);
+  cleanup();
+  localStorage.clear();
+  show(average);
+  await chart();
+  expect(marks("chart-bar")).toHaveLength(4);
+});
+
+test("weeks step by 7 days and days by one, over a leap day and a change of year", async () => {
+  fake.rows.summary.mockResolvedValue(
+    summary([
+      { key: "2025-12-22", value: "1" },
+      { key: "2026-01-12", value: "2" },
+    ]),
+  );
+  show({ measure: { op: "count" }, groupBy: { createdAt: true, step: "week" } });
+  await chart();
+  await showTable();
+  expect(tableRows()).toEqual([
+    ["Dec 22, 2025", "1"],
+    ["Dec 29, 2025", "0"],
+    ["Jan 5, 2026", "0"],
+    ["Jan 12, 2026", "2"],
+  ]);
+  cleanup();
+  localStorage.clear();
+  fake.rows.summary.mockResolvedValue(
+    summary([
+      { key: "2028-02-28", value: "1" },
+      { key: "2028-03-01", value: "2" },
+    ]),
+  );
+  show({ groupBy: by("f_due") });
+  await chart();
+  await showTable();
+  expect(tableRows()).toEqual([
+    ["Feb 28, 2028", "1"],
+    ["Feb 29, 2028", "0"],
+    ["Mar 1, 2028", "2"],
+  ]);
+});
+
+test("days without rows count toward the 200 groups, and past them the chart says which are shown", async () => {
+  // 199 days and the empty group make 200.
+  const upTo = (last: string) =>
+    summary([
+      { key: "2026-01-01", value: "1" },
+      { key: last, value: "2" },
+      { key: null, value: "3" },
+    ]);
+  fake.rows.summary.mockResolvedValue(upTo("2026-07-18"));
+  show({ groupBy: by("f_due") });
+  expect((await chart()).getAttribute("aria-label")).toContain("200 groups.");
+  expect(screen.queryByText("Showing the 200 largest groups")).toBeNull();
+  cleanup();
+  fake.rows.summary.mockResolvedValue(upTo("9999-12-31"));
+  show({ groupBy: by("f_due") });
+  expect((await chart()).getAttribute("aria-label")).toContain("200 groups.");
+  await screen.findByText("Showing the 200 largest groups");
+  await showTable();
+  expect(tableRows().slice(-2)).toEqual([
+    ["Dec 31, 9999", "2"],
+    ["(empty)", "3"],
+  ]);
+});
+
+test("a date alone between two gaps keeps its point where the points are too close to show", async () => {
+  fake.rows.summary.mockResolvedValue(
+    summary([
+      { key: "2026-01-01", value: "9" },
+      { key: "2026-01-02", value: "1" },
+      { key: "2026-02-10", value: "2" },
+      { key: "2026-04-01", value: "3" },
+      { key: "2026-04-02", value: "4" },
+    ]),
+  );
+  show({ measure: { op: "max", fieldId: "f_amount" }, groupBy: by("f_due"), showAs: "line" });
+  await chart();
+  // The one being read, and the one no line reaches.
+  expect(marks("chart-point")).toHaveLength(2);
 });
 
 test("the creation time is a grouping too, and one date is a point", async () => {
@@ -345,7 +476,7 @@ test("in French", async () => {
   fake.rows.summary.mockResolvedValue(months);
   show({ groupBy: by("f_due", "month") }, "fr");
   expect((await chart()).getAttribute("aria-label")!.replace(/\s/g, " ")).toBe(
-    "Graphique en barres : Somme de Amount par Due, par mois. 4 groupes. Plus grand : févr. 2026, 40. Plus petit : (vide), 5.",
+    "Graphique en barres : Somme de Amount par Due, par mois. 13 groupes. Plus grand : févr. 2026, 40. Plus petit : mars 2026, 0.",
   );
   expect(readout()).toBe("févr. 2026 : 40");
   expect(screen.getByRole("switch", { name: "Afficher en tableau" })).toBeTruthy();
@@ -410,10 +541,18 @@ test("many categories lie down on a wide widget too, where their names have no r
 });
 
 test("under dates, the empty group's name is at its own bar", async () => {
-  fake.rows.summary.mockResolvedValue(months);
+  // No month without rows: every name has room.
+  fake.rows.summary.mockResolvedValue(
+    summary([
+      { key: "2026-01-01", value: "10" },
+      { key: "2026-02-01", value: "40" },
+      { key: "2026-03-01", value: "20" },
+      { key: null, value: "5" },
+    ]),
+  );
   show({ groupBy: by("f_due", "month") });
   await chart();
-  expect(labels()).toEqual(["Jan 2026", "Feb 2026", "Dec 2026", "(empty)"]);
+  expect(labels()).toEqual(["Jan 2026", "Feb 2026", "Mar 2026", "(empty)"]);
   const bar =
     Number(
       marks("chart-bar")

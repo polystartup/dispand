@@ -1,4 +1,5 @@
 import type { FieldSchema } from "@dispand/domain/data/fields";
+import { MAX_GROUPS } from "@dispand/domain/data/query";
 import type { TFunction } from "i18next";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -8,7 +9,7 @@ import { SummaryChart } from "../charts/SummaryChart.tsx";
 import { useFormat } from "../../lib/format.ts";
 import { figureText } from "../data/use-totals.ts";
 import { DataWidgetSettings } from "../dashboard/DataWidgetSettings.tsx";
-import { dayDate } from "../spending/days.ts";
+import { addDays, dayDate } from "../spending/days.ts";
 import { ChartLoading, type ChartWidgetData, DataWidgetFrame, measureText, OpenInData, SummaryFailed } from "./data-widget.tsx";
 import { Slow, useSummaryWidget } from "./summary-widget.tsx";
 
@@ -43,13 +44,14 @@ export function ChartWidget({ widget, editing }: { widget: ChartWidgetData; edit
 type FiguresProps = { widgetId: string; config: Config; data: Summary; fields: FieldSchema[]; measured: string | undefined };
 
 /** The chart, or its table, and the switch between them. */
-function Figures({ widgetId, config: { measure, groupBy, showAs }, data, fields, measured }: FiguresProps) {
+function Figures({ widgetId, config: { measure, groupBy, showAs }, data: read, fields, measured }: FiguresProps) {
   const { t } = useTranslation(["dashboard", "common", "data"]);
   const format = useFormat();
   const [asTable, setAsTable] = useAsTable(widgetId);
   const field = "fieldId" in groupBy ? fields.find((f) => f.id === groupBy.fieldId) : undefined;
   const dated = !field || field.type === "date";
   const line = showAs === "line" && dated;
+  const data = dated ? withEmptyPeriods(read, groupBy.step, measure.op) : read;
   const what = measureText(t, measure.op, measured);
   const name = field?.name ?? t("form.creationTime");
   const by = dated ? t("chart.dated", { field: name, per: t(`chart.per.${groupBy.step}`) }) : name;
@@ -86,6 +88,36 @@ type Reading = {
   t: TFunction<["dashboard", "common", "data"]>;
   format: ReturnType<typeof useFormat>;
 };
+
+/** The first day of the period after `day`'s. */
+const nextPeriod = (day: string, step: Reading["step"]) => (step === "month" ? `${addDays(day, 31).slice(0, 8)}01` : addDays(day, step === "week" ? 7 : 1));
+
+/**
+ * The periods without rows between the first and the last date: 0 of a count or a sum, no figure of
+ * the others. They have the fewest rows, so past `MAX_GROUPS` they are the ones left out.
+ */
+function withEmptyPeriods(data: Summary, step: Reading["step"], op: Reading["op"]): Summary {
+  if (!data.groups) return data;
+  const { groups } = data;
+  const value = op === "count" || op === "sum" ? "0" : null;
+  let room = MAX_GROUPS - groups.length;
+  let truncated = data.truncated;
+  const filled = groups.flatMap((group, i) => {
+    const before = groups[i - 1]?.key;
+    const empty: typeof groups = [];
+    if (before && group.key)
+      for (let key = nextPeriod(before, step); key < group.key; key = nextPeriod(key, step)) {
+        if (room === 0) {
+          truncated = true;
+          break;
+        }
+        empty.push({ key, value, rows: 0 });
+        room--;
+      }
+    return [...empty, group];
+  });
+  return { ...data, groups: filled, truncated };
+}
 
 /** The groups in the order they are drawn, each with its name and its figure as text. */
 function groupsOf({ groups = [], references = {}, decimals }: Summary, { field, step, op, t, format }: Reading): Group[] {

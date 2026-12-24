@@ -50,6 +50,8 @@ export const GroupBy = z.union([
   z.object({ createdAt: z.literal(true).describe("When the rows were created, in the workspace's time zone"), step: Step }),
 ]);
 export type GroupBy = z.infer<typeof GroupBy>;
+/** The most groups a summary gives: those with the most rows. */
+export const MAX_GROUPS = 200;
 /** The types of field rows are grouped by. */
 export const GROUPABLE: readonly FieldType[] = ["single-select", "checkbox", "reference", "date"];
 
