@@ -59,7 +59,7 @@ async function setup() {
         .where(and(eq(stepRuns.runId, runId), eq(stepRuns.nodeId, JOB_STEP)))
     )[0]!;
   };
-  return { context, codex, api, setRule, job };
+  return { context, codex, api, setRule, job, adapter };
 }
 
 test("a broad rule takes the requester's subscription first, and the workspace's key while that harness is busy", async () => {
@@ -123,6 +123,29 @@ test("with the budget spent, a rule takes the endpoint that doesn't charge, and 
   // Only a harness that charges: held at the budget.
   await setRule(rule({ harness: [api.id] }));
   expect((await job(null)).pendingAction).toMatchObject({ paused: "budget" });
+});
+
+test("with the budget spent, a Job waits for the busy endpoint that doesn't charge, never on a subscription to sign in to again, its runner connected or not", async () => {
+  const { context, codex, setRule, job, adapter } = await setup();
+  await context.db.update(subscriptionEnrollments).set({ signInNeeded: true }).where(eq(subscriptionEnrollments.id, "enr_1"));
+  const local = await call(
+    router.harnesses.create,
+    { type: "cloud", name: "Local", kind: "openai-compatible", baseUrl: "https://llm.test/v1", model: "m", systemPrompt: "" } as never,
+    { context },
+  );
+  await context.db.insert(modelPrices).values({ harnessId: local.id, model: "m", free: true });
+  await context.db.update(harnesses).set({ maxWorking: 1 }).where(eq(harnesses.id, local.id));
+  await context.db
+    .insert(spendingLimits)
+    .values({ id: "lim", workspaceId: context.workspaceId, kind: "budget", scope: "workspace", period: "month", amountCents: 0 });
+  await setRule(rule({ harness: [codex.id, local.id] }));
+  expect(await job("mia")).toMatchObject({ matched: { harnessId: local.id }, status: "running" });
+  for (const online of [true, false]) {
+    adapter.runnerOnline = () => online;
+    const waiting = await job("mia");
+    expect(waiting).toMatchObject({ matched: { harnessId: local.id }, status: "pending" });
+    expect(waiting.queuedAt).not.toBeNull();
+  }
 });
 
 test("a step keeps its choice once made: a Job holds the rule it started with, and a new rule fails only new Jobs", async () => {

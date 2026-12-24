@@ -87,13 +87,14 @@ export function matches(rule: ModelRule, harnesses: readonly HarnessFacts[]): Ca
       if (rule.class.length && (!provider || !rule.class.includes(classOf(model ?? "") as never))) continue;
       for (const billing of billings) {
         if (rule.billing.length && !rule.billing.includes(billing)) continue;
+        // The sign-in before the runner: once connected, it still couldn't take the work.
         const blocked =
           billing === "workspace" && h.held
             ? "budget"
-            : !h.online
-              ? "offline"
-              : billing === "user" && h.enrollment === "signIn"
-                ? "signIn"
+            : billing === "user" && h.enrollment === "signIn"
+              ? "signIn"
+              : !h.online
+                ? "offline"
                 : !h.free
                   ? "busy"
                   : undefined;

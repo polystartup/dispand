@@ -23,8 +23,8 @@ const resolved = meter("models").counter("dispand.model_rule.resolved");
 
 /**
  * The connection `rule` gives this step now: the first available candidate, or, when every one is busy, offline,
- * held or waiting on a sign-in, the first one no budget holds, else the first (its step queues there, as a Fixed step does). A problem when nothing
- * matches. `online`: whether a runner is connected, as the hub sees it.
+ * held or waiting on a sign-in, the first one neither a budget nor a sign-in blocks, else the first one no budget holds, else
+ * the first (its step queues there, as a Fixed step does). A problem when nothing matches. `online`: whether a runner is connected, as the hub sees it.
  */
 export async function resolveRule(
   db: Db | Tx,
@@ -35,8 +35,13 @@ export async function resolveRule(
 ): Promise<{ matched: Matched } | { problem: string }> {
   const facts = await factsOf(db, run, rule, { toolIds, online, held: (await budgetHolds(db, step.id)) !== null });
   const candidates = matches(rule, facts);
-  // None free now: one that waits for its slot or its runner before one that waits for a budget's reset.
-  const chosen = candidates.find((c) => !c.blocked) ?? candidates.find((c) => c.blocked !== "budget") ?? candidates[0];
+  // None free now: one that waits for its slot or its runner first, as it gets one without a person, then one that waits for
+  // a sign-in, then one that waits for a budget's reset.
+  const chosen =
+    candidates.find((c) => !c.blocked) ??
+    candidates.find((c) => c.blocked !== "budget" && c.blocked !== "signIn") ??
+    candidates.find((c) => c.blocked !== "budget") ??
+    candidates[0];
   if (!chosen) {
     const why = await noMatchReason(db, run, rule);
     resolved.add(1, { "dispand.result": "no_match" });
