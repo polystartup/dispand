@@ -1,7 +1,7 @@
 import { useMutation } from "@tanstack/react-query";
 import { useFormat } from "../../lib/format.ts";
 import { Plus, RefreshCw, X } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { SaveButton } from "@/components/ui/save";
@@ -15,7 +15,7 @@ import { FormField } from "./parts.tsx";
 import { PollableActions } from "./PollableActions.tsx";
 import { CatalogSettings } from "./CatalogSettings.tsx";
 import { ToolSignIn } from "./ToolSignIn.tsx";
-import { ChangeWho, OwnAccount } from "./OwnAccount.tsx";
+import { ChangeWho, OwnAccount, RefreshDialog } from "./OwnAccount.tsx";
 import { type SignInMode, WhoSignsIn } from "./WhoSignsIn.tsx";
 import { Overridden } from "./Overridden.tsx";
 import { StemMarks } from "./StemMarks.tsx";
@@ -89,6 +89,8 @@ export function ToolSheet({ tool, onClose, onSaved }: Props) {
   const [opened, setOpened] = useState(tool);
   const [askClient, setAskClient] = useState(false);
   const [mode, setMode] = useState<SignInMode>("shared"); // asked when adding an OAuth tool
+  const { current: workspace } = useWorkspaces();
+  const each = current?.signInMode === "each";
 
   const create = useMutation(orpc.tools.create.mutationOptions());
   const update = useMutation(orpc.tools.update.mutationOptions());
@@ -363,6 +365,8 @@ export function ToolSheet({ tool, onClose, onSaved }: Props) {
               tool={current}
               busy={busy}
               onReload={() => void reload()}
+              askFirst={each && workspace?.role !== "member"}
+              note={refresh.isSuccess && each && workspace?.role === "member" ? t("own.refresh.works") : null} // a member's Refresh only checked their own account
               onToggle={(action, enabled) => actionEnabled.mutate({ toolId: current.id, action, enabled })}
             />
           )}
@@ -444,26 +448,38 @@ export function ToolActions({
   tool,
   busy,
   onReload,
+  askFirst,
+  note,
   onToggle,
 }: {
   tool: Tool;
   busy: boolean;
   onReload: () => void;
+  askFirst?: boolean;
+  note?: string | null;
   onToggle: (action: string, enabled: boolean) => void;
 }) {
   const { t } = useTranslation("tools");
   const stored = useStored();
   const { list } = useFormat();
+  const [asking, setAsking] = useState(false);
+  const refreshButton = useRef<HTMLButtonElement>(null);
   return (
     <section aria-labelledby="tool-actions" className="space-y-3">
       <div className="flex items-center justify-between gap-2">
         <h2 id="tool-actions" className="text-[15px] font-medium">
           {t("sheet.actions", { count: tool.actions.length })}
         </h2>
-        <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={onReload}>
+        <Button ref={refreshButton} type="button" variant="ghost" size="sm" disabled={busy} onClick={() => (askFirst ? setAsking(true) : onReload())}>
           <RefreshCw /> {t("sheet.refresh")}
         </Button>
       </div>
+      {asking && <RefreshDialog opener={refreshButton} onConfirm={onReload} onClose={() => setAsking(false)} />}
+      {note && (
+        <p role="status" className="text-[13px] text-muted">
+          {note}
+        </p>
+      )}
       {tool.actionsError && (
         <p role="status" className="text-[13px] text-danger">
           {stored(tool.actionsError)}

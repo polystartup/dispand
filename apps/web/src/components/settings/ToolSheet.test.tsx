@@ -345,3 +345,46 @@ test("where each person signs in, managers still enter the client and read that 
   expect(screen.queryByLabelText("Client id")).toBeNull();
   expect(screen.getByRole("heading", { name: "Your account" })).toBeTruthy();
 });
+
+const eachTool = { ...tool, signInMode: "each" as const, oauthStatus: "connected" as const, mine: null, actions: [] };
+
+test("a manager's Refresh where each person signs in asks first, and keeping the list calls nothing", async () => {
+  const user = userEvent.setup();
+  sheet(eachTool);
+  await user.click(screen.getByRole("button", { name: "Refresh" }));
+  expect(screen.getByRole("heading", { name: "Refresh the actions with your account?" })).toBeTruthy();
+  expect(screen.getByText(/Everyone in the workspace will see their names and descriptions\./)).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Keep the current list" }));
+  expect(fake.tools.refresh).not.toHaveBeenCalled();
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Refresh" })));
+});
+
+test("a manager who confirms refreshes with their account", async () => {
+  const user = userEvent.setup();
+  fake.tools.refresh.mockResolvedValue(eachTool);
+  sheet(eachTool);
+  await user.click(screen.getByRole("button", { name: "Refresh" }));
+  await user.click(screen.getByRole("button", { name: "Refresh with my account" }));
+  expect(fake.tools.refresh.mock.calls[0]?.[0]).toEqual({ id: "tool_mail" });
+});
+
+test("a member's Refresh where each person signs in asks nothing and says their account works", async () => {
+  workspace.role = "member";
+  fake.tools.refresh.mockResolvedValue(eachTool);
+  sheet(eachTool);
+  await userEvent.setup().click(screen.getByRole("button", { name: "Refresh" }));
+  expect(fake.tools.refresh).toHaveBeenCalled();
+  expect(await screen.findByText("Your account works.")).toBeTruthy();
+});
+
+test("where each person signs in, the sheet shows the viewer's own state, never Connected for someone who hasn't signed in; the tool's reauthorize wins", () => {
+  sheet(eachTool);
+  expect(screen.getByText("Not connected yet")).toBeTruthy();
+  expect(screen.queryByText(/^Connected/)).toBeNull();
+  cleanup();
+  sheet({ ...eachTool, mine: { status: "connected", forTriggers: false, error: null } } as never);
+  expect(screen.getByText("Connected")).toBeTruthy();
+  cleanup();
+  sheet({ ...eachTool, oauthStatus: "reauthorize", mine: { status: "connected", forTriggers: false, error: null } } as never);
+  expect(screen.getByText("Sign-in stopped working")).toBeTruthy();
+});

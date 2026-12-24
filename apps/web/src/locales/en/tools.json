@@ -204,7 +204,7 @@
     "mailEach": "{{tool}} is set up for each person. Connect your own account.",
     "title": "Your account",
     "status": {
-      "none": "Not connected",
+      "none": "Not connected yet",
       "connecting": "Connecting…",
       "connected": "Connected",
       "reauthorize": "Sign-in stopped working"
@@ -236,7 +236,13 @@
       "keep": "Keep it as it is",
       "failed": "Could not change who signs in. Try again."
     },
-    "refreshNeedsOwn": "Connect your account to refresh its actions.",
+    "refresh": {
+      "title": "Refresh the actions with your account?",
+      "body": "The actions are listed with your own account. Everyone in the workspace will see their names and descriptions.",
+      "confirm": "Refresh with my account",
+      "keep": "Keep the current list",
+      "works": "Your account works."
+    },
     "trigger": {
       "ready": "Uses your own {{tool}} account.",
       "tickMissing": "This trigger can't use your {{tool}} account: you haven't allowed it for the triggers you own.",

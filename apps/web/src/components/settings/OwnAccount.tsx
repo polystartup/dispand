@@ -31,7 +31,14 @@ export function OwnAccount({
   const id = useId();
   const stored = useStored();
   const mine = tool.mine ?? null;
-  const status = connecting ? "connecting" : mine?.status === "connected" || mine?.status === "reauthorize" ? mine.status : "none";
+  // The tool's own `reauthorize` (its address must be replaced) wins over the person's state.
+  const status = connecting
+    ? "connecting"
+    : tool.oauthStatus === "reauthorize"
+      ? "reauthorize"
+      : mine?.status === "connected" || mine?.status === "reauthorize"
+        ? mine.status
+        : "none";
   const disconnect = useMutation(orpc.tools.disconnectMine.mutationOptions({ onSuccess: onChanged }));
   const tick = useMutation(orpc.tools.setForTriggers.mutationOptions({ onSuccess: onChanged }));
   return (
@@ -197,6 +204,46 @@ function ModeDialog({
           </Button>
           <Button type="button" disabled={set.isPending} onClick={onClose}>
             {t("own.mode.keep")}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** A manager's Refresh on a tool where each person signs in lists the actions with their own account for everyone: it asks first. */
+export function RefreshDialog({ opener, onConfirm, onClose }: { opener: RefObject<HTMLButtonElement | null>; onConfirm: () => void; onClose: () => void }) {
+  const { t } = useTranslation("tools");
+  const title = useRef<HTMLHeadingElement>(null);
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent
+        onOpenAutoFocus={(e) => {
+          e.preventDefault();
+          title.current?.focus();
+        }}
+        onCloseAutoFocus={(e) => {
+          e.preventDefault();
+          opener.current?.focus();
+        }}
+      >
+        <DialogTitle ref={title} tabIndex={-1} className="outline-none">
+          {t("own.refresh.title")}
+        </DialogTitle>
+        <DialogDescription>{t("own.refresh.body")}</DialogDescription>
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              onClose();
+              onConfirm();
+            }}
+          >
+            {t("own.refresh.confirm")}
+          </Button>
+          <Button type="button" onClick={onClose}>
+            {t("own.refresh.keep")}
           </Button>
         </div>
       </DialogContent>

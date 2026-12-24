@@ -204,7 +204,7 @@
     "mailEach": "{{tool}} est configuré pour chacun. Connectez votre propre compte.",
     "title": "Votre compte",
     "status": {
-      "none": "Non connecté",
+      "none": "Pas encore connecté",
       "connecting": "Connexion…",
       "connected": "Connecté",
       "reauthorize": "La connexion ne fonctionne plus"
@@ -236,7 +236,13 @@
       "keep": "Ne rien changer",
       "failed": "Impossible de changer qui se connecte. Réessayez."
     },
-    "refreshNeedsOwn": "Connectez votre compte pour actualiser ses actions.",
+    "refresh": {
+      "title": "Actualiser les actions avec votre compte ?",
+      "body": "Les actions sont listées avec votre propre compte. Tout l'espace de travail verra leurs noms et descriptions.",
+      "confirm": "Actualiser avec mon compte",
+      "keep": "Garder la liste actuelle",
+      "works": "Votre compte fonctionne."
+    },
     "trigger": {
       "ready": "Utilise votre propre compte {{tool}}.",
       "tickMissing": "Ce déclencheur ne peut pas utiliser votre compte {{tool}} : vous ne l'avez pas autorisé pour vos déclencheurs.",
