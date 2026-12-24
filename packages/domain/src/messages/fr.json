@@ -121,6 +121,7 @@
       "refusedHeaders": "{{host}} a refusé la requête ({{status}}) : vérifiez les en-têtes.",
       "redirected": "{{host}} a redirigé la requête ailleurs : saisissez l’adresse vers laquelle il pointe.",
       "answered": "{{host}} a répondu {{status}}.",
+      "answeredSaying": "{{host}} a répondu {{status}} en disant : « {{said}} »",
       "signInFailed": "La connexion à {{host}} a échoué.",
       "unreachable": "Impossible de joindre {{host}}.",
       "cancelled": "L’appel a été annulé.",

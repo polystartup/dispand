@@ -64,7 +64,7 @@ Rules:
 | Text of one result | 200,000 characters, then cut with `[truncated]` |
 | Data per connection | 16 MiB |
 
-When a listing or call fails to connect, Dispand doesn't show the server's own error text. It writes a short reason instead, for example "`<host>` didn't answer in time.", "`<host>` refused the request (`<status>`): check the headers.", "`<host>` redirected the request elsewhere: enter the address it points to." or "Couldn't reach `<host>`." Redirects are followed only within the tool's own origin. If a server echoes a header value back, Dispand hides it as `••••`.
+When a listing or call fails to connect, Dispand writes a short reason, for example "`<host>` didn't answer in time.", "`<host>` refused the request (`<status>`): check the headers.", "`<host>` redirected the request elsewhere: enter the address it points to." or "Couldn't reach `<host>`." When the server refuses with another status and says why, the reason quotes its message on one line, cut at 300 characters: "`<host>` answered `<status>` and said: “`<message>`”". That message is the server's, not Dispand's. Redirects are followed only within the tool's own origin. If a server echoes a header value back, Dispand hides it as `••••`.
 
 ## Connect a tool with OAuth
 
@@ -208,6 +208,7 @@ Remove the tool from those first. A tool that came with a [plugin](plugins.md) h
 | "`<name>` needs sign-in: fill its settings on its page in Settings → Tools." | A manager opens the tool from the account menu, then **Plugins**, then the **Tools** tab, enters its settings and clicks **Save settings**. |
 | "The sign-in to this tool stopped working: re-authorize it on its page in Settings → Tools." | Open the tool from the account menu, then **Plugins**, then the **Tools** tab, and click **Re-authorize**. |
 | "`<host>` refused the request (`<status>`): check the headers." | Check the header name and value. |
+| "`<host>` answered `<status>` and said: “`<message>`”" | The message comes from the server, not Dispand: check what it says in the vendor's own settings or documentation (for example, whether its MCP access is turned on), then refresh the actions. Never give it a password or a key it asks for in that message. |
 | "The server offers more than 200 actions." | Use a server that offers fewer; Dispand lists at most 200. |
 | "`<host>` asked for a confirmation during this call. Dispand gives one only for a call a person approved…" | Turn **Ask before use** on for this action on the agent's page, then run it again and allow it on its Approval. See [When the server asks for a confirmation](#when-the-server-asks-for-a-confirmation). |
 | "`<host>` asked for more than a yes during this call…" or "`<host>` needs something for this call that Dispand doesn't offer…" | The server wants a person to fill in a form or open a link: do the action at that service directly. |

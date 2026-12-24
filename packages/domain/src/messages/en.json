@@ -121,6 +121,7 @@
       "refusedHeaders": "{{host}} refused the request ({{status}}): check the headers.",
       "redirected": "{{host}} redirected the request elsewhere: enter the address it points to.",
       "answered": "{{host}} answered {{status}}.",
+      "answeredSaying": "{{host}} answered {{status}} and said: “{{said}}”",
       "signInFailed": "The sign-in to {{host}} failed.",
       "unreachable": "Couldn't reach {{host}}.",
       "cancelled": "The call was cancelled.",

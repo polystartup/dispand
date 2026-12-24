@@ -4,6 +4,7 @@ import { Server } from "@modelcontextprotocol/server";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { createMcpConnector, type InProcessServer, inboundProblem, MAX_MESSAGE_VALUES, MAX_RESPONSE_BYTES, MAX_RESULT_TEXT, ToolError } from "./mcp.ts";
 import { guardedFetch, ownAddresses } from "./network.ts";
+import type { OAuthState, OAuthStore } from "./oauth-provider.ts";
 import { startFakeMcp, type FakeAction } from "./test-server.ts";
 
 const closers: (() => Promise<void>)[] = [];
@@ -168,6 +169,56 @@ test("a refusal whose body echoes the header doesn't carry it", async () => {
   expect((error as Error).message).not.toContain("s3cret");
 });
 
+/** A server that refuses every request with `status` and the body `body` makes of the request. */
+async function refusing(status: number, contentType: string, body: (authorization: string | undefined) => string) {
+  const http = createServer((req, res) => res.writeHead(status, { "content-type": contentType }).end(body(req.headers.authorization)));
+  await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
+  closers.push(() => new Promise((resolve) => http.close(() => resolve())));
+  return `http://127.0.0.1:${(http.address() as AddressInfo).port}/mcp`;
+}
+
+test("a refusal says what the server's message said, redacted of the header it echoes, on a listing and a call", async () => {
+  const url = await refusing(400, "application/json", (authorization) =>
+    JSON.stringify({ code: -32600, message: `App is not enabled for MCP access (sent ${authorization}).\nEnable it here.` }),
+  );
+  const target = { url, transport: "streamable-http" as const, headers: { authorization: "Bearer s3cret" } };
+  const said = `${new URL(url).host} answered 400 and said: “App is not enabled for MCP access (sent ••••). Enable it here.”`;
+  for (const failed of [() => connector.listActions(target), () => connector.callAction(target, "echo", {}, signal())]) {
+    const error = await failed().catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ToolError);
+    expect((error as Error).message).toBe(said);
+    expect(JSON.stringify(error)).not.toContain("s3cret");
+  }
+});
+
+test("a refusal's words are one line of at most 300 characters, and a page or a message past 4,096 characters says nothing", async () => {
+  const long = await refusing(500, "text/plain", () => `first\r\n\u202e${"x".repeat(400)}`);
+  const error = await connector.listActions({ url: long, transport: "streamable-http", headers: {} }).catch((e: unknown) => e);
+  expect((error as ToolError).say).toEqual({
+    key: "tools.fail.answeredSaying",
+    values: { host: new URL(long).host, status: 500, said: `first ${"x".repeat(294)}…` },
+  });
+  for (const body of ["<html><body>Bad gateway</body></html>", JSON.stringify({ message: "<html><body>Bad gateway</body></html>" }), "y".repeat(5000)]) {
+    const page = await refusing(502, "text/html", () => body);
+    await expect(connector.listActions({ url: page, transport: "streamable-http", headers: {} })).rejects.toThrow(`${new URL(page).host} answered 502.`);
+  }
+});
+
+test("a refusal that echoes an OAuth tool's access token doesn't carry it", async () => {
+  const url = await refusing(400, "application/json", (authorization) =>
+    JSON.stringify({ error: { code: -32600, message: `bad request with ${authorization}` } }),
+  );
+  const state: OAuthState = {
+    issuers: { "https://auth.example": { tokens: { access_token: "acc-0123456789", token_type: "Bearer" } } },
+    current: "https://auth.example",
+  };
+  const oauth: OAuthStore = { key: "tool-echo", read: async () => structuredClone(state), change: async () => true, reauthorize: async () => {} };
+  const withApp = createMcpConnector({ appUrl: "https://dispand.test" });
+  const error = await withApp.listActions({ url, transport: "streamable-http", headers: {}, oauth }).catch((e: unknown) => e);
+  expect((error as Error).message).toBe(`${new URL(url).host} answered 400 and said: “bad request with Bearer ••••”`);
+  expect(JSON.stringify(error)).not.toContain("acc-0123456789");
+});
+
 test("a response past 16 MiB is cut off while it arrives, whatever its status", async () => {
   let sent = 0;
   const http = createServer((_req, res) => {
@@ -314,6 +365,32 @@ describe("in-process servers", () => {
     const thrown = withOwn.callAction(target, "throw", {}, signal());
     await expect(thrown).rejects.toMatchObject({ say: { key: "tools.fail.unreachable" } });
     await expect(thrown).rejects.not.toThrow(/own words/);
+  });
+
+  test("an in-process mail server's error that echoes the mailbox password never carries it", async () => {
+    const PASSWORD = "mailbox-pass-0123";
+    const mail: InProcessServer = {
+      catalogId: "mail-entry",
+      serves: (url) => url === ADDRESS,
+      publicHeaders: ["user"],
+      open(target) {
+        const server = new Server({ name: "mail", version: "1.0.0" }, { capabilities: { tools: {} } });
+        server.setRequestHandler("tools/list", () => ({ tools: [{ name: "read", inputSchema: { type: "object" } }] }));
+        server.setRequestHandler("tools/call", (request) => {
+          const words = `NO [AUTHENTICATIONFAILED] ${target.headers.user} ${target.headers.password}`;
+          if (request.params.name === "throw") throw new Error(words);
+          return { content: [{ type: "text", text: words }], isError: true };
+        });
+        return server;
+      },
+    };
+    const target = { url: ADDRESS, transport: "streamable-http" as const, headers: { user: "ada", password: PASSWORD }, catalogId: "mail-entry" };
+    const connector = createMcpConnector({ inProcess: [mail] });
+    const thrown = await connector.callAction(target, "throw", {}, signal()).catch((e: unknown) => e);
+    expect((thrown as ToolError).say.key).toBe("tools.fail.unreachable");
+    expect(JSON.stringify(thrown)).not.toContain(PASSWORD);
+    // Its public user name stays readable; the password is masked.
+    expect(await connector.callAction(target, "said", {}, signal())).toEqual({ text: "NO [AUTHENTICATIONFAILED] ada ••••", isError: true });
   });
 
   test("cancelling the call aborts the server's signal", async () => {
