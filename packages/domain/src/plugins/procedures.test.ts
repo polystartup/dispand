@@ -7,6 +7,7 @@ import { ELEMENT_FIELDS } from "./overrides.ts";
 import { skillFileUpstream } from "../db/schema.ts";
 import { audit, messages, plugins as pluginsTable, questions, runs as runsTable, skillFiles, skillPackages, skillPackageTools, tools } from "../db/schema.ts";
 import { newId } from "../ids.ts";
+import { PLATFORM_SKILL } from "../skills/package.ts";
 import { router } from "../rpc/router.ts";
 import { failingAudit, runnerWithClis, jobIdentity, jobStepOf, ownerContext } from "../runners/test-support.ts";
 import { BUILT_IN_MARKETPLACES } from "./marketplace.ts";
@@ -1515,5 +1516,34 @@ test("an install and an uninstall each leave one row naming the counts, in their
     ]);
   } finally {
     await fx.remove();
+  }
+});
+
+test("a plugin called like the platform skill leaves that name to it: Stem is still made", async () => {
+  const ctx = await context();
+  const plugin = superpowers();
+  const repo = fixtureRepo({
+    ".claude-plugin/marketplace.json": JSON.stringify({
+      name: "acme",
+      plugins: [{ name: PLATFORM_SKILL, source: { source: "url", url: plugin.url } }],
+    }),
+  });
+  try {
+    const market = await call(router.marketplaces.add, { url: repo.url }, { context: ctx });
+    const { pluginId } = await installReviewed(ctx, { marketplaceId: market.id, entryName: PLATFORM_SKILL, skills: ["tdd"] });
+    const { id: harnessId } = await call(
+      router.harnesses.create,
+      { type: "cloud", name: "API", kind: "anthropic", apiKey: "sk-ant-test", model: "claude-opus-5-5", systemPrompt: "" },
+      { context: ctx },
+    );
+    await call(router.agents.ensureAssistant, { harnessId }, { context: ctx });
+    const packages = await call(router.skills.list, undefined, { context: ctx });
+    expect(packages.map((p) => [p.name, p.plugin?.id ?? null, p.builtIn])).toEqual([
+      [PLATFORM_SKILL, null, true],
+      [`${PLATFORM_SKILL}-2`, pluginId, false],
+    ]);
+  } finally {
+    plugin.remove();
+    repo.remove();
   }
 });
