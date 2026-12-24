@@ -3,6 +3,7 @@ import { nodesOf, type LoopStep, type WorkflowDef } from "@dispand/domain/workfl
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { api } from "../../lib/api.ts";
+import { type OwnCaps, usePlanLimitText } from "../spending/planLimitText.ts";
 import { useFormat } from "../../lib/format.ts";
 import { useStored } from "../../lib/message.ts";
 import type { RunSnapshot } from "../../lib/run-state.ts";
@@ -32,6 +33,7 @@ export function RunSteps({
   unpriced = new Map(),
   zone = "UTC",
   manages = false,
+  own,
 }: {
   state: RunSnapshot;
   def: WorkflowDef | undefined;
@@ -44,6 +46,7 @@ export function RunSteps({
   /** The held steps whose call's model has no price set, by step id. */ unpriced?: Map<string, JobSpending["unpriced"]>;
   zone?: string;
   /** Whether the reader manages the workspace: who may let a budget spend more. */ manages?: boolean;
+  /** The reader's own limits (`spending.mine`), given only when the Job runs on their subscription: a plan-limit hold names them. */ own?: OwnCaps;
 }) {
   const { t } = useTranslation("runs");
   const nodes = def ? nodesOf(def) : [];
@@ -71,6 +74,7 @@ export function RunSteps({
         unpriced={unpriced.get(step.id) ?? false}
         zone={zone}
         manages={manages}
+        own={own}
       />
     );
   };
@@ -132,9 +136,18 @@ function Iterations({ loop, step, body, state, card }: { loop: LoopStep; step: S
  * What a paused step's mark says. Held at an agent's or a trigger's budget: whose, and when it goes on; else why it
  * waits. A call that needs more than the whole budget goes on only once it is raised: no reset is promised.
  */
-function useMarkText() {
+function useMarkText(own: OwnCaps | undefined) {
   const { t } = useTranslation("runs");
-  return ({ paused, pausedBy: by }: Step, agent: string | null) => {
+  const plan = usePlanLimitText();
+  return ({ paused, pausedBy: by, plan: held }: Step, agent: string | null) => {
+    if (paused === "planLimit" && held) {
+      // The percent is the reader's own, never the Job's: only its subscriber has one, and no one else reads a figure.
+      const cap = own?.[held.harness]?.[held.window];
+      const time = plan.time(held.until);
+      return cap === undefined
+        ? t("planLimitHold.theirs", { time })
+        : t("planLimitHold.yours", { subscription: plan.subscription(held.harness), window: plan.window(held.window), percent: plan.percent(cap), time });
+    }
     const names = { agent: by?.name ?? agent ?? "", trigger: by?.name ?? "" };
     if (by?.never) return t(`pausedBy.never.${by.scope}_${by.period}`, names);
     if (by && by.scope !== "workspace") return t(`pausedBy.${by.scope}_${by.period}`, names);
@@ -155,6 +168,7 @@ function StepCard({
   unpriced,
   zone,
   manages,
+  own,
 }: {
   step: Step;
   name: string;
@@ -168,6 +182,7 @@ function StepCard({
   unpriced: JobSpending["unpriced"];
   zone: string;
   manages: boolean;
+  own: OwnCaps | undefined;
 }) {
   const { t } = useTranslation("runs");
   const format = useFormat();
@@ -179,7 +194,7 @@ function StepCard({
   // Read at use, a workflow run's step says each limit holding it and when it goes on, as a Job's
   // header does (a Job's step leaves that to its header); a mark kept at its pause says only one.
   const job = state.run.source === "agent";
-  const markText = useMarkText();
+  const markText = useMarkText(own);
   const pausedText = held?.length ? null : markText(step, agent);
   return (
     <section aria-label={name} className="rounded-2xl bg-surface px-5 py-4 shadow-card">
