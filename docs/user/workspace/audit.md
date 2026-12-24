@@ -35,7 +35,7 @@ The actions are grouped in families, which are also the options of the **What** 
 | **Pages** | Pages renamed, deleted or put back to an earlier version; changes made from a page. |
 | **Plugin changes** | Plugin changes decided; native plugins granted, approved, requested or removed. |
 | **Workspace access** | Invitations issued, revoked and accepted; access given and removed; removal from the organization; ownership transfers; people deleted, purged and restored; runners registered and revoked; harnesses moved to another runner; personal subscriptions enrolled and ended; data retention changed; strict permissions switched on or off; the checkpoint or the files limit changed, with the values before and after; content removed by retention. |
-| **Profile** | "Profile updated"; signed in, signed out, changed their password; a password reset with the setup code; two-factor sign-in turned on or off, by the person (`self`) or the organization owner (`owner`). |
+| **Profile** | "Profile updated"; signed in, signed out, changed their password; a password reset with the setup code; two-factor sign-in turned on or off, by the person (`self`) or the organization owner (`owner`); "Identity provider linked" and "Identity provider unlinked", with the provider. |
 | **Audit downloads** | Each time a manager downloads the Audit, with the number of rows. |
 | **Budgets** | Changes to budgets, limits per Job, prices and the time zone; a workspace budget 80% spent; a budget or a limit per Job reached and answered; paused work stopped, dropped or resumed. |
 | **Access tokens** | Access token made, revoked, or ended with its person's access. |
