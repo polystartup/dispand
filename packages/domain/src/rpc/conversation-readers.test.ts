@@ -30,6 +30,7 @@ const OTHERS: Record<string, string[]> = {
     ...[
       "agents.nativePlugins",
       "tables.get",
+      "tables.uses",
       "tools.get",
       "tools.pollable",
       "skills.get",
