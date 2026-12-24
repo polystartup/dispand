@@ -1,15 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { ReactNode } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Switch } from "@/components/ui/switch";
 import { box } from "../settings/parts.tsx";
 import { orpc } from "../../lib/api.ts";
+import { localTimezone, timezones } from "../../lib/timezone.ts";
+import { selectClass } from "../data/NewFieldPopover.tsx";
 import { DeviceNotices } from "./DeviceNotices.tsx";
 
 type Key = "waiting" | "jobFailed" | "push" | "email";
 
 /**
- * Your profile › Notifications: what the person hears about (something waits for them, a Job of theirs failed) and how
+ * Your profile › Notifications: what the person hears about (something waits for them, a Job of theirs failed, a morning summary) and how
  * (their devices, their e-mail where the install sends it). Each switch saves as it is flipped. Theirs in every workspace.
  */
 export function NotificationSettings() {
@@ -51,6 +53,12 @@ export function NotificationSettings() {
         <legend className={legend}>{t("notifications.when")}</legend>
         <Row label={t("notifications.waiting")} {...waiting} />
         <Row label={t("notifications.jobFailed")} {...jobFailed} />
+        <SummaryRow
+          hour={settings.data?.summaryHour ?? null}
+          zone={settings.data?.summaryTimeZone ?? null}
+          disabled={!settings.data || save.isPending}
+          onChange={(change) => save.mutate(change)}
+        />
       </fieldset>
       <fieldset>
         <legend className={legend}>{t("notifications.by")}</legend>
@@ -97,6 +105,99 @@ function Row({
         <Switch className={box.replace("mt-1 ", "")} checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
       </label>
       {children}
+    </div>
+  );
+}
+
+const HOURS = [5, 6, 7, 8, 9, 10, 11];
+
+/**
+ * The morning summary: its switch, its hour, and the time zone the hour is read in: this browser's when turned on, then
+ * changed by the person only.
+ */
+function SummaryRow({
+  hour,
+  zone,
+  disabled,
+  onChange,
+}: {
+  hour: number | null;
+  zone: string | null;
+  disabled: boolean;
+  onChange: (change: { summaryHour?: number | null; summaryTimeZone?: string }) => void;
+}) {
+  const { t } = useTranslation("shell");
+  const id = useId();
+  const [changing, setChanging] = useState(false);
+  const time = (h: number) => `${h}:00`;
+  const at = hour ?? 8;
+  const here = localTimezone();
+  const link = "inline-flex min-h-11 items-center text-accent hover:underline";
+  return (
+    <div className="py-1">
+      <div className="flex min-h-11 items-center justify-between gap-4 text-[15px]">
+        <span className="flex flex-wrap items-center gap-x-2">
+          <label htmlFor={id} className="cursor-pointer">
+            {t("notifications.summary")}
+          </label>
+          <select
+            aria-label={t("notifications.summaryHour")}
+            className={selectClass.replace("w-full", "w-auto")}
+            value={at}
+            disabled={disabled || hour === null}
+            onChange={(e) => onChange({ summaryHour: Number(e.target.value), summaryTimeZone: zone ?? here })}
+          >
+            {HOURS.map((h) => (
+              <option key={h} value={h}>
+                {time(h)}
+              </option>
+            ))}
+          </select>
+        </span>
+        <Switch
+          id={id}
+          aria-label={t("notifications.summaryNamed", { time: time(at) })}
+          className={box.replace("mt-1 ", "")}
+          checked={hour !== null}
+          disabled={disabled}
+          onChange={(e) => onChange(e.target.checked ? { summaryHour: at, summaryTimeZone: here } : { summaryHour: null })}
+        />
+      </div>
+      {hour !== null && zone && (
+        <div className="text-[13px] text-muted">
+          <p className="flex flex-wrap items-center gap-x-1.5">
+            <span>{t("notifications.summaryAt", { time: time(hour), zone })}</span>
+            <span aria-hidden>·</span>
+            <button type="button" aria-expanded={changing} className={link} onClick={() => setChanging(!changing)}>
+              {t("notifications.changeZone")}
+            </button>
+          </p>
+          {changing && (
+            <select
+              aria-label={t("notifications.zone")}
+              className={`${selectClass} max-w-xs text-fg`}
+              value={zone}
+              disabled={disabled}
+              onChange={(e) => {
+                setChanging(false);
+                onChange({ summaryTimeZone: e.target.value });
+              }}
+            >
+              {timezones(zone).map((z) => (
+                <option key={z}>{z}</option>
+              ))}
+            </select>
+          )}
+          {zone !== here && (
+            <p className="flex flex-wrap items-center gap-x-1.5">
+              <span>{t("notifications.browserZone", { zone: here })}</span>
+              <button type="button" disabled={disabled} className={link} onClick={() => onChange({ summaryTimeZone: here })}>
+                {t("notifications.useZone")}
+              </button>
+            </p>
+          )}
+        </div>
+      )}
     </div>
   );
 }

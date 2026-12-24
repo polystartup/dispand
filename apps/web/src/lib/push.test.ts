@@ -57,6 +57,15 @@ test("the service worker shows every push, and a click opens its item", async ()
   expect(hidden.opened).toEqual(["/inbox?item=q_1"]);
 });
 
+test("a morning summary shows beside the Inbox's alerts, and a click opens its page in its workspace", async () => {
+  const hidden = worker();
+  await hidden.dispatch("push", { data: { json: () => ({ kind: "summary", text: "Your morning summary is ready.", itemId: "ws_b" }) } });
+  const data = { kind: "summary", itemId: "ws_b" };
+  expect(hidden.shown).toEqual([["Dispand", { body: "Your morning summary is ready.", tag: "dispand-summary-ws_b", data }]]);
+  await hidden.dispatch("notificationclick", { notification: { close: () => {}, data } });
+  expect(hidden.opened).toEqual(["/summary?w=ws_b"]);
+});
+
 test("a new subscription the server refused is dropped, so the open tab keeps alerting; a known one stays", async () => {
   const subscription = {
     toJSON: () => ({ endpoint: "https://push.example.com/phone", keys: { p256dh: "p", auth: "a" } }),

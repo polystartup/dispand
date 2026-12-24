@@ -8,6 +8,9 @@ export function localTimezone(): string {
   return knownTimezone(zone) ? zone : "UTC";
 }
 
+/** The zones to choose from, `current` and the browser's included: the browser's list lacks UTC and a zone's other names. */
+export const timezones = (current: string): string[] => [...new Set([current, localTimezone(), "UTC", ...Intl.supportedValuesOf("timeZone")])].toSorted();
+
 /** The time zone a new schedule starts in: the workspace's budget one, or the browser's until someone sets it. Undefined until that is known. */
 export function useScheduleTimezone(): string | undefined {
   const spending = useQuery(orpc.spending.workspace.queryOptions());

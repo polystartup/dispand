@@ -1,10 +1,10 @@
 // Dispand's service worker: shows the Web Push the server sends for new Inbox items
 // (`packages/domain/src/push/sender.ts`). The payload is `{ text, count, itemId, waiting }`: a sentence
 // naming the agent and the item's kind, already in the person's language, the newest item's id, and how
-// many items wait, for the app icon's badge.
+// many items wait, for the app icon's badge. A morning summary's is `{ kind: "summary", text, itemId }`, `itemId` its workspace.
 
 self.addEventListener("push", (event) => {
-  const { text, itemId, waiting } = event.data ? event.data.json() : {};
+  const { kind, text, itemId, waiting } = event.data ? event.data.json() : {};
   if (!text) return;
   // The badge, where the browser has one (a Home Screen or installed app), unless the app is on screen: its live Inbox count
   // (`NotificationsBell.tsx`) counts failures and setups too, and is newer. A failure still shows the push.
@@ -20,11 +20,15 @@ self.addEventListener("push", (event) => {
   }
   // Every push shows, a focused window or not: Safari revokes a subscription whose push showed
   // nothing. An open tab stays quiet while its browser gets pushes (`NotificationsBell.tsx`).
-  event.waitUntil(self.registration.showNotification("Dispand", { body: text, tag: "dispand-inbox", data: { itemId } }));
+  // A summary, one per workspace, never takes the place of an item's alert.
+  const tag = kind === "summary" ? `dispand-summary-${itemId}` : "dispand-inbox";
+  const data = kind === "summary" ? { kind, itemId } : { itemId };
+  event.waitUntil(self.registration.showNotification("Dispand", { body: text, tag, data }));
 });
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const itemId = event.notification.data && event.notification.data.itemId;
+  const { kind, itemId } = event.notification.data || {};
+  if (kind === "summary") return event.waitUntil(self.clients.openWindow(`/summary?w=${encodeURIComponent(itemId)}`));
   event.waitUntil(self.clients.openWindow(itemId ? `/inbox?item=${encodeURIComponent(itemId)}` : "/inbox"));
 });
