@@ -127,4 +127,14 @@ test("a manager takes over an approval that waited, and the person it left no lo
   await page.goto("/inbox");
   await hydrated(page);
   await expect(page.getByRole("article", { name: `Approval from ${agent}` })).toHaveCount(0);
+
+  // Passed back from the Job's page: the line that says so stays in sight, with focus, once the item's fold closes.
+  await manager.goto(`/settings/workflows/runs/${runId}`);
+  await hydrated(manager);
+  await manager.getByRole("button", { name: "More for this item" }).click();
+  await manager.getByRole("menuitem", { name: "Pass to…" }).click();
+  await manager.getByRole("option", { name: "Ada, Owner" }).click();
+  await manager.getByRole("button", { name: "Pass to Ada" }).click();
+  await expect(manager.getByText("Passed to Ada.", { exact: true })).toBeFocused();
+  await expect(manager.getByText("Passed to Ada.", { exact: true })).toBeVisible();
 });

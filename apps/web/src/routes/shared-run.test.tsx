@@ -26,7 +26,13 @@ type Step = Outputs["runs"]["get"]["steps"][number];
 afterEach(cleanup);
 
 /** `runs.stream` gives a running Job, then stays open; once `finish` settles, the Job succeeds. */
-function streamJob(finish?: Promise<void>, given: Partial<Run> = {}, steps: Step[] = [], messages: Outputs["runs"]["get"]["messages"] = []) {
+function streamJob(
+  finish?: Promise<void>,
+  given: Partial<Run> = {},
+  steps: Step[] = [],
+  messages: Outputs["runs"]["get"]["messages"] = [],
+  questions: Outputs["runs"]["get"]["questions"] = [],
+) {
   fake.runs.stream.mockImplementation(async (_input, options) =>
     (async function* () {
       const signal = options!.signal!;
@@ -45,7 +51,7 @@ function streamJob(finish?: Promise<void>, given: Partial<Run> = {}, steps: Step
         trigger: { type: "manual" as const },
         ...given,
       };
-      yield { type: "snapshot", steps, messages, queue: [], questions: [], run };
+      yield { type: "snapshot", steps, messages, queue: [], questions, run };
       if (finish) {
         await finish;
         const over: typeof run = { ...run, status: "succeeded", finishedAt: new Date(1) };
@@ -172,6 +178,41 @@ test.each([
   );
   expect(await screen.findByText("Read-only: this run belongs to Ana.")).toBeTruthy();
   expect(!!screen.queryByRole("button", { name: "Stop" })).toBe(shown);
+});
+
+test.each([
+  ["its own workspace", "w", true],
+  ["another workspace", "w_other", false],
+] as const)("an item is passed on, or taken over, from its Job's page on a tab of %s only: %s", async (_, w, shown) => {
+  fake.runs.access.mockResolvedValue({ ...hers, workspaceId: "w", canManage: true, canStop: true });
+  const item = {
+    id: "q",
+    runId: "job",
+    stepRunId: "s",
+    placement: "notifications",
+    status: "pending",
+    payload: { kind: "permission", toolName: "Bash", input: {}, canAlwaysAllow: false },
+    answer: null,
+    createdAt: new Date(0),
+    about: null,
+    proposalId: null,
+    rootId: null,
+    proposal: null,
+  } as const;
+  streamJob(undefined, {}, [heldStep], [], [item, { ...item, id: "q_2", waitsFor: "u_lea", waitingSince: new Date(0), takeOver: true }]);
+  fake.agents.people.mockResolvedValue([]);
+  fake.spending.job.mockRejectedValue(new Error("Not found"));
+  fake.jobs.def.mockResolvedValue({ trigger: { type: "manual", field: { id: "f", key: "mail", type: "button", label: "New mail" } }, steps: [], edges: [] });
+  const Page = Route.options.component as () => React.JSX.Element;
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <WorkspaceScope workspaces={[{ workspaceId: w, organizationId: "o", name: "Engineering", role: "member" }]} w={w}>
+        <Page />
+      </WorkspaceScope>
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText("Questions (2)")).toBeTruthy();
+  expect(screen.queryAllByText("More for this item")).toHaveLength(shown ? 2 : 0);
 });
 
 test("a paused Job's page says so, with each limit holding it and its cost", async () => {

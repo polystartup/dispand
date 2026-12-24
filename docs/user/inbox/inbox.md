@@ -131,7 +131,7 @@ Consults between agents never reach a person's Inbox.
 
 ## Pass an item to a colleague
 
-When an item waits on you and a colleague knows the answer, open **More for this item** on its card, in the Inbox or on the Job's page, and choose **Pass to…**. The dialog **Pass this to a colleague** lists the people who may receive it, each with their role. Type in **Search by name** to narrow the list: it shows the first 50 matches, and says **Type to find more people.** when there are more. People who can't open what the item is about aren't listed. When there is nobody, the dialog says **Nobody else can open what this is about.**
+When an item waits on you and a colleague knows the answer, open **More for this item** on its card, in the Inbox or on the Job's page, and choose **Pass to…**. The Job's page offers it only while you are in that Job's workspace. The dialog **Pass this to a colleague** lists the people who may receive it, each with their role. Type in **Search by name** to narrow the list: it shows the first 50 matches, and says **Type to find more people.** when there are more. People who can't open what the item is about aren't listed. When there is nobody, the dialog says **Nobody else can open what this is about.**
 
 Pick a person, then select **Pass to** and their name. The item leaves your Inbox and the page says **Passed to** and their name. No note goes with it: the Job's page already says what it is about. If the item was answered or moved while the dialog was open, the page says "This item was already answered, or it moved to someone else." If the pass fails, the dialog stays open with a line to try again. When the server refuses it, the dialog says why.
 
