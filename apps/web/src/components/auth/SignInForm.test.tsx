@@ -196,7 +196,15 @@ test.each([
 ])("a return with %s says so above the form, with the focus in the e-mail field", async (error, text) => {
   render(<SignInForm onSuccess={vi.fn()} providers={PROVIDERS} failed={{ provider: "google", error }} />);
   expect(screen.getByRole("alert").textContent).toBe(text);
-  expect(document.activeElement).toBe(screen.getByLabelText("Email"));
+  const email = screen.getByLabelText("Email");
+  expect(document.activeElement).toBe(email);
+  // The alert is there as the page loads, when a screen reader may not read it: the focused field says it too.
+  expect(described(email)).toBe(text);
+});
+
+test("the e-mail field describes nothing without a provider's error", () => {
+  render(<SignInForm onSuccess={vi.fn()} providers={PROVIDERS} />);
+  expect(screen.getByLabelText("Email").getAttribute("aria-describedby")).toBeNull();
 });
 
 test.each([
