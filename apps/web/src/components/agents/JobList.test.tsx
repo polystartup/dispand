@@ -8,6 +8,7 @@ const { fake } = await import("../../test/fake-api.ts");
 const { runRow, triggerRow } = await import("../../test/fixtures.ts");
 type Run = import("../../test/fake-api.ts").Outputs["runs"]["list"][number];
 vi.mock("@tanstack/react-router", () => ({ Link: ({ children }: { children: unknown }) => children }));
+const { fireEvent } = await import("@testing-library/react");
 const { JobList } = await import("./JobList.tsx");
 
 afterEach(() => {
@@ -25,10 +26,10 @@ const job = (id: string, triggerId: string | null, status: Run["status"], create
     title,
   });
 
-function mount() {
+function mount(props: Partial<React.ComponentProps<typeof JobList>> = {}) {
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <JobList agentId="agent_1" />
+      <JobList agentId="agent_1" {...props} />
     </QueryClientProvider>,
   );
 }
@@ -93,4 +94,30 @@ test("JobList shows each Job's spend, and paused, at a step or at a checkpoint",
   expect(rows[1]!.textContent).toContain("Estimated cost: $0.19 · ");
   expect(rows[2]!.textContent).toContain("Subscription use: $0.02 · ");
   expect(rows[2]!.textContent).toContain("succeeded");
+});
+
+test("JobList passes the filters of the address to runs.list and says them, with a way to clear them", async () => {
+  fake.runs.list.mockResolvedValue([job("run_1", "trigger_1", "failed", "2026-12-15T10:00:00Z")]);
+  fake.triggers.list.mockResolvedValue([triggerRow({ id: "trigger_1", name: "Morning mail" })]);
+  const onClear = vi.fn();
+  mount({ filter: { status: "failed", triggerId: "trigger_1", from: "2026-12-14T00:00:00.000Z", to: "2026-12-21T00:00:00.000Z" }, onClear });
+  await screen.findAllByRole("listitem");
+  expect(fake.runs.list.mock.calls[0]![0]).toEqual({
+    agentId: "agent_1",
+    status: "failed",
+    triggerId: "trigger_1",
+    from: new Date("2026-12-14T00:00:00Z"),
+    to: new Date("2026-12-21T00:00:00Z"),
+  });
+  expect(screen.getByText(/^Filtered: Failed · Morning mail · Dec 14\s.\s20/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+  expect(onClear).toHaveBeenCalledOnce();
+});
+
+test("JobList says no Job matches when a filter leaves none, and still offers to clear it", async () => {
+  fake.runs.list.mockResolvedValue([]);
+  fake.triggers.list.mockResolvedValue([]);
+  mount({ filter: { status: "stopped" }, onClear: () => {} });
+  expect(await screen.findByText("No Job matches")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Clear" })).toBeTruthy();
 });

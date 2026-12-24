@@ -23,6 +23,7 @@
       "settings": "Settings",
       "triggers": "Triggers",
       "jobs": "Jobs",
+      "record": "Record",
       "memory": "Memory"
     }
   },
@@ -200,7 +201,10 @@
     "emptyTitle": "No Job yet",
     "emptyText": "Each time one of this agent's triggers fires, the Job it makes shows up here.",
     "deletedTrigger": "Deleted trigger",
-    "waitingOn": "waiting on {{agent}}"
+    "waitingOn": "waiting on {{agent}}",
+    "filtered": "Filtered: {{by}} ·",
+    "clear": "Clear",
+    "noneFiltered": "No Job matches"
   },
   "triggers": {
     "failed": "Could not load the triggers.",
@@ -532,5 +536,40 @@
     "nobody": "Its owner left: once you edit it, its runs are yours.",
     "apply": "Apply",
     "failed": "Couldn't change it. Try again."
+  },
+  "record": {
+    "failed": "Could not load the record.",
+    "caption": "The last 12 weeks of this agent's Jobs, newest first",
+    "trigger": "Trigger",
+    "allTriggers": "All triggers",
+    "empty": "No Job yet. Its record starts with its first Job.",
+    "noJobs": "No Jobs",
+    "note": "Counts of Jobs you may open. Conversations aren't counted. Whether a Job did the right thing is on its page.",
+    "col": {
+      "week": "Week",
+      "jobs": "Jobs",
+      "finished": "Finished",
+      "failed": "Failed",
+      "stopped": "Stopped",
+      "approvals": "Approvals asked",
+      "refused": "Refused",
+      "questions": "Questions unanswered",
+      "median": "Median start to finish",
+      "cost": "Cost"
+    },
+    "status": {
+      "finished": "Finished",
+      "failed": "Failed",
+      "stopped": "Stopped"
+    },
+    "open": "{{what}}: {{count}}, {{week}}",
+    "mark": {
+      "instructions": "Instructions changed",
+      "model": "Model: {{from}} → {{to}}",
+      "skills": "Skills changed",
+      "tools": "Tools changed",
+      "other": "Changed",
+      "default": "the harness's default"
+    }
   }
 }
