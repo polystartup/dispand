@@ -5,7 +5,7 @@ import { agents, audit, runs, user } from "../db/schema.ts";
 import { jobAgentNameSql } from "../jobs/agent-name.ts";
 import type { TableScope } from "../platform/bundles.ts";
 import { readableIds, readableRun, type RunReader } from "../workspace/access.ts";
-import { AUDIT_ACTIONS, AUDIT_FAMILIES, AUDIT_RESOURCES, AUDIT_RESULTS } from "./model.ts";
+import { ACCOUNT_ACTIONS, AUDIT_ACTIONS, AUDIT_FAMILIES, AUDIT_RESOURCES, AUDIT_RESULTS } from "./model.ts";
 
 /** Rows per page of `listAudit`, newest first. */
 export const AUDIT_PAGE = 50;
@@ -109,8 +109,7 @@ function matching(reader: Reader, workspaceId: string, filter: AuditFilter, tabl
     ...jobView(tables),
     ownRows(reader.ownerId, !!reader.job),
     reader.job ? readableRows(readableRun(reader)!) : undefined,
-    // When a person signs in and out is for the managers who read the Audit themselves, never for an agent.
-    reader.job ? notInArray(audit.action, ["profile.signedIn", "profile.signedOut"]) : undefined,
+    reader.job ? notInArray(audit.action, [...ACCOUNT_ACTIONS]) : undefined,
   ];
   if (filter.actorType) where.push(sql`${audit.actor}->>'type' = ${filter.actorType}`);
   if (filter.userId) where.push(sql`${audit.actor}->>'userId' = ${filter.userId}`);
@@ -175,7 +174,7 @@ export async function downloadAudit(db: Db, viewerId: string, workspaceId: strin
  */
 export async function listAudit(
   db: Db | Tx,
-  /** Who reads, and the Job reading for them if any: its rows leave out those of runs it can't read (`readableRows`) and people's sign-ins and sign-outs. */
+  /** Who reads, and the Job reading for them if any: its rows leave out those of runs it can't read (`readableRows`) and people's account rows (`ACCOUNT_ACTIONS`). */
   viewer: string | { id: string; job?: RunReader["job"] },
   workspaceId: string,
   filter: AuditFilter,

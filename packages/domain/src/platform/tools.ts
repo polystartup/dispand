@@ -832,7 +832,7 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
   tool(
     "audit.list",
     "configure",
-    "Lists the Audit, newest first, 50 rows a page (give the next field as cursor for more): what each person, Job, agent acting unattended (a trigger firing, a poll) and the scheduler did, with when, on what (a type and an id), how it ended, and ids, names, counts and kinds as details; never the values, messages or answers. Filter by actor type, agent, Job, action or its family (job, question, platform...), resource, result, or a time range. Rows about a table outside yours, and people's sign-ins and sign-outs, are left out.",
+    "Lists the Audit, newest first, 50 rows a page (give the next field as cursor for more): what each person, Job, agent acting unattended (a trigger firing, a poll) and the scheduler did, with when, on what (a type and an id), how it ended, and ids, names, counts and kinds as details; never the values, messages or answers. Filter by actor type, agent, Job, action or its family (job, question, platform...), resource, result, or a time range. Rows about a table outside yours, and people's sign-ins, sign-outs, password changes and resets, and two-factor sign-in turned on or off, are left out.",
     {
       // The procedure's person filter is for people alone.
       input: AuditListInput,

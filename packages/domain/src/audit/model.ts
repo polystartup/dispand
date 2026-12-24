@@ -137,6 +137,16 @@ export const AUDIT_ACTIONS = [
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
+/** What happened to a person's own account: for the managers who read the Audit themselves, never for an agent. */
+export const ACCOUNT_ACTIONS = [
+  "profile.passwordReset",
+  "profile.twoFactorEnabled",
+  "profile.twoFactorDisabled",
+  "profile.signedIn",
+  "profile.signedOut",
+  "profile.passwordChanged",
+] as const satisfies AuditAction[];
+
 /** An action's family: what comes before its dot (`job` for `job.created`). */
 export const AUDIT_FAMILIES = [...new Set(AUDIT_ACTIONS.map((a) => a.slice(0, a.indexOf("."))))] as [string, ...string[]];
 
