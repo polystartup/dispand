@@ -5,7 +5,7 @@ import { MOST_HELD_OPENING } from "./envelope.ts";
 import { MAX_HELD_BYTES, MAX_RECORD_CHARACTERS, MOST_HELD, recordsEntry } from "./format.ts";
 import { readArchive } from "./read.ts";
 import type { SetupRecord } from "./setup.ts";
-import { DATA, setup, written } from "./test-setup.ts";
+import { DATA, setup, written } from "./test-fixture.ts";
 import { manifestOf } from "./test-support.ts";
 
 const MIB = 2 ** 20;

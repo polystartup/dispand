@@ -46,6 +46,7 @@ const LISTED: [string, string][] = [
   ["packages/domain/src/agents/access.ts", "counts the consults that wait of the agent its owner opens, and answers how many"],
   ["packages/domain/src/agents/remember.ts", OWN_JOB],
   ["packages/domain/src/api/router.ts", "`readableRun` (`visibleJobs`), and no run of a conversation at all"],
+  ["packages/domain/src/archive/history.ts", "takes the values its columns may have for an archive's schemas, and reads no row"],
   ["packages/domain/src/artifacts/procedures.ts", RULE],
   ["packages/domain/src/artifacts/show.ts", OWN_JOB],
   ["packages/domain/src/assistant/commands.ts", PERSON],

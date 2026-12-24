@@ -1,13 +1,19 @@
+import { Answer, QuestionPayload } from "@dispand/runner-protocol";
 import { z } from "zod";
 import { AgentFields } from "../agents/procedures.ts";
 import { MAX_REMEMBERED } from "../agents/remember.ts";
 import { Permission } from "../agents/tool-ask.ts";
 import { ShowInput } from "../artifacts/show.ts";
-import { CloudFields, cloudRefusal, takesTemperature } from "../harnesses/model.ts";
+import { PendingAction } from "../db/jsonb.ts";
+import { ChatSelection, CloudFields, cloudRefusal, takesTemperature } from "../harnesses/model.ts";
 import { ClaudeFields, CodexFields } from "../harnesses/procedures.ts";
 import { MAX_MEMORY_ENTRIES, MemoryEntryInput } from "../memory/model.ts";
+import { GridConfig, TableConfig } from "../pages/config.ts";
+import { BREAKPOINTS, fits } from "../pages/layout.ts";
 import { MAX_PAGES, PageTitle } from "../pages/procedures.ts";
 import { Powers } from "../pages/powers.ts";
+import { MAX_BYTES as MAX_PROPOSAL, ProposeInput } from "../platform/proposals.ts";
+import { AskStepsInput, MAX_STEPS } from "../platform/setup-steps.ts";
 import { fieldsProblem } from "../plugins/definition-shape.ts";
 import { AgentFrontmatter, MAX_DEFINITIONS } from "../plugins/definitions.ts";
 import { MAX_JSON_BYTES, MAX_RUNNER_BYTES } from "../plugins/fs.ts";
@@ -24,16 +30,17 @@ import { Headers, MAX_HEADERS, Name as ToolName, Url } from "../tools/store.ts";
 import { DoneWhen, JOB, takesItems, TriggerConfig, TriggerFields } from "../triggers/model.ts";
 import { SigningSecret } from "../triggers/procedures.ts";
 import { MAX_WAITING_DELIVERIES, MAX_WEBHOOK_BODY_BYTES } from "../triggers/webhooks.ts";
-import { definitionProblem, SaveInput } from "../workflows/procedures.ts";
-import { cronProblem } from "../workflows/schedule.ts";
+import { ChatText, definitionProblem, SaveInput } from "../workflows/procedures.ts";
+import { cronProblem, knownTimezone } from "../workflows/schedule.ts";
 import { Email, Invited } from "../workspace/invitations.ts";
 import { Checkpoint } from "../workspace/procedures.ts";
 import { Description as Profile } from "../workspace/profile.ts";
-import type { SetupKind } from "./format.ts";
+import type { HistoryKind, SetupKind } from "./format.ts";
+import type { HistoryRecord, RecordOf } from "./history.ts";
 import type { Known } from "./known.ts";
 import type { SetupRecord } from "./setup.ts";
 
-// The one check of what the product accepts. Each record of the setup is given back the form its procedure takes, and
+// The one check of what the product accepts. Each record of the setup and the history is given back the form its procedure takes, and
 // checked with that procedure's own schema, rules and counts, all imported: a limit the product changes is this one's too.
 // What the product takes at creation but may keep in another state later (a poll whose action its server dropped, a table
 // no longer primitive) isn't checked: the writer must write it.
@@ -77,8 +84,9 @@ function configOf(config: Config): unknown {
     return { ...config, toolId: config.toolId ?? GONE, arguments: JSON.parse(config.arguments) as unknown, continuation: config.continuation ?? undefined };
   return config;
 }
+type Def = SetupRecord<"workflows">["def"];
 /** A workflow's definition as its editor saves it: "" for what isn't picked yet, or is gone. */
-function definitionOf({ trigger, steps, edges }: SetupRecord<"workflows">["def"]): unknown {
+function definitionOf({ trigger, steps, edges }: Def): unknown {
   // A field that is gone has an id of its own, so that two of them aren't one set twice.
   const named = <T extends { fieldId: string | null }>(list: T[]) => list.map((item, i) => ({ ...item, fieldId: item.fieldId ?? `${GONE}_${i}` }));
   return {
@@ -93,6 +101,17 @@ function definitionOf({ trigger, steps, edges }: SetupRecord<"workflows">["def"]
     edges,
   };
 }
+
+const defFields = (def: Def, name: string): Problem => said(SaveInput, { name, def: definitionOf(def) });
+function defProblem(def: Def, name: string): Problem {
+  const parsed = SaveInput.safeParse({ name, def: definitionOf(def) });
+  return parsed.success && definitionProblem(parsed.data.def) ? { at: "def" } : undefined;
+}
+
+const budgetProblem = (scope: object, { kind, period, cents }: Pick<SetupRecord<"budgets">, "kind" | "period" | "cents">): Problem =>
+  kind === "jobLimit"
+    ? said(JobLimitInput, { ...scope, cents }, "cents")
+    : said(BudgetInput, { ...scope, cents, budget: cents === null ? null : { period, cents } }, "cents");
 
 /** Files the product keeps as a skill package: their paths, how many they are and their sizes (`checkFiles`). */
 function packageProblem(files: { path: string; fileId: string }[], at: string, known: Known): Problem {
@@ -116,12 +135,48 @@ function deliveryProblem(content: string): Problem {
   }
 }
 
-type Check<K extends SetupKind> = (record: SetupRecord<K>, known: Known) => Problem;
+/** Whether rules of one CLI, of one agent, are more than the product remembers of a decision. */
+function tooManyRules(rules: string[]): boolean {
+  const counts = new Map<string, number>();
+  for (const rule of rules) counts.set(rule, (counts.get(rule) ?? 0) + 1);
+  return [...counts.values()].some((n) => n > MAX_REMEMBERED);
+}
+
+type Asked = Exclude<HistoryRecord<"questions">["payload"], { kind: "notice" }>;
+type Given = Exclude<NonNullable<HistoryRecord<"questions">["answer"]>, { kind: "notice" }>;
+/** A text that is an entry of its own is held to its place there (`LONG`): here, it stands as an empty one. */
+const textOf = (value: string | { textId: string }) => (typeof value === "string" ? value : "");
+const named = (values: { name: string; value: string | { textId: string } }[]) => Object.fromEntries(values.map(({ name, value }) => [name, textOf(value)]));
+/** What a session asked, as its event gave it. */
+function askedOf(asked: Asked): unknown {
+  if (asked.kind === "permission")
+    return { ...asked, input: typeof asked.input === "string" ? (JSON.parse(asked.input) as unknown) : {}, remembers: asked.remembers ?? undefined };
+  if (asked.kind === "confirm-outputs") return { kind: asked.kind, values: named(asked.values) };
+  if (asked.kind === "consult") return asked;
+  const options = (list: { label: string; description: string | null }[]) => list.map((o) => ({ ...o, description: o.description ?? undefined }));
+  return { kind: asked.kind, questions: asked.questions.map((q) => ({ ...q, options: options(q.options) })) };
+}
+/** An answer as the procedure that takes one was given it. */
+function answerOf(given: Given): unknown {
+  if (given.kind === "choice") return { kind: given.kind, answers: Object.fromEntries(given.answers.map(({ question, picked }) => [question, picked])) };
+  if (given.kind === "permission") return { ...given, message: given.message ?? undefined, remember: given.remember ?? undefined };
+  return given.kind === "confirm-outputs" ? { ...given, feedback: given.feedback ?? undefined } : given;
+}
+/** The writes a proposal lists, or a manager's step: no more than it could show whole. */
+const writesProblem = (items: { input: string | { textId: string } }[], at: string): Problem =>
+  items.some(({ input }) => typeof input !== "string") || items.reduce((size, { input }) => size + Buffer.byteLength(textOf(input)), 0) > MAX_PROPOSAL
+    ? { at, max: MAX_PROPOSAL }
+    : undefined;
+
+/** The check of a kind only the engine writes: nothing validates it as it is made, so its own schema is all it is held to. */
+export const engineWritten = { none: (): Problem => undefined };
+
+type Check<K extends SetupKind | HistoryKind> = (record: RecordOf<K>, known: Known) => Problem;
 /**
  * The checks of each kind's records, each by its name, in order: the first problem is the one said. A kind without one doesn't
  * compile. Of each, `product.test.ts` makes the state it refuses through the product, or says why the product never stores it.
  */
-export const PRODUCT: { [K in SetupKind]: Record<string, Check<K>> } = {
+export const PRODUCT: { [K in SetupKind | HistoryKind]: Record<string, Check<K>> } = {
   // A name from before it had a limit, or none, is kept as it is.
   people: { fields: (person) => said(z.object({ email: Email, description: Profile.nullable() }), person) },
   invitations: { fields: (invitation) => said(Invited, invitation) },
@@ -208,11 +263,7 @@ export const PRODUCT: { [K in SetupKind]: Record<string, Check<K>> } = {
       }),
     consultsItself: ({ id, consults }) => (consults.includes(id) ? { at: "consults" } : undefined),
     nativePlugins: ({ nativePluginIds }, known) => (nativePluginIds.some((id) => known.isGenerated(id)) ? { at: "nativePluginIds" } : undefined),
-    remembered({ cliRules }) {
-      const counts = new Map<string, number>();
-      for (const { cli, decision } of cliRules) counts.set(cli + decision, (counts.get(cli + decision) ?? 0) + 1);
-      return [...counts.values()].some((n) => n > MAX_REMEMBERED) ? { at: "cliRules", max: MAX_REMEMBERED } : undefined;
-    },
+    remembered: ({ cliRules }) => (tooManyRules(cliRules.map(({ cli, decision }) => cli + decision)) ? { at: "cliRules", max: MAX_REMEMBERED } : undefined),
   },
   triggers: {
     fields: (trigger) => said(TriggerFields.omit({ config: true, doneWhen: true }), trigger),
@@ -238,11 +289,8 @@ export const PRODUCT: { [K in SetupKind]: Record<string, Check<K>> } = {
   // Its cells are checked with their fields, by the grid's own schemas (`checkCells`).
   changes: { operation: ({ operation }) => said(TriggerConfig, { kind: "primitive", tableId: GONE, operations: [operation] }, "operation") },
   workflows: {
-    fields: ({ name, def }) => said(SaveInput, { name, def: definitionOf(def) }),
-    definition({ name, def }) {
-      const parsed = SaveInput.safeParse({ name, def: definitionOf(def) });
-      return parsed.success && definitionProblem(parsed.data.def) ? { at: "def" } : undefined;
-    },
+    fields: ({ name, def }) => defFields(def, name),
+    definition: ({ name, def }) => defProblem(def, name),
   },
   pages: {
     title: ({ title }) => said(PageTitle, title, "title"),
@@ -263,10 +311,9 @@ export const PRODUCT: { [K in SetupKind]: Record<string, Check<K>> } = {
       zone === null || (TimeZoneInput.safeParse({ timeZone: zone }).success && namedZone(zone) !== null) ? undefined : { at: "budgetTimeZone" },
   },
   budgets: {
-    fields({ kind, agentId, triggerId, period, cents }) {
+    fields({ agentId, triggerId, ...budget }) {
       const scope = agentId !== null ? { scope: "agent", agentId } : triggerId !== null ? { scope: "trigger", triggerId } : { scope: "workspace" };
-      if (kind === "jobLimit") return said(JobLimitInput, { ...scope, cents }, "cents");
-      return said(BudgetInput, { ...scope, cents, budget: cents === null ? null : { period, cents } }, "cents");
+      return budgetProblem(scope, budget);
     },
   },
   prices: {
@@ -291,10 +338,121 @@ export const PRODUCT: { [K in SetupKind]: Record<string, Check<K>> } = {
     },
     signing: (s) => (s.field === "signingSecret" ? said(SigningSecret, s.value, "value") : undefined),
   },
+
+  deletedWorkflows: { fields: (workflow) => said(SaveInput.pick({ name: true }), workflow) },
+  versions: { fields: ({ def }) => defFields(def, GONE), definition: ({ def }) => defProblem(def, GONE) },
+  // Counted by the engine as it makes each Job.
+  roots: engineWritten,
+  // Its definition and its cause are the engine's, whose prompt is its trigger's and more.
+  jobs: {
+    // Named as its agent was: maybe by spaces alone.
+    agent: ({ agent }) => (agent ? said(AgentFields.pick({ systemPrompt: true }), agent, "agent.systemPrompt") : undefined),
+    timeZone: ({ trigger }) =>
+      trigger.type === "manual" && trigger.timezone !== null && !knownTimezone(trigger.timezone) ? { at: "trigger.timezone" } : undefined,
+    remembered({ remembered }) {
+      for (const decision of ["allow", "deny"] as const)
+        if (tooManyRules(remembered[decision].flatMap((s) => (s.kind === "cli" ? [`${s.cli} ${s.agentId}`] : []))))
+          return { at: `remembered.${decision}`, max: MAX_REMEMBERED };
+      return undefined;
+    },
+  },
+  // The rest is the engine's, and what its session sent, which the runner's protocol bounded.
+  steps: {
+    chatSelection: ({ chatSelection }) => said(ChatSelection.nullable(), chatSelection, "chatSelection"),
+    pendingAction({ pendingAction: held }) {
+      const by = held?.by && {
+        ...held.by,
+        id: held.by.agentId ?? held.by.triggerId ?? undefined,
+        name: held.by.name ?? undefined,
+        never: held.by.never || undefined,
+      };
+      const action = held && {
+        kind: held.kind,
+        paused: held.paused ?? undefined,
+        need: held.need ?? undefined,
+        call: held.call ?? undefined,
+        by: by ?? undefined,
+      };
+      return said(PendingAction.nullable(), action, "pendingAction");
+    },
+  },
+  // What a person wrote is checked as it is sent, then kept with what the engine tells its agent beside it; the rest is streamed.
+  messages: engineWritten,
+  // Emptied once its Job's content is removed.
+  artifacts: {
+    fields: ({ title, format, code, replacesId }) =>
+      title === "" && code === "" ? undefined : said(ShowInput, { title, format, code, replaces: replacesId ?? undefined }),
+  },
+  // Kept by the engine at each read.
+  reads: engineWritten,
+  // Emptied once it is in its chat, or taken back.
+  queued: { text: ({ state, text }) => (state === "pending" || text !== "" ? said(ChatText, text, "text") : undefined) },
+  // The rest is the loop's own that runs the session.
+  sessions: { pending: ({ pending }) => (pending ? said(QuestionPayload, askedOf(pending.payload), "pending.payload") : undefined) },
+  // What a model and its tools answered, as the loop keeps it.
+  transcript: engineWritten,
+  // Totals the ledger adds up.
+  spending: engineWritten,
+  // What a provider or a CLI reported, at the price then.
+  calls: engineWritten,
+  endedBudgets: { fields: (budget) => budgetProblem({ scope: "trigger", triggerId: GONE }, budget) },
+  questions: {
+    // A notice's words are the engine's.
+    payload: ({ payload }) => (payload.kind === "notice" ? undefined : said(QuestionPayload, askedOf(payload), "payload")),
+    answer: ({ answer }) => (answer === null || answer.kind === "notice" ? undefined : said(Answer, answerOf(answer), "answer")),
+  },
+  // Each input was parsed by its tool's schema then, which a later version may have changed. Its words go with its Job's content.
+  proposals: {
+    fields: ({ outcome, difference, plugin, groups }) =>
+      said(ProposeInput.pick({ outcome: true, difference: true, plugin: true, groups: true }).partial(), {
+        outcome: outcome ?? undefined,
+        difference: difference ?? undefined,
+        plugin: plugin ?? undefined,
+        groups: groups ?? undefined,
+      }),
+    size: ({ items }) => writesProblem(items, "items"),
+  },
+  setupSteps: {
+    manager: ({ manager }) => (manager ? writesProblem(manager.items, "manager.items") : undefined),
+    // A manager's has a title of the engine's, and one whose content is removed none.
+    fields: (step) =>
+      step.manager || step.title === ""
+        ? undefined
+        : said(AskStepsInput.shape.add.unwrap().element, { ...step, note: step.note ?? undefined, otherwise: step.otherwise ?? undefined }),
+  },
+  // The values of a plugin's element and of its update, each checked where that was made.
+  conflicts: engineWritten,
+  // The scheduler's log.
+  fires: engineWritten,
+  // The engine's log: the cells of a row are as the grid took them.
+  events: engineWritten,
+  eventFires: engineWritten,
+  polls: engineWritten,
+  // `recordAudit` holds what it is given to the schema the record's details have.
+  audit: engineWritten,
+  privateMemories: { fields: (memory) => said(MemoryEntryInput, memory) },
+  revisions: { fields: (revision) => said(MemoryEntryInput, revision) },
+  ownPages: { title: ({ title }) => said(PageTitle, title, "title") },
+  widgets: {
+    layout({ layout }) {
+      const wide = BREAKPOINTS.find((bp) => !fits(bp, layout[bp]));
+      return wide && { at: `layout.${wide}` };
+    },
+    title: ({ title }) => said(PageTitle, title, "title"),
+    config(widget) {
+      if (!("fieldIds" in widget)) return undefined;
+      // One whose fields are all gone shows none, and the product's own list keeps their ids.
+      const fieldIds = widget.fieldIds.length ? widget.fieldIds : [GONE];
+      if (widget.type === "table") return said(TableConfig, { fieldIds, sort: widget.sort ?? undefined });
+      return said(GridConfig, { fieldIds, coverFieldId: widget.coverFieldId ?? undefined });
+    },
+  },
+  // A person's choice of a page alone, which is there.
+  pins: engineWritten,
 };
 
 /** The first of its kind's checks a record fails. */
-export function productProblem<K extends SetupKind>(kind: K, record: SetupRecord<K>, known: Known): Problem {
+export function productProblem<K extends SetupKind | HistoryKind>(kind: K, record: RecordOf<K>, known: Known): Problem {
   for (const check of Object.values<Check<K>>(PRODUCT[kind])) {
     const problem = check(record, known);
     if (problem) return problem;
@@ -303,11 +461,14 @@ export function productProblem<K extends SetupKind>(kind: K, record: SetupRecord
 }
 
 /** What the product counts across records as it makes one: the most there may be for one `of`; null for a record that isn't counted. */
-export const COUNTS: { [K in SetupKind]?: { at: string; max: number; of: (record: SetupRecord<K>, known: Known) => unknown[] | null } } = {
-  // The workspace's, as a person's own pages aren't in the setup.
+export const COUNTS: { [K in SetupKind | HistoryKind]?: { at: string; max: number; of: (record: RecordOf<K>, known: Known) => unknown[] | null } } = {
   pages: { at: "pages", max: MAX_PAGES, of: () => [] },
+  ownPages: { at: "ownPages", max: MAX_PAGES, of: (p) => [p.ownerId] },
   // A removed one isn't live.
   memories: { at: "memories", max: MAX_MEMORY_ENTRIES, of: (m) => (m.removedAt === null ? [m.tableId, m.agentId] : null) },
+  privateMemories: { at: "privateMemories", max: MAX_MEMORY_ENTRIES, of: (m) => (m.removedAt === null ? [m.personId, m.agentId] : null) },
+  // A manager's is the engine's, over the count.
+  setupSteps: { at: "setupSteps", max: MAX_STEPS, of: (s) => (s.manager === null && s.title !== "" ? [s.jobId] : null) },
   secrets: { at: "headers", max: MAX_HEADERS, of: (s) => (s.field === "header" ? [s.toolId] : null) },
   // A poll's items wait however many they are.
   items: {

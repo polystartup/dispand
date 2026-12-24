@@ -1,7 +1,7 @@
 import { oneLine } from "../text.ts";
 import { type Attempt, checkFirst, FIRST, isObject, type Kind, kindOf, MAX_LINE_BYTES, MAX_RECORD_CHARACTERS, MAX_RECORD_VALUES, refuse } from "./format.ts";
 import { LONG } from "./long.ts";
-import { unknownKey } from "./setup.ts";
+import { unknownKey } from "./history.ts";
 
 // A record too large for a line is several, its parts, one after the other. Each repeats the id and adds
 // at least one key or list item; all but the last have `more`. A list goes on where the part before left it, and so
@@ -19,6 +19,8 @@ const headOf = (kind: Kind, record: Record<string, unknown>) => (kind === "rows"
 
 /** The bytes of a value as JSON, never made as one string: a change may take 240 MB. */
 export function bytesOf(value: unknown): number {
+  // Past a line already: how far doesn't matter, and the text escaped would be another as long.
+  if (typeof value === "string" && value.length > MAX_LINE_BYTES) return value.length + 2;
   if (typeof value !== "object" || value === null) return Buffer.byteLength(JSON.stringify(value));
   let size = 0;
   if (Array.isArray(value)) for (const item of value) size += bytesOf(item) + 1;
