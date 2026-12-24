@@ -218,8 +218,8 @@ const traces = tracer("tools");
 const counts = meter("tools");
 
 export type OAuthStep = "authorize" | "callback" | "refresh" | SignInChange;
-/** What a person changes of a sign-in besides making it: ends their own, lets their triggers use it, or says whose account the tool uses. */
-type SignInChange = "disconnect" | "for-triggers" | "mode";
+/** What a person changes of a sign-in besides making it: ends their own. */
+type SignInChange = "disconnect";
 
 /** Counts a step of a sign-in and how it ended: never a token, code, verifier, secret or the server's words. */
 export function countOAuth(step: OAuthStep, result: string): void {

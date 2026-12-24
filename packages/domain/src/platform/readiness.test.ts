@@ -306,17 +306,17 @@ test("a sign-in started from the setup card comes back to the conversation, and 
   expect(wakeChat).toHaveBeenCalledTimes(1);
 });
 
-test("a tool where each person signs in is a step until its client is in place, whoever is connected, and entering it wakes the conversation once", async () => {
+test("a tool of private accounts is a step until its client is in place, whoever is connected, and entering it wakes the conversation once", async () => {
   const w = await world();
   const context = w.context;
-  const each = async (catalogId: string, name: string) => {
-    const made = await call(router.tools.installFromCatalog, { catalogId, name, settings: {}, signInMode: "each" }, { context });
+  const privately = async (catalogId: string, name: string) => {
+    const made = await call(router.tools.installFromCatalog, { catalogId, name, settings: {}, signInMode: "private" }, { context });
     return (made as Extract<typeof made, { tool: unknown }>).tool;
   };
-  const mail = await each("microsoft-mail", "Mail");
+  const mail = await privately("microsoft-mail", "Mail");
   const open = await call(
     router.tools.create,
-    { name: "Open", url: "https://open.example.com/mcp", transport: "streamable-http", headers: {}, auth: "oauth", signInMode: "each" },
+    { name: "Open", url: "https://open.example.com/mcp", transport: "streamable-http", headers: {}, auth: "oauth", signInMode: "private" },
     { context },
   );
   await w.apply([{ tool: "agents_create", input: { name: "Clerk", harnessId: w.harness.id, systemPrompt: "Read.", toolIds: [mail.id, open.id] } }]);

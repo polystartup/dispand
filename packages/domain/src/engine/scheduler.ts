@@ -203,9 +203,9 @@ const HOUR_MS = 3_600_000;
 
 /** What a poll of a tool waiting for its owner's sign-in says on its trigger. */
 export const NEEDS_SIGN_IN_POLL = stored("tools.fail.pollNeedsSignIn");
-/** Why a poll may not call the tool for want of a sign-in: none made, or each person's own, which none uses yet. */
+/** Why a poll may not call the tool for want of a sign-in: none made, or each person's private one, which none uses yet. */
 const signInProblem = (tool: typeof tools.$inferSelect): string | null => {
-  if (tool.signInMode === "each") return stored("tools.fail.ownAccounts", { name: tool.name });
+  if (tool.signInMode === "private") return stored("tools.fail.ownAccounts", { name: tool.name });
   return signInOf(tool) === "needed" ? NEEDS_SIGN_IN_POLL : null;
 };
 

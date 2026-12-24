@@ -83,11 +83,11 @@ export function bad(key: MessageKey, values?: MessageValues): never {
 }
 
 /**
- * What a tool where each person signs in shows besides: the caller's own sign-in (null: none started), with why it or their
+ * What a tool of private accounts shows besides: the caller's own sign-in (null: none started), with why it or their
  * last listing failed, and, to a manager
- * only, who is connected, by name: never an account, nor whether someone lets their triggers use it.
+ * only, who is connected, by name: never an account.
  */
-type OwnView = { mine?: { status: OAuthStatus; forTriggers: boolean; error: string | null } | null; people?: { name: string; connected: boolean }[] };
+type OwnView = { mine?: { status: OAuthStatus; error: string | null } | null; people?: { name: string; connected: boolean }[] };
 type OAuthStatus = (typeof toolSignIns.$inferSelect)["oauthStatus"];
 
 type PluginRef = { id: string; name: string };
@@ -182,10 +182,10 @@ function ownError({ secrets, actorId, job }: OwnReader, toolId: string, sealed: 
   }
 }
 
-/** `OwnView` of each of `rows` where each person signs in, by the tool's id, for the caller. */
+/** `OwnView` of each of `rows` of private accounts, by the tool's id, for the caller. */
 async function ownViews(db: Db, caller: OwnReader, rows: Row[]): Promise<Map<string, OwnView>> {
   const { actorId, access } = caller;
-  const ids = rows.filter((r) => r.signInMode === "each").map((r) => r.id);
+  const ids = rows.filter((r) => r.signInMode === "private").map((r) => r.id);
   if (ids.length === 0) return new Map();
   const manages = access.role === "owner" || access.role === "manager";
   const found = await db
@@ -193,7 +193,6 @@ async function ownViews(db: Db, caller: OwnReader, rows: Row[]): Promise<Map<str
       toolId: toolSignIns.toolId,
       userId: toolSignIns.userId,
       status: toolSignIns.oauthStatus,
-      forTriggers: toolSignIns.forTriggers,
       // The caller's alone is opened, below.
       sealed: toolSignIns.oauthSealed,
     })
@@ -208,7 +207,7 @@ async function ownViews(db: Db, caller: OwnReader, rows: Row[]): Promise<Map<str
       return [
         id,
         {
-          mine: mine ? { status: mine.status, forTriggers: mine.forTriggers, error: ownError(caller, id, mine.sealed) } : null,
+          mine: mine ? { status: mine.status, error: ownError(caller, id, mine.sealed) } : null,
           ...(manages ? { people } : {}),
         },
       ];
@@ -327,7 +326,9 @@ export async function find(db: Db | Tx, workspaceId: string, id: string, lock = 
 }
 
 export function nameTaken(error: unknown, name: string): never {
-  if (uniqueConstraint(error) !== null) throw new ORPCError("CONFLICT", message("tools.exists", { name }));
+  const broken = uniqueConstraint(error);
+  if (broken === "tools_private_idx") throw new ORPCError("CONFLICT", message("tools.privateExists"));
+  if (broken !== null) throw new ORPCError("CONFLICT", message("tools.exists", { name }));
   throw error;
 }
 
@@ -359,7 +360,7 @@ export function toolTarget(row: Row, secrets: SecretBox): ToolTarget {
  */
 export function connectionTarget(db: Db, secrets: SecretBox, row: Row): ToolTarget {
   // Nothing says yet whose account a call would use: none is made.
-  if (row.signInMode === "each") throw new ToolError("tools.fail.ownAccounts", { name: row.name });
+  if (row.signInMode === "private") throw new ToolError("tools.fail.ownAccounts", { name: row.name });
   const target = toolTarget(row, secrets);
   // A catalog tool added before its key: never called without it (some servers answer keyless).
   if (row.auth !== "oauth" && row.pluginId === null && signInOf(row) === "needed") throw new ToolError("tools.fail.needsSignIn", { name: row.name });
@@ -446,10 +447,10 @@ export async function refreshActions(db: Db, secrets: SecretBox, connector: Tool
 }
 
 /**
- * Lists the actions of a tool where each person signs in, with `userId`'s own sign-in, to check that it works: why it failed is
+ * Lists the actions of a tool of private accounts, with `userId`'s own sign-in, to check that it works: why it failed is
  * thrown to them (a `ToolError`) and kept in their sealed sign-in until a listing works, never stored for everyone. What it lists
  * is their account's: only with `store` (their Refresh), and while they manage the workspace, does it become the tool's list, as
- * `stored` says. A sign-in ended meanwhile (they disconnected, left, or the mode changed) stores nothing: read in the write's transaction.
+ * `stored` says. A sign-in ended meanwhile (they disconnected or left) stores nothing: read in the write's transaction.
  */
 export async function refreshOwn(
   { db, secrets, tools }: Pick<InitialContext, "db" | "secrets" | "tools">,
@@ -533,7 +534,7 @@ export async function refreshAny(
   context: Pick<InitialContext, "db" | "secrets" | "tools" | "hub"> & Pick<Admitted, "actorId">,
   row: Row,
 ): Promise<{ row: Row; stored: boolean }> {
-  if (row.signInMode === "each") return refreshOwn(context, row, context.actorId, true);
+  if (row.signInMode === "private") return refreshOwn(context, row, context.actorId, true);
   const { db, secrets, tools } = context;
   return { row: await (row.kind === "runner" ? refreshRunnerActions(db, context.hub, row) : refreshActions(db, secrets, tools, row)), stored: false };
 }
@@ -560,7 +561,7 @@ export type ToolFields = {
   headers: Record<string, string>;
   /** OAuth: no headers; its owner connects it afterwards. Otherwise it follows from the headers. */
   oauth?: boolean;
-  /** Whose account it signs in with: `each` with OAuth only; shared unless said. */
+  /** Whose account it signs in with: `private` with OAuth only; shared unless said. */
   signInMode?: SignInMode;
   catalogId?: string;
   /** The actions a poll may read (a catalog entry's); absent: the ones the server calls read-only. */
@@ -593,7 +594,7 @@ export async function insertTool(db: Db | Tx, secrets: SecretBox, ownerId: strin
   if (!Headers.safeParse(input.headers).success) bad("tools.headersInvalid");
   const headers = normalize(input.headers);
   for (const [name, value] of Object.entries(headers)) if (!value) bad("tools.headerNoValue", { header: name });
-  if (input.signInMode === "each" && !input.oauth) bad("tools.notOauth");
+  if (input.signInMode === "private" && !input.oauth) bad("tools.notOauth");
   if (input.oauth && (Object.keys(headers).length > 0 || input.secretUrl)) bad("tools.oauthNoHeaders");
   checkTarget(input.secretUrl?.url ?? input.url, Object.keys(headers).length > 0 || input.secretUrl !== undefined || input.oauth === true);
   const id = newId("tool");

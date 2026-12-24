@@ -2248,8 +2248,8 @@ export type ToolTransport = (typeof TRANSPORTS)[number];
 export const AUTHS = ["none", "headers", "oauth"] as const;
 export type ToolAuth = (typeof AUTHS)[number];
 export const OAUTH_STATUSES = ["authorize", "connected", "reauthorize"] as const;
-/** Whose account an OAuth tool signs in with: one for everyone, or each person's own (`tool_sign_ins`). */
-export const SIGN_IN_MODES = ["shared", "each"] as const;
+/** Whose account a tool signs in with, as it was made: one for everyone, or each person's private one (`tool_sign_ins`). */
+export const SIGN_IN_MODES = ["shared", "private"] as const;
 export type SignInMode = (typeof SIGN_IN_MODES)[number];
 /**
  * Tools: MCP servers agents and Tool steps call (`tools/`). `http` tools are called by URL from
@@ -2304,7 +2304,7 @@ export const tools = pgTable(
     runnerTool: text("runner_tool"),
     // How an HTTP tool signs in: nothing, its sealed headers, or OAuth (`tools/oauth.ts`; no headers then).
     auth: text("auth", { enum: AUTHS }).notNull().default("none"),
-    // `each`, an OAuth tool's only: each person connects their own account (`tool_sign_ins`), and the
+    // `private`, an OAuth tool's only: each person connects their own account (`tool_sign_ins`), and the
     // columns below hold only the client a manager entered.
     signInMode: text("sign_in_mode", { enum: SIGN_IN_MODES }).notNull().default("shared"),
     // OAuth only. The sealed state (`oauthAad(id)`): client information and tokens per issuer,
@@ -2323,6 +2323,10 @@ export const tools = pgTable(
   (t) => [
     uniqueIndex("tools_workspace_name_idx").on(t.workspaceId, sql`coalesce(${t.pluginId}, '')`, sql`lower(${t.name})`),
     index("tools_oauth_state_idx").on(t.oauthStateHash),
+    // One private row per catalog entry, or per address and transport of a tool not from the catalog; hashed, as an address may be too long to index.
+    uniqueIndex("tools_private_idx")
+      .on(t.workspaceId, sql`coalesce(${t.catalogId}, md5(${t.url}))`, t.transport)
+      .where(sql`${t.signInMode} = 'private'`),
     oneOf(t.kind, TOOL_KINDS),
     oneOf(t.transport, TRANSPORTS),
     oneOf(t.auth, AUTHS),
@@ -2331,7 +2335,7 @@ export const tools = pgTable(
   ],
 );
 
-/** A person's own sign-in on a tool whose `sign_in_mode` is `each` (`tools/oauth-store.ts`): theirs alone, gone with them, the tool or their place in the workspace. */
+/** A person's own sign-in on a tool whose `sign_in_mode` is `private` (`tools/oauth-store.ts`): theirs alone, gone with them, the tool or their place in the workspace. */
 export const toolSignIns = pgTable(
   "tool_sign_ins",
   {
@@ -2349,8 +2353,6 @@ export const toolSignIns = pgTable(
     oauthSealed: text("oauth_sealed").notNull(),
     oauthStatus: text("oauth_status", { enum: OAUTH_STATUSES }).notNull(),
     oauthStateHash: text("oauth_state_hash"),
-    /** Whether the person lets their triggers use it. */
-    forTriggers: boolean("for_triggers").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },

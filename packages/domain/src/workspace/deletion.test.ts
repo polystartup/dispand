@@ -122,7 +122,14 @@ test("the organization's owner deletes a workspace and everything in it, its Job
       after: {},
       actor: { type: "user", userId: ownerId },
     });
-    const mail = { name: "Mail", kind: "http", url: "https://mail.example.com/mcp", transport: "streamable-http", auth: "oauth", signInMode: "each" } as const;
+    const mail = {
+      name: "Mail",
+      kind: "http",
+      url: "https://mail.example.com/mcp",
+      transport: "streamable-http",
+      auth: "oauth",
+      signInMode: "private",
+    } as const;
     await db.insert(tools).values({ id: `tool_${workspaceId}`, workspaceId, ownerId, ...mail });
     await db
       .insert(toolSignIns)

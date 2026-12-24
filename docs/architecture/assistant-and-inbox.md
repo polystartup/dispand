@@ -262,7 +262,7 @@
   (`Engine.wakeChat`, `engine/chats.ts`): the sign-in's callback (`finishFlow`) and
   `tools.fillSettings` given the card's run (checked as the caller's own, as `tools.authorize`
   does) call it once the tool goes from being a step (`blocksSetup`) to not being one, and so does
-  `tools.authorize` when a manager enters the client of a tool where each person signs in, its whole step;
+  `tools.authorize` when a manager enters the client of a tool of private accounts, its whole step;
   `harnesses.create` given the card's run calls it once the harness it adds runs now (a cloud
   model, `model-connected`, or a CLI whose runner is connected, `runner-connected`); a CLI saved
   while its runner was away wakes it once that runner connects (`wakeSetupsOnRunner`, from the

@@ -82,7 +82,7 @@
   last one saved; a connection gives its turn back as it ends, or, when it had sent a refresh,
   once that one is saved or fails (30 s at most), so no other sends the same token meanwhile (a turn that
   comes after the connection ended is given back at once, and that attempt stops). Telemetry: `tool.oauth.<step>` spans and
-  `dispand.tool.oauth` (step, result), also for a disconnection, the triggers' choice and a mode change (`signInChange`, which logs them). Settings → Tools
+  `dispand.tool.oauth` (step, result), also for a disconnection (`signInChange`, which logs it). Settings → Tools
   (`_app.settings.tools.tsx`, `ToolSheet.tsx`) lists the tools, adds and edits them (header
   values are password fields, shown as "Set" once stored) and shows each action's parameters.
   A page may be open since before someone else's save, so a save sends only what its person
@@ -99,26 +99,27 @@
   browser leaves for the server's sign-in and the callback brings it back to
   `/settings/tools?tool=<id>`, which opens the tool's sheet) and the client id and secret a
   server may give, the secret never shown again.
-  **Whose account (`tools.sign_in_mode`):** `shared` (the default) is the one sign-in above, for everyone;
-  `each`, an OAuth tool's only, has every person connect their own account. A person's sign-in is a row of
-  `tool_sign_ins` (one per tool and person): its sealed state, status and state hash, as the tool's columns,
-  and `for_triggers`, whether they let their triggers use it. The seal's AAD (`oauthAad(toolId, userId)`) names
+  **Whose account (`tools.sign_in_mode`):** an account is a connection on a tool. `shared` (the default) is the one sign-in above, for everyone,
+  so several accounts of one catalog entry are several shared tools, each with its name, its sealed sign-in and its permissions on each agent;
+  `private`, an OAuth tool's only, has every person connect their own account. A tool is made one or the other for good: nothing
+  switches it, and a private one never leaves OAuth (`tools.update` refuses it). A workspace has one private tool per catalog entry, or per address and
+  transport of a tool not from the catalog (`tools_private_idx`). A person's sign-in is a row of
+  `tool_sign_ins` (one per tool and person): its sealed state, status and state hash, as the tool's columns. The seal's AAD (`oauthAad(toolId, userId)`) names
   the tool and the person, so a state copied to another person's row doesn't open. The client a manager
   entered stays in the tool's own sealed state, with the server it is bound to; a person's row has only what
   their sign-in gave (a registered client, tokens). `personStore` is `oauthStore` over that row: the same
   binding to the tool's target and to the sign-in it read, and a refresh turn per tool and person.
   `tools.authorize` then starts the caller's own sign-in, the callback finds its flow in either table, and
-  `tools.disconnectMine` and `tools.setForTriggers` change the caller's own row alone. A failed sign-in
+  `tools.disconnectMine` ends the caller's own row alone. A failed sign-in
   is said to nobody else: nothing of it goes in the tool's `actionsError`. The callback keeps its reason in the person's sealed state (`failed`)
   and brings them to the tool's page, where `mine.error` gives it to them alone (null to a Job, whose conversation others may read), until
-  they start another sign-in or a listing of theirs works; a listing of theirs that fails leaves its reason there too. `tools.setSignInMode` (a manager's) ends the sign-ins of the mode left, in its transaction, and gives none to
-  anyone: to `each`, the tool starts over (`noSignIn`), its entered client kept, and `reauthorize` too while its address is one to replace (`url_sealed`); to `shared`, every person's row goes. Another address, transport or client ends every person's
-  sign-in with the tool's, and so does leaving OAuth, which makes the tool `shared` again. A person's rows in a workspace go
+  they start another sign-in or a listing of theirs works; a listing of theirs that fails leaves its reason there too. Another address, transport or client ends every person's
+  sign-in with the tool's. A person's rows in a workspace go
   as they lose it (`endPersonSignIns`), and all of them with the person.
   The action list stays the tool's, from its catalog entry or a manager's `tools.refresh`: what a server lists may depend on the
   account, and every member and agent reads the list. A listing (`refreshOwn`) takes the sign-in of whoever asks (`tools.refresh`, or the
   sign-in just made) and checks that it works: why it failed, a sign-in to make first included, is refused to them (`tools.refresh`),
-  never stored in the tool's `actionsError`, which a switch to `each` clears; after the callback, the log has its kind alone. A
+  never stored in the tool's `actionsError`; after the callback, the log has its kind alone. A
   member's listing, and anyone's at the callback, writes nothing on the tool's row. A manager's `tools.refresh` stores theirs as a shared tool's (it
   replaces the list, and ends the Runs of what it drops) and answers `storedFromMine: true`; a page can say so beforehand, from `signInMode` and
   `people`, which only a manager is given. The write's transaction reads again that the sign-in is still the one that listed and that its person
@@ -126,10 +127,10 @@
   The tool's own setup is done once its client is in place (`oauthStatusOf`, for `signIn`, `oauthStatus` and the setup card):
   entered or the install's for Google and Microsoft, which register none; any other server is taken to register one. Entering it from a
   setup card wakes that conversation (`tools.authorize`); a person's missing sign-in is theirs (`mine`), never the tool's step.
-  A person picks the mode (`tools.create`, `installFromCatalog`, `setSignInMode`): what an agent may propose names none.
+  A person picks the mode (`tools.create`, `installFromCatalog`): what an agent may propose names none.
   No call uses a person's sign-in yet: `connectionTarget` refuses every tool in this mode, and its polls are
   recorded `skipped` with that reason. `tools.get` and `list` give `signInMode`, `mine` (the caller's own
-  status and `forTriggers`, or null) and, to a manager only, `people`: each member's name and whether they are
+  status, or null) and, to a manager only, `people`: each member's name and whether they are
   connected. `tool_sign_in_agents` (the agents a person lets use their sign-in) is not read or written yet.
   The catalog (`tools/catalog.ts`) is a code constant: `github`
   (`https://api.githubcopilot.com/mcp/`) and `firecrawl` (`https://mcp.firecrawl.dev/v2/mcp`) are

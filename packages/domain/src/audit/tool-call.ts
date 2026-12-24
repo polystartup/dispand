@@ -39,7 +39,7 @@ export function recordToolCall(
 
 /**
  * Records that a tool was signed in, or given other credentials, in that change's transaction: who and which tool, nothing
- * of the account. What its agents send goes to that account from now on. `details`: whose sign-in it is, where each person has theirs.
+ * of the account. What its agents send goes to that account from now on. `details`: whose private sign-in it is.
  */
 export const recordSignedIn = (
   tx: Tx,

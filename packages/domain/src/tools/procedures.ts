@@ -83,7 +83,7 @@ function openedUrl(row: Row, secrets: SecretBox): string | null {
   }
 }
 
-/** Whose account a new tool signs in with, shared unless said: each person's own only for one that signs in with OAuth. */
+/** Whose account a new tool signs in with, for good, shared unless said: private ones only for one that signs in with OAuth. */
 const signInMode = z.enum(SIGN_IN_MODES).optional();
 
 const RunnerTool = z.object({
@@ -102,7 +102,7 @@ const RunnerTool = z.object({
 
 /** Saves a runner tool, once its runner reports the server; its actions are then listed by the runner. */
 async function createRunnerTool(context: Pick<InitialContext, "db" | "hub" | "job" | "secrets" | "tools"> & Admitted, input: z.infer<typeof RunnerTool>) {
-  if (input.signInMode === "each") bad("tools.notOauth");
+  if (input.signInMode === "private") bad("tools.notOauth");
   await requireRunnerTool(context.db, context.access.workspaceId, input.runnerId, input.runnerTool);
   const entry = catalogEntry(input.catalogId);
   const row = await context.db.transaction(async (tx) => {
@@ -226,7 +226,7 @@ const installFromCatalog = managerProcedure
     const entry = CATALOG.find((e) => e.id === input.catalogId);
     if (!entry) throw new ORPCError("NOT_FOUND", message("tools.notInCatalog"));
     // Before a mailbox signs in, below.
-    if (input.signInMode === "each" && (entry.kind === "runner" || !entry.oauth)) bad("tools.notOauth");
+    if (input.signInMode === "private" && (entry.kind === "runner" || !entry.oauth)) bad("tools.notOauth");
     if (entry.kind === "runner") return { runnerSnippet: runnerSnippet(entry) };
     // An OAuth entry is connected afterwards, on the tool's page, with the owner's own client.
     if (entry.oauth) return { tool: await createTool(context, { ...fromEntry(entry, input.name), oauth: true, signInMode: input.signInMode }) };
@@ -427,6 +427,7 @@ const update = managerProcedure
         // transport, the tool starts without them, and only those given with the change are kept.
         const elsewhere = originOf(url) !== originOf(current.url!) || transport !== current.transport;
         const oauth = (input.auth ?? current.auth) === "oauth";
+        if (!oauth && current.signInMode === "private") bad("tools.privateOauth");
         // An OAuth tool sends no header (they would reach its authorization server too); "none" drops them.
         const headersSealed = elsewhere || oauth || input.auth === "none" ? {} : { ...current.headersSealed };
         for (const [name, value] of Object.entries(normalize(input.headers ?? {}))) {
@@ -444,11 +445,7 @@ const update = managerProcedure
         const was = current.urlSealed === null ? current.url : openedUrl(current, context.secrets);
         const moved = target !== was || transport !== current.transport;
         // A sign-in is for the server it was made with: another server, or another way, starts over.
-        const oauthColumns = !oauth
-          ? { ...NO_OAUTH, signInMode: "shared" as const }
-          : current.auth !== "oauth" || moved
-            ? noSignIn(context.secrets, current.id)
-            : {};
+        const oauthColumns = !oauth ? NO_OAUTH : current.auth !== "oauth" || moved ? noSignIn(context.secrets, current.id) : {};
         const [row] = await tx
           .update(toolsTable)
           .set({
@@ -475,12 +472,14 @@ const update = managerProcedure
           )
           .returning();
         if (!row) throw new ORPCError("CONFLICT", message("triggers.fieldChanged"));
-        const own = (!oauth || moved) && (await endSignIns(tx, row.id));
         let recorded = true;
-        if (moved) await repointed(tx, context, row.id);
+        if (moved) {
+          await endSignIns(tx, row.id);
+          await repointed(tx, context, row.id);
+        }
         // An empty value takes a header away: no other account gets what its agents send.
         else if (Object.values(input.headers ?? {}).some(Boolean)) await recordSignedIn(tx, calledBy(context), row.id);
-        else recorded = !oauth && (await signedOut(tx, context, current, own));
+        else recorded = !oauth && (await signedOut(tx, context, current, false));
         // A new name, another way to sign in or fewer headers, with no sign-in or move to say it: a row with no detail.
         if (
           !recorded &&
@@ -500,7 +499,7 @@ const update = managerProcedure
 
 /**
  * Starts an OAuth tool's sign-in (Connect, Re-authorize) and gives the URL to send the owner to.
- * Any member connects: the tool's one sign-in, or, where each person signs in, their own. `client` is the client id (and secret) the authorization server gave the
+ * Any member connects: the tool's one sign-in, or, on one of private accounts, their own. `client` is the client id (and secret) the authorization server gave the
  * owner, for one that supports neither client metadata documents nor registration; null removes
  * it. Either one erases the tokens the whole workspace uses (everyone's own too), so only a manager sends `client`, as
  * only a manager changes the tool's other settings (`update`). The flow's `state` and verifier
@@ -563,13 +562,13 @@ const authorize = memberProcedure
         return ended!;
       });
       reviewed = reviewToken(now);
-      // Where each person signs in, the client was the tool's whole step: done here, never by the callback, which connects one person.
-      if (input.runId && now.signInMode === "each" && blocksSetup(row, context.tools) && !blocksSetup(now, context.tools))
+      // On a tool of private accounts, the client was the tool's whole step: done here, never by the callback, which connects one person.
+      if (input.runId && now.signInMode === "private" && blocksSetup(row, context.tools) && !blocksSetup(now, context.tools))
         await context.engine
           .wakeChat(input.runId, { kind: "event", event: "settings-saved", toolId: row.id, name: row.name }, context.actorId)
           .catch((error: unknown) => logError("setup wake failed", error, { ref: input.runId }));
     }
-    const mine = now.signInMode === "each" ? await ownSignIn(context, now) : undefined;
+    const mine = now.signInMode === "private" ? await ownSignIn(context, now) : undefined;
     const store = mine ? personStore(context.db, context.secrets, now, mine) : oauthStore(context.db, context.secrets, now);
     return oauthStep("authorize", row.id, async () => {
       const started = await context.tools.authorize({ ...toolTarget(row, context.secrets), oauth: store });
@@ -590,12 +589,12 @@ const authorize = memberProcedure
     });
   });
 
-/** The caller's own sign-in on `row`, where each person signs in: the one they have, or a new one not made yet. */
+/** The caller's own sign-in on `row`, a tool of private accounts: the one they have, or a new one not made yet. */
 async function ownSignIn(context: Pick<InitialContext, "db" | "secrets"> & Admitted, row: Row) {
   return context.db.transaction(async (tx) => {
-    // The tool locked: a switch or another address meanwhile leaves no sign-in behind it.
+    // The tool locked: another address meanwhile leaves no sign-in behind it.
     const [now] = await tx.select().from(toolsTable).where(sameTarget(row)).for("no key update");
-    if (now?.signInMode !== "each") throw new ORPCError("CONFLICT", message("tools.changed"));
+    if (now?.signInMode !== "private") throw new ORPCError("CONFLICT", message("tools.changed"));
     const state = emptyState();
     newSignIn(state);
     const userId = context.actorId;
@@ -614,72 +613,24 @@ async function ownSignIn(context: Pick<InitialContext, "db" | "secrets"> & Admit
   });
 }
 
-/** The tool `id`, locked, where each person signs in. */
-async function eachTool(tx: Tx, context: Admitted, id: string): Promise<Row> {
+/** The tool `id` of private accounts, locked. */
+async function privateTool(tx: Tx, context: Admitted, id: string): Promise<Row> {
   const row = await find(tx, context.access.workspaceId, id, true);
-  if (row.signInMode !== "each") bad("tools.notOwnAccounts");
+  if (row.signInMode !== "private") bad("tools.notPrivate");
   return row;
 }
 
-/** Ends the caller's own sign-in on a tool where each person signs in, a flow not finished included: never anyone else's. */
+/** Ends the caller's own sign-in on a tool of private accounts, a flow not finished included: never anyone else's. */
 const disconnectMine = memberProcedure.input(z.object({ id: z.string() })).handler(({ input, context }) =>
   signInChange("disconnect", input.id, async () => {
     const row = await context.db.transaction(async (tx) => {
-      const row = await eachTool(tx, context, input.id);
+      const row = await privateTool(tx, context, input.id);
       const [ended] = await tx
         .delete(toolSignIns)
         .where(and(eq(toolSignIns.toolId, row.id), eq(toolSignIns.userId, context.actorId)))
         .returning({ status: toolSignIns.oauthStatus });
       if (ended && ended.status !== "authorize") await recordToolUpdated(tx, context, row.id, { operation: "signed-out", userId: context.actorId });
       return row;
-    });
-    return view(context, row);
-  }),
-);
-
-/** Whether the caller lets their triggers use their own sign-in: theirs to say, once they have started one. */
-const setForTriggers = memberProcedure.input(z.object({ id: z.string(), on: z.boolean() })).handler(({ input, context }) =>
-  signInChange("for-triggers", input.id, async () => {
-    const row = await context.db.transaction(async (tx) => {
-      const row = await eachTool(tx, context, input.id);
-      const mine = await signInBy(tx, row.id, context.actorId);
-      if (!mine) bad("tools.fail.notConnected", { name: row.name });
-      if (mine.forTriggers === input.on) return row;
-      await tx.update(toolSignIns).set({ forTriggers: input.on, updatedAt: new Date() }).where(eq(toolSignIns.id, mine.id));
-      await recordToolUpdated(tx, context, row.id, { operation: "for-triggers", status: input.on ? "on" : "off", userId: context.actorId });
-      return row;
-    });
-    return view(context, row);
-  }),
-);
-
-/**
- * Whose account an OAuth tool signs in with: one for everyone (`shared`), or each person's own (`each`). The sign-ins of
- * the mode left end with it, and none is given to anyone: a shared account never becomes a person's, nor theirs everyone's.
- * The client a manager entered is the tool's, no one's account: it stays.
- */
-const setSignInMode = managerProcedure.input(z.object({ id: z.string(), mode: z.enum(SIGN_IN_MODES) })).handler(({ input, context }) =>
-  signInChange("mode", input.id, async () => {
-    const row = await context.db.transaction(async (tx) => {
-      const current = await find(tx, context.access.workspaceId, input.id, true);
-      if (current.auth !== "oauth") bad("tools.notOauth");
-      if (current.signInMode === input.mode) return current;
-      if (input.mode === "shared") await endSignIns(tx, current.id);
-      const client = enteredClient(context.secrets, current.id, current.oauthSealed);
-      // An address that must be replaced still must be: `reauthorize` says so.
-      const toReplace = current.urlSealed ? { oauthStatus: current.oauthStatus } : {};
-      const [row] = await tx
-        .update(toolsTable)
-        // What the shared account's last listing failed on goes with it.
-        .set({
-          signInMode: input.mode,
-          ...(input.mode === "each" ? { ...noSignIn(context.secrets, current.id, client), actionsError: null } : {}),
-          ...toReplace,
-        })
-        .where(eq(toolsTable.id, current.id))
-        .returning();
-      await recordToolUpdated(tx, context, current.id, { operation: "sign-in-mode", status: input.mode });
-      return row!;
     });
     return view(context, row);
   }),
@@ -759,11 +710,11 @@ const postponeSetupOf = memberProcedure
   });
 
 const refresh = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
-  // Where each person signs in, why the caller's own listing failed is said to them.
+  // On a tool of private accounts, why the caller's own listing failed is said to them.
   const { row, stored } = await refreshAny(context, await find(context.db, context.access.workspaceId, input.id)).catch(refused);
   // A new listing ends the grants of what it no longer lists and, under strict permissions, a failed one ends them all: running sessions lose them too.
   await context.engine.narrowWorkspaceSessions(context.access.workspaceId, context.db);
-  // `storedFromMine`: a manager's, where each person signs in, made their own account's actions the tool's. A page knows it
+  // `storedFromMine`: a manager's, on a tool of private accounts, made their own account's actions the tool's. A page knows it
   // beforehand from `signInMode` and `people`, which only a manager is given.
   return { ...(await view(context, row)), ...(stored ? { storedFromMine: true as const } : {}) };
 });
@@ -867,8 +818,6 @@ export const tools = {
   refresh,
   authorize,
   disconnectMine,
-  setForTriggers,
-  setSignInMode,
   setupReadiness: setupReadinessOf,
   tickSetupStep,
   sendSetupStep,

@@ -209,7 +209,7 @@ test("a header removed goes with the tool as the sheet opened on it, even once R
 
 test("why the person's own sign-in failed shows as the tool's own does", () => {
   const error = JSON.stringify({ key: "tools.fail.signInRefused" });
-  sheet({ ...tool, signInMode: "each", mine: { status: "authorize", forTriggers: false, error } });
+  sheet({ ...tool, signInMode: "private", mine: { status: "authorize", error } });
   expect(screen.getByText("The sign-in was refused or cancelled: connect the tool again.")).toBeTruthy();
 });
 

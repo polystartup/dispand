@@ -1,5 +1,5 @@
 {
-  "id": "64b6d1ce-5dc7-4e44-b0f6-f211ea190f19",
+  "id": "b631e733-03b4-44f2-a9cf-ae5ef4175ea4",
   "prevId": "67facc7a-6b69-4fba-9214-34a56de3a913",
   "version": "7",
   "dialect": "postgresql",
@@ -10781,13 +10781,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "for_triggers": {
-          "name": "for_triggers",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -11136,6 +11129,34 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "tools_private_idx": {
+          "name": "tools_private_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "coalesce(\"catalog_id\", md5(\"url\"))",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "transport",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"tools\".\"sign_in_mode\" = 'private'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -11210,7 +11231,7 @@
         },
         "tools_sign_in_mode_check": {
           "name": "tools_sign_in_mode_check",
-          "value": "\"tools\".\"sign_in_mode\" in ('shared', 'each')"
+          "value": "\"tools\".\"sign_in_mode\" in ('shared', 'private')"
         },
         "tools_oauth_status_check": {
           "name": "tools_oauth_status_check",

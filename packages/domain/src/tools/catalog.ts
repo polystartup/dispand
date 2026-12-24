@@ -398,7 +398,7 @@ export const declaredActions = (entry: HttpEntry): ToolAction[] =>
 export type ProvidesClient = Pick<ToolConnector, "providesClient">;
 
 /**
- * Where an OAuth tool's own setup stands. Where each person signs in, it is done once its client is in place, whoever is
+ * Where an OAuth tool's own setup stands. A tool of private accounts' is done once its client is in place, whoever is
  * connected: a person's sign-in is theirs. Google and Microsoft register no client themselves, so theirs is entered, or the
  * install's; any other server may register one, so none is waited for.
  */
@@ -407,7 +407,7 @@ export function oauthStatusOf(
   tools: ProvidesClient,
 ): "authorize" | "connected" | "reauthorize" {
   // `reauthorize`: its address holds a secret, so nobody can sign in until a manager gives it another.
-  if (row.signInMode !== "each" || row.oauthStatus === "reauthorize") return (row.oauthStatus as "connected" | "reauthorize" | null) ?? "authorize";
+  if (row.signInMode !== "private" || row.oauthStatus === "reauthorize") return (row.oauthStatus as "connected" | "reauthorize" | null) ?? "authorize";
   const tool = { catalogId: row.catalogId, url: row.url ?? null };
   return row.oauthClientId || !providedKind(tool) || tools.providesClient?.(tool) ? "connected" : "authorize";
 }

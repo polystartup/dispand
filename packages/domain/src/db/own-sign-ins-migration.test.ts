@@ -3,7 +3,7 @@ import { expect, onTestFinished, test } from "vitest";
 import { closeDb, migrateDb, openDb } from "./client.ts";
 import { migrateTo } from "./upgrade-fixture.ts";
 
-// Every tool had one sign-in for everyone; a tool now says whether it is shared or each person's (0229).
+// Every tool had one sign-in for everyone; a tool now says whether its account is shared or each person's private one (0229).
 
 test("0229 keeps every tool as it was, shared, with its sign-in, and gives each person one sign-in per tool", async () => {
   const db = await openDb("pglite://memory");
