@@ -134,11 +134,11 @@
   (the install's token covers the revision it showed), list its hooks (each with what it runs or
   sends: a command with its arguments, a URL with its header and environment names, a prompt, an
   MCP tool call; a form no CLI reads is shown as such, by its type and key names, never left out;
-  masked are only the slots credentials go in: header and environment values, a URL's user,
+  masked are only the slots credentials go in: header values, a URL's user,
   password and query values; the rest is shown whole, as a script's text is), its servers (a stdio
-  server's launch with its environment's names, never values; one reached by URL by its address, its
+  server's launch with its environment as the plugin's author wrote it, `NAME=value`, a long value cut with its length, since a value can change what runs and is the plugin's, not the workspace's; one reached by URL by its address, its
   headers' names and the command that makes them, `headersHelper`), its language servers (launch, the
-  file types each starts for, environment and option names), its monitors (shell command, when it
+  file types each starts for, its environment as written and its options' names), its monitors (shell command, when it
   starts), every file of `bin/` as a command the agent can run by its name, and the files they run, and an update or approval shows them
   against the pinned revision with every other changed file (markdown no hook or server names by
   path only, since its text is on the screen's other sections). Any change to the native revision

@@ -647,12 +647,11 @@ test("a plugin's view holds only what the review screen shows, and the screen sh
   const shown = nativeCode(view.map((f) => ({ path: f.path, content: new Uint8Array(f.content) })));
   const text = (key: string) => shown.find((e) => e.key === key)?.text;
   expect(text("lsp:.claude-plugin/plugin.json[1]:ts")).toBe('typescript-language-server\nargs: ["--stdio"]\nfiles: .ts');
-  expect(text("lsp:.lsp.json:py")).toBe("pylsp\nfiles: .py\nenv: TOKEN");
+  expect(text("lsp:.lsp.json:py")).toBe("pylsp\nfiles: .py\nenv: TOKEN=s3cret");
   expect(text("lsp:lsp.json:go")).toBe("gopls\nfiles: .go");
   expect(text("monitor:.claude-plugin/plugin.json:0")).toBe("tail -F ./app.log\nwhen: always\nWatches the log");
   expect(text("monitor:monitors/monitors.json:0")).toBe("./watch.sh\nwhen: on-skill-invoke:build");
   expect(text("server:.claude-plugin/plugin.json:remote")).toBe("https://example.com/mcp\nheaders from: ./bin/token");
   expect(text("command:bin/token")).toBe("#!/bin/sh\necho token");
   expect(text("file:watch.sh")).toBe("echo watch");
-  expect(JSON.stringify(shown)).not.toContain("s3cret");
 });

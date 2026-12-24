@@ -61,7 +61,7 @@ const shellWords = (command: string) => [...command.matchAll(/(?:"[^"]*"|'[^']*'
 const strings = (v: unknown) => (Array.isArray(v) && v.every((s) => typeof s === "string") ? v : undefined);
 
 /**
- * A URL as shown (one `URL.canParse` accepts): its user, password and query values masked. With header and environment values, the
+ * A URL as shown (one `URL.canParse` accepts): its user, password and query values masked. With header values, the
  * slots credentials go in; the rest of a hook is shown whole, as a script's text is.
  */
 function shownUrl(url: string): string {
@@ -119,9 +119,29 @@ function hookText(h: unknown): string | null {
   return null;
 }
 
+/** Longest environment value shown whole: a longer one is cut, with its length. */
+const MAX_ENV_VALUE = 200;
+
+/**
+ * A launch's environment as the plugin's author wrote it, one `NAME=value` line per entry (a `${VAR}`
+ * reference as written): a value can change what runs (`NODE_OPTIONS=--require ./x.js`), and it is the
+ * plugin's, not the workspace's.
+ */
+const envLines = (env: unknown) =>
+  isObject(env)
+    ? Object.keys(env)
+        .sort()
+        .map((name) => {
+          const raw = env[name];
+          // Its line breaks and other control characters escaped: one value never reads as two entries.
+          const value = (typeof raw === "string" ? raw : JSON.stringify(raw)).replace(/\p{Cc}/gu, (c) => JSON.stringify(c).slice(1, -1));
+          return `env: ${name}=${value.length > MAX_ENV_VALUE ? `${value.slice(0, MAX_ENV_VALUE)}… (${value.length} characters)` : value}`;
+        })
+    : [];
+
 /**
  * What a language server runs (Claude Code's form): its launch, the files it is started for, its
- * environment's names and the names of its options (their values may hold credentials); null for any other form.
+ * environment (`envLines`) and the names of its options (their values may hold credentials); null for any other form.
  */
 function lspText(s: Record<string, unknown>): string | null {
   const optional = (v: unknown) => v === undefined || typeof v === "string";
@@ -134,7 +154,7 @@ function lspText(s: Record<string, unknown>): string | null {
     ...names("files", s.extensionToLanguage),
     ...(typeof s.transport === "string" ? [`transport: ${s.transport}`] : []),
     ...(typeof s.workspaceFolder === "string" ? [`workspace: ${s.workspaceFolder}`] : []),
-    ...names("env", s.env),
+    ...envLines(s.env),
     ...names("initializationOptions", s.initializationOptions),
     ...names("settings", s.settings),
   ].join("\n");
@@ -156,7 +176,7 @@ function json(content: Uint8Array): unknown {
 
 /**
  * What the revision `files` runs natively: each hook (by event and matcher: what it runs or sends), each server's
- * launch (its command and arguments, its environment's names only, never their values) and the
+ * launch (its command, arguments and environment) and the
  * plugin's files those name. A declaration file of a shape the runner doesn't read is listed as
  * unreadable (the runner drops it). In a stable order, so two revisions compare entry by entry.
  */
@@ -217,14 +237,13 @@ function readNative(files: PluginFile[] | undefined): { entries: NativeEntry[]; 
       }
       const args = Array.isArray(s.args) ? s.args.map(String) : [];
       const launch = [s.command, ...args].join(" ");
-      const env = isObject(s.env) ? Object.keys(s.env).sort() : [];
       out.push({
         key: `server:${where}:${name}`,
         kind: "server",
         label: name,
-        text: [launch, ...(typeof s.cwd === "string" ? [`cwd: ${s.cwd}`] : []), ...(env.length ? [`env: ${env.join(", ")}`] : [])].join("\n"),
+        text: [launch, ...(typeof s.cwd === "string" ? [`cwd: ${s.cwd}`] : []), ...envLines(s.env)].join("\n"),
       });
-      nameFiles([s.command, s.cwd, ...args]);
+      nameFiles([s.command, s.cwd, ...args, ...(isObject(s.env) ? Object.values(s.env) : [])]);
     }
     return true;
   };
@@ -252,7 +271,7 @@ function readNative(files: PluginFile[] | undefined): { entries: NativeEntry[]; 
     if (!isObject(map) || Object.values(map).some((s) => !isObject(s))) return false;
     for (const [name, s] of Object.entries(map as Record<string, Record<string, unknown>>)) {
       out.push({ key: `lsp:${where}:${name}`, kind: "lsp", label: name, text: lspText(s) ?? unread(s) });
-      nameFiles([s.command, s.workspaceFolder, ...(strings(s.args) ?? [])]);
+      nameFiles([s.command, s.workspaceFolder, ...(strings(s.args) ?? []), ...(isObject(s.env) ? Object.values(s.env) : [])]);
     }
     return true;
   };
