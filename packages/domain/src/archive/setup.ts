@@ -655,7 +655,7 @@ const Secret = StorableText(SHORT).min(1);
 const SecretRecord = oneOf("field", [
   z.strictObject({ id: Id("secrets"), harnessId: Id("harnesses"), field: z.literal("apiKey"), value: CloudFields.shape.apiKey.unwrap().min(1) }),
   /** An address saved with a user name or a password in it. */
-  z.strictObject({ id: Id("secrets"), harnessId: Id("harnesses"), field: z.literal("baseUrl"), value: StorableText(maxOf(CloudFields.shape.baseUrl)).min(1) }),
+  z.strictObject({ id: Id("secrets"), harnessId: Id("harnesses"), field: z.literal("baseUrl"), value: Url }),
   /** The whole address, and the parts of it that are secret. */
   z.strictObject({
     id: Id("secrets"),

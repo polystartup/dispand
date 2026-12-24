@@ -592,3 +592,19 @@ test("a schedule's times as the database gives them, and a page of as many chara
   expect(triggers[0]).toMatchObject({ nextFireAt: stored!.nextFireAt!.toISOString(), createdAt: stored!.createdAt.toISOString() });
   expect(pages[0]!.approvals[0]!.code === code).toBe(true);
 });
+
+test("a model's address saved with a password in it", async () => {
+  const { context } = await workspace();
+  const { id } = await call(
+    router.harnesses.create,
+    { type: "cloud", name: "Gateway", kind: "openai-compatible", baseUrl: "https://models.example.com", model: "some-model", systemPrompt: "" },
+    { context },
+  );
+  // As one was saved before an address carried none: it is still used, and shown without them.
+  const saved = "https://ada:pass%20word@models.example.com";
+  await context.db.update(db.harnesses).set({ baseUrl: saved }).where(eq(db.harnesses.id, id));
+  const { harnesses, secrets, its } = await exported(context);
+  const shown = (await call(router.harnesses.list, undefined, { context })).find((h) => h.id === id) as { baseUrl?: string };
+  expect(harnesses.find((h) => h.id === its("harnesses", id))).toMatchObject({ baseUrl: shown.baseUrl });
+  expect(secrets).toMatchObject([{ field: "baseUrl", harnessId: its("harnesses", id), value: saved }]);
+});

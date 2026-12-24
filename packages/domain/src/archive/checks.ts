@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { type Cell, databaseLower, MAX_FIELDS, parseCellText } from "../data/fields.ts";
+import { withoutCredentials } from "../harnesses/model.ts";
 import { originOf } from "../tools/store.ts";
 import { type ArchiveField, type ArchiveTable, type Attempt, cellIssue, checkCells, checkFiles, refuse, type RowCells, type SetupKind } from "./format.ts";
 import { checkIds, checkRepeats, type Has, idsInCode } from "./ids.ts";
@@ -160,7 +161,9 @@ function checkSecret(secret: SetupRecord<"secrets">, held: Held) {
   const { id: record, field } = secret;
   const missing = (id: string) => refuse("archive.secretField", { record, id, field });
   if ("harnessId" in secret) {
-    if (!("baseUrl" in held.harnesses.get(secret.harnessId)!)) missing(secret.harnessId);
+    const harness = held.harnesses.get(secret.harnessId)!;
+    if (!("baseUrl" in harness)) return missing(secret.harnessId);
+    if (secret.field === "baseUrl" && withoutCredentials(secret.value) !== harness.baseUrl) refuse("archive.secretOrigin", { record, id: secret.harnessId });
   } else if ("triggerId" in secret) {
     const trigger = held.triggers.get(secret.triggerId)!;
     if (trigger.config.kind !== "webhook" || (field === "signingSecret" && trigger.webhookSignature === null)) missing(secret.triggerId);
