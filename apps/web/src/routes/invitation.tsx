@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useSyncExternalStore } from "react";
 import { Recipient } from "./-invitation.tsx";
+import { useHydratedMark } from "../lib/hydrated-mark.ts";
 
 export const Route = createFileRoute("/invitation")({ component: Invitation });
 
@@ -10,6 +11,7 @@ function subscribe(notify: () => void) {
 }
 
 function Invitation() {
+  useHydratedMark();
   const { user, enrollsAccounts } = Route.useRouteContext().auth;
   const email = user?.email ?? null;
   const token = useSyncExternalStore(
