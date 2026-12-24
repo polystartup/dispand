@@ -422,6 +422,11 @@ export class SessionResumes {
     }
     if (stranded) {
       if (await this.starts.refusedForScope(step)) return;
+      // What held it, or its slot, is over: left on a working step, the next delivery would read it as another resume.
+      await this.db
+        .update(stepRuns)
+        .set({ pendingAction: null })
+        .where(and(eq(stepRuns.id, step.id), eq(stepRuns.sessionId, sessionId), eq(stepRuns.working, true)));
       // Once written, the step has replaced its session: the hold it waited under is over, as after any resume.
       await this.starts.launchHere(step.harness!, step.start!, step, {
         written: async () => {
