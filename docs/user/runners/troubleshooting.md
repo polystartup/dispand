@@ -103,6 +103,18 @@ On a bare install, `Sign in to Codex on <runner>: run codex login there, then re
 
 `the run's folder can't be used on this runner: the runner's log says why`: the folder failed the runner's checks. The log names the cause.
 
+## A run folder was removed by cleanup
+
+The log says `Cleanup: removed 4 run folders unused for 90 days (2.3 GB).` The runner removes the folders nobody used for [`keepRunsDays`](config.md#keeprunsdays) days, and they cannot be restored. Continuing such a conversation says `can't resume: this runner didn't run that CLI session in that folder`. In a chat, your next message starts a fresh session, which is told the conversation so far.
+
+A Job that waits longer than that for an answer to a Question or for an Approval loses its folder too, because the runner cannot see that a Job waits. Its next step then fails with the same message. If your Jobs wait that long, set a higher `keepRunsDays`, or `0` to keep every folder, then restart the runner.
+
+`Cleanup: couldn't remove everything of 1 run folder, trying again at the next sweep.` means the runner's user may not delete some of its files. Delete that folder on the machine yourself.
+
+## The runner stops at start on `keepRunsDays`
+
+The log says `keepRunsDays must be a whole number of days (0 turns cleanup off)`. Correct that value in the runner's `config.json`: see [Runner configuration](config.md#keeprunsdays).
+
 ## Dispand is unreachable for a long time
 
 The runner keeps events it could not send. Past 20,000 events or 32 MiB, every running session ends with `Dispand unreachable: the runner's backlog is full`, and none starts until the backlog drains below half. Restore the connection and the runner catches up.

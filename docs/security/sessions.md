@@ -114,6 +114,18 @@
   Code session and, without being asked, any command of either CLI under `bypassPermissions` run as that user, so they can read
   both, with the private memory in the transcript. An organization that needs them kept from colleagues runs the image.
   A conversation that moves to another runner is sent there whole, and its copy on the former one stays.
+- **The runner's cleanup removes only run folders nobody used for `keepRunsDays` days** (`apps/runner/src/cleanup.ts`), a key of the
+  machine's `config.json`, which the server can't change. Absent or 0, nothing is removed. Only a pairing that creates the file
+  writes it (`pair.test.ts`, `main.test.ts`).
+  A sweep, at start then daily, may remove `<roots[0]>/runs/<runKey>`, that key's transcripts (`<roots[0]>/cli/<runKey>`) and its records in
+  the runner's state (`sessions.json`, `usage/`, `last-use.json`), nothing else: not the transcripts a bare install's CLIs keep in their homes.
+  What keeps it there: a name must be a run key (one segment), a file in `runs/` stays, and `runs` and `cli` must be
+  at their own real path, checked again before each removal; a link in them, or inside a run folder, is removed, never what it points to.
+  Age counts from the last use the runner recorded (a session's start and end, and each sweep while it is live), never from
+  file dates, which an agent can write; a folder with none on record gets the sweep's time. A live or starting session's folder stays, and none
+  resumes in a folder being removed. A folder that fails is counted and the sweep goes on. Its log lines hold counts and bytes only,
+  and nothing of it goes to Dispand (`cleanup.test.ts`). It can't see that a Job waits on a person: past the period, that
+  Job's next step fails with `cannot-resume`. Nor does it see another runner's sessions: two of one user need a first root each.
   Its sharing dialog names every runner it ran on, one removed since too, and the next one when that is another (`workflows/conversation-runners.ts`). Nobody shares before
   they were told. A workflow's chat that had already moved before this was kept misses the runners it left then.
 - **A personal subscription is spent only on its subscriber's own work, checked at each use, and

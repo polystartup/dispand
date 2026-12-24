@@ -99,7 +99,7 @@ Runner messages to Dispand about failures are generic, such as `the session coul
 
 ## Where conversations live
 
-A conversation's files and transcript stay on the disk of the runner that ran it. Whoever administers that machine can read them, even for a private conversation. A conversation that moves to another runner is sent there whole, and its copy on the old runner stays. The sharing dialog names the runner for this reason.
+A conversation's files and transcript stay on the disk of the runner that ran it, until the runner's own cleanup removes them: [`keepRunsDays`](config.md#keeprunsdays) in its `config.json` sets after how many days without use. Without it, they stay. Whoever administers that machine can read them, even for a private conversation. A conversation that moves to another runner is sent there whole, and its copy on the old runner stays. The sharing dialog names the runner for this reason.
 
 ## The bare install
 
