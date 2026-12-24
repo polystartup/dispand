@@ -86,10 +86,20 @@ export type ToolAction = McpAction & { outputSchema?: Record<string, unknown>; r
 export type ToolFile = { name: string; bytes: Uint8Array };
 
 /**
+ * `text`: its parts' text, which Tool steps and polls read. `agentText`: what an agent reads instead, when
+ * that is more: the structured content too, as JSON.
  * `hasMore`: the server stopped at its own cap (`_meta.result_has_more`), with more to give.
  * `confirmed`: the server asked for a confirmation during the call, and Dispand gave it (`Confirming`).
  */
-export type ToolResult = { text: string; structured?: Record<string, unknown>; isError: boolean; files?: ToolFile[]; hasMore?: boolean; confirmed?: true };
+export type ToolResult = {
+  text: string;
+  agentText?: string;
+  structured?: Record<string, unknown>;
+  isError: boolean;
+  files?: ToolFile[];
+  hasMore?: boolean;
+  confirmed?: true;
+};
 
 /**
  * A call's server asked for a confirmation (MCP form elicitation) that Dispand declined: the call ends
@@ -486,11 +496,11 @@ function says(text: string, structured: unknown): boolean {
 }
 
 /**
- * A result's text, all an agent reads of it: an embedded resource's own under its placeholder, then the
- * structured content as JSON, unless a text already says it. Past `MAX_RESULT_TEXT` the parts' text is
- * cut first, to half of it at most, so a long text can't push the structured content out.
+ * A result's texts: its parts' (an embedded resource's own under its placeholder), and for an agent, the
+ * same then the structured content as JSON, unless a text already says it. Past `MAX_RESULT_TEXT` the
+ * agent's is cut in the parts' text first, to half of it at most, so a long text can't push the structured content out.
  */
-function summarize(result: CallToolResult, clean: <T>(value: T) => T): string {
+function summarize(result: CallToolResult, clean: <T>(value: T) => T): Pick<ToolResult, "text" | "agentText"> {
   const structured = result.structuredContent;
   let said = structured === undefined;
   const parts = result.content.map((part) => {
@@ -514,12 +524,13 @@ function summarize(result: CallToolResult, clean: <T>(value: T) => T): string {
         return `[${clean((part as { type: string }).type)}]`;
     }
   });
-  const text = parts.join("\n");
-  if (said) return cut(text, MAX_RESULT_TEXT);
+  const all = parts.join("\n");
+  const text = storable(cut(all, MAX_RESULT_TEXT));
+  if (said) return { text };
   const json = JSON.stringify(clean(structured));
   const room = Math.max(MAX_RESULT_TEXT - json.length, MAX_RESULT_TEXT / 2);
-  const data = cut(json, MAX_RESULT_TEXT - Math.min(text.length, room));
-  return text ? `${cut(text, room)}\n${data}` : data;
+  const data = cut(json, MAX_RESULT_TEXT - Math.min(all.length, room));
+  return { text, agentText: storable(all ? `${cut(all, room)}\n${data}` : data) };
 }
 
 /** An OAuth error code, as RFC 6749 spells them. */
@@ -771,7 +782,7 @@ function resultOf(result: CallToolResult, clean: <T>(value: T) => T): ToolResult
   const structured = result.structuredContent;
   const files = filesOf(result, clean);
   return {
-    text: storable(summarize(result, clean)),
+    ...summarize(result, clean),
     ...(structured && typeof structured === "object" && !Array.isArray(structured) ? { structured: clean(structured as Record<string, unknown>) } : {}),
     isError: result.isError === true,
     ...(files.length > 0 ? { files } : {}),
