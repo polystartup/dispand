@@ -115,6 +115,9 @@ export const AUDIT_ACTIONS = [
   "budget.jobLimitAnswered",
   "connector.granted",
   "connector.revoked",
+  "token.created",
+  "token.revoked",
+  "token.ended",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
@@ -147,6 +150,7 @@ export const AUDIT_RESOURCES = [
   "budget",
   "connector",
   "workflow",
+  "token",
 ] as const;
 export type AuditResource = (typeof AUDIT_RESOURCES)[number];
 
@@ -225,6 +229,10 @@ export const AuditDetails = z
     pluginName: name,
     /** A connector grant's client, by the label Dispand gave it (`connector/`): never its URL. */
     clientLabel: name,
+    /** An access token's name, its read groups in one string (`jobs,rows`), and who revoked it (`tokens/`): never the token or its digest. */
+    tokenName: name,
+    groups: z.string().regex(/^[a-z]+(,[a-z]+)*$/),
+    by: z.enum(["self", "manager"]),
     /** A skill package's name. */
     skillName: name,
     tableName: name,
@@ -238,8 +246,8 @@ export const AuditDetails = z
     outcome: kind,
     /** How Dispand answered a tool server's confirmation request during a call (`tool.call`, and `poll.run`, which only declines): `accepted` or `declined`. */
     confirmation: kind,
-    /** `job.paused` at a budget: `budget`, or `jobLimit` at its limit per Job. */
-    reason: kind.or(z.literal("jobLimit")),
+    /** `job.paused` at a budget: `budget`, or `jobLimit` at its limit per Job; `token.ended`: `accessLost`. */
+    reason: kind.or(z.enum(["jobLimit", "accessLost"])),
     operation: kind,
     /** A budget's or a limit per Job's subject: `workspace`, `agent`, `trigger` or `job` (a memory's: `workspace`, `table`, `agent`, `person`; a trigger's: `agent`, when the chat its agent opens on has other instructions). */
     scope: kind,

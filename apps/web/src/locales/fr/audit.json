@@ -173,6 +173,11 @@
     "connector": {
       "granted": "Application connectée",
       "revoked": "Application connectée déconnectée"
+    },
+    "token": {
+      "created": "Jeton d’accès créé",
+      "revoked": "Jeton d’accès révoqué",
+      "ended": "Jeton d’accès supprimé"
     }
   },
   "resource": {
@@ -199,7 +204,8 @@
     "user": "Personne",
     "budget": "Budget",
     "connector": "Application connectée",
-    "workflow": "Workflow"
+    "workflow": "Workflow",
+    "token": "Jeton d’accès"
   },
   "detail": {
     "agentId": "Id de l’agent",
@@ -230,6 +236,9 @@
     "skillName": "Compétence",
     "pluginName": "Plugin",
     "clientLabel": "Client",
+    "tokenName": "Jeton",
+    "groups": "Groupes de lecture",
+    "by": "Par",
     "skills": "Compétences",
     "tools": "Outils",
     "agents": "Agents",
@@ -348,7 +357,8 @@
     "workspace": "Accès à l’espace de travail",
     "profile": "Profil",
     "budget": "Budgets",
-    "connector": "Applications connectées"
+    "connector": "Applications connectées",
+    "token": "Jetons d’accès"
   },
   "privateConversation": "une conversation privée"
 }

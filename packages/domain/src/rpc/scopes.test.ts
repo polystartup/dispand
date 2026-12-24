@@ -117,8 +117,11 @@ test("a procedure refuses a Job only through notJob, and these are the procedure
     .filter((p) => p.middlewares.includes(notJob))
     .map((p) => p.path)
     .sort();
-  // A person's own acts: a webhook URL they are shown once and its signature check, their workspaces, invitations, profile, subscriptions with their use and connected apps, what they send a chat, who reads it, the artifacts they let run, the chat they open on an agent, whether it was changed since they wrote to it, a conversation's setup card, their setups in their Inbox, and the owner's say over plugins and native CLI rules.
+  // A person's own acts: a webhook URL they are shown once and its signature check, their workspaces, invitations, profile, subscriptions with their use, connected apps and access tokens, what they send a chat, who reads it, the artifacts they let run, the chat they open on an agent, whether it was changed since they wrote to it, a conversation's setup card, their setups in their Inbox, and the owner's say over plugins and native CLI rules.
   expect(refusing).toEqual([
+    "accessTokens.create",
+    "accessTokens.list",
+    "accessTokens.revoke",
     "agents.chat",
     "agents.cliRules",
     "agents.removeCliRule",
@@ -287,6 +290,8 @@ test("every use of a reader variant and every direct read of workspace_members i
     "runners/test-support.ts#personContext workspaceMembers",
     // People are found for a manager alone.
     "search/resources.ts#searchResources workspacePeopleRows",
+    // Only locks the maker's row: `authorize` gives the role, none for a reader.
+    "tokens/procedures.ts#create workspaceMembers",
     // A reader's row is left out.
     "workspace/access.ts#accessibleWorkspaces workspaceMembers",
     // The role by name, for whoever asks for it: `asMember` takes it as an argument and defaults to `authorize`, which drops it.

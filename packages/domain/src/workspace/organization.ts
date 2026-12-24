@@ -16,6 +16,7 @@ import { emitLog, meter } from "../telemetry/index.ts";
 import { removeAssignments } from "./people.ts";
 import { inviteToWorkspaces } from "./invitations.ts";
 import { endPersonSubscriptions } from "../runners/subscriptions.ts";
+import { endPersonTokens } from "../tokens/tokens.ts";
 
 // The organization's owner runs these in the organization's scope (`orgOwner`): its people, their
 // workspace roles and its ownership. Each write re-checks the ownership in its own transaction.
@@ -207,13 +208,20 @@ const transferOwnership = orgOwnerProcedure.input(UserId).handler(({ context, in
     if (demoted.length !== 1 || promoted.length !== 1) throw missing();
     // The former owner keeps only the workspaces they are assigned to, not only to read: their subscriptions elsewhere end.
     const unassigned = await tx
-      .select({ id: workspaces.id })
+      .select({ id: workspaces.id, role: workspaceMembers.role })
       .from(workspaces)
       .leftJoin(workspaceMembers, and(eq(workspaceMembers.workspaceId, workspaces.id), eq(workspaceMembers.userId, context.ownerId)))
       .where(and(eq(workspaces.organizationId, organizationId), or(isNull(workspaceMembers.userId), eq(workspaceMembers.role, "reader"))));
     await endPersonSubscriptions(
       tx,
       unassigned.map((w) => w.id),
+      context.ownerId,
+      context.ownerId,
+    );
+    // Their access tokens end only where they are out: one of a reader is refused at use (`findAccessToken`).
+    await endPersonTokens(
+      tx,
+      unassigned.filter((w) => !w.role).map((w) => w.id),
       context.ownerId,
       context.ownerId,
     );

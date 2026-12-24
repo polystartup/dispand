@@ -173,6 +173,11 @@
     "connector": {
       "granted": "App connected",
       "revoked": "Connected app disconnected"
+    },
+    "token": {
+      "created": "Access token made",
+      "revoked": "Access token revoked",
+      "ended": "Access token ended"
     }
   },
   "resource": {
@@ -199,7 +204,8 @@
     "user": "Person",
     "budget": "Budget",
     "connector": "Connected app",
-    "workflow": "Workflow"
+    "workflow": "Workflow",
+    "token": "Access token"
   },
   "detail": {
     "agentId": "Agent id",
@@ -230,6 +236,9 @@
     "skillName": "Skill",
     "pluginName": "Plugin",
     "clientLabel": "Client",
+    "tokenName": "Token",
+    "groups": "Read groups",
+    "by": "By",
     "skills": "Skills",
     "tools": "Tools",
     "agents": "Agents",
@@ -348,7 +357,8 @@
     "workspace": "Workspace access",
     "profile": "Profile",
     "budget": "Budgets",
-    "connector": "Connected apps"
+    "connector": "Connected apps",
+    "token": "Access tokens"
   },
   "privateConversation": "a private conversation"
 }

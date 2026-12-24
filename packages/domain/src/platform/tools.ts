@@ -1180,6 +1180,10 @@ export const NOT_TOOLS: string[] = [
   // The AI apps a person connected, and ending one: theirs or a manager's to see and end, never an agent's.
   "connectedApps.list",
   "connectedApps.disconnect",
+  // A person's access tokens: theirs or a manager's to see and end, and shown once to who makes one, never to an agent.
+  "accessTokens.create",
+  "accessTokens.list",
+  "accessTokens.revoke",
   // The members an agent may be set to ask: the agent page's picker, never a Job's read.
   "agents.people",
   // Runners and their pairing, harnesses and their keys.

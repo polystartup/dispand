@@ -10,6 +10,7 @@ import { inScope } from "../db/scope.ts";
 import { authorize, listMine } from "./authorize.ts";
 import { refuseOrganization } from "./gate.ts";
 import { endPersonSubscriptions } from "../runners/subscriptions.ts";
+import { endPersonTokens } from "../tokens/tokens.ts";
 
 export const Scope = z.object({ organizationId: z.string().min(1), workspaceId: z.string().min(1) });
 const missing = () => new ORPCError("NOT_FOUND", message("workspace.membershipNotFound"));
@@ -141,14 +142,11 @@ export async function removeAssignments(tx: Tx, organizationId: string, workspac
     .delete(workspaceMembers)
     .where(and(inArray(workspaceMembers.workspaceId, workspaceIds), eq(workspaceMembers.userId, userId), inArray(workspaceMembers.userId, ordinaryMembers)))
     .returning({ workspaceId: workspaceMembers.workspaceId });
-  // Their personal subscriptions there end with their access: being added back later restores none.
-  await endPersonSubscriptions(
-    tx,
-    removed.map((r) => r.workspaceId),
-    userId,
-    by,
-  );
-  return removed.map((r) => r.workspaceId);
+  // Their personal subscriptions and access tokens there end with their access: being added back later restores none.
+  const left = removed.map((r) => r.workspaceId);
+  await endPersonSubscriptions(tx, left, userId, by);
+  await endPersonTokens(tx, left, userId, by);
+  return left;
 }
 
 export const removePerson = signedInProcedure
