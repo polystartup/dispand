@@ -20,6 +20,7 @@
     "subtitle": "Connect the CLIs and APIs that run your agents.",
     "new": "New harness",
     "ready": "{{name}} is ready.",
+    "saved": "{{name}} is saved.",
     "createAgent": "Create an agent",
     "harnessesFailed": "Could not load the harnesses.",
     "runnersFailed": "Could not load the runners.",
@@ -33,6 +34,7 @@
     "claude": "Claude Code {{version}}",
     "codex": "Codex {{version}}",
     "tooOld": "{{cli}} {{version}} (too old: needs {{min}} or later)",
+    "noKey": "{{cli}} {{version}} (no {{provider}} key)",
     "codexSignedOut": "Codex {{version}} (not signed in)",
     "add": "Add runner",
     "title": "Runners",
@@ -69,6 +71,7 @@
     "cliNotReported": "{{runner}} hasn’t reported {{cli}}.",
     "cliTooOld": "{{cli}} {{version}} is too old to run Jobs or chats: update it to {{min}} or later on {{runner}}, then refresh the CLIs in Harnesses › Runners.",
     "codexSignedIn": "Codex {{version}}, signed in.",
+    "noKey": "{{cli}}. {{runner}} has no {{provider}} key, which it needs except for work on a person's own subscription. On its machine, run `sudo docker exec -it dispand-runner dispand-runner model-key {{key}} && sudo docker restart dispand-runner`. If `npx dispand runner` made this runner in a VM, run it inside that VM: the docs page “Add a runner on a Mac” gives the command.",
     "codexSignedOut": "Codex {{version}}. Not signed in: run `codex login` on {{runner}}, then refresh the CLIs in Harnesses › Runners.",
     "saveFailed": "Could not save the harness. Check the details and try again.",
     "inUse": "An agent uses this harness. Delete or move the agent first.",
@@ -164,6 +167,9 @@
     "detectUnknown": "We couldn’t reach the provider."
   },
   "addRunner": {
+    "httpsFirst": "First, put Dispand on HTTPS",
+    "httpsText": "A runner connects to Dispand from its own machine or container, so it needs an https:// address it can reach. This Dispand has none yet. Put a reverse proxy with HTTPS in front of it, open Dispand at that address, then add the runner.",
+    "httpsGuide": "Set up HTTPS",
     "setupFailed": "Could not load the setup steps. Try again.",
     "name": "Runner name",
     "nameHint": "The machine that will run Claude Code, for example its host name.",

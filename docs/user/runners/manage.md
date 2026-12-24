@@ -20,7 +20,8 @@ The runner reports the CLIs it finds when it starts and when you ask. Choose **R
 The summary line shows each CLI with its version, as `Claude Code <version>` and `Codex <version>`. It can also show:
 
 - `<CLI> <version> (too old: needs <minimum> or later)`: update the CLI. See [Update a runner](update.md#minimum-cli-versions).
-- `Codex <version> (not signed in)`: on a bare install, run `codex login` on the machine. On a container runner, set an OpenAI model key instead. See [Model keys and machine logins](credentials.md).
+- `Codex <version> (not signed in)`: on a bare install, run `codex login` on the machine. See [Model keys and machine logins](credentials.md).
+- `<CLI> <version> (no <provider> key)`: this container runner has no model key for that CLI. Only work on a person's own [subscription](subscriptions.md) runs there. See [Set a model key](credentials.md#container-runner-set-a-model-key).
 - `Codex <version> (this runner's OpenAI key)`: the runner holds an OpenAI key, so no Codex login is needed.
 - **No CLIs detected** or **No CLI reported yet**.
 

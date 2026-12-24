@@ -6,6 +6,7 @@ import { call } from "@orpc/server";
 import {
   attachmentPath,
   type HarnessEvent,
+  MODEL_KEY_REFUSED,
   parseServerMessage,
   type ServerToRunner,
   SESSION_ALREADY_RUNNING,
@@ -1068,6 +1069,16 @@ test("a step without expected outputs takes the agent's last message as its resu
   const { run, steps } = await runOf(engine, runId);
   expect(steps.n_note).toMatchObject({ status: "succeeded", outputs: { result: "Done: the note." } });
   expect(run.status).toBe("succeeded");
+});
+
+test("a model key its provider refused fails the step naming the runner and the command that sets it", async () => {
+  const { adapter, engine, emit, workflow, runnerId } = await setup(buttonThenStep);
+  await engine.db.update(runners).set({ name: "build-01" }).where(eq(runners.id, runnerId));
+  const runId = await engine.startRun(workflow.id);
+  await emit(adapter.starts[0]!.start.sessionId, { type: "error", message: MODEL_KEY_REFUSED.anthropic });
+  const { steps } = await runOf(engine, runId);
+  expect(steps.n_note!.status).toBe("failed");
+  expect(storedText(steps.n_note!.error!)).toEqual({ key: "engine.fail.modelKeyRefused", values: { runner: "build-01", provider: "anthropic" } });
 });
 
 test("events from another runner or a replayed seq are ignored", async () => {

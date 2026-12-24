@@ -10,6 +10,7 @@ import {
   type McpServerRef,
   MAX_LIVE_SESSIONS,
   MIN_CLAUDE,
+  MODEL_KEY_REFUSED,
   ReceivedInputs,
   type ServerToRunner,
   type PlanLimits,
@@ -576,9 +577,13 @@ export class Sessions {
     } else await session.interrupt();
   }
 
-  /** A session's side of its worker's model forwarder: refused while held, and each call's report sent as the session's. */
+  /** A session's side of its worker's model forwarder: refused while held, each call's report sent as the session's, and its end when the provider refuses the runner's key. */
   private meter(sessionId: string, emit: (event: HarnessEvent) => void): Meter {
-    return { held: () => this.held.has(sessionId), used: (report) => void (report && emit(report)) };
+    return {
+      held: () => this.held.has(sessionId),
+      used: (report) => void (report && emit(report)),
+      keyRefused: (provider) => this.live.get(sessionId)?.stop(MODEL_KEY_REFUSED[provider]),
+    };
   }
 
   /** Fetches a plugin's server, checked against this machine's record, ready to start. */

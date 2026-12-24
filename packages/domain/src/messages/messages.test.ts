@@ -209,3 +209,11 @@ test("the French messages name the words Dispand accepts and the button it shows
   expect(fr.plugins.setup.waiting.notTicked).toContain("depuis Mettre en place,");
   expect(fr.plugins.setup.waiting.onRunner).toContain("dans Mettre en place pour");
 });
+
+test("a refused model key's command says it runs inside the VM `npx dispand runner` made", () => {
+  const values = { runner: "build-01", provider: "anthropic" };
+  expect(rendered("en", "engine.fail.modelKeyRefused", values)).toContain("If `npx dispand runner` made this runner in a VM, run both inside that VM");
+  expect(rendered("fr", "engine.fail.modelKeyRefused", values)).toContain(
+    "Si `npx dispand runner` a créé ce runner dans une VM, lancez les deux dans cette VM",
+  );
+});

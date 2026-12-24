@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { expect, test, vi } from "vitest";
 
@@ -5,7 +6,7 @@ import { expect, test, vi } from "vitest";
 vi.mock("node:timers/promises", () => ({ setTimeout: async () => {} }));
 import type { Io } from "./io.ts";
 import { Stop } from "./stop.ts";
-import { addRunner, TART_IMAGE, toolsFor } from "./runner.ts";
+import { addRunner, run, TART_IMAGE, toolsFor } from "./runner.ts";
 
 const LINK = "https://dispand.example/pair?code=ABCD-EFGH";
 const CLOUD_INIT = "#!/usr/bin/env bash\necho cloud-init\n";
@@ -223,6 +224,16 @@ test("a key step that fails after the approval says the runner is paired, and ho
   );
 });
 
+test.each(["tart", "multipass"])("the Mac page gives the commands that set the key in a %s VM, as this command prints them", async (tool) => {
+  const { io } = fake([tool === "tart" ? "1" : "2", "anthropic", "sk-SENTINEL"], undefined, (args) => args.includes("model-key"));
+  const stopped = addRunner(io, { server: "https://dispand.example", name: "dispand-runner", platform: "darwin", arch: "arm64", cloudInit: CLOUD_INIT });
+  const { message } = (await stopped.catch((err: unknown) => err)) as Stop;
+  const commands = message.split("\n").slice(2);
+  expect(commands).toEqual([expect.stringContaining(`| ${tool} exec`), expect.stringContaining(`${tool} exec`)]);
+  const page = readFileSync(new URL("../../../docs/user/runners/add-a-runner-on-a-mac.md", import.meta.url), "utf8");
+  for (const command of commands) expect(page).toContain(command.trim());
+});
+
 test("this Linux machine: it says what changes, asks, then installs with sudo, pairs, and the self-test on gVisor decides", async () => {
   const daemon = { "/etc/docker/daemon.json": '{"log-driver":"local"}' };
   const { io, runs, said } = fake(["1", "y", "anthropic", "sk-SENTINEL"], ["docker"], (args) => args.includes("inspect") && args.includes("container"), {
@@ -408,4 +419,14 @@ test("a Multipass fallback that can't go on says that Docker and gVisor stay on 
     "Docker and gVisor stay on this machine, and nothing else was changed: fix the problem above, then run this again.",
   );
   expect(flat(said)).toContain("problem Multipass isn't installed.");
+});
+
+test("an address without HTTPS stops before anything is made, and says how to get one", async () => {
+  const { io, runs } = fake([]);
+  const stop = run(["--server", "http://127.0.0.1:3000"], io);
+  await expect(stop).rejects.toBeInstanceOf(Stop);
+  await expect(stop).rejects.toThrow(
+    /^A runner can't use http:\/\/127\.0\.0\.1:3000: it needs your Dispand's https:\/\/ address\..*self-hosting\/reverse-proxy\.md$/s,
+  );
+  expect(runs).toEqual([]);
 });

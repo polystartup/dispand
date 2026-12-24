@@ -133,6 +133,7 @@ Every command takes `--config <dir>` to name the configuration folder. Secrets a
 | `DISPAND_STATE_VOLUME` | The volume that holds the runner's state. Default `dispand-runner`. An absolute path names a bind mount's host folder. The run root must be inside `/var/lib/dispand-runner`. |
 | `DISPAND_RUNNER_IMAGE` | Read by `cloud-init.sh` and `compose.yaml` to pin the image (without it they run `latest`). Not read by the runner. |
 | `NPM_CONFIG_REGISTRY` | A mirror of the npm registry, used to install Claude Code. No setup target sets it: add it to the container's environment yourself. |
+| `DISPAND_MACHINE_NAME` | The machine's name that pairing shows on the approval page. Default: the host name, which in Docker Compose is the container's id, so its commands set it in `.env`. |
 | `DOCKER_GID` | In `compose.yaml`, the group ID of `/var/run/docker.sock`. |
 
 ## Logs

@@ -44,13 +44,15 @@ test("models maps a provider 401 or 403 to a clean error", async () => {
     expect(error).toBeInstanceOf(ModelListError);
     expect((error as Error).message).toBe(text);
   }
-  for (const [status, reply] of [
-    [500, body],
-    [200, `not json ${KEY}`],
-    [200, { data: `${KEY}` }],
+  // A server that answers was reached: what it answered, and where a wrong path is likely.
+  for (const [status, reply, text] of [
+    [404, body, "llm.test answered 404: check the path of the base URL, often /v1."],
+    [500, body, "llm.test answered 500 instead of its list of models."],
+    [200, `not json ${KEY}`, "llm.test didn't answer with a list of models: check the path of the base URL, often /v1."],
+    [200, { data: `${KEY}` }, "llm.test didn't answer with a list of models: check the path of the base URL, often /v1."],
   ] as const) {
     const error = (await listModels("openai", "https://llm.test/v1", KEY, fake(status, reply)).catch((e: unknown) => e)) as Error;
-    expect(error.message).toBe("Couldn't reach llm.test.");
+    expect(error.message).toBe(text);
     expect(error.message).not.toContain(KEY);
   }
   const down = (async () => {

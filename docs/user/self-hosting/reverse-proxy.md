@@ -11,6 +11,10 @@ terminates HTTPS for `DISPAND_HOST` and forwards requests to port 3000. This pag
 reverse proxy must do, gives a Caddy example, and says how to close port 3000 to everything but the
 proxy.
 
+If you installed with `npx dispand self-host`, also follow the
+[steps that move that install to HTTPS](install.md#one-command-on-this-machine): it starts on plain
+HTTP, for this machine only.
+
 ## What the proxy must do
 
 | Requirement | Why |
@@ -165,8 +169,8 @@ plain HTTP address needs the app told about it:
 
 Without the address, signing in fails with "Something went wrong. Try again." Browser
 notifications also need HTTPS: browsers allow them only on secure addresses (and `localhost`).
-Runners on other machines can't pair either: a runner pairs only with an `https://` address, or a
-loopback one. To move to HTTPS later, put the port back to `"127.0.0.1:3000:3000"`, remove the
+Runners in a container or on other machines can't pair either: they need an `https://` address, so
+**Add runner** shows this page instead of its steps. To move to HTTPS later, put the port back to `"127.0.0.1:3000:3000"`, remove the
 `BETTER_AUTH_URL` line from `compose.override.yaml` and run `docker compose up -d`.
 
 ## Next steps
