@@ -22,6 +22,7 @@ import {
   Manifest,
   MAX_ENTRIES,
   MAX_LINE_BYTES,
+  MAX_MANIFEST_BYTES,
   MAX_TOTAL_BYTES,
   maxBytes,
   parseRecord,
@@ -123,32 +124,62 @@ export async function readArchive(archive: EntryReader): Promise<{ ok: true; mod
     const tableOfRow = new Map<string, string>();
     /** The table whose rows first named each file: a file is of one table. */
     const tableOfFile = new Map<string, string>();
+    /** The row whose last part said another follows: its cells so far, and whether a part of it was wrong. */
+    let open = undefined as (ArchiveRow & { wrong: boolean }) | undefined;
     for await (const record of records("rows")) {
       attempt(() => {
-        const row = parse("rows", RowRecord, record);
-        if (tableOfRow.has(row.id)) refuse("archive.twice", { record: row.id });
+        const { more, ...part } = parse("rows", RowRecord, record);
+        if (open && open.id !== part.id) {
+          const { id } = open;
+          open = undefined;
+          attempt(() => refuse("archive.partsApart", { record: id }));
+        }
+        const first = !open;
+        const row = open ?? { id: part.id, tableId: part.tableId, cells: {}, wrong: false };
+        open = more ? row : undefined;
+        const { wrong } = row;
+        row.wrong = true;
+        if (first && tableOfRow.has(row.id)) refuse("archive.twice", { record: row.id });
         const table = tables.get(row.tableId);
         // The table's own string, so the map keeps one per table.
         tableOfRow.set(row.id, table?.id ?? "");
         if (!table) return refuse("archive.noTable", { record: row.id, id: row.tableId });
-        checkCells(row, fields);
-        const parent = table.parentRequired && table.parentFieldId !== null ? fields.get(table.parentFieldId) : undefined;
-        if (parent && (row.cells[parent.id] ?? null) === null) refuse("archive.parentRequired", { record: row.id, field: parent.name });
-        for (const [id, cell] of Object.entries(row.cells)) {
+        if (part.tableId !== row.tableId) refuse("archive.partOfOther", { record: row.id, id: part.tableId });
+        checkCells(part, fields);
+        const cells = Object.entries(part.cells);
+        if ((more || !first) && cells.length === 0) refuse("archive.partEmpty", { record: row.id });
+        for (const [id, cell] of cells) {
+          const field = fields.get(id)!.name;
+          if (Object.hasOwn(row.cells, id)) refuse("archive.cellTwice", { record: row.id, field });
           if (!Array.isArray(cell)) continue;
           for (const file of cell) {
-            if (!files.has(file)) refuse("archive.noFile", { record: row.id, field: fields.get(id)!.name, id: file });
-            if ((tableOfFile.get(file) ?? table.id) !== table.id) refuse("archive.fileOfOther", { record: row.id, field: fields.get(id)!.name, id: file });
+            if (!files.has(file)) refuse("archive.noFile", { record: row.id, field, id: file });
+            if ((tableOfFile.get(file) ?? table.id) !== table.id) refuse("archive.fileOfOther", { record: row.id, field, id: file });
             tableOfFile.set(file, table.id);
           }
         }
+        Object.assign(row.cells, part.cells);
+        row.wrong = wrong;
+        if (more || wrong) return;
+        const parent = table.parentRequired && table.parentFieldId !== null ? fields.get(table.parentFieldId) : undefined;
+        if (parent && (row.cells[parent.id] ?? null) === null) refuse("archive.parentRequired", { record: row.id, field: parent.name });
       });
     }
+    const left = open?.id;
+    if (left !== undefined) attempt(() => refuse("archive.partMissing", { record: left }));
     if (problems.length > 0) return;
 
     const rows = {
       async *[Symbol.asyncIterator]() {
-        for await (const record of records("rows")) yield parse("rows", RowRecord, record);
+        let row: ArchiveRow | undefined;
+        for await (const record of records("rows")) {
+          const { more, ...part } = parse("rows", RowRecord, record);
+          if (row) Object.assign(row.cells, part.cells);
+          else row = part;
+          if (more) continue;
+          yield row;
+          row = undefined;
+        }
       },
     };
     // A row may name one further on, so references wait until every id is known: a second pass, rather than a list of them all.
@@ -201,7 +232,7 @@ async function readManifest(archive: EntryReader, held: Map<string, number>): Pr
   let size = 0;
   for await (const chunk of archive.open(MANIFEST)) {
     size += chunk.length;
-    if (size > MAX_LINE_BYTES) refuse("archive.tooLarge", { entry: MANIFEST, max: MAX_LINE_BYTES });
+    if (size > MAX_MANIFEST_BYTES) refuse("archive.tooLarge", { entry: MANIFEST, max: MAX_MANIFEST_BYTES });
     chunks.push(chunk);
   }
   const raw = parseJson(Buffer.concat(chunks), MANIFEST);
