@@ -2,7 +2,8 @@ import { ORPCError } from "@orpc/server";
 import { and, asc, count, desc, eq, inArray, min, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
-import { inScope, type TableMark, tableMark } from "../data/table-access.ts";
+import { refuseChange, refuseNaming, shownConfig, watchedTable } from "../data/managers-only.ts";
+import { hiddenTables, inScope, type TableMark, tableCaller, tableMark } from "../data/table-access.ts";
 import {
   agents,
   eventFires,
@@ -284,7 +285,7 @@ export async function personsHoldOf(db: Db, workspaceId: string, id: string): Pr
   return row && personsHold(row);
 }
 
-type Caller = Pick<InitialContext, "db" | "job"> & Pick<Admitted, "actorId">;
+type Caller = Pick<InitialContext, "db" | "job"> & Pick<Admitted, "actorId" | "access">;
 
 /** Of the runs `fires` started, those the caller can open: a Job a trigger started may be someone's own. */
 const opens = ({ db, job, actorId }: Caller, fires: { runId: string | null }[]) =>
@@ -436,7 +437,7 @@ async function view(context: Caller, row: Row) {
     instructions,
     concurrency,
     rateCap,
-    config,
+    config: shownConfig(config, await hiddenTables(db, tableCaller(context), watchedTable(config))),
     ...(nextFireAt ? { nextFireAt } : {}),
     // When a person last saved it: a trial's page offers to turn it on only while it is as it was tried.
     updatedAt: row.updatedAt,
@@ -565,10 +566,6 @@ const Ownership = {
 const create = memberProcedure
   .input(TriggerFields.extend({ agentId: z.string(), workspaceKey: Ownership.workspaceKey }))
   .handler(async ({ input, context }) => {
-    const agent = await requireAgent(context.db, context.access.workspaceId, input.agentId);
-    await checkConfig(context.db, agent, input.config);
-    if (input.doneWhen) await checkDoneWhen(context.db, agent, input.config, input.doneWhen);
-    checkInstructions(input.config, input.instructions);
     const now = (context.now ?? (() => new Date()))();
     const { agentId, name, instructions, concurrency, rateCap, config } = input;
     // A Job's trigger that starts by itself waits for a person to turn it on, unless the approved call said otherwise.
@@ -576,6 +573,12 @@ const create = memberProcedure
     const row = await context.db.transaction(async (tx) => {
       // A plugin's trigger names its plugin: held before the agent, as the plugin's update and removal take them.
       if (context.pluginRecord) await holdPlugin(tx, context.pluginRecord.pluginId);
+      const agent = await requireAgent(tx, context.access.workspaceId, agentId);
+      await refuseChange(tx, context, { agentIds: [agentId] });
+      await refuseNaming(tx, context, watchedTable(config), "data.table.managersOnlyTrigger");
+      await checkConfig(tx, agent, config);
+      if (input.doneWhen) await checkDoneWhen(tx, agent, config, input.doneWhen);
+      checkInstructions(config, instructions);
       // Its maker's (a Job's: its item's approver), on the workspace's key when no person approved it.
       const { ownerId, workspaceKey } = await ownershipAfter(tx, context, null, { workspaceKey: input.workspaceKey });
       const [created] = await tx
@@ -645,7 +648,9 @@ const update = memberProcedure
       ) {
         throw new ORPCError("CONFLICT", message("triggers.fieldChanged"));
       }
+      await refuseChange(tx, context, { agentIds: [previous.agentId], tableIds: watchedTable(previous.config) });
       const config = input.config ?? previous.config;
+      await refuseNaming(tx, context, watchedTable(config), "data.table.managersOnlyTrigger");
       if (config.kind !== previous.kind) throw new ORPCError("BAD_REQUEST", message("triggers.kindFixed"));
       if (configChecked(config, input.enabled ?? previous.enabled))
         await checkConfig(tx, await requireAgent(tx, context.access.workspaceId, previous.agentId), config);
@@ -904,6 +909,7 @@ const remove = memberProcedure
     await refuseOwnDelete(context.db, row.pluginId);
     // Its budget goes on holding its Jobs until its period ends, and its limit per Job stays theirs (`deleteTriggers`).
     await context.db.transaction(async (tx) => {
+      await refuseChange(tx, context, { agentIds: [row.agentId], tableIds: watchedTable(row.config) });
       const [locked] = await tx.select().from(triggersTable).where(eq(triggersTable.id, row.id)).for("update");
       if (locked) refuseDropOnPersonsHold(context, locked);
       if (locked && input.expected !== undefined) await refuseMoreWaiting(tx, locked, input.expected);
@@ -967,6 +973,7 @@ const replaceUrl = memberProcedure
         .where(and(eq(triggersTable.id, input.id), inWorkspace(tx, context.access.workspaceId)))
         .for("update");
       if (!row) throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
+      await refuseChange(tx, context, { agentIds: [row.agentId], tableIds: watchedTable(row.config) });
       if (row.kind !== "webhook") throw new ORPCError("BAD_REQUEST", message("triggers.notWebhook"));
       const made = await replaceWebhookSecret(tx, row.id, now);
       await recordTrigger(tx, context, "trigger.urlReplaced", row);
@@ -995,6 +1002,7 @@ const setSignature = memberProcedure
         .where(and(eq(triggersTable.id, input.id), inWorkspace(tx, context.access.workspaceId)))
         .for("update");
       if (!row) throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
+      await refuseChange(tx, context, { agentIds: [row.agentId], tableIds: watchedTable(row.config) });
       if (row.kind !== "webhook") throw new ORPCError("BAD_REQUEST", message("triggers.notWebhook"));
       if (input.preset === "standard" && !standardKey(input.secret)) throw new ORPCError("BAD_REQUEST", message("triggers.notStandardSecret"));
       await tx

@@ -26,6 +26,9 @@ export type Choice = z.infer<typeof Choice>;
 /** `referencesTableId`: for a reference field, the table whose rows it names. */
 export type FieldSchema = { id: string; name: string; type: FieldType; choices: Choice[]; referencesTableId?: string | null };
 
+/** In place of a table's id, where its reader may not open it: "A table only managers can open". */
+export const HIDDEN_TABLE = "managers-only";
+
 /** What a row's id looks like: a reference cell holds one. Whether it names a row is `writeRow`'s check. */
 export const ROW_ID = /^row_[0-9A-Za-z]{1,64}$/;
 

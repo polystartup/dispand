@@ -148,7 +148,8 @@ async function read(
   fail: (reason: string) => Promise<NotesOutcome>,
 ): Promise<NotesOutcome> {
   const row = await findPlugin(app.db, place.workspaceId, pluginId);
-  const context = { db: app.db, pluginScans: app.pluginScans, gitFileUrls: app.gitFileUrls, access: place };
+  // Read as the manager who asked for the notes, which managers alone read: a managers-only table of the plugin is theirs to see.
+  const context = { db: app.db, pluginScans: app.pluginScans, gitFileUrls: app.gitFileUrls, access: place, actorId: by };
   // With plugin scans at the offered commit; without, the commit its marketplace lists, which the pass just recorded.
   const plan = await updatePlan(context, row, app.pluginScans ? sha : undefined);
   if (plan.sha !== sha) return fail("moved");

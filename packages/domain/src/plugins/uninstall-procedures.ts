@@ -20,6 +20,7 @@ import { endRunsLostIn } from "../agents/tool-ask.ts";
 import { calledBy } from "../audit/record.ts";
 import { returnAttachments } from "../data/files.ts";
 import { refuseIfTablesWatched } from "../data/tables.ts";
+import { hiddenTables, tableCaller } from "../data/table-access.ts";
 import { message } from "../messages/index.ts";
 import { lockConsults } from "../engine/consults.ts";
 import { lockAgents, lockTables, lockTriggers } from "../engine/step-rows.ts";
@@ -68,7 +69,7 @@ export const uninstallPreview = memberProcedure
   .input(Id)
   .handler(async ({ input, context }) => {
     const row = await findPlugin(context.db, context.access.workspaceId, input.id);
-    const elements = await inUse(context.db, context.access.workspaceId, row.id);
+    const elements = await inUse(context.db, context.access.workspaceId, row.id, { hidden: await hiddenTables(context.db, tableCaller(context)) });
     return { elements, reviewed: removalReview(elements) };
   });
 

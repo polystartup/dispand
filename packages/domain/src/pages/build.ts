@@ -7,10 +7,11 @@ import { agents, artifacts, fields, pagePins, pages, pageVersions, questions, st
 import { questionView, runBound } from "../engine/views.ts";
 import { newId } from "../ids.ts";
 import { errorKind } from "../log.ts";
-import { message } from "../messages/index.ts";
+import { message, say, sentence } from "../messages/index.ts";
 import type { JobIdentity, PlatformApp, ToolResult } from "../platform/call.ts";
 import { inSpan, tracer } from "../telemetry/index.ts";
-import { type PageShown, Powers } from "./powers.ts";
+import { hiddenTables } from "../data/table-access.ts";
+import { type PageShown, Powers, tableIdsOf } from "./powers.ts";
 import { MAX_PAGES, PageTitle } from "./procedures.ts";
 import { addVersion, holdPage, missingTable, startedBy } from "./versions.ts";
 
@@ -159,6 +160,9 @@ export function buildPageTool(app: PlatformApp, job: JobIdentity, input: unknown
       if ("refused" in found) return { ok: false, error: found.refused };
       if (!approvedBy) return { ok: false, error: "Nobody approved this page: propose it again" };
       const { workspaceId, agentId } = job;
+      // To name a table only managers open is a manager's act: its approver's.
+      const hidden = await hiddenTables(tx, { type: "user", userId: approvedBy, workspaceId }, tableIdsOf(powers));
+      if (hidden.size > 0) return { ok: false, error: sentence(say("data.table.managersOnlyPage")) };
       if (changes) return changePage(tx, { ...changes, workspaceId, code: found.code, powers, agentId, approvedBy });
       return { ok: true, output: await buildPage(tx, { workspaceId, title, code: found.code, powers, agentId, approvedBy }) };
     }),

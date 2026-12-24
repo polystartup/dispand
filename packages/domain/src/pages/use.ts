@@ -6,11 +6,11 @@ import { type AuditEntry, calledBy, recordAudit, recordAuditAfter } from "../aud
 import { auditResource } from "../audit/resource.ts";
 import type { Tx } from "../db/client.ts";
 import { pages, pageVersions } from "../db/schema.ts";
-import { reachOf, tableCaller } from "../data/table-access.ts";
+import { hiddenTables, reachOf, tableCaller } from "../data/table-access.ts";
 import { message } from "../messages/index.ts";
 import type { PlatformTool } from "../platform/tools.ts";
 import { readerProcedure, validationKey } from "../rpc/context.ts";
-import { powerOf } from "./powers.ts";
+import { powerOf, tableIdsOf } from "./powers.ts";
 
 type Call = Pick<PlatformTool, "name" | "path" | "input" | "tables" | "filter" | "write" | "grant">;
 
@@ -48,7 +48,9 @@ export const use = readerProcedure
       .where(and(eq(pages.id, input.id), eq(pages.workspaceId, access.workspaceId)))
       .orderBy(desc(pageVersions.version))
       .limit(1);
-    if (!latest) throw new ORPCError("NOT_FOUND", message("pages.notFound"));
+    // One that names a table the person may not open answers them as if it weren't there.
+    if (!latest || (await hiddenTables(db, tableCaller(context), tableIdsOf(latest.powers))).size > 0)
+      throw new ORPCError("NOT_FOUND", message("pages.notFound"));
     const tool: Call | undefined = [...START_CALLS, ...PLATFORM_TOOLS].find((t) => t.name === input.call);
     const changes = !!tool && !!(tool.write || tool.grant);
     // `jobId`: the Job or the run it started.

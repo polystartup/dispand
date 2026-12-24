@@ -28,6 +28,7 @@ import { inMessage, returnAttachments } from "./files.ts";
 import { holdPlugin, recordCreated } from "../plugins/created.ts";
 import { refuseOwnDelete } from "../plugins/overrides.ts";
 import { callerReaches, joinCreatedTable } from "../platform/rights.ts";
+import { usesOf } from "./managers-only.ts";
 import { mayOpenTable, openTables, type TableCaller, tableCaller, tableMark } from "./table-access.ts";
 import { type Cell, Choice, convertCells, FIELD_TYPES, type FieldSchema, type FieldType, MAX_CHOICES } from "./fields.ts";
 import { uniqueConstraint } from "../db/unique.ts";
@@ -439,7 +440,8 @@ const setPrimitive = memberProcedure
   });
 
 /**
- * Makes a table one that only those who manage the workspace open, or every member's again. What names it already stays;
+ * Makes a table one that only those who manage the workspace open, or every member's again. What names it already stays,
+ * and is answered (`uses`), a manager's to change from then on (`data/managers-only.ts`);
  * whoever has it open and doesn't manage the workspace loses it at the next change (`rows.stream`).
  */
 const setManagersOnly = managerProcedure.input(z.object({ id: z.string(), managersOnly: z.boolean() })).handler(async ({ input, context }) => {
@@ -448,14 +450,15 @@ const setManagersOnly = managerProcedure.input(z.object({ id: z.string(), manage
     // Their role again, in the transaction that writes.
     if (!(await manages(tx, context.access.workspaceId, context.actorId))) throw new ORPCError("FORBIDDEN", message("workspace.managerOnly"));
     const table = await lockTable(tx, tableCaller(context), id);
-    if (table.managersOnly === managersOnly) return tableView(tx, table);
+    const uses = await usesOf(tx, context.access.workspaceId, id);
+    if (table.managersOnly === managersOnly) return { ...(await tableView(tx, table)), uses };
     const [updated] = await tx
       .update(tablesTable)
       .set({ managersOnly, updatedAt: sql`now()` })
       .where(eq(tablesTable.id, id))
       .returning();
     await recordAudit(tx, { ...calledBy(context), action: "table.updated", resource: { type: "table", id }, details: { managersOnly } });
-    return tableView(tx, updated!);
+    return { ...(await tableView(tx, updated!)), uses };
   });
   publish(context.dataEvents, id);
   return view;

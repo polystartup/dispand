@@ -5,6 +5,7 @@ import { calledBy, recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, pages, pageVersions, tables, triggers, user } from "../db/schema.ts";
 import { message } from "../messages/index.ts";
+import { refuseNaming } from "../data/managers-only.ts";
 import { inScope, type TableMark, tableMark } from "../data/table-access.ts";
 import { itemsView } from "../platform/proposals.ts";
 import { memberProcedure } from "../rpc/context.ts";
@@ -113,6 +114,7 @@ export const restore = memberProcedure.input(z.object({ id: z.string(), version:
       .from(pageVersions)
       .where(and(eq(pageVersions.pageId, id), eq(pageVersions.version, input.version)));
     if (!old) throw new ORPCError("NOT_FOUND", message("pages.notFound"));
+    await refuseNaming(tx, context, tableIdsOf(old.powers), "data.table.managersOnlyPage");
     const version = page.version + 1;
     await addVersion(tx, { ...old, pageId: id, version, approvedBy: context.actorId });
     await recordAudit(tx, { ...calledBy(context), action: "page.restored", resource: { type: "page", id } });
