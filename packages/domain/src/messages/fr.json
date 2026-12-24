@@ -161,6 +161,7 @@
       "messageNotFound": "Ce message n’est plus dans le dossier.",
       "attachmentNotFound": "Ce message n’a pas cette pièce jointe.",
       "mailTooLarge": "Cela dépasse {{max}}, le maximum qu’un appel mail lit.",
+      "mailTooMuch": "Le serveur mail a envoyé plus de {{max}} pour un seul appel : affinez la recherche avec des mots ou une date, ou demandez un message à la fois.",
       "mailBadDate": "La date n’est pas une heure ISO 8601 valide.",
       "mailNoRecipient": "Le message n’a aucun destinataire que le serveur accepte."
     },
