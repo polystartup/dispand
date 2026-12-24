@@ -44,7 +44,7 @@ The sign-in stays on that machine. Microsoft renews it as it is used; by default
 ## Add the tool
 
 1. In Dispand, open the account menu, then **Plugins**, then the **Tools** tab. Click **Browse catalog** and pick **Microsoft 365 mail**.
-2. Click **Copy** and add the snippet under `mcpServers` in the runner's `config.json`. See [Runner configuration](../runners/config.md).
+2. Click **Copy** and add the snippet under `mcpServers` in the runner's `config.json`. See [Runner configuration](../runners/config.md). To poll for new mail (see below), also add `"pollable": ["list-mail-folder-messages"]` to that entry, next to `command` and `args`: the server marks all its actions as reaching the open internet, so the runner refuses to poll one that its configuration doesn't list under `pollable`, with "the action list-mail-folder-messages of microsoft-365 isn't read-only or reaches the open world, and this runner's config doesn't list it as pollable".
 3. Restart the runner.
 4. In Dispand, click **Pick the runner**, choose it, then click **Add tool**. Its actions are listed through the runner.
 
