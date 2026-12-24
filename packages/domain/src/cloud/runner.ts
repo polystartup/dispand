@@ -2,15 +2,15 @@ import { type Answer, ASK, cutToolArgs, ID, offersAsk, type QuestionPayload, SHO
 import type { CloudEvent } from "../messages/record-result.ts";
 import { isRecordTool, recordResultOf } from "./record-result.ts";
 import { setTimeout as sleep } from "node:timers/promises";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import type { Db } from "../db/client.ts";
-import { cloudSessions, runs, stepRuns, type MessageFile } from "../db/schema.ts";
+import { cloudSessions, messages, questions, runs, stepRuns, type MessageFile } from "../db/schema.ts";
 import type { FileStore } from "../data/file-store.ts";
 import { attachmentBytes } from "../data/files.ts";
 import { answerText } from "../engine/answers.ts";
 import { liveCloudStep } from "../engine/discovery.ts";
-import type { AgentAnswerer, CloudHarness, HarnessAdapter, InterruptOutcome, StartParams } from "../engine/harness.ts";
+import type { AgentAnswerer, CloudHarness, HarnessAdapter, InputRow, InterruptOutcome, StartParams } from "../engine/harness.ts";
 import type { CloudWork, PlaceGate } from "../engine/places.ts";
 import { loadCloudHarness } from "../harnesses/cloud.ts";
 import { newId } from "../ids.ts";
@@ -140,6 +140,9 @@ export const noTools: ToolCaller = {
 };
 
 type Row = typeof cloudSessions.$inferSelect;
+/** The chat messages and answers given as words the session took, by id: queued, or in its transcript. */
+const takenBy = (row: Pick<Row, "queued" | "items">): string[] =>
+  [...row.queued, ...row.items].flatMap((x) => (typeof x !== "string" && "id" in x && x.id ? [x.id] : []));
 type Patch = Partial<Omit<Row, "id" | "seq" | "lastEvent">>;
 type Handler = (sessionId: string, event: CloudEvent, seq: number) => Promise<void>;
 /**
@@ -425,10 +428,10 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
     });
   }
 
-  async send(sessionId: string, text: string, files: MessageFile[] = []): Promise<boolean> {
+  async send(sessionId: string, text: string, files: MessageFile[] = [], input?: InputRow): Promise<boolean> {
     // Not sent: the engine keeps the message owed.
     if (this.gate && !(await this.drives("send", sessionId))) return false;
-    return this.queue(sessionId, text, files);
+    return this.queue(sessionId, text, files, input?.id);
   }
 
   /**
@@ -437,15 +440,19 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
    */
   async steer(sessionId: string, turnId: string, requestId: string, text: string, files: MessageFile[] = []): Promise<boolean> {
     if (this.gate && !(await this.drives("steer", sessionId))) return this.gate.carry.steer(sessionId, turnId, requestId, text, files);
-    return this.queue(sessionId, text, files, { turnId, requestId });
+    return this.queue(sessionId, text, files, requestId, { turnId, requestId });
   }
 
-  private async queue(sessionId: string, text: string, files: MessageFile[], steer?: { turnId: string; requestId: string }): Promise<boolean> {
+  /** `id`: the row the text is of, kept with it: one the session took, its delivery never recorded (a restart), isn't taken again. */
+  private async queue(sessionId: string, text: string, files: MessageFile[], id?: string, steer?: { turnId: string; requestId: string }): Promise<boolean> {
     const known = await this.locked(sessionId, async () => {
       const [row] = await this.db.select().from(cloudSessions).where(eq(cloudSessions.id, sessionId));
       if (!row) return false;
       if (row.status === "done") return true;
-      const patch: Patch = { queued: [...row.queued, files.length ? { text, files } : text], ...(row.status === "idle" ? { status: "running" as const } : {}) };
+      const taken = id !== undefined && takenBy(row).includes(id);
+      if (taken && !steer) return true;
+      const kept = { text, ...(files.length ? { files } : {}), ...(id === undefined ? {} : { id }) };
+      const patch: Patch = taken ? {} : { queued: [...row.queued, kept], ...(row.status === "idle" ? { status: "running" as const } : {}) };
       if (!steer) await this.write(sessionId, patch);
       else {
         const joins = row.turnId === steer.turnId && (row.status === "running" || row.status === "waiting");
@@ -484,12 +491,12 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
    */
   async recover(going: (runId: string) => Promise<boolean> = async () => true): Promise<string[]> {
     const rows = await this.db
-      .select({ s: cloudSessions, runId: stepRuns.runId })
+      .select({ s: cloudSessions, runId: stepRuns.runId, current: stepRuns.sessionId })
       .from(cloudSessions)
       .innerJoin(stepRuns, eq(stepRuns.id, cloudSessions.stepRunId))
       .where(liveCloudStep);
     const live: string[] = [];
-    for (const { s, runId } of rows) {
+    for (const { s, runId, current } of rows) {
       if (this.driving.has(s.id) || this.locks.has(s.id) || this.calling(s.id)) {
         live.push(s.id);
         continue;
@@ -506,6 +513,8 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
         // Read again under the lock: a loop that ran meanwhile may have settled the cut call.
         const [now] = await this.db.select().from(cloudSessions).where(eq(cloudSessions.id, s.id));
         if (!now) return false;
+        // Not what a former session of the step took: its chat's session now may be owed it (`retell`).
+        if (current === s.id) await this.receive(takenBy(now));
         if (now.lastEvent) await this.deliver(s.id, now.lastEvent, now.seq);
         if (now.status === "done") return false;
         // A call cut by the restart is recorded as such either way: it never runs again by itself.
@@ -518,6 +527,20 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
       else if (s.status === "running" && !paused) this.kick(s.id);
     }
     return live;
+  }
+
+  /** Marks delivered what a session took before a restart kept that from being recorded: nothing sends it again, nor takes a slot to. */
+  private async receive(ids: string[]) {
+    if (!ids.length) return;
+    const at = new Date();
+    await this.db
+      .update(messages)
+      .set({ deliveredAt: at, writtenAt: sql`coalesce(${messages.writtenAt}, ${at})` })
+      .where(and(inArray(messages.id, ids), isNull(messages.deliveredAt)));
+    await this.db
+      .update(questions)
+      .set({ deliveredAt: at })
+      .where(and(inArray(questions.id, ids), isNull(questions.deliveredAt)));
   }
 
   /**
@@ -667,8 +690,9 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
     }
   }
 
-  /** The transcript with its attached files' bytes, read for this model call only: the stored items keep their ids. */
-  private async withFileBytes(workspaceId: string, items: ChatItem[], kind: ClientHarness["kind"]): Promise<ChatItem[]> {
+  /** The transcript with its attached files' bytes, read for this model call only: the stored items keep their ids, which no model reads. */
+  private async withFileBytes(workspaceId: string, kept: ChatItem[], kind: ClientHarness["kind"]): Promise<ChatItem[]> {
+    const items = kept.map((x): ChatItem => (x.role === "user" && x.id ? { ...x, id: undefined } : x));
     const ids = items.flatMap((x) => (x.role === "user" ? (x.files ?? []).map((f) => f.id) : []));
     if (ids.length === 0) return items;
     const bytes = this.files ? await attachmentBytes(this.db, this.files, workspaceId, ids) : new Map<string, Uint8Array>();
@@ -728,10 +752,7 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
       execution.text = "";
       const [now] = await this.db.select({ queued: cloudSessions.queued }).from(cloudSessions).where(eq(cloudSessions.id, id));
       if (now && now.queued.length > 0) {
-        items = [
-          ...items,
-          ...now.queued.map((q): ChatItem => (typeof q === "string" ? { role: "user", text: q } : { role: "user", text: q.text, files: q.files })),
-        ];
+        items = [...items, ...now.queued.map((q): ChatItem => ({ role: "user", ...(typeof q === "string" ? { text: q } : q) }))];
         await this.write(id, { items, queued: [] });
       }
     });

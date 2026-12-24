@@ -1521,8 +1521,8 @@ export const cloudSessions = pgTable(
     items: jsonb("items").$type<ChatItem[]>().notNull().default([]),
     status: text("status", { enum: CLOUD_SESSION_STATUSES }).notNull(),
     turnId: text("turn_id"),
-    // Chat messages that arrived during a turn: they join the history before the next model call.
-    queued: jsonb("queued").$type<(string | { text: string; files: MessageFile[] })[]>().notNull().default([]),
+    // Chat messages that arrived during a turn: they join the history before the next model call. `id`: the message's or answer's.
+    queued: jsonb("queued").$type<(string | { text: string; files?: MessageFile[]; id?: string })[]>().notNull().default([]),
     // The question the session waits on, for the tool call `callId` of the last assistant item.
     // `key`: the tool a permission question is about, so its answer stays with that tool.
     pending: jsonb("pending").$type<{ questionId: string; callId: string; payload: QuestionPayload; key?: string } | null>(),
