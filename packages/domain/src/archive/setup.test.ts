@@ -1142,6 +1142,26 @@ test("the parts of a record go together", async () => {
     expect(await forged(kind, id, (r) => put(r, path, value)), `${id} ${path}`).toEqual([{ key: "archive.record", values: { record: id, at } }]);
 });
 
+test("every time of the setup is one the database stores", async () => {
+  let times = 0;
+  for (const kind of SETUP_KINDS)
+    for (const { path, schema } of placesOf(RECORDS[kind])) {
+      if ((schema._zod.def as { format?: string }).format !== "datetime") continue;
+      times++;
+      for (const [time, taken] of [
+        [T(1), true],
+        ["2026-03-01T08:00:00.123456Z", true],
+        ["0000-01-01T00:00:00.000Z", false],
+        ["0999-12-31T23:59:59.000Z", false],
+      ] as const)
+        expect(z.core.safeParse(schema, time).success, `${kind} ${path} ${time}`).toBe(taken);
+    }
+  expect(times).toBeGreaterThan(20);
+  expect(await forged("triggers", "tr1", (r) => (r.createdAt = "0000-01-01T00:00:00.000Z"))).toEqual([
+    { key: "archive.record", values: { record: "tr1", at: "createdAt" } },
+  ]);
+});
+
 test("as many full pages as the product allows fit the archive", () => {
   const full = "x".repeat(200_000);
   expect([full, `${full}x`].map((code) => ShowInput.shape.code.safeParse(code).success)).toEqual([true, false]);
