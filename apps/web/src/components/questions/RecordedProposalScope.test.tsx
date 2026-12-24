@@ -45,3 +45,13 @@ test("a proposal none of whose changes was made yet says nothing of what was mad
   render(<RecordedProposalScope proposal={proposal} />);
   expect(screen.queryByText(/changes? made/)).toBeNull();
 });
+
+test("the notes of a drafted setup stay readable once it is decided, its changes closed, and nothing does without any", () => {
+  const { unmount } = render(<RecordedProposalScope proposal={{ ...proposal, setupNotes: ["send_message was Off for Billing: set it again"] }} />);
+  const notes = screen.getByRole("region", { name: "Notes from the setup" });
+  expect(notes.textContent).toContain("send_message was Off for Billing: set it again");
+  expect(screen.getByRole("button", { name: "1 proposed change" }).getAttribute("aria-expanded")).toBe("false");
+  unmount();
+  render(<RecordedProposalScope proposal={proposal} />);
+  expect(screen.queryByText("Notes from the setup")).toBeNull();
+});

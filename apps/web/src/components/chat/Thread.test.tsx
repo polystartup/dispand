@@ -402,6 +402,14 @@ test.each(["allow", "deny"])("a proposal answered while visible retains its expa
   expect(fake.questions.answer).not.toHaveBeenCalled();
 });
 
+test.each(["allow", "deny"])("a decided proposal's card keeps the notes of the setup it was made from: %s", (decision) => {
+  const payload = { kind: "permission", toolName: "request_approval", input: { proposal: "prop_1" }, canAlwaysAllow: false };
+  const notes = ["send_message of Gmail was Off for Intake: set it again"];
+  const proposal = { id: "prop_1", status: decision === "allow" ? "approved" : "declined", items: [], names: {}, setupNotes: notes };
+  mount(run([], [question("q1", 1, { payload, proposalId: "prop_1", proposal, status: "answered", answer: { kind: "permission", decision } as never })]));
+  expect(within(screen.getByRole("region", { name: "Notes from the setup" })).getByRole("listitem").textContent).toBe(notes[0]);
+});
+
 test("historical proposal scope expands beneath the decision and leaves item failures visible while closed", async () => {
   const payload = { kind: "permission", toolName: "request_approval", input: { message: "Add the clerk", proposal: "prop_1" }, canAlwaysAllow: false };
   const proposal = {
