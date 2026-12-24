@@ -47,8 +47,10 @@ export function SignInMethods({ returned }: { returned?: LinkReturn }) {
         <p className="text-[14px] font-medium">{t("signInMethods.password")}</p>
         <PasswordForm />
       </div>
+      {offered.length > 0 && !linked.data && linked.isError && <FormError message={t("signInMethods.loadFailed")} />}
       {offered.map((provider) => {
-        const row = linked.data?.find((l) => l.provider === provider.id);
+        if (!linked.data) return null;
+        const row = linked.data.find((l) => l.provider === provider.id);
         return row ? (
           <div key={provider.id} className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-[14px]">{t("signInMethods.linked", { provider: provider.name, date: date(row.since) })}</p>
@@ -57,7 +59,7 @@ export function SignInMethods({ returned }: { returned?: LinkReturn }) {
         ) : (
           <div key={provider.id} className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-[14px]">{t("signInMethods.notLinked", { provider: provider.name })}</p>
-            {linked.data && <Link id={provider.id} name={provider.name} />}
+            <Link id={provider.id} name={provider.name} />
           </div>
         );
       })}
