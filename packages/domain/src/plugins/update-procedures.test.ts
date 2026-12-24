@@ -846,3 +846,25 @@ test("an order the owner changed shows as a move Apply restores, unless a plugin
     s.remove();
   }
 });
+
+test("an update whose table file isn't read moves no trigger, agent or field to the owner's own table of that name", async () => {
+  const { ctx, pluginId, files, agent, preview, publish, remove } = await setUp();
+  try {
+    const { id } = await call(router.tables.create, { name: "Invoices" }, { context: ctx });
+    await call(router.tables.setPrimitive, { id, primitive: true }, { context: ctx });
+    const matters = JSON.parse(files[MATTERS]!) as { fields: object[] };
+    publish({
+      "com.dispand/primitives/invoices.json": NEW_TABLE.replace('"number"', '"money"'),
+      [CHANGED]: edited(files[CHANGED]!, '"table": "Matters"', '"table": "Invoices"'),
+      [UPKEEP]: edited(files[UPKEEP]!, "tables: [Matters]", "tables: [Matters, Invoices]"),
+      [MATTERS]: JSON.stringify({ ...matters, fields: [...matters.fields, { name: "Invoice", type: "reference", references: "Invoices" }] }),
+    });
+    const shown = await preview();
+    expect(shown.changes).toEqual([]);
+    expect(shown.tables.flatMap((t) => t.changes)).toMatchObject([{ key: "add:Invoice", ticked: false, waiting: "Invoices" }]);
+    await call(router.plugins.update, { id: pluginId, reviewed: shown.reviewed }, { context: ctx });
+    expect((await agent("Matter upkeep")).dataTables).not.toContain(id);
+  } finally {
+    remove();
+  }
+});

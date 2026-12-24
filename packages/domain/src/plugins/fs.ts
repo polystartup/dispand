@@ -21,7 +21,27 @@ export type NotImported = {
   component: "manifest" | "hook" | "command" | "bin" | "mcp-server" | "skill" | "definition" | "file";
   name: string;
   reason: Message;
+  /** For a definition's file: the name of what it defines, when that much of it could be read. */
+  defines?: string;
 };
+
+/** The folder of a plugin's definitions (`definitions.ts`), at its root. */
+export const FOLDER = "com.dispand";
+
+/**
+ * The plugin's table file that wasn't read and defines the table `name`, or may (it gives no name): what
+ * names that table then waits for it, never taking the workspace's own table of that name.
+ */
+export const unreadTable = (plugin: { definitions: { primitives: { name: string }[] }; notImported: NotImported[] }, name: string): string | undefined =>
+  plugin.definitions.primitives.some((p) => p.name.toLowerCase() === name.toLowerCase())
+    ? undefined
+    : plugin.notImported.find(
+        (n) =>
+          n.component === "definition" &&
+          n.name.startsWith(`${FOLDER}/primitives/`) &&
+          n.name.endsWith(".json") &&
+          (n.defines === undefined || n.defines.toLowerCase() === name.toLowerCase()),
+      )?.name;
 
 export type PluginSkill = { name: string; description: string; files: SkillFile[] };
 

@@ -3,12 +3,13 @@ import { createHash } from "node:crypto";
 import { call, ORPCError } from "@orpc/server";
 import { and, asc, eq, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { fields as fieldsTable, rows as rowsTable, tables as tablesTable } from "../db/schema.ts";
+import { fields as fieldsTable, plugins as pluginsTable, rows as rowsTable, tables as tablesTable } from "../db/schema.ts";
 import { fields, tables, workflowsUsingField } from "../data/tables.ts";
 import { reasonOf, say, type Text } from "../messages/index.ts";
 import { canonical } from "../platform/approvals.ts";
 import { recordCreated } from "../platform/proposals.ts";
 import type { PrimitiveDefinition } from "./definitions.ts";
+import { unreadTable } from "./fs.ts";
 import { type ActualTable, type TableChange, tableChanges } from "./table-merge.ts";
 
 // How an update's table changes are planned against a table as it is now, and applied through
@@ -25,8 +26,14 @@ export type TablePlan = {
   fields: (ActualTable["fields"][number] & { referencesTableId: string | null })[];
   values: Record<string, string>;
 };
-/** The plugin's tables, and whether a definition's table name finds one (the plugin's, or one of the owner's own). */
-export async function tablesOf(db: Db | Tx, workspaceId: string, row: { id: string }) {
+/**
+ * The plugin's tables, and whether a definition's table name finds one (the plugin's, or one of the owner's own).
+ * `read`: the version whose definitions name them, the one installed by default.
+ */
+export async function tablesOf(db: Db | Tx, workspaceId: string, row: { id: string }, read?: Parameters<typeof unreadTable>[0]) {
+  const [installed] = read
+    ? [read]
+    : await db.select({ definitions: pluginsTable.definitions, notImported: pluginsTable.notImported }).from(pluginsTable).where(eq(pluginsTable.id, row.id));
   // In a fixed order: an update's token hashes the plans in this order.
   const rowsOf = await db.select().from(tablesTable).where(eq(tablesTable.pluginId, row.id)).orderBy(asc(tablesTable.id));
   const local = await db
@@ -34,7 +41,9 @@ export async function tablesOf(db: Db | Tx, workspaceId: string, row: { id: stri
     .from(tablesTable)
     .where(and(eq(tablesTable.workspaceId, workspaceId), sql`${tablesTable.pluginId} is null`));
   const lower = (s: string | null) => (s ?? "").toLowerCase();
-  const tableExists = (name: string) => rowsOf.some((t) => lower(t.pluginComponent) === lower(name)) || local.some((t) => lower(t.name) === lower(name));
+  const tableExists = (name: string) =>
+    rowsOf.some((t) => lower(t.pluginComponent) === lower(name)) ||
+    (!(installed && unreadTable(installed, name)) && local.some((t) => lower(t.name) === lower(name)));
   /** A table's name as a definition says it: the plugin's component name, else its own. */
   const nameOf = (id: string) => rowsOf.find((t) => t.id === id)?.pluginComponent ?? local.find((t) => t.id === id)?.name ?? null;
   return { rowsOf, tableExists, nameOf };

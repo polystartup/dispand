@@ -4,9 +4,9 @@ import { z } from "zod";
 import { type Message, type MessageKey, say } from "../messages/index.ts";
 import { isLoopback } from "../harnesses/model.ts";
 import { Headers } from "../tools/store.ts";
-import { FOLDER, readDefinitions, readExtension } from "./definitions.ts";
+import { readDefinitions, readExtension } from "./definitions.ts";
 import { allStorable } from "./marketplace.ts";
-import { inside, kindAt, list, MAX_JSON_BYTES, type NotImported, Notes, PluginError, readRegular, readSkillFolders, spend } from "./fs.ts";
+import { FOLDER, inside, kindAt, list, MAX_JSON_BYTES, type NotImported, Notes, PluginError, readRegular, readSkillFolders, spend } from "./fs.ts";
 import type { PluginContents, PluginMcpServer } from "./read-plugin.ts";
 
 /**

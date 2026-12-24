@@ -7,6 +7,7 @@ import { say, type Text } from "../messages/index.ts";
 import { catalogEntry } from "../tools/catalog.ts";
 import { TriggerConfig } from "../triggers/model.ts";
 import { hasPlaceholder } from "./components.ts";
+import { unreadTable } from "./fs.ts";
 import { definedConsultMode } from "../agents/consults.ts";
 import { definedEscalateMode } from "../agents/escalations.ts";
 import { ELEMENT_FIELDS, type Overrides, sameValue, type Upstream } from "./overrides.ts";
@@ -195,7 +196,8 @@ export async function elementPlans(
     .from(tables)
     .where(and(eq(tables.workspaceId, workspaceId), isNull(tables.pluginId)));
   const tableNamed = (name: string) =>
-    tableRows.find((t) => t.component !== null && lower(t.component) === lower(name))?.id ?? local.find((t) => lower(t.name) === lower(name))?.id;
+    tableRows.find((t) => t.component !== null && lower(t.component) === lower(name))?.id ??
+    (unreadTable(contents, name) ? undefined : local.find((t) => lower(t.name) === lower(name))?.id);
   const catalog = await db
     .select({ id: tools.id, catalogId: tools.catalogId })
     .from(tools)

@@ -310,6 +310,7 @@
         "needsSetting": "Its URL needs a setting: add it from the plugin's page.",
         "updateToAdd": "Update the plugin to add it.",
         "noTable": "No table “{{table}}” is set up or in the workspace: pick it too, or make it.",
+        "tableUnread": "The plugin's file {{file}}, which may define the table “{{table}}”, wasn't read, so nothing is made on a table of yours with that name. Update the plugin once its file is fixed.",
         "noSkill": "Its skill “{{skill}}” wasn't installed with the plugin: the agent is made without it.",
         "noTool": "“{{tool}}” isn't added as a tool yet: the agent is made without it, and gets it at the next update after you add it.",
         "noCatalogTool": "The catalog tool “{{tool}}” isn't added yet: the agent is made without it, and gets it at the next update after you add it in Plugins › Tools.",

@@ -210,7 +210,7 @@ async function leavingOf(db: Db | Tx, workspaceId: string, row: PluginRow, conte
  * only those with a difference.
  */
 async function tablePlans(db: Db | Tx, workspaceId: string, row: PluginRow, contents: PluginContents, leaving: Set<string>): Promise<TablePlan[]> {
-  const { rowsOf, tableExists } = await tablesOf(db, workspaceId, row);
+  const { rowsOf, tableExists } = await tablesOf(db, workspaceId, row, contents);
   const lower = (s: string | null) => (s ?? "").toLowerCase();
   const plans: TablePlan[] = [];
   for (const t of rowsOf) {
