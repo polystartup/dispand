@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import type { api } from "../../lib/api.ts";
 import { orpc } from "../../lib/api.ts";
+import { ImapForm, MAIL_ENTRIES, MailChooser } from "./MailConnect.tsx";
 import { FormField } from "./parts.tsx";
 import { errorMessage, type Tool } from "./ToolSheet.tsx";
 
@@ -26,18 +27,39 @@ type Props = {
 export function ToolCatalog({ onClose, onInstalled, onPickRunner }: Props) {
   const { t } = useTranslation("tools");
   const [query, setQuery] = useState("");
-  const [entry, setEntry] = useState<Entry | null>(null);
+  // "mail" is the "Connect your mail" chooser, "imap" its form for other providers.
+  const [entry, setEntry] = useState<Entry | "mail" | "imap" | null>(null);
   const entries = useQuery(orpc.tools.catalog.queryOptions({ input: { query } }));
+  const all = useQuery(orpc.tools.catalog.queryOptions({ input: {} }));
+  const listed = entries.data?.filter((e) => !MAIL_ENTRIES.includes(e.id));
+  const mail = { name: t("mail.card"), description: t("mail.cardDetail") };
+  const q = query.trim().toLowerCase();
+  const mailListed =
+    !q ||
+    entries.data?.some((e) => MAIL_ENTRIES.includes(e.id)) ||
+    `${mail.name} ${mail.description} gmail google imap outlook microsoft`.toLowerCase().includes(q);
+  const title = entry === "mail" ? t("mail.title") : entry === "imap" ? t("mail.otherTitle") : entry ? entry.name : t("catalog.title");
+  const description = entry === "mail" ? t("mail.lede") : entry === "imap" ? t("mail.otherLede") : entry ? entry.description : t("catalog.description");
+  const microsoft = all.data?.find((e) => e.id === "microsoft-mail");
 
   return (
     <Sheet open onOpenChange={(open) => !open && onClose()}>
       <SheetContent className="w-full overflow-y-auto bg-surface sm:max-w-lg">
         <SheetHeader className="px-6 pt-6">
-          <SheetTitle className="text-[20px] tracking-tight">{entry ? entry.name : t("catalog.title")}</SheetTitle>
-          <SheetDescription>{entry ? entry.description : t("catalog.description")}</SheetDescription>
+          <SheetTitle className="text-[20px] tracking-tight">{title}</SheetTitle>
+          <SheetDescription>{description}</SheetDescription>
         </SheetHeader>
         <div className="px-6 pb-6">
-          {entry ? (
+          {entry === "mail" ? (
+            <div className="space-y-5">
+              <Button type="button" variant="ghost" size="sm" onClick={() => setEntry(null)}>
+                <ArrowLeft /> {t("catalog.all")}
+              </Button>
+              <MailChooser entries={all.data ?? []} onPick={setEntry} onOther={() => setEntry("imap")} />
+            </div>
+          ) : entry === "imap" ? (
+            <ImapForm {...(microsoft ? { microsoft } : {})} onPick={setEntry} onBack={() => setEntry("mail")} onInstalled={onInstalled} />
+          ) : entry ? (
             <div className="space-y-5">
               <Button type="button" variant="ghost" size="sm" onClick={() => setEntry(null)}>
                 <ArrowLeft /> {t("catalog.all")}
@@ -63,19 +85,26 @@ export function ToolCatalog({ onClose, onInstalled, onPickRunner }: Props) {
                 />
               </div>
               <ul className="space-y-0.5 rounded-xl bg-stripe p-1">
-                {/* shortcut: the IMAP entry needs its own form (address, servers); hidden until the mail chooser ships. */}
-                {entries.data
-                  ?.filter((e) => e.id !== "imap")
-                  .map((e) => (
-                    <li key={e.id}>
-                      <button type="button" onClick={() => setEntry(e)} className="w-full px-4 py-3 text-left transition hover:bg-hover">
-                        <span className="block text-[15px] font-medium">{e.name}</span>
-                        <span className="block text-[13px] text-muted">{e.description}</span>
-                        <span className="mt-1 block text-[12px] text-faint">{e.kind === "http" ? t("catalog.http") : t("catalog.onRunner")}</span>
-                      </button>
-                    </li>
-                  ))}
-                {entries.data?.length === 0 && <li className="px-4 py-3 text-[13px] text-muted">{t("catalog.noMatch", { query })}</li>}
+                {mailListed && (
+                  <li>
+                    <button type="button" onClick={() => setEntry("mail")} className="w-full px-4 py-3 text-left transition hover:bg-hover">
+                      <span className="block text-[15px] font-medium">{mail.name}</span>
+                      <span className="block text-[13px] text-muted">{mail.description}</span>
+                      <span className="mt-1 block text-[12px] text-faint">{t("catalog.http")}</span>
+                    </button>
+                  </li>
+                )}
+                {/* The mail entries are reached through the Mail card's chooser. */}
+                {listed?.map((e) => (
+                  <li key={e.id}>
+                    <button type="button" onClick={() => setEntry(e)} className="w-full px-4 py-3 text-left transition hover:bg-hover">
+                      <span className="block text-[15px] font-medium">{e.name}</span>
+                      <span className="block text-[13px] text-muted">{e.description}</span>
+                      <span className="mt-1 block text-[12px] text-faint">{e.kind === "http" ? t("catalog.http") : t("catalog.onRunner")}</span>
+                    </button>
+                  </li>
+                ))}
+                {listed?.length === 0 && !mailListed && <li className="px-4 py-3 text-[13px] text-muted">{t("catalog.noMatch", { query })}</li>}
               </ul>
               {entries.error && (
                 <p role="alert" className="text-[13px] text-danger">

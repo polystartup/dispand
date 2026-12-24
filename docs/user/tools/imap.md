@@ -1,0 +1,70 @@
+---
+title: Other mail providers (IMAP)
+description: Connect a mailbox by IMAP with an app password, so agents can search and read mail, and start a Job for each new message.
+sidebar:
+  order: 3
+  label: Mail by IMAP
+---
+
+For a mailbox at iCloud, Yahoo, Fastmail, GMX, WEB.DE, Orange, Free, La Poste, Zoho, your company's own mail server and most other providers, Dispand connects by IMAP. It signs in with an **app password**: a password your provider makes for one app, which you can revoke without changing your usual password. Dispand connects to the mailbox itself: nothing to install, and no runner.
+
+For Gmail, use [Gmail](gmail.md). Outlook.com, Hotmail and Live addresses don't accept passwords from other apps: Dispand says so as you type one, with a **Sign in with Microsoft** button that opens [Microsoft mail](microsoft-mail.md).
+
+**Agents in this workspace can read the mailbox you connect.** A tool serves the whole workspace: connect a mailbox only if every agent of the workspace may read it.
+
+## What agents can do
+
+| Action | Does | Asks first |
+| --- | --- | --- |
+| Search messages (`search_messages`) | Finds messages in a folder (the inbox by default) by words and by date, newest first, 50 a page | No |
+| Read a message (`get_message`) | Gives its headers, its text, and the list of its attachments | No |
+| Read an attachment (`get_attachment`) | Gives one attachment as a file, up to 10 MiB | No |
+
+Each action is one connection to your mail server, closed right after it, for at most 30 seconds and 16 MiB. Dispand keeps no copy of your mail: what an agent reads stays in its Job, like any tool result. See [Tool permissions](../inbox/permissions.md).
+
+## Make an app password
+
+Most providers make you turn on two-step verification first.
+
+- **iCloud**: at [account.apple.com](https://account.apple.com), **Sign-In and Security**, then **App-Specific Passwords**.
+- **Yahoo**: in **Account security**, **Generate app password**.
+- **Fastmail**: in **Settings**, **Privacy & Security**, then **Manage app passwords and access** (not on the Basic plan).
+- **Another provider**: search its help for "app password" or "IMAP". Some providers, and many company servers, take your usual password for IMAP.
+
+## Connect the mailbox
+
+1. Open the account menu, then **Plugins**, then the **Tools** tab, click **Browse catalog**, pick **Mail**, then **Other provider**.
+2. Enter the **Email address** and the **App password**. For a provider Dispand knows, it shows the servers it will use: click **Change** to enter others.
+   Changing the address to another domain clears the app password and the servers: enter those for the new mailbox.
+3. Click **Connect**. Dispand signs in once to check them, and adds the tool only if the sign-in works. The tool is named after the address.
+
+Dispand knows the servers of the providers listed above. For another domain, it asks for the servers and the user name (the address by default): your provider or IT team gives them. It accepts these ports only:
+
+| | Encrypted from the start | Upgraded with STARTTLS |
+| --- | --- | --- |
+| Incoming mail (IMAP) | 993 | 143 |
+| Outgoing mail (SMTP) | 465 | 587 |
+
+The connection is always encrypted, and the server's certificate is always checked against its name. Dispand never sends the password before the connection is encrypted: a server on port 143 that doesn't offer STARTTLS is refused.
+
+:::self-hosted
+A company server whose certificate comes from your own certificate authority: give the app container that authority's certificate. In a `compose.override.yaml` beside `compose.yaml`, mount the certificate file into the `app` service and set its `NODE_EXTRA_CA_CERTS` environment variable to the file's path in the container, then run `docker compose up -d`.
+:::
+
+To change the app password, open the tool and enter its settings again. Another server or port is another mailbox: connect it again.
+
+## Start a Job for each new message
+
+On an agent, add a **Poll** trigger and pick the mailbox. The preset searches the inbox for messages received since the last poll and starts one Job per new message, a reply included. It reads 50 messages a page and follows the next pages. See [Triggers](../automate/triggers.md).
+
+## Errors you may meet
+
+- "`<server>` refused the sign-in. Check the user name and the app password, then try again.": the app password is wrong or was revoked. Make a new one.
+- "The server's certificate isn't valid for `<server>`.": the server name is wrong, or the server's certificate is. Ask your IT team.
+- "`<server>` doesn't offer an encrypted connection on this port, so Dispand didn't send the password.": use port 993, or ask your IT team to turn on STARTTLS.
+- "`<server>` is one of Dispand's own addresses.": the server name leads to the Dispand server or its network. Dispand never connects there.
+- "Couldn't reach `<server>`.": the server name or the port is wrong, or the server is down.
+
+## Remove access
+
+Revoke the app password at your provider, then delete the tool in Dispand.

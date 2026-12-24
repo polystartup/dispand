@@ -2,7 +2,8 @@
 
 The catalog's **Mail (IMAP)** entry (`imap`) connects any mailbox that offers IMAP and accepts
 an app password: iCloud, Yahoo, Fastmail, GMX, WEB.DE, Orange, Free, La Poste, Zoho, company
-servers. Only the API installs it for now: the screens come with the mail chooser.
+servers. People connect it from the catalog's **Mail** card (`apps/web/src/components/settings/MailConnect.tsx`),
+which checks the sign-in before it adds the tool.
 
 ## How it runs
 

@@ -99,17 +99,62 @@ test("the catalog searches its entries, shows a runner snippet without a key, an
   await shots(page, "catalog-install");
   // Installing would call GitHub itself: the install path is covered by the domain tests with a fake connector.
 
-  // The mail entries: Gmail two ways and Microsoft 365, each with its set-up steps.
+  // The mail entries: the runner ones listed as they are, Google's and IMAP behind one Mail card.
   await sheet.getByRole("button", { name: "All tools" }).click();
   await sheet.getByLabel("Search the catalog").fill("mail");
   await expect(sheet.getByRole("button", { name: /^Microsoft 365 mail/ })).toBeVisible();
+  await expect(sheet.getByRole("button", { name: /^Gmail\s*Search/ })).toHaveCount(0);
   await sheet.getByRole("button", { name: /^Gmail \(on a runner\)/ }).click();
   await expect(sheet.getByLabel("Runner config for Gmail (on a runner)")).toContainText("@artymclabin/gmail-mcp@1.2.3");
   await expect(sheet.getByText("docs/services/gmail.md")).toBeVisible();
   await sheet.getByRole("button", { name: "All tools" }).click();
-  await sheet.getByRole("button", { name: /^Gmail\s*Search/ }).click();
+  await sheet.getByRole("button", { name: /^Mail\s*Gmail/ }).click();
+  await expect(sheet.getByText("Agents in this workspace can read the mailbox you connect.", { exact: false })).toBeVisible();
+  await expect(sheet.getByRole("button", { name: /^Microsoft/ })).toBeVisible();
+  await shots(page, "mail-chooser");
+  await sheet.getByRole("button", { name: /^Google/ }).click();
   await expect(sheet.getByText(/It signs in with OAuth/)).toContainText("gmail.readonly and gmail.compose only");
   await shots(page, "catalog-gmail");
+
+  // Another provider: the servers Dispand knows for the domain, or the ones to enter.
+  await sheet.getByRole("button", { name: "All tools" }).click();
+  await sheet.getByRole("button", { name: /^Mail\s*Gmail/ }).click();
+  // By keyboard: the rows are buttons in order, and the form's fields follow one another.
+  await sheet.getByRole("button", { name: /^Google/ }).focus();
+  await page.keyboard.press("Tab");
+  await expect(sheet.getByRole("button", { name: /^Microsoft/ })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(sheet.getByRole("button", { name: /^Other provider/ })).toBeFocused();
+  await shots(page, "mail-keyboard");
+  await page.keyboard.press("Enter");
+  await sheet.getByLabel("Email address").focus();
+  await page.keyboard.type("sam@icloud.com");
+  await page.keyboard.press("Tab");
+  await expect(sheet.getByLabel("App password")).toBeFocused();
+  await expect(sheet.getByText("Servers for icloud.com: imap.mail.me.com and smtp.mail.me.com.")).toBeVisible();
+  await sheet.getByLabel("App password").fill("abcd-efgh-ijkl-mnop");
+  await shots(page, "mail-other");
+  await sheet.getByRole("button", { name: "Change" }).click();
+  await expect(sheet.getByLabel("Incoming mail (IMAP) server")).toHaveValue("imap.mail.me.com");
+  await sheet.getByLabel("Email address").fill("sam@outlook.com");
+  await expect(sheet.getByText(/(don't|doesn't) accept passwords from other apps/)).toBeVisible();
+  await expect(sheet.getByRole("button", { name: "Sign in with Microsoft" })).toBeVisible();
+  await expect(sheet.getByLabel("App password")).toHaveCount(0);
+  await shots(page, "mail-outlook");
+  // A server that doesn't exist (`.invalid`): nothing real is ever called.
+  await sheet.getByLabel("Email address").fill("sam@example-firm.invalid");
+  await expect(sheet.getByText("We couldn't find the settings for example-firm.invalid.", { exact: false })).toBeVisible();
+  // The password and servers entered for another domain are gone.
+  await expect(sheet.getByLabel("Incoming mail (IMAP) server")).toHaveValue("");
+  await expect(sheet.getByLabel("App password")).toHaveValue("");
+  await sheet.getByLabel("App password").fill("abcd-efgh-ijkl-mnop");
+  await sheet.getByLabel("Incoming mail (IMAP) server").fill("mail.example-firm.invalid");
+  await sheet.getByLabel("Outgoing mail (SMTP) server").fill("mail.example-firm.invalid");
+  await sheet.getByRole("button", { name: "Connect" }).click();
+  await expect(sheet.getByRole("alert")).toHaveText("Couldn't reach mail.example-firm.invalid.");
+  await shots(page, "mail-unknown", sheet.getByRole("alert"));
+  // Nothing half made: the refused mailbox isn't a tool.
+  await expect.poll(async () => (await rpc<{ name: string }[]>(page, "tools/list")).map((t) => t.name)).not.toContain("sam@example-firm.invalid");
 });
 
 /** Calls an API procedure as the signed-in owner (setup that has no screen worth driving). */

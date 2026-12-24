@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { headerAad, splitSecretUrl } from "../store.ts";
-import { mailTool, mailUrl, parseMailUrl } from "./address.ts";
+import { knownServers, mailTool, mailUrl, parseMailUrl } from "./address.ts";
 
 test("a known provider's servers come from its domain, the address is the user and the name", () => {
   expect(mailTool({ address: "Sam@iCloud.com ", password: "app.pass" })).toEqual({
@@ -10,6 +10,15 @@ test("a known provider's servers come from its domain, the address is the user a
     password: "app.pass",
     provider: "iCloud",
   });
+});
+
+test("the servers shown for an address are its provider's, and none for a domain Dispand doesn't know", () => {
+  expect(knownServers(" Sam@iCloud.com ")).toMatchObject({
+    domain: "icloud.com",
+    imap: { host: "imap.mail.me.com", port: 993 },
+    smtp: { host: "smtp.mail.me.com", port: 587 },
+  });
+  for (const unknown of ["sam@example-firm.invalid", "not an address", ""]) expect(knownServers(unknown)).toBeUndefined();
 });
 
 test("servers entered win, with a user name of their own", () => {

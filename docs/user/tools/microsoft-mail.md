@@ -27,7 +27,7 @@ See [Tool permissions](../inbox/permissions.md) to change what asks first.
 
 ## Add and connect the tool
 
-1. Open the account menu, then **Plugins**, then the **Tools** tab. Click **Browse catalog** and pick **Microsoft mail**.
+1. Open the account menu, then **Plugins**, then the **Tools** tab. Click **Browse catalog**, pick **Mail**, then **Microsoft**.
 2. On the tool's page, click **Connect**. Microsoft's sign-in opens.
 3. Pick the account, and accept the permissions Microsoft lists: read and write your mail, send mail as you, keep access, and read your profile.
 4. You come back to the tool's page, which says "Connected" and lists the three actions.

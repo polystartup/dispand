@@ -299,7 +299,7 @@ describe("as a catalog tool", () => {
   test("installed with an address and an app password; agents can't add one, and a custom address of its scheme is refused", async () => {
     const { context } = await world();
     const refusals: [Record<string, string>, RegExp][] = [
-      [{ address: "a@outlook.com", password: "p" }, /sign in with Microsoft/],
+      [{ address: "a@outlook.com", password: "p" }, /connect them with Microsoft 365 mail/],
       [{ address: "a@unknown-domain.test", password: "p" }, /doesn't know the mail servers of unknown-domain.test/],
       [{ address: "a@icloud.com" }, /App password/],
     ];
@@ -312,6 +312,11 @@ describe("as a catalog tool", () => {
     ).rejects.toThrow();
 
     const settings = { address: mail.user, password: mail.password, imapHost: "mail.test", imapPort: "993", smtpHost: "mail.test", smtpPort: "465" };
+    // The sign-in is checked first: a refused one adds nothing.
+    await expect(call(router.tools.installFromCatalog, { catalogId: "imap", settings: { ...settings, password: "wrong" } }, { context })).rejects.toThrow(
+      /refused the sign-in/,
+    );
+    expect(await call(router.tools.list, undefined, { context })).toEqual([]);
     const installed = await call(router.tools.installFromCatalog, { catalogId: "imap", settings }, { context });
     if (!("tool" in installed)) throw new Error("expected a tool");
     expect(installed.tool).toMatchObject({ name: mail.user, url: ADDRESS, catalogId: "imap", signIn: "connected", actionsError: null });

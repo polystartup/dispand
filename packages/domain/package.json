@@ -31,7 +31,8 @@
     "./plugins/names": "./src/plugins/names.ts",
     "./test-support": "./src/runners/test-support.ts",
     "./test-wait": "./src/runners/test-wait.ts",
-    "./test-support-source": "./src/test-support-source.ts"
+    "./test-support-source": "./src/test-support-source.ts",
+    "./tools/mail/address": "./src/tools/mail/address.ts"
   },
   "scripts": {
     "typecheck": "tsc -p .",
@@ -110,6 +111,7 @@
       "./pages/powers": "./dist/pages/powers.js",
       "./audit/model": "./dist/audit/model.js",
       "./plugins/names": "./dist/plugins/names.js",
+      "./tools/mail/address": "./dist/tools/mail/address.js",
       "./messages/en.json": "./dist/messages/en.json",
       "./messages/fr.json": "./dist/messages/fr.json",
       "./messages/index.ts": "./dist/messages/index.js",

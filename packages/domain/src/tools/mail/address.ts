@@ -94,6 +94,13 @@ export function mailTool(settings: MailSettings): { url: string; name: string; u
   };
 }
 
+/** The servers Dispand knows for an address's domain, if any: shown before connecting. */
+export function knownServers(address: string): { name: string; domain: string; imap: Server; smtp: Server } | undefined {
+  const domain = EMAIL.exec(address.trim())?.[1]?.toLowerCase();
+  const known = domain ? PROVIDERS[domain] : undefined;
+  return known && domain ? { ...known, domain } : undefined;
+}
+
 export const mailUrl = ({ imap, smtp }: MailAddress) => `mail+imap://${imap.host}:${imap.port}?smtp=${smtp.host}:${smtp.port}`;
 
 /** The servers of a reserved address, only when it is exactly as `mailUrl` writes it: any other spelling is no mail address. */
