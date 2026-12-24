@@ -5,6 +5,7 @@ import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { WhoReads } from "../components/assistant/Sharing.tsx";
 import { JobAudit } from "../components/audit/AuditList.tsx";
+import { ConversationPerson } from "../components/chat/reader.ts";
 import { RunConsults } from "../components/runs/RunConsults.tsx";
 import { JobSpend } from "../components/runs/JobSpend.tsx";
 import { RunFailure } from "../components/runs/RunFailure.tsx";
@@ -185,19 +186,22 @@ function RunPage() {
         )}
       </header>
       {run.source === "agent" && <RunConsults runId={run.id} live={!run.finishedAt} />}
-      <RunSteps
-        state={state}
-        def={def}
-        agentNames={agentNames}
-        peopleNames={peopleNames}
-        spend={new Map(spending.data?.steps.map((s) => [s.stepRunId, s]))}
-        models={spending.data?.models}
-        systemPrompts={new Map(instructions.data?.map((i) => [i.stepRunId, i.text]))}
-        held={new Map(spending.data?.held.map((s) => [s.stepRunId, s.holds]))}
-        unpriced={new Map(spending.data?.held.map((s) => [s.stepRunId, s.unpriced]))}
-        zone={spending.data?.timeZone}
-        manages={manages}
-      />
+      {/* To a colleague its cards and lines speak of its person, as the chat's do. */}
+      <ConversationPerson.Provider value={access.conversation && !access.conversation.mine ? access.conversation.person : undefined}>
+        <RunSteps
+          state={state}
+          def={def}
+          agentNames={agentNames}
+          peopleNames={peopleNames}
+          spend={new Map(spending.data?.steps.map((s) => [s.stepRunId, s]))}
+          models={spending.data?.models}
+          systemPrompts={new Map(instructions.data?.map((i) => [i.stepRunId, i.text]))}
+          held={new Map(spending.data?.held.map((s) => [s.stepRunId, s.holds]))}
+          unpriced={new Map(spending.data?.held.map((s) => [s.stepRunId, s.unpriced]))}
+          zone={spending.data?.timeZone}
+          manages={manages}
+        />
+      </ConversationPerson.Provider>
       {/* `canManage` is the run's starter, whatever their role: the Audit is the workspace's managers' (`audit.list`). */}
       {manages && canManage && run.source === "agent" && <JobAudit jobId={run.id} live={!run.finishedAt} />}
     </>

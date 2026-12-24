@@ -26,7 +26,7 @@ type Step = Outputs["runs"]["get"]["steps"][number];
 afterEach(cleanup);
 
 /** `runs.stream` gives a running Job, then stays open; once `finish` settles, the Job succeeds. */
-function streamJob(finish?: Promise<void>, given: Partial<Run> = {}, steps: Step[] = []) {
+function streamJob(finish?: Promise<void>, given: Partial<Run> = {}, steps: Step[] = [], messages: Outputs["runs"]["get"]["messages"] = []) {
   fake.runs.stream.mockImplementation(async (_input, options) =>
     (async function* () {
       const signal = options!.signal!;
@@ -45,7 +45,7 @@ function streamJob(finish?: Promise<void>, given: Partial<Run> = {}, steps: Step
         trigger: { type: "manual" as const },
         ...given,
       };
-      yield { type: "snapshot", steps, messages: [], queue: [], questions: [], run };
+      yield { type: "snapshot", steps, messages, queue: [], questions: [], run };
       if (finish) {
         await finish;
         const over: typeof run = { ...run, status: "succeeded", finishedAt: new Date(1) };
@@ -378,6 +378,47 @@ test("a shared conversation's page says whose it is", async () => {
   const access = { workspaceId: "w_1", canManage: false, canStop: false, startedBy: "Nadia Berger", acknowledged: null, canAcknowledge: false, conversation };
   await openChat(false, access);
   expect(await screen.findByText("Shared by Nadia Berger")).toBeTruthy();
+});
+
+test.each([
+  ["a colleague's", false],
+  ["the reader's own", true],
+])("the setup card on the page of %s conversation offers its steps to its person alone (%s)", async (_whose, mine) => {
+  const conversation = { id: "job", workspaceId: "w", shared: true, version: 1, mine, person: "Nadia Berger" };
+  fake.runs.access.mockResolvedValue({ ...hers, workspaceId: "w", canManage: mine, conversation });
+  fake.runs.conversations.mockResolvedValue([]);
+  fake.spending.job.mockRejectedValue(new Error("Not found"));
+  fake.jobs.def.mockResolvedValue({ trigger: { type: "manual", field: { id: "f", key: "chat", type: "button", label: "Chat" } }, steps: [], edges: [] });
+  const card = {
+    id: "c1",
+    runId: "job",
+    stepRunId: "s",
+    role: "tool" as const,
+    text: "setup",
+    result: { kind: "setup", runId: "job" },
+    createdAt: new Date(0),
+  };
+  streamJob(undefined, {}, [{ ...heldStep, paused: undefined, pausedBy: undefined }], [card as never]);
+  fake.tools.setupReadiness.mockResolvedValue({
+    made: true,
+    title: "Software factory",
+    steps: [],
+    done: [],
+    asked: [
+      { id: "a1", title: "Add the DNS record", note: null, instructions: [], otherwise: null, required: true, state: "open", changedAt: null, manager: null },
+    ],
+    waiting: 1,
+    ready: false,
+  });
+  const Page = Route.options.component as () => React.JSX.Element;
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <Page />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText("Add the DNS record")).toBeTruthy();
+  expect(screen.queryAllByRole("checkbox")).toHaveLength(mine ? 1 : 0);
+  expect(screen.queryAllByText("1 Question waits for your answer in this conversation.")).toHaveLength(mine ? 1 : 0);
 });
 
 test("a conversation the viewer may only read opens in the chat too", async () => {
