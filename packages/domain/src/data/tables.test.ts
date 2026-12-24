@@ -189,7 +189,11 @@ test("retype reads a large table in batches: every row converted once, one choic
   const name = table.fields[0]!;
   // One insert: every row has the same created_at, so batches follow ids alone.
   const labels = ["Idea", "Live", "idea"];
-  const ids = await addRows(context, table.id, Array.from({ length: 600 }, (_, i) => (i % 7 === 0 ? {} : { [name.id]: labels[i % 3]! })));
+  const ids = await addRows(
+    context,
+    table.id,
+    Array.from({ length: 600 }, (_, i) => (i % 7 === 0 ? {} : { [name.id]: labels[i % 3]! })),
+  );
   const filled = ids.filter((_, i) => i % 7 !== 0).length;
   const dry = await call(router.fields.retype, { id: name.id, type: "single-select", dryRun: true }, { context });
   expect(dry).toEqual({ converted: filled, cleared: 0, field: name });
