@@ -22,7 +22,7 @@ import { triggerHold } from "../spending/trigger-hold.ts";
 import { deleteTriggers } from "../spending/kept.ts";
 import { lockFires } from "../engine/step-rows.ts";
 import { newId } from "../ids.ts";
-import { message, type MessageKey, stored } from "../messages/index.ts";
+import { type Message, message, type MessageKey, say, stored } from "../messages/index.ts";
 import { memberProcedure, notJob, type Admitted, type InitialContext } from "../rpc/context.ts";
 import { readableIds } from "../workspace/access.ts";
 import { tableScope } from "../platform/rights.ts";
@@ -76,9 +76,14 @@ export async function requireAgent(db: Db | Tx, workspaceId: string, agentId: st
 }
 
 /** A chat starts with the owner's words; a button or a schedule has only its instructions to go on. */
+export function instructionsProblem(config: { kind: string; placement?: string }, instructions: string): Message | null {
+  if (config.kind === "manual" && config.placement === "chat") return null;
+  return instructions.trim() ? null : say("triggers.instructionsNeeded");
+}
+
 function checkInstructions(config: TriggerConfig, instructions: string) {
-  if (config.kind === "manual" && config.placement === "chat") return;
-  if (!instructions.trim()) throw new ORPCError("BAD_REQUEST", message("triggers.instructionsNeeded"));
+  const problem = instructionsProblem(config, instructions);
+  if (problem) throw new ORPCError("BAD_REQUEST", message(problem.key, problem.values));
 }
 
 /**

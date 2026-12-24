@@ -1,5 +1,9 @@
 import { readdir, realpath } from "node:fs/promises";
 import { join } from "node:path";
+import type { Message } from "../messages/index.ts";
+import { instructionsProblem } from "../triggers/procedures.ts";
+import { cronProblem } from "../workflows/schedule.ts";
+import { FOLDER, TriggerDefinition } from "./definitions.ts";
 import { kindAt, type NotImported, readJson } from "./fs.ts";
 import { readForInstall } from "./read-for-install.ts";
 import { componentsOf, type PluginComponents, type PluginContents, serverMap } from "./read-plugin.ts";
@@ -52,15 +56,37 @@ async function placeOf(root: string, layout: PluginContents["layout"], { compone
   }
 }
 
+/** Why Set up would refuse a trigger the install registers, as `triggers.create` says it, or null. What needs a workspace is left to it. */
+function setupRefusal({ config, instructions }: TriggerDefinition): Message | null {
+  return (config.kind === "schedule" ? cronProblem(config.cron, config.timezone) : null) ?? instructionsProblem(config, instructions);
+}
+
+/** The file the reader took the trigger `name` from: the first, in its order, that reads as one of that name. */
+async function triggerFile(root: string, name: string): Promise<string> {
+  const folder = `${FOLDER}/triggers`;
+  for (const file of (await readdir(join(root, folder))).filter((f) => f.endsWith(".json")).sort()) {
+    const read = TriggerDefinition.safeParse(await readJson(root, `${folder}/${file}`));
+    if (read.success && read.data.name === name) return `${folder}/${file}`;
+  }
+  return folder;
+}
+
 /**
- * What installing the plugin at `folder` would offer and leave out, or null when it has no
- * manifest. Throws `PluginError` when an install would refuse the plugin whole.
+ * What installing the plugin at `folder` would offer and leave out, a trigger Set up would refuse
+ * included, or null when it has no manifest. Throws `PluginError` when an install would refuse the plugin whole.
  */
 export async function checkFolder(folder: string): Promise<{ components: PluginComponents; notImported: Problem[] } | null> {
   const root = await realpath(folder).catch(() => null);
   if (root === null || ((await kindAt(root, MANIFEST.standard)) === "absent" && (await kindAt(root, MANIFEST.claude)) === "absent")) return null;
   const { contents } = await readForInstall(root, { name: "", source: { type: "path", path: "." } }, await linksIn(root));
   const notImported: Problem[] = [];
-  for (const note of contents.notImported) notImported.push({ ...note, ...(await placeOf(root, contents.layout, note)) });
-  return { components: componentsOf(contents), notImported };
+  const triggers: TriggerDefinition[] = [];
+  const refused: NotImported[] = [];
+  for (const t of contents.definitions.triggers) {
+    const reason = setupRefusal(t);
+    if (reason) refused.push({ component: "definition", name: await triggerFile(root, t.name), reason });
+    else triggers.push(t);
+  }
+  for (const note of [...contents.notImported, ...refused]) notImported.push({ ...note, ...(await placeOf(root, contents.layout, note)) });
+  return { components: componentsOf({ ...contents, definitions: { ...contents.definitions, triggers } }), notImported };
 }

@@ -249,7 +249,7 @@ One JSON file per trigger. From `examples/law-firm/com.dispand/triggers/research
 | --- | --- | --- |
 | `agent` | text | Required. The name of an agent of the plugin. |
 | `name` | text | Required. 1 to 100 characters. |
-| `instructions` | text | Added to the Job's prompt for this trigger, at most 100,000 characters. Empty when left out. |
+| `instructions` | text | Added to the Job's prompt for this trigger, at most 100,000 characters. Empty when left out, which **Set up** refuses for every trigger but a `manual` one with `placement` `chat`. |
 | `concurrency` | text | `parallel` (the default) or `one-at-a-time`. With `one-at-a-time`, a schedule that fires while a Job of the trigger is active is skipped; events and items wait their turn. |
 | `rateCap` | whole number | The most Jobs an hour for a table, poll or webhook trigger, 1 to 1,000. The default is 60. |
 | `config` | object | Required. What starts the trigger: one of the four kinds below, with no other key. |
@@ -259,7 +259,7 @@ The kinds of `config`:
 | `kind` | Fields |
 | --- | --- |
 | `manual` | `placement`: `chat` or `button`. |
-| `schedule` | `cron` (5 fields: minute, hour, day, month, weekday) and `timezone` (an IANA zone such as `Europe/Paris`), each text of at most 100 characters. Both are checked only at **Set up**, which refuses the trigger and makes nothing after it. |
+| `schedule` | `cron` (5 fields: minute, hour, day, month, weekday) and `timezone` (an IANA zone such as `Europe/Paris`), each text of at most 100 characters. An install doesn't check them: **Set up** refuses the trigger when they are wrong and makes nothing after it, and the check below says so first. |
 | `primitive` | `table` (the name of a table, the plugin's or the workspace's), `operations` (1 to 3 of `created`, `updated`, `deleted`) and optionally `fields` (names of fields of the table, 1 or more: for `updated`, only a change to one of them fires). For a table of the plugin, only fields its file defines: not the built-in `Name`. |
 | `poll` | See below. |
 
@@ -344,7 +344,7 @@ Everything would be imported.
 
 The first line is the version whose rules it applied. Run the version your workspace runs with `npx dispand@<version>`.
 
-A file that wouldn't be imported is listed with the reason, in the words the install sheet uses. Here the table's `Topic` field has `choices` but isn't a `single-select`, and the trigger that watches the table goes with it:
+A file that wouldn't be imported is listed with the reason, in the words the install sheet uses. So is a trigger that would be imported but that **Set up** would refuse: one without the `instructions` it needs, or with a `cron` or `timezone` that can't be read. Here the table's `Topic` field has `choices` but isn't a `single-select`, and the trigger that watches the table goes with it:
 
 ```text
 Checked against Dispand 1.0.0.

@@ -98,7 +98,7 @@ test("the check's bundle holds no server, database or network client, and says w
   // What the bundle holds: its build also reads the modules it drops.
   const { inputs, imports } = Object.values(metafile.outputs)[0]!;
   const packages = new Set(Object.keys(inputs).flatMap((input) => /.*node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(input)?.[1] ?? []));
-  expect([...packages].sort()).toEqual(["yaml", "zod"]);
+  expect([...packages].sort()).toEqual(["croner", "yaml", "zod"]);
   const imported = imports.map((i) => i.path.replace("node:", ""));
   expect(imported.filter((path) => /^(net|tls|dgram|dns|https?|http2|child_process|sqlite)(\/|$)/.test(path))).toEqual([]);
 

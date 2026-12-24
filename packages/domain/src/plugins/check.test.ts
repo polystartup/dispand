@@ -24,7 +24,7 @@ function folder(files: Record<string, FixtureFile>): string {
   return dir;
 }
 
-/** What the server keeps of the same files, installed from a Git repository. */
+/** The same files installed from a Git repository, and what the server keeps of them. */
 async function installed(files: Record<string, FixtureFile>) {
   const ctx = { ...(await ownerContext()), gitFileUrls: true };
   const plugin = fixtureRepo(files);
@@ -37,7 +37,7 @@ async function installed(files: Record<string, FixtureFile>) {
   const { skills } = await call(router.plugins.preview, entry, { context: ctx });
   const { pluginId } = await installReviewed(ctx, { ...entry, skills: skills.map((s) => s.name) });
   const [row] = await ctx.db.select().from(pluginsTable).where(eq(pluginsTable.id, pluginId));
-  return { components: row!.components, notImported: row!.notImported };
+  return { ctx, pluginId, components: row!.components, notImported: row!.notImported };
 }
 
 /** The check's lines: each problem's file, what it is in there, and the server's words. */
@@ -141,6 +141,65 @@ test.each(Object.entries(CASES))("the check says what an install keeps and leave
   const { components, notImported } = await installed(files());
   expect(checked!.components).toEqual(components);
   expect(checked!.notImported.map(({ component, name, reason }) => ({ component, name, reason }))).toEqual(notImported);
+});
+
+const cloudHarness = async (ctx: Awaited<ReturnType<typeof installed>>["ctx"]) =>
+  (
+    await call(
+      router.harnesses.create,
+      { type: "cloud", name: "API", kind: "anthropic", apiKey: "sk-ant-test", model: "test-model", systemPrompt: "" },
+      { context: ctx },
+    )
+  ).id;
+
+const agent = "---\nname: Helper\n---\n\nYou help.\n";
+const weekly = { name: "Weekly", agent: "Helper", instructions: "Look.", config: { kind: "schedule", cron: "0 9 * * MON-FRI", timezone: "Europe/Paris" } };
+const TRIGGERS: Record<string, [trigger: object, refused: string | null]> = {
+  "a schedule Set up takes": [weekly, null],
+  "a schedule without instructions": [{ ...weekly, instructions: undefined }, "Say what the agent does when this trigger fires."],
+  "a cron that can't be read": [
+    { ...weekly, config: { ...weekly.config, cron: "0 9 * * MONDAY-FRIDAYS" } },
+    "This schedule can't be read: CronPattern: configuration entry 5 (1DAY-5DAYS) contains illegal characters..",
+  ],
+  "a timezone that doesn't exist, and no instructions": [
+    { ...weekly, instructions: " ", config: { ...weekly.config, timezone: "Paris" } },
+    "Unknown timezone.",
+  ],
+  "a button without instructions": [
+    { name: "Weekly", agent: "Helper", config: { kind: "manual", placement: "button" } },
+    "Say what the agent does when this trigger fires.",
+  ],
+  "a chat without instructions": [{ name: "Weekly", agent: "Helper", config: { kind: "manual", placement: "chat" } }, null],
+};
+
+test.each(Object.entries(TRIGGERS))("the check refuses the triggers Set up refuses, in its words: %s", async (_, [trigger, refused]) => {
+  const files = {
+    "plugin.json": lawFirm()["plugin.json"]!,
+    "com.dispand/agents/helper.md": agent,
+    "com.dispand/triggers/weekly.json": json(trigger),
+  };
+  const checked = await checkFolder(folder(files));
+  expect(lines(checked)).toEqual(refused === null ? [] : [`com.dispand/triggers/weekly.json: ${refused}`]);
+  expect(checked!.components.definitions!.triggers).toEqual(refused === null ? ["Weekly"] : []);
+
+  const { ctx, pluginId } = await installed(files);
+  const pick = { agents: [{ name: "Helper", harnessId: await cloudHarness(ctx) }], triggers: ["Weekly"] };
+  const { reviewed } = await call(router.plugins.setupPreview, { id: pluginId, pick }, { context: ctx });
+  const { outcomes } = await call(router.plugins.setUp, { id: pluginId, pick, reviewed }, { context: ctx });
+  const outcome = outcomes.find((o) => o.tool === "triggers_create")!;
+  expect(outcome.outcome).toBe(refused === null ? "made" : "refused");
+  expect(outcome.error).toEqual(checked!.notImported[0]?.reason);
+});
+
+test("a refused trigger is named by the file it was read from, not one of the same name that wasn't", async () => {
+  const checked = await checkFolder(
+    folder({
+      ...lawFirm(),
+      "com.dispand/triggers/a.json": json({ ...weekly, agent: "Drafting", colour: "red" }),
+      "com.dispand/triggers/b.json": json({ ...weekly, agent: "Drafting", instructions: "" }),
+    }),
+  );
+  expect(checked!.notImported.map((n) => n.file)).toEqual(["com.dispand/triggers/a.json", "com.dispand/triggers/b.json"]);
 });
 
 test("examples/law-firm would be imported whole, read from where it is", async () => {
