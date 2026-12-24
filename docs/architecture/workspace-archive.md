@@ -35,7 +35,8 @@ Ids are `t1`, `f3`, `r120` or `a7`: a table's, a field's, a row's or a file's.
   whether every row must name a parent row. Only a `primitive` table is nested. Two tables may have the same name, since a
   plugin's table may share one with a person's: an import settles it.
 - **Field:** `choices` only for a single select, whose cells hold a choice's id; `referencesTableId` only for a reference.
-  Fields of a table have different names, as the database compares them (`databaseLower`), and different positions; the lowest position is the primary field.
+  Fields of a table have different names, as the database compares them (`databaseLower`), and positions 0 to one less than their number; the one at 0 is the
+  primary field.
 - **Row:** `cells` by field id. A reference holds a row's id, an attachment a list of file ids, any other cell its value as
   the product stores it (`data/fields.ts`). An empty cell is `null` or absent.
 - **File:** `mediaType` is the image type its first bytes gave, else `application/octet-stream`. Cells of one table only name it.

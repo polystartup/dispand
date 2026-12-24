@@ -437,6 +437,28 @@ test("a table has 1 to 200 fields, each with its own name and position", async (
   ]);
 });
 
+test("a table's fields are at positions 0 to one less than their number", async () => {
+  const at = async (...positions: number[]) => {
+    const archive = await written({ tables: [TABLES[0]!], fields: positions.map((_, i) => field(`f${i + 1}`, "t1", i)), rows: each([]), files: [] });
+    for (const [i, position] of positions.entries()) forgeRecord(archive, "fields", `f${i + 1}`, (f) => (f.position = position));
+    return archive;
+  };
+  expect((await readArchive(await at(2, 0, 1))).ok).toBe(true);
+  expect(await problems(await at(5))).toEqual([{ key: "archive.position", values: { record: "f1", position: 5, last: 0 } }]);
+  expect(await problems(await at(5, 2 ** 31 - 1))).toEqual([
+    { key: "archive.position", values: { record: "f1", position: 5, last: 1 } },
+    { key: "archive.position", values: { record: "f2", position: 2 ** 31 - 1, last: 1 } },
+  ]);
+  expect(await problems(await at(0, 2))).toEqual([{ key: "archive.position", values: { record: "f2", position: 2, last: 1 } }]);
+  // What names no table says that, and nothing of its fields.
+  const field9 = await at(0);
+  forge(field9, "workspace/fields.jsonl", (text) => text + `${JSON.stringify(field("f2", "t9", 7))}\n`);
+  expect(await problems(field9)).toEqual([{ key: "archive.noTable", values: { record: "f2", id: "t9" } }]);
+  const row = await at(0);
+  forge(row, "workspace/rows.jsonl", () => '{"id":"r1","tableId":"t9","cells":{"f1":1,"f8":"x"}}\n');
+  expect(await problems(row)).toEqual([{ key: "archive.noTable", values: { record: "r1", id: "t9" } }]);
+});
+
 test("a field's choices and referenced table go with its type", async () => {
   const cases: [string, Record<string, unknown>, string][] = [
     ["f1", { choices: [{ id: "c1", label: "A" }] }, "choices"],
