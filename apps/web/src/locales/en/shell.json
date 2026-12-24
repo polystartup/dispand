@@ -87,7 +87,7 @@
   },
   "roleChanged": {
     "lost": "Your role in {{workspace}} changed to {{role}}. Your last change was not saved.",
-    "gained": "Your role in {{workspace}} changed. Reload to see what you can do now.",
+    "changed": "Your role in {{workspace}} changed. Reload to see what you can do now.",
     "reload": "Reload"
   },
   "history": {

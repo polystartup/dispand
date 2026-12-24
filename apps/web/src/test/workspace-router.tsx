@@ -6,15 +6,26 @@ import { type Workspace, WorkspaceScope, workspaceSearch } from "../lib/workspac
 export const workspaceA: Workspace = { organizationId: "org_a", workspaceId: "ws_a", name: "Alpha", role: "owner" };
 export const workspaceB: Workspace = { organizationId: "org_b", workspaceId: "ws_b", name: "Beta", role: "member" };
 
-/** The app's root (its `?w` search and workspace scope) over `/` and `/help`, each rendering `Page`. */
-export async function renderWorkspaceRouter(workspaces: Workspace[], url: string, Page: RouteComponent, lastWorkspaceId?: string) {
+/** The app's root (its `?w` search and workspace scope) over `/` and `/help`, each rendering `Page`; `viewer`: who is signed in. */
+export async function renderWorkspaceRouter(
+  workspaces: Workspace[],
+  url: string,
+  Page: RouteComponent,
+  lastWorkspaceId?: string,
+  viewer: { id: string } = { id: "user_a" },
+) {
   const root = createRootRoute({
     ...workspaceSearch,
     component: function Root() {
-      // Read again on every navigation, as the app's root does: a test may change `workspaces` in place.
+      // Read again on every navigation, as the app's root does: a test may change `workspaces` and `viewer` in place. A new list each time, as there.
       useRouterState({ select: (state) => state.location.pathname });
       return (
-        <WorkspaceScope workspaces={workspaces} lastWorkspaceId={lastWorkspaceId} w={root.useSearch({ select: (search) => search.w })}>
+        <WorkspaceScope
+          viewerId={viewer.id}
+          workspaces={[...workspaces]}
+          lastWorkspaceId={lastWorkspaceId}
+          w={root.useSearch({ select: (search) => search.w })}
+        >
           <Outlet />
         </WorkspaceScope>
       );

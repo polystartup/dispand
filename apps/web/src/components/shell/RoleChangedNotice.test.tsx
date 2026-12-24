@@ -2,7 +2,7 @@
 import { ORPCError } from "@orpc/client";
 import { act, cleanup, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import { forgetReadOnly, noteReadOnly } from "../../lib/role-change.ts";
+import { forgetReadOnly, noteChangeRefused, noteReadOnly, roleKey } from "../../lib/role-change.ts";
 import { useWorkspaces, type Workspace } from "../../lib/workspace.tsx";
 import { renderWorkspaceRouter, workspaceA } from "../../test/workspace-router.tsx";
 
@@ -13,19 +13,28 @@ afterEach(() => {
 
 const member: Workspace = { ...workspaceA, role: "member" };
 const readOnlyRefusal = () => new ORPCError("FORBIDDEN", { data: { key: "workspace.readOnly" } });
+const here = roleKey("user_a", "ws_a");
+const lost = "Your role in Alpha changed to Read-only. Your last change was not saved.";
+const changed = "Your role in Alpha changed. Reload to see what you can do now.";
+/** A refused change, as the API link then the page's mutations hear of it. */
+const refuseChange = () => {
+  const error = readOnlyRefusal();
+  noteReadOnly(error, here);
+  noteChangeRefused(error);
+};
 function Page() {
   const { current } = useWorkspaces();
   return <textarea aria-label="Draft" defaultValue={current?.role} />;
 }
 
-test("a call refused as read-only says the role changed and keeps the page and its edit, with no navigation", async () => {
+test("a change refused as read-only says the role changed and keeps the page and its edit, with no navigation", async () => {
   const router = await renderWorkspaceRouter([member], "/", Page);
   const navigate = vi.spyOn(router, "navigate");
   const draft = screen.getByLabelText<HTMLTextAreaElement>("Draft");
   draft.value = "my unsaved edit";
-  await act(async () => noteReadOnly(readOnlyRefusal(), "ws_a"));
+  await act(async () => refuseChange());
   const notice = screen.getByRole("status");
-  expect(notice.textContent).toContain("Your role in Alpha changed to Read-only. Your last change was not saved.");
+  expect(notice.textContent).toContain(lost);
   expect(screen.getByRole("button", { name: "Reload" })).toBeTruthy();
   expect(screen.getByLabelText("Draft")).toBe(draft);
   expect(draft.value).toBe("my unsaved edit");
@@ -36,14 +45,14 @@ test("a call refused as read-only says the role changed and keeps the page and i
 
 test("a person who already reads, or another refusal, says nothing", async () => {
   await renderWorkspaceRouter([{ ...workspaceA, role: "reader" }], "/", Page);
-  await act(async () => noteReadOnly(readOnlyRefusal(), "ws_a"));
-  await act(async () => noteReadOnly(new ORPCError("FORBIDDEN", { data: { key: "other" } }), "ws_a"));
+  await act(async () => noteReadOnly(readOnlyRefusal(), here));
+  await act(async () => noteReadOnly(new ORPCError("FORBIDDEN", { data: { key: "other" } }), here));
   expect(screen.queryByRole("status")).toBeNull();
 });
 
 test("a refusal in another workspace says nothing here", async () => {
   await renderWorkspaceRouter([member], "/", Page);
-  await act(async () => noteReadOnly(readOnlyRefusal(), "ws_other"));
+  await act(async () => noteReadOnly(readOnlyRefusal(), roleKey("user_a", "ws_other")));
   expect(screen.queryByRole("status")).toBeNull();
 });
 
@@ -54,16 +63,59 @@ test("a role read as different on a later navigation is said, not applied", asyn
   await act(async () => {
     await router.navigate({ to: "/help" });
   });
-  expect(screen.getByRole("status").textContent).toContain("Your role in Alpha changed. Reload to see what you can do now.");
+  expect(screen.getByRole("status").textContent).toContain(changed);
   expect(screen.getByLabelText<HTMLTextAreaElement>("Draft").value).toBe("member");
 });
 
-test("a role read as Read-only on a later navigation is said with its loss", async () => {
+test("a refused read, and a role read as Read-only on a later navigation, never say that a change was lost", async () => {
   const workspaces = [member];
   const router = await renderWorkspaceRouter(workspaces, "/", Page);
+  await act(async () => noteReadOnly(readOnlyRefusal(), here));
+  expect(screen.getByRole("status").textContent).toContain(changed);
   workspaces[0] = { ...member, role: "reader" };
   await act(async () => {
     await router.navigate({ to: "/help" });
   });
-  expect(screen.getByRole("status").textContent).toContain("changed to Read-only. Your last change was not saved.");
+  expect(screen.getByRole("status").textContent).toContain(changed);
+  // A change refused after that was lost.
+  await act(async () => refuseChange());
+  expect(screen.getByRole("status").textContent).toContain(lost);
+});
+
+test("someone else signing in on the same tab isn't told of a role that isn't theirs", async () => {
+  const viewer = { id: "user_a" };
+  const router = await renderWorkspaceRouter([member], "/", Page, undefined, viewer);
+  await act(async () => refuseChange());
+  viewer.id = "user_b";
+  await act(async () => {
+    await router.navigate({ to: "/help" });
+  });
+  expect(screen.queryByRole("status")).toBeNull();
+});
+
+test("the notice goes once the role is read as given back", async () => {
+  const workspaces = [member];
+  const router = await renderWorkspaceRouter(workspaces, "/", Page);
+  await act(async () => refuseChange());
+  workspaces[0] = { ...member };
+  await act(async () => {
+    await router.navigate({ to: "/help" });
+  });
+  expect(screen.queryByRole("status")).toBeNull();
+});
+
+test("a role the person changed themselves is applied at the next read, with no notice", async () => {
+  function Transfer() {
+    const { current, applyRoles } = useWorkspaces();
+    return <button onClick={applyRoles}>{current?.role}</button>;
+  }
+  const workspaces: Workspace[] = [workspaceA];
+  const router = await renderWorkspaceRouter(workspaces, "/", Transfer);
+  await act(async () => screen.getByRole("button", { name: "owner" }).click());
+  workspaces[0] = member;
+  await act(async () => {
+    await router.navigate({ to: "/help" });
+  });
+  expect(screen.getByRole("button", { name: "member" })).toBeTruthy();
+  expect(screen.queryByRole("status")).toBeNull();
 });

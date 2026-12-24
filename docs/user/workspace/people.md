@@ -124,10 +124,10 @@ Making someone **Read-only** asks first: "Make ... Read-only?" They lose access 
 
 If an owner changes your role in a workspace while you have it open, the page stays as it is, with anything you were typing, and a notice stays at the top until you choose **Reload**:
 
-- Your role became Read-only, or a change you made was refused for that reason: "Your role in ... changed to Read-only. Your last change was not saved."
-- Your role changed in another way: "Your role in ... changed. Reload to see what you can do now."
+- A change you made was refused because your role became Read-only: "Your role in ... changed to Read-only. Your last change was not saved."
+- In any other case: "Your role in ... changed. Reload to see what you can do now."
 
-The page learns of a change when a change of yours is refused, or when you open another page.
+The page learns of a new role when the server refuses something it asks for, or when you open another page. The notice goes away by itself if you get your role back and then open another page.
 
 ## Organization members (owner only)
 

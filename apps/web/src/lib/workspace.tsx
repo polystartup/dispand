@@ -6,7 +6,7 @@ import { setWorkspace } from "./api.ts";
 import { saveLastWorkspace } from "./auth-call.ts";
 import { RoleChangedNotice } from "../components/shell/RoleChangedNotice.tsx";
 import { createQueryClient } from "./query-client.ts";
-import { useReadOnlyRefused } from "./role-change.ts";
+import { forgetReadOnly, roleKey, useReadOnlyRefused } from "./role-change.ts";
 
 /** A workspace the person can open, as `workspace.mine` lists it. */
 export type Workspace = { organizationId: string; workspaceId: string; name: string; role: "owner" | "manager" | "member" | "reader" };
@@ -23,7 +23,9 @@ export function resolveWorkspace(w: string | undefined, workspaces: Workspace[],
   return named(w) ?? (workspaces.length === 1 ? workspaces[0] : undefined) ?? named(preferred) ?? workspaces[0];
 }
 
-const Current = createContext<{ workspaces: Workspace[]; current: Workspace | undefined }>({ workspaces: [], current: undefined });
+/** `applyRoles`: the person changed their own roles, so the next read of them applies at once, with no notice. */
+type Scope = { workspaces: Workspace[]; current: Workspace | undefined; applyRoles: () => void };
+const Current = createContext<Scope>({ workspaces: [], current: undefined, applyRoles: () => {} });
 
 /** The person's workspaces and the one this tab works in. */
 export const useWorkspaces = () => useContext(Current);
@@ -52,13 +54,22 @@ export function WorkspaceScope({
   const read = pinned ? resolveWorkspace(w, workspaces, null) : undefined;
   // The role the shell opened with: a role read later (a navigation) or refused (a read-only answer) changes the page only once it is reloaded.
   const [held, setHeld] = useState<Record<string, Workspace["role"]>>({});
-  const key = `${viewerId}/${read?.workspaceId}`;
-  if (read && !(key in held)) setHeld({ ...held, [key]: read.role });
+  // The workspaces as read before the person changed their own roles (`applyRoles`): the next read is held anew.
+  const [before, setBefore] = useState<Workspace[]>();
+  const key = roleKey(viewerId, read?.workspaceId);
+  if (before && workspaces !== before) {
+    setBefore(undefined);
+    setHeld(read ? { [key]: read.role } : {});
+  } else if (read && !(key in held)) setHeld({ ...held, [key]: read.role });
   const current = read && { ...read, role: held[key] ?? read.role };
-  const refusedReadOnly = useReadOnlyRefused(read?.workspaceId);
-  const nowRole = !read || !current ? undefined : read.role !== current.role ? read.role : refusedReadOnly ? "reader" : current.role;
+  const refused = useReadOnlyRefused(key);
+  const nowRole = !read || !current ? undefined : read.role !== current.role ? read.role : refused ? "reader" : current.role;
+  // A role read after the refusal says it was given back.
+  useEffect(() => {
+    if (read && read.role !== "reader") forgetReadOnly(key);
+  }, [read, key]);
   // While rendering, so the subtree's first requests already carry it.
-  setWorkspace(current ?? null);
+  setWorkspace(current ? { ...current, viewerId } : null);
   useEffect(() => {
     if (pinned) return;
     const to = resolveWorkspace(w, workspaces, lastWorkspaceId)!.workspaceId;
@@ -80,9 +91,9 @@ export function WorkspaceScope({
   }, [currentId, several, lastWorkspaceId]);
   if (!pinned) return null;
   return (
-    <Current.Provider value={{ workspaces, current }}>
+    <Current.Provider value={{ workspaces, current, applyRoles: () => setBefore(workspaces) }}>
       <Queries key={JSON.stringify([viewerId, currentId])}>{children}</Queries>
-      {current && nowRole && nowRole !== current.role && <RoleChangedNotice workspace={current.name} role={nowRole} />}
+      {current && nowRole && nowRole !== current.role && <RoleChangedNotice workspace={current.name} lost={refused === "change"} />}
     </Current.Provider>
   );
 }

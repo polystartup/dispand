@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { rpc } from "./fixtures.ts";
 import { hydrated } from "./hydrated.ts";
 
 // The main project shares the owner its setup created, whom the page is signed in as.
@@ -12,6 +13,8 @@ test("a Read-only person invited by the owner opens on Data, reads a table and h
     data: { json: { name: "Clients" } },
   });
   expect(created.ok()).toBe(true);
+  const table = (await created.json()).json as { id: string; fields: { id: string }[] };
+  await rpc(page, "rows/create", { tableId: table.id, values: { [table.fields[0]!.id]: "Northwind" } });
   const invited = await page.request.post("/api/rpc/workspace/invite", { headers, data: { json: { ...scope, email, role: "reader" } } });
   expect(invited.ok()).toBe(true);
   const token = (await invited.json()).json.token as string;
@@ -69,6 +72,35 @@ test("a Read-only person invited by the owner opens on Data, reads a table and h
     await reader.getByRole("button", { name: "Reload" }).click();
     await hydrated(reader);
     await expect(reader.getByRole("link", { name: /Inbox/ })).toBeVisible();
+
+    // Made Read-only again with a row open: the refused edit says it was lost, and Reload works over the open panel.
+    await reader.goto(`/settings/data/${table.id}`);
+    await hydrated(reader);
+    await reader.getByRole("button", { name: "Open row" }).click();
+    const name = reader.getByRole("dialog").getByRole("textbox").first();
+    await expect(name).toHaveValue("Northwind");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole("combobox", { name: "Role for Robin" }).selectOption("reader");
+    await page.getByRole("button", { name: "Change role for Robin" }).click();
+    const confirm = page.getByRole("dialog", { name: "Make Robin Read-only?" });
+    // On a phone, its buttons stay inside it.
+    const edge = (await confirm.boundingBox())!;
+    for (const button of await confirm.getByRole("button").all()) expect((await button.boundingBox())!.x).toBeGreaterThanOrEqual(edge.x);
+    await confirm.getByRole("button", { name: "Make Read-only" }).click();
+    await expect(page.getByText("Robin is now Read-only.")).toBeVisible();
+    await name.fill("Southwind");
+    await name.blur();
+    const lost = reader.getByText(/Your role in .+ changed to Read-only\. Your last change was not saved\./);
+    await expect(lost).toBeVisible();
+    // A panel opened after the notice doesn't cover it either.
+    await reader.keyboard.press("Escape");
+    await reader.getByRole("button", { name: "Open row" }).click();
+    await expect(name).toHaveValue("Northwind");
+    // Hidden from the accessibility tree while the panel is open, as everything behind it.
+    await reader.getByRole("button", { name: "Reload", includeHidden: true }).click();
+    await hydrated(reader);
+    await expect(lost).toBeHidden();
+    await expect(reader.getByText("Read-only", { exact: true })).toBeVisible();
   } finally {
     await ctx.close();
   }
