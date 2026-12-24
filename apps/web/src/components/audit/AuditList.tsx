@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { type api, orpc } from "../../lib/api.ts";
 import { Empty } from "../settings/parts.tsx";
 import { useFormat } from "../../lib/format.ts";
+import { usePlanLimitText } from "../spending/planLimitText.ts";
 import { Status } from "../workflow/Runs.tsx";
 
 type Filter = Omit<Parameters<typeof api.audit.list>[0], "cursor">;
@@ -81,15 +82,18 @@ function Trace({ traceId, traceUrl }: { traceId: string; traceUrl: string | null
 export function AuditList({ filter = {}, live = false }: { filter?: Filter; live?: boolean }) {
   const { t } = useTranslation("audit");
   const { dateTimeSeconds, number } = useFormat();
+  const plan = usePlanLimitText();
   // Amounts are stored in cents, prices in millionths of a dollar.
   const shown = (key: string, value: unknown) =>
-    typeof value !== "number"
-      ? String(value)
-      : CENTS.has(key)
-        ? number(value / 100, { style: "currency", currency: "USD" })
-        : PRICES.has(key)
-          ? number(value / 1e6, { style: "currency", currency: "USD", maximumFractionDigits: 6 })
-          : number(value);
+    key === "window"
+      ? plan.window(String(value))
+      : typeof value !== "number"
+        ? String(value)
+        : CENTS.has(key)
+          ? number(value / 100, { style: "currency", currency: "USD" })
+          : PRICES.has(key)
+            ? number(value / 1e6, { style: "currency", currency: "USD", maximumFractionDigits: 6 })
+            : number(value);
   const options = orpc.audit.list.infiniteOptions({
     input: (cursor: string | undefined) => ({ ...filter, ...(cursor ? { cursor } : {}) }),
     initialPageParam: undefined,
