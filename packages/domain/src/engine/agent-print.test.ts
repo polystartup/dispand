@@ -33,7 +33,6 @@ const LEFT_OUT: Partial<Record<keyof typeof schema, Record<string, string>>> = {
     ...{ workspaceId: ROW, ownerId: ROW, name: NAME, kind: ROW, catalogId: ROW, pluginComponent: ROW, upstream: ROW, overridden: ROW, createdAt: ROW },
     ...{ refreshedAt: LISTED, pollable: WORK, actionsLeftOut: "actions too large to be called: those that can be are in" },
     ...{ oauthSealed: SIGN_IN, oauthStatus: SIGN_IN, oauthStateHash: SIGN_IN },
-    signInMode: "whose account it signs in with: no call uses a person's own yet",
   },
   triggers: {
     ...{
@@ -197,6 +196,7 @@ test("what an agent is made of is said once changed, and no more once put back; 
     ["an action its server added", async () => (q.listed.push({ name: "drop" }), relist()), async () => (q.listed.pop(), relist())],
     ["a command rule removed", () => call(router.agents.removeCliRule, { id: q.agent.id, ...q.rule }, { context: q.ben }), "kept"],
     ["the key a tool signs in with", () => tool({ headers: { authorization: "Bearer one" } }), "kept"],
+    ["whose account a tool signs in with", () => set({ signInMode: "each" }), () => set({ signInMode: "shared" })],
     ["where a tool sends its calls", () => tool({ url: other.url }), "kept"],
     ["someone's sign-in to a tool", () => set({ signedInAt: new Date() }), "kept"],
   ];

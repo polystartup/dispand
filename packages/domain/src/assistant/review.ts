@@ -6,6 +6,7 @@ import type { TableScope } from "../platform/bundles.ts";
 import { tableScope } from "../platform/rights.ts";
 import { inSpan, tracer } from "../telemetry/index.ts";
 import { type ProvidesClient, signInOf } from "../tools/catalog.ts";
+import { signInsOf } from "../tools/store.ts";
 import { isRunBound } from "../engine/views.ts";
 import { readableRun, type RunReader } from "../workspace/access.ts";
 import { recordingReads } from "../workspace/private-reads.ts";
@@ -81,8 +82,10 @@ export async function reviewSignals(
     const reads = (scope: TableScope, tableId: string) => scope === "all" || scope.includes(tableId);
     for (const t of ownTables)
       if (!readers.some((a) => reads(a.dataTables, t.id))) signals.push({ key: `table-not-read:${t.id}`, kind: "table-not-read", tableId: t.id, name: t.name });
+    // Where each person signs in, whether the reader has: nobody else can do it for them.
+    const mine = await signInsOf(db, ownTools, [personId]);
     for (const t of ownTools) {
-      if (signInOf(t, provides) === "needed")
+      if (signInOf(t, provides, mine(t.id, personId)) === "needed")
         signals.push({
           key: `tool-needs-sign-in:${t.id}`,
           kind: "tool-needs-sign-in",

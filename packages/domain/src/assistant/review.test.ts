@@ -11,6 +11,7 @@ import { callPlatformTool } from "../platform/call.ts";
 import { platformToolCaller } from "../platform/cloud.ts";
 import { router } from "../rpc/router.ts";
 import { runnerWithClis, asCli, ownerContext, pendingQuestion, personContext, runEnded, stemOf } from "../runners/test-support.ts";
+import { signInOwn } from "../tools/test-support-own.ts";
 import { reviewSignals, type ReviewSignal } from "./review.ts";
 
 // The Assistant's review of the workspace: each signal found and not found, read from the rows
@@ -98,6 +99,21 @@ test("a tool waiting for its owner's sign-in is a signal, with where to sign in;
     { key: "tool-needs-sign-in:tool_waits", kind: "tool-needs-sign-in", toolId: "tool_waits", name: "Mail", signInPath: "/settings/tools?tool=tool_waits" },
   ]);
   await s.context.db.update(toolsTable).set({ oauthStatus: "connected" }).where(eq(toolsTable.id, "tool_waits"));
+  expect(await s.review()).toEqual([]);
+});
+
+test("a tool where each person signs in is a signal to those who haven't, whoever else has", async () => {
+  const s = await setup();
+  const { context } = s;
+  const { id } = await call(
+    router.tools.create,
+    { name: "Mail", url: "https://mail.test/mcp", transport: "streamable-http", headers: {}, auth: "oauth", signInMode: "each" },
+    { context },
+  );
+  await personContext(context, "pat", "member");
+  await signInOwn(context, id, "pat");
+  expect(await s.kinds()).toEqual([`tool-needs-sign-in:${id}`]);
+  await signInOwn(context, id, context.ownerId);
   expect(await s.review()).toEqual([]);
 });
 

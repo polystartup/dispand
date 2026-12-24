@@ -166,7 +166,7 @@ async function finishFlow(
     return connected;
   });
   // A step of the conversation's setup just done: its agent carries on. A wake that fails never fails the sign-in.
-  if (pending.runId && to && blocksSetup(row, app.tools) && !blocksSetup(fresh, app.tools))
+  if (pending.runId && to && blocksSetup(row, app.tools, mine) && !blocksSetup(fresh, app.tools, mine && { oauthStatus: "connected" }))
     await app.engine
       .wakeChat(pending.runId, { kind: "event", event: "signed-in", toolId: row.id, name: row.name }, ownerId)
       .catch((error: unknown) => logError("setup wake failed", error, { ref: pending.runId }));

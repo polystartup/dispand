@@ -415,7 +415,8 @@ export function oauthStatusOf(
 /**
  * Whether a tool waits for its owner to sign in: an HTTP catalog entry with settings whose
  * headers aren't filled, or an OAuth tool not connected (or to re-authorize; `oauthStatusOf`). `none` for a tool
- * that needs no sign-in of Dispand's (an open server, a runner's own).
+ * that needs no sign-in of Dispand's (an open server, a runner's own). With `mine`, as that person finds it: where each
+ * person signs in, it also waits for their own sign-in (null: none made). Without, as the workspace does.
  */
 export function signInOf(
   row: Parameters<typeof oauthStatusOf>[0] & {
@@ -426,9 +427,13 @@ export function signInOf(
     actionsError?: string | null;
   },
   tools: ProvidesClient = {},
+  mine?: { oauthStatus: string | null } | null,
 ): "needed" | "connected" | "none" {
   if (row.kind !== "http") return "none";
-  if (row.auth === "oauth") return oauthStatusOf(row, tools) === "connected" ? "connected" : "needed";
+  if (row.auth === "oauth") {
+    const theirs = row.signInMode !== "each" || mine === undefined || mine?.oauthStatus === "connected";
+    return theirs && oauthStatusOf(row, tools) === "connected" ? "connected" : "needed";
+  }
   const entry = catalogEntry(row.catalogId);
   if (entry?.kind === "http" && entry.settings.length > 0) return Object.keys(row.headersSealed).length > 0 ? "connected" : "needed";
   if (row.auth === "headers") return "connected";

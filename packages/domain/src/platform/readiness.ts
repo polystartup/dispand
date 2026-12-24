@@ -27,6 +27,7 @@ import type { SetupRef } from "../messages/record-result.ts";
 import { inSpan, meter, tracer } from "../telemetry/index.ts";
 import { type ProvidesClient, signInOf } from "../tools/catalog.ts";
 import { refusedListing } from "../tools/mcp.ts";
+import { signInsOf } from "../tools/store.ts";
 import type { JobIdentity, PlatformApp } from "./call.ts";
 import { CREATES, generatedName, managersOf } from "./proposals.ts";
 
@@ -148,15 +149,18 @@ function named(items: ProposalItem[], input: unknown, key: string): string | nul
   return typeof ref === "number" ? (items[ref]?.createdId ?? null) : id(value);
 }
 
-/** Whether tool `t` is a setup's step: not signed in or set, or set but refused (401, 403) when its actions were listed (a wrong key). A timeout isn't one. */
-export const blocksSetup = (t: Parameters<typeof signInOf>[0] & { actionsError: string | null }, provides: ProvidesClient = {}): boolean =>
-  signInOf(t, provides) === "needed" || refusedListing(t.actionsError);
+/** Whether tool `t` is a setup's step: not signed in or set, or set but refused (401, 403) when its actions were listed (a wrong key). A timeout isn't one. `mine`: as its person finds it (`signInOf`). */
+export const blocksSetup = (
+  t: Parameters<typeof signInOf>[0] & { actionsError: string | null },
+  provides: ProvidesClient = {},
+  mine?: Parameters<typeof signInOf>[2],
+): boolean => signInOf(t, provides, mine) === "needed" || refusedListing(t.actionsError);
 
-const toolStep = (t: typeof tools.$inferSelect, provides: ProvidesClient): SetupStep => ({
+const toolStep = (t: typeof tools.$inferSelect, signIn: ReturnType<typeof signInOf>): SetupStep => ({
   kind: t.auth === "oauth" ? "tool-sign-in" : "tool-settings",
   toolId: t.id,
   name: t.name,
-  ...(signInOf(t, provides) === "connected" ? { refused: true as const } : {}),
+  ...(signIn === "connected" ? { refused: true as const } : {}),
 });
 
 type Draft = { plugin: string; name: unknown };
@@ -350,6 +354,14 @@ export async function readinessOf({ db, hub, tools: provides }: ReadinessApp, wo
       : [],
     askedSteps(db, runIds),
   ]);
+  // Where each person signs in, the step is the conversation's person's: done once their own account is connected.
+  const people = await db.select({ runId: runs.id, ownerId: runs.ownerId }).from(runs).where(inArray(runs.id, runIds));
+  const personOf = (runId: string) => people.find((p) => p.runId === runId)?.ownerId;
+  const mine = await signInsOf(
+    db,
+    toolRows,
+    people.flatMap((p) => p.ownerId ?? []),
+  );
   // A harness runs now when it is a cloud provider's, or a CLI whose runner is connected (as `harnesses_limits` says).
   const runsNow = (h: (typeof models)[number]) => h.type === "cloud" || (h.runnerId !== null && h.revokedAt === null && hub.isOnline(h.runnerId));
   const cliRuns = models.some((h) => h.type === "cli" && runsNow(h));
@@ -370,6 +382,7 @@ export async function readinessOf({ db, hub, tools: provides }: ReadinessApp, wo
       );
       const left = unmade.filter((u) => !replaced.has(u));
       const rows = toolRows.filter((t) => s.toolIds.has(t.id));
+      const theirs = (t: (typeof rows)[number]) => mine(t.id, personOf(runId));
       const steps: SetupStep[] = [
         ...left.map((u): SetupStep => ({ kind: u.refused ? "item-refused" : "item-not-made", tool: u.tool, name: u.name })),
         // An agent made on a harness that can't run now: its CLI's runner isn't connected.
@@ -386,10 +399,11 @@ export async function readinessOf({ db, hub, tools: provides }: ReadinessApp, wo
                 ? { kind: "harness", name: d.name, draft: true, pluginId: d.pluginId }
                 : { kind: "set-up", name: d.name, pluginId: d.pluginId },
           ),
-        ...rows.filter((t) => blocksSetup(t, provides)).map((t) => toolStep(t, provides)),
+        ...rows.filter((t) => blocksSetup(t, provides, theirs(t))).map((t) => toolStep(t, signInOf(t, provides, theirs(t)))),
       ];
       for (const t of rows)
-        if (!blocksSetup(t, provides) && signInOf(t, provides) === "connected") done.push({ kind: "tool", id: t.id, name: t.name, at: t.signedInAt });
+        if (!blocksSetup(t, provides, theirs(t)) && signInOf(t, provides, theirs(t)) === "connected")
+          done.push({ kind: "tool", id: t.id, name: t.name, at: t.signInMode === "each" ? null : t.signedInAt });
       const asked = askedRows.filter((a) => a.runId === runId).map(({ runId: _run, ...a }) => a);
       const waiting = open.filter((q) => q.runId === runId).length;
       const ready = (made || asked.length > 0) && steps.length === 0 && !asked.some(holdsBack) && waiting === 0;

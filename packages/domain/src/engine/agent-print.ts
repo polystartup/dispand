@@ -76,7 +76,9 @@ export function printOf(db: Db, agentId: string) {
     ),
     each(
       sql`${tools} left join ${plugins} on ${plugins.id} = ${tools.pluginId} where ${tools.id} in (${ofIt})`,
-      ...[tools.id, tools.url, tools.urlSealed, tools.transport, tools.headersSealed, tools.auth, tools.oauthClientId],
+      ...[tools.id, tools.url, tools.urlSealed, tools.transport, tools.headersSealed],
+      // Whose account it signs in with, said only where each person signs in: a hash kept before that choice existed still holds.
+      ...[sql`case when ${tools.signInMode} = 'each' then ${tools.auth} || ':each' else ${tools.auth} end`, tools.oauthClientId],
       ...[sql`extract(epoch from ${tools.signedInAt})`, tools.runnerId, tools.runnerTool, sorted(tools.disabled)],
       sql`(select jsonb_agg(jsonb_build_array(a -> 'name', ${schemas}) order by a ->> 'name') from jsonb_array_elements(${tools.actions}) as a)`,
       ...[plugins.digest, sql`case when ${strict} then ${plugins.sha} end`],

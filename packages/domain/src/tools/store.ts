@@ -153,7 +153,7 @@ function toView(row: Row, tools: ProvidesClient, plugin: PluginRef | null, plugi
     // Whether the install provides a client for its sign-in: never which one.
     providedClient: row.auth === "oauth" && (tools.providesClient?.(row) ?? false),
     // Whether it waits for its owner to sign in, and where in the app they do it.
-    signIn: signInOf(row, tools),
+    signIn: signInOf(row, tools, own.mine && { oauthStatus: own.mine.status }),
     signInPath: `/settings/tools?tool=${encodeURIComponent(row.id)}`,
     actions: row.actions,
     disabled: row.disabled,
@@ -376,6 +376,19 @@ export async function signInBy(db: Db | Tx, toolId: string, userId: string) {
     .from(toolSignIns)
     .where(and(eq(toolSignIns.toolId, toolId), eq(toolSignIns.userId, userId)));
   return mine;
+}
+
+/** Whose own sign-in on which of `rows`, where each person signs in, among `userIds`: found by the tool and the person, for `signInOf`; null for none. */
+export async function signInsOf(db: Db | Tx, rows: Row[], userIds: string[]) {
+  const ids = rows.filter((r) => r.signInMode === "each").map((r) => r.id);
+  const found =
+    ids.length && userIds.length
+      ? await db
+          .select({ toolId: toolSignIns.toolId, userId: toolSignIns.userId, oauthStatus: toolSignIns.oauthStatus })
+          .from(toolSignIns)
+          .where(and(inArray(toolSignIns.toolId, ids), inArray(toolSignIns.userId, userIds)))
+      : [];
+  return (toolId: string, userId: string | null | undefined) => found.find((s) => s.toolId === toolId && s.userId === userId) ?? null;
 }
 
 /** `userId`'s own sign-in, connected: one they lack, or must make again, is theirs alone to make. */
