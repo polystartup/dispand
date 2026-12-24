@@ -1102,7 +1102,11 @@ test("a dropped skill's owner may take the plugin's side: it goes, with the file
 test("an agent that still names a table the new version drops gets its other tables, and keeps no trace of the one that went", async () => {
   const { ctx, pluginId, files, agent, preview, publish, remove } = await setUp();
   try {
-    publish({ [DRAFTING]: edited(files[DRAFTING]!, "tables: [Matters, Research]", "tables: [Matters, Research, Clients]") }, [RESEARCH_TABLE]);
+    // Its trigger on the table goes with it: one that stayed on would hold the table back.
+    publish({ [DRAFTING]: edited(files[DRAFTING]!, "tables: [Matters, Research]", "tables: [Matters, Research, Clients]") }, [
+      RESEARCH_TABLE,
+      "com.dispand/triggers/research-recorded.json",
+    ]);
     const shown = await preview();
     const choices = Object.fromEntries(shown.removals.map((r) => [r.key, "delete" as const]));
     const result = await call(router.plugins.update, { id: pluginId, reviewed: shown.reviewed, choices }, { context: ctx });
