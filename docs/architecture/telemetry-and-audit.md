@@ -161,7 +161,11 @@
   resource (the grant's id), filed under the grant's person in its workspace; `connector.revoked` is written only by the one end path
   (`endGrant`), in the transaction that ends the grant, with the client's label (`clientLabel`, never its URL) and why
   (`reason`: `person`, `manager`, `reuse`, `expired`, `client`, `never-exchanged`, `access-lost`); a person or the
-  scheduler (an end found at use: refresh tokens gone, access lost) is the actor.
+  scheduler (an end found at use: refresh tokens gone, access lost) is the actor. **Access tokens** (`tokens/`, migration 0229):
+  `token.created`, `token.revoked` (`by`: `self` or `manager`) and `token.ended` (`reason`: `accessLost`), on the `token`
+  resource (the token's id), filed under its person in its workspace, with its name (`tokenName`) and read groups (`groups`),
+  never the token or its digest; both ends are written only by `endTokens`, in the transaction that deletes the token. One
+  past its end date writes none.
   `audit.list` (the workspace's rows, each person actor named, "you" for the reader; owner, or a `configure` Job as
   `audit_list`, which gets only rows naming no table or one of its own and no run it can't read; each row says which of the Jobs it names its reader can open (`openable`), and the page links those alone, and which of the others are in a private conversation (`inPrivate`), which the page says beside the id; keyset pages of 50 on
   `(at, id)`, the cursor carrying `at` to the microsecond) filters by actor type, agent, Job,

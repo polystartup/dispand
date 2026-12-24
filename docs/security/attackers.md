@@ -108,6 +108,9 @@ tries for them: as read-only access at the gate for members and managers, as not
   Approval, and a member may set an agent's action to run unasked. A member also turns a tool's
   actions on or off for the whole workspace, chooses what polls may read, and connects a tool by
   OAuth, which shares that account with everyone in it, with the client the tool already has;
+- access tokens of their own for that workspace (`tokens/`), each until its end date (at most 365 days) for the read groups
+  they chose. Nothing takes one yet: the read API that will is a later change. Whoever holds one acts as the person
+  within those groups, so a copied token is theirs to revoke, or a manager's;
 - the machine of a runner the workspace has, through its agents: the permission questions of a Job a
   member started go to that member, and answering one asks for no role. An approved command runs as
   the runner machine's user on the bare install, and inside the session's worker in the container
@@ -122,7 +125,7 @@ tries for them: as read-only access at the gate for members and managers, as not
 an OAuth tool's entered client id and secret included (changing or removing them ends the tool's
 connection for everyone);
 registering, renaming, revoking or updating runners; plugins, marketplaces and native plugin grants;
-the workspace's settings, its Audit and its memberships; another person's widget pages and
+the workspace's settings, its Audit and its memberships; another person's access tokens, widget pages and
 Inbox; any stored secret's value; other workspaces.
 A Job held at a budget tells whoever may read the Job whom the budget's Inbox item went to and
 whether they chose to wait (`spending.job`): so a member knows whom to ask. That is the item's
@@ -138,6 +141,8 @@ all of its members. [workspaces.md](workspaces.md), [agents.md](agents.md),
 
 **Reaches:** everything a member does, and:
 
+- access tokens of their own that read the Audit and usage too, and the workspace's other access tokens, by person, to
+  see (never the token itself) and revoke;
 - harnesses: their runner, base URL, key and permission mode. Every session of every agent that uses
   a harness, in other people's conversations too, sends its prompts and inputs to that endpoint or
   machine. A cloud harness's base URL may be loopback or on the deployment's own network, and the

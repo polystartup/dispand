@@ -225,6 +225,13 @@
   never lands across a budget change or a reset (`spending.topUp`). "Let them go on" reads each
   Job's limit under the same lock and never lowers one raised since it was shown. Agents with `configure` read the same figures through
   read-only tools (`spending_month`, `spending_agent`, `spending_trigger`, `spending_job`) as the person their Job runs for.
+- **A person's access tokens end with their access to the workspace.** A member or a manager makes tokens for scripts, each
+  for the workspace it was made in; it gives the role its person has there at each use, and none once they only read it
+  (one made a member again finds it working, until its end). Taking them off the workspace or out of the organization, deleting
+  them, or a transfer that leaves the former owner unassigned, deletes their tokens there in the same transaction, each with its
+  `token.ended` row, so a person invited again finds none; a token being made at that moment waits for the removal or is
+  ended by it, as making one holds its person's memberships. A member lists and revokes only their own, in the workspace they are
+  in; a manager also the others' there.
 - **Workspace access to a job is checked against the current membership.** The job belongs to one workspace.
   Its organization owners can read it. Other organization members need an assignment to that workspace.
   Inside the workspace, one condition decides who reads a run (`readableRun`, `workspace/access.ts`, below). A job link allows inspection of an agent job the reader may read and the messages committed to its transcript,

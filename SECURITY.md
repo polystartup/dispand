@@ -52,7 +52,8 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`connector/mcp.test.ts`](packages/domain/src/connector/mcp.test.ts): "without a valid connector token, every method, tool name and bearer gets the 401 pointing to the metadata, and nothing else",
   "a connector-shaped token nobody issued gets the same 401" and
   "past its bucket, a caller without a token gets a 429 with Retry-After; an address's limit stays apart from a vendor's range".
-- **A connector token is the only way into the workspace tools**: bound to one person, workspace and client, its
+- **A connector token is the only way into the workspace tools** (an access token, below, reads only through the read API,
+  which a later change adds; nothing takes one yet): bound to one person, workspace and client, its
   grant and the person's role read live on every request, usable only once its code is exchanged, and ended for good
   through one path that writes its Audit row; tokens are stored hashed and never logged or traced.
   [`connector/grants.test.ts`](packages/domain/src/connector/grants.test.ts): "a removed person's token stops at once, and their grant ends as access lost, with its row",
@@ -61,6 +62,22 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "a pending grant, never exchanged, has no token that reaches it; a token of another grant or client never does",
   "every end of a grant goes through the one end path: its callers are listed here" and
   "tokens never reach spans, logs or metrics; the counters carry the known label and the reason only".
+- **An access token gives what its person has in one workspace now, never more, and ends with their access**: made only
+  by a member or a manager for themselves, shown once and stored as its digest, with an end date and the read groups they
+  chose (`audit` and `usage` only by a manager). Each use reads its end and its person's role, and a reader has none. A
+  person sees and revokes their own, a manager those of their workspace, no Job any. Every early end goes through one
+  path with its Audit row, and losing the workspace ends them in the same transaction. It is no session: `/api/rpc` ignores it.
+  [`tokens/tokens.test.ts`](packages/domain/src/tokens/tokens.test.ts): "the token and its digest reach no span, log, metric or Audit row, and the token no table",
+  "a token is refused past its end, for a reader and for someone archived, and gives the role its person has now",
+  "a bearer not shaped as an access token is refused before any query",
+  "only a manager chooses the groups that need one, and a reader makes no token",
+  "a member lists and revokes only their own; a manager also those of their workspace, by person; a revoked token stops at once",
+  "a token of another workspace is neither listed nor revoked here, and never answers for this one",
+  "no Job makes, lists or revokes a token, and no built page's code calls these",
+  "a removal and the end of the person's tokens commit together, or not at all",
+  "a token made while its person is being removed doesn't outlive the removal" (on PostgreSQL) and
+  "every end of a token goes through the one end path, and every end of a membership ends its tokens: both are listed here";
+  [`rpc.test.ts`](apps/web/src/server/rpc.test.ts): "an access token is no session: with one alone, a member's procedure answers as with nothing".
 - **The authorization server answers over HTTP only at its token and revocation endpoints, for a stored client, and
   says only what it does**: every other path of the OAuth provider plugin is refused before Better Auth sees it (a path
   a plugin upgrade adds, and every spelling of one, included), a JSON body, a repeated field or a token with a scheme is refused, and a `client_id` no signed-in person has opened a Connect
