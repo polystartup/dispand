@@ -16,7 +16,7 @@ import { SkillProposal } from "./SkillProposal.tsx";
 import { useWindowName } from "../settings/PlanLimits.tsx";
 import { useFieldTypeLabel } from "../data/field-types.ts";
 import { useDescribeSchedule } from "../workflow/panels/ScheduleTriggerPanel.tsx";
-import type { FieldType } from "@dispand/domain/data/fields";
+import { HIDDEN_TABLE, type FieldType } from "@dispand/domain/data/fields";
 import { memoryPlace } from "@dispand/domain/memory/model";
 
 /** A proposal as the server gives it to its owner: every write, and a name for each id a write points at. */
@@ -266,6 +266,7 @@ function Ref({ id, names }: { id: string; names: ProposalView["names"] }) {
   const byName = use(PeopleByName);
   const prefix = id.split("_")[0]!;
   if (!found && Object.hasOwn(DELETED, prefix)) return <span className="text-faint">{t(DELETED[prefix as keyof typeof DELETED])}</span>;
+  if (!found && id === HIDDEN_TABLE) return <span>{t("proposal.hiddenTable")}</span>;
   if (!found) {
     return (
       <span role="alert" className="font-medium text-danger">

@@ -264,6 +264,7 @@
       "nameField": "the Name field of the new table “<0/>” (item {{n}})"
     },
     "itemRefMade": "{{what}}: <0/>",
+    "hiddenTable": "A table only managers can open",
     "notYours": "{{id}}: not one of yours",
     "deleted": {
       "table": "Deleted table",

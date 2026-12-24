@@ -264,6 +264,7 @@
       "nameField": "le champ Name de la nouvelle table « <0/> » (élément {{n}})"
     },
     "itemRefMade": "{{what}} : <0/>",
+    "hiddenTable": "Une table que seuls les gestionnaires peuvent ouvrir",
     "notYours": "{{id}} : ne vous appartient pas",
     "deleted": {
       "table": "Table supprimée",
