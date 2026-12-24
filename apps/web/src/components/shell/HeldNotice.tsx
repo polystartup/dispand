@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { orpc } from "../../lib/api.ts";
 import { useWorkspaces } from "../../lib/workspace.tsx";
 
-/** At the top of every page while the tab's workspace is held: the sentence its refused changes answer too. */
+/** At the top of every page while the tab's workspace is held: that it is, and what can still be done. */
 export function HeldNotice() {
   const { t } = useTranslation("messages");
   const { current } = useWorkspaces();
@@ -12,7 +12,7 @@ export function HeldNotice() {
   if (!data?.held || !current) return null;
   return (
     <p role="status" className="border-b border-line bg-surface px-5 py-2.5 text-center text-[14px] wrap-anywhere">
-      {t("workspace.held", { workspace: current.name })}
+      {t("workspace.heldNotice", { workspace: current.name })}
     </p>
   );
 }

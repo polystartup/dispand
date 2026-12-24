@@ -12,7 +12,8 @@
     "deletionLast": "Une organisation garde au moins un espace de travail.",
     "selfHostedLimit": "La version auto-hébergée est limitée à un seul espace de travail",
     "otherOrganization": "Cette personne appartient aussi à une autre organisation.",
-    "held": "{{workspace}} est en pause pour quelques minutes. Vous pouvez tout lire, mais rien modifier."
+    "held": "{{workspace}} est en pause pour quelques minutes. Vous pouvez tout lire, mais rien modifier.",
+    "heldNotice": "{{workspace}} est en pause pour quelques minutes. Les Jobs en cours se terminent : vous pouvez encore répondre à leurs questions ou les arrêter. Vous pouvez lire tout le reste, mais pas le modifier."
   },
   "organization": {
     "refused": "Cette organisation ne peut pas être utilisée pour le moment."

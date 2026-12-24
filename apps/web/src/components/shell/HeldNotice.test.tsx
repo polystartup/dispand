@@ -19,7 +19,7 @@ test("a held workspace's page says so at its top, in the page's language; any ot
   fake.workspace.held.mockResolvedValue({ held: true });
   await renderWorkspaceRouter([workspaceA], "/", HeldNotice);
   expect((await screen.findByRole("status")).textContent).toBe(
-    `${workspaceA.name} is paused for a few minutes. You can read everything, but not change anything.`,
+    `${workspaceA.name} is paused for a few minutes. Running Jobs are finishing: you can still answer their questions or stop them. You can read everything else, but not change it.`,
   );
   cleanup();
   await renderWorkspaceRouter([workspaceA], "/", () => (
@@ -28,7 +28,7 @@ test("a held workspace's page says so at its top, in the page's language; any ot
     </I18nextProvider>
   ));
   expect((await screen.findByRole("status")).textContent).toBe(
-    `${workspaceA.name} est en pause pour quelques minutes. Vous pouvez tout lire, mais rien modifier.`,
+    `${workspaceA.name} est en pause pour quelques minutes. Les Jobs en cours se terminent : vous pouvez encore répondre à leurs questions ou les arrêter. Vous pouvez lire tout le reste, mais pas le modifier.`,
   );
   cleanup();
   fake.workspace.held.mockClear().mockResolvedValue({ held: false });

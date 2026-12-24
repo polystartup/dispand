@@ -7,7 +7,7 @@ sidebar:
 
 The organization's owner can have a workspace paused for a few minutes, for example while it is being moved to another server. Nothing is lost meanwhile.
 
-While it is paused, every page of it says at its top: "Acme is paused for a few minutes. You can read everything, but not change anything.", with your workspace's name. Other workspaces of the organization work as usual.
+While it is paused, every page of it says at its top: "Acme is paused for a few minutes. Running Jobs are finishing: you can still answer their questions or stop them. You can read everything else, but not change it.", with your workspace's name. Other workspaces of the organization work as usual.
 
 ## What you can still do
 
@@ -16,7 +16,7 @@ While it is paused, every page of it says at its top: "Acme is paused for a few 
 - Stop a running Job, if you may stop it at other times.
 - Change your own profile and this device's notifications.
 
-Anything else you try to change, a new chat message included, answers with the sentence above and changes nothing. [Connected apps](connected-apps.md) can read in a conversation they already have, and change nothing.
+Anything else you try to change, a new chat message included, answers "Acme is paused for a few minutes. You can read everything, but not change anything." and changes nothing. [Connected apps](connected-apps.md) can read in a conversation they already have, and change nothing.
 
 ## What happens to the work
 
