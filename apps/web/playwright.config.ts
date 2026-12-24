@@ -86,6 +86,8 @@ export default defineConfig({
   // Required: more workers would share an app, its owner and its data (and zzz-telemetry.spec.ts
   // must stay last in its chain).
   workers: 1,
+  // Each test with its time in CI's log: what the projects are balanced by (Playwright's default there prints dots).
+  reporter: "list",
   // Playwright's 5 s and 30 s are too short for pages the dev server still compiles on a slow CI machine. No single
   // expectation or action takes longer than 15 s there (`actionTimeout` below), so a page that hangs still fails.
   timeout: 120_000,
