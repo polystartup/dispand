@@ -87,7 +87,9 @@ export async function confirmInvited(db: Db, linked: { providerId: string; accou
   if (!state || !ctx) return;
   const step = await kept(ctx);
   const page = pageOf(linked.providerId);
-  if (!step || step.provider !== linked.providerId) throw ctx.redirect(`${page}&error=state_mismatch`);
+  // Better Auth checked the provider's address against the state's: the step must be for that one too, not another invitation's.
+  const confirmed = (await getOAuthState())?.link?.email.toLowerCase();
+  if (!step || step.provider !== linked.providerId || step.email.toLowerCase() !== confirmed) throw ctx.redirect(`${page}&error=state_mismatch`);
   const [taken] = await db.select({ id: user.id }).from(user).where(eq(user.email, step.email));
   if (taken) throw ctx.redirect(`${page}&error=account_exists`);
   // The form's own limit for a name.
