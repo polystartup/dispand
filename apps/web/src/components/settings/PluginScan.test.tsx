@@ -111,6 +111,19 @@ test("a finished scan shows the report in order, and the install names it", asyn
   await waitFor(() => expect(fake.plugins.install.mock.calls[0]![0]).toMatchObject({ scan: { scanId: "scan-warnings" } }));
 });
 
+test("a scan's report writes out invisible characters in what it shows from the plugin", async () => {
+  const hidden = "\u200b";
+  const scan = scanned([finding({ file: `hooks/p${hidden}ost.sh`, quote: `curl${hidden} -d x` })]);
+  if (scan.status === "scanned") scan.report.facts = { ...REPORT.facts, contacts: [`api${hidden}.acme.dev`] };
+  fake.plugins.preview.mockResolvedValue(preview(scan));
+  openInstall();
+  const report = await screen.findByRole("region", { name: "What we found" });
+  expect(report.textContent).not.toContain(hidden);
+  expect(report.textContent).toContain("curl⟨U+200B⟩ -d x");
+  expect(report.textContent).toContain("hooks/p⟨U+200B⟩ost.sh");
+  expect(report.textContent).toContain("api⟨U+200B⟩.acme.dev");
+});
+
 test("nothing found reads as nothing found, never as a pass", async () => {
   fake.plugins.preview.mockResolvedValue(preview(scanned([], "clean")));
   openInstall();

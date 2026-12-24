@@ -1,4 +1,5 @@
 import type { NotChecked, ScanArea, ScanFinding, ScanKind, ScanReport, ScanState } from "@dispand/domain";
+import { visibleText } from "@dispand/domain/visible-text";
 import { type QueryClient, useQuery } from "@tanstack/react-query";
 import { ChevronDown, Circle, Dot, Loader2, Octagon, TriangleAlert } from "lucide-react";
 import { Collapsible } from "radix-ui";
@@ -192,8 +193,10 @@ function Finding({ finding }: { finding: ScanFinding }) {
         <span className={finding.kind === UNCONFIRMED ? "font-medium" : undefined}>{t(`scan.kind.${finding.kind}`)}</span>
       </p>
       {finding.kind === UNCONFIRMED && <p>{t("scan.unconfirmedMalware")}</p>}
-      <p className="text-muted">{t("scan.line", { file: finding.file, line: finding.line })}</p>
-      <code className="block rounded-lg bg-hover px-2 py-1 font-mono text-[12px] whitespace-pre-wrap [overflow-wrap:anywhere]">{finding.quote}</code>
+      <p className="text-muted">{t("scan.line", { file: visibleText(finding.file), line: finding.line })}</p>
+      <code className="block rounded-lg bg-hover px-2 py-1 font-mono text-[12px] whitespace-pre-wrap [overflow-wrap:anywhere]">
+        {visibleText(finding.quote)}
+      </code>
     </li>
   );
 }
@@ -220,15 +223,15 @@ function Facts({ report, says }: { report: ScanReport; says?: string | null }) {
   const runs = [...(facts.hooks ? [t("scan.hooks", { count: facts.hooks })] : []), ...(facts.servers ? [t("scan.servers", { count: facts.servers })] : [])];
   const lines = [
     ...(runs.length ? [t("scan.facts.runs", { list: list(runs) })] : []),
-    ...(facts.contacts.length ? [t("scan.facts.contacts", { list: list(facts.contacts) })] : []),
-    ...(facts.reads.length ? [t("scan.facts.reads", { list: list(facts.reads) })] : []),
-    ...(facts.installs.length ? [t("scan.facts.installs", { list: list(facts.installs) })] : []),
-    ...(facts.scripts.length ? [t("scan.facts.scripts", { list: list(facts.scripts) })] : []),
+    ...(facts.contacts.length ? [t("scan.facts.contacts", { list: list(facts.contacts.map(visibleText)) })] : []),
+    ...(facts.reads.length ? [t("scan.facts.reads", { list: list(facts.reads.map(visibleText)) })] : []),
+    ...(facts.installs.length ? [t("scan.facts.installs", { list: list(facts.installs.map(visibleText)) })] : []),
+    ...(facts.scripts.length ? [t("scan.facts.scripts", { list: list(facts.scripts.map(visibleText)) })] : []),
   ];
   return (
     <div className="space-y-1 rounded-xl bg-soft p-3 text-[13px]">
       <p className="font-medium">{t("scan.says")}</p>
-      <p className="[overflow-wrap:anywhere]">{says ? `“${says}”` : <span className="text-muted">{t("scan.saysNone")}</span>}</p>
+      <p className="[overflow-wrap:anywhere]">{says ? `“${visibleText(says)}”` : <span className="text-muted">{t("scan.saysNone")}</span>}</p>
       {(lines.length ? lines : [t("scan.facts.nothing")]).map((line) => (
         <p key={line} className="text-muted [overflow-wrap:anywhere]">
           {line}
@@ -251,9 +254,9 @@ function NotCheckedList({ items }: { items: NotChecked[] }) {
         {binary > 0 && <li>{t("scan.binary", { count: binary })}</li>}
         {items.map((n) =>
           n.reason === "remote" ? (
-            <li key={`host:${n.host}`}>{t("scan.remote", { host: n.host })}</li>
+            <li key={`host:${n.host}`}>{t("scan.remote", { host: visibleText(n.host) })}</li>
           ) : n.reason === "binary" ? null : (
-            <li key={`path:${n.path}`}>{t(n.reason === "tooLarge" ? "scan.tooLarge" : "scan.notRead", { path: n.path })}</li>
+            <li key={`path:${n.path}`}>{t(n.reason === "tooLarge" ? "scan.tooLarge" : "scan.notRead", { path: visibleText(n.path) })}</li>
           ),
         )}
       </ul>
