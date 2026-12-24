@@ -31,13 +31,13 @@ Run these from the folder of `compose.yaml`. The app stops for the time it takes
 and the files match:
 
 ```sh
+docker compose stop app
 (
   umask 077
-  docker compose stop app
   docker compose exec -T postgres pg_dump -U dispand -d dispand -Fc > dispand.dump
   docker compose run --rm --no-deps -T --entrypoint tar app -czf - -C /data . > dispand-files.tar.gz
-  docker compose start app
 )
+docker compose start app
 ```
 
 :::caution[Copy the files out]

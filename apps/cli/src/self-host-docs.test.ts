@@ -25,6 +25,12 @@ function sh(script: string, docker = "") {
   return { dir, read: (file: string) => readFileSync(join(dir, file), "utf8") };
 }
 
+test("the manual backup starts the app again when Ctrl-C stops the dump", () => {
+  // At a prompt, Ctrl-C kills what runs in the foreground (here the dump's subshell), never the person's shell.
+  const { read } = sh(block("backup.md", "> dispand.dump\n"), `case "$*" in *pg_dump*) kill -s INT "$PPID" ;; esac`);
+  expect(read("docker.log").trim().split("\n").at(-1)).toBe("compose start app");
+});
+
 test.each(["INT", "TERM", "HUP"])("the nightly backup starts the app again when SIG%s stops it", (signal) => {
   const script = block("backup.md", "#!/bin/sh").replace(/^cd .*$/m, "");
   const { read } = sh(script, `case "$*" in *pg_dump*) kill -s ${signal} "$PPID" ;; esac`);
