@@ -279,6 +279,8 @@
     "fieldOf": "{{name}} : {{field}}",
     "dotField": "· {{field}}",
     "dotKind": "· {{kind}}",
+    "wholeSkill": "la compétence {{name}}",
+    "skillDropped": "Cette version n’a plus cette compétence, et vous y avez ajouté ou modifié des fichiers. « Garder la mienne » garde toute la compétence, qui devient la vôtre ; « Prendre celle du plugin » la retire, avec vos fichiers.",
     "conflicts": "Vous les avez modifiés, et le plugin aussi",
     "reaches": "Atteint {{agents}}",
     "noAgent": "Aucun agent n’utilise encore cette compétence",

@@ -81,7 +81,8 @@ type ShownConflict = Shown & { old: unknown; mine: unknown; next: unknown; reach
  * plugin's own, and what the owner must see. A file they left alone follows the plugin (wording);
  * one they changed, added or removed that the plugin changed too is a conflict, which stays
  * theirs unless its key is in `take`. A skill they removed whole stays removed, the plugin's
- * files of it kept underneath for a reset.
+ * files of it kept underneath for a reset. One the plugin drops where they have files is one
+ * conflict (`folder:<skill>`): it stays whole, their own, or goes with those files.
  */
 async function skillPlan(db: Db | Tx, row: PluginRow, contents: PluginContents, take: string[], lock = false) {
   const query = db.select().from(skillPackages).where(eq(skillPackages.pluginId, row.id));
@@ -116,12 +117,28 @@ async function skillPlan(db: Db | Tx, row: PluginRow, contents: PluginContents, 
       .orderBy(asc(agentsTable.name))
   ).map((a) => a.name);
   let files = rebaseFiles(mine, old, next).filter((f) => mineOf.has(skillOf(f.path)));
+  const inSkill = (name: string) => (f: { path: string }) => skillOf(f.path) === name;
+  const theirs = mine.filter((f) => !same(f.content, at(old, f.path)));
+  const dropped = [...new Set(old.map((f) => skillOf(f.path)))].filter((name) => !has(name) && theirs.some(inSkill(name))).sort();
+  for (const name of dropped) {
+    const field = `folder:${name}`;
+    const key = `skill:${pkg.id}:${field}`;
+    files = files.filter((f) => !inSkill(name)(f));
+    if (take.includes(key)) continue;
+    files.push(...mine.filter(inSkill(name)));
+    const paths = (of: typeof mine) =>
+      of
+        .filter(inSkill(name))
+        .map((f) => f.path)
+        .sort();
+    conflicts.push({ key, kind: "skill", id: pkg.id, name: pkg.name, field, reaches, old: paths(old), mine: paths(theirs), next: null });
+  }
   for (const path of [...new Set([...old, ...next].map((f) => f.path))].sort()) {
     const [was, now, own] = [at(old, path), at(next, path), at(mine, path)];
     if (same(was, now)) continue;
     changed.push(path);
-    // Nothing to decide: the owner removed the whole skill, or has the file as the plugin has it now.
-    if (!mineOf.has(skillOf(path)) || same(own, now)) continue;
+    // Nothing to decide on this file: its skill was asked about whole, or the owner removed it whole, or has the file as the plugin has it now.
+    if (dropped.includes(skillOf(path)) || !mineOf.has(skillOf(path)) || same(own, now)) continue;
     const shown = { key: `skill:${pkg.id}:file:${path}`, kind: "skill" as const, id: pkg.id, name: pkg.name, field: `file:${path}`, reaches };
     if (same(own, was)) changes.push({ ...shown, class: "wording", before: shownFile(was), after: shownFile(now) });
     else if (take.includes(shown.key)) files = [...files.filter((f) => f.path !== path), ...(now ? [{ path, content: now }] : [])];
@@ -498,7 +515,9 @@ export const update = managerProcedure
       }
       if (input.take.some((key) => !shown.conflicts.some((c) => c.key === key))) throw new ORPCError("BAD_REQUEST", message("plugins.update.notConflict"));
       // Handed to Stem: a field of an agent, tool or trigger, or a skill's file, in conflict, not also taken; Stem decides it. A file is handed whole, or as its parts when its texts are too long for the Job's prompt.
-      const handed = shown.conflicts.filter((c) => input.stem.includes(c.key)).map((c) => ({ ...c, ...shown.skillValues[c.key] }));
+      const handed = shown.conflicts
+        .filter((c) => input.stem.includes(c.key) && !c.field.startsWith("folder:"))
+        .map((c) => ({ ...c, ...shown.skillValues[c.key] }));
       // A table shown with changes, none of them ticked: Stem decides which apply.
       const handedTables = shown.tables.filter((t) => t.changes.length && input.stem.includes(`table:${t.tableId}`));
       if (

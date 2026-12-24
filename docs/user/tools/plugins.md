@@ -90,7 +90,7 @@ Click **Update** on a row of the **Installed** tab. The screen "Update `<name>`"
 
 The screen has these parts, shown when they apply:
 
-- **You changed these, and so did the plugin**: conflicts. For each, you see **The plugin's, before**, **Yours** and **The plugin's, now**, and choose **Take the plugin's**, **Let Stem deal with it** or **Keep mine**.
+- **You changed these, and so did the plugin**: conflicts. For each, you see **The plugin's, before**, **Yours** and **The plugin's, now**, and choose **Take the plugin's**, **Let Stem deal with it** or **Keep mine**. A skill the new version drops, where you added or changed files, is one question: **Keep mine** keeps the whole skill as yours, and **Take the plugin's** removes it with your files. Stem can't decide that one.
 - **Changes that give more**: an agent may do more (its rights, tables, skills, tools, consults or escalations), a tool gets another URL or transport, or a trigger fires otherwise or runs more Jobs. A tool's new address "Clears its sign-in, and its saved headers when the origin or the transport changes: enter them again on the tool's page."
 - Wording changes ("`<n>` wording changes"): before and after text. A skill file change names who it reaches.
 - Other changes that follow the plugin silently.

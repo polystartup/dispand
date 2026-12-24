@@ -279,6 +279,8 @@
     "fieldOf": "{{name}}: {{field}}",
     "dotField": "· {{field}}",
     "dotKind": "· {{kind}}",
+    "wholeSkill": "the skill {{name}}",
+    "skillDropped": "This version no longer has this skill, and you added or changed files in it. Keep mine keeps the whole skill as yours; Take the plugin's removes it, with your files.",
     "conflicts": "You changed these, and so did the plugin",
     "reaches": "Reaches {{agents}}",
     "noAgent": "No agent uses this skill yet",

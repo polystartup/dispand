@@ -1013,3 +1013,38 @@ test("a skill its owner removed from the package stays removed through updates, 
   await updatePlugin(s.ctx, s.pluginId);
   expect(await s.view()).toEqual({ files: ["a/SKILL.md"], removed: [] });
 });
+
+test.each([
+  ["added", "b/notes.md"],
+  ["edited", "b/run.py"],
+])("a skill a new version drops where its owner %s a file is asked about once: kept whole, or gone with that file", async (_how, path) => {
+  const s = await twoSkills();
+  await s.write(path, "Mine.\n");
+  const before = (await s.view()).files;
+  s.plugin.commit({ "skills/a/SKILL.md": skillMd("a", "Does a, better.") }, ["skills/b/SKILL.md", "skills/b/run.py"]);
+  const shown = await s.preview();
+  const key = `skill:${s.packageId}:folder:b`;
+  expect(shown.conflicts).toMatchObject([{ key, kind: "skill", field: "folder:b", old: ["b/SKILL.md", "b/run.py"], mine: [path], next: null }]);
+  // The question is the skill's as a whole: none of its files is listed beside it.
+  expect(shown.changes.map((c) => c.field)).toEqual(["file:a/SKILL.md"]);
+  // Stem decides on a file's text, not on a whole skill.
+  await expect(call(router.plugins.update, { id: s.pluginId, reviewed: shown.reviewed, stem: [key] }, { context: s.ctx })).rejects.toMatchObject({
+    data: { key: "plugins.update.stemScope" },
+  });
+
+  // Keep mine, the default: the whole skill stays, the owner's own from now on, and isn't asked about again.
+  await call(router.plugins.update, { id: s.pluginId, reviewed: shown.reviewed }, { context: s.ctx });
+  expect(await s.view()).toEqual({ files: before, removed: [] });
+  s.plugin.commit({ "skills/a/SKILL.md": skillMd("a", "Does a, best.") });
+  expect((await s.preview()).conflicts).toEqual([]);
+  await updatePlugin(s.ctx, s.pluginId);
+  expect((await s.view()).files).toEqual(before);
+});
+
+test("a dropped skill's owner may take the plugin's side: it goes, with the files they put in it", async () => {
+  const s = await twoSkills();
+  await s.write("b/notes.md", "Mine.\n");
+  s.plugin.commit({}, ["skills/b/SKILL.md", "skills/b/run.py"]);
+  await updatePlugin(s.ctx, s.pluginId, [`skill:${s.packageId}:folder:b`]);
+  expect(await s.view()).toEqual({ files: ["a/SKILL.md"], removed: [] });
+});

@@ -225,3 +225,15 @@ test("a table can be handed to Stem: its boxes are then left to it, unticked and
   expect([fee.checked, fee.disabled]).toEqual([false, true]);
   expect(screen.getByText(/Stem picks which of these changes apply after the update/)).toBeTruthy();
 });
+
+test("a skill the plugin drops where the owner has files is one question, about the whole skill, which Stem can't take", async () => {
+  const take = vi.fn();
+  const dropped: UpdateConflict = { ...at("skill", "law-firm", "folder:research"), old: ["research/SKILL.md"], mine: ["research/notes.md"], next: null };
+  render(<UpdatePlan conflicts={[dropped]} changes={[]} names={{}} take={[]} busy={false} onTake={take} onStem={() => {}} />);
+  const conflict = screen.getByRole("group", { name: "law-firm: the skill research" });
+  expect(conflict.textContent).toContain("This version no longer has this skill, and you added or changed files in it.");
+  expect(conflict.textContent).toContain("research/notes.md");
+  expect(within(conflict).getAllByRole("radio")).toHaveLength(2);
+  await userEvent.click(within(conflict).getByRole("radio", { name: "Take the plugin's" }));
+  expect(take).toHaveBeenCalledWith(dropped.key, true);
+});
