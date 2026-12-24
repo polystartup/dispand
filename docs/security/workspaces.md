@@ -48,9 +48,17 @@
   that names it, a trigger that watches it or whose agent names it, and a workflow with a step on it or that runs such an agent (`data/managers-only.ts`): the saver's role is read in the
   transaction that writes, and a proposal's item an agent makes counts as its approver's. An answer remembered for good on such an agent changes it: anyone else's holds for that run alone (`agents/remember.ts`). Marking a table keeps all that names it, and answers
   the manager what does; people's own pages aren't told, as they are theirs alone. Deleting a row that a row of it links to is a manager's too, since it would clear that link.
-  No Job opens such a table yet, even one given it by name. Known limits: a table's name is unique in the workspace, so whoever makes a table of that name is told it is taken;
+  A skill package enabled on an agent that names it is a manager's to change and delete too. An agent's Job opens it by the rule in
+  [agents.md](agents.md), a workflow's data step while the person whose run it is manages the workspace (else the table is gone for it).
+  **A run that used it is a managers' record** (`runs.managers_only`, `engine/managers-mark.ts`; its Audit row is `job.managersOnly`): marked before it is told
+  anything of the table, or as it writes there, and never unmarked, by the table opened again either. Only those who manage the workspace read it from then on
+  (`readableRun`), and an open page of it ends for anyone else; a conversation stays its person's, whatever their role becomes, and sharing it opens it to
+  managers alone. No Job reads one but itself, even for a manager: which tables a run used isn't kept.
+  Known limits: a table's name is unique in the workspace, so whoever makes a table of that name is told it is taken;
   a plugin's own files say what fields it defines, to every member; the ids of an agent's tables are listed to every member, without names;
-  and what a Job, a workflow run or a conversation was told of the table, before it was marked or since, stays in its record, which its readers read as before.
+  what a run was told of the table before it was marked stays in its record, which its readers read as before; and a question a marked Job asks another
+  agent is in the consulted Job's record, which is marked only once that Job uses such a table itself.
+  Deleting the table deletes its mark: a change of its rows still waiting for a trigger then may start a Job of an agent on every table, unmarked.
 - **A Read-only person has no role, but where the code asks for a reader by name.** The third workspace role (`reader`, shown as
   "Read-only") opens every table of the workspace but those only managers open, with its fields, rows, live view and the files in its cells, and the pages agents
   built; it changes nothing, starts nothing and is never asked anything. `authorize`, `hasRole`, `isManager`, `manages` and
@@ -120,6 +128,7 @@
   and, when it is itself a conversation that isn't shared, its person's others with its own agent. A consulted Job reads no conversation but
   itself, its asker's included; a Job in no conversation reads none. In a shared conversation, a Job reads no run but itself and
   those the workspace reads, since everyone reads its answers. `workspace/run-starts.test.ts` goes through every way a run starts and says who reads each.
+  A run that used a table only managers open is read by managers alone, and a conversation by its person still (above).
   A Job an event started because a conversation wrote something is the workspace's, as what was written is: it names that conversation to its person alone.
   **Reading gives no control.** Everything that answers, stops, continues or acknowledges a run says itself who may, besides who reads it:
   a person who manages the workspace stops a colleague's Job from its page (`runs.stop`, `runs.access`'s `canStop`) by the rule they stop it by at a budget
