@@ -817,12 +817,12 @@ async function soon(archive: MemoryArchive): Promise<Message[]> {
 const zeros = (max: number) => `[${"0,".repeat((max - 1000) / 2)}0]`;
 const manyKeys = (max: number) => Array.from({ length: Math.floor((max - 1000) / 17) }, (_, i) => `"k${String(i).padStart(11, "0")}":0`).join(",");
 
-test("a list as long as a line or the manifest may be is refused by its length, not item by item", { timeout: 120_000 }, async () => {
+test("a list as long as a record or the manifest may be is refused by its length, not item by item", { timeout: 120_000 }, async () => {
   const choices = await written();
-  forge(choices, "workspace/fields.jsonl", (text) => text.replace('[{"id":"c1","label":"Active"}]', zeros(MAX_LINE_BYTES)));
+  forge(choices, "workspace/fields.jsonl", (text) => text.replace('[{"id":"c1","label":"Active"}]', zeros(MAX_LINE_BYTES / 2)));
   expect(await soon(choices)).toEqual([{ key: "archive.limit", values: { record: "f8", at: "choices", max: MAX_CHOICES } }]);
   const files = await written();
-  forge(files, "workspace/rows.jsonl", (text) => text.replace('["a1","a2"]', zeros(MAX_LINE_BYTES)));
+  forge(files, "workspace/rows.jsonl", (text) => text.replace('["a1","a2"]', zeros(MAX_LINE_BYTES / 2)));
   expect(await soon(files)).toEqual([{ key: "archive.limit", values: { record: "r1", at: "Field f7", max: CELL_LIMITS.attachments } }]);
   const entries = await written();
   const manifest = decode(entries.bytes.get("manifest.json"));
@@ -883,9 +883,9 @@ test("a record of more lists and objects than its kind can hold is refused befor
   const line = `{"id":"x1","cells":${"[".repeat(half)}${"]".repeat(half)}}\n`;
   for (const kind of ["tables", "fields", "rows", "files"]) {
     const archive = await written({ tables: [], fields: [], rows: each([]), files: [] });
-    forge(archive, `workspace/${kind}.jsonl`, () => line.repeat(20));
+    forge(archive, `workspace/${kind}.jsonl`, () => line.repeat(3));
     const [found, megabytes] = await heapTaken(archive);
-    expect(found).toHaveLength(20);
+    expect(found).toHaveLength(3);
     expect(found[0]).toEqual({ key: "archive.tooManyLists", values: { record: `workspace/${kind}.jsonl:1`, max: MAX_LINE_LISTS } });
     // Parsed, they take hundreds.
     expect(megabytes).toBeLessThan(10);

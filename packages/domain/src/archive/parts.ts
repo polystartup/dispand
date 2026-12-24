@@ -1,5 +1,5 @@
 import { oneLine } from "../text.ts";
-import { type Attempt, checkFirst, FIRST, isObject, type Kind, kindOf, MAX_LINE_BYTES, MAX_RECORD_BYTES, MAX_RECORD_VALUES, refuse } from "./format.ts";
+import { type Attempt, checkFirst, FIRST, isObject, type Kind, kindOf, MAX_LINE_BYTES, MAX_RECORD_CHARACTERS, MAX_RECORD_VALUES, refuse } from "./format.ts";
 import { unknownKey } from "./setup.ts";
 
 // A record too large for a line is several, its parts, one after the other. Each repeats the id and adds
@@ -26,12 +26,23 @@ export function bytesOf(value: unknown): number {
   return size === 0 ? 2 : size + 1;
 }
 
-/** The lists, objects and commas of a value as JSON, which bound how many values it holds: as the reader counts them in a line. */
+/** The lists, objects, commas and keys of a value as JSON, which bound how many values it holds: as the reader counts them in a line. */
 export function valuesOf(value: unknown): number {
   if (typeof value !== "object" || value === null) return 0;
-  const items: unknown[] = Array.isArray(value) ? value : Object.values(value);
-  let count = Math.max(items.length, 1);
+  const list = Array.isArray(value);
+  const items: unknown[] = list ? value : Object.values(value);
+  let count = Math.max(list ? items.length : 2 * items.length, 1);
   for (const item of items) count += valuesOf(item);
+  return count;
+}
+
+/** The characters of the texts and keys of a value, as the reader counts them in a line. */
+export function charactersOf(value: unknown): number {
+  if (typeof value === "string") return value.length;
+  if (typeof value !== "object" || value === null) return 0;
+  let count = 0;
+  if (Array.isArray(value)) for (const item of value) count += charactersOf(item);
+  else for (const [key, item] of Object.entries(value)) count += key.length + charactersOf(item);
   return count;
 }
 
@@ -137,8 +148,8 @@ function join(whole: Json, part: Json, record: string, path = "", depth = 0): nu
   return added;
 }
 
-/** A line of an entry: what reads its JSON, its bytes, its values (`valuesOf`), and its place, which names it in a problem when its id can't. */
-export type Line = { read: () => unknown; size: number; values: number; at: string };
+/** A line of an entry: what reads its JSON, its characters (`charactersOf`), its values (`valuesOf`), and its place, which names it in a problem when its id can't. */
+export type Line = { read: () => unknown; characters: number; values: number; at: string };
 /** A record in one piece, unchecked but for its parts, with the name its problems give it. */
 export type Whole = { raw: unknown; record: string };
 
@@ -152,9 +163,9 @@ export async function* joined(
   attempt: Attempt,
   begin: (id: string, raw: Json) => void = () => {},
 ): AsyncGenerator<Whole> {
-  type Open = { id: unknown; record: string; whole: Json; size: number; values: number; wrong: boolean };
+  type Open = { id: unknown; record: string; whole: Json; characters: number; values: number; wrong: boolean };
   let open = undefined as Open | undefined;
-  for await (const { read, size, values, at } of lines) {
+  for await (const { read, characters, values, at } of lines) {
     let done = undefined as Whole | undefined;
     attempt(() => {
       const raw = read();
@@ -168,7 +179,7 @@ export async function* joined(
       const first = !open;
       const known = kindOf(json.id) !== undefined;
       const head = headOf(kind, json);
-      const now = open ?? { id: json.id, record: known ? (json.id as string) : at, whole: { ...head }, size: 0, values: 0, wrong: false };
+      const now = open ?? { id: json.id, record: known ? (json.id as string) : at, whole: { ...head }, characters: 0, values: 0, wrong: false };
       open = more === true ? now : undefined;
       const { record, whole, wrong } = now;
       if (wrong) return;
@@ -183,8 +194,8 @@ export async function* joined(
         done = { raw, record };
         return;
       }
-      now.size += size;
-      if (now.size > MAX_RECORD_BYTES) refuse("archive.recordTooLarge", { record, max: MAX_RECORD_BYTES });
+      now.characters += characters;
+      if (now.characters > MAX_RECORD_CHARACTERS) refuse("archive.recordTooLarge", { record, max: MAX_RECORD_CHARACTERS });
       for (const [key, value] of Object.entries(head)) {
         if (typeof value !== "string") refuse("archive.record", { record, at: key });
         if (value !== whole[key]) refuse("archive.partOfOther", { record, id: oneLine(value) });

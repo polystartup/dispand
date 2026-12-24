@@ -17,15 +17,14 @@ import {
   FileRecord,
   FORMAT,
   ID,
-  isHeldSetup,
   type Kind,
   KINDS,
   MANIFEST,
   Manifest,
   MAX_ENTRIES,
+  MAX_HELD_VALUES,
+  MAX_RECORD_CHARACTERS,
   MAX_RECORD_VALUES,
-  MAX_SETUP_BYTES,
-  MAX_SETUP_VALUES,
   MAX_TOTAL_BYTES,
   maxBytes,
   parseRecord,
@@ -39,14 +38,18 @@ import {
   TableRecord,
   withHead,
 } from "./format.ts";
-import { checkChange, checkData, checkTableNames, fitChange, type Held, once, pluginOfTables, setupChecker } from "./checks.ts";
+import { checkChange, checkData, checkTableNames, fitChange, Ids, ownTables, setupChecker, SkillTexts } from "./checks.ts";
 import { checkIds, dropRepeats, type Has, idsInCode, withoutMarks } from "./ids.ts";
 import { databaseLower } from "../data/fields.ts";
+import { detectImage } from "../data/files.ts";
 import { unusedName } from "../data/tables.ts";
-import { keptNames, splitSecretUrl } from "../tools/store.ts";
+import { MAX_RESPONSE_BYTES } from "../tools/inbound.ts";
+import { keptNames, splitSecretUrl, Url } from "../tools/store.ts";
 import { MAX_PERSON_NAME } from "../text.ts";
-import { bytesOf, partsOf, valuesOf } from "./parts.ts";
-import { EntryManifest, HELD_KINDS, SETUP, type SetupModel, type SetupRecord, type StreamedKind } from "./setup.ts";
+import { Known } from "./known.ts";
+import { bytesOf, charactersOf, partsOf, valuesOf } from "./parts.ts";
+import { listedBytes } from "./product.ts";
+import { EntryManifest, HELD_KINDS, type HeldSetupKind, SETUP, type SetupModel, type SetupRecord, type StreamedKind } from "./setup.ts";
 
 const README_TEXT = `This is an archive of a Dispand workspace. Load it into an empty workspace of another Dispand install.
 
@@ -91,7 +94,6 @@ export async function writeArchive(out: EntryWriter, model: ArchiveModel & Parti
   const entries = new Map<string, Manifest["entries"][number]>();
   const counts: Manifest["counts"] = { tables: 0, fields: 0, rows: 0, files: 0 };
   let total = 0;
-  let setup = 0;
 
   async function add(name: string, source: AsyncIterable<Uint8Array>) {
     if (entries.has(name)) refuse("archive.twice", { record: name });
@@ -102,10 +104,8 @@ export async function writeArchive(out: EntryWriter, model: ArchiveModel & Parti
       for await (const chunk of source) {
         size += chunk.length;
         total += chunk.length;
-        if (isHeldSetup(name)) setup += chunk.length;
         if (size > maxBytes(name)) refuse("archive.tooLarge", { entry: name, max: maxBytes(name) });
         if (total > MAX_TOTAL_BYTES) refuse("archive.tooLargeInAll", { max: MAX_TOTAL_BYTES });
-        if (setup > MAX_SETUP_BYTES) refuse("archive.tooLargeSetup", { max: MAX_SETUP_BYTES });
         hash.update(chunk);
         yield chunk;
       }
@@ -150,19 +150,26 @@ export async function writeArchive(out: EntryWriter, model: ArchiveModel & Parti
   const files = byId(
     model.files.map(({ id, ownerId, name, mediaType, size }) => parseRecord(FileRecord, { id, ownerId, name, mediaType, size, entry: fileEntry(id) }, id)),
   );
-  const measure = measurer();
-  const held = heldSetup(model, measure, fields);
+  let values = 0;
+  for (const records of [tables, fields, files]) for (const record of records.values()) values += valuesOf(record);
+  if (values > MAX_HELD_VALUES) refuse("archive.tooManyHeldValues", { max: MAX_HELD_VALUES });
+  const held = heldSetup(model, fields);
   const found: Partial<Record<Kind, Map<string, unknown>>> = { tables, fields, files, ...held };
   const has: Has = (kind, id) => !!found[kind]?.has(id);
-  const pluginOf = pluginOfTables(held.plugins.values());
+  const known = new Known(files);
+  for (const kind of HELD_KINDS) for (const record of held[kind].values()) known.add(kind, record);
+  const pluginOf = new Map<string, string>();
+  for (const plugin of held.plugins.values()) ownTables(plugin, tables, pluginOf);
+  const texts = new SkillTexts();
+  for (const skill of held.skills.values()) texts.add(skill);
   tellApart(tables.values(), (table) => pluginOf.get(table.id));
   tellApart(fields.values(), (field) => field.tableId);
   tellApart(held.tools.values(), (tool) => tool.plugin?.pluginId);
   checkData({ tables, fields, files }, has, (check) => check());
-  checkTableNames(tables, held.plugins, (check) => check());
+  checkTableNames(tables, pluginOf, (check) => check());
   const tableOfFile = new Map<string, string>();
   const streams = streamsOf(model, fields);
-  streams.changes = await checkSetup(model, streams, { tables, fields, files, held }, measure, tableOfFile);
+  streams.changes = await checkSetup(model, streams, { tables, fields, files, held, known }, tableOfFile);
 
   await add(README, single(encode(README_TEXT)));
   await addRecords("tables", tables.values());
@@ -181,8 +188,10 @@ export async function writeArchive(out: EntryWriter, model: ArchiveModel & Parti
   for (const file of model.files) {
     const entry = fileEntry(file.id);
     const [bytes, tap] = withHead(file.bytes);
-    if ((await add(entry, bytes)) !== file.size) refuse("archive.size", { entry });
-    checkImage(entry, file.mediaType, tap.head);
+    const text: Uint8Array[] = [];
+    if ((await add(entry, texts.has(file.id) ? copied(bytes, text) : bytes)) !== file.size) refuse("archive.size", { entry });
+    checkImage(entry, file.mediaType, detectImage(tap.head));
+    if (texts.has(file.id)) texts.check(file.id, Buffer.concat(text));
   }
   for (const kind of SETUP_KINDS) await addRecords(kind, kind === "items" || kind === "changes" ? streams[kind] : held[kind].values());
 
@@ -200,11 +209,14 @@ const named = <T extends { fieldId: string | null }>(list: T[], fields: Fields):
 const watching = <C extends SetupRecord<"triggers">["config"]>(config: C, fields: Fields): C =>
   config.kind === "primitive" && config.fieldIds ? { ...config, fieldIds: config.fieldIds.filter((id) => fields.has(id)) } : config;
 
+/** Whether a tool's actions, as last listed, are more than a record may have, with room for its other lists: its server gives them again. */
+const tooMuch = (actions: SetupRecord<"tools">["actions"]) => listedBytes(actions) > MAX_RESPONSE_BYTES || valuesOf(actions) > MAX_RECORD_VALUES - 10_000;
+
 /**
  * What the product can store, the writer writes or repairs, and never refuses: a record with what the product stored past a
  * limit it has now, or never checked, made to fit, and without the `fields` an edit since took from its table. A person's name
- * is cut, or taken from their address; a tool's lists lose names it no longer offers. `record` is as its caller gave it, not
- * parsed yet, but for its keys.
+ * is cut, or taken from their address; a tool's lists lose names it no longer
+ * offers. `record` is as its caller gave it, not parsed yet, but for its keys.
  */
 const REPAIRS: { [K in SetupKind]?: (record: SetupRecord<K>, fields: Fields) => SetupRecord<K> } = {
   people: (person) => {
@@ -218,13 +230,16 @@ const REPAIRS: { [K in SetupKind]?: (record: SetupRecord<K>, fields: Fields) => 
     return { ...person, name: cut(person.name) || cut(person.email.split("@")[0]!) };
   },
   tools: (tool) => {
-    const upstream = tool.plugin?.upstream;
+    const { url, ...rest } = tool.plugin?.upstream ?? {};
+    // An update keeps what the plugin gives, whatever it is: an address no tool can have is one it can't be set back to.
+    const kept = url !== undefined && Url.safeParse(url).success ? { url: splitSecretUrl(url).url } : {};
     return {
       ...tool,
+      ...(tooMuch(tool.actions) ? { actions: [], refreshedAt: null } : {}),
       ...(tool.kind === "http" ? { url: splitSecretUrl(tool.url).url } : {}),
       disabled: keptNames(tool.disabled, tool),
       pollable: tool.pollable && keptNames(tool.pollable, tool),
-      plugin: upstream?.url ? { ...tool.plugin!, upstream: { ...upstream, url: splitSecretUrl(upstream.url).url } } : tool.plugin,
+      plugin: tool.plugin?.upstream ? { ...tool.plugin, upstream: { ...rest, ...kept } } : tool.plugin,
     };
   },
   // Of an address's secrets as they are decoded, which only mask what a server sends back, one may hold what no text can.
@@ -322,37 +337,29 @@ function made(kind: Kind, schema: z.ZodType, raw: unknown, fields: Fields): unkn
   return (REPAIRS[kind as SetupKind] as ((record: unknown, fields: Fields) => unknown) | undefined)?.(record, fields) ?? record;
 }
 
-/** Refuses a kind's records past what its entry may have, or the setup's together. */
-function measurer() {
-  let setup = 0;
-  let setupValues = 0;
-  return (kind: SetupKind) => {
-    const entry = recordsEntry(kind);
-    let count = 0;
-    let size = 0;
-    return (record: { id: string }) => {
-      let values = 0;
-      for (const part of partsOf(kind, record)) {
-        checkCount(kind, ++count);
-        const bytes = bytesOf(part) + 1;
-        size += bytes;
-        const more = valuesOf(part);
-        values += more;
-        if (isHeldSetup(entry)) {
-          setup += bytes;
-          setupValues += more;
-        }
-        if (values > MAX_RECORD_VALUES) refuse("archive.tooManyValues", { record: record.id, max: MAX_RECORD_VALUES });
-        if (setupValues > MAX_SETUP_VALUES) refuse("archive.tooManySetupValues", { max: MAX_SETUP_VALUES });
-        if (size > maxBytes(entry)) refuse("archive.tooLarge", { entry, max: maxBytes(entry) });
-        if (setup > MAX_SETUP_BYTES) refuse("archive.tooLargeSetup", { max: MAX_SETUP_BYTES });
-      }
-    };
+/** Refuses a kind's records past what one, or their entry, may have. */
+function measure(kind: SetupKind) {
+  const entry = recordsEntry(kind);
+  let count = 0;
+  let size = 0;
+  return (record: { id: string }) => {
+    let values = 0;
+    let characters = 0;
+    for (const part of partsOf(kind, record)) {
+      checkCount(kind, ++count);
+      size += bytesOf(part) + 1;
+      values += valuesOf(part);
+      characters += charactersOf(part);
+      if (values > MAX_RECORD_VALUES) refuse("archive.tooManyValues", { record: record.id, max: MAX_RECORD_VALUES });
+      if (characters > MAX_RECORD_CHARACTERS) refuse("archive.recordTooLarge", { record: record.id, max: MAX_RECORD_CHARACTERS });
+      if (size > maxBytes(entry)) refuse("archive.tooLarge", { entry, max: maxBytes(entry) });
+    }
   };
 }
 
+type Held = { [K in HeldSetupKind]: Map<string, SetupRecord<K>> };
 /** What of the setup is held whole, each record as its schema reads it. */
-function heldSetup(model: Partial<SetupModel>, measure: ReturnType<typeof measurer>, fields: Fields): Held {
+function heldSetup(model: Partial<SetupModel>, fields: Fields): Held {
   return Object.fromEntries(
     HELD_KINDS.map((kind) => {
       const schema: z.ZodType<{ id: string }> = SETUP[kind];
@@ -372,8 +379,7 @@ function heldSetup(model: Partial<SetupModel>, measure: ReturnType<typeof measur
 async function checkSetup(
   model: ArchiveModel & Partial<SetupModel>,
   streams: Streams,
-  data: { tables: Map<string, ArchiveTable>; fields: Map<string, ArchiveField>; files: Map<string, unknown>; held: Held },
-  measure: ReturnType<typeof measurer>,
+  data: { tables: Map<string, ArchiveTable>; fields: Map<string, ArchiveField>; files: Map<string, unknown>; held: Held; known: Known },
   tableOfFile: Map<string, string>,
 ): Promise<Streams["changes"]> {
   readAgain(model.items);
@@ -383,10 +389,10 @@ async function checkSetup(
   const named = new Set<string>();
   for (const { approvals } of held.pages.values())
     for (const { code } of approvals) for (const { id, kind } of idsInCode(code)) if (kind === "rows") named.add(id);
-  const seen = { items: once(), changes: once() };
+  const seen = { items: new Ids("items"), changes: new Ids("changes") };
   const within = { items: measure("items"), changes: measure("changes") };
   for await (const change of streams.changes) {
-    seen.changes(change.id);
+    seen.changes.add(change.id);
     if (change.rowId !== null) named.add(change.rowId);
     for (const cell of [...Object.values(change.before), ...Object.values(change.after)].flat())
       if (ID.rows.test(String(cell)) || ID.files.test(String(cell))) named.add(String(cell));
@@ -409,10 +415,10 @@ async function checkSetup(
       for await (const change of given) yield fitChange(change, data.fields, data.files, tableOfRow);
     },
   };
-  const check = setupChecker(held, has);
+  const check = setupChecker(data.known, has);
   for (const kind of HELD_KINDS) for (const record of held[kind].values()) check(kind, record);
   for await (const item of streams.items) {
-    seen.items(item.id);
+    seen.items.add(item.id);
     within.items(item);
     check("items", item);
   }
@@ -434,6 +440,13 @@ function byId<T extends { id: string }>(items: T[]): Map<string, T> {
 }
 
 const encode = (text: string) => new TextEncoder().encode(text);
+/** The bytes as they come, each chunk kept in `kept` too. */
+async function* copied(bytes: AsyncIterable<Uint8Array>, kept: Uint8Array[]) {
+  for await (const chunk of bytes) {
+    kept.push(chunk);
+    yield chunk;
+  }
+}
 async function* single(bytes: Uint8Array) {
   yield bytes;
 }

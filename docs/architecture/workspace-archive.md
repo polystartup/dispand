@@ -93,7 +93,7 @@ These kinds may pass it, each character counted at six bytes:
 | `pages` | 25 MB | 20 versions of 200,000 characters |
 | `workflows` | 605 MB by its schema, 1.25 MiB by the request that saves it | 50 steps of 200 inputs |
 | `plugins` | 64 MiB, its entry's ceiling | Its tables' definitions, its entry's manifest, or the agents it drafted |
-| `tools` | 84 MB by its schema, 16 MiB by the answer that lists them | 200 actions, each with two schemas |
+| `tools` | 16 MiB, the answer that lists them | 200 actions, each with two schemas |
 | `agents` | 6.1 MB | Two system prompts, and 800 rules |
 | `triggers` | 1.4 MB | Two texts of instructions |
 | `secrets` | 11 MB | The sign-ins to 20 issuers |
@@ -180,12 +180,16 @@ What is repaired (`REPAIRS` and `fitChange`):
   else it is `null`; so is one naming a row that is gone, and a file that is gone leaves its list. A field that is gone is left
   out of a change, a trigger's `fieldIds` (the plugin's too) and a plugin's lists, and is `null` in a workflow's step. A poll's
   items hold only text.
+- **What a server sent, past what a record may have.** A tool's `actions` of more than 16 MiB, or of more values than a
+  record may have, are left out with `refreshedAt`: they are listed again.
 - **What was stored before a limit.** A person's name is cut to 200 characters, or taken from their address when it is empty; a
   tool's `disabled` and `pollable` lose names twice in them, and past 200 the oldest its server no longer offers; an id a list
   holds twice is there once.
 - **An address that holds a secret.** A tool's, and its plugin's own (`upstream`), are written as the product shows them
   (`splitSecretUrl`): the value of each parameter whose name says it is secret is that name. The caller gives the whole
-  address as the tool's `url` secret, whether the product had sealed it or not. Of the parts kept to mask it in answers, one
+  address as the tool's `url` secret, whether the product had sealed it or not. An
+  address no tool can have (3,000 characters), which an update keeps under the owner's all the same, is left out: the tool
+  couldn't be set back to it. Of the parts kept to mask it in answers, one
   that decodes to what no text may hold goes.
 - **An entry's manifest** whose numbers are longer as the database gives them than in its file, and pass 5 MiB, is left out: the
   marketplace is read again anyway.
@@ -198,7 +202,8 @@ Before any entry is added, it checks:
 - the number of files, whose entries must leave room for its own;
 - the tables and fields against each other, and the tables against the plugins;
 - the whole setup: each record, what it names (`IDS`, a change's cells, a page's code), what a workspace has only one of,
-  which record has which secret, and the ceilings of its entries.
+  which record has which secret, what the product takes, and the ceilings of its entries. A `SKILL.md` is read as its bytes
+  are written.
 
 So items and changes are read more than once, and the rows once more when a page or a change names one: these streams must
 give their records again, and the same: each pass is counted and hashed, and one that differs from the first stops the
@@ -216,13 +221,26 @@ It trusts nothing in the archive. In order, each only once the one before found 
 1. The entries the container lists, the manifest and its format, then each listed entry's name, size and presence. An
    entry the manifest doesn't list is refused.
 2. Each entry's bytes against its size and SHA-256, never reading past the size.
-3. Each record against its schema, with the limits of the procedures that make those things by hand. A key or kind the
-   format doesn't have is damage, and refused.
+3. Each record against its schema. A key or kind the format doesn't have is damage, and refused.
 4. What records name: tables, fields, rows, files and entries, then what the setup names (`IDS`), and what a workspace has
    only one of (`checks.ts`), such as a tool's name or a webhook's address. No id is used twice, and a list
    of ids or of files' paths (`DISTINCT`, `ids.ts`) holds each once. The parts of a record are joined, and refused
    when one names another table, gives a key or a cell again or adds nothing, when a row's owner or time is missing from
    the first or on a later one, when they don't follow each other, or when the last is missing.
+5. Each record of the setup against the product (below), once what it names is known to be there; then what each `SKILL.md` says.
+
+### What the product takes
+
+An archive must load into a product whose pages and procedures work on it. So the format has no limits of its own on what a
+person or an agent makes: `product.ts` gives each record back the form its procedure takes, and checks it with that procedure's
+own schema, rules and counts, imported. `PRODUCT` has one function for each kind, and `COUNTS` what is counted across records:
+a workspace's pages, the live entries of one memory, the headers of a tool, the deliveries that wait for a webhook. A test
+fails for a kind without a check, and for a limit declared in the folders the setup is made in that no record is held to and
+that doesn't say what else it bounds. The writer checks the same, so an archive it writes is one the reader takes.
+
+What the product refuses at creation but may keep later isn't checked: a poll whose action its server dropped, an agent's effort
+on a model that has none any more, a consult its agent's rights no longer allow, a key that no longer opens. Nor is what stops a
+new page (an `onclick` attribute, which never runs).
 
 The ceilings (`format.ts`) are checked from the manifest, then again while reading:
 
@@ -232,40 +250,49 @@ The ceilings (`format.ts`) are checked from the manifest, then again while readi
 | Tables | 10,000 |
 | Fields, all tables together | 100,000 |
 | Rows | 2,000,000 |
-| Rows entry | 4 GiB |
-| Tables and fields entries, each | 64 MiB |
+| Rows, items, changes and pages entries, each | 4 GiB |
+| Tables and fields entries, each | 32 MiB |
 | Files entry | 2 KiB for each of the 100,000 entries |
-| Items, and changes | 1,000,000 records and 4 GiB each |
+| Values of the tables, fields and files, together | 3,000,000 |
+| Items, and changes | 1,000,000 records each |
 | Decisions | 500,000 |
-| Any other kind of the setup | 100,000 records and 64 MiB, the pages entry 256 MiB |
-| The setup's entries but items and changes, together | 512 MiB, and 5,000,000 values |
-| An item's content; its key | 1.5 MiB and 2,000 bytes; 16 KiB |
-| A poll's arguments; a sign-in's client, tokens or discovery | 48 KiB; 256 KiB each, as JSON |
+| Any other kind of the setup | 100,000 records and 64 MiB |
+| An item's content | 1.5 MiB and 2,000 bytes |
+| A sign-in's client, tokens or discovery | 256 KiB each, as JSON |
 | A file | 11 MiB, as much as a plugin's native files take; an upload has 10 |
 | All entries together | 16 GiB |
 | A line: one record, or a part of one | 1 MiB |
 | Lists and objects in a line of tables, fields, rows or files | 202: a row's own, its cells, and a list of files in each of 200 |
-| A record, its parts together | 256 MiB, and 1,000,000 values |
+| A record, its parts together | 41,048,576 characters of text, and 400,000 values |
 | The manifest | 32 MiB |
 | Lists, objects and commas in the manifest | Four for each of the 100,000 entries, and 100 |
 
 Every size is in bytes; a limit in characters is one the product has on what a person types.
 
 A line is parsed at once, so its ceiling bounds how long one parse holds the process. Its bytes don't bound the memory: 32 MiB
-of nested brackets take about 900 MB once parsed, and as many of flat keys over 300 MB. So the lists and
-objects are counted before each parse, and in the manifest the commas too, which bounds its keys and values. Those in
-strings don't count.
+of nested brackets take about 900 MB once parsed, and as many of flat keys over 300 MB. So a line's values are counted before
+each parse, and before a part is joined to those before it: its lists, objects, commas and keys, and in the
+manifest all but the keys. Those in strings don't count, but the strings' characters do, each two bytes of memory
+at most.
 
-The values of a record, and of the setup held whole, are counted the same way: the lists, objects and commas of each line,
-before it is parsed and before a part is joined to those before it. Without that ceiling, three valid entries of 64 MiB held
-over 3 GB.
+### Memory
 
-**The largest setup taken holds about 1.5 GB of memory**, and is read in a heap of 1.8 GB (`--max-old-space-size=1792`),
-besides what the rows', items' and files' ids take. Measured, at the 512 MiB it may have: 526 MB of Latin-1 text, which takes a
-byte a character; 1,049 MB once each text has one other character, as every character then takes two; and 1,458 MB with
-5,000,000 values too, in objects of a key each. The ceiling isn't lower because a workspace can fill it: 50 pages of 20
-versions of 200,000 characters are 200 MB, and more in a script of two or three bytes a character. Past the pages' own
-256 MiB, or another ceiling, the writer does refuse a workspace.
+**The reader holds no record of the setup.** It reads each kind twice, once for the ids and what other records are checked by
+(`Known`: kinds, and digests of addresses), then to check it, and its model gives each as a stream read again from the archive.
+What it holds is the tables, fields and files; an id and a table for each row, an id for any other record, and a hash for what
+there is one of, all in typed arrays outside the heap (`numbers.ts`); and one record at a time.
+
+So the largest archive taken fits beside the app in a container of 1 GB, where Node's heap is 562 MB. Measured, each in a
+process of its own, at the most it held once garbage was collected:
+
+| A valid archive with | Heap | Outside it |
+| --- | --- | --- |
+| Tools' schemas of 59 MiB, objects nested under keys of their own, and 172 MiB of prompts with one character past Latin-1 each | 50 MB | 2 MB |
+| 50 pages of 20 versions of 200,000 Chinese characters (572 MiB), and 2,500 memories as full | 1 MB | 32 MB |
+| Everything held at once: 99,000 files with names of 250 characters past Latin-1, 340,000 choices, 2,000,000 rows, 1,000,000 items, 500,000 changes, one of them 200 cells of 100,000 Chinese characters before and after, 99,000 harnesses and triggers, 70,000 tools, and two whose schemas nest 370,000 values | 274 MB | 156 MB |
+
+The last was read in such a container beside 220 MB of other objects, at a peak of 919 MB in all. When the setup was held whole,
+a valid one of 484 MiB took 1,786 MB of heap.
 
 A key that no form of a kind has is refused at the part that has it, so nothing is kept of it.
 

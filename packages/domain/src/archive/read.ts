@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
+import { detectImage } from "../data/files.ts";
 import { type Message, SayError } from "../messages/index.ts";
 import { oneLine } from "../text.ts";
 import type { EntryReader } from "./entries.ts";
@@ -11,35 +12,37 @@ import {
   checkImage,
   checkParent,
   FieldRecord,
+  fileEntry,
   FileRecord,
   FORMAT,
   isData,
   isEntryName,
-  isHeldSetup,
   type Kind,
   KINDS,
   MANIFEST,
   Manifest,
   MAX_ENTRIES,
+  MAX_HELD_VALUES,
   MAX_LINE_BYTES,
   MAX_LINE_LISTS,
   MAX_MANIFEST_BYTES,
   MAX_RECORD_VALUES,
-  MAX_SETUP_BYTES,
-  MAX_SETUP_VALUES,
   MAX_TOTAL_BYTES,
   maxBytes,
   parseRecord,
   recordsEntry,
   refuse,
   RowRecord,
+  SETUP_KINDS,
+  type SetupKind,
   TableRecord,
   withHead,
 } from "./format.ts";
-import { checkChange, checkData, checkReferences, checkTableNames, type Held, once, setupChecker } from "./checks.ts";
+import { checkChange, checkData, checkReferences, checkTableNames, Ids, ownTables, setupChecker, SkillTexts, type TableOfRow } from "./checks.ts";
 import { checkIds, type Has } from "./ids.ts";
+import { Known } from "./known.ts";
 import { joined, type Line } from "./parts.ts";
-import { HELD_KINDS, type HeldSetupKind, SETUP, type SetupRecord, type StreamedKind, type WorkspaceModel } from "./setup.ts";
+import { SETUP, type SetupRecord, type WorkspaceModel } from "./setup.ts";
 import { upgraded } from "./upgrades.ts";
 
 /** Enough to see what is wrong; an archive with more is not one to repair by hand. */
@@ -50,8 +53,9 @@ type Entry = Manifest["entries"][number];
 /**
  * Reads an archive someone hands over, which may be damaged or hostile: its model, or what is wrong with it. Everything is
  * checked before this returns: the entries against the manifest, then each record, then what records name. A check runs
- * only once those before it found nothing. The model's rows, items, changes and files' bytes are read again from the
- * archive, and hashed again: a loop over them throws a `SayError` if they changed meanwhile.
+ * only once those before it found nothing. The model's rows, its setup and files' bytes are read again from the archive, and
+ * hashed again: a loop over them throws a `SayError` if they changed meanwhile. So no archive makes it hold more than its
+ * tables, fields and files, and of all else the ids and what the checks read (`Known`).
  */
 export async function readArchive(archive: EntryReader): Promise<{ ok: true; model: WorkspaceModel } | { ok: false; problems: Message[] }> {
   const problems: Message[] = [];
@@ -71,19 +75,23 @@ export async function readArchive(archive: EntryReader): Promise<{ ok: true; mod
 
   /** The model; undefined once problems were found. A problem nothing can go on from is thrown. */
   async function read(): Promise<WorkspaceModel | undefined> {
-    const held = await listEntries(archive);
-    const { manifest, format } = await readManifest(archive, held);
-    checkEntries(manifest, held, attempt);
+    const { manifest, format } = await openManifest(archive, attempt);
     if (problems.length > 0) return;
     const entries = new Map(manifest.entries.map((e) => [e.name, e]));
-    const heads = new Map<string, Uint8Array>();
-    for (const entry of manifest.entries) await hashed(archive, entry).then((head) => heads.set(entry.name, head), keep);
+    /** The entries that start as an image does, and which. */
+    const images = new Map<string, string>();
+    for (const entry of manifest.entries)
+      await hashed(archive, entry).then((head) => {
+        const image = detectImage(head);
+        if (image) images.set(entry.name, image);
+      }, keep);
     if (problems.length > 0) return;
 
     const { records, again } = recordReader(archive, manifest, entries, format);
     async function readAll<T extends { id: string }>(kind: Kind, schema: z.ZodType<T>): Promise<Map<string, T>> {
       const found = new Map<string, T>();
-      for await (const whole of records(kind, attempt, once())) {
+      const ids = new Ids(kind);
+      for await (const whole of records(kind, attempt, (id) => ids.add(id))) {
         attempt(() => {
           const item = parseRecord(schema, whole.raw, whole.record);
           found.set(item.id, item);
@@ -95,23 +103,38 @@ export async function readArchive(archive: EntryReader): Promise<{ ok: true; mod
     const tables = await readAll("tables", TableRecord);
     const fields = await readAll("fields", FieldRecord);
     const files = await readAll("files", FileRecord);
-    const setup = {} as Held;
-    for (const kind of HELD_KINDS) Object.assign(setup, { [kind]: await readAll(kind, SETUP[kind] as z.ZodType<{ id: string }>) });
+    const known = new Known(files);
+    const texts = new SkillTexts();
+    const pluginOf = new Map<string, string>();
+    const ids = Object.fromEntries(KINDS.map((kind) => [kind, new Ids(kind)])) as Record<Kind, Ids>;
+    /** Reads a kind of the setup once, each record by its schema alone, and keeps what the checks need of it. */
+    async function keepKind<K extends SetupKind>(kind: K): Promise<void> {
+      const schema = SETUP[kind] as unknown as z.ZodType<SetupRecord<K>>;
+      for await (const { raw, record } of records(kind, attempt, (id) => ids[kind].add(id)))
+        attempt(() => {
+          const item = parseRecord(schema, raw, record);
+          known.add(kind, item);
+          if (kind === "skills") texts.add(item as SetupRecord<"skills">);
+          if (kind === "plugins") ownTables(item as SetupRecord<"plugins">, tables, pluginOf);
+        });
+    }
+    // Items and changes, the many, are read once the rows are.
+    const streamed = (kind: SetupKind) => kind === "items" || kind === "changes";
+    for (const kind of SETUP_KINDS) if (!streamed(kind)) await keepKind(kind);
     if (problems.length > 0) return;
-    const tableOfRow = new Map<string, string>();
-    const found: Partial<Record<Kind, Map<string, unknown>>> = { tables, fields, files, ...setup };
-    const has: Has = (kind, id) => (kind === "rows" ? tableOfRow.has(id) : !!found[kind]?.has(id));
+    const has: Has = (kind, id) =>
+      kind === "tables" ? tables.has(id) : kind === "fields" ? fields.has(id) : kind === "files" ? files.has(id) : ids[kind].get(id) !== undefined;
     checkData({ tables, fields, files }, has, attempt);
-    checkTableNames(tables, setup.plugins, attempt);
-    checkFileEntries(files, entries, heads, attempt);
+    checkTableNames(tables, pluginOf, attempt);
+    checkFileEntries(files, entries, images, attempt);
     if (problems.length > 0) return;
 
     const tableOfFile = new Map<string, string>();
-    const begin = (id: string, { tableId }: Record<string, unknown>) => {
-      if (tableOfRow.has(id)) refuse("archive.twice", { record: id });
-      // The table's own string, so the map keeps one per table.
-      tableOfRow.set(id, tables.get(tableId as string)?.id ?? "");
-    };
+    /** Each table's place in the list, which is kept with its rows' ids. */
+    const placeOf = new Map([...tables.keys()].map((id, i) => [id, i]));
+    const tableIds = [...tables.keys()];
+    const tableOfRow: TableOfRow = { get: (id) => tableIds[ids.rows.get(id) ?? -1] };
+    const begin = (id: string, { tableId }: Record<string, unknown>) => ids.rows.add(id, placeOf.get(tableId as string) ?? -1);
     for await (const { raw, record } of records("rows", attempt, begin)) {
       attempt(() => {
         const row = parseRecord(RowRecord, raw, record);
@@ -128,22 +151,29 @@ export async function readArchive(archive: EntryReader): Promise<{ ok: true; mod
     if ([...fields.values()].some((f) => f.type === "reference")) for await (const row of rows) attempt(() => checkReferences(row, fields, tableOfRow));
     if (problems.length > 0) return;
 
-    const check = setupChecker(setup, has);
-    for (const kind of HELD_KINDS) for (const record of setup[kind].values()) attempt(() => check(kind, record));
-    /** Checks a kind that is read as a stream, only its ids held, and gives it to be read again. */
-    async function streamed<K extends StreamedKind>(kind: K, more?: (record: SetupRecord<K>) => void): Promise<AsyncIterable<SetupRecord<K>>> {
+    const check = setupChecker(known, has);
+    /** Checks a kind of the setup against everything else, and gives it to be read again. */
+    async function checked<K extends SetupKind>(kind: K, more?: (record: SetupRecord<K>) => void): Promise<AsyncIterable<SetupRecord<K>>> {
       const schema = SETUP[kind] as unknown as z.ZodType<SetupRecord<K>>;
-      for await (const { raw, record } of records(kind, attempt, once())) {
+      for await (const { raw, record } of records(kind, attempt, streamed(kind) ? (id) => ids[kind].add(id) : undefined))
         attempt(() => {
           const item = parseRecord(schema, raw, record);
           check(kind, item);
           more?.(item);
         });
-      }
       return again(kind, schema);
     }
-    const items = await streamed("items");
-    const changes = await streamed("changes", (change) => checkChange(change, fields, files, tableOfFile, tableOfRow));
+    const setup = {} as { [K in SetupKind]: AsyncIterable<SetupRecord<K>> };
+    for (const kind of SETUP_KINDS)
+      Object.assign(setup, {
+        [kind]: kind === "changes" ? await checked(kind, (change) => checkChange(change, fields, files, tableOfFile, tableOfRow)) : await checked(kind),
+      });
+    if (problems.length > 0) return;
+    for (const id of texts.ids()) {
+      const chunks: Uint8Array[] = [];
+      for await (const chunk of contents(archive, entries.get(fileEntry(id))!)) chunks.push(chunk);
+      attempt(() => texts.check(id, Buffer.concat(chunks)));
+    }
     if (problems.length > 0) return;
 
     return {
@@ -159,9 +189,7 @@ export async function readArchive(archive: EntryReader): Promise<{ ok: true; mod
         size,
         bytes: { [Symbol.asyncIterator]: () => contents(archive, entries.get(entry)!) },
       })),
-      ...(Object.fromEntries(HELD_KINDS.map((kind) => [kind, [...setup[kind].values()]])) as { [K in HeldSetupKind]: SetupRecord<K>[] }),
-      items,
-      changes,
+      ...setup,
     };
   }
 
@@ -173,6 +201,14 @@ export async function readArchive(archive: EntryReader): Promise<{ ok: true; mod
     problems.push(err.say);
   }
   return { ok: false, problems };
+}
+
+/** The manifest, checked against the entries the container holds, whose list is kept no longer. */
+async function openManifest(archive: EntryReader, attempt: Attempt) {
+  const held = await listEntries(archive);
+  const read = await readManifest(archive, held);
+  checkEntries(read.manifest, held, attempt);
+  return read;
 }
 
 /** The container's entries by name, with their sizes. */
@@ -211,7 +247,6 @@ async function readManifest(archive: EntryReader, held: Map<string, number>): Pr
 /** The entries the manifest lists against the ceilings and against those the container holds, before any is read. */
 function checkEntries(manifest: Manifest, held: Map<string, number>, attempt: Attempt) {
   if (manifest.entries.reduce((n, e) => n + e.size, 0) > MAX_TOTAL_BYTES) refuse("archive.tooLargeInAll", { max: MAX_TOTAL_BYTES });
-  if (manifest.entries.reduce((n, e) => n + (isHeldSetup(e.name) ? e.size : 0), 0) > MAX_SETUP_BYTES) refuse("archive.tooLargeSetup", { max: MAX_SETUP_BYTES });
   for (const kind of KINDS) checkCount(kind, manifest.counts[kind] ?? 0);
   const listed = new Set<string>([MANIFEST]);
   for (const { name, size } of manifest.entries) {
@@ -248,7 +283,7 @@ async function* contents(archive: EntryReader, entry: Entry): AsyncGenerator<Uin
   if (hash.digest("hex") !== entry.sha256) refuse("archive.changed", { entry: entry.name });
 }
 
-/** Reads an entry to its end, for its size and hash; gives its first bytes, for `checkImage`. */
+/** Reads an entry to its end, for its size and hash; gives its first bytes, which tell an image. */
 async function hashed(archive: EntryReader, entry: Entry): Promise<Uint8Array> {
   const [bytes, tap] = withHead(contents(archive, entry));
   for await (const _ of bytes);
@@ -281,24 +316,29 @@ async function* lines(bytes: AsyncIterable<Uint8Array>, name: string): AsyncGene
 }
 
 /**
- * The lists and objects JSON opens, and its commas, those in its strings not counted. Asked before each parse: an empty list
- * or object takes two or three bytes of text and up to sixty of memory, so a ceiling of bytes alone doesn't bound what a parse
- * takes. Every value but the first of its list or object follows a comma, so the two together bound all values and keys.
+ * The lists and objects JSON opens, its commas and its colons, those in its strings not counted, and the characters of its
+ * strings, keys included. Asked before each parse: an empty list or object takes two or three bytes of text and up to sixty of
+ * memory, and one under a key of its own 160, so a ceiling of bytes alone doesn't bound what a parse takes. Every value but
+ * the first of its list or object follows a comma, and every key has a colon.
  */
-function marksOf(bytes: Uint8Array): { lists: number; commas: number } {
+function marksOf(bytes: Uint8Array): { lists: number; commas: number; colons: number; characters: number } {
   let lists = 0;
   let commas = 0;
+  let colons = 0;
+  let characters = 0;
   let inString = false;
   for (let i = 0; i < bytes.length; i++) {
-    const byte = bytes[i];
+    const byte = bytes[i]!;
     if (byte === 0x22) inString = !inString;
     else if (inString) {
-      // The character after a backslash never ends the string.
-      if (byte === 0x5c) i++;
+      // The first byte of a character, two of them past U+FFFF. The one after a backslash never ends the string, and `u` has four more.
+      if (byte < 0x80 || byte >= 0xc0) characters += byte >= 0xf0 ? 2 : 1;
+      if (byte === 0x5c) i += bytes[i + 1] === 0x75 ? 5 : 1;
     } else if (byte === 0x5b || byte === 0x7b) lists++;
     else if (byte === 0x2c) commas++;
+    else if (byte === 0x3a) colons++;
   }
-  return { lists, commas };
+  return { lists, commas, colons, characters };
 }
 
 const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
@@ -313,8 +353,8 @@ function parseJson(bytes: Uint8Array, record: string): unknown {
 
 /** Reads the records of an archive whose entries are checked. */
 function recordReader(archive: EntryReader, { counts }: Manifest, entries: Map<string, Entry>, format: number) {
-  /** The values of the setup's held entries so far: each is read once. */
-  let setup = 0;
+  /** The values of the tables, fields and files so far, which are held whole: each is read once. */
+  let held = 0;
   async function* linesOf(kind: Kind): AsyncGenerator<Line> {
     const listed = counts[kind];
     if (listed === undefined) return;
@@ -323,16 +363,16 @@ function recordReader(archive: EntryReader, { counts }: Manifest, entries: Map<s
     for await (const line of lines(contents(archive, entry), entry.name)) {
       if (++n > listed) refuse("archive.count", { entry: entry.name, listed });
       const at = `${entry.name}:${n}`;
-      const { lists, commas } = marksOf(line);
-      const values = lists + commas;
-      if (isHeldSetup(entry.name) && (setup += values) > MAX_SETUP_VALUES) refuse("archive.tooManySetupValues", { max: MAX_SETUP_VALUES });
+      const { lists, commas, colons, characters } = marksOf(line);
+      const values = lists + commas + colons;
+      if (isData(kind) && kind !== "rows" && (held += values) > MAX_HELD_VALUES) refuse("archive.tooManyHeldValues", { max: MAX_HELD_VALUES });
       const read = () => {
-        if (values > MAX_RECORD_VALUES) refuse("archive.tooManyValues", { record: at, max: MAX_RECORD_VALUES });
         // The setup's records have lists of their own, each with its limit.
         if (isData(kind) && lists > MAX_LINE_LISTS) refuse("archive.tooManyLists", { record: at, max: MAX_LINE_LISTS });
+        if (values > MAX_RECORD_VALUES) refuse("archive.tooManyValues", { record: at, max: MAX_RECORD_VALUES });
         return upgraded(kind, parseJson(line, at), format);
       };
-      yield { read, size: line.length, values, at };
+      yield { read, characters, values, at };
     }
     if (n < listed) refuse("archive.count", { entry: entry.name, listed });
   }
@@ -348,13 +388,13 @@ function recordReader(archive: EntryReader, { counts }: Manifest, entries: Map<s
 }
 
 /** Checks that each file's record names an entry of its size, and each file's entry has a record. */
-function checkFileEntries(files: Map<string, z.infer<typeof FileRecord>>, entries: Map<string, Entry>, heads: Map<string, Uint8Array>, attempt: Attempt) {
+function checkFileEntries(files: Map<string, z.infer<typeof FileRecord>>, entries: Map<string, Entry>, images: Map<string, string>, attempt: Attempt) {
   for (const { entry, size, mediaType } of files.values()) {
     attempt(() => {
       const listed = entries.get(entry);
       if (!listed) return refuse("archive.missing", { entry });
       if (listed.size !== size) refuse("archive.size", { entry });
-      checkImage(entry, mediaType, heads.get(entry)!);
+      checkImage(entry, mediaType, images.get(entry));
     });
   }
   for (const name of entries.keys()) {

@@ -12,7 +12,6 @@ import {
   MAX_FILE_NAME,
   Name,
 } from "../data/fields.ts";
-import { detectImage } from "../data/files.ts";
 import { isMessageKey, type MessageKey, type MessageValues, SayError } from "../messages/index.ts";
 import { MAX_RUNNER_BYTES } from "../plugins/fs.ts";
 import { DisplayName, oneLine, StorableText } from "../text.ts";
@@ -32,8 +31,10 @@ export const MAX_ENTRIES = 100_000;
 export const MAX_ENTRY_BYTES = 4 * GIB;
 /** The largest file the product keeps: one of a plugin's native files, all of which may take this. An upload has 10 MiB. */
 const MAX_FILE_BYTES = MAX_RUNNER_BYTES;
-/** The tables and fields entries, which the reader holds whole. */
-export const MAX_HELD_BYTES = 64 * MIB;
+/** The tables and fields entries, which the reader holds whole: 500 tables of `MAX_FIELDS` take 17 MB, with room for some 300,000 choices. */
+export const MAX_HELD_BYTES = 32 * MIB;
+/** Any entry of the setup but the large ones: the reader holds none of it, so this bounds its time alone. */
+export const MAX_SETUP_BYTES = 64 * MIB;
 /** The files entry: a record takes at most 1,684 bytes, with a name of 255 characters each escaped in six. */
 export const MAX_FILES_BYTES = MAX_ENTRIES * 2048;
 /** The default files quota (10 GiB), a full rows entry (4 GiB), and room for the rest. */
@@ -42,37 +43,37 @@ export const MAX_TOTAL_BYTES = 16 * GIB;
 export const MAX_LINE_BYTES = MIB;
 /** The lists and objects of one line at most: a row's own, its cells, and a list of files in each. A field has fewer, for its choices. */
 export const MAX_LINE_LISTS = 2 + MAX_FIELDS;
-/** One record, its parts together. The largest is a change, whose cells before and after take 240 MB: twice 200 of the largest. */
-export const MAX_RECORD_BYTES = 256 * MIB;
 /**
- * The values of one record, its parts together, counted as its lists, objects and commas. An empty object takes three bytes
- * of text and fifty of memory, so a ceiling of bytes alone doesn't bound what a record takes. The product's largest is a
- * change that waits for `MAX_RECORDS` triggers, about 110,000.
+ * The characters of one record's texts, its parts together, each two bytes of memory at most. The largest is a change, whose
+ * cells before and after are twice `MAX_FIELDS` of the largest.
  */
-export const MAX_RECORD_VALUES = 1_000_000;
+export const MAX_RECORD_CHARACTERS = 2 * MAX_FIELDS * CELL_LIMITS["long-text"] + MIB;
+/**
+ * The values of one record, its parts together, counted as its lists, objects, commas and keys. An object of one key takes
+ * eight bytes of text and 160 of memory, so a ceiling on text alone doesn't bound what a record takes. The product's largest
+ * is a tool's actions, about 200,000 where one message of its server holds them (`MAX_MESSAGE_VALUES`, without their keys);
+ * then a change that waits for `MAX_RECORDS` triggers, 110,000.
+ */
+export const MAX_RECORD_VALUES = 400_000;
+/**
+ * The values of what the reader holds whole, counted alike: the tables, fields and files. `MAX_ALL_FIELDS` fields have 1.7
+ * million and as many files 1.2: all of both, or some 250,000 choices with either.
+ */
+export const MAX_HELD_VALUES = 3_000_000;
 /** The manifest is one line, of about 15 MB for `MAX_ENTRIES`. */
 export const MAX_MANIFEST_BYTES = 32 * MIB;
-/** The reader holds every row's id, to check what names it: about 200 MB of memory for this many. */
+/** The reader keeps every row's id and table, to check what names it: about 50 MB of memory for this many. */
 export const MAX_ROWS = 2_000_000;
 /** The product sets no limit. Its Data page lists every table at once, and stops being of use long before this many. */
 export const MAX_TABLES = 10_000;
 /** Of all tables together, the reader holding every one: ten a table for `MAX_TABLES`, or 500 tables of `MAX_FIELDS`. */
 export const MAX_ALL_FIELDS = 100_000;
 
-/**
- * Of the setup, all together, but its items and changes: the reader holds them whole too, a text of one character past Latin-1
- * at two bytes for each of its characters. Not lower: the product's own pages alone may take 200 MB of it, or 600 in Chinese.
- */
-export const MAX_SETUP_BYTES = 512 * MIB;
-/** Its values, counted as a record's: `MAX_DECISIONS` have three million. They take up to 500 MB of memory, each in an object of its own. */
-export const MAX_SETUP_VALUES = 5_000_000;
-/** The pages entry: `MAX_PAGES` pages of `KEPT_VERSIONS` versions, each a full 200,000 characters of one byte. */
-const MAX_PAGES_BYTES = 256 * MIB;
 /** Of each kind of the setup but those below. The product sets no limit, and lists each of them at once. */
 export const MAX_RECORDS = 100_000;
 /** 500 agents, each with a decision on 1,000 actions. */
 const MAX_DECISIONS = 500_000;
-/** A poll's items stay for good, so none is taken for new. The reader holds each one's id and a hash: about 200 MB of memory for this many. */
+/** A poll's items stay for good, so none is taken for new. The reader keeps each one's id and a hash: about 50 MB of memory for this many. */
 const MAX_ITEMS = 1_000_000;
 
 /** What `workspace/` held first. */
@@ -110,9 +111,9 @@ export const README = "README.txt";
 export const recordsEntry = (kind: Kind) => (kind === "secrets" ? "secrets/secrets.jsonl" : `workspace/${kind}.jsonl`);
 export const fileEntry = (id: string) => `files/${id}`;
 
-/** The entries of the setup that the reader holds whole. */
-const HELD_SETUP = new Set<string>(SETUP_KINDS.filter((kind) => kind !== "items" && kind !== "changes").map(recordsEntry));
-export const isHeldSetup = (name: string) => HELD_SETUP.has(name);
+/** The entries as large as the rows': the workspace's own pages may take 600 MB in Chinese, `MAX_PAGES` of `KEPT_VERSIONS` versions. */
+const LARGE = new Set<string>((["rows", "items", "changes", "pages"] as const).map(recordsEntry));
+const DATA = new Set<string>(DATA_KINDS.map(recordsEntry));
 
 /** What an id of each kind looks like: its prefix says which. */
 export const ID = Object.fromEntries(
@@ -156,8 +157,8 @@ export const isEntryName = (name: string) =>
 export function maxBytes(name: string): number {
   if (name.startsWith("files/")) return MAX_FILE_BYTES;
   if (name === recordsEntry("files")) return MAX_FILES_BYTES;
-  if (name === recordsEntry("rows") || name === recordsEntry("items") || name === recordsEntry("changes")) return MAX_ENTRY_BYTES;
-  return name === recordsEntry("pages") ? MAX_PAGES_BYTES : MAX_HELD_BYTES;
+  if (LARGE.has(name)) return MAX_ENTRY_BYTES;
+  return name === README || DATA.has(name) ? MAX_HELD_BYTES : MAX_SETUP_BYTES;
 }
 
 /** The most records of each kind, and what says so. Each file has an entry too. */
@@ -364,7 +365,7 @@ const CELLS = {
 /** How many of a file's first bytes tell its image type (`detectImage`). */
 const HEAD_BYTES = 12;
 
-/** The bytes as they come, and once read, their first ones for `checkImage`. */
+/** The bytes as they come, and once read, their first ones, which tell an image. */
 export function withHead(bytes: AsyncIterable<Uint8Array>): [AsyncGenerator<Uint8Array>, { head: Uint8Array }] {
   const tap = { head: new Uint8Array() };
   async function* read() {
@@ -376,9 +377,9 @@ export function withHead(bytes: AsyncIterable<Uint8Array>): [AsyncGenerator<Uint
   return [read(), tap];
 }
 
-/** Checks that a file given as an image starts as that image does: only a sniffed image is ever shown inline. */
-export function checkImage(entry: string, mediaType: string, head: Uint8Array): void {
-  if (mediaType !== "application/octet-stream" && detectImage(head) !== mediaType) refuse("archive.notImage", { entry });
+/** Checks that a file given as an image is the one its first bytes gave (`detectImage`): only a sniffed image is ever shown inline. */
+export function checkImage(entry: string, mediaType: string, detected: string | null | undefined): void {
+  if (mediaType !== "application/octet-stream" && detected !== mediaType) refuse("archive.notImage", { entry });
 }
 
 /** What a row's first part gives, and no other. */
