@@ -74,6 +74,8 @@ To go on, open the same menu and select **Release**. Dispand says how many wait 
 - **Drop them**: Dispand asks once more, then drops everything that waits. It starts no Job and can't be brought back. The trigger stays on hold.
 - **Keep on hold**: nothing changes.
 
+If more arrive while you choose, **Release** and **Drop** change nothing: Dispand shows the new number and you choose again.
+
 Editing a trigger on hold leaves it on hold. What waits is dropped if you change what a **Poll** reads (its tool, action, arguments, **Items at** or **Item id at**): the sheet says so before you save. It is refused if you turn the trigger off.
 
 An agent with the right [**Change tables and fields**](../agents/agents.md) can hold and release its own triggers without asking. For another agent's trigger, it needs your approval. An agent can never drop what waits.
@@ -202,5 +204,6 @@ If Dispand's address can't be reached from the internet (a computer at home, a p
 | This trigger is disabled. | Turn **Enabled** on. |
 | This trigger is off: turn it on first, then put it on hold. | Turn **Enabled** on (for a schedule, turn **Off** off), then select **Hold**. |
 | This trigger is no longer on hold: nothing was dropped. | Someone released it: what waited is starting. |
+| More arrived since you looked, so nothing was changed: check how many wait now, then choose again. | Read the new number, then select **Release** or **Drop** again. |
 
 Related: [Jobs](jobs.md), [Checkpoints and limits](checkpoints.md), [Budgets and spending](budgets.md), [Workflows](workflows.md).

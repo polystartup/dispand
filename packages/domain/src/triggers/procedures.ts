@@ -481,6 +481,15 @@ const update = memberProcedure
     return view(context, row);
   });
 
+/** What waits on a trigger to start its Jobs: its items, or its table changes. */
+function waitingOn(row: Pick<Row, "id" | "kind">) {
+  const table = takesItems(row.kind) ? pollItems : eventFires;
+  return { table, where: and(eq(table.triggerId, row.id), eq(table.status, "deferred")) };
+}
+
+/** How many a person was shown waiting before they answered: when more wait now, their answer is refused and changes nothing. */
+const Expected = z.number().int().min(0);
+
 /** What waited on a trigger on hold says once a person dropped it: it starts no Job. */
 const DROPPED_ON_HOLD = stored("triggers.droppedOnHold");
 
@@ -500,40 +509,51 @@ async function lockForHold(tx: Tx, workspaceId: string, id: string): Promise<Row
  * release. Neither is an edit: its owner, who changed it last and `updatedAt` stay, as a Job that fails in passing hands its item
  * back only to a trigger not edited since (`retryPollItem`). One already so is left as it is.
  */
-const holding = (hold: boolean) =>
-  memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
-    const row = await context.db.transaction(async (tx) => {
-      const current = await lockForHold(tx, context.access.workspaceId, input.id);
-      if (hold && current.kind === "manual") throw new ORPCError("BAD_REQUEST", message("triggers.cantHold"));
-      if (hold && !current.enabled) throw new ORPCError("BAD_REQUEST", message("triggers.offNotHeld"));
-      if (!!current.heldAt === hold) return current;
-      const now = (context.now ?? (() => new Date()))();
-      const [updated] = await tx
-        .update(triggersTable)
-        .set(hold ? { heldAt: now, heldBy: personOfCall(context) ?? context.actorId } : { heldAt: null, heldBy: null })
-        .where(eq(triggersTable.id, current.id))
-        .returning();
-      // No tick visits it from now on: what waits names no budget.
-      if (hold) await markWaiting(tx, updated!, undefined);
-      await recordTrigger(tx, context, hold ? "trigger.held" : "trigger.released", updated!);
-      return updated!;
-    });
-    return view(context, row);
+async function setHold(context: InitialContext & Admitted, id: string, hold: boolean, expected?: number) {
+  const row = await context.db.transaction(async (tx) => {
+    const current = await lockForHold(tx, context.access.workspaceId, id);
+    if (hold && current.kind === "manual") throw new ORPCError("BAD_REQUEST", message("triggers.cantHold"));
+    if (hold && !current.enabled) throw new ORPCError("BAD_REQUEST", message("triggers.offNotHeld"));
+    if (!!current.heldAt === hold) return current;
+    if (expected !== undefined) {
+      const { table, where } = waitingOn(current);
+      const [waiting] = await tx.select({ n: count() }).from(table).where(where);
+      if (waiting!.n > expected) throw new ORPCError("CONFLICT", message("triggers.moreWaiting"));
+    }
+    const now = (context.now ?? (() => new Date()))();
+    const [updated] = await tx
+      .update(triggersTable)
+      .set(hold ? { heldAt: now, heldBy: personOfCall(context) ?? context.actorId } : { heldAt: null, heldBy: null })
+      .where(eq(triggersTable.id, current.id))
+      .returning();
+    // No tick visits it from now on: what waits names no budget.
+    if (hold) await markWaiting(tx, updated!, undefined);
+    await recordTrigger(tx, context, hold ? "trigger.held" : "trigger.released", updated!);
+    return updated!;
   });
+  return view(context, row);
+}
 
-/** Drops everything that waits on a trigger on hold: it starts no Job, and the trigger stays on hold. A person's act only. */
+const hold = memberProcedure.input(z.object({ id: z.string() })).handler(({ input, context }) => setHold(context, input.id, true));
+
+const release = memberProcedure
+  .input(z.object({ id: z.string(), expected: Expected.optional().describe("Leave it out: how many a person's dialog showed waiting.") }))
+  .handler(({ input, context }) => setHold(context, input.id, false, input.expected));
+
+/** Drops what waits on a trigger on hold, once no more waits than the person was shown: it starts no Job, and the trigger stays on hold. A person's act only. */
 const dropWaiting = memberProcedure
   .use(notJob)
-  .input(z.object({ id: z.string() }))
+  .input(z.object({ id: z.string(), expected: Expected }))
   .handler(async ({ input, context }) => {
     const items = await context.db.transaction(async (tx) => {
       const row = await lockForHold(tx, context.access.workspaceId, input.id);
       // Released meanwhile, what waits is starting: a drop meant for a hold takes none of it.
       if (!row.heldAt) throw new ORPCError("CONFLICT", message("triggers.notHeld"));
-      const table = takesItems(row.kind) ? pollItems : eventFires;
-      const waiting = and(eq(table.triggerId, row.id), eq(table.status, "deferred"));
-      await lockFires(tx, takesItems(row.kind) ? { items: waiting } : { fires: waiting }, "no key update");
-      const dropped = await tx.update(table).set({ status: "stopped", message: DROPPED_ON_HOLD }).where(waiting).returning({ id: table.id });
+      const { table, where } = waitingOn(row);
+      await lockFires(tx, takesItems(row.kind) ? { items: where } : { fires: where }, "no key update");
+      const dropped = await tx.update(table).set({ status: "stopped", message: DROPPED_ON_HOLD }).where(where).returning({ id: table.id });
+      // Counted as dropped, as a delivery is stored without waiting for the trigger's lock: thrown, none is.
+      if (dropped.length > input.expected) throw new ORPCError("CONFLICT", message("triggers.moreWaiting"));
       if (dropped.length) await recordTrigger(tx, context, "trigger.dropped", row, { items: dropped.length });
       return dropped.length;
     });
@@ -651,7 +671,7 @@ export const triggers = {
   replaceUrl,
   setSignature,
   forms,
-  hold: holding(true),
-  release: holding(false),
+  hold,
+  release,
   dropWaiting,
 };

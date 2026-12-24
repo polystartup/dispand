@@ -9,6 +9,7 @@ import type { Trigger } from "./TriggerList.tsx";
 
 /**
  * Asks before a trigger on hold is released: how many wait, how they start and what they cost. "Drop them" asks once more.
+ * Each answer sends the number shown: when more wait by then it is refused, and the list, read again, brings the new one.
  * Each question's heading has the focus; once closed, `line` (the trigger's in the list) gets it back.
  */
 export function ReleaseTrigger({ trigger, line, onClose }: { trigger: Trigger; line: () => HTMLElement | null; onClose: () => void }) {
@@ -70,7 +71,7 @@ export function ReleaseTrigger({ trigger, line, onClose }: { trigger: Trigger; l
               <Button variant="ghost" disabled={busy} onClick={() => setDropping(false)}>
                 {t("triggers.hold.keepThem")}
               </Button>
-              <Button variant="destructive" disabled={busy} onClick={() => drop.mutate({ id: trigger.id })}>
+              <Button variant="destructive" disabled={busy} onClick={() => drop.mutate({ id: trigger.id, expected: count })}>
                 {t("triggers.hold.dropConfirm", { count })}
               </Button>
             </>
@@ -84,7 +85,7 @@ export function ReleaseTrigger({ trigger, line, onClose }: { trigger: Trigger; l
                   {t("triggers.hold.drop")}
                 </Button>
               )}
-              <Button disabled={busy} onClick={() => release.mutate({ id: trigger.id })}>
+              <Button disabled={busy} onClick={() => release.mutate({ id: trigger.id, ...(trigger.kind === "schedule" ? {} : { expected: count }) })}>
                 {count > 0 ? t("triggers.hold.releaseCount", { count }) : t("triggers.hold.release")}
               </Button>
             </>

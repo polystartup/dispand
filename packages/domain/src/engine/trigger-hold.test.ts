@@ -82,7 +82,7 @@ async function setup() {
     write: (value: string) => call(router.rows.create, { tableId: clients.id, values: { [name.id]: value } }, { context }),
     hold: (id: string, as = context) => call(router.triggers.hold, { id }, { context: as }),
     release: (id: string, as = context) => call(router.triggers.release, { id }, { context: as }),
-    drop: (id: string, as = context) => call(router.triggers.dropWaiting, { id }, { context: as }),
+    drop: (id: string, expected: number, as = context) => call(router.triggers.dropWaiting, { id, expected }, { context: as }),
     get: (id: string) => call(router.triggers.get, { id }, { context }),
     jobsOf: (id: string) => db.select().from(runs).where(eq(runs.triggerId, id)).orderBy(asc(runs.createdAt)),
     rowOf: async (id: string) => (await db.select().from(triggers).where(eq(triggers.id, id)))[0]!,
@@ -172,8 +172,8 @@ test("trigger hold › hold, release and drop leave the owner, who changed it la
   expect(await s.hold(hook.id)).toMatchObject({ heldAt, heldBy: "bob" });
   await send("a");
   await send("b");
-  expect(await s.drop(hook.id, bob as never)).toEqual({ items: 2 });
-  expect(await s.drop(hook.id, bob as never)).toEqual({ items: 0 });
+  expect(await s.drop(hook.id, 2, bob as never)).toEqual({ items: 2 });
+  expect(await s.drop(hook.id, 0, bob as never)).toEqual({ items: 0 });
   await same();
   await s.release(hook.id, bob as never);
   await s.release(hook.id);
@@ -194,12 +194,12 @@ test("trigger hold › what waits is dropped only during the hold: marked so, it
   const s = await setup();
   const [change, hook] = [await s.watch("primitive"), await s.watch("webhook")];
   const send = await s.sender(hook.id);
-  await expect(s.drop(hook.id)).rejects.toMatchObject({ code: "CONFLICT" });
+  await expect(s.drop(hook.id, 0)).rejects.toMatchObject({ code: "CONFLICT" });
   for (const t of [change, hook]) await s.hold(t.id);
   await send("a");
   await s.write("Ada");
   await s.scheduler.tick();
-  for (const t of [change, hook]) expect(await s.drop(t.id)).toEqual({ items: 1 });
+  for (const t of [change, hook]) expect(await s.drop(t.id, 1)).toEqual({ items: 1 });
   const dropped = { status: "stopped", message: stored("triggers.droppedOnHold") };
   expect(await s.db.select({ status: pollItems.status, message: pollItems.message }).from(pollItems)).toEqual([dropped]);
   expect(await s.db.select({ status: eventFires.status, message: eventFires.message }).from(eventFires)).toEqual([dropped]);
@@ -327,4 +327,27 @@ test("trigger hold › more held table-change triggers than a tick visits never 
   expect(await s.scheduler.tick()).toHaveLength(LIVE);
   for (const t of live) expect(await s.jobsOf(t.id)).toHaveLength(2);
   expect(await s.get(held[0]!.id)).toMatchObject({ waiting: 2 });
+});
+
+test("trigger hold › an answer about fewer than wait now drops and releases nothing; about as many or more, it goes through", async () => {
+  const s = await setup();
+  const [change, hook] = [await s.watch("primitive"), await s.watch("webhook")];
+  const send = await s.sender(hook.id);
+  for (const t of [change, hook]) await s.hold(t.id);
+  for (const body of ["a", "b"]) {
+    await send(body);
+    await s.write(body);
+  }
+  await s.scheduler.tick();
+  const release = (id: string, expected: number) => call(router.triggers.release, { id, expected }, { context: s.context });
+  const more = { code: "CONFLICT", data: { key: "triggers.moreWaiting" } };
+  for (const t of [change, hook]) {
+    await expect(s.drop(t.id, 1)).rejects.toMatchObject(more);
+    await expect(release(t.id, 1)).rejects.toMatchObject(more);
+    expect(await s.get(t.id)).toMatchObject({ heldAt: expect.any(Date), waiting: 2 });
+  }
+  expect((await s.db.select({ action: audit.action }).from(audit)).map((a) => a.action)).not.toContain("trigger.dropped");
+  expect(await s.drop(change.id, 2)).toEqual({ items: 2 });
+  expect(await release(hook.id, 3)).toMatchObject({ heldAt: null, waiting: 2 });
+  expect(await s.scheduler.tick()).toHaveLength(2);
 });

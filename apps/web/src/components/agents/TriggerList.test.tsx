@@ -15,6 +15,7 @@ vi.mock("@tanstack/react-router", async (original) => ({
   useNavigate: () => navigate,
 }));
 const { TriggerList } = await import("./TriggerList.tsx");
+const { createQueryClient } = await import("../../lib/query-client.ts");
 
 afterEach(() => {
   cleanup();
@@ -30,13 +31,13 @@ const daily = triggerRow({
 });
 const ask = triggerRow({ id: "trigger_2", name: "Ask the clerk", kind: "manual", config: { kind: "manual", placement: "chat" } });
 
-function mount() {
+function mount(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   fake.pages.list.mockResolvedValue([
     { id: "page_1", title: "Support", built: false, builtBy: null, builtById: null, pinnedAt: null },
     { id: "page_9", title: "Refunds", built: true, builtBy: "Clerk", builtById: "agent_1", pinnedAt: null },
   ]);
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       <TriggerList agentId="agent_1" />
     </QueryClientProvider>,
   );
@@ -232,7 +233,7 @@ test("TriggerList › Release asks with what waits, on its heading, and gives th
   fake.triggers.release.mockResolvedValue(mail);
   await user.click(within(dialog).getByRole("button", { name: "Release 12" }));
   await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  expect(fake.triggers.release.mock.calls[1]![0]).toEqual({ id: "trigger_4" });
+  expect(fake.triggers.release.mock.calls[1]![0]).toEqual({ id: "trigger_4", expected: 12 });
   expect(document.activeElement).toBe(await lineOf("New mail"));
 });
 
@@ -256,8 +257,28 @@ test("TriggerList › Drop them asks once more before anything is dropped; Keep 
   fake.triggers.dropWaiting.mockResolvedValue({ items: 12 });
   await user.click(within(dialog).getByRole("button", { name: "Drop 12" }));
   await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  expect(fake.triggers.dropWaiting.mock.calls[0]![0]).toEqual({ id: "trigger_4" });
+  expect(fake.triggers.dropWaiting.mock.calls[0]![0]).toEqual({ id: "trigger_4", expected: 12 });
   expect(fake.triggers.release).not.toHaveBeenCalled();
+});
+
+test.each([
+  { open: "Drop them", confirm: (n: number) => `Drop ${n}`, title: (n: number) => `Drop ${n} waiting?`, act: fake.triggers.dropWaiting },
+  { open: null, confirm: (n: number) => `Release ${n}`, title: (n: number) => `Release ${n} waiting?`, act: fake.triggers.release },
+])("TriggerList › more arrived since the dialog opened: it says so with the new number, and only that one is sent next ($open)", async (c) => {
+  fake.triggers.list.mockResolvedValue([{ ...held, waiting: 1 }]);
+  const user = mount(createQueryClient());
+  await openMenu(user, "New mail");
+  await user.click(await screen.findByRole("menuitem", { name: "Release" }));
+  const dialog = await screen.findByRole("dialog");
+  if (c.open) await user.click(within(dialog).getByRole("button", { name: c.open }));
+  const refused = "More arrived since you looked, so nothing was changed: check how many wait now, then choose again.";
+  c.act.mockRejectedValueOnce(new Error(refused));
+  fake.triggers.list.mockResolvedValue([{ ...held, waiting: 3 }]);
+  await user.click(within(dialog).getByRole("button", { name: c.confirm(1) }));
+  expect((await within(dialog).findByRole("alert")).textContent).toBe(refused);
+  await vi.waitFor(() => expect(within(dialog).getByRole("heading").textContent).toBe(c.title(3)));
+  await user.click(within(dialog).getByRole("button", { name: c.confirm(3) }));
+  await vi.waitFor(() => expect(c.act.mock.calls.map(([input]) => input)).toEqual([1, 3].map((expected) => ({ id: "trigger_4", expected }))));
 });
 
 test("TriggerList › a trigger on hold is in French", async () => {

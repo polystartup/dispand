@@ -362,7 +362,8 @@
         "id": "Trigger"
       },
       "triggers_release": {
-        "id": "Trigger"
+        "id": "Trigger",
+        "expected": "Shown waiting"
       },
       "triggers_delete": {
         "id": "Trigger"

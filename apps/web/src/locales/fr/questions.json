@@ -362,7 +362,8 @@
         "id": "Déclencheur"
       },
       "triggers_release": {
-        "id": "Déclencheur"
+        "id": "Déclencheur",
+        "expected": "En attente à l’affichage"
       },
       "triggers_delete": {
         "id": "Déclencheur"
