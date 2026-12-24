@@ -328,7 +328,7 @@ test.describe("a phone 390px wide and 664px high", () => {
       await hydrated(page);
       const add = page.getByRole("button", { name: /^Add a step after/ });
       await expect(add).toHaveCount(1);
-      const plus = (await add.elementHandle())!;
+      const plus = await add.elementHandle();
       const pick = page.getByRole("menuitem").first();
       if (how === "Enter") {
         await add.press("Enter");

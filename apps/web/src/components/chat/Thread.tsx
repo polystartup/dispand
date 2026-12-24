@@ -391,9 +391,12 @@ function MessageActions() {
   );
 }
 
+/** The library's own way to make Return a newline on a touch-only device, as `touchOnly` tests it (marked experimental there). */
+const TOUCH_RETURN = { unstable_insertNewlineOnTouchEnter: true };
+
 /** Standard composer input; the runtime owns text, quotes, files and submission. On a touch-only device Return adds a line. */
 export function ChatInput(props: Omit<ComponentProps<typeof ComposerPrimitive.Input>, "submitOnEnter" | "submitMode">) {
-  return <ComposerPrimitive.Input maxRows={6} submitMode="enter" unstable_insertNewlineOnTouchEnter cancelOnEscape={false} addAttachmentOnPaste {...props} />;
+  return <ComposerPrimitive.Input maxRows={6} submitMode="enter" {...TOUCH_RETURN} cancelOnEscape={false} addAttachmentOnPaste {...props} />;
 }
 
 export function ComposerQuote() {
