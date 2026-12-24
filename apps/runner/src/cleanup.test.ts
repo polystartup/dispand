@@ -76,7 +76,8 @@ async function machine(keepRunsDays: number | undefined, runs: Record<string, nu
   const used = ages.flatMap(([key, days]) => (days === undefined ? [] : [[key, NOW - days * DAY]]));
   await writeFile(join(state, "last-use.json"), JSON.stringify({ runs: Object.fromEntries(used) }));
   // As the runner last wrote them, before the tests' clock.
-  for (const name of ["sessions.json", "last-use.json", ...ages.map(([key]) => join("usage", `cli-${key}.json`))]) await utimes(join(state, name), WRITTEN, WRITTEN);
+  for (const name of ["sessions.json", "last-use.json", ...ages.map(([key]) => join("usage", `cli-${key}.json`))])
+    await utimes(join(state, name), WRITTEN, WRITTEN);
   const events: [string, HarnessEvent][] = [];
   /** Ends each live session's turn. */
   const release: (() => void)[] = [];
@@ -95,7 +96,7 @@ async function machine(keepRunsDays: number | undefined, runs: Record<string, nu
       (sessionId, event) => events.push([sessionId, event]),
       { claude: { query: fake as unknown as typeof query }, resumeMap: join(state, "sessions.json"), claudeVersion: "2.1.311", ...extra },
     );
-  const kept = () => JSON.parse(readFileSync(join(state, "last-use.json"), "utf8")) as { runs: Record<string, number>; open?: string[] };
+  const kept = () => JSON.parse(readFileSync(join(state, "last-use.json"), "utf8")) as { runs: Record<string, number>; open?: string[]; newest?: number };
   return {
     base,
     root,
@@ -113,6 +114,8 @@ async function machine(keepRunsDays: number | undefined, runs: Record<string, nu
     lastUse: () => kept().runs,
     /** The run keys marked in use, or with no known date. */
     open: () => kept().open,
+    /** The newest time on record. */
+    newest: () => kept().newest,
   };
 }
 
@@ -562,3 +565,176 @@ test("used while the clock is behind, corrected after: kept 11 days after that u
   await s.cleanUpRuns();
   expect(await m.left()).toEqual(["run_a"]);
 });
+
+const KEEP = 3;
+const KEYS = ["a", "b", "c"];
+/** A sequence's random numbers, the same for a same seed (mulberry32). */
+const random = (seed: number) => () => {
+  seed = (seed + 0x6d2b79f5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+};
+const MOVES = [
+  ...["resume", "resume", "new", "end", "end", "sweep", "sweep", "sweep", "resume-in-sweep", "new-in-removal", "new-in-removal"],
+  ...["kill", "block", "free", "free", "tick", "tick", "tick", "behind", "right", "right", "ahead"],
+];
+const tick = () => new Promise((done) => setImmediate(done));
+
+/**
+ * Runs one random sequence of what happens to a runner, on a simulated clock, and returns each folder (or its transcripts)
+ * removed while live, within KEEP days of a use, or after a refused start this runner still remembers. Its limits stay out
+ * (docs/security/sessions.md): a restart after a refused start, a clock wrong but later than every time on record, two processes on one config.
+ */
+async function sequence(seed: number, stats: Record<string, number>): Promise<string[]> {
+  const count = (what: string) => (stats[what] = (stats[what] ?? 0) + 1);
+  const r = random(seed);
+  const pick = <T>(from: T[]) => from[Math.floor(r() * from.length)]!;
+  const m = await machine(KEEP, { a: undefined, b: undefined, c: undefined });
+  await rm(join(m.state, "last-use.json"));
+  /** The right time, and how far the machine's clock is from it. */
+  let real = Date.now() + DAY;
+  let off = 0;
+  const clock = vi.spyOn(Date, "now").mockImplementation(() => real + off);
+  /** Each folder there, with its last use. */
+  const used = new Map(KEYS.map((key) => [key, real]));
+  let live: { id: string; key: string; end: () => void }[] = [];
+  let refused = new Map<string, number>();
+  let ids = 0;
+  const blocked = new Set<string>();
+  const broken: string[] = [];
+  const log: string[] = [];
+  const recorded = () => {
+    try {
+      return m.newest() ?? 0;
+    } catch {
+      return 0;
+    }
+  };
+  // Behind only while behind every time on record.
+  const correct = () => {
+    if (off < 0 && real + off >= recorded()) off = 0;
+  };
+  const check = () => {
+    for (const [key, at] of used) {
+      if (["runs", "cli"].every((dir) => existsSync(join(m.root, dir, key)))) continue;
+      count("removed");
+      const isLive = live.some((l) => l.key === key);
+      if (isLive || real - Math.max(at, refused.get(key) ?? 0) <= KEEP * DAY)
+        broken.push(
+          `seed ${seed}: ${key} removed, live ${isLive}, refused ${refused.has(key)}, used ${((real - at) / DAY).toFixed(2)} days ago: ${log.join(" ")}`,
+        );
+      used.delete(key);
+    }
+  };
+  const begin = async (key: string, resume?: string) => {
+    const id = `ses_${ids++}`;
+    const n = m.release.length;
+    await sessions.handle({ type: "session.start", start: start(id, key, resume) });
+    if (!sessions.ids().includes(id)) {
+      const why = JSON.stringify(m.events.at(-1));
+      if (why.includes("being removed")) count("refused, being removed");
+      if (!why.includes("can't save")) return;
+      count("refused, not saved");
+      refused.set(key, real);
+      return;
+    }
+    // Its CLI's transcripts, as its worker keeps them.
+    await mkdir(join(m.root, "cli", key), { recursive: true });
+    refused.delete(key);
+    used.set(key, real);
+    while (m.release.length === n && sessions.ids().includes(id)) await tick();
+    // A new one ended at once, as its CLI session couldn't be recorded: the folder it made went with it, no conversation in it.
+    if (m.release.length === n) return void used.delete(key);
+    count(resume ? "resumed" : "new");
+    live.push({ id, key, end: m.release[n]! });
+  };
+  /** A sweep, with what happens meanwhile. Not with the clock ahead: a wrong clock that passes for right. */
+  const sweep = async (meanwhile = async () => {}) => {
+    if (off > 0) return;
+    const swept = sessions.cleanUpRuns();
+    await meanwhile();
+    await swept;
+    check();
+    correct();
+  };
+
+  let sessions = m.runner();
+  if (r() < 0.5) {
+    // Its first start: the clock behind, nothing on record, and only `usage/` tells of the last uses.
+    count("first start behind");
+    const [old, recent] = [new Date(real - 30 * DAY), new Date(real - DAY / 24)];
+    await utimes(join(m.state, "sessions.json"), old, old);
+    for (const key of KEYS) await utimes(join(m.state, "usage", `cli-${key}.json`), recent, recent);
+    off = -(KEEP + 1 + r() * 20) * DAY;
+    log.push(`first-start${(off / DAY).toFixed(1)}`);
+    sessions = m.runner();
+    await sweep();
+    off = 0;
+  }
+  for (let i = 0; i < 60; i++) {
+    const move = pick(MOVES);
+    const key = pick(KEYS);
+    log.push(`${move}:${key}`);
+    if (move === "tick") {
+      real += r() * 2 * DAY;
+      for (const l of live) used.set(l.key, real);
+      correct();
+    } else if (move === "resume" && used.has(key)) await begin(key, `cli-${key}`);
+    else if (move === "new") await begin(key);
+    else if (move === "end" && live.length > 0) {
+      const [l] = live.splice(Math.floor(r() * live.length), 1);
+      used.set(l!.key, real);
+      l!.end();
+      while (sessions.ids().includes(l!.id)) await tick();
+    } else if (move === "sweep") await sweep();
+    else if (move === "resume-in-sweep" && used.has(key)) {
+      await sweep(async () => {
+        for (let turns = Math.floor(r() * 25); turns > 0; turns--) await tick();
+        await begin(key, `cli-${key}`);
+      });
+    } else if (move === "new-in-removal") {
+      // On the first key this sweep removes, before its folder goes or between it and its transcripts.
+      const dir = pick(["runs", "cli"]);
+      beforeRm = async (path) => {
+        const removed = KEYS.find((k) => path === join(m.root, dir, k));
+        if (!removed) return;
+        beforeRm = undefined;
+        await begin(removed);
+      };
+      await sweep();
+      beforeRm = undefined;
+    } else if (move === "kill") {
+      for (const l of live) used.set(l.key, real);
+      live = [];
+      refused = new Map();
+      correct();
+      sessions = m.runner();
+    } else if (move === "block") {
+      const name = pick(BOTH);
+      if (!blocked.has(name)) await block(m, [name]);
+      blocked.add(name);
+    } else if (move === "free") {
+      await free(m, [...blocked]);
+      blocked.clear();
+    } else if (move === "behind" && recorded() > 0) off = Math.min(0, recorded() - real - (0.01 + r() * 20) * DAY);
+    else if (move === "ahead") off = r() * 5 * DAY;
+    else if (move === "right") off = 0;
+    log[log.length - 1] += `@${((real / DAY) % 1000).toFixed(1)}${off ? `${off > 0 ? "+" : ""}${(off / DAY).toFixed(1)}` : ""}`;
+  }
+  clock.mockRestore();
+  await rm(m.base, { recursive: true, force: true });
+  return broken;
+}
+
+test("no folder goes while live, within the period of a use, or after a refused start, whatever the order of events", async () => {
+  // Locally, more sequences or others: SEEDS=2000 FROM=1000 pnpm --filter @dispand/runner exec vitest run src/cleanup.test.ts -t "order of events"
+  const [seeds, from] = [Number(process.env.SEEDS ?? 40), Number(process.env.FROM ?? 0)];
+  const stats: Record<string, number> = {};
+  const broken: string[] = [];
+  for (let seed = from; seed < from + seeds; seed++) broken.push(...(await sequence(seed, stats)));
+  expect(broken).toEqual([]);
+  // The fixed seeds reach everything the sequences are for.
+  if (seeds >= 40)
+    expect(Object.keys(stats).sort()).toEqual(["first start behind", "new", "refused, being removed", "refused, not saved", "removed", "resumed"]);
+}, 600_000);
