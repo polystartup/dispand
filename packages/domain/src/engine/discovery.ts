@@ -22,7 +22,7 @@ import {
 } from "../db/schema.ts";
 import { inScope, SYSTEM, type Scope } from "../db/scope.ts";
 import { MAX_HELD_POLL_ITEMS } from "../triggers/webhooks.ts";
-import { hasRole } from "../workspace/authorize.ts";
+import { hasRole, isManager } from "../workspace/authorize.ts";
 import { ACTIVE_STEP, OPEN_STEP } from "./step-status.ts";
 
 // Background work that spans workspaces runs per workspace through `eachScope`: these listings say
@@ -144,9 +144,12 @@ export const limitHeldStep = and(
 export const waitingConsult = and(eq(questions.kind, "consult"), eq(questions.status, "pending"), isNull(questions.consultRunId));
 /** One to open now: its asking run (`runs`) going, its root (`roots`, joined) too. */
 export const consultToOpen = and(waitingConsult, activeRun, eq(roots.state, "going"));
-/** Whose addressee may no longer open its run's workspace: archived, removed from it, or deleted. */
+const runWorkspace = sql`(select ${runs.workspaceId} from ${runs} where ${runs.id} = ${questions.runId})`;
+/** Asked by a managers' record in no conversation (`runs.managers_only`): only who manages the workspace has it. */
+export const forManagers = sql`exists (select 1 from ${runs} where ${runs.id} = ${questions.runId} and ${runs.managersOnly} and ${runs.conversationId} is null)`;
+/** Whose addressee may no longer open its run's workspace (archived, removed from it, or deleted), or manages it no more where only managers have it. */
 const goneAddressee = (db: Db | Tx) =>
-  not(hasRole(db, questions.addresseeId, sql`(select ${runs.workspaceId} from ${runs} where ${runs.id} = ${questions.runId})`));
+  or(not(hasRole(db, questions.addresseeId, runWorkspace)), and(forManagers, not(isManager(db, questions.addresseeId, runWorkspace))));
 // What a conversation asks is private: a question with no deadline (unrouted) waits for its person, or ends with it
 // once they left (`leftConversation`). A routed one ends unanswered (`nextMove`).
 const inConversation = and(

@@ -50,6 +50,7 @@ const ALSO = new Set([
   "schedules.enabled", // a flag
   "triggers.enabled", // a flag
   "step_runs.working", // a flag
+  "runs.managers_only", // a flag
   "roots.state", // a status
   "chat_queue.state", // a status
   "harnesses.max_working", // a count

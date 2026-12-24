@@ -182,7 +182,7 @@ export async function hiddenSource(db: Db | Tx, p: NoticePayload, readerId: stri
     p.notice === "jobLimit" && p.source.kind !== "trigger" ? p.source.runId : p.notice === "reached" && p.reopened ? (p.reopened.runId ?? "") : null;
   if (named === null) return null;
   const [run] = await db
-    .select({ open: sql<boolean>`(${or(isNull(runs.conversationId), readableRun({ db, ownerId: readerId }))}) is true` })
+    .select({ open: sql<boolean>`(${or(and(isNull(runs.conversationId), not(runs.managersOnly)), readableRun({ db, ownerId: readerId }))}) is true` })
     .from(runs)
     .where(eq(runs.id, named));
   if (!run) return "gone";

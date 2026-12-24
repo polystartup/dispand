@@ -2,15 +2,16 @@ import { and, eq } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, organizationMembers, runs, workspaces } from "../db/schema.ts";
-import { authorize } from "../workspace/authorize.ts";
+import { authorize, manages } from "../workspace/authorize.ts";
 
 /**
  * Who a run's question goes to: the run's person; for a run with none (an agent's unattended
  * Job), the agent's creator while they may still open the run's workspace, else the
  * organization's owner. Read when the question is made. A run in a conversation asks its
- * conversation's person alone, but for a checkpoint's Approval (`checkpoint`), which moves on.
+ * conversation's person alone, but for a checkpoint's Approval (`checkpoint`), which moves on. A managers' record outside a
+ * conversation (`runs.managers_only`) asks only who manages the workspace; not so a `consult`, whose Job works for this person.
  */
-export async function addresseeOf(db: Db | Tx, runId: string, { checkpoint = false } = {}): Promise<string> {
+export async function addresseeOf(db: Db | Tx, runId: string, { checkpoint = false, consult = false } = {}): Promise<string> {
   const conversation = alias(runs, "conversation");
   const [run] = await db
     .select({
@@ -19,6 +20,7 @@ export async function addresseeOf(db: Db | Tx, runId: string, { checkpoint = fal
       creator: agents.ownerId,
       workspaceId: runs.workspaceId,
       organizationId: workspaces.organizationId,
+      managersOnly: runs.managersOnly,
     })
     .from(runs)
     .innerJoin(workspaces, eq(workspaces.id, runs.workspaceId))
@@ -30,8 +32,10 @@ export async function addresseeOf(db: Db | Tx, runId: string, { checkpoint = fal
   // (`dispand_person_deleted()`), unless it was shared.
   if (run.person && !checkpoint) return run.person;
   // The run's person while they may still open its workspace (an archived or removed one counts as gone).
-  if (run.ownerId && (await authorize(db, run.ownerId, run.organizationId, run.workspaceId))) return run.ownerId;
-  if (run.creator && (await authorize(db, run.creator, run.organizationId, run.workspaceId))) return run.creator;
+  const admits = (userId: string) =>
+    run.managersOnly && !consult ? manages(db, run.workspaceId, userId) : authorize(db, userId, run.organizationId, run.workspaceId);
+  if (run.ownerId && (await admits(run.ownerId))) return run.ownerId;
+  if (run.creator && (await admits(run.creator))) return run.creator;
   const [owner] = await db
     .select({ userId: organizationMembers.userId })
     .from(organizationMembers)
