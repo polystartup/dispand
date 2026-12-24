@@ -71,7 +71,37 @@ test("callAction cuts long text and summarizes other content", async () => {
   const target = { url: server.url, transport: "streamable-http" as const, headers: {} };
   const long = await connector.callAction(target, "long", {}, signal());
   expect(long.text).toBe(`${"x".repeat(MAX_RESULT_TEXT)}\n[truncated]`);
-  expect((await connector.callAction(target, "mixed", {}, signal())).text).toBe("[image]\n[resource file:///a.txt]\nnul�here");
+  expect((await connector.callAction(target, "mixed", {}, signal())).text).toBe("[image]\n[resource file:///a.txt]\na\nnul�here");
+});
+
+test("a file returned as an embedded resource is read with its text, redacted", async () => {
+  const server = await fake([
+    {
+      name: "read",
+      call: () => ({
+        content: [
+          { type: "text", text: "downloaded" },
+          { type: "resource", resource: { uri: "repo://o/r/README.md", text: "# The README s3cret-value" } },
+          { type: "resource", resource: { uri: "repo://o/r/empty", text: "" } },
+        ],
+      }),
+    },
+  ]);
+  const target = { url: server.url, transport: "streamable-http" as const, headers: { authorization: "Bearer s3cret-value" } };
+  expect((await connector.callAction(target, "read", {}, signal())).text).toBe(
+    "downloaded\n[resource repo://o/r/README.md]\n# The README ••••\n[resource repo://o/r/empty]",
+  );
+});
+
+test("a result without text gives its structured content as JSON", async () => {
+  const image = { type: "image" as const, data: "aGk=", mimeType: "image/png" };
+  const server = await fake([
+    { name: "count", call: () => ({ content: [], structuredContent: { total: 3 } }) },
+    { name: "chart", call: () => ({ content: [image], structuredContent: { total: 3 } }) },
+  ]);
+  const target = { url: server.url, transport: "streamable-http" as const, headers: {} };
+  expect(await connector.callAction(target, "count", {}, signal())).toEqual({ text: '{"total":3}', structured: { total: 3 }, isError: false });
+  expect((await connector.callAction(target, "chart", {}, signal())).text).toBe('[image]\n{"total":3}');
 });
 
 test("an action whose schema is over 64 KiB is left out alone, its name kept; the others stay", async () => {
