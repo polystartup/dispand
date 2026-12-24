@@ -36,6 +36,7 @@ import { lockRun } from "../engine/step-rows.ts";
 import { eachScope } from "../db/scope.ts";
 import { workspaceScopes } from "../engine/discovery.ts";
 import { newId } from "../ids.ts";
+import { logError } from "../log.ts";
 import { recordCreated } from "../plugins/created.ts";
 import { declared, destroys, type PageShown, type Powers } from "../pages/powers.ts";
 import { english, isMessageKey, type Message, type MessageValues, say, sentence, type Text } from "../messages/index.ts";
@@ -906,14 +907,19 @@ export async function closeInterruptedItems(db: Db): Promise<void> {
       .from(proposals)
       .where(sql`${proposals.items} @> '[{"pending": true}]'::jsonb`);
     for (const { id, runId } of cut) {
-      await db.transaction(async (tx) => {
-        const [row] = await tx.select({ items: proposals.items }).from(proposals).where(eq(proposals.id, id)).for("update");
-        const items: ProposalItem[] = [];
-        for (const [index, item] of (row?.items ?? []).entries())
-          items.push(item.pending ? await closedItem(tx, { proposalId: id, runId, index }, item) : item);
-        await tx.update(proposals).set({ items }).where(eq(proposals.id, id));
-      });
-      await recordInPlugin(db, runId, id);
+      // One that fails is logged: the others are closed all the same.
+      try {
+        await db.transaction(async (tx) => {
+          const [row] = await tx.select({ items: proposals.items }).from(proposals).where(eq(proposals.id, id)).for("update");
+          const items: ProposalItem[] = [];
+          for (const [index, item] of (row?.items ?? []).entries())
+            items.push(item.pending ? await closedItem(tx, { proposalId: id, runId, index }, item) : item);
+          await tx.update(proposals).set({ items }).where(eq(proposals.id, id));
+        });
+        await recordInPlugin(db, runId, id).catch((e: unknown) => logError("generated plugin not recorded", e, { ref: id }));
+      } catch (e) {
+        logError("interrupted items not closed", e, { ref: id });
+      }
     }
   });
 }

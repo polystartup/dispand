@@ -1996,6 +1996,25 @@ test("an item a restart cut that may have been made is never made again by itsel
   ).toHaveLength(0);
 });
 
+test("a deleted element of one proposal never stops the items a restart cut in the others from being closed", async () => {
+  const s = await setup(["configure", "data"]);
+  const { db } = s.context;
+  const first = await approveFor(s, "Shop", [
+    { tool: "tables_create", input: { name: "Clients" } },
+    { tool: "tables_create", input: { name: "Orders" } },
+    { tool: "tables_create", input: { name: "Refunds" } },
+  ]);
+  const second = await approve(s, [{ tool: "tables_create", input: { name: "Suppliers" } }]);
+  for (const name of ["Clients", "Orders"]) expect(await s.tool("tables_create", { name })).toMatchObject({ ok: true });
+  const [clients] = await db.select().from(tablesTable).where(eq(tablesTable.name, "Clients"));
+  await call(router.tables.delete, { id: clients!.id }, { context: s.context });
+  await cut(s, first, 2);
+  await cut(s, second, 0);
+  await closeInterruptedItems(db);
+  expect(outcomes(await s.tool("proposal_apply", { proposalId: second }))).toEqual(["made"]);
+  expect(outcomes(await s.tool("proposal_apply", { proposalId: first }))).toEqual(["made before", "made before", "made"]);
+});
+
 test("applying again after a refusal never says every item is made", async () => {
   const s = await setup();
   await call(router.tables.create, { name: "Clients" }, { context: s.context });
