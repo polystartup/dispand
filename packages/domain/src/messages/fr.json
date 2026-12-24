@@ -999,6 +999,7 @@
     "unlisted": "L’archive contient « {{entry}} », que son manifeste ne liste pas.",
     "entryName": "« {{entry}} » n’est pas le nom d’une entrée d’une archive d’espace de travail.",
     "size": "« {{entry}} » n’a pas la taille que l’archive lui donne.",
+    "notImage": "« {{entry}} » est donné comme une image, mais ses octets ne sont pas cette image.",
     "changed": "« {{entry}} » n’est plus tel qu’il a été écrit : ses octets ont changé.",
     "unused": "« {{entry}} » n’est le fichier d’aucun enregistrement.",
     "twice": "« {{record}} » est deux fois dans l’archive.",

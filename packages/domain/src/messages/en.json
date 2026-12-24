@@ -999,6 +999,7 @@
     "unlisted": "The archive holds “{{entry}}”, which its manifest doesn't list.",
     "entryName": "“{{entry}}” isn't the name of an entry of a workspace archive.",
     "size": "“{{entry}}” doesn't have the size the archive gives for it.",
+    "notImage": "“{{entry}}” is given as an image, but its bytes aren't that image.",
     "changed": "“{{entry}}” isn't as it was written: its bytes changed.",
     "unused": "“{{entry}}” isn't the file of any record.",
     "twice": "“{{record}}” is in the archive twice.",
