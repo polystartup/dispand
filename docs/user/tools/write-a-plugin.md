@@ -6,7 +6,7 @@ sidebar:
 ---
 
 :::note
-The `com.dispand` part of the format (tables, agents and triggers) may still change while Dispand is in its first versions. Check your plugin against the Dispand version it will run on.
+The `com.dispand` part of the format (tables, agents and triggers) may still change while Dispand is in its first versions. [Check your plugin](#check-it) against the Dispand version it will run on.
 :::
 
 A plugin is a folder of JSON and Markdown files in a Git repository. You write them by hand, and anyone who adds your repository can install them in a workspace. This page lists every file Dispand reads and every field in it. To install a plugin, see [Plugins](plugins.md).
@@ -320,6 +320,71 @@ Dispand imports files. It doesn't run what the plugin brings, because you haven'
 - Links are never followed. A symbolic link is listed and left out.
 - Another extension namespace than `com.dispand` is ignored.
 - A definition grants nothing. It is registered on install and made only when a person sets it up (see [Plugins](plugins.md#set-up-a-plugins-definitions)).
+
+## Check it
+
+`npx dispand plugin check` reads your folder the way an install does and says what Dispand would import, before you push anything. It needs Node.js 26 or later. It reads only that folder, imports nothing and uses no network. The folder is the plugin's root.
+
+```sh
+npx dispand plugin check ./law-firm
+```
+
+For the example, it prints:
+
+```text
+Checked against Dispand 1.0.0.
+law-firm: Set up would make
+  3 tables: Clients, Matters, Research
+  3 agents: Drafting, Intake and research, Matter upkeep
+  3 triggers: Matter changed, New client email, Research recorded
+  1 skill: legal-research
+  1 MCP server: case-law
+Everything would be imported.
+```
+
+The first line is the version whose rules it applied. Run the version your workspace runs with `npx dispand@<version>`.
+
+A file that wouldn't be imported is listed with the reason, in the words the install sheet uses. Here the table's `Topic` field has `choices` but isn't a `single-select`, and the trigger that watches the table goes with it:
+
+```text
+Checked against Dispand 1.0.0.
+law-firm: Set up would make
+  2 tables: Clients, Matters
+  3 agents: Drafting, Intake and research, Matter upkeep
+  2 triggers: Matter changed, New client email
+  1 skill: legal-research
+  1 MCP server: case-law
+Not imported:
+  com.dispand/primitives/research.json: Its field “Topic”: only a single select has choices
+  com.dispand/triggers/research-recorded.json: Its table “Research” is a definition of the plugin that wasn't read
+2 files wouldn't be imported. Fix them and run the check again.
+```
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | Everything would be imported. |
+| 1 | Something wouldn't be imported, the plugin would be refused, or the folder isn't a plugin. |
+| 2 | The command was used wrong. |
+
+It doesn't look at a workspace: a table that a trigger names and the plugin doesn't hold is looked for when a person sets the plugin up. It reads every file in the folder, also those Git ignores, which an install never sees. If a build or a package manager left files there, check a fresh clone.
+
+To check every push, run it in the plugin repository's CI. With GitHub Actions, put this in `.github/workflows/plugin.yml`, with the version your workspace runs in place of `<version>`:
+
+```yaml
+name: Plugin
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 26
+      - run: npx --yes dispand@<version> plugin check .
+```
 
 ## Put it in a workspace
 

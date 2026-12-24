@@ -1,0 +1,119 @@
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { build } from "esbuild";
+import { afterEach, expect, onTestFinished, test } from "vitest";
+import { pluginCheckBundle } from "../plugin-check-bundle.ts";
+import type { Io } from "./io.ts";
+import { check } from "./plugin/check.ts";
+import { run } from "./plugin.ts";
+
+const example = fileURLToPath(new URL("../../../examples/law-firm", import.meta.url));
+
+/** A copy of the example, as `<temporary folder>/law-firm`, with `files` written over it. */
+function copy(files: Record<string, string>): string {
+  const root = mkdtempSync(join(tmpdir(), "plugin-check-"));
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+  const dir = join(root, "law-firm");
+  cpSync(example, dir, { recursive: true });
+  for (const [path, text] of Object.entries(files)) writeFileSync(join(dir, path), text);
+  return dir;
+}
+
+afterEach(() => {
+  process.exitCode = undefined;
+});
+
+test("the example: what Set up would make, by kind, and everything imported", async () => {
+  expect(await check(example)).toEqual({
+    ok: true,
+    text: `law-firm: Set up would make
+  3 tables: Clients, Matters, Research
+  3 agents: Drafting, Intake and research, Matter upkeep
+  3 triggers: Matter changed, New client email, Research recorded
+  1 skill: legal-research
+  1 MCP server: case-law
+Everything would be imported.`,
+  });
+});
+
+test("mistakes: each file with the server's words, and how many files they are in", async () => {
+  const table = JSON.parse(readFileSync(join(example, "com.dispand/primitives/research.json"), "utf8")) as { fields: object[] };
+  const broken = JSON.stringify({ ...table, fields: [...table.fields, { name: "Topic", type: "text", choices: [{ id: "a", label: "A" }] }] });
+  expect(await check(copy({ "com.dispand/primitives/research.json": broken }))).toEqual({
+    ok: false,
+    text: `law-firm: Set up would make
+  2 tables: Clients, Matters
+  3 agents: Drafting, Intake and research, Matter upkeep
+  2 triggers: Matter changed, New client email
+  1 skill: legal-research
+  1 MCP server: case-law
+Not imported:
+  com.dispand/primitives/research.json: Its field “Topic”: only a single select has choices
+  com.dispand/triggers/research-recorded.json: Its table “Research” is a definition of the plugin that wasn't read
+2 files wouldn't be imported. Fix them and run the check again.`,
+  });
+});
+
+test("two problems in one file are one file", async () => {
+  const manifest = JSON.parse(readFileSync(join(example, "plugin.json"), "utf8")) as object;
+  const { ok, text } = await check(copy({ "plugin.json": JSON.stringify({ ...manifest, colour: "red", size: 3 }) }));
+  expect(ok).toBe(false);
+  expect(text.split("\n").slice(-4)).toEqual([
+    "Not imported:",
+    "  plugin.json: colour: Not a field of plugin.json: ignored",
+    "  plugin.json: size: Not a field of plugin.json: ignored",
+    "1 file wouldn't be imported. Fix it and run the check again.",
+  ]);
+});
+
+test("past the server's list, the rest is counted", async () => {
+  const manifest = JSON.parse(readFileSync(join(example, "plugin.json"), "utf8")) as object;
+  const extra = Object.fromEntries(Array.from({ length: 203 }, (_, i) => [`x${i}`, 1]));
+  const { text } = await check(copy({ "plugin.json": JSON.stringify({ ...manifest, ...extra }) }));
+  expect(text.split("\n").slice(-2)).toEqual(["  …: and 3 more not imported", "1 file wouldn't be imported. Fix it and run the check again."]);
+});
+
+test("a manifest the server refuses, and a folder that isn't a plugin", async () => {
+  expect(await check(copy({ "plugin.json": "{" }))).toEqual({ ok: false, text: "law-firm can't be installed: plugin.json isn't valid JSON." });
+  expect(await check("./src")).toEqual({ ok: false, text: "./src has no plugin.json or .claude-plugin/plugin.json: it isn't a plugin folder." });
+});
+
+test("anything but `check <folder>` says how to use it, exit status 2", async () => {
+  for (const args of [[], ["check"], ["check", "a", "b"], ["check", "--all"], ["new", "a"]]) {
+    const said: string[] = [];
+    process.exitCode = undefined;
+    await run(args, { say: (text: string) => void said.push(text) } as Io);
+    expect(said).toEqual(["Usage: npx dispand plugin check <folder>"]);
+    expect(process.exitCode).toBe(2);
+  }
+});
+
+test("the check's bundle holds no server, database or network client, and says what its source says", async () => {
+  const outdir = mkdtempSync(join(tmpdir(), "plugin-check-"));
+  onTestFinished(() => rmSync(outdir, { recursive: true, force: true }));
+  const outfile = join(outdir, "check.mjs");
+  const { metafile } = await build({ ...pluginCheckBundle, outfile });
+  // What the bundle holds: its build also reads the modules it drops.
+  const { inputs, imports } = Object.values(metafile.outputs)[0]!;
+  const packages = new Set(Object.keys(inputs).flatMap((input) => /.*node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(input)?.[1] ?? []));
+  expect([...packages].sort()).toEqual(["yaml", "zod"]);
+  const imported = imports.map((i) => i.path.replace("node:", ""));
+  expect(imported.filter((path) => /^(net|tls|dgram|dns|https?|http2|child_process|sqlite)(\/|$)/.test(path))).toEqual([]);
+
+  const bundled = (await import(pathToFileURL(outfile).href)) as { check: typeof check };
+  const agent = readFileSync(join(example, "com.dispand/agents/drafting.md"), "utf8");
+  const folders = [
+    example,
+    copy({ "plugin.json": "{" }),
+    copy({
+      "com.dispand/primitives/research.json": JSON.stringify({ name: "Research", fields: [{ name: "Topic", type: "nope" }] }),
+      "com.dispand/triggers/matter-changed.json": JSON.stringify({ name: 1 }),
+      "com.dispand/agents/drafting.md": agent.replace("---\n", "---\neffort: huge\nbundles: [nope]\n"),
+      "mcp.json": JSON.stringify({ mcpServers: { a: { type: "streamable-http", url: "https://mcp.example.com/mcp", headers: { "bad header": "x" } } } }),
+    }),
+  ];
+  for (const folder of folders) expect(await bundled.check(folder)).toEqual(await check(folder));
+  // The build reads all of the server before it drops it: seconds on a busy machine.
+}, 60_000);
