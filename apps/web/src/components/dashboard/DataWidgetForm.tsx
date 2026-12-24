@@ -50,7 +50,7 @@ export function DataWidgetForm({ kind, initial, submitLabel, pending, error, onS
         fieldIds,
         // A field deleted since the widget was set up is no longer offered, so it is not sent.
         ...(kind === "grid" && withType((type) => type === "attachment").some((f) => f.id === cover) && { coverFieldId: cover }),
-        ...(kind === "table" && fields.some((f) => f.id === sortField) && { sort: { fieldId: sortField, dir } }),
+        ...(kind === "table" && withType((type) => type !== "attachment").some((f) => f.id === sortField) && { sort: { fieldId: sortField, dir } }),
       },
     });
   };

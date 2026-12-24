@@ -18,7 +18,10 @@ const table = {
   name: "Projects",
   primitive: false,
   parent: null,
-  fields: [{ id: "f_name", tableId: "tbl_1", name: "Name", type: "text" as const, choices: [], position: 0, referencesTableId: null }],
+  fields: [
+    { id: "f_name", tableId: "tbl_1", name: "Name", type: "text" as const, choices: [], position: 0, referencesTableId: null },
+    { id: "f_files", tableId: "tbl_1", name: "Price", type: "attachment" as const, choices: [], position: 1, referencesTableId: null },
+  ],
 };
 
 function submitWith(kind: "grid" | "table", config: { fieldIds: string[]; coverFieldId?: string; sort?: { fieldId: string; dir: "asc" | "desc" } }) {
@@ -42,6 +45,13 @@ test("a grid whose cover field was deleted saves without it", async () => {
 
 test("a table whose sort field was deleted saves without it", async () => {
   const onSubmit = submitWith("table", { fieldIds: ["f_name"], sort: { fieldId: "f_deleted", dir: "desc" } });
+  await screen.findAllByText("Name");
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  expect(onSubmit).toHaveBeenCalledWith({ tableId: "tbl_1", config: { fieldIds: ["f_name"] } });
+});
+
+test("a table whose sort field became a files field saves without it", async () => {
+  const onSubmit = submitWith("table", { fieldIds: ["f_name"], sort: { fieldId: "f_files", dir: "asc" } });
   await screen.findAllByText("Name");
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
   expect(onSubmit).toHaveBeenCalledWith({ tableId: "tbl_1", config: { fieldIds: ["f_name"] } });
