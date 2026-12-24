@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import "../../test/jsdom-shims.ts";
 import type { FieldSchema } from "@dispand/domain/data/fields";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, configure, render, screen, waitFor } from "@testing-library/react";
+import { focusManager, onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, configure, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
@@ -238,4 +238,111 @@ test("with reduced motion a confirmed edit gets no tint: the value is the confir
   } finally {
     window.matchMedia = media;
   }
+});
+
+describe("rows read again while a cell is edited", () => {
+  const row = (id: string, name: string) => ({ ...saved, id, values: { f_name: name } });
+  const [first, second, third] = [row("row_1", "Zinc"), row("row_2", "Copper"), row("row_3", "Iron")];
+  const open = async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const user = setup([text("f_name", "Name")], undefined, undefined, client, [first, second, third]);
+    await user.click(await screen.findByRole("gridcell", { name: "Copper" }));
+    return { user, client };
+  };
+  const shown = () => screen.getAllByRole("gridcell").map((c) => c.getAttribute("aria-selected") + ":" + c.textContent);
+
+  test("the edit stays on its row when a row above it goes", async () => {
+    const { user, client } = await open();
+    await user.keyboard("T");
+    fake.rows.list.mockResolvedValue(page([second, third]));
+    await act(() => client.invalidateQueries());
+    await waitFor(() => expect(screen.getAllByRole("gridcell")).toHaveLength(2));
+    fake.rows.update.mockResolvedValue(row("row_2", "Tin"));
+    await user.keyboard("in{Enter}");
+    await waitFor(() => expect(fake.rows.update).toHaveBeenCalledExactlyOnceWith({ id: "row_2", values: { f_name: "Tin" } }));
+  });
+
+  test("the cell is left when its own row goes, so no other row takes its place", async () => {
+    const { user, client } = await open();
+    await user.keyboard("T");
+    fake.rows.list.mockResolvedValue(page([first, third]));
+    await act(() => client.invalidateQueries());
+    await waitFor(() => expect(shown()).toEqual(["false:Zinc", "false:Iron"]));
+    expect(screen.queryByRole("textbox", { name: "Name" })).toBeNull();
+    // Back in the list, the row isn't edited again from the first character typed.
+    fake.rows.list.mockResolvedValue(page([first, second, third]));
+    await act(() => client.invalidateQueries());
+    await waitFor(() => expect(shown()).toEqual(["false:Zinc", "false:Copper", "false:Iron"]));
+  });
+
+  test("coming back to the window or online reads nothing while a cell is selected, and reads the rows once it is left", async () => {
+    const { user } = await open();
+    const back = async () => {
+      await act(async () => {
+        focusManager.setFocused(false);
+        focusManager.setFocused(true);
+        onlineManager.setOnline(false);
+        onlineManager.setOnline(true);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    };
+    try {
+      const reads = fake.rows.list.mock.calls.length;
+      await back();
+      expect(fake.rows.list).toHaveBeenCalledTimes(reads);
+      await user.keyboard("{Escape}");
+      await back();
+      await waitFor(() => expect(fake.rows.list.mock.calls.length).toBeGreaterThan(reads));
+    } finally {
+      focusManager.setFocused(undefined);
+    }
+  });
+});
+
+describe("deleting more rows than one call takes", () => {
+  const many = Array.from({ length: 600 }, (_, i) => ({ ...saved, id: `row_${i}`, values: { f_name: `Row ${i}` } }));
+  const ids = many.map((r) => r.id);
+  const deleteAll = async () => {
+    const user = setup([text("f_name", "Name")], undefined, undefined, undefined, many);
+    await screen.findByText("Row 599");
+    await user.click(screen.getByLabelText("Select all rows"));
+    await user.click(screen.getByText("Delete 600 rows"));
+    return { user, dialog: within(await screen.findByRole("dialog")) };
+  };
+
+  test("sends them in batches of 500", async () => {
+    const { user, dialog } = await deleteAll();
+    fake.rows.delete.mockResolvedValue(undefined);
+    await user.click(dialog.getByText("Delete"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(fake.rows.delete.mock.calls.map(([input]) => input)).toEqual([{ ids: ids.slice(0, 500) }, { ids: ids.slice(500) }]);
+    await waitFor(() => expect(screen.queryAllByRole("gridcell")).toEqual([]));
+  });
+
+  test("the dialog stays open while the rows are deleted, so a refusal is always seen", async () => {
+    const { user, dialog } = await deleteAll();
+    let refuse: () => void = () => {};
+    fake.rows.delete.mockReturnValueOnce(new Promise((_, reject) => (refuse = () => reject(new Error("a row has children")))) as never);
+    await user.click(dialog.getByText("Delete"));
+    await waitFor(() => expect(fake.rows.delete).toHaveBeenCalledOnce());
+    await user.click(dialog.getByText("Cancel"));
+    await user.keyboard("{Escape}");
+    await act(async () => refuse());
+    expect((await screen.findByRole("alert", {}, { timeout: 2_000 })).textContent).toBe("Could not delete the rows: a row has children");
+    await user.click(dialog.getByText("Cancel"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  test("a batch refused says why in the dialog, and the rows already deleted are gone", async () => {
+    const { user, dialog } = await deleteAll();
+    fake.rows.delete.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("a row has children"));
+    await user.click(dialog.getByText("Delete"));
+    expect((await dialog.findByRole("alert")).textContent).toBe("Could not delete the rows: a row has children");
+    expect(dialog.getByText("Delete 100 rows?")).toBeTruthy();
+    expect(document.querySelectorAll("[role=gridcell]")).toHaveLength(100);
+    // Opened again, it starts without the last reason.
+    await user.click(dialog.getByText("Cancel"));
+    await user.click(screen.getByText("Delete 100 rows"));
+    expect(within(await screen.findByRole("dialog")).queryByRole("alert")).toBeNull();
+  });
 });

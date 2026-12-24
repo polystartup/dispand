@@ -40,10 +40,11 @@ Open a field's menu (the arrow next to its name) for these actions:
 
 - **Rename**.
 - **Change type**. The dialog counts how many values will be converted and how many cannot be and will be cleared. Values that fit the new type are converted, the others are cleared. You cannot change a field into a **Link to a row**: create a link field instead.
+- **Edit choices**, for a **Single select**: rename, add and remove choices, then click **Save choices**. Rows keep a renamed choice. Rows that hold a removed choice lose that value. If someone added a choice while the dialog was open, nothing is saved and a message says so: open **Edit choices** again.
 - **Move left** and **Move right**.
 - **Delete field**. Its values are deleted from every row. A table keeps at least one field, so **Delete field** is off when only one is left.
 
-A single select gets its choices when you create it, or from its values when you change another field into a **Single select** (each distinct value becomes a choice, up to 100). The field menu has no entry to edit choices afterwards: to add choices, ask an agent that has **Change tables and fields**. An agent cannot remove a choice.
+A single select gets its choices when you create it, or from its values when you change another field into a **Single select** (each distinct value becomes a choice, up to 100). Change them later with **Edit choices** in the field's menu. An agent that has **Change tables and fields** can add and rename choices, but cannot remove one.
 
 ## Rows and the grid
 
@@ -52,10 +53,10 @@ The grid shows 100 rows at a time. Click **Load more** for the next ones.
 - Click a cell to select it. Click it again, double-click it or press Enter to edit it. Typing on a selected text, number or URL cell starts editing with that character. A click on a checkbox cell checks or unchecks it. Editing a **Files** cell opens its row. Backspace or Delete clears the selected cell, except a **Files** cell.
 - While editing, Enter saves, Tab saves and moves to the next cell, Escape cancels. In a **Long text** cell, Enter starts a new line: press Cmd or Ctrl and Enter to save. A value that does not fit its field (a bad date, a number that is not a number) shows a message naming the field and is not saved.
 - **New row** opens a dialog. Fill at least one field and click **Create row**. The row exists only once you click it. You add files from the row afterwards, because files need an existing row.
-- The expand button next to a row's checkbox opens the row in full, with its creation and update times and **Delete row**. Each field is saved when you leave it.
+- The expand button next to a row's checkbox opens the row in full, with its creation and update times and **Delete row**. Each field is saved when you leave it. Changes made by other people or agents show there as they happen, except in a field you have typed in and not saved yet.
 - Tick the box of each row to delete (the box in the header ticks every loaded row), then click **Delete N rows** and confirm. This cannot be undone.
 
-Edits show at once. If a save fails, the cell goes back to its previous value and you see "Could not save “Name”:" followed by the reason, where Name is the field.
+Edits show at once. If a save fails, the cell goes back to its previous value and you see "Could not save “Name”:" followed by the reason, where Name is the field. In a row opened in full, a text you typed stays in its box: leave the box again to retry.
 
 Changes made by other people or agents reach the grid as they happen, except while a cell is selected: then the grid holds still. A row you edit keeps its place, even if it no longer matches the filter or the sort. Press Escape to leave the cell, and the grid catches up.
 

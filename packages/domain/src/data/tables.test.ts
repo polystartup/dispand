@@ -246,3 +246,24 @@ test("a table name is unique in its workspace, whoever made it, and free in anot
   await context.db.insert(workspaces).values({ id: "sibling", organizationId: context.organizationId });
   await context.db.insert(tables).values({ id: "tbl_elsewhere", ownerId: context.ownerId, workspaceId: "sibling", name: "Leads" });
 });
+
+test("a choice list started before a colleague's new choice is refused, and the new choice keeps its cells", async () => {
+  const context = await ownerContext();
+  const table = await call(router.tables.create, { name: "Projects" }, { context });
+  const a = { id: "a", label: "A" };
+  const b = { id: "b", label: "B" };
+  const status = await call(router.fields.create, { tableId: table.id, name: "Status", type: "single-select", choices: [a] }, { context });
+  await call(router.fields.update, { id: status.id, choices: [a, b], choicesBefore: ["a"] }, { context });
+  await addRows(context, table.id, [{ [status.id]: "b" }]);
+
+  const renamed = [{ id: "a", label: "Alpha" }];
+  await expect(call(router.fields.update, { id: status.id, choices: renamed, choicesBefore: ["a"] }, { context })).rejects.toMatchObject({
+    code: "CONFLICT",
+    data: say("data.field.choicesChanged", { field: "Status" }),
+  });
+  expect((await valuesOf(context, table.id)).map((v) => v[status.id])).toEqual(["b"]);
+
+  // Started from both, it removes the one left out.
+  expect(await call(router.fields.update, { id: status.id, choices: renamed, choicesBefore: ["a", "b"] }, { context })).toMatchObject({ choices: renamed });
+  expect((await valuesOf(context, table.id)).map((v) => v[status.id])).toEqual([null]);
+});

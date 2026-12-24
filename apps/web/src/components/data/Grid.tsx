@@ -23,6 +23,8 @@ import { patchListRows, rowWrites, setListCell } from "./row-writes.ts";
 import { ViewBar } from "./ViewBar.tsx";
 
 const PAGE = 100;
+/** `rows.delete` takes this many ids. */
+const MAX_DELETE = 500;
 
 type Page = Awaited<ReturnType<typeof api.rows.list>>;
 type Row = Page["rows"][number];
@@ -109,12 +111,8 @@ function ConfirmedTint({ tint, cell }: Readonly<{ tint: ReturnType<typeof useCon
   return <span key={tint.shown.edit} aria-hidden data-confirmed="" className="pointer-events-none absolute inset-0.5" onAnimationEnd={tint.ended} />;
 }
 
-export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, onQueryChange, onOpenRow, requiredParent }: Props) {
-  const { t } = useTranslation(["data", "common"]);
-  const typeLabel = useFieldTypeLabel();
-  const [adding, setAdding] = useState(false);
-  const queryClient = useQueryClient();
-  const listKey = orpc.rows.list.key({ input: { tableId } });
+/** The rows loaded so far, page by page, with the files and references their cells name. `busy`: the owner is on a cell. */
+function useRows(tableId: string, query: RowQuery, busy: boolean) {
   const rowsQuery = useInfiniteQuery(
     orpc.rows.list.infiniteOptions({
       input: (offset: number) => ({ tableId, query, offset, limit: PAGE }),
@@ -123,18 +121,74 @@ export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, o
         const loaded = all.reduce((n, p) => n + p.rows.length, 0);
         return loaded < last.total ? loaded : undefined;
       },
+      // While the owner is on a cell, rows don't move under the cursor: the grid's `useTableWatch` reads what came meanwhile.
+      refetchOnWindowFocus: () => !busy,
+      refetchOnReconnect: () => !busy,
     }),
   );
   const rows = useMemo(() => rowsQuery.data?.pages.flatMap((p) => p.rows) ?? [], [rowsQuery.data]);
   const total = rowsQuery.data?.pages.at(-1)?.total ?? 0;
   const files = useMemo(() => Object.assign({}, ...(rowsQuery.data?.pages.map((p) => p.attachments) ?? [])) as Page["attachments"], [rowsQuery.data]);
   const references = useMemo(() => Object.assign({}, ...(rowsQuery.data?.pages.map((p) => p.references) ?? [])) as Page["references"], [rowsQuery.data]);
+  return { rowsQuery, rows, total, files, references };
+}
+
+/** A deletion under way finishes in this dialog: closed meanwhile, it couldn't say why it was refused. */
+function DeleteRowsDialog({
+  open,
+  count,
+  pending,
+  error,
+  onOpenChange,
+  onDelete,
+}: Readonly<{ open: boolean; count: number; pending: boolean; error: Error | null; onOpenChange: (open: boolean) => void; onDelete: () => void }>) {
+  const { t } = useTranslation("data");
+  return (
+    <Dialog open={open} onOpenChange={(next) => !pending && onOpenChange(next)}>
+      <DialogContent>
+        <DialogTitle>{t("grid.deleteTitle", { count })}</DialogTitle>
+        <DialogDescription>{t("grid.irreversible")}</DialogDescription>
+        {error && (
+          <p role="alert" className="text-[13px] text-danger">
+            {t("grid.deleteFailed", { message: error.message })}
+          </p>
+        )}
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" disabled={pending} onClick={() => onOpenChange(false)}>
+            {t("grid.cancel")}
+          </Button>
+          <Button variant="destructive" disabled={pending} onClick={onDelete}>
+            {t("grid.delete")}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, onQueryChange, onOpenRow, requiredParent }: Props) {
+  const { t } = useTranslation(["data", "common"]);
+  const typeLabel = useFieldTypeLabel();
+  const [adding, setAdding] = useState(false);
+  const queryClient = useQueryClient();
+  // By ids, never by position: rows read again may have moved.
+  const [activeCell, setActiveCell] = useState<{ rowId: string; fieldId: string } | null>(null);
+  const [editing, setEditing] = useState<{ initialText?: string } | null>(null);
+  const busy = activeCell !== null || editing !== null;
+  const listKey = orpc.rows.list.key({ input: { tableId } });
+  const { rowsQuery, rows, total, files, references } = useRows(tableId, query, busy);
   const filtered = query.filters.length > 0;
   // Every row, for "N of M rows" while a filter hides some.
   const all = useQuery({ ...orpc.rows.list.queryOptions({ input: { tableId, limit: 1 } }), enabled: filtered });
 
-  const [active, setActive] = useState<GridPos | null>(null);
-  const [editing, setEditing] = useState<{ initialText?: string } | null>(null);
+  const position = activeCell && { row: rows.findIndex((r) => r.id === activeCell.rowId), col: fields.findIndex((f) => f.id === activeCell.fieldId) };
+  const active: GridPos | null = position && position.row >= 0 && position.col >= 0 ? position : null;
+  const setActive = (pos: GridPos | null) => setActiveCell(pos && { rowId: rows[pos.row]!.id, fieldId: fields[pos.col]!.id });
+  // Its row or field is gone (deleted, or out of the filter): the cell is left.
+  if (activeCell && !active) {
+    setActiveCell(null);
+    setEditing(null);
+  }
   const [error, setError] = useState<string | null>(null);
   const [selection, setSelection] = useState<RowSelectionState>({});
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -143,7 +197,6 @@ export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, o
   // Changes made elsewhere (another tab, a workflow) reach the grid, but never while the owner is on
   // a cell: rows don't move under the cursor. What came meanwhile is read once the cell is left.
   const [stale, setStale] = useState(false);
-  const busy = active !== null || editing !== null;
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: listKey });
     void queryClient.invalidateQueries({ queryKey: orpc.tables.get.key({ input: { id: tableId } }) });
@@ -212,15 +265,20 @@ export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, o
 
   const remove = useMutation({
     ...rowWrites(tableId),
-    mutationFn: (ids: string[]) => api.rows.delete({ ids }),
-    onSuccess: (_, ids) => {
+    mutationFn: async (ids: string[]) => {
+      for (let i = 0; i < ids.length; i += MAX_DELETE) {
+        const batch = ids.slice(i, i + MAX_DELETE);
+        await api.rows.delete({ ids: batch });
+        // Each batch leaves the grid once deleted, even when a later one is refused.
+        const gone = new Set(batch);
+        patchRows((list) => list.filter((r) => !gone.has(r.id)), -batch.length);
+      }
+    },
+    onSuccess: () => {
       setSelection({});
       setConfirmDelete(false);
       setActive(null);
-      const gone = new Set(ids);
-      patchRows((list) => list.filter((r) => !gone.has(r.id)), -ids.length);
     },
-    onError: (err) => setError(t("grid.deleteFailed", { message: err.message })),
   });
 
   const columns = useMemo<ColumnDef<typeof features, Row>[]>(
@@ -312,9 +370,9 @@ export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, o
 
   // Keeps the active cell in view as the keyboard moves it.
   useEffect(() => {
-    if (!active) return;
-    gridRef.current?.querySelector(`[data-cell="${active.row}:${active.col}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [active]);
+    if (!activeCell) return;
+    gridRef.current?.querySelector("[role=gridcell][aria-selected=true]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [activeCell]);
 
   return (
     <div className="@container grid min-w-0 gap-3">
@@ -326,7 +384,14 @@ export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, o
       <div className="flex min-h-9 flex-wrap items-center gap-3">
         <ViewBar fields={fields} query={query} onChange={onQueryChange} shown={total} total={filtered ? (all.data?.total ?? total) : total} />
         {selectedIds.length > 0 && (
-          <Button variant="outline" size="sm" onClick={() => setConfirmDelete(true)}>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              remove.reset();
+              setConfirmDelete(true);
+            }}
+          >
             <Trash2 /> {t("grid.deleteRows", { count: selectedIds.length })}
           </Button>
         )}
@@ -402,7 +467,6 @@ export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, o
                     <td
                       key={cell.id}
                       role="gridcell"
-                      data-cell={`${r}:${c}`}
                       data-field={field.name}
                       aria-selected={isActive}
                       onClick={(e) => {
@@ -476,20 +540,14 @@ export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, o
         />
       )}
 
-      <Dialog open={confirmDelete} onOpenChange={setConfirmDelete}>
-        <DialogContent>
-          <DialogTitle>{t("grid.deleteTitle", { count: selectedIds.length })}</DialogTitle>
-          <DialogDescription>{t("grid.irreversible")}</DialogDescription>
-          <div className="flex justify-end gap-2">
-            <Button variant="ghost" onClick={() => setConfirmDelete(false)}>
-              {t("grid.cancel")}
-            </Button>
-            <Button variant="destructive" disabled={remove.isPending} onClick={() => remove.mutate(selectedIds)}>
-              {t("grid.delete")}
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
+      <DeleteRowsDialog
+        open={confirmDelete}
+        count={selectedIds.length}
+        pending={remove.isPending}
+        error={remove.error}
+        onOpenChange={setConfirmDelete}
+        onDelete={() => remove.mutate(selectedIds)}
+      />
     </div>
   );
 }
