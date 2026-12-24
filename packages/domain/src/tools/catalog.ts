@@ -840,7 +840,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     // No scope asked: monday.com grants what its admin approved.
     oauth: { scopes: [], params: {}, client: "registers" },
     evidence: SIGNED_IN_LISTING,
-    // The actions its signed-in listing marks `readOnlyHint: true`, then the others, which ask; so does `link_board_items_workflow`, which links items.
+    // The actions its signed-in listing marks `readOnlyHint: true`, then the others, which ask; so do `link_board_items_workflow`, which links items, and the ones that start an AI planner, workflow agent, Vibe app or onboarding, which may act or spend on monday.com's side.
     actions: [
       read("search", "Search"),
       read("get_user_context", "Get user context"),
@@ -861,8 +861,8 @@ export const CATALOG: readonly CatalogEntry[] = [
       read("list_automations", "List automations"),
       read("get_automation_runs", "Get automation runs"),
       read("get_automation_statistics", "Get automation statistics"),
-      read("invoke_process_planner", "Invoke process planner"),
-      read("invoke_workflow_reader", "Invoke workflow reader"),
+      read("invoke_process_planner", "Invoke process planner", { ask: true }),
+      read("invoke_workflow_reader", "Invoke workflow reader", { ask: true }),
       read("validate_workflow", "Validate workflow"),
       read("get_run_once_trigger_entities", "Get run once trigger entities"),
       read("get_workflow_run_once_status", "Get workflow run once status"),
@@ -880,7 +880,7 @@ export const CATALOG: readonly CatalogEntry[] = [
       read("agent_catalog", "Agent catalog"),
       read("vibe_get", "Vibe get"),
       read("vibe_list", "Vibe list"),
-      read("vibe_ask", "Vibe ask"),
+      read("vibe_ask", "Vibe ask", { ask: true }),
       read("get_action", "Get action"),
       read("list_actions", "List actions"),
       read("get_monday_knowledge", "Get monday knowledge"),
@@ -894,7 +894,7 @@ export const CATALOG: readonly CatalogEntry[] = [
       read("show-battery", "Show battery"),
       read("show-monday", "Show monday"),
       read("show-doc", "Show doc"),
-      read("onboard_to_monday", "Onboard to monday"),
+      read("onboard_to_monday", "Onboard to monday", { ask: true }),
       read("list_upcoming_meetings", "List upcoming meetings"),
       read("get_notetaker_settings", "Get notetaker settings"),
       write("submit_bug_or_feature_request", "Submit bug or feature request"),
