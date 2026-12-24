@@ -84,7 +84,8 @@ export async function resolveRule(
 export async function ruleHeld(db: Db | Tx, run: RunFacts, rule: ModelRule, toolIds: string[]): Promise<boolean> {
   const all = matches(rule, await factsOf(db, run, rule, { toolIds, held: true }));
   const usable = all.filter((c) => c.blocked !== "signIn");
-  return (usable.length ? usable : all).every((c) => c.blocked === "budget");
+  // A rule that matches nothing is no budget's to hold: its work starts and says so.
+  return all.length > 0 && (usable.length ? usable : all).every((c) => c.blocked === "budget");
 }
 
 /** How the choice went, for its counter: taken now, or held by a budget. */

@@ -234,6 +234,11 @@ test("a spent budget never holds a person's schedule on their own subscription, 
   });
   const own = await s.trigger("schedule", at);
   const onKey = await s.trigger("schedule", { ...at, workspaceKey: true });
+  // The runner has the workspace's key for the model, so a rule can match it.
+  await s.db
+    .update(runners)
+    .set({ clis: { claude: "2.1.248", modelKeys: ["anthropic"] } })
+    .where(eq(runners.id, s.runnerId));
   // Two "Match tags" agents: one takes the subscription first, the other only the workspace's keys.
   const tagged = async (name: string, billing: ("user" | "workspace")[]) => {
     const agent = await call(router.agents.create, { name, harnessId: s.agent.harnessId, systemPrompt: "" }, { context: s.context });
@@ -293,6 +298,17 @@ test("a spent budget holds a rule's schedule while its owner's subscription need
     .from(stepRuns)
     .where(and(inArray(stepRuns.runId, started), eq(stepRuns.nodeId, JOB_STEP)));
   expect(steps).toEqual([{ matched: expect.objectContaining({ billing: "workspace" }), placement: { kind: "workspace" } }]);
+});
+
+test("a spent budget doesn't hold a rule's schedule that matches no connection: it fires and says so", async () => {
+  const s = await setup(thisMonth());
+  await s.db
+    .update(agents)
+    .set({ modelRule: { v: 1, class: [], provider: ["openai"], billing: [], harness: [], effort: null } })
+    .where(eq(agents.id, s.agent.id));
+  const schedule = await s.trigger("schedule", { nextFireAt: PAST, lastCheckedAt: new Date("2026-11-05T07:30:00Z") });
+  await s.scheduler.claim();
+  expect(await s.jobsOf(schedule)).toBe(1);
 });
 
 test.each(["its owner signs in again", "it leaves the workspace's key", "its agent moves to a model that doesn't charge"])(
