@@ -35,6 +35,7 @@ const NO_RUN_CONTENT: Record<string, string[]> = {
     "tables_get",
     "rows_list",
     "rows_get",
+    "rows_summary",
     "agents_list",
     "agents_get",
     "agents_tool_ask",

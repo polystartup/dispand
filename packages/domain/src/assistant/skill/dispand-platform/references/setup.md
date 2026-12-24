@@ -5,7 +5,7 @@
 What an agent's Jobs may do through Dispand's tools is its **bundles**, over all tables or a
 list of them:
 
-- `data`: list, read, create, change and delete rows of its tables.
+- `data`: list, read, total, create, change and delete rows of its tables.
 - `configure`: create and change tables and fields, make a table primitive, read agents,
   triggers, tools and harnesses, and propose what needs a person (below).
 

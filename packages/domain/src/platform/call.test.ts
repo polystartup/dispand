@@ -207,6 +207,7 @@ test("a tool of a bundle the Job doesn't have is refused", async () => {
     "rows_get",
     "rows_import_file",
     "rows_list",
+    "rows_summary",
     "rows_update",
     "skills_read",
     "skills_write",
@@ -377,6 +378,28 @@ test("a Job sees reference labels only from its own tables, and can't delete a r
   // Deleting r1 would clear a cell of t2: refused, and nothing changes.
   expect(await tool("rows_delete", { ids: [r1.id] })).toEqual(notFound);
   expect((await call(router.rows.get, { id: matter.id }, { context })).values[toT1.id]).toBe(r1.id);
+});
+
+test("a Job totals its table by the fields' names, and sees no label of a row it can't read in a group", async () => {
+  const { context, t1, t2, r1, tool } = await setup();
+  const matter = await call(router.fields.create, { tableId: t1.id, name: "Matter", type: "reference", referencesTableId: t2.id }, { context });
+  const fee = await call(router.fields.create, { tableId: t1.id, name: "Fee", type: "number" }, { context });
+  const secret = await call(router.rows.create, { tableId: t2.id, values: { [t2.fields[0]!.id]: "Secret matter" } }, { context });
+  await call(router.rows.update, { id: r1.id, values: { [matter.id]: secret.id, [fee.id]: 19.99 } }, { context });
+  const input = {
+    tableId: t1.id,
+    query: { filters: [{ fieldId: "fee", op: ">", value: "1" }] },
+    measure: { op: "sum", fieldId: "Fee" },
+    groupBy: { fieldId: "Matter" },
+  };
+  const result = await tool("rows_summary", input);
+  expect(result).toMatchObject({ ok: true, output: { value: "19.99", rows: 1, groups: [{ key: secret.id, value: "19.99", rows: 1 }], references: {} } });
+  expect(JSON.stringify(result)).not.toContain("Secret matter");
+  expect(await tool("rows_summary", { ...input, measure: { op: "sum", fieldId: "Bill" } })).toEqual({
+    ok: false,
+    error: "“Clients” has no field “Bill”. Its fields: Name, Matter, Fee",
+  });
+  expect(await tool("rows_summary", { tableId: t2.id, measure: { op: "count" } })).toEqual(notFound);
 });
 
 test("a Job deleting a row clears no cell of a table it can't write, one that came to refer to it during the call included", async () => {

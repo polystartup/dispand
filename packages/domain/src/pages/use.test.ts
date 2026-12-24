@@ -64,6 +64,16 @@ test("a page reads the tables it declares for any member, and answers nothing of
   await call(router.rows.update, { id: s.stock.rowId, values: { [ref.id]: s.salaries.rowId } }, { context: s.owner });
   expect(await s.use(id, "rows_list", { tableId: s.stock.id })).toMatchObject({ references: {} });
   expect(JSON.stringify(await s.use(id, "rows_list", { tableId: s.stock.id }))).not.toContain("Salaries 1");
+  const totals = { measure: { op: "count" }, groupBy: { fieldId: ref.id } };
+  expect(await s.use(id, "rows_summary", { tableId: s.stock.id, ...totals }, pat)).toEqual({
+    value: "1",
+    decimals: 0,
+    rows: 1,
+    groups: [{ key: s.salaries.rowId, value: "1", rows: 1 }],
+    truncated: false,
+    references: {},
+  });
+  await expect(s.use(id, "rows_summary", { tableId: s.salaries.id, ...totals })).rejects.toMatchObject(refused);
 });
 
 test("a page makes no call its version doesn't declare, whatever its person may do", async () => {

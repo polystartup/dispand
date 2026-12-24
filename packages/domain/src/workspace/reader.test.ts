@@ -135,6 +135,7 @@ test("a reader reads a table, its rows, a row and a cell's file, and hears of th
   expect(list).toMatchObject({ total: 1, rows: [{ id: row.id, values: { [nameField]: "March" } }] });
   expect(Object.keys(list.attachments)).toEqual([file.id]);
   expect(await call(router.rows.get, { id: row.id }, { context: rae })).toMatchObject({ id: row.id });
+  expect(await call(router.rows.summary, { tableId: table.id, measure: { op: "count" } }, { context: rae })).toMatchObject({ value: "1", rows: 1 });
   const opened = await openAttachment(owner.db, owner.files, "rae", file.id);
   expect(new Uint8Array(await new Response(opened!.body).arrayBuffer())).toEqual(PNG);
 

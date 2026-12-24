@@ -496,6 +496,11 @@
       "parentRequired": "Chaque ligne de cette table a besoin de son « {{field}} », qu’une importation ne sait pas encore remplir.",
       "unreadableNew": "« {{column}} » a {{count}} cellules qu’un champ texte ne peut pas contenir (plus de 10 000 caractères, ou un caractère qu’un texte ne peut pas stocker), la première ligne {{row}} : rien n’a été importé.",
       "wider": "La ligne {{row}} du fichier a plus de cellules que ses {{count}} colonnes : vérifiez son séparateur et ses guillemets."
+    },
+    "summary": {
+      "tooSlow": "Trop de lignes pour en faire le total ici. Filtrez la table pour en totaliser moins.",
+      "notNumber": "« {{field}} » ne contient pas de nombres : seul un champ nombre peut être totalisé.",
+      "notGroupable": "Les lignes ne peuvent pas être groupées par « {{field}} » : seulement par un choix unique, une case à cocher, une date, un lien vers une ligne ou leur date de création."
     }
   },
   "triggers": {

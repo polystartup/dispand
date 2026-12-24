@@ -76,6 +76,8 @@ export type InitialContext = {
   now?: () => Date;
   /** How often an idle stream asks the install again about its organization (tests set it); `ORGANIZATION_RECHECK_MS` when absent. */
   organizationRecheckMs?: number;
+  /** How long `rows.summary` may take (tests set it); 5 seconds when absent. */
+  summaryTimeoutMs?: number;
   /**
    * The Job a tool call is made for (`platform/call.ts`): the procedure then runs as the Job's
    * owner, without a session. Set only there, after the call was authorized: nothing built from
@@ -420,6 +422,7 @@ export const READER_PROCEDURES: string[] = [
   "tables.list",
   "tables.get",
   "rows.list",
+  "rows.summary",
   "rows.get",
   "rows.stream",
   // Only the pages agents built, without the agent's name or id.

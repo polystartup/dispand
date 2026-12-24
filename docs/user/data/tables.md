@@ -104,7 +104,7 @@ You cannot delete a table while a [trigger](../automate/triggers.md) that is on 
 
 An agent works on tables only when its settings say so (see [Create and edit agents](../agents/agents.md)):
 
-- **Work on data**: its Jobs can read, add, change and delete rows.
+- **Work on data**: its Jobs can read, total, add, change and delete rows. A total covers every row that matches, and can be split by a single select, a checkbox, a link to a row, a date or the time the row was created, by day, week (from Monday) or month. An agent gets at most 200 groups, those with the most rows, and doesn't see the names of linked rows in tables it can't read. Creation times follow the workspace's time zone, which is the **Budget time zone** in **Spending**, or UTC until a manager sets one.
 - **Change tables and fields**: its Jobs can create tables, rename them, and add, change and order fields. Deleting a table or a field, or changing a field's type, needs a proposal that a person approves in the [Inbox](../inbox/inbox.md).
 
 Both rights apply to the same tables: **All tables** or **Only these tables**, up to 100. Row writes and the other changes above do not ask for an approval: the right you gave is the permission.
@@ -173,6 +173,8 @@ Press **Download CSV** above the grid to save the rows the current filter and so
 | Rows shown per page in the grid | 100 |
 | Rows in a CSV download | 100,500 |
 | Rows and size of a CSV import | 5,000, 10 MiB |
+| Time a total may take | 5 seconds |
+| Groups in a total an agent or a page asks for | 200 |
 | Tables an agent may be limited to | 100 |
 
 See [Limits and defaults](../reference/limits.md) for all limits.

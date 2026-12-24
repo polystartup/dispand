@@ -630,6 +630,15 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
       filter: referencesWithin,
     },
   ),
+  tool(
+    "rows.summary",
+    "data",
+    "Gives a table's total over every row its filters keep, never a page of them: a count, or the sum, average, min or max of a number field, and the same by group when asked (a single select, a checkbox, a reference, a date field or the creation time by day, week or month). Use it instead of adding up rows. fieldId takes the field's name. value is an exact decimal as text, null when there is no number; a group's key is null for empty cells, and references names the rows a reference's keys are.",
+    {
+      tables: named("tableId"),
+      filter: referencesWithin,
+    },
+  ),
   tool("rows.get", "data", "Gives one row by its id.", {
     tables: (db, workspaceId, input) => tablesOfRows(db, workspaceId, [str(input, "id") ?? ""]),
     filter: referencesWithin,

@@ -57,7 +57,17 @@ test("the tools are exactly the data and configure ones, on tables, fields, rows
     PLATFORM_TOOLS.filter((t) => t.bundle === bundle)
       .map((t) => t.name)
       .sort();
-  expect(of("data")).toEqual(["rows_create", "rows_delete", "rows_get", "rows_import_file", "rows_list", "rows_update", "tables_get", "tables_list"]);
+  expect(of("data")).toEqual([
+    "rows_create",
+    "rows_delete",
+    "rows_get",
+    "rows_import_file",
+    "rows_list",
+    "rows_summary",
+    "rows_update",
+    "tables_get",
+    "tables_list",
+  ]);
   expect(of("configure")).toEqual([
     "agents_create",
     "agents_delete",
@@ -118,7 +128,7 @@ test("the tools are exactly the data and configure ones, on tables, fields, rows
     "workspace_teams",
     "workspace_update_team",
   ]);
-  expect(PLATFORM_TOOLS).toHaveLength(66);
+  expect(PLATFORM_TOOLS).toHaveLength(67);
   expect(
     PLATFORM_TOOLS.every((t) =>
       [
@@ -231,6 +241,7 @@ test("tables of a call: a row id gives its table, several rows every table, tabl
   expect(await tablesOf("rows_update", { id: r2.id, values: {} })).toEqual([t2.id]);
   expect((await tablesOf("rows_delete", { ids: [r1.id, r2.id] })).sort()).toEqual([t1.id, t2.id].sort());
   expect(await tablesOf("rows_list", { tableId: t1.id })).toEqual([t1.id]);
+  expect(await tablesOf("rows_summary", { tableId: t1.id })).toEqual([t1.id]);
   expect(await tablesOf("rows_create", { tableId: t2.id })).toEqual([t2.id]);
   expect(await tablesOf("tables_get", { id: t1.id })).toEqual([t1.id]);
   expect(await tablesOf("tables_rename", { id: t1.id, name: "X" })).toEqual([t1.id]);
