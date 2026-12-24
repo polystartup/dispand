@@ -1470,6 +1470,7 @@ export class Scheduler {
           cause,
           firing: { type: "event", eventId: event.id, outputs },
           rootId: root.id,
+          ...(writerId ? { startedBy: writerId } : {}),
         });
         // Its definition holds the row (`eventOutputs`): marked as it is made.
         if (managersOnly) await markManagersOnly(sp, id, { tableId: event.tableId });

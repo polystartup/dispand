@@ -31,7 +31,10 @@ export type StopReason = "case-change" | "stopped" | "stopped-checkpoint" | "con
 type Host = {
   publish(out: Out[]): void;
   settled(out: Out[]): void;
-  createJob(tx: Tx, input: { ownerId: string | null; agentId: string; cause: JobCause; firing: RunTrigger; rootId?: string }): Promise<string>;
+  createJob(
+    tx: Tx,
+    input: { ownerId: string | null; agentId: string; cause: JobCause; firing: RunTrigger; rootId?: string; startedBy?: string },
+  ): Promise<string>;
   announceCheckpoints(): Promise<void>;
   toSession(tx: Tx, q: QuestionRow, out: Out[]): Promise<StepRow | null>;
   stopIn(tx: Tx, runId: string, out: Out[], reason?: StopReason): Promise<StepRow[]>;
@@ -203,6 +206,7 @@ export class Consulting {
           outputs: consultOutputs({ question: q.payload.question, askingAgent }),
         },
         rootId: asker!.rootId!,
+        startedBy: q.runId,
       });
     } catch (err) {
       if (!(err instanceof EngineError)) throw err;

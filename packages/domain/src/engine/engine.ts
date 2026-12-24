@@ -76,6 +76,7 @@ import { issueJobToken } from "../platform/token.ts";
 import type { SecretBox } from "../secrets.ts";
 import { jobDef, NOTES_PROPOSE_NAME } from "./job-def.ts";
 import { caseOf, currentCaseRun, type KeptInput, startOf } from "./kept-input.ts";
+import { inheritMark } from "./managers-mark.ts";
 import { markSteered } from "./steering.ts";
 import { closeStemJob } from "../plugins/resolve.ts";
 import { closeNotesJob } from "../plugins/readings.ts";
@@ -726,7 +727,17 @@ export class Engine {
   async createJob(
     tx: Tx,
     // The person the Job is started for; null when its trigger's creator was deleted.
-    input: { ownerId: string | null; agentId: string; triggerId?: string; cause: JobCause; firing: RunTrigger; rootId?: string; chatSelection?: ChatSelection },
+    input: {
+      ownerId: string | null;
+      agentId: string;
+      triggerId?: string;
+      cause: JobCause;
+      firing: RunTrigger;
+      rootId?: string;
+      chatSelection?: ChatSelection;
+      /** The run that started it, by a consult or a write: the Job is a managers' record if that one is (`inheritMark`). */
+      startedBy?: string;
+    },
   ): Promise<string> {
     const { ownerId, agentId, triggerId, cause, firing, chatSelection } = input;
     const runId = newId("run");
@@ -866,6 +877,8 @@ export class Engine {
         },
       }),
     );
+    if (input.startedBy && (cause.kind === "consult" || cause.kind === "event"))
+      await inheritMark(tx, runId, input.startedBy, cause.kind === "consult" ? { questionId: cause.questionId } : { eventId: cause.eventId });
     // A connector conversation has no step: no session ever starts for it.
     if (firing.type !== "connector")
       await tx.insert(stepRuns).values(
