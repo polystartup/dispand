@@ -1089,7 +1089,8 @@ export const cases = pgTable(
     // Computed when kept, never typed. Content, as the note is.
     title: text("title").notNull(),
     note: text("note"),
-    sourceRunId: text("source_run_id").references(() => runs.id, { onDelete: "set null" }),
+    // Its Job's record deleted, it goes too: a content period may be longer than the record's.
+    sourceRunId: text("source_run_id").references(() => runs.id, { onDelete: "cascade" }),
     createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     contentUntil: timestamp("content_until", { withTimezone: true }).notNull(),

@@ -2,6 +2,7 @@ import { call } from "@orpc/server";
 import { eq, inArray } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
 import { agents, audit, cases, fields, type RunTrigger, runs, stepRuns, user, workspaceMembers } from "../db/schema.ts";
+import { sweepAudit } from "../audit/sweep.ts";
 import { CliHarnessAdapter } from "../engine/cli-harness.ts";
 import { Engine } from "../engine/engine.ts";
 import { sweepContent } from "../retention/sweep.ts";
@@ -56,8 +57,15 @@ async function setup() {
   const keep = (runId: string, as: typeof ana = ana, note?: string) => call(router.cases.keep, { runId, note }, { context: as });
   const kept = async (id: string) => (await db.select().from(cases).where(eq(cases.id, id)))[0];
   const list = (as: typeof ana = ana) => call(router.cases.list, { agentId: clerk.id }, { context: as });
+  /** The content period set by the organization's owner, at `at`; the others as they are by default. */
+  const setContentDays = (contentDays: number, at = now) =>
+    call(
+      router.organization.setRetention,
+      { personDays: 90, auditDays: 730, contentDays },
+      { context: { ...owner, headers: new Headers([...owner.headers, [ORGANIZATION_HEADER, owner.organizationId]]), now: () => at } },
+    );
   const audited = (action: "case.kept" | "case.deleted" | "workspace.contentRemoved") => db.select().from(audit).where(eq(audit.action, action));
-  return { owner, ana, db, workspaceId, clerk, job, keep, kept, list, audited };
+  return { owner, ana, db, workspaceId, clerk, job, keep, kept, list, setContentDays, audited };
 }
 
 test("a poll item's Job is kept as a case: its input copied, its first line as title, until its Job's content would go", async () => {
@@ -245,6 +253,23 @@ test("a content period changed moves its organization's cases with it, so none o
   await set(5);
   expect(await sweepContent(s.db, now)).toMatchObject({ runs: 2 });
   expect(await s.db.select().from(cases)).toEqual([]);
+});
+
+test("a case goes with its Job's record when the content period is longer than the record's", async () => {
+  const s = await setup();
+  await s.setContentDays(3650);
+  const runId = await s.job(poll());
+  const { id } = await s.keep(runId);
+  expect(await s.kept(id)).toMatchObject({ contentUntil: daysAgo(-3640) });
+  // Audit rows take the database's clock: on this test's, so they are past their period too.
+  await s.db.update(audit).set({ at: now });
+  const later = daysAgo(-731);
+  await sweepAudit(s.db, later);
+  expect(await sweepContent(s.db, later)).toMatchObject({ runs: 0, records: 1 });
+  expect(await s.db.select().from(runs).where(eq(runs.id, runId))).toEqual([]);
+  expect(await s.kept(id)).toBeUndefined();
+  const rows = (await s.audited("workspace.contentRemoved")).filter((r) => r.resourceType === "workspace");
+  expect(rows).toMatchObject([{ workspaceId: s.workspaceId, details: { jobs: 1 } }]);
 });
 
 test("a deleted person's cases stay with the agent; a deleted agent's go", async () => {

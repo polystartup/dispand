@@ -109,7 +109,7 @@ the rows still holding their content.
 | `events`     | A row change, processed, recorded before the period, and no fire of it deferred (a deferred fire reads its values when it starts). A Job's or a Question's event (`job`, `interaction`) holds ids, kinds and statuses, the record itself: it is kept as it is and only marked, counted in its batch's Audit row and not in the metric | `before`, `after` (emptied) | Its ids, table, row, operation, changed fields' ids, actor, root cause and times                                                                                                                                                           |
 | `poll_items` | Seen before the period, and not deferred (waiting for its Job)                                                                                                                                                                                                                                                                        | `content` (emptied)         | Its ids, status, Job, refusal message and times, and its item id: what the poll knows it by, taken from the tool's answer at the trigger's `idPath` (a trigger that names its items by their content keeps that, as its Jobs' triggers do) |
 
-A case (`cases`, `jobs/cases.ts`) keeps a copy of its Job's input, with a title and a note, until its Job's content would go (`content_until`, moved with the content period when the owner changes it); the same sweep then deletes it (span `retention.cases`, `workspace.contentRemoved` with the count as `cases`).
+A case (`cases`, `jobs/cases.ts`) keeps a copy of its Job's input, with a title and a note, until its Job's content would go (`content_until`, moved with the content period when the owner changes it); the same sweep then deletes it (span `retention.cases`, `workspace.contentRemoved` with the count as `cases`). When the content period is longer than the record period, it goes with its Job's record (below).
 
 A started item's Job that fails on an error that may pass hands its item back only while it holds
 its content (`retryPollItem`): another Job would be told nothing of it.
@@ -123,7 +123,7 @@ left (a row written after it ended, as its content's removal or a failure seen t
 Audit's own sweep first). So the Audit never lists rows about a run that is gone, no run goes before 730 days, and lowering the Audit's period prunes only the Audit. Past its
 record period, a run is deleted with every row of it, by the same sweep after the content phases (span `retention.records`, counted as
 `run_record`): its steps, messages, streamed parts, queued messages, artifacts, questions and their
-pushes, and cloud sessions (their foreign keys cascade). A conversation's record goes the same way, whoever could read it: private or not changes no
+pushes, cloud sessions, and the case kept from it (their foreign keys cascade). A conversation's record goes the same way, whoever could read it: private or not changes no
 period. It is kept while a run it consulted is, since that run's reader is found through it (`runs.conversation_id`). A run is due once it is over and was last active longer ago
 than its organization's record period (`runPast`, as for its content: an index on `finished_at`,
 bounded first by the shortest record period of any organization) and nothing else of it is live: no
