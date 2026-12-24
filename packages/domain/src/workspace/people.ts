@@ -88,6 +88,7 @@ export function workspacePeopleRows(db: Db, scope: z.infer<typeof Scope>, filter
       userId: user.id,
       name: user.name,
       email: user.email,
+      twoFactor: user.twoFactorEnabled,
       organizationRole: organizationMembers.role,
       workspaceRole: workspaceMembers.role,
     })
