@@ -4,7 +4,7 @@ import { z } from "zod";
 import { recordAudit } from "../audit/record.ts";
 import type { AuditAction, AuditDetails } from "../audit/model.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { cases, organizationMembers, organizations, session, twoFactor, user, WORKSPACE_ROLES, workspaceMembers, workspaces } from "../db/schema.ts";
+import { account, cases, organizationMembers, organizations, session, twoFactor, user, WORKSPACE_ROLES, workspaceMembers, workspaces } from "../db/schema.ts";
 import { withIdentity } from "../auth.ts";
 import { inScope, SYSTEM } from "../db/scope.ts";
 import { message } from "../messages/index.ts";
@@ -263,10 +263,16 @@ const disableTwoFactor = orgOwnerProcedure
 /**
  * Hands the organization to another of its people: the caller is demoted, then they are promoted,
  * in one transaction, and each update must touch exactly one row, else nothing changes. The
- * unique owner index refuses a second owner, so of two competing transfers one commits.
+ * unique owner index refuses a second owner, so of two competing transfers one commits. Never to
+ * an account without a password, which its identity provider alone would open.
  */
-const transferOwnership = orgOwnerProcedure.input(UserId).handler(({ context, input }) =>
-  asOwner(context, async (tx) => {
+const transferOwnership = orgOwnerProcedure.input(UserId).handler(async ({ context, input }) => {
+  // On authDb, before the transaction: a password, once there, is never removed.
+  const [password] = await context.authDb
+    .select({ id: account.id })
+    .from(account)
+    .where(and(eq(account.userId, input.userId), eq(account.providerId, "credential")));
+  return asOwner(context, async (tx) => {
     const { organizationId } = context.access;
     const member = (userId: string, role: "owner" | "member") =>
       and(eq(organizationMembers.organizationId, organizationId), eq(organizationMembers.userId, userId), eq(organizationMembers.role, role));
@@ -281,6 +287,7 @@ const transferOwnership = orgOwnerProcedure.input(UserId).handler(({ context, in
       .where(member(input.userId, "member"))
       .returning({ userId: organizationMembers.userId });
     if (demoted.length !== 1 || promoted.length !== 1) throw missing();
+    if (!password) throw new ORPCError("BAD_REQUEST", message("organization.ownerNeedsPassword"));
     // The former owner keeps only the workspaces they are assigned to, not only to read: their subscriptions elsewhere end, and their places in teams where they have no role.
     const unassigned = await tx
       .select({ id: workspaces.id, role: workspaceMembers.role })
@@ -308,8 +315,8 @@ const transferOwnership = orgOwnerProcedure.input(UserId).handler(({ context, in
     );
     await auditedEverywhere(tx, context, "workspace.ownershipTransferred", { userId: input.userId });
     return { transferred: true };
-  }),
-);
+  });
+});
 
 const DAY = 24 * 3600_000;
 
