@@ -281,7 +281,7 @@
   `npx dispand plugin check` (`apps/cli/src/plugin.ts`) reads a local folder with that same read:
   `checkFolder` (`plugins/check.ts`) calls `readForInstall`, as `readEntry` does on a checkout, and
   sums it up with `componentsOf`, as the preview does. A trigger that `triggers.create` would refuse
-  whatever the workspace (`instructionsProblem`, `cronProblem`) counts as not imported, and so do
+  whatever the workspace (`cronProblem`, `tableProblem`, `holdsProblem`, `instructionsProblem`) counts as not imported, and so do
   the skills when they are over a package's caps together (`validatePackage`). It is a
   bundle of its own in the CLI, without the server or the database: the build drops them
   (`apps/cli/plugin-check-bundle.ts`).

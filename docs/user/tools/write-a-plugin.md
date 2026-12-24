@@ -345,7 +345,7 @@ Everything would be imported.
 
 The first line is the version whose rules it applied. Run the version your workspace runs with `npx dispand@<version>`.
 
-A file that wouldn't be imported is listed with the reason, in the words the install sheet uses. So is a trigger that would be imported but that **Set up** would refuse: one without the `instructions` it needs, or with a `cron` or `timezone` that can't be read. Skills that are too large all together are listed as `skills`. Here the table's `Topic` field has `choices` but isn't a `single-select`, and the trigger that watches the table goes with it:
+A file that wouldn't be imported is listed with the reason, in the words the install sheet uses. So is a trigger that would be imported but that **Set up** would refuse: one without the `instructions` it needs, one with a `cron` or `timezone` that can't be read, one that watches a table its agent has no `data` on (`bundles` and `tables`), or a poll of a tool its agent's `tools` leaves out. Skills that are too large all together are listed as `skills`. Here the table's `Topic` field has `choices` but isn't a `single-select`, and the trigger that watches the table goes with it:
 
 ```text
 Checked against Dispand 1.0.0.

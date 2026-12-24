@@ -1,10 +1,11 @@
 import { access, constants, readdir, realpath } from "node:fs/promises";
 import { basename, join } from "node:path";
 import type { Message } from "../messages/index.ts";
-import { instructionsProblem } from "../triggers/procedures.ts";
+import { instructionsProblem, tableProblem } from "../triggers/procedures.ts";
 import { PackageError, validatePackage } from "../skills/package.ts";
+import { holdsProblem } from "../tools/pollable.ts";
 import { cronProblem } from "../workflows/schedule.ts";
-import { FOLDER, TriggerDefinition } from "./definitions.ts";
+import { type AgentDefinition, FOLDER, TriggerDefinition } from "./definitions.ts";
 import { kindAt, type NotImported, pluginPath, readJson } from "./fs.ts";
 import { readForInstall } from "./read-for-install.ts";
 import { componentsOf, type PluginComponents, type PluginContents, serverMap } from "./read-plugin.ts";
@@ -82,9 +83,18 @@ async function placeOf(root: string, layout: PluginContents["layout"], { compone
   }
 }
 
+/** Why its agent, made as defined, couldn't have what the trigger watches or calls, or null. Tables go by name in any case, as Set up finds them. */
+function agentRefusal(config: TriggerDefinition["config"], { bundles = [], tables = "all", tools }: AgentDefinition): Message | null {
+  if (config.kind === "primitive") return tableProblem(bundles, tables === "all" ? tables : tables.map((t) => t.toLowerCase()), config.table.toLowerCase());
+  if (config.kind === "poll") return holdsProblem(tools.includes(config.server ?? `catalog:${config.catalog}`));
+  return null;
+}
+
 /** Why Set up would refuse a trigger the install registers, as `triggers.create` says it, or null. What needs a workspace is left to it. */
-function setupRefusal({ config, instructions }: TriggerDefinition): Message | null {
-  return (config.kind === "schedule" ? cronProblem(config.cron, config.timezone) : null) ?? instructionsProblem(config, instructions);
+function setupRefusal({ agent, config, instructions }: TriggerDefinition, agents: AgentDefinition[]): Message | null {
+  // The reader keeps no trigger whose agent it didn't keep.
+  const its = agents.find((a) => a.name.toLowerCase() === agent.toLowerCase())!;
+  return (config.kind === "schedule" ? cronProblem(config.cron, config.timezone) : agentRefusal(config, its)) ?? instructionsProblem(config, instructions);
 }
 
 /** Why an install would refuse the plugin's skills chosen all together, as the install sheet has them: they are stored as one package (`chosenSkills`). */
@@ -121,7 +131,7 @@ export async function checkFolder(folder: string): Promise<{ components: PluginC
   const triggers: TriggerDefinition[] = [];
   const refused: NotImported[] = [];
   for (const t of contents.definitions.triggers) {
-    const reason = setupRefusal(t);
+    const reason = setupRefusal(t, contents.definitions.agents);
     if (reason) refused.push({ component: "definition", name: await triggerFile(root, t.name), reason });
     else triggers.push(t);
   }

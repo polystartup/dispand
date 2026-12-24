@@ -208,6 +208,58 @@ test.each(Object.entries(TRIGGERS))("the check refuses the triggers Set up refus
   expect(outcome.error).toEqual(checked!.notImported[0]?.reason);
 });
 
+const leads = { name: "Leads", primitive: true };
+const onLeads = { name: "Weekly", agent: "helper", instructions: "Look.", config: { kind: "primitive", table: "leads", operations: ["created"] } };
+const mail = { ...onLeads, config: (JSON.parse(lawFirm()["com.dispand/triggers/new-client-email.json"]!) as { config: object }).config };
+const CANT_READ = "The agent can't read this table: give it data on the table first.";
+const LACKS = "The agent doesn't have this tool.";
+const HOLDINGS: Record<string, [frontmatter: string, trigger: object, refused: string | null]> = {
+  "a table the agent works on": ["bundles: [data]\ntables: [LEADS]", onLeads, null],
+  "every table": ["bundles: [data]", onLeads, null],
+  "no bundles": ["tables: [Leads]", onLeads, CANT_READ],
+  "another bundle": ["bundles: [configure]", onLeads, CANT_READ],
+  "another table": ["bundles: [data]\ntables: [Other]", onLeads, CANT_READ],
+  "no table": ["bundles: [data]\ntables: []", onLeads, CANT_READ],
+  "no table and no instructions": ["bundles: [data]\ntables: []", { ...onLeads, instructions: "" }, CANT_READ],
+  "a tool the agent has": ['tools: ["catalog:gmail"]', mail, null],
+  "no tool": ["bundles: [data]", mail, LACKS],
+  "no tool and no instructions": ["bundles: [data]", { ...mail, instructions: "" }, LACKS],
+};
+
+test.each(Object.entries(HOLDINGS))(
+  "the check refuses a trigger on what its agent doesn't hold, as Set up does: %s",
+  async (_, [frontmatter, trigger, refused]) => {
+    const files = {
+      "plugin.json": lawFirm()["plugin.json"]!,
+      "com.dispand/primitives/leads.json": json(leads),
+      "com.dispand/primitives/other.json": json({ ...leads, name: "Other" }),
+      "com.dispand/agents/helper.md": `---\nname: Helper\n${frontmatter}\n---\n\nYou help.\n`,
+      "com.dispand/triggers/weekly.json": json(trigger),
+    };
+    const checked = await checkFolder(folder(files));
+    expect(lines(checked)).toEqual(refused === null ? [] : [`com.dispand/triggers/weekly.json: ${refused}`]);
+
+    const { ctx, pluginId } = await installed(files);
+    const pick = { primitives: ["Leads", "Other"], agents: [{ name: "Helper", harnessId: await cloudHarness(ctx) }], triggers: ["Weekly"] };
+    const { reviewed } = await call(router.plugins.setupPreview, { id: pluginId, pick }, { context: ctx });
+    const { outcomes } = await call(router.plugins.setUp, { id: pluginId, pick, reviewed }, { context: ctx });
+    const outcome = outcomes.find((o) => o.tool === "triggers_create")!;
+    expect(outcome.outcome).toBe(refused === null ? "made" : "refused");
+    expect(outcome.error).toEqual(checked!.notImported[0]?.reason);
+  },
+);
+
+test("a poll of a server of the plugin needs it in its agent's tools", async () => {
+  const { catalog: _, ...config } = mail.config as { catalog: string };
+  const files = (tools: string) => ({
+    ...lawFirm(),
+    "com.dispand/agents/helper.md": `---\nname: Helper\ntools: ${tools}\n---\n\nYou help.\n`,
+    "com.dispand/triggers/weekly.json": json({ ...mail, config: { ...config, server: "case-law" } }),
+  });
+  expect(lines(await checkFolder(folder(files("[case-law]"))))).toEqual([]);
+  expect(lines(await checkFolder(folder(files('["catalog:gmail"]'))))).toEqual([`com.dispand/triggers/weekly.json: ${LACKS}`]);
+});
+
 test("a refused trigger is named by the file it was read from, not one of the same name that wasn't", async () => {
   const checked = await checkFolder(
     folder({

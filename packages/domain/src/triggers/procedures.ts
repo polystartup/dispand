@@ -81,6 +81,11 @@ export function instructionsProblem(config: { kind: string; placement?: string }
   return instructions.trim() ? null : say("triggers.instructionsNeeded");
 }
 
+/** A table's changes start only an agent with `data` on it: why `table` can't be watched by one of these `bundles` and `tables`, or null. */
+export function tableProblem(bundles: readonly string[], tables: readonly string[] | "all", table: string): Message | null {
+  return bundles.includes("data") && (tables === "all" || tables.includes(table)) ? null : say("triggers.cantReadTable");
+}
+
 function checkInstructions(config: TriggerConfig, instructions: string) {
   const problem = instructionsProblem(config, instructions);
   if (problem) throw new ORPCError("BAD_REQUEST", message(problem.key, problem.values));
@@ -154,9 +159,8 @@ export async function checkConfig(db: Db | Tx, agent: Awaited<ReturnType<typeof 
     const problem = queryProblem({ filters: config.conditions, sort: [] }, await fieldSchemas(db, config.tableId));
     if (problem) throw new ORPCError("BAD_REQUEST", message(problem.key, problem.values));
   }
-  if (!agent.bundles.includes("data") || (agent.dataTables !== "all" && !agent.dataTables.includes(config.tableId))) {
-    throw new ORPCError("BAD_REQUEST", message("triggers.cantReadTable"));
-  }
+  const problem = tableProblem(agent.bundles, agent.dataTables, config.tableId);
+  if (problem) throw new ORPCError("BAD_REQUEST", message(problem.key, problem.values));
 }
 
 /**
