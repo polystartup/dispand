@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, lte, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, lte, or, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import { agents, audit, runs, triggers } from "../db/schema.ts";
 import { readableRows } from "../audit/list.ts";
@@ -34,53 +34,65 @@ async function weeksOf(db: Db, timeZone: string, n: number, now: Date): Promise<
 }
 
 /**
- * Where the agent differs between two Jobs in a row of `counted`, newest first, at the later one: its model, else what the
- * Audit's rows of its saves between the two say. A Job made before its snapshot kept the agent's revision tells no change.
+ * What a Job's snapshot holds that differs with no change of the agent, besides `catalog` (Dispand's own version): the
+ * workspace's agents and people, or the tables a Job makes as it goes. A save that changes one of these raises `revision`.
+ */
+const MOVING = sql.raw("'{revision,tables,consults,escalations}'::text[]");
+
+/**
+ * Where the agent differs between two Jobs in a row of `counted`, newest first, at the later one: their snapshots do, or the
+ * Audit says it changed between the two (a tool's permission, a native plugin: no snapshot holds them). Its model, and what the
+ * Audit's rows say. A snapshot made before it kept the agent's revision is compared by its model alone.
  */
 async function marksOf(db: Db, workspaceId: string, agentId: string, counted: ReturnType<typeof countedJobs>, reader: RecordReader) {
-  const revision = sql<number | null>`(${runs.snapshot}->>'revision')::int`;
-  const model = sql<string | null>`${runs.snapshot}->>'model'`;
   const before = sql`over (order by ${runs.createdAt}, ${runs.id})`;
   const each = db
     .select({
       id: runs.id,
       at: runs.createdAt,
-      revision: revision.as("revision"),
-      model: model.as("model"),
+      snapshot: runs.snapshot,
       beforeAt: sql<Date | null>`lag(${runs.createdAt}) ${before}`.as("before_at"),
-      beforeRevision: sql<number | null>`lag(${revision}) ${before}`.as("before_revision"),
-      beforeModel: sql<string | null>`lag(${model}) ${before}`.as("before_model"),
+      beforeSnapshot: sql`lag(${runs.snapshot}) ${before}`.as("before_snapshot"),
     })
     .from(runs)
     .where(counted)
     .as("each_job");
+  // `offset 0` keeps the two as read here: each long snapshot is decompressed once, not at every use.
+  const pair = sql`(select ${each.snapshot} - 'catalog' as "now", ${each.beforeSnapshot} - 'catalog' as "was" offset 0) as "pair"`;
+  const model = { from: sql<string | null>`"pair"."was"->>'model'`, to: sql<string | null>`"pair"."now"->>'model'` };
   const has = (detail: "instructions" | "access" | "permissions" | "modelMode") => sql`${audit.details}->>${sql.raw(`'${detail}'`)} is not null`;
+  // A save that changed nothing leaves its row too: no detail, or a grant's count alone.
+  const between = and(
+    eq(audit.workspaceId, workspaceId),
+    inArray(audit.action, ["agent.updated", "plugin.nativeGranted"]),
+    eq(audit.resourceId, agentId),
+    gt(audit.at, each.beforeAt),
+    lte(audit.at, each.at),
+    or(and(eq(audit.action, "agent.updated"), sql`${audit.details} <> '{}'::jsonb`), has("access")),
+  );
   // Its kinds alone leave the database. `access` tells neither skills from tools nor either from tables and rights.
   const said = sql<MarkKind[] | null>`(select jsonb_agg(distinct kind) from ${audit}, lateral (values
       (case when ${has("instructions")} then 'instructions' end), (case when ${has("permissions")} then 'tools' end),
       (case when ${has("modelMode")} then 'model' end), (case when ${has("access")} then 'other' end)) as said(kind)
-    where kind is not null and ${and(
-      eq(audit.workspaceId, workspaceId),
-      eq(audit.action, "agent.updated"),
-      eq(audit.resourceId, agentId),
-      gt(audit.at, each.beforeAt),
-      lte(audit.at, each.at),
-      reader.audit === "job" && reader.readable ? readableRows(reader.readable) : undefined,
-    )})`;
-  const differs = sql<boolean>`${each.model} is distinct from ${each.beforeModel}`;
+    where kind is not null and ${and(between, reader.audit === "job" && reader.readable ? readableRows(reader.readable) : undefined)})`;
+  const differs = sql<boolean>`${model.to} is distinct from ${model.from}`;
+  const snapshots = sql`case when "pair"."now"->'revision' = "pair"."was"->'revision' then "pair"."now" - ${MOVING} <> "pair"."was" - ${MOVING}
+    when "pair"."now"->'revision' <> "pair"."was"->'revision' then "pair"."now" - 'revision' <> "pair"."was" - 'revision' end`;
   const rows = await db
     .select({
       at: each.at,
-      from: each.beforeModel,
-      to: each.model,
+      ...model,
       differs,
       said: reader.audit ? said : sql<null>`null`,
     })
     .from(each)
-    .where(sql`${each.beforeAt} is not null and (${differs} or ${each.revision} <> ${each.beforeRevision})`)
+    .crossJoinLateral(pair)
+    .where(sql`${each.beforeAt} is not null and (${differs} or ${snapshots} or exists (select 1 from ${audit} where ${between}))`)
     .orderBy(desc(each.at), desc(each.id));
   return rows.map((r): { at: Date; kinds: MarkKind[]; model?: { from: string | null; to: string | null } } =>
-    r.differs ? { at: r.at, kinds: ["model"], model: { from: r.from, to: r.to } } : { at: r.at, kinds: r.said ?? ["other"] },
+    r.differs
+      ? { at: r.at, kinds: ["model", ...(r.said ?? []).filter((k) => k !== "model")], model: { from: r.from, to: r.to } }
+      : { at: r.at, kinds: r.said ?? ["other"] },
   );
 }
 

@@ -1,13 +1,14 @@
-import { call } from "@orpc/server";
+import { call, type InferRouterInputs } from "@orpc/server";
 import { eq } from "drizzle-orm";
-import { afterEach, expect, test } from "vitest";
-import { agents, audit, runs, workspaceMembers } from "../db/schema.ts";
+import { afterEach, expect, onTestFinished, test } from "vitest";
+import { agents, audit, plugins, runs, user, workspaceMembers } from "../db/schema.ts";
 import { STOPPED } from "../engine/errors.ts";
 import { callPlatformTool } from "../platform/call.ts";
 import { router } from "../rpc/router.ts";
 import { firedBySchedule, harnessIn, jobIdentity, ownerContext, personContext, secondWorkspace } from "../runners/test-support.ts";
 import { stopTelemetry } from "../telemetry/index.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
+import { startFakeMcp } from "../tools/test-server.ts";
 
 afterEach(() => stopTelemetry());
 
@@ -35,8 +36,14 @@ async function setup() {
 }
 type Setup = Awaited<ReturnType<typeof setup>>;
 
-/** A finished Job of Clerk's at `at`, on `model` and `revision` of it. */
-const job = ({ owner, clerk, harnessId }: Setup, id: string, at: string, { model, revision = 0 }: { model?: string; revision?: number } = {}, over: Run = {}) =>
+/** A finished Job of Clerk's at `at`, on `model`, `name` and `revision` of it. */
+const job = (
+  { owner, clerk, harnessId }: Setup,
+  id: string,
+  at: string,
+  { model, name = "Clerk", revision = 0 }: { model?: string; name?: string; revision?: number } = {},
+  over: Run = {},
+) =>
   owner.db.insert(runs).values({
     id,
     workspaceId: owner.workspaceId,
@@ -46,7 +53,7 @@ const job = ({ owner, clerk, harnessId }: Setup, id: string, at: string, { model
     version: 0,
     status: "succeeded",
     createdAt: new Date(at),
-    snapshot: { id: clerk.id, name: "Clerk", harnessId, systemPrompt: "", ...(model ? { model } : {}), skills: [], tools: [], revision },
+    snapshot: { id: clerk.id, name, harnessId, systemPrompt: "", ...(model ? { model } : {}), skills: [], tools: [], revision },
     ...over,
   });
 
@@ -127,8 +134,8 @@ test("a mark says what the Audit's rows between the two Jobs say, to who may rea
   await job(s, "run_3", "2026-03-09T13:00:00Z", { revision: 3 });
   // Saved with no kind (its name), then a save whose rows are gone.
   await updated(s, "2026-03-09T14:00:00Z", {});
-  await job(s, "run_4", "2026-03-09T15:00:00Z", { revision: 4 });
-  await job(s, "run_5", "2026-03-09T16:00:00Z", { revision: 5 });
+  await job(s, "run_4", "2026-03-09T15:00:00Z", { name: "Scribe", revision: 4 });
+  await job(s, "run_5", "2026-03-09T16:00:00Z", { name: "Copyist", revision: 5 });
   // Another agent's row says nothing of this one.
   await updated(s, "2026-03-09T15:30:00Z", { instructions: "changed" }, { resourceId: s.other.id });
   const kinds = async (context: Owner) => (await record(s, {}, context)).marks.map((m) => m.kinds);
@@ -138,14 +145,108 @@ test("a mark says what the Audit's rows between the two Jobs say, to who may rea
   expect(await kinds(bob)).toEqual([["other"], ["other"], ["other"], ["other"]]);
 });
 
-test("a real save between two real Jobs marks the second", async () => {
+/** Clerk, its real Jobs and its record now (they start by the database's clock), read by its owner and by a member. */
+async function live() {
   const s = await setup();
-  const start = () => call(router.jobs.start, { triggerId: s.trigger.id }, { context: s.owner });
-  await start();
-  await call(router.agents.update, { id: s.clerk.id, name: "Clerk", harnessId: s.harnessId, systemPrompt: "Be thorough." }, { context: s.owner });
-  await start();
-  // The Jobs started now, by the database's clock.
-  expect((await record(s, {}, { ...s.owner, now: () => new Date() })).marks).toEqual([{ at: expect.any(Date), kinds: ["instructions"] }]);
+  const context = s.owner;
+  const now = { ...context, now: () => new Date() };
+  const bob = { ...now, ...(await personContext(now, "user_bob", "member")) };
+  const start = () => call(router.jobs.start, { triggerId: s.trigger.id }, { context });
+  const save = (over: Partial<InferRouterInputs<typeof router>["agents"]["update"]> = {}) =>
+    call(router.agents.update, { id: s.clerk.id, name: "Clerk", harnessId: s.harnessId, systemPrompt: "Be brief.", ...over }, { context });
+  const marks = async (reader: Owner = now) => (await record(s, {}, reader)).marks;
+  return { ...s, bob, start, save, marks };
+}
+
+test("a real save between two real Jobs marks the second", async () => {
+  const s = await live();
+  await s.start();
+  await s.save({ systemPrompt: "Be thorough." });
+  await s.start();
+  expect(await s.marks()).toEqual([{ at: expect.any(Date), kinds: ["instructions"] }]);
+});
+
+test("a save of the values it had marks nothing, of settings or of native plugins", async () => {
+  const s = await live();
+  await s.start();
+  await s.save();
+  await call(router.agents.setNativePlugins, { agentId: s.clerk.id, pluginIds: [] }, { context: s.owner });
+  await s.start();
+  expect(await s.marks()).toEqual([]);
+});
+
+test("one save of the model and the instructions marks both, the model with its names", async () => {
+  const s = await live();
+  await s.save({ model: "small" });
+  await s.start();
+  await s.save({ model: "large", systemPrompt: "Be thorough." });
+  await s.start();
+  const model = { from: "small", to: "large" };
+  expect(await s.marks()).toEqual([{ at: expect.any(Date), kinds: ["model", "instructions"], model }]);
+  expect(await s.marks(s.bob)).toEqual([{ at: expect.any(Date), kinds: ["model"], model }]);
+});
+
+test("a tool set to Off between two Jobs is a mark: tools to who may read the Audit, other to a member; set to Off again, none", async () => {
+  const s = await live();
+  const server = await startFakeMcp([{ name: "echo", inputSchema: { type: "object" }, call: () => ({ content: [] }) }]);
+  onTestFinished(() => server.close());
+  const tool = await call(router.tools.create, { name: "Echo", url: server.url, transport: "streamable-http", headers: {} }, { context: s.owner });
+  await s.save({ toolIds: [tool.id] });
+  const off = () => call(router.agents.setToolPermission, { agentId: s.clerk.id, toolId: tool.id, action: "echo", permission: "off" }, { context: s.owner });
+  await s.start();
+  await off();
+  await s.start();
+  await off();
+  await s.start();
+  expect(await s.marks()).toEqual([{ at: expect.any(Date), kinds: ["tools"] }]);
+  expect(await s.marks(s.bob)).toEqual([{ at: expect.any(Date), kinds: ["other"] }]);
+});
+
+test("a table the agent had, deleted between two Jobs, is a mark", async () => {
+  const s = await live();
+  const table = await call(router.tables.create, { name: "Notes" }, { context: s.owner });
+  await s.save({ dataTables: [table.id] });
+  await s.start();
+  await call(router.tables.delete, { id: table.id }, { context: s.owner });
+  await s.start();
+  for (const reader of [undefined, s.bob]) expect(await s.marks(reader)).toEqual([{ at: expect.any(Date), kinds: ["other"] }]);
+});
+
+test("native plugins granted between two Jobs are a mark", async () => {
+  const s = await live();
+  await s.owner.db.insert(plugins).values({
+    id: "plugin_1",
+    ownerId: s.owner.ownerId,
+    workspaceId: s.owner.workspaceId,
+    name: "Forge",
+    description: "",
+    sha: "a".repeat(40),
+    components: { skills: [], mcpServers: [], agents: [] },
+  });
+  await s.start();
+  await call(router.agents.setNativePlugins, { agentId: s.clerk.id, pluginIds: ["plugin_1"] }, { context: s.owner });
+  await s.start();
+  for (const reader of [undefined, s.bob]) expect(await s.marks(reader)).toEqual([{ at: expect.any(Date), kinds: ["other"] }]);
+});
+
+test("what changes around the agent, another agent it may ask or a person who writes a profile, marks nothing", async () => {
+  const s = await live();
+  await s.save({ consultMode: "auto", escalateMode: "auto" });
+  await s.start();
+  await call(router.agents.create, { name: "Newcomer", harnessId: s.harnessId, systemPrompt: "", bundles: [] }, { context: s.owner });
+  await s.owner.db.update(user).set({ description: "Runs the desk." }).where(eq(user.id, "user_bob"));
+  await s.start();
+  const jobs = await s.owner.db.select({ snapshot: runs.snapshot }).from(runs).orderBy(runs.createdAt);
+  // The Jobs' own lists did change.
+  expect(jobs.map((j) => [j.snapshot!.consults!.length, j.snapshot!.escalations!.length])).toEqual([
+    [1, 0],
+    [2, 1],
+  ]);
+  expect(await s.marks()).toEqual([]);
+  // Taken away by a save, whom it may ask is a change the save's Audit row doesn't tell.
+  await s.save({ escalateMode: "disabled" });
+  await s.start();
+  expect(await s.marks()).toEqual([{ at: expect.any(Date), kinds: ["other"] }]);
 });
 
 test("agents_record gives a Job the record, the Audit's kinds only while the person behind it manages the workspace, and not of a run it can't read", async () => {
