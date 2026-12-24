@@ -448,6 +448,7 @@
     "shortAt_day": "Il reste trop peu du budget quotidien de {{name}} pour le prochain appel, depuis {{time}}",
     "shortAt_month": "Il reste trop peu du budget mensuel de {{name}} pour le prochain appel, depuis {{time}}",
     "alsoLimited": "Aussi limité par :",
+    "otherLine": "{{name}} : {{state}}",
     "other_workspace_month": "Le budget mensuel de cet espace de travail",
     "other_agent_day": "Le budget quotidien de {{name}}",
     "other_agent_month": "Le budget mensuel de {{name}}",

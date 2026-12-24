@@ -240,7 +240,7 @@
     "tokens": "Jetons",
     "costs": "Coûts",
     "providerFilter": "Fournisseur",
-    "allProviders": "Tous les fournisseurs",
+    "allProviders": "Tous",
     "provider": {
       "anthropic": "Anthropic",
       "openai": "OpenAI",

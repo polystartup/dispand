@@ -82,8 +82,8 @@ test("the Job ending reads its consults once more", async () => {
   );
   fake.jobs.consults.mockResolvedValue({ asked: [asked("waiting")], answering: null });
   const { rerender } = render(view(true));
-  expect(await screen.findByText("waiting")).toBeTruthy();
+  expect(await screen.findByText("Waiting")).toBeTruthy();
   fake.jobs.consults.mockResolvedValue({ asked: [asked("ended")], answering: null });
   rerender(view(false));
-  expect(await screen.findByText("ended")).toBeTruthy();
+  expect(await screen.findByText("Ended")).toBeTruthy();
 });

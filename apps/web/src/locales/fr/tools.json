@@ -48,7 +48,7 @@
   "settings": {
     "saveFailed": "Impossible d’enregistrer les réglages.",
     "title": "Connexion",
-    "needed": "Connexion nécessaire : saisissez ses {{settings}} pour l’utiliser. D’ici là, rien ne l’appelle.",
+    "needed": "Connexion nécessaire. À saisir pour l’utiliser : {{settings}}. D’ici là, rien ne l’appelle.",
     "connected": "Connecté. Saisissez de nouveaux réglages pour les remplacer.",
     "save": "Enregistrer les réglages"
   },

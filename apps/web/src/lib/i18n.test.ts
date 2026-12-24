@@ -125,3 +125,11 @@ test('no French text calls the manager role "responsable"', () => {
   const all = Object.values(resources.fr).flatMap((ns) => JSON.stringify(ns).match(/responsable/gi) ?? []);
   expect(all).toEqual([]);
 });
+
+test("French texts fit their place: a refused status, a short provider filter, a colon with its space", () => {
+  const t = createI18n("fr").getFixedT("fr") as unknown as (key: string, options?: object) => string;
+  expect(t("common:status.refused")).toBe("refusé");
+  expect(t("spending:usage.allProviders")).toBe("Tous");
+  expect(t("agents:spending.otherLine", { name: "Budget", state: "atteint" })).toBe("Budget : atteint");
+  expect(t("tools:settings.needed", { settings: "Email address et App password" })).toContain("À saisir pour l’utiliser : Email address et App password.");
+});
