@@ -294,6 +294,8 @@ const ToolRecord = oneOf("kind", [
   z.strictObject({ ...tool, kind: z.literal("runner"), runnerId: Id("runners").nullable(), runnerTool: McpServerName.nullable() }),
 ]);
 
+/** Each install has its own built-in skill: only that one travels without its files. */
+const filesAsMade = (skill: { builtIn: boolean; files: unknown[] }) => skill.builtIn === (skill.files.length === 0);
 /**
  * The files in effect, and for a plugin's skill the plugin's own (`upstream`), which its next update compares both with. A file
  * its owner left alone is one file of the archive, named in both. The built-in one has none: each install brings its own.
@@ -309,7 +311,7 @@ const SkillRecord = only({
   requiredToolIds: z.array(Id("tools")).max(MAX_REQUIRED_TOOLS),
   files: z.array(PackageFile).max(MAX_FILES),
   upstream: z.array(PackageFile).max(MAX_FILES),
-}).refine((s) => s.builtIn === (s.files.length === 0), { path: ["files"] });
+}).refine(filesAsMade, { path: ["files"] });
 
 const configured = {
   name: AgentFields.shape.name,
