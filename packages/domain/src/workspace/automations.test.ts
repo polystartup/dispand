@@ -177,7 +177,7 @@ test("on hold, nothing starts by itself, polls are read, and all that came start
     { itemId: "m1", status: "baseline" },
     { itemId: "m2", status: "deferred", heldBy: null, message: null },
   ]);
-  expect((await banner(context)).waiting).toEqual({ count: 5, more: false, oldest: expect.any(Date), stoppedPolls: [] });
+  expect((await banner(context)).waiting).toEqual({ count: 5, more: false, atLeast: false, oldest: expect.any(Date), stoppedPolls: [] });
   const waits = await call(router.spending.waits, { subject: { scope: "automations" } }, { context });
   expect(waits.items.map((i) => [i.name, i.pollItems, i.tableChanges, i.pollItemIds]).sort()).toEqual([
     ["Hook", 1, 0, []],
@@ -399,7 +399,7 @@ test("only a manager holds and releases them, each once in its Audit, and the ot
     held: false,
     automationsHeldAt: expect.any(Date),
     automationsHeldBy: name,
-    waiting: { count: 0, more: false, oldest: null, stoppedPolls: [] },
+    waiting: { count: 0, more: false, atLeast: false, oldest: null, stoppedPolls: [] },
   });
   const notices = (context: Owner) => call(router.questions.notices, { status: "all" }, { context });
   expect(await notices(owner)).toMatchObject([
@@ -580,10 +580,10 @@ test("the banner counts up to 1,000 of what waits, of every kind, with the oldes
   await changes(s, MAX_COUNTED - 2, first);
   // One no trigger watches.
   await changes(s, 1, new Date("2026-11-05T08:00:00Z"), "deleted");
-  expect((await banner(context)).waiting).toEqual({ count: 1000, more: false, oldest: first, stoppedPolls: [] });
+  expect((await banner(context)).waiting).toEqual({ count: 1000, more: false, atLeast: false, oldest: first, stoppedPolls: [] });
   // The hourly schedule and the workflow's, due since.
   s.at.now = new Date("2026-11-05T10:00:10Z");
-  expect((await banner(context)).waiting).toEqual({ count: 1000, more: true, oldest: first, stoppedPolls: [] });
+  expect((await banner(context)).waiting).toEqual({ count: 1000, more: true, atLeast: false, oldest: first, stoppedPolls: [] });
   s.at.now = new Date("2026-11-05T09:30:00Z");
   await s.deliver();
   expect((await banner(context)).waiting).toMatchObject({ count: 1000, more: true, oldest: first });
@@ -591,10 +591,8 @@ test("the banner counts up to 1,000 of what waits, of every kind, with the oldes
   expect(waits.items.reduce((n, i) => n + i.pollItems + i.tableChanges, 0)).toBe(1001);
 });
 
-test("the banner reads at most 1,001 of the changes waiting", async () => {
-  const s = await desk();
-  const { context, db } = s;
-  await changes(s, 20_000, new Date(Date.now() + 60_000));
+/** How many of the changes the banner's count reads, as each scan of theirs says. */
+async function changesRead({ db, context }: Awaited<ReturnType<typeof desk>>) {
   // As the server's autovacuum does: the planner knows how many there are.
   await db.execute(sql`analyze`);
   type Node = { "Relation Name"?: string; "Actual Rows": number; "Actual Loops": number; "Rows Removed by Filter"?: number; Plans?: Node[] };
@@ -603,8 +601,29 @@ test("the banner reads at most 1,001 of the changes waiting", async () => {
   };
   const plan = rows[0]!["QUERY PLAN"];
   const nodes = (n: Node): Node[] => [n, ...(n.Plans ?? []).flatMap(nodes)];
-  const read = nodes((typeof plan === "string" ? (JSON.parse(plan) as [{ Plan: Node }]) : plan)[0].Plan)
+  return nodes((typeof plan === "string" ? (JSON.parse(plan) as [{ Plan: Node }]) : plan)[0].Plan)
     .filter((n) => n["Relation Name"] === "events")
     .map((n) => (n["Actual Rows"] + (n["Rows Removed by Filter"] ?? 0)) * n["Actual Loops"]);
-  expect(read).toEqual([MAX_COUNTED + 1]);
+}
+
+test("the banner reads at most 1,001 of the changes waiting", async () => {
+  const s = await desk();
+  await changes(s, 20_000, new Date(Date.now() + 60_000));
+  expect(await changesRead(s)).toEqual([MAX_COUNTED + 1]);
+});
+
+test("the banner reads at most 1,001 changes nobody watches, and says it counts at least what it found", async () => {
+  const s = await desk();
+  const { context } = s;
+  const field = await call(router.fields.create, { tableId: s.table.id, name: "Size", type: "number" }, { context });
+  const config = { kind: "primitive" as const, tableId: s.table.id, operations: ["updated" as const], fields: [field.id] };
+  await call(router.triggers.create, { agentId: s.agent.id, name: "Sizes", instructions: "Go.", config }, { context });
+  await hold(context);
+  // To no field a trigger watches, and from before the table's trigger began watching.
+  await changes(s, 25_000, new Date(Date.now() + 60_000), "updated");
+  await changes(s, 25_000, new Date("2026-11-05T08:00:00Z"));
+  expect(await changesRead(s)).toEqual([MAX_COUNTED + 1]);
+  expect((await banner(context)).waiting).toEqual({ count: 0, more: false, atLeast: true, oldest: null, stoppedPolls: [] });
+  await s.deliver();
+  expect((await banner(context)).waiting).toEqual({ count: 1, more: false, atLeast: true, oldest: s.at.now, stoppedPolls: [] });
 });

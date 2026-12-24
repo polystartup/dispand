@@ -121,12 +121,12 @@ When a month passes 80% of the workspace's budget, managers get one notice in th
 
 To stop everything that starts by itself at once, whatever it spends, open **Spending** and select **Hold all automations**. You must be a manager. Dispand asks first: "Schedules, polls, webhooks and table changes keep what arrives and start nothing. Chats, and Jobs people start themselves, go on. Jobs already running go on: stop them on their page." Select **Hold all automations** again, or **Cancel**.
 
-Every page of the workspace then says at its top, to everyone, since when the automations are on hold, who held them and how many things wait: poll items, webhook deliveries, table changes and schedules that came due. Past 1,000, it says "1,000+"; **See what waits** counts them all, by trigger. From a week on, it shows the date and the age of the hold. The other managers get one notice in the Inbox. A hold has no end of its own: it lasts until a manager releases it. Nobody is kept from changing anything meanwhile.
+Every page of the workspace then says at its top, to everyone, since when the automations are on hold, who held them and how many things wait: poll items, webhook deliveries, table changes and schedules that came due. Past 1,000, it says "1,000+". It checks only the 1,001 oldest table changes that came in: when there are more, some of which may start nothing, it says "At least", or that table changes may wait. **See what waits** counts them all, by trigger. From a week on, it shows the date and the age of the hold. The other managers get one notice in the Inbox. A hold has no end of its own: it lasts until a manager releases it. Nobody is kept from changing anything meanwhile.
 
 From that banner, a manager can select:
 
 - **See what waits**: what waits for each trigger, with the first and the last, and the schedules that are due.
-- **Release them**: it says how many things wait and since when the oldest does. Select **Release**, with that number, and they start in their usual order, within each trigger's hourly cap, or **Keep on hold**. Each costs what a Job of it usually costs.
+- **Release them**: it says how many things wait and since when the oldest does (when it can't check every change, only at least how many). Select **Release**, with that number, and they start in their usual order, within each trigger's hourly cap, or **Keep on hold**. Each costs what a Job of it usually costs.
 
 What each kind of trigger does with what arrives is in [Triggers](triggers.md#hold-all-automations).
 

@@ -38,8 +38,8 @@ export function AutomationsNotice({ held: { automationsHeldAt, automationsHeldBy
   const { current } = useWorkspaces();
   if (!automationsHeldAt || !waiting) return null;
   const at = { since: since(automationsHeldAt) };
-  const { count, more, stoppedPolls } = waiting;
-  // Counted up to a bound: past it, "1,000+".
+  const { count, more, atLeast, stoppedPolls } = waiting;
+  // Counted up to a bound: past it, "1,000+"; "at least" when not all that waits could be checked.
   const shown = `${format.number(count)}${more ? "+" : ""}`;
   return (
     <section
@@ -49,13 +49,13 @@ export function AutomationsNotice({ held: { automationsHeldAt, automationsHeldBy
       <p className="wrap-anywhere">
         {/* Announced alone, once: the count beside it changes as things come in. */}
         <span role="status">{name ? t("automations.held", { ...at, name }) : t("automations.heldNobody", at)}</span>{" "}
-        {t("automations.waiting", { count, shown })}
+        {atLeast ? t("automations.waitingAtLeast", { count, shown }) : t("automations.waiting", { count, shown })}
         {stoppedPolls.length > 0 && <> {t("automations.stopped", { names: format.list(stoppedPolls), count: stoppedPolls.length })}</>}{" "}
         {t("automations.goesOn")}
       </p>
       {current && current.role !== "member" && (
         <div className="flex flex-wrap gap-2">
-          <Release count={count} shown={shown} oldest={waiting.oldest} />
+          <Release count={count} shown={atLeast ? t("automations.atLeast", { shown }) : shown} oldest={waiting.oldest} atLeast={atLeast} />
           <SeeWhatWaits budgets={[{ subject: { scope: "automations" }, period: "month", about: t("automations.region") }]} manages />
         </div>
       )}
@@ -63,7 +63,7 @@ export function AutomationsNotice({ held: { automationsHeldAt, automationsHeldBy
   );
 }
 
-function Release({ count, shown, oldest }: { count: number; shown: string; oldest: Date | null }) {
+function Release({ count, shown, oldest, atLeast }: { count: number; shown: string; oldest: Date | null; atLeast: boolean }) {
   const { t } = useTranslation("shell");
   const since = useSince();
   const release = useMutation(orpc.workspace.releaseAutomations.mutationOptions());
@@ -73,7 +73,11 @@ function Release({ count, shown, oldest }: { count: number; shown: string; oldes
       // As it was when it opened: what comes in meanwhile changes neither its words nor its button.
       words={() => ({
         title: t("automations.release.title", { count, shown }),
-        text: count && oldest ? t("automations.release.text", { since: since(oldest, { dateOnly: true }) }) : t("automations.release.nothing"),
+        text: atLeast
+          ? t("automations.release.textAtLeast")
+          : count && oldest
+            ? t("automations.release.text", { since: since(oldest, { dateOnly: true }) })
+            : t("automations.release.nothing"),
         act: t("automations.release.act", { count, shown }),
         keep: t("automations.release.keep"),
       })}

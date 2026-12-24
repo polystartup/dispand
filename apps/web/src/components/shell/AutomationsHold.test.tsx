@@ -26,7 +26,7 @@ const onHold = (over: Partial<OnHold> = {}): OnHold => ({
   held: false,
   automationsHeldAt: new Date(),
   automationsHeldBy: "Léa",
-  waiting: { count: 34, more: false, oldest: new Date(Date.now() - 40 * DAY), stoppedPolls: [] },
+  waiting: { count: 34, more: false, atLeast: false, oldest: new Date(Date.now() - 40 * DAY), stoppedPolls: [] },
   ...over,
 });
 const Page = () => (
@@ -71,7 +71,9 @@ test("read again with more waiting, the count changes and nothing is announced a
 
 test("an older hold says its date, and its age from a week on; polls that stopped reading are named", async () => {
   const at = new Date(Date.now() - 8 * DAY - 1000);
-  await show(onHold({ automationsHeldAt: at, automationsHeldBy: null, waiting: { count: 1, more: false, oldest: at, stoppedPolls: ["Mail triage"] } }));
+  await show(
+    onHold({ automationsHeldAt: at, automationsHeldBy: null, waiting: { count: 1, more: false, atLeast: false, oldest: at, stoppedPolls: ["Mail triage"] } }),
+  );
   expect((await banner()).querySelector("p")!.textContent).toBe(
     `Automations are on hold since ${day(at)} (8 days). 1 thing waits. Mail triage stopped reading at 1,000 waiting: release to go on. Chats and Jobs you start yourself go on.`,
   );
@@ -158,8 +160,35 @@ test("past 1,000 waiting, it says 1,000+, in the banner and as it is released", 
   expect((await banner("Automatisations suspendues")).textContent).toContain("1\u202f000+ éléments en attente.");
 });
 
+test("with too many table changes to check, it says at least how many wait, in the banner and as they are released", async () => {
+  const some = { waiting: { ...onHold().waiting, atLeast: true } };
+  const none = { waiting: { count: 0, more: false, atLeast: true, oldest: null, stoppedPolls: [] } };
+  await show(onHold(some));
+  let region = await banner();
+  expect(region.textContent).toContain("At least 34 things wait.");
+  fireEvent.click(within(region).getByRole("button", { name: "Release them" }));
+  let dialog = await screen.findByRole("dialog", { name: "Release at least 34 waiting?" });
+  expect(dialog.textContent).toContain("more may wait.");
+  // One it didn't check may be older.
+  expect(dialog.textContent).not.toContain("The oldest");
+  expect(within(dialog).getByRole("button", { name: "Release at least 34" })).toBeDefined();
+  cleanup();
+  await show(onHold(none));
+  region = await banner();
+  expect(region.textContent).toContain("Table changes may wait: there are too many to check them all here.");
+  fireEvent.click(within(region).getByRole("button", { name: "Release them" }));
+  dialog = await screen.findByRole("dialog", { name: "Release the automations?" });
+  expect(dialog.textContent).not.toContain("Nothing waits");
+  cleanup();
+  await show(onHold(some), workspaceA, "fr");
+  expect((await banner("Automatisations suspendues")).textContent).toContain("Au moins 34 éléments en attente.");
+  cleanup();
+  await show(onHold(none), workspaceA, "fr");
+  expect((await banner("Automatisations suspendues")).textContent).toContain("Des changements de table attendent peut-être");
+});
+
 test("with nothing waiting, it says so and the button only releases", async () => {
-  await show(onHold({ waiting: { count: 0, more: false, oldest: null, stoppedPolls: [] } }));
+  await show(onHold({ waiting: { count: 0, more: false, atLeast: false, oldest: null, stoppedPolls: [] } }));
   const region = await banner();
   expect(region.textContent).toContain("Nothing waits.");
   fireEvent.click(within(region).getByRole("button", { name: "Release them" }));

@@ -83,27 +83,25 @@ export const MAX_COUNTED = 1000;
 
 /**
  * How many items and changes wait (`automationsWait`'s, one more than `MAX_COUNTED` at most) and since when the oldest does.
- * Every open page asks: each kind is read oldest first, by its index, until there are enough, whatever waits beyond.
+ * Every open page asks: each kind is read oldest first, by its index, until there are enough, whatever waits beyond. Changes are
+ * read up to there before they are matched, so those no trigger watches count too: `partial`, more of them may wait unread.
  */
 export const waitingCounted = (workspaceId: string) => {
   const enough = sql.raw(String(MAX_COUNTED + 1));
   const ours = sql`select ${triggers.id} from ${triggers} join ${agents} on ${agents.id} = ${triggers.agentId}
     where ${agents.workspaceId} = ${workspaceId} and ${triggers.enabled}`;
-  // The changes some trigger may watch, then each trigger that does: joined at once, the planner would sort them all.
-  const watchable = sql`select ${triggers.config}->>'tableId', operation from ${triggers} join ${agents} on ${agents.id} = ${triggers.agentId},
-      jsonb_array_elements_text(${triggers.config}->'operations') operation
-    where ${agents.workspaceId} = ${workspaceId} and ${triggers.enabled} and ${triggers.kind} = 'primitive'`;
-  return sql`select count(*)::int as n, (extract(epoch from min(at)) * 1000)::float8 as oldest from (select at from (
+  return sql`with unmatched as materialized (
+    select ${events.createdAt}, ${events.tableId}, ${events.operation}, ${events.changedFieldIds}, ${events.actorRunId} from ${events}
+    where ${events.workspaceId} = ${workspaceId} and ${events.processedAt} is null order by ${events.createdAt} limit ${enough})
+  select count(*)::int as n, (extract(epoch from min(at)) * 1000)::float8 as oldest,
+    (select count(*) from unmatched) >= ${enough} as partial from (select at from (
     (select ${pollItems.firstSeen} as at from ${pollItems} where ${deferredPollItem} and ${pollItems.triggerId} in (${ours}) order by at limit ${enough})
     union all
     (select ${eventFires.createdAt} as at from ${eventFires} where ${deferredEventFire} and ${eventFires.triggerId} in (${ours}) order by at limit ${enough})
     union all
-    (select ${events.createdAt} as at
-      from (select * from ${events} where ${events.workspaceId} = ${workspaceId} and ${events.processedAt} is null
-        and (${events.tableId}, ${events.operation}) in (${watchable}) order by ${events.createdAt} offset 0) ${events}
+    (select ${events.createdAt} as at from unmatched ${events}
       cross join lateral (select 1 from ${triggers} join ${agents} on ${agents.id} = ${triggers.agentId}
-        where ${agents.workspaceId} = ${workspaceId} and ${triggers.enabled} and ${triggers.kind} = 'primitive' and ${watched} offset 0) watching
-      order by at limit ${enough})
+        where ${agents.workspaceId} = ${workspaceId} and ${triggers.enabled} and ${triggers.kind} = 'primitive' and ${watched} offset 0) watching)
   ) waiting order by at limit ${enough}) counted`;
 };
 
@@ -143,7 +141,11 @@ export async function automationsHold(db: Db, workspaceId: string, now = new Dat
     .leftJoin(user, and(eq(user.id, workspaces.automationsHeldBy), hasRole(db, user.id, workspaceId)))
     .where(eq(workspaces.id, workspaceId));
   if (!row?.at) return { automationsHeldAt: null, automationsHeldBy: null, waiting: null };
-  const [counted] = ((await db.execute(waitingCounted(workspaceId))) as unknown as { rows: { n: number; oldest: number | null }[] }).rows;
+  const [counted] = (
+    (await db.execute(waitingCounted(workspaceId))) as unknown as {
+      rows: { n: number; oldest: number | null; partial: boolean }[];
+    }
+  ).rows;
   const missed = await schedulesMissed(db, workspaceId, now);
   const stopped = await db
     .select({ name: triggers.name })
@@ -160,6 +162,8 @@ export async function automationsHold(db: Db, workspaceId: string, now = new Dat
       count: Math.min(count, MAX_COUNTED),
       /** More wait than it counts. */
       more: count > MAX_COUNTED,
+      /** It counts fewer, but read only the oldest changes: more may wait, and since longer than `oldest`. */
+      atLeast: counted!.partial && count <= MAX_COUNTED,
       oldest: since.length ? new Date(Math.min(...since)) : null,
       stoppedPolls: stopped.map((t) => t.name),
     },

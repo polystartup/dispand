@@ -1068,7 +1068,11 @@ test("a manager may hold every automation from here while none is on hold; a mem
   await screen.findByRole("heading", { name: SETTINGS });
   expect(screen.queryByRole("button", { name: "Hold all automations" })).toBeNull();
   cleanup();
-  fake.workspace.held.mockResolvedValue({ ...going, automationsHeldAt: new Date(), waiting: { count: 0, more: false, oldest: null, stoppedPolls: [] } });
+  fake.workspace.held.mockResolvedValue({
+    ...going,
+    automationsHeldAt: new Date(),
+    waiting: { count: 0, more: false, atLeast: false, oldest: null, stoppedPolls: [] },
+  });
   open(spendingOf(), "manager");
   await screen.findByRole("heading", { name: SETTINGS });
   expect(screen.queryByRole("button", { name: "Hold all automations" })).toBeNull();
