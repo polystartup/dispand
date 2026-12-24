@@ -6,7 +6,7 @@ import { afterEach, expect, test, vi } from "vitest";
 
 vi.mock("../lib/api.ts", async () => (await import("../test/fake-api.ts")).apiModule());
 const { fake } = await import("../test/fake-api.ts");
-const { agentRow, cloudHarness } = await import("../test/fixtures.ts");
+const { agentRow, cloudHarness, toolRow } = await import("../test/fixtures.ts");
 vi.mock("../lib/workspace.tsx", () => ({
   useWorkspaces: () => ({ workspaces: [], current: { organizationId: "o", workspaceId: "w", name: "W", role: "owner" } }),
 }));
@@ -103,4 +103,19 @@ test("the grouped sections link to the original plugin, tool, skill and memory r
   show(Data);
   expect(screen.getByRole("link", { name: "Tables" }).getAttribute("href")).toBe("/settings/data");
   expect(screen.getByRole("link", { name: "Mémoire" }).getAttribute("href")).toBe("/settings/memory");
+});
+
+test("where each person signs in, a tool's row shows the viewer's own sign-in, never the tool's", async () => {
+  const each = (id: string, given: Record<string, unknown>) =>
+    ({ ...toolRow({ id, name: id, auth: "oauth", signInMode: "each", oauthStatus: "connected", mine: null }), ...given }) as never;
+  fake.tools.list.mockResolvedValue([
+    each("Mine-missing", {}),
+    each("Mine-connected", { mine: { status: "connected", forTriggers: false, error: null } }),
+    each("Mine-stopped", { mine: { status: "reauthorize", forTriggers: false, error: null } }),
+    each("Address-replaced", { oauthStatus: "reauthorize", mine: { status: "connected", forTriggers: false, error: null } }),
+  ]);
+  show(Tools, "en");
+  await screen.findByText("Mine-missing");
+  expect(screen.getAllByText("Not connected yet")).toHaveLength(1);
+  expect(screen.getAllByText("Re-authorize: its sign-in stopped working")).toHaveLength(2);
 });

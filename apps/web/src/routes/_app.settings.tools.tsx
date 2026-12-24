@@ -100,10 +100,10 @@ function Tools() {
                       actions: t("list.actions", { count: tool.actions.length }),
                     })}
                   </span>
-                  {tool.oauthStatus === "authorize" && <span className="block truncate text-[13px] text-muted">{t("list.notConnected")}</span>}
+                  {ownStatus(tool) === "authorize" && <span className="block truncate text-[13px] text-muted">{t("list.notConnected")}</span>}
                   {tool.signIn === "needed" && tool.auth !== "oauth" && <span className="block truncate text-[13px] text-danger">{t("list.needsSignIn")}</span>}
-                  {tool.oauthStatus === "reauthorize" && <span className="block truncate text-[13px] text-danger">{t("list.reauthorize")}</span>}
-                  {(tool.actionsError ?? tool.mine?.error) && tool.oauthStatus !== "reauthorize" && (
+                  {ownStatus(tool) === "reauthorize" && <span className="block truncate text-[13px] text-danger">{t("list.reauthorize")}</span>}
+                  {(tool.actionsError ?? tool.mine?.error) && ownStatus(tool) !== "reauthorize" && (
                     <span className="block truncate text-[13px] text-danger">{stored(tool.actionsError ?? tool.mine?.error)}</span>
                   )}
                 </span>
@@ -155,6 +155,15 @@ function Tools() {
       )}
     </>
   );
+}
+
+/** The viewer's own sign-in state: where each person signs in, theirs (not the tool's), unless the tool's address must be replaced. */
+function ownStatus(tool: {
+  oauthStatus: "authorize" | "connected" | "reauthorize" | null;
+  signInMode?: string;
+  mine?: { status: "authorize" | "connected" | "reauthorize" } | null;
+}) {
+  return tool.signInMode === "each" && tool.oauthStatus !== "reauthorize" ? (tool.mine?.status ?? "authorize") : tool.oauthStatus;
 }
 
 function hostOf(url: string): string {

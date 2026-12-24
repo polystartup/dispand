@@ -37,7 +37,7 @@ function account(tool = each(), props: { connecting?: boolean } = {}) {
 
 test("not connected: the status says so and Connect starts the sign-in", async () => {
   const { user, onConnect } = account();
-  expect(screen.getByRole("status").textContent).toBe("Not connected");
+  expect(screen.getByRole("status").textContent).toBe("Not connected yet");
   expect(screen.queryByRole("checkbox")).toBeNull();
   await user.click(screen.getByRole("button", { name: "Connect my account" }));
   expect(onConnect).toHaveBeenCalled();
