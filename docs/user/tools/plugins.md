@@ -128,3 +128,5 @@ An agent is deleted only through a Stem proposal or by removing a plugin that br
 ## Safety
 
 Plugins and marketplaces are text from other people. A Job that adds a marketplace, reads a marketplace's list, a plugin preview or a skill search becomes steered: from then on it asks before every change and every tool action ([Steered Jobs](../inbox/permissions.md#steered-jobs)). Agents make these reads only from a conversation on a cloud harness. See [Security model](../reference/security.md).
+
+A plugin's files must not carry secrets (an API key in a server's environment, a password in a script): everyone in the workspace can read them in the plugin's preview.
