@@ -70,6 +70,7 @@ function PasswordSignIn({ email, onSuccess, providers = [], returnTo, failed }: 
   // What the provider's return said, until the next try.
   const [returned, setReturned] = useState(failed);
   const name = providers.find((p) => p.id === returned?.provider)?.name;
+  const returnId = useId();
   // The address of the last correct password that still needs a code, and whether its code is being asked.
   const [pending, setPending] = useState({ email, asksCode: false });
   // Whether the code step ended by itself: only the password is left to type again.
@@ -90,7 +91,7 @@ function PasswordSignIn({ email, onSuccess, providers = [], returnTo, failed }: 
   return (
     <>
       {returned && name && (
-        <p role="alert" className="mb-4 text-[13px] text-danger">
+        <p role="alert" id={returnId} className="mb-4 text-[13px] text-danger">
           {t(`signIn.${providerErrors.get(returned.error) ?? "providerFailed"}`, { name })}
         </p>
       )}
@@ -126,6 +127,8 @@ function PasswordSignIn({ email, onSuccess, providers = [], returnTo, failed }: 
           required
           // eslint-disable-next-line jsx-a11y/no-autofocus -- the page holds only this form, so focus starts in it
           autoFocus={!email && !ended}
+          // The alert is already there as the page loads, when a screen reader may not read it.
+          aria-describedby={returned && name ? returnId : undefined}
         />
         {/* eslint-disable-next-line jsx-a11y/no-autofocus -- the page holds only this form, so focus starts in it */}
         <Field label={t("signIn.password")} name="password" type="password" autoComplete="current-password" required autoFocus={!!email || ended} />
