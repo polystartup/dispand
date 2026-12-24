@@ -306,6 +306,17 @@ async function selfTest(sandbox: Sandbox, root: string, configPath: string, done
   }
 }
 
+/** A wait before any session: Node as PID 1 has no default SIGTERM, and `docker stop` must end it. */
+async function stoppable<T>(wait: () => Promise<T>): Promise<T> {
+  const stop = () => process.exit(0);
+  process.once("SIGTERM", stop).once("SIGINT", stop);
+  try {
+    return await wait();
+  } finally {
+    process.off("SIGTERM", stop).off("SIGINT", stop);
+  }
+}
+
 async function run(args: string[]) {
   const { values } = parseArgs({ args, options: { config: { type: "string" } } });
   const dir = values.config ? resolve(values.config) : configDir();
@@ -321,12 +332,10 @@ async function run(args: string[]) {
   }
   // The image starts unpaired: it waits for `pair` (run in the container) to write the config.
   if (image && !existsSync(join(dir, "config.json"))) {
-    // Node as PID 1 has no default SIGTERM: `docker stop` must end the wait. Set before the line that says it waits.
-    const stop = () => process.exit(0);
-    process.once("SIGTERM", stop).once("SIGINT", stop);
-    console.log(`dispand-runner: not paired yet, waiting for \`dispand-runner pair\` to write ${join(dir, "config.json")}`);
-    while (!existsSync(join(dir, "config.json"))) await new Promise((r) => setTimeout(r, 1000));
-    process.off("SIGTERM", stop).off("SIGINT", stop);
+    await stoppable(async () => {
+      console.log(`dispand-runner: not paired yet, waiting for \`dispand-runner pair\` to write ${join(dir, "config.json")}`);
+      while (!existsSync(join(dir, "config.json"))) await new Promise((r) => setTimeout(r, 1000));
+    });
   }
   const config = loadConfig(join(dir, "config.json"), env);
   const token = loadToken(dir);
@@ -510,7 +519,7 @@ async function run(args: string[]) {
   });
   // The image's sessions each run in a gVisor worker, mounting folders of its state volume (HOME).
   // gVisor where this host runs it, else runc with only the modes verified there (`sandbox/verified.ts`).
-  const runtime = image ? await detectRuntime(image) : undefined;
+  const runtime = image ? await stoppable(() => detectRuntime(image)) : undefined;
   /** Set once this host passed the sandbox's self-test at this start: until then, the image starts nothing. */
   let verified = false;
   const sandbox = image

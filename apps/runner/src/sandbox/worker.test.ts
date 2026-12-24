@@ -60,6 +60,16 @@ test.each([
   expect(await detectRuntime(IMAGE, docker, 1)).toBe(runtime);
 });
 
+test("a host with gVisor registered never settles on runc while its disk is full", async () => {
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  onTestFinished(() => log.mockRestore());
+  const dir = await scratch();
+  // More failures than a start's tries, in Docker's own words, then room again.
+  const full = `echo x >> "${dir}/run"; [ "$(wc -l < "${dir}/run")" -gt 8 ] || { echo "docker: Error response from daemon: mkdir /var/lib/docker/overlay2/x: no space left on device." >&2; exit 125; }`;
+  const docker = await dockerDouble(dir, `if [ "$1" = run ]; then ${full}; else echo '{"runc":{},"runsc":{}}'; fi`);
+  expect(await detectRuntime(IMAGE, docker, 1)).toBe("runsc");
+});
+
 test("a host without gVisor is told at once, with no probe", async () => {
   const dir = await scratch();
   const docker = await dockerDouble(dir, `echo "$1" >> "${dir}/asked"\necho '{"runc":{}}'`);

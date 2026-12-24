@@ -96,18 +96,24 @@ const RUNTIME_TRIES = 5;
 /**
  * Whether this host runs gVisor: registered with Docker, and a probe actually runs under it.
  * Otherwise runc, whose sessions are only the verified ones (`verified.ts`). Asked again when Docker
- * or the probe fails: runc for this whole run ends every subscription enrolled on the runner.
+ * or the probe fails: runc for this whole run ends every subscription enrolled on the runner. A
+ * full disk says nothing of the host, so it is waited out, however long.
  */
 export async function detectRuntime(image: string, docker = "docker", waitMs = 2000): Promise<"runsc" | "runc"> {
   const env = { PATH: process.env.PATH, ...dockerEnv() };
-  for (let tries = 1; ; tries++) {
+  let told = false;
+  for (let tries = 1; ;) {
     try {
       const { stdout } = await run(docker, ["info", "--format", "{{json .Runtimes}}"], { env });
       if (!Object.hasOwn(JSON.parse(stdout || "{}") as Record<string, unknown>, "runsc")) return "runc";
       await run(docker, ["run", "--rm", "--runtime", "runsc", "--network", "none", "--read-only", image, "true"], { env });
       return "runsc";
-    } catch {
-      if (tries === RUNTIME_TRIES) return "runc";
+    } catch (err) {
+      // Docker's words, in its client's stderr, which the error's message holds.
+      if (/no space left on device/i.test((err as Error).message)) {
+        if (!told) console.error("dispand-runner: this machine's disk is full, no room to start a worker under gVisor: connecting once there is");
+        told = true;
+      } else if (tries++ === RUNTIME_TRIES) return "runc";
       await new Promise((r) => setTimeout(r, waitMs));
     }
   }

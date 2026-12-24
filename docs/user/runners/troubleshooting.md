@@ -107,6 +107,8 @@ The runner keeps events it could not send. Past 20,000 events or 32 MiB, every r
 
 The sessions already running go on: the runner keeps their events in memory, and sends them to Dispand as before. No session starts until the runner can write again: a new one ends with `this runner can't keep a new session's events: its disk is full, or Dispand was unreachable and its backlog is full. Try again later`. The runner's log says `can't write` with the file's name. Free space on the machine, for example by removing old run folders. The runner tries again every 5 seconds and needs no restart, but events Dispand hasn't received yet are lost if it stops before then.
 
+A container runner with gVisor that starts on a full disk stays offline until there is room. Its log says `no room to start a worker under gVisor`. Free space, and it connects by itself.
+
 ## The model list fails on a CLI harness
 
 The CLI harness form says `Could not list models. Use “Custom model…” to type an ID.` The runner is offline, or its CLI could not list its models. Choose **Custom model…** and type a model ID.
