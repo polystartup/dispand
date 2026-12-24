@@ -41,7 +41,7 @@ function reference(item: string): string | null {
   return path && path !== "." && path !== ".." && !path.startsWith("../") && !posix.isAbsolute(path) ? path : null;
 }
 
-const strings = (v: unknown) => (Array.isArray(v) && v.every((s) => typeof s === "string") ? (v as string[]) : undefined);
+const strings = (v: unknown) => (Array.isArray(v) && v.every((s) => typeof s === "string") ? v : undefined);
 
 /**
  * A URL as shown (one `URL.canParse` accepts): its user, password and query values masked. With header and environment values, the
