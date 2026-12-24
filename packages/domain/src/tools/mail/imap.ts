@@ -242,10 +242,8 @@ const SCHEMAS = new Map(TOOLS.map((tool) => [tool.name, nullIsAbsent(z.fromJSONS
 function checked(name: string, given: Record<string, unknown>): { args: Record<string, unknown> } | { refused: string } {
   // An agent may give a page's `next`, a number as text, as a number.
   const { data, error } = SCHEMAS.get(name)!.safeParse(typeof given.cursor === "number" ? { ...given, cursor: String(given.cursor) } : given);
-  if (error) return { refused: z.prettifyError(error) };
-  if ((name === "create_draft" || name === "send_message") && data.folder && data.replyToMessageId === undefined)
-    return { refused: "`folder` is the folder of the message replied to: give it with `replyToMessageId`, or leave it out." };
-  return { args: data };
+  // A write's `folder` without a reply is taken: it only says where the message replied to is, and nothing sent depends on it.
+  return error ? { refused: z.prettifyError(error) } : { args: data };
 }
 
 const text = (value: unknown, fallback = "") => (typeof value === "string" ? value : fallback);

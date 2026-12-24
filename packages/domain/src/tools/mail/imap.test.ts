@@ -459,8 +459,6 @@ describe("fields a person approved", () => {
       if (WRITES.includes(name)) expect(await said(tools, name, { ...valid, bcc: "legal@mail.test" }), name).toContain("bcc");
       for (const field of Object.keys(properties)) expect(await said(tools, name, { ...valid, [field]: ["x"] }), name).toMatch(new RegExp(`\\b${field}\\b`));
     }
-    for (const name of ["create_draft", "send_message"])
-      expect(await said(tools, name, { to: "sam@mail.test", subject: "Hi", body: "x", folder: "Asks" }), name).toContain("folder");
     expect(lookups).toEqual([]);
   });
 
@@ -502,6 +500,19 @@ describe("fields a person approved", () => {
     await removeFrom("INBOX", "Null sent");
     // A required field, or one the action doesn't have, is still refused by name.
     for (const field of ["to", "bcc"]) expect(await said(tools, "send_message", { to: mail.user, subject: "x", body: "x", [field]: null })).toContain(field);
+  });
+
+  test("a folder without a message to reply to changes nothing: the new message is saved or sent", async () => {
+    const { tools } = connector();
+    for (const [name, folder] of [
+      ["create_draft", "Drafts"],
+      ["send_message", "Sent"],
+    ] as const) {
+      expect(await said(tools, name, { to: mail.user, subject: "No reply", body: "As written", folder: "INBOX" }), name).toBeNull();
+      expect((await rawOf(folder, "No reply"))?.source, name).toContain("As written");
+    }
+    await expect.poll(async () => (await rawOf("INBOX", "No reply")) !== undefined).toBe(true);
+    await removeFrom("INBOX", "No reply");
   });
 
   test("an address that isn't one is refused by name: nothing is saved or sent to the others", async () => {
