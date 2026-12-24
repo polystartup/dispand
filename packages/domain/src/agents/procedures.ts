@@ -71,8 +71,8 @@ export const AgentFields = z.object({
   description: StorableText(2000).optional(),
   harnessId: z.string(),
   systemPrompt: StorableText(100_000),
-  /** Overrides the harness's model; absent, the harness's (or the CLI's default) is used. */
-  model: ModelName.optional(),
+  /** Overrides the harness's model; absent, the harness's (or the CLI's default) is used. Null clears it; omission keeps it on edits to the same harness. */
+  model: ModelName.nullish(),
   /** Null inherits the harness effort. Omission preserves this on edits to the same harness. */
   effort: z.enum(EFFORTS).nullish(),
   /** "Match tags": each Job's connection is matched at its start (`models/resolve.ts`); null: Fixed. Left out of an update, it stays. */
@@ -514,7 +514,8 @@ const update = memberProcedure.input(AgentFields.extend({ id: z.string() })).han
       .update(agentsTable)
       .set({
         ...fields,
-        model: fields.model ?? null,
+        // A model and an effort belong to their harness: left out, each stays on the same one, and goes with it.
+        model: fields.model === undefined ? sql`case when ${agentsTable.harnessId} = ${fields.harnessId} then ${agentsTable.model} end` : fields.model,
         effort: fields.effort === undefined ? sql`case when ${agentsTable.harnessId} = ${fields.harnessId} then ${agentsTable.effort} end` : fields.effort,
         ...(bundles ? { bundles } : {}),
         ...(selfLearning ? { selfLearning } : {}),

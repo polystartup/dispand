@@ -182,6 +182,7 @@
     "none": "none",
     "nothing": "nothing",
     "empty": "empty",
+    "harnessDefault": "the harness's default",
     "yes": "yes",
     "no": "no",
     "targets": {
@@ -424,6 +425,7 @@
       "harnessId": "Harness",
       "systemPrompt": "Instructions",
       "model": "Model",
+      "effort": "Effort",
       "skillPackageIds": "Skills",
       "toolIds": "Tools",
       "bundles": "What its Jobs may do",

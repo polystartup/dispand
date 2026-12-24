@@ -274,7 +274,8 @@ test("the shared picker saves the selected model and can restore the harness def
   await user.click(screen.getByRole("button", { name: "CLI default" }));
   await user.keyboard("{Escape}");
   await user.click(screen.getByRole("button", { name: "Save" }));
-  expect(fake.agents.update.mock.calls.at(-1)![0]).not.toHaveProperty("model");
+  // Said, not left out: an update that leaves the model out keeps it.
+  expect(fake.agents.update.mock.calls.at(-1)![0]).toMatchObject({ model: null });
 });
 
 test("the model button says the harness's default model by its label, and a model the list lacks by its id", async () => {

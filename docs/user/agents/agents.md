@@ -51,7 +51,7 @@ Proposals and plugin views call the system prompt **Instructions**. It is the sa
 
 ### Model
 
-Choose **Model** to pick what runs the agent, in three columns: **Harness**, **Models** and **Reasoning**. A model the list doesn't have goes in with **Custom model…**. Without a model of its own, the agent uses the harness's default model. Changing the harness clears the model and effort you chose. **Reasoning** is **Low**, **Medium** or **High**, or the harness's default. An OpenAI-compatible harness has no reasoning setting.
+Choose **Model** to pick what runs the agent, in three columns: **Harness**, **Models** and **Reasoning**. A model the list doesn't have goes in with **Custom model…**. Without a model of its own, the agent uses the harness's default model. Changing the harness clears the model and effort you chose. An agent's proposal that moves an agent to another harness shows this too: its card reads "the harness's default" for the model and effort. A proposal that leaves the model out keeps it. **Reasoning** is **Low**, **Medium** or **High**, or the harness's default. An OpenAI-compatible harness has no reasoning setting.
 
 ### Skills
 

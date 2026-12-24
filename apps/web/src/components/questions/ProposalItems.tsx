@@ -569,6 +569,8 @@ export function Value({
       <span>{value === "" ? <span className="text-faint">{t("proposal.empty")}</span> : value}</span>
     );
   }
+  // A model or an effort cleared: the harness's own applies.
+  if (value === null && (name === "model" || name === "effort")) return <span className="text-faint">{t("proposal.harnessDefault")}</span>;
   if (typeof value === "boolean") return <span>{value ? t("proposal.yes") : t("proposal.no")}</span>;
   if (list && list.every((v) => typeof v === "string"))
     return <span>{list.length ? format.list(list) : <span className="text-faint">{t("proposal.none")}</span>}</span>;

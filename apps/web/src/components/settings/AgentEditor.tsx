@@ -177,7 +177,7 @@ export function AgentEditor({
         ...(effort !== (agent?.effort ?? null) || value.harnessId !== agent?.harnessId ? { effort } : {}),
         escalations: escalations.map(({ userId }) => ({ userId })),
         ...rights,
-        ...(model ? { model } : {}),
+        model: model || null,
       };
       if (!agent) {
         const created = await create.mutateAsync(fields);

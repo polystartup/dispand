@@ -345,6 +345,29 @@ test("proposals › switching an agent to auto reads out as every agent it may c
   expect(item.textContent).toContain("Every agent of the workspace it may consult");
 });
 
+test("proposals › an agent moved to another harness reads that its model and effort go back to the harness's", () => {
+  const view: ProposalView = {
+    id: "prop_5",
+    status: "asked",
+    items: [
+      {
+        tool: "agents_update",
+        used: false,
+        refs: ["id", "harnessId"],
+        input: { id: "agent_1", harnessId: "harness_2", model: null, effort: null },
+        before: { harnessId: "harness_1", model: "haiku", effort: "low" },
+      },
+    ],
+    names: { agent_1: { kind: "agent", name: "Builder" } },
+  };
+  render(<ProposalItems proposal={view} />);
+  const item = screen.getByRole("listitem");
+  expect(within(item).getByText("Model")).toBeTruthy();
+  expect(within(item).getByText("Effort")).toBeTruthy();
+  expect(within(item).getAllByText("the harness's default")).toHaveLength(2);
+  expect(item.textContent).toContain("haiku");
+});
+
 test("a reference to an earlier item reads as what that item creates, by name once made; a refused item says so", () => {
   const setup: ProposalView = {
     id: "prop_3",

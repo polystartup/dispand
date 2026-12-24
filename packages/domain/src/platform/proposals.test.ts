@@ -2398,3 +2398,21 @@ test("once its Job's content is swept, a proposal decided, asked or never asked 
     names: { [table.id]: { kind: "table", name: "Clients" } },
   });
 });
+
+test("an agent update that moves it to another harness shows that its model and effort are cleared", async () => {
+  const s = await setup();
+  const { context } = s;
+  const pinned = await call(router.agents.create, { ...s.base, name: "Cheap", model: "haiku", effort: "low" }, { context });
+  const other = asCli(
+    await call(router.harnesses.create, { name: "Other", runnerId: s.harness.runnerId, kind: "claude-code", permissionMode: "default" }, { context }),
+  );
+  const update = (harnessId: string) => ({
+    tool: "agents_update",
+    input: { ...s.base, id: pinned.id, harnessId, systemPrompt: "New", skillPackageIds: [], toolIds: [] },
+  });
+  const [moved, kept] = (await itemsView(context.db, context.workspaceId, [update(other.id), update(s.harness.id)] as never)).items;
+  expect(moved).toMatchObject({ input: { model: null, effort: null }, before: { model: "haiku", effort: "low" } });
+  // On the same harness, what it leaves out stays, and the card says nothing of it.
+  expect(kept!.input).not.toHaveProperty("model");
+  expect(kept!.before).not.toHaveProperty("model");
+});

@@ -1402,7 +1402,9 @@ async function beforesOf(db: Db, workspaceId: string, items: ProposalItem[]) {
       return Object.fromEntries(TRIGGER_BEFORE_KEYS.filter((k) => k in input || k === "config" || k === "enabled").map((k) => [k, trigger[k]]));
     const row = item.tool === "agents_update" && typeof input.id === "string" ? current.get(input.id) : undefined;
     if (!row) return item.tool === "workspace_set_checkpoint" && typeof input.before === "number" ? { checkpoint: input.before } : undefined;
-    return Object.fromEntries(BEFORE_KEYS.filter((k) => k in input).map((k) => [k, row[k]]));
+    // Moved to another harness, it loses the model and effort it leaves out (`agents.update`): shown as cleared.
+    const cleared = typeof input.harnessId === "string" && input.harnessId !== row.harnessId ? (["model", "effort"] as const) : [];
+    return Object.fromEntries([...BEFORE_KEYS.filter((k) => k in input), ...cleared.filter((k) => !(k in input))].map((k) => [k, row[k]]));
   };
 }
 
@@ -1598,7 +1600,11 @@ async function cellsOf(db: Db, workspaceId: string, items: ProposalItem[], runId
  * `fieldNames` the names the fields it names by id have once the items before it are made, where they aren't their names now.
  */
 function itemView(item: ProposalItem, before: Record<string, unknown> | undefined, cells: ProposalCell[] | undefined, fieldNames?: Record<string, string>) {
-  const { tool, input, usedAt, createdId, nameFieldId, failed, toolPermissions, shown } = item;
+  const { tool, usedAt, createdId, nameFieldId, failed, toolPermissions, shown } = item;
+  // An agent update's before may name a field it clears without giving it (its model, on another harness): shown as null.
+  const given = (item.input ?? {}) as Record<string, unknown>;
+  const cleared = tool === "agents_update" && before ? Object.keys(before).filter((k) => !(k in given)) : [];
+  const input = cleared.length ? { ...given, ...Object.fromEntries(cleared.map((k) => [k, null])) } : item.input;
   return {
     tool,
     input,
