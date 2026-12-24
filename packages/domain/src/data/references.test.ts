@@ -172,3 +172,31 @@ test.skipIf(!onPostgres)("a row is deleted while a write names both it and a row
   });
   expect((await call(router.rows.get, { id: s.matter.id }, { context: s.context })).values[s.client.id]).toBeNull();
 });
+
+// Needs two connections at once, which PGlite hasn't.
+test.skipIf(!onPostgres)("a type change is previewed while a write names two of the table's rows", async () => {
+  const s = await setup();
+  const second = await call(
+    router.fields.create,
+    { tableId: s.matters.id, name: "Second client", type: "reference", referencesTableId: s.clients.id },
+    { context: s.context },
+  );
+  const bob = await call(router.rows.create, { tableId: s.clients.id }, { context: s.context });
+  const write = {
+    ownerId: s.context.ownerId,
+    workspaceId: s.context.workspaceId,
+    tableId: s.matters.id,
+    rowId: s.matter.id,
+    actor: { type: "user" as const, userId: s.context.ownerId },
+  };
+  await s.context.db.transaction(async (tx) => {
+    // The write holds the later client; the preview takes both, the earlier first.
+    await writeRow(tx, { ...write, values: { [second.id]: bob.id } });
+    const preview = call(router.fields.retype, { id: s.clientName.id, type: "number", dryRun: true }, { context: s.context });
+    preview.catch(() => {});
+    await Promise.race([preview, new Promise((resolve) => setTimeout(resolve, 500))]);
+    // Waiting on each other here would be a deadlock.
+    expect(await writeRow(tx, { ...write, values: { [s.client.id]: s.ada.id } })).toHaveProperty("row");
+    await preview;
+  });
+});

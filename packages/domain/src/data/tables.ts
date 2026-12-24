@@ -522,7 +522,8 @@ export async function retypeIn(tx: Tx, field: FieldRow, type: (typeof FIELD_TYPE
     .from(rowsTable)
     .where(eq(rowsTable.tableId, field.tableId))
     .orderBy(asc(rowsTable.createdAt), asc(rowsTable.id))
-    .for("update");
+    // Not `update`, which a write naming two of these rows, holding one, would wait on.
+    .for("no key update");
   const from = schemaOf(field);
   const to: FieldSchema = { ...from, type: type, choices: type === "single-select" && field.type === "single-select" ? field.choices : [] };
   const cells = stored.map((r) => r.values[field.id] ?? null);
