@@ -131,7 +131,7 @@ test("a choice a colleague adds while the dialog is open is never sent as seen: 
   client.setQueryData(tableKey, {} as never);
   const menu = (field: typeof status) => (
     <QueryClientProvider client={client}>
-      <FieldMenu field={field} fields={[field]} tableId="t_1" onChanged={() => {}} />
+      <FieldMenu field={field} fields={[field]} tableId="t_1" onChanged={() => {}} onMoveFailed={() => {}} />
     </QueryClientProvider>
   );
   const { rerender } = render(menu(status));
