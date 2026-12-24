@@ -49,6 +49,8 @@ See [People and roles](../workspace/people.md). A member is trusted with what th
 
 A person's conversations with an agent are read only by that person, until they share one. Managers and the owner don't read them either. Sharing opens that one conversation and nothing else: not their other conversations or their private memory. A person who is removed from the workspace no longer keeps an agent working in their conversations. See [Private and shared conversations](../agents/conversations.md).
 
+There is one exception. The organization's owner can download an encrypted copy of the whole workspace, and it holds everyone's private conversations, pages and memory. Whoever has the file and its passphrase can read all of it. Only the owner can start one, after confirming who they are, and everyone in the workspace is told in their Inbox.
+
 Runs that belong to no conversation (a schedule's, a poll's, a button's or a table change's) are the workspace's, and every member reads them. Reading a run gives no control of it: a person's chat, for example, is stopped only by that person. A manager may stop a Job outside a conversation, and the workflow run of someone who can no longer open the workspace.
 
 ## What an agent can do
@@ -87,6 +89,7 @@ An agent's text is shown formatted and loads nothing from elsewhere. An artifact
 - **API keys and tool headers** that you enter are sealed in the database and never shown again. The app returns only whether one is set. A tool address is sealed too when a query parameter is named like a secret; any other secret typed into an address (in its path, say) is stored as typed and members can see it, so put it in a header.
 - **OAuth sign-ins** of tools (Gmail, Microsoft 365 and others) are sealed. Dispand's server uses their tokens itself and sends them only to the tool's server and its sign-in server; they never reach the browser, a runner or an agent. An OAuth tool serves everyone in the workspace.
 - **A tool's headers never follow it to another origin.** If you point a tool at another origin or transport, it loses its saved headers; a change of path or query keeps them.
+- **An encrypted copy of the workspace** is the only thing secrets leave the server in. It holds them all, encrypted with a passphrase that the organization's owner chooses for the file. Dispand keeps neither the passphrase nor a copy of the file. Keep the two apart.
 - **Passwords** are stored hashed.
 - **Tokens** that the server makes (a runner's token, an invitation, a Job's token) are random and never stored in the clear. A Job's token is the only way into the Job endpoint and dies with the Job.
 

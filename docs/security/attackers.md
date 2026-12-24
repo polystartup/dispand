@@ -160,7 +160,9 @@ runner runs a plugin's code only on its own record, on its local native opt-in o
 **Reaches:** every workspace of the organization as its manager, its files limit and data
 retention, its members (assigning them to workspaces, removing, archiving and restoring them),
 handing over ownership, and invitations that let a new account set a password. Not another person's
-conversations through the app.
+conversations through the app, but in a workspace export: whoever holds the file and its passphrase
+reads every person's private things and the workspace's secrets, and every member is told of it
+([workspaces.md](workspaces.md)).
 
 ## Authors of what agents read
 

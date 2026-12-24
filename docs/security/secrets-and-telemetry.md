@@ -23,7 +23,8 @@
 - **Secrets entered in the app (API keys, tool headers) are sealed at rest** with AES-256-GCM
   under `DISPAND_SECRET_KEY` (`packages/domain/src/secrets.ts`, random 12-byte IV), and the
   AAD names their table, row and field, so a sealed value copied elsewhere doesn't open. They
-  are write-only: no procedure returns them, sealed or not, only whether one is set. A failure
+  are write-only: no procedure returns them, sealed or not, only whether one is set (a workspace
+  export, below, is the one exception). A failure
   to open one is a `SecretError` whose message holds neither the value nor the sealed text.
   Each sealed value names its key by an id (a truncated HMAC of the key, which tells nothing of
   it), so the key can be rotated (`docs/user/self-hosting/secret-key.md`): the previous key, given as
@@ -44,3 +45,10 @@
   before, under the old key. So make that start while no tool or harness edit is under way or can
   begin: with no other process serving requests, say. A single app (`docs/user/self-hosting/database.md`) serves no
   request before its start's pass is over.
+- **Secrets leave the server only in a workspace export that the organization's owner starts and
+  confirms.** They go encrypted under the passphrase the owner chooses for the file. They never
+  reach a browser in the clear, a runner, an agent, a log or telemetry. Everywhere else, tokens,
+  client secrets and keys never leave the server. The passphrase reaches the server in the request
+  that starts the export, is kept nowhere and is gone with it. What the file holds and how it is
+  encrypted: [cryptography.md](cryptography.md#workspace-archives). Who may start one, and who is
+  told: [workspaces.md](workspaces.md).

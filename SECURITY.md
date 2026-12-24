@@ -261,6 +261,13 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`levels-consults.test.ts`](packages/domain/src/rpc/levels-consults.test.ts): "levels › a Job of an agent with `configure` consults Stem as any other, and no longer once its agent may not";
   [`built-in-reads.test.ts`](packages/domain/src/agents/built-in-reads.test.ts): "every read of the built-in agent's marker is listed with why it is no rule of Stem's alone",
   "no statement pairs the marker with a person: Stem is nobody's".
+- **An export carries every person's private things, and whoever holds it and its passphrase can read them.** Only the organization's owner can start
+  one, after confirming who they are again within the last five minutes. Each one writes an Audit row naming the act, the kinds and the counts, never a
+  value, and tells every member, by an Inbox notice, who did it and when. The server never writes a plain copy to disk and keeps no copy of the
+  encrypted file.
+  [`export.test.ts`](packages/domain/src/exports/export.test.ts): "only the organization's owner exports a workspace or releases it: not a manager, a member or a Job",
+  "an export and a release each need the owner confirmed in the last five minutes, in the session that asks",
+  "each export writes one Audit row, of kinds and counts, and tells every member in their Inbox".
 
 ### [Agents](docs/security/agents.md)
 
@@ -387,7 +394,7 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`procedures.test.ts`](packages/domain/src/tools/procedures.test.ts): "a tool's headers never follow it to another address: a new origin starts without them".
 - **In production the server never calls its own addresses for a tool.**
   [`mcp.test.ts`](packages/domain/src/tools/mcp.test.ts): "the guarded fetch refuses Dispand's own addresses, by literal and by name".
-- **An OAuth tool's tokens, client secret and code verifier never leave the server.**
+- **An OAuth tool's tokens, client secret and code verifier never leave the server**, but the tokens and the secret in [a workspace export](#secrets-logs-and-telemetry), encrypted.
   [`oauth.test.ts`](packages/domain/src/tools/oauth.test.ts): "a redirect to another origin during the token exchange is refused: no code, verifier or secret reaches it",
   "what the server sends back is redacted of the tool's client secret and tokens".
 - **Each OAuth client the install provides goes only to its vendor, for that vendor's catalog tools, and refreshes use the client that signed in.**
@@ -433,10 +440,15 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
 
 ### [Secrets, logs and telemetry](docs/security/secrets-and-telemetry.md)
 
-- **Secrets entered in the app (API keys, tool headers) are sealed at rest** and never returned.
+- **Secrets entered in the app (API keys, tool headers) are sealed at rest** and never returned, but in a workspace export (next), encrypted.
   [`secrets.test.ts`](packages/domain/src/secrets.test.ts): "open with another aad throws SecretError";
   [harness `procedures.test.ts`](packages/domain/src/harnesses/procedures.test.ts): "no procedure returns the key";
   [tool `procedures.test.ts`](packages/domain/src/tools/procedures.test.ts): "header values never in outputs".
+- **Secrets leave the server only in a workspace export that the organization's owner starts and confirms.** They go encrypted under the passphrase
+  the owner chooses for the file. They never reach a browser in the clear, a runner, an agent, a log or telemetry. Everywhere else, tokens, client
+  secrets and keys never leave the server.
+  [`export.test.ts`](packages/domain/src/exports/export.test.ts): "an exported workspace opens with its passphrase alone, and holds its secrets nowhere in clear",
+  "while an export is made, nothing plain reaches the disk, and nothing stays there once it ends, fails or is left".
 - **Telemetry carries no secret and no content.**
   [`redact.test.ts`](packages/domain/src/telemetry/redact.test.ts): "a value equal to a secret the process opened is dropped, whatever its key";
   [`zzz-telemetry.spec.ts`](apps/web/e2e/zzz-telemetry.spec.ts) (end to end): "telemetry exported during the whole suite holds no secret and no content".
