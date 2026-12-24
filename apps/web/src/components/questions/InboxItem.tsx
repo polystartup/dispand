@@ -2,7 +2,7 @@ import { visibleDeep } from "@dispand/domain/visible-text";
 import type { Answer, QuestionPayload } from "@dispand/runner-protocol";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { type api, orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
@@ -126,6 +126,25 @@ function EscalationLine({ escalation, from }: { escalation: NonNullable<InboxEnt
   );
 }
 
+/** An item answered, or moved, elsewhere (the chat, another tab, a colleague): `line` says so, with focus, before the card leaves or moves to Done. */
+function useGone(onMoved?: (said: string) => void) {
+  const queryClient = useQueryClient();
+  const [conflict, setConflict] = useState(false);
+  const line = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (conflict) line.current?.focus();
+  }, [conflict]);
+  const gone = () => {
+    setConflict(true);
+    setTimeout(() => {
+      // Focus goes on with the card, unless the reader moved it meanwhile.
+      if (line.current && document.activeElement === line.current) onMoved?.("");
+      void queryClient.invalidateQueries({ queryKey: orpc.questions.key() });
+    }, 2500);
+  };
+  return { conflict, line, gone };
+}
+
 /** Who answered a done item, and when: an agent (with its Job), you, or someone else. */
 function AnsweredBy({ item }: { item: InboxEntry }) {
   const { t } = useTranslation("questions");
@@ -152,29 +171,19 @@ function AnsweredBy({ item }: { item: InboxEntry }) {
   );
 }
 
-/** Answers a Question, and whether it was already answered elsewhere. */
-function useAnswer(onAnswered: (answer: Answer) => void) {
-  const queryClient = useQueryClient();
-  const [conflict, setConflict] = useState(false);
-  const refresh = () => void queryClient.invalidateQueries({ queryKey: orpc.questions.key() });
-  // Answered, or moved, elsewhere: said before the card moves to Done.
-  const gone = () => {
-    setConflict(true);
-    setTimeout(refresh, 2500);
-  };
+/** Answers a Question, and whether it was already answered or moved elsewhere. */
+function useAnswer(onAnswered: (answer: Answer) => void, onMoved?: (said: string) => void) {
+  const { conflict, line, gone } = useGone(onMoved);
   const answer = useMutation(
     orpc.questions.answer.mutationOptions({
       onSuccess: (_, input) => onAnswered(input.answer as Answer),
       onError: (error) => {
         const code = (error as { code?: string }).code;
-        if (code === "NOT_FOUND") return refresh();
-        if (code !== "CONFLICT") return;
-        // Answered elsewhere (the chat, another tab): say so before the card moves to Done.
-        gone();
+        if (code === "NOT_FOUND" || code === "CONFLICT") gone();
       },
     }),
   );
-  return { answer, conflict, gone };
+  return { answer, conflict, line, gone };
 }
 
 /** One Question or Approval of the Inbox: answerable while it waits, then shown with its answer, who gave it and when. */
@@ -189,13 +198,13 @@ export function InboxItem({
   /** What an answer to a plugin update's item couldn't make: kept by the Inbox, since this item moves to Done once answered. */ notices?: string[];
   onNotices?: (notices: string[]) => void;
   onActed?: OnActed;
-  /** The item was passed on: what the Inbox says of it, once it has left. */ onMoved?: (said: string) => void;
+  /** The item leaves by no answer of the reader's: what the Inbox says of it, nothing when its card said it. */ onMoved?: (said: string) => void;
 }) {
   const item = visibleDeep(askedItem); // shown; the forms below get it as asked, and show it their own way
   const { t } = useTranslation("questions");
   const { t: tm } = useTranslation("messages");
   const { askedText, answerLine } = useInboxText();
-  const { answer, conflict, gone } = useAnswer((given) => onActed?.(answerLine(given, item.payload, item.rootId)));
+  const { answer, conflict, line, gone } = useAnswer((given) => onActed?.(answerLine(given, item.payload, item.rootId)), onMoved);
   // A workflow run's item names its workflow, a Job's its agent and its trigger.
   const from = (item.workflow ?? item.agent)?.name ?? t("run");
   const open = item.status === "pending";
@@ -243,7 +252,7 @@ export function InboxItem({
       </p>
       {item.escalation && open && <EscalationLine escalation={item.escalation} from={from} />}
       {open && conflict ? (
-        <p role="status" className="text-[14px] text-muted">
+        <p ref={line} role="status" tabIndex={-1} className="text-[14px] text-muted">
           {t("answeredElsewhere")}
         </p>
       ) : open && item.update ? (
