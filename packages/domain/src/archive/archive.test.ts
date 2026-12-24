@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
+import { sql } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { CELL_LIMITS, FIELD_TYPES, MAX_CHOICES, MAX_FIELDS } from "../data/fields.ts";
 import { english, type Message, SayError } from "../messages/index.ts";
+import { testDb } from "../runners/test-support.ts";
 import { oneLine } from "../text.ts";
 import { type MemoryArchive, memoryArchive } from "./entries.ts";
 import {
@@ -575,6 +577,32 @@ test("as many fields as an archive may have are held in little memory", { timeou
   expect((await readArchive(archive)).ok).toBe(true);
   expect(held).toBeGreaterThan(1024 * 1024);
   expect(held).toBeLessThan(100 * 1024 * 1024);
+});
+
+test("two field names are the same exactly when the database's index takes them for the same", async () => {
+  const db = await testDb();
+  const pairs = [
+    ["Name", "NAME", true],
+    ["\u0391\u03A3", "\u03B1\u03C3", true],
+    ["\u0391\u03A3", "\u03B1\u03C2", false],
+    ["\u24B6", "\u24D0", true],
+    ["\u0130", "i", true],
+    ["\u0130", "i\u0307", false],
+    ["\uA7CE", "\uA7CF", false],
+    ["Stra\u00DFe", "STRASSE", false],
+    ["\u00E9", "e\u0301", false],
+  ] as const;
+  for (const [a, b, same] of pairs) {
+    const found = (await db.execute(sql`select lower(${a}::text collate "pg_c_utf8") = lower(${b}::text collate "pg_c_utf8") as same`)) as {
+      rows: unknown[];
+    };
+    expect(found.rows, `${a} ${b}`).toEqual([{ same }]);
+    const read = await readArchive(
+      await written({ tables: [TABLES[0]!], fields: [field("f1", "t1", 0, { name: a }), field("f2", "t1", 1, { name: b })], rows: each([]), files: [] }),
+    );
+    if (same) expect(read).toEqual({ ok: false, problems: [{ key: "archive.nameTwice", values: { record: "f2", name: b } }] });
+    else expect(read.ok, `${a} ${b}`).toBe(true);
+  }
 });
 
 test("a container with endless entries is refused without listing them all", async () => {
