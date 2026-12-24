@@ -629,10 +629,12 @@ export const update = managerProcedure
           checkChoices(removals, input.choices);
           out = await removeElements(tx, context, row, removals, input.choices);
         } else if (Object.keys(input.choices).length) throw new ORPCError("BAD_REQUEST", message("plugins.uninstall.notElement"));
-        // An element with nothing to write (its owner's values stay) only gets the plugin's new values underneath: its
-        // agents by id, then its triggers, as every path that locks several takes them (`lockAgents`, `lockTriggers`),
+        // An element with nothing to write (its owner's values stay) only gets the plugin's new values underneath. One with
+        // changes keeps the earlier ones, without what went, until its own write brings the new: refused, it names nothing gone.
+        // Agents by id, then its triggers, as every path that locks several takes them (`lockAgents`, `lockTriggers`),
         // before the skill package, as an agent's save takes its agent before its packages.
-        const underneath = elements.filter((e) => Object.keys(e.plan.set).length === 0);
+        const changes = (e: (typeof elements)[number]) => Object.keys(e.plan.set).length > 0;
+        const underneath = elements.filter((e) => !changes(e) || gone.size);
         const quiet = (kind: string) => underneath.filter((e) => e.kind === kind).map((e) => e.id);
         if (quiet("agent").length) await lockAgents(tx, inArray(agentsTable.id, quiet("agent")), "no key update");
         if (quiet("trigger").length) await lockTriggers(tx, inArray(triggersTable.id, quiet("trigger")), "no key update");
@@ -667,7 +669,7 @@ export const update = managerProcedure
         for (const e of underneath)
           await tx
             .update(tableOf(e.kind))
-            .set({ upstream: e.plan.upstream })
+            .set({ upstream: changes(e) ? e.previous : e.plan.upstream })
             .where(eq(tableOf(e.kind).id, e.id));
         const pin = movesNativePin(context) ? await nativePin(tx, row.id, nativeFiles, sha, scanned.digest) : undefined;
         if (pin && pin.nativeDigest !== locked.nativeDigest) await recordNativeVersion(tx, context, row.id, nativeFiles ?? [], true);
