@@ -600,6 +600,9 @@
   "webhook": {
     "capHint": "Past it, deliveries wait their turn and none is lost. At most 100 wait: past that, the sender is told to retry later.",
     "madeOnCreate": "The URL is made when you create the trigger, and shown once.",
+    "triggerId": "Trigger id",
+    "copyId": "Copy trigger id",
+    "idCopied": "Trigger id copied",
     "url": "Webhook URL",
     "copy": "Copy",
     "copied": "Copied.",

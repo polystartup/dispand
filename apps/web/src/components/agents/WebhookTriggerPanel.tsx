@@ -22,6 +22,39 @@ export function privateHost(host: string): boolean {
   return !h.includes(".");
 }
 
+/** The trigger's id, copyable: the read API finds a Job by this id plus an Idempotency-Key. */
+function TriggerId({ id }: Readonly<{ id: string }>) {
+  const { t } = useTranslation("agents");
+  const field = useRef<HTMLInputElement>(null);
+  const [copied, setCopied] = useState(false);
+  return (
+    <>
+      <p className="text-[13px] font-medium text-muted">{t("webhook.triggerId")}</p>
+      <div className="flex gap-2">
+        <Input ref={field} aria-label={t("webhook.triggerId")} readOnly value={id} className="font-mono text-[13px]" onFocus={(e) => e.target.select()} />
+        <Button
+          type="button"
+          variant="outline"
+          aria-label={t("webhook.copyId")}
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(id);
+              setCopied(true);
+            } catch {
+              field.current?.select();
+            }
+          }}
+        >
+          {t("webhook.copy")}
+        </Button>
+      </div>
+      <p role="status" className="text-[13px] text-muted">
+        {copied && t("webhook.idCopied")}
+      </p>
+    </>
+  );
+}
+
 /**
  * A webhook trigger's settings: how many Jobs an hour at most; once it exists, its URL (shown once, when made or
  * replaced, then only when it was made) and its latest deliveries, never what they held. `makeNow`: a trigger just
@@ -84,6 +117,7 @@ export function WebhookTriggerPanel({
         <p className="text-[13px] text-muted">{t("webhook.madeOnCreate")}</p>
       ) : (
         <div className="grid gap-2">
+          <TriggerId id={trigger.id} />
           <p className="text-[13px] font-medium text-muted">{t("webhook.url")}</p>
           {url ? (
             <>

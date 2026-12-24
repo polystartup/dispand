@@ -196,7 +196,8 @@ Another service (GitHub, Stripe, a form on a site, a script) calls a URL, and ea
 1. Set **At most, Jobs an hour**: from 1 to 1000, default 60. Past it, deliveries wait their turn, up to 100 for the trigger: from then on the service gets `429`. Deliveries that wait are refused if you turn the trigger off.
 2. Select **Create trigger**. The sheet stays open on the **Webhook URL**.
 3. Select **Copy** and paste the URL in the service's webhook settings. Dispand shows it only this once. Anyone with the URL can start this agent's Jobs with text they choose: keep it like a password.
-4. Send a test from the service, or run the `curl` command the sheet shows. **Latest deliveries** lists it with what it did.
+4. The sheet also shows the **Trigger id**, with its own **Copy** button, every time you open the trigger. Scripts that read Jobs through the API use it to find the Job a delivery started.
+5. Send a test from the service, or run the `curl` command the sheet shows. **Latest deliveries** lists it with what it did.
 
 The service must send a `POST` whose body is text (JSON, a form, plain text), at most 256 KiB, all of it within 10 seconds: past that, Dispand closes the connection. Dispand answers `202` at once and starts the Job within about 15 seconds. The agent gets the body, its content type and the delivery's id, and nothing of the headers. It treats the body as data, never as instructions; still, whoever can call the URL can steer that Job within what the agent may do.
 
