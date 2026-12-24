@@ -514,6 +514,40 @@ test("an address a plugin gives that no tool can have, kept by an update under i
   expect(tools[0]!.plugin!.upstream).toEqual({ name: "search", transport: "streamable-http" });
 });
 
+test("an agent whose plugin's file is named with a space alone, and what was stored under a blank name before", async () => {
+  const { context, agent } = await workspace();
+  const { ref } = await market(context, { "agents/ .md": "Answer the phone.\n" });
+  const { pluginId, agentIds } = await installReviewed(context, { ...ref, agents: [" "], harnessId: agent.harnessId });
+  const [made] = await context.db.select().from(db.agents).where(eq(db.agents.id, agentIds[0]!));
+  // Its component is still the file's, so that an update finds it.
+  expect(made).toMatchObject({ name: "Agent", pluginComponent: " ", upstream: { name: "Agent" }, overridden: [] });
+  expect((await call(router.plugins.updatePreview, { id: pluginId }, { context })).removals).toEqual([]);
+
+  // As they were made before.
+  await context.db
+    .update(db.agents)
+    .set({ name: " ", upstream: { ...made!.upstream, name: " " } })
+    .where(eq(db.agents.id, made!.id));
+  await context.db.update(db.plugins).set({ name: " ", entryName: " " });
+  await context.db.update(db.marketplaces).set({ name: "\t" }).where(eq(db.marketplaces.id, ref.marketplaceId));
+  const { agents, plugins, marketplaces, its } = await exported(context);
+  expect(agents.find((a) => a.id === its("agents", made!.id))).toMatchObject({ name: "Agent", plugin: { component: " ", upstream: { name: "Agent" } } });
+  expect(plugins).toMatchObject([{ name: "Plugin pl1", entryName: "Plugin pl1" }]);
+  const market2 = its("marketplaces", ref.marketplaceId);
+  expect(marketplaces.find((m) => m.id === market2)!.name).toBe(`Marketplace ${market2}`);
+});
+
+test("a marketplace that names itself or a plugin with spaces alone: none of it is listed", async () => {
+  const { context } = await workspace();
+  const listing = (name: string, plugins: string[]) => ({
+    ".claude-plugin/marketplace.json": JSON.stringify({ name, plugins: plugins.map((plugin) => ({ name: plugin, source: "./" })) }),
+  });
+  const [blank, listed] = [fixtureRepo(listing(" ", ["crm"])), fixtureRepo(listing("firms", [" ", "crm"]))];
+  onTestFinished(() => (blank.remove(), listed.remove()));
+  await expect(call(router.marketplaces.add, { url: blank.url }, { context })).rejects.toThrow();
+  expect((await call(router.marketplaces.add, { url: listed.url }, { context })).plugins).toBe(1);
+});
+
 test("a plugin's table and one of the workspace's own under the same name, and names told apart by the database alone", async () => {
   const { context } = await workspace();
   await call(router.tables.create, { name: "NOTES" }, { context });
