@@ -1,5 +1,5 @@
 import { call, type InferRouterInputs } from "@orpc/server";
-import { eq } from "drizzle-orm";
+import { eq, getTableColumns } from "drizzle-orm";
 import { afterEach, expect, onTestFinished, test } from "vitest";
 import { agents, audit, plugins, runs, user, workspaceMembers } from "../db/schema.ts";
 import { STOPPED } from "../engine/errors.ts";
@@ -9,6 +9,7 @@ import { firedBySchedule, harnessIn, jobIdentity, ownerContext, personContext, s
 import { stopTelemetry } from "../telemetry/index.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
 import { startFakeMcp } from "../tools/test-server.ts";
+import { AgentFields } from "./procedures.ts";
 
 afterEach(() => stopTelemetry());
 
@@ -186,6 +187,68 @@ test("one save of the model and the instructions marks both, the model with its 
   expect(await s.marks(s.bob)).toEqual([{ at: expect.any(Date), kinds: ["model"], model }]);
 });
 
+test("asking agents first, or escalation turned on while nobody has a profile, is one mark each", async () => {
+  for (const change of [{ preferAgents: true }, { escalateMode: "auto" }] as const) {
+    const s = await live();
+    await s.start();
+    await s.save(change);
+    await s.start();
+    for (const reader of [undefined, s.bob]) expect(await s.marks(reader), JSON.stringify(change)).toEqual([{ at: expect.any(Date), kinds: ["other"] }]);
+  }
+});
+
+test("each of an agent's settings a person can change is a mark at its next Job, or says why not", { timeout: 60_000 }, async () => {
+  const s = await live();
+  const context = s.owner;
+  const server = await startFakeMcp([{ name: "echo", inputSchema: { type: "object" }, call: () => ({ content: [] }) }]);
+  onTestFinished(() => server.close());
+  const tool = await call(router.tools.create, { name: "Echo", url: server.url, transport: "streamable-http", headers: {} }, { context });
+  const skill = await call(router.skills.create, { name: "filing", description: "Files.", instructions: "File it.", requiredToolIds: [] }, { context });
+  const second = await harnessIn(context.db, context.workspaceId, context.ownerId, "harness_second");
+  const rule = { cli: "claude-code", rule: "Bash(git push)" } as const;
+  await context.db.update(agents).set({ cliRules: [{ ...rule, decision: "deny" }] });
+  type Fields = Parameters<typeof s.save>[0] & object;
+  // A save gives every skill and tool: each change is kept in the ones after it.
+  let kept: Fields = {};
+  const save = (over: Fields) => () => s.save((kept = { ...kept, ...over }));
+  const SELF = "which agent it is, whose and where it came from: no person's setting";
+  const changes: Record<keyof typeof AgentFields.shape | keyof typeof agents.$inferSelect, string | (() => Promise<unknown>)> = {
+    name: save({ name: "Scribe" }),
+    description: "other agents read it, its own Jobs never do",
+    systemPrompt: save({ systemPrompt: "Be thorough." }),
+    harnessId: save({ harnessId: second.harnessId }),
+    model: save({ model: "large" }),
+    effort: save({ effort: "high" }),
+    skillPackageIds: save({ skillPackageIds: [skill.packageId] }),
+    toolIds: save({ toolIds: [tool.id] }),
+    toolPermissions: save({ toolPermissions: [{ toolId: tool.id, unasked: ["echo"] }] }),
+    bundles: save({ bundles: [] }),
+    selfLearning: save({ selfLearning: ["agent"] }),
+    dataTables: save({ dataTables: [] }),
+    allTables: "stored for `dataTables`",
+    consultMode: save({ consultMode: "whitelist" }),
+    consults: save({ consults: [{ agentId: s.other.id }] }),
+    escalateMode: save({ escalateMode: "whitelist" }),
+    escalations: save({ escalations: [{ userId: "user_bob" }] }),
+    preferAgents: save({ preferAgents: true }),
+    cliRules: () => call(router.agents.removeCliRule, { id: s.clerk.id, ...rule }, { context }),
+    // Last: from then on its model is matched.
+    modelRule: save({ modelRule: { v: 1, class: [], provider: [], billing: [], harness: [second.harnessId], effort: null } }),
+    ...{ id: SELF, workspaceId: SELF, ownerId: SELF, builtIn: SELF, createdAt: SELF, pluginId: SELF, pluginComponent: SELF, upstream: SELF, overridden: SELF },
+    revision: "counts the saves",
+  };
+  // A new field fails until it is here.
+  expect(Object.keys(changes).sort()).toEqual([...new Set([...Object.keys(AgentFields.shape), ...Object.keys(getTableColumns(agents))])].sort());
+  await s.start();
+  let marked = 0;
+  for (const [field, change] of Object.entries(changes)) {
+    if (typeof change === "string") continue;
+    await change();
+    await s.start();
+    expect((await s.marks()).length, field).toBe(++marked);
+  }
+});
+
 test("a tool set to Off between two Jobs is a mark: tools to who may read the Audit, other to a member; set to Off again, none", async () => {
   const s = await live();
   const server = await startFakeMcp([{ name: "echo", inputSchema: { type: "object" }, call: () => ({ content: [] }) }]);
@@ -243,7 +306,7 @@ test("what changes around the agent, another agent it may ask or a person who wr
     [2, 1],
   ]);
   expect(await s.marks()).toEqual([]);
-  // Taken away by a save, whom it may ask is a change the save's Audit row doesn't tell.
+  // Taken away by a save, whom it may ask is a change.
   await s.save({ escalateMode: "disabled" });
   await s.start();
   expect(await s.marks()).toEqual([{ at: expect.any(Date), kinds: ["other"] }]);

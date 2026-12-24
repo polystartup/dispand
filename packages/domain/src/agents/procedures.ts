@@ -461,7 +461,8 @@ async function changesOf(tx: Tx, before: Settings, after: Settings): Promise<Age
   const [was, now] = differs("harnessId") ? [await harness(before.harnessId), await harness(after.harnessId)] : [];
   const instructions = differs("systemPrompt") || (was?.own || null) !== (now?.own || null);
   const access =
-    was?.mode !== now?.mode || (["skillPackageIds", "toolIds", "dataTables", "bundles", "selfLearning", "consultMode", "consults"] as const).some(differs);
+    was?.mode !== now?.mode ||
+    (["skillPackageIds", "toolIds", "dataTables", "bundles", "selfLearning", "consultMode", "consults", "escalateMode", "preferAgents"] as const).some(differs);
   // Read once the save holds its packages: the tools they bring are its tools too.
   const packages = await tx
     .select({ id: skillPackages.id, requiredToolIds })
