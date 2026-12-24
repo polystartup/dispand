@@ -145,8 +145,8 @@ test("another workspace's package is NOT_FOUND; another person's in the workspac
   await expect(call(router.skills.delete, { packageId: "skillpkg_other" }, { context })).rejects.toMatchObject({ code: "NOT_FOUND" });
 });
 
-test("a plugin's package can't be edited or deleted here", async () => {
-  const context = await ownerContext();
+/** `skillpkg_plugin`, the skill package of an installed plugin. */
+async function pluginPackage(context: Awaited<ReturnType<typeof ownerContext>>) {
   const [market] = await context.db.select().from(marketplaces);
   await context.db.insert(plugins).values({
     id: "plugin_1",
@@ -163,11 +163,33 @@ test("a plugin's package can't be edited or deleted here", async () => {
   await context.db
     .insert(skillPackages)
     .values({ id: "skillpkg_plugin", ownerId: context.ownerId, workspaceId: context.workspaceId, name: "superpowers", description: "x", pluginId: "plugin_1" });
+}
+
+test("a plugin's package can't be edited or deleted here", async () => {
+  const context = await ownerContext();
+  await pluginPackage(context);
   await expect(call(router.skills.update, { ...hello, packageId: "skillpkg_plugin" }, { context })).rejects.toMatchObject({ code: "FORBIDDEN" });
   await expect(call(router.skills.delete, { packageId: "skillpkg_plugin" }, { context })).rejects.toMatchObject({
     code: "FORBIDDEN",
     data: { key: "plugins.override.forbidden", values: { plugin: "superpowers" } },
   });
+});
+
+test("a plugin's skill file someone changed since it was opened is refused, and keeps their text", async () => {
+  const context = await ownerContext();
+  await pluginPackage(context);
+  const file = { packageId: "skillpkg_plugin", path: "review/SKILL.md" };
+  const text = "---\nname: review\ndescription: Reviews.\n---\n\nReview.\n";
+  await context.db.insert(skillFiles).values({ ...file, content: Buffer.from(text) });
+  const read = () => call(router.skills.readFile, file, { context });
+  const opened = await read();
+  const save = (line: string, revision: string) => call(router.skills.setFile, { ...file, base64: b64(text + line), revision }, { context });
+  await save("The other person's.", opened.revision);
+  await expect(save("Mine.", opened.revision)).rejects.toMatchObject({ code: "CONFLICT", data: { key: "skills.changed" } });
+  const now = await read();
+  expect(now.text).toContain("The other person's.");
+  await save("Mine.", now.revision);
+  expect((await read()).text).toContain("Mine.");
 });
 
 test("delete removes the package and its files", async () => {

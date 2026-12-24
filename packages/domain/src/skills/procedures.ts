@@ -177,10 +177,18 @@ async function pluginPackage(tx: Tx, workspaceId: string, packageId: string) {
 
 const FilePath = PackageId.extend({ path: z.string().min(1).max(500) });
 
+/** The skill's revision as `get` or `readFile` gave it to who changes it; a save is refused if it changed since. */
+const Revision = z.string().max(40).optional();
+
+function refuseChanged(row: PackageRow, revision: z.infer<typeof Revision>) {
+  if (revision !== undefined && revision !== revisionOf(row)) throw new ORPCError("CONFLICT", message("skills.changed"));
+}
+
 /** Sets one file of a plugin's skill: the owner's version of it, or a file of their own. */
-const setFile = memberProcedure.input(FilePath.extend({ base64: UploadedFile.shape.base64 })).handler(async ({ input, context }) => {
+const setFile = memberProcedure.input(FilePath.extend({ base64: UploadedFile.shape.base64, revision: Revision })).handler(async ({ input, context }) => {
   await context.db.transaction(async (tx) => {
-    const { files } = await pluginPackage(tx, context.access.workspaceId, input.packageId);
+    const { row, files } = await pluginPackage(tx, context.access.workspaceId, input.packageId);
+    refuseChanged(row, input.revision);
     await writeFiles(tx, calledBy(context), input.packageId, [
       ...files.filter((f) => f.path !== input.path),
       { path: input.path, content: Buffer.from(input.base64, "base64") },
@@ -231,18 +239,18 @@ export async function checkFile(tx: Tx, workspaceId: string, packageId: string, 
   validatePackage(await withFile(tx, workspaceId, packageId, path, content));
 }
 
-/** One file's text, for its editor: null for a file that isn't text. */
+/** One file's text, for its editor: null for a file that isn't text. The revision is read first, so it is never newer than the text. */
 const readFile = memberProcedure.input(FilePath).handler(async ({ input, context }) => {
-  await find(context.db, context.access.workspaceId, input.packageId);
+  const revision = revisionOf(await find(context.db, context.access.workspaceId, input.packageId));
   const [file] = await context.db
     .select({ content: skillFiles.content })
     .from(skillFiles)
     .where(and(eq(skillFiles.packageId, input.packageId), eq(skillFiles.path, input.path)));
   if (!file) throw new ORPCError("NOT_FOUND", message("skills.fileNotFound"));
   try {
-    return { text: new TextDecoder("utf-8", { fatal: true }).decode(file.content) };
+    return { text: new TextDecoder("utf-8", { fatal: true }).decode(file.content), revision };
   } catch {
-    return { text: null };
+    return { text: null, revision };
   }
 });
 
@@ -279,8 +287,7 @@ const create = memberProcedure.input(Fields).handler(async ({ input, context }) 
   return { packageId };
 });
 
-/** `revision`: the skill as `get` gave it to who changes it; refused if it changed since. */
-const Update = Fields.extend({ ...PackageId.shape, revision: z.string().max(40).optional() });
+const Update = Fields.extend({ ...PackageId.shape, revision: Revision });
 
 const update = memberProcedure.input(Update).handler(async ({ input, context }) => {
   const { packageId, revision, ...fields } = input;
@@ -288,7 +295,7 @@ const update = memberProcedure.input(Update).handler(async ({ input, context }) 
     .transaction(async (tx) => {
       const row = await find(tx, context.access.workspaceId, packageId, true);
       refuseReadOnly(row);
-      if (revision !== undefined && revision !== revisionOf(row)) throw new ORPCError("CONFLICT", message("skills.changed"));
+      refuseChanged(row, revision);
       refuseReservedName(fields.name);
       await requireTools(tx, row.workspaceId, fields.requiredToolIds);
       const prefix = `${row.name}/`;

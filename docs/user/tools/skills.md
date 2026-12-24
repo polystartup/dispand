@@ -79,7 +79,7 @@ Click **Edit** on the skill, then **Delete**. It is refused while an agent uses 
 ## Built-in and plugin skills
 
 - **dispand-platform** is built in and shows **Read-only**: nobody can edit or delete it. It tells an agent how Dispand works and how to propose a setup. Each Dispand version replaces it. Stem starts with it. It requires no tool.
-- A skill that came with a [plugin](plugins.md) shows "`<plugin>`'s" under its name, and a **Files** button in place of **Edit**: it is changed file by file. In **Files**, a file you edit, add or remove stays yours when the plugin is updated, the others follow the plugin, and **Reset** takes one back. A skill you remove whole stays removed through updates: reset its `SKILL.md` first to bring it back.
+- A skill that came with a [plugin](plugins.md) shows "`<plugin>`'s" under its name, and a **Files** button in place of **Edit**: it is changed file by file. In **Files**, a file you edit, add or remove stays yours when the plugin is updated, the others follow the plugin, and **Reset** takes one back. If the skill changes while you edit a file (another person, or an update of the plugin), **Save** is refused with the same message as above, and your text stays in the editor. A skill you remove whole stays removed through updates: reset its `SKILL.md` first to bring it back.
 
 ## Community skills from the skill directory
 

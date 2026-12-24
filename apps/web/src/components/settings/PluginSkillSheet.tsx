@@ -15,9 +15,6 @@ import type { SkillPackage } from "./SkillEditor.tsx";
 import { SkillFiles } from "./SkillFiles.tsx";
 import { StemMarks } from "./StemMarks.tsx";
 
-/** Why the server refused (a file's path and what is wrong with it), when it says; else `fallback`. */
-const reason = (e: unknown, fallback: string) => refusal(e, fallback, ["BAD_REQUEST", "NOT_FOUND", "FORBIDDEN"]);
-
 /**
  * The files of a plugin's skill package. A file its owner edits, adds or removes is theirs and
  * stays so through the plugin's updates; the others go on following the plugin.
@@ -30,8 +27,8 @@ export function PluginSkillSheet({ pkg, onClose }: { pkg: SkillPackage; onClose:
   const setFile = useMutation(orpc.skills.setFile.mutationOptions());
   const removeFile = useMutation(orpc.skills.removeFile.mutationOptions());
   const reset = useMutation(orpc.plugins.resetOverride.mutationOptions());
-  // The file being written: one of the skill's, or a new one (`isNew`, its path typed).
-  const [draft, setDraft] = useState<{ path: string; text: string; isNew: boolean } | null>(null);
+  // The file being written: one of the skill's, or a new one (`isNew`, its path typed), from the skill at `revision`.
+  const [draft, setDraft] = useState<{ path: string; text: string; isNew: boolean; revision: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const busy = setFile.isPending || removeFile.isPending || reset.isPending;
 
@@ -41,7 +38,7 @@ export function PluginSkillSheet({ pkg, onClose }: { pkg: SkillPackage; onClose:
       await work();
       return true;
     } catch (e) {
-      setError(reason(e, fallback));
+      setError(refusal(e, fallback));
       return false;
     }
   };
@@ -49,9 +46,9 @@ export function PluginSkillSheet({ pkg, onClose }: { pkg: SkillPackage; onClose:
   async function edit(path: string) {
     await run(async () => {
       // A click shows its failure at once; query would otherwise take the client's retries.
-      const { text } = await queryClient.query({ ...orpc.skills.readFile.queryOptions({ input: { packageId, path } }), staleTime: 0, retry: false });
+      const { text, revision } = await queryClient.query({ ...orpc.skills.readFile.queryOptions({ input: { packageId, path } }), staleTime: 0, retry: false });
       if (text === null) throw new ORPCError("BAD_REQUEST", { message: t("skillSheet.notText", { path }) });
-      setDraft({ path, text, isNew: false });
+      setDraft({ path, text, isNew: false, revision });
     }, t("skillSheet.openFailed"));
   }
 
@@ -59,7 +56,13 @@ export function PluginSkillSheet({ pkg, onClose }: { pkg: SkillPackage; onClose:
     if (!draft) return;
     if (
       await run(
-        () => setFile.mutateAsync({ packageId, path: draft.path.trim(), base64: toBase64(new TextEncoder().encode(draft.text)) }),
+        () =>
+          setFile.mutateAsync({
+            packageId,
+            path: draft.path.trim(),
+            base64: toBase64(new TextEncoder().encode(draft.text)),
+            revision: draft.revision,
+          }),
         t("skillSheet.saveFailed"),
       )
     )
@@ -135,7 +138,12 @@ export function PluginSkillSheet({ pkg, onClose }: { pkg: SkillPackage; onClose:
                   onReset={(path) => void run(() => reset.mutateAsync({ kind: "skill", id: packageId, field: `file:${path}` }), t("skillSheet.resetFailed"))}
                 />
                 <div className="flex items-center gap-2">
-                  <Button type="button" variant="outline" disabled={busy} onClick={() => setDraft({ path: "", text: "", isNew: true })}>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => setDraft({ path: "", text: "", isNew: true, revision: detail.data.revision })}
+                  >
                     {t("skillSheet.add")}
                   </Button>
                   <Button type="button" variant="ghost" onClick={onClose}>
