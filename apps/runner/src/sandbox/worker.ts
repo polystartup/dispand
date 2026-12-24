@@ -7,11 +7,12 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import { BlockList, isIP } from "node:net";
 import { basename, isAbsolute, join, relative } from "node:path";
 import { promisify } from "node:util";
 import { claudeCodeDir, WORKER_CLAUDE_CODE } from "../claude-code.ts";
+import type { RunnerConfig } from "../config.ts";
 import {
   checkDestination,
   type EgressOptions,
@@ -112,6 +113,23 @@ export const WORKER_LABEL = "dispand.runner.worker";
 /** Each CLI's home in a worker: a tmpfs of its own at each launch, with only its transcripts bound in. */
 export const CLI_HOMES = { claude: "/run/cli/claude", codex: "/run/cli/codex" } as const;
 
+/**
+ * Each worker's limits unless the runner's config (`workerLimits`) sets them: room for Claude Code
+ * or Codex and an ordinary build. Its memory covers its tmpfs too; each tmpfs also has its own size.
+ */
+export const WORKER_LIMITS = { memory: "4g", cpus: 2, pids: 4096, tmpfs: "1g" };
+
+/** `docker run`'s flags for a worker's limits and its tmpfs mounts; CPUs never past the host's, which Docker refuses. */
+export function limitFlags(own: Partial<typeof WORKER_LIMITS> = {}, hostCpus = availableParallelism()): string[] {
+  const { memory, cpus, pids, tmpfs } = { ...WORKER_LIMITS, ...own };
+  return [
+    // Swap equal to memory: the limit is the memory it may use, not twice that.
+    ...["--memory", memory, "--memory-swap", memory, "--cpus", String(Math.min(cpus, hostCpus)), "--pids-limit", String(pids)],
+    ...["--tmpfs", `/tmp:size=${tmpfs}`],
+    ...Object.values(CLI_HOMES).flatMap((dst) => ["--mount", `type=tmpfs,dst=${dst},tmpfs-mode=1777,tmpfs-size=${tmpfs}`]),
+  ];
+}
+
 export type SandboxOptions = {
   /** The worker image, by digest (`DISPAND_WORKER_IMAGE`). */
   image: string;
@@ -131,6 +149,8 @@ export type SandboxOptions = {
    * network reads at each check: needed only where Docker's network isn't the machine's.
    */
   hostAddresses?: string[];
+  /** The runner's config `workerLimits`, over `WORKER_LIMITS`. */
+  limits?: RunnerConfig["workerLimits"];
   /** Tests only: an existing network instead of the worker's own route through the supervisor. */
   network?: string;
   /** Tests only: where each provider's operations go. */
@@ -296,9 +316,7 @@ export class Sandbox {
         `${process.getuid!()}:${process.getgid!()}`,
         "--network",
         this.options.network ?? name,
-        "--tmpfs",
-        "/tmp",
-        ...Object.values(CLI_HOMES).flatMap((dst) => ["--mount", `type=tmpfs,dst=${dst},tmpfs-mode=1777`]),
+        ...limitFlags(this.options.limits),
         "--mount",
         this.mount(workspace, hostState),
         "--mount",
