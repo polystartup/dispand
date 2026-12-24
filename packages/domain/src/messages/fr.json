@@ -994,6 +994,14 @@
     "slowDown": "Dispand reçoit trop d’appels de cette connexion. Réessayez dans {{seconds}} secondes."
   },
   "archive": {
+    "wrongPassphrase": "Cette phrase secrète n’ouvre pas ce fichier.",
+    "wrongKey": "Cette archive a été chiffrée pour une autre clé que celle de ce transfert.",
+    "notArchive": "Ce fichier n’est pas une archive chiffrée d’espace de travail, ou son début est endommagé.",
+    "workFactor": "Ce fichier demande plus de calcul pour vérifier sa phrase secrète qu’une archive faite par Dispand : il n’a pas été ouvert.",
+    "cutShort": "Ce fichier est incomplet : sa fin manque ou est endommagée. Copiez-le ou téléchargez-le de nouveau.",
+    "damaged": "Ce fichier est endommagé : ses octets ont changé depuis son écriture. Copiez-le ou téléchargez-le de nouveau.",
+    "container": "Le contenu de ce fichier n’est pas organisé comme une archive d’espace de travail.",
+    "entryType": "« {{entry}} » n’est pas enregistré comme un simple fichier, la seule sorte d’entrée d’une archive.",
     "newer": "Cette archive est au format {{format}}, et cette installation lit jusqu’au format {{known}}. Mettez à jour cette installation, puis chargez-la de nouveau.",
     "missing": "Il manque « {{entry}} » dans l’archive.",
     "unlisted": "L’archive contient « {{entry}} », que son manifeste ne liste pas.",

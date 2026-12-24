@@ -27,9 +27,21 @@ updates this page.
   in a cookie signed with HMAC-SHA256 under `BETTER_AUTH_SECRET` (`DISPAND_AUTH_SECRET` in
   `deploy/`), so a token alone makes no cookie without that secret.
 
+## Workspace archives
+
+- **A workspace archive is an [age](https://age-encryption.org/v1) file**, made and read by the `age-encryption`
+  library: ChaCha20-Poly1305 on every 64 KiB, under a random key that is wrapped for one recipient. That is
+  a passphrase (scrypt at N=2^18, r=8, p=1, 256 MiB per guess; the reader refuses more) or an X25519 public key whose
+  pair is made for one direct move. What waits on disk while an archive is written or read is encrypted the same way, to
+  an X25519 key that only the process's memory holds. What the reader refuses:
+  [workspace-archive.md](../architecture/workspace-archive.md#the-encrypted-container). Tests, in
+  `packages/domain/src/archive/envelope.test.ts`: "what waits on disk, while writing and while reading, is encrypted",
+  "a passphrase work factor over the cap is refused before any work" and "a tar made to harm, encrypted as it should be,
+  is refused at the entry it lies about".
+
 ## Web Push
 
-**Web Push is the only public-key cryptography in the app and the runner, outside TLS.** The
+**Web Push and the archives' X25519 keys are the only public-key cryptography in the app and the runner, outside TLS.** The
 install has one ECDSA P-256 key pair, made the first time it is needed, its private key sealed like
 the other secrets; it signs push requests (VAPID, ES256). Each payload is encrypted to the
 browser's subscription keys (RFC 8291: ECDH on P-256, then AES-128-GCM). The Web Push standard
@@ -81,3 +93,6 @@ count and the newest item's id ([services.md](services.md)).
   up when they exist, and Dispand's code doesn't change.
 - Web Push stays on P-256 until its standard defines a post-quantum variant, which we'll adopt.
   Until then, a recorded push gives away at most the sentence, count and id it carries.
+- **An archive sent by direct move is encrypted to X25519 alone**, which isn't post-quantum: one recorded now could be opened
+  once a quantum computer can break the key. One under a passphrase uses no public key, and resists guessing as far as
+  the passphrase does.

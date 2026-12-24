@@ -994,6 +994,14 @@
     "slowDown": "Dispand is getting too many calls from this connection. Try again in {{seconds}} seconds."
   },
   "archive": {
+    "wrongPassphrase": "This passphrase doesn't open this file.",
+    "wrongKey": "This archive was encrypted for another key than this move's.",
+    "notArchive": "This file isn't an encrypted workspace archive, or its beginning is damaged.",
+    "workFactor": "This file asks for more work to check its passphrase than an archive made by Dispand does, so it wasn't opened.",
+    "cutShort": "This file is incomplete: its end is missing or damaged. Copy or download it again.",
+    "damaged": "This file is damaged: its bytes changed since it was written. Copy or download it again.",
+    "container": "What this file holds isn't laid out as a workspace archive.",
+    "entryType": "“{{entry}}” isn't stored as a plain file, the only kind of entry an archive has.",
     "newer": "This archive is in format {{format}}, and this install reads up to format {{known}}. Update this install, then load it again.",
     "missing": "The archive lacks “{{entry}}”.",
     "unlisted": "The archive holds “{{entry}}”, which its manifest doesn't list.",
