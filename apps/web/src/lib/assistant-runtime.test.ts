@@ -142,7 +142,7 @@ test("a finished turn's work is the same object while a later reply streams, and
   expect(ended[1]).not.toBe(before[1]);
   expect(ended[1]!.metadata).toEqual({ custom: { endedAt: at(4).getTime() } });
   // The running turn, once over, is no longer live though no row changed.
-  const over = threadMessages({ ...run, steps: [{ ...run.steps[0]!, turnStatus: "idle" }] } as RunSnapshot, "s_chat");
+  const over = threadMessages({ ...run, steps: [{ ...run.steps[0]!, turnStatus: "idle" }] }, "s_chat");
   expect(over[3]!.content[0]).toMatchObject({ args: { live: false } });
 });
 
