@@ -63,7 +63,7 @@ set -eu
 umask 077 # the dump and the archive are for this account only
 cd /opt/dispand/deploy # the folder of compose.yaml and .env
 day=$(date +%F)
-trap 'docker compose start app' EXIT
+trap 'trap "" INT TERM HUP; docker compose start app' EXIT # a second signal doesn't skip the restart
 trap 'exit 1' INT TERM HUP # sh skips the line above when a signal kills it
 docker compose stop app
 docker compose exec -T postgres pg_dump -U dispand -d dispand -Fc > "dispand-$day.dump.part"

@@ -40,6 +40,13 @@ test.each(["INT", "TERM", "HUP"])("the nightly backup starts the app again when 
   expect(calls[2]).toBe("compose start app");
 });
 
+test.each(["INT", "TERM", "HUP"])("a second SIG%s doesn't cut the nightly backup's restart of the app short", (signal) => {
+  const script = block("backup.md", "#!/bin/sh").replace(/^cd .*$/m, "");
+  // A command inherits the signals its script ignores, so this restart lives only if the script ignores them by then.
+  const { read } = sh(script, `case "$*" in *pg_dump*) kill -s ${signal} "$PPID" ;; *start*) kill -s ${signal} $$; echo done > started ;; esac`);
+  expect(read("started")).toBe("done\n");
+});
+
 test("the example telemetry stack is in .env, so a plain docker compose keeps it", () => {
   const { read } = sh(block("telemetry.md", "DISPAND_GRAFANA_PASSWORD="));
   expect(read(".env")).toContain("\nCOMPOSE_FILE=compose.yaml:compose.override.yaml:otel/compose.yaml\n");
