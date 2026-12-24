@@ -144,7 +144,7 @@ test("a manager whose table is refused has their role read again: a member now, 
   await refuseTable();
   expect(fake.workspace.mine).toHaveBeenCalledOnce();
   expect(screen.getByRole("status").textContent).toContain(changed);
-  expect((screen.getByLabelText("Draft") as HTMLTextAreaElement).value).toBe("manager");
+  expect(screen.getByLabelText<HTMLTextAreaElement>("Draft").value).toBe("manager");
 });
 
 test("a table refused to a manager who still is one, elsewhere, or to a member, says nothing", async () => {

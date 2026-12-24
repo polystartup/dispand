@@ -57,7 +57,9 @@ function Cards({ tableId, title, rest, cover }: { tableId: string; title: FieldS
                 <p className="truncate font-medium">
                   {(title.type === "reference"
                     ? cellLabel(title, row.values[title.id] ?? null, data.references, t("data:cell.hiddenRow"))
-                    : titleOf(title, row.values[title.id], t("data:cell.checked"), data.references)) || <span className="text-faint">{t("widget.untitled")}</span>}
+                    : titleOf(title, row.values[title.id], t("data:cell.checked"), data.references)) || (
+                    <span className="text-faint">{t("widget.untitled")}</span>
+                  )}
                 </p>
                 {rest.map((field) => {
                   const value = row.values[field.id] ?? null;

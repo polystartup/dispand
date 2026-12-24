@@ -90,7 +90,7 @@ test("a table open on a member's screen goes once it is refused: its name and gr
   await act(async () => {
     await client.refetchQueries();
   });
-  expect(screen.getByRole("alert").textContent).toContain("This table doesn't exist or you can't open it.");
+  expect((await screen.findByRole("alert")).textContent).toContain("This table doesn't exist or you can't open it.");
   expect(screen.queryByText("Rows grid")).toBeNull();
   expect(screen.queryByText("Salaries")).toBeNull();
   expect(screen.queryByDisplayValue("Salaries")).toBeNull();

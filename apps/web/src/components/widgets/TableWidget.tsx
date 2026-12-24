@@ -36,7 +36,7 @@ export function TableWidget({ widget, editing }: { widget: Extract<DataWidget, {
   });
   const loaded = rows.data?.pages.flatMap((p) => p.rows) ?? [];
   const files = Object.assign({}, ...(rows.data?.pages.map((p) => p.attachments) ?? [])) as NonNullable<typeof rows.data>["pages"][number]["attachments"];
-  const references: References = Object.assign({}, ...(rows.data?.pages.map((p) => p.references) ?? []));
+  const references = Object.assign({}, ...(rows.data?.pages.map((p) => p.references) ?? [])) as References;
   const total = rows.data?.pages.at(-1)?.total ?? 0;
   const notice = dataNotice(t, table, shown, widget.tableId === HIDDEN_TABLE);
 

@@ -135,3 +135,16 @@ test("a table only managers open is not watched, so the page's other tables keep
   await tick(REOPEN_MS);
   expect(fake.rows.stream.mock.calls.map(([input]) => input)).toEqual([{ tableIds: ["tbl_a"] }]);
 });
+
+test("a refusal after a dropped connection reads everything again, once", async () => {
+  fake.rows.stream.mockRejectedValueOnce(new Error("offline")).mockRejectedValue(Object.assign(new Error("gone"), { code: "NOT_FOUND" }));
+  const onChange = vi.fn();
+  renderHook(() => useTableWatch("tbl_a", onChange));
+  await tick(REOPEN_MS + DEBOUNCE_MS);
+  onChange.mockClear(); // the first read on opening
+  await tick(1000 + DEBOUNCE_MS);
+  expect(onChange).toHaveBeenCalledExactlyOnceWith(true);
+  await tick(5000);
+  expect(fake.rows.stream.mock.calls.length).toBeGreaterThan(2);
+  expect(onChange).toHaveBeenCalledTimes(1);
+});

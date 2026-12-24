@@ -6,6 +6,7 @@ import { focusManager, onlineManager, QueryClient, QueryClientProvider } from "@
 import { act, cleanup, configure, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
+import { REOPEN_MS } from "../../lib/table-watch.ts";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
@@ -672,11 +673,11 @@ const payer: FieldSchema = { id: "f_payer", name: "Payer", type: "reference", ch
 const hiddenLink = { id: "row_1", tableId: "tbl_1", values: { f_payer: "row_secret" }, createdAt: new Date(), updatedAt: new Date() };
 
 test("a link to a row of a table only managers open can't be edited or cleared, by mouse or keyboard", async () => {
-  const user = setup([payer], undefined, undefined, undefined, [hiddenLink]);
-  fake.rows.list.mockResolvedValue({
+  fake.rows.list.mockResolvedValueOnce({
     ...page([hiddenLink]),
     references: { row_secret: { label: "", tableId: "tbl_2", managersOnly: true, hidden: true } },
   });
+  const user = setup([payer], undefined, undefined, undefined, [hiddenLink]);
   const cell = (await screen.findByText("Hidden row")).closest("td")!;
   expect(cell.getAttribute("aria-readonly")).toBe("true");
   await user.click(cell);
@@ -692,14 +693,16 @@ test("a link to a row of a table only managers open can't be edited or cleared, 
 
 test("a table refused while a cell is selected is read again at once", async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const user = setup([text("f_name", "Name")], undefined, undefined, client, [saved]);
+  // The tab's one stream, still open from the test before, closes once no table is watched.
+  await new Promise((resolve) => setTimeout(resolve, REOPEN_MS * 2));
   let refuse!: (error: Error) => void;
-  fake.rows.stream.mockResolvedValue(
+  fake.rows.stream.mockResolvedValueOnce(
     (async function* () {
       await new Promise((_, reject) => (refuse = reject));
       yield* [];
     })() as never,
   );
+  const user = setup([text("f_name", "Name")], undefined, undefined, client, [saved]);
   await user.click(await screen.findByText("Dispand"));
   await waitFor(() => expect(refuse).toBeTruthy());
   const invalidate = vi.spyOn(client, "invalidateQueries");

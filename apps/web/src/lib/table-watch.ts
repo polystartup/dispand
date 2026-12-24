@@ -35,12 +35,14 @@ function start(ids: string[]) {
   const { signal } = stop;
   void (async () => {
     let dropped = false;
+    let refusedHandled = false;
     for (let attempt = 0; !signal.aborted; attempt++) {
       try {
         const events = await api.rows.stream({ tableIds: ids }, { signal });
         // Changes made while the stream was down are unknown: read everything again.
         if (dropped) ids.forEach((id) => fireTable(id));
         dropped = false;
+        refusedHandled = false;
         for await (const event of events) {
           attempt = -1;
           fireTable(event.tableId);
@@ -48,7 +50,10 @@ function start(ids: string[]) {
       } catch (err) {
         // Offline, the server restarted, or a table is gone: retried below like a clean close.
         // One the person may no longer open is refused at every try: read again now, once, so its rows leave the screen.
-        if (!dropped && isNotFound(err)) ids.forEach((id) => fireTable(id, true));
+        if (!refusedHandled && isNotFound(err)) {
+          refusedHandled = true;
+          ids.forEach((id) => fireTable(id, true));
+        }
       }
       dropped = true;
       await sleep(Math.min(BACKOFF_MS.first * 2 ** Math.max(attempt, 0), BACKOFF_MS.max), signal);

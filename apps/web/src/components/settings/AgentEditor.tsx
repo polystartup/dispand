@@ -23,7 +23,6 @@ import { useFormat } from "../../lib/format.ts";
 import { messageText } from "../../lib/message.ts";
 import { refusal } from "../../lib/refusal.ts";
 import { useWorkspaces } from "../../lib/workspace.tsx";
-import { managesWorkspace } from "../../lib/roles.ts";
 import { ConsultList, type ConsultEntry, type ConsultMode } from "./ConsultList.tsx";
 import { EscalationList, type EscalationEntry } from "./EscalationList.tsx";
 import { ToolAsk } from "./ToolAsk.tsx";
@@ -180,7 +179,6 @@ export function AgentEditor({ agent, defaultHarnessId }: { agent?: Agent; defaul
     .sort((a, b) => a.name.localeCompare(b.name));
   const addable = (tools.data ?? []).filter((t) => !agentTools.some((a) => a.toolId === t.id));
   const tables = useQuery(orpc.tables.list.queryOptions());
-  const workspaceRole = useWorkspaces().current?.role;
   const agents = useQuery(orpc.agents.list.queryOptions());
   const people = useQuery(orpc.agents.people.queryOptions());
   // What its CLI sessions will leave out: as the last save returned it, else as the page read it.
@@ -445,7 +443,6 @@ export function AgentEditor({ agent, defaultHarnessId }: { agent?: Agent; defaul
         <JobRights
           rights={rights}
           tables={(tables.data ?? []).map((t) => ({ id: t.id, name: qualifiedName(t.plugin?.name ?? null, t.name), managersOnly: t.managersOnly }))}
-          manager={managesWorkspace(workspaceRole)}
           onChange={(next) => form.setFieldValue("rights", next)}
         />
         {agent && <AgentSpending agentId={agent.id} name={agent.name} />}

@@ -1,5 +1,7 @@
 import type { Bundle, TableScope } from "@dispand/domain/platform/bundles";
 import { useTranslation } from "react-i18next";
+import { managesWorkspace } from "../../lib/roles.ts";
+import { useWorkspaces } from "../../lib/workspace.tsx";
 
 /** What an agent's Jobs may do through Dispand's own tools, and on which tables. */
 export type Rights = { bundles: Bundle[]; dataTables: TableScope };
@@ -13,22 +15,24 @@ const box = "mt-1 size-4 accent-[var(--color-accent)]";
 export function JobRights({
   rights,
   tables,
-  manager = false,
+  manager,
   onChange,
 }: {
   rights: Rights;
   tables: { id: string; name: string; managersOnly?: boolean }[];
-  /** Whether the editor manages the workspace: only they are told of a table only managers open. */
+  /** Whether the editor manages the workspace, their role in it when left out: only they are told of a table only managers open. */
   manager?: boolean;
   onChange: (rights: Rights) => void;
 }) {
   const { t } = useTranslation("agents");
+  const role = useWorkspaces().current?.role;
+  const manages = manager ?? managesWorkspace(role);
   const { bundles, dataTables } = rights;
   const toggleBundle = (bundle: Bundle, on: boolean) => onChange({ ...rights, bundles: BUNDLES.filter((b) => (b === bundle ? on : bundles.includes(b))) });
   const listed = dataTables === "all" ? [] : dataTables;
   // A listed table that was deleted since stays visible to a manager, who can untick it. To anyone else it may be one only
   // managers open, so nothing is said of it: its id stays in `listed`, and so in what they save.
-  const gone = manager ? listed.filter((id) => !tables.some((x) => x.id === id)) : [];
+  const gone = manages ? listed.filter((id) => !tables.some((x) => x.id === id)) : [];
   const toggleTable = (id: string, on: boolean) => onChange({ ...rights, dataTables: on ? [...listed, id] : listed.filter((x) => x !== id) });
   return (
     <fieldset className="space-y-3">
@@ -54,7 +58,7 @@ export function JobRights({
             />
             {t("rights.allTables")}
           </label>
-          {manager && <p className="ml-6 text-[12px] text-faint">{t("rights.allTablesHelp")}</p>}
+          {manages && <p className="ml-6 text-[12px] text-faint">{t("rights.allTablesHelp")}</p>}
           <label className="flex items-center gap-2">
             <input
               type="radio"
