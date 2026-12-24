@@ -14,6 +14,7 @@ import { approvePairing, findPairing, refusePairing, revokeRunner } from "./pair
 import { moveProcedures } from "./move.ts";
 import { subscriptionProcedures } from "./subscriptions.ts";
 import { message } from "../messages/index.ts";
+import { changeRunnerPlanLimit, RunnerPlanLimitInput } from "../spending/procedures.ts";
 
 const Name = z.string().trim().min(1).max(100);
 
@@ -74,6 +75,7 @@ export async function workspaceRunners(context: { db: Db; hub: RunnerHub; auth: 
       tools: runnersTable.tools,
       protocolVersion: runnersTable.protocolVersion,
       planLimits: runnersTable.planLimits,
+      planCaps: runnersTable.planCaps,
     })
     .from(runnersTable)
     .where(and(eq(runnersTable.workspaceId, context.access.workspaceId), isNull(runnersTable.revokedAt)))
@@ -148,6 +150,14 @@ const installUpdate = managerProcedure.input(z.object({ runnerId: z.string() }))
   if (!(await context.hub.updates.request(runner.id))) throw new ORPCError("CONFLICT", message("runners.noUpdate"));
 });
 
+/** The share of a window of the runner's own login at which work nobody waits for stops (`spending/plan-holds.ts`): a manager's, never a Job's. */
+const setPlanLimit = managerProcedure
+  .use(notJob)
+  .input(RunnerPlanLimitInput)
+  .handler(async ({ input, context }) => {
+    await changeRunnerPlanLimit({ ...context, at: { workspaceId: context.access.workspaceId, by: context.actorId } }, input);
+  });
+
 export const runners = {
   setup,
   pairing,
@@ -158,6 +168,7 @@ export const runners = {
   revoke,
   installUpdate,
   refreshClis,
+  setPlanLimit,
   ...subscriptionProcedures,
   ...moveProcedures,
 };
