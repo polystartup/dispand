@@ -215,6 +215,7 @@ test("a polled email's Job, the Job its row fires, its memory write and its appr
     // The Audit page, filtered on that Job: the filter is in the URL and survives a reload.
     await page.goto(`/audit?jobId=${jobId}`);
     await hydrated(page);
+    await expect(page.getByText("What agents and people did, when, and how it ended.")).toBeVisible();
     await expect(page.getByText(`Only the Job ${jobId}`)).toBeVisible();
     await expect(page.getByText("Tool action called")).toBeVisible();
     await page.reload();

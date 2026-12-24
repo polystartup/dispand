@@ -1,6 +1,6 @@
 {
   "title": "Audit",
-  "subtitle": "What your agents did, when, and how it ended. Ids, names, counts and amounts only: never what they read or wrote.",
+  "subtitle": "What agents and people did, when, and how it ended. Ids, names, counts and amounts only: never what they read or wrote.",
   "failed": "Could not load Audit.",
   "emptyTitle": "Nothing recorded yet",
   "emptyText": "What your agents do shows up here.",

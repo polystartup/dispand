@@ -1,6 +1,6 @@
 {
   "title": "Audit",
-  "subtitle": "Ce que vos agents ont fait, quand, et comment cela s’est terminé. Des ids, des noms, des nombres et des montants seulement : jamais ce qu’ils ont lu ou écrit.",
+  "subtitle": "Ce que les agents et les personnes ont fait, quand, et comment cela s’est terminé. Des ids, des noms, des nombres et des montants seulement : jamais ce qu’ils ont lu ou écrit.",
   "failed": "Impossible de charger l’Audit.",
   "emptyTitle": "Rien d’enregistré pour l’instant",
   "emptyText": "Ce que font vos agents apparaît ici.",
