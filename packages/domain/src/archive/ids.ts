@@ -182,5 +182,7 @@ export function dropRepeats(kind: Kind, record: unknown): void {
 const IN_CODE = /\{\{dispand:([a-z]{1,2}[1-9]\d{0,14})\}\}/g;
 /** How a page's code names a thing of the workspace, in place of its database id: the code calls tables and fields by their ids. */
 export const inCode = (id: string) => `{{dispand:${id}}}`;
+/** `code`, its marks that name nothing left as text: any page may hold what looks like one. */
+export const withoutMarks = (code: string, has: Has) => code.replaceAll(IN_CODE, (mark, id: string) => (has(kindOf(id)!, id) ? mark : `dispand:${id}`));
 /** The ids a page's code names, with the kind each is of. */
 export const idsInCode = (code: string) => [...code.matchAll(IN_CODE)].map(([, id]) => ({ id: id!, kind: kindOf(id) }));

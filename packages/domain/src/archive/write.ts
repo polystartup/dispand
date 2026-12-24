@@ -38,12 +38,12 @@ import {
   TableRecord,
   withHead,
 } from "./format.ts";
-import { checkChange, checkData, type Held, once, setupChecker } from "./checks.ts";
-import { checkIds, dropRepeats, type Has, idsInCode } from "./ids.ts";
+import { checkChange, checkData, fitChange, type Held, once, setupChecker } from "./checks.ts";
+import { checkIds, dropRepeats, type Has, idsInCode, withoutMarks } from "./ids.ts";
 import { keptNames } from "../tools/store.ts";
 import { MAX_PERSON_NAME } from "../text.ts";
 import { bytesOf, partsOf, valuesOf } from "./parts.ts";
-import { HELD_KINDS, type HeldSetupKind, SETUP, type SetupModel, type SetupRecord, type StreamedKind } from "./setup.ts";
+import { HELD_KINDS, SETUP, type SetupModel, type SetupRecord, type StreamedKind } from "./setup.ts";
 
 const README_TEXT = `This is an archive of a Dispand workspace. Load it into an empty workspace of another Dispand install.
 
@@ -148,13 +148,13 @@ export async function writeArchive(out: EntryWriter, model: ArchiveModel & Parti
     model.files.map(({ id, ownerId, name, mediaType, size }) => parseRecord(FileRecord, { id, ownerId, name, mediaType, size, entry: fileEntry(id) }, id)),
   );
   const measure = measurer();
-  const held = heldSetup(model, measure);
+  const held = heldSetup(model, measure, fields);
   const found: Partial<Record<Kind, Map<string, unknown>>> = { tables, fields, files, ...held };
   const has: Has = (kind, id) => !!found[kind]?.has(id);
   checkData({ tables, fields, files }, has, (check) => check());
   const tableOfFile = new Map<string, string>();
-  const streams = streamsOf(model);
-  await checkSetup(model, streams, { tables, fields, files, held }, measure, tableOfFile);
+  const streams = streamsOf(model, fields);
+  streams.changes = await checkSetup(model, streams, { tables, fields, files, held }, measure, tableOfFile);
 
   await add(README, single(encode(README_TEXT)));
   await addRecords("tables", tables.values());
@@ -182,11 +182,23 @@ export async function writeArchive(out: EntryWriter, model: ArchiveModel & Parti
   await out.add(MANIFEST, encode(`${JSON.stringify(parseRecord(Manifest, manifest, MANIFEST))}\n`));
 }
 
+type Fields = ReadonlyMap<string, unknown>;
+/** The fields of a list that are still there. */
+const present = <T extends { fieldId: string }>(list: T[], fields: Fields) => list.filter((item) => fields.has(item.fieldId));
+/** A field a step names, null once it is gone. */
+const named = <T extends { fieldId: string | null }>(list: T[], fields: Fields): T[] =>
+  list.map((item) => (item.fieldId !== null && !fields.has(item.fieldId) ? { ...item, fieldId: null } : item));
+/** A trigger's config without the fields that are gone, down to none: it then starts for no field. */
+const watching = <C extends SetupRecord<"triggers">["config"]>(config: C, fields: Fields): C =>
+  config.kind === "primitive" && config.fieldIds ? { ...config, fieldIds: config.fieldIds.filter((id) => fields.has(id)) } : config;
+
 /**
- * A record with what the product stored past a limit it has now, or never checked, made to fit: one such value never stops an
- * export. A person's name is cut, or taken from their address; a tool's lists lose names it no longer offers.
+ * What the product can store, the writer writes or repairs, and never refuses: a record with what the product stored past a
+ * limit it has now, or never checked, made to fit, and without the `fields` an edit since took from its table. A person's name
+ * is cut, or taken from their address; a tool's lists lose names it no longer offers. `record` is as its caller gave it, not
+ * parsed yet, but for its keys.
  */
-const REPAIRS: { [K in HeldSetupKind]?: (record: SetupRecord<K>) => SetupRecord<K> } = {
+const REPAIRS: { [K in SetupKind]?: (record: SetupRecord<K>, fields: Fields) => SetupRecord<K> } = {
   people: (person) => {
     // Never half a character at its end.
     const cut = (text: string) =>
@@ -198,27 +210,56 @@ const REPAIRS: { [K in HeldSetupKind]?: (record: SetupRecord<K>) => SetupRecord<
     return { ...person, name: cut(person.name) || cut(person.email.split("@")[0]!) };
   },
   tools: (tool) => ({ ...tool, disabled: keptNames(tool.disabled, tool), pollable: tool.pollable && keptNames(tool.pollable, tool) }),
+  plugins: (plugin, fields) => ({
+    ...plugin,
+    created: { ...plugin.created, fields: present(plugin.created.fields, fields) },
+    tables: plugin.tables.map((table) => ({ ...table, fields: present(table.fields, fields) })),
+  }),
+  triggers: (trigger, fields) => {
+    const upstream = trigger.plugin?.upstream;
+    return {
+      ...trigger,
+      config: watching(trigger.config, fields),
+      plugin: upstream?.config ? { ...trigger.plugin!, upstream: { ...upstream, config: watching(upstream.config, fields) } } : trigger.plugin,
+    };
+  },
+  changes: (change, fields) => ({ ...change, changedFieldIds: change.changedFieldIds.filter((id) => fields.has(id)) }),
+  workflows: (workflow, fields) => ({
+    ...workflow,
+    def: {
+      ...workflow.def,
+      steps: workflow.def.steps.map((step) => {
+        if (step.type !== "data") return step;
+        return step.action === "find-rows" ? { ...step, filters: named(step.filters, fields) } : { ...step, inputs: named(step.inputs, fields) };
+      }),
+    },
+  }),
 };
 
 /** The streams of a model, each record as its schema reads it. */
 type Streams = { rows: AsyncIterable<ArchiveRow> } & { [K in StreamedKind]: AsyncIterable<SetupRecord<K>> };
-function streamsOf(model: ArchiveModel & Partial<SetupModel>): Streams {
+function streamsOf(model: ArchiveModel & Partial<SetupModel>, fields: Fields): Streams {
   return {
-    rows: steady("rows", model.rows, RowRecord),
-    items: steady("items", model.items ?? [], SETUP.items),
-    changes: steady("changes", model.changes ?? [], SETUP.changes),
+    rows: steady("rows", model.rows, RowRecord, fields),
+    items: steady("items", model.items ?? [], SETUP.items, fields),
+    changes: steady("changes", model.changes ?? [], SETUP.changes, fields),
   };
 }
 
 /** A stream's checked records, counted and hashed on each pass over them: one that doesn't give what the first gave throws at its end. */
-function steady<T extends { id: string }>(kind: Kind, records: Iterable<unknown> | AsyncIterable<unknown>, schema: z.ZodType<T>): AsyncIterable<T> {
+function steady<T extends { id: string }>(
+  kind: Kind,
+  records: Iterable<unknown> | AsyncIterable<unknown>,
+  schema: z.ZodType<T>,
+  fields: Fields,
+): AsyncIterable<T> {
   let first: string | undefined;
   return {
     async *[Symbol.asyncIterator]() {
       const hash = createHash("sha256");
       let count = 0;
       for await (const raw of records) {
-        const record = parseRecord(schema, made(kind, schema, raw), (raw as T).id);
+        const record = parseRecord(schema, made(kind, schema, raw, fields), (raw as T).id);
         count++;
         for (const part of partsOf(kind, record)) hash.update(`${JSON.stringify(part)}\n`);
         yield record;
@@ -236,10 +277,10 @@ function readAgain(stream: AsyncIterable<unknown> | undefined) {
 }
 
 /** A record made of the keys its kind has, and repaired: an id its lists hold twice is there once. */
-function made(kind: Kind, schema: z.ZodType, raw: unknown): unknown {
+function made(kind: Kind, schema: z.ZodType, raw: unknown, fields: Fields): unknown {
   const record = pick(schema, raw);
   dropRepeats(kind, record);
-  return (REPAIRS[kind as HeldSetupKind] as ((record: unknown) => unknown) | undefined)?.(record) ?? record;
+  return (REPAIRS[kind as SetupKind] as ((record: unknown, fields: Fields) => unknown) | undefined)?.(record, fields) ?? record;
 }
 
 /** Refuses a kind's records past what its entry may have, or the setup's together. */
@@ -272,11 +313,11 @@ function measurer() {
 }
 
 /** What of the setup is held whole, each record as its schema reads it. */
-function heldSetup(model: Partial<SetupModel>, measure: ReturnType<typeof measurer>): Held {
+function heldSetup(model: Partial<SetupModel>, measure: ReturnType<typeof measurer>, fields: Fields): Held {
   return Object.fromEntries(
     HELD_KINDS.map((kind) => {
       const schema: z.ZodType<{ id: string }> = SETUP[kind];
-      const records = byId((model[kind] ?? []).map((record) => parseRecord(schema, made(kind, schema, record), record.id)));
+      const records = byId((model[kind] ?? []).map((record) => parseRecord(schema, made(kind, schema, record, fields), record.id)));
       const within = measure(kind);
       for (const record of records.values()) within(record);
       return [kind, records];
@@ -287,7 +328,7 @@ function heldSetup(model: Partial<SetupModel>, measure: ReturnType<typeof measur
 /**
  * Checks the whole setup as the reader will. Items and changes are read here, then
  * again as they are written; so are the rows when a page or a change names one, to see that it is there. `tableOfFile`
- * gets the table of each file a change names.
+ * gets the table of each file a change names. Gives the changes to write, their cells as the fields are now (`fitChange`).
  */
 async function checkSetup(
   model: ArchiveModel & Partial<SetupModel>,
@@ -295,7 +336,7 @@ async function checkSetup(
   data: { tables: Map<string, ArchiveTable>; fields: Map<string, ArchiveField>; files: Map<string, unknown>; held: Held },
   measure: ReturnType<typeof measurer>,
   tableOfFile: Map<string, string>,
-): Promise<void> {
+): Promise<Streams["changes"]> {
   readAgain(model.items);
   readAgain(model.changes);
   const { held } = data;
@@ -307,7 +348,6 @@ async function checkSetup(
   const within = { items: measure("items"), changes: measure("changes") };
   for await (const change of streams.changes) {
     seen.changes(change.id);
-    within.changes(change);
     if (change.rowId !== null) named.add(change.rowId);
     for (const cell of [...Object.values(change.before), ...Object.values(change.after)].flat())
       if (ID.rows.test(String(cell)) || ID.files.test(String(cell))) named.add(String(cell));
@@ -322,17 +362,27 @@ async function checkSetup(
   }
 
   const found: Partial<Record<Kind, Map<string, unknown>>> = { tables: data.tables, fields: data.fields, files: data.files, ...held, rows: tableOfRow };
-  const check = setupChecker(held, (kind, id) => !!found[kind]?.has(id));
+  const has: Has = (kind, id) => !!found[kind]?.has(id);
+  for (const { approvals } of held.pages.values()) for (const approval of approvals) approval.code = withoutMarks(approval.code, has);
+  const given = streams.changes;
+  const changes = {
+    async *[Symbol.asyncIterator]() {
+      for await (const change of given) yield fitChange(change, data.fields, data.files, tableOfRow);
+    },
+  };
+  const check = setupChecker(held, has);
   for (const kind of HELD_KINDS) for (const record of held[kind].values()) check(kind, record);
   for await (const item of streams.items) {
     seen.items(item.id);
     within.items(item);
     check("items", item);
   }
-  for await (const change of streams.changes) {
+  for await (const change of changes) {
+    within.changes(change);
     check("changes", change);
     checkChange(change, data.fields, data.files, tableOfFile, tableOfRow);
   }
+  return changes;
 }
 
 function byId<T extends { id: string }>(items: T[]): Map<string, T> {
