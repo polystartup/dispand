@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Tabs as TabsPrimitive } from "radix-ui";
 import { JobList } from "../components/agents/JobList.tsx";
 import { TriggerList } from "../components/agents/TriggerList.tsx";
+import { RecordTab } from "../components/agents/RecordTab.tsx";
 import { MemoryPanel } from "../components/memory/MemoryPanel.tsx";
 import { AgentEditor } from "../components/settings/AgentEditor.tsx";
 import { StateTabs } from "../components/settings/Tabs.tsx";
@@ -13,17 +14,28 @@ import { orpc } from "../lib/api.ts";
 import { useTranslation } from "react-i18next";
 import { qualifiedName } from "@dispand/domain/plugins/names";
 
-const TABS = ["settings", "triggers", "jobs", "memory"] as const;
+const TABS = ["settings", "triggers", "jobs", "record", "memory"] as const;
+
+/** How a Job ended, as the Record tab counts them. */
+const ENDS = ["finished", "failed", "stopped"] as const;
 
 export const Route = createFileRoute("/_app/settings/agents/$id")({
   component: EditAgent,
-  validateSearch: z.object({ tab: z.enum(TABS).optional(), memory: z.string().optional() }),
+  // `status`, `triggerId`, `from` and `to` filter the Jobs tab: the Record tab's counts link there.
+  validateSearch: z.object({
+    tab: z.enum(TABS).optional(),
+    memory: z.string().optional(),
+    status: z.enum(ENDS).optional(),
+    triggerId: z.string().optional(),
+    from: z.iso.datetime().optional(),
+    to: z.iso.datetime().optional(),
+  }),
 });
 
 function EditAgent() {
   const { t } = useTranslation("agents");
   const { id } = Route.useParams();
-  const { tab, memory } = Route.useSearch();
+  const { tab, memory, ...filter } = Route.useSearch();
   const navigate = Route.useNavigate();
   const agent = useQuery(orpc.agents.get.queryOptions({ input: { id } }));
   // Bumped when a field goes back to its plugin's value: the form starts again from the agent as it is now.
@@ -50,7 +62,11 @@ function EditAgent() {
             label={t("page.tabs")}
             tabs={TABS.map((tab) => [tab, t(`page.tab.${tab}`)] as const)}
             selected={tab ?? "settings"}
-            onSelect={(next) => void navigate({ search: (prev) => ({ ...prev, tab: next, memory: undefined }) })}
+            onSelect={(next) =>
+              void navigate({
+                search: (prev) => ({ ...prev, tab: next, memory: undefined, status: undefined, triggerId: undefined, from: undefined, to: undefined }),
+              })
+            }
           >
             {/* Kept mounted: switching tabs must not drop an unsaved draft. Keyed: moving between two agents (history) must not keep the previous one's. */}
             <TabsPrimitive.Content value="settings" forceMount className="data-[state=inactive]:hidden">
@@ -60,7 +76,14 @@ function EditAgent() {
               <TriggerList agentId={agent.data.id} />
             </TabsPrimitive.Content>
             <TabsPrimitive.Content value="jobs">
-              <JobList agentId={agent.data.id} />
+              <JobList
+                agentId={agent.data.id}
+                filter={filter}
+                onClear={() => void navigate({ search: (prev) => ({ ...prev, status: undefined, triggerId: undefined, from: undefined, to: undefined }) })}
+              />
+            </TabsPrimitive.Content>
+            <TabsPrimitive.Content value="record">
+              <RecordTab agentId={agent.data.id} />
             </TabsPrimitive.Content>
             <TabsPrimitive.Content value="memory">
               <MemoryPanel
