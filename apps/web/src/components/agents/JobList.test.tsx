@@ -100,11 +100,12 @@ test("JobList passes the filters of the address to runs.list and says them, with
   fake.runs.list.mockResolvedValue([job("run_1", "trigger_1", "failed", "2026-12-15T10:00:00Z")]);
   fake.triggers.list.mockResolvedValue([triggerRow({ id: "trigger_1", name: "Morning mail" })]);
   const onClear = vi.fn();
-  mount({ filter: { status: "failed", triggerId: "trigger_1", from: "2026-12-14T00:00:00.000Z", to: "2026-12-21T00:00:00.000Z" }, onClear });
+  mount({ filter: { status: "failed", jobsOnly: true, triggerId: "trigger_1", from: "2026-12-14T00:00:00.000Z", to: "2026-12-21T00:00:00.000Z" }, onClear });
   await screen.findAllByRole("listitem");
   expect(fake.runs.list.mock.calls[0]![0]).toEqual({
     agentId: "agent_1",
     status: "failed",
+    jobsOnly: true,
     triggerId: "trigger_1",
     from: new Date("2026-12-14T00:00:00Z"),
     to: new Date("2026-12-21T00:00:00Z"),
@@ -120,4 +121,18 @@ test("JobList says no Job matches when a filter leaves none, and still offers to
   mount({ filter: { status: "stopped" }, onClear: () => {} });
   expect(await screen.findByText("No Job matches")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Clear" })).toBeTruthy();
+});
+
+test("a week of 60 Jobs shows 50, then all of them after Load more, under the same filter", async () => {
+  const week = Array.from({ length: 60 }, (_, i) => job(`run_${i}`, "trigger_1", "succeeded", "2026-12-15T10:00:00Z"));
+  fake.runs.list.mockImplementation(async ({ cursor }: { cursor?: string }) =>
+    cursor ? week.slice(50) : week.slice(0, 50).map((r, i) => (i === 49 ? { ...r, next: "cursor_2" } : r)),
+  );
+  fake.triggers.list.mockResolvedValue([triggerRow({ id: "trigger_1", name: "Morning mail" })]);
+  mount({ filter: { status: "finished", jobsOnly: true } });
+  expect(await screen.findAllByText("Morning mail")).toHaveLength(50);
+  fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+  await vi.waitFor(() => expect(screen.getAllByText("Morning mail")).toHaveLength(60));
+  expect(fake.runs.list.mock.lastCall![0]).toEqual({ agentId: "agent_1", status: "finished", jobsOnly: true, cursor: "cursor_2" });
+  expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
 });

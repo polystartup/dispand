@@ -81,14 +81,10 @@ export function RunPaused({ paused, children }: { paused: "checkpoint" | "step" 
 /** How long a loaded page of finished runs, after the first, is shown before a refetch reads it again. */
 const OLDER_PAGE_MS = 60_000;
 
-/** The runs of one workflow, or of all of them (named then), with who started each that isn't the reader's, or the reader's own (`mine`); newest first, a page at a time ("Load more"). */
-export function RunList({ workflowId, mine, empty }: { workflowId?: string; mine?: true; empty?: { title: string; text: string } }) {
-  const { t } = useTranslation("runs");
-  const format = useFormat();
-  const triggerText = useTriggerText();
-  const amount = useAmount();
+/** The runs `filter` keeps, newest first, a page at a time (`LoadMore`), read again while one is still going. */
+export function useRunPages(filter: Omit<NonNullable<Parameters<typeof api.runs.list>[0]>, "cursor">) {
   const client = useQueryClient();
-  const input = (cursor: string | undefined) => ({ ...(workflowId ? { workflowId } : {}), ...(mine ? { mine } : {}), ...(cursor ? { cursor } : {}) });
+  const input = (cursor: string | undefined) => ({ ...filter, ...(cursor ? { cursor } : {}) });
   const pages = useInfiniteQuery({
     ...orpc.runs.list.infiniteOptions({
       input,
@@ -111,7 +107,30 @@ export function RunList({ workflowId, mine, empty }: { workflowId?: string; mine
     refetchInterval: (q) => (q.state.data?.pages.some((page) => page.some((r: Run) => !r.finishedAt)) ? 5000 : false),
   });
   // A page that fails to load more keeps the pages already shown, and its button to try again.
-  const runs = { error: pages.isFetchNextPageError ? null : pages.error, data: pages.data?.pages.flat() };
+  return { pages, error: pages.isFetchNextPageError ? null : pages.error, data: pages.data?.pages.flat() };
+}
+
+/** "Load more", the last item of a list of runs, while more follow. */
+export function LoadMore({ pages }: Pick<ReturnType<typeof useRunPages>, "pages">) {
+  const { t } = useTranslation("runs");
+  return (
+    pages.hasNextPage && (
+      <li className="flex justify-center px-5 py-4">
+        <Button variant="outline" disabled={pages.isFetchingNextPage} onClick={() => void pages.fetchNextPage()}>
+          {t("list.loadMore")}
+        </Button>
+      </li>
+    )
+  );
+}
+
+/** The runs of one workflow, or of all of them (named then), with who started each that isn't the reader's, or the reader's own (`mine`); newest first, a page at a time ("Load more"). */
+export function RunList({ workflowId, mine, empty }: { workflowId?: string; mine?: true; empty?: { title: string; text: string } }) {
+  const { t } = useTranslation("runs");
+  const format = useFormat();
+  const triggerText = useTriggerText();
+  const amount = useAmount();
+  const runs = useRunPages({ ...(workflowId ? { workflowId } : {}), ...(mine ? { mine } : {}) });
   const agents = useQuery({ ...orpc.agents.list.queryOptions(), enabled: !workflowId });
   const agentNames = new Map(agents.data?.map((a) => [a.id, qualifiedName(a.plugin?.name ?? null, a.name)]));
 
@@ -159,13 +178,7 @@ export function RunList({ workflowId, mine, empty }: { workflowId?: string; mine
           </Link>
         </li>
       ))}
-      {pages.hasNextPage && (
-        <li className="flex justify-center px-5 py-4">
-          <Button variant="outline" disabled={pages.isFetchingNextPage} onClick={() => void pages.fetchNextPage()}>
-            {t("list.loadMore")}
-          </Button>
-        </li>
-      )}
+      <LoadMore pages={runs.pages} />
     </List>
   );
 }

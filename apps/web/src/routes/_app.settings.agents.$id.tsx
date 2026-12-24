@@ -19,13 +19,17 @@ const TABS = ["settings", "triggers", "jobs", "record", "memory"] as const;
 /** How a Job ended, as the Record tab counts them. */
 const ENDS = ["finished", "failed", "stopped"] as const;
 
+/** The address with no filter on the Jobs tab. */
+const NO_FILTER = { status: undefined, jobsOnly: undefined, triggerId: undefined, from: undefined, to: undefined };
+
 export const Route = createFileRoute("/_app/settings/agents/$id")({
   component: EditAgent,
-  // `status`, `triggerId`, `from` and `to` filter the Jobs tab: the Record tab's counts link there.
+  // `status`, `jobsOnly`, `triggerId`, `from` and `to` filter the Jobs tab: the Record tab's counts link there.
   validateSearch: z.object({
     tab: z.enum(TABS).optional(),
     memory: z.string().optional(),
     status: z.enum(ENDS).optional(),
+    jobsOnly: z.boolean().optional(),
     triggerId: z.string().optional(),
     from: z.iso.datetime().optional(),
     to: z.iso.datetime().optional(),
@@ -36,7 +40,7 @@ function EditAgent() {
   const { t } = useTranslation("agents");
   const { id } = Route.useParams();
   // Named one by one: the rest is the root's (`w`).
-  const { tab, memory, status, triggerId, from, to } = Route.useSearch();
+  const { tab, memory, status, jobsOnly, triggerId, from, to } = Route.useSearch();
   const navigate = Route.useNavigate();
   const agent = useQuery(orpc.agents.get.queryOptions({ input: { id } }));
   // Bumped when a field goes back to its plugin's value: the form starts again from the agent as it is now.
@@ -65,7 +69,7 @@ function EditAgent() {
             selected={tab ?? "settings"}
             onSelect={(next) =>
               void navigate({
-                search: (prev) => ({ ...prev, tab: next, memory: undefined, status: undefined, triggerId: undefined, from: undefined, to: undefined }),
+                search: (prev) => ({ ...prev, tab: next, memory: undefined, ...NO_FILTER }),
               })
             }
           >
@@ -79,8 +83,8 @@ function EditAgent() {
             <TabsPrimitive.Content value="jobs">
               <JobList
                 agentId={agent.data.id}
-                filter={{ status, triggerId, from, to }}
-                onClear={() => void navigate({ search: (prev) => ({ ...prev, status: undefined, triggerId: undefined, from: undefined, to: undefined }) })}
+                filter={{ status, jobsOnly, triggerId, from, to }}
+                onClear={() => void navigate({ search: (prev) => ({ ...prev, ...NO_FILTER }) })}
               />
             </TabsPrimitive.Content>
             <TabsPrimitive.Content value="record">

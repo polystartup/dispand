@@ -42,9 +42,9 @@ test("the workspace in the address filters no Job", async () => {
 });
 
 test("Clear takes every filter off the address, and keeps its workspace", async () => {
-  const router = show("w=ws_a&tab=jobs&status=failed&triggerId=trigger_1&from=2026-12-14T00:00:00.000Z&to=2026-12-21T00:00:00.000Z");
+  const router = show("w=ws_a&tab=jobs&status=failed&jobsOnly=true&triggerId=trigger_1&from=2026-12-14T00:00:00.000Z&to=2026-12-21T00:00:00.000Z");
   expect(await screen.findByText("No Job matches")).toBeTruthy();
-  expect(fake.runs.list.mock.lastCall![0]).toMatchObject({ status: "failed" });
+  expect(fake.runs.list.mock.lastCall![0]).toMatchObject({ status: "failed", jobsOnly: true });
   fireEvent.click(screen.getByRole("button", { name: "Clear" }));
   expect(await screen.findByText("No Job yet")).toBeTruthy();
   expect(router.state.location.search).toEqual({ w: "ws_a", tab: "jobs" });

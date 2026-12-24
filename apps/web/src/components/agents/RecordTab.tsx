@@ -93,6 +93,7 @@ function Weeks({ record, agentId, triggerId, timeZone }: { record: Read; agentId
         params={{ id: agentId }}
         search={{
           tab: "jobs",
+          jobsOnly: true,
           ...(linked !== "jobs" && { status: linked }),
           ...(triggerId && { triggerId }),
           from: w.start.toISOString(),

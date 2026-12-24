@@ -108,6 +108,7 @@ test("choosing a trigger asks for its record, and its counts link to its Jobs", 
   expect(url.pathname).toBe("/settings/agents/agent_1");
   expect(Object.fromEntries(url.searchParams)).toEqual({
     tab: "jobs",
+    jobsOnly: "true",
     status: "failed",
     triggerId: "trigger_1",
     from: "2026-12-14T00:00:00.000Z",
@@ -130,6 +131,7 @@ test("only a count of Jobs, finished, failed or stopped is a link, and a zero is
       .getAttribute("href")!,
     "http://x",
   );
+  expect(all.searchParams.get("jobsOnly")).toBe("true");
   expect(all.searchParams.has("status")).toBe(false);
   expect(all.searchParams.has("triggerId")).toBe(false);
 });

@@ -1,35 +1,28 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
-import { type api, orpc } from "../../lib/api.ts";
+import { orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
 import { Empty, List } from "../settings/parts.tsx";
 import { useAmount } from "../spending/ThisMonth.tsx";
-import { RunPaused, Status, useTriggerText } from "../workflow/Runs.tsx";
+import { LoadMore, RunPaused, Status, useRunPages, useTriggerText } from "../workflow/Runs.tsx";
 
-type Run = Awaited<ReturnType<typeof api.runs.list>>[number];
+/** What narrows the Jobs: how they ended, no conversation nor consult (`jobsOnly`), which trigger, and the instants they started from and before (ISO, as the address holds them). */
+export type JobFilter = { status?: "finished" | "failed" | "stopped"; jobsOnly?: boolean; triggerId?: string; from?: string; to?: string };
 
-/** What narrows the Jobs: how they ended, which trigger, and the instants they started from and before (ISO, as the address holds them). */
-export type JobFilter = { status?: "finished" | "failed" | "stopped"; triggerId?: string; from?: string; to?: string };
-
-/** The agent's latest Jobs, newest first, with who started each that isn't the reader's, each with the trigger that made it (a chat Job, with its first message, a consulted Job with the agent that asked), and the agent a Job waits on while it consults. */
+/** The agent's Jobs, newest first, a page at a time, with who started each that isn't the reader's, each with the trigger that made it (a chat Job, with its first message, a consulted Job with the agent that asked), and the agent a Job waits on while it consults. */
 export function JobList({ agentId, filter = {}, onClear }: { agentId: string; filter?: JobFilter; onClear?: () => void }) {
   const { t } = useTranslation(["agents", "runs"]);
   const format = useFormat();
   const triggerText = useTriggerText();
   const amount = useAmount();
-  const jobs = useQuery({
-    ...orpc.runs.list.queryOptions({
-      input: {
-        agentId,
-        ...(filter.status && { status: filter.status }),
-        ...(filter.triggerId && { triggerId: filter.triggerId }),
-        ...(filter.from && { from: new Date(filter.from) }),
-        ...(filter.to && { to: new Date(filter.to) }),
-      },
-    }),
-    // Follows the Jobs still going.
-    refetchInterval: (q) => (q.state.data?.some((r: Run) => !r.finishedAt) ? 5000 : false),
+  const jobs = useRunPages({
+    agentId,
+    ...(filter.status && { status: filter.status }),
+    ...(filter.jobsOnly && { jobsOnly: true }),
+    ...(filter.triggerId && { triggerId: filter.triggerId }),
+    ...(filter.from && { from: new Date(filter.from) }),
+    ...(filter.to && { to: new Date(filter.to) }),
   });
   const triggers = useQuery(orpc.triggers.list.queryOptions({ input: { agentId } }));
   const names = new Map(triggers.data?.map((t) => [t.id, t.name]));
@@ -100,6 +93,7 @@ export function JobList({ agentId, filter = {}, onClear }: { agentId: string; fi
             </Link>
           </li>
         ))}
+        <LoadMore pages={jobs.pages} />
       </List>
     </>
   );
