@@ -457,7 +457,7 @@ describe("fields a person approved", () => {
       const properties = inputSchema.properties as Record<string, { type: string }>;
       const valid = Object.fromEntries(Object.entries(properties).map(([field, { type }]) => [field, type === "integer" ? 0 : "x"]));
       if (WRITES.includes(name)) expect(await said(tools, name, { ...valid, bcc: "legal@mail.test" }), name).toContain("bcc");
-      for (const field of Object.keys(properties)) expect(await said(tools, name, { ...valid, [field]: ["x"] }), name).toMatch(new RegExp(`\\b${field}\\b`));
+      for (const field of Object.keys(properties)) expect((await said(tools, name, { ...valid, [field]: ["x"] })).split(/\W+/), name).toContain(field);
     }
     expect(lookups).toEqual([]);
   });
