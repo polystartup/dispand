@@ -175,8 +175,8 @@ export class QuestionFlow {
   /**
    * A person moves a waiting item (`questions/receive.ts` says which, and to whom): its addressee passes it to `to`, or a
    * manager takes over (`to` themselves) one that waited `takeOverAfter` for the same person. All of it is read in the
-   * transaction that writes, once the item is checked at use as an answer checks it (a take over refused by that check moves
-   * nothing). Its new addressee has it as their own: a Question for a fresh 72 h, then on along its chain past everyone
+   * transaction that writes, once a passed item is checked at use as an answer checks it (a take over needs no such check, and
+   * one refused changes nothing). Its new addressee has it as their own: a Question for a fresh 72 h, then on along its chain past everyone
    * it asked; an Approval with no deadline.
    */
   async reassign(questionId: string, { by, to, reason }: { by: string; to: string; reason: "passed" | "taken" }): Promise<void> {
@@ -196,8 +196,8 @@ export class QuestionFlow {
       if (reason === "taken") {
         const [run] = await tx.select({ workspaceId: runs.workspaceId }).from(runs).where(eq(runs.id, q.runId));
         if (!(await manages(tx, run!.workspaceId, by))) return new EngineError("FORBIDDEN", message("workspace.managerOnly"));
-        // The same check at use, without its move: a take over refused leaves the item as it was, for its next use to move on.
-        if (!(await qualifies(tx, q)) || Date.now() - (await reachedAt(tx, run!.workspaceId, q)).getTime() < takeOverAfter.ms)
+        // Also from an addressee who may no longer be asked: an Approval of theirs has no deadline, so it would wait forever.
+        if (Date.now() - (await reachedAt(tx, run!.workspaceId, q)).getTime() < takeOverAfter.ms)
           return new EngineError("INVALID", message("questions.move.tooSoon"));
       }
       if (!(await mayReceive(tx, to, q))) return new EngineError("INVALID", message("questions.move.receiver"));
