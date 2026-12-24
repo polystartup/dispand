@@ -1,5 +1,6 @@
 import type { ConnectView, PressResult } from "@dispand/domain";
 import { useQuery } from "@tanstack/react-query";
+import { useRouter } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AuthCard, FormError } from "../../components/auth/AuthCard.tsx";
@@ -24,6 +25,7 @@ export function ConnectPage({ handle }: Readonly<{ handle: string }>) {
     retry: false,
     gcTime: 0,
   });
+  const router = useRouter();
   const data = view.data;
   useEffect(() => {
     if (data?.state === "refused") window.location.assign(data.url);
@@ -36,6 +38,8 @@ export function ConnectPage({ handle }: Readonly<{ handle: string }>) {
         <SignInForm
           returnTo={`/connect/${handle}`}
           onSuccess={async () => {
+            // The workspaces the root holds were read signed out.
+            await router.invalidate();
             await view.refetch();
           }}
         />

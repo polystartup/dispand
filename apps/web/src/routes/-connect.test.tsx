@@ -9,6 +9,12 @@ import { ConnectPage } from "./connect/-consent.tsx";
 
 let mine: { organizationId: string; workspaceId: string; name: string; role: "owner" | "manager" | "member" | "reader" }[] = [];
 vi.mock("../lib/workspace.tsx", () => ({ useWorkspaces: () => ({ workspaces: mine, current: mine[0] }) }));
+const invalidate = vi.fn(async () => {});
+vi.mock("@tanstack/react-router", () => ({ useRouter: () => ({ invalidate }) }));
+// The form's own sign-in is tested with it: here only what the page does once the person is signed in.
+vi.mock("../components/auth/SignInForm.tsx", () => ({
+  SignInForm: ({ onSuccess }: { onSuccess: () => Promise<void> }) => <button onClick={() => void onSuccess()}>Sign in</button>,
+}));
 const HANDLE = "h".repeat(22);
 const ready = (over: Partial<Extract<ConnectView, { state: "ready" }>> = {}): ConnectView => ({
   state: "ready",
@@ -137,4 +143,14 @@ test.each([
   fireEvent.click(screen.getByRole("button", { name: cancel }));
   await waitFor(() => expect(assign).toHaveBeenCalledWith("https://claude.ai/api/mcp/auth_callback?error=access_denied"));
   expect(fetch).toHaveBeenLastCalledWith(`/connect/request/${HANDLE}`, expect.objectContaining({ body: JSON.stringify({ cancel: true }) }));
+});
+
+test("signing in on the page reads the person's workspaces again before the request", async () => {
+  const order: string[] = [];
+  invalidate.mockImplementationOnce(async () => void order.push("workspaces"));
+  const { fetch } = mount({ state: "signIn", client: "Claude" });
+  fireEvent.click(await screen.findByRole("button", { name: "Sign in" }));
+  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+  expect(invalidate).toHaveBeenCalledOnce();
+  expect(invalidate.mock.invocationCallOrder[0]).toBeLessThan(fetch.mock.invocationCallOrder[1]!);
 });
