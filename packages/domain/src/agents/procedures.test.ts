@@ -48,7 +48,9 @@ test("agent create, get, list, update, delete", async () => {
   expect(withModel).toEqual({ ...updated, model: "sonnet" });
   expect(await call(router.agents.get, { id: created.id }, { context })).toEqual({ ...withModel, skills: [], tools: [], consults: [], escalations: [] });
   const { id, name, harnessId, systemPrompt } = withModel;
-  expect(await call(router.agents.update, { id, name, harnessId, systemPrompt }, { context })).toEqual(updated);
+  // Left out, the model stays; null clears it.
+  expect(await call(router.agents.update, { id, name, harnessId, systemPrompt }, { context })).toEqual(withModel);
+  expect(await call(router.agents.update, { id, name, harnessId, systemPrompt, model: null }, { context })).toEqual(updated);
 
   await call(router.agents.delete, { id: created.id }, { context });
   expect(await call(router.agents.list, undefined, { context })).toEqual([]);
@@ -76,6 +78,17 @@ test("an agent retains its effort across unrelated edits and clears it when swit
   );
   await expect(call(router.agents.update, { ...edit, harnessId: endpoint.id, effort: "high" }, { context })).rejects.toMatchObject({ code: "BAD_REQUEST" });
   expect((await call(router.agents.update, { ...edit, harnessId: endpoint.id }, { context })).effort).toBeUndefined();
+});
+
+test("an agent keeps its model across edits that leave it out, and loses it with its harness", async () => {
+  const { context, harness } = await setup();
+  const fields = { name: "Writer", harnessId: harness.id, systemPrompt: "" };
+  const agent = await call(router.agents.create, { ...fields, model: "haiku" }, { context });
+  expect((await call(router.agents.update, { ...fields, id: agent.id, systemPrompt: "New" }, { context })).model).toBe("haiku");
+  const other = asCli(
+    await call(router.harnesses.create, { name: "Other", runnerId: harness.runnerId, kind: "claude-code", permissionMode: "default" }, { context }),
+  );
+  expect((await call(router.agents.update, { ...fields, id: agent.id, harnessId: other.id }, { context })).model).toBeUndefined();
 });
 
 test("cannot reference another workspace's harness", async () => {

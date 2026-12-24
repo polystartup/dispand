@@ -182,6 +182,7 @@
     "none": "aucun",
     "nothing": "rien",
     "empty": "vide",
+    "harnessDefault": "celui du harnais",
     "yes": "oui",
     "no": "non",
     "targets": {
@@ -423,6 +424,7 @@
       "harnessId": "Harnais",
       "systemPrompt": "Instructions",
       "model": "Modèle",
+      "effort": "Effort",
       "skillPackageIds": "Compétences",
       "toolIds": "Outils",
       "bundles": "Ce que ses Jobs peuvent faire",
