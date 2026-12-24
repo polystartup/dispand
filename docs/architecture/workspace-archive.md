@@ -1,8 +1,8 @@
 # The workspace archive
 
 One archive holds a workspace's data, for its owner to load into an empty workspace of another Dispand install. Only the
-format exists so far (`packages/domain/src/archive/`): no container file, export or import yet. It holds tables, fields,
-rows and the files in cells.
+format and its encrypted container exist so far (`packages/domain/src/archive/`): no export or import yet. It holds
+tables, fields, rows and the files in cells.
 
 It is a documented model, not a copy of the database: one record per thing a person recognises, named by ids local to the
 archive. An import builds every database value from a parsed record and makes new ids; it never copies a column or an id
@@ -10,8 +10,8 @@ through.
 
 ## Layout
 
-The format writes to and reads from named entries (`EntryWriter`, `EntryReader` in `entries.ts`), which a container file
-implements. An entry's name is matched whole against those below, never used as a file path.
+The format writes to and reads from named entries (`EntryWriter`, `EntryReader` in `entries.ts`), which the container
+(below) implements. An entry's name is matched whole against those below, never used as a file path.
 
 | Entry | What it holds |
 | --- | --- |
@@ -118,6 +118,45 @@ A line is parsed at once, so its ceiling bounds how long one parse holds the pro
 of nested brackets take about 900 MB once parsed, and as many of flat keys over 300 MB. So the lists and
 objects are counted before each parse, and in the manifest the commas too, which bounds its keys and values. Those in
 strings don't count.
+
+## The encrypted container
+
+`envelope.ts` holds the entries as one stream of bytes: a tar of them (`tar-stream`) inside an
+[age](https://age-encryption.org/v1) file (`age-encryption`), which encrypts and authenticates every 64 KiB. An archive
+never exists unencrypted outside memory. `sealArchive` gives the bytes as they are read; `openArchive` gives the entries of
+such bytes. It is encrypted to one recipient, of two kinds:
+
+- **A passphrase**, for a file its owner keeps (`<workspace>-<date>.dispand`). scrypt makes the key, at age's default work
+  factor of 18 (256 MiB of memory, about a second). If the passphrase is lost, so is the file. It is read in Unicode's NFC
+  form, so an accent typed on another system is the same.
+- **An X25519 public key**, for a direct move: the receiving install makes a pair for that move alone (`moveKey`), keeps
+  the identity and gives the sender the recipient. That the recipient really is the receiving install's is for whoever
+  carries it to make sure.
+
+**What waits on disk.** Both take a folder, `dir`, and keep files in it under numbers they make, each encrypted by age to a
+key that only the process's memory holds, and deleted at the end. After a crash what remains can't be read, and is left to
+be deleted.
+
+- Writing: a tar entry starts with its size, known only once its stream ended, so each entry waits there until then. `dir`
+  needs room for the largest entry.
+- Reading: a tar is read from its start, its manifest is last, and the format opens entries in any order and more than
+  once. Going through the source again for each would decrypt all of it as many times as there are files. So it is
+  decrypted once, and each entry kept. `dir` needs room for the whole archive, and is on a disk: in the reference
+  deployment `/tmp` is in memory.
+
+**What the reader refuses.** The source is hostile until age authenticated it, and what it holds after that too, since
+anyone can encrypt to a public key or choose a passphrase. Each is a problem `readArchive` gives:
+
+| Refused | Why |
+| --- | --- |
+| A wrong passphrase or key, a file cut short, a changed byte | Each says which it is. A changed byte in the last 64 KiB reads as a file cut short: they can't be told apart |
+| A work factor over 18 | A crafted file would keep the server busy; the library alone would accept 20, four times the time and memory |
+| A header over about 1 MiB, or for several recipients | The library holds the header whole, and tries each recipient |
+| An entry that isn't a plain file: a link, a directory, a device | The format has none |
+| An entry with an extended (pax) header | It could change the name or size; the writer never needs one. A global one alone changes nothing |
+| A name the format doesn't write, after a long-name header is applied, or one used twice | A name is never a path |
+| A size over the entry's ceiling, or the archive's in all | Refused from the entry's header, before its bytes are read |
+| A tar that is broken, or an entry longer than its header says | What is over isn't a header |
 
 ## The format's version
 
