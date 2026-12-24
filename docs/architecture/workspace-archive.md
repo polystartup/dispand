@@ -139,7 +139,8 @@ be deleted.
 
 - Writing: a tar entry starts with its size, known only once its stream ended, so each entry waits there until then. `dir`
   needs room for the largest entry. No byte is given meanwhile, so `sealArchive` takes an `AbortSignal`: aborted when the
-  consumer goes away, it stops the reading of the entry, and what waited is deleted.
+  consumer goes away, it stops the reading of the entry, and what waited is deleted. A cancel waits for the database or
+  file read in progress, so the export route must put a timeout on its reads, or pass them the same signal.
 - Reading: a tar is read from its start, its manifest is last, and the format opens entries in any order and more than
   once. Going through the source again for each would decrypt all of it as many times as there are files. So it is
   decrypted once, and each entry kept. `dir` needs room for the whole archive, and is on a disk: in the reference
