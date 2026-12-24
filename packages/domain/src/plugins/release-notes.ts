@@ -13,8 +13,9 @@ const bare = (version: string) => version.trim().replace(/^v/i, "");
 
 /** A heading's level (1 to 6) and text, or null for a line that isn't one. */
 function heading(line: string): { level: number; text: string } | null {
-  const m = /^(#{1,6})\s+(.*)$/.exec(line);
-  return m ? { level: m[1]!.length, text: m[2]! } : null;
+  // `\S` after the spaces: with `\s+(.*)$`, a long run of spaces before a lone `\r` backtracks quadratically.
+  const m = /^(#{1,6})\s+(\S.*)?$/.exec(line);
+  return m ? { level: m[1]!.length, text: m[2] ?? "" } : null;
 }
 
 /** Whether a heading names this version: as a whole word, a leading v or brackets around it allowed. */

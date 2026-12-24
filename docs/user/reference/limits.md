@@ -172,6 +172,7 @@ See [Files](../data/files.md).
 | One file of a skill package | 2 MiB | Fixed |
 | All files of a skill package | 8 MiB | Fixed |
 | A path in a skill package | 255 characters and 10 segments | Fixed |
+| A `SKILL.md` or agent file's frontmatter | 8,192 characters; 131,072 for all of a package's or a plugin's together | Fixed |
 | Skills a CLI session takes | 50; the others are left out with a warning | Fixed |
 | Skills a conversation may load | 50 | Fixed |
 | Runner tools a CLI session takes | 20 | Fixed |

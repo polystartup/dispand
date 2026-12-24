@@ -30,6 +30,7 @@ To change a skill later, click **Edit** on its row.
 | One file | 2 MiB |
 | All files of a package | 8 MiB |
 | Path | relative, no `..`, no `.claude` or `.mcp.json` segment, at most 255 characters and 10 segments |
+| Frontmatter | 8,192 characters per `SKILL.md`, 131,072 for all of a package's (or a plugin's) together |
 
 The editor warns "`<path>` is larger than 2 MB." and "A skill's files are at most 8 MB in all."
 
@@ -50,10 +51,10 @@ Write short answers. Start with the fix, then the reason.
 - `description` is required.
 - The Markdown after the frontmatter is the instructions.
 
-When Dispand reads a package (from a plugin or a skill site) it refuses it with a message that names the file: "“`<path>`” is not a safe path.", "“`<path>`” is missing: every skill folder needs a SKILL.md.", "The frontmatter's name in “`<path>`” must be “`<folder>`”, its folder.", "The frontmatter of “`<path>`” needs a description." or "“`<path>`” isn't UTF-8 text."
+When Dispand reads a package (from a plugin or a skill site) it refuses it with a message that names the file: "“`<path>`” is not a safe path.", "“`<path>`” is missing: every skill folder needs a SKILL.md.", "The frontmatter's name in “`<path>`” must be “`<folder>`”, its folder.", "The frontmatter of “`<path>`” needs a description.", "The frontmatter of “`<path>`” is longer than 8192 characters, or the package's frontmatters are too long together." or "“`<path>`” isn't UTF-8 text."
 
 :::note[What reaches a Claude Code or Codex session]
-On a runner, only `name` and `description` of the frontmatter reach the CLI. Other keys such as `allowed-tools`, `hooks` and `model` are dropped, and every `@` in a `SKILL.md` is replaced by a look-alike character so no file mention expands. If you bring a skill written for Claude Code, expect these keys to have no effect here.
+On a runner, only `name` and `description` of the frontmatter reach the CLI. A session reads at most 131,072 characters of frontmatter across all its skills; past that, a skill reaches the CLI with an empty description. Other keys such as `allowed-tools`, `hooks` and `model` are dropped, and every `@` in a `SKILL.md` is replaced by a look-alike character so no file mention expands. If you bring a skill written for Claude Code, expect these keys to have no effect here.
 :::
 
 ## Give a skill to an agent

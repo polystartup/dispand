@@ -2,7 +2,16 @@ import { createHash } from "node:crypto";
 import { isSafeRelativePath, storable } from "@dispand/runner-protocol";
 import { z } from "zod";
 import { say, SayError } from "../messages/index.ts";
-import { MAX_DESCRIPTION, MAX_FILES, MAX_FILE_BYTES, PackageError, SKILL_NAME, type SkillFile, validatePackage } from "../skills/package.ts";
+import {
+  MAX_DESCRIPTION,
+  MAX_FILES,
+  MAX_FILE_BYTES,
+  PackageError,
+  SKILL_NAME,
+  type SkillFile,
+  validatePackage,
+  withFrontmatterBudget,
+} from "../skills/package.ts";
 import type { NotImported, PluginContents } from "./read-plugin.ts";
 import { NO_DEFINITIONS } from "./definitions.ts";
 
@@ -130,7 +139,11 @@ export async function readWellKnownIndex(indexUrl: string): Promise<WellKnownSki
  * so every path passes `isSafeRelativePath`); a skill that fails is listed as not imported with
  * its reason. `sha` is a SHA-256 of the files, so an update can tell whether anything changed.
  */
-export async function readWellKnownSkills(indexUrl: string): Promise<{ contents: PluginContents; sha: string }> {
+export function readWellKnownSkills(indexUrl: string): Promise<{ contents: PluginContents; sha: string }> {
+  return withFrontmatterBudget(() => readSkills(indexUrl));
+}
+
+async function readSkills(indexUrl: string): Promise<{ contents: PluginContents; sha: string }> {
   const budget = newBudget();
   const { skills: listed, url } = await index(wellKnownIndexUrl(indexUrl), budget);
   const base = new URL(".", url).href;
