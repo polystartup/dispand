@@ -283,7 +283,7 @@ What is repaired (`REPAIRS`, `fitChange` and `tellApart`):
 - **Names an install on PGlite tells apart** (`Ⓐ` and `ⓐ`) and every reader takes for the same: the second table, field or tool
   of such a name gets a number, `ⓐ (2)`.
 - **What only looks like the archive's.** A mark in a page's code or a text of the history (`{{dispand:t9}}`) that names nothing is
-  left as `dispand:t9`.
+  left as `dispand:t9`, the braces of another around it taken with its own. No mark names a long text (`tx1`), which is its record's alone.
 - **A widget** loses the fields that are gone from its columns, its cover and its order.
 - **An Audit row's details** lose what this version has no place for.
 

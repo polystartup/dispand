@@ -1670,6 +1670,23 @@ test("a private conversation with a file, whose session waits for an approval: a
   }
 });
 
+test("marks a member types in a chat and a page's code holds, of a long text's id and one within another", async () => {
+  const { context, engine, agent, chat } = await working(() => ({ text: "Hello.", usage }));
+  const typed = "{{dispand:tx1}} {{{{dispand:t999}}}} {{{{{dispand:t99}}9}}";
+  const { runId } = await call(router.jobs.start, { triggerId: chat.id }, { context });
+  await call(router.runs.sendChat, { runId, text: typed }, { context });
+  await whenRun(engine, runId, async () => (await context.db.select().from(db.messages)).some((m) => m.text === "Hello." && m.endedAt) || undefined);
+  await context.db.transaction((tx) =>
+    buildPage(tx, { workspaceId: context.workspaceId, title: "Marks", agentId: agent.id, approvedBy: context.ownerId, powers: {}, code: typed }),
+  );
+  await engine.stop();
+  const { history, pages, repairs } = await exported(context);
+  const left = "dispand:tx1 dispand:t999 {dispand:t999";
+  expect(history.messages.filter((m) => m.role === "user").map((m) => m.text)).toEqual([left]);
+  expect(pages[0]!.approvals[0]!.code).toBe(left);
+  expect(repairs.map((r) => `${r.kind} ${r.at}`)).toEqual(expect.arrayContaining(["pages approvals.0.code", "messages text"]));
+});
+
 test("a finished Job with a question answered, a shared conversation, and what they spent under budgets, one of a trigger deleted since", async () => {
   const ask = { questions: [{ question: "Which?", header: "Pick", options: [{ label: "A" }, { label: "B" }], multiSelect: false }] };
   const { context, engine, agent, trigger, chat, once } = await working(

@@ -528,16 +528,28 @@ export function dropRepeats(kind: Kind, record: unknown): void {
 const IN_CODE = /\{\{dispand:([a-z]{1,2}[1-9]\d{0,11})\}\}/g;
 /** How a page's code names a thing of the workspace, in place of its database id: the code calls tables and fields by their ids. */
 export const inCode = (id: string) => `{{dispand:${id}}}`;
-/** `code`, its marks that name nothing left as text: any page may hold what looks like one. */
-export const withoutMarks = (code: string, has: Has) =>
-  code.replaceAll(IN_CODE, (mark, id: string) => {
-    const kind = kindOf(id);
-    return kind && has(kind, id) ? mark : `dispand:${id}`;
+/** The kind a mark names. A long text is its record's alone: no mark names one, whatever ids an archive gives them. */
+const markedKind = (id: string) => (kindOf(id) === "texts" ? undefined : kindOf(id));
+/** A mark, with every brace around it. */
+const BRACED = /(?<!\{)(\{{2,})dispand:([a-z]{1,2}[1-9]\d{0,11})(\}{2,})/g;
+/**
+ * `code`, its marks that name nothing left as text: any page may hold what looks like one. One may stand within another, which
+ * would be a mark once it is gone: the braces around it go with it, and what is left is read again until nothing changes. An
+ * id has twelve digits at most, so that is a few times, however many braces there are.
+ */
+export function withoutMarks(code: string, has: Has): string {
+  const left = code.replaceAll(BRACED, (mark, open: string, id: string, close: string) => {
+    const kind = markedKind(id);
+    if (kind && has(kind, id)) return mark;
+    const pairs = 2 * Math.min(open.length >> 1, close.length >> 1);
+    return `${open.slice(pairs)}dispand:${id}${close.slice(pairs)}`;
   });
+  return left === code ? code : withoutMarks(left, has);
+}
 /** The longest mark there is, with room to spare: what is kept of a piece of a text, so that one cut in two is seen. */
 export const MAX_MARK = 32;
 /** The ids a page's code names, with the kind each is of. */
-export const idsInCode = (code: string) => [...code.matchAll(IN_CODE)].map(([, id]) => ({ id: id!, kind: kindOf(id) }));
+export const idsInCode = (code: string) => [...code.matchAll(IN_CODE)].map(([, id]) => ({ id: id!, kind: markedKind(id!) }));
 
 /** The ids the texts of a record of the history name, as a page's code does, whatever their depth in it. */
 export function idsInTexts(value: unknown): ReturnType<typeof idsInCode> {
