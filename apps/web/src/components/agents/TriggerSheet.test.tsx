@@ -1145,7 +1145,7 @@ test("TriggerSheet › the signature check offers Standard Webhooks after the ot
       .map((r) => r.textContent),
   ).toEqual(["None", "GitHub", "Stripe", "Standard Webhooks", "HMAC (X-Signature)"]);
   await user.click(screen.getByRole("radio", { name: "Standard Webhooks" }));
-  expect(screen.getByText(/^The endpoint's signing secret, starting with whsec_\. The sender sends webhook-id,/)).toBeTruthy();
+  expect(screen.getByText("The endpoint's signing secret, starting with whsec_. The sender sends webhook-* or svix-* headers.")).toBeTruthy();
   const field = screen.getByLabelText<HTMLInputElement>("Signing secret");
   await user.type(field, "whsec_short");
   await user.click(screen.getByRole("button", { name: "Save secret" }));

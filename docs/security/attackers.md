@@ -66,7 +66,8 @@ A trigger with a signature check (GitHub, Stripe, Standard Webhooks or HMAC) tak
 checked over the raw body before anything is counted or stored: the URL alone is then not enough, and a missing or wrong
 signature gets the same 404. The secret is sealed with the trigger's id, never shown again, and only a person sets or removes
 it, so no Job can turn the check off. A Stripe or Standard Webhooks signature more than 5 minutes off is refused, and the
-signed id (a Stripe event's, or `webhook-id`) marks its repeats. Of Standard Webhooks, only the shared-secret signatures (`v1`)
+signed id (a Stripe event's, or `webhook-id`) marks its repeats. The same three headers under
+Svix's names (`svix-id`) count only when no `webhook-*` one is there, never mixed. Of Standard Webhooks, only the shared-secret signatures (`v1`)
 count: a delivery with only an asymmetric one (`v2a`) is refused.
 A trigger's list of events (Only these events) is a cost control, not a boundary. Stripe's and Standard Webhooks' `type` is inside the signed body, but
 GitHub's event header isn't covered by its signature: whoever holds the URL and one signed body can send it again under another

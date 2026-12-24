@@ -637,7 +637,7 @@
       "hint": {
         "github": "Le secret saisi dans les réglages du webhook sur GitHub.",
         "stripe": "Le secret de signature de l'endpoint, qui commence par whsec_.",
-        "standard": "Le secret de signature de l’endpoint, qui commence par whsec_. L’expéditeur envoie les en-têtes webhook-id, webhook-timestamp et webhook-signature.",
+        "standard": "Le secret de signature de l’endpoint, qui commence par whsec_. L’expéditeur envoie des en-têtes webhook-* ou svix-*.",
         "hmac": "L'expéditeur signe le corps en HMAC-SHA256 et envoie X-Signature: sha256=<hex>."
       }
     },

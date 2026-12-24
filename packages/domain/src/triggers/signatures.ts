@@ -8,7 +8,8 @@ import { EVENT_NAME, standardKey } from "./model.ts";
 
 /**
  * The headers a preset reads, as the request gave them. `githubEvent` (`X-GitHub-Event`) names the event: no signature covers it.
- * The `standard` ones are Standard Webhooks' `webhook-signature`, `webhook-id` and `webhook-timestamp`: its signature covers the last two.
+ * The `standard` ones are Standard Webhooks' `webhook-signature`, `webhook-id` and `webhook-timestamp`, or all three
+ * under Svix's names (`svix-…`): its signature covers the last two.
  */
 export type SignatureHeaders = Record<"github" | "githubEvent" | "stripe" | "hmac" | "standard" | "standardId" | "standardTimestamp", string | null>;
 
@@ -85,7 +86,7 @@ export function stripeEventId(body: string): string | null {
 
 /**
  * What marks the repeats of a delivery whose signature was checked: Stripe's event id, else the id its sender's headers gave
- * (`given`). Standard Webhooks' is its signed `webhook-id` alone; past 200 characters, none.
+ * (`given`). Standard Webhooks' is its signed `webhook-id` (or `svix-id`) alone; past 200 characters, none.
  */
 export function repeatKey(preset: WebhookSignature | null, headers: SignatureHeaders, body: string, given: string | null): string | null {
   if (preset === "standard") return headers.standardId && headers.standardId.length <= 200 ? headers.standardId : null;

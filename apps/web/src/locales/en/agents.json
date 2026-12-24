@@ -637,7 +637,7 @@
       "hint": {
         "github": "Use the secret you typed in GitHub's webhook settings.",
         "stripe": "The endpoint's signing secret, starting with whsec_.",
-        "standard": "The endpoint's signing secret, starting with whsec_. The sender sends webhook-id, webhook-timestamp and webhook-signature headers.",
+        "standard": "The endpoint's signing secret, starting with whsec_. The sender sends webhook-* or svix-* headers.",
         "hmac": "The sender signs the body with HMAC-SHA256 and sends X-Signature: sha256=<hex>."
       }
     },

@@ -79,19 +79,42 @@ test("a GitHub delivery's event is read from X-GitHub-Event: one the trigger's l
   expect(view.webhookFiltered).toMatchObject([{ name: "ping", count: 1 }]);
 });
 
-test("a Standard Webhooks delivery is checked with its webhook-id, webhook-timestamp and webhook-signature headers", async () => {
+/** A trigger that checks Standard Webhooks signatures; `send` delivers under these header names an event signed as this id, now. */
+async function standardWebhook() {
   const { context, id, secret } = await webhookFor(["order.created"]);
   const key = Buffer.alloc(24, "k");
   await call(router.triggers.setSignature, { id, preset: "standard", secret: `whsec_${key.toString("base64")}` }, { context });
   const body = '{"type":"order.created"}';
   const timestamp = String(Math.floor(Date.now() / 1000));
   const signature = `v1,${createHmac("sha256", key).update(`msg_1.${timestamp}.${body}`).digest("base64")}`;
-  const headers = { "webhook-id": "msg_1", "webhook-timestamp": timestamp, "webhook-signature": signature };
-  const send = async (over: Record<string, string> = {}) =>
-    (await handleWebhook(post(body, { ...headers, ...over }), context.db, context.secrets, secret)).status;
-  expect(await send()).toBe(202);
-  expect(await send()).toBe(202);
-  expect(await send({ "webhook-id": "msg_2" })).toBe(404);
-  const view = await call(router.triggers.get, { id }, { context });
-  expect(view.lastDeliveries).toMatchObject([{ itemId: "key:msg_1" }]);
+  const send = async (names: { id: string; timestamp: string; signature: string }, over: Record<string, string> = {}) => {
+    const headers = { [names.id]: "msg_1", [names.timestamp]: timestamp, [names.signature]: signature, ...over };
+    return (await handleWebhook(post(body, headers), context.db, context.secrets, secret)).status;
+  };
+  const deliveries = async () => (await call(router.triggers.get, { id }, { context })).lastDeliveries;
+  return { send, deliveries };
+}
+const namedBy = (prefix: string) => ({ id: `${prefix}-id`, timestamp: `${prefix}-timestamp`, signature: `${prefix}-signature` });
+
+test.each(["webhook", "svix"])(
+  "a Standard Webhooks delivery is checked with its %s-id, -timestamp and -signature headers, its id marking repeats",
+  async (prefix) => {
+    const { send, deliveries } = await standardWebhook();
+    expect(await send(namedBy(prefix))).toBe(202);
+    // Sent again: accepted, stored once.
+    expect(await send(namedBy(prefix), { "idempotency-key": "other" })).toBe(202);
+    expect(await send(namedBy(prefix), { [`${prefix}-id`]: "msg_2" })).toBe(404);
+    expect(await deliveries()).toMatchObject([{ itemId: "key:msg_1" }]);
+  },
+);
+
+test("a delivery that mixes webhook-* and svix-* headers is refused: one webhook-* header, and no svix-* one counts", async () => {
+  const { send, deliveries } = await standardWebhook();
+  const svix = namedBy("svix");
+  expect(await send({ ...svix, id: "webhook-id" })).toBe(404);
+  expect(await send({ ...svix, timestamp: "webhook-timestamp" })).toBe(404);
+  expect(await send({ ...namedBy("webhook"), signature: "svix-signature" })).toBe(404);
+  // A whole valid svix-* set beside one webhook-* header.
+  for (const name of Object.values(namedBy("webhook"))) expect(await send(svix, { [name]: "other" }), name).toBe(404);
+  expect(await deliveries()).toEqual([]);
 });
