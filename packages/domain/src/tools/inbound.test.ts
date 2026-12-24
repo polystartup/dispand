@@ -77,3 +77,7 @@ test("a settings header's value comes back as it is, unless a credential holds i
   expect(redact("list_issues", { ...settings, "x-api-key": "issues" })).toBe("list_••••");
   expect(redact("true", { "x-mcp-other": "true" })).toBe("••••");
 });
+
+test("a header value a server sends back as a number is masked; other numbers stay numbers", () => {
+  expect(redact({ pin: 48213377, count: 3, items: [48213377] }, { "x-pin": "48213377" })).toEqual({ pin: "••••", count: 3, items: ["••••"] });
+});

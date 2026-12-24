@@ -86,8 +86,8 @@ export type ToolAction = McpAction & { outputSchema?: Record<string, unknown>; r
 export type ToolFile = { name: string; bytes: Uint8Array };
 
 /**
- * `text`: its parts' text, which Tool steps and polls read. `agentText`: what an agent reads instead, when
- * that is more: the structured content too, as JSON.
+ * `text`: its parts' text, which Tool steps and polls read (an embedded file as its placeholder). `agentText`:
+ * what an agent reads instead, when that differs: the embedded files' text and the structured content too, as JSON.
  * `hasMore`: the server stopped at its own cap (`_meta.result_has_more`), with more to give.
  * `confirmed`: the server asked for a confirmation during the call, and Dispand gave it (`Confirming`).
  */
@@ -496,42 +496,50 @@ function says(text: string, structured: unknown): boolean {
 }
 
 /**
- * A result's texts: its parts' (an embedded resource's own under its placeholder), and for an agent, the
- * same then the structured content as JSON, unless a text already says it. Past `MAX_RESULT_TEXT` the
- * agent's is cut in the parts' text first, to half of it at most, so a long text can't push the structured content out.
+ * A result's texts. `text`, which Tool steps and polls read: its parts', an embedded resource as its
+ * placeholder only. For an agent, the same with each resource's own text under its placeholder (cut so
+ * what follows it stays), then the structured content as JSON unless a text already says it; set when it
+ * differs. Past `MAX_RESULT_TEXT` the agent's is cut in the parts' text first, to half of it at most, so
+ * a long text can't push the structured content out.
  */
 function summarize(result: CallToolResult, clean: <T>(value: T) => T): Pick<ToolResult, "text" | "agentText"> {
   const structured = result.structuredContent;
   let said = structured === undefined || structured === null;
-  const parts = result.content.map((part) => {
+  const files = result.content.filter((part) => part.type === "resource").length;
+  const parts = result.content.map((part): [string, string?] => {
     switch (part.type) {
       case "text":
         said ||= says(part.text, structured);
-        return clean(part.text);
+        return [clean(part.text)];
       case "image":
-        return "[image]";
+        return ["[image]"];
       case "audio":
-        return "[audio]";
+        return ["[audio]"];
       case "resource": {
         const placeholder = `[resource ${clean(part.resource.uri)}]`;
-        if (!("text" in part.resource) || !part.resource.text) return placeholder;
+        if (!("text" in part.resource) || !part.resource.text) return [placeholder];
         said ||= says(part.resource.text, structured);
-        return `${placeholder}\n${clean(part.resource.text)}`;
+        // Each file gets a share of the limit, so the text after it (a status line) still reaches the agent.
+        return [placeholder, `${placeholder}\n${cut(clean(part.resource.text), Math.floor(MAX_RESULT_TEXT / (files + 1)))}`];
       }
       case "resource_link":
-        return `[resource ${clean(part.uri)}]`;
+        return [`[resource ${clean(part.uri)}]`];
       default:
-        return `[${clean((part as { type: string }).type)}]`;
+        return [`[${clean((part as { type: string }).type)}]`];
     }
   });
-  const all = parts.join("\n");
-  const text = storable(cut(all, MAX_RESULT_TEXT));
-  if (said) return { text };
-  // Redacted again as text: a number may spell a secret, and `clean` leaves numbers as they are.
-  const json = clean(JSON.stringify(clean(structured)));
-  const room = Math.max(MAX_RESULT_TEXT - json.length, MAX_RESULT_TEXT / 2);
-  const data = cut(json, MAX_RESULT_TEXT - Math.min(all.length, room));
-  return { text, agentText: storable(all ? `${cut(all, room)}\n${data}` : data) };
+  const text = storable(cut(parts.map(([step]) => step).join("\n"), MAX_RESULT_TEXT));
+  const all = parts.map(([step, agent]) => agent ?? step).join("\n");
+  let agentText: string;
+  if (said) agentText = storable(cut(all, MAX_RESULT_TEXT));
+  else {
+    // Redacted again as text: a number may spell a secret, and `clean` leaves numbers as they are.
+    const json = clean(JSON.stringify(clean(structured)));
+    const room = Math.max(MAX_RESULT_TEXT - json.length, MAX_RESULT_TEXT / 2);
+    const data = cut(json, MAX_RESULT_TEXT - Math.min(all.length, room));
+    agentText = storable(all ? `${cut(all, room)}\n${data}` : data);
+  }
+  return agentText === text ? { text } : { text, agentText };
 }
 
 /** An OAuth error code, as RFC 6749 spells them. */

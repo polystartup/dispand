@@ -71,6 +71,8 @@ export function redact<T>(value: T, headers: Record<string, string>, urlSecrets:
   if (secrets.length === 0) return value;
   const clean = (v: unknown): unknown => {
     if (typeof v === "string") return secrets.reduce((text, secret) => text.replaceAll(secret, "••••"), v);
+    // A server may send a numeric header value back as a number: masked as a string would be.
+    if (typeof v === "number" && secrets.includes(String(v))) return "••••";
     if (Array.isArray(v)) return v.map(clean);
     if (typeof v === "object" && v !== null) return Object.fromEntries(Object.entries(v).map(([k, item]) => [clean(k), clean(item)]));
     return v;

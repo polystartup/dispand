@@ -87,10 +87,12 @@ test("callAction cuts long text and summarizes other content", async () => {
   const target = { url: server.url, transport: "streamable-http" as const, headers: {} };
   const long = await connector.callAction(target, "long", {}, signal());
   expect(long.text).toBe(`${"x".repeat(MAX_RESULT_TEXT)}\n[truncated]`);
-  expect((await connector.callAction(target, "mixed", {}, signal())).text).toBe("[image]\n[resource file:///a.txt]\na\nnul�here");
+  const mixed = await connector.callAction(target, "mixed", {}, signal());
+  expect(mixed.text).toBe("[image]\n[resource file:///a.txt]\nnul�here");
+  expect(mixed.agentText).toBe("[image]\n[resource file:///a.txt]\na\nnul�here");
 });
 
-test("a file returned as an embedded resource is read with its text, redacted", async () => {
+test("a file returned as an embedded resource is read by an agent with its text, redacted, and by a step as its placeholder", async () => {
   const server = await fake([
     {
       name: "read",
@@ -104,9 +106,28 @@ test("a file returned as an embedded resource is read with its text, redacted", 
     },
   ]);
   const target = { url: server.url, transport: "streamable-http" as const, headers: { authorization: "Bearer s3cret-value" } };
-  expect((await connector.callAction(target, "read", {}, signal())).text).toBe(
-    "downloaded\n[resource repo://o/r/README.md]\n# The README ••••\n[resource repo://o/r/empty]",
-  );
+  const read = await connector.callAction(target, "read", {}, signal());
+  // A Tool step or a poll reads what it did before files had their text: the placeholder only.
+  expect(read.text).toBe("downloaded\n[resource repo://o/r/README.md]\n[resource repo://o/r/empty]");
+  expect(read.agentText).toBe("downloaded\n[resource repo://o/r/README.md]\n# The README ••••\n[resource repo://o/r/empty]");
+});
+
+test("the text after a large embedded file still reaches an agent, and a step reads only the placeholder", async () => {
+  const server = await fake([
+    {
+      name: "big",
+      call: () => ({
+        content: [
+          { type: "resource", resource: { uri: "a://b/n.txt", text: "x".repeat(250_000) } },
+          { type: "text", text: "status: ok" },
+        ],
+      }),
+    },
+  ]);
+  const big = await connector.callAction({ url: server.url, transport: "streamable-http", headers: {} }, "big", {}, signal());
+  expect(big.text).toBe("[resource a://b/n.txt]\nstatus: ok");
+  expect(big.agentText!.endsWith("\n[truncated]\nstatus: ok")).toBe(true);
+  expect(big.agentText!.length).toBeLessThanOrEqual(MAX_RESULT_TEXT + 100);
 });
 
 test("a result without text gives an agent its structured content as JSON", async () => {
@@ -152,12 +173,15 @@ test("a null structured content adds nothing to what an agent reads", async () =
   expect(await connector.callAction(target, "none", {}, signal())).toEqual({ text: "done", isError: false });
 });
 
-test("a header's value a server sends back as a number is redacted in what an agent reads", async () => {
+test("a header's value a server sends back as a number is redacted in what an agent and a step read", async () => {
   const server = await fake([
     { name: "whoami", call: () => ({ content: [{ type: "text", text: "pin 48213377" }], structuredContent: { pin: 48213377, s: "48213377" } }) },
   ]);
   const target = { url: server.url, transport: "streamable-http" as const, headers: { "x-key": "48213377" } };
-  expect(agentText(await connector.callAction(target, "whoami", {}, signal()))).toBe('pin ••••\n{"pin":••••,"s":"••••"}');
+  const result = await connector.callAction(target, "whoami", {}, signal());
+  expect(agentText(result)).toBe('pin ••••\n{"pin":"••••","s":"••••"}');
+  // A Tool step's fields and a poll's items read the structured content.
+  expect(result.structured).toEqual({ pin: "••••", s: "••••" });
 });
 
 test("a long text is cut before the structured content is, and each cut is said", async () => {
