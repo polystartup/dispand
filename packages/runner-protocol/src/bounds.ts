@@ -10,6 +10,8 @@ export const ID = 200;
 export const SHORT = 4000;
 /** Prompts, chat text, text deltas, results, output values. */
 export const TEXT = 200_000;
+/** What a result cut at its bound ends with, within it: who reads it knows its end is missing. */
+export const TRUNCATED = "\n[truncated]";
 /** A permission prompt's tool input, serialized. */
 export const PERMISSION_INPUT = 256 * 1024;
 

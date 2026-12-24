@@ -414,6 +414,17 @@ test("a step's text and result reach the engine, with both system prompts", asyn
   expect(model.inputs[0]!.tools.map((t) => t.name)).toEqual(["ask_user", "request_approval"]);
 });
 
+test("an answer too long for a step's result ends there with [truncated], as a tool's does", async () => {
+  const model = fakeModel(say(`${"a".repeat(TEXT)}THE END`));
+  const { engine, workflow, harness } = await setup(buttonStep, { client: model.client });
+  await priceM(engine.db, harness.id);
+  const runId = await engine.startRun(workflow.id);
+  await until(engine, runId, "succeeded");
+  const { result } = (await stepOf(engine, runId, "n_note")).outputs as { result: string };
+  expect(result).toHaveLength(TEXT);
+  expect(result.endsWith("a\n[truncated]")).toBe(true);
+});
+
 test("chat jobs keep the agent’s effort and inherit the harness default when the override is cleared", async () => {
   const model = fakeModel(say("First"), say("Again"), say("Next job"));
   const { context, engine, agent } = await setup(
@@ -548,6 +559,56 @@ test("a failed cloud chat resumes its transcript on an explicit owner message", 
   expect(model.inputs[2]!.items).toContainEqual(expect.objectContaining({ role: "assistant", text: "Before the failure" }));
   expect(model.inputs[2]!.items.at(-1)).toMatchObject({ role: "user", text: expect.stringContaining("Try again") });
   expect((await stepOf(engine, runId, trigger.id)).sessionId).not.toBe(before.sessionId);
+});
+
+test("a chat continued after its answer failed midway gives the model the part the person can read", async () => {
+  const model = fakeModel(
+    say("Hello."),
+    (input) => {
+      input.onText("Step 1: I chose Postgres. Step 2:");
+      throw Object.assign(new Error("cut"), { status: 503 });
+    },
+    say("Step 2: the tables."),
+  );
+  const { engine, workflow } = await setup(chat, { client: model.client });
+  const runId = await engine.startRun(workflow.id);
+  await stepWhen(engine, runId, "n_chat", (s) => s.turnStatus === "idle");
+  await engine.sendChat(runId, "Plan it");
+  await until(engine, runId, "failed");
+  await engine.sendChat(runId, "Go on from there", undefined, [], true);
+  await whenRun(engine, runId, async () => model.inputs.length >= 3 || undefined);
+  expect(model.inputs[2]!.items.slice(-3)).toEqual([
+    { role: "user", text: "Plan it" },
+    { role: "assistant", text: "Step 1: I chose Postgres. Step 2:", toolCalls: [] },
+    { role: "user", text: expect.stringContaining("Go on from there") },
+  ]);
+});
+
+test.each(["stop", "outage"])("an answer cut midway by a %s keeps in the transcript the part already shown, once", async (cut) => {
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  const model = fakeModel(async (input) => {
+    input.onText("Partial answer");
+    await held;
+    return { text: " and more" };
+  });
+  const { context, runner, sessionId, session } = await cloudChat(model);
+  onTestFinished(() => release());
+  const events: CloudEvent[] = [];
+  runner.onEvent(async (_id, event) => void events.push(event));
+  await runner.send(sessionId, "First input");
+  await vi.waitFor(() => expect(events).toContainEqual({ type: "text", delta: "Partial answer", newMessage: true }));
+  if (cut === "stop") await Promise.all([runner.stop(sessionId), runner.stop(sessionId)]);
+  else {
+    const outage = sessionWritesLost(context.db);
+    release();
+    await vi.waitFor(() => expect(outage.writes()).toBeGreaterThanOrEqual(2));
+    outage.back();
+  }
+  await vi.waitFor(async () => expect((await session()).status).toBe("done"), 5_000);
+  const kept = (await session()).items;
+  expect(kept.map((x) => x.role)).toEqual(["user", "assistant"]);
+  expect(kept[1]).toEqual({ role: "assistant", text: expect.stringMatching(/^Partial answer/), toolCalls: [] });
 });
 
 test("cloud chat activity starts with execution and returns to idle between turns", async () => {
@@ -1157,6 +1218,23 @@ test("a model call the provider turns away for a while is made again once it say
   expect((await stepOf(engine, runId, "n_note")).outputs).toEqual({ result: "Done." });
 });
 
+test("a model call that waits before its retry holds none of the budget meanwhile", async () => {
+  const provider = busyProvider({ status: 429, wait: String(MAX_RETRY_WAIT_MS) });
+  const { engine, workflow } = await setup(buttonStep, { client: (h) => createModelClient(h, { fetch: provider.fetch }) });
+  let reservedAtCall: unknown[] = [];
+  const fetchOnce = provider.fetch;
+  provider.fetch = async (...args: Parameters<typeof fetch>) => {
+    reservedAtCall = await engine.db.select().from(spendingReservations);
+    return fetchOnce(...args);
+  };
+  const runId = await engine.startRun(workflow.id);
+  await vi.waitFor(() => expect(provider.calls).toEqual([429]));
+  expect(reservedAtCall).toHaveLength(1);
+  await vi.waitFor(async () => expect(await engine.db.select().from(spendingReservations)).toEqual([]));
+  expect(await stepOf(engine, runId, "n_note")).toMatchObject({ status: "running" });
+  expect(await engine.db.select().from(spendingCalls)).toEqual([]);
+});
+
 // One `setup` a test: a second one empties the database while the first engine may still write.
 test("a model call still turned away after its retries fails the step", async () => {
   const busy = busyProvider(...Array.from({ length: MODEL_RETRIES + 1 }, () => ({ status: 429, wait: "1" })));
@@ -1238,6 +1316,17 @@ test("a model call that fails once its answer began to stream isn't made again",
   const model = fakeModel((input) => {
     input.onText("Half an ans");
     throw Object.assign(new Error("cut"), { status: 503 });
+  }, say("never"));
+  const { engine, workflow } = await setup(buttonStep, { client: model.client });
+  const run = await until(engine, await engine.startRun(workflow.id), "failed");
+  expect(run.error).toBe(stored("cloud.fail.providerError", { status: 503 }));
+  expect(model.inputs).toHaveLength(1);
+});
+
+test("a model call that fails once a tool call began to stream isn't made again", async () => {
+  const model = fakeModel((input) => {
+    input.onToolCall?.();
+    throw Object.assign(new Error("cut"), { status: 503, headers: new Headers({ "retry-after-ms": "1" }) });
   }, say("never"));
   const { engine, workflow } = await setup(buttonStep, { client: model.client });
   const run = await until(engine, await engine.startRun(workflow.id), "failed");

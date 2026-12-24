@@ -91,6 +91,7 @@ See [Triggers](../automate/triggers.md), [Gmail](../tools/gmail.md) and [Microso
 | Steps in a workflow | 50 | Fixed |
 | Links between steps | 200 | Fixed |
 | An agent step's **Prompt** | 100,000 characters | Fixed |
+| An agent step's `result`, its last message | 200,000 characters, then cut, ending with "[truncated]" | Fixed |
 | Values one step may be asked for (**Expected outputs**) | 100 | Fixed |
 | Rows a **Find rows** data step takes | 20, from 1 to 100 | The step's **At most**, in the workflow editor |
 | Filters in a data step | 20 | Fixed |
@@ -274,4 +275,4 @@ No plan limits people, agents, runners or Jobs. The owner can ask for a refund o
 
 ## When a limit is reached
 
-Past a size or count limit on something you enter or upload, the app refuses it with a message that names the limit, for example "A message takes at most 20 files." A tool result's text is cut instead, and ends with "[truncated]". The rows that say "queue", "wait" or "left out" work as they say.
+Past a size or count limit on something you enter or upload, the app refuses it with a message that names the limit, for example "A message takes at most 20 files." A tool result's text and an agent step's `result` are cut instead, and end with "[truncated]". The rows that say "queue", "wait" or "left out" work as they say.

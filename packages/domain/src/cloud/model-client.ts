@@ -48,6 +48,8 @@ export type TurnInput = {
   onUsage?: (usage: Usage) => void;
   /** The bytes of each streamed delta (`generatedBytes`): a call cut before its counts is sized from them. */
   onGenerated?: (bytes: number) => void;
+  /** A tool call began to stream: like text, a call that fails after it is never made again. */
+  onToolCall?: () => void;
 };
 
 /**
@@ -108,6 +110,16 @@ export function parseArgs(text: string): unknown {
     return JSON.parse(text === "" ? "{}" : text);
   } catch {
     return { __invalid: text };
+  }
+}
+
+/** A call's arguments as its history sends them back: none when they aren't JSON, as a server that reads them would refuse every later call. */
+export function replayedArgs(text: string): string {
+  try {
+    JSON.parse(text);
+    return text;
+  } catch {
+    return "{}";
   }
 }
 
