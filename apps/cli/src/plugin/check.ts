@@ -28,16 +28,19 @@ export async function check(folder: string): Promise<{ ok: boolean; text: string
   const made = kinds.filter(([, of]) => of.length > 0).map(([kind, of]) => `  ${of.length} ${kind}${of.length === 1 ? "" : "s"}: ${of.join(", ")}`);
   const lines = [`${name}: Set up would make${made.length ? "" : " nothing."}`, ...made];
   if (notImported.length === 0 && !skillsRefused) return { ok: true, text: [...lines, "Everything would be imported."].join("\n") };
-  // Past the reader's limit, a note (`…`) counts the rest: it is no file, and the files it stands for aren't known.
-  const files = new Set(notImported.map((n) => n.file).filter((file) => file !== "…")).size;
-  const atLeast = notImported.some((n) => n.file === "…") ? "At least " : "";
+  // Past the reader's limit, a note counts the rest: it is no file, and the files it stands for aren't known.
+  const listed = notImported.filter((n) => n.reason.key !== "notImported.more");
+  const more = notImported.reduce((sum, n) => sum + (n.reason.key === "notImported.more" ? Number(n.reason.values?.count) : 0), 0);
+  const files = new Set(listed.map((n) => n.file)).size;
+  const atLeast = more > 0 ? "At least " : "";
   return {
     ok: false,
     text: [
       ...lines,
       "Not imported:",
-      ...notImported.map((n) => `  ${n.file}: ${n.what === undefined ? "" : `${n.what}: `}${sentence(n.reason)}`),
+      ...listed.map((n) => `  ${n.file}: ${n.what === undefined ? "" : `${n.what}: `}${sentence(n.reason)}`),
       ...(skillsRefused ? [`  skills: Too large all together. ${sentence(skillsRefused)}`] : []),
+      ...(more > 0 ? [`  and ${more} more problem${more === 1 ? "" : "s"}, not listed`] : []),
       ...(files === 0
         ? []
         : files === 1

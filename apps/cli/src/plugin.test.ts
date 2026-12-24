@@ -85,14 +85,42 @@ test("past the server's list, the rest is counted", async () => {
   const manifest = JSON.parse(readFileSync(join(example, "plugin.json"), "utf8")) as object;
   const extra = Object.fromEntries(Array.from({ length: 203 }, (_, i) => [`x${i}`, 1]));
   const { text } = await check(copy({ "plugin.json": JSON.stringify({ ...manifest, ...extra }) }));
-  expect(text.split("\n").slice(-2)).toEqual(["  …: and 3 more not imported", "At least 1 file wouldn't be imported. Fix it and run the check again."]);
+  expect(text.split("\n").slice(-2)).toEqual(["  and 3 more problems, not listed", "At least 1 file wouldn't be imported. Fix it and run the check again."]);
 });
 
 test("past the server's list, the files in it are the least there are", async () => {
-  const files = Object.fromEntries(Array.from({ length: 250 }, (_, i) => [`com.dispand/triggers/${i}.txt`, "x"]));
-  const { ok, text } = await check(copy(files));
+  const files = (n: number) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`com.dispand/triggers/${i}.txt`, "x"]));
+  const { ok, text } = await check(copy(files(250)));
   expect(ok).toBe(false);
-  expect(text.split("\n").slice(-2)).toEqual(["  …: and 50 more not imported", "At least 200 files wouldn't be imported. Fix them and run the check again."]);
+  expect(text.split("\n").slice(-2)).toEqual([
+    "  and 50 more problems, not listed",
+    "At least 200 files wouldn't be imported. Fix them and run the check again.",
+  ]);
+  expect((await check(copy(files(201)))).text).toContain("\n  and 1 more problem, not listed\n");
+});
+
+test("what isn't listed is said last, after refused triggers and the skills", async () => {
+  const files = Object.fromEntries(Array.from({ length: 250 }, (_, i) => [`com.dispand/primitives/${i}.txt`, "x"]));
+  const trigger = JSON.parse(readFileSync(join(example, "com.dispand/triggers/matter-changed.json"), "utf8")) as object;
+  const { text } = await check(copy({ ...files, ...large, "com.dispand/triggers/matter-changed.json": JSON.stringify({ ...trigger, instructions: "" }) }));
+  expect(text.split("\n").slice(-5)).toEqual([
+    "  com.dispand/triggers/matter-changed.json: Say what the agent does when this trigger fires.",
+    TOO_LARGE,
+    "  and 50 more problems, not listed",
+    "At least 201 files wouldn't be imported. Fix them and run the check again.",
+    SMALLER,
+  ]);
+});
+
+test("two lists cut short are one count", async () => {
+  const mcp = JSON.stringify({
+    $schema: "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+    mcpServers: { "case-law": { type: "stdio", command: "./run" } },
+  });
+  // Names a runner can't write, for the reader's list and the runner files' one.
+  const files = Object.fromEntries(Array.from({ length: 210 }, (_, i) => [`skills/legal-research/a\\${i}`, "x"]));
+  const { text } = await check(copy({ ...files, "mcp.json": mcp }));
+  expect(text.split("\n").filter((line) => line.includes("more"))).toEqual(["  and 20 more problems, not listed"]);
 });
 
 test("skills too large together are no file, alone or with other problems", async () => {
