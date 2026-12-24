@@ -59,7 +59,7 @@ import {
 import { SaveInput } from "../workflows/procedures.ts";
 import { Email, PersonName } from "../workspace/invitations.ts";
 import { Checkpoint } from "../workspace/procedures.ts";
-import { type ArchiveModel, Cells, Id, MAX_RECORDS, oneOf, only, type SetupKind } from "./format.ts";
+import { type ArchiveModel, Cells, Id, MAX_RECORDS, oneOf, only, SETUP_KINDS, type SetupKind } from "./format.ts";
 
 // The records of a workspace's setup, one kind per thing a person recognises. Every place that holds
 // an archive id is in `IDS` (`ids.ts`). A key is null when the thing has none, never left out, but
@@ -648,6 +648,8 @@ export const SETUP = {
 export type SetupRecord<K extends SetupKind> = z.infer<(typeof SETUP)[K]>;
 export type StreamedKind = "items" | "changes";
 export type HeldSetupKind = Exclude<SetupKind, StreamedKind>;
-/** A workspace's setup, each kind in the order its things were made. Items and changes are streams, as rows are. */
+/** The setup's kinds held whole. */
+export const HELD_KINDS = SETUP_KINDS.filter((kind) => kind !== "items" && kind !== "changes");
+/** A workspace's setup, each kind in the order its things were made. Items and changes are streams, as rows are; the writer reads each more than once. */
 export type SetupModel = { [K in HeldSetupKind]: SetupRecord<K>[] } & { [K in StreamedKind]: AsyncIterable<SetupRecord<K>> };
 export type WorkspaceModel = ArchiveModel & SetupModel;

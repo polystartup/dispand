@@ -154,11 +154,18 @@ carries is written, and checks it with the reader's schemas. It splits a record 
 the ceiling of a line.
 
 It stops at the first problem the reader would find, so an owner learns it while the workspace can still be changed.
-The number of files is checked, and the tables and fields against each other, before any entry is added: an install on
-PGlite tells apart names (`Ⓐ` and `ⓐ`) that every reader takes for the same. Each row is checked as it is written: its table, its files, and
-its parent where its table requires one. Two checks are left to the caller, as they would take every row's id:
-that no two rows have the same one, and that the row a reference names is there. What the setup's records name is the
-caller's too.
+Before any entry is added, it checks:
+
+- the number of files, whose entries must leave room for its own;
+- the tables and fields against each other: an install on PGlite tells apart names (`Ⓐ` and `ⓐ`) that every reader takes
+  for the same;
+- the whole setup: each record, what it names (`IDS`, a change's cells, a page's code), what a workspace has only one of,
+  which record has which secret, and the ceilings of its entries.
+
+So items and changes are read more than once, and the rows once more when a page or a change names one: these streams must
+give their records again. Only the tables of the rows and files so named are kept. Each row is checked as it is written: its
+table, its files, and its parent where its table requires one. Only two checks are left to the caller, as they would take
+every row's id: that no two rows have the same one, and that the row a reference in another row names is there.
 
 ## Reading
 

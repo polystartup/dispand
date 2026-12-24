@@ -31,14 +31,13 @@ import {
   recordsEntry,
   refuse,
   RowRecord,
-  SETUP_KINDS,
   TableRecord,
   withHead,
 } from "./format.ts";
-import { checkChange, checkReferences, checkTables, setupChecker } from "./checks.ts";
+import { checkChange, checkReferences, checkTables, type Held, once, setupChecker } from "./checks.ts";
 import { checkIds, type Has } from "./ids.ts";
 import { joined, type Line } from "./parts.ts";
-import { type HeldSetupKind, SETUP, type SetupRecord, type StreamedKind, type WorkspaceModel } from "./setup.ts";
+import { HELD_KINDS, type HeldSetupKind, SETUP, type SetupRecord, type StreamedKind, type WorkspaceModel } from "./setup.ts";
 import { upgraded } from "./upgrades.ts";
 
 /** Enough to see what is wrong; an archive with more is not one to repair by hand. */
@@ -94,8 +93,8 @@ export async function readArchive(archive: EntryReader): Promise<{ ok: true; mod
     const tables = await readAll("tables", TableRecord);
     const fields = await readAll("fields", FieldRecord);
     const files = await readAll("files", FileRecord);
-    const setup = {} as { [K in HeldSetupKind]: Map<string, SetupRecord<K>> };
-    for (const kind of HELD) Object.assign(setup, { [kind]: await readAll(kind, SETUP[kind] as z.ZodType<{ id: string }>) });
+    const setup = {} as Held;
+    for (const kind of HELD_KINDS) Object.assign(setup, { [kind]: await readAll(kind, SETUP[kind] as z.ZodType<{ id: string }>) });
     if (problems.length > 0) return;
     const tableOfRow = new Map<string, string>();
     const found: Partial<Record<Kind, Map<string, unknown>>> = { tables, fields, files, ...setup };
@@ -127,7 +126,7 @@ export async function readArchive(archive: EntryReader): Promise<{ ok: true; mod
     if (problems.length > 0) return;
 
     const check = setupChecker(setup, has);
-    for (const kind of HELD) for (const record of setup[kind].values()) attempt(() => check(kind, record));
+    for (const kind of HELD_KINDS) for (const record of setup[kind].values()) attempt(() => check(kind, record));
     /** Checks a kind that is read as a stream, only its ids held, and gives it to be read again. */
     async function streamed<K extends StreamedKind>(kind: K, more?: (record: SetupRecord<K>) => void): Promise<AsyncIterable<SetupRecord<K>>> {
       const schema = SETUP[kind] as unknown as z.ZodType<SetupRecord<K>>;
@@ -156,7 +155,7 @@ export async function readArchive(archive: EntryReader): Promise<{ ok: true; mod
         size,
         bytes: { [Symbol.asyncIterator]: () => contents(archive, entries.get(entry)!) },
       })),
-      ...(Object.fromEntries(HELD.map((kind) => [kind, [...setup[kind].values()]])) as { [K in HeldSetupKind]: SetupRecord<K>[] }),
+      ...(Object.fromEntries(HELD_KINDS.map((kind) => [kind, [...setup[kind].values()]])) as { [K in HeldSetupKind]: SetupRecord<K>[] }),
       items,
       changes,
     };
@@ -171,9 +170,6 @@ export async function readArchive(archive: EntryReader): Promise<{ ok: true; mod
   }
   return { ok: false, problems };
 }
-
-/** The setup's kinds read whole. */
-const HELD = SETUP_KINDS.filter((kind) => kind !== "items" && kind !== "changes");
 
 /** The container's entries by name, with their sizes. */
 async function listEntries(archive: EntryReader): Promise<Map<string, number>> {
@@ -307,15 +303,6 @@ function parseJson(bytes: Uint8Array, record: string): unknown {
   } catch {
     return refuse("archive.notJson", { record });
   }
-}
-
-/** Refuses an id it was given before. */
-function once() {
-  const ids = new Set<string>();
-  return (id: string) => {
-    if (ids.has(id)) refuse("archive.twice", { record: id });
-    ids.add(id);
-  };
 }
 
 /** Reads the records of an archive whose entries are checked. */

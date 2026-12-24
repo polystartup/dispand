@@ -1,7 +1,10 @@
 import { createHash } from "node:crypto";
+import type { z } from "zod";
 import type { EntryWriter } from "./entries.ts";
 import {
+  type ArchiveField,
   type ArchiveModel,
+  type ArchiveTable,
   checkCells,
   checkCount,
   checkFiles,
@@ -11,6 +14,7 @@ import {
   fileEntry,
   FileRecord,
   FORMAT,
+  ID,
   isHeldSetup,
   type Kind,
   KINDS,
@@ -27,13 +31,14 @@ import {
   refuse,
   RowRecord,
   SETUP_KINDS,
+  type SetupKind,
   TableRecord,
   withHead,
 } from "./format.ts";
-import { checkTables } from "./checks.ts";
-import type { Has } from "./ids.ts";
-import { partsOf } from "./parts.ts";
-import { SETUP, type SetupModel } from "./setup.ts";
+import { checkChange, checkTables, type Held, once, setupChecker } from "./checks.ts";
+import { idsInCode } from "./ids.ts";
+import { bytesOf, partsOf } from "./parts.ts";
+import { HELD_KINDS, SETUP, type SetupModel, type SetupRecord, type StreamedKind } from "./setup.ts";
 
 const README_TEXT = `This is an archive of a Dispand workspace. Load it into an empty workspace of another Dispand install.
 
@@ -66,10 +71,10 @@ The ids are the archive's own. It holds no one's account, password to Dispand or
 /**
  * Writes the model as an archive, its manifest last. Each record is made of the keys the format has, one by one, and
  * checked as the reader will check it, so nothing else an object carries is written. Tables and fields are checked against
- * each other before anything is written. That a row's id is its own, that a row a reference names is there, and what the
- * setup's records name, is the caller's to ensure. A secret is written as the caller opened it: the archive is only ever
- * written inside an encrypted container. Throws a `SayError` on what the reader would refuse; what was added by then is no
- * archive.
+ * each other, and the setup against everything it names, before anything is written. That a row's id is its own, and that a
+ * row another one names is there, is the caller's to ensure: it would take every row's id. A secret is written as the caller
+ * opened it: the archive is only ever written inside an encrypted container. Throws a `SayError` on what the reader would
+ * refuse; what was added by then is no archive.
  */
 export async function writeArchive(out: EntryWriter, model: ArchiveModel & Partial<SetupModel>, writtenBy: string): Promise<void> {
   const entries = new Map<string, Manifest["entries"][number]>();
@@ -129,13 +134,18 @@ export async function writeArchive(out: EntryWriter, model: ArchiveModel & Parti
   );
   const files = byId(model.files.map(({ id, name, mediaType, size }) => parseRecord(FileRecord, { id, name, mediaType, size, entry: fileEntry(id) }, id)));
   const found: Partial<Record<Kind, Map<string, unknown>>> = { tables, fields, files };
-  const has: Has = (kind, id) => !!found[kind]?.has(id);
-  checkTables(tables, fields, has, (check) => check());
+  checkTables(
+    tables,
+    fields,
+    (kind, id) => !!found[kind]?.has(id),
+    (check) => check(),
+  );
+  const tableOfFile = new Map<string, string>();
+  const held = await checkSetup(model, { tables, fields, files }, tableOfFile);
 
-  await add(README, once(encode(README_TEXT)));
+  await add(README, single(encode(README_TEXT)));
   await addRecords("tables", tables.values());
   await addRecords("fields", fields.values());
-  const tableOfFile = new Map<string, string>();
   async function* rows() {
     for await (const { id, tableId, createdAt, updatedAt, cells } of model.rows) {
       const row = parseRecord(RowRecord, { id, tableId, createdAt, updatedAt, cells }, id);
@@ -154,15 +164,101 @@ export async function writeArchive(out: EntryWriter, model: ArchiveModel & Parti
     if ((await add(entry, bytes)) !== file.size) refuse("archive.size", { entry });
     checkImage(entry, file.mediaType, tap.head);
   }
-  for (const kind of SETUP_KINDS) {
-    async function* records() {
-      for await (const item of model[kind] ?? []) yield parseRecord<{ id: string }>(SETUP[kind], pick(SETUP[kind], item), item.id);
-    }
-    await addRecords(kind, records());
-  }
+  for (const kind of SETUP_KINDS) await addRecords(kind, kind === "items" || kind === "changes" ? parsed(kind, model[kind]) : held[kind].values());
 
   const manifest = { format: FORMAT, writtenBy, createdAt: new Date().toISOString(), workspace: model.workspace, counts, entries: [...entries.values()] };
   await out.add(MANIFEST, encode(`${JSON.stringify(parseRecord(Manifest, manifest, MANIFEST))}\n`));
+}
+
+/** A stream's records, each as its schema reads it. */
+async function* parsed<K extends StreamedKind>(kind: K, records: AsyncIterable<SetupRecord<K>> | undefined): AsyncGenerator<SetupRecord<K>> {
+  const schema = SETUP[kind] as unknown as z.ZodType<SetupRecord<K>>;
+  for await (const record of records ?? []) yield parseRecord(schema, pick(schema, record), record.id);
+}
+
+/** Stops on a generator: it gives its records once, so they would be checked and none written. */
+function readAgain(stream: AsyncIterable<unknown> | undefined) {
+  if (stream && (stream[Symbol.asyncIterator]() as unknown) === stream) throw new TypeError("The archive's writer reads this stream more than once");
+}
+
+/** Refuses a kind's records past what its entry may have, or the setup's together. */
+function measurer() {
+  let setup = 0;
+  return (kind: SetupKind) => {
+    const entry = recordsEntry(kind);
+    let count = 0;
+    let size = 0;
+    return (record: { id: string }) => {
+      for (const part of partsOf(kind, record)) {
+        checkCount(kind, ++count);
+        const bytes = bytesOf(part) + 1;
+        size += bytes;
+        if (isHeldSetup(entry)) setup += bytes;
+        if (size > maxBytes(entry)) refuse("archive.tooLarge", { entry, max: maxBytes(entry) });
+        if (setup > MAX_SETUP_BYTES) refuse("archive.tooLargeSetup", { max: MAX_SETUP_BYTES });
+      }
+    };
+  };
+}
+
+/**
+ * Checks the whole setup as the reader will, and gives what of it is held whole. Items and changes are read here, then
+ * again as they are written; so are the rows when a page or a change names one, to see that it is there. `tableOfFile`
+ * gets the table of each file a change names.
+ */
+async function checkSetup(
+  model: ArchiveModel & Partial<SetupModel>,
+  data: { tables: Map<string, ArchiveTable>; fields: Map<string, ArchiveField>; files: Map<string, unknown> },
+  tableOfFile: Map<string, string>,
+): Promise<Held> {
+  readAgain(model.items);
+  readAgain(model.changes);
+  const measure = measurer();
+  const held = Object.fromEntries(
+    HELD_KINDS.map((kind) => {
+      const schema: z.ZodType<{ id: string }> = SETUP[kind];
+      const records = byId((model[kind] ?? []).map((record) => parseRecord(schema, pick(schema, record), record.id)));
+      const within = measure(kind);
+      for (const record of records.values()) within(record);
+      return [kind, records];
+    }),
+  ) as unknown as Held;
+
+  /** The rows and files that pages and changes name: only their tables are kept, never every row's. */
+  const named = new Set<string>();
+  for (const { approvals } of held.pages.values())
+    for (const { code } of approvals) for (const { id, kind } of idsInCode(code)) if (kind === "rows") named.add(id);
+  const seen = { items: once(), changes: once() };
+  const within = { items: measure("items"), changes: measure("changes") };
+  for await (const change of parsed("changes", model.changes)) {
+    seen.changes(change.id);
+    within.changes(change);
+    if (change.rowId !== null) named.add(change.rowId);
+    for (const cell of [...Object.values(change.before), ...Object.values(change.after)].flat())
+      if (ID.rows.test(String(cell)) || ID.files.test(String(cell))) named.add(String(cell));
+  }
+  const tableOfRow = new Map<string, string>();
+  if (named.size > 0) {
+    readAgain(model.rows);
+    for await (const { id, tableId, cells } of model.rows) {
+      if (named.has(id)) tableOfRow.set(id, tableId);
+      for (const cell of Object.values(cells)) if (Array.isArray(cell)) for (const file of cell) if (named.has(file)) tableOfFile.set(file, tableId);
+    }
+  }
+
+  const found: Partial<Record<Kind, Map<string, unknown>>> = { ...data, ...held, rows: tableOfRow };
+  const check = setupChecker(held, (kind, id) => !!found[kind]?.has(id));
+  for (const kind of HELD_KINDS) for (const record of held[kind].values()) check(kind, record);
+  for await (const item of parsed("items", model.items)) {
+    seen.items(item.id);
+    within.items(item);
+    check("items", item);
+  }
+  for await (const change of parsed("changes", model.changes)) {
+    check("changes", change);
+    checkChange(change, data.fields, data.files, tableOfFile, tableOfRow);
+  }
+  return held;
 }
 
 function byId<T extends { id: string }>(items: T[]): Map<string, T> {
@@ -175,6 +271,6 @@ function byId<T extends { id: string }>(items: T[]): Map<string, T> {
 }
 
 const encode = (text: string) => new TextEncoder().encode(text);
-async function* once(bytes: Uint8Array) {
+async function* single(bytes: Uint8Array) {
   yield bytes;
 }

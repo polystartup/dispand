@@ -16,7 +16,7 @@ const MAX_DEPTH = 10;
 const headOf = (kind: Kind, record: Record<string, unknown>) => (kind === "rows" ? { id: record.id, tableId: record.tableId } : { id: record.id });
 
 /** The bytes of a value as JSON, never made as one string: a change may take 240 MB. */
-function bytesOf(value: unknown): number {
+export function bytesOf(value: unknown): number {
   if (typeof value !== "object" || value === null) return Buffer.byteLength(JSON.stringify(value));
   let size = 0;
   if (Array.isArray(value)) for (const item of value) size += bytesOf(item) + 1;

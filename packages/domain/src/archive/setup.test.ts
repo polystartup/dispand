@@ -473,8 +473,7 @@ const setup = (): Omit<SetupModel, "items" | "changes"> & { items: SetupRecord<"
 });
 type Setup = ReturnType<typeof setup>;
 
-async function written(over: Partial<Setup> = {}, fields: ArchiveModel["fields"] = []): Promise<MemoryArchive> {
-  const archive = memoryArchive();
+async function written(over: Partial<Setup> = {}, fields: ArchiveModel["fields"] = [], archive = memoryArchive()): Promise<MemoryArchive> {
   const { items, changes, ...held } = { ...setup(), ...over };
   const files = [{ id: "a1", name: "SKILL.md", mediaType: "application/octet-stream" as const, size: BYTES.length, bytes: each([BYTES]) }];
   await writeArchive(
@@ -497,11 +496,25 @@ async function readBack(archive: MemoryArchive): Promise<Setup> {
 }
 
 type Forged = Parameters<Parameters<typeof forgeRecord>[3]>[0];
-/** The problems once one record of the setup is changed as `edit` does. */
+/** The problems once one record of the setup is changed as `edit` does. The writer, given that record, stops on one of them before it writes anything. */
 async function forged(kind: SetupKind, id: string, edit: (record: Forged) => void) {
   const archive = await written();
   forgeRecord(archive, kind, id, edit);
-  return problems(archive);
+  const found = await problems(archive);
+  // Through JSON, so that two records share no list.
+  const over = JSON.parse(JSON.stringify(setup())) as Setup;
+  edit(over[kind].find((record) => record.id === id) as unknown as Forged);
+  // It never writes a key the format doesn't have.
+  if (found[0]!.key !== "archive.unknownKey") expect(found).toContainEqual(await refusal(over));
+  return found;
+}
+/** What the writer says of a setup it refuses, with nothing written. */
+async function refusal(over: Partial<Setup>): Promise<Message> {
+  const archive = memoryArchive();
+  const err: unknown = await written(over, [], archive).catch((err: unknown) => err);
+  if (!(err instanceof SayError)) throw new Error("the archive was written", { cause: err });
+  expect([...archive.bytes.keys()]).toEqual([]);
+  return err.say;
 }
 /** Sets what a path like `config.tableId` or `approvals.0.code` names. */
 function put(record: object, path: string, value: unknown) {
@@ -758,8 +771,7 @@ test("no problem, and nothing the writer throws, holds a secret's value", { time
   const cut = await written();
   forge(cut, "secrets/secrets.jsonl", (text) => text.replaceAll('"}\n', "\n"));
   expect(holds(JSON.stringify(await problems(cut)))).toBe(false);
-  const twice = await written({ secrets: [...secrets, { ...secrets[0]!, id: "s9" }] });
-  expect(await problems(twice)).toEqual([{ key: "archive.oneOnly", values: { record: "s9", at: "field" } }]);
+  expect(await repeated("secrets", { ...secrets[0]!, id: "s9" })).toEqual([{ key: "archive.oneOnly", values: { record: "s9", at: "field" } }]);
 });
 
 test("secrets are in their own entry and nowhere else", async () => {
@@ -864,31 +876,80 @@ test("every list of every record has a maximum, which refuses a longer one befor
     }
 });
 
+/** The problems of an archive with one more record of a kind. The writer says the same, before it writes anything. */
+async function repeated<K extends SetupKind>(kind: K, record: Setup[K][number]) {
+  const archive = await written();
+  forge(archive, recordsEntry(kind), (text) => `${text}${JSON.stringify(record)}\n`);
+  const found = await problems(archive);
+  expect(found).toContainEqual(await refusal({ [kind]: [...setup()[kind], record] }));
+  return found;
+}
+
 test("what a workspace has one of is refused twice", async () => {
   const { people, tools, skills, agents, items, memories, settings, budgets, prices, decisions, marketplaces, plugins } = setup();
-  const cases: [Partial<Setup>, string, string][] = [
-    [{ people: [...people, { ...people[0]!, id: "p3" }] }, "p3", "email"],
-    [{ marketplaces: [...marketplaces, { ...marketplaces[0]!, id: "mk3" }] }, "mk3", "url"],
-    [{ plugins: [...plugins, { ...plugins[0]!, id: "pl4" }] }, "pl4", "entryName"],
-    [{ tools: [...tools, { ...tools[0]!, id: "tl6", name: "MAIL" }] }, "tl6", "name"],
-    [{ skills: [...skills, { ...skills[1]!, id: "sk3", name: "another" }] }, "sk3", "builtIn"],
-    [{ agents: [...agents, { ...agents[1]!, id: "ag3" }] }, "ag3", "builtIn"],
-    [{ items: [...items, { ...items[0]!, id: "it5" }] }, "it5", "key"],
-    [{ memories: [...memories, { ...memories[0]!, id: "me4" }] }, "me4", "path"],
-    [{ budgets: [...budgets, { ...budgets[0]!, id: "b4" }] }, "b4", "kind"],
-    [{ prices: [...prices, { ...prices[0]!, id: "pr3" }] }, "pr3", "model"],
-    [{ decisions: [...decisions, { ...decisions[0]!, id: "d3" }] }, "d3", "action"],
-  ];
-  for (const [over, record, at] of cases) expect(await problems(await written(over)), record).toEqual([{ key: "archive.oneOnly", values: { record, at } }]);
-  await expect(written({ settings: [settings[0]!, { ...settings[0]!, id: "st2" }] })).rejects.toMatchObject({
-    say: { key: "archive.tooManyRecords", values: { entry: "workspace/settings.jsonl", max: 1 } },
+  for (const [found, record, at] of [
+    [await repeated("people", { ...people[0]!, id: "p3" }), "p3", "email"],
+    [await repeated("marketplaces", { ...marketplaces[0]!, id: "mk3" }), "mk3", "url"],
+    [await repeated("plugins", { ...plugins[0]!, id: "pl4" }), "pl4", "entryName"],
+    [await repeated("tools", { ...tools[0]!, id: "tl6", name: "MAIL" }), "tl6", "name"],
+    [await repeated("skills", { ...skills[1]!, id: "sk3", name: "another" }), "sk3", "builtIn"],
+    [await repeated("agents", { ...agents[1]!, id: "ag3" }), "ag3", "builtIn"],
+    [await repeated("items", { ...items[0]!, id: "it5" }), "it5", "key"],
+    [await repeated("memories", { ...memories[0]!, id: "me4" }), "me4", "path"],
+    [await repeated("budgets", { ...budgets[0]!, id: "b4" }), "b4", "kind"],
+    [await repeated("prices", { ...prices[0]!, id: "pr3" }), "pr3", "model"],
+    [await repeated("decisions", { ...decisions[0]!, id: "d3" }), "d3", "action"],
+  ] as const)
+    expect(found, record).toEqual([{ key: "archive.oneOnly", values: { record, at } }]);
+  expect(await repeated("settings", { ...settings[0]!, id: "st2" })).toEqual([
+    { key: "archive.tooManyRecords", values: { entry: "workspace/settings.jsonl", max: 1 } },
+  ]);
+  // The same id, in a kind held whole and in each stream.
+  for (const kind of ["agents", "items", "changes"] as const)
+    expect(await repeated(kind, setup()[kind][0]!)).toContainEqual({ key: "archive.twice", values: { record: setup()[kind][0]!.id } });
+});
+
+test("the writer refuses a setup past the ceiling of an entry before it writes anything", async () => {
+  const generated = setup().plugins[2] as Extract<SetupRecord<"plugins">, { source: "generated" }>;
+  const drafts = Array(100).fill({ ...generated.drafts[0]!, systemPrompt: wide.repeat(100_000) }) as typeof generated.drafts;
+  const plugins = [...setup().plugins, ...["pl4", "pl5"].map((id) => ({ ...generated, id, name: id, drafts }))];
+  expect(await refusal({ plugins })).toEqual({ key: "archive.tooLarge", values: { entry: "workspace/plugins.jsonl", max: 64 * 1024 * 1024 } });
+});
+
+test("a change's file is of its table's rows only, to the reader and to the writer", async () => {
+  const over = {
+    changes: setup().changes.map((c) => (c.id === "ch1" ? { ...c, tableId: "t2", rowId: null, changedFieldIds: [], before: {}, after: { f5: ["a1"] } } : c)),
+  };
+  const logo = { id: "f5", tableId: "t2", name: "Logo", type: "attachment" as const, choices: [], position: 1, referencesTableId: null };
+  const say = { key: "archive.fileOfOther", values: { record: "ch1", field: "Logo", id: "a1" } };
+  const model = (rows: ArchiveModel["rows"], { items, changes, ...held }: Setup) => ({
+    ...{ ...DATA, fields: [...DATA.fields, logo], rows, ...held, items: each(items), changes: each(changes) },
+    files: [{ id: "a1", name: "SKILL.md", mediaType: "application/octet-stream" as const, size: BYTES.length, bytes: each([BYTES]) }],
   });
-  // The same id, in a kind held whole and in a stream.
-  for (const kind of ["agents", "items"] as const) {
-    const archive = await written();
-    forge(archive, recordsEntry(kind), (text) => `${text}${text.split("\n")[0]}\n`);
-    expect(await problems(archive)).toContainEqual({ key: "archive.twice", values: { record: setup()[kind][0]!.id } });
+  const rows = each([{ ...ROWS[0]!, cells: { f1: "Acme", f3: ["a1"] } }]);
+  const archive = memoryArchive();
+  await expect(writeArchive(archive, model(rows, { ...setup(), ...over }), "dispand 0.1.0")).rejects.toMatchObject({ say });
+  expect(archive.bytes.size).toBe(0);
+  const valid = { ...setup(), changes: over.changes.map((c) => (c.id === "ch1" ? { ...c, after: {} } : c)) };
+  await writeArchive(archive, model(rows, valid), "dispand 0.1.0");
+  forgeRecord(archive, "changes", "ch1", (r) => (r.after = { f5: ["a1"] }));
+  expect(await problems(archive)).toEqual([say]);
+});
+
+test("a stream that can be read once only is refused, never written empty", async () => {
+  async function* once<T>(items: T[]) {
+    yield* items;
   }
+  const { items, changes, ...held } = setup();
+  const files = [{ id: "a1", name: "SKILL.md", mediaType: "application/octet-stream" as const, size: BYTES.length, bytes: each([BYTES]) }];
+  const model = { ...DATA, rows: each(ROWS), files, ...held, items: each(items), changes: each(changes) };
+  for (const over of [{ rows: once(ROWS) }, { items: once(items) }, { changes: once(changes) }]) {
+    const archive = memoryArchive();
+    await expect(writeArchive(archive, { ...model, ...over }, "dispand 0.1.0")).rejects.toThrow(TypeError);
+    expect(archive.bytes.size).toBe(0);
+  }
+  // Rows nothing of the setup names are read once.
+  await writeArchive(memoryArchive(), { ...DATA, rows: once(ROWS), files }, "dispand 0.1.0");
 });
 
 test("the parts of a record go together", async () => {

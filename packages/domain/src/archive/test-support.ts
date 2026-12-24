@@ -5,9 +5,12 @@ import type { MemoryArchive } from "./entries.ts";
 import { type Kind, recordsEntry } from "./format.ts";
 import { readArchive } from "./read.ts";
 
-export async function* each<T>(items: T[]): AsyncGenerator<T> {
-  yield* items;
-}
+/** A stream that can be read again, as the writer does. */
+export const each = <T>(items: T[]): AsyncIterable<T> => ({
+  async *[Symbol.asyncIterator]() {
+    yield* items;
+  },
+});
 
 export async function all<T>(items: AsyncIterable<T>): Promise<T[]> {
   const found: T[] = [];
