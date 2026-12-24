@@ -35,7 +35,7 @@ const server = (port: number, extra: Record<string, string> = {}) => ({
 const specs = (...names: string[]) => {
   const missing = names.filter((name) => !existsSync(new URL(`e2e/${name}.spec.ts`, import.meta.url)));
   if (missing.length) throw new Error(`playwright.config.ts names specs that don't exist: ${missing.join(", ")}`);
-  return new RegExp(`/(${names.join("|")})\\.spec\\.ts$`);
+  return names.map((name) => `**/${name}.spec.ts`);
 };
 /** The specs of "main-2" to "main-4", besides the ones every chain runs. */
 const CHAINS = [
