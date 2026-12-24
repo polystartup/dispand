@@ -136,6 +136,7 @@ test("reads a workbook's first sheet with a value, its header wherever it starts
     sheets: ["Clients 2026", "Clients 2025"],
     sheet: "Clients 2026",
     dates: [[1], []],
+    texts: [[0], [0]],
     emptyFormulas: [],
   });
   expect(await readXlsx(file, "Clients 2025")).toMatchObject({ sheet: "Clients 2025", sheets: ["Clients 2026", "Clients 2025"], rows: [["Cy"]] });
@@ -160,6 +161,15 @@ test("cells read as typed: numbers in full, booleans, a time as its time, a form
   const cells = [num("1234.56789012345"), num("-0.1"), '<c t="b"><v>0</v></c>', date(0.5), formula("<v>7</v>")];
   const read = await readXlsx(xlsx([["S", row(1, ...["a", "b", "c", "d", "e"].map(cellText)) + row(2, ...cells)]]));
   expect(read).toMatchObject({ rows: [["1234.56789012345", "-0.1", "false", "12:00", "7"]], dates: [[]], emptyFormulas: [] });
+});
+
+test("a number written as text reads as a CSV's would: an ambiguous one stays empty rather than change its size", async () => {
+  const read = await readXlsx(xlsx([["S", row(1, cellText("Total")) + row(2, num("1.2")) + row(3, cellText("1.200")) + row(4, cellText("1.5"))]]));
+  if ("problem" in read) throw new Error(read.problem.key);
+  expect(rowsOf(read, [{ fieldId: "f_total" }], [field("f_total", "Total", "number")])).toEqual({
+    values: [{ f_total: 1.2 }, {}, { f_total: 1.5 }],
+    unreadable: [{ column: 0, count: 1, firstRow: 2 }],
+  });
 });
 
 test.each([false, true])("durations and times read as such, never as dates, and a date keeps its time of day (days from 1904: %s)", async (date1904) => {

@@ -181,11 +181,11 @@ test("a first sheet the server refuses still offers the others: the one chosen i
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
-const readCsv = { tableId: null, added: 0, sheets: [], sheet: null };
+const readCsv = { tableId: null, added: 0, header: ["Name", ""], sheets: [], sheet: null, emptyFormulas: [] };
 
 test("a workbook as a new table: its sheets are read first, and the one chosen is sent", async () => {
   const sheets = ["2026", "2025"];
-  fake.rows.importNew.mockImplementation(async ({ sheet = "2026", dryRun }) => ({ tableId: dryRun ? null : "tbl_new", added: 0, sheets, sheet }));
+  fake.rows.importNew.mockImplementation(async ({ sheet = "2026", dryRun }) => ({ ...readCsv, tableId: dryRun ? null : "tbl_new", sheets, sheet }));
   render(
     <QueryClientProvider client={new QueryClient()}>
       <ImportTableButton />
@@ -225,6 +225,24 @@ test("a new table from a workbook whose first sheet is refused: another sheet ca
   await user.selectOptions(screen.getByLabelText("Sheet"), "Data");
   await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Import as a new table" }).disabled).toBe(false));
   expect(fake.rows.importNew.mock.lastCall![0]).toMatchObject({ sheet: "Data", dryRun: true });
+});
+
+test("a new table from a workbook says how many of its formulas had no saved value, by column", async () => {
+  const emptyFormulas = [
+    { column: 0, count: 12 },
+    { column: 1, count: 1 },
+  ];
+  fake.rows.importNew.mockResolvedValue({ ...readCsv, sheets: ["A"], sheet: "A", emptyFormulas });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ImportTableButton />
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Import a file" }));
+  await user.upload(screen.getByLabelText(/^File \(/), new File(["PK"], "report.xlsx"));
+  expect(await screen.findByText("12 cells in “Name” are empty formulas: they stay empty.")).toBeTruthy();
+  expect(screen.getByRole("status").textContent).toContain("1 cell in “2” is an empty formula: it stays empty.");
 });
 
 test("a CSV file as a new table: named after the file, sent with its name, the table opened", async () => {

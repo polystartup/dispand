@@ -68,6 +68,22 @@ function SheetSelect({ book, disabled, onChange }: { book: Book | null; disabled
   );
 }
 
+/** How many formulas of each column had no saved value: their cells stay empty. */
+function EmptyFormulas({ read }: { read: { header: string[]; emptyFormulas: { column: number; count: number }[] } }) {
+  const { t } = useTranslation("data");
+  return read.emptyFormulas.map((e) => (
+    <p key={e.column} className="text-muted">
+      {t("import.emptyFormulas", { column: read.header[e.column] || e.column + 1, count: e.count })}
+    </p>
+  ));
+}
+
+/** A column's entry for `field`, with how the person's language writes its dates or numbers. */
+function entryFor(field: FieldSchema | undefined, english: boolean): Map[number] {
+  if (field?.type === "date") return { fieldId: field.id, dates: english ? "month-first" : "day-first" };
+  if (field?.type === "number") return { fieldId: field.id, numbers: english ? "dot-decimal" : "comma-decimal" };
+  return { fieldId: field?.id ?? null };
+}
 
 /**
  * "Import a file": a CSV or Excel file read on the server, its columns matched to fields, then every row added at
@@ -85,14 +101,8 @@ export function ImportDialog({ tableId, name, fields, onClose }: { tableId: stri
   // The last dry run that answered: the columns stay while the next one is counted, or if it fails.
   const [preview, setPreview] = useState<Preview | null>(null);
   const importable = fields.filter((f) => IMPORTABLE_TYPES.has(f.type));
+  const fieldOf = (id: string | null | undefined) => importable.find((f) => f.id === id);
   const english = i18n.language.startsWith("en");
-  const dateOrder: Map[number]["dates"] = english ? "month-first" : "day-first";
-  const numberFormat: Map[number]["numbers"] = english ? "dot-decimal" : "comma-decimal";
-  /** A column's entry for `field`, with how the person's language writes its dates or numbers. */
-  const entryFor = (field: FieldSchema | undefined): Map[number] => ({
-    fieldId: field?.id ?? null,
-    ...(field?.type === "date" ? { dates: dateOrder } : field?.type === "number" ? { numbers: numberFormat } : {}),
-  });
 
   const dryRun = (next: File, sheet: string | undefined, nextMap?: Map) => {
     apply.reset();
@@ -105,7 +115,7 @@ export function ImportDialog({ tableId, name, fields, onClose }: { tableId: stri
           setPreview(p);
           if (nextMap) return;
           setBook({ sheets: p.sheets, sheet: p.sheet ?? undefined });
-          const guessed: Map = p.map.map((m) => entryFor(importable.find((f) => f.id === m.fieldId)));
+          const guessed: Map = p.map.map((m) => entryFor(fieldOf(m.fieldId), english));
           setMap(guessed);
           if (guessed.some((m, i) => m.dates !== p.map[i]!.dates || m.numbers !== p.map[i]!.numbers)) dryRun(next, sheet, guessed);
         },
@@ -124,6 +134,7 @@ export function ImportDialog({ tableId, name, fields, onClose }: { tableId: stri
   const chooseSheet = (next: string) => {
     setBook({ sheets: book!.sheets, sheet: next });
     setMap(null);
+    setPreview(null);
     dryRun(file!, next);
   };
   const change = (column: number, entry: Map[number]) => {
@@ -144,7 +155,7 @@ export function ImportDialog({ tableId, name, fields, onClose }: { tableId: stri
         {preview && map && (
           <div className="grid gap-3" role="group" aria-label={t("import.columns")}>
             {preview.header.map((header, c) => {
-              const field = importable.find((f) => f.id === map[c]?.fieldId);
+              const field = fieldOf(map[c]?.fieldId);
               return (
                 <div key={c} className="grid gap-1.5 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] sm:items-center">
                   <span className="truncate text-[14px]">{header || t("import.untitled", { n: c + 1 })}</span>
@@ -153,10 +164,7 @@ export function ImportDialog({ tableId, name, fields, onClose }: { tableId: stri
                       aria-label={t("import.fieldFor", { column: header || c + 1 })}
                       value={map[c]?.fieldId ?? ""}
                       disabled={apply.isPending}
-                      onChange={(e) => {
-                        const next = importable.find((f) => f.id === e.target.value);
-                        change(c, entryFor(next));
-                      }}
+                      onChange={(e) => change(c, entryFor(fieldOf(e.target.value), english))}
                       className={selectClass}
                     >
                       <option value="">{t("import.leaveOut")}</option>
@@ -167,7 +175,14 @@ export function ImportDialog({ tableId, name, fields, onClose }: { tableId: stri
                       ))}
                     </select>
                     {field && (
-                      <WrittenAs field={field} workbook={preview.sheet !== null} column={header || c + 1} entry={map[c]!} disabled={apply.isPending} onChange={(entry) => change(c, entry)} />
+                      <WrittenAs
+                        field={field}
+                        workbook={preview.sheet !== null}
+                        column={header || c + 1}
+                        entry={map[c]!}
+                        disabled={apply.isPending}
+                        onChange={(entry) => change(c, entry)}
+                      />
                     )}
                   </div>
                 </div>
@@ -183,11 +198,7 @@ export function ImportDialog({ tableId, name, fields, onClose }: { tableId: stri
                 {t("import.unreadable", { column: preview.header[u.column] || u.column + 1, count: u.count, row: u.firstRow })}
               </p>
             ))}
-            {preview?.emptyFormulas.map((e) => (
-              <p key={e.column} className="text-muted">
-                {t("import.emptyFormulas", { column: preview.header[e.column] || e.column + 1, count: e.count })}
-              </p>
-            ))}
+            {preview && <EmptyFormulas read={preview} />}
           </div>
         )}
         {preview && preview.triggers.length > 0 && (
@@ -351,10 +362,10 @@ export function ImportTableButton() {
                 dryRun(file!, sheet);
               }}
             />
-            {read.isPending && (
-              <p role="status" className="text-[14px]">
-                {t("import.reading")}
-              </p>
+            {(read.isPending || (read.data && read.data.emptyFormulas.length > 0)) && (
+              <div role="status" className="grid gap-1 text-[14px]">
+                {read.data ? <EmptyFormulas read={read.data} /> : <p>{t("import.reading")}</p>}
+              </div>
             )}
             {read.error && (
               <p role="alert" className="text-[13px] text-danger">
