@@ -1,6 +1,7 @@
 import {
   Client,
   InMemoryTransport,
+  InsufficientScopeError,
   MissingRequiredClientCapabilityError,
   OAuthError,
   SdkError,
@@ -212,6 +213,7 @@ function reason(error: unknown, host: string, timedOut: boolean, clean?: <T>(val
   if (timedOut) return new ToolError("tools.fail.timeout", { host });
   // A 2026-07-28 server refusing a call that needs what Dispand doesn't offer (a link for a person to open).
   if (chain.some((e) => e instanceof MissingRequiredClientCapabilityError)) return new ToolError("tools.fail.needsCapability", { host });
+  if (chain.some((e) => e instanceof InsufficientScopeError)) return new ToolError("tools.fail.refusedHeaders", { host, status: 403 });
   const http = chain.find((e) => e instanceof SdkHttpError);
   if (http) {
     const { status } = http;
@@ -235,6 +237,13 @@ function secretHeaders(target: ToolTarget, inProcess: readonly InProcessServer[]
 }
 
 /**
+ * An OAuth tool's provider, and how it gives back its refresh turn once the connection ends.
+ * `onInsufficientScope`: a listing or call that needs more scope than the sign-in has is refused
+ * alone; the SDK's own answer, a new sign-in, would mark the tool to re-authorize for everyone.
+ */
+type ConnectionAuth = { provider: OAuthClientProvider; release(): void; onInsufficientScope?: "throw" };
+
+/**
  * The transport for one connection, over `fetcher` (which screens every response). Requests the
  * server sends the client are dropped before the SDK sees them: Dispand offers no client
  * capability but a call's confirmations, and the SDK would answer each one with a request of its
@@ -246,12 +255,13 @@ function secretHeaders(target: ToolTarget, inProcess: readonly InProcessServer[]
 function transportFor(
   target: ToolTarget,
   fetcher: typeof fetch,
-  authProvider: OAuthClientProvider | undefined,
+  auth: ConnectionAuth | undefined,
   inProcess: readonly InProcessServer[],
   connection: Pick<InProcessContext, "signal" | "fail">,
   confirming?: Confirming,
 ): Transport {
   let confirmations = 0;
+  const authProvider = auth?.provider;
   const url = new URL(target.url);
   // An OAuth connection's requests (the flow's included) are https only, and its token refusals bare.
   const fetch = authProvider ? httpsOnly(bareTokenErrors(fetcher)) : fetcher;
@@ -265,7 +275,13 @@ function transportFor(
   } else {
     // Only an in-process server answers an address that isn't http(s): a custom tool naming one reaches nothing.
     if (url.protocol !== "https:" && url.protocol !== "http:") throw new ToolError("tools.fail.unreachable", { host: url.host });
-    const options = { requestInit: { headers: target.headers }, fetch, redirectPolicy: "same-origin" as const, ...(authProvider ? { authProvider } : {}) };
+    const options = {
+      requestInit: { headers: target.headers },
+      fetch,
+      redirectPolicy: "same-origin" as const,
+      ...(authProvider ? { authProvider } : {}),
+      ...(auth?.onInsufficientScope ? { onInsufficientScope: auth.onInsufficientScope } : {}),
+    };
     inner = target.transport === "sse" ? new SSEClientTransport(url, options) : new StreamableHTTPClientTransport(url, options);
   }
   return new Proxy(inner, {
@@ -350,7 +366,7 @@ async function withClient<T>(
   signal: AbortSignal | undefined,
   work: (client: Client, options: { signal: AbortSignal; timeout: number }) => Promise<T>,
   /**
-   * `auth`: an OAuth tool's provider, and how it gives back its refresh turn once the connection ends.
+   * `auth`: an OAuth tool's sign-in (`ConnectionAuth`).
    * `confirming`: a call's, the client offers form elicitation, answered as `Confirming` says.
    * `clean`: the redaction of what the server sends back, so a refusal may say what its body said.
    */
@@ -361,7 +377,7 @@ async function withClient<T>(
     clean,
   }: {
     clean?: <T>(value: T) => T;
-    auth?: { provider: OAuthClientProvider; release(): void } | undefined;
+    auth?: ConnectionAuth | undefined;
     confirming?: Confirming;
     /** A call's second try, after its server failed the probe: the plain 2025 handshake. */
     legacy?: boolean;
@@ -395,7 +411,7 @@ async function withClient<T>(
   const ended = new AbortController();
   try {
     if (both.aborted) throw both.reason;
-    transport = transportFor(target, screen.fetch, auth?.provider, net.inProcess, { signal: AbortSignal.any([both, ended.signal]), fail: stop }, confirming);
+    transport = transportFor(target, screen.fetch, auth, net.inProcess, { signal: AbortSignal.any([both, ended.signal]), fail: stop }, confirming);
     const opened = transport;
     return await Promise.race([
       (async () => {
@@ -565,10 +581,10 @@ export function createMcpConnector(opts: ConnectorOptions = {}): ToolConnector {
    * A listing's or call's provider: it may refresh, never starts a flow. `secrets` gets every
    * token and client secret the tool holds now, and those the connection gets later.
    */
-  async function using(target: ToolTarget, secrets: Set<string>) {
+  async function using(target: ToolTarget, secrets: Set<string>): Promise<ConnectionAuth | undefined> {
     if (!target.oauth) return undefined;
     for (const secret of stateSecrets(await target.oauth.read())) secrets.add(secret);
-    return provider(target, target.oauth, { kind: "use" }, secrets);
+    return { ...provider(target, target.oauth, { kind: "use" }, secrets), onInsufficientScope: "throw" };
   }
 
   async function authorize(target: ToolTarget & { oauth: OAuthStore }) {
