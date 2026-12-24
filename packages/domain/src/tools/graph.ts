@@ -106,7 +106,7 @@ export function graphServer(catalogId: string, place: Place, register: (server: 
           response = await authed(target.href, { ...init, signal, redirect: "error" });
         } catch (error) {
           // Lost after a refresh, the middleware says the sign-in failed: it didn't.
-          if (lost !== undefined) throw lost;
+          if (lost !== undefined) throw new Error("unanswered", { cause: error });
           if (error instanceof UnauthorizedError) throw new Refusal(refusalFor(401, place));
           throw error;
         }

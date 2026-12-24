@@ -517,6 +517,6 @@ export function createOAuthProvider(store: OAuthStore, mode: OAuthMode, appUrl: 
     needsClient: () => discovered && !client,
     refreshing: own.refreshing,
     /** The connection ended (`connectionTurn`). */
-    release: own.end,
+    release: () => own.end(),
   };
 }
