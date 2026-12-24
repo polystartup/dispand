@@ -314,7 +314,7 @@
       "retype": "Changer le type de {{field}}",
       "choices": "Changer les choix de {{field}}",
       "move": "Mettre les champs du plugin dans son nouvel ordre",
-      "primitive": "Changer s’il enregistre chaque changement de ses lignes",
+      "primitive": "Changer si elle enregistre chaque changement de ses lignes",
       "parent": "Changer sa table parente"
     },
     "waits": "Attend la table {{table}} : proposé à nouveau une fois qu’elle est créée",

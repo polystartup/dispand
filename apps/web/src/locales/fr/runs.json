@@ -71,7 +71,7 @@
   "usage": "Jetons du modèle : {{input}} en entrée, {{output}} en sortie · cache : {{read}} lus, {{written}} écrits",
   "credential": {
     "personal": "Abonnement personnel",
-    "workspace": "Identifiant de l’espace de travail"
+    "workspace": "Clé de l’espace de travail"
   },
   "paused": {
     "off": "En pause : les abonnements personnels sont désactivés",

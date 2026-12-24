@@ -348,7 +348,7 @@
     "action": "Action",
     "pickAction": "Choisir une action",
     "actionNone": "Aucune action de cet outil ne peut être lue par une interrogation : autorisez-en une sur la page de l’outil.",
-    "actionHint": "Seulement les actions que les interrogations peuvent lire : en lecture seule, et qu’aucun agent n’utilise après demande.",
+    "actionHint": "Seulement les actions que les interrogations peuvent lire : en lecture seule, et qu’aucun agent ne doit demander avant d’utiliser.",
     "preset": "Rempli d’après la fiche de l’outil dans le catalogue : modifiez ce qu’il vous faut.",
     "arguments": "Arguments (JSON)",
     "argumentsHint": "{{lastPoll}} dans une valeur désigne le moment où l’élément le plus récent a été trouvé ; {{lastPollEpoch}} ce moment en secondes depuis 1970.",

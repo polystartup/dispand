@@ -339,7 +339,7 @@
     "failed": "Impossible de déplacer les harnais. Réessayez.",
     "moved_one": "1 harnais déplacé vers {{to}}.",
     "moved_other": "{{count}} harnais déplacés vers {{to}}.",
-    "bypass": "Réglez allowBypass sur {{to}} pour ce qui tourne en mode bypass : {{names}}.",
+    "bypass": "Sur le runner {{to}}, réglez allowBypass sur true pour ce qui tourne en mode bypass : {{names}}.",
     "codex": "Les chats Codex ordinaires demandent gVisor sur l’autre runner.",
     "folders": "Les fichiers des dossiers de travail restent sur la machine de ce runner : copiez ce dont vous avez besoin.",
     "tool": "{{name}} est déplacé aussi : ses actions y sont listées à nouveau, et les agents redemandent avant de les lancer.",

@@ -88,3 +88,13 @@ test("a shell's messages add their keys and never replace a public text or secti
   expect(catalog).toEqual({ workspace: { managerOnly: "Public" }, plain: "Text" });
   expect(withShellMessages(catalog)).toEqual(catalog);
 });
+
+test("French texts say what they mean: the accepted checkbox words, the button's name, and what is paused", () => {
+  const t = createI18n("fr").getFixedT("fr") as unknown as (key: string, options?: object) => string;
+  expect(t("harnesses:move.bypass", { to: "studio", names: "Claude" })).toBe(
+    "Sur le runner studio, réglez allowBypass sur true pour ce qui tourne en mode bypass : Claude.",
+  );
+  expect(t("runs:credential.workspace")).toBe("Clé de l’espace de travail");
+  expect(t("questions:checkpoint.text.schedule", { count: 100 })).toContain("Ce travail est en pause");
+  expect(t("plugins:update.says.primitive")).toBe("Changer si elle enregistre chaque changement de ses lignes");
+});

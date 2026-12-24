@@ -203,3 +203,9 @@ test("a refinement's own message survives validation: a key as that message, oth
   await expect(call(plain, "x", { context: {} as never })).rejects.toMatchObject({ message: "Plain words", data: { external: true } });
   await expect(call(bare, "x", { context: {} as never })).rejects.toMatchObject({ data: { key: "validation.custom", values: { field: "input" } } });
 });
+
+test("the French messages name the words Dispand accepts and the button it shows", () => {
+  expect(fr.data.cell.got.checkbox).toContain("true ou false");
+  expect(fr.plugins.setup.waiting.notTicked).toContain("depuis Mettre en place,");
+  expect(fr.plugins.setup.waiting.onRunner).toContain("dans Mettre en place pour");
+});
