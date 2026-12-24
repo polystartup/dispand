@@ -12,6 +12,12 @@ test("a schema is sent as strict only when providers take it: closed objects, an
   // OpenAI refuses the whole request for a strict tool whose string has a format it doesn't know (`uri`).
   expect(strictCompatible(strict({ url: { type: "string", format: "uri" } }))).toBe(false);
   expect(strictCompatible(strict({ nested: strict({ url: { type: "string", format: "uri" } }) }))).toBe(false);
+  // An object that says it only through `additionalProperties`, or in a type list, is an object as well.
+  expect(strictCompatible({ additionalProperties: { type: "string" } })).toBe(false);
+  expect(strictCompatible(strict({ either: { type: ["object", "null"], properties: {}, additionalProperties: { type: "string", minLength: 1 } } }))).toBe(
+    false,
+  );
+  expect(strictCompatible(strict({ either: { type: ["object", "null"], additionalProperties: false, properties: {}, required: [] } }))).toBe(true);
 });
 
 test.each([

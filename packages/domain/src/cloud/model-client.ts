@@ -93,7 +93,7 @@ export function strictCompatible(schema: unknown): boolean {
   const node = schema as Record<string, unknown>;
   if (!Object.keys(node).every((k) => STRICT_KEYWORDS.has(k))) return false;
   const properties = (node.properties as Record<string, unknown> | undefined) ?? {};
-  if (node.type === "object" || "properties" in node) {
+  if ([node.type].flat().includes("object") || "properties" in node || "additionalProperties" in node) {
     const required = Array.isArray(node.required) ? node.required : [];
     if (node.additionalProperties !== false || !Object.keys(properties).every((k) => required.includes(k))) return false;
   }
