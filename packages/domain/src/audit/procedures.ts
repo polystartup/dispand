@@ -27,8 +27,8 @@ const list = managerProcedure.input(AuditListInput.extend(PersonAuditFilter.shap
 });
 
 /**
- * The rows the page's filter keeps, for a file the browser makes (`downloadAudit`). A download leaves its own row, saying how
- * many rows it gave, never what it was narrowed to: without that row, no download.
+ * The rows the page's filter keeps, for a file the browser makes (`downloadAudit`). A download that gave any leaves its own row,
+ * saying how many, never what it was narrowed to: without that row, no download.
  */
 const download = managerProcedure
   .use(notJob)
@@ -36,6 +36,7 @@ const download = managerProcedure
   .handler(async ({ input, context }) => {
     const { workspaceId } = context.access;
     const given = await downloadAudit(context.db, context.actorId, workspaceId, input);
+    if (!given.rows.length) return given;
     await recordAudit(context.db, {
       ...calledBy(context),
       action: "audit.downloaded",

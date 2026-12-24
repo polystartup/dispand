@@ -110,3 +110,14 @@ test("audit.download is a manager's: refused to a member, a Job and anyone signe
   expect(await downloads(owner)).toEqual([]);
   expect((await download(owner)).rows.map((r) => r.action)).not.toContain("memory.written");
 });
+
+test("audit.download records itself only when it gave at least one row", async () => {
+  const owner = await ownerContext();
+  await by(owner, owner.ownerId);
+  const download = (userId: string) => call(router.audit.download, { userId }, { context: owner });
+  expect(await download("nobody")).toEqual({ rows: [], more: false });
+  expect(await downloads(owner)).toEqual([]);
+  const { rows } = await download(owner.ownerId);
+  expect(rows.length).toBeGreaterThan(0);
+  expect((await downloads(owner)).map((r) => r.details)).toEqual([{ items: rows.length }]);
+});

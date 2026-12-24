@@ -165,7 +165,7 @@
   can open gets `profile.signedIn` once a sign-in made its session (after the code, with two-factor on), `profile.signedOut` or
   `profile.passwordChanged`: ids only, never an IP address, a user agent or an e-mail address. A refused sign-in leaves none, and a
   row that can't be written stops nothing. Managers of those workspaces read them; they may filter the Audit by person and
-  download it (`audit.download`, which leaves its own row), and an agent may do neither. An agent that reads the Audit
+  download it (`audit.download`, which leaves its own row when it gave any), and an agent may do neither. An agent that reads the Audit
   (`audit_list`) never gets the `profile.signedIn` and `profile.signedOut` rows, whatever it filters by, the person's id as
   `resourceId` included; it reads a `profile.passwordChanged` row as any other.
 - **The setup code also resets a password.** Whoever runs the server can already change any row of its

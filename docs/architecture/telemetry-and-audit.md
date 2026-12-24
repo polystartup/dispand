@@ -174,7 +174,7 @@
   `profile.passwordReset`), and `profile.twoFactorEnabled` and `profile.twoFactorDisabled`. None holds an IP address, a device or a
   user agent, and a row that can't be written is logged and stops none of them. `audit.download` (a manager's, never a Job's) gives the
   10,000 newest rows the page's filter keeps, with the page's columns only and whether more matched, and writes
-  `audit.downloaded` on the workspace with the count (`items`), never the filter; if that row can't be written, nothing is given.
+  `audit.downloaded` on the workspace with the count (`items`), never the filter, when it gave at least one row; if that row can't be written, nothing is given.
   `audit.list` (the workspace's rows, each person actor named, "you" for the reader; owner, or a `configure` Job as
   `audit_list`, which gets only rows naming no table or one of its own, no run it can't read and no person's sign-in or sign-out; each row says which of the Jobs it names its reader can open (`openable`), and the page links those alone, and which of the others are in a private conversation (`inPrivate`), which the page says beside the id; keyset pages of 50 on
   `(at, id)`, the cursor carrying `at` to the microsecond) filters by actor type, agent, Job,
