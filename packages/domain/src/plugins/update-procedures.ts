@@ -25,7 +25,8 @@ import { newId } from "../ids.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
 import { message, reasonOf, say, type Text } from "../messages/index.ts";
 import { rebaseFiles, store, storeUpstream, type Tx } from "../skills/procedures.ts";
-import { hiddenTables, type TableCaller, tableCaller } from "../data/table-access.ts";
+import { watchedTable } from "../data/managers-only.ts";
+import { hiddenTables, marksOf, type TableCaller, tableCaller } from "../data/table-access.ts";
 import { type After, checkChoices, inUse } from "./closure.ts";
 import { changelogSection } from "./release-notes.ts";
 import { applyTable, type TablePlan, tablePlan, tablesOf } from "./table-apply.ts";
@@ -34,10 +35,12 @@ import { agentValues, type ChangeClass, elementPlans, type UpdatableKind } from 
 import { sameValue, withoutGone } from "./overrides.ts";
 import { agents as agentProcedures } from "../agents/procedures.ts";
 import { recordToolUpdated, tools as toolProcedures } from "../tools/procedures.ts";
+import type { TriggerConfig } from "../triggers/model.ts";
 import { triggers as triggerProcedures } from "../triggers/procedures.ts";
 import { canonical, canonicalHash } from "../platform/approvals.ts";
 import { fileValue, forgetConflicts, type HandedTable, partsOf, reopenChanged, settleApprovals, TABLE_FIELD } from "./resolve.ts";
 import { STEM_PROMPT } from "../engine/job-def.ts";
+import { markManagersOnly } from "../engine/managers-mark.ts";
 import { lockAgents, lockTriggers } from "../engine/step-rows.ts";
 import { DATA_OVERHEAD, TEXT } from "@dispand/runner-protocol";
 import { contentDigest } from "@dispand/runner-protocol/digest";
@@ -754,6 +757,12 @@ export const update = managerProcedure
     }),
   );
 
+/** The tables the value of an element's field names: those of an agent, the one a trigger watches. */
+function tablesNamed(field: string, value: unknown): string[] {
+  if (field === "dataTables") return Array.isArray(value) ? (value as string[]) : [];
+  return field === "config" && value ? watchedTable(value as TriggerConfig) : [];
+}
+
 /**
  * Hands conflicts to Stem: each kept as a conflict with the two values it is handed off against
  * (a table: the definition it was merged with, its structure then, and the plugin's definition
@@ -843,6 +852,10 @@ export async function handToStem(
       cause: { kind: "stem", pluginId, depth: 0 },
       firing: { type: "stem", pluginId, outputs: { conflicts } },
     });
+    // It is told what it was handed, and every member reads a Job in no conversation: one of a table only managers open is theirs.
+    const touched = [...tables.map((t) => t.tableId), ...handed.flatMap((c) => [c.old, c.mine, c.next].flatMap((value) => tablesNamed(c.field, value)))];
+    const closed = (await marksOf(tx, context.access.workspaceId, touched)).find((t) => t.managersOnly);
+    if (closed) await markManagersOnly(tx, id, { tableId: closed.id });
     await tx
       .update(pluginConflicts)
       .set({ runId: id })
