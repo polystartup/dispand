@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import "../../test/jsdom-shims.ts";
-import type { FieldSchema } from "@dispand/domain/data/fields";
+import type { Cell, FieldSchema, FieldType } from "@dispand/domain/data/fields";
 import { focusManager, onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, configure, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -450,4 +450,45 @@ describe("from the keyboard and to a screen reader", () => {
     );
     expect(await screen.findByRole("button", { name: "Open row: Ada" })).toBeTruthy();
   });
+
+  // Keyed by type, so a new field type doesn't compile until it says how it names a row.
+  const long = `Call Ada\n${"She asked for a quote. ".repeat(40)}`;
+  const firsts: Record<FieldType, { value: Cell; shown: string; name: string }[]> = {
+    text: [{ value: "Zinc", shown: "Zinc", name: "Zinc" }],
+    "long-text": [{ value: long, shown: "Call Ada", name: "Call Ada" }],
+    number: [{ value: 0, shown: "0", name: "0" }],
+    checkbox: [
+      { value: true, shown: "", name: "Untitled" },
+      { value: false, shown: "", name: "Untitled" },
+    ],
+    date: [{ value: "2026-03-01", shown: "2026-03-01", name: "2026-03-01" }],
+    url: [{ value: "https://example.com/a", shown: "https://example.com/a", name: "https://example.com/a" }],
+    attachment: [
+      { value: ["att_quote", "att_gone"], shown: "quote.pdfFile", name: "quote.pdf, File" },
+      { value: [], shown: "", name: "Untitled" },
+    ],
+    "single-select": [
+      { value: "c_dispand", shown: "Dispand", name: "Dispand" },
+      { value: "c_gone", shown: "", name: "Untitled" },
+    ],
+    reference: [
+      { value: "row_long", shown: long, name: "Call Ada" },
+      { value: "row_gone", shown: "row_gone", name: "row_gone" },
+    ],
+  };
+  test.each(Object.entries(firsts).flatMap(([type, cases]) => cases.map((c) => ({ type: type as FieldType, ...c }))))(
+    "a row whose first field is a $type holding $value is named as the grid shows it",
+    async ({ type, value, shown, name }) => {
+      const first: FieldSchema = { id: "f_first", name: "First", type, choices: type === "single-select" ? project.choices : [] };
+      fake.rows.list.mockResolvedValueOnce({
+        ...page([{ ...saved, values: { f_first: value } }]),
+        attachments: { att_quote: { id: "att_quote", name: "quote.pdf", mime: "application/pdf", size: 1, image: false } },
+        references: { row_long: { label: long, tableId: "tbl_clients" } },
+      });
+      setup([first]);
+      expect((await screen.findByRole("rowheader")).textContent).toBe(shown);
+      expect(screen.getByRole("button", { name: /^Open row/ }).getAttribute("aria-label")).toBe(`Open row: ${name}`);
+      expect(screen.getByRole("checkbox", { name: /^Select row/ }).getAttribute("aria-label")).toBe(`Select row: ${name}`);
+    },
+  );
 });

@@ -22,4 +22,5 @@ is active, and a screen reader says it. Then:
   the page.
 
 The first field names its row: a screen reader says it with the cells of the
-row, and with the row’s checkbox and open button.
+row, and with the row’s checkbox and open button. When that field is empty or is
+a checkbox, those two controls call the row “Untitled”.

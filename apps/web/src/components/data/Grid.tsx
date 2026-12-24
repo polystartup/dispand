@@ -67,13 +67,16 @@ function SelectBox({ label, checked, onChange }: { label: string; checked: boole
   );
 }
 
-/** What names a row in its controls: its first field's value, as the grid shows it. */
-function rowName(row: Row, field: FieldSchema | undefined, files: Page["attachments"], references: Page["references"]) {
+/** What names a row in its controls: its first field's value, as the grid shows it (`CellView`). `unknownFile` names a file that is gone. */
+function rowName(row: Row, field: FieldSchema | undefined, files: Page["attachments"], references: Page["references"], unknownFile: string) {
   const value = (field && row.values[field.id]) ?? null;
-  if (!field || value === null) return "";
-  if (Array.isArray(value)) return value.map((id) => files[id]?.name ?? id).join(", ");
+  // A checkbox shows a tick or nothing: no words to name a row with.
+  if (!field || value === null || field.type === "checkbox") return "";
+  if (Array.isArray(value)) return value.map((id) => files[id]?.name ?? unknownFile).join(", ");
   if (field.type === "long-text") return String(value).split("\n")[0];
-  return field.type === "reference" ? references[String(value)]?.label : cellText(field, value);
+  // The label is the whole first field of the row it points to, a long text included.
+  if (field.type === "reference") return references[String(value)]?.label.trim().split("\n")[0] || String(value);
+  return cellText(field, value);
 }
 
 /** A row's checkbox and the button that opens it, both named after the row. */
@@ -488,7 +491,7 @@ export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, o
                       <td key={cell.id} className="h-12 w-[6.5rem] bg-inherit px-2 @xl:sticky @xl:left-0 @xl:z-[5]">
                         {/* Not a column's `cell`: a new function there would remount the controls and drop the focus. */}
                         <RowControls
-                          name={rowName(row.original, fields[0], files, references) || t("row.untitled")}
+                          name={rowName(row.original, fields[0], files, references, t("files.file")) || t("row.untitled")}
                           selected={row.getIsSelected()}
                           onSelect={row.getToggleSelectedHandler()}
                           onOpen={() => onOpenRow(row.id)}
