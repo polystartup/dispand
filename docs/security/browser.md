@@ -163,7 +163,10 @@
   **Accepted:** a member whose two-factor the owner turned off signs in with the password alone until they turn it on again.
 - **A provider identity signs in only as the person who linked it.** An install may name identity providers
   (`createAuth`'s `providers`; a self-hosted one names a single OpenID Connect provider, with `OIDC_*`), through Better Auth: PKCE, a
-  `state` tied to the browser's cookie, and an ID token whose signature, issuer, audience and nonce are checked. An ID token
+  `state` tied to the browser's cookie. These two are what protects the callback, on a code exchanged at the provider's own token
+  endpoint, and the subject must match the link. The OpenID Connect provider's ID token has its signature, issuer, audience and nonce
+  checked; when it sends none, who signed in is read from its userinfo endpoint. Google's and Microsoft's ID tokens are only decoded, not checked,
+  and no nonce is sent to them. An ID token
   sent by the browser itself (`idToken` to `/sign-in/social`) is refused. A sign-in finds
   its person by an `account` row alone (the provider's id and the subject, with the issuer for an OpenID Connect provider, so another
   provider set in its place signs in nobody it didn't link), never by address, and a provider makes no
@@ -183,7 +186,7 @@
     reads them, and the Better Auth paths that would answer them aren't served. The callback's code is in its URL: its requests make no span (`telemetry-requests.mjs`).
   - **A provider that is down locks nobody out**: its discovery document is read at the first request that names it, for 10
     seconds at most, never at start. Without its settings it is gone, and its `account` rows do nothing.
-  - **Two-factor:** a provider sign-in asks for no Dispand code. The link was made in a session that passed it, and the provider has its own second step or none.
+  - **Two-factor:** a provider sign-in asks for no Dispand code. So it is too for a person who turned two-factor on after linking: only the provider's own second step, if it has one, stands there.
   - **Someone who leaves:** removing them at the provider only stops new sign-ins through it. Their sessions last up
     to 7 days, renewed while they use the app, and their password still signs in. Removing them in **People** ends their access; an archived person gets no session through a provider either.
 - **The setup code also resets a password.** Whoever runs the server can already change any row of its

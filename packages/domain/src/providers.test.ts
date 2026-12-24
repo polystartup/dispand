@@ -270,7 +270,7 @@ test("an archived person gets no session through a provider", async () => {
   expect(await owner.db.$count(session)).toBe(sessions);
 });
 
-test("a provider sign-in asks no two-factor code: the link was made in a session that passed it", async () => {
+test("a provider sign-in asks no two-factor code", async () => {
   const { owner } = await install();
   const { headers } = await enrollTwoFactor(owner, PASSWORD);
   await link({ ...owner, headers });
