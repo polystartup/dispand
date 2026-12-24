@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
+import { cellText, xlsx } from "../../../packages/domain/src/cloud/test-office.ts";
 import { axeViolations } from "./axe.ts";
 import { hydrated } from "./hydrated.ts";
 import { accountMenu, openApp, openWorkspacePage } from "./session.ts";
@@ -242,10 +243,10 @@ test("import a CSV file as a new table: one text field per column, every row", a
   await openApp(page);
   await page.goto("/settings/data");
   await hydrated(page);
-  await page.getByRole("button", { name: "Import CSV" }).click();
+  await page.getByRole("button", { name: "Import a file" }).click();
   const dialog = page.getByRole("dialog");
   const csv = "Company,Contact,,Company\nAcme,Ada,x,again\nNorthwind,Grace,,\n";
-  await dialog.getByLabel(/^CSV file \(/).setInputFiles({ name: "Leads import.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
+  await dialog.getByLabel(/^File \(/).setInputFiles({ name: "Leads import.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
   await expect(dialog.getByLabel("Table name")).toHaveValue("Leads import");
   expect(await axeViolations(page)).toEqual([]);
   await shots(page, "import-new-table");
@@ -268,10 +269,10 @@ test("import a CSV file: columns matched, a dry run, then every row at once", as
   await addField(page, "Revenue", "Number");
   await addField(page, "Since", "Date");
 
-  await page.getByRole("button", { name: "Import CSV" }).click();
+  await page.getByRole("button", { name: "Import a file" }).click();
   const dialog = page.getByRole("dialog");
   const csv = "name;revenue;since;city\nÉlodie Martin;1200,50;03/04/2025;Lyon\nAcme;lots;12/31/2024;Paris\n";
-  await dialog.getByLabel(/CSV file/).setInputFiles({ name: "clients.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
+  await dialog.getByLabel(/^File \(/).setInputFiles({ name: "clients.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
   await expect(dialog.getByRole("status")).toContainText("2 rows will be added.");
   // English reads a dot as the decimal mark; this file writes a comma, as a person tells it.
   const numbers = dialog.getByLabel("How “revenue” writes numbers");
@@ -290,6 +291,52 @@ test("import a CSV file: columns matched, a dry run, then every row at once", as
   await expect(cell(page, "Revenue", 0)).toHaveText("1200.5");
   await expect(cell(page, "Since", 1)).toHaveText(/2024/);
   await expect(page.getByText("2 rows", { exact: true })).toBeVisible();
+});
+
+test("import an Excel file: its second sheet chosen, date cells as they are, empty formulas said", async ({ page }) => {
+  await openApp(page);
+  await page.goto("/settings/data");
+  await hydrated(page);
+  await page.getByRole("button", { name: "New table" }).click();
+  await page.getByRole("textbox", { name: "Table name" }).fill("Accounts");
+  await page.getByRole("button", { name: "Create" }).click();
+  await expect(page).toHaveURL(/\/settings\/data\/tbl_/);
+  await addField(page, "Amount", "Number");
+  await addField(page, "Since", "Date");
+
+  const row = (n: number, ...cells: string[]) => `<row r="${n}">${cells.join("")}</row>`;
+  const header = row(1, cellText("Name"), cellText("Amount"), cellText("Since"));
+  // 46030 is 2026-01-08 in a workbook's count of days; style 1 is a date.
+  const buffer = xlsx([
+    ["Notes", ""],
+    ["Accounts 2025", header + row(2, cellText("Old Acme"))],
+    [
+      "Accounts 2026",
+      header +
+        row(2, cellText("Acme"), "<c><v>1200.5</v></c>", '<c s="1"><v>46030</v></c>') +
+        row(3, cellText("Northwind"), "<c><f>B2*2</f></c>", cellText("01/09/2026")),
+    ],
+  ]);
+  await page.getByRole("button", { name: "Import a file" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel(/^File \(/).setInputFiles({
+    name: "accounts.xlsx",
+    mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    buffer,
+  });
+  await expect(dialog.getByRole("status")).toContainText("1 row will be added.");
+  await expect(dialog.getByLabel("Sheet").getByRole("option")).toHaveText(["Accounts 2025", "Accounts 2026"]);
+  await dialog.getByLabel("Sheet").selectOption("Accounts 2026");
+  await expect(dialog.getByRole("status")).toContainText("2 rows will be added.");
+  await expect(dialog.getByRole("status")).toContainText("1 cell in “Amount” is an empty formula: it stays empty.");
+  await expect(dialog.getByLabel("Dates written as text in “Since”")).toHaveValue("month-first");
+  expect(await axeViolations(page)).toEqual([]);
+  await shots(page, "import-excel-dialog");
+  await dialog.getByRole("button", { name: "Import 2 rows" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(cell(page, "Amount", 0)).toHaveText("1200.5");
+  await expect(cell(page, "Since", 0)).toHaveText("2026-01-08");
+  await expect(cell(page, "Since", 1)).toHaveText("2026-01-09");
 });
 
 // A confirmed edit tints its cell once (Grid's `[data-confirmed]`): never on load, and not with reduced motion.
