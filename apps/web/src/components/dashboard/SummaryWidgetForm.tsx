@@ -1,11 +1,12 @@
-import type { Filter, Measure } from "@dispand/domain/data/query";
+import { type Filter, type Measure, queryProblem, takesValue } from "@dispand/domain/data/query";
 import type { NumberConfig } from "@dispand/domain/pages/config";
 import { useQuery } from "@tanstack/react-query";
 import { type SubmitEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { SaveButton } from "@/components/ui/save";
 import { orpc } from "../../lib/api.ts";
-import { complete, FilterList } from "../data/ViewBar.tsx";
+import { useText } from "../../lib/message.ts";
+import { FilterList } from "../data/ViewBar.tsx";
 import { selectClass } from "../data/NewFieldPopover.tsx";
 import { MEASURES } from "../data/use-totals.ts";
 import { measureText } from "../widgets/data-widget.tsx";
@@ -26,9 +27,16 @@ type Props = {
 /** What a widget works out: its table, the rows its filters keep, and the measure over them. */
 export function SummaryWidgetForm({ initial, submitLabel, pending, error, onSubmit }: Props) {
   const { t } = useTranslation(["dashboard", "common", "data"]);
+  const text = useText();
   const tables = useQuery(orpc.tables.list.queryOptions());
   const [tableId, setTableId] = useState(initial?.tableId ?? "");
   const [filters, setFilters] = useState<Filter[]>(initial?.config.filters ?? []);
+  // Why the filters can't be saved, until they change.
+  const [problem, setProblem] = useState<string>();
+  const changeFilters = (next: Filter[]) => {
+    setFilters(next);
+    setProblem(undefined);
+  };
   const [op, setOp] = useState<Measure["op"]>(initial?.config.measure.op ?? "count");
   // Kept while the measure is the number of rows.
   const [fieldId, setFieldId] = useState(initial && initial.config.measure.op !== "count" ? initial.config.measure.fieldId : "");
@@ -44,10 +52,14 @@ export function SummaryWidgetForm({ initial, submitLabel, pending, error, onSubm
   const submit = (e: SubmitEvent) => {
     e.preventDefault();
     if (!measure) return;
+    // Only a filter still without its value is left out: dropping another would count rows it was meant to exclude.
+    const kept = filters.filter((f) => !takesValue(f.op) || f.value?.trim());
+    const reason = queryProblem({ filters: kept, sort: [] }, fields);
+    if (reason) return setProblem(text(reason));
     onSubmit({
       tableId,
       title: measureText(t, op, measured?.name).slice(0, MAX_TITLE),
-      config: { filters: filters.filter((f) => complete(f, fields)), measure },
+      config: { filters: kept, measure },
     });
   };
 
@@ -60,7 +72,7 @@ export function SummaryWidgetForm({ initial, submitLabel, pending, error, onSubm
           disabled={initial !== undefined}
           onChange={(e) => {
             setTableId(e.target.value);
-            setFilters([]);
+            changeFilters([]);
             setOp("count");
             setFieldId("");
           }}
@@ -81,7 +93,7 @@ export function SummaryWidgetForm({ initial, submitLabel, pending, error, onSubm
         <>
           <div className="grid gap-1 text-[14px]">
             <span aria-hidden>{t("data:view.filters")}</span>
-            <FilterList fields={fields} filters={filters} onChange={setFilters} />
+            <FilterList fields={fields} filters={filters} onChange={changeFilters} />
           </div>
           <div className="grid gap-1">
             <label className="grid gap-1 text-[14px]">
@@ -114,9 +126,9 @@ export function SummaryWidgetForm({ initial, submitLabel, pending, error, onSubm
           )}
         </>
       )}
-      {error && (
+      {(problem ?? error) && (
         <p role="alert" className="text-[13px] text-danger">
-          {error}
+          {problem ?? error}
         </p>
       )}
       <SaveButton pending={pending} disabled={!table.data || !measure}>

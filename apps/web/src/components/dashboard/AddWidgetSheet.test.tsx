@@ -39,7 +39,15 @@ test("in French, the add-widget sheet offers workflows and tables, and says what
   expect(screen.getByText("Fermer")).toBeTruthy();
 });
 
-const field = (id: string, name: string, type: "text" | "number") => ({ id, tableId: "tbl_1", name, type, choices: [], position: 0, referencesTableId: null });
+const field = (id: string, name: string, type: "text" | "number" | "single-select", choices: { id: string; label: string }[] = []) => ({
+  id,
+  tableId: "tbl_1",
+  name,
+  type,
+  choices,
+  position: 0,
+  referencesTableId: null,
+});
 const invoices = {
   id: "tbl_1",
   name: "Invoices",
@@ -171,4 +179,65 @@ test("its settings open the same form with the table fixed, and name what was de
     id: "w1",
     config: { filters: [{ fieldId: "f_name", op: "is", value: "Acme" }], measure: { op: "sum", fieldId: "f_tax" } },
   });
+});
+
+/** The reasons shown: beside a filter as it is written, then the form's once it refuses to save. */
+const reasons = () => screen.queryAllByRole("alert").map((a) => a.textContent);
+
+test("a filter that can't be read isn't dropped: nothing is saved, and the form says why", async () => {
+  const user = show(<AddWidgetSheet pageId="p" onClose={vi.fn()} />);
+  await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Number" }).disabled).toBe(false));
+  await user.click(screen.getByRole("button", { name: "Number" }));
+  await user.selectOptions(await combo("Table"), "Invoices");
+  await user.click(await screen.findByRole("button", { name: "Add filter" }));
+  await user.selectOptions(await combo("Filter field"), "Amount");
+  const value = screen.getByRole("textbox", { name: "Filter value" });
+  await user.type(value, "1,000.50");
+  const add = screen.getByRole("button", { name: "Add widget" });
+  await user.click(add);
+  const reason = "“Amount”: expected a number, got “1,000.50”.";
+  expect(reasons()).toEqual([reason, reason]);
+  expect(fake.widgets.create).not.toHaveBeenCalled();
+  await user.clear(value);
+  await user.type(value, "1000.50");
+  expect(reasons()).toEqual([]);
+  fake.widgets.create.mockResolvedValue({} as never);
+  await user.click(add);
+  await waitFor(() => expect(fake.widgets.create).toHaveBeenCalledOnce());
+  expect(fake.widgets.create.mock.calls[0]![0]).toMatchObject({ config: { filters: [{ fieldId: "f_amount", op: "=", value: "1000.50" }] } });
+});
+
+test("a filter on a renamed choice or a deleted field keeps the settings from being saved, and says why", async () => {
+  const at = { x: 0, y: 0, w: 4, h: 4 };
+  const user = show(
+    <DataWidgetSettings
+      widget={{
+        id: "w1",
+        pageId: "p",
+        type: "number",
+        title: "Owed",
+        tableId: "tbl_1",
+        config: {
+          filters: [
+            { fieldId: "f_status", op: "is", value: "Open" },
+            { fieldId: "f_gone", op: "is", value: "x" },
+          ],
+          measure: { op: "count" },
+        },
+        layout: { lg: at, md: at, sm: at },
+      }}
+    />,
+  );
+  const status = field("f_status", "Status", "single-select", [{ id: "c_1", label: "Unpaid" }]);
+  fake.tables.get.mockResolvedValue({ ...invoices, fields: [...invoices.fields, status] });
+  await user.click(screen.getByRole("button", { name: "Settings of Owed" }));
+  await user.click(await screen.findByRole("button", { name: "Add filter" }));
+  const save = screen.getByRole("button", { name: "Save" });
+  await user.click(save);
+  const reason = "“Status”: expected one of the field's choices, got “Open”.";
+  expect(reasons()).toEqual([reason, reason]);
+  await user.selectOptions(screen.getByRole("combobox", { name: "Filter value" }), "Unpaid");
+  await user.click(save);
+  expect(reasons()).toEqual(["A filter or sort uses a field that no longer exists."]);
+  expect(fake.widgets.update).not.toHaveBeenCalled();
 });

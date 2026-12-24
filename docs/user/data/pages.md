@@ -89,7 +89,7 @@ You need a workflow or a table first. Otherwise the picker says "Create a workfl
 ### Number widgets
 
 1. Under **Data** in the picker, choose **Number**, then a **Table**.
-2. Add up to 20 **Filters** if you want only some of the rows. They work as in the table's own **Filter** and belong to the widget: changing the table's view doesn't change them. A filter without its value is left out.
+2. Add up to 20 **Filters** if you want only some of the rows. They work as in the table's own **Filter** and belong to the widget: changing the table's view doesn't change them. A filter without its value is left out. If a filter can't be used, such as one on a deleted field or a renamed choice, nothing is saved and the form says why: correct the filter or remove it.
 3. Choose the **Measure**: **Number of rows**, or **Sum**, **Average**, **Smallest** or **Largest** with the number **Field** to use. A table with no number field only offers **Number of rows**.
 
 The widget shows the figure, what it is ("Sum of Amount") and how many rows it covers ("of 12 rows"). It is named after your choices; rename it in **Edit**. **Open in Data** opens the table with the same filters.
