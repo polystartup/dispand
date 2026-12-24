@@ -67,7 +67,7 @@ const PASSWORD_TRIES = { window: 10, max: 3 };
 /**
  * Starts linking an identity provider to the person's account, their password asked first: the address to send the
  * browser to. Better Auth ends the link at its callback, for this session only and for the account's own verified address,
- * then sends the browser to `/?linked=<provider>`, or to `/?link=<provider>&error=<code>` when it refused: the app opens Your profile there.
+ * then sends the browser to `/profile?linked=<provider>`, or to `/profile?link=<provider>&error=<code>` when it refused: Your profile says what came of it.
  */
 export const linkProvider = signedInProcedure
   .use(notJob)
@@ -83,7 +83,7 @@ export const linkProvider = signedInProcedure
     const started = await auth.api
       .linkSocialAccount({
         headers,
-        body: { provider: input.provider, callbackURL: `/?linked=${input.provider}`, errorCallbackURL: `/?link=${input.provider}`, disableRedirect: true },
+        body: { provider: input.provider, callbackURL: `/profile?linked=${input.provider}`, errorCallbackURL: `/profile?link=${input.provider}`, disableRedirect: true },
         returnHeaders: true,
       })
       .catch((err: unknown) => {
