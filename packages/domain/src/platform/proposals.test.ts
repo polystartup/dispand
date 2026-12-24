@@ -2117,6 +2117,37 @@ test("a tool, a trigger and a change with no element of its own, each cut once m
   expect(outcomes(await s.tool("proposal_apply", { proposalId: id }))).toEqual(["made before", "made before", "made before"]);
 });
 
+test("an item a restart cut is never settled as an agent another person made, or another conversation's proposal did", async () => {
+  const s = await setup();
+  const { db } = s.context;
+  const items = [{ tool: "agents_create", input: s.newAgent }];
+  const cutBefore = async (job = s.job) => {
+    const id = s.idOf(await s.propose(items, job));
+    await s.settle(id, "approved");
+    await cut(s, id, 0);
+    return id;
+  };
+  const id = await cutBefore();
+  const [second, third] = [await s.start(), await s.start()];
+  const elsewhere = await cutBefore(third);
+  await closeInterruptedItems(db);
+  const settle = (agent: string, proposalId = id, job = s.job) => s.tool("setup_steps", { settle: { proposalId, item: 0, made: true, id: agent } }, job);
+
+  const mia = await personContext(s.context, "mia", "member");
+  const hers = await call(router.agents.create, s.newAgent as never, { context: mia });
+  expect(await settle(hers.id)).toMatchObject({ ok: false });
+
+  const theirs = s.idOf(await s.propose(items, second));
+  await s.settle(theirs, "approved");
+  const applied = (await s.tool("proposal_apply", { proposalId: theirs }, second)) as Applied;
+  expect(await settle(applied.output.items[0]!.id!)).toMatchObject({ ok: false });
+
+  // Of two conversations that find the same agent at once, one takes it.
+  const mine = await call(router.agents.create, s.newAgent as never, { context: s.context });
+  const both = await Promise.all([settle(mine.id), settle(mine.id, elsewhere, third)]);
+  expect(both.map((r) => r.ok).sort()).toEqual([false, true]);
+});
+
 test("a page and a change to it, each cut once made, are settled as made, and never as a page or a change the item didn't make", async () => {
   const s = await setup();
   const { db } = s.context;

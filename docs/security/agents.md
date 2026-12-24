@@ -271,8 +271,9 @@
   the agent's words, which grants nothing and which only that person ticks. Its `settle` records what became of an
   item of the Job's own approved proposals that a restart cut, and of no other: not made, the item is made once more
   as approved; made, it stands for an element the later items act on, so only one this item could have made is
-  taken (`couldHaveMade`, `platform/proposals.ts`: a tool or trigger this Job's Audit row created, an agent of the item's name or a page of this
-  agent's with the item's code, newer than the proposal, and none another item made; for a change of a page, only the page it names). A Job with `propose` lists the
+  taken (`couldHaveMade`, `platform/proposals.ts`: a tool or trigger this Job's Audit row created, an agent of the
+  Job's owner under the item's name or a page of this agent's with the item's code, newer than the proposal, and none
+  that an item of any proposal in the workspace made; for a change of a page, only the page it names). A Job with `propose` lists the
   change in a proposal, and is told to list every change left in one (`STEERED_NEEDS_PROPOSAL`, the
   platform skill): words, not a check, and several proposals stay allowed. A Job without it (an agent without `configure` carrying a community skill)
   gets the exact call it made stored as a one-item proposal (`proposeCall`, Dispand's words on its

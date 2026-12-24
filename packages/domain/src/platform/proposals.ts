@@ -992,24 +992,33 @@ export async function settleInterrupted(db: Db, job: JobIdentity, { proposalId, 
 }
 
 /**
- * Whether `id` can be what `item` made: an element of its kind in the Job's workspace, that no other item made, and that
- * this Job created by its Audit row (a tool, a trigger), or that came after the proposal under the item's name (an agent)
- * or by this agent with the item's code (a page), as neither leaves such a row. A change of a page makes a version of the
+ * Whether `id` can be what `item` made: an element of its kind in the Job's workspace, that no item of any proposal
+ * there made, and that this Job created by its Audit row (a tool, a trigger), or that came after the proposal, of the
+ * Job's owner under the item's name (an agent) or by this agent with the item's code (a page), as neither leaves such a row. A change of a page makes a version of the
  * page it names, which the item that built it made.
  */
 async function couldHaveMade(tx: Tx, job: JobIdentity, item: { kind: string; input: unknown; proposedAt: Date }, id: string): Promise<boolean> {
   const { kind, proposedAt } = item;
   const { artifactId, changes } = (kind === "page" ? item.input : {}) as Partial<z.infer<typeof BuildInput>>;
   if (changes && changes.pageId !== id) return false;
+  // Two Jobs may find the same element at once: the second reads what the first took.
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`dispand:settle:${id}`}))`);
   const [taken] = await tx
     .select({ id: proposals.id })
     .from(proposals)
-    .where(and(eq(proposals.runId, job.runId), sql`${proposals.items} @> ${JSON.stringify([{ createdId: id }])}::jsonb`))
+    .innerJoin(runs, eq(runs.id, proposals.runId))
+    .where(and(eq(runs.workspaceId, job.workspaceId), sql`${proposals.items} @> ${JSON.stringify([{ createdId: id }])}::jsonb`))
     .limit(1);
   if (taken && !changes) return false;
   if (kind === "agent") {
     const { name } = item.input as { name: string };
-    const at = and(eq(agents.id, id), eq(agents.workspaceId, job.workspaceId), eq(agents.name, name), gt(agents.createdAt, proposedAt));
+    const at = and(
+      eq(agents.id, id),
+      eq(agents.workspaceId, job.workspaceId),
+      eq(agents.ownerId, job.ownerId),
+      eq(agents.name, name),
+      gt(agents.createdAt, proposedAt),
+    );
     return (await tx.select({ id: agents.id }).from(agents).where(at)).length > 0;
   }
   if (kind === "page") {
