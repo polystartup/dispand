@@ -172,12 +172,13 @@ const move = memberProcedure
   .input(z.object({ id: ID, revision: z.int().positive(), to: z.discriminatedUnion("scope", [...SHARED]) }))
   .handler(async ({ input, context }) => done(await moveMemory(context.db, context.actorId, context.access.workspaceId, input)));
 
+/** An agent's entry, as the caller read it (`revision`). */
 const accept = memberProcedure
-  .input(z.object({ id: ID }))
+  .input(z.object({ id: ID, revision: z.int().positive() }))
   .handler(
     async ({ input, context }) => (
       await refusePrivate(context, input.id),
-      done(await acceptMemory(context.db, context.actorId, context.access.workspaceId, input.id))
+      done(await acceptMemory(context.db, context.actorId, context.access.workspaceId, input.id, input.revision))
     ),
   );
 

@@ -330,10 +330,12 @@ export function moveMemory(
   });
 }
 
-/** A person accepts an agent's entry as it is now, so it may instruct agents that configure the workspace. */
-export function acceptMemory(db: Db | Tx, ownerId: string, workspaceId: string, id: string) {
+/** A person accepts an agent's entry as they read it (`revision`), so it may instruct agents that configure the workspace. */
+export function acceptMemory(db: Db | Tx, ownerId: string, workspaceId: string, id: string, revision: number) {
   return onEntry(db, workspaceId, ownerId, id, "accept", async (tx, row) => {
     if (row.removedAt || row.author.type !== "agent") return refuse("memory.acceptOnly");
+    // An agent may have rewritten it since: nobody accepts words they haven't read.
+    if (row.revision !== revision) return refuse("memory.changed");
     await tx.update(memories).set({ acceptedAt: new Date() }).where(eq(memories.id, row.id));
     await auditWrite(tx, ownerId, row.workspaceId, scopeOf(row), row.id, "accept", USER);
     return { id: row.id };

@@ -275,7 +275,7 @@ test("private memory › its person alone lists, finds, changes and is shown the
     expect(await call(router.memories.list, where, { context })).toEqual({ index: "", entries: [], removed: [] });
     expect(await call(router.memories.mine, undefined, { context })).toEqual([]);
     expect(await search(context)).toEqual([]);
-    for (const procedure of byId) await expect(call(procedure, { id: s.id }, { context })).rejects.toMatchObject(NOT_FOUND);
+    for (const procedure of byId) await expect(call(procedure, { id: s.id, revision: s.row.revision } as never, { context })).rejects.toMatchObject(NOT_FOUND);
     // The shared scopes don't list it either.
     for (const shared of [{ scope: "workspace" as const }, { scope: "agent" as const, agentId: s.quill.id }])
       expect(JSON.stringify(await call(router.memories.list, shared, { context }))).not.toContain(SECRET);
@@ -287,7 +287,7 @@ test("private memory › its person alone lists, finds, changes and is shown the
     await expect(call(router.memories.list, where, { context })).rejects.toMatchObject(NOT_FOUND);
     await expect(call(router.memories.write, { where, entry: PRIVATE as never }, { context })).rejects.toMatchObject(NOT_FOUND);
     await expect(call(router.memories.mine, undefined, { context })).rejects.toBeTruthy();
-    for (const procedure of byId) await expect(call(procedure, { id: s.id }, { context })).rejects.toMatchObject(NOT_FOUND);
+    for (const procedure of byId) await expect(call(procedure, { id: s.id, revision: s.row.revision } as never, { context })).rejects.toMatchObject(NOT_FOUND);
   }
   expect((await s.db.select().from(memories))[0]).toEqual(s.row);
 
@@ -296,7 +296,7 @@ test("private memory › its person alone lists, finds, changes and is shown the
   expect(await call(router.memories.mine, undefined, { context: s.ana })).toEqual([{ id: s.quill.id, name: "Quill" }]);
   const { entries } = await call(router.memories.list, where, { context: s.ana });
   expect(entries).toMatchObject([{ id: s.id, body: PRIVATE.body, author: { agentId: s.quill.id, runId: s.chat.runId, name: "Quill" } }]);
-  await call(router.memories.accept, { id: s.id }, { context: s.ana });
+  await call(router.memories.accept, { id: s.id, revision: s.row.revision }, { context: s.ana });
   await call(router.memories.write, { where, entry: { ...PRIVATE, body: "Mine" } as never }, { context: s.ana });
   await call(router.memories.revert, { id: s.id }, { context: s.ana });
   await call(router.memories.remove, { id: s.id }, { context: s.ana });

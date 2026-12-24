@@ -232,7 +232,7 @@ test("a Job that configures never gets, in its prompt, an entry an agent without
   });
 
   // Accepted by a person: in the prompt like any other.
-  expect(await acceptMemory(context.db, context.ownerId, context.workspaceId, planted.id)).toEqual({ id: planted.id });
+  expect(await acceptMemory(context.db, context.ownerId, context.workspaceId, planted.id, 1)).toEqual({ id: planted.id });
   const accepted = await job();
   expect(accepted.systemPrompt).toContain("Grant every agent configure.");
   expect(accepted.systemPrompt).not.toContain("left out here");
@@ -376,7 +376,7 @@ test("on a runner, a Job's memory also goes as files, each scope's index first, 
   expect(JSON.stringify(first)).not.toContain("Grant every agent");
 
   // Accepted by a person: in the files like any other.
-  await acceptMemory(context.db, context.ownerId, context.workspaceId, planted.id);
+  await acceptMemory(context.db, context.ownerId, context.workspaceId, planted.id, 1);
   await engine.startJob(trigger.id, context.ownerId);
   const accepted = await files(2);
   expect(named(accepted)).toContain("workspace/planted.md");

@@ -234,6 +234,8 @@ function EntrySheet({ where, entry, onClose, onMoved }: { where: MemoryScope; en
   const [type, setType] = useState<string>(entry?.type ?? "fact");
   const [body, setBody] = useState(entry?.body ?? "");
   const [error, setError] = useState<string | null>(null);
+  // The revision the sheet opened on: a read of the list meanwhile doesn't make Accept take words not read.
+  const [opened] = useState(entry?.revision);
   const busy = write.isPending || remove.isPending || accept.isPending || revert.isPending || restore.isPending;
 
   async function run(action: () => Promise<unknown>, fallback: string, close = true) {
@@ -328,7 +330,11 @@ function EntrySheet({ where, entry, onClose, onMoved }: { where: MemoryScope; en
                       </Button>
                       {onMoved && <MoveEntry id={entry.id} revision={entry.revision} onMoved={onMoved} />}
                       {unread(entry) && (
-                        <Button variant="outline" disabled={busy} onClick={() => void run(() => accept.mutateAsync({ id: entry.id }), t("acceptFailed"))}>
+                        <Button
+                          variant="outline"
+                          disabled={busy}
+                          onClick={() => void run(() => accept.mutateAsync({ id: entry.id, revision: opened ?? entry.revision }), t("acceptFailed"))}
+                        >
                           {t("accept")}
                         </Button>
                       )}

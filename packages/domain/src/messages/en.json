@@ -699,7 +699,7 @@
     "removed": "This entry is removed already.",
     "acceptOnly": "Only an agent's entry, not removed, can be accepted.",
     "notRemoved": "This entry isn't removed.",
-    "changed": "This entry changed since you opened it. Nothing was moved: close this and read it again first.",
+    "changed": "This entry changed since you opened it, and nothing was done: close this and read it again first.",
     "entry": {
       "pathRule": "The path must be a relative path ending in .md, at most 120 characters, without .., . or empty parts, \\ or a .claude or .mcp.json folder, and not MEMORY.md, CLAUDE.md, AGENTS.md or AGENTS.override.md.",
       "nameEmpty": "The name can't be empty.",

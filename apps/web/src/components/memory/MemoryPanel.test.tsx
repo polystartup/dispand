@@ -51,11 +51,13 @@ const agents: Memories["entries"][number] = {
 
 function show(list: Memories, where: Where = { scope: "workspace" }) {
   fake.memories.list.mockResolvedValue(list);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       <MemoryPanel where={where} />
     </QueryClientProvider>,
   );
+  return client;
 }
 
 test("the empty illustration stays out of the way of entries you can restore", async () => {
@@ -112,10 +114,21 @@ test("an agent's entry offers Accept and Revert with what accepting does; a pers
   expect(screen.getByText("Accepting lets this entry instruct agents that configure the workspace.")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Revert" })).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Accept" }));
-  expect(fake.memories.accept.mock.calls[0]![0]).toEqual({ id: "mem_2" });
+  expect(fake.memories.accept.mock.calls[0]![0]).toEqual({ id: "mem_2", revision: 1 });
   await user.click(await screen.findByRole("button", { name: /Billing/ }));
   expect(screen.queryByRole("button", { name: "Accept" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Revert" })).toBeNull();
+});
+
+test("Accept takes the revision the sheet opened on, whatever the list reads meanwhile", async () => {
+  const client = show({ index: "", entries: [mine, agents], removed: [] });
+  fake.memories.accept.mockResolvedValue({ id: "mem_2" });
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: /^Acme/ }));
+  fake.memories.list.mockResolvedValue({ index: "", entries: [mine, { ...agents, body: "Rewritten", revision: 2 }], removed: [] });
+  await client.invalidateQueries();
+  await user.click(screen.getByRole("button", { name: "Accept" }));
+  expect(fake.memories.accept.mock.calls[0]![0]).toEqual({ id: "mem_2", revision: 1 });
 });
 
 test("an entry whose agent is gone says a deleted agent wrote it", async () => {
@@ -165,7 +178,7 @@ test.each(scopes)("%s: lists its entries, and adds, edits, accepts, reverts and 
 
   await user.click(await screen.findByRole("button", { name: /^Acme/ }));
   await user.click(screen.getByRole("button", { name: "Accept" }));
-  expect(fake.memories.accept.mock.calls[0]![0]).toEqual({ id: "mem_2" });
+  expect(fake.memories.accept.mock.calls[0]![0]).toEqual({ id: "mem_2", revision: 1 });
   await user.click(await screen.findByRole("button", { name: /^Acme/ }));
   await user.click(screen.getByRole("button", { name: "Revert" }));
   expect(fake.memories.revert.mock.calls[0]![0]).toEqual({ id: "mem_2" });
