@@ -273,7 +273,7 @@ test("every check of whether a run may work asks about its step's budget, but se
   // budget itself under its step's lock, and the cloud recovery, whose model calls are each checked.
   expect(calls.filter(({ args }) => args.length < 4).map(({ file, args }) => [file, args.join(", ")])).toEqual([
     ["chats.ts", "tx, runId, null"],
-    ["chats.ts", "tx, step.runId, this.refused"],
+    ["chats.ts", "tx, step.runId, pastHold(this.refused)"],
     ["consulting.ts", "tx, runId, null"],
     ["engine.ts", "this.db, runId, this.refused"],
   ]);

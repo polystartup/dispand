@@ -48,6 +48,7 @@ const LISTED: [string, string][] = [
   ["packages/domain/src/models/resolve.ts", COUNTS],
   ["packages/domain/src/pages/build.ts", OWN_JOB],
   ["packages/domain/src/platform/approvals.ts", OWN_JOB],
+  ["packages/domain/src/platform/call.ts", OWN_JOB],
   ["packages/domain/src/platform/cloud.ts", RUNNER],
   ["packages/domain/src/platform/exposed.ts", OWN_JOB],
   ["packages/domain/src/platform/manager-items.ts", OWN_JOB],
