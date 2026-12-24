@@ -27,6 +27,14 @@ export type Choice = z.infer<typeof Choice>;
 
 /** A table's or a field's name. */
 export const Name = StorableText(100).trim().min(1);
+/** Capitals Unicode 17 added: JavaScript lowers them, PostgreSQL 18 (Unicode 16) doesn't yet. */
+const NEWER_CAPITALS = /[\uA7CE\uA7D2\uA7D4\u{16EA0}-\u{16EB8}]/u;
+/**
+ * `s` as PostgreSQL's `lower()` gives it in the install's locale (`C.UTF-8`, builtin), which the unique indexes on names
+ * compare: each character alone, for one character. `toLowerCase` reads a word's last Σ as ς, and makes İ two characters.
+ */
+export const databaseLower = (s: string): string =>
+  Array.from(s, (c) => (NEWER_CAPITALS.test(c) ? c : String.fromCodePoint(c.toLowerCase().codePointAt(0)!))).join("");
 /** A single select's choices. */
 export const Choices = z
   .array(Choice)

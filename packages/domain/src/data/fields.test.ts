@@ -1,6 +1,8 @@
+import { sql } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { say } from "../messages/index.ts";
-import { type Cell, cellSchema, cellText, convertCells, type FieldSchema, parseCellText, typeHint } from "./fields.ts";
+import { testDb } from "../runners/test-support.ts";
+import { type Cell, cellSchema, cellText, convertCells, databaseLower, type FieldSchema, parseCellText, typeHint } from "./fields.ts";
 
 const field = (type: FieldSchema["type"], choices: FieldSchema["choices"] = []): FieldSchema => ({ id: `f_${type}`, name: type, type, choices });
 const text = field("text");
@@ -118,4 +120,29 @@ test("typeHint lists the choices and stays within its bound", () => {
   expect(typeHint(emoji).isWellFormed()).toBe(true);
   const reason = parseCellText(num, `a${"😀".repeat(100)}`);
   expect(!reason.ok && String(reason.reason.values?.value).isWellFormed()).toBe(true);
+});
+
+test("a name is lowered as the install's database lowers it, for every character up to U+1FFFF, alone and among others", async () => {
+  const db = await testDb();
+  // `pg_c_utf8` is the install's locale (`--locale-provider=builtin --locale=C.UTF-8`), whatever this database's own is.
+  // As code points: a driver may drop a leading U+FEFF from a text.
+  const { rows } = (await db.execute(sql`
+    select code, ascii(low) as lower, length(low) as length
+    from generate_series(1, 131071) code, lateral (select lower(chr(code) collate "pg_c_utf8") as low) l
+    where code not between 55296 and 57343`)) as { rows: { code: number; lower: number; length: number }[] };
+  expect(rows).toHaveLength(131071 - 2048);
+  const differ = rows.filter((r) => r.length !== 1 || databaseLower(String.fromCodePoint(r.code)) !== String.fromCodePoint(r.lower));
+  expect(differ).toEqual([]);
+  // 100 at a time, as a name holds them: what is around a character changes nothing.
+  const names = Array.from({ length: Math.ceil(rows.length / 100) }, (_, i) =>
+    rows
+      .slice(i * 100, i * 100 + 100)
+      .map((r) => `a${String.fromCodePoint(r.code)}`)
+      .join(""),
+  );
+  names.push("ΑΣ", "ΑΣ ΑΣ.", "Σ", "İI\u0307");
+  const same = (await db.execute(sql`
+    select count(*)::int as n from jsonb_to_recordset(${JSON.stringify(names.map((name) => ({ name, low: databaseLower(name) })))}::jsonb) as t(name text, low text)
+    where lower(name collate "pg_c_utf8") = low`)) as { rows: unknown[] };
+  expect(same.rows).toEqual([{ n: names.length }]);
 });
