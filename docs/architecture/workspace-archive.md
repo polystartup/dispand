@@ -513,14 +513,20 @@ encrypted container. It never holds:
 - the ids of the database, of users and of workspaces, but those below. Cells, files and other texts hold what people put in them, and are
   exported as they are.
 
-These ids do travel as they are. None names a record of the archive, and nothing is looked up by one outside its own Job:
+These ids do travel as they are. An import looks no record up by one, and nothing is found by one outside its own Job, but a CLI's
+session: its runner goes on with the one it kept in the folder `runKey` names, so no two steps have the same.
 
 - what a provider signed (`raw`), and the name of a session's folder on its runner (`runKey`), above;
 - the id of a node: a Job's first one has its trigger's (`def` of `jobs`, its edges included, and `nodeId` of `steps`), and a
   workflow's have those its editor gave them;
 - a turn's: `turnId` of `steps`, `sessions` and what a message holds of a call, and `steerTurn` of `queued`;
+- a call's that shows a row: `toolCall.callId` and `shown.callId` of `messages`;
 - a session's name for its question: `sessionQuestion` of `questions` and of what a session waits on (`pending`);
-- those of a session's last event (`lastEvent`), its turn's and its question's.
+- those of a session's last event (`lastEvent`), its turn's and its question's;
+- one of a thing that is gone, in what a step, a tool or an agent said of it: a step's `outputs`, a text or its JSON, and what a proposal's
+  item made (`created`, `nameField`). While the thing is there, each is its mark;
+- one that the reason a step or its Job failed names (`error`), there or not: the row that isn't in a step's table;
+- a row's that a person typed in a workflow's step (its `rowId`, or a value): a value as a cell's, that names a row of its install alone.
 
 What the product doesn't keep, an archive can't hold:
 

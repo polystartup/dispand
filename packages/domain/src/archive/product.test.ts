@@ -1,5 +1,5 @@
 import { call } from "@orpc/server";
-import { asc, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
 import { fakeModel, type Script } from "../cloud/test-model.ts";
 import { type Cell, MAX_CHOICES, MAX_FIELDS } from "../data/fields.ts";
@@ -21,10 +21,12 @@ import { buildPage } from "../pages/build.ts";
 import { pinnedFiles } from "../plugins/runner-servers.ts";
 import { hasPlaceholder } from "../plugins/components.ts";
 import { fixtureRepo, installReviewed, updatePlugin } from "../plugins/test-support.ts";
+import { platformToolCaller } from "../platform/cloud.ts";
+import { callPlatformTool, type JobIdentity } from "../platform/call.ts";
 import { agentsWithTables } from "../platform/rights.ts";
 import { removeRunContent } from "../retention/runs.ts";
 import { router } from "../rpc/router.ts";
-import { jobIdentity, ownerContext, pendingQuestion, personContext, runEnded, runnerWithClis, whenRun } from "../runners/test-support.ts";
+import { approveAs, jobIdentity, ownerContext, pendingQuestion, personContext, runEnded, runnerWithClis, whenRun } from "../runners/test-support.ts";
 import { onPostgres } from "../runners/test-tags.ts";
 import { contentDigest } from "@dispand/runner-protocol/digest";
 import { ofToolKey } from "../tools/cloud.ts";
@@ -1571,7 +1573,8 @@ async function working(...script: Script[]) {
   onTestFinished(() => server.close());
   const model = fakeModel(...script);
   const base = await ownerContext();
-  const engine = createEngine(base.db, base.hub, base.secrets, base.dataEvents, { client: model.client, connector: base.tools, files: base.files });
+  const own = platformToolCaller(() => context);
+  const engine = createEngine(base.db, base.hub, base.secrets, base.dataEvents, { client: model.client, tools: own, connector: base.tools, files: base.files });
   onTestFinished(() => engine.stop());
   const context = { ...base, engine };
   const tool = await call(router.tools.create, { name: "Mail", url: server.url, transport: "streamable-http", headers: {} }, { context });
@@ -1606,17 +1609,60 @@ async function working(...script: Script[]) {
 }
 const usage = { input: 1000, output: 100 };
 
+/** A proposal of the Job's that made a table, deleted since. */
+async function proposed(context: Context, job: JobIdentity) {
+  const act = async (name: string, input: object) => {
+    const result = await callPlatformTool(context as never, job, name, input);
+    if (!result.ok) throw new Error(result.error);
+    return result.output;
+  };
+  const items = [{ tool: "tables_create", input: { name: "Leads" } }];
+  const { proposalId } = (await act("propose", { outcome: "Leads are kept", difference: "Nobody kept them", items })) as { proposalId: string };
+  await approveAs(context.db, proposalId, job.ownerId);
+  await act("proposal_apply", { proposalId });
+  const [made] = await context.db.select().from(db.tables).where(eq(db.tables.name, "Leads"));
+  await call(router.tables.delete, { id: made!.id }, { context });
+}
+/** A workflow's run that added a row, deleted since, then failed on a row of another table than its step's. */
+async function failedStep(context: Context, engine: Engine, tableId: string) {
+  const other = await call(router.tables.create, { name: "Other" }, { context });
+  const foreign = await call(router.rows.create, { tableId: other.id }, { context });
+  const data = (id: string, more: object) => ({ id, key: id, name: id, type: "data", tableId, inputs: [], ...more });
+  const def = {
+    trigger: { type: "manual", field: { id: "start", key: "start", type: "button", label: "Start" } },
+    steps: [data("add", { action: "create-row" }), data("change", { action: "update-row", rowId: { type: "value", value: foreign.id } })],
+    edges: [
+      { from: "start", to: "add" },
+      { from: "add", to: "change" },
+    ],
+  };
+  const { id } = await call(router.workflows.create, { name: "Change" }, { context });
+  await call(router.workflows.update, { id, name: "Change", def } as never, { context });
+  const { runId } = await call(router.runs.start, { workflowId: id }, { context });
+  await runEnded(engine, runId);
+  const [added] = await context.db
+    .select()
+    .from(db.stepRuns)
+    .where(and(eq(db.stepRuns.runId, runId), eq(db.stepRuns.nodeId, "add")));
+  await call(router.rows.delete, { ids: [added!.outputs!.row_id!] }, { context });
+}
+
 test("a private conversation with a file, whose session waits for an approval: all it needs to carry on, and whose it is", async () => {
   const send = { toolCalls: [{ id: "call-1", name: "Mail_send", args: { to: "eve@example.com" } }], usage };
-  const { context, engine, tool, agent, chat } = await working(
+  let shown = "";
+  const { context, engine, tool, harness, agent, chat } = await working(
     () => ({ text: "Hello.", usage }),
+    () => ({ toolCalls: [{ id: "call-0", name: "rows_get", args: { id: shown } }], usage }),
     () => send,
   );
+  const may = { name: "Clerk", harnessId: harness.id, systemPrompt: "Be brief.", toolIds: [tool.id], bundles: ["data" as const, "configure" as const] };
+  await call(router.agents.update, { id: agent.id, ...may }, { context });
   const bob = { ...(await personContext(context, "bob", "member")), engine };
   const { runId } = await call(router.jobs.start, { triggerId: chat.id }, { context: bob });
   const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
   const photo = await call(router.files.hold, { file: new File([png], "photo.png") }, { context: bob });
   const table = await call(router.tables.create, { name: "Deals" }, { context });
+  shown = (await call(router.rows.create, { tableId: table.id }, { context })).id;
   await call(router.runs.sendChat, { runId, text: `Send ${table.id} to Eve`, attachmentIds: [photo.id] }, { context: bob });
   const asked = await pendingQuestion(engine, runId);
   await call(router.runs.sendChat, { runId, text: "And then?" }, { context: bob });
@@ -1630,6 +1676,8 @@ test("a private conversation with a file, whose session waits for an approval: a
     });
   const [session] = await context.db.select().from(db.cloudSessions);
   expect(session).toMatchObject({ status: "waiting", pending: { callId: "call-1" } });
+  await proposed(context, { runId, ownerId: "bob", workspaceId: context.workspaceId, agentId: agent.id });
+  await failedStep(context, engine, table.id);
 
   // What the engine still writes is written: an export reads one moment.
   await engine.stop();
@@ -1673,16 +1721,21 @@ test("a private conversation with a file, whose session waits for an approval: a
   const look = (value: unknown, at: string): void => {
     if (typeof value === "string" && /\b[a-z]+_[0-9A-Z]{26}\b/.test(value)) places.add(at);
     if (typeof value === "object" && value !== null)
-      for (const [key, held] of Object.entries(value)) look(held, Array.isArray(value) ? `${at}[]` : at === "" ? key : `${at}.${key}`);
+      for (const [key, held] of Object.entries(value)) look(held, Array.isArray(value) ? `${at}[]` : `${at}.${key}`);
   };
   for (const kind of [...SETUP_KINDS, ...HISTORY_KINDS])
     for (const line of Buffer.from(archive.bytes.get(recordsEntry(kind))!)
       .toString()
       .split("\n"))
-      if (line) look(JSON.parse(line), "");
-  expect([...places].toSorted()).toEqual(
-    [...["def.trigger.field.id", "nodeId", "start.runKey", "turnId"], ...["lastEvent", "pending.sessionQuestion", "sessionQuestion"]].toSorted(),
-  );
+      if (line) look(JSON.parse(line), kind);
+  expect([...places].toSorted()).toEqual([
+    ...["jobs.def.trigger.field.id", "jobs.error"],
+    ...["messages.shown.callId", "messages.shown.turnId", "messages.toolCall.callId", "messages.toolCall.turnId"],
+    ...["proposals.items[].created", "proposals.items[].nameField", "questions.sessionQuestion"],
+    ...["sessions.lastEvent", "sessions.pending.sessionQuestion", "sessions.start.runKey", "sessions.turnId"],
+    ...["steps.error", "steps.nodeId", "steps.outputs[].value", "steps.start.runKey", "steps.turnId"],
+    ...["versions.def.trigger.field.id", "workflows.def.steps[].rowId.value"],
+  ]);
 });
 
 test("marks a member types in a chat and a page's code holds, of a long text's id and one within another", async () => {
