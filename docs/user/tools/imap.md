@@ -72,6 +72,7 @@ On an agent, add a **Poll** trigger and pick the mailbox. The preset searches th
 - "`<server>` doesn't offer an encrypted connection on this port, so Dispand didn't send the password.": use port 993, or ask your IT team to turn on STARTTLS.
 - "`<server>` is one of Dispand's own addresses.": the server name leads to the Dispand server or its network. Dispand never connects there.
 - "Not an email address: `<address>`. Nothing was sent or saved.": one of the recipients isn't an address. The agent corrects it and tries again.
+- "The message it replies to has no Message-ID, so a reply can't join its conversation. Nothing was sent or saved: write a new message instead, without `replyToMessageId`.": the original lacks the identifier mail apps use to group a conversation. The agent can send a new message instead.
 - "Couldn't reach `<server>`.": the server name or the port is wrong, or the server is down.
 
 ## Remove access

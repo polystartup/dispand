@@ -515,6 +515,16 @@ describe("fields a person approved", () => {
     await removeFrom("INBOX", "No reply");
   });
 
+  test("a reply to a message without a Message-ID, which could join no thread, is refused before anything is saved or sent", async () => {
+    await deliver("Unthreaded", [{ raw: message("Loose", "OK?").replace(/^Message-ID:.*\r\n/m, ""), at: new Date() }]);
+    const { tools } = connector();
+    const found = await tools.callAction(target(), "search_messages", { folder: "Unthreaded" }, signal());
+    const [loose] = found.structured!.messages as { id: string }[];
+    const reply = { to: mail.user, subject: "Re: Loose", body: "Yes", replyToMessageId: loose!.id, folder: "Unthreaded" };
+    for (const name of ["create_draft", "send_message"]) expect(await said(tools, name, reply), name).toMatch(/^tools\.fail\.mailNoMessageId /);
+    for (const folder of ["Drafts", "Sent", "INBOX"]) expect(await rawOf(folder, "Re: Loose").catch(() => undefined)).toBeUndefined();
+  });
+
   test("an address that isn't one is refused by name: nothing is saved or sent to the others", async () => {
     const { tools } = connector();
     for (const name of ["create_draft", "send_message"])

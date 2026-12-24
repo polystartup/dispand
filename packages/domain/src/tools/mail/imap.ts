@@ -375,6 +375,8 @@ type Mailbox = { from: string; signal: AbortSignal; send: (built: Built, signal:
 /** A new message, or a reply in its thread (to its sender, with its subject, unless given), built within the budget. */
 async function outgoing(client: ImapFlow, args: Record<string, unknown>, from: string) {
   const original = args.replyToMessageId === undefined ? undefined : (await read(client, { id: args.replyToMessageId, folder: args.folder })).parsed;
+  // Without a Message-ID to name, the reply would go out as a message of its own, and say "sent".
+  if (original && !original.messageId) throw new ToolError("tools.fail.mailNoMessageId");
   const subject = text(args.subject, original ? `Re: ${(original.subject ?? "").replace(/^re:\s*/i, "")}` : "");
   const to = text(args.to, original ? (original.replyTo?.[0] ?? original.from)?.address : "");
   const built = await compose({
