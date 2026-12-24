@@ -6,10 +6,10 @@ import { hydrated } from "./hydrated.ts";
 type Table = { id: string; fields: { id: string }[] };
 
 test("a manager makes a table managers only: a member loses it, sees Hidden row, and an agent keeps it for managers", async ({ page, browser, baseURL }) => {
-  // Salaries, and Clients whose Payer links to a row of it.
+  // Salaries, and Payroll clients whose Payer links to a row of it.
   const salaries = await rpc<Table>(page, "tables/create", { name: "Salaries" });
   const secret = await rpc<{ id: string }>(page, "rows/create", { tableId: salaries.id, values: { [salaries.fields[0]!.id]: "Boss earns 9" } });
-  const clients = await rpc<Table>(page, "tables/create", { name: "Clients" });
+  const clients = await rpc<Table>(page, "tables/create", { name: "Payroll clients" });
   const payer = await rpc<{ id: string }>(page, "fields/create", { tableId: clients.id, name: "Payer", type: "reference", referencesTableId: salaries.id });
   await rpc(page, "rows/create", { tableId: clients.id, values: { [clients.fields[0]!.id]: "Acme", [payer.id]: secret.id } });
   const agent = await writer(page);
@@ -38,7 +38,7 @@ test("a manager makes a table managers only: a member loses it, sees Hidden row,
     await control.click();
     const dialog = page.getByRole("dialog", { name: "Make “Salaries” managers only?" });
     await expect(dialog.getByText("These keep using it, and only managers can change them from now on:")).toBeVisible();
-    await expect(dialog.getByRole("list").getByRole("link", { name: "Field Payer of Clients" })).toBeVisible();
+    await expect(dialog.getByRole("list").getByRole("link", { name: "Field Payer of Payroll clients" })).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Keep it open" })).toBeFocused();
     expect(await axeViolations(page, '[role="dialog"]')).toEqual([]);
     await page.keyboard.press("Escape");
@@ -46,16 +46,27 @@ test("a manager makes a table managers only: a member loses it, sees Hidden row,
     await expect(control).toBeFocused();
     await expect(control).not.toBeChecked();
 
+    // Lea has it open meanwhile, on one of its cells.
+    await lea.goto(`/settings/data/${salaries.id}`);
+    await hydrated(lea);
+    await lea.getByRole("gridcell", { name: "Boss earns 9" }).click();
+
     await control.click();
     await dialog.getByRole("button", { name: "Make managers only" }).click();
     await expect(page.getByRole("status").filter({ hasText: "Salaries is now managers only." })).toBeVisible();
     await expect(control).toBeChecked();
+    await expect(control).toBeFocused();
     await expect(page.getByText("Managers only", { exact: true }).first()).toBeVisible();
+
+    // It leaves her screen by itself, name, fields and rows.
+    await expect(lea.getByText("This table doesn't exist or you can't open it.")).toBeVisible();
+    await expect(lea.getByText("Boss earns 9")).toHaveCount(0);
+    await expect(lea.getByRole("textbox", { name: "Table name" })).toHaveCount(0);
 
     // Lea finds nothing of it: not in Data, not in search, and its link says Hidden row.
     await lea.goto("/settings/data");
     await hydrated(lea);
-    await expect(lea.getByRole("link", { name: /Clients/ })).toBeVisible();
+    await expect(lea.getByRole("link", { name: /Payroll clients/ })).toBeVisible();
     await expect(lea.getByRole("link", { name: /Salaries/ })).toHaveCount(0);
     await lea.getByRole("button", { name: "Search workspace" }).click();
     await lea.getByRole("combobox").fill("Salaries");
@@ -84,8 +95,10 @@ test("a manager makes a table managers only: a member loses it, sees Hidden row,
     // Turning it off needs no confirmation.
     await page.goto(`/settings/data/${salaries.id}`);
     await hydrated(page);
-    await page.getByRole("switch", { name: "Managers only" }).click();
+    await control.click();
     await expect(page.getByRole("status").filter({ hasText: "Salaries is open to members again." })).toBeVisible();
+    await expect(control).not.toBeChecked();
+    await expect(control).toBeFocused();
     await lea.goto("/settings/data");
     await expect(lea.getByRole("link", { name: /Salaries/ })).toBeVisible();
   } finally {
