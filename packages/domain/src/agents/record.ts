@@ -103,7 +103,8 @@ async function marksOf(db: Db, workspaceId: string, agentId: string, counted: Re
   return rows.map((r): { at: Date; kinds: MarkKind[]; model?: { from: string | null; to: string | null } } =>
     r.differs
       ? { at: r.at, kinds: ["model", ...(r.said ?? []).filter((k) => k !== "model")], model: { from: r.from, to: r.to } }
-      : { at: r.at, kinds: r.said ?? ["other"] },
+      : // Its "Match tags" rule changed, not its model: there is no name to give.
+        { at: r.at, kinds: [...new Set((r.said ?? ["other"]).map((k) => (k === "model" ? "other" : k)))] },
   );
 }
 

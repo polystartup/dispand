@@ -253,6 +253,20 @@ test("a harness that is gone names no model: a Job's own is still named, and ano
   ]);
 });
 
+test("a change of the Match tags rule alone is a change like another, and no second kind beside a new model", async () => {
+  const s = await live();
+  const modelRule = { v: 1 as const, class: [], provider: [], billing: [], harness: [s.harnessId], effort: null };
+  await s.save({ model: "small" });
+  await s.start();
+  await s.save({ model: "small", modelRule });
+  await s.start();
+  const ruled = { at: expect.any(Date), kinds: ["other"] };
+  for (const reader of [undefined, s.bob]) expect(await s.marks(reader)).toEqual([ruled]);
+  await s.save({ model: "large", modelRule: null });
+  await s.start();
+  expect(await s.marks()).toEqual([{ at: expect.any(Date), kinds: ["model"], model: { from: "small", to: "large" } }, ruled]);
+});
+
 test("asking agents first, or escalation turned on while nobody has a profile, is one mark each", async () => {
   for (const change of [{ preferAgents: true }, { escalateMode: "auto" }] as const) {
     const s = await live();
