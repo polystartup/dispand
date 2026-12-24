@@ -722,9 +722,10 @@ async function answerTable(
       }
       // Only this Approval's changes are answered: any other the table still lacks (one that failed earlier) stays offered, and so does one refused now.
       const again = plan.changes.filter((ch) => ch.waiting || !held.keys.includes(ch.key) || refused.some((r) => r.key === ch.key));
+      const made = approved ? held.keys.filter((key) => !again.some((ch) => ch.key === key) && !stale.includes(key)) : [];
       await tx
         .update(tablesTable)
-        .set({ definition: definitionAfter(plan, again) })
+        .set({ definition: definitionAfter(plan, again, made) })
         .where(eq(tablesTable.id, plan.tableId));
       await audit(tx, context, actor, c, approved ? "approved" : "declined", c.runId);
       return { applied, refused, stale };

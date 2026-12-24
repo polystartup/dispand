@@ -7,6 +7,7 @@ import { FrontmatterTooLarge, MAX_FILE_BYTES, parseFrontmatter, SKILL_NAME, spli
 import { StorableText } from "../text.ts";
 import { catalogEntry } from "../tools/catalog.ts";
 import { INTERACTION, MAX_CONDITIONS, ROW_OPERATIONS, TriggerConfig, TriggerFields } from "../triggers/model.ts";
+import { sameName as same, shapeProblem } from "./definition-shape.ts";
 import { FOLDER, kindAt, list, Notes, PluginError, readRegular } from "./fs.ts";
 import { Filter } from "../data/query.ts";
 import { allStorable } from "./marketplace.ts";
@@ -249,24 +250,6 @@ function prune<T extends { name: string }>(items: Read<T>[], notImported: Notes,
     if (next.length === kept.length) return kept;
     kept = next;
   }
-}
-
-const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
-
-/** What is wrong with a primitive's definition whatever the rest of its plugin holds. */
-export function shapeProblem(p: PrimitiveDefinition): Message | null {
-  const names = new Set<string>();
-  for (const f of p.fields) {
-    if (names.has(f.name.toLowerCase())) return say("notImported.twoFields", { field: f.name });
-    names.add(f.name.toLowerCase());
-    if ((f.type === "reference") !== (f.references !== undefined)) return say("notImported.referenceField", { field: f.name });
-    if (f.choices?.length && f.type !== "single-select") return say("notImported.choicesField", { field: f.name });
-  }
-  if (!p.parent) return null;
-  if (!p.primitive) return say("notImported.parentNeedsPrimitive");
-  const field = p.fields.find((f) => same(f.name, p.parent!.field));
-  if (field?.type !== "reference") return say("notImported.parentNotReference", { field: p.parent.field });
-  return same(field.references!, p.name) ? say("notImported.ownParent") : null;
 }
 
 function primitiveProblem(p: PrimitiveDefinition, kept: Read<PrimitiveDefinition>[]): Message | null {
