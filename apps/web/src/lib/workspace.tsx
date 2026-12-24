@@ -4,7 +4,9 @@ import { createContext, type ReactNode, useContext, useEffect, useState } from "
 import { z } from "zod";
 import { setWorkspace } from "./api.ts";
 import { saveLastWorkspace } from "./auth-call.ts";
+import { RoleChangedNotice } from "../components/shell/RoleChangedNotice.tsx";
 import { createQueryClient } from "./query-client.ts";
+import { useReadOnlyRefused } from "./role-change.ts";
 
 /** A workspace the person can open, as `workspace.mine` lists it. */
 export type Workspace = { organizationId: string; workspaceId: string; name: string; role: "owner" | "manager" | "member" | "reader" };
@@ -47,7 +49,14 @@ export function WorkspaceScope({
 }) {
   const navigate = useNavigate();
   const pinned = workspaces.length <= 1 || workspaces.some((x) => x.workspaceId === w);
-  const current = pinned ? resolveWorkspace(w, workspaces, null) : undefined;
+  const read = pinned ? resolveWorkspace(w, workspaces, null) : undefined;
+  // The role the shell opened with: a role read later (a navigation) or refused (a read-only answer) changes the page only once it is reloaded.
+  const [held, setHeld] = useState<Record<string, Workspace["role"]>>({});
+  const key = `${viewerId}/${read?.workspaceId}`;
+  if (read && !(key in held)) setHeld({ ...held, [key]: read.role });
+  const current = read && { ...read, role: held[key] ?? read.role };
+  const refusedReadOnly = useReadOnlyRefused(read?.workspaceId);
+  const nowRole = !read || !current ? undefined : read.role !== current.role ? read.role : refusedReadOnly ? "reader" : current.role;
   // While rendering, so the subtree's first requests already carry it.
   setWorkspace(current ?? null);
   useEffect(() => {
@@ -73,6 +82,7 @@ export function WorkspaceScope({
   return (
     <Current.Provider value={{ workspaces, current }}>
       <Queries key={JSON.stringify([viewerId, currentId])}>{children}</Queries>
+      {current && nowRole && nowRole !== current.role && <RoleChangedNotice workspace={current.name} role={nowRole} />}
     </Current.Provider>
   );
 }

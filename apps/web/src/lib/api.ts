@@ -9,6 +9,7 @@ import { createI18n, type Language } from "./i18n.ts";
 import { messageText } from "./message.ts";
 import { buildWatch } from "./build-watch.ts";
 import { noteRefusal } from "./organization-refusal.ts";
+import { noteReadOnly } from "./role-change.ts";
 
 const translators = new Map<Language, i18n>();
 const translator = (language: Language) => translators.get(language) ?? translators.set(language, createI18n(language)).get(language)!;
@@ -36,15 +37,18 @@ const pageLanguage = (): Language => (document.documentElement.lang === "fr" ? "
 
 /**
  * Translates every failed call's error (`translated`) before the page sees it, a stream's error
- * events included, and notes an organization's refusal for the page (`noteRefusal`).
+ * events included, and notes an organization's refusal (`noteRefusal`) and a read-only refusal (`noteReadOnly`) for the page.
  */
 export const translateErrors = (language: () => Language = pageLanguage) => {
-  const seen = (error: unknown) => {
-    const shown = translated(error, language());
-    noteRefusal(shown);
-    return shown;
-  };
   return async <T>({ next }: { next: () => Promise<T> }): Promise<T> => {
+    // The workspace the call was sent for: the tab may switch before it fails.
+    const sentFor = workspace?.workspaceId;
+    const seen = (error: unknown) => {
+      const shown = translated(error, language());
+      noteRefusal(shown);
+      noteReadOnly(shown, sentFor);
+      return shown;
+    };
     let output: T;
     try {
       output = await next();

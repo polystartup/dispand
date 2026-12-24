@@ -1,4 +1,4 @@
-import { createMemoryHistory, createRootRoute, createRoute, createRouter, Outlet, RouterProvider } from "@tanstack/react-router";
+import { createMemoryHistory, createRootRoute, createRoute, createRouter, Outlet, RouterProvider, useRouterState } from "@tanstack/react-router";
 import { act, render } from "@testing-library/react";
 import type { RouteComponent } from "@tanstack/react-router";
 import { type Workspace, WorkspaceScope, workspaceSearch } from "../lib/workspace.tsx";
@@ -10,11 +10,15 @@ export const workspaceB: Workspace = { organizationId: "org_b", workspaceId: "ws
 export async function renderWorkspaceRouter(workspaces: Workspace[], url: string, Page: RouteComponent, lastWorkspaceId?: string) {
   const root = createRootRoute({
     ...workspaceSearch,
-    component: () => (
-      <WorkspaceScope workspaces={workspaces} lastWorkspaceId={lastWorkspaceId} w={root.useSearch({ select: (search) => search.w })}>
-        <Outlet />
-      </WorkspaceScope>
-    ),
+    component: function Root() {
+      // Read again on every navigation, as the app's root does: a test may change `workspaces` in place.
+      useRouterState({ select: (state) => state.location.pathname });
+      return (
+        <WorkspaceScope workspaces={workspaces} lastWorkspaceId={lastWorkspaceId} w={root.useSearch({ select: (search) => search.w })}>
+          <Outlet />
+        </WorkspaceScope>
+      );
+    },
   });
   const routeTree = root.addChildren([
     createRoute({ getParentRoute: () => root, path: "/", component: Page }),
