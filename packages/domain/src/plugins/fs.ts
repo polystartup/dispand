@@ -41,13 +41,13 @@ const definesTable = (plugin: TableNames, name: string) => plugin.definitions.pr
 export const unreadTable = (plugin: TableNames, name: string): string | undefined =>
   definesTable(plugin, name)
     ? undefined
-    : plugin.notImported.find(
-        (n) =>
-          // A link is left out of the checkout, and noted as a file.
-          (n.component === "definition" || (n.component === "file" && n.reason.key === "notImported.symlink")) &&
-          (n.name === TABLES || (posix.dirname(n.name) === TABLES && n.name.endsWith(".json"))) &&
-          (n.defines === undefined || n.defines.toLowerCase() === name.toLowerCase()),
-      )?.name;
+    : plugin.notImported.find((n) => isTableFile(n) && (n.defines === undefined || n.defines.toLowerCase() === name.toLowerCase()))?.name;
+
+/** Whether a note is about a table file (or their folder): what `unreadTable` reads. */
+const isTableFile = (n: NotImported) =>
+  // A link is left out of the checkout, and noted as a file.
+  (n.component === "definition" || (n.component === "file" && n.reason.key === "notImported.symlink")) &&
+  (n.name === TABLES || (posix.dirname(n.name) === TABLES && n.name.endsWith(".json")));
 
 /** Whether a table a version names is looked for among the workspace's own: never one it defines, set up or not, nor one an unread file may define. */
 export const namesOwnTable = (plugin: TableNames, name: string) => !definesTable(plugin, name) && !unreadTable(plugin, name);
@@ -100,18 +100,29 @@ export class Notes {
   push(...notes: NotImported[]): void {
     for (const note of notes) {
       spend(1);
-      if (this.items.length < MAX_NOT_IMPORTED) this.items.push(note);
-      else this.more += 1;
+      this.keep(note);
     }
   }
 
   /** Takes over another collector's notes (already charged). */
   absorb(other: Notes): void {
-    for (const note of other.items) {
-      if (this.items.length < MAX_NOT_IMPORTED) this.items.push(note);
-      else this.more += 1;
-    }
+    for (const note of other.items) this.keep(note);
     this.more += other.more;
+  }
+
+  /**
+   * Past the cap, a table file's note is still kept when no kept one already says the same to `unreadTable`: one that names no
+   * table, or one per name (named only by a file read, at most `MAX_DEFINITIONS`), so a broken table file is noticed however many
+   * notes come before it.
+   */
+  private keep(note: NotImported): void {
+    const lower = note.defines?.toLowerCase();
+    if (
+      this.items.length < MAX_NOT_IMPORTED ||
+      (isTableFile(note) && !this.items.some((n) => isTableFile(n) && (n.defines === undefined || n.defines.toLowerCase() === lower)))
+    )
+      this.items.push(note);
+    else this.more += 1;
   }
 
   list(): NotImported[] {

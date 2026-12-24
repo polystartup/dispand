@@ -224,6 +224,16 @@ export async function elementPlans(
     ...tableNames.filter((n) => !tableNamed(n) && adds.has(`primitive:${lower(n)}`)).map((name) => say("plugins.update.laterAdded", { element, name })),
   ];
   const found = <T>(values: (T | undefined)[]) => values.filter((v): v is T => v !== undefined);
+  // A name that finds nothing may be the owner's table they renamed: the owner's tables the plugin's value held, still there and
+  // still on the agent, stay with it unless another name finds them. One the owner took off the agent doesn't come back.
+  const tablesOf = (names: string[], upstream: Upstream | null, now: unknown) => {
+    const named = found(names.map(tableNamed));
+    if (named.length === names.length) return named;
+    const kept = list(upstream?.dataTables).filter(
+      (id): id is string => typeof id === "string" && !named.includes(id) && local.some((t) => t.id === id) && list(now).includes(id),
+    );
+    return [...named, ...kept];
+  };
 
   for (const agent of agentRows) {
     const current = await agentValues(db, agent);
@@ -238,7 +248,7 @@ export async function elementPlans(
           selfLearning: d.selfLearning ?? [],
           ...(Array.isArray(d.tables) && d.tables.some((n) => waits(n, current.dataTables))
             ? {}
-            : { dataTables: Array.isArray(d.tables) ? found(d.tables.map(tableNamed)) : "all" }),
+            : { dataTables: Array.isArray(d.tables) ? tablesOf(d.tables, agent.upstream, current.dataTables) : "all" }),
           skillPackageIds: pkg && d.skills.some((s) => installed.includes(s)) ? [pkg.id] : [],
           toolIds: found(d.tools.map(toolNamed)),
           consults: d.consults.flatMap((c) => {

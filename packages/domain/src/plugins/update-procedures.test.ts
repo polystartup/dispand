@@ -1154,3 +1154,68 @@ test("an agent working on the owner's table keeps it when a new version adds a t
     remove();
   }
 });
+
+test("an agent keeps the owner's table they renamed through updates; one they took off it, or deleted, doesn't come back", async () => {
+  const { ctx, pluginId, files, agent, preview, publish, remove } = await setUp();
+  try {
+    const [contacts, leads] = [await call(router.tables.create, { name: "Contacts" }, { context: ctx }), await call(router.tables.create, { name: "Leads" }, { context: ctx })];
+    const upkeep = edited(files[UPKEEP]!, "tables: [Matters]", "tables: [Matters, Contacts, Leads]");
+    publish({ [UPKEEP]: upkeep });
+    await updatePlugin(ctx, pluginId);
+    await call(router.tables.rename, { id: contacts.id, name: "People" }, { context: ctx });
+    await call(router.tables.rename, { id: leads.id, name: "Prospects" }, { context: ctx });
+    expect((await preview()).changes).toEqual([]);
+    await updatePlugin(ctx, pluginId);
+    expect((await agent("Matter upkeep")).dataTables).toEqual(expect.arrayContaining([contacts.id, leads.id]));
+
+    // A version that adds a table of the old name: the renamed one stays until that one is set up.
+    publish({ "com.dispand/primitives/contacts.json": NEW_TABLE.replace("Invoices", "Contacts") });
+    await updatePlugin(ctx, pluginId);
+    const upkeepAgent = await agent("Matter upkeep");
+    expect(upkeepAgent.dataTables).toEqual(expect.arrayContaining([contacts.id, leads.id]));
+
+    // Taken off the agent, or deleted: neither is given back.
+    await call(
+      router.agents.update,
+      {
+        id: upkeepAgent.id,
+        name: upkeepAgent.name,
+        harnessId: upkeepAgent.harnessId,
+        systemPrompt: upkeepAgent.systemPrompt,
+        dataTables: upkeepAgent.dataTables.filter((id) => id !== contacts.id),
+        skillPackageIds: upkeepAgent.skills.map((s) => s.packageId),
+        toolIds: upkeepAgent.tools.filter((t) => t.explicit).map((t) => t.toolId),
+      },
+      { context: ctx },
+    );
+    await call(router.tables.delete, { id: leads.id }, { context: ctx });
+    publish({ [UPKEEP]: `${upkeep}\nBe brief.\n` });
+    expect((await updatePlugin(ctx, pluginId)).failed).toBeUndefined();
+    const after = await agent("Matter upkeep");
+    expect(after.systemPrompt).toContain("Be brief.");
+    expect(after.dataTables).not.toContain(contacts.id);
+    expect(after.dataTables).not.toContain(leads.id);
+  } finally {
+    remove();
+  }
+});
+
+test("a broken table file is noticed however many notes a package causes: what names its table still waits", async () => {
+  const { ctx, pluginId, files, agent, preview, publish, remove } = await setUp();
+  try {
+    const { id } = await call(router.tables.create, { name: "Invoices" }, { context: ctx });
+    // More notes than the list keeps, all before the table file's.
+    const padding = Object.fromEntries(Array.from({ length: 200 }, (_, i) => [`com.dispand/primitives/a-${String(i).padStart(3, "0")}.txt`, "x"]));
+    publish({
+      ...padding,
+      "com.dispand/primitives/invoices.json": NEW_TABLE.replace('"number"', '"money"'),
+      [UPKEEP]: edited(files[UPKEEP]!, "tables: [Matters]", "tables: [Matters, Invoices]"),
+    });
+    const shown = await preview();
+    expect(shown.changes).toEqual([]);
+    await call(router.plugins.update, { id: pluginId, reviewed: shown.reviewed }, { context: ctx });
+    expect((await agent("Matter upkeep")).dataTables).not.toContain(id);
+  } finally {
+    remove();
+  }
+});
