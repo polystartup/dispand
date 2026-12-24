@@ -325,8 +325,8 @@ test("the OpenAPI document needs no token, says the API is a preview, and lists 
     ["offset", "query", false],
     ["limit", "query", false],
   ]);
-  expect(Object.keys(rows.responses!)).toEqual(["200", "400", "401", "403", "404", "429"]);
-  const schema = (status: string) => (rows.responses![status] as OpenAPI.ResponseObject).content!["application/json"]!.schema;
+  expect(Object.keys(rows.responses)).toEqual(["200", "400", "401", "403", "404", "429"]);
+  const schema = (status: string) => (rows.responses[status] as OpenAPI.ResponseObject).content!["application/json"]!.schema;
   expect(schema("401")).toMatchObject({ properties: { error: { type: "string" } } });
   expect(schema("200")).toMatchObject({ properties: { rows: { items: { properties: { createdAt: { type: "string", format: "date-time" } } } } } });
 });
