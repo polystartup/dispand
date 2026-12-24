@@ -1,7 +1,7 @@
 import { ORPCError } from "@orpc/server";
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, agentTables, fields, pages, pageVersions, tables, triggers, workflows, workflowVersions } from "../db/schema.ts";
+import { agents, agentSkills, agentTables, fields, pages, pageVersions, tables, triggers, workflows, workflowVersions } from "../db/schema.ts";
 import { type MessageKey, message } from "../messages/index.ts";
 import { tableIdsOf as tablesOfPowers } from "../pages/powers.ts";
 import type { DoneWhen, TriggerConfig } from "../triggers/model.ts";
@@ -39,6 +39,12 @@ async function tablesOfAgents(db: Db | Tx, workspaceId: string, agentIds: string
 export async function refuseChange(db: Db | Tx, context: Context, { agentIds, tableIds = [] }: { agentIds: string[]; tableIds?: string[] }): Promise<void> {
   const named = [...tableIds, ...(await tablesOfAgents(db, context.access.workspaceId, agentIds))];
   await refuseNaming(db, context, named, "data.table.managersOnlyUse");
+}
+
+/** Refuses a change of a skill package enabled on an agent that names a table the saver may not open: its text is part of what that agent is told. */
+export async function refuseSkillChange(db: Db | Tx, context: Context, packageId: string): Promise<void> {
+  const enabled = await db.select({ id: agentSkills.agentId }).from(agentSkills).where(eq(agentSkills.packageId, packageId));
+  await refuseChange(db, context, { agentIds: enabled.map((a) => a.id) });
 }
 
 /** The table a trigger watches, if it is one. */
