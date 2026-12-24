@@ -26,6 +26,7 @@
     "harnessNotFound": "This harness doesn't exist.",
     "skillNotFound": "This skill doesn't exist.",
     "toolNotFound": "This tool doesn't exist.",
+    "changedSinceRead": "This agent changed since you opened it, and nothing was saved: read it again, then make your change.",
     "workflowUses": "A workflow uses this agent.",
     "toolChanged": "A tool changed since this setup was reviewed: propose or review the setup again.",
     "permissionTool": "Each tool permission must name a chosen tool.",

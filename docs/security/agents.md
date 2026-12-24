@@ -144,7 +144,10 @@
   person may approve more than the proposing agent holds: that is what a grant is, and why
   the owner is shown every item whole. The agents an agent may consult, and its description
   (which agents that may consult it read), change the same way: a person on the agent's page,
-  or an approved `agents_create` or `agents_update` item. An entry never names an agent
+  or an approved `agents_create` or `agents_update` item. The agent's page sends only the fields
+  a person changed, each with its value as the page read it (`read`), and `agents.update` refuses a
+  save whose read value another write moved since: a page opened before an approval never writes
+  back what the approval changed, a right taken away included. An entry never names an agent
   with `configure` for one without it, nor the agent itself; an agent with `configure` may name
   agents with it and without it (below), Stem as any other.
   A workflow saved by an agent (`workflows_save`, a grant: a new workflow, or an existing one's

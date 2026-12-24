@@ -26,6 +26,7 @@
     "harnessNotFound": "Ce harnais n’existe pas.",
     "skillNotFound": "Cette compétence n’existe pas.",
     "toolNotFound": "Cet outil n’existe pas.",
+    "changedSinceRead": "Cet agent a changé depuis que vous l’avez ouvert, et rien n’a été enregistré : relisez-le, puis refaites votre modification.",
     "workflowUses": "Un workflow utilise cet agent.",
     "toolChanged": "Un outil a changé depuis la relecture de cette configuration : proposez-la ou relisez-la à nouveau.",
     "permissionTool": "Chaque permission d’outil doit désigner un outil choisi.",

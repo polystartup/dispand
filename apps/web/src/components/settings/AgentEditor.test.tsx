@@ -321,7 +321,9 @@ test("the prefer switch shows only when neither mode is disabled, keeps its valu
   await user.click(escalate.getByRole("radio", { name: /^Whitelist/ }));
   expect(screen.getByRole<HTMLInputElement>("switch", { name: "Prefer to ask agents over humans" }).checked).toBe(true);
   await user.click(screen.getByRole("button", { name: "Save" }));
-  expect(fake.agents.update.mock.calls[0]![0]).toMatchObject({ escalateMode: "whitelist", escalations: [], preferAgents: true });
+  // Only what changed, with its value as read: the hidden preference stays as it is.
+  expect(fake.agents.update.mock.calls[0]![0]).toMatchObject({ escalateMode: "whitelist", read: { escalateMode: "disabled" } });
+  expect(fake.agents.update.mock.calls[0]![0]).not.toHaveProperty("preferAgents");
 });
 
 test("the links to add a skill or an MCP server open a new tab, so a draft being written stays", async () => {
@@ -331,4 +333,27 @@ test("the links to add a skill or an MCP server open a new tab, so a draft being
   expect([skill.getAttribute("href"), skill.getAttribute("target")]).toEqual(["/settings/skills", "_blank"]);
   expect([tool.getAttribute("href"), tool.getAttribute("target")]).toEqual(["/settings/tools", "_blank"]);
   expect(skill.textContent).toContain("opens in a new tab");
+});
+
+test("a save sends what the person changed with its value as read, never the rights they left alone", async () => {
+  fake.agents.update.mockResolvedValue(agent);
+  const user = mount(agent);
+  await user.type(await screen.findByLabelText("Description"), "Helps.");
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  const sent = fake.agents.update.mock.calls[0]![0];
+  expect(sent).toMatchObject({ id: "agent_1", description: "Helps.", read: { description: "", systemPrompt: "", harnessId: "harness_1" } });
+  for (const left of ["bundles", "dataTables", "selfLearning", "consultMode", "consults", "escalations", "model"]) expect(sent, left).not.toHaveProperty(left);
+});
+
+test("after a save, the next one is read from what the server kept: a name it trimmed included", async () => {
+  fake.agents.update.mockResolvedValue(agent);
+  const user = mount({ ...agent, builtIn: undefined, name: "Writer" });
+  const name = await screen.findByLabelText("Name");
+  await user.clear(name);
+  await user.type(name, "Editor ");
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  await user.type(screen.getByLabelText("Description"), "Helps.");
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(fake.agents.update.mock.calls[0]![0]).toMatchObject({ name: "Editor", read: { name: "Writer" } });
+  expect(fake.agents.update.mock.calls[1]![0]).toMatchObject({ name: "Editor", read: { name: "Editor", description: "" } });
 });
