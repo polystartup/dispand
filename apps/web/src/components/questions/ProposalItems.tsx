@@ -1,3 +1,4 @@
+import { visibleDeep } from "@dispand/domain/visible-text";
 import type { Text } from "@dispand/domain";
 import { Link } from "@tanstack/react-router";
 import { createContext, use } from "react";
@@ -708,11 +709,20 @@ export function DeletionHolds({ item }: { item: Items[number] }) {
 /** The settings of an agent kept as a draft that a draft can't hold, by their keys. */
 const notKept = (item: Items[number]) => (item.shown as { notKept?: string[] } | undefined)?.notKept ?? [];
 
+/** `proposal` with its hidden characters written out (`visibleDeep`), but for a page's code: the preview runs it as approved, and shows it written out itself. */
+export const shownProposal = (proposal: ProposalView): ProposalView => {
+  const shown = visibleDeep(proposal);
+  return { ...shown, items: shown.items.map((item, i) => (proposal.items[i]!.code === undefined ? item : { ...item, code: proposal.items[i]!.code })) };
+};
+
 /**
  * The writes of a proposal, each whole: what the owner approves, read from the server and not
  * from the agent's words. `only`: the indexes of one group's items, numbered as in the proposal.
  */
-export function ProposalItems({ proposal, only, label }: { proposal: ProposalView; only?: number[]; label?: string }) {
+export function ProposalItems({ proposal: askedProposal, only, label: askedLabel }: { proposal: ProposalView; only?: number[]; label?: string }) {
+  // Shown with its hidden characters written out (`visibleText`).
+  const proposal = shownProposal(askedProposal);
+  const label = visibleDeep(askedLabel);
   const { t } = useTranslation("questions");
   const word = useWord();
   const format = useFormat();

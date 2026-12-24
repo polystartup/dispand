@@ -1,3 +1,4 @@
+import { visibleDeep } from "@dispand/domain/visible-text";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -46,12 +47,14 @@ function TableRemovals({ item }: { item: Item }) {
  * it while the field is still as the owner had it; a no keeps theirs. Until answered, theirs stays.
  */
 export function PluginUpdateItem({
-  update,
+  update: askedUpdate,
   onNotices,
 }: {
   update: NonNullable<InboxEntry["update"]>;
   /** What an answer couldn't make, said by the Inbox item, which outlives this. */ onNotices?: (notices: string[]) => void;
 }) {
+  // Shown with its hidden characters written out (`visibleText`).
+  const update = visibleDeep(askedUpdate);
   const { t } = useTranslation(["questions", "agents", "plugins", "messages"]);
   const assistant = t("messages:agent.assistant.name");
   const queryClient = useQueryClient();

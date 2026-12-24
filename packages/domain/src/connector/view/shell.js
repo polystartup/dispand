@@ -1,15 +1,15 @@
 // The views' shell (`connector/view.ts`). `App` and `PostMessageTransport` come from the MCP Apps
-// client inlined before it, and `render(result, el)` from the view's own script. The shell renders
+// client inlined before it, `visibleText` from `visible-text.ts`, and `render(result, el)` from the view's own script. The shell renders
 // only the tool's result, never the input the host forwards (no `ontoolinput`), and asks the host
 // for nothing but to open a link: the app declares no capability and sends no message to the model.
 
 let root = document.getElementById("view");
 const app = new App({ name: document.title, version: "1.0.0" }, {});
 
-/** An element holding `text` as text, never as markup. */
+/** An element holding `text` as text, never as markup, its hidden characters written out (`visibleText`). */
 function el(tag, text, className) {
   const node = document.createElement(tag);
-  if (text !== undefined) node.textContent = String(text);
+  if (text !== undefined) node.textContent = visibleText(String(text));
   if (className) node.className = className;
   return node;
 }

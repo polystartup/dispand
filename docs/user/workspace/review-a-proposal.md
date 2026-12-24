@@ -14,7 +14,8 @@ When Stem asks to set up a workspace, open the conversation or find the Approval
    what the agent is told.
 3. Read **On approval**, just above the buttons. With more than one change, it opens with a
    short overview of what approving does. Changes that delete something, cost money or follow
-   third-party instructions stay in view under it.
+   third-party instructions stay in view under it. An existing agent whose instructions or
+   settings change has a line of its own.
    Choose **Access and other details** to see who gains access, with one line for each permission,
    table, memory and set of tool actions, naming every agent that gets it. For example, if
    Stem proposes new agents, check which tables they can use.
@@ -24,6 +25,10 @@ When Stem asks to set up a workspace, open the conversation or find the Approval
 4. Choose **Approve** to let the agent make every listed change once. Closing a
    group keeps its changes in the proposal. If a later change fails, earlier changes
    stay in place.
+
+Text that holds characters that show as nothing, such as zero-width or direction marks, shows
+each one written out as ⟨U+…⟩, with a line saying so. This is the same in every question, approval
+and memory entry. Approving sends the text exactly as it came.
 
 To ask for a different setup, reply in the conversation. A reply approves nothing.
 To turn down the proposal in the conversation, choose **Decline**.

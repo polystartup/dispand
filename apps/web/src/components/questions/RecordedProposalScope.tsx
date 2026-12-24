@@ -1,3 +1,4 @@
+import { visibleDeep } from "@dispand/domain/visible-text";
 import { ChevronDown } from "lucide-react";
 import { Collapsible } from "radix-ui";
 import { useRef, useState } from "react";
@@ -5,7 +6,9 @@ import { useTranslation } from "react-i18next";
 import { Button } from "../ui/button.tsx";
 import { ProposalItems, type ProposalView } from "./ProposalItems.tsx";
 
-export function RecordedProposalScope({ proposal, defaultOpen = false }: { proposal: ProposalView; defaultOpen?: boolean }) {
+export function RecordedProposalScope({ proposal: askedProposal, defaultOpen = false }: { proposal: ProposalView; defaultOpen?: boolean }) {
+  // Shown with its hidden characters written out (`visibleText`).
+  const proposal = visibleDeep(askedProposal);
   const { t } = useTranslation("questions");
   const [open, setOpen] = useState(defaultOpen);
   const trigger = useRef<HTMLButtonElement>(null);

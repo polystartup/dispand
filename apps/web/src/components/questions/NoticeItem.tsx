@@ -1,3 +1,4 @@
+import { visibleDeep } from "@dispand/domain/visible-text";
 import { useMutation } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useId, useState } from "react";
@@ -380,7 +381,9 @@ function TopUp({
  * A notice of the Inbox: what it tells, a link to where its budget lives, and its actions while it
  * waits, the first answer settling it for everyone who manages the workspace; then how it was closed, by whom and when. `onDone` hears what an action did, for the Inbox to say.
  */
-export function NoticeItem({ notice, onDone }: { notice: NoticeEntry; onDone?: OnDone }) {
+export function NoticeItem({ notice: askedNotice, onDone }: { notice: NoticeEntry; onDone?: OnDone }) {
+  // Shown with its hidden characters written out (`visibleText`).
+  const notice = visibleDeep(askedNotice);
   const { t } = useTranslation("questions");
   const format = useFormat();
   const words = useNoticeWords()(notice);

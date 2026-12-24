@@ -1,3 +1,4 @@
+import { visibleText } from "@dispand/domain/visible-text";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Code, Play, TriangleAlert } from "lucide-react";
@@ -130,7 +131,9 @@ export function PagePreview({ page }: { page: Item }) {
         {t(showCode ? "chat:artifactHideCode" : "chat:artifactShowCode")}
       </Button>
       {/* Literal text: React writes it as a text node, so the markup creates no element. */}
-      {showCode && <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-soft p-3 font-mono text-[12px]">{code}</pre>}
+      {showCode && (
+        <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-soft p-3 font-mono text-[12px]">{visibleText(code)}</pre>
+      )}
     </div>
   );
 }

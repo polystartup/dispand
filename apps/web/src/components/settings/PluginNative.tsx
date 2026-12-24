@@ -1,3 +1,4 @@
+import { visibleDeep, visibleText } from "@dispand/domain/visible-text";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -33,7 +34,10 @@ export function CommunityNote({
  * servers' launches and the files they run. With `before` (the pinned revision), each entry shows
  * what changed. Approving the screen approves exactly this.
  */
-export function RunsNatively({ after, before }: { after: NativeEntry[]; before?: NativeEntry[] }) {
+export function RunsNatively({ after: askedAfter, before: askedBefore }: { after: NativeEntry[]; before?: NativeEntry[] }) {
+  // Shown with its hidden characters written out (`visibleText`).
+  const after = visibleDeep(askedAfter);
+  const before = visibleDeep(askedBefore);
   const { t } = useTranslation("plugins");
   const keys = [...new Set([...after.map((e) => e.key), ...(before ?? []).map((e) => e.key)])].sort();
   if (!keys.length) return null;
@@ -119,7 +123,7 @@ export function NativeApproveSheet({
     <Sheet open onOpenChange={(open) => !open && onClose()}>
       <SheetContent className="w-full overflow-y-auto bg-surface sm:max-w-lg">
         <SheetHeader className="px-6 pt-6">
-          <SheetTitle className="text-[20px] tracking-tight">{t("approveNative.title", { name })}</SheetTitle>
+          <SheetTitle className="text-[20px] tracking-tight">{t("approveNative.title", { name: visibleText(name) })}</SheetTitle>
           <SheetDescription>{t("approveNative.description")}</SheetDescription>
         </SheetHeader>
         <div className="space-y-5 px-6 pb-6">

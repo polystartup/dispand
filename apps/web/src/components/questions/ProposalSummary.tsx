@@ -24,6 +24,7 @@ import {
   namesForeign,
   PlainRefs,
   ProposalItems,
+  shownProposal,
   type ProposalView,
   Sentence,
   SPENDING,
@@ -45,7 +46,8 @@ const FOLDED = new Set<Kind>(["access", "information", "running"]);
  * makes (the agent's words), the items (one change whole, more in groups that only help reading,
  * its schedules apart), then what approving does (the server's, from the items).
  */
-export function ProposalSummary({ proposal }: { proposal: ProposalView }) {
+export function ProposalSummary({ proposal: askedProposal }: { proposal: ProposalView }) {
+  const proposal = shownProposal(askedProposal);
   const { t } = useTranslation("questions");
   const single = proposal.items.length === 1;
   const role = useWorkspaces().current?.role;
@@ -180,7 +182,10 @@ function Overview({ proposal, grants }: { proposal: ProposalView; grants: NonNul
   const list = proposal.consequences ?? [];
   const access = accessGroups(grants);
   // An access an agent's rights don't tell (a plugin's whole setup) is counted as any other kind is.
-  const granted = (c: { item: number; kind: Kind }) => c.kind === "access" && proposal.items[c.item]!.tool.startsWith("agents_");
+  const granted = (c: { item: number; kind: Kind }) => c.kind === "access" && grantOf(proposal.items[c.item]!, c.item) !== null;
+  // An agent changed without new rights (its instructions, its harness) still gets its own line.
+  const retuned = list.filter((c) => c.kind === "access" && !granted(c) && proposal.items[c.item]!.tool.startsWith("agents_"));
+  const plain = (c: { item: number; kind: Kind }) => granted(c) || retuned.includes(c as (typeof retuned)[number]);
   const named = (labels: string[]) => (
     <List
       nodes={labels.map((label) => (
@@ -228,8 +233,24 @@ function Overview({ proposal, grants }: { proposal: ProposalView; grants: NonNul
       };
     }),
     ...(access.others ? [{ kind: "access" as const, node: t("proposal.overview.accessOther", { count: access.others }) }] : []),
-    ...KINDS.filter((kind) => list.some((c) => c.kind === kind && !granted(c))).map((kind) => {
-      const items = list.filter((c) => c.kind === kind && !granted(c)).map((c) => proposal.items[c.item]!);
+    ...(retuned.length
+      ? [
+          {
+            kind: "access" as const,
+            node: (() => {
+              const subjects = retuned.map((c) => subjectOf(proposal.items[c.item]!, proposal));
+              const what = t("proposal.overview.agentChanged", { count: retuned.length });
+              return subjects.every((s) => s !== undefined) ? (
+                <Trans t={t} i18nKey="proposal.overview.named" values={{ what }} components={[<span>{named(subjects)}</span>]} />
+              ) : (
+                t("proposal.overview.bare", { what })
+              );
+            })(),
+          },
+        ]
+      : []),
+    ...KINDS.filter((kind) => list.some((c) => c.kind === kind && !plain(c))).map((kind) => {
+      const items = list.filter((c) => c.kind === kind && !plain(c)).map((c) => proposal.items[c.item]!);
       const what = t(`proposal.overview.${kind}`, { count: items.length });
       // Said with what it is about, when every change names it.
       const subjects = items.map((item) => subjectOf(item, proposal));

@@ -1,3 +1,4 @@
+import { visibleDeep } from "@dispand/domain/visible-text";
 import { useMutation } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
@@ -14,7 +15,9 @@ export type FailureEntry = Awaited<ReturnType<typeof api.runs.failures>>[number]
  * Acknowledge, which takes every failure the item shows out of the Inbox and the bell and leaves
  * the runs failed.
  */
-export function FailureItem({ failure }: { failure: FailureEntry }) {
+export function FailureItem({ failure: askedFailure }: { failure: FailureEntry }) {
+  // Shown with its hidden characters written out (`visibleText`).
+  const failure = visibleDeep(askedFailure);
   const { t } = useTranslation("questions");
   const format = useFormat();
   const stored = useStored();

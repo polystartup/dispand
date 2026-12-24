@@ -576,6 +576,8 @@
       "named": "{{what}} : <0/>.",
       "bare": "{{what}}.",
       "inTables": "dans <0/>",
+      "agentChanged_one": "Les instructions ou réglages de {{count}} agent existant changent",
+      "agentChanged_other": "Les instructions ou réglages de {{count}} agents existants changent",
       "accessOther_one": "{{count}} autre agent obtient aussi un accès, listé ci-dessous.",
       "accessOther_other": "{{count}} autres agents obtiennent aussi un accès, listé ci-dessous.",
       "accessNew_one": "{{count}} nouvel agent peut <0/>.",
@@ -939,5 +941,6 @@
       "waited": { "day": "{{name}} a choisi d’attendre jusqu’à minuit.", "month": "{{name}} a choisi d’attendre jusqu’au {{date}}." },
       "toppedUp": "{{name}} lui a laissé dépenser {{amount}} de plus."
     }
-  }
+  },
+  "hiddenText": "Ce texte contient des caractères invisibles ; chacun est écrit ⟨U+…⟩. Approuver l'envoie tel quel."
 }

@@ -460,6 +460,24 @@ test("an agent named by several items counts once, and one left with nothing is 
   expect(overview.map((line) => line.textContent)).toEqual(["1 existing agent can now work on data in every table."]);
 });
 
+test("an agent whose instructions or harness change without new rights has its own line in the overview", () => {
+  render(
+    <ProposalSummary
+      proposal={{
+        ...factory,
+        consequences: [{ item: 1, kind: "access" }],
+        items: [
+          { tool: "tables_create", input: { name: "Requests" }, refs: [], used: false, creates: "table" },
+          { tool: "agents_update", input: { id: "agent_2", instructions: "Answer briefly.", harness: "codex" }, refs: ["id"], used: false },
+        ],
+        names: { ...factory.names, agent_2: { kind: "agent", name: "Bookkeeper" } },
+      }}
+    />,
+  );
+  const overview = within(document.querySelector("[data-overview]") as HTMLElement).getAllByRole("listitem");
+  expect(overview.map((line) => line.textContent)).toEqual(["1 existing agent's instructions or settings change: Bookkeeper."]);
+});
+
 test("names in the overview are set apart from the card's words", () => {
   render(<ProposalSummary proposal={factory} />);
   const [line] = within(document.querySelector("[data-overview]") as HTMLElement).getAllByRole("listitem");

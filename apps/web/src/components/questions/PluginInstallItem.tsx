@@ -1,3 +1,4 @@
+import { visibleDeep } from "@dispand/domain/visible-text";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown } from "lucide-react";
 import { Collapsible } from "radix-ui";
@@ -43,7 +44,10 @@ type Shown = {
  * agent it makes may do, as the server read the plugin when it was proposed. The install carries
  * that read's token, so a plugin changed since installs nothing.
  */
-export function PluginInstallItem({ input, shown }: { input: Input; shown: Shown | undefined }) {
+export function PluginInstallItem({ input: askedInput, shown: askedShown }: { input: Input; shown: Shown | undefined }) {
+  // Shown with its hidden characters written out (`visibleText`).
+  const input = visibleDeep(askedInput);
+  const shown = visibleDeep(askedShown);
   const { t } = useTranslation("questions");
   const format = useFormat();
   const harnesses = useQuery(orpc.harnesses.list.queryOptions());

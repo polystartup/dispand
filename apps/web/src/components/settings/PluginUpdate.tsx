@@ -1,3 +1,4 @@
+import { visibleDeep } from "@dispand/domain/visible-text";
 import type { TFunction } from "i18next";
 import type { Text as Said } from "@dispand/domain";
 import { useTranslation } from "react-i18next";
@@ -83,16 +84,16 @@ const STEM = ["stem"] as const;
  * that opens; and how many others simply follow. Every value is shown as plain text.
  */
 export function UpdatePlan({
-  conflicts,
-  changes,
-  names,
+  conflicts: askedConflicts,
+  changes: askedChanges,
+  names: askedNames,
   take,
   busy,
   onTake,
   stem = [],
   onStem,
-  additions = [],
-  later = [],
+  additions: askedAdditions = [],
+  later: askedLater = [],
 }: {
   conflicts: UpdateConflict[];
   changes: UpdateChange[];
@@ -108,6 +109,12 @@ export function UpdatePlan({
   /** What a definition names that only arrives at a later update. */
   later?: Said[];
 }) {
+  // Shown with its hidden characters written out (`visibleText`).
+  const conflicts = visibleDeep(askedConflicts);
+  const changes = visibleDeep(askedChanges);
+  const names = visibleDeep(askedNames);
+  const additions = visibleDeep(askedAdditions);
+  const later = visibleDeep(askedLater);
   const { t } = useTranslation(["plugins", "messages"]);
   const { list } = useFormat();
   const text = useText();
@@ -235,7 +242,9 @@ export function UpdatePlan({
 export type UpdateReleaseNotes = { from: string | null; to: string; version: string | null; text: string | null };
 
 /** What the plugin says of the version it goes to, from its changelog, as plain text; the two commits when it says nothing. */
-export function ReleaseNotes({ notes }: { notes: UpdateReleaseNotes }) {
+export function ReleaseNotes({ notes: askedNotes }: { notes: UpdateReleaseNotes }) {
+  // Shown with its hidden characters written out (`visibleText`).
+  const notes = visibleDeep(askedNotes);
   const { t } = useTranslation("plugins");
   if (!notes.text) {
     return (
@@ -278,7 +287,7 @@ export const startingTicks = (tables: UpdateTable[]) =>
  * Stem instead: its boxes are then left to it.
  */
 export function TableChanges({
-  tables,
+  tables: askedTables,
   ticked,
   busy,
   onTick,
@@ -292,6 +301,8 @@ export function TableChanges({
   /** The tables handed to Stem, as `table:<id>`. */ stem?: string[];
   onStem?: (tableId: string, handed: boolean) => void;
 }) {
+  // Shown with its hidden characters written out (`visibleText`).
+  const tables = visibleDeep(askedTables);
   const { t } = useTranslation(["plugins", "messages"]);
   const assistant = t("messages:agent.assistant.name");
   const { list } = useFormat();

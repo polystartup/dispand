@@ -1,3 +1,4 @@
+import { visibleText } from "@dispand/domain/visible-text";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -67,7 +68,7 @@ export function PluginUpdateSheet({
     <Sheet open onOpenChange={(open) => !open && onClose()}>
       <SheetContent className="w-full overflow-y-auto bg-surface sm:max-w-lg">
         <SheetHeader className="px-6 pt-6">
-          <SheetTitle className="text-[20px] tracking-tight">{t("update.title", { name })}</SheetTitle>
+          <SheetTitle className="text-[20px] tracking-tight">{t("update.title", { name: visibleText(name) })}</SheetTitle>
           <SheetDescription>{t("update.description")}</SheetDescription>
         </SheetHeader>
         <div className="space-y-5 px-6 pb-6">

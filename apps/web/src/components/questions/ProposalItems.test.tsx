@@ -446,9 +446,9 @@ test("what an earlier item makes reads, until made, by the name that item gives 
   };
   render(<ProposalItems proposal={setup} />);
   const [, , , trigger, permission, , spare] = screen.getAllByRole("listitem");
-  // A direction mark in a name stays inside it: it can't move the number of the item that makes it.
+  // A direction mark in a name is written out and stays inside it: it can't move the number of the item that makes it.
   expect(spare!.textContent).toContain("” (item 6)");
-  expect(spare!.querySelector("bdi")!.textContent).toBe("Spare\u2069\u202E)1 meti(");
+  expect(spare!.querySelector("bdi")!.textContent).toBe("Spare⟨U+2069⟩⟨U+202E⟩)1 meti(");
   expect(trigger!.textContent).toContain("Create a trigger that starts Jobs of the new agent “Planner” (item 1).");
   expect(trigger!.textContent).toContain("Polls the new tool “GitHub” (item 2)");
   // A catalog entry no longer listed gives no name: read by its number.

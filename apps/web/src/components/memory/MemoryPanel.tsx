@@ -1,3 +1,4 @@
+import { visibleDeep } from "@dispand/domain/visible-text";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Plus } from "lucide-react";
@@ -201,7 +202,9 @@ function PrivateGroup({
   );
 }
 
-function EntryRow({ entry, onOpen }: { entry: Entry; onOpen: () => void }) {
+function EntryRow({ entry: askedEntry, onOpen }: { entry: Entry; onOpen: () => void }) {
+  // Shown with its hidden characters written out (`visibleText`).
+  const entry = visibleDeep(askedEntry);
   const { t } = useTranslation("memory");
   const byline = useByline();
   return (
@@ -261,12 +264,14 @@ function EntrySheet({ where, entry, onClose, onMoved }: { where: MemoryScope; en
   }
 
   const agentEntry = entry?.author.type === "agent" && !entry.removedAt;
+  // What is read before Accept: its hidden characters written out (`visibleText`); edited as it is.
+  const shown = entry && visibleDeep(entry);
   return (
     <Sheet open onOpenChange={(o) => !o && onClose()}>
       <SheetContent className="w-full overflow-y-auto bg-surface sm:max-w-lg">
         <SheetHeader className="px-6 pt-6">
-          <SheetTitle className="text-[20px] tracking-tight">{entry ? entry.name : t("add")}</SheetTitle>
-          <SheetDescription>{entry ? byline(entry) : t("addText")}</SheetDescription>
+          <SheetTitle className="text-[20px] tracking-tight">{shown ? shown.name : t("add")}</SheetTitle>
+          <SheetDescription>{shown ? byline(shown) : t("addText")}</SheetDescription>
         </SheetHeader>
         <div className="space-y-5 px-6 pb-6">
           {entry?.author.type === "agent" && entry.author.runId && (
@@ -313,17 +318,23 @@ function EntrySheet({ where, entry, onClose, onMoved }: { where: MemoryScope; en
               </div>
             </form>
           ) : (
-            entry && (
+            entry &&
+            shown && (
               <>
+                {JSON.stringify(shown) !== JSON.stringify(entry) && (
+                  <p role="note" className="rounded-lg bg-hover px-3 py-2 text-[13px] text-danger">
+                    {t("hiddenText")}
+                  </p>
+                )}
                 <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-[13px]">
                   <dt className="text-muted">{t("path")}</dt>
-                  <dd className="font-mono">{entry.path}</dd>
+                  <dd className="font-mono">{shown.path}</dd>
                   <dt className="text-muted">{t("description")}</dt>
-                  <dd>{entry.description}</dd>
+                  <dd>{shown.description}</dd>
                   <dt className="text-muted">{t("typeLabel")}</dt>
-                  <dd>{TYPES.some((x) => x === entry.type) ? t(`type.${entry.type}`) : entry.type}</dd>
+                  <dd>{TYPES.some((x) => x === entry.type) ? t(`type.${entry.type}`) : shown.type}</dd>
                 </dl>
-                <pre className="whitespace-pre-wrap break-words rounded-lg bg-stripe p-3 text-[13px]">{entry.body}</pre>
+                <pre className="whitespace-pre-wrap break-words rounded-lg bg-stripe p-3 text-[13px]">{shown.body}</pre>
                 {unread(entry) && (
                   <div className="text-[13px] text-muted">
                     <p className="font-medium text-fg">{t("notRead")}</p>
