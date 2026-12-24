@@ -19,6 +19,7 @@ import {
   subjectKey,
 } from "../spending/audit.ts";
 import { callHeld, type Held, heldBy, type StepHold } from "../spending/holds.ts";
+import { inChainOf } from "../spending/plan-holds.ts";
 import { closeRelieved } from "../spending/items.ts";
 import { callCost, decide, type Gate, type HeldCall, jobLimitOf } from "../spending/reservations.ts";
 import { agentNameOf, type Applying, exceeds, stepOf } from "../spending/scopes.ts";
@@ -100,9 +101,9 @@ export class BudgetHolds {
    * What budgets held goes on once none holds it (`spending/holds.ts`, read again for each step): at
    * a period's reset, from the scheduler's tick in every workspace with held work, or at once after a
    * budget was raised, removed or topped up (`budgetChanged`), a person's plan limit was raised or removed, or they
-   * continued past it. Each step takes a slot or queues; one not started yet starts as its run advances. Idempotent: what still waits is marked until it goes.
+   * continued a run past it (`continued`: its own and its consults' plan holds are told so, the rest as `why`). Each step takes a slot or queues; one not started yet starts as its run advances. Idempotent: what still waits is marked until it goes.
    */
-  async releaseBudgets(workspaceId?: string, why: ResumedWhy = "reset"): Promise<number> {
+  async releaseBudgets(workspaceId?: string, why: ResumedWhy = "reset", continued?: string): Promise<number> {
     const held = await this.db
       .select({
         id: stepRuns.id,
@@ -120,7 +121,7 @@ export class BudgetHolds {
     // The runs that go on, by workspace and by the budget whose mark they bore: each budget tells it once.
     const going = new Map<string, { ws: string; by: HeldBy; runIds: Set<string> }>();
     // And by the person whose plan limit held them.
-    const past = new Map<string, { ws: string; userId: string | null; harness: PlanHarness; runIds: Set<string> }>();
+    const past = new Map<string, { ws: string; userId: string | null; harness: PlanHarness; why: ResumedWhy; runIds: Set<string> }>();
     for (const { id, runId, sessionId, workspaceId: ws, ownerId, mark } of held) {
       const holds = await heldBy(this.db, id);
       if (holds) {
@@ -130,9 +131,10 @@ export class BudgetHolds {
       resumed++;
       if (mark?.paused === "planLimit" && mark.plan) {
         const { harness } = mark.plan;
-        countPlanHold(harness, why === "continue" ? "overridden" : "released");
-        const key = JSON.stringify([ws, ownerId, harness]);
-        if (!past.has(key)) past.set(key, { ws, userId: ownerId, harness, runIds: new Set() });
+        const of = continued && (await inChainOf(this.db, runId, continued)) ? "continue" : why;
+        countPlanHold(harness, of === "continue" ? "overridden" : "released");
+        const key = JSON.stringify([ws, ownerId, harness, of]);
+        if (!past.has(key)) past.set(key, { ws, userId: ownerId, harness, why: of, runIds: new Set() });
         past.get(key)!.runIds.add(runId);
       } else {
         // A Job's agent; a workflow run's step names none, as its run is its person's.
@@ -155,7 +157,7 @@ export class BudgetHolds {
       });
     }
     for (const { ws, by, runIds } of going.values()) await recordResumed(this.db, ws, by, runIds.size, why);
-    for (const { ws, userId, harness, runIds } of past.values()) await recordPlanResumed(this.db, ws, { userId, harness }, runIds.size, why);
+    for (const { ws, userId, harness, why: of, runIds } of past.values()) await recordPlanResumed(this.db, ws, { userId, harness }, runIds.size, of);
     return resumed;
   }
 
@@ -193,7 +195,7 @@ export class BudgetHolds {
     });
     emitLog("spending", "info", "plan limit passed", { "dispand.run.id": runId, "dispand.result": workspaceId ? "ok" : "refused" });
     if (!workspaceId) return false;
-    await this.releaseBudgets(workspaceId, "continue");
+    await this.releaseBudgets(workspaceId, "reset", runId);
     return true;
   }
 

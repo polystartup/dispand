@@ -121,15 +121,26 @@ export async function planHold(db: Db | Tx, runId: string, enrollmentId: string,
   return e ? { harness: e.harness, window: last.key, until: new Date(last.resetsAt).toISOString() } : null;
 }
 
-async function continuedPast(db: Db | Tx, runId: string, now: Date): Promise<boolean> {
+/** The run, then each Job that asked for it up its chain of consults, with until when its person let it go on past plan limits. */
+async function* chainOf(db: Db | Tx, runId: string): AsyncGenerator<{ id: string; until: Date | null }> {
   // Each consult's asker was made before it: the walk ends.
   for (let id: string | undefined = runId; id;) {
     const [run]: { cause: JobCause | null; until: Date | null }[] = await db
       .select({ cause: runs.cause, until: runs.planOverrideUntil })
       .from(runs)
       .where(eq(runs.id, id));
-    if (run?.until && run.until > now) return true;
+    yield { id, until: run?.until ?? null };
     id = run?.cause?.kind === "consult" ? run.cause.jobId : undefined;
   }
+}
+
+async function continuedPast(db: Db | Tx, runId: string, now: Date): Promise<boolean> {
+  for await (const { until } of chainOf(db, runId)) if (until && until > now) return true;
+  return false;
+}
+
+/** Whether `runId` is `top`, or a consult whose chain goes up to it. */
+export async function inChainOf(db: Db | Tx, runId: string, top: string): Promise<boolean> {
+  for await (const { id } of chainOf(db, runId)) if (id === top) return true;
   return false;
 }

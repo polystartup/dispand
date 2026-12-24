@@ -550,7 +550,8 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   `paused: planLimit` with `plan` (CLI, window, reset; never the figures), told once by its Job's `job.paused`, and let go by
   `releaseBudgets` at the reset. A Job or chat its person started by hand may go on past it (`jobs.continuePastPlanLimit`):
   `runs.plan_override_until` is set to the reset it waits for, and until then the check passes for that run and for the
-  consults whose chain goes up to it. Everything else waits. A Match tags rule passes a subscription held so over for its next
+  consults whose chain goes up to it. Everything else waits. What going on past it
+  releases is told as `continue`, anything else found released then as `reset`. A Match tags rule passes a subscription held so over for its next
   candidate (`models/match.ts`, `planLimit`), as one waiting on a sign-in; with none free, it waits on them all and takes the first a slot, a raised budget or a reset
   frees, and pauses on the first only when plan limits hold every one. Counted by `dispand.plan_limit.holds`.
 - **Usage reads** (`spending/usage.ts`): over a range of days in the budget time zone (both ends included, at

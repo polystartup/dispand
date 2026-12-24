@@ -387,6 +387,29 @@ test("a consult under a chat that continued goes, one under a Job that didn't wa
   expect(s.startsOf(scheduled)[0]!.grant).toBeUndefined();
 });
 
+test("continuing says so of that run and its consults alone: another person's work whose window reset meanwhile went on at its reset", async () => {
+  const s = await setup();
+  const t = await captureTelemetry();
+  onTestFinished(() => t.stop());
+  const maxs = await s.machine("enr_2", "max");
+  await call(router.spending.setPlanLimit, { enrollmentId: "enr_2", window: "300", percent: 80 }, { context: { ...s.max, engine: s.engine } });
+  await s.report(95);
+  await s.report(95, undefined, "enr_2", "max");
+  const hers = await s.job();
+  const under = await s.consult(hers);
+  const his = await s.job(maxs, "max");
+  await s.report(95, Date.now() - 1, "enr_2", "max");
+  await s.goOn(hers);
+  for (const id of [hers, under, his]) expect(s.startsOf(id)).toHaveLength(1);
+  const resumed = (await s.rows("budget.resumed")).map((r) => [r.ownerId, r.details.why, r.details.jobs]);
+  expect(resumed.sort()).toEqual([
+    ["max", "reset", 1],
+    ["mia", "continue", 2],
+  ]);
+  const counted = (await t.metrics()).filter((m) => m.name === "dispand.plan_limit.holds").map((m) => m.attributes["dispand.result"]);
+  expect(counted).toEqual(expect.arrayContaining(["overridden", "released"]));
+});
+
 test("a held start never sent is told once however often the server restarts or its root goes on", async () => {
   const s = await setup();
   const t = await captureTelemetry();
