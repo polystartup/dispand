@@ -4,11 +4,7 @@ const LEFT = "dispand-provider-sign-in";
 
 /** A successful sign-in can replace the cookie used by an already signed-in tab, just as a sign-out ends it. */
 export function announceSessionChange(change: "signed-in" | "signed-out"): void {
-  try {
-    sessionStorage.removeItem(LEFT);
-  } catch {
-    // No storage: nothing was noted.
-  }
+  forgetProviderSignIn();
   try {
     const channel = new BroadcastChannel(CHANNEL);
     channel.postMessage(change);
@@ -24,6 +20,15 @@ export function noteProviderSignIn(): void {
     sessionStorage.setItem(LEFT, "1");
   } catch {
     // No storage: the other tabs keep their screen until the next call is refused.
+  }
+}
+
+/** The provider sign-in this tab left for didn't start, or was given up. */
+export function forgetProviderSignIn(): void {
+  try {
+    sessionStorage.removeItem(LEFT);
+  } catch {
+    // No storage: nothing was noted.
   }
 }
 
