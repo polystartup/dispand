@@ -124,6 +124,17 @@ export async function hiddenTables(db: Db | Tx, caller: TableCaller, ids?: strin
   return new Set(marked.flatMap((t) => (open.includes(t.id) ? [] : [t.id])));
 }
 
+/**
+ * Of these tables of the workspace, those a workflow's run may be told of: all but the ones only managers open, unless the person
+ * whose run it is manages the workspace now. The run is marked first for one of those, as a data step on it does (`engine/data-step.ts`).
+ */
+export async function openToRun(db: Db | Tx, run: { id: string; ownerId: string | null; workspaceId: string }, ids: string[]): Promise<string[]> {
+  const marked = await markedTables(db, run.workspaceId, ids);
+  const open = await opened(db, { type: "user", userId: run.ownerId ?? "", workspaceId: run.workspaceId }, asMarked(marked));
+  if (open.length > 0) await markManagersOnly(db, run.id, { tableId: open[0]! });
+  return ids.filter((id) => !marked.includes(id) || open.includes(id));
+}
+
 /** `mayOpenTable` as a condition of a statement that reads `tables`. What it gives a Job is a use once told: `tellTables` on it first. */
 export async function openTables(db: Db | Tx, caller: TableCaller): Promise<SQL> {
   const open = await opened(db, caller, asMarked(await markedTables(db, caller.workspaceId)));

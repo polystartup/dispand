@@ -15,7 +15,7 @@ import { recordRunner } from "../workspace/private-reads.ts";
 import { EngineError } from "./errors.ts";
 import { foldParts } from "./message-parts.ts";
 import { CLOUD_SOURCE, isCloud, type StartParams } from "./harness.ts";
-import { hasAgents, runIssues } from "./problems.ts";
+import { hasAgents, runRefusal } from "./problems.ts";
 import { newRoot } from "./roots.ts";
 import { sessionHarness } from "./session-harness.ts";
 import type { Refused } from "./slots.ts";
@@ -415,8 +415,8 @@ export async function reopen(
     const later = nodesOf(def).filter((n) => ids.has(n.id) || (n.loopId && ids.has(n.loopId)));
     const agentIds = [...new Set(later.flatMap((n) => n.agentId ?? []))];
     if (!(await hasAgents(tx, run.workspaceId, agentIds))) throw new EngineError("INVALID", message("engine.laterAgentGone"));
-    const issue = (await runIssues(tx, run.workspaceId, def)).find((i) => later.some((n) => n.id === i.nodeId));
-    if (issue) throw new EngineError("INVALID", message(issue.message.key, issue.message.values));
+    const refusal = await runRefusal(tx, run.workspaceId, def, (i) => later.some((n) => n.id === i.nodeId));
+    if (refusal) throw new EngineError("INVALID", message(refusal.key, refusal.values));
   }
   for (const row of waiting) out.push({ type: "step", step: stepView(row) });
   if (job)
