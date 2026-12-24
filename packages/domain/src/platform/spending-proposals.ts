@@ -13,11 +13,13 @@ import {
   changeBudget,
   changeJobLimit,
   changePrice,
+  changeRunnerPlanLimit,
   changeTimeZone,
   JobLimitInput,
   OwnBudget,
   PriceInput,
   PriceOf,
+  RunnerPlanLimitInput,
   TimeZoneInput,
   type Writer,
 } from "../spending/procedures.ts";
@@ -48,7 +50,7 @@ const proposal = <T extends z.ZodType, B extends z.ZodType>(change: T, before: B
 
 /** A change's write, as `w` makes it, at `at`. */
 type Write = (w: Writer, change: unknown, at: Date) => Promise<Change>;
-type Name = "spending_set_budget" | "spending_set_job_limit" | "spending_set_price" | "spending_set_time_zone";
+type Name = "spending_set_budget" | "spending_set_job_limit" | "spending_set_price" | "spending_set_time_zone" | "spending_set_runner_plan_limit";
 
 /** Each tool: what it changes, what its `before` is, and its write. */
 const KINDS: Record<Name, { input: z.ZodType; write: Write; description: string }> = {
@@ -74,6 +76,12 @@ const KINDS: Record<Name, { input: z.ZodType; write: Write; description: string 
     input: proposal(TimeZoneInput, z.string().max(64)),
     write: (w, change, at) => changeTimeZone(w, change as z.infer<typeof TimeZoneInput>, at),
     description: "Proposes the time zone the budgets' days and months are counted in: a named zone. Give before, the zone now.",
+  },
+  spending_set_runner_plan_limit: {
+    input: proposal(RunnerPlanLimitInput, RunnerPlanLimitInput.shape.percent),
+    write: (w, change) => changeRunnerPlanLimit(w, change as z.infer<typeof RunnerPlanLimitInput>),
+    description:
+      'Proposes a limit on a runner\'s own Claude or ChatGPT login: the share of a usage window, 1 to 99, at which work nobody waits for (schedules, triggers, workflow steps) stops using it, while chats go on; null removes it. The window is its length in minutes ("300", "10080"), then ":<model>" for one model\'s own. Give before, the share now (null: none).',
   },
 };
 
@@ -121,7 +129,7 @@ async function shown(app: PlatformApp, job: JobIdentity, name: Name, input: Inpu
   }
   if (canonical(made.before) !== canonical(input.before)) return moved(made.before);
   if (made.setting === "price") return { ...(await endpointOf(app.db, made.harnessId)) };
-  const named = "agentName" in made ? made.agentName : "triggerName" in made ? made.triggerName : null;
+  const named = "agentName" in made ? made.agentName : "triggerName" in made ? made.triggerName : "runnerName" in made ? made.runnerName : null;
   // A trigger is named with its agent, as every other item names one: two agents' triggers may share a name.
   const agent = "triggerName" in made ? (await app.db.select({ name: agents.name }).from(agents).where(eq(agents.id, made.agentId)))[0]?.name : undefined;
   const inherits = await inheritedOf(app.db, job.workspaceId, made);
