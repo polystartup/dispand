@@ -62,7 +62,7 @@ Pick an option for each question (some take several), or type your own answer in
 
 ### A tool Approval
 
-The card reads "The agent wants to use *tool*: *action*", with the action's description and, below them, the input the agent will send. Select **Allow** or **Deny**. Outside a chat there is also an optional message box, "Optional message to the agent", which goes to the agent with your answer.
+The card reads "The agent wants to use *tool*: *action*", with the action's description and, below them, the input the agent will send. When that input is longer than its box, the box can be reached with the Tab key and scrolled with the arrow keys. Select **Allow** or **Deny**. Outside a chat there is also an optional message box, "Optional message to the agent", which goes to the agent with your answer.
 
 When it is offered, a group named **Remember this decision** lets you choose how long the answer holds. See [Tool permissions](permissions.md#remember-a-decision).
 

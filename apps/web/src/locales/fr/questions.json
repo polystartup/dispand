@@ -36,8 +36,8 @@
   "group": {
     "title": "{{count}} en attente : {{tool}} {{action}}, par {{agent}}",
     "showing": "{{shown}} affichées sur {{count}}",
-    "left_one": "{{count}} vous reste à traiter : vous avez commencé à y répondre.",
-    "left_other": "{{count}} vous restent à traiter : vous avez commencé à y répondre.",
+    "left_one": "Il vous en reste {{count}} à traiter : vous avez commencé à y répondre.",
+    "left_other": "Il vous en reste {{count}} à traiter : vous avez commencé à y répondre.",
     "allow_one": "Autoriser l’autre",
     "allow_other": "Autoriser ces {{count}}",
     "decline_one": "Refuser l’autre",
