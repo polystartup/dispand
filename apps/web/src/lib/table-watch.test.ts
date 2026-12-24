@@ -167,3 +167,23 @@ test("with a minimum interval, a hidden tab calls nothing and catches up once wh
   await tick(20_000);
   expect(onChange).toHaveBeenCalledTimes(1);
 });
+
+test("a stream refused because a table can't be opened any more reads everything again at once, and says why, once", async () => {
+  fake.rows.stream.mockRejectedValue(Object.assign(new Error("gone"), { code: "NOT_FOUND" }));
+  const onChange = vi.fn();
+  renderHook(() => useTableWatch("tbl_a", onChange));
+  await tick(REOPEN_MS + DEBOUNCE_MS);
+  expect(onChange).toHaveBeenCalledExactlyOnceWith(true);
+  // It is asked again after a wait, and refused the same: nothing new to read.
+  await tick(5000);
+  expect(fake.rows.stream.mock.calls.length).toBeGreaterThan(1);
+  expect(onChange).toHaveBeenCalledTimes(1);
+});
+
+test("a table only managers open is not watched, so the page's other tables keep their stream", async () => {
+  openStreams();
+  renderHook(() => useTableWatch("managers-only", () => {}));
+  renderHook(() => useTableWatch("tbl_a", () => {}));
+  await tick(REOPEN_MS);
+  expect(fake.rows.stream.mock.calls.map(([input]) => input)).toEqual([{ tableIds: ["tbl_a"] }]);
+});

@@ -47,7 +47,7 @@ afterEach(async () => {
   vi.resetAllMocks();
 });
 
-function show(config: Partial<Props["config"]> = {}, language: "en" | "fr" = "en") {
+function show(config: Partial<Props["config"]> = {}, language: "en" | "fr" = "en", tableId = "tbl_1") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const at = { x: 0, y: 0, w: 4, h: 4 };
   const widget: Props = {
@@ -55,7 +55,7 @@ function show(config: Partial<Props["config"]> = {}, language: "en" | "fr" = "en
     pageId: "p",
     type: "number",
     title: "Open invoices",
-    tableId: "tbl_1",
+    tableId,
     config: { filters: [], measure: sum, ...config },
     layout: { lg: at, md: at, sm: at },
   };
@@ -68,6 +68,14 @@ function show(config: Partial<Props["config"]> = {}, language: "en" | "fr" = "en
   );
   return client;
 }
+test("a widget over a table its reader may not open says so, and reads nothing of it", async () => {
+  const { HIDDEN_TABLE } = await import("@dispand/domain/data/fields");
+  show({ filters: [], measure: { op: "count" } }, "en", HIDDEN_TABLE);
+  await screen.findByText("This page uses a table only managers can open.");
+  expect(fake.tables.get).not.toHaveBeenCalled();
+  expect(fake.rows.summary).not.toHaveBeenCalled();
+});
+
 const body = () => screen.getByRole("region", { name: "Open invoices" }).textContent.replace(/\s/g, " ");
 const busy = () => document.querySelector("[aria-busy=true]");
 

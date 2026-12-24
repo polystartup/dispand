@@ -1,19 +1,23 @@
-import type { Cell, FieldSchema } from "@dispand/domain/data/fields";
+import { type Cell, cellText, type FieldSchema } from "@dispand/domain/data/fields";
 import { Check } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
+/** What the server says of the rows link values name, by their ids. */
+export type References = Record<string, { label: string; hidden?: true }>;
+
+/** Whether the value links to a row its reader may not open: shown as such, never edited, as clearing it couldn't be undone. */
+export const isHiddenLink = (field: FieldSchema, value: Cell | undefined, references: References): boolean =>
+  field.type === "reference" && !!references[String(value)]?.hidden;
+
+/** A cell as plain text, for a title or a choice: a link by its row's label, or `hiddenRow` when its reader may not open it. */
+export function cellLabel(field: FieldSchema, value: Cell, references: References, hiddenRow: string): string {
+  if (value === null) return "";
+  if (field.type !== "reference") return cellText(field, value);
+  return isHiddenLink(field, value, references) ? hiddenRow : references[String(value)]?.label || String(value);
+}
+
 /** A cell as the grid shows it, read-only. `full`: a long text whole, as a reader reads it in a row's detail. */
-export function CellView({
-  field,
-  value,
-  references = {},
-  full = false,
-}: {
-  field: FieldSchema;
-  value: Cell;
-  references?: Record<string, { label: string; hidden?: true }>;
-  full?: boolean;
-}) {
+export function CellView({ field, value, references = {}, full = false }: { field: FieldSchema; value: Cell; references?: References; full?: boolean }) {
   const { t } = useTranslation("data");
   if (value === null || value === "" || (Array.isArray(value) && value.length === 0)) return null;
   switch (field.type) {

@@ -7,6 +7,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { orpc } from "../../lib/api.ts";
+import type { References } from "../data/CellView.tsx";
 import { DataWidgetSettings } from "../dashboard/DataWidgetSettings.tsx";
 import { type DataWidget, DataWidgetFrame, dataNotice, OpenInData, useDataWidget, WidgetCell } from "./data-widget.tsx";
 
@@ -35,7 +36,7 @@ export function TableWidget({ widget, editing }: { widget: Extract<DataWidget, {
   });
   const loaded = rows.data?.pages.flatMap((p) => p.rows) ?? [];
   const files = Object.assign({}, ...(rows.data?.pages.map((p) => p.attachments) ?? [])) as NonNullable<typeof rows.data>["pages"][number]["attachments"];
-  const references = Object.assign({}, ...(rows.data?.pages.map((p) => p.references) ?? [])) as Record<string, { label: string }>;
+  const references: References = Object.assign({}, ...(rows.data?.pages.map((p) => p.references) ?? []));
   const total = rows.data?.pages.at(-1)?.total ?? 0;
   const notice = dataNotice(t, table, shown, widget.tableId === HIDDEN_TABLE);
 

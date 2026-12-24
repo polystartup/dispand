@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { orpc } from "../../lib/api.ts";
 import { fileUrl } from "../data/AttachmentCell.tsx";
+import { cellLabel } from "../data/CellView.tsx";
 import { DataWidgetSettings } from "../dashboard/DataWidgetSettings.tsx";
 import { type DataWidget, DataWidgetFrame, dataNotice, OpenInData, useDataWidget, WidgetCell } from "./data-widget.tsx";
 
@@ -54,7 +55,9 @@ function Cards({ tableId, title, rest, cover }: { tableId: string; title: FieldS
               {image && <img src={fileUrl(image)} alt={data.attachments[image]?.name ?? ""} className="aspect-video w-full object-cover" />}
               <div className="grid gap-1.5 p-3 text-[14px]">
                 <p className="truncate font-medium">
-                  {titleOf(title, row.values[title.id], t("data:cell.checked"), data.references) || <span className="text-faint">{t("widget.untitled")}</span>}
+                  {(title.type === "reference"
+                    ? cellLabel(title, row.values[title.id] ?? null, data.references, t("data:cell.hiddenRow"))
+                    : titleOf(title, row.values[title.id], t("data:cell.checked"), data.references)) || <span className="text-faint">{t("widget.untitled")}</span>}
                 </p>
                 {rest.map((field) => {
                   const value = row.values[field.id] ?? null;
