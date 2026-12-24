@@ -1051,6 +1051,7 @@ test("the items to tick: every exportable item with its id, picked or not, and n
     all.draft.triggers.length,
     all.draft.workflows.length,
   ]);
+  expect(all.items.flatMap((i) => (i.url === undefined ? [] : [[i.name, i.url]]))).toEqual([["Case law", "https://case-law.example/mcp"]]);
   // Stem is never an item.
   expect(all.items.map((i) => i.name)).not.toContain("Stem");
   const agent = all.items.find((i) => i.kind === "agent")!;
@@ -1062,4 +1063,16 @@ test("the items to tick: every exportable item with its id, picked or not, and n
   // A tool nothing picked uses goes with it.
   expect(rest.items.filter((i) => !i.picked).map((i) => i.id)).toContain(agent.id);
   expect(rest.items.filter((i) => !i.picked).every((i) => i.kind === "agent" || i.kind === "tool")).toBe(true);
+});
+
+test("a catalog entry's item goes when any of its tools is used, and a tool whose address may hold a secret is no item", async () => {
+  const o = await office();
+  const add = (name: string) => call(router.tools.addFromCatalog, { catalogId: "gmail", name }, o.at);
+  const [one, two] = [await add("Gmail"), await add("Other mailbox")];
+  const secret = await call(router.tools.add, { name: "Query", url: "https://query.example/mcp?mode=fast", transport: "streamable-http" }, o.at);
+  await o.agent("First", { toolIds: [one.id] });
+  const second = await o.agent("Second", { toolIds: [two.id, secret.id] });
+  const result = await exported(o.context, [one.id, second.id]);
+  expect(result.draft.agents).toMatchObject([{ name: "Second", tools: ["catalog:gmail"] }]);
+  expect(result.items.filter((i) => i.kind === "tool")).toEqual([{ id: one.id, kind: "tool", name: "Gmail", picked: true }]);
 });

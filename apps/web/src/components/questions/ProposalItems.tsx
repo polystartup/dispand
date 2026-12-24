@@ -91,6 +91,8 @@ export type ProposalView = {
     /** Each field of an item's element changed since the fix was drafted: that item is refused when approved, the others apply. */
     changed: { id: string; field: string; step?: string }[];
   } | null;
+  /** The notes of the drafted setup it was made from, in the words of whoever wrote its file. */
+  setupNotes?: string[] | null;
   /** The agent's reading aid: item indexes under names, each item in one group. */
   groups?: { name: string; items: number[] }[] | null;
   /** What approving does, by kind, read by the server from the items (never from the agent's words). */

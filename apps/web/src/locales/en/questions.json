@@ -211,6 +211,7 @@
   "proposal": {
     "yourself": "To install it before its scan finishes, install it yourself: you will see the warning there.",
     "installMyself": "Install it myself…",
+    "setupNotes": "Notes from the setup",
     "changeCount_one": "{{count}} proposed change",
     "changeCount_other": "{{count}} proposed changes",
     "madeCount_one": "{{made}} of {{count}} change made.",

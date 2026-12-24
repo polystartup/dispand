@@ -76,6 +76,18 @@ export function ProposalSummary({ proposal: askedProposal }: { proposal: Proposa
         </p>
       )}
       {notMine && <p className="text-[13px] font-medium text-danger">{t("proposal.forManagers")}</p>}
+      {!!proposal.setupNotes?.length && (
+        <section aria-labelledby={`setup-notes-${proposal.id}`} className="text-sm">
+          <h3 id={`setup-notes-${proposal.id}`} className="font-semibold">
+            {t("proposal.setupNotes")}
+          </h3>
+          <ul className="list-disc pl-5 [overflow-wrap:anywhere]">
+            {proposal.setupNotes.map((note, i) => (
+              <li key={i}>{note}</li>
+            ))}
+          </ul>
+        </section>
+      )}
       {proposal.notes ? <NotesFix proposal={proposal} notes={proposal.notes} /> : single && <ProposalItems proposal={proposal} />}
       <div data-proposal-review className="grid grid-cols-1 gap-3 empty:hidden">
         {!single && !proposal.notes && <Groups proposal={proposal} />}

@@ -86,8 +86,8 @@ type LeftBehindKind =
 type Loosened = { action: string; tool: string; was: "off" | "ask"; for: "agent" | "workspace" | "polls"; agent?: string };
 
 export type SetupExport = {
-  /** Everything an export could carry, picked or not: what the dialog ticks. */
-  items: { id: string; kind: "table" | "tool" | "agent" | "trigger" | "workflow"; name: string; picked: boolean }[];
+  /** Everything an export could carry, picked or not: what the dialog ticks. `url`: the address of a tool added by URL. */
+  items: { id: string; kind: "table" | "tool" | "agent" | "trigger" | "workflow"; name: string; picked: boolean; url?: string }[];
   draft: SetupDraft;
   leftBehind: { kind: LeftBehindKind; names: string[] }[];
   /** What `leftBehind` lists as `permissions`, for the dialog to say in its reader's language. */
@@ -388,7 +388,7 @@ const defOf = ({ trigger, steps, edges }: WorkflowDef, of: Naming): WorkflowDef 
   edges,
 });
 
-/** What a draft can carry, by kind: not Stem, a runner's tool, nor a trigger or a workflow that stays behind (`staying`). */
+/** What a draft can carry, by kind: not Stem, a runner's tool or one whose address may hold a secret, nor a trigger or a workflow that stays behind (`staying`). */
 function itemsOf(
   setup: Setup,
   {
@@ -410,14 +410,15 @@ function itemsOf(
     ...triggersOut.flatMap((t) => (t.config.kind === "poll" ? [t.config.toolId] : [])),
     ...workflowsOut.flatMap((w) => w.def.steps.flatMap((s) => (s.type === "tool" ? [s.toolId] : []))),
   ]);
-  // A catalog entry once: a draft names it once.
+  // A catalog entry once: a draft names it once, whichever of its tools what goes uses.
+  const alike = (t: Setup["tools"][number]) => setup.tools.filter((o) => o === t || (t.catalogId !== null && o.catalogId === t.catalogId));
   const carried = setup.tools.filter(
-    (t, i) => t.kind === "http" && wanted.has(t.id) && (!t.catalogId || setup.tools.findIndex((o) => o.catalogId === t.catalogId && wanted.has(o.id)) === i),
+    (t) => t.kind === "http" && wanted.has(t.id) && (t.catalogId ? alike(t).find((o) => wanted.has(o.id)) === t : !mayHoldSecret(t)),
   );
   const item = (kind: SetupExport["items"][number]["kind"]) => (r: Named) => ({ id: r.id, kind, name: r.name, picked: picked(r) });
   return [
     ...setup.tables.map(item("table")),
-    ...carried.map((t) => ({ ...item("tool")(t), picked: picked(t) && used.has(t.id) })),
+    ...carried.map((t) => ({ ...item("tool")(t), picked: picked(t) && alike(t).some((o) => used.has(o.id)), ...(t.catalogId ? {} : { url: t.url! }) })),
     ...own.map(item("agent")),
     ...triggersOut.map(item("trigger")),
     ...workflowsOut.map(item("workflow")),

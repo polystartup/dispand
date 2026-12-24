@@ -822,3 +822,17 @@ test("a fix whose item changed since it was drafted names each changed field, sa
   ).toBeTruthy();
   expect(screen.getByRole("button", { name: /Full definition/ }).getAttribute("aria-expanded")).toBe("true");
 });
+
+test("the notes of a drafted setup show as text above its items, and nothing does without any", () => {
+  const { unmount } = render(<ProposalSummary proposal={{ ...routing, setupNotes: ["send_message was Off for Billing: set it again", "<b>Bold</b>"] }} />);
+  const notes = screen.getByRole("region", { name: "Notes from the setup" });
+  expect(
+    within(notes)
+      .getAllByRole("listitem")
+      .map((li) => li.textContent),
+  ).toEqual(["send_message was Off for Billing: set it again", "<b>Bold</b>"]);
+  expect(notes.compareDocumentPosition(document.querySelector("[data-groups]")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  unmount();
+  render(<ProposalSummary proposal={{ ...routing, setupNotes: null }} />);
+  expect(screen.queryByText("Notes from the setup")).toBeNull();
+});
