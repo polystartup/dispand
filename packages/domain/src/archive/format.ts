@@ -75,6 +75,7 @@ const DATA_KINDS = ["tables", "fields", "rows", "files"] as const;
 /** The setup, each kind after those most of its records name. An archive written before they existed has none of them. */
 export const SETUP_KINDS = [
   "people",
+  "invitations",
   "runners",
   "harnesses",
   "marketplaces",
@@ -116,6 +117,7 @@ export const ID = Object.fromEntries(
     rows: "r",
     files: "a",
     people: "p",
+    invitations: "in",
     runners: "rn",
     harnesses: "h",
     marketplaces: "mk",

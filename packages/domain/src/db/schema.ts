@@ -136,7 +136,7 @@ export const workspaces = pgTable("workspaces", {
   budgetsSince: timestamp("budgets_since", { withTimezone: true }),
 });
 
-const WORKSPACE_ROLES = ["manager", "member"] as const;
+export const WORKSPACE_ROLES = ["manager", "member"] as const;
 export const workspaceMembers = pgTable(
   "workspace_members",
   {

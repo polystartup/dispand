@@ -12,6 +12,7 @@ export const IDS: Record<Kind, Record<string, Kind>> = {
   rows: { tableId: "tables" },
   files: {},
   people: {},
+  invitations: { inviterId: "people" },
   runners: {},
   harnesses: { ownerId: "people", runnerId: "runners" },
   marketplaces: { ownerId: "people" },

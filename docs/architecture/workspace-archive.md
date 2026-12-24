@@ -105,13 +105,14 @@ Any other fits a line. They are split rather than moved to files: a file counts 
 
 | Kind | Ids | A record holds |
 | --- | --- | --- |
-| `people` | `p1` | A person's display name and e-mail address, nothing else. Every other record names people by these ids (`ownerId`, `setById`…), so that a later install can give things back to whoever joins with that address |
+| `people` | `p1` | Everyone in the workspace, and whoever else a record names: display name, e-mail address, role (`null` once they left) and profile, nothing else. Every other record names people by these ids (`ownerId`, `setById`…), so that a later install can give things back to whoever joins with that address |
+| `invitations` | `in1` | One not accepted yet: address, role, who sent it and when it expires. Never its token, so its link is sent again |
 | `runners` | `rn1` | A machine's name, so that what ran on one runner stays together once it is paired again |
 | `harnesses` | `h1` | A CLI on a runner, or a provider's API, with its settings |
 | `marketplaces` | `mk1` | Where it is read from. Its list of plugins is read again |
 | `plugins` | `pl1` | See below |
 | `tools` | `tl1` | Its address without secrets, or its runner's server; its actions as last listed, and which are off or may be polled |
-| `skills` | `sk1` | A package: its files in effect, by file id, and the tools it needs. A plugin's has the plugin's own files too (`upstream`), so that its next update still merges what its owner changed. The built-in one has no files, as each install has its own |
+| `skills` | `sk1` | A package: its files in effect, by file id, the tools it needs, and whether it came from the skill directory (`community`, as on its plugin), whose own list never travels. A plugin's has the plugin's own files too (`upstream`), so that its next update still merges what its owner changed. The built-in one has no files, as each install has its own |
 | `agents` | `ag1` | Its settings, and what it may use. Stem has `builtIn: "assistant"` |
 | `triggers` | `tr1` | What starts an agent, on or off, with its times |
 | `items` | `it1` | An item a poll saw, or a webhook's delivery |
@@ -197,7 +198,7 @@ The ceilings (`format.ts`) are checked from the manifest, then again while readi
 
 | Ceiling | Value |
 | --- | --- |
-| Entries besides the manifest | 100,000: `README.txt`, the 23 of records, and up to 99,976 files |
+| Entries besides the manifest | 100,000: `README.txt`, the 24 of records, and up to 99,975 files |
 | Tables | 10,000 |
 | Fields, all tables together | 100,000 |
 | Rows | 2,000,000 |
@@ -288,7 +289,7 @@ before the setup existed has neither its entries nor their counts, and reads as 
 It does hold the workspace's secrets, in `secrets/secrets.jsonl` only, which is why it is only ever written inside an
 encrypted container. It never holds:
 
-- people's accounts, passwords and sessions, or anything of a person but their name and e-mail address;
+- people's accounts, passwords and sessions, or anything of a person but their name, e-mail address, role and profile;
 - the tokens of runners and Jobs, pairing codes and invitations' tokens, or a sign-in to a tool that is still under way;
 - the ids of the database, of users and of workspaces. Cells, files and other texts hold what people put in them, and are
   exported as they are.

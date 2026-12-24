@@ -56,7 +56,8 @@ workspace/fields.jsonl      the tables' fields
 workspace/rows.jsonl        the tables' rows, with when each was made and last changed, and their cells by field id
 workspace/files.jsonl       the files in cells, skills and plugins: name, media type and size
 files/                      each file's bytes, under its id in the archive
-workspace/people.jsonl      who made what the records say: a name and an e-mail address
+workspace/people.jsonl      the workspace's people, and who made what the records say: name, e-mail address, role and profile
+workspace/invitations.jsonl the invitations not accepted yet, without their links
 workspace/runners.jsonl     the machines to pair again, by name
 workspace/harnesses.jsonl   the models and CLIs agents work with
 workspace/marketplaces.jsonl, plugins.jsonl, skills.jsonl, tools.jsonl

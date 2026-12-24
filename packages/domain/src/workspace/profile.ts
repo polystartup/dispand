@@ -10,7 +10,8 @@ import { mine } from "./authorize.ts";
 import { signedInProcedure, notJob } from "../rpc/context.ts";
 
 /** What the person knows and can answer, at most 1,000 characters (the column's check says the same). Empty clears it. */
-const Description = z.string().trim().pipe(StorableText(1000));
+/** What a person says of themselves. */
+export const Description = z.string().trim().pipe(StorableText(1000));
 
 export const get = signedInProcedure.use(notJob).handler(async ({ context }) => {
   const [row] = await context.db.select({ description: user.description }).from(user).where(eq(user.id, context.ownerId));

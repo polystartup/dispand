@@ -16,7 +16,7 @@ import { MAX_REMEMBERED } from "../agents/remember.ts";
 import { Permission } from "../agents/tool-ask.ts";
 import { ShowInput } from "../artifacts/show.ts";
 import { MAX_FIELDS } from "../data/fields.ts";
-import { AUTHS, BUDGET_PERIODS, MARKETPLACE_KINDS, OAUTH_STATUSES, POLL_ITEM_STATUSES, TRANSPORTS, WEBHOOK_SIGNATURES } from "../db/schema.ts";
+import { AUTHS, BUDGET_PERIODS, MARKETPLACE_KINDS, OAUTH_STATUSES, POLL_ITEM_STATUSES, TRANSPORTS, WEBHOOK_SIGNATURES, WORKSPACE_ROLES } from "../db/schema.ts";
 import { MAX_SESSION_NATIVE_PLUGINS } from "../engine/tooling.ts";
 import { CloudFields, EFFORTS, Name as HarnessName } from "../harnesses/model.ts";
 import { MaxWorking, ModelName } from "../harnesses/procedures.ts";
@@ -59,6 +59,7 @@ import {
 import { SaveInput } from "../workflows/procedures.ts";
 import { Email } from "../workspace/invitations.ts";
 import { Checkpoint } from "../workspace/procedures.ts";
+import { Description as Profile } from "../workspace/profile.ts";
 import {
   type ArchiveModel,
   Cells,
@@ -137,7 +138,20 @@ const fromPlugin = <U extends z.ZodRawShape, const F extends readonly [string, .
     overridden: z.array(z.enum(overridable)).max(overridable.length),
   }).nullable();
 
-const PersonRecord = only({ id: Id("people"), name: PersonName, email: Email });
+const Role = z.enum(WORKSPACE_ROLES);
+/** Whoever is in the workspace, or is named by another record. */
+const PersonRecord = only({
+  id: Id("people"),
+  name: PersonName,
+  email: Email,
+  /** In the workspace; null for someone no longer in it. */
+  role: Role.nullable(),
+  /** Their profile, in their words: an agent that asks people on its own asks only those who have one. */
+  description: Profile.refine((text) => text !== "").nullable(),
+});
+
+/** An invitation nobody accepted yet. Its link never travels: whoever loads the archive sends another. */
+const InvitationRecord = only({ id: Id("invitations"), email: Email, role: Role, inviterId: Id("people"), expiresAt: At });
 
 /** A machine to pair again: what ran on one runner stays together. Its token never travels. */
 const RunnerRecord = only({ id: Id("runners"), name: RunnerName });
@@ -654,6 +668,7 @@ const SecretRecord = oneOf("field", [
 /** The schema of each kind's records. */
 export const SETUP = {
   people: PersonRecord,
+  invitations: InvitationRecord,
   runners: RunnerRecord,
   harnesses: HarnessRecord,
   marketplaces: MarketplaceRecord,
