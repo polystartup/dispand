@@ -72,7 +72,14 @@ test("past the server's list, the rest is counted", async () => {
   const manifest = JSON.parse(readFileSync(join(example, "plugin.json"), "utf8")) as object;
   const extra = Object.fromEntries(Array.from({ length: 203 }, (_, i) => [`x${i}`, 1]));
   const { text } = await check(copy({ "plugin.json": JSON.stringify({ ...manifest, ...extra }) }));
-  expect(text.split("\n").slice(-2)).toEqual(["  …: and 3 more not imported", "1 file wouldn't be imported. Fix it and run the check again."]);
+  expect(text.split("\n").slice(-2)).toEqual(["  …: and 3 more not imported", "At least 1 file wouldn't be imported. Fix it and run the check again."]);
+});
+
+test("past the server's list, the files in it are the least there are", async () => {
+  const files = Object.fromEntries(Array.from({ length: 250 }, (_, i) => [`com.dispand/triggers/${i}.txt`, "x"]));
+  const { ok, text } = await check(copy(files));
+  expect(ok).toBe(false);
+  expect(text.split("\n").slice(-2)).toEqual(["  …: and 50 more not imported", "At least 200 files wouldn't be imported. Fix them and run the check again."]);
 });
 
 test("a manifest the server refuses, and a folder that isn't a plugin", async () => {

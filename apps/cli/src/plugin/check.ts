@@ -27,15 +27,18 @@ export async function check(folder: string): Promise<{ ok: boolean; text: string
   const made = kinds.filter(([, of]) => of.length > 0).map(([kind, of]) => `  ${of.length} ${kind}${of.length === 1 ? "" : "s"}: ${of.join(", ")}`);
   const lines = [`${name}: Set up would make${made.length ? "" : " nothing."}`, ...made];
   if (notImported.length === 0) return { ok: true, text: [...lines, "Everything would be imported."].join("\n") };
-  // Past the reader's limit, its last note (`…`) counts the rest: it is no file.
+  // Past the reader's limit, a note (`…`) counts the rest: it is no file, and the files it stands for aren't known.
   const files = new Set(notImported.map((n) => n.file).filter((file) => file !== "…")).size;
+  const atLeast = notImported.some((n) => n.file === "…") ? "At least " : "";
   return {
     ok: false,
     text: [
       ...lines,
       "Not imported:",
       ...notImported.map((n) => `  ${n.file}: ${n.what === undefined ? "" : `${n.what}: `}${sentence(n.reason)}`),
-      files === 1 ? "1 file wouldn't be imported. Fix it and run the check again." : `${files} files wouldn't be imported. Fix them and run the check again.`,
+      files === 1
+        ? `${atLeast}1 file wouldn't be imported. Fix it and run the check again.`
+        : `${atLeast}${files} files wouldn't be imported. Fix them and run the check again.`,
     ].join("\n"),
   };
 }
