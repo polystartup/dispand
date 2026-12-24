@@ -484,6 +484,31 @@ test("the provider step is good for its own invitation, address and browser only
   expect(await people(owner)).toEqual(before);
 });
 
+test("a provider's return with another invitation's step confirms nothing: that address gets no account from someone else's identity", async () => {
+  const { owner, guest, token, stub, invite } = await invited();
+  const { token: own } = await invite("other@example.com");
+  const start = async (token: string, email: string) => {
+    const resHeaders = new Headers();
+    const { url } = await call(router.workspace.invitationProvider, { token, email, provider: "oidc" }, { context: { ...guest, resHeaders } });
+    const cookies = cookiesOf(resHeaders).split("; ");
+    const isStep = (c: string) => c.includes(".invitation=");
+    return { url, step: cookies.find(isStep)!, state: cookies.filter((c) => !isStep(c)).join("; ") };
+  };
+  const mine = await start(own, "other@example.com");
+  const theirs = await start(token, NEW.email);
+  const before = await people(owner);
+  stub.identity = { ...NEW, sub: "subject-other", email: "other@example.com" };
+  const { to, signedIn, response } = await through(guest, mine.url, `${mine.state}; ${theirs.step}`);
+  expect({ to, signedIn }).toEqual({ to: "/invitation?provider=oidc&error=state_mismatch", signedIn: false });
+  expect(cookiesOf(response.headers)).not.toContain(".invitation=");
+  const back = { ...guest, headers: new Headers({ cookie: theirs.step }), resHeaders: new Headers() };
+  expect(await call(router.workspace.invitationReturn, undefined, { context: back })).toMatchObject({ email: NEW.email, confirmed: false });
+  await expect(
+    call(router.workspace.registerInvitation, { token, email: NEW.email, name: "New", password: NEW_PASSWORD, provider: "oidc" }, { context: back }),
+  ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  expect(await people(owner)).toEqual(before);
+});
+
 test("an uninvited address makes no account through any provider route", async () => {
   const { owner, guest, token, stub } = await invited();
   stub.identity = { ...NEW, sub: "subject-x", email: "stranger@example.com" };

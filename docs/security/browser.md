@@ -183,6 +183,7 @@
     it for a token and address that `workspace.registrationPreview` accepts: a pending invitation, vouched for by the organization's owner, to
     an address with no account. It is Better Auth's link to the invitation's address, so its callback makes a link's checks (the provider
     says the address is verified, and it is that one), stopped before anything is written (`invitation-provider.ts`): no account, no link and no session yet.
+    The browser's step (below) must be for the address the callback checked: another invitation's is refused (`state_mismatch`) and stays unconfirmed.
     The mark that makes a callback an invitation's is in the server's own part of the `state`, which no request can set. What the provider confirmed (its subject and
     the name it gives), with the invitation's token and address, waits in an `HttpOnly` cookie, encrypted under a key derived from
     `BETTER_AUTH_SECRET`, for 30 minutes at most: the token is in no address, and not in the database. The browser comes back to
