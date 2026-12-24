@@ -13,6 +13,20 @@ import { type About, approvalWords, checkpointInput, checkpointKind, QuestionFor
 
 export type InboxEntry = Awaited<ReturnType<typeof api.questions.list>>[number];
 
+/** What started an unattended Job (`causeView`): when, and for a row change which table and how; null for any other start. */
+function CauseLine({ cause }: { cause: NonNullable<InboxEntry["cause"]> }) {
+  const { t } = useTranslation("questions");
+  const format = useFormat();
+  const at = format.dateTime(cause.at);
+  if (cause.kind === "job") {
+    const op = cause.operation === "created" || cause.operation === "failed" ? cause.operation : "finished";
+    return <p className="mb-3 text-[13px] text-muted">{t(`cause.job.${op}`, { at })}</p>;
+  }
+  if (cause.kind !== "event") return <p className="mb-3 text-[13px] text-muted">{t(`cause.${cause.kind}`, { at })}</p>;
+  const op = cause.operation === "created" || cause.operation === "updated" || cause.operation === "deleted" ? cause.operation : "event";
+  return <p className="mb-3 text-[13px] text-muted wrap-anywhere">{t(`cause.${op}`, { at, table: cause.table ?? t("cause.deletedTable") })}</p>;
+}
+
 /** An approval an agent asked for with `request_approval`, also once retention removed its words (`approvalWords` gives null then). */
 const askedInWords = (payload: QuestionPayload) => payload.kind === "permission" && payload.toolName === "request_approval";
 
@@ -135,6 +149,7 @@ export function InboxItem({
           </Link>
         )}
       </p>
+      {item.cause && <CauseLine cause={item.cause} />}
       {item.escalation && open && (
         <div className="mb-3 space-y-1 text-[13px]">
           <p className="font-medium">{t("escalation.asksYou", { agent: from })}</p>
