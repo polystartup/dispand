@@ -2,8 +2,25 @@ import { call } from "@orpc/server";
 import type { QuestionPayload } from "@dispand/runner-protocol";
 import { and, eq } from "drizzle-orm";
 import { describe, expect, onTestFinished, test, vi } from "vitest";
-import { agents, audit, proposals, pushSubscriptions, questions, roots, runs, setupSteps, spending, stepRuns, user, workspaceMembers } from "../db/schema.ts";
+import {
+  agents,
+  audit,
+  proposals,
+  pushSubscriptions,
+  questions,
+  roots,
+  runs,
+  schedules,
+  setupSteps,
+  spending,
+  stepRuns,
+  triggers,
+  user,
+  workspaceMembers,
+} from "../db/schema.ts";
 import { HOP_MS, NOBODY_TEXT } from "../engine/routing.ts";
+import type { Bundle } from "../platform/bundles.ts";
+import { callPlatformTool } from "../platform/call.ts";
 import { PLUGIN_UPDATE } from "../plugins/resolve.ts";
 import { subscriptionKeysAad } from "../push/keys.ts";
 import { PushSender, type Send } from "../push/sender.ts";
@@ -25,7 +42,7 @@ const ALLOW = { kind: "permission" as const, decision: "allow" as const };
  * A Job of the owner's, started by a button, of an agent Max (a member) made. In the workspace: Lea and Max, members, Noor, a
  * manager, and Rio, who only reads. `ask` adds what the Job asks the owner: a routed Question, or with `approval`, an Approval.
  */
-async function setup() {
+async function setup(bundles: Bundle[] = []) {
   const context = await ownerContext();
   const { db, workspaceId, ownerId } = context;
   const lea = await personContext(context, "lea", "member");
@@ -34,7 +51,7 @@ async function setup() {
   const rio = await personContext(context, "rio", "reader");
   const { runnerId } = await runnerWithClis(context);
   const harness = asCli(await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context }));
-  const agent = await call(router.agents.create, { name: "Clerk", harnessId: harness.id, systemPrompt: "", escalateMode: "auto" }, { context });
+  const agent = await call(router.agents.create, { name: "Clerk", harnessId: harness.id, systemPrompt: "", escalateMode: "auto", bundles }, { context });
   const trigger = await call(
     router.triggers.create,
     { agentId: agent.id, name: "Go", instructions: "Work.", config: { kind: "manual", placement: "button" } },
@@ -439,5 +456,61 @@ describe("what never moves", () => {
     }
     await db.update(runs).set({ sharedAt: new Date() }).where(eq(runs.id, runId));
     for (const id of [chat, step]) await refused(id, "questions.move.conversation");
+  });
+
+  test.each(["triggers_update", "workflows_save"])("a proposal to put a schedule on its owner's own subscription (%s) stays with them", async (kind) => {
+    const s = await setup(["configure"]);
+    const { context, db, ownerId, agentId, runId, step } = s;
+    const when = { cron: "0 9 * * *", timezone: "UTC" };
+    const def = {
+      trigger: { type: "schedule" as const, field: { id: "n_when", key: "daily", type: "schedule" as const, label: "Daily", ...when } },
+      steps: [{ id: "n_agent", key: "work", type: "agent" as const, name: "Work", agentId, prompt: "Work." }],
+      edges: [{ from: "n_when", to: "n_agent" }],
+    };
+    const isTrigger = kind === "triggers_update";
+    const { id } = isTrigger
+      ? await call(
+          router.triggers.create,
+          { agentId, name: "Daily", instructions: "Work.", config: { kind: "schedule", ...when }, workspaceKey: true },
+          { context },
+        )
+      : await call(router.workflows.create, { name: "Daily" }, { context });
+    if (!isTrigger) await call(router.workflows.update, { id, name: "Daily", def, workspaceKey: true }, { context });
+    const schedule = async () =>
+      isTrigger ? (await db.select().from(triggers).where(eq(triggers.id, id)))[0] : (await db.select().from(schedules).where(eq(schedules.workflowId, id)))[0];
+    expect(await schedule()).toMatchObject({ ownerId, workspaceKey: true });
+    const tool = (name: string, input: unknown) => callPlatformTool(context, { runId, ownerId, workspaceId: context.workspaceId, agentId }, name, input);
+    let seq = 0;
+    /** The Job proposes the item beside another, and asks for it, as its session does. */
+    const asked = async (own: { takeOver?: true; workspaceKey: false }) => {
+      const items = [
+        { tool: "tables_create", input: { name: `Notes ${++seq}` } },
+        { tool: kind, input: isTrigger ? { id, ...own } : { id, name: "Daily", def, ...own } },
+      ];
+      const made = await tool("propose", { outcome: "Own subscription", difference: "It runs on the workspace's key today.", items });
+      expect(made, JSON.stringify(made)).toMatchObject({ ok: true });
+      const { proposalId } = (made as unknown as { output: { proposalId: string } }).output;
+      const payload = { kind: "permission" as const, toolName: "request_approval", input: { proposal: proposalId }, canAlwaysAllow: false };
+      await context.engine.onHarnessEvent(step.sessionId, { type: "question", questionId: `rq_own_${seq}`, payload }, { runnerId: step.runnerId!, seq });
+      const [q] = await db.select().from(questions).where(eq(questions.proposalId, proposalId));
+      await s.waited(q!.id);
+      return { proposalId, questionId: q!.id };
+    };
+    // Taken over, it runs on its approver's subscription, whoever they are: that one moves.
+    const open = await asked({ takeOver: true, workspaceKey: false });
+    await s.pass(open.questionId, "lea");
+    expect(await s.row(open.questionId)).toMatchObject({ addresseeId: "lea" });
+
+    const { questionId, proposalId } = await asked({ workspaceKey: false });
+    const personal = refusal("questions.move.personal");
+    await expect(s.pass(questionId, "lea")).rejects.toMatchObject(personal);
+    await expect(call(router.questions.receivers, { questionId }, { context })).rejects.toMatchObject(personal);
+    await expect(s.take(questionId)).rejects.toMatchObject(personal);
+    expect(await s.moves(questionId)).toEqual([]);
+    // Its owner still approves it, and all of it is made.
+    await call(router.questions.answer, { questionId, answer: ALLOW }, { context });
+    const applied = await tool("proposal_apply", { proposalId });
+    expect(applied, JSON.stringify(applied)).toMatchObject({ ok: true, output: { items: [{ outcome: "made" }, { outcome: "made" }] } });
+    expect(await schedule()).toMatchObject({ ownerId, workspaceKey: false });
   });
 });
