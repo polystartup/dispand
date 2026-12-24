@@ -21,3 +21,13 @@ packages/runner-protocol/src/messages.test.ts:    const msg = { type: "session.s
 apps/web/src/components/agents/TriggerList.test.tsx:  fake.pages.home.mockResolvedValue({ id: "page_home", widgets: [] });
 apps/web/src/components/agents/TriggerList.tsx:  const home = useQuery(orpc.pages.home.queryOptions());
 apps/web/src/components/agents/WebhookTriggerPanel.test.ts:  for (const host of ["localhost", "dispand.local", "box.lan", "nas", "10.0.0.5", "192.168.1.2", "172.20.0.1", "[::1]", "fd00::1", "127.0.0.1"])
+apps/runner/src/sandbox/egress.test.ts:  "10.1.2.3",
+apps/runner/src/sandbox/egress.test.ts:  "172.16.0.1",
+apps/runner/src/sandbox/egress.test.ts:  "172.31.255.254",
+apps/runner/src/sandbox/egress.test.ts:  "192.168.1.1",
+apps/runner/src/sandbox/egress.test.ts:  "::ffff:10.0.0.1",
+apps/runner/src/sandbox/egress.test.ts:  for (const address of ["10.213.7.9", "192.168.213.7", "fd12:3456::1"]) expect(refused(open, address), address).toBe(false);
+apps/runner/src/sandbox/egress.test.ts:  "lan.test": "10.213.7.9",
+apps/runner/src/sandbox/egress.ts:  ["192.168.0.0", 16],
+apps/runner/src/sandbox/egress.ts:  ["10.0.0.0", 8],
+apps/runner/src/sandbox/egress.ts:  ["172.16.0.0", 12],
