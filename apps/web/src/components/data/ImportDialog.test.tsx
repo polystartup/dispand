@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import "../../test/jsdom-shims.ts";
 import type { FieldSchema } from "@dispand/domain/data/fields";
+import { ORPCError } from "@orpc/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, configure, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -158,6 +159,28 @@ test("a file the server refuses says why, and nothing can be imported", async ()
   expect(screen.getByRole<HTMLButtonElement>("button", { name: /^Import/ }).disabled).toBe(true);
 });
 
+/** The refusal of a workbook's first sheet, with the names of the sheets that hold a value. */
+const refusedSheet = () =>
+  new ORPCError("BAD_REQUEST", {
+    message: "The sheet “Cover” has no rows under its header.",
+    data: { key: "data.import.emptySheet", values: { sheet: "Cover", sheets: ["Cover", "Data"] } },
+  });
+
+test("a first sheet the server refuses still offers the others: the one chosen is previewed", async () => {
+  const { user } = setup();
+  fake.rows.import.mockRejectedValueOnce(refusedSheet());
+  await user.upload(screen.getByLabelText(/^File \(/), new File(["PK"], "report.xlsx"));
+  expect((await screen.findByRole("alert")).textContent).toBe("The sheet “Cover” has no rows under its header.");
+  const select = screen.getByLabelText<HTMLSelectElement>("Sheet");
+  expect(select.value).toBe("Cover");
+  const map = [{ fieldId: "f_name" }, { fieldId: null }, { fieldId: null }];
+  fake.rows.import.mockResolvedValue({ ...preview(3, map), separator: null, sheets: ["Cover", "Data"], sheet: "Data" });
+  await user.selectOptions(select, "Data");
+  expect(await screen.findByText("3 rows will be added.")).toBeTruthy();
+  expect(fake.rows.import.mock.lastCall![0]).toMatchObject({ sheet: "Data", dryRun: true });
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
 const readCsv = { tableId: null, added: 0, sheets: [], sheet: null };
 
 test("a workbook as a new table: its sheets are read first, and the one chosen is sent", async () => {
@@ -186,6 +209,22 @@ test("a workbook as a new table: its sheets are read first, and the one chosen i
   await user.click(screen.getByRole("button", { name: "Import as a new table" }));
   await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/settings/data/$tableId", params: { tableId: "tbl_new" } }));
   expect(fake.rows.importNew.mock.lastCall![0]).toEqual({ name: "leads", file, sheet: "2025" });
+});
+
+test("a new table from a workbook whose first sheet is refused: another sheet can be chosen", async () => {
+  fake.rows.importNew.mockRejectedValueOnce(refusedSheet()).mockResolvedValue({ ...readCsv, sheets: ["Cover", "Data"], sheet: "Data" });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ImportTableButton />
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Import a file" }));
+  await user.upload(screen.getByLabelText(/^File \(/), new File(["PK"], "report.xlsx"));
+  expect(await screen.findByRole("alert")).toBeTruthy();
+  await user.selectOptions(screen.getByLabelText("Sheet"), "Data");
+  await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Import as a new table" }).disabled).toBe(false));
+  expect(fake.rows.importNew.mock.lastCall![0]).toMatchObject({ sheet: "Data", dryRun: true });
 });
 
 test("a CSV file as a new table: named after the file, sent with its name, the table opened", async () => {
