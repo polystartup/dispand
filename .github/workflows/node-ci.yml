@@ -223,7 +223,8 @@ jobs:
       # E2E_PROJECT makes the config start only this project's app; the specs are the artifact's (they
       # follow the first one, which sets up the app).
       E2E_PROJECT: assistant
-      SPECS: the lawyer|generated artifact|running artifact
+      # One title per spec, so that each one renamed or removed fails the check below.
+      SPECS: "the lawyer: |a generated artifact shows as a card|a running artifact's WebRTC|a running artifact expands|a generated artifact becomes a page"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
@@ -235,7 +236,7 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ matrix.browser }}-${{ steps.playwright.outputs.version }}
       # Not Chrome's libraries, which the runner image has: --with-deps installs this browser's.
-      # A renamed spec would drop out of the selection silently: each alternative must match one.
+      # A renamed spec would drop out of the selection silently: each title must match one.
       - run: |
           IFS='|' read -ra titles <<<"$SPECS"
           for title in "${titles[@]}"; do
