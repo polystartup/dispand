@@ -12,8 +12,8 @@
   TanStack Start server route. The UI only goes through them, so a REST/OpenAPI and MCP surface
   can later export the same contract. Every procedure admits its caller through a gate in
   `rpc/context.ts`: `signedIn` (a person or a Job), `member` or `manager` (a role in the workspace,
-  read at each call) or `orgOwner`, and starts from the base named after it (`signedInProcedure`,
-  `memberProcedure`, `managerProcedure`, `orgOwnerProcedure`), unless public on purpose (`auth.status`, `auth.setup`, and an
+  read at each call), `reader` (`member`, and a person with the Read-only role, for the procedures listed in `READER_PROCEDURES`) or `orgOwner`, and starts from the base named after it (`signedInProcedure`,
+  `readerProcedure`, `memberProcedure`, `managerProcedure`, `orgOwnerProcedure`), unless public on purpose (`auth.status`, `auth.setup`, and an
   invitation's sign-up and its preview, checked by its token); a test walks the router for it. A person's own act (their workspaces,
   invitations, profile and subscriptions, what they send a chat, the say over plugins and native CLI
   rules) also passes `notJob`, which refuses a Job with one answer (`auth.personOnly`); a test walks
