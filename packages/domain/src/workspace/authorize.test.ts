@@ -125,12 +125,23 @@ test("each named procedure base admits whom its name says, and every one is list
   await record("member", inMain);
   await context.db.update(workspaceMembers).set({ role: "manager" }).where(eq(workspaceMembers.userId, context.ownerId));
   await record("manager", inMain);
-  const anyone = { orgOwner: "admitted", outsider: "admitted", job: "admitted", noSession: "UNAUTHORIZED", member: "admitted", manager: "admitted" };
+  await context.db.update(workspaceMembers).set({ role: "reader" }).where(eq(workspaceMembers.userId, context.ownerId));
+  await record("reader", inMain);
+  const anyone = {
+    orgOwner: "admitted",
+    outsider: "admitted",
+    job: "admitted",
+    noSession: "UNAUTHORIZED",
+    member: "admitted",
+    manager: "admitted",
+    reader: "admitted",
+  };
   expect(outcomes).toEqual({
     signedInProcedure: anyone,
-    memberProcedure: { ...anyone, outsider: "NOT_FOUND" },
-    managerProcedure: { ...anyone, outsider: "NOT_FOUND", member: "FORBIDDEN" },
-    orgOwnerProcedure: { ...anyone, outsider: "NOT_FOUND", job: "NOT_FOUND", member: "NOT_FOUND", manager: "NOT_FOUND" },
+    readerProcedure: { ...anyone, outsider: "NOT_FOUND" },
+    memberProcedure: { ...anyone, outsider: "NOT_FOUND", reader: "NOT_FOUND" },
+    managerProcedure: { ...anyone, outsider: "NOT_FOUND", member: "FORBIDDEN", reader: "NOT_FOUND" },
+    orgOwnerProcedure: { ...anyone, outsider: "NOT_FOUND", job: "NOT_FOUND", member: "NOT_FOUND", manager: "NOT_FOUND", reader: "NOT_FOUND" },
   });
 });
 

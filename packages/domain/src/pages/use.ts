@@ -8,7 +8,7 @@ import type { Tx } from "../db/client.ts";
 import { pages, pageVersions } from "../db/schema.ts";
 import { message } from "../messages/index.ts";
 import type { PlatformTool } from "../platform/tools.ts";
-import { memberProcedure, validationKey } from "../rpc/context.ts";
+import { readerProcedure, validationKey } from "../rpc/context.ts";
 import { powerOf } from "./powers.ts";
 
 type Call = Pick<PlatformTool, "name" | "path" | "input" | "tables" | "filter" | "write" | "grant">;
@@ -34,7 +34,7 @@ export const START_CALLS: Call[] = [starting("jobs_start", "jobs.start", "trigge
  * the change (`auditCall`), so a change never stands without it; a refused or failed call changed
  * nothing, and its row is written after it.
  */
-export const use = memberProcedure
+export const use = readerProcedure
   .input(z.object({ id: z.string(), version: z.number().int(), call: z.string().max(64), input: z.record(z.string(), z.unknown()) }))
   .handler(async ({ input, context }): Promise<unknown> => {
     const { db, access } = context;

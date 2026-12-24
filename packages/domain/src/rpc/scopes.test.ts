@@ -3,7 +3,7 @@ import { join, relative } from "node:path";
 import ts from "typescript";
 import { expect, test } from "vitest";
 import { parse, owner, unwrap, where } from "../test-support-source.ts";
-import { manager, member, notJob, orgOwner, signedIn } from "./context.ts";
+import { manager, member, notJob, orgOwner, reader, READER_PROCEDURES, signedIn } from "./context.ts";
 import { router } from "./router.ts";
 
 const src = join(import.meta.dirname, "..");
@@ -85,7 +85,7 @@ test("only orgOwner procedures, workspace.contacts, workspace.setFilesLimit and 
 });
 
 test("every procedure admits its caller through a gate, but the few meant to be public", () => {
-  const gates: unknown[] = [signedIn, member, manager, orgOwner];
+  const gates: unknown[] = [signedIn, reader, member, manager, orgOwner];
   const open = procedures(router)
     .filter((p) => !p.middlewares.some((m) => gates.includes(m)))
     .map((p) => p.path);
@@ -212,5 +212,97 @@ test("a procedure refuses a Job only through notJob, and these are the procedure
     "workspace.removePerson",
     "workspace.revokeInvitation",
     "workspace.setFilesLimit",
+  ]);
+});
+
+test("the procedures a reader may call are those of READER_PROCEDURES, no more and no fewer", () => {
+  // One on the gate and not listed admits readers unnoticed: check what it returns, then list it. One listed and not on it refuses them.
+  const admitting = procedures(router)
+    .filter((p) => p.middlewares.includes(reader))
+    .map((p) => p.path);
+  expect(admitting.sort()).toEqual([...READER_PROCEDURES].sort());
+});
+
+/** What admits a reader: the variant of `authorize`, and the listings of the workspaces a person can open. */
+const READER_VARIANTS = ["authorizeReading", "mine", "listMine"];
+
+/**
+ * Every use, outside `workspace/authorize.ts` and `workspace/access.ts`, of a reader variant (under whatever name it is
+ * imported) or of the `workspace_members` table (as the schema's, or named in SQL), as `file#declaration name`, each once.
+ */
+function readerReads(): string[] {
+  const found = new Set<string>();
+  for (const path of sources(src)) {
+    const file = relative(src, path);
+    if (["workspace/authorize.ts", "workspace/access.ts", "db/schema.ts"].includes(file)) continue;
+    const source = parse(path);
+    const add = (node: ts.Node, name: string) => found.add(`${file}#${owner(node)?.path ?? "?"} ${name}`);
+    const names = new Map<string, string>([["workspaceMembers", "workspaceMembers"]]);
+    const visit = (node: ts.Node) => {
+      if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
+        const from = node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier) ? node.moduleSpecifier.text : "";
+        const bindings = ts.isImportDeclaration(node) ? node.importClause?.namedBindings : node.exportClause;
+        const authorizes = /(^|\/)authorize\.ts$/.test(from);
+        // A namespace import or a re-export would hide a variant's uses from this scan.
+        if (authorizes && (ts.isExportDeclaration(node) || (bindings && ts.isNamespaceImport(bindings)))) add(node, "authorize.ts");
+        if (bindings && (ts.isNamedImports(bindings) || ts.isNamedExports(bindings)))
+          for (const { name, propertyName } of bindings.elements) {
+            const imported = (propertyName ?? name).text;
+            if (imported === "workspaceMembers" || (authorizes && READER_VARIANTS.includes(imported))) names.set(name.text, imported);
+          }
+        return;
+      }
+      if (ts.isIdentifier(node) && names.has(node.text) && !(ts.isPropertyAssignment(node.parent) && node.parent.name === node)) {
+        // `x.mine` is another's; `schema.workspaceMembers` is the table.
+        const property = ts.isPropertyAccessExpression(node.parent) && node.parent.name === node;
+        if (!property || node.text === "workspaceMembers") add(node, names.get(node.text)!);
+      }
+      if ((ts.isStringLiteralLike(node) || ts.isTemplateHead(node) || ts.isTemplateMiddleOrTemplateTail(node)) && node.text.includes("workspace_members"))
+        add(node, "workspace_members");
+      ts.forEachChild(node, visit);
+    };
+    visit(source);
+  }
+  return [...found].sort();
+}
+
+test("every use of a reader variant and every direct read of workspace_members is one of these", () => {
+  // Any other code asks `authorize`, `hasRole`, `isManager` or `accessibleWorkspaces`, for which a reader has no role.
+  // A new line here: say what a reader gets from it, and class it.
+  expect(readerReads()).toEqual([
+    // Who an agent may ask: a reader's row is left out.
+    "agents/escalations.ts#memberOf workspaceMembers",
+    // The managers a member is told to ask.
+    "connector/connect.ts#openable workspaceMembers",
+    // Admit a reader, to a table's file and its rows as they change.
+    "data/files.ts#openAttachment authorizeReading",
+    "data/rows.ts#stream authorizeReading",
+    // Fixtures.
+    "db/upgrade-fixture.ts#SEEDED_TABLES[4] workspace_members",
+    "db/upgrade-fixture.ts#seedPreUpgrade workspace_members",
+    // Managers only.
+    "platform/proposals.ts#managersOf workspaceMembers",
+    // The `reader` gate, and the type it shares with `member`.
+    "rpc/context.ts#gate authorizeReading",
+    "rpc/context.ts#reader authorizeReading",
+    // An Audit row in each workspace the person opens, readers' included: it admits no one.
+    "rpc/router.ts#resetPassword mine",
+    "runners/test-support.ts#personContext workspaceMembers",
+    // The role an invitation gives, and the one its recipient already holds.
+    "workspace/invitations.ts#grant workspaceMembers",
+    "workspace/invitations.ts#summary workspaceMembers",
+    // The owner's directory and the roles they give; a transfer counts a reader's role as none.
+    "workspace/organization.ts#assign workspaceMembers",
+    "workspace/organization.ts#directory workspaceMembers",
+    "workspace/organization.ts#transferOwnership workspaceMembers",
+    // Managers only.
+    "workspace/people.ts#managedWorkspaces workspaceMembers",
+    // The workspace switcher's list, with the person's role in each.
+    "workspace/people.ts#mine listMine",
+    "workspace/people.ts#removeAssignments workspaceMembers",
+    // The people directory, for the workspace's managers: its readers are in it, with their role.
+    "workspace/people.ts#workspacePeopleRows workspaceMembers",
+    // As the password reset.
+    "workspace/profile.ts#update mine",
   ]);
 });

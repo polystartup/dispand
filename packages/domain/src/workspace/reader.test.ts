@@ -2,7 +2,19 @@ import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { escalationRights } from "../agents/escalations.ts";
-import { agentEscalations, agents, connectorGrants, runners, subscriptionEnrollments, user, workspaceMembers, workspaces } from "../db/schema.ts";
+import { openAttachment } from "../data/files.ts";
+import {
+  agentEscalations,
+  agents,
+  audit,
+  connectorGrants,
+  rows as rowsTable,
+  runners,
+  subscriptionEnrollments,
+  user,
+  workspaceMembers,
+  workspaces,
+} from "../db/schema.ts";
 import { buildPage } from "../pages/build.ts";
 import { router } from "../rpc/router.ts";
 import { harnessIn, ownerContext, personContext, secondWorkspace } from "../runners/test-support.ts";
@@ -105,6 +117,90 @@ test("a reader is no one an agent may ask", async () => {
   expect(await escalationRights(owner.db, agent.id)).toEqual([]);
 });
 
+test("a reader reads a table, its rows, a row and a cell's file, and hears of their changes until the role goes", async () => {
+  const { owner, rae, table, nameField, file, row } = await setup();
+  expect(await call(router.tables.list, undefined, { context: rae })).toEqual([expect.objectContaining({ id: table.id, rowCount: 1 })]);
+  expect(await call(router.tables.get, { id: table.id }, { context: rae })).toMatchObject({ name: "Books" });
+  const list = await call(router.rows.list, { tableId: table.id }, { context: rae });
+  expect(list).toMatchObject({ total: 1, rows: [{ id: row.id, values: { [nameField]: "March" } }] });
+  expect(Object.keys(list.attachments)).toEqual([file.id]);
+  expect(await call(router.rows.get, { id: row.id }, { context: rae })).toMatchObject({ id: row.id });
+  const opened = await openAttachment(owner.db, owner.files, "rae", file.id);
+  expect(new Uint8Array(await new Response(opened!.body).arrayBuffer())).toEqual(PNG);
+
+  const abort = new AbortController();
+  const stream = await call(router.rows.stream, { tableIds: [table.id] }, { context: rae, signal: abort.signal });
+  try {
+    const next = stream.next();
+    // Subscribed on its first read: a change published until it is heard.
+    const publishing = setInterval(() => owner.dataEvents.publish({ type: "rows", tableId: table.id, rowIds: [row.id] }), 5);
+    try {
+      expect((await next).value).toEqual({ type: "rows", tableId: table.id, rowIds: [row.id] });
+    } finally {
+      clearInterval(publishing);
+    }
+    await owner.db.delete(workspaceMembers).where(eq(workspaceMembers.userId, "rae"));
+    owner.dataEvents.publish({ type: "rows", tableId: table.id, rowIds: [row.id] });
+    await expect(
+      (async () => {
+        for (;;) if ((await stream.next()).done) return;
+      })(),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+  } finally {
+    abort.abort();
+    await stream.return?.(undefined);
+  }
+  expect(await openAttachment(owner.db, owner.files, "rae", file.id)).toBeNull();
+});
+
+test("a reader opens no file attached in a chat", async () => {
+  const { owner, rae } = await setup();
+  const held = await call(router.files.hold, { file: new File([PNG], "chat.png") }, { context: owner });
+  expect(await openAttachment(owner.db, owner.files, rae.ownerId, held.id)).toBeNull();
+});
+
+test("a reader opens the built pages, told nothing of the agent; a page reads for them and changes nothing", async () => {
+  const { owner, rae, agent, table, nameField, row, page } = await setup();
+  const own = await call(router.pages.create, { title: "Widgets" }, { context: owner });
+  const listed = await call(router.pages.list, undefined, { context: rae });
+  expect(listed).toEqual([{ id: page.id, title: "Books page", built: true, builtBy: null, builtById: null, pinnedAt: null }]);
+  const opened = await call(router.pages.get, { id: page.id }, { context: rae });
+  expect(opened).toMatchObject({ title: "Books page", built: { version: 1, code: "<p>Books</p>" }, widgets: [] });
+  expect(JSON.stringify([listed, opened])).not.toContain(agent.id);
+  await expect(call(router.pages.get, { id: own.id }, { context: rae })).rejects.toMatchObject({ code: "NOT_FOUND" });
+
+  const use = (name: string, input: Record<string, unknown>) => call(router.pages.use, { id: page.id, version: 1, call: name, input }, { context: rae });
+  expect(await use("rows_list", { tableId: table.id })).toMatchObject({ total: 1 });
+  await expect(use("rows_update", { id: row.id, values: { [nameField]: "April" } })).rejects.toMatchObject(missing);
+  expect((await owner.db.select().from(rowsTable).where(eq(rowsTable.id, row.id)))[0]!.values[nameField]).toBe("March");
+  expect(await owner.db.select({ result: audit.result }).from(audit).where(eq(audit.action, "page.used"))).toEqual([{ result: "refused" }]);
+});
+
+test("a member made a reader no longer opens the widget pages they made", async () => {
+  const { owner } = await setup();
+  const pat = await personContext(owner, "pat", "member");
+  const own = await call(router.pages.create, { title: "Books of mine" }, { context: pat });
+  await call(router.organization.assign, { userId: "pat", workspaceId: owner.workspaceId, role: "reader" }, { context: orgOf(owner) });
+  expect((await call(router.pages.list, undefined, { context: pat })).map((p) => p.title)).toEqual(["Books page"]);
+  await expect(call(router.pages.get, { id: own.id }, { context: pat })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  expect((await call(router.search.resources, { query: "books" }, { context: pat })).pages.map((p) => p.name)).toEqual(["Books page"]);
+});
+
+test("a reader's search finds built pages and tables, and nothing else", async () => {
+  const { owner, rae, table, page } = await setup();
+  await call(router.workflows.create, { name: "Books flow" }, { context: owner });
+  await call(router.fields.create, { tableId: table.id, name: "Books field", type: "text" }, { context: owner });
+  const entry = { path: "books.md", type: "fact" as const, name: "Books fact", description: "Ledger", body: "Closed monthly." };
+  await call(router.memories.write, { where: { scope: "workspace" }, entry }, { context: owner });
+  const { pages, tables, ...others } = await call(router.search.resources, { query: "books" }, { context: rae });
+  expect(pages).toEqual([{ id: page.id, name: "Books page" }]);
+  expect(tables).toEqual([{ id: table.id, name: "Books" }]);
+  expect(Object.values(others).flat()).toEqual([]);
+  // What a member finds with the same words.
+  const found = await call(router.search.resources, { query: "books" }, { context: owner });
+  for (const group of ["agents", "workflows", "memories", "fields"] as const) expect(found[group], group).toHaveLength(1);
+});
+
 test("an invitation gives the reader role, to one workspace or several, and the owner changes a role to it", async () => {
   const { owner, rae } = await setup();
   const { b } = await secondWorkspace(owner);
@@ -174,4 +270,18 @@ test("a connection someone holds in a workspace where they became a reader is ne
   inB.headers.set("cookie", rae.headers.get("cookie")!);
   expect((await call(router.connectedApps.list, undefined, { context: inB })).mine).toEqual([]);
   await expect(call(router.connectedApps.disconnect, { grantId: "g_rae" }, { context: inB })).rejects.toMatchObject({ code: "NOT_FOUND" });
+});
+
+test("a Job comes through the reader gate as a member, even once the person behind it is a reader", async () => {
+  const { owner, agent } = await setup();
+  const pat = await personContext(owner, "pat", "member");
+  const trigger = await call(
+    router.triggers.create,
+    { agentId: agent.id, name: "Go", instructions: "Work.", config: { kind: "manual", placement: "button" } },
+    { context: pat },
+  );
+  const { runId } = await call(router.jobs.start, { triggerId: trigger.id }, { context: pat });
+  await owner.db.update(workspaceMembers).set({ role: "reader" }).where(eq(workspaceMembers.userId, "pat"));
+  const job = { ...pat, headers: new Headers(), job: { runId, ownerId: "pat", workspaceId: owner.workspaceId, agentId: agent.id } };
+  expect((await call(router.pages.list, undefined, { context: job })).map((p) => p.builtById)).toEqual([agent.id]);
 });
