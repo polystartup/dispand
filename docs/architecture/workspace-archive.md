@@ -286,6 +286,16 @@ says to update the install.
 It is still 1: no release has written an archive yet, so what a record means may change until one does. An archive with
 neither the setup's entries nor their counts reads as a workspace with none.
 
+## Where each table goes
+
+`TABLES` (`tables.ts`) gives every table of the database its place, and a test fails for one it lacks:
+
+- **Format (tables, rows, files):** `tables`, `fields`, `rows`, `attachments`.
+- **Setup:** `user` (name, address, description; passwords never), `workspaces` (its name), `workspace_members` (roles), `workspace_invitations` (no token), `workspace_settings`, `harnesses`, `marketplaces`, `tools`, `plugins`, `plugin_files`, `plugin_native_files`, `skill_packages`, `skill_package_tools`, `skills`, `skill_files`, `skill_file_upstream`, `agents`, `agent_skills`, `agent_tools`, `agent_tables`, `agent_consults`, `agent_escalations`, `agent_native_plugins`, `agent_tool_decisions`, `triggers`, `schedules`, `poll_items`, `events` (those not yet matched or still waiting for a Job), `workflows` and their current `workflow_versions`, the workspace's `pages` and `page_versions`, shared `memories`, `spending_limits`, `model_prices`, `runners` (name only).
+- **History and private records (a later piece):** `events` already processed, earlier `workflow_versions`, a person's own `pages`, `widgets` (on those pages only), `page_pins`, private `memories`, `memory_revisions`, `runs`, `step_runs`, `messages`, `message_parts`, `artifacts`, `artifact_consents`, `conversation_reads`, `chat_queue`, `cloud_sessions`, `questions`, `proposals`, `setup_steps`, `plugin_conflicts`, `roots`, `trigger_fires`, `schedule_fires`, `event_fires`, `polls`, `audit`, `spending`, `spending_calls`.
+- **Follow their runner or person (a later piece that moves runners):** `subscription_enrollments`, `subscription_limits`, `personal_grants`.
+- **Stay in the install:** `directory_skills` (a cache, read again by the next search: the community mark travels on each plugin and skill); `organizations`, `organization_members` (they belong to the install); `session`, `account`, `verification` (signed per install, and passwords never leave it); `oauth_client`, `oauth_resource`, `oauth_client_resource`, `oauth_refresh_token`, `oauth_access_token`, `oauth_consent`, `oauth_client_assertion`, `connector_grants` (connected AI apps connect again: tokens are bound to the old address and stored as hashes); `push_keys`, `push_subscriptions`, `push_deliveries` (bound to the old install's notification key); `runner_pair_requests`, `subscription_challenges`, `spending_reservations` (they last minutes, and die with their request or process).
+
 ## What it never holds
 
 It does hold the workspace's secrets, in `secrets/secrets.jsonl` only, which is why it is only ever written inside an
