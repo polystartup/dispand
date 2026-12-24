@@ -154,7 +154,13 @@
   (`grant` when its checks still pass), and goes on only on a fresh grant, every check run again:
   once that worker is gone (`session-ended`, or its runner's next report no longer lists it).
   A personal chat's worker runs one turn, its grant ending with it: what the chat still owes then
-  starts a fresh worker, whose start carries it, files included (runner protocol 44). A fresh
+  starts a fresh worker, whose start carries it, files included (runner protocol 44).
+  A subscriber's own plan limit (`spending/plan-holds.ts`) holds a personal step before a turn, never during one. `heldBy`
+  (`spending/holds.ts`) asks it wherever a start, a resume or a delivery asks whether a run may work (`rootGoing`): while the step
+  has its grant, which ends with its turn, that turn is under way and nothing holds it. A lost session's resume
+  (`resumeHere`) and every start as it goes (`launchHere`, right before `issueGrant`) ask whatever grant is left.
+  `checkGrant`, `enforceCli`, `callHeld` and `reserveCall` never ask. The step then waits as one held at a budget does
+  (`BudgetHolds`), marked `planLimit` with the window that holds longest. A fresh
   worker records the owed input its start carries (`step_runs.worker_started_for`; the oldest
   owed, which follows the start, when it carries nothing); once its turn has ended (idle, its
   grant gone) with that same input the oldest still owed, no other worker starts
