@@ -49,22 +49,24 @@ const HASH = "ab".repeat(32);
 const DATA: Omit<ArchiveModel, "rows" | "files"> = {
   workspace: "Acme",
   tables: [
-    { id: "t1", name: "Companies", primitive: true, parentFieldId: null, parentRequired: false },
-    { id: "t2", name: "Notes", primitive: false, parentFieldId: null, parentRequired: false },
+    { id: "t1", ownerId: "p1", name: "Companies", primitive: true, parentFieldId: null, parentRequired: false },
+    { id: "t2", ownerId: null, name: "Notes", primitive: false, parentFieldId: null, parentRequired: false },
   ],
   fields: [
-    { id: "f1", tableId: "t1", name: "Name", type: "text", choices: [], position: 0, referencesTableId: null },
-    { id: "f2", tableId: "t1", name: "Parent", type: "reference", choices: [], position: 1, referencesTableId: "t1" },
-    { id: "f3", tableId: "t1", name: "Logo", type: "attachment", choices: [], position: 2, referencesTableId: null },
-    { id: "f4", tableId: "t2", name: "Name", type: "text", choices: [], position: 0, referencesTableId: null },
+    { id: "f1", ownerId: "p1", tableId: "t1", name: "Name", type: "text", choices: [], position: 0, referencesTableId: null },
+    { id: "f2", ownerId: "p2", tableId: "t1", name: "Parent", type: "reference", choices: [], position: 1, referencesTableId: "t1" },
+    { id: "f3", ownerId: "p1", tableId: "t1", name: "Logo", type: "attachment", choices: [], position: 2, referencesTableId: null },
+    { id: "f4", ownerId: "p1", tableId: "t2", name: "Name", type: "text", choices: [], position: 0, referencesTableId: null },
   ],
 };
-const ROWS = [{ id: "r1", tableId: "t1", createdAt: "2026-01-02T03:04:05.123456Z", updatedAt: "2026-02-03T04:05:06.789Z", cells: { f1: "Acme" } }];
+const ROWS = [
+  { id: "r1", tableId: "t1", ownerId: "p2", createdAt: "2026-01-02T03:04:05.123456Z", updatedAt: "2026-02-03T04:05:06.789Z", cells: { f1: "Acme" } },
+];
 const BYTES = new TextEncoder().encode("---\nname: greet\ndescription: Greets\n---\n");
 const NOTES = new TextEncoder().encode("The plugin's notes, which its owner removed.");
 const FILES = [
-  { id: "a1", name: "SKILL.md", mediaType: "application/octet-stream" as const, size: BYTES.length, bytes: each([BYTES]) },
-  { id: "a2", name: "notes.md", mediaType: "application/octet-stream" as const, size: NOTES.length, bytes: each([NOTES]) },
+  { id: "a1", ownerId: "p1", name: "SKILL.md", mediaType: "application/octet-stream" as const, size: BYTES.length, bytes: each([BYTES]) },
+  { id: "a2", ownerId: null, name: "notes.md", mediaType: "application/octet-stream" as const, size: NOTES.length, bytes: each([NOTES]) },
 ];
 
 const configured = {
@@ -586,9 +588,12 @@ test("each trigger keeps its times: what was on, where a poll was and what still
   expect(workflows[1]!.schedule).toMatchObject({ enabled: true, nextFireAt: T(9), lastCheckedAt: T(2) });
 });
 
-test("an archive written before the setup existed still reads, with none; a kind's count and entry go together", async () => {
+test("an archive with none of the setup's entries reads as a workspace without one; a kind's count and entry go together", async () => {
   const before = await written();
   for (const kind of SETUP_KINDS) before.bytes.delete(recordsEntry(kind));
+  // Nobody is left to own anything.
+  for (const kind of ["tables", "fields", "rows", "files"] as const)
+    forge(before, recordsEntry(kind), (text) => text.replaceAll(/"ownerId":"p\d"/g, '"ownerId":null'));
   editManifest(before, (m) => {
     m.entries = m.entries.filter((e) => before.bytes.has(e.name));
     for (const kind of SETUP_KINDS) delete m.counts[kind];
@@ -692,6 +697,30 @@ test("each id a record holds is checked: every place of the map, set to one that
           : { key: "archive.noRecord", values: { record: found[0], at, id: missing } },
       );
     }
+  }
+});
+
+test("each table, field, row and file keeps whose it is, a person of the archive or nobody", async () => {
+  const read = await readArchive(await written());
+  if (!read.ok) throw new Error(JSON.stringify(read.problems));
+  const { tables, fields, rows, files } = read.model;
+  const owners = (records: { ownerId: string | null }[]) => records.map((r) => r.ownerId);
+  expect([owners(tables), owners(fields), owners(await all(rows)), owners(files)]).toEqual([["p1", null], ["p1", "p2", "p1", "p1"], ["p2"], ["p1", null]]);
+  for (const [kind, id] of [
+    ["tables", "t2"],
+    ["fields", "f4"],
+    ["rows", "r1"],
+    ["files", "a2"],
+  ] as const) {
+    const archive = await written();
+    forgeRecord(archive, kind, id, (r) => (r.ownerId = "p9"));
+    expect(await problems(archive)).toEqual([{ key: "archive.noRecord", values: { record: id, at: "ownerId", id: "p9" } }]);
+    const model = { ...DATA, rows: each(ROWS), files: FILES, people: setup().people };
+    const owned = <R extends { id: string }>(records: R[]) => records.map((r) => (r.id === id ? { ...r, ownerId: "p9" } : r));
+    const over = { tables: owned(model.tables), fields: owned(model.fields), rows: each(owned(ROWS)), files: owned(FILES) };
+    await expect(writeArchive(memoryArchive(), { ...model, ...over }, "dispand 0.1.0")).rejects.toMatchObject({
+      say: { key: "archive.noRecord", values: { record: id, at: "ownerId", id: "p9" } },
+    });
   }
 });
 
@@ -982,7 +1011,7 @@ test("a change's file is of its table's rows only, to the reader and to the writ
   const over = {
     changes: setup().changes.map((c) => (c.id === "ch1" ? { ...c, tableId: "t2", rowId: null, changedFieldIds: [], before: {}, after: { f5: ["a1"] } } : c)),
   };
-  const logo = { id: "f5", tableId: "t2", name: "Logo", type: "attachment" as const, choices: [], position: 1, referencesTableId: null };
+  const logo = { id: "f5", ownerId: null, tableId: "t2", name: "Logo", type: "attachment" as const, choices: [], position: 1, referencesTableId: null };
   const say = { key: "archive.fileOfOther", values: { record: "ch1", field: "Logo", id: "a1" } };
   const model = (rows: ArchiveModel["rows"], { items, changes, ...held }: Setup) => ({
     ...{ ...DATA, fields: [...DATA.fields, logo], rows, ...held, items: each(items), changes: each(changes) },
@@ -1010,7 +1039,7 @@ test("a stream that can be read once only is refused, never written empty", asyn
     expect(archive.bytes.size).toBe(0);
   }
   // Rows nothing of the setup names are read once.
-  await writeArchive(memoryArchive(), { ...DATA, rows: once(ROWS), files: FILES }, "dispand 0.1.0");
+  await writeArchive(memoryArchive(), { ...DATA, rows: once(ROWS), files: FILES, people: setup().people }, "dispand 0.1.0");
 });
 
 test("a stream whose passes give different records stops the writer: spent, changed, one added or one gone", async () => {
@@ -1196,7 +1225,7 @@ function large(): Partial<Setup> {
   };
 }
 const TEXTS = Array.from({ length: 6 }, (_, i) => ({
-  ...{ id: `f${i + 10}`, tableId: "t1", name: `Text ${i}`, type: "long-text" as const, choices: [], position: i + 3, referencesTableId: null },
+  ...{ id: `f${i + 10}`, ownerId: null, tableId: "t1", name: `Text ${i}`, type: "long-text" as const, choices: [], position: i + 3, referencesTableId: null },
 }));
 
 test("each kind whose record may pass the ceiling of a line is written in parts, and reads back whole", { timeout: 60_000 }, async () => {
@@ -1361,7 +1390,7 @@ test("a record of more values than one may have is refused before its parts are 
     const head = kind === "rows" ? `"id":"${id}","tableId":"t1"` : `"id":"${id}"`;
     // A row's lists are fewer: flat keys.
     const value = (i: number) => (kind === "rows" ? `{${Array.from({ length: 70_000 }, (_, n) => `"k${i}_${n}":0`).join()}}` : list);
-    const times = `"createdAt":${JSON.stringify(T(1))},"updatedAt":${JSON.stringify(T(1))},`;
+    const times = `"ownerId":null,"createdAt":${JSON.stringify(T(1))},"updatedAt":${JSON.stringify(T(1))},`;
     // Under what the setup may hold in all, where the kind counts towards it.
     const parts = kind === "tools" ? 5 : 16;
     const lines = Array.from(

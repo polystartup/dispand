@@ -39,6 +39,7 @@ const bytesOf = async (items: AsyncIterable<Uint8Array>) => new Uint8Array(Buffe
 
 const field = (id: string, tableId: string, position: number, over: Partial<ArchiveField> = {}): ArchiveField => ({
   id,
+  ownerId: null,
   tableId,
   name: `Field ${id}`,
   type: "text",
@@ -48,8 +49,8 @@ const field = (id: string, tableId: string, position: number, over: Partial<Arch
   ...over,
 });
 const TABLES = [
-  { id: "t1", name: "Companies", primitive: false, parentFieldId: null, parentRequired: false },
-  { id: "t2", name: "Contacts", primitive: true, parentFieldId: "f11", parentRequired: true },
+  { id: "t1", ownerId: null, name: "Companies", primitive: false, parentFieldId: null, parentRequired: false },
+  { id: "t2", ownerId: null, name: "Contacts", primitive: true, parentFieldId: "f11", parentRequired: true },
 ];
 const FIELDS = [
   field("f1", "t1", 0),
@@ -64,7 +65,7 @@ const FIELDS = [
   field("f10", "t2", 0),
   field("f11", "t2", 1, { type: "reference", referencesTableId: "t1" }),
 ];
-const TIMES = { createdAt: "2026-01-02T03:04:05.123456Z", updatedAt: "2026-02-03T04:05:06.789Z" };
+const TIMES = { ownerId: null, createdAt: "2026-01-02T03:04:05.123456Z", updatedAt: "2026-02-03T04:05:06.789Z" };
 const ROWS: ArchiveRow[] = [
   {
     id: "r1",
@@ -79,12 +80,13 @@ const ROWS: ArchiveRow[] = [
 const FILES = [
   {
     id: "a1",
+    ownerId: null,
     name: "../logo.png",
     mediaType: "image/png" as const,
     size: 300_001,
     bytes: new Uint8Array(300_001).map((_, n) => (n < 8 ? [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a][n]! : n * 7)),
   },
-  { id: "a2", name: "empty.txt", mediaType: "application/octet-stream" as const, size: 0, bytes: new Uint8Array() },
+  { id: "a2", ownerId: null, name: "empty.txt", mediaType: "application/octet-stream" as const, size: 0, bytes: new Uint8Array() },
 ];
 const model = (): ArchiveModel => ({
   workspace: "Acme",
@@ -492,6 +494,7 @@ test("100,000 rows and some files go through a file on disk with bounded memory"
   const path = join(dir, "acme.dispand");
   const files = [1, 2, 3].map((n) => ({
     id: `a${n}`,
+    ownerId: null,
     name: "b",
     mediaType: "application/octet-stream" as const,
     size: 5 * megabyte.length,

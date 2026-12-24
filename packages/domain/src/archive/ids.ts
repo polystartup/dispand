@@ -7,10 +7,10 @@ import { type Kind, kindOf, refuse } from "./format.ts";
  * as only the archive's fields say what they hold: a row's or a change's cells (`checkCells`), and a page's code (`idsInCode`).
  */
 export const IDS: Record<Kind, Record<string, Kind>> = {
-  tables: { parentFieldId: "fields" },
-  fields: { tableId: "tables", referencesTableId: "tables" },
-  rows: { tableId: "tables" },
-  files: {},
+  tables: { ownerId: "people", parentFieldId: "fields" },
+  fields: { ownerId: "people", tableId: "tables", referencesTableId: "tables" },
+  rows: { ownerId: "people", tableId: "tables" },
+  files: { ownerId: "people" },
   people: {},
   invitations: { inviterId: "people" },
   runners: {},

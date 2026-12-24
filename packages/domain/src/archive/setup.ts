@@ -69,6 +69,7 @@ import {
   type Kind,
   MAX_RECORDS,
   oneOf,
+  Person,
   only,
   RowRecord,
   SETUP_KINDS,
@@ -121,8 +122,6 @@ const Bytes = (max: number) =>
   StorableText(max).superRefine((text, ctx) => {
     if (Buffer.byteLength(text) > max) ctx.addIssue({ code: "too_big", origin: "string", maximum: max, inclusive: true, input: text });
   });
-/** Who made it, or whose it is: null once they are gone. */
-const Person = Id("people").nullable();
 const Agent = Id("agents").nullable();
 /** Every table, those made later included, or these: none for an empty list, whose tables are gone. */
 const Tables = z.union([z.literal("all"), z.array(Id("tables")).max(MAX_AGENT_TABLES)]);
