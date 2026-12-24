@@ -150,9 +150,11 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
 - **A Read-only person has no role, but where the code asks for a reader by name**: they read tables, the files in their cells and
   the pages agents built, and change, start and are asked nothing.
   [`scopes.test.ts`](packages/domain/src/rpc/scopes.test.ts): "the procedures a reader may call are those of READER_PROCEDURES, no more and no fewer" and
-  "every use of a reader variant and every direct read of workspace_members is one of these", so a new one fails until it is classed;
+  "every use of a reader variant and every direct read of workspace_members is one of these", so a new one fails until it is classed,
+  and "no role is told a manager's by not being a member's, which a reader's isn't either";
   [`reader.test.ts`](packages/domain/src/workspace/reader.test.ts): "a reader has no role by default, only when asked as a reader; the organization's owner keeps theirs",
   "a reader is refused what members and managers do, and reads no run, agent, person or setting",
+  "a reader opens no file attached in a chat",
   "a reader is no one an agent may ask",
   "a reader opens the built pages, told nothing of the agent; a page reads for them and changes nothing" and
   "a reader's search finds built pages and tables, and nothing else";

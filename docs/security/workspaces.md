@@ -28,15 +28,16 @@
   "Read-only") opens every table of the workspace with its fields, rows, live view and the files in its cells, and the pages agents
   built; it changes nothing, starts nothing and is never asked anything. `authorize`, `hasRole`, `isManager`, `manages` and
   `accessibleWorkspaces` give a reader no role, so whatever asks them refuses one without knowing of the role: the `member` and
-  `manager` gates (with NOT_FOUND, as for someone outside the workspace), who a Question may go to, pushes, connecting an AI app and
+  `manager` gates (with FORBIDDEN and `workspace.readOnly`, which tells them they have read-only access; someone outside the
+  workspace still gets NOT_FOUND, and so does a reader from a check of its own, such as the directory's, the organization's or a run's), who a Question may go to, pushes, connecting an AI app and
   keeping it, personal subscriptions, runs and conversations, usage. Only `authorizeReading` gives `reader`: to the `reader` gate, a
-  table's file and the live view of rows. The procedures on that gate are a fixed list (`READER_PROCEDURES`, `rpc/context.ts`), each
+  table's file (never one they uploaded to a chat while they were a member) and the live view of rows. The procedures on that gate are a fixed list (`READER_PROCEDURES`, `rpc/context.ts`), each
   checked for what it returns: `pages.list` leaves out the agent that built a page and the widget pages the person made while they
   were a member, and `search.resources` gives only built pages and tables. A Job comes through it as a member, never as a reader. What
   a page's code calls passes that procedure's own gate, so a page reads for a reader and its writes and starts are refused, with their
   Audit row. A page's code goes to whoever opens it, a reader included: an id its author wrote in it, of an agent's button or a
   workflow, is theirs to read, and starts nothing for them. `workspace.mine` lists the workspaces a person only reads too, with the
-  role: it is a listing, never an access check. Someone made a reader loses there what a removed person loses: their personal
+  role: it is a listing, never an access check. Someone made a reader loses there what a removed person loses (the organization's owner, given the role, stays owner and loses nothing): their personal
   subscriptions at once, a connected app at its next call, their open streams of anything else at the next event, and a Question
   waiting for them moves on or ends as it does after a removal. As anyone in the organization, a reader can learn its owner's name and address (`workspace.contacts`, below).
 - **A signed-in person learns only whom to ask.** `workspace.contacts` gives a signed-in person (never a Job) the name of each organization they belong to, with its owner's name and e-mail address, found from their own membership rows; it opens that organization's scope only to read that owner, also for an organization the install refuses. Another organization's owner is never returned.
