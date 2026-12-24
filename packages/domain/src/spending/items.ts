@@ -18,6 +18,7 @@ import {
   workspaces,
 } from "../db/schema.ts";
 import { eachScope, inScope, SYSTEM } from "../db/scope.ts";
+import { activeRun } from "../engine/discovery.ts";
 import type { StoredQuestion } from "../engine/views.ts";
 import { newId } from "../ids.ts";
 import { message } from "../messages/index.ts";
@@ -150,9 +151,20 @@ export type HiddenSource = "conversation" | "gone";
  * What `readerId` is told of the run a notice names (the Job a limit per Job holds, the chat or Job a budget's item opened
  * again for). `conversation`: it is in a conversation they can't read, so only that a private one is concerned. `gone`: it was
  * deleted since, and whether its conversation was private with it, so nothing of it is said. Null: the run itself, or none is
- * named. Read at use, for each reader: sharing the conversation opens it. A trigger's Jobs are in no conversation.
+ * named. Read at use, for each reader: sharing the conversation opens it. A trigger's item is `conversation` while one of its Jobs under way
+ * is in one they can't read: a private trigger's.
  */
 export async function hiddenSource(db: Db | Tx, p: NoticePayload, readerId: string): Promise<HiddenSource | null> {
+  if (p.notice === "jobLimit" && p.source.kind === "trigger") {
+    const [closed] = await db
+      .select({ id: runs.id })
+      .from(runs)
+      .where(
+        and(eq(runs.jobTriggerId, p.source.triggerId), activeRun, isNotNull(runs.conversationId), sql`(${readableRun({ db, ownerId: readerId })}) is not true`),
+      )
+      .limit(1);
+    return closed ? "conversation" : null;
+  }
   const named =
     p.notice === "jobLimit" && p.source.kind !== "trigger" ? p.source.runId : p.notice === "reached" && p.reopened ? (p.reopened.runId ?? "") : null;
   if (named === null) return null;
@@ -578,7 +590,8 @@ export async function reopenFor(
   const [run] = await tx
     .select({
       ownerId: runs.ownerId,
-      inConversation: isNotNull(runs.conversationId).mapWith(Boolean),
+      // Its conversation, or what consulted it there, is a chat: a private trigger's Jobs are as any trigger's.
+      inConversation: sql<boolean>`exists (select 1 from ${runs} c where c.id = runs.conversation_id and (c.source <> 'agent' or c.def is null or c.def #>> '{trigger,field,type}' = 'chat'))`,
       cause: sql<string | null>`${runs.cause}->>'kind'`,
     })
     .from(runs)

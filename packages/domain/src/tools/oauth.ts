@@ -19,6 +19,7 @@ import { find, maySignIn, refreshActions, refreshOwn, toolTarget } from "./store
 import { renewChats } from "./sign-in-for.ts";
 import type { Engine } from "../engine/engine.ts";
 import { blocksSetup } from "../platform/readiness.ts";
+import { ofChat } from "../workspace/access.ts";
 
 export type OAuthApp = { db: Db; auth: Auth; secrets: SecretBox; tools: ToolConnector; engine: Pick<Engine, "wakeChat">; now?: () => Date };
 
@@ -184,18 +185,18 @@ async function finishFlow(
 }
 
 /**
- * The app path of the person's Job `runId`, in its workspace (`w`): a conversation's is the chat page, as
- * everywhere it is linked, any other's (a button's, a schedule's) its Job's page. Built from the run's row only;
+ * The app path of the person's Job `runId`, in its workspace (`w`): a chat's is the chat page, as
+ * everywhere it is linked, any other's (a button's, a schedule's, a private one too) its Job's page. Built from the run's row only;
  * null for a run that is no longer theirs.
  */
 async function conversationPath(db: Db, ownerId: string, runId: string): Promise<string | null> {
   const [run] = await db
-    .select({ workspaceId: runs.workspaceId, conversationId: runs.conversationId })
+    .select({ workspaceId: runs.workspaceId, conversationId: runs.conversationId, chat: ofChat })
     .from(runs)
     .where(and(eq(runs.id, runId), eq(runs.ownerId, ownerId)));
   if (!run) return null;
   const w = { w: run.workspaceId };
-  if (run.conversationId !== runId) return `/settings/workflows/runs/${encodeURIComponent(runId)}?${new URLSearchParams(w).toString()}`;
+  if (run.conversationId !== runId || !run.chat) return `/settings/workflows/runs/${encodeURIComponent(runId)}?${new URLSearchParams(w).toString()}`;
   return `/assistant?${new URLSearchParams({ run: runId, ...w }).toString()}`;
 }
 

@@ -42,6 +42,7 @@ import {
   schedules,
   spendingLimits,
   stepRuns,
+  type TriggerAccess,
   triggers,
   workflows,
   workflowVersions,
@@ -138,11 +139,18 @@ const traces = tracer("engine");
 const counts = meter("engine");
 
 /**
- * The conversation a new Job is in (`workspace/access.ts`): a chat is its own; a consulted Job works in its asker's, any
- * depth down, or in none when its asker is in none; any other Job is the workspace's. The consults, never the root:
+ * The conversation a new Job is in (`workspace/access.ts`): a chat is its own, and so is a Job of a private trigger, its owner's
+ * alone to read (`openTrigger`); a consulted Job works in its asker's, any depth down, or in none when its asker is in none; any
+ * other Job is the workspace's. The consults, never the root:
  * an event's Job set off by a row a chat wrote is in no conversation.
  */
-async function conversationOf(tx: Tx, runId: string, def: WorkflowDef, cause: JobCause): Promise<{ id: string | null; shareVersion: number }> {
+async function conversationOf(
+  tx: Tx,
+  runId: string,
+  def: WorkflowDef,
+  cause: JobCause,
+  access: TriggerAccess = "workspace",
+): Promise<{ id: string | null; shareVersion: number }> {
   if (cause.kind === "consult") {
     // With what its asker's session began under: the question may hold what that session does (`writePrivacyOf`).
     const [asker] = await tx
@@ -154,7 +162,7 @@ async function conversationOf(tx: Tx, runId: string, def: WorkflowDef, cause: Jo
       .limit(1);
     if (asker) return asker;
   }
-  return { id: def.trigger.field.type === "chat" ? runId : null, shareVersion: 0 };
+  return { id: def.trigger.field.type === "chat" || access !== "workspace" ? runId : null, shareVersion: 0 };
 }
 
 /** Who made a Job, for its `job.created` row: the person who started it, from a page too, the asking Job of a consult, else its agent, fired unattended. */
@@ -641,6 +649,9 @@ export class Engine {
     // A connector conversation is Stem's chat, from its chat trigger.
     if (firing.type === "consult" ? triggerId || !given : firing.type === "stem" ? !!triggerId : !trigger || (!trigger.enabled && firing.type !== "connector"))
       throw new EngineError("NOT_FOUND", message("triggers.notFound"));
+    // A private trigger's Jobs are its owner's: made private since its caller looked, it starts none for anyone else.
+    if (trigger && trigger.access !== "workspace" && (!ownerId || ownerId !== trigger.ownerId))
+      throw new EngineError("NOT_FOUND", message("triggers.notFound"));
     const root =
       given ??
       (await lockJobRoot(
@@ -680,7 +691,7 @@ export class Engine {
     const span = withJob(runId, () =>
       markSpan(traces, "engine.job", { "dispand.job.id": runId, "dispand.agent.id": agentId, "dispand.run.trigger": firing.type }),
     );
-    const conversation = await conversationOf(tx, runId, def, cause);
+    const conversation = await conversationOf(tx, runId, def, cause, trigger?.access);
     await tx.insert(runs).values({
       id: runId,
       workspaceId: agent.workspaceId,

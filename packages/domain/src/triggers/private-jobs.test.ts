@@ -39,8 +39,17 @@ test.each(KINDS)("the Jobs of a %s trigger use its owner's private account while
   // Sam's now: neither the last owner's account nor Sam's, from the Jobs under way on.
   await s.update(s.sam, id, { takeOver: true });
   expect(await accountOf(s, first)).toBe(NOBODY);
-  if (kind === "button" || kind === "poll") return;
+  if (kind === "button") return;
   expect(await accountOf(s, await s.fire(kind, id))).toBe(NOBODY);
+});
+
+test.each(KINDS)("the Jobs of a private %s trigger are its owner's private conversations, and use their private account", async (kind) => {
+  const s = await privateMail();
+  const { id } = await s.make(s.pat, s.CONFIGS[kind]);
+  const job = await s.fire(kind, id);
+  expect(job).toMatchObject({ conversationId: job.id, ownerId: "pat" });
+  expect(await ownWork(s.db, job.id)).toEqual({ person: "pat", shared: false });
+  expect(await accountOf(s, job)).toBe("pat");
 });
 
 test("a trigger's use of a private account is only what its owner opened: not a colleague's press, a page's code, nor one nobody opened", async () => {

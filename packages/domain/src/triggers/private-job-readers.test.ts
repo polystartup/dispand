@@ -1,0 +1,163 @@
+import { call } from "@orpc/server";
+import { eq, inArray } from "drizzle-orm";
+import { expect, test } from "vitest";
+import { artifacts, events, eventFires, messages, pollItems, questions, runs, spendingCalls, stepRuns, triggers } from "../db/schema.ts";
+import type { JobIdentity } from "../platform/call.ts";
+import { router } from "../rpc/router.ts";
+import { type Ids, readBy, readByJob, READERS, telling } from "../rpc/test-support.ts";
+import { launchedStep } from "../runners/test-support.ts";
+import { MINUTE, privateMail } from "./test-support-private.ts";
+
+// Every place that lists or counts Jobs, asked about a private trigger's. `READERS` and `TOOL_READERS` are every procedure and every
+// platform tool that could tell of one: a new one fails `conversation-readers.test.ts` until it is there. The rest are named below.
+
+const WORD = "orchid";
+/** Nothing but a Job's id and its trigger's, by kind: what the Audit keeps for who manages the workspace. */
+const AUDIT = /^audit\.list /;
+/** Where a manager is told that a private trigger is there, and what it costs. */
+const COST = /^(triggers\.closed|triggers\.forms|spending\.(month|trigger|waits)) /;
+
+/** Pat's private schedule, all of whose words are `WORD`, with a failed Job and one that waits for Pat; Mia's and Sam's own Jobs in the workspace. */
+async function setup() {
+  const s = await privateMail();
+  const { db, owner } = s;
+  const { id } = await call(
+    router.triggers.create,
+    { agentId: s.agent.id, name: WORD, instructions: `Read ${WORD}.`, config: s.CONFIGS.schedule },
+    { context: s.pat },
+  );
+  const button = await s.make(s.mia, s.CONFIGS.button, { access: "workspace" });
+  const start = async (by: typeof s.pat): Promise<JobIdentity> => {
+    const { runId } = await call(router.jobs.start, { triggerId: button.id }, { context: by });
+    return { runId, ownerId: by.ownerId, workspaceId: owner.workspaceId, agentId: s.agent.id };
+  };
+  const [mias, sams] = [await start(s.mia), await start(s.sam)];
+  const [failed, waiting] = [await s.fire("schedule", id), await s.fire("schedule", id)];
+  await owner.engine.idle();
+  for (const [i, job] of [failed, waiting].entries()) {
+    const step = await launchedStep(db, job.id);
+    const of = { ownerId: "pat", runId: job.id, stepRunId: step.id };
+    await db.insert(messages).values({ ...of, id: `msg_${i}`, role: "assistant", text: `It says ${WORD}.` });
+    const art = { id: `art_${i}`, runId: job.id, stepRunId: step.id, messageId: `msg_${i}`, title: WORD, format: "html", code: WORD };
+    await db.insert(artifacts).values(art as never);
+    await db.insert(questions).values({
+      ...{ ...of, id: `q_${i}`, addresseeId: "pat", status: "pending", placement: "notifications", kind: "approval" },
+      payload: { kind: "permission", toolName: "echo", input: { message: WORD }, canAlwaysAllow: false },
+    });
+  }
+  await db.update(runs).set({ status: "failed", error: WORD, finishedAt: s.time.now() }).where(eq(runs.id, failed.id));
+  await db.update(stepRuns).set({ status: "failed" }).where(eq(stepRuns.runId, failed.id));
+  await db.update(questions).set({ status: "expired" }).where(eq(questions.id, "q_0"));
+  await db.update(runs).set({ status: "waiting" }).where(eq(runs.id, waiting.id));
+  await db.insert(spendingCalls).values({
+    ...{ id: "call_1", runId: failed.id, stepRunId: "step_x", harnessId: s.harnessId, model: "m", workspaceId: owner.workspaceId, at: s.time.now() },
+    ...{ agentId: s.agent.id, agentName: "Clerk", triggerId: id, triggerName: failed.jobTriggerName, costMicros: 7_000 },
+    ...{ inputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0, cacheWrite1hTokens: 0, outputTokens: 1 },
+  });
+  const given: Ids = {
+    agents: [s.agent.id],
+    runs: [failed.id, waiting.id],
+    questions: ["q_0", "q_1"],
+    artifacts: ["art_0", "art_1"],
+    harnessId: s.harnessId,
+    runnerId: `runner_${s.harnessId}`,
+    triggers: [id],
+    words: [WORD],
+  };
+  return { ...s, id, button, mias, sams, failed, waiting, asked: { owner, given, files: [] } };
+}
+
+test(
+  "private trigger's Jobs › no list, count, search or read tells anyone else of one, and its owner finds them under the trigger, not among their chats",
+  { timeout: 180_000 },
+  async () => {
+    const s = await setup();
+    const ids = [s.failed.id, s.waiting.id];
+    expect((await s.db.select().from(runs).where(inArray(runs.id, ids))).map((r) => [r.id === r.conversationId, r.ownerId])).toEqual([
+      [true, "pat"],
+      [true, "pat"],
+    ]);
+
+    // Each reader of Jobs finds them for Pat, so that finding none for the others means something.
+    const his = await readBy(s.asked, s.pat);
+    const finds = (path: string) => telling(his, [WORD, ...ids]).some((name) => name.startsWith(`${path} `));
+    const places = ["runs.get", "runs.stream", "runs.list", "runs.failures", "jobs.get", "jobs.def", "jobs.list", "artifacts.get", "questions.list"];
+    for (const path of [...places, "triggers.list", "triggers.get", "spending.month"]) expect(finds(path), path).toBe(true);
+    // Under its trigger, not in the chat list, however asked.
+    expect(finds("runs.conversations")).toBe(false);
+    expect((await call(router.runs.list, { triggerId: s.id }, { context: s.pat })).map((r) => r.id).sort()).toEqual([...ids].sort());
+    expect(await call(router.runs.list, { kind: "chat" }, { context: s.pat })).toEqual([]);
+
+    for (const person of [s.sam, s.mia, s.owner]) {
+      const manages = person !== s.sam;
+      const read = await readBy(s.asked, person);
+      expect(telling(read, [WORD]), person.ownerId).toEqual([]);
+      const told = telling(read, [...ids, s.id]);
+      expect(
+        told.filter((name) => !(manages && (AUDIT.test(name) || COST.test(name)))),
+        person.ownerId,
+      ).toEqual([]);
+      // Not even that something is there to count: as if Pat's trigger had never fired.
+      expect(await call(router.questions.count, undefined, { context: person })).toEqual({ count: 0 });
+      expect((await call(router.runs.list, {}, { context: person })).map((r) => r.id).sort()).toEqual([s.mias.runId, s.sams.runId].sort());
+      for (const runId of ids) await expect(call(router.runs.stop, { runId }, { context: person })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    }
+    expect(await call(router.questions.count, undefined, { context: s.pat })).toEqual({ count: 2 });
+    for (const job of [s.mias, s.sams]) expect(telling(await readByJob(s.asked, job), [WORD, ...ids, s.id]), `a Job of ${job.ownerId}`).toEqual([]);
+    expect(Object.keys(READERS).length).toBeGreaterThan(50);
+  },
+);
+
+test("private trigger's Jobs › they start no trigger on other agents' Jobs", async () => {
+  const s = await setup();
+  const other = await call(router.agents.create, { name: "Watcher", harnessId: s.harnessId, systemPrompt: "" }, { context: s.owner });
+  const watch = await call(
+    router.triggers.create,
+    { agentId: other.id, name: "Jobs", instructions: "Look.", config: { kind: "primitive", tableId: "job", operations: ["created", "finished", "failed"] } },
+    { context: s.sam },
+  );
+  await s.fire("schedule", s.id);
+  await s.owner.engine.stopRun(s.waiting.id);
+  s.time.add(MINUTE);
+  await s.scheduler.tick();
+  expect(await s.db.select().from(eventFires).where(eq(eventFires.triggerId, watch.id))).toEqual([]);
+  const told = await s.db.select().from(events).where(eq(events.tableId, "job"));
+  const private_ = new Set((await s.jobsOf(s.id)).map((r) => r.id));
+  expect(told.filter((e) => private_.has(e.rowId))).toEqual([]);
+});
+
+test("private trigger's Jobs › one paused at a budget or its limit per Job is counted to a manager, with none of its words, and to a member not at all", async () => {
+  const s = await setup();
+  const paused = (at: "budget" | "jobLimit") =>
+    s.db
+      .update(stepRuns)
+      .set({
+        status: "running",
+        pendingAction: { kind: "deliver", paused: at, need: 1, ...(at === "budget" ? { by: { scope: "workspace", period: "month" } } : {}) } as never,
+      })
+      .where(eq(stepRuns.runId, s.waiting.id));
+  await paused("budget");
+  const waits = (context: typeof s.owner) => call(router.spending.waits, { subject: { scope: "workspace" } }, { context });
+  expect(await waits(s.pat)).toMatchObject({ triggers: [{ triggerId: s.id, name: WORD, count: 1 }], otherJobs: 0 });
+  expect(await waits(s.mia)).toMatchObject({ triggers: [], started: null, otherJobs: 1 });
+  expect(await waits(s.sam)).toMatchObject({ triggers: [], started: null, otherJobs: 0 });
+  await paused("jobLimit");
+  const { reconcileJobLimits } = await import("../spending/job-items.ts");
+  await call(router.spending.setJobLimit, { scope: "trigger", triggerId: s.id, cents: 0 }, { context: s.mia });
+  await reconcileJobLimits(s.db, s.owner.workspaceId, s.time.now());
+  const [notice] = await call(router.questions.notices, { status: "all" }, { context: s.mia });
+  expect(notice).toMatchObject({ notice: { notice: "jobLimit", source: { kind: "conversation" } } });
+  expect(JSON.stringify(notice)).not.toContain(WORD);
+  expect(notice!.jobLimit!.jobs[0]).toMatchObject({ spentMicros: null, startedAt: null, agentId: null, mayStop: false });
+});
+
+test("private trigger's Jobs › its owner shares none, and what asks them something goes to them alone", async () => {
+  const s = await setup();
+  await expect(call(router.runs.share, { runId: s.waiting.id, version: 0 }, { context: s.pat })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  const { addresseeOf } = await import("../engine/addressee.ts");
+  expect(await addresseeOf(s.db, s.waiting.id)).toBe("pat");
+  // Its button starts one for nobody else, whoever asks the engine.
+  await s.db.update(triggers).set({ kind: "manual", config: s.CONFIGS.button }).where(eq(triggers.id, s.id));
+  await expect(s.owner.engine.startJob(s.id, "sam")).rejects.toMatchObject({ code: "NOT_FOUND" });
+  expect(await s.db.select().from(pollItems)).toEqual([]);
+});

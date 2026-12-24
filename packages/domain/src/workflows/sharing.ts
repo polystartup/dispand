@@ -39,6 +39,8 @@ const setShared = (shared: boolean) =>
       return inSpan(traces, "conversation.sharing", { "dispand.run.id": input.runId, "dispand.share.asked": asked }, errorKind, (span) =>
         inReadableRun(context, input.runId, async (found) => {
           if (found.conversationId !== found.id || found.ownerId !== ownerId) throw runNotFound();
+          // A private trigger's Job is no chat: it stays its owner's alone.
+          if (shared && found.source === "agent" && found.def && found.def.trigger.field.type !== "chat") throw runNotFound();
           const { state, changed } = await db.transaction(async (tx) => {
             const run = await lockRun(tx, found.id);
             if (!run) throw runNotFound();
