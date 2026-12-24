@@ -34,6 +34,7 @@ export function TableWidget({ widget, editing }: { widget: Extract<DataWidget, {
   });
   const loaded = rows.data?.pages.flatMap((p) => p.rows) ?? [];
   const files = Object.assign({}, ...(rows.data?.pages.map((p) => p.attachments) ?? [])) as NonNullable<typeof rows.data>["pages"][number]["attachments"];
+  const references = Object.assign({}, ...(rows.data?.pages.map((p) => p.references) ?? [])) as Record<string, { label: string }>;
   const total = rows.data?.pages.at(-1)?.total ?? 0;
   const notice = dataNotice(t, table, shown);
 
@@ -89,7 +90,7 @@ export function TableWidget({ widget, editing }: { widget: Extract<DataWidget, {
                   >
                     {shown.map((field) => (
                       <td key={field.id} className="max-w-64 truncate px-3 py-2">
-                        <WidgetCell field={field} value={row.values[field.id] ?? null} files={files} />
+                        <WidgetCell field={field} value={row.values[field.id] ?? null} files={files} references={references} />
                       </td>
                     ))}
                   </tr>
