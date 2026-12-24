@@ -27,6 +27,8 @@ test("a Word document reads as it stands: insertions kept, deletions and comment
 });
 
 test("a cell of several paragraphs stays one cell of its row", async () => {
+  // a Word table built from fixed strings, never HTML shown anywhere (a Semgrep XSS false positive)
+  // nosemgrep
   const cell = `<w:tbl><w:tr><w:tc>${wordP("a")}${wordP("b")}</w:tc><w:tc>${wordP("c")}</w:tc></w:tr></w:tbl>`;
   expect(await text(docx(cell))).toEqual({ kind: "word", text: "a b\tc\n" });
 });
@@ -82,6 +84,32 @@ test("a workbook whose days count from 1904 reads the same times and durations",
   const row = `<row r="1"><c s="2"><v>${38.5 / 24}</v></c><c s="2"><v>${2000 / 24}</v></c><c s="3"><v>0.75</v></c><c s="1"><v>${46030 - 1462}</v></c></row>`;
   const file = xlsx([["Hours", row]], { formats: ["[h]:mm", "h:mm"], date1904: true });
   expect(await text(file)).toEqual({ kind: "excel", text: "Sheet: Hours\n38:30\t2000:00\t18:00\t2026-01-08\n" });
+});
+
+test("at most two files are read at once: a third waits for one of the first two", async () => {
+  const slow = docx(wordP("x".repeat(80)).repeat(30_000));
+  const done: string[] = [];
+  const read = (name: string, bytes: Uint8Array) => text(bytes).then((r) => (expect(r).toHaveProperty("text"), done.push(name)));
+  await Promise.all([read("slow", slow), read("slow", slow), read("small", docx(wordP("x")))]);
+  expect(done[0]).toBe("slow");
+});
+
+test("a Word document of 400 pages is read whole", async () => {
+  // Twelve paragraphs a page, each of six runs with the font, size and language Word writes on them: about 5 MB of XML.
+  const run = (words: string) =>
+    `<w:r><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/><w:sz w:val="22"/><w:lang w:val="en-GB"/></w:rPr><w:t xml:space="preserve">${words}</w:t></w:r>`;
+  const body = Array.from({ length: 400 * 12 }, (_, i) => `<w:p>${run(`Paragraph ${i}, `)}${run("of a plain report ").repeat(5)}</w:p>`).join("");
+  expect(body.length).toBeGreaterThan(4_500_000);
+  const read = await text(docx(body));
+  expect(read).toMatchObject({ kind: "word" });
+  expect("text" in read && read.text.split("\n").at(-2)).toMatch(/^Paragraph 4799, of a plain report/);
+});
+
+test("a child that couldn't start is no fault of the file", async () => {
+  const node = process.execPath;
+  onTestFinished(() => void (process.execPath = node));
+  process.execPath = "/nowhere/node";
+  expect(await text(docx(wordP("x")))).toEqual({ reason: "not-started" });
 });
 
 test("one sheet reads as its header and rows, with the names of them all: the first, or the one named", async () => {
