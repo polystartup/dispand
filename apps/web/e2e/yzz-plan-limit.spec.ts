@@ -94,4 +94,22 @@ test("a person stops Dispand at a share of their subscription: Your usage, a hel
   await notice.getByRole("button", { name: "Continue anyway" }).click();
   await expect(chat.getByRole("status").filter({ hasText: /^This conversation uses your subscription until .+, past your limit\.$/ })).toBeVisible();
   await expect(input).toBeFocused();
+
+  // Work a consult holds under the chat (`runs.access` says it, no figures): the same notice, reached from the chat's run.
+  await page.route("**/api/rpc/runs/access", async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    await route.fulfill({
+      response: res,
+      json: { ...body, json: { ...body.json, consultPlan: { harness: "codex", window: "300", until: new Date(Date.now() + 82 * 60_000).toISOString() } } },
+    });
+  });
+  await page.reload();
+  const consult = chat.getByRole("region", { name: "Work in this chat waits: your ChatGPT subscription's 5-hour window is past the 80% you set for Dispand." });
+  await expect(consult).toBeVisible();
+  expect(await axeViolations(page, '[aria-label="Limited chat"]')).toEqual([]);
+  await shots(page, "held-consult", chat);
+  const sent = page.waitForRequest((r) => r.url().endsWith("/api/rpc/jobs/continuePastPlanLimit"));
+  await consult.getByRole("button", { name: "Continue anyway" }).click();
+  expect((await sent).postDataJSON().json.runId).toMatch(/^run_/);
 });
