@@ -5,7 +5,7 @@ import { expect, test, vi } from "vitest";
 vi.mock("node:timers/promises", () => ({ setTimeout: async () => {} }));
 import type { Io } from "./io.ts";
 import { Stop } from "./stop.ts";
-import { addRunner, TART_IMAGE, toolsFor } from "./runner.ts";
+import { addRunner, run, TART_IMAGE, toolsFor } from "./runner.ts";
 
 const LINK = "https://dispand.example/pair?code=ABCD-EFGH";
 const CLOUD_INIT = "#!/usr/bin/env bash\necho cloud-init\n";
@@ -408,4 +408,14 @@ test("a Multipass fallback that can't go on says that Docker and gVisor stay on 
     "Docker and gVisor stay on this machine, and nothing else was changed: fix the problem above, then run this again.",
   );
   expect(flat(said)).toContain("problem Multipass isn't installed.");
+});
+
+test("an address without HTTPS stops before anything is made, and says how to get one", async () => {
+  const { io, runs } = fake([]);
+  const stop = run(["--server", "http://127.0.0.1:3000"], io);
+  await expect(stop).rejects.toBeInstanceOf(Stop);
+  await expect(stop).rejects.toThrow(
+    /^A runner can't use http:\/\/127\.0\.0\.1:3000: it needs your Dispand's https:\/\/ address\..*self-hosting\/reverse-proxy\.md$/s,
+  );
+  expect(runs).toEqual([]);
 });

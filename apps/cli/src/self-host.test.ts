@@ -59,6 +59,8 @@ test("a fresh install: the files, secrets made here and never shown, the stack w
   const everything = JSON.stringify({ runs, said, opened });
   for (const secret of secrets) expect(everything).not.toContain(secret);
   expect(said.join("\n")).toContain("DISPAND_SETUP_CODE in");
+  // No runner reaches this machine's loopback: HTTPS comes first, never `npx dispand runner` alone.
+  expect(said.join("\n")).toMatch(/runner[^\n]*needs an https:\/\/ address first[^\n]*reverse-proxy\.md\n[^\n]*npx dispand runner --server https:/);
 });
 
 test("a rerun keeps the install as it is, with its own port and project, and opens it", async () => {

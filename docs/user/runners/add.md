@@ -28,6 +28,10 @@ On a Mac, [Add a runner on a Mac](add-a-runner-on-a-mac.md) makes the machine an
 
    The command shown is for Claude Code (`anthropic`). For Codex, use `openai` instead. See [Model keys and machine logins](credentials.md).
 
+:::self-hosted
+If your Dispand has no `https://` address yet (a new `npx dispand self-host` install, for example), the sheet shows **First, put Dispand on HTTPS** instead of these steps. Follow [HTTPS and reverse proxy](../self-hosting/reverse-proxy.md), open Dispand at its new address, then choose **Add runner** again.
+:::
+
 **Back** leaves the sheet without creating anything.
 
 ## The eight targets

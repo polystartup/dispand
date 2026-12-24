@@ -164,6 +164,9 @@
     "detectUnknown": "We couldn’t reach the provider."
   },
   "addRunner": {
+    "httpsFirst": "First, put Dispand on HTTPS",
+    "httpsText": "A runner connects to Dispand from its own machine or container, so it needs an https:// address it can reach. This Dispand has none yet. Put a reverse proxy with HTTPS in front of it, open Dispand at that address, then add the runner.",
+    "httpsGuide": "Set up HTTPS",
     "setupFailed": "Could not load the setup steps. Try again.",
     "name": "Runner name",
     "nameHint": "The machine that will run Claude Code, for example its host name.",

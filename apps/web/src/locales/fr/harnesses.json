@@ -164,6 +164,9 @@
     "detectUnknown": "Le fournisseur n’a pas pu être joint."
   },
   "addRunner": {
+    "httpsFirst": "D’abord, passez Dispand en HTTPS",
+    "httpsText": "Un runner se connecte à Dispand depuis sa propre machine ou son conteneur : il lui faut une adresse https:// qu’il peut joindre. Ce Dispand n’en a pas encore. Placez un proxy inverse avec HTTPS devant lui, ouvrez Dispand à cette adresse, puis ajoutez le runner.",
+    "httpsGuide": "Configurer HTTPS",
     "setupFailed": "Impossible de charger les étapes d’installation. Réessayez.",
     "name": "Nom du runner",
     "nameHint": "La machine qui exécutera Claude Code, par exemple son nom d’hôte.",

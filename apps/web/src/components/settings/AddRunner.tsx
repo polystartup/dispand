@@ -14,7 +14,8 @@ import { CopyField } from "./parts.tsx";
  * and no server address.
  */
 const raw = (ref: string) => `https://raw.githubusercontent.com/polystartup/dispand/${ref}/deploy/runner`;
-const docs = (ref: string) => `https://github.com/polystartup/dispand/blob/${ref}/deploy/runner`;
+const blob = (ref: string) => `https://github.com/polystartup/dispand/blob/${ref}`;
+const docs = (ref: string) => `${blob(ref)}/deploy/runner`;
 // shortcut: the VM images (`deploy/runner/images/`) are left out until a release carries runner.qcow2 and
 // runner.ova; add "images" back then, linked to that release (no setup file of `ref` holds them).
 export const TARGETS = ["vm", "compose", "aws", "azure", "gcp", "oracle", "digitalocean", "linode"] as const;
@@ -30,7 +31,8 @@ const userData = (RAW: string, bash = "/usr/bin/env bash") => `#!${bash}\nset -e
  * Shows how to set up a machine for a runner on each target, then the command that pairs it there: it
  * shows a link to approve the machine in Dispand (`/pair`), where the runner is named and joins the
  * workspace. Then waits for a runner that wasn't there when it opened to come online (polling
- * `runners.list` every 2 s) and hands it over. Nothing it links to carries this server's address.
+ * `runners.list` every 2 s) and hands it over. A Dispand no runner can reach (no https address) says
+ * what to do first instead. Nothing it links to carries this server's address.
  */
 export function AddRunner({ onConnected, onCancel }: { onConnected: (runnerId: string) => void; onCancel: () => void }) {
   const { t } = useTranslation(["harnesses", "common"]);
@@ -64,6 +66,15 @@ export function AddRunner({ onConnected, onCancel }: { onConnected: (runnerId: s
       </div>
     );
   const { image, ref: gitRef, pairCommand } = setup.data;
+  if (pairCommand === null)
+    return (
+      <div className="space-y-4">
+        <h3 className="text-[15px] font-medium">{t("addRunner.httpsFirst")}</h3>
+        <p className="text-[14px] text-muted">{t("addRunner.httpsText")}</p>
+        <Out href={`${blob(gitRef)}/docs/user/self-hosting/reverse-proxy.md`}>{t("addRunner.httpsGuide")}</Out>
+        {back}
+      </div>
+    );
   // The VMs' login users aren't in the docker group; a Compose host's is.
   const sudo = target === "compose" ? "" : "sudo ";
 

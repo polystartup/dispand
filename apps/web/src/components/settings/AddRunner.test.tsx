@@ -180,6 +180,24 @@ test("AddRunner › every setup file and README a target links to is in deploy/r
   expect(seen).toContain("deploy/runner/azure/azuredeploy.json");
 });
 
+test("AddRunner › a Dispand no runner can reach says it needs HTTPS first, with the guide, and offers no step that can't work", async () => {
+  fake.runners.setup.mockResolvedValue({ pairCommand: null, image: IMAGE, ref: COMMIT });
+  fake.runners.list.mockResolvedValue([]);
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <AddRunner onCancel={vi.fn()} onConnected={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByRole("heading", { name: "First, put Dispand on HTTPS" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Set up HTTPS" }).getAttribute("href")).toBe(
+    `https://github.com/polystartup/dispand/blob/${COMMIT}/docs/user/self-hosting/reverse-proxy.md`,
+  );
+  expect(screen.queryByRole("radiogroup")).toBeNull();
+  expect(screen.queryByLabelText("Pair command")).toBeNull();
+  expect(screen.queryByRole("status")).toBeNull();
+  expect(screen.getByRole("button", { name: "Back" })).toBeTruthy();
+});
+
 test("AddRunner › the pair command copies", async () => {
   const user = await opened();
   const copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
