@@ -304,6 +304,7 @@ test("a notice of any kind, closed or open, is read by whoever manages the works
       { ...jobLimit, source: { kind: "trigger", triggerId: "trg_gone", name: "Morning mail" } },
       { ...jobLimit, source: { kind: "job", runId: "run_1" } },
     ],
+    pluginScan: [{ kind: "notice", notice: "pluginScan", scan: "malware", count: 1 }],
   };
   await owner.db.insert(spending).values({ id: "month", workspaceId: owner.workspaceId, scope: "workspace" });
   // Addressed to Pat, as a version before 0188 wrote them: run again for a while, it leaves some after the migration.

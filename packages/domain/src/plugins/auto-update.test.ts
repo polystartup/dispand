@@ -226,6 +226,9 @@ test("quietUpdate turns auto-update off when its manager left; setAutoUpdate nee
     expect((await s.row()).autoUpdateBy).toBeNull();
     expect(await s.rows("plugin.autoOff")).toEqual([{ actor: { type: "scheduler" }, details: { userId: "user_manager", reason: "manager_left" } }]);
     expect((await s.row()).sha).not.toBe(sha);
+    // The managers are told, in fixed words.
+    const notices = await s.ctx.db.select({ payload: schema.questions.payload }).from(schema.questions).where(eq(schema.questions.pluginId, s.pluginId));
+    expect(notices.map((n) => n.payload)).toEqual([{ kind: "notice", notice: "pluginScan", scan: "autoOff", count: 0 }]);
   } finally {
     s.remove();
   }

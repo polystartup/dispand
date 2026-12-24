@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import { and, type Column, desc, eq, exists, gt, isNotNull, isNull, ne, not, or, type SQL, sql } from "drizzle-orm";
+import { and, type Column, desc, eq, exists, gt, inArray, isNotNull, isNull, ne, not, or, type SQL, sql } from "drizzle-orm";
 import type { AuditDetails } from "../audit/model.ts";
 import { type AuditEntry, recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
@@ -8,6 +8,7 @@ import {
   type AnsweredBy,
   type BudgetPeriod,
   organizations,
+  plugins,
   questions,
   runs,
   spending,
@@ -59,7 +60,23 @@ export type NoticePayload =
       subscriptionMicros: number;
     }
   | ReachedPayload
-  | JobLimitPayload;
+  | JobLimitPayload
+  | PluginScanPayload;
+
+/**
+ * A scan that finished after a plugin was installed (`plugins/scan-notices.ts`): warnings in a version installed before its
+ * scan finished (`lateWarnings`), or malware in the installed version (`malware`), with how many findings of that severity;
+ * or its update by itself turned off because the manager who turned it on no longer manages the workspace (`autoOff`, count 0).
+ * The plugin is the row's `pluginId`; its name, and the name of who installed it, are read at use.
+ */
+export type PluginScanPayload = {
+  kind: "notice";
+  notice: "pluginScan";
+  scan: "lateWarnings" | "malware" | "autoOff";
+  count: number;
+  /** For late warnings: who installed or updated it without a scan, by id, when it opened. */
+  by?: string;
+};
 
 /**
  * Jobs held at their limit per Job (`jobLimit`, `spending/job-items.ts`): their source (the trigger
@@ -139,6 +156,13 @@ export const isFor = (db: Db | Tx, userId: string | Column, workspaceId: string 
     and(eq(questions.kind, "notice"), isManager(db, userId, workspaceId)),
   );
 
+/** Run-less items of the workspace: on its spending rows, or on its plugins (`pluginScan`). */
+export const itemsOf = (db: Db | Tx, workspaceId: string) =>
+  or(
+    inArray(questions.spendingId, db.select({ id: spending.id }).from(spending).where(eq(spending.workspaceId, workspaceId))),
+    inArray(questions.pluginId, db.select({ id: plugins.id }).from(plugins).where(eq(plugins.workspaceId, workspaceId))),
+  );
+
 /** Every item `isFor` gives `userId`, and any other they are the addressee of: ids, kinds and roles only, so a listing may read it under SYSTEM. */
 export const mayBeFor = (db: Db | Tx, userId: string | Column, workspaceId: string | Column) =>
   or(eq(questions.addresseeId, userId), and(eq(questions.kind, "notice"), isManager(db, userId, workspaceId)));
@@ -194,9 +218,8 @@ export async function alreadyAnswered(db: Db | Tx, workspaceId: string, question
   const [row] = await db
     .select()
     .from(questions)
-    .innerJoin(spending, and(eq(spending.id, questions.spendingId), eq(spending.workspaceId, workspaceId)))
-    .where(and(eq(questions.id, questionId), isFor(db, readerId, workspaceId)));
-  const q = row?.questions as NoticeRow | undefined;
+    .where(and(eq(questions.id, questionId), itemsOf(db, workspaceId), isFor(db, readerId, workspaceId)));
+  const q = row as NoticeRow | undefined;
   const by = q && (await answererOf(db, workspaceId, q, readerId));
   if (by) return new ORPCError("CONFLICT", message("questions.answer.answeredBy", { name: by.name }));
   return new ORPCError("CONFLICT", message("questions.answer.notPending"));
@@ -231,10 +254,14 @@ export function subjectOf({ payload: p }: Pick<NoticeRow, "payload">): Subject {
   return { scope: "trigger", triggerId: p.triggerId!, name: p.name ?? null };
 }
 
-/** Opens `payload` as a notice on spending row `spendingId`: the workspace's (`isFor`), and a workflow run's `starterId`'s. */
-export async function openNotice(tx: Tx, spendingId: string, payload: NoticePayload, starterId: string | null = null): Promise<string> {
+/**
+ * Opens `payload` as a notice on spending row `on` (or, given `{ pluginId }`, on that plugin): the workspace's (`isFor`), and a
+ * workflow run's `starterId`'s.
+ */
+export async function openNotice(tx: Tx | Db, on: string | { pluginId: string }, payload: NoticePayload, starterId: string | null = null): Promise<string> {
   const id = newId("q");
-  await tx.insert(questions).values({ id, addresseeId: starterId, spendingId, placement: "notifications", kind: "notice", payload, status: "pending" });
+  const hangs = typeof on === "string" ? { spendingId: on } : on;
+  await tx.insert(questions).values({ id, addresseeId: starterId, ...hangs, placement: "notifications", kind: "notice", payload, status: "pending" });
   counts.counter("dispand.questions.opened").add(1, { "dispand.question.kind": "notice" });
   emitLog("spending", "info", "notice opened", { "dispand.question.id": id });
   return id;
@@ -391,7 +418,7 @@ const pendingOf = (db: Db | Tx, workspaceId: string, notice?: NoticePayload["not
         eq(questions.status, "pending"),
         notice ? sql`${questions.payload}->>'notice' = ${notice}` : undefined,
         also,
-        sql`${questions.spendingId} in (select ${spending.id} from ${spending} where ${spending.workspaceId} = ${workspaceId})`,
+        itemsOf(db, workspaceId),
       ),
     );
 

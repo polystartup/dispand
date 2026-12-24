@@ -66,6 +66,7 @@ const LISTED: Record<string, [Kind, string]> = {
   "questions.root_id → roots": ["written", "the run's root"],
   "questions.run_id → runs": ["child", "the run's questions"],
   "questions.spending_id → spending": ["child", "a run-less item's spending row"],
+  "questions.plugin_id → plugins": ["child", "a plugin scan's notice (pluginScanNotice checks the plugin is the workspace's)"],
   "questions.step_run_id → step_runs": ["written", "the run's own step"],
   "setup_steps.run_id → runs": ["child", "the conversation's steps"],
   "rows.table_id → tables": ["child", "the table's rows"],
