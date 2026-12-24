@@ -52,7 +52,7 @@ The link is your Dispand's address followed by `/invitation#` and a token. Facts
 - Where an install does send invitations by e-mail, **Create link** also sends the link to the address you typed, and the dialog says how that went:
   - "Invitation sent to ... It works for 7 days.": the link stays below in case you want to give it yourself too.
   - "The invitation is ready, but the e-mail didn't go. Give them this link yourself."
-  - "You've sent the most invitations for today. Give them this link yourself."
+  - "Today's limit on invitation e-mails is reached, so no e-mail went. Give them this link yourself."
 - Whoever reads the mailbox you typed can use an invitation sent there: check the address before you choose **Create link**.
 - The link is shown once. If you lose it, create a new one: a new link replaces any pending invitation for the same address.
 - Choose **Revoke** on a row to cancel an invitation.

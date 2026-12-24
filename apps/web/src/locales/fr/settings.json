@@ -93,7 +93,7 @@
     "byHand": {
       "sent": "Vous pouvez aussi lui remettre ce lien vous-même.",
       "failed": "L’invitation est prête, mais l’e-mail n’est pas parti. Remettez-lui ce lien vous-même.",
-      "limited": "Vous avez atteint le nombre maximal d’invitations envoyées pour aujourd’hui. Remettez-lui ce lien vous-même."
+      "limited": "La limite d’invitations par e-mail pour aujourd’hui est atteinte : aucun e-mail n’est parti. Remettez-lui ce lien vous-même."
     },
     "unavailable": "Cette invitation n’est plus en attente.",
     "linkLabel": "Lien d’invitation",

@@ -52,7 +52,8 @@ export type InitialContext = {
   deleteWorkspaces?: boolean;
   /**
    * Sends an invitation by e-mail, for an edition that sends mail; unset, the inviter hands the link over. Called once the
-   * invitation is committed, and awaited by the inviter's request. `limited`: the inviter sent the most for today.
+   * invitation is committed, and awaited by the inviter's request. `limited`: a daily limit of the sender's (the inviter's
+   * or the address's) is reached and nothing was sent.
    *
    * `allowance` names the daily allowance the e-mail counts against. `"inviter"` (the default): the inviter's own. `"move"`:
    * an invitation sent at the end of a workspace move, which the caller counts against the move's own allowance, so the

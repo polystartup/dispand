@@ -232,7 +232,7 @@ const handoff =
 test.each([
   ["sent", "Invitation sent to sam@example.com. It works for 7 days.", "You can also give them this link yourself."],
   ["failed", undefined, "The invitation is ready, but the e-mail didn't go. Give them this link yourself."],
-  ["limited", undefined, "You've sent the most invitations for today. Give them this link yourself."],
+  ["limited", undefined, "Today's limit on invitation e-mails is reached, so no e-mail went. Give them this link yourself."],
   ["off", undefined, undefined],
 ] as const)("the dialog says how the e-mail went (%s) and always keeps the link", async (emailed, announced, lead) => {
   workspace.invitations.mockResolvedValue([]);
