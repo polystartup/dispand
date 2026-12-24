@@ -155,6 +155,8 @@ test("a process whose database comes back after another took its session over le
     runner.onEvent((id, event, seq) => engine.onCloudEvent(id, event, seq));
   }
   await first.send(sessionId, "Work");
+  // A message queued while the answer streams wakes the session again once the loop ends: not on a session another process drives.
+  await first.send(sessionId, "One more thing");
   // The text's write, then the one that ends the session.
   await vi.waitFor(() => expect(refused).toBeGreaterThanOrEqual(2));
   taken = true;
@@ -163,6 +165,7 @@ test("a process whose database comes back after another took its session over le
   lost = false;
   // The first process's loop ends by itself, on its next try.
   await (first as unknown as { driving: Map<string, Promise<void>> }).driving.get(sessionId);
+  expect(model.inputs).toHaveLength(2);
   expect((await session()).status).toBe("running");
   release();
   await vi.waitFor(async () => expect((await session()).status).toBe("idle"));
