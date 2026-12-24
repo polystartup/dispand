@@ -155,7 +155,7 @@
   again is a new row id, so an approval's mark, an answer remembered for the run (`ToolSubject.signIn`; "always" isn't
   offered, as it would be the agent's for everyone) and an approval someone else gave (`takeApproval`, `approvedBy`) never
   cover it. `tools/call-sites.test.ts` lists every caller. `tools.get` and `list` give `signInMode`, `mine` (the caller's own
-  status, or null) and, to a manager only, `people`: each member's name and whether they are
+  status, or null; to a Job, only in its person's own, private work, `ownWork`: any other is told how the tool stands for the workspace) and, to a manager only, `people`: each member's name and whether they are
   connected, never to a Job. `connectedByMe` says whether the reader connected the shared account, so is the one to disconnect it.
   **An agent asks before its first call with a person's private account**, whatever its settings or remembered answers say: `tool_sign_in_agents` keeps
   the agents they allowed, one row per sign-in and agent (`keepApproved`, in the transaction that uses the approval up, before the call goes). While an agent has none, `signInFor` says `asks`: that tool alone then

@@ -20,6 +20,7 @@ import {
   workspaceMembers,
 } from "../db/schema.ts";
 import { Scheduler } from "../engine/scheduler.ts";
+import { callPlatformTool } from "../platform/call.ts";
 import { exposedTools } from "../platform/exposed.ts";
 import { jobTokenOf } from "../platform/token.ts";
 import { handleJobToolsMcp } from "../platform/tools-mcp.ts";
@@ -703,3 +704,36 @@ test.each(Object.entries(RENEWS))(
     expect(await renewed()).toEqual(["mine", ...(otherAgent ? ["other"] : []), ...(everyone ? ["sams"] : [])]);
   },
 );
+
+test("a Job reads how a person's account on a tool stands only in that person's own work; elsewhere, how the tool stands for the workspace", async () => {
+  const s = await setup();
+  const { context } = s;
+  await call(router.agents.update, { ...s.clerk, id: s.agent.id, toolIds: [s.toolId], bundles: ["configure"] }, { context });
+  const runId = await s.start();
+  const job = { runId, ownerId: "pat", workspaceId: context.workspaceId, agentId: s.agent.id };
+  /** What the Job is told by `tools_get` and by `tools_list`, once each. */
+  const told = async () => {
+    const [one, all] = [await callPlatformTool(context, job, "tools_get", { id: s.toolId }), await callPlatformTool(context, job, "tools_list", {})];
+    if (!one.ok || !all.ok) throw new Error("refused");
+    return [one.output, (all.output as { id: string }[]).find((t) => t.id === s.toolId)].map((view) => {
+      const { mine, oauthStatus, signIn } = view as Record<string, unknown>;
+      return { mine, oauthStatus, signIn };
+    });
+  };
+  const twice = <T>(view: T) => [view, view];
+  const mine = (status: string) => ({ status, error: null });
+  expect(await told()).toEqual(twice({ mine: null, oauthStatus: "authorize", signIn: "needed" }));
+  await s.signIn("pat");
+  expect(await told()).toEqual(twice({ mine: mine("connected"), oauthStatus: "connected", signIn: "connected" }));
+  // Its schedule's owner is Pat: whatever becomes of Pat's account, it is told the same.
+  const workspace = twice({ mine: undefined, oauthStatus: "connected", signIn: "connected" });
+  await s.change({ conversationId: null, trigger: { type: "schedule", scheduledFor: at }, cause: { kind: "schedule", scheduledFor: at, depth: 0 } }, runId);
+  expect(await told()).toEqual(workspace);
+  await context.db.update(toolSignIns).set({ oauthStatus: "reauthorize" });
+  expect(await told()).toEqual(workspace);
+  await context.db.delete(toolSignIns);
+  expect(await told()).toEqual(workspace);
+  // Nor in Pat's conversation, once shared.
+  await s.change({ conversationId: runId, trigger: { type: "manual" }, cause: { kind: "user", depth: 0 }, sharedAt: new Date() }, runId);
+  expect(await told()).toEqual(workspace);
+});

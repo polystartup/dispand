@@ -18,6 +18,7 @@ import { logError } from "../log.ts";
 import type { Engine } from "../engine/engine.ts";
 import { emitLog } from "../telemetry/index.ts";
 import { message, plainText, stored, type MessageKey, type MessageValues } from "../messages/index.ts";
+import { ownWork } from "../runners/grants.ts";
 import { type RunnerHub, RunnerRequestFailed } from "../runners/hub.ts";
 import { secretAad, type SecretBox, SecretError } from "../secrets.ts";
 import { canonicalHash } from "../platform/approvals.ts";
@@ -189,6 +190,8 @@ async function ownViews(db: Db, caller: OwnReader, rows: Row[]): Promise<Map<str
   const { actorId, access, job } = caller;
   const ids = rows.filter((r) => r.signInMode === "private").map((r) => r.id);
   if (ids.length === 0) return new Map();
+  // Others read what a Job says, but in its person's own, private work: any other Job is told how the tool stands for the workspace.
+  if (job && (await ownWork(db, job.runId)).person !== actorId) return new Map();
   // Never in a Job's read, as `ownError`.
   const manages = !job && (access.role === "owner" || access.role === "manager");
   const found = await db
