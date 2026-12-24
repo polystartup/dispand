@@ -7,7 +7,7 @@ sidebar:
 
 A table holds rows of the same shape, such as clients, refunds or leads. People edit tables in a grid. Agents read and write them when you give them the right. A change to a table can also start an agent (see [Triggers](../automate/triggers.md)).
 
-Open the account menu, then **Data**: the **Tables** tab lists the tables. Every member of the workspace can create, edit and delete tables, fields and rows. A table that comes from a plugin is the exception: it goes only when you remove its plugin (see [Plugins](../tools/plugins.md)).
+Open the account menu, then **Data**: the **Tables** tab lists the tables. Every member of the workspace can create, edit and delete tables, fields and rows. A Read-only person opens the same list, and a table with a "Read-only" badge: they read its rows (**Open row** shows a long value in full) and open its files, and can't add, edit or delete anything. A table that comes from a plugin is the exception: it goes only when you remove its plugin (see [Plugins](../tools/plugins.md)).
 
 ## Create a table
 
