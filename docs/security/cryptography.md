@@ -45,6 +45,9 @@ updates this page.
   or word the writer throws holds a value of a kind of secrets, and none is outside their folder" (`install.test.ts`) and "how
   people sign in, a runner's token, a subscription, a connected app and notifications, as the product made each"
   (`product.test.ts`).
+- **The key that signs notifications is every person's of the install**, so one shared by several organizations gives it to no archive and
+  takes none from one (`Tenancy.severalOrganizations`). Tests: "an install takes an archive's notification keys only when it holds one organization, as it
+  does by default" (`packages/domain/src/push/keys.test.ts`).
 - **scrypt runs synchronously**, for 1.2 to 1.5 seconds per passphrase, so the route that calls this code must run it off
   the main thread.
 - **An identity or recipient string must be validated before it reaches the library**, because the library's error for a

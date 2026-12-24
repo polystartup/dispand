@@ -285,7 +285,7 @@ import writes depends on what the receiving install already holds, and isn't sai
 | `connections` | `cg1` | A person's connection of an app to the workspace, ended or not: `connector_grants` |
 | `refreshTokens` °, `accessTokens` ° | `rt1`, `at1` | A token by its hash, the connection it acts for (`connectionId`) and the addresses it is for (`resources`) |
 | `consents`, `assertions` | `cn1`, `as1` | What a person allowed an app; an app's signed proof already used, by its digest |
-| `pushKeys` ° | `pk1` | At most one: the key pair every browser subscribed with, the private one opened |
+| `pushKeys` ° | `pk1` | At most one, and none from an install shared by several organizations (below): the key pair every browser subscribed with, the private one opened |
 | `pushSubscriptions` ° | `pb1` | A browser a person gets notifications in, its keys opened |
 | `pushDeliveries` | `pd1` | A question, a Job that failed or a note a browser was told of (`aboutId`), so that it isn't again |
 | `notificationSettings` | `ns1` | What a person hears about and how, and since when by e-mail. One who changed nothing has none |
@@ -298,6 +298,11 @@ import writes depends on what the receiving install already holds, and isn't sai
   are. The addresses in `resources` and in tokens are kept whole, as an install whose address changed may have older ones.
 - **The history names them** by their ids: a step's and a call's `enrollmentId`, a question's `grantId`, a conversation's connection,
   and the Audit's. One that is over and deleted is gone (`x1`), as any other.
+- **The notification keys belong to an install that holds one organization.** Every person of an install uses its one pair. So an install
+  shared by several organizations puts none in an archive, and never takes one from an archive, or one workspace's owner could replace the key of
+  everyone else (`adoptsPushKeys`, `push/keys.ts`, which an import asks). Which it is belongs to the install, never to a request:
+  `Tenancy.severalOrganizations`, given to `openDb`, one organization by default. A file without a pair is a valid one: `readArchive` then lists, for
+  each browser it holds (`repairs`, a stream), that its person must turn notifications on again.
 - **Only this workspace's.** An install may hold others: an export gives the connections of this one, with the tokens, consents and apps they
   name, and the deliveries of its questions. A person's browsers and accounts are theirs whichever workspace they open.
 - **A browser's session stays.** `inSession` says that a token was issued in one: an access token dies with it, so an import leaves it
@@ -379,7 +384,7 @@ tables, the fields, the files' records and the setup but its items and changes, 
 
 ## Reading
 
-`readArchive` returns the model or its problems (keyed messages, `archive.*`, at most 100 and one saying there are more).
+`readArchive` returns the model, with what the archive doesn't have that a person must do again (`repairs`), or its problems (keyed messages, `archive.*`, at most 100 and one saying there are more).
 It trusts nothing in the archive. In order, each only once the one before found nothing:
 
 1. The entries the container lists, the manifest and its format, what the reader would hold of as many records, then each listed

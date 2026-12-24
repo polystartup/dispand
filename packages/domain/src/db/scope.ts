@@ -26,6 +26,8 @@ export interface Tenancy {
    * URL or a same-origin path. None (the default): no organization is ever refused.
    */
   refusal?(organizationId: string): OrganizationRefusal | undefined;
+  /** Whether several organizations share the install: what every person of it uses is then none of theirs to take away or replace. One by default. */
+  severalOrganizations?: boolean;
 }
 
 /** One installation, one tenant: work runs once, as is. The default. */
@@ -61,6 +63,9 @@ export function setTenancy(db: Db, tenancy: Tenancy): void {
 export function tenancyOf(db: Db): Tenancy {
   return tenancies.get(db) ?? shared;
 }
+
+/** Whether several organizations share the install (`Tenancy.severalOrganizations`). Ask it with the database as opened, as `refusalOf`. */
+export const isSharedBySeveral = (db: Db): boolean => tenancyOf(db).severalOrganizations === true;
 
 /** Runs `work` per scope the database's tenancy splits it into. */
 export function eachScope(db: Db, scopes: (db: Db) => Promise<Scope[]>, work: () => Promise<void>): Promise<void> {

@@ -8,6 +8,9 @@
   `?redirect` (none for `/`): sign-in goes back there, only to a path of the app
   (`lib/return-path.ts`), else to `/`, which opens a new conversation. A shell's sign-in finishes its own navigation, so follows
   `?redirect` itself.
+- **An install shared by several organizations** says so in the tenancy it gives `openDb` (`Tenancy.severalOrganizations`, read with
+  `isSharedBySeveral(db)`): by default an install holds one. Its notification keys then stay in it
+  ([workspace-archive.md](workspace-archive.md)).
 - **Organization gate** (`workspace/gate.ts`): an install may refuse an organization for a
   while. The hook is `Tenancy.refusal(organizationId)`, given with the tenancy to
   `openDb(client, { tenancy })` and read with `refusalOf(db, organizationId)`. It is

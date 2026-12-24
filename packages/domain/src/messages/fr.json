@@ -1105,7 +1105,8 @@
     "repair": {
       "removed": "{{item}} : « {{at}} » est laissé de côté, en tout ou partie, car il ne nomme plus ce qui existe.",
       "changed": "{{item}} : « {{at}} » a été modifié pour pouvoir être chargé.",
-      "now": "{{item}} : « {{at}} » est maintenant « {{now}} »."
+      "now": "{{item}} : « {{at}} » est maintenant « {{now}} ».",
+      "notifications": "{{item}} : réactivez les notifications dans ce navigateur. Ce fichier n’a pas la clé avec laquelle elles ont été autorisées."
     },
     "wrongPassphrase": "Cette phrase secrète n’ouvre pas ce fichier.",
     "wrongKey": "Cette archive a été chiffrée pour une autre clé que celle de ce transfert.",

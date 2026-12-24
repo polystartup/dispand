@@ -1105,7 +1105,8 @@
     "repair": {
       "removed": "{{item}}: “{{at}}” is left out, or part of it, as it no longer names what is there.",
       "changed": "{{item}}: “{{at}}” was changed to what can be loaded.",
-      "now": "{{item}}: “{{at}}” is now “{{now}}”."
+      "now": "{{item}}: “{{at}}” is now “{{now}}”.",
+      "notifications": "{{item}}: turn notifications on again in this browser. This file doesn't have the key it was allowed with."
     },
     "wrongPassphrase": "This passphrase doesn't open this file.",
     "wrongKey": "This archive was encrypted for another key than this move's.",
