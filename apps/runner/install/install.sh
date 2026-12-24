@@ -115,6 +115,7 @@ units="${manager_config:-$HOME/.config}/systemd/user"
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
+trap 'exit 1' INT TERM HUP # dash skips the EXIT trap when a signal kills it
 curl -fsSL --proto "$proto" --tlsv1.2 "$server/runner/dispand-runner.tgz" -o "$tmp/runner.tgz"
 tar -xzf "$tmp/runner.tgz" -C "$tmp"
 mkdir -p "$(dirname "$dest")"

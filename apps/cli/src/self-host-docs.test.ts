@@ -1,0 +1,35 @@
+// The commands of the self-hosting guide, run as a person pastes them, with a fake `docker`.
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, onTestFinished, test } from "vitest";
+
+const GUIDE = join(import.meta.dirname, "../../../docs/user/self-hosting");
+
+/** The page's one `sh` block that holds `text`, without its list's indentation. */
+function block(page: string, text: string) {
+  const blocks = [...readFileSync(join(GUIDE, page), "utf8").matchAll(/^( *)```sh\n([\s\S]*?)^ *```$/gm)]
+    .map((m) => m[2]!.replaceAll(new RegExp(`^${m[1]}`, "gm"), ""))
+    .filter((code) => code.includes(text));
+  expect(blocks).toHaveLength(1);
+  return blocks[0]!;
+}
+
+/** Runs `script` with `sh` in a folder of its own, where `docker` logs its arguments, then does `docker`. */
+function sh(script: string, docker = "") {
+  const dir = mkdtempSync(join(tmpdir(), "self-host-docs-"));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, "docker"), `#!/bin/sh\necho "$*" >> "${dir}/docker.log"\n${docker}\n`, { mode: 0o755 });
+  spawnSync("sh", ["-c", script], { cwd: dir, env: { ...process.env, PATH: `${dir}:${process.env.PATH}` } });
+  return { dir, read: (file: string) => readFileSync(join(dir, file), "utf8") };
+}
+
+test.each(["INT", "TERM", "HUP"])("the nightly backup starts the app again when SIG%s stops it", (signal) => {
+  const script = block("backup.md", "#!/bin/sh").replace(/^cd .*$/m, "");
+  const { read } = sh(script, `case "$*" in *pg_dump*) kill -s ${signal} "$PPID" ;; esac`);
+  const calls = read("docker.log").trim().split("\n");
+  expect(calls).toHaveLength(3);
+  expect(calls[1]).toContain("pg_dump");
+  expect(calls[2]).toBe("compose start app");
+});

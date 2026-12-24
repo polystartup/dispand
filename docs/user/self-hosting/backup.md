@@ -62,6 +62,7 @@ umask 077 # the dump and the archive are for this account only
 cd /opt/dispand/deploy # the folder of compose.yaml and .env
 day=$(date +%F)
 trap 'docker compose start app' EXIT
+trap 'exit 1' INT TERM HUP # sh skips the line above when a signal kills it
 docker compose stop app
 docker compose exec -T postgres pg_dump -U dispand -d dispand -Fc > "dispand-$day.dump.part"
 docker compose run --rm --no-deps -T --entrypoint tar app -czf - -C /data . > "dispand-files-$day.tar.gz.part"
@@ -70,9 +71,9 @@ mv "dispand-files-$day.tar.gz.part" "dispand-files-$day.tar.gz"
 # Copy both files off this host here, with the tool you use.
 ```
 
-The script stops at the first failure and starts the app again in every case. Files of a failed
-run keep their `.part` ending, so the backups of earlier days stay whole. Delete old ones as your
-retention needs.
+The script stops at the first failure, or when it is interrupted (Ctrl-C, a lost SSH session), and
+starts the app again either way. Files of a failed run keep their `.part` ending, so the backups of
+earlier days stay whole. Delete old ones as your retention needs.
 
 Run it every night at 03:00 from the crontab of a user who can run `docker`
 (`crontab -e`):
