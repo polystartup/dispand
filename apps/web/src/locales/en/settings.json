@@ -87,6 +87,8 @@
     "readOnlyConfirm": "Make {{name}} Read-only?",
     "readOnlyEffect": "They lose access to agents, conversations and the Inbox, and their AI-app connections stop. Questions and approvals waiting for them go on to the people who would get them if they left.",
     "makeReadOnly": "Make Read-only",
+    "changeRole": "Change role",
+    "changeRolePerson": "Change role for {{name}}",
     "keepRole": "Keep {{role}}",
     "nowReadOnly": "{{name}} is now Read-only.",
     "nowRole": "{{name}} is now {{role}}."

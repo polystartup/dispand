@@ -116,9 +116,9 @@ Without one, whoever runs the server resets their password with the setup code: 
 
 ## Change someone's role (owner only)
 
-The organization owner changes the role of a person who already has one in the workspace from their row on **People**, with the selector **Role for ...**: **Manager**, **Member** or **Read-only**. The owner's own row has no selector.
+The organization owner changes the role of a person who already has one in the workspace from their row on **People**, with the selector **Role for ...**: **Manager**, **Member** or **Read-only**. Choose **Change role** to save the role you picked. The owner's own row has no selector.
 
-Making someone **Read-only** asks first: "Make ... Read-only?" They lose access to agents, conversations and the Inbox, and their AI-app connections stop. Questions and approvals waiting for them go on to the people who would get them if they left. Choose **Make Read-only**, or **Keep ...** to leave the role as it is. Once it is saved, the page says "... is now Read-only." Any other change is saved at once and the page says "... is now ...".
+Making someone **Read-only** asks first: "Make ... Read-only?" They lose access to agents, conversations and the Inbox, and their AI-app connections stop. Questions and approvals waiting for them go on to the people who would get them if they left. Choose **Make Read-only**, or **Keep ...** to leave the role as it is. Once it is saved, the page says "... is now Read-only.", or "... is now ..." for another role.
 
 ## When your role changes while you are signed in
 

@@ -3,6 +3,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { createQueryClient } from "../lib/query-client.ts";
 import { act, cleanup, render, renderHook, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 
 vi.mock("../lib/api.ts", async () => (await import("../test/fake-api.ts")).apiModule());
@@ -44,6 +45,9 @@ afterEach(() => {
 
 type Workspace = { organizationId: string; workspaceId: string; name: string; role: "owner" | "manager" | "member" };
 
+/** Has the open page's root read the person's workspaces again, as `router.invalidate()` does. */
+let readRoles: (workspaces: Workspace[]) => void;
+
 function open(workspaces: Workspace[] = [{ ...scope, name: "Engineering", role: "owner" }]) {
   // The organization's data retention, shown to its owner below the directory.
   if (!organization.retention.getMockImplementation()) organization.retention.mockResolvedValue({ personDays: 90, auditDays: 730, contentDays: 90 });
@@ -56,13 +60,18 @@ function open(workspaces: Workspace[] = [{ ...scope, name: "Engineering", role: 
   const client = createQueryClient({ defaultOptions: { queries: { retry: false } } });
   const Page = Route.options.component as () => React.JSX.Element;
   // The tab works in `w`; WorkspaceScope's own cache is unused here, the page reads `client`.
-  render(
-    <WorkspaceScope workspaces={workspaces} w="w">
-      <QueryClientProvider client={client}>
-        <Page />
-      </QueryClientProvider>
-    </WorkspaceScope>,
-  );
+  function Tab() {
+    const [read, setRead] = useState(workspaces);
+    readRoles = setRead;
+    return (
+      <WorkspaceScope workspaces={read} w="w">
+        <QueryClientProvider client={client}>
+          <Page />
+        </QueryClientProvider>
+      </WorkspaceScope>
+    );
+  }
+  render(<Tab />);
   return client;
 }
 
@@ -395,33 +404,51 @@ test("a manager renames the workspace, and the organization's owner the organiza
 
 const asReader = { ...member, userId: "reader", name: "Rae", email: "rae@example.com", role: "reader" as const };
 
-test("the owner changes a person's role from their row: Manager at once, never on the owner's own row", async () => {
+/** Sam's row, for the owner: the role they pick, and the button that saves it. */
+async function samsRole() {
+  const select = await screen.findByRole<HTMLSelectElement>("combobox", { name: "Role for Sam" });
+  const save = screen.getByRole<HTMLButtonElement>("button", { name: "Change role for Sam" });
+  return { select, save };
+}
+
+test("the owner picks a person's role in their row, and only Change role saves it, never on the owner's own row", async () => {
   const user = userEvent.setup();
   workspace.managed.mockResolvedValue([managedScope]);
   workspace.people.mockResolvedValue([owner, member]);
-  organization.assign.mockResolvedValue({ assigned: true });
+  let done!: () => void;
+  organization.assign.mockImplementation(() => new Promise((resolve) => (done = () => resolve({ assigned: true }))));
   open();
-  const select = await screen.findByRole("combobox", { name: "Role for Sam" });
+  const { select, save } = await samsRole();
   expect(screen.getAllByRole("combobox", { name: /^Role for/ })).toHaveLength(1);
   expect(
     within(select)
       .getAllByRole("option")
       .map((o) => o.textContent),
   ).toEqual(["Manager", "Member", "Read-only"]);
-  expect((select as HTMLSelectElement).value).toBe("member");
-  await user.selectOptions(select, "manager");
+  expect(select.value).toBe("member");
+  expect(save.disabled).toBe(true);
+  // Every step of the arrow keys is a change of the selector.
+  for (const role of ["reader", "member", "manager"]) await user.selectOptions(select, role);
+  expect(organization.assign).not.toHaveBeenCalled();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await user.click(save);
   expect(organization.assign).toHaveBeenCalledWith({ userId: "member", workspaceId: "w", role: "manager" }, expect.anything());
+  workspace.people.mockResolvedValue([owner, { ...member, role: "manager" }]);
+  await act(async () => done());
   expect(await screen.findByText("Sam is now Workspace manager.")).toBeTruthy();
+  expect(document.activeElement).toBe(select);
+  expect(select.value).toBe("manager");
 });
 
-test("making someone Read-only asks first; Keep leaves the role, Make Read-only saves it and returns the focus to the status", async () => {
+test("making someone Read-only asks first; Keep leaves the role, Make Read-only saves it, and both return the focus to the selector", async () => {
   const user = userEvent.setup();
   workspace.managed.mockResolvedValue([managedScope]);
   workspace.people.mockResolvedValue([owner, member]);
   organization.assign.mockResolvedValue({ assigned: true });
   open();
-  const select = await screen.findByRole("combobox", { name: "Role for Sam" });
+  const { select, save } = await samsRole();
   await user.selectOptions(select, "reader");
+  await user.click(save);
   let dialog = screen.getByRole("dialog");
   expect(within(dialog).getByText("Make Sam Read-only?")).toBeTruthy();
   expect(
@@ -431,13 +458,15 @@ test("making someone Read-only asks first; Keep leaves the role, Make Read-only 
   ).toBeTruthy();
   await user.click(within(dialog).getByRole("button", { name: "Keep Workspace member" }));
   expect(organization.assign).not.toHaveBeenCalled();
-  expect((select as HTMLSelectElement).value).toBe("member");
+  expect(select.value).toBe("member");
   await vi.waitFor(() => expect(document.activeElement).toBe(select));
   await user.selectOptions(select, "reader");
+  await user.click(save);
   dialog = screen.getByRole("dialog");
   await user.click(within(dialog).getByRole("button", { name: "Make Read-only" }));
   expect(organization.assign).toHaveBeenCalledWith({ userId: "member", workspaceId: "w", role: "reader" }, expect.anything());
-  expect(await screen.findByText("Sam is now Read-only.")).toBe(document.activeElement);
+  expect(await screen.findByText("Sam is now Read-only.")).toBeTruthy();
+  await vi.waitFor(() => expect(document.activeElement).toBe(select));
 });
 
 test("a person already Read-only shows it in their row, and the owner can give the role back", async () => {
@@ -449,6 +478,7 @@ test("a person already Read-only shows it in their row, and the owner can give t
   const select = await screen.findByRole("combobox", { name: "Role for Rae" });
   expect((select as HTMLSelectElement).value).toBe("reader");
   await user.selectOptions(select, "member");
+  await user.click(screen.getByRole("button", { name: "Change role for Rae" }));
   expect(organization.assign).toHaveBeenCalledWith({ userId: "reader", workspaceId: "w", role: "member" }, expect.anything());
 });
 

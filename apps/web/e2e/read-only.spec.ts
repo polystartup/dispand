@@ -61,6 +61,7 @@ test("a Read-only person invited by the owner opens on Data, reads a table and h
     await page.goto("/settings/people");
     await hydrated(page);
     await page.getByRole("combobox", { name: "Role for Robin" }).selectOption("member");
+    await page.getByRole("button", { name: "Change role for Robin" }).click();
     await expect(page.getByText("Robin is now Workspace member.")).toBeVisible();
     await reader.getByRole("link", { name: "Pages" }).first().click();
     await expect(reader.getByRole("status").filter({ hasText: /Your role in .+ changed\. Reload to see what you can do now\./ })).toBeVisible();

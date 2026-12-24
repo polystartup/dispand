@@ -4,6 +4,7 @@ import { z } from "zod";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { SaveButton } from "@/components/ui/save";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { PageHeader } from "../components/Placeholder.tsx";
 import { DataRetention } from "../components/settings/DataRetention.tsx";
@@ -146,15 +147,16 @@ function Directory({ scope, owner }: { scope: Scope; owner: boolean }) {
         people={people.data}
         onlyHere={new Set((owner ? directory.data?.people : undefined)?.filter((p) => p.role !== "owner" && !p.elsewhere).map((p) => p.userId))}
         busy={remove.isPending || disable.isPending || assign.isPending}
+        saving={assign.isPending ? assign.variables.userId : undefined}
         focusStatus={() => status.current?.focus()}
         onRemove={(person) => act(person, () => remove.mutate({ ...scope, userId: person.userId }))}
         onDisableTwoFactor={(person) => act(person, () => disable.mutate({ userId: person.userId }))}
         onRole={
           owner
-            ? (person, next) =>
+            ? (person, next, onSuccess) =>
                 act(person, () => {
                   setRole(next);
-                  assign.mutate({ userId: person.userId, workspaceId: scope.workspaceId, role: next });
+                  assign.mutate({ userId: person.userId, workspaceId: scope.workspaceId, role: next }, { onSuccess });
                 })
             : undefined
         }
@@ -175,10 +177,95 @@ type Person = Awaited<ReturnType<typeof api.workspace.people>>[number];
 type Role = "manager" | "member" | "reader";
 const ROLE_CHOICES = ["manager", "member", "reader"] as const;
 
+/**
+ * The role a person has, for the organization's owner to pick another and save it: Read-only asks first. The selector
+ * stays enabled while it saves, so it can hold the focus.
+ */
+function RoleForm({ person, busy, saving, onRole }: { person: Person; busy: boolean; saving: boolean; onRole: (role: Role, onSuccess: () => void) => void }) {
+  const { t } = useTranslation("settings");
+  // Undefined: the role they have.
+  const [picked, setPicked] = useState<Role>();
+  const [asking, setAsking] = useState(false);
+  const select = useRef<HTMLSelectElement>(null);
+  const role = picked ?? person.role;
+  // Kept when it fails, or when another is picked meanwhile.
+  const save = (next: Role) => onRole(next, () => setPicked((now) => (now === next ? undefined : now)));
+  return (
+    <form
+      className="flex flex-wrap items-center gap-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!picked) return;
+        if (picked === "reader") return setAsking(true);
+        select.current?.focus();
+        save(picked);
+      }}
+    >
+      <label className="sr-only" htmlFor={`role-${person.userId}`}>
+        {t("organizationPeople.roleFor", { name: person.name })}
+      </label>
+      <select
+        id={`role-${person.userId}`}
+        ref={select}
+        className="h-11 rounded-md border border-input bg-surface px-3 text-sm"
+        value={role}
+        onChange={(e) => setPicked(e.target.value as Role)}
+      >
+        {ROLE_CHOICES.map((choice) => (
+          <option key={choice} value={choice}>
+            {t(`roleChoice.${choice}`)}
+          </option>
+        ))}
+      </select>
+      <SaveButton
+        pending={saving}
+        size="sm"
+        variant="outline"
+        disabled={busy || role === person.role}
+        aria-label={t("people.changeRolePerson", { name: person.name })}
+      >
+        {t("people.changeRole")}
+      </SaveButton>
+      <Dialog
+        open={asking}
+        onOpenChange={(open) => {
+          setAsking(open);
+          if (!open) setPicked(undefined);
+        }}
+      >
+        <DialogContent
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            select.current?.focus();
+          }}
+        >
+          <DialogTitle>{t("people.readOnlyConfirm", { name: person.name })}</DialogTitle>
+          <DialogDescription>{t("people.readOnlyEffect")}</DialogDescription>
+          <div className="flex flex-wrap justify-end gap-2">
+            <DialogClose asChild>
+              <Button variant="outline">{t("people.keepRole", { role: t(`people.role.${person.role}`) })}</Button>
+            </DialogClose>
+            <Button
+              variant="destructive"
+              onClick={() => {
+                setAsking(false);
+                save("reader");
+              }}
+            >
+              {t("people.makeReadOnly")}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </form>
+  );
+}
+
 function PeopleList({
   people,
   onlyHere,
   busy,
+  saving,
   focusStatus,
   onRemove,
   onDisableTwoFactor,
@@ -188,18 +275,15 @@ function PeopleList({
   /** Whose two-factor the viewer may turn off: the organization's members who belong to no other, for its owner; nobody, for a manager. */
   onlyHere: Set<string>;
   busy: boolean;
+  /** Whose role is being saved. */
+  saving?: string;
   focusStatus: () => void;
   onRemove: (person: Person) => void;
   onDisableTwoFactor: (person: Person) => void;
   /** Only for the organization's owner. */
-  onRole?: (person: Person, role: Role) => void;
+  onRole?: (person: Person, role: Role, onSuccess: () => void) => void;
 }) {
   const { t } = useTranslation(["settings", "common"]);
-  // Who the owner is asked about before making them Read-only, and the lists' selects, to give the focus back to.
-  const [asking, setAsking] = useState<Person>();
-  const selects = useRef(new Map<string, HTMLSelectElement>());
-  const confirmed = useRef(false);
-  const askedId = useRef("");
   const { person: target } = Route.useSearch();
   const submitted = useRef(false);
   const [selected, setSelected] = useState<string>();
@@ -218,31 +302,7 @@ function PeopleList({
               <p className="break-all text-[13px] text-muted">{person.email}</p>
             </div>
             {onRole && person.role !== "owner" ? (
-              <>
-                <label className="sr-only" htmlFor={`role-${person.userId}`}>
-                  {t("organizationPeople.roleFor", { name: person.name })}
-                </label>
-                <select
-                  id={`role-${person.userId}`}
-                  ref={(el) => void (el ? selects.current.set(person.userId, el) : selects.current.delete(person.userId))}
-                  className="h-11 rounded-md border border-input bg-surface px-3 text-sm"
-                  value={person.role}
-                  disabled={busy}
-                  onChange={(e) => {
-                    const next = e.target.value as Role;
-                    if (next === "reader") {
-                      askedId.current = person.userId;
-                      setAsking(person);
-                    } else onRole(person, next);
-                  }}
-                >
-                  {ROLE_CHOICES.map((role) => (
-                    <option key={role} value={role}>
-                      {t(`roleChoice.${role}`)}
-                    </option>
-                  ))}
-                </select>
-              </>
+              <RoleForm person={person} busy={busy} saving={saving === person.userId} onRole={(role, onSuccess) => onRole(person, role, onSuccess)} />
             ) : (
               <span className="text-sm text-muted">{t(`people.role.${person.role}`)}</span>
             )}
@@ -312,39 +372,6 @@ function PeopleList({
           </li>
         ))}
       </List>
-      <Dialog open={!!asking} onOpenChange={(open) => !open && setAsking(undefined)}>
-        <DialogContent
-          onCloseAutoFocus={(event) => {
-            event.preventDefault();
-            // Confirmed: where the outcome is said; else back to the select that asked.
-            if (confirmed.current) focusStatus();
-            else selects.current.get(askedId.current)?.focus();
-            confirmed.current = false;
-          }}
-        >
-          {asking && (
-            <>
-              <DialogTitle>{t("people.readOnlyConfirm", { name: asking.name })}</DialogTitle>
-              <DialogDescription>{t("people.readOnlyEffect")}</DialogDescription>
-              <div className="flex justify-end gap-2">
-                <DialogClose asChild>
-                  <Button variant="outline">{t("people.keepRole", { role: t(`people.role.${asking.role}`) })}</Button>
-                </DialogClose>
-                <Button
-                  variant="destructive"
-                  onClick={() => {
-                    confirmed.current = true;
-                    onRole?.(asking, "reader");
-                    setAsking(undefined);
-                  }}
-                >
-                  {t("people.makeReadOnly")}
-                </Button>
-              </div>
-            </>
-          )}
-        </DialogContent>
-      </Dialog>
     </>
   );
 }
