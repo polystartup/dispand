@@ -1044,7 +1044,7 @@ export class Scheduler {
         for (const fire of fires) {
           const root = await this.lockRoot(tx, fire.event);
           if (!root) continue;
-          const runId = await this.tryFire(tx, triggerId, fire.event, fire.id, now, root);
+          const runId = await this.tryFire(tx, triggerId, fire.event, { id: fire.id }, now, root);
           if (runId) runIds.push(runId);
         }
         return runIds;
@@ -1209,9 +1209,7 @@ export class Scheduler {
             .onConflictDoNothing()
             .returning({ id: eventFires.id });
           if (!fire) continue;
-          // A change of the same row it already waits for goes first: the next tick tries both, oldest first.
-          if (await this.rowWaits(tx, triggerId, event)) continue;
-          const runId = await this.tryFire(tx, triggerId, event, fire.id, now, root);
+          const runId = await this.tryFire(tx, triggerId, event, { id: fire.id, isNew: true }, now, root);
           if (runId) started.push(runId);
         }
       }
@@ -1287,10 +1285,17 @@ export class Scheduler {
   }
 
   /** One event's fire for one trigger, in its own span and savepoint; a failure leaves it deferred, for the next tick. */
-  private async tryFire(tx: Tx, triggerId: string, event: EventRow, fireId: string, now: Date, root: { id: string; state: string }): Promise<string | null> {
+  private async tryFire(
+    tx: Tx,
+    triggerId: string,
+    event: EventRow,
+    fire: { id: string; isNew?: boolean },
+    now: Date,
+    root: { id: string; state: string },
+  ): Promise<string | null> {
     try {
       return await fired(event.tableId === JOB ? "job" : "event", event.createdAt, now, () =>
-        tx.transaction((sp) => this.fireEvent(sp, triggerId, event, fireId, now, root)),
+        tx.transaction((sp) => this.fireEvent(sp, triggerId, event, fire, now, root)),
       );
     } catch (err) {
       logError("scheduler.fireEvent failed", err);
@@ -1303,18 +1308,26 @@ export class Scheduler {
    * for the key-share lock an `event_fires` insert takes on its trigger) so that no other scheduler
    * checks its limits meanwhile, and read as it is now: no Job when it no longer watches this change, when
    * the write was by a Job of its own agent, or when
-   * the agent may no longer read the event's table; deferred when it has no room; none either once its root cause was declined at a
+   * the agent may no longer read the event's table; deferred when it has no room, or, a new fire (`isNew`), while one for an
+   * earlier change of its row is; none either once its root cause was declined at a
    * checkpoint (`stopped`); otherwise a Job of that root, one deeper than the Job that wrote the
    * row (with no limit of depth: the root's checkpoints catch a loop).
    */
-  private async fireEvent(tx: Tx, triggerId: string, event: EventRow, fireId: string, now: Date, root: { id: string; state: string }): Promise<Fired> {
+  private async fireEvent(
+    tx: Tx,
+    triggerId: string,
+    event: EventRow,
+    fire: { id: string; isNew?: boolean },
+    now: Date,
+    root: { id: string; state: string },
+  ): Promise<Fired> {
     // The trigger once read: a firing it ends for good is audited on it.
     const read: { trigger?: TriggerRow } = {};
     const record = async (status: EventFireStatus, set: { runId?: string; message?: string } = {}): Promise<Fired> => {
       await tx
         .update(eventFires)
         .set({ status, ...set, ...(status === "started" ? { startedAt: now } : {}) })
-        .where(eq(eventFires.id, fireId));
+        .where(eq(eventFires.id, fire.id));
       if (read.trigger && (status === "refused" || status === "skipped-same-agent" || status === "out-of-scope"))
         await skipped(tx, read.trigger, "event", status, { eventId: event.id });
       return { runId: set.runId ?? null, result: status };
@@ -1335,7 +1348,9 @@ export class Scheduler {
         return record("out-of-scope", { message: stored("engine.fail.scope.tableNow") });
       }
     }
-    if ((await this.room(tx, trigger, now)) === 0) return { runId: null, result: "deferred" };
+    // An earlier change of its row goes first: the next tick tries both, oldest first. Not asked of a fire tried
+    // again, which one held by a paused root would keep waiting, taking its trigger's room each tick.
+    if ((await this.room(tx, trigger, now)) === 0 || (fire.isNew && (await this.rowWaits(tx, triggerId, event)))) return { runId: null, result: "deferred" };
     // A Job's write makes the next link of its chain; a person's or a workflow's starts one.
     const parent = writer?.source === "agent" ? writer : null;
     const cause: JobCause = parent

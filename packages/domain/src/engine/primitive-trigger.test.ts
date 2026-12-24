@@ -34,7 +34,11 @@ async function setup() {
   const engine = new Engine(context.db, adapter);
   onTestFinished(() => engine.stop());
   const scheduler = new Scheduler(context.db, engine, { now: time.now });
-  const watch = (agentId: string, config: Partial<Extract<TriggerConfig, { kind: "primitive" }>> = {}, extra: { rateCap?: number } = {}) =>
+  const watch = (
+    agentId: string,
+    config: Partial<Extract<TriggerConfig, { kind: "primitive" }>> = {},
+    extra: { rateCap?: number; concurrency?: "parallel" | "one-at-a-time" } = {},
+  ) =>
     call(
       router.triggers.create,
       {
@@ -552,4 +556,33 @@ test("a row's later change waits for its earlier one, deferred, even once its tr
   expect((await s.firesOf(trigger.id)).map((f) => f.status)).toEqual(["started", "deferred", "deferred", "deferred"]);
   await s.scheduler.tick();
   expect((await s.firesOf(trigger.id)).map((f) => f.status)).toEqual(["started", "started", "deferred", "deferred"]);
+});
+
+test("an agent's own write is skipped, not left waiting, while earlier changes of its row wait", async () => {
+  const s = await setup();
+  const trigger = await s.watch(s.clerk.id, {}, { concurrency: "one-at-a-time" });
+  const ada = await s.create({ [s.name.id]: "Ada" });
+  await s.update(ada.id, { [s.city.id]: "Paris" });
+  await s.update(ada.id, { [s.city.id]: "Rome" });
+  const [runId] = await s.scheduler.tick();
+  await callPlatformTool(s.context, { runId: runId!, ownerId: s.context.ownerId, workspaceId: s.context.workspaceId, agentId: s.clerk.id }, "rows_update", {
+    id: ada.id,
+    values: { [s.city.id]: "Oslo" },
+  });
+  await s.scheduler.tick();
+  expect((await s.firesOf(trigger.id)).map((f) => f.status)).toEqual(["started", "deferred", "skipped-same-agent"]);
+});
+
+test("a deferred change is tried again even while an earlier one of its row waits on a paused root", async () => {
+  const s = await setup();
+  const trigger = await s.watch(s.clerk.id, {}, { rateCap: 1 });
+  const ada = await s.create({ [s.name.id]: "Ada" });
+  for (const city of ["Paris", "Rome", "Oslo"]) await s.update(ada.id, { [s.city.id]: city });
+  await s.scheduler.tick();
+  const [, second] = await s.firesOf(trigger.id);
+  const [event] = await s.context.db.select({ rootId: events.rootId }).from(events).where(eq(events.id, second!.eventId));
+  await s.context.db.update(roots).set({ state: "paused" }).where(eq(roots.id, event!.rootId!));
+  s.time.add(3_600_001);
+  await s.scheduler.claim();
+  expect((await s.firesOf(trigger.id)).map((f) => f.status)).toEqual(["started", "deferred", "started"]);
 });
