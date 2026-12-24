@@ -25,6 +25,9 @@ const VERSION = "1.0.0";
 const GONE = "This tool is not available.";
 const NEEDS_APPROVAL =
   "This call needs the owner's approval: the action asks before use. It is asked when the session's permission mode asks before using tools; it was not approved, or the arguments, or the tool's address or account, changed since. If you were not asked, don't retry: this session can't ask for it, as when the tool's address changed after it started. Tell the person the two ways to allow it: in a conversation, stop its Job on the Job's own page (Stop in the chat only ends the answer) and write again, so that a new session asks; or turn off asking before this action on the agent's page, for every later call of it, in its other Jobs too.";
+/** While it is the agent's first use of the person's own account: no setting of the agent's allows it, and only a session that began knowing it asks. */
+const NEEDS_FIRST_USE =
+  "This call needs the owner's approval: it uses their own account on this tool, which they haven't allowed this agent to use, or not since they removed the agent or connected the account again. They allow it by answering when they are asked before a call. If you were not asked, don't retry: this session began before that and can't ask for it. Tell the person to write again in this conversation: a new session starts, and asks. No setting on the agent's page allows it.";
 
 const text = (t: string, isError = false) => ({ content: [{ type: "text" as const, text: t }], ...(isError ? { isError: true } : {}) });
 
@@ -68,7 +71,7 @@ function toolsHandler(app: PlatformApp) {
             item.ask && !("refused" in tool.signIn) && (await takeApproval(app.db, job, askedName(item.name), args, { mark, signIn: tool.signIn }));
           if (item.ask && !approved && !("refused" in tool.signIn)) {
             await recordToolCall(app.db, job, tool, item.action, "not-approved");
-            return text(NEEDS_APPROVAL, true);
+            return text(tool.signIn.asks ? NEEDS_FIRST_USE : NEEDS_APPROVAL, true);
           }
           // Cut when the request is: a session that ended doesn't leave its call running. An approval used up
           // here answers a plain confirmation its server asks for during the call.

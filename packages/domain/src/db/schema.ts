@@ -1246,7 +1246,8 @@ export const stepRuns = pgTable(
     idleSince: timestamp("idle_since", { withTimezone: true }),
     cliSessionId: text("cli_session_id"),
     // The conversation's `runs.share_version` when its session began, kept by every resume; a consulted run's is its
-    // asker's. Behind it, what the session holds is from before the conversation was last shared or stopped.
+    // asker's. Behind it, what the session holds is from before the conversation was last shared or stopped, or (-1) before its
+    // person's private account on a tool, or its agent's use of it, ended (`renewChats`).
     shareVersion: integer("share_version").notNull().default(0),
     // A reopened chat waits for the former process; kept until the new start is written.
     resumeAfterSession: jsonb("resume_after_session").$type<{ sessionId: string; ended: boolean }>(),

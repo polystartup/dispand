@@ -174,8 +174,9 @@ async function permittedTooling(
   const permitted = rows.map((tool) => {
     const signIn = signIns.get(tool.id)!;
     const mine = "refused" in signIn ? undefined : signIn.mine?.id;
-    // A person's private account they haven't allowed the agent to use: asked as a steered Job's (`asksAlways`), for this tool alone.
-    const asks = !("refused" in signIn) && signIn.asks === true;
+    // A person's private account they haven't allowed the agent to use, or haven't connected yet (a CLI session gets its list once, and may
+    // still be there when they do): asked as a steered Job's (`asksAlways`), for this tool alone.
+    const asks = "refused" in signIn ? signIn.kind === "missing" : signIn.asks === true;
     const target = toolPermissionTarget(tool);
     const own = saved.get(tool.id)!;
     const matches = (s: RememberedPermissions["allow"][number]): s is Extract<RememberedPermissions["allow"][number], { kind: "tool" }> =>

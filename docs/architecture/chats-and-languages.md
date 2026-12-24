@@ -28,7 +28,8 @@ chat and of each run it consulted, so `runs.stream` checks its reader again: an 
 A session notes the version it began under (`step_runs.share_version`; a consulted Job takes that of the session that asked).
 While it isn't the conversation's, that session may hold what was private: `writePrivacyOf` keeps its writes to the person's private memory, and
 those of what it consults to none. The person's next message, or a setup step done there (`wakeChat`), then ends it and starts a new one, on a new token, told the conversation so far as
-when no transcript can resume (below). It waits for the turn under way and for an answer that session is owed, and is never steered into it.
+when no transcript can resume (below). A live CLI chat that uses a tool its person's private account ended on, or that they took from its agent, gets the
+version `-1`, which is no conversation's, and starts anew the same way (`renewChats`, `tools/sign-in-for.ts`). It waits for the turn under way and for an answer that session is owed, and is never steered into it.
 The web keeps each request until its answer (`lib/sharing.ts`): with no answer the page shows no state, and sends the same one again.
 The same control (`WhoReads`) is under the title of the chat page, of the chat's Job page and of a dashboard widget's chat.
 `/assistant?run=…` opens every conversation its reader may open, by its run alone (`AssistantChat`): one they go on with in the composer of its agent, any other in

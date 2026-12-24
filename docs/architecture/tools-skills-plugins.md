@@ -162,6 +162,8 @@
   asks as a steered Job's tools do (nothing unasked, no "always"), in what a session lists and at the call, and the question's `about.note` says why. The row stands,
   whatever changes of the agent, until its person removes it or their sign-in ends; one made again has none. Each action's Ask or Run applies on top.
   A CLI session under way when they allow it still prompts for the actions set to run, as for any permission loosened meanwhile: the next session doesn't.
+  One begun before its person connected an account prompts too, so it can ask once they have. One begun with those actions running unasked never prompts: once its
+  person removes the agent, ends the account or connects it anew, its calls are refused, saying so, and their next message there starts a new session, as a sharing does (`renewChats`).
   `tools.allowedAgents` lists the caller's own on a tool and `tools.removeAllowedAgent` removes one, for that person alone, never a Job: the tool's view names none, and
   the Audit row of a removal, which managers read, says no agent (`operation` `agent-removed`).
   While it asks, only an unused answer to a question that carried that note allows a call (`takeApproval`, `approvedBy`): never an ordinary approval, nor one remembered for the

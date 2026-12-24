@@ -12,6 +12,7 @@ import {
   questions,
   runs,
   type RunTrigger,
+  stepRuns,
   tools,
   toolSignInAgents,
   toolSignIns,
@@ -659,3 +660,46 @@ test("an answer remembered for the run can't stand in for the first-use one", as
   await allow(s, q);
   await asksAnew(s, "endpoint");
 });
+
+/** What ends what a person allowed, for them alone or for everyone. */
+const RENEWS: Record<string, { by: (s: Setup) => Promise<unknown>; everyone?: true; otherAgent?: true }> = {
+  "removing the agent": { by: removeAgent },
+  "disconnecting it": { by: ENDS.disconnected!, otherAgent: true },
+  "sharing it": { by: ({ pat, toolId: id }) => call(router.tools.shareMine, { id, name: "Team mail" }, { context: pat }), otherAgent: true },
+  "another address": { by: ENDS["given another address"]!, everyone: true, otherAgent: true },
+  "another client": { by: ENDS["given another client"]!, everyone: true, otherAgent: true },
+};
+
+test.each(Object.entries(RENEWS))(
+  "%s has the live CLI chats that use the account start a new session, and no other",
+  async (_, { by: change, everyone, otherAgent }) => {
+    const s = await setup();
+    const { db } = s.context;
+    await s.signIn("pat");
+    await s.signIn("sam");
+    const chats = {
+      mine: s.runId,
+      other: await s.start(),
+      sams: await s.start(s.sam),
+      shared: await s.start(),
+      cloud: await s.start(),
+      consulted: await s.start(),
+    };
+    const other = await call(router.agents.create, { ...s.clerk, name: "Other", toolIds: [s.toolId] }, { context: s.context });
+    await s.change({ agentId: other.id }, chats.other);
+    await share(s, chats.shared);
+    await db.update(stepRuns).set({ runnerId: "cloud" }).where(eq(stepRuns.runId, chats.cloud));
+    await s.change({ conversationId: chats.mine }, chats.consulted);
+    /** The chats whose next message starts a new session: theirs began under another version than the conversation's. */
+    const renewed = async () => {
+      const found = await db
+        .select({ id: runs.id, now: runs.shareVersion, began: stepRuns.shareVersion, session: stepRuns.sessionId })
+        .from(stepRuns)
+        .innerJoin(runs, eq(runs.id, stepRuns.runId));
+      return Object.entries(chats).flatMap(([name, id]) => (found.some((r) => r.id === id && r.session && r.now !== r.began) ? [name] : []));
+    };
+    expect(await renewed()).toEqual([]);
+    await change(s);
+    expect(await renewed()).toEqual(["mine", ...(otherAgent ? ["other"] : []), ...(everyone ? ["sams"] : [])]);
+  },
+);

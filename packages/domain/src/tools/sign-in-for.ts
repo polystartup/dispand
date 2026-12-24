@@ -1,6 +1,8 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { runs, tools, toolSignInAgents, toolSignIns, user, workspaces } from "../db/schema.ts";
+import { runs, stepRuns, tools, toolSignInAgents, toolSignIns, user, workspaces } from "../db/schema.ts";
+import { CLOUD_SOURCE } from "../engine/harness.ts";
+import { ACTIVE_STEP } from "../engine/step-status.ts";
 import { type MessageKey, type MessageValues, stored } from "../messages/index.ts";
 import { ownWork } from "../runners/grants.ts";
 import { authorize } from "../workspace/authorize.ts";
@@ -72,4 +74,32 @@ export async function keepApproved(tx: Tx, chosen: SignIn): Promise<void> {
   if (!chosen.asks) return;
   const [held] = await tx.select({ id: toolSignIns.id }).from(toolSignIns).where(eq(toolSignIns.id, chosen.mine.id)).for("key share");
   if (held) await tx.insert(toolSignInAgents).values({ signInId: held.id, agentId: chosen.agentId }).onConflictDoNothing();
+}
+
+/** No conversation's `runs.share_version`: a session marked with it is behind, however the conversation is shared since. */
+const BEHIND = -1;
+
+/**
+ * What a person allowed on the tool ended, for one agent or for all (another account, or none), for one person or for everyone: each live
+ * CLI chat of theirs with it starts a new session at their next message, as one shared does (`Chats.chatInput`). The session under way got the
+ * actions that run without asking as it started, so it would never ask, and its calls are refused. A cloud session lists them anew by itself, and
+ * a shared conversation uses no private account. Called once the change committed, holding no lock: chats lock theirs in another order.
+ */
+export async function renewChats(db: Db, of: { toolId: string; userId?: string; agentId?: string }): Promise<void> {
+  const chats = db
+    .select({ id: runs.id })
+    .from(runs)
+    .where(
+      and(
+        eq(runs.conversationId, runs.id),
+        isNull(runs.sharedAt),
+        of.userId === undefined ? undefined : eq(runs.ownerId, of.userId),
+        of.agentId === undefined ? undefined : eq(runs.agentId, of.agentId),
+        sql`${runs.snapshot} -> 'tools' @> ${JSON.stringify([{ toolId: of.toolId }])}::jsonb`,
+      ),
+    );
+  await db
+    .update(stepRuns)
+    .set({ shareVersion: BEHIND })
+    .where(and(inArray(stepRuns.runId, chats), inArray(stepRuns.status, ACTIVE_STEP), isNotNull(stepRuns.sessionId), ne(stepRuns.runnerId, CLOUD_SOURCE)));
 }

@@ -49,6 +49,7 @@ import {
 } from "./oauth-store.ts";
 import { refreshTurn } from "./oauth-provider.ts";
 import { pollableActions, pollableNames } from "./pollable.ts";
+import { renewChats } from "./sign-in-for.ts";
 import type { Admitted, InitialContext } from "../rpc/context.ts";
 import type { SecretBox } from "../secrets.ts";
 import { overriddenAfter, refuseOwnDelete } from "../plugins/overrides.ts";
@@ -508,6 +509,7 @@ const update = managerProcedure
       })
       .catch((e: unknown) => nameTaken(e, input.name ?? ""));
     if (moved) await context.engine.narrowWorkspaceSessions(context.access.workspaceId, context.db);
+    if (moved && row.signInMode === "private") await renewChats(context.db, { toolId: row.id });
     if (row.kind === "runner") return view(context, moved ? await refreshRunnerActions(context.db, context.hub, row) : row);
     const changed = moved || (input.headers !== undefined && Object.keys(input.headers).length > 0) || row.auth !== current.auth;
     // An OAuth tool lists its actions once connected.
@@ -579,6 +581,7 @@ const authorize = memberProcedure
         return ended!;
       });
       reviewed = reviewToken(now);
+      if (row.signInMode === "private") await renewChats(context.db, { toolId: row.id });
     }
     return startSignIn(context, now, input.runId).catch((error: unknown) => {
       // The client stays saved though its sign-in failed: the page that sent it goes on from its own write, read in that write.
@@ -783,6 +786,7 @@ const disconnectMine = memberProcedure.input(z.object({ id: z.string() })).handl
       if (ended && ended.status !== "authorize") await recordToolUpdated(tx, context, row.id, { operation: "signed-out", userId: context.actorId });
       return row;
     });
+    await renewChats(context.db, { toolId: row.id, userId: context.actorId });
     return view(context, row);
   }),
 );
@@ -840,8 +844,8 @@ const removeAllowedAgent = memberProcedure
         if (gone.length) await recordToolUpdated(tx, context, row.id, { operation: "agent-removed", userId: context.actorId });
         return gone.length > 0;
       });
-      // Sessions of it under way ask again too.
-      if (removed) await context.engine.narrowSessions(input.agentId, context.db);
+      // A CLI session under way can't ask for it (its calls are refused): that person's next message starts one that does.
+      if (removed) await renewChats(context.db, { toolId: input.id, userId: context.actorId, agentId: input.agentId });
     }),
   );
 
@@ -854,6 +858,7 @@ const shareMine = memberProcedure.input(z.object({ id: z.string(), name: Name })
     // A refresh under way saves its new tokens first: the ones it used up would be all the shared tool got.
     const giveBack = await refreshTurn(ownKey(input.id, context.actorId));
     const row = await context.db.transaction((tx) => shareSignIn(tx, context, input)).finally(giveBack);
+    await renewChats(context.db, { toolId: input.id, userId: context.actorId });
     return view(context, await refreshActions(context.db, context.secrets, context.tools, row));
   }),
 );
