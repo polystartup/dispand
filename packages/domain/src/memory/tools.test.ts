@@ -187,8 +187,12 @@ test("memory_read gives another agent's memory only to a Job that configures the
     output: { body: "Secret sauce", author: { type: "person" }, accepted: true },
   });
   expect(await configurer.tool("memory_read", { scope: "agent", agentId: "agent_nobody" })).toEqual(notFound);
-  // Writes to the agent scope always land in the Job's own agent's memory.
-  await configurer.tool("memory_add", { scope: "agent", agentId: configurer.other.id, ...entry("mine.md") });
+  // Writes to the agent scope always land in the Job's own agent's memory: naming another's is refused, not dropped.
+  expect(await configurer.tool("memory_add", { scope: "agent", agentId: configurer.other.id, ...entry("theirs.md") })).toEqual({
+    ok: false,
+    error: 'input: Unrecognized key: "agentId"',
+  });
+  await configurer.tool("memory_add", { scope: "agent", ...entry("mine.md") });
   expect(
     (await listMemory(configurer.context.db, configurer.context.workspaceId, { scope: "agent", agentId: configurer.agent.id })).map((e) => e.path),
   ).toEqual(["mine.md"]);

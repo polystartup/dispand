@@ -31,6 +31,7 @@ import { triggerForms } from "../triggers/procedures.ts";
 import { checkpointOf } from "../engine/roots.ts";
 import { ApplyInput, CREATES, MAX_BYTES as MAX_PROPOSAL_BYTES, ProposeInput, type ProposalName } from "./proposals.ts";
 import { SetupProposeInput } from "./setup-propose.ts";
+import { strictInput } from "./strict-input.ts";
 import type { JobIdentity, PlatformApp, ToolResult } from "./call.ts";
 import { signalsWithin } from "../assistant/review.ts";
 import { AnswerInput, answerQuestion, getQuestion, GetInput, listQuestions, ListInput } from "../questions/inbox.ts";
@@ -74,6 +75,7 @@ export type PlatformTool = {
   available?(rights: Rights): boolean;
   /** What the agent reads about the tool. */
   description: string;
+  /** A tool that changes something takes it through `strictInput`: a field it doesn't have is refused. A read ignores one. */
   input: z.ZodType;
   /**
    * The tables the call reads or writes, from its input: a row or a field gives its table.
@@ -424,12 +426,13 @@ function tool(
   // `agents.setToolPermission` is `agents_set_tool_permission`: lower case with `_`, like every tool's name.
   const name = path.replace(".", "_").replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
   const kind = CREATES[name];
+  const own = procedureOf(router, path)["~orpc"].inputSchema ?? z.object({});
   return {
     path,
     name,
     bundle,
     description,
-    input: procedureOf(router, path)["~orpc"].inputSchema ?? z.object({}),
+    input: rest.grant || rest.write ? strictInput(own) : own,
     ...rest,
     ...(kind ? { creates: { kind, id: idOf } } : {}),
   };
@@ -824,7 +827,12 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
       shown: deletedAgentHolds,
     },
   ),
-  tool("agents.update", "configure", `Changes an agent: give every field, as agents_get shows them. ${NEEDS_PROPOSAL}`, { tables: none, grant: true }),
+  tool(
+    "agents.update",
+    "configure",
+    `Changes an agent: give every field this takes, as agents_get shows it, and none of the others agents_get shows. ${NEEDS_PROPOSAL}`,
+    { tables: none, grant: true },
+  ),
   tool(
     "agents.draft",
     "configure",
@@ -868,7 +876,7 @@ export const PROPOSE: PlatformTool = {
   bundle: "configure",
   description:
     'Lists configuration writes for the owner to approve at once: those that need it (the tools that say so) and any other you want shown with them, each with the exact input. Where an id goes, { "$item": n } names what the earlier item n (from 0) creates, and { "$item": n, "$field": "Name" } the Name field of the table it creates. In a conversation that asks before every change, list all the changes left to make in one proposal, rows and memory included. Then ask with request_approval, giving the proposal\'s id; once approved, call proposal_apply with it.',
-  input: ProposeInput,
+  input: strictInput(ProposeInput),
   tables: none,
 };
 
@@ -879,7 +887,7 @@ export const APPLY: PlatformTool = {
   bundle: "configure",
   description:
     "Makes the calls of an approved proposal of yours for you, in order, each exactly as listed and checked like a direct call; a reference to an earlier item becomes the id that item created. Stops at the first call refused and gives each item's outcome. Call it again to go on from the first item not made yet.",
-  input: ApplyInput,
+  input: strictInput(ApplyInput),
   tables: none,
 };
 
@@ -893,7 +901,7 @@ export const SETUP_PROPOSE: PlatformTool = {
   bundle: "configure",
   description:
     "Proposes a whole setup drafted outside Dispand, such as one a person pasted from an AI app: Dispand checks the draft, maps it to the items you would propose for it, against this workspace, and makes the proposal. It answers the draft's problems to fix first (a name the workspace already has, a catalog tool it lacks), or the proposal's id, the agents kept as drafts because no harness fits them yet, and the pages to propose one by one once the setup is applied. Then ask with request_approval, as for propose.",
-  input: SetupProposeInput,
+  input: strictInput(SetupProposeInput),
   tables: none,
 };
 
@@ -931,7 +939,7 @@ export const INBOX_TOOLS: PlatformTool[] = [
     available: own,
     description:
       "Answers one open question asked of your agent, in your own words. The asking Job goes on with your answer, told your agent gave it, and the Job started to answer it stops.",
-    input: AnswerInput,
+    input: strictInput(AnswerInput),
     tables: none,
     run: (app, job, input) => answerQuestion(app, job, input as never),
   },
@@ -954,7 +962,7 @@ export const PLUGIN_DECIDE: PlatformTool = {
   available: () => false,
   description:
     "Decides one field the owner handed you, by its conflict id: reset to take the plugin's new value, or merge with the value to keep. A value that is neither the owner's nor the plugin's, or that changes an agent's rights (its bundles, tables, tools, skills, self-learning or consults), waits for the owner's approval. For a table (field `changes`), merge with the list of change keys to apply, among those listed as applicable (reset applies them all); a change that removes values waits for the owner's approval, and the others are declined. For a skill's file (field `file:<path>`), merge with the file's whole text, or, for one given as `parts`, with {\"parts\": [...]}, each part's merged text in order; reset takes the plugin's file.",
-  input: DecideInput,
+  input: strictInput(DecideInput),
   tables: none,
   run: async (app, job, input) => {
     const { conflictId, decision } = DecideInput.parse(input);
@@ -1004,7 +1012,7 @@ export const MEMORY_TOOLS: PlatformTool[] = [
     available: learns,
     description:
       "Adds an entry to a memory you may write (your agent's, a table's you work on, or the workspace's, as your self-learning allows): one fact the Jobs that come next need, at a path that has no entry yet. In a private conversation, use the person scope: that person's private memory with you, which nobody else reads, and from which they can move an entry to a shared memory on the Memory page. Memory is not a log.",
-    input: WriteInput,
+    input: strictInput(WriteInput),
     tables: tableOfScope,
     // Within its targets it needs no proposal, but may be an item of one (the day-one setup's business).
     write: true,
@@ -1018,7 +1026,7 @@ export const MEMORY_TOOLS: PlatformTool[] = [
     available: learns,
     description:
       "Rewrites the entry at a path of a memory you may write (in a private conversation, the person scope): give every field, as it should read now.",
-    input: WriteInput,
+    input: strictInput(WriteInput),
     tables: tableOfScope,
     write: true,
     shown: (app, job, input) => refuseProposedWrite(app, job, input as never),
@@ -1031,7 +1039,7 @@ export const MEMORY_TOOLS: PlatformTool[] = [
     available: learns,
     description:
       "Removes the entry at a path of a memory you may write (in a private conversation, the person scope), once it is wrong or no longer needed. The owner can bring it back.",
-    input: RemoveInput,
+    input: strictInput(RemoveInput),
     tables: tableOfScope,
     write: true,
     shown: (app, job, input) => refuseProposedWrite(app, job, input as never),
@@ -1046,7 +1054,7 @@ export const ARTIFACT_SHOW: PlatformTool = {
   bundle: null,
   available: () => true,
   description: SHOW_DESCRIPTION,
-  input: ShowInput,
+  input: strictInput(ShowInput),
   tables: none,
   details: showDetails,
   run: (app, job, input) => showArtifact(app, job, input as never),
@@ -1058,7 +1066,7 @@ export const PAGES_BUILD: PlatformTool = {
   name: "pages_build",
   bundle: "configure",
   description: `${BUILD_DESCRIPTION} ${NEEDS_PROPOSAL}`,
-  input: BuildInput,
+  input: strictInput(BuildInput),
   tables: none,
   grant: true,
   creates: { kind: "page", id: idOf },
@@ -1122,7 +1130,7 @@ export const SETUP_STEPS: PlatformTool = {
   name: "setup_steps",
   bundle: "configure",
   description: SETUP_STEPS_DESCRIPTION,
-  input: AskStepsInput,
+  input: strictInput(AskStepsInput),
   tables: none,
   details: askStepsDetails,
   run: (app, job, input) => askSteps(app, job, input as never),
