@@ -160,6 +160,7 @@ See [Files](../data/files.md).
 | Size of one action's schema | 64 KiB; a larger action is left out, named on the tool's page | Fixed |
 | Waiting for a tool server's list of actions | 30 seconds | Fixed |
 | Waiting for a tool call | 5 minutes | Fixed |
+| Waiting for Microsoft's answer to a send or a draft | 45 seconds | Fixed |
 | What a tool server may send in one listing or one call | 16 MiB | Fixed |
 | Text of a tool result | 200,000 characters, then cut with "[truncated]" | Fixed |
 | Finishing a tool's OAuth sign-in | 10 minutes after you start it | Fixed |

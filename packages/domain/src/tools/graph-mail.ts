@@ -14,6 +14,8 @@ import { GRAPH_URL } from "./oauth-provider.ts";
 
 export const PAGE_SIZE = 50;
 export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+/** For Graph's answer to a write: well under the call's own deadline, which would end it before it says the write may have gone through. */
+const WRITE_TIMEOUT_MS = 45_000;
 
 const SUMMARY = "id,conversationId,subject,from,toRecipients,receivedDateTime,bodyPreview,hasAttachments,isRead";
 const MESSAGE = `${SUMMARY},internetMessageId,ccRecipients,body`;
@@ -102,7 +104,9 @@ export function graphMailServer(): InProcessServer {
           GRAPH_URL,
         )(async (input, options) => {
           try {
-            return await fetch(input, options);
+            // The write alone, each try of it: not the token's renewal between them.
+            const write = input === url && init.method === "POST";
+            return await fetch(input, write ? { ...options, signal: AbortSignal.any([signal, AbortSignal.timeout(WRITE_TIMEOUT_MS)]) } : options);
           } catch (error) {
             if (input === url) lost = error;
             throw error;

@@ -37,7 +37,7 @@ function fakeMicrosoft() {
   const access = new Set<string>();
   const refresh = new Map<string, string>();
   /** What becomes of a write Graph took: its answer is lost on the way, or an error comes instead. */
-  let answers: "well" | "lost" | "cut" | number = "well";
+  let answers: "well" | "lost" | "cut" | "never" | number = "well";
   let n = 0;
   const messages = [
     { id: "m2", subject: "Newer", receivedDateTime: "2026-12-20T10:00:00Z", from: { emailAddress: { name: "Ada", address: "ada@example.com" } } },
@@ -94,6 +94,7 @@ function fakeMicrosoft() {
         if (!known.includes(path)) return Response.json({ error: { code: "ErrorItemNotFound", message: "nope" } }, { status: 404 });
         if (answers !== 429) posted.push({ path, body: JSON.parse(body) as unknown });
         if (answers === "lost") throw new TypeError("fetch failed: other side closed");
+        if (answers === "never") return new Promise((_, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true }));
         if (answers === "cut") return new Response('{"id":', { status: 201 });
         if (typeof answers === "number") return Response.json({ error: { code: "x" } }, { status: answers });
         return path.endsWith("/reply") || path === "/sendMail"
@@ -398,6 +399,23 @@ test("a write Graph may have taken without an answer says so and where to look, 
   // One Graph turned away wasn't taken.
   s.ms.answer(429);
   expect(await said("send_message")).toEqual({ isError: true, text: "Microsoft is busy: try again in a moment." });
+});
+
+test("a write Graph takes and never answers says so before the call's own deadline", async () => {
+  const s = await setup();
+  await connect(s);
+  s.ms.answer("never");
+  const message = { to: ["ada@example.com"], subject: "Hi", body: "Hello" };
+  // Every deadline a hundred times shorter, in the same order.
+  const timeout = AbortSignal.timeout.bind(AbortSignal);
+  const shorter = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => timeout(ms / 100));
+  try {
+    expect(await callAction(s, "send_message", message)).toMatchObject({ result: { isError: true, text: expect.stringContaining("Check Sent Items") } });
+    expect(await callAction(s, "create_draft", message)).toMatchObject({ result: { isError: true, text: expect.stringContaining("Check Drafts") } });
+  } finally {
+    shorter.mockRestore();
+  }
+  expect(s.ms.posted.map((p) => p.path)).toEqual(["/sendMail", "/messages"]);
 });
 
 test("a new message needs an address, and a malformed one is refused before Graph is asked", async () => {
