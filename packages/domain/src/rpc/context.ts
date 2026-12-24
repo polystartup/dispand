@@ -332,6 +332,7 @@ type SignedIn = Pick<Context, "ownerId"> & { actorId: string; jobPlace: Place | 
 export type Admitted<R extends ReadingRole = Role> = { actorId: string; jobPlace: Place | undefined; access: Access<R> };
 
 const noWorkspace = () => new ORPCError("NOT_FOUND", message("workspace.membershipNotFound"));
+const readOnly = () => new ORPCError("FORBIDDEN", message("workspace.readOnly"));
 
 /**
  * Who calls: a trusted Job (set by `platform/call.ts`), placed from its run row under SYSTEM, or the
@@ -379,7 +380,8 @@ export const signedIn = os.$context<InitialContext>().middleware(async ({ contex
  * on every call. A Job is admitted in its run's workspace as a member, whatever the request says,
  * with no membership join: a removed starter's Job keeps going. What follows gets the access and
  * the actor, never an owner: data is the workspace's, whoever made it. Once admitted, an
- * organization the install refuses answers its refusal (`workspace/gate.ts`).
+ * organization the install refuses answers its refusal (`workspace/gate.ts`). Refused, a person who
+ * only reads the workspace is told so; anyone else, that it isn't found.
  */
 const gate = <R extends ReadingRole>(roleIn: (...asked: Parameters<typeof authorizeReading>) => Promise<R | null>) =>
   os.$context<InitialContext>().middleware(async ({ context, next }) => {
@@ -389,10 +391,13 @@ const gate = <R extends ReadingRole>(roleIn: (...asked: Parameters<typeof author
       const admitted: Admitted<R | "member"> = { actorId, jobPlace, access: { ...jobPlace, userId: actorId, role: "member" } };
       return inScope({ userId: actorId, ...jobPlace }, () => next({ context: admitted }));
     }
-    const [named, role] = await inScope({ userId: actorId }, async () => {
+    const [named, role, reads] = await inScope({ userId: actorId }, async () => {
       const named = await resolveWorkspace(context.db, actorId, context.headers);
-      return [named, named && (await roleIn(context.db, actorId, named.organizationId, named.workspaceId))] as const;
+      const role = named && (await roleIn(context.db, actorId, named.organizationId, named.workspaceId));
+      const reads = named && !role && (await authorizeReading(context.db, actorId, named.organizationId, named.workspaceId)) === "reader";
+      return [named, role, reads] as const;
     });
+    if (reads) throw readOnly();
     if (!named || !role) throw noWorkspace();
     refuseOrganization(context.db, named.organizationId);
     const admitted: Admitted<R | "member"> = { actorId, jobPlace, access: { ...named, userId: actorId, role } };

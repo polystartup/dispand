@@ -3,6 +3,7 @@
     "invitationNotFound": "Invitation unavailable.",
     "membershipNotFound": "Workspace or membership not found.",
     "managerOnly": "Only a manager of this workspace can do this.",
+    "readOnly": "You have read-only access, so you can't change this.",
     "approverOnly": "Only a person who manages the workspace can approve this, and whoever approved it doesn't now: propose it again, and you are told who does.",
     "jobOnly": "Only an agent's Job can do this, as a proposal it made.",
     "checkpointBefore": "Give before: the checkpoint now (workspace_checkpoint).",

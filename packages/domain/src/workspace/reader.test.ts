@@ -24,6 +24,7 @@ import { authorize, authorizeReading, hasRole, isManager, manages } from "./auth
 // A reader ("Read-only") opens tables, the files of their cells and built pages, and nothing else.
 
 const missing = { code: "NOT_FOUND", data: { key: "workspace.membershipNotFound" } };
+const readOnly = { code: "FORBIDDEN", data: { key: "workspace.readOnly" } };
 const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
 
 /** The owner's requests in their organization. */
@@ -99,9 +100,18 @@ test("a reader is refused what members and managers do, and reads no run, agent,
     () => call(router.rows.delete, { ids: [row.id] }, { context: rae }),
     () => call(router.files.upload, { tableId: table.id, file: new File([PNG], "x.png") }, { context: rae }),
     () => call(router.connectedApps.list, undefined, { context: rae }),
+    // A manager's procedure.
+    () => call(router.workspace.rename, { name: "Mine" }, { context: rae }),
+  ];
+  for (const attempt of refused) await expect(attempt(), String(attempt)).rejects.toMatchObject(readOnly);
+  // The workspace's directory has its own check, for its managers: to anyone else, it isn't there.
+  const directory = [
     () => call(router.workspace.people, { organizationId, workspaceId }, { context: rae }),
     () => call(router.workspace.invite, { organizationId, workspaceId, email: "x@example.com", role: "reader" }, { context: rae }),
   ];
+  for (const attempt of directory) await expect(attempt(), String(attempt)).rejects.toMatchObject(missing);
+  // Someone outside the workspace is told nothing of it.
+  await owner.db.delete(workspaceMembers).where(eq(workspaceMembers.userId, "rae"));
   for (const attempt of refused) await expect(attempt(), String(attempt)).rejects.toMatchObject(missing);
 });
 
@@ -178,7 +188,7 @@ test("a reader opens the built pages, told nothing of the agent; a page reads fo
 
   const use = (name: string, input: Record<string, unknown>) => call(router.pages.use, { id: page.id, version: 1, call: name, input }, { context: rae });
   expect(await use("rows_list", { tableId: table.id })).toMatchObject({ total: 1 });
-  await expect(use("rows_update", { id: row.id, values: { [nameField]: "April" } })).rejects.toMatchObject(missing);
+  await expect(use("rows_update", { id: row.id, values: { [nameField]: "April" } })).rejects.toMatchObject(readOnly);
   expect((await owner.db.select().from(rowsTable).where(eq(rowsTable.id, row.id)))[0]!.values[nameField]).toBe("March");
   expect(await owner.db.select({ result: audit.result }).from(audit).where(eq(audit.action, "page.used"))).toEqual([{ result: "refused" }]);
 });
