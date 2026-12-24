@@ -115,7 +115,7 @@ See [Workflows](../automate/workflows.md).
 | Filters and sorts of a table view | 20 filters and 3 sorts | Fixed |
 | Rows shown in the grid | 100 at a time, then **Load more** | Fixed |
 | Rows in a CSV download | 100,500 | Fixed |
-| Rows and size of a CSV import | 5,000 rows, 10 MiB | Fixed |
+| Rows and size of a CSV or Excel import | 5,000 rows, 10 MiB | Fixed |
 | Rows offered when you edit a **Link to a row** cell | The first 100 of the table | Fixed |
 | Rows an API read returns per page | 500 at most | Fixed |
 | Memory entries per scope | 100 | Fixed |
@@ -146,7 +146,7 @@ See [Tables](../data/tables.md), [Memory](../agents/memory.md) and [Pages](../da
 | Unused files | Checked every hour, and removed once more than an hour old | Fixed |
 | Files of a Job that no table and no message took | Removed one to two hours after the Job ends | Fixed |
 | What a cloud harness reads of a file | Images up to 3.75 MB, PDFs up to 100 pages, text cut at 100,000 characters, that of a Word or Excel file included; per model call, 16 MiB of files and 300,000 characters of text | Fixed |
-| Reading the text of one Word or Excel file, on any harness | 10 seconds, 512 MB of memory (256 MB of it for the document itself) and 8 MB of text; two files are read at once, the others wait their turn | Fixed |
+| Reading one Word or Excel file, as text for an agent or as rows to import | 10 seconds, 512 MB of memory (256 MB of it for the document itself) and 8 MB of text or rows; two files are read at once, the others wait their turn | Fixed |
 | Files quota of the organization | Set by the organization owner | The account menu, then **Harnesses**, in the **Files** section (organization owner; the section shows once a harness exists) |
 
 :::self-hosted

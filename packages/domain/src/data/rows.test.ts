@@ -7,6 +7,7 @@ import { router } from "../rpc/router.ts";
 import { asCli, jobIdentity, ownerContext, recordingDb, runnerWithClis } from "../runners/test-support.ts";
 import { callPlatformTool } from "../platform/call.ts";
 import { type Cell, cellSchema, FIELD_TYPES, type FieldSchema } from "./fields.ts";
+import { cellText as textCell, ole, xlsx } from "../cloud/test-office.ts";
 import { cellProblem, writeRow } from "./rows.ts";
 
 type Ctx = Awaited<ReturnType<typeof ownerContext>>;
@@ -335,7 +336,7 @@ test("rows.import: a dry run says what it would add, then every row is added at 
   expect(row).toMatchObject({
     resourceType: "table",
     resourceId: table.id,
-    details: { tableId: table.id, tableName: "Projects", items: 2, fields: 2, events: 0 },
+    details: { tableId: table.id, tableName: "Projects", items: 2, fields: 2, events: 0, format: "csv" },
   });
 });
 
@@ -356,6 +357,7 @@ test("rows_import_file: an agent imports a CSV file of a table it works on, by i
     (await call(router.files.upload, { tableId, file: new File(["Name\nAlpha\nBeta\n"], "p.csv", { type: "text/csv" }) }, { context })).id;
   const mine = await upload(table.id);
   const theirs = await upload(other.id);
+  const book = (await call(router.files.upload, { tableId: table.id, file: new File([workbook()], "p.xlsx") }, { context })).id;
   const { runnerId } = await runnerWithClis(context);
   const harness = asCli(await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context }));
   const agent = await call(
@@ -386,8 +388,83 @@ test("rows_import_file: an agent imports a CSV file of a table it works on, by i
     tables: [{ tableId: table.id, created: 2, changed: 0, deleted: 0, refused: 1 }],
     changed: true,
   });
+  // An Excel file the same way, by its sheet.
+  expect(await callPlatformTool(context, job, "rows_import_file", { tableId: table.id, attachmentId: book, sheet: "2026", dryRun: false })).toMatchObject({
+    ok: true,
+    output: { added: 2, sheets: ["2025", "2026"], sheet: "2026", emptyFormulas: [{ column: 1, count: 1 }] },
+  });
   // A person sends the file itself.
   await expect(call(router.rows.importFile, { tableId: table.id, attachmentId: mine, dryRun: true }, { context })).rejects.toMatchObject({ code: "NOT_FOUND" });
+});
+
+/** A workbook of an empty sheet, then two of projects: the second with formulas never computed, one under a column that fills no field. */
+const workbook = () => {
+  const lines = (...rows: string[][]) => rows.map((cells, i) => `<row r="${i + 1}">${cells.join("")}</row>`).join("");
+  const rows2026 = lines(
+    ["Name", "Price", "Total"].map(textCell),
+    [textCell("Beta"), "<c><f>1+1</f></c>", "<c><f>1+1</f></c>"],
+    [textCell("Gamma"), "<c><v>3.5</v></c>", "<c><v>4</v></c>"],
+  );
+  return xlsx([
+    ["Cover", ""],
+    ["2025", lines([textCell("Name")], [textCell("Alpha")])],
+    ["2026", rows2026],
+  ]);
+};
+
+test("rows.import: an Excel file's first sheet with rows, or the one named, with its sheets and its empty formulas said first", async () => {
+  const context = await ownerContext();
+  const { table, name, price } = await projects(context);
+  const file = new File([workbook()], "projects.xlsx");
+  expect(await call(router.rows.import, { tableId: table.id, file, dryRun: true }, { context })).toMatchObject({
+    header: ["Name"],
+    separator: null,
+    sheets: ["2025", "2026"],
+    sheet: "2025",
+    rows: 1,
+    emptyFormulas: [],
+  });
+  const preview = await call(router.rows.import, { tableId: table.id, file, sheet: "2026", dryRun: true }, { context });
+  // Only a column that fills a field: nothing of the others comes in.
+  expect(preview).toMatchObject({ sheet: "2026", rows: 2, unreadable: [], emptyFormulas: [{ column: 1, count: 1 }], added: 0 });
+  await call(router.rows.import, { tableId: table.id, file, sheet: "2026", map: preview.map, dryRun: false }, { context });
+  const list = await call(router.rows.list, { tableId: table.id }, { context });
+  expect(list.rows.map((r) => r.values)).toEqual([{ [name.id]: "Beta" }, { [name.id]: "Gamma", [price.id]: 3.5 }]);
+  const rowsOfAudit = await context.db.select().from(audit).where(eq(audit.action, "table.imported"));
+  expect(rowsOfAudit.map((r) => r.details)).toEqual([{ tableId: table.id, tableName: "Projects", items: 2, fields: 2, events: 0, format: "xlsx" }]);
+
+  const refused = (bytes: Uint8Array, sheet?: string) =>
+    call(router.rows.import, { tableId: table.id, file: new File([new Uint8Array(bytes)], "p.xlsx"), sheet, dryRun: true }, { context });
+  await expect(refused(ole(true))).rejects.toMatchObject({ code: "BAD_REQUEST", message: expect.stringContaining("protected by a password") });
+  await expect(refused(workbook(), "2024")).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  await expect(refused(workbook(), "x".repeat(32))).rejects.toMatchObject({ code: "BAD_REQUEST" });
+});
+
+test("a CSV file's preview names no sheet", async () => {
+  const context = await ownerContext();
+  const { table } = await projects(context);
+  const file = new File(["Name\nAlpha\n"], "p.csv");
+  expect(await call(router.rows.import, { tableId: table.id, file, dryRun: true }, { context })).toMatchObject({ sheets: [], sheet: null, emptyFormulas: [] });
+});
+
+test("rows.importNew from an Excel file: a dry run reads its sheets and makes nothing, then the sheet named becomes the table", async () => {
+  const context = await ownerContext();
+  const file = new File([workbook()], "projects.xlsx");
+  expect(await call(router.rows.importNew, { name: "Projects", file, dryRun: true }, { context })).toEqual({
+    tableId: null,
+    added: 0,
+    sheets: ["2025", "2026"],
+    sheet: "2025",
+  });
+  expect(await call(router.tables.list, {}, { context })).toEqual([]);
+  const made = await call(router.rows.importNew, { name: "Projects", file, sheet: "2026" }, { context });
+  expect(made).toMatchObject({ added: 2, sheet: "2026" });
+  const table = await call(router.tables.get, { id: made.tableId! }, { context });
+  expect(table.fields.map((f) => [f.name, f.type])).toEqual([
+    ["Name", "text"],
+    ["Price", "text"],
+    ["Total", "text"],
+  ]);
 });
 
 test("rows.import refuses a table whose rows need a parent: a CSV file can't name one", async () => {
@@ -404,7 +481,7 @@ test("rows.importNew makes a table from the file's header, every field text, wit
   const file = new File(["Client;;client;Due\nAcme;x;y;31/12/2026\nBeta;;;\n"], "clients.csv");
   const made = await call(router.rows.importNew, { name: "Clients", file }, { context });
   expect(made).toMatchObject({ added: 2 });
-  const table = await call(router.tables.get, { id: made.tableId }, { context });
+  const table = await call(router.tables.get, { id: made.tableId! }, { context });
   expect(table.fields.map((f) => [f.name, f.type])).toEqual([
     ["Client", "text"],
     ["Column 2", "text"],
