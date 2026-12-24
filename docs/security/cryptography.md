@@ -38,6 +38,10 @@ updates this page.
   `packages/domain/src/archive/envelope.test.ts`: "what waits on disk, while writing and while reading, is encrypted",
   "a passphrase work factor over the cap is refused before any work" and "a tar made to harm, encrypted as it should be,
   is refused at the entry it lies about".
+- **scrypt runs synchronously**, for 1.2 to 1.5 seconds per passphrase, so the route that calls this code must run it off
+  the main thread.
+- **An identity or recipient string must be validated before it reaches the library**, because the library's error for a
+  malformed one contains the string.
 
 ## Web Push
 
