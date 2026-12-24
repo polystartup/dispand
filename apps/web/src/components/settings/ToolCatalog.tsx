@@ -52,9 +52,10 @@ export function ToolCatalog({ onClose, onInstalled, onPickRunner }: Props) {
   const listed = shown.filter((e) => !MAIL_ENTRIES.includes(e.id));
   const mail = { name: t("mail.card"), description: t("mail.cardDetail") };
   const mailListed =
-    !words ||
-    shown.some((e) => MAIL_ENTRIES.includes(e.id)) ||
-    `${mail.name} ${mail.description} gmail google imap outlook microsoft`.toLocaleLowerCase().includes(words);
+    !!entries.data &&
+    (!words ||
+      shown.some((e) => MAIL_ENTRIES.includes(e.id)) ||
+      `${mail.name} ${mail.description} gmail google imap outlook microsoft`.toLocaleLowerCase().includes(words));
   const groups = Object.keys(GROUP_ORDER)
     .map((group) => ({ group: group as Entry["group"], items: listed.filter((e) => e.group === group) }))
     .filter((g) => g.items.length > 0 || (g.group === "mail" && mailListed));

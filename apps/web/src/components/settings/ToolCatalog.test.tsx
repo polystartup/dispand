@@ -17,8 +17,9 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
-const http = (id: string, name: string, description: string) => ({
+const http = (id: string, name: string, description: string, group: "mail" | "web" = "mail") => ({
   id,
+  group,
   name,
   description,
   kind: "http" as const,
@@ -31,7 +32,7 @@ const http = (id: string, name: string, description: string) => ({
 });
 const gmail = http("gmail", "Gmail", "Mail through Google's hosted server");
 const imap = http("imap", "Mail (IMAP)", "Search and read a mailbox by IMAP");
-const firecrawl = http("firecrawl", "Firecrawl", "Scrape the web");
+const firecrawl = http("firecrawl", "Firecrawl", "Scrape the web", "web");
 const microsoft = http("microsoft-mail", "Microsoft mail", "Outlook.com and Microsoft 365");
 
 function mount(entries: ReturnType<typeof http>[] = [gmail, imap, firecrawl]) {
@@ -195,7 +196,7 @@ const list = (entries: Entry[], lang: "en" | "fr" = "en") => {
   );
 };
 const real = (id: string, name: string, group: string, description: string) =>
-  ({ ...entry(name, "registers", []), id, group, description }) as unknown as Entry;
+  ({ ...oauthEntry(name, "registers", []), id, group, description }) as unknown as Entry;
 const SLACK = real("slack", "Slack", "chat", "Signs in with the Slack app this install provides.");
 const GMAIL = real("gmail", "Gmail", "mail", "Signs in with the Google client your install provides.");
 const GITHUB = real("github", "GitHub", "code", "As the account of the token.");
@@ -219,7 +220,8 @@ test("the search covers summaries and group names in the person's language, and 
   expect(screen.getByText("Slack")).toBeTruthy();
   await user.clear(search);
   await user.type(search, "courrier");
-  expect(screen.getByText("Gmail")).toBeTruthy();
+  // Gmail's summary matches: the Mail card that leads to it stays.
+  expect(screen.getByRole("button", { name: /^Mail\s*Gmail/ })).toBeTruthy();
   expect(screen.queryByText("Slack")).toBeNull();
   await user.clear(search);
   await user.type(search, "zzz");
