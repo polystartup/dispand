@@ -35,7 +35,7 @@ The actions are grouped in families, which are also the options of the **What** 
 | **Pages** | Pages renamed, deleted or put back to an earlier version; changes made from a page. |
 | **Plugin changes** | Plugin changes decided; native plugins granted, approved, requested or removed. |
 | **Workspace access** | Invitations issued, revoked and accepted; access given and removed; removal from the organization; ownership transfers; people deleted, purged and restored; runners registered and revoked; harnesses moved to another runner; personal subscriptions enrolled and ended; data retention changed; strict permissions switched on or off; content removed by retention. |
-| **Profile** | "Profile updated". |
+| **Profile** | "Profile updated"; a password reset with the setup code; two-factor sign-in turned on or off, by the person (`self`) or the organization owner (`owner`). |
 | **Budgets** | Changes to budgets, limits per Job, prices and the time zone; a workspace budget 80% spent; a budget or a limit per Job reached and answered; paused work stopped, dropped or resumed. |
 
 Actors read as **You** for you, the person's name for others, **A former member** for a person purged after deletion, the agent's name or **A deleted agent**, or **Scheduler** for what Dispand did on its own schedule.

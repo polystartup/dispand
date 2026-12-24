@@ -29,6 +29,7 @@ export { sweepAudit } from "./audit/sweep.ts";
 export { openUpgradeNotices } from "./spending/items.ts";
 export { releaseReservationsOf } from "./spending/reservations.ts";
 export { sweepContent } from "./retention/sweep.ts";
+export { auditPerson } from "./workspace/profile.ts";
 export { purgeArchivedPeople } from "./workspace/purge.ts";
 export { PushSender, pushVia } from "./push/sender.ts";
 export { logError } from "./log.ts";

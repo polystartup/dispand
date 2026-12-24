@@ -155,7 +155,9 @@
     },
     "profile": {
       "updated": "Profil mis à jour",
-      "passwordReset": "Mot de passe réinitialisé avec le code de configuration"
+      "passwordReset": "Mot de passe réinitialisé avec le code de configuration",
+      "twoFactorEnabled": "Connexion en deux étapes activée",
+      "twoFactorDisabled": "Connexion en deux étapes désactivée"
     },
     "budget": {
       "set": "Réglage des dépenses modifié",
@@ -305,6 +307,7 @@
     "period": "Période",
     "timeZone": "Fuseau horaire",
     "timeZoneBefore": "Fuseau horaire avant",
+    "by": "Par",
     "why": "Reprise après",
     "answer": "Réponse",
     "via": "Par"

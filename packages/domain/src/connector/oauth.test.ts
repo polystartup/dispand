@@ -4,7 +4,7 @@ import { expect, onTestFinished, test } from "vitest";
 import { createAuth } from "../auth.ts";
 import { audit, connectorGrants, oauthClient, oauthRefreshToken } from "../db/schema.ts";
 import { ensureAssistant } from "../agents/builtin.ts";
-import { harnessIn, ownerContext } from "../runners/test-support.ts";
+import { enrollTwoFactor, harnessIn, ownerContext } from "../runners/test-support.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
 import { sweepGrants } from "./grants.ts";
 import { memoryRateLimits } from "./limits.ts";
@@ -138,6 +138,18 @@ test("a Connect through the real plugin: the code's tokens call /mcp, a refresh 
   expect(answer.status).toBe(200);
   expect(await answer.text()).toContain('"workspace"');
   expect(await endOf(app, "g1")).toEqual({ endedAt: null, endReason: null });
+});
+
+test("a connected app's refresh asks for no code once its person turns two-factor on", async () => {
+  const app = await install();
+  const { refresh_token } = await connect(app, "g1");
+  // The test contexts' owner has a test hash, which this auth can't check: it hashes the password again.
+  const ctx = await app.auth.$context;
+  await ctx.internalAdapter.updatePassword(app.ownerId, await ctx.password.hash("correct horse battery"));
+  await enrollTwoFactor(app, "correct horse battery");
+  const rotated = await refresh(app, refresh_token);
+  expect(rotated.status).toBe(200);
+  expect(await rotated.json()).toMatchObject({ access_token: expect.stringMatching(/^dc_/), refresh_token: expect.stringMatching(/^dcr_/) });
 });
 
 test("a JSON body, a repeated field or a token with a scheme is refused before the plugin reads it", async () => {

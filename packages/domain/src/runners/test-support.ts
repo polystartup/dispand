@@ -1,4 +1,4 @@
-import { randomBytes, scryptSync } from "node:crypto";
+import { createHmac, randomBytes, scryptSync } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,7 +7,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { onTestFinished, vi } from "vitest";
 import type { AuditAction } from "../audit/model.ts";
-import { createAuth } from "../auth.ts";
+import { type Auth, createAuth } from "../auth.ts";
 import { DataEvents } from "../data/events.ts";
 import { localFiles } from "../data/file-store.ts";
 import { closeDb, createDb, openDb, type Db } from "../db/client.ts";
@@ -25,6 +25,7 @@ import { RunnerHub } from "./hub.ts";
 import { approvePairing, collectPairing, requestPairing } from "./pairing.ts";
 import type { ServerToRunner } from "@dispand/runner-protocol";
 import { ORGANIZATION_HEADER, WORKSPACE_HEADER } from "../workspace/authorize.ts";
+import { auditPerson } from "../workspace/profile.ts";
 
 // On globalThis, not in this module: a test that resets modules (`vi.resetModules()`) loads it again
 // in the worker, and a second `workerDb()` would remake the database under the first one's pool.
@@ -154,7 +155,13 @@ export function stopsBeforeEmptied(stop: () => Promise<void>): void {
  */
 export async function emptyContext(over?: Db) {
   const db = over ?? (await testDb());
-  const auth = createAuth(db, { baseURL: "https://dispand.test", secret: "test-secret-test-secret-test-secret", rateLimit: false, testPasswords });
+  const auth = createAuth(db, {
+    baseURL: "https://dispand.test",
+    secret: "test-secret-test-secret-test-secret",
+    rateLimit: false,
+    testPasswords,
+    audit: (...did) => auditPerson(db, ...did),
+  });
   const hub = new RunnerHub(db);
   const secrets = createSecretBox(randomBytes(32));
   const dataEvents = new DataEvents();
@@ -253,6 +260,34 @@ export async function signedInAs<C extends Pick<Awaited<ReturnType<typeof emptyC
     .join("; ");
   return { ...context, ownerId: id, headers: new Headers({ cookie }) };
 }
+
+/** The code an authenticator app shows now for the secret in `totpURI` (RFC 6238: SHA-1, 30 s, six digits). */
+export function totpCode(totpURI: string): string {
+  const bits = [...new URL(totpURI).searchParams.get("secret")!]
+    .map((c) => "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(c).toString(2).padStart(5, "0"))
+    .join("");
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000)));
+  const mac = createHmac("sha1", Buffer.from(bits.match(/.{8}/g)!.map((b) => parseInt(b, 2))))
+    .update(counter)
+    .digest();
+  return String((mac.readUInt32BE(mac.at(-1)! & 15) & 0x7fffffff) % 1_000_000).padStart(6, "0");
+}
+
+/** Turns two-factor on for the signed-in person of `context`, whose password is `password`: their secret's URI, backup codes and new session. */
+export async function enrollTwoFactor({ auth, headers }: { auth: Auth; headers: Headers }, password: string) {
+  const made = await auth.api.enableTwoFactor({ headers, body: { password } });
+  if (made.method !== "totp") throw new Error("no authenticator secret made");
+  const confirmed = await auth.api.verifyTOTP({ headers, body: { code: totpCode(made.totpURI) }, returnHeaders: true });
+  return { totpURI: made.totpURI, backupCodes: made.backupCodes, headers: new Headers({ cookie: cookiesOf(confirmed.headers) }) };
+}
+
+/** The cookies an answer sets, as the next request sends them. */
+export const cookiesOf = (headers: Headers) =>
+  headers
+    .getSetCookie()
+    .map((c) => c.split(";")[0])
+    .join("; ");
 
 /** Until restored, writing an Audit row of `action` in a transaction fails, as a statement on a lost connection would. */
 export function failingAudit(db: Db, action: AuditAction) {
