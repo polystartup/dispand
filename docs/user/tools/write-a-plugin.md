@@ -302,6 +302,7 @@ A trigger is not imported when it breaks a rule above, names an agent that isn't
 | `plugin.json`, `mcp.json` | 1 MiB each. |
 | Skills in a plugin | 200 (more refuses the plugin). |
 | One skill | 500 files, 2 MiB a file, 8 MiB in all. |
+| The skills installed from a plugin, all together | 500 files and 8 MiB. Past it the install is refused: tick fewer skills. The check counts all the plugin's skills, as the install sheet ticks them all. |
 | MCP servers | 100 (more refuses the plugin). |
 | Each of tables, agents and triggers | 100 files (more refuses the plugin), 2 MiB a file. |
 | Fields in a table | 199, besides `Name`. |
@@ -344,7 +345,7 @@ Everything would be imported.
 
 The first line is the version whose rules it applied. Run the version your workspace runs with `npx dispand@<version>`.
 
-A file that wouldn't be imported is listed with the reason, in the words the install sheet uses. So is a trigger that would be imported but that **Set up** would refuse: one without the `instructions` it needs, or with a `cron` or `timezone` that can't be read. Here the table's `Topic` field has `choices` but isn't a `single-select`, and the trigger that watches the table goes with it:
+A file that wouldn't be imported is listed with the reason, in the words the install sheet uses. So is a trigger that would be imported but that **Set up** would refuse: one without the `instructions` it needs, or with a `cron` or `timezone` that can't be read. Skills that are too large all together are listed as `skills`. Here the table's `Topic` field has `choices` but isn't a `single-select`, and the trigger that watches the table goes with it:
 
 ```text
 Checked against Dispand 1.0.0.

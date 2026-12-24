@@ -202,6 +202,27 @@ test("a refused trigger is named by the file it was read from, not one of the sa
   expect(checked!.notImported.map((n) => n.file)).toEqual(["com.dispand/triggers/a.json", "com.dispand/triggers/b.json"]);
 });
 
+/** `n` skills, each with `files` more files of `bytes` bytes. */
+const skillsOf = (n: number, files: number, bytes: number) =>
+  Object.fromEntries(
+    Array.from({ length: n }, (_, i) => `s${i}`).flatMap((name) => [
+      [`skills/${name}/SKILL.md`, skillMd(name)],
+      ...Array.from({ length: files }, (_, j) => [`skills/${name}/${j}.txt`, "x".repeat(bytes)]),
+    ]),
+  ) as Record<string, string>;
+const MIB = 1024 * 1024;
+
+test.each([
+  ["bytes", skillsOf(2, 3, 1.5 * MIB), "A skill package holds at most 8 MiB."],
+  ["files", skillsOf(2, 250, 1), "A skill package holds at most 500 files."],
+])("skills within their limits but too large together are refused as the install refuses them all: %s", async (_, skills, refused) => {
+  const files = { "plugin.json": lawFirm()["plugin.json"]!, ...skills };
+  const checked = await checkFolder(folder(files));
+  expect(lines(checked)).toEqual([`skills: ${refused}`]);
+  expect(checked!.components.skills).toEqual([]);
+  await expect(installed(files)).rejects.toThrow(refused);
+});
+
 test("examples/law-firm would be imported whole, read from where it is", async () => {
   const checked = await checkFolder(fileURLToPath(new URL("../../../../examples/law-firm", import.meta.url)));
   expect(checked!.notImported).toEqual([]);

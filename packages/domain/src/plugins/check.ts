@@ -2,6 +2,7 @@ import { readdir, realpath } from "node:fs/promises";
 import { join } from "node:path";
 import type { Message } from "../messages/index.ts";
 import { instructionsProblem } from "../triggers/procedures.ts";
+import { PackageError, validatePackage } from "../skills/package.ts";
 import { cronProblem } from "../workflows/schedule.ts";
 import { FOLDER, TriggerDefinition } from "./definitions.ts";
 import { kindAt, type NotImported, readJson } from "./fs.ts";
@@ -61,6 +62,18 @@ function setupRefusal({ config, instructions }: TriggerDefinition): Message | nu
   return (config.kind === "schedule" ? cronProblem(config.cron, config.timezone) : null) ?? instructionsProblem(config, instructions);
 }
 
+/** Why an install would refuse the plugin's skills chosen all together, as the install sheet has them: they are stored as one package (`chosenSkills`). */
+function skillsRefusal(skills: PluginContents["skills"]): Message | null {
+  if (skills.length === 0) return null;
+  try {
+    validatePackage(skills.flatMap((s) => s.files));
+    return null;
+  } catch (err) {
+    if (!(err instanceof PackageError)) throw err;
+    return err.say;
+  }
+}
+
 /** The file the reader took the trigger `name` from: the first, in its order, that reads as one of that name. */
 async function triggerFile(root: string, name: string): Promise<string> {
   const folder = `${FOLDER}/triggers`;
@@ -73,7 +86,7 @@ async function triggerFile(root: string, name: string): Promise<string> {
 
 /**
  * What installing the plugin at `folder` would offer and leave out, a trigger Set up would refuse
- * included, or null when it has no manifest. Throws `PluginError` when an install would refuse the plugin whole.
+ * and skills too large together included, or null when it has no manifest. Throws `PluginError` when an install would refuse the plugin whole.
  */
 export async function checkFolder(folder: string): Promise<{ components: PluginComponents; notImported: Problem[] } | null> {
   const root = await realpath(folder).catch(() => null);
@@ -88,5 +101,7 @@ export async function checkFolder(folder: string): Promise<{ components: PluginC
     else triggers.push(t);
   }
   for (const note of [...contents.notImported, ...refused]) notImported.push({ ...note, ...(await placeOf(root, contents.layout, note)) });
-  return { components: componentsOf({ ...contents, definitions: { ...contents.definitions, triggers } }), notImported };
+  const skills = skillsRefusal(contents.skills);
+  if (skills) notImported.push({ component: "skill", name: "skills", reason: skills, file: "skills" });
+  return { components: componentsOf({ ...contents, skills: skills ? [] : contents.skills, definitions: { ...contents.definitions, triggers } }), notImported };
 }
