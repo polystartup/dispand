@@ -47,8 +47,8 @@
   `Name` text field. A `reference` field names a table (`fields.references_table_id`, set when it
   is created, never by a retype) and its cell holds the id of one of that table's rows.
   `writeRow` checks the row exists in that table, the owner's, and holds it `FOR SHARE`;
-  deleting rows clears the references to them in the same transaction, a field's all in one
-  statement (`clearReferences`); a table another table's reference field names can't be deleted.
+  deleting rows clears the references to them in the same transaction, all the references of a
+  field in one statement (`clearReferences`); a table another table's reference field names can't be deleted.
   `rows.list` and `rows.get` give `references`, each named row's first field as text. A
   table can be `primitive` (its row writes become events, node C) with a parent:
   `tables.setPrimitive` sets `tables.parent_field_id` (its reference field naming the parent
