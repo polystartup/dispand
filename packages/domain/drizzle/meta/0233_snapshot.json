@@ -1,6 +1,6 @@
 {
-  "id": "0428db1e-0c6e-438b-8dff-fb613f327458",
-  "prevId": "03e8b04c-36f6-44e2-bae6-7629a90c6fa0",
+  "id": "4e0c73b4-dadc-4de2-96de-c21a419c976d",
+  "prevId": "1e6e9d8e-0b40-43f6-b116-de54e6f683d9",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -5801,6 +5801,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "native_scan_digest": {
+          "name": "native_scan_digest",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "native_digest": {
           "name": "native_digest",
           "type": "text",
@@ -6672,6 +6678,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "plugin_id": {
+          "name": "plugin_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "step_run_id": {
           "name": "step_run_id",
           "type": "text",
@@ -6886,6 +6898,22 @@
           "method": "btree",
           "with": {}
         },
+        "questions_plugin_idx": {
+          "name": "questions_plugin_idx",
+          "columns": [
+            {
+              "expression": "plugin_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"questions\".\"plugin_id\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "questions_consult_run_idx": {
           "name": "questions_consult_run_idx",
           "columns": [
@@ -7004,6 +7032,19 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
+        "questions_plugin_id_plugins_id_fk": {
+          "name": "questions_plugin_id_plugins_id_fk",
+          "tableFrom": "questions",
+          "tableTo": "plugins",
+          "columnsFrom": [
+            "plugin_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
         "questions_step_run_id_step_runs_id_fk": {
           "name": "questions_step_run_id_step_runs_id_fk",
           "tableFrom": "questions",
@@ -7085,7 +7126,7 @@
       "checkConstraints": {
         "questions_run_or_spending": {
           "name": "questions_run_or_spending",
-          "value": "(\"questions\".\"run_id\" is not null or \"questions\".\"spending_id\" is not null) and (\"questions\".\"kind\" <> 'notice' or \"questions\".\"run_id\" is null)"
+          "value": "(\"questions\".\"run_id\" is not null or \"questions\".\"spending_id\" is not null or \"questions\".\"plugin_id\" is not null) and (\"questions\".\"kind\" <> 'notice' or \"questions\".\"run_id\" is null)"
         },
         "questions_placement_check": {
           "name": "questions_placement_check",
