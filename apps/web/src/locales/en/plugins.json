@@ -183,6 +183,8 @@
     "scanned": "Scanned {{date}} · {{summary}}",
     "report": "See the report",
     "unscanned": "Not scanned: it was installed before its scan finished.",
+    "unscannedFailed": "Not scanned: its scan didn't finish.",
+    "unscannedLimited": "Not scanned: past the scan limit for now.",
     "beforeScans": "Not scanned yet: installed before plugins were scanned.",
     "rescanMoved": "Its source moved: this version can't be scanned again.",
     "newer": "A newer version is on offer: <0>{{sha}}</0>.",

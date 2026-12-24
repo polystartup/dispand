@@ -100,6 +100,12 @@ test("not scanned: before its scan finished, or before plugins were scanned; a m
   cleanup();
   mount({ ...plugin, scan: null, scannedBy: BY, nativeWithheld: false });
   expect(screen.getByText("Not scanned yet: installed before plugins were scanned.")).toBeTruthy();
+  cleanup();
+  mount({ ...plugin, scan: { status: "failed" }, scannedBy: BY, nativeWithheld: false });
+  expect(screen.getByText("Not scanned: its scan didn't finish.")).toBeTruthy();
+  cleanup();
+  mount({ ...plugin, scan: { status: "limited" }, scannedBy: BY, nativeWithheld: false });
+  expect(screen.getByText("Not scanned: past the scan limit for now.")).toBeTruthy();
 });
 
 test("malware in the installed version: what still works, Remove, and no native approval; a member reads that managers were told", async () => {
@@ -118,7 +124,7 @@ test("malware in the installed version: what still works, Remove, and no native 
   expect(screen.queryByRole("button", { name: /Approve this revision/ })).toBeNull();
   expect(screen.getByRole<HTMLInputElement>("switch", { name: "Update by itself" }).disabled).toBe(true);
   expect(screen.getByText("Stopped: malware was found in the installed version.")).toBeTruthy();
-  await userEvent.click(screen.getAllByRole("button", { name: "Remove" })[0]!);
+  await userEvent.click(screen.getByRole("button", { name: "Remove" }));
   expect(await screen.findByRole("dialog")).toBeTruthy();
   cleanup();
   workspace.role = "member";

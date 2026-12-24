@@ -98,7 +98,11 @@ export function RowScan({ plugin: p, manages, onRemove }: { plugin: Plugin; mana
           {p.scannedBy && <ReportDisclosure scan={scan} by={p.scannedBy} />}
         </div>
       ) : (
-        <p className="text-[13px] text-muted">{t(scan ? "row.unscanned" : "row.beforeScans")}</p>
+        <p className="text-[13px] text-muted">
+          {t(
+            !scan ? "row.beforeScans" : scan.status === "failed" ? "row.unscannedFailed" : scan.status === "limited" ? "row.unscannedLimited" : "row.unscanned",
+          )}
+        </p>
       )}
       {scan?.rescan === "moved" && <p className="text-[13px] text-faint">{t("row.rescanMoved")}</p>}
       {p.nativeWithheld && <Withheld plugin={p} manages={manages} />}

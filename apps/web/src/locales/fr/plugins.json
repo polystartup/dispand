@@ -183,6 +183,8 @@
     "scanned": "Analysé le {{date}} · {{summary}}",
     "report": "Voir le rapport",
     "unscanned": "Non analysé : il a été installé avant la fin de son analyse.",
+    "unscannedFailed": "Non analysé : son analyse n’a pas abouti.",
+    "unscannedLimited": "Non analysé : la limite d’analyse est atteinte pour le moment.",
     "beforeScans": "Pas encore analysé : installé avant que les plugins soient analysés.",
     "rescanMoved": "Sa source a été déplacée : cette version ne peut plus être analysée à nouveau.",
     "newer": "Une version plus récente est proposée : <0>{{sha}}</0>.",

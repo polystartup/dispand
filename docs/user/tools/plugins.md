@@ -155,7 +155,7 @@ An update applies at once only when its scan is finished with no warning. Approv
 
 ### On the installed row
 
-Where your install scans plugins, each row of the **Installed** tab says what the scan of the installed version found ("Scanned `<date>` · `<summary>`", with **See the report**). A row may also say "Not scanned: it was installed before its scan finished." or "Not scanned yet: installed before plugins were scanned." When a version's source moved, the row adds that it can't be scanned again.
+Where your install scans plugins, each row of the **Installed** tab says what the scan of the installed version found ("Scanned `<date>` · `<summary>`", with **See the report**). A row may also say "Not scanned: it was installed before its scan finished.", "Not scanned: its scan didn't finish.", "Not scanned: past the scan limit for now." or "Not scanned yet: installed before plugins were scanned." When a version's source moved, the row adds that it can't be scanned again.
 
 When a scan finds malware in the version you installed, the row starts with "Malware found in the installed version", what was found, and what still works. The plugin stays installed, and agents given it keep its skills. Its native code no longer loads in new sessions, though sessions already running keep it until they end. A manager can remove it, or update it to a version with no malware. Members read "Managers have been told." Update by itself stops for that plugin.
 
