@@ -713,6 +713,44 @@ test("a first walk is a baseline across its pages; a page that fails keeps the w
   for (const p of await s.pollsOf(trigger.id)) expect(p.message ?? "").not.toContain("tok-");
 });
 
+test("a first walk longer than a poll goes on from its token after a failed call, so an item that arrived since it began starts its Job", async () => {
+  const s = await setup();
+  // Newest first, one a page, each page's token its offset.
+  const listed = Array.from({ length: 30 }, (_, i) => ({ id: `old${i}` }));
+  const read: string[] = [];
+  let down = false;
+  const scheduler = s.scheduler({
+    call: async (_tool, _action, args) => {
+      const token = (args.skiptoken as string | undefined) ?? "0";
+      read.push(token);
+      if (down) return { ok: false, error: "timed out" };
+      const next = Number(token) + 1;
+      return { ok: true, data: { value: listed.slice(next - 1, next), next: next < listed.length ? String(next) : null }, hasMore: false };
+    },
+  });
+  const trigger = await watchPaged(s, 1, { continuation: { path: "next", argument: "skiptoken" } });
+  const poll = async () => {
+    read.length = 0;
+    const started = await scheduler.tick();
+    s.time.add(5 * MINUTE);
+    return started;
+  };
+  expect(await poll()).toEqual([]);
+  expect(read).toHaveLength(MAX_WALK_PAGES);
+  listed.unshift({ id: "late" });
+  down = true;
+  expect(await poll()).toEqual([]);
+  expect(read).toEqual(["20"]);
+  down = false;
+  expect(await poll()).toEqual([]);
+  expect(read[0]).toBe("20");
+  expect((await s.itemsOf(trigger.id)).map((i) => i.itemId)).not.toContain("late");
+  expect(await poll()).toHaveLength(1);
+  const items = await s.itemsOf(trigger.id);
+  expect(items).toHaveLength(31);
+  expect(items.filter((i) => i.status !== "baseline")).toMatchObject([{ itemId: "late", status: "started" }]);
+});
+
 test("a server returning next links forever is read 20 pages a poll; the walk goes on at the next interval, and the trigger's polls say so", async () => {
   const s = await setup();
   const scheduler = s.scheduler();
