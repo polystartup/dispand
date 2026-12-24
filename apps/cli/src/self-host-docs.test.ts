@@ -10,7 +10,12 @@ const GUIDE = join(import.meta.dirname, "../../../docs/user/self-hosting");
 /** The page's one `sh` block that holds `text`, without its list's indentation. */
 function block(page: string, text: string) {
   const blocks = [...readFileSync(join(GUIDE, page), "utf8").matchAll(/^( *)```sh\n([\s\S]*?)^ *```$/gm)]
-    .map((m) => m[2]!.replaceAll(new RegExp(`^${m[1]}`, "gm"), ""))
+    .map((m) =>
+      m[2]!
+        .split("\n")
+        .map((line) => (line.startsWith(m[1]!) ? line.slice(m[1]!.length) : line))
+        .join("\n"),
+    )
     .filter((code) => code.includes(text));
   expect(blocks).toHaveLength(1);
   return blocks[0]!;
