@@ -116,6 +116,7 @@ import {
   lockRun,
   lockRuns,
   lockTriggers,
+  noHold,
   openIteration,
   personOf,
   pushStep,
@@ -309,7 +310,7 @@ export class Engine {
       questionChanged: (workspaceId) => this.questionChanged(workspaceId),
     });
     this.personal = new PersonalGrants(db, secrets, {
-      hold: (tx, stepId, action, out) => this.budgets.hold(tx, stepId, action, out),
+      hold: (tx, stepId, action, out, options) => this.budgets.hold(tx, stepId, action, out, options),
       publish: (out) => this.publish(out),
       ask: (stepId) => this.ask(stepId),
     });
@@ -1302,9 +1303,15 @@ export class Engine {
     // An answer waits until no question of the step is pending; a resume carries what the session missed.
     if (!action || (action.kind === "deliver" && step.status !== "running")) return;
     // A personal chat whose last worker left owed the input it was started for takes no slot for another (`workerSpent`).
-    if (action.kind === "deliver" && (await this.workerSpent(step))) return;
+    if (action.kind === "deliver" && (await this.workerSpent(step))) {
+      // Nor waits for a limit: its mark goes, or every release would find it again.
+      if (action.paused !== "planLimit") return;
+      const [idle] = await this.db.update(stepRuns).set({ pendingAction: null }).where(eq(stepRuns.id, step.id)).returning();
+      if (idle) this.publish([{ type: "step", step: stepView(idle) }]);
+      return;
+    }
     // Held at a limit that still holds it: it stays held, whoever woke it.
-    const limited = action.paused === "budget" || action.paused === "jobLimit";
+    const limited = action.paused === "budget" || action.paused === "jobLimit" || action.paused === "planLimit";
     if (limited && (await budgetHolds(this.db, step.id))) return;
     const out: Out[] = [];
     const got = await this.db.transaction(async (tx) => {
@@ -1322,11 +1329,7 @@ export class Engine {
       else if (action.kind !== "deliver") await pushStep(tx, step.id, out);
       // Going on, with its slot or in the queue: no limit holds it any more.
       if (limited) {
-        const [going] = await tx
-          .update(stepRuns)
-          .set({ pendingAction: sql`${stepRuns.pendingAction} - 'paused' - 'need' - 'call' - 'by'` })
-          .where(eq(stepRuns.id, step.id))
-          .returning();
+        const [going] = await tx.update(stepRuns).set({ pendingAction: noHold }).where(eq(stepRuns.id, step.id)).returning();
         if (going) out.push({ type: "step", step: stepView(going) });
       }
       return got;
@@ -1964,11 +1967,7 @@ export class Engine {
       const [row] = await tx.select().from(stepRuns).where(eq(stepRuns.id, step.id)).for("update");
       if (!row || !endingHeld(row) || !heldAtLimit(row)) return row ?? null;
       if (await budgetHolds(tx, row.id)) return null;
-      const [cleared] = await tx
-        .update(stepRuns)
-        .set({ pendingAction: sql`${stepRuns.pendingAction} - 'paused' - 'need' - 'call' - 'by'` })
-        .where(eq(stepRuns.id, row.id))
-        .returning();
+      const [cleared] = await tx.update(stepRuns).set({ pendingAction: noHold }).where(eq(stepRuns.id, row.id)).returning();
       if (cleared) out.push({ type: "step", step: stepView(cleared) });
       return cleared ?? null;
     });
@@ -2538,7 +2537,8 @@ export class Engine {
    */
   private async wakeIdle(step: StepRow) {
     if (step.working || (await rootGoing(this.db, step.runId, this.refused, step.id))) return this.wake(step);
-    if (!step.pendingAction && (await undeliveredMessages(this.db, step.id)).length) await this.holdNow(step.id, { kind: "deliver" });
+    if (!step.pendingAction && (await undeliveredMessages(this.db, step.id)).length && !(await this.workerSpent(step)))
+      await this.holdNow(step.id, { kind: "deliver" });
   }
 
   private async holdNow(stepId: string, action: PendingAction) {

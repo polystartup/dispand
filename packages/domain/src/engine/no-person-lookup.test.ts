@@ -464,7 +464,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   // A Job held at a budget: its `job.paused` names the Job's person, as a personal pause's does.
   [
     "spending/audit.ts",
-    "recordPaused",
+    "pausedRow",
     'await recordAudit(tx, { workspaceId: run.workspaceId, ownerId: run.ownerId, actor: { type: "job", runId: run.id }, agentId: run.agentId, jobId: run.id, action: "job.paused", resource: { type: "job", id: run.id }, details });',
     1,
     "identity",

@@ -3,8 +3,21 @@ import type { Db, Tx } from "../db/client.ts";
 import type { PendingAction } from "../db/jsonb.ts";
 import { agents, runs, stepRuns, triggers } from "../db/schema.ts";
 import { inRunScope } from "../db/scope.ts";
-import { byOf, type HeldBy, recordJobLimitReached, recordPaused, recordResumed, type ResumedWhy, sameBy, subjectKey } from "../spending/audit.ts";
-import { budgetHolds, callHeld, type Held, type Hold, heldBy } from "../spending/holds.ts";
+import { endStepGrants } from "../runners/grants.ts";
+import {
+  byOf,
+  countPlanHold,
+  type HeldBy,
+  recordJobLimitReached,
+  recordPaused,
+  recordPlanPaused,
+  recordPlanResumed,
+  recordResumed,
+  type ResumedWhy,
+  sameBy,
+  subjectKey,
+} from "../spending/audit.ts";
+import { callHeld, type Held, heldBy, type StepHold } from "../spending/holds.ts";
 import { closeRelieved } from "../spending/items.ts";
 import { callCost, decide, type Gate, type HeldCall, jobLimitOf } from "../spending/reservations.ts";
 import { agentNameOf, type Applying, exceeds, stepOf } from "../spending/scopes.ts";
@@ -16,6 +29,8 @@ import { OPEN_STEP } from "./step-lifecycle.ts";
 import { lockRun, lockTriggers, release } from "./step-rows.ts";
 import { type Out, type StepRow, stepView } from "./views.ts";
 
+type PlanHarness = NonNullable<PendingAction["plan"]>["harness"];
+
 /** What budget holds call on the engine, looked up when called. */
 type Host = {
   publish(out: Out[]): void;
@@ -25,9 +40,10 @@ type Host = {
 };
 
 /**
- * What budgets and limits per Job hold: a cloud session's model call reserved or held at its gate
+ * What budgets, limits per Job and people's own plan limits hold: a cloud session's model call reserved or held at its gate
  * (`reserveCall`), a step held where a limit has no room (`hold`), and what they held going on once
- * none holds it (`releaseBudgets`, at once after a budget's change: `budgetChanged`).
+ * none holds it (`releaseBudgets`, at once after a budget's change: `budgetChanged`). A plan limit holds a step only
+ * before a turn on its person's subscription (`spending/plan-holds.ts`).
  */
 export class BudgetHolds {
   constructor(
@@ -81,12 +97,19 @@ export class BudgetHolds {
   /**
    * What budgets held goes on once none holds it (`spending/holds.ts`, read again for each step): at
    * a period's reset, from the scheduler's tick in every workspace with held work, or at once after a
-   * budget was raised, removed or topped up (`budgetChanged`). Each step takes a slot or queues; one
-   * not started yet starts as its run advances. Idempotent: what still waits is marked until it goes.
+   * budget was raised, removed or topped up (`budgetChanged`), a person's plan limit was raised or removed, or they
+   * continued past it. Each step takes a slot or queues; one not started yet starts as its run advances. Idempotent: what still waits is marked until it goes.
    */
   async releaseBudgets(workspaceId?: string, why: ResumedWhy = "reset"): Promise<number> {
     const held = await this.db
-      .select({ id: stepRuns.id, runId: stepRuns.runId, sessionId: stepRuns.sessionId, workspaceId: runs.workspaceId, mark: stepRuns.pendingAction })
+      .select({
+        id: stepRuns.id,
+        runId: stepRuns.runId,
+        sessionId: stepRuns.sessionId,
+        workspaceId: runs.workspaceId,
+        ownerId: runs.ownerId,
+        mark: stepRuns.pendingAction,
+      })
       .from(stepRuns)
       .innerJoin(runs, eq(runs.id, stepRuns.runId))
       .where(and(workspaceId ? eq(runs.workspaceId, workspaceId) : undefined, limitHeldStep));
@@ -94,21 +117,31 @@ export class BudgetHolds {
     const advanced = new Set<string>();
     // The runs that go on, by workspace and by the budget whose mark they bore: each budget tells it once.
     const going = new Map<string, { ws: string; by: HeldBy; runIds: Set<string> }>();
-    for (const { id, runId, sessionId, workspaceId: ws, mark } of held) {
+    // And by the person whose plan limit held them.
+    const past = new Map<string, { ws: string; userId: string | null; harness: PlanHarness; runIds: Set<string> }>();
+    for (const { id, runId, sessionId, workspaceId: ws, ownerId, mark } of held) {
       const holds = await heldBy(this.db, id);
       if (holds) {
         await this.remark({ stepId: id, runId, workspaceId: ws }, mark, holds);
         continue;
       }
       resumed++;
-      // A Job's agent; a workflow run's step names none, as its run is its person's.
-      const job = mark?.paused === "jobLimit" ? await stepOf(this.db, id) : undefined;
-      const agentId = job?.source === "agent" ? job.agentId : null;
-      const by: HeldBy =
-        mark?.paused === "jobLimit" ? { scope: "job", ...(agentId ? { agentId } : {}) } : (mark?.by ?? { scope: "workspace", period: "month" });
-      const key = subjectKey(ws, by);
-      if (!going.has(key)) going.set(key, { ws, by, runIds: new Set() });
-      going.get(key)!.runIds.add(runId);
+      if (mark?.paused === "planLimit" && mark.plan) {
+        const { harness } = mark.plan;
+        countPlanHold(harness, why === "continue" ? "overridden" : "released");
+        const key = JSON.stringify([ws, ownerId, harness]);
+        if (!past.has(key)) past.set(key, { ws, userId: ownerId, harness, runIds: new Set() });
+        past.get(key)!.runIds.add(runId);
+      } else {
+        // A Job's agent; a workflow run's step names none, as its run is its person's.
+        const job = mark?.paused === "jobLimit" ? await stepOf(this.db, id) : undefined;
+        const agentId = job?.source === "agent" ? job.agentId : null;
+        const by: HeldBy =
+          mark?.paused === "jobLimit" ? { scope: "job", ...(agentId ? { agentId } : {}) } : (mark?.by ?? { scope: "workspace", period: "month" });
+        const key = subjectKey(ws, by);
+        if (!going.has(key)) going.set(key, { ws, by, runIds: new Set() });
+        going.get(key)!.runIds.add(runId);
+      }
       await inRunScope(this.db, runId, async () => {
         if (sessionId) {
           const [step] = await this.db.select().from(stepRuns).where(eq(stepRuns.id, id));
@@ -120,6 +153,7 @@ export class BudgetHolds {
       });
     }
     for (const { ws, by, runIds } of going.values()) await recordResumed(this.db, ws, by, runIds.size, why);
+    for (const { ws, userId, harness, runIds } of past.values()) await recordPlanResumed(this.db, ws, { userId, harness }, runIds.size, why);
     return resumed;
   }
 
@@ -127,7 +161,8 @@ export class BudgetHolds {
    * A step a limit still holds, but another than its mark names (its limit per Job raised while a
    * budget has no room, or another budget now the first): the mark follows what holds it, and a
    * budget newly holding it is told reached, so the counts and the words read what holds it now; one
-   * still holding it in a period it was not yet told reached in (its reset came and went) is told then.
+   * still holding it in a period it was not yet told reached in (its reset came and went) is told then. A plan
+   * limit's mark follows the window that holds longest, and its reset.
    */
   private async remark({ stepId, runId, workspaceId }: { stepId: string; runId: string; workspaceId: string }, mark: PendingAction | null, holds: Held) {
     const first = holds.hold === "budget" ? holds.by[0]! : null;
@@ -138,7 +173,9 @@ export class BudgetHolds {
           ...(exceeds(first, holds.hold === "budget" ? holds.need : 0) ? { never: true as const } : {}),
         }
       : undefined;
-    if (mark?.paused === holds.hold && sameBy(mark.by, by)) {
+    const plan = holds.hold === "planLimit" ? holds.plan : undefined;
+    const samePlan = (["harness", "window", "until"] as const).every((k) => mark?.plan?.[k] === plan?.[k]);
+    if (mark?.paused === holds.hold && sameBy(mark.by, by) && samePlan) {
       // Its mark is right; a period that holds it but was never told reached (it began since) is told now.
       if (holds.hold === "budget" && first && !holds.by[0]!.state.reachedAt)
         this.host.publish([{ type: "reached", runId, workspaceId, budgets: [first], ...(holds.need ? { need: holds.need } : {}) }]);
@@ -146,8 +183,10 @@ export class BudgetHolds {
     }
     const [step] = await this.db
       .update(stepRuns)
-      .set({ pendingAction: sql`(${stepRuns.pendingAction} - 'by') || ${JSON.stringify({ paused: holds.hold, ...(by ? { by } : {}) })}::jsonb` })
-      .where(and(eq(stepRuns.id, stepId), sql`${stepRuns.pendingAction}->>'paused' in ('budget', 'jobLimit')`))
+      .set({
+        pendingAction: sql`(${stepRuns.pendingAction} - 'by' - 'plan') || ${JSON.stringify({ paused: holds.hold, ...(by ? { by } : {}), ...(plan ? { plan } : {}) })}::jsonb`,
+      })
+      .where(and(eq(stepRuns.id, stepId), sql`${stepRuns.pendingAction}->>'paused' in ('budget', 'jobLimit', 'planLimit')`))
       .returning();
     if (!step) return;
     this.host.publish([
@@ -195,26 +234,29 @@ export class BudgetHolds {
    * (`goOn`) or the budget lets it (`releaseBudgets`). A resume already waiting stays: it carries
    * the rest. A limit that holds it marks why (`paused`), told once, as it newly holds it, what its
    * next call needs and sends (`need`, `call`, from `reserveCall`) and whose budget holds it (`by`:
-   * the one the gate found, else the first `heldBy` finds), kept while the same limit holds it.
+   * the one the gate found, else the first `heldBy` finds), kept while the same limit holds it. A plan limit's names its
+   * window (`plan`). A start or a resume is a new turn, whatever grant a lost worker left: held, that grant ends.
    */
   async hold(
     tx: Tx,
     stepId: string,
     action: PendingAction,
     out: Out[],
-    { decided, need, call, by }: { decided?: Hold | null; need?: number; call?: HeldCall; by?: Applying } = {},
+    { decided, need, call, by }: { decided?: StepHold | null; need?: number; call?: HeldCall; by?: Applying } = {},
   ) {
     const [step] = await tx.select().from(stepRuns).where(eq(stepRuns.id, stepId)).for("update");
     if (!step || !OPEN_STEP.includes(step.status)) return;
     // A chat message arriving during a turn: the turn goes on with its slot, given back at its end
     // (`turn-end`). A slot just handed for what the step waited to do (`pending_action` set) is no turn.
     const turning = action.kind === "deliver" && step.working && step.status === "running" && !!step.startDeliveredAt && !step.pendingAction;
-    const budget = decided !== undefined ? decided : await budgetHolds(tx, stepId);
+    const read = decided === undefined ? await heldBy(tx, stepId, undefined, action.kind !== "deliver") : null;
+    const budget = decided !== undefined ? decided : (read?.hold ?? null);
     const same = budget && step.pendingAction?.paused === budget;
     const needs = need ?? (same ? step.pendingAction?.need : undefined);
     const sends = call ?? (same ? step.pendingAction?.call : undefined);
     // Every budget holding it, when it is newly held at one: each is told reached.
-    const found = budget === "budget" && !same ? await heldBy(tx, stepId) : null;
+    const found = budget === "budget" && !same ? (read ?? (await heldBy(tx, stepId))) : null;
+    const plan = read?.hold === "planLimit" ? read.plan : undefined;
     const holders = by ? [by] : found?.hold === "budget" ? found.by : [];
     const whose =
       budget === "budget"
@@ -226,13 +268,20 @@ export class BudgetHolds {
         : undefined;
     // Held at a budget, no turn keeps a slot: a cloud turn stops before its next call, and what waited for delivery is marked so the release finds it.
     if (!turning || budget) await release(tx, step, out, this.refused);
+    if (plan) await endStepGrants(tx, stepId, "paused");
     const [held] = await tx
       .update(stepRuns)
       .set({
         pendingAction: {
           kind: step.pendingAction?.kind === "resume" ? "resume" : action.kind,
           ...(budget
-            ? { paused: budget, ...(needs !== undefined ? { need: needs } : {}), ...(sends ? { call: sends } : {}), ...(whose ? { by: whose } : {}) }
+            ? {
+                paused: budget,
+                ...(needs !== undefined ? { need: needs } : {}),
+                ...(sends ? { call: sends } : {}),
+                ...(whose ? { by: whose } : {}),
+                ...(plan ? { plan } : {}),
+              }
             : {}),
         },
       })
@@ -241,6 +290,7 @@ export class BudgetHolds {
     spanEvent("engine.slot", { "dispand.slot.action": "hold", "dispand.step.id": stepId });
     if (!budget || step.pendingAction?.paused === budget) return;
     out.push({ type: "step", step: stepView(held!) });
+    if (budget === "planLimit") return plan && (await recordPlanPaused(tx, stepId, plan));
     if (budget === "jobLimit") {
       const job = await jobLimitOf(tx, stepId);
       await recordPaused(tx, stepId, budget, job ?? undefined);

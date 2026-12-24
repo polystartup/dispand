@@ -17,7 +17,7 @@ const counts = meter("engine");
 
 /** What personal grants call on the engine and its parts, looked up when called. */
 type Host = {
-  hold(tx: Tx, stepId: string, action: PendingAction, out: Out[]): Promise<void>;
+  hold(tx: Tx, stepId: string, action: PendingAction, out: Out[], options: { decided: null }): Promise<void>;
   publish(out: Out[]): void;
   ask(stepId: string): void;
 };
@@ -71,7 +71,8 @@ export class PersonalGrants {
       const token = issueJobToken(this.secrets, step.runId);
       await tx.update(runs).set({ tokenHash: token.hash, tokenSealed: token.sealed }).where(eq(runs.id, step.runId));
     }
-    await this.host.hold(tx, stepId, action, out);
+    // For its own reason, below: no limit is asked, nor told.
+    await this.host.hold(tx, stepId, action, out, { decided: null });
     // Why, for its view, on what it waits to do: whatever next sets or clears that clears the reason.
     const [held] = await tx
       .update(stepRuns)

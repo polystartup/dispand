@@ -12,6 +12,7 @@ import { newId } from "../ids.ts";
 import { errorKind, logError } from "../log.ts";
 import { stored } from "../messages/index.ts";
 import { issueGrant, type Paused } from "../runners/grants.ts";
+import { budgetHolds } from "../spending/holds.ts";
 import { annotate, inJobTrace, meter, recordError, tracer, withJob } from "../telemetry/index.ts";
 import { loadToolSchemas } from "../tools/executor.ts";
 import { tableIdsOf } from "../workflows/data-steps.ts";
@@ -406,6 +407,9 @@ export class SessionStarts {
     // after the start, on the same connection.
     const [now] = await this.db.select({ status: stepRuns.status, placement: stepRuns.placement }).from(stepRuns).where(eq(stepRuns.id, step.id));
     if (!now || !ACTIVE_STEP.includes(now.status)) return;
+    const wait: PendingAction = { kind: step.startDeliveredAt ? "resume" : "start" };
+    // The last check before a turn on a person's own subscription, whichever path starts it: past their limit, it waits.
+    if (now.placement?.kind === "personal" && (await budgetHolds(this.db, step.id, undefined, true))) return await this.host.holdNow(step.id, wait);
     // A personal action gets a grant of its own for this start, after its checks; or it pauses.
     const issued =
       now.placement?.kind === "personal"
@@ -418,7 +422,7 @@ export class SessionStarts {
           )
         : null;
     if (issued && "paused" in issued) {
-      await this.host.pausePersonal(step.id, { kind: step.startDeliveredAt ? "resume" : "start" }, issued.paused);
+      await this.host.pausePersonal(step.id, wait, issued.paused);
       return;
     }
     await this.dispatch(harness, sent, step, issued?.grant, { written, renumber, handed });

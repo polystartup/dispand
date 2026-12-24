@@ -42,7 +42,7 @@ import {
 // releases what a budget held once it commits (`Engine.budgetChanged`). The one other writer is an
 // agent applying an item such a person approved (`platform/spending-proposals.ts`), through the same
 // functions. A person's limit on their own subscription (`setPlanLimit`) isn't the workspace's: only
-// its subscriber sets it, manager or not, and no budget changes with it.
+// its subscriber sets it, manager or not, no budget changes with it, and what it no longer holds goes on at once.
 
 /** An amount in cents: up to a million dollars. */
 export const Cents = z.number().int().min(0).max(100_000_000);
@@ -315,7 +315,11 @@ export async function changePlanLimit(db: Db | Tx, at: Setter, input: z.infer<ty
 const setPlanLimit = memberProcedure
   .use(notJob)
   .input(PlanLimitInput)
-  .handler(({ input, context }) => changePlanLimit(context.db, { workspaceId: context.access.workspaceId, by: context.actorId }, input));
+  .handler(async ({ input, context }) => {
+    const { workspaceId } = context.access;
+    await changePlanLimit(context.db, { workspaceId, by: context.actorId }, input);
+    await context.engine.releaseBudgets(workspaceId, input.percent === null ? "removal" : "raise");
+  });
 
 /** Whose budget, as "What waits" names it: the workspace's, an agent's or a trigger's. */
 const WaitsSubject = z.discriminatedUnion("scope", [

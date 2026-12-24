@@ -400,8 +400,8 @@ export class SessionResumes {
       this.host.publish(moved);
       if (followed) return () => this.host.advance(step.runId);
     }
-    // Its root paused at a checkpoint: it resumes once the root goes on (`goOn`).
-    if (!(await rootGoing(this.db, step.runId, this.refused, step.id))) {
+    // Its root paused at a checkpoint: it resumes once the root goes on (`goOn`). A resume is a new turn, whatever its lost worker left.
+    if (!(await rootGoing(this.db, step.runId, this.refused, step.id, true))) {
       await this.db.transaction((tx) => this.host.hold(tx, step.id, { kind: "resume" }, out));
       return this.host.publish(out);
     }

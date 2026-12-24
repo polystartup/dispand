@@ -75,7 +75,7 @@ export const ownRows = (viewerId: string, isJob: boolean) =>
   or(
     and(
       or(ne(audit.action, "memory.written"), sql`${audit.details}->>'scope' is distinct from 'person'`),
-      or(ne(audit.action, "budget.set"), sql`${audit.details}->>'setting' is distinct from 'plan-limit'`),
+      sql`${audit.details}->>'setting' is distinct from 'plan-limit'`,
     ),
     isJob ? undefined : eq(audit.ownerId, viewerId),
   );
