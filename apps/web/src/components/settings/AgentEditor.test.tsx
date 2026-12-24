@@ -347,7 +347,7 @@ test("a save sends what the person changed with its value as read, never the rig
 
 test("after a save, the next one is read from what the server kept: a name it trimmed included", async () => {
   fake.agents.update.mockResolvedValue(agent);
-  const user = mount({ ...agent, builtIn: undefined, name: "Writer" } as unknown as Agent);
+  const user = mount({ ...agent, builtIn: undefined, name: "Writer" });
   const name = await screen.findByLabelText("Name");
   await user.clear(name);
   await user.type(name, "Editor ");
