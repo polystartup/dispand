@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { dirname, join, relative } from "node:path";
 import ts from "typescript";
 import { expect, test } from "vitest";
 import { parse, owner, unwrap, where } from "../test-support-source.ts";
@@ -194,35 +194,60 @@ test("the procedures a reader may call are those of READER_PROCEDURES, no more a
   expect(admitting.sort()).toEqual([...READER_PROCEDURES].sort());
 });
 
-/** What admits a reader: the variant of `authorize`, and the listings of the workspaces a person can open. */
-const READER_VARIANTS = ["authorizeReading", "mine", "listMine"];
+/** What gives a reader, by its module: the variant of `authorize`, the listings of the workspaces a person can open with the query behind them, and the people directory. */
+const READER_VARIANTS: Record<string, string[]> = {
+  "workspace/authorize.ts": ["authorizeReading", "mine", "listMine", "openable"],
+  "workspace/people.ts": ["workspacePeopleRows"],
+};
 
 /**
- * Every use, outside `workspace/authorize.ts` and `workspace/access.ts`, of a reader variant (under whatever name it is
- * imported) or of the `workspace_members` table (as the schema's, or named in SQL), as `file#declaration name`, each once.
+ * Every use of a reader variant (under whatever name it is imported, its own module's included) or of the
+ * `workspace_members` table (as the schema's, or named in SQL), as `file#declaration name`, each once.
  */
 function readerReads(): string[] {
   const found = new Set<string>();
   for (const path of sources(src)) {
     const file = relative(src, path);
-    if (["workspace/authorize.ts", "workspace/access.ts", "db/schema.ts"].includes(file)) continue;
+    if (file === "db/schema.ts") continue;
     const source = parse(path);
     const add = (node: ts.Node, name: string) => found.add(`${file}#${owner(node)?.path ?? "?"} ${name}`);
-    const names = new Map<string, string>([["workspaceMembers", "workspaceMembers"]]);
+    const names = new Map<string, string>(["workspaceMembers", ...(READER_VARIANTS[file] ?? [])].map((name) => [name, name]));
+    /** The module `specifier` names, when it holds reader variants. */
+    const holder = (specifier: ts.Node | undefined) => {
+      const module = specifier && ts.isStringLiteralLike(specifier) ? relative(src, join(dirname(path), specifier.text)) : "";
+      return module in READER_VARIANTS ? module : undefined;
+    };
+    /** `imported` is named `local` in this file. */
+    const bind = (module: string | undefined, imported: string, local: string) => {
+      if (imported === "workspaceMembers" || (module && READER_VARIANTS[module]!.includes(imported))) names.set(local, imported);
+    };
     const visit = (node: ts.Node) => {
       if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
-        const from = node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier) ? node.moduleSpecifier.text : "";
+        const module = holder(node.moduleSpecifier);
         const bindings = ts.isImportDeclaration(node) ? node.importClause?.namedBindings : node.exportClause;
-        const authorizes = /(^|\/)authorize\.ts$/.test(from);
         // A namespace import or a re-export would hide a variant's uses from this scan.
-        if (authorizes && (ts.isExportDeclaration(node) || (bindings && ts.isNamespaceImport(bindings)))) add(node, "authorize.ts");
+        if (module && (ts.isExportDeclaration(node) || (bindings && ts.isNamespaceImport(bindings)))) add(node, module);
         if (bindings && (ts.isNamedImports(bindings) || ts.isNamedExports(bindings)))
-          for (const { name, propertyName } of bindings.elements) {
-            const imported = (propertyName ?? name).text;
-            if (imported === "workspaceMembers" || (authorizes && READER_VARIANTS.includes(imported))) names.set(name.text, imported);
-          }
+          for (const { name, propertyName } of bindings.elements) bind(module, (propertyName ?? name).text, name.text);
         return;
       }
+      if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+        const module = holder(node.arguments[0]);
+        const declared = ts.isAwaitExpression(node.parent) && ts.isVariableDeclaration(node.parent.parent) ? node.parent.parent.name : undefined;
+        const elements = declared && ts.isObjectBindingPattern(declared) ? declared.elements : undefined;
+        // Kept whole, or its rest: as a namespace import.
+        if (module && (!elements || elements.some((e) => e.dotDotDotToken))) add(node, module);
+        for (const { name, propertyName } of elements ?? [])
+          if (ts.isIdentifier(name)) bind(module, propertyName && ts.isIdentifier(propertyName) ? propertyName.text : name.text, name.text);
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(source);
+    // Once every name is known: a dynamic import may come after a use.
+    const uses = (node: ts.Node) => {
+      if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) return;
+      // A variant's own name where it is declared is no use of it.
+      if (ts.isIdentifier(node) && ts.isFunctionDeclaration(node.parent) && node.parent.name === node) return;
       if (ts.isIdentifier(node) && names.has(node.text) && !(ts.isPropertyAssignment(node.parent) && node.parent.name === node)) {
         // `x.mine` is another's; `schema.workspaceMembers` is the table.
         const property = ts.isPropertyAccessExpression(node.parent) && node.parent.name === node;
@@ -230,9 +255,9 @@ function readerReads(): string[] {
       }
       if ((ts.isStringLiteralLike(node) || ts.isTemplateHead(node) || ts.isTemplateMiddleOrTemplateTail(node)) && node.text.includes("workspace_members"))
         add(node, "workspace_members");
-      ts.forEachChild(node, visit);
+      ts.forEachChild(node, uses);
     };
-    visit(source);
+    uses(source);
   }
   return [...found].sort();
 }
@@ -253,12 +278,33 @@ test("every use of a reader variant and every direct read of workspace_members i
     "db/upgrade-fixture.ts#seedPreUpgrade workspace_members",
     // Managers only.
     "platform/proposals.ts#managersOf workspaceMembers",
+    "platform/proposals.ts#managersOf workspacePeopleRows",
     // The `reader` gate, and the type it shares with `member`.
     "rpc/context.ts#gate authorizeReading",
     "rpc/context.ts#reader authorizeReading",
     // An Audit row in each workspace the person opens, readers' included: it admits no one.
     "rpc/router.ts#resetPassword mine",
     "runners/test-support.ts#personContext workspaceMembers",
+    // People are found for a manager alone.
+    "search/resources.ts#searchResources workspacePeopleRows",
+    // A reader's row is left out.
+    "workspace/access.ts#accessibleWorkspaces workspaceMembers",
+    // The role by name, for whoever asks for it: `asMember` takes it as an argument and defaults to `authorize`, which drops it.
+    "workspace/authorize.ts#asMember authorizeReading",
+    "workspace/authorize.ts#authorize authorizeReading",
+    "workspace/authorize.ts#authorizeReading openable",
+    // Whether the person has a role, or manages: a reader's row counts for neither.
+    "workspace/authorize.ts#hasOne workspaceMembers",
+    "workspace/authorize.ts#hasRole workspaceMembers",
+    "workspace/authorize.ts#inWorkspace workspaceMembers",
+    "workspace/authorize.ts#isManager workspaceMembers",
+    // Listings, readers' workspaces included but in `listAuthorized`; `resolveWorkspace` names one and admits no one.
+    "workspace/authorize.ts#listAuthorized listMine",
+    "workspace/authorize.ts#listMine mine",
+    "workspace/authorize.ts#mine openable",
+    "workspace/authorize.ts#mine workspaceMembers",
+    "workspace/authorize.ts#openable workspaceMembers",
+    "workspace/authorize.ts#resolveWorkspace mine",
     // The role an invitation gives, and the one its recipient already holds.
     "workspace/invitations.ts#grant workspaceMembers",
     "workspace/invitations.ts#summary workspaceMembers",
@@ -270,10 +316,39 @@ test("every use of a reader variant and every direct read of workspace_members i
     "workspace/people.ts#managedWorkspaces workspaceMembers",
     // The workspace switcher's list, with the person's role in each.
     "workspace/people.ts#mine listMine",
+    // The directory's procedure, for managers (`asManager`).
+    "workspace/people.ts#people workspacePeopleRows",
     "workspace/people.ts#removeAssignments workspaceMembers",
     // The people directory, for the workspace's managers: its readers are in it, with their role.
     "workspace/people.ts#workspacePeopleRows workspaceMembers",
     // As the password reset.
     "workspace/profile.ts#update mine",
   ]);
+});
+
+/** Every comparison with `!== "member"` (or `!=`, either way round), as `file#declaration`. */
+function notMembers(): string[] {
+  const found: string[] = [];
+  const isMember = (node: ts.Expression) => {
+    const value = unwrap(node);
+    return ts.isStringLiteralLike(value) && value.text === "member";
+  };
+  for (const path of sources(src)) {
+    const visit = (node: ts.Node) => {
+      if (
+        ts.isBinaryExpression(node) &&
+        [ts.SyntaxKind.ExclamationEqualsEqualsToken, ts.SyntaxKind.ExclamationEqualsToken].includes(node.operatorToken.kind) &&
+        (isMember(node.left) || isMember(node.right))
+      )
+        found.push(`${relative(src, path)}#${owner(node)?.path ?? "?"}`);
+      ts.forEachChild(node, visit);
+    };
+    visit(parse(path));
+  }
+  return found;
+}
+
+test("no role is told a manager's by not being a member's, which a reader's isn't either", () => {
+  // Compare with "owner" and "manager" instead. The one here reads `listAuthorized`, which gives no reader.
+  expect(notMembers()).toEqual(["connector/connect.ts#openable"]);
 });
