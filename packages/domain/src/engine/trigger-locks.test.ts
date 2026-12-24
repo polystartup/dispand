@@ -240,8 +240,9 @@ const LISTED: Record<string, string[]> = {
   "evals/behaviour.eval.ts": ["insert agentConsults"],
   // Another table: a harness's row, held by its save.
   "harnesses/procedures.ts": ["lock ? update"],
-  // A Job's input kept: its agent (`lockAgents`), then the Job (`lockRuns`), then the case naming both.
-  "jobs/cases.ts": ["insert cases", "lockAgents", "lockRuns"],
+  // A Job's input kept: its agent (`lockAgents`), then the Job (`lockRuns`), then the case naming both. A case deleted: its agent, then its
+  // runs that wait (`Engine.stopRuns`), then the case.
+  "jobs/cases.ts": ["insert cases", "lockAgents", "lockAgents", "lockRuns"],
   // The triggers of an agent's cases, under its agent's lock (`Engine.startCases`), before their Jobs are made (`createJob`).
   "jobs/case-runs.ts": ["lockTriggers"],
   // A failure's item, locked through `lockRuns` first.

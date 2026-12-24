@@ -1,5 +1,5 @@
 import { call } from "@orpc/server";
-import { and, asc, eq, isNotNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { combineToolCallers } from "../cloud/runner.ts";
 import { fakeModel, say, type Script, use } from "../cloud/test-model.ts";
@@ -421,6 +421,52 @@ test("stopping one case run by hand starts the next", async () => {
     ["failed", null],
     ["succeeded", null],
   ]);
+});
+
+test("cases deleted while they wait behind a running one never start, and the agent's cases can run again", async () => {
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  onTestFinished(() => release());
+  const s = await setup([() => held.then(() => ({ text: "First." })), say("Again.")]);
+  await s.keep(s.delivery("one"));
+  const waiting = [await s.keep(s.delivery("two")), await s.keep(s.delivery("three"))];
+  await s.run();
+  await vi.waitFor(() => expect(s.model.inputs).toHaveLength(1));
+  for (const { caseId } of waiting) await call(router.cases.delete, { id: caseId }, { context: s.ana });
+  release();
+  const ran = await s.over();
+  expect(ran.map((r) => [r.status, r.error])).toEqual([
+    ["succeeded", null],
+    ["failed", STOPPED],
+    ["failed", STOPPED],
+  ]);
+  expect(
+    await s.db
+      .select()
+      .from(stepRuns)
+      .where(inArray(stepRuns.status, ["pending", "running", "waiting"])),
+  ).toEqual([]);
+  expect(s.model.inputs).toHaveLength(1);
+  await s.nobodyAsked();
+  expect(await s.run()).toEqual({ started: 1, skipped: [] });
+  await s.over();
+  expect(s.model.inputs).toHaveLength(2);
+});
+
+test("deleting the running case and the one behind it lets the first end, then starts the one after them", async () => {
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  onTestFinished(() => release());
+  const s = await setup([() => held.then(() => ({ text: "First." })), say("Third.")]);
+  const [one, two] = [await s.keep(s.delivery("one")), await s.keep(s.delivery("two"))];
+  await s.keep(s.delivery("three"));
+  await s.run();
+  await vi.waitFor(() => expect(s.model.inputs).toHaveLength(1));
+  for (const { caseId } of [one, two]) await call(router.cases.delete, { id: caseId }, { context: s.ana });
+  release();
+  expect((await s.over()).map((r) => r.status)).toEqual(["succeeded", "failed", "succeeded"]);
+  expect(s.model.inputs).toHaveLength(2);
+  expect(JSON.stringify(s.model.inputs[1]!.items)).toContain("three");
 });
 
 // Two transactions, each blind to the other's end until it commits: PGlite's one connection never has two.

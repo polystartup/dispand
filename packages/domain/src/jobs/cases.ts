@@ -1,10 +1,11 @@
 import { ORPCError } from "@orpc/server";
-import { and, count, desc, eq, sql } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNotNull, notExists, sql } from "drizzle-orm";
 import { z } from "zod";
 import { calledBy, recordAudit } from "../audit/record.ts";
 import { rowLabels } from "../data/rows.ts";
 import type { Tx } from "../db/client.ts";
-import { agents, type CaseInput, cases as casesTable, runs, user } from "../db/schema.ts";
+import { agents, type CaseInput, cases as casesTable, runs, stepRuns, user } from "../db/schema.ts";
+import { ACTIVE_RUN } from "../engine/discovery.ts";
 import { lockAgents, lockRuns } from "../engine/step-rows.ts";
 import { newId } from "../ids.ts";
 import { message } from "../messages/index.ts";
@@ -26,6 +27,7 @@ const MAX_NOTE = 1000;
 
 const asReader = (c: Pick<InitialContext, "db" | "job"> & Pick<Admitted, "actorId">) => ({ db: c.db, job: c.job, ownerId: c.actorId });
 const agentNotFound = () => new ORPCError("NOT_FOUND", message("agent.notFound"));
+const notFound = () => new ORPCError("NOT_FOUND", message("cases.notFound"));
 
 /** The input a case may copy from the Job; null for any other. A Job's event is no table change. */
 function caseInput(run: typeof runs.$inferSelect): CaseInput | null {
@@ -132,17 +134,39 @@ const list = memberProcedure
     return rows.map((r) => ({ ...r, job: r.job && readable.has(r.job.id) ? r.job : null }));
   });
 
-/** Deletes a case, for good. */
+/** Deletes a case, for good. Its runs not started yet stop with it, as a person's stop does: the next case starts in their place. */
 const remove = memberProcedure
   .use(notJob)
   .input(z.object({ id: z.string().max(64) }))
-  .handler(({ input, context }) =>
-    context.db.transaction(async (tx) => {
-      const [gone] = await tx
-        .delete(casesTable)
-        .where(and(eq(casesTable.id, input.id), eq(casesTable.workspaceId, context.access.workspaceId)))
-        .returning({ agentId: casesTable.agentId, runId: casesTable.sourceRunId });
-      if (!gone) throw new ORPCError("NOT_FOUND", message("cases.notFound"));
+  .handler(async ({ input, context }) => {
+    const out = await context.db.transaction(async (tx) => {
+      const own = and(eq(casesTable.id, input.id), eq(casesTable.workspaceId, context.access.workspaceId));
+      const [found] = await tx.select({ agentId: casesTable.agentId }).from(casesTable).where(own);
+      if (!found) throw notFound();
+      // The agent first, as a run of its cases takes it (`Engine.startCases`): one being made is seen here, or no longer finds the case.
+      await lockAgents(tx, eq(agents.id, found.agentId), "no key update");
+      const waiting = (ids?: string[]) =>
+        tx
+          .select({ id: runs.id })
+          .from(runs)
+          .where(
+            and(
+              eq(runs.agentId, found.agentId),
+              inArray(runs.status, ACTIVE_RUN),
+              eq(sql`${runs.trigger}->>'case'`, input.id),
+              notExists(
+                tx
+                  .select({ id: stepRuns.id })
+                  .from(stepRuns)
+                  .where(and(eq(stepRuns.runId, runs.id), isNotNull(stepRuns.startedAt))),
+              ),
+              ids && inArray(runs.id, ids),
+            ),
+          )
+          .then((rows) => rows.map((r) => r.id));
+      const stopped = await context.engine.stopRuns(tx, await waiting(), waiting);
+      const [gone] = await tx.delete(casesTable).where(own).returning({ agentId: casesTable.agentId, runId: casesTable.sourceRunId });
+      if (!gone) throw notFound();
       await recordAudit(tx, {
         ...calledBy(context),
         jobId: gone.runId,
@@ -150,8 +174,10 @@ const remove = memberProcedure
         resource: { type: "case", id: input.id },
         details: { agentId: gone.agentId },
       });
-      return { deleted: true as const };
-    }),
-  );
+      return stopped.out;
+    });
+    context.engine.settled(out);
+    return { deleted: true as const };
+  });
 
 export const cases = { keep, list, delete: remove };
