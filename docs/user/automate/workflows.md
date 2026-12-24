@@ -14,7 +14,7 @@ To find workflows, open the account menu, then **Workflows**. The page has two t
 ## Create a workflow
 
 1. Open the account menu, then **Workflows**, and select **New workflow**.
-2. Name it at the top of the editor ("Untitled workflow" until you do).
+2. Name it at the top of the editor ("Untitled workflow" until you do). While the name is empty, your other changes are saved under the last one.
 3. Select the first card, the trigger, and choose its type under **Type**: **Button**, **Chat** or **Schedule**. A new workflow starts with a **Start** button and no step.
 4. Select the **+** under a card and pick a step type: **Agent**, **Data**, **Condition** or **For each**. Each new step opens its settings.
 5. Fill in each step. A card that has a problem shows a count of issues, and the header says "{n} issues to fix before it can run".

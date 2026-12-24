@@ -10,10 +10,14 @@ vi.mock("../lib/api.ts", async () => (await import("../test/fake-api.ts")).apiMo
 const { fake } = await import("../test/fake-api.ts");
 // The graph and its side panel aren't what's under test.
 vi.mock("../components/workflow/Canvas.tsx", () => ({ Canvas: () => null }));
-// Its schedule's "Make it mine" stands in for the panel's ownership controls.
+// Its schedule's "Make it mine" stands in for the panel's ownership controls, "Change the steps" for any of its edits.
 vi.mock("../components/workflow/StepPanel.tsx", () => ({
-  StepPanel: ({ ownership }: { ownership?: { apply: (ask: { takeOver: true }) => void } }) =>
-    ownership ? <button onClick={() => ownership.apply({ takeOver: true })}>Make it mine</button> : null,
+  StepPanel: ({ ownership, onChange }: { ownership?: { apply: (ask: { takeOver: true }) => void }; onChange: (def: unknown) => void }) => (
+    <>
+      {ownership && <button onClick={() => ownership.apply({ takeOver: true })}>Make it mine</button>}
+      <button onClick={() => onChange(manual("Run now"))}>Change the steps</button>
+    </>
+  ),
 }));
 const { Route } = await import("./_app.settings.workflows.$id.tsx");
 
@@ -185,4 +189,18 @@ test("an edit of a workflow changed elsewhere while it is open says so", async (
   expect(
     await screen.findByText("Not saved: this workflow changed elsewhere. Reload the page to edit its newest version.", {}, { timeout: 5000 }),
   ).toBeTruthy();
+});
+
+test("steps changed while the name is empty are saved under the last name", async () => {
+  const user = userEvent.setup();
+  fake.workflows.get.mockResolvedValue(saved("wf_unnamed", 1, "Run"));
+  fake.workflows.update.mockClear().mockImplementation(async ({ name, def }) => ({ ...saved("wf_unnamed", 2, "Run"), name, def }) as never);
+  show("wf_unnamed");
+  await user.clear(await screen.findByRole("textbox", { name: "Workflow name" }));
+  await user.click(screen.getByRole("button", { name: "Change the steps" }));
+  await vi.waitFor(() => expect(fake.workflows.update).toHaveBeenCalled(), { timeout: 5000 });
+  expect(fake.workflows.update.mock.lastCall![0]).toMatchObject({ name: "Invoices", def: manual("Run now") });
+  // The empty name itself isn't saved.
+  await act(async () => {});
+  expect(screen.getByRole("status").textContent).toBe("Edited");
 });

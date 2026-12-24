@@ -72,7 +72,9 @@ function Editor({ workflow }: { workflow: Workflow }) {
   const [name, setName] = useState(workflow.name);
   const [def, setDef] = useState<WorkflowDef>(workflow.def);
   const [selected, setSelected] = useState<string | null>(workflow.def.trigger.field.id);
-  const [state, setState] = useState<SaveState>("saved");
+  const [saving, setSaving] = useState<SaveState>("saved");
+  // The steps are saved under the last name while there is none, but the empty name isn't.
+  const state = saving === "saved" && !name.trim() ? "unsaved" : saving;
   const agents = useQuery(orpc.agents.list.queryOptions());
   const queryClient = useQueryClient();
   const [edited, setEdited] = useState(false);
@@ -87,8 +89,7 @@ function Editor({ workflow }: { workflow: Workflow }) {
   // Through the autosave queue, so no save of older steps lands after it; an edit made meanwhile carries it on.
   const own = useMutation({
     mutationFn: async (ask: Ask) => {
-      const { name: typed, def: now } = current.current;
-      saver.change({ ...askOf(saver.latest), id: workflow.id, name: typed.trim() || workflow.name, def: now, ...ask });
+      saver.change({ ...askOf(saver.latest), id: workflow.id, ...current.current, ...ask });
       await saver.flush();
       if (saver.state === "error" || saver.state === "conflict") throw new Error("not saved");
     },
@@ -115,7 +116,12 @@ function Editor({ workflow }: { workflow: Workflow }) {
     return saverFor(workflow.id, () => new Autosaver<SaveInput, Workflow>(save, { state: () => {}, saved: cache }));
   });
   // This editor hears the queue's state while mounted (a save left running by a previous mount included).
-  useEffect(() => saver.listen({ state: setState, saved: cache }), [saver, cache]);
+  useEffect(() => saver.listen({ state: setSaving, saved: cache }), [saver, cache]);
+  // What a save sends.
+  const current = useRef({ name, def });
+  useEffect(() => {
+    current.current = { name: name.trim() || workflow.name, def };
+  });
   const first = useRef(true);
   useEffect(() => {
     if (first.current) {
@@ -123,21 +129,13 @@ function Editor({ workflow }: { workflow: Workflow }) {
       return;
     }
     setEdited(true);
-    const trimmed = name.trim();
-    if (trimmed) saver.change({ ...askOf(saver.latest), id: workflow.id, name: trimmed, def });
-    // An edit with no name can't be saved: the autosave marks it "unsaved".
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    else setState("unsaved");
+    saver.change({ ...askOf(saver.latest), id: workflow.id, ...current.current });
   }, [name, def, workflow.id, saver]);
-  const current = useRef({ name, def });
-  useEffect(() => {
-    current.current = { name, def };
-  });
   useEffect(
     () => () => {
       // Coming back before the saves land must show these edits, not the cached older version.
-      const { name, def } = current.current;
-      queryClient.setQueryData(getKey, (old: Workflow | undefined) => old && { ...old, name: name.trim() || old.name, def });
+      const now = current.current;
+      queryClient.setQueryData(getKey, (old: Workflow | undefined) => old && { ...old, ...now });
       // Saves still queued go on without this editor; their results keep the cache current.
       saver.listen({ state: () => {}, saved: cache });
       void saver.flush();
