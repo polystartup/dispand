@@ -132,6 +132,17 @@ test("until the linked accounts are read no row says linked or not, and a failed
   expect(screen.queryByText(/Google/)).toBeNull();
 });
 
+test("a sign-out that fails in the Unlink dialog says so", async () => {
+  show([GOOGLE], [ROW]);
+  auth.unlinkProvider.mockRejectedValue(new AuthCallError(403, "SESSION_NOT_FRESH"));
+  auth.signOut.mockRejectedValue(new AuthCallError(0));
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Unlink Google" }));
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Unlink Google" }));
+  await user.click(await screen.findByRole("button", { name: "Sign out" }));
+  expect(await screen.findByText("Could not sign out. Try again.")).toBeTruthy();
+});
+
 test.each([
   ["unable_to_link_account", "Google didn't confirm ada@example.com as this account's address, so it wasn't linked."],
   ["email_does_not_match", "Google didn't confirm ada@example.com as this account's address, so it wasn't linked."],

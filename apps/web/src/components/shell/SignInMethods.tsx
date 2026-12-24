@@ -138,6 +138,7 @@ function Unlink({ name, accountId }: { name: string; accountId: string }) {
       return client.resetQueries({ queryKey: LINKED });
     },
   });
+  const leave = useMutation({ mutationFn: () => signOut() });
   const old = sessionIsOld(remove.error);
   return (
     <Dialog
@@ -145,6 +146,7 @@ function Unlink({ name, accountId }: { name: string; accountId: string }) {
       onOpenChange={(next) => {
         setOpen(next);
         remove.reset();
+        leave.reset();
       }}
     >
       <DialogTrigger asChild>
@@ -155,6 +157,7 @@ function Unlink({ name, accountId }: { name: string; accountId: string }) {
       <DialogContent aria-describedby={undefined}>
         <DialogTitle>{t("signInMethods.unlinkTitle", { provider: name })}</DialogTitle>
         {remove.error && <FormError message={old ? t("signInMethods.tooOld") : authErrorMessage(authText, remove.error)} />}
+        {leave.isError && <FormError message={t("account.signOutFailed")} />}
         <div className="flex flex-wrap justify-end gap-2">
           <DialogClose asChild>
             <Button type="button" variant="outline">
@@ -162,7 +165,7 @@ function Unlink({ name, accountId }: { name: string; accountId: string }) {
             </Button>
           </DialogClose>
           {old ? (
-            <Button onClick={() => void signOut()}>{t("signInMethods.signOut")}</Button>
+            <Button onClick={() => leave.mutate()}>{t("signInMethods.signOut")}</Button>
           ) : (
             <Button variant="destructive" aria-disabled={remove.isPending} onClick={() => !remove.isPending && remove.mutate()}>
               {remove.isPending ? t("signInMethods.unlinking") : t("signInMethods.unlinkConfirm", { provider: name })}
