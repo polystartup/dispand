@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import {
+  answerLost,
   bareCode,
   codeErrorMessage,
   confirmTwoFactor,
@@ -36,7 +37,7 @@ export function TwoFactorForm({ onCodes }: { onCodes?: (shown: boolean) => void 
   const client = useQueryClient();
   const state = useQuery({ queryKey: STATE, queryFn: twoFactorState, gcTime: 0, retry: false });
   const [step, setStep] = useState<Step | null>(null);
-  // A code was sent and its answer never came: if two-factor turns out on, its backup codes were never shown.
+  // The answer to a code, or to new backup codes, never came: if two-factor is on, its backup codes were never shown.
   const [unanswered, setUnanswered] = useState(false);
   const [said, setSaid] = useState("");
   const title = useRef<HTMLHeadingElement>(null);
@@ -83,9 +84,12 @@ export function TwoFactorForm({ onCodes }: { onCodes?: (shown: boolean) => void 
               try {
                 await confirmTwoFactor(code);
               } catch (error) {
-                setUnanswered(true);
+                const lost = unanswered || answerLost(error);
+                setUnanswered(lost);
                 await reread();
-                if (client.getQueryData<typeof state.data>(STATE)?.on) return go(null);
+                const read = client.getQueryState<typeof state.data>(STATE);
+                // Confirming replaces the session, so a lost answer loses its cookie too.
+                if (read?.data?.on || (lost && sessionEnded(read?.error))) return go(null);
                 throw error;
               }
               turned(true, step.email);
@@ -102,7 +106,7 @@ export function TwoFactorForm({ onCodes }: { onCodes?: (shown: boolean) => void 
         </>
       );
     // A read that failed for another reason leaves what is shown, and an open dialog, alone.
-    if (!state.data || sessionEnded(state.error)) return state.isError && <Failure error={state.error} />;
+    if (!state.data || sessionEnded(state.error)) return state.isError && <Failure error={state.error} unanswered={unanswered} />;
     const { on, email } = state.data;
     if (!on)
       return (
@@ -126,7 +130,14 @@ export function TwoFactorForm({ onCodes }: { onCodes?: (shown: boolean) => void 
             submit={t("twoFactor.getCodes")}
             submitting={t("twoFactor.gettingCodes")}
             cancel={t("common:actions.cancel")}
-            onPassword={renewBackupCodes}
+            onPassword={async (password) => {
+              try {
+                return await renewBackupCodes(password);
+              } catch (error) {
+                if (answerLost(error)) setUnanswered(true);
+                throw error;
+              }
+            }}
             onDone={(codes) => showCodes(email, codes, true)}
           />
           <PasswordDialog
@@ -144,6 +155,7 @@ export function TwoFactorForm({ onCodes }: { onCodes?: (shown: boolean) => void 
               setSaid(t("twoFactor.turnedOff"));
             }}
             onClosed={() => title.current?.focus()}
+            onLeftFailed={() => void reread()}
           />
         </div>
       </>
@@ -166,12 +178,12 @@ export function TwoFactorForm({ onCodes }: { onCodes?: (shown: boolean) => void 
 const StepTitle = ({ children }: { children: ReactNode }) => <h4 className="text-[14px] font-medium">{children}</h4>;
 
 /** Why a call failed, with the way to sign in again once the session has ended. A full page load: the app still holds the person as signed in. */
-function Failure({ error, id }: { error: unknown; id?: string }) {
-  const { t } = useTranslation("auth");
+function Failure({ error, id, unanswered }: { error: unknown; id?: string; unanswered?: boolean }) {
+  const { t } = useTranslation(["auth", "shell"]);
   if (!sessionEnded(error)) return <FormError message={codeErrorMessage(t, error)} id={id} focus={!!id} />;
   return (
     <div className="space-y-1">
-      <FormError message={t("error.sessionEnded")} id={id} focus={!!id} />
+      <FormError message={t(unanswered ? "shell:twoFactor.lostEnded" : "error.sessionEnded")} id={id} focus={!!id} />
       <a
         href={`/login?redirect=${encodeURIComponent(window.location.pathname + window.location.search)}`}
         className="inline-flex min-h-11 items-center text-sm font-medium text-accent hover:underline"
@@ -265,7 +277,10 @@ function PasswordStep({ onPassword, ...form }: Buttons & { hint?: string; onPass
   return <StepForm {...form} label={t("password.current")} input={{ type: "password", autoComplete: "current-password" }} onSubmit={onPassword} />;
 }
 
-/** A button whose dialog says what changes and asks for the password; `onDone` gets the answer, which takes the dialog away, then `onClosed` places the focus. */
+/**
+ * A button whose dialog says what changes and asks for the password; `onDone` gets the answer, which takes the dialog away, then `onClosed`
+ * places the focus. `onLeftFailed`: the dialog was left after a call that failed; it takes the button away, so `onClosed` follows too.
+ */
 function PasswordDialog<T>({
   trigger,
   title,
@@ -273,6 +288,7 @@ function PasswordDialog<T>({
   onPassword,
   onDone,
   onClosed,
+  onLeftFailed,
   ...buttons
 }: Omit<Buttons, "onCancel"> & {
   trigger: string;
@@ -281,12 +297,18 @@ function PasswordDialog<T>({
   onPassword: (password: string) => Promise<T>;
   onDone: (answer: T) => void;
   onClosed?: () => void;
+  onLeftFailed?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const running = useRef(false);
+  const failed = useRef(false);
   const done = useRef(false);
   const change = (next: boolean) => {
-    if (!running.current) setOpen(next);
+    if (running.current) return;
+    setOpen(next);
+    if (next || !failed.current || !onLeftFailed) return;
+    done.current = true;
+    onLeftFailed();
   };
   return (
     <Dialog open={open} onOpenChange={change}>
@@ -312,6 +334,9 @@ function PasswordDialog<T>({
               const answer = await onPassword(password);
               done.current = true;
               onDone(answer);
+            } catch (error) {
+              failed.current = true;
+              throw error;
             } finally {
               running.current = false;
             }

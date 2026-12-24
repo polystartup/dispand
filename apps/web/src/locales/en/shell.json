@@ -129,6 +129,7 @@
     "turnOff": "Turn off",
     "newCodes": "New backup codes",
     "lost": "Two-factor sign-in is on, but we couldn't show your backup codes. Make new ones now.",
+    "lostEnded": "Your session ended, and two-factor sign-in may now be on. Sign in again, then make new backup codes in Your profile.",
     "stepPassword": "Step 1 of 3 · Password",
     "stepScan": "Step 2 of 3 · Scan and confirm",
     "stepCodes": "Step 3 of 3 · Backup codes",

@@ -129,6 +129,7 @@
     "turnOff": "Désactiver",
     "newCodes": "Nouveaux codes de secours",
     "lost": "La connexion en deux étapes est activée, mais nous n’avons pas pu afficher vos codes de secours. Créez-en de nouveaux maintenant.",
+    "lostEnded": "Votre session a pris fin et la connexion en deux étapes est peut-être activée. Reconnectez-vous, puis créez de nouveaux codes de secours dans Votre profil.",
     "stepPassword": "Étape 1 sur 3 · Mot de passe",
     "stepScan": "Étape 2 sur 3 · Scanner et confirmer",
     "stepCodes": "Étape 3 sur 3 · Codes de secours",

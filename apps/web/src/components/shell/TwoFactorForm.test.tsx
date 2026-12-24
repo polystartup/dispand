@@ -21,6 +21,7 @@ const OFF = "Off. You sign in with your password only.";
 const ON = "On. You sign in with your password and a code from your app.";
 const LOST = "Two-factor sign-in is on, but we couldn't show your backup codes. Make new ones now.";
 const ENDED = "Your session ended. Sign in again, then try again.";
+const LOST_ENDED = "Your session ended, and two-factor sign-in may now be on. Sign in again, then make new backup codes in Your profile.";
 const SECRET = "JBSWY3DPEHPK3PXP";
 const EMAIL = "ada@example.com";
 const totpURI = `otpauth://totp/Dispand:ada%40example.com?secret=${SECRET}&issuer=Dispand`;
@@ -214,6 +215,65 @@ test("an answer lost while the server can't be reached stays at the step; left o
   serverSays(true);
   await press(user, "Cancel");
   expect(await screen.findByText(LOST)).toBeTruthy();
+});
+
+test("turned on with the answer lost and the session with it, it says two-factor may be on and to make new codes after signing in", async () => {
+  const { user, code } = await atScan();
+  // The new session's cookie was in the lost answer.
+  auth.confirmTwoFactor.mockImplementation(async () => {
+    serverSays(new AuthCallError(401));
+    throw new AuthCallError(0);
+  });
+  await user.type(code, "123456{Enter}");
+  expect(await screen.findByText(LOST_ENDED)).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Sign in" })).toBeTruthy();
+  expect(screen.queryByText(ENDED)).toBeNull();
+  expect(screen.queryByRole("img")).toBeNull();
+});
+
+test("a code sent again after its first answer was lost, refused because the session ended, still says two-factor may be on", async () => {
+  const { user, code } = await atScan();
+  serverSays(new AuthCallError(0));
+  auth.confirmTwoFactor.mockRejectedValueOnce(new AuthCallError(0));
+  await user.type(code, "123456{Enter}");
+  await screen.findByText("Could not reach the server. Try again.");
+  serverSays(new AuthCallError(401));
+  auth.confirmTwoFactor.mockRejectedValueOnce(new AuthCallError(401, "INVALID_TWO_FACTOR_COOKIE"));
+  await user.type(code, "{Enter}");
+  expect(await screen.findByText(LOST_ENDED)).toBeTruthy();
+});
+
+test.each([0, 502])("new backup codes whose answer is lost (%i) are said to be missing once the dialog is left", async (status) => {
+  const user = open(true);
+  await press(user, "New backup codes");
+  auth.renewBackupCodes.mockRejectedValueOnce(new AuthCallError(400, "INVALID_PASSWORD"));
+  await user.type(screen.getByLabelText("Current password"), "nope{Enter}");
+  await screen.findByText("That password isn't right. Try again.");
+  // A refusal changed nothing: the saved codes still work.
+  expect(screen.queryByText(LOST)).toBeNull();
+  auth.renewBackupCodes.mockRejectedValueOnce(new AuthCallError(status));
+  await press(user, "Get new codes");
+  await vi.waitFor(() => expect(auth.renewBackupCodes).toHaveBeenCalledTimes(2));
+  await vi.waitFor(() => expect(screen.getByRole("button", { name: "Get new codes" })).toBeTruthy());
+  await press(user, "Cancel");
+  expect((await screen.findByText(LOST)).getAttribute("role")).toBe("alert");
+  expect(screen.queryByText(ON)).toBeNull();
+});
+
+test("turned off with the answer lost, the dialog stays until it is left, then the profile says it is off", async () => {
+  const user = open(true);
+  await press(user, "Turn off");
+  auth.stopTwoFactor.mockImplementation(async () => {
+    serverSays(false);
+    throw new AuthCallError(0);
+  });
+  await user.type(screen.getByLabelText("Current password"), "correct horse{Enter}");
+  expect((await screen.findByRole("alert")).textContent).toBe("Could not reach the server. Try again.");
+  expect(screen.getByRole("dialog", { name: "Turn off two-factor sign-in?" })).toBeTruthy();
+  await press(user, "Keep it on");
+  expect(await screen.findByText(OFF)).toBeTruthy();
+  expect(screen.queryByText(ON)).toBeNull();
+  await vi.waitFor(() => expect(document.activeElement).toBe(title()));
 });
 
 test("a second press does nothing while a call runs, and its step can't be left", async () => {
