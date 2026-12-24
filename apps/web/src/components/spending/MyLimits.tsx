@@ -52,7 +52,14 @@ export function MyLimits({ enrollments }: { enrollments: Enrollment[] }) {
                     {e.limits.windows.length === 0 && !text.reached(e.limits) && <p className="mt-2 text-[14px] text-muted">{t("mine.noWindows")}</p>}
                     <ul className="mt-2 divide-y divide-[var(--line)]">
                       {e.limits.windows.map((w) => (
-                        <WindowRow key={`${w.minutes}:${w.model ?? ""}`} w={w} enrollmentId={e.enrollmentId} cap={e.caps[windowKey(w)]} save={save} pick={pick} />
+                        <WindowRow
+                          key={`${w.minutes}:${w.model ?? ""}`}
+                          w={w}
+                          enrollmentId={e.enrollmentId}
+                          cap={e.caps[windowKey(w)]}
+                          save={save}
+                          pick={pick}
+                        />
                       ))}
                     </ul>
                   </>
