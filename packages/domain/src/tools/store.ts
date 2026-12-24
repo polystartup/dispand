@@ -29,6 +29,7 @@ import { ToolError, type ToolAction, type ToolAuth, type ToolConnector, type Too
 import { type OAuthStore, ReauthorizeError } from "./oauth-provider.ts";
 import { endSignIns, oauthStore, openState, personStore, signInMark, UNOPENED } from "./oauth-store.ts";
 import type { Admitted, InitialContext } from "../rpc/context.ts";
+import type { NoSignIn, SignIn } from "./sign-in-for.ts";
 import { uniqueConstraint } from "../db/unique.ts";
 
 export type Row = typeof toolsTable.$inferSelect;
@@ -353,14 +354,13 @@ export function toolTarget(row: Row, secrets: SecretBox): ToolTarget {
 }
 
 /**
- * The target a listing or call connects to: with an OAuth tool's sealed state, which the
- * connector's provider reads and refreshes. A tool not connected fails here, before any request,
+ * The target a listing or call connects to, as the sign-in chosen for it (`signInFor`): with an OAuth tool's sealed state,
+ * or a person's own, which the connector's provider reads and refreshes. A tool not connected fails here, before any request,
  * so a sign-in that stopped working is never tried again until its owner re-authorizes it.
  */
-export function connectionTarget(db: Db, secrets: SecretBox, row: Row): ToolTarget {
-  // Nothing says yet whose account a call would use: none is made.
-  if (row.signInMode === "each") throw new ToolError("tools.fail.ownAccounts", { name: row.name });
+export function connectionTarget(db: Db, secrets: SecretBox, { tool: row, mine }: SignIn): ToolTarget {
   const target = toolTarget(row, secrets);
+  if (mine) return { ...target, oauth: personStore(db, secrets, row, mine) };
   // A catalog tool added before its key: never called without it (some servers answer keyless).
   if (row.auth !== "oauth" && row.pluginId === null && signInOf(row) === "needed") throw new ToolError("tools.fail.needsSignIn", { name: row.name });
   if (row.auth !== "oauth") return target;
@@ -386,16 +386,25 @@ async function connectedBy(db: Db, row: Row, userId: string) {
   return mine;
 }
 
-/**
- * Where a call of the tool goes and as whom, as one mark: its address, its headers and its OAuth sign-in, its tokens refreshed or
- * not. An approval is kept with it, and holds only while it is the tool's.
- */
-export const toolMark = (secrets: SecretBox, row: Row) =>
+/** The tool's own part of `toolMark`: its address, its headers and its own OAuth sign-in. */
+const rowMark = (secrets: SecretBox, row: Row) =>
   canonicalHash([row.url, row.urlSealed, row.transport, row.auth, row.headersSealed, signInMark(secrets, row.id, row.oauthSealed)]);
+
+/**
+ * Where a call of the tool goes and as whom, as one mark: its address, its headers and the sign-in chosen for the call, its
+ * tokens refreshed or not. An approval is kept with it, and holds only while the call is still that one: a person's own
+ * sign-in has another mark than anyone else's, than their next one, and than none.
+ */
+export function toolMark(secrets: SecretBox, chosen: SignIn | NoSignIn): string {
+  const row = rowMark(secrets, chosen.tool);
+  if ("refused" in chosen) return canonicalHash([row, null]);
+  const { mine } = chosen;
+  return mine ? canonicalHash([row, mine.id, signInMark(secrets, mine.toolId, mine.oauthSealed, mine.userId)]) : row;
+}
 
 /** Whether a tool read twice is still at the same address, with the same headers and the same sign-in: the same seal, when no key opens it. */
 export const sameTool = (secrets: SecretBox, a: Row, b: Row) =>
-  toolMark(secrets, a) === toolMark(secrets, b) && (a.oauthSealed === b.oauthSealed || signInMark(secrets, a.id, a.oauthSealed) !== UNOPENED);
+  rowMark(secrets, a) === rowMark(secrets, b) && (a.oauthSealed === b.oauthSealed || signInMark(secrets, a.id, a.oauthSealed) !== UNOPENED);
 
 /**
  * Stores what a listing of `row` gave, or why it failed, while the tool still stands for what was asked (a runner's, at the
@@ -437,7 +446,7 @@ export async function refreshActions(db: Db, secrets: SecretBox, connector: Tool
   const asked = new Date();
   let values: Partial<Row>;
   try {
-    values = listedAt(asked, await connector.listActions(connectionTarget(db, secrets, row)));
+    values = listedAt(asked, await connector.listActions(connectionTarget(db, secrets, { tool: row, mine: null })));
   } catch (error) {
     if (!(error instanceof ToolError)) logError("tools.refresh failed", error, { ref: row.id });
     values = { actionsError: error instanceof ToolError ? error.stored : stored("tools.fail.listFailed") };
@@ -463,8 +472,9 @@ export async function refreshOwn(
   let values: Partial<Row>;
   try {
     mine = await connectedBy(db, row, userId);
-    own = personStore(db, secrets, row, mine);
-    values = listedAt(asked, await tools.listActions({ ...toolTarget(row, secrets), oauth: own }));
+    const target = connectionTarget(db, secrets, { tool: row, mine });
+    own = target.oauth;
+    values = listedAt(asked, await tools.listActions(target));
   } catch (error) {
     if (!(error instanceof ToolError)) logError("tools.refresh failed", error, { ref: row.id });
     const why = error instanceof ToolError ? error : new ToolError("tools.fail.listFailed");

@@ -243,7 +243,7 @@ test("a start that fails the run ends its batch: a loop ready beside it never st
 class HeldTools implements ToolExecutor {
   calls = 0;
   settle!: () => void;
-  run(_ownerId: string, _step: unknown, _values: unknown, signal: AbortSignal): ReturnType<ToolExecutor["run"]> {
+  run(_run: unknown, _step: unknown, _values: unknown, signal: AbortSignal): ReturnType<ToolExecutor["run"]> {
     this.calls++;
     return new Promise((resolve) => {
       this.settle = () => resolve({ ok: true, outputs: { result: "made" } });

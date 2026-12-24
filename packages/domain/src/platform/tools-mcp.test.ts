@@ -223,7 +223,7 @@ test("a call leaves one Audit row naming the tool and action, a refused one too,
   expect(textOf(await s.client.callTool({ name: create, arguments: { title: "Bug-sentinel" } }))).toBe("created #1");
   const rows = await s.context.db.select().from(audit).where(eq(audit.action, "tool.call")).orderBy(audit.at, audit.id);
   const common = { actor: { type: "job", runId: s.runId }, actorAgentId: s.agent.id, jobId: s.runId, resourceType: "tool", resourceId: s.tool.id };
-  const details = { toolId: s.tool.id, toolName: "GitHub", action: "create_issue" };
+  const details = { toolId: s.tool.id, toolName: "GitHub", action: "create_issue", signIn: "shared" };
   expect(rows).toMatchObject([
     { ...common, result: "refused", details: { ...details, reason: "not-approved" } },
     { ...common, result: "ok", details },
@@ -245,7 +245,7 @@ test("a server's confirmation is given for a call the owner approved, and declin
   expect(textOf(declined)).not.toContain("password");
   expect(s.calls).toEqual([["create_issue", { title: "Bug" }]]);
   const rows = await s.context.db.select().from(audit).where(eq(audit.action, "tool.call")).orderBy(audit.at, audit.id);
-  const details = { toolId: s.tool.id, toolName: "GitHub", action: "create_issue" };
+  const details = { toolId: s.tool.id, toolName: "GitHub", action: "create_issue", signIn: "shared" };
   expect(rows.map((r) => [r.result, r.details])).toEqual([
     ["ok", { ...details, confirmation: "accepted" }],
     ["failed", { ...details, reason: "call-failed", confirmation: "declined" }],
@@ -322,7 +322,7 @@ test("an answer is never remembered for an account no key opens, as where a repl
   const questionId = await s.ask(`mcp__job_tools__${create}`, { title: "Bug" });
   const input = { questionId, decision: "allow", scope: "run", by: { type: "user", userId: s.context.ownerId } } as const;
   const askedWith = async (secrets: typeof s.context.secrets) => {
-    const mark = toolMark(secrets, await row());
+    const mark = toolMark(secrets, { tool: await row(), mine: null });
     await s.context.db
       .update(questions)
       .set({ remember: sql`${questions.remember} || ${JSON.stringify({ mark })}::jsonb` })

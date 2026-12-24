@@ -143,7 +143,7 @@ test("a cloud Job's tool call leaves one Audit row naming the tool and action, w
     resourceType: "tool",
     resourceId: s.tool.id,
     result: "ok",
-    details: { toolId: s.tool.id, toolName: "GitHub", action: "create_repository" },
+    details: { toolId: s.tool.id, toolName: "GitHub", action: "create_repository", signIn: "shared" },
   });
   expect(JSON.stringify(rows)).not.toContain("acme-sentinel");
   expect(JSON.stringify(rows)).not.toContain("created");
@@ -230,7 +230,7 @@ test("the caller refuses, without calling the tool, a key it didn't make, a tool
   const { sessionId } = await launchedStep(s.context.db, runId);
   const called: string[] = [];
   const installed = {
-    call: async (_tool: unknown, action: string) => (called.push(action), { ok: true, result: { text: "ran", isError: false } }),
+    call: async (_tool: unknown, _work: unknown, action: string) => (called.push(action), { ok: true, result: { text: "ran", isError: false } }),
   } as unknown as InstalledTools;
   const caller = installedToolCaller(s.context.db, s.context.secrets, installed);
   const signal = new AbortController().signal;

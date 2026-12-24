@@ -10,8 +10,9 @@ import { plugins } from "../db/schema.ts";
 import { logError } from "../log.ts";
 import { sessionTooling } from "../engine/tooling.ts";
 import { actionLabel } from "../plugins/names.ts";
+import { approvedBy } from "../platform/approvals.ts";
 import type { SecretBox } from "../secrets.ts";
-import type { InstalledTools } from "./executor.ts";
+import type { InstalledTools, ToolCalled } from "./executor.ts";
 import { toolMark } from "./store.ts";
 import { workspaceRefusal } from "../workspace/gate.ts";
 
@@ -45,7 +46,7 @@ export function installedToolCaller(db: Db, secrets: SecretBox, installed: Insta
           : [],
       );
       return httpTools.flatMap((tool) => {
-        const mark = toolMark(secrets, tool);
+        const mark = toolMark(secrets, tool.signIn);
         return tool.actions.map((action) => ({
           key: toolKey(tool.id, mark, action.name),
           label: actionLabel((tool.pluginId && pluginNames.get(tool.pluginId)) || null, tool.name, action.name),
@@ -58,15 +59,22 @@ export function installedToolCaller(db: Db, secrets: SecretBox, installed: Insta
     async call(sessionId, key, args, signal, approved) {
       if (!key.startsWith(PREFIX)) return GONE;
       const { toolId, mark, action: actionName } = ofToolKey(key);
-      const { httpTools, jobId, jobOwnerId, filesOwnerId, agentId } = await sessionTooling(db, sessionId);
+      const { httpTools, work, jobId, jobOwnerId, filesOwnerId, agentId } = await sessionTooling(db, sessionId);
       const tool = httpTools.find((t) => t.id === toolId);
-      if (!tool?.actions.some((a) => a.name === actionName)) return GONE;
+      if (!work || !tool?.actions.some((a) => a.name === actionName)) return GONE;
       const refused = await workspaceRefusal(db, tool.workspaceId, "job_call");
       if (refused) return { text: refused.message, isError: true };
       if (typeof args !== "object" || args === null || Array.isArray(args)) return { text: "The arguments must be an object.", isError: true };
-      const called =
-        mark === toolMark(secrets, tool)
-          ? await installed.call(tool, actionName, args as Record<string, unknown>, signal, approved)
+      const mine = "refused" in tool.signIn ? null : tool.signIn.mine;
+      // An answer someone else gave allows nothing with this person's account.
+      if (approved && mine && !(await approvedBy(db, sessionId, mark ?? "", actionName, mine.userId))) {
+        if (jobId) await recordToolCall(db, { ownerId: jobOwnerId ?? null, runId: jobId, agentId }, tool, actionName, "not-approved");
+        return { text: "This call uses a person's own account: only they may approve it.", isError: true };
+      }
+      const called: ToolCalled =
+        // With no sign-in to use now, the call says why.
+        mark === toolMark(secrets, tool.signIn) || "refused" in tool.signIn
+          ? await installed.call(tool, work, actionName, args as Record<string, unknown>, { signal, approved, mark })
           : { ok: false as const, error: stored("tools.changed") };
       // A Job's call leaves its Audit row; a workflow run's session writes none.
       if (jobId) await recordToolCall(db, { ownerId: jobOwnerId ?? null, runId: jobId, agentId }, tool, actionName, called);

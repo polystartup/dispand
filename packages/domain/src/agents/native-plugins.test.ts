@@ -39,10 +39,11 @@ test("a manager grants an agent native plugins; its sessions get the kept revisi
   const { context, agent } = await setup();
   await call(router.agents.setNativePlugins, { agentId: agent.id, pluginIds: ["plugin_kept", "plugin_old"] }, { context });
   expect(await call(router.agents.nativePlugins, { agentId: agent.id }, { context })).toEqual(["plugin_kept", "plugin_old"]);
-  const run = { workspaceId: context.workspaceId, snapshot: null };
+  const run = { id: "run_none", workspaceId: context.workspaceId, snapshot: null };
   // A plugin with no revision kept yet (imported before) isn't sent.
   expect((await toolingOf(context.db, run, agent.id)).nativePlugins).toEqual([{ pluginId: "plugin_kept", digest: DIGEST, managedServers: [] }]);
   const restricted = {
+    id: "run_none",
     workspaceId: context.workspaceId,
     snapshot: { id: agent.id, name: "Clerk", harnessId: "x", systemPrompt: "", skills: [], tools: [], only: ["plugin_decide"] },
   };
@@ -96,7 +97,7 @@ test("a member, a Job, another workspace's or a generated plugin can't be grante
 test("a session names each granted plugin's servers Dispand manages as tools, read at each start", async () => {
   const { context, agent } = await setup();
   await call(router.agents.setNativePlugins, { agentId: agent.id, pluginIds: ["plugin_kept"] }, { context });
-  const run = { workspaceId: context.workspaceId, snapshot: null };
+  const run = { id: "run_none", workspaceId: context.workspaceId, snapshot: null };
   expect((await toolingOf(context.db, run, agent.id)).nativePlugins[0]!.managedServers).toEqual([]);
   // Registered after the grant: named at the next start.
   await context.db.insert(tools).values({

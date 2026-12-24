@@ -13,12 +13,25 @@ import { coerceArguments, toolErrorText, toolOutputs, type ArgValue } from "./ar
 import { stored } from "../messages/index.ts";
 import { ConfirmationDeclined, ToolError, type ToolConnector, type ToolResult } from "./mcp.ts";
 
-/** A tool's call: its result, or a short reason. `confirmation`: how Dispand answered the server's confirmation request, if it sent one. */
-export type ToolCalled = ({ ok: true; result: ToolResult } | { ok: false; error: string }) & { confirmation?: "accepted" | "declined" };
+/**
+ * A tool's call: its result, or a short reason. `confirmation`: how Dispand answered the server's confirmation request, if it sent one.
+ * `signIn`: whose sign-in it was made with, or why there was none (`signInFor`), once chosen.
+ */
+export type ToolCalled = ({ ok: true; result: ToolResult } | { ok: false; error: string }) & {
+  confirmation?: "accepted" | "declined";
+  signIn?: "shared" | "own" | NoSignIn["kind"];
+};
 import { enabledActions } from "./catalog.ts";
-import { connectionTarget, sameTool } from "./store.ts";
+import { type NoSignIn, signInFor, type Work } from "./sign-in-for.ts";
+import { connectionTarget, sameTool, toolMark } from "./store.ts";
 
 type Row = typeof toolsTable.$inferSelect;
+
+/**
+ * How a call goes. `signal` cancels it. `approved`: a person approved this exact call just before it (`ToolConnector.callAction`).
+ * `mark`: the `toolMark` it was listed or approved under; it is made only if that still holds.
+ */
+type CallOptions = { signal: AbortSignal; approved?: boolean; mark?: string };
 
 /**
  * The workspace's tools among `ids`, as the workflow model checks Tool steps against them. Locked
@@ -59,23 +72,25 @@ export class InstalledTools {
   }
 
   /**
-   * Calls `action` of `tool` with `args` (the connector's deadline applies; `signal` cancels it).
-   * `approved`: a person approved this exact call just before it (`ToolConnector.callAction`).
+   * Calls `action` of `tool` with `args` (the connector's deadline applies), as `work`: whose it is
+   * decides the sign-in it uses (`signInFor`), read now.
    */
-  async call(tool: Row, action: string, args: Record<string, unknown>, signal: AbortSignal, approved = false): Promise<ToolCalled> {
+  async call(tool: Row, work: Work, action: string, args: Record<string, unknown>, options: CallOptions): Promise<ToolCalled> {
     // In a span with the tool and the action, and how it ended; never the arguments or the result.
     return traces.startActiveSpan("tool.call", { attributes: { "dispand.tool.id": tool.id, "dispand.tool.action": action } }, async (span) => {
       const started = performance.now();
-      const called = await this.callTool(tool, action, args, signal, approved);
+      const called = await this.callTool(tool, work, action, args, options);
       const result = !called.ok ? "error" : called.result.isError ? "tool-error" : "ok";
       span.setAttribute("dispand.result", result);
+      const signIn = called.signIn ? { "dispand.tool.sign_in": called.signIn } : {};
+      span.setAttributes(signIn);
       if (called.confirmation) {
         span.setAttribute("dispand.tool.confirmation", called.confirmation);
         counts.counter("dispand.tool.confirmations").add(1, { "dispand.answer.decision": called.confirmation });
       }
       if (!called.ok) recordError(span, "ToolCallFailed");
       span.end();
-      counts.counter("dispand.tool.calls").add(1, { "dispand.result": result });
+      counts.counter("dispand.tool.calls").add(1, { "dispand.result": result, ...signIn });
       counts
         .histogram("dispand.tool.duration", { unit: "ms", description: "A call of a tool's action, from the server" })
         .record(performance.now() - started, { "dispand.result": result });
@@ -83,7 +98,14 @@ export class InstalledTools {
     });
   }
 
-  private async callTool(tool: Row, action: string, args: Record<string, unknown>, signal: AbortSignal, approved: boolean): Promise<ToolCalled> {
+  private async callTool(
+    tool: Row,
+    work: Work,
+    action: string,
+    args: Record<string, unknown>,
+    { signal, approved = false, mark }: CallOptions,
+  ): Promise<ToolCalled> {
+    let signIn: ToolCalled["signIn"];
     try {
       const current = await this.find(tool.workspaceId, tool.id);
       if (!current) return { ok: false, error: stored("tools.call.gone") };
@@ -92,25 +114,30 @@ export class InstalledTools {
       if (tool.kind !== "http") return { ok: false, error: stored("tools.call.onRunner", { name: tool.name }) };
       // What was meant for one server, or one account, is never sent to another, nor to the one the tool just left.
       if (!sameTool(this.secrets, current, tool)) return { ok: false, error: stored("tools.changed") };
-      const result = await this.connector.callAction(connectionTarget(this.db, this.secrets, current), action, args, signal, approved);
-      return { ok: true, result, ...(result.confirmed ? { confirmation: "accepted" as const } : {}) };
+      const chosen = await signInFor(this.db, current, work);
+      if ("refused" in chosen) return { ok: false, error: chosen.refused, signIn: chosen.kind };
+      signIn = chosen.mine ? "own" : "shared";
+      // Nor to another sign-in than the one it was listed or approved with.
+      if (mark !== undefined && mark !== toolMark(this.secrets, chosen)) return { ok: false, error: stored("tools.changed"), signIn };
+      const result = await this.connector.callAction(connectionTarget(this.db, this.secrets, chosen), action, args, signal, approved);
+      return { ok: true, result, signIn, ...(result.confirmed ? { confirmation: "accepted" as const } : {}) };
     } catch (error) {
       // A confirmation Dispand gave is kept even when the call then failed, a second one declined included.
       if (error instanceof ToolError) {
         const confirmation = error.confirmed ? "accepted" : error instanceof ConfirmationDeclined ? "declined" : undefined;
-        return { ok: false, error: error.stored, ...(confirmation ? { confirmation } : {}) };
+        return { ok: false, error: error.stored, signIn, ...(confirmation ? { confirmation } : {}) };
       }
-      if (error instanceof SecretError) return { ok: false, error: stored("tools.call.headers", { name: tool.name }) };
+      if (error instanceof SecretError) return { ok: false, error: stored("tools.call.headers", { name: tool.name }), signIn };
       logError("tool call failed", error, { ref: tool.id });
-      return { ok: false, error: stored("tools.call.failed", { name: tool.name }) };
+      return { ok: false, error: stored("tools.call.failed", { name: tool.name }), signIn };
     }
   }
 }
 
-/** Runs Tool steps. The engine hands it each ready step with its wired values (`toolValues`). */
+/** Runs Tool steps. The engine hands it each ready step of `run` with its wired values (`toolValues`). */
 export interface ToolExecutor {
   run(
-    workspaceId: string,
+    run: { id: string; workspaceId: string },
     step: ToolStep,
     values: Map<string, ArgValue>,
     signal: AbortSignal,
@@ -129,16 +156,16 @@ export const noToolSteps: ToolExecutor = {
  */
 export function connectorToolExecutor(tools: InstalledTools): ToolExecutor {
   return {
-    async run(workspaceId, step, values, signal) {
-      const tool = await tools.find(workspaceId, step.toolId);
+    async run(run, step, values, signal) {
+      const tool = await tools.find(run.workspaceId, step.toolId);
       if (!tool) return { ok: false, error: stored("tools.call.stepGone") };
       if (tool.disabled.includes(step.action)) return { ok: false, error: stored("tools.call.disabled", { name: tool.name, action: step.action }) };
       const action = tool.actions.find((a) => a.name === step.action);
       if (!action) return { ok: false, error: stored("tools.call.noAction", { name: tool.name, action: step.action }) };
       const coerced = coerceArguments(action, values);
       if ("error" in coerced) return { ok: false, error: coerced.error };
-      const called = await tools.call(tool, action.name, coerced.args, signal);
-      if (!called.ok) return called;
+      const called = await tools.call(tool, { runId: run.id, agentId: null }, action.name, coerced.args, { signal });
+      if (!called.ok) return { ok: false, error: called.error };
       if (called.result.isError) return { ok: false, error: toolErrorText(called.result.text) };
       return { ok: true, outputs: toolOutputs(called.result) };
     },

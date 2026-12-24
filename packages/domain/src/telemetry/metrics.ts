@@ -170,7 +170,7 @@ export const METRICS = {
   // A runner's "not running" reply to an input written before its session's current start (that start not received
   // yet, or a resume of it owed): ignored, as that start decides (`Engine.apply`).
   "dispand.engine.stale_not_running": [],
-  "dispand.tool.calls": ["dispand.result"],
+  "dispand.tool.calls": ["dispand.result", "dispand.tool.sign_in"],
   // A cloud session's `read_skill` (`skills/cloud.ts`): read, not found or refused.
   "dispand.skill.reads": ["dispand.result"],
   "dispand.tool.duration": ["dispand.result"],

@@ -32,6 +32,7 @@ import { annotate, meter, recordError, spanEvent, tracer } from "../telemetry/in
 import { fillLastPoll, itemsOf, MAX_ITEM_BYTES, nextToken, noPolls, type PollCaller } from "../tools/poll.ts";
 import { pollProblemText } from "../tools/pollable.ts";
 import { signInOf } from "../tools/catalog.ts";
+import { signInFor } from "../tools/sign-in-for.ts";
 import { canonicalJson, JOB, takesItems, type TriggerConfig } from "../triggers/model.ts";
 import { latestFireBetween, nextFireAfter } from "../workflows/schedule.ts";
 import {
@@ -203,11 +204,12 @@ const HOUR_MS = 3_600_000;
 
 /** What a poll of a tool waiting for its owner's sign-in says on its trigger. */
 export const NEEDS_SIGN_IN_POLL = stored("tools.fail.pollNeedsSignIn");
-/** Why a poll may not call the tool for want of a sign-in: none made, or each person's own, which none uses yet. */
-const signInProblem = (tool: typeof tools.$inferSelect): string | null => {
-  if (tool.signInMode === "each") return stored("tools.fail.ownAccounts", { name: tool.name });
-  return signInOf(tool) === "needed" ? NEEDS_SIGN_IN_POLL : null;
-};
+/** Why a poll of the trigger may not call the tool for want of a sign-in: none made, or, where each person signs in, none its owner lets it use. */
+async function signInProblem(db: Db | Tx, tool: typeof tools.$inferSelect, triggerId: string): Promise<string | null> {
+  if (tool.signInMode !== "each") return signInOf(tool) === "needed" ? NEEDS_SIGN_IN_POLL : null;
+  const chosen = await signInFor(db, tool, { triggerId });
+  return "refused" in chosen ? chosen.refused : null;
+}
 
 /** Polls a trigger keeps, the latest (what its sheet shows). */
 const POLLS_KEPT = 20;
@@ -627,7 +629,7 @@ export class Scheduler {
         .where(eq(triggers.id, t.id));
       const [tool] = await tx.select().from(tools).where(eq(tools.id, config.toolId));
       // A tool waiting for its owner's sign-in is called by nothing, its polls included, until it is signed in.
-      const problem = (await pollProblemText(tx, t.agentId, config.toolId, config.action)) ?? (tool ? signInProblem(tool) : null);
+      const problem = (await pollProblemText(tx, t.agentId, config.toolId, config.action)) ?? (tool ? await signInProblem(tx, tool, t.id) : null);
       const pollId = newId("poll");
       const workspaceId = await workspaceOfAgent(tx, t.agentId);
       await tx.insert(polls).values({ id: pollId, ownerId: t.ownerId, triggerId: t.id, at: now, status: problem ? "skipped" : "calling", message: problem });
@@ -711,7 +713,7 @@ export class Scheduler {
                 ? "The trigger changed before its poll"
                 : repointed
                   ? stored("engine.poll.changed")
-                  : ((await pollProblemText(this.db, c.trigger.agentId, toolId, action)) ?? (tool ? signInProblem(tool) : null));
+                  : ((await pollProblemText(this.db, c.trigger.agentId, toolId, action)) ?? (tool ? await signInProblem(this.db, tool, trigger.id) : null));
             if (problem || !tool) {
               result = "skipped";
               await this.db
@@ -720,7 +722,12 @@ export class Scheduler {
                 .where(eq(polls.id, c.pollId));
               return runIds;
             }
-            const called = await this.polls.call(tool, action, token !== null && continuation ? { ...query, [continuation.argument]: token } : query);
+            const called = await this.polls.call(
+              tool,
+              { triggerId: c.trigger.id },
+              action,
+              token !== null && continuation ? { ...query, [continuation.argument]: token } : query,
+            );
             pages++;
             if (!called.ok && called.confirmation === "declined") confirmation = "declined";
             const next = called.ok && continuation ? nextToken(called.data, continuation) : { token: null };

@@ -85,7 +85,12 @@ test("a standard plugin's stdio server becomes a runner tool: the files kept, th
       calls.push(msg);
       return { type: "tool.called", requestId: msg.requestId, content: [{ type: "text", text: "[]" }] };
     };
-    const polled = await pollCaller(new InstalledTools(fx.ctx.db, fx.ctx.secrets, fx.ctx.tools), fx.ctx.hub).call(tool!, "search", {});
+    const polled = await pollCaller(new InstalledTools(fx.ctx.db, fx.ctx.secrets, fx.ctx.tools), fx.ctx.hub).call(
+      tool!,
+      { triggerId: "trig_none" },
+      "search",
+      {},
+    );
     expect(polled).toEqual({ ok: true, data: [], hasMore: false });
     expect(calls).toEqual([{ type: "tool.call", requestId: expect.any(String), tool: ref, action: "search", arguments: {} }]);
     const harness = await call(
@@ -94,7 +99,7 @@ test("a standard plugin's stdio server becomes a runner tool: the files kept, th
       { context: fx.ctx },
     );
     const agent = await call(router.agents.create, { name: "Clerk", harnessId: harness.id, systemPrompt: "", toolIds: [tool!.id] }, { context: fx.ctx });
-    expect((await toolingOf(fx.ctx.db, { workspaceId: fx.ctx.workspaceId, snapshot: null }, agent.id)).runnerTools).toMatchObject([
+    expect((await toolingOf(fx.ctx.db, { id: "run_none", workspaceId: fx.ctx.workspaceId, snapshot: null }, agent.id)).runnerTools).toMatchObject([
       { id: tool!.id, tool: tool!.id, plugin: ref },
     ]);
 

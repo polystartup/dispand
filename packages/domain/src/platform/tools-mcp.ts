@@ -61,15 +61,21 @@ function toolsHandler(app: PlatformApp) {
           // Whether it asks and where it goes, from that one read: the call is refused if the tool moved since (`sameTool`).
           const tool = item.row;
           const args = call.params.arguments ?? {};
+          const mark = toolMark(app.secrets, tool.signIn);
           // The name the session's CLI asked the owner about: this server's tool, which stands for this tool and action only.
-          const approved = item.ask && (await takeApproval(app.db, job, askedName(item.name), args, toolMark(app.secrets, tool)));
-          if (item.ask && !approved) {
+          // One with no sign-in to use isn't the approval's to allow: the call says why.
+          const approved =
+            item.ask &&
+            !("refused" in tool.signIn) &&
+            (await takeApproval(app.db, job, askedName(item.name), args, { mark, person: tool.signIn.mine?.userId }));
+          if (item.ask && !approved && !("refused" in tool.signIn)) {
             await recordToolCall(app.db, job, tool, item.action, "not-approved");
             return text(NEEDS_APPROVAL, true);
           }
           // Cut when the request is: a session that ended doesn't leave its call running. An approval used up
           // here answers a plain confirmation its server asks for during the call.
-          const called = await installed.call(tool, item.action, args, ctx.requestInfo?.signal ?? new AbortController().signal, approved);
+          const signal = ctx.requestInfo?.signal ?? new AbortController().signal;
+          const called = await installed.call(tool, { runId: job.runId, agentId: job.agentId }, item.action, args, { signal, approved, mark });
           await recordToolCall(app.db, job, tool, item.action, called);
           if (!called.ok) return text(storedSentence(called.error), true);
           // Files in the result are kept for the Job: the session gets their attachment ids, not their bytes.

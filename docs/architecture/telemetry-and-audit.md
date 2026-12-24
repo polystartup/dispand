@@ -40,7 +40,8 @@
   wait) and sessions started. The runner hub counts connection attempts by outcome,
   disconnects and messages by type, and traces each message but streamed words
   (`runner.message`, the engine's work inside it). A tool action call is a `tool.call` span
-  (the tool's id, the action, how it ended) with its count and duration; a cloud session's
+  (the tool's id, the action, how it ended, and `dispand.tool.sign_in`: `shared`, `own`, or why there was none, `missing` or
+  `refused`) with its count and duration; a cloud session's
   model call is a `model.turn` span (the harness's kind, how the turn ended, how many tools it
   asked for) with its count and duration. A runner session's token counts are not read yet: they
   need a protocol change. The browser tests run the app instrumented and exporting to a stand-in collector
@@ -97,7 +98,7 @@
   (`tool.call`, `audit/tool-call.ts`, written after the call by `tools/cloud.ts` for a cloud
   session and `platform/tools-mcp.ts` for a runner session, where the Job is known, not by
   `InstalledTools`, which serves Tool steps too): on the tool, by the Job, with the tool's name
-  and the action, `ok`, `failed` (`reason` `tool-error` when the tool reported an error,
+  and the action, whether it used the tool's sign-in or a person's own (`signIn` `shared` or `own`, never whose; none when it had none to use), `ok`, `failed` (`reason` `tool-error` when the tool reported an error,
   `call-failed` when it couldn't be reached) or `refused` (`not-approved`, a runner call with no
   approval of its own); and each poll that ends (`poll.run`, on the trigger, by the scheduler for
   the trigger's agent, with the tool, the action, `status` `baseline`, `polled`, `skipped` or

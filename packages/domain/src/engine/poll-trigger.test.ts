@@ -825,9 +825,9 @@ test("Jobs started by a walk's earlier pages go on when a later page throws", as
   s.time.add(5 * MINUTE);
   s.mailbox.push(...mails("new", 12, "2026-11-12T09:02:00.000Z"));
   const throwing: PollCaller = {
-    call: async (tool, action, args) => {
+    call: async (tool, work, action, args) => {
       if (args.skiptoken) throw new Error("database gone");
-      return s.caller.call(tool, action, args);
+      return s.caller.call(tool, work, action, args);
     },
   };
   expect(await s.scheduler(throwing).tick()).toHaveLength(10);

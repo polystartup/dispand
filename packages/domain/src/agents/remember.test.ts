@@ -54,11 +54,11 @@ async function setup() {
     payload: { kind: "permission", toolName: "mcp__mail__draft", input: {}, canAlwaysAllow: true },
     status: "pending",
     // As the engine offers it: with the tool's mark, made with the install's secret box.
-    remember: { scopes: ["run", "always"], subject, mark: toolMark(context.secrets, tool!) },
+    remember: { scopes: ["run", "always"], subject, mark: toolMark(context.secrets, { tool: tool!, mine: null }) },
   });
   const state = async () => (await context.db.select().from(runs).where(eq(runs.id, runId)))[0]!.remembered;
   const saved = () => permissionsOf(context.db, agent.id, tool!.id);
-  return { context, agent, trigger, runId, subject, by, state, saved, step: step!, mark: toolMark(context.secrets, tool!) };
+  return { context, agent, trigger, runId, subject, by, state, saved, step: step!, mark: toolMark(context.secrets, { tool: tool!, mine: null }) };
 }
 
 test("run memory is isolated, survives a reload, and keeps allow and deny disjoint", async () => {

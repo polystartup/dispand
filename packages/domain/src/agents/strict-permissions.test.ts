@@ -262,7 +262,7 @@ async function asking(s: Awaited<ReturnType<typeof setup>>, toolId: string, acti
       kind: "approval",
       payload: { kind: "permission", toolName: "echo", input: {}, canAlwaysAllow: false },
       status: "pending",
-      remember: { scopes: ["run", "always"], subject, mark: toolMark(s.context.secrets, tool!) },
+      remember: { scopes: ["run", "always"], subject, mark: toolMark(s.context.secrets, { tool: tool!, mine: null }) },
     });
     return remember(s.context.db, {
       questionId: id,
