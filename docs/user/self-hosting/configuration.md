@@ -130,9 +130,11 @@ It is `BETTER_AUTH_URL` followed by `/api/auth/callback/oidc`. The provider must
 - accept the client's secret in the body of the token request (`client_secret_post`);
 - answer the scopes `openid email profile` with `email` and `email_verified`.
 
-A provider never creates an account. A person who already has one links the provider to it with their
-password, and the provider must give the same address as the account's, marked verified. Everyone
-keeps their password, so they can still sign in while the provider is down or after you remove the
+A provider creates no account by itself. An invited person with no account can choose **Continue
+with** on the [invitation page](../workspace/people.md#what-the-invited-person-does): the provider
+must give the invited address, marked verified, and they still choose a password. A person who already
+has an account links the provider to it with their password, and the provider must give the same
+address as the account's, marked verified. Everyone keeps their password, so they can still sign in while the provider is down or after you remove the
 variables. A sign-in through the provider doesn't ask for Dispand's two-factor code.
 
 A [password reset with the setup code](../workspace/account.md#what-an-account-cant-do) also unlinks

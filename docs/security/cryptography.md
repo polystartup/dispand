@@ -31,6 +31,8 @@ updates this page.
   six digits, 30 seconds.
 - **An identity provider's access and refresh tokens are encrypted by Better Auth** the same way, under the same secret.
   Nothing reads them, and its ID token isn't stored ([browser.md](browser.md)).
+- **An invited person's way back from a provider is an encrypted cookie** (a JWE, `dir` with A256CBC-HS512, by Better Auth) under a key derived
+  with HKDF-SHA256 from the same secret for this use alone. It holds the invitation's token, so the database keeps only its digest.
 
 ## Web Push
 

@@ -139,11 +139,18 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "the secret and the codes reach no log, telemetry or Audit row, and the backup codes leave the server only when made";
   [`organization.test.ts`](packages/domain/src/workspace/organization.test.ts): "the owner turns a member's two-factor off, with an Audit row in each workspace the member can open; no manager, Job or other person does, nor the owner for themself",
   "the owner doesn't turn off the two-factor of a person who belongs to another organization too".
-- **A provider identity reaches only the account that linked it**, with its password: no provider makes an account, and the same address links nothing.
+- **A provider identity reaches only the account that linked it**, with its password or as it was made: the same address links nothing.
+  A provider makes an account only for a pending invitation that may make one, to the address the provider says is verified, and never without a password.
   [`providers.test.ts`](packages/domain/src/providers.test.ts): "a provider identity nobody linked makes no session and no row: neither an unknown person nor an account's own address",
   "a link holds for the provider it was made at: the same subject at another one signs in as nobody",
   "an ID token sent by the browser signs nobody in: a sign-in goes through the provider",
-  "a wrong password, no session or a Job starts no link, and no other path links without the password".
+  "a wrong password, no session or a Job starts no link, and no other path links without the password",
+  "an invited person back from the provider chooses a password: the account, its link and the invitation in one",
+  "an uninvited address makes no account through any provider route",
+  "the provider step is good for its own invitation, address and browser only",
+  "the invitation's token is in no address of the round trip, and not in clear in the database or the cookie".
+- **An organization's owner has a password**: ownership goes to no account without one.
+  [`organization.test.ts`](packages/domain/src/workspace/organization.test.ts): "an account without a password can't be handed the organization".
 - **The setup code resets a password.** `auth.resetPassword` sets a new
   password for an account only with the setup code, counted with setup's wrong codes, ends that account's sessions, turns its two-factor off, unlinks its identity providers and
   writes an Audit row in each workspace it can open; it answers the same whether or not the address has an account, and is

@@ -7,7 +7,7 @@ here, and by whether it takes that party further than this page says.
 ## Anyone who can reach the app, not signed in
 
 **Reaches:** the pages and static files (the runner's installer among them), sign-in, the procedures that need no session (first-run setup and its
-status, a password reset with the setup code, a new account's preview and sign-up through an invitation), runner pairing
+status, a password reset with the setup code, a new account's preview and sign-up through an invitation, with an identity provider too), runner pairing
 (`POST /runner/pair` and `/runner/pair-collect`), webhook URLs (`POST /hooks/<secret>`), the OAuth callback and client metadata, the health check, and `/mcp`
 with its protected resource metadata, which answer anyone without a connector token only with the 401 that starts
 sign-in.

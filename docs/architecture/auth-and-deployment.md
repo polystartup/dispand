@@ -3,7 +3,7 @@
 - **Authentication and authorization:** Better Auth (email + password) at `/api/auth`. The
   organization has one owner; two-factor sign-in is each person's choice (Better Auth's `twoFactor` plugin; the flag
   `user.two_factor_enabled` and the table `two_factor`; what it holds to: `docs/security/browser.md`). An install may name identity providers (`createAuth`'s `providers`,
-  Better Auth's `genericOAuth` and social providers; their ids and names are in `auth.status`), which a person links with `profile.linkProvider`. The owner invites the other people, as managers or members of
+  Better Auth's `genericOAuth` and social providers; their ids and names are in `auth.status`), which a person links with `profile.linkProvider`, or as they make their account from an invitation (`invitation-provider.ts`). The owner invites the other people, as managers or members of
   a workspace (self-hosted installs have one workspace, migration 0109). Sign-up is disabled:
   the first-run screen calls `auth.setup`, which creates the owner only while no user exists. Route guards (`getAuthState` server function) send fresh installs
   to `/setup` and signed-out visitors to `/login`, with the page's path and search in
@@ -24,7 +24,7 @@
   - requests: `member` (people and Jobs, so `manager` too), `orgOwner`, `inPlacedScope`
     (`jobs.get`, `jobs.def`, `runs.get`, `runs.access`, `artifacts.get`, `artifacts.consent`, `artifacts.setConsent`), `asManager` (the
     workspace's people and invitations), `asMember` (`GET /files/<id>` and the OAuth callback,
-    which answer 403 with the sentence) and the four invitation procedures a recipient calls
+    which answer 403 with the sentence) and the five invitation procedures a recipient calls
     (joining is a write into the organization);
   - a Job's calls into Dispand, as tool errors: platform tools (`callPlatformTool`, before an
     approved proposal item is taken, so a refusal never uses one up), installed tools of runner
