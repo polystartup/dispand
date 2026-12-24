@@ -1,7 +1,8 @@
 import { call } from "@orpc/server";
-import type { ServerToRunner } from "@dispand/runner-protocol";
+import { PROTOCOL_VERSION, type ServerToRunner } from "@dispand/runner-protocol";
+import { eq } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { plugins, skillFiles, skillPackages, skills } from "../db/schema.ts";
+import { plugins, runners, skillFiles, skillPackages, skills } from "../db/schema.ts";
 import { CliHarnessAdapter } from "../engine/cli-harness.ts";
 import { Engine } from "../engine/engine.ts";
 import { router } from "../rpc/router.ts";
@@ -15,6 +16,8 @@ const DIGEST = `sha256:${"a".repeat(64)}`;
 async function setup() {
   const context = await ownerContext();
   const { runnerId } = await runnerWithClis(context);
+  // A runner on the current protocol: older ones get no native plugins at all.
+  await context.db.update(runners).set({ protocolVersion: PROTOCOL_VERSION }).where(eq(runners.id, runnerId));
   const harness = asCli(await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context }));
   const plugin = (id: string, nativeScanDigest: string) =>
     context.db.insert(plugins).values({
