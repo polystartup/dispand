@@ -300,6 +300,8 @@ function transportFor(
     };
     // The SDK's SSE transport tells a refusal for more scope as any other failure: it ends the connection here, with its reason.
     const sseFetch: typeof globalThis.fetch = async (input, init) => {
+      // The connection's own screened fetch, to the tool's address (a Semgrep SSRF false positive).
+      // nosemgrep
       const response = await fetch(input, init);
       if (response.status === 403 && extractWWWAuthenticateParams(response).error === "insufficient_scope")
         connection.fail(scopeRefused(url.host, auth !== undefined));

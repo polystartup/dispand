@@ -95,6 +95,8 @@ export function graphServer(catalogId: string, place: Place, register: (server: 
           try {
             // The write alone, each try of it: not the token's renewal between them.
             const write = input === target.href && init.method === "POST";
+            // The connection's screened fetch, to Graph alone, checked above (a Semgrep SSRF false positive).
+            // nosemgrep
             return await fetch(input, write ? { ...options, signal: AbortSignal.any([signal, AbortSignal.timeout(WRITE_TIMEOUT_MS)]) } : options);
           } catch (error) {
             if (input === target.href) lost = error;

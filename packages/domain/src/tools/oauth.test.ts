@@ -243,7 +243,9 @@ const wantsScope =
   async (input, init) =>
     text === undefined || (typeof init?.body === "string" && init.body.includes(text))
       ? new Response(null, { status: 403, headers: { "www-authenticate": 'Bearer error="insufficient_scope", scope="admin"' } })
-      : fetch(input, init);
+      : // A test's fake network (a Semgrep SSRF false positive).
+        // nosemgrep
+        fetch(input, init);
 
 test.each([
   ["without a refresh token", true, "streamable-http"],
