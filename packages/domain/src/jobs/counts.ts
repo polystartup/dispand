@@ -18,6 +18,8 @@ export const ended = {
 /** The causes that start a Job with no person there. */
 const UNATTENDED: JobCause["kind"][] = ["schedule", "poll", "webhook", "event"];
 const cause = sql`${runs.cause}->>'kind'`;
+/** A trial of a trigger, which its person started, has its trigger's cause and says so. */
+const notTrial = sql`(${runs.trigger}->>'trial') is null`;
 
 /** A Job, not a conversation nor what one agent asked another. */
 const isJob = and(eq(runs.source, "agent"), isNull(runs.conversationId), sql`${cause} is distinct from 'consult'`);
@@ -32,7 +34,7 @@ export type CountedJobs = {
   agentId?: string;
   triggerId?: string;
   ownerId?: string;
-  /** Only the Jobs a schedule, a poll, a webhook or a table change started. */
+  /** Only the Jobs a schedule, a poll, a webhook or a table change started: not a trial, which a person did. */
   unattended?: boolean;
   /** The runs the reader may read (`readableRun`). */
   readable: Reader["readable"];
@@ -49,7 +51,7 @@ export const countedJobs = (workspaceId: string, of: Omit<CountedJobs, "bucket" 
     of.agentId ? eq(runs.agentId, of.agentId) : undefined,
     of.triggerId ? eq(runs.triggerId, of.triggerId) : undefined,
     of.ownerId ? eq(runs.ownerId, of.ownerId) : undefined,
-    of.unattended ? inArray(cause, UNATTENDED) : undefined,
+    of.unattended ? and(inArray(cause, UNATTENDED), notTrial) : undefined,
   );
 
 /**
