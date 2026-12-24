@@ -24,6 +24,7 @@ import {
   Manifest,
   MAX_ENTRIES,
   MAX_LINE_BYTES,
+  MAX_LINE_LISTS,
   MAX_MANIFEST_BYTES,
   MAX_TOTAL_BYTES,
   maxBytes,
@@ -90,6 +91,7 @@ export async function readArchive(archive: EntryReader): Promise<{ ok: true; mod
       if (n < listed) refuse("archive.count", { entry: entry.name, listed });
     }
     const parse = <T>(kind: Kind, schema: z.ZodType<T>, { line, at }: { line: Uint8Array; at: string }): T => {
+      if (listsPass(line, MAX_LINE_LISTS)) refuse("archive.tooManyLists", { record: at, max: MAX_LINE_LISTS });
       const raw = upgraded(kind, parseJson(line, at), format);
       const id = (raw as { id?: unknown } | null)?.id;
       return parseRecord(schema, raw, isArchiveId(id) ? id : at);
@@ -226,7 +228,10 @@ async function readManifest(archive: EntryReader, held: Map<string, number>): Pr
     if (size > MAX_MANIFEST_BYTES) refuse("archive.tooLarge", { entry: MANIFEST, max: MAX_MANIFEST_BYTES });
     chunks.push(chunk);
   }
-  const raw = parseJson(Buffer.concat(chunks), MANIFEST);
+  const bytes = Buffer.concat(chunks);
+  // One for each entry, and a few of its own: room for what a newer format may add.
+  if (listsPass(bytes, MAX_ENTRIES + 100)) refuse("archive.tooManyEntries", { max: MAX_ENTRIES });
+  const raw = parseJson(bytes, MANIFEST);
   // Its format first: a newer one may differ in everything else.
   const { format } = parseRecord(z.object({ format: z.int().min(1) }), raw, MANIFEST);
   if (format > FORMAT) refuse("archive.newer", { format, known: FORMAT });
@@ -290,6 +295,25 @@ async function* lines(bytes: AsyncIterable<Uint8Array>, name: string): AsyncGene
     keep(chunk.subarray(from));
   }
   if (length > 0) yield Buffer.concat(parts);
+}
+
+/**
+ * Whether JSON opens more than `max` lists and objects, those in its strings not counted. Asked before each parse: an empty
+ * one takes two or three bytes of text and up to sixty of memory, so a ceiling of bytes alone doesn't bound what a parse takes.
+ */
+function listsPass(bytes: Uint8Array, max: number): boolean {
+  if (bytes.length <= max) return false;
+  let opened = 0;
+  let inString = false;
+  for (let i = 0; i < bytes.length; i++) {
+    const byte = bytes[i];
+    if (byte === 0x22) inString = !inString;
+    else if (inString) {
+      // The character after a backslash never ends the string.
+      if (byte === 0x5c) i++;
+    } else if ((byte === 0x5b || byte === 0x7b) && ++opened > max) return true;
+  }
+  return false;
 }
 
 const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });

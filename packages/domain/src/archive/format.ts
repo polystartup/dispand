@@ -38,6 +38,8 @@ export const MAX_FILES_BYTES = MAX_ENTRIES * 2048;
 export const MAX_TOTAL_BYTES = 16 * GIB;
 /** The largest cell, a long text of 100,000 characters each escaped in six bytes, is 600,002. A row past this is several lines. */
 export const MAX_LINE_BYTES = MIB;
+/** The lists and objects of one line at most: a row's own, its cells, and a list of files in each. A field has fewer, for its choices. */
+export const MAX_LINE_LISTS = 2 + MAX_FIELDS;
 /** The manifest is one line, of about 15 MB for `MAX_ENTRIES`. */
 export const MAX_MANIFEST_BYTES = 32 * MIB;
 /** The reader holds every row's id, to check what names it: about 200 MB of memory for this many. */
