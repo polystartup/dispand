@@ -86,6 +86,36 @@ A plugin's agents, tools and triggers are shown as `<plugin>/<name>`. On their p
 - A plugin's skill is edited file by file, with its **Files** button (the account menu, then **Plugins**, then the **Skills** tab). See [Skills](skills.md#built-in-and-plugin-skills).
 - A plugin's tool can't be deleted on its own. Uninstall the plugin.
 
+## Export a setup
+
+A manager can export the workspace's setup as one file that another workspace can use: the next client, a second business, or a trial workspace moved to the real one. On the **Installed** tab, click **Export setup**, beside the list's title.
+
+The dialog **Export setup** has these parts:
+
+- **Business name**: it names the file and the proposal in the other workspace. It starts as the name of the "Generated: …" plugin, or the workspace's name when there is none.
+- **What goes**: your tables, tools, agents, triggers and workflows, each item ticked. Unticking an item that another one needs shows why, for example "Intake uses this table."
+- **Text that goes out**: every agent's instructions and description, every trigger's instructions and every workflow step's text, in full, exactly as the file holds them. A value that looks like a key is highlighted: "Looks like a key: anyone with this file can read it." Change it in the workspace and export again, or export anyway.
+- **Stays behind**: one line per kind, with the items it covers.
+
+A file holds at most 60 items and 64 KiB. Past that the dialog says "Too large for one file: untick some items and export the rest separately."
+
+Click **Download** to get `<business>.dispand-setup.json`. The file is a setup draft, the format described in [Draft a setup with your AI assistant](../get-started/draft-with-your-assistant.md). Paste it to Stem in the other workspace, or give it to your assistant, read the one proposal and approve it. Triggers and tools arrive as in any proposal; each client then signs in to their own accounts.
+
+What always stays behind:
+
+- sign-ins and keys;
+- the secret part of a tool's address: the address goes without it, and needs its key again;
+- runner tools and tools that can't be carried;
+- skills written in the workspace, because a setup file holds no files (a plugin can carry them);
+- pages, which can't travel yet;
+- webhook triggers and their secrets;
+- budgets and limits;
+- memory, rows and files;
+- people, roles and approvals that people decided;
+- harness and runner choices.
+
+The export changes nothing in the workspace. The [Audit log](../workspace/audit.md) records that a setup was exported, with counts only. The file is not a backup, and Dispand has no way to publish it or send it to another workspace: you pass the file on yourself. For several clients, see [The same setup for several clients](../get-started/same-setup-for-several-clients.md).
+
 ## Update a plugin
 
 Click **Update** on a row of the **Installed** tab. The screen "Update `<name>`" says "What this update changes. What you changed yourself stays yours unless you take the plugin's value. Nothing is applied until you confirm." Read it, then click **Update**.
