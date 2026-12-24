@@ -483,6 +483,29 @@ async function markCommunity(tx: Tx, row: PluginRow, url: string): Promise<void>
   await tx.update(skillPackages).set({ community: true }).where(eq(skillPackages.pluginId, row.id));
 }
 
+/** What the screen's choices hand to Stem, checked against the plan it showed: a table change, a conflict taken or handed that it didn't show is refused. */
+function handedToStem(shown: Awaited<ReturnType<typeof updatePlan>>, input: { tables: Record<string, string[]>; take: string[]; stem: string[] }) {
+  for (const [tableId, keys] of Object.entries(input.tables)) {
+    const plan = shown.tables.find((t) => t.tableId === tableId);
+    if (!plan || keys.some((k) => !plan.changes.some((c) => c.key === k && !c.stale && !c.waiting)))
+      throw new ORPCError("BAD_REQUEST", message("plugins.update.notApplicable"));
+  }
+  if (input.take.some((key) => !shown.conflicts.some((c) => c.key === key))) throw new ORPCError("BAD_REQUEST", message("plugins.update.notConflict"));
+  // Handed to Stem: a field of an agent, tool or trigger, or a skill's file, in conflict, not also taken; Stem decides it. A file is handed whole, or as its parts when its texts are too long for the Job's prompt.
+  const handed = shown.conflicts
+    .filter((c) => input.stem.includes(c.key) && !c.field.startsWith("folder:"))
+    .map((c) => ({ ...c, ...shown.skillValues[c.key] }));
+  // A table shown with changes, none of them ticked: Stem decides which apply.
+  const handedTables = shown.tables.filter((t) => t.changes.length && input.stem.includes(`table:${t.tableId}`));
+  if (
+    handed.length + handedTables.length !== input.stem.length ||
+    handed.some((c) => input.take.includes(c.key)) ||
+    handedTables.some((t) => input.tables[t.tableId]?.length)
+  )
+    throw new ORPCError("BAD_REQUEST", message("plugins.update.stemScope"));
+  return { handed, handedTables };
+}
+
 /**
  * Updates the plugin to its entry's current commit. What its owner left alone follows the
  * plugin; what they changed stays, with the plugin's new value underneath, unless its conflict's
@@ -522,24 +545,7 @@ export const update = managerProcedure
         throw new ORPCError("CONFLICT", message("plugins.update.review", { plugin: row.name }));
       }
       const scanned = await checkScan(context, shown.read, shown.where, input.scan, row.name);
-      for (const [tableId, keys] of Object.entries(input.tables)) {
-        const plan = shown.tables.find((t) => t.tableId === tableId);
-        if (!plan || keys.some((k) => !plan.changes.some((c) => c.key === k && !c.stale && !c.waiting)))
-          throw new ORPCError("BAD_REQUEST", message("plugins.update.notApplicable"));
-      }
-      if (input.take.some((key) => !shown.conflicts.some((c) => c.key === key))) throw new ORPCError("BAD_REQUEST", message("plugins.update.notConflict"));
-      // Handed to Stem: a field of an agent, tool or trigger, or a skill's file, in conflict, not also taken; Stem decides it. A file is handed whole, or as its parts when its texts are too long for the Job's prompt.
-      const handed = shown.conflicts
-        .filter((c) => input.stem.includes(c.key) && !c.field.startsWith("folder:"))
-        .map((c) => ({ ...c, ...shown.skillValues[c.key] }));
-      // A table shown with changes, none of them ticked: Stem decides which apply.
-      const handedTables = shown.tables.filter((t) => t.changes.length && input.stem.includes(`table:${t.tableId}`));
-      if (
-        handed.length + handedTables.length !== input.stem.length ||
-        handed.some((c) => input.take.includes(c.key)) ||
-        handedTables.some((t) => input.tables[t.tableId]?.length)
-      )
-        throw new ORPCError("BAD_REQUEST", message("plugins.update.stemScope"));
+      const { handed, handedTables } = handedToStem(shown, input);
       const toStem = handed.length + handedTables.length > 0;
       const assistant = toStem ? await findAssistant(context.db, context.access.workspaceId) : null;
       if (toStem && !assistant) throw new ORPCError("BAD_REQUEST", message("plugins.update.assistantFirst"));
