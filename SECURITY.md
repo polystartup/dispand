@@ -64,13 +64,14 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "tokens never reach spans, logs or metrics; the counters carry the known label and the reason only".
 - **An access token gives what its person has in one workspace now, never more, and ends with their access**: made only
   by a member or a manager for themselves, shown once and stored as its digest, with an end date and the read groups they
-  chose (`audit` and `usage` only by a manager). Each use reads its end and its person's role, and a reader has none. A
+  chose (`audit` and `usage` only by a manager, and given only while they manage). Each use reads its end and its person's role, and a reader has none. A
   person sees and revokes their own, a manager those of their workspace, no Job any. Every early end goes through one
   path with its Audit row, and losing the workspace ends them in the same transaction. It is no session: `/api/rpc` ignores it.
   [`tokens/tokens.test.ts`](packages/domain/src/tokens/tokens.test.ts): "the token and its digest reach no span, log, metric or Audit row, and the token no table",
   "a token is refused past its end, for a reader and for someone archived, and gives the role its person has now",
   "a bearer not shaped as an access token is refused before any query",
   "only a manager chooses the groups that need one, and a reader makes no token",
+  "a manager's token reads no manager-only group while its person is a member, and all of its groups once they manage again",
   "a member lists and revokes only their own; a manager also those of their workspace, by person; a revoked token stops at once",
   "a token of another workspace is neither listed nor revoked here, and never answers for this one",
   "no Job makes, lists or revokes a token, and no built page's code calls these",
