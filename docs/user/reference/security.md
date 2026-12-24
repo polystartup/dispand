@@ -88,7 +88,8 @@ An agent's text is shown formatted and loads nothing from elsewhere. An artifact
 - **OAuth sign-ins** of tools (Gmail, Microsoft 365 and others) are sealed. Dispand's server uses their tokens itself and sends them only to the tool's server and its sign-in server; they never reach the browser, a runner or an agent. An OAuth tool serves everyone in the workspace.
 - **A tool's headers never follow it to another origin.** If you point a tool at another origin or transport, it loses its saved headers; a change of path or query keeps them.
 - **Passwords** are stored hashed.
-- **Tokens** that the server makes (a runner's token, an invitation, a Job's token) are random and never stored in the clear. A Job's token is the only way into the Job endpoint and dies with the Job.
+- **An access token** you make for a script only reads, through the [read API](api.md): what you may read now in its workspace and groups, never a chat.
+- **Tokens** that the server makes (a runner's token, an access token, an invitation, a Job's token) are random and never stored in the clear. A Job's token is the only way into the Job endpoint and dies with the Job.
 
 :::self-hosted
 Secrets are sealed with `DISPAND_SECRET_KEY`. Keep it, back it up apart from the database, and rotate it as [Rotate the secret key](../self-hosting/secret-key.md) says. The server's own secrets come from its environment, never from git, logs or the browser.

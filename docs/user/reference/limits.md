@@ -220,6 +220,15 @@ See [Add a runner](../runners/add.md), [Update a runner](../runners/update.md), 
 
 See [Your account](../workspace/account.md), [People and roles](../workspace/people.md), [Audit](../workspace/audit.md) and [System](../workspace/system.md).
 
+## Read API
+
+| What | Value | Changed in |
+| --- | --- | --- |
+| Calls with one access token | 600 an hour | Fixed |
+| Rows of a table in one answer | 100, up to 500 | Fixed; each call sets its own with `limit` |
+
+See [Read API](api.md).
+
 ## Data retention
 
 The organization owner sets these in the account menu, then **People**, in the **Data retention** section. Each is a whole number of days from 1 to 3,650.

@@ -318,9 +318,15 @@
 - **Access tokens** (`packages/domain/src/tokens/`, `accessTokens.create`, `.list` and `.revoke`): a person's own
   credentials for scripts, `dpt_` and 32 random bytes in base64url, for one workspace, some read groups (`jobs`, `rows`,
   `audit`, `usage`) and 30, 90 or 365 days. `access_tokens` keeps the SHA-256 of the token and its first 8 characters; the
-  token is returned once, by the call that makes it. `.list` and `.revoke` admit a Read-only person, for their own tokens; `.create` doesn't. `findAccessToken` resolves one for the read API, which a later change
-  adds: a bearer of another shape makes no query, the person's role is read at each use (`audit` and `usage` are left out while they don't manage the workspace), and the last use is written at most
+  token is returned once, by the call that makes it. `.list` and `.revoke` admit a Read-only person, for their own tokens; `.create` doesn't. `findAccessToken` resolves one for the read API
+  (below): a bearer of another shape makes no query, the person's role is read at each use (`audit` and `usage` are left out while they don't manage the workspace), and the last use is written at most
   once a minute. `endTokens` is the one end path, deleting the row with its Audit row.
+- **Read API** (`/api/v1`, `packages/domain/src/api/`): `@orpc/openapi`'s `OpenAPIHandler` over a router of its own
+  (`router.ts`), for access tokens only. A call is made with `api(group)` (`gate.ts`), which carries its gate, and runs
+  the read the app's procedure runs (`visibleJobs`, `listTables`, `listRows`, `auditPage`, `auditDays`, `workspaceUsage`)
+  through an output schema. `OpenAPIGenerator` makes `/api/v1/openapi.json` from the same schemas, with Zod's own JSON Schema.
+  Calls are counted per token in the app's `rateLimits`, as `/mcp`'s are. The spans `api.<call>` carry the group, the
+  person and how the call ended; the counter `dispand.api.calls` the group and what the gate said.
 - **Health** (`GET /api/health`, `src/server/health.ts`): 200 once the app started and the
   database answers and, in a process whose scheduler runs, while a tick completed in the last 5
   minutes (`Scheduler.sinceTick`: a failed tick, one of whose claims failed included, doesn't count, the poll walks a tick began don't

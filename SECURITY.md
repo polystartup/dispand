@@ -52,8 +52,7 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`connector/mcp.test.ts`](packages/domain/src/connector/mcp.test.ts): "without a valid connector token, every method, tool name and bearer gets the 401 pointing to the metadata, and nothing else",
   "a connector-shaped token nobody issued gets the same 401" and
   "past its bucket, a caller without a token gets a 429 with Retry-After; an address's limit stays apart from a vendor's range".
-- **A connector token is the only way into the workspace tools** (an access token, below, reads only through the read API,
-  which a later change adds; nothing takes one yet): bound to one person, workspace and client, its
+- **A connector token is the only way into the workspace tools** (an access token, below, reads only through the read API): bound to one person, workspace and client, its
   grant and the person's role read live on every request, usable only once its code is exchanged, and ended for good
   through one path that writes its Audit row; tokens are stored hashed and never logged or traced.
   [`connector/grants.test.ts`](packages/domain/src/connector/grants.test.ts): "a removed person's token stops at once, and their grant ends as access lost, with its row",
@@ -80,6 +79,18 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "a token made while its person is being removed doesn't outlive the removal" (on PostgreSQL) and
   "every end of a token goes through the one end path, and every end of a membership ends its tokens: both are listed here";
   [`rpc.test.ts`](apps/web/src/server/rpc.test.ts): "an access token is no session: with one alone, a member's procedure answers as with nothing".
+- **An access token reads only through `/api/v1`, only what its person may read there now in its groups, and never a conversation**:
+  a router of its own whose one gate takes a bearer and no session or cookie, apart from the app's gates, which take no
+  token. Its calls only read, `audit` and `usage` for a person who manages the workspace now. A chat's run, or one a chat
+  consulted, is not found, the person's own and shared ones included. A refusal never says which check it was, and a token has 600 calls an hour.
+  [`scopes.test.ts`](packages/domain/src/rpc/scopes.test.ts): "every call of the read API admits a token through its one gate, for the group listed here, and no procedure of the app does";
+  [`api/api.test.ts`](packages/domain/src/api/api.test.ts): "a run of a conversation is not found, whoever's it is, shared or not, and so is one it consulted, a workflow's and another workspace's",
+  "a token reads only its groups, and audit and usage only while its person manages the workspace",
+  "without a token that answers now, every call gets the same 401: none, malformed, unknown, a session's cookie, ended, a reader's, a removed person's",
+  "a token of an organization the install refuses reads nothing, and isn't told why; it does again once lifted",
+  "past its hour's calls a token gets a 429 with Retry-After, refused calls counted, and another token goes on",
+  "nothing else answers: no other path, method or procedure of the app" and
+  "each call is a span and a count by group and outcome; no token, value, key or Audit detail reaches telemetry".
 - **The authorization server answers over HTTP only at its token and revocation endpoints, for a stored client, and
   says only what it does**: every other path of the OAuth provider plugin is refused before Better Auth sees it (a path
   a plugin upgrade adds, and every spelling of one, included), a JSON body, a repeated field or a token with a scheme is refused, and a `client_id` no signed-in person has opened a Connect
