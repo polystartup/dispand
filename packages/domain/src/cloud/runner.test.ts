@@ -1276,6 +1276,26 @@ test.each([false, true])(
   },
 );
 
+test("an answer cut after a failed write is estimated from all that streamed, not only what was written", async () => {
+  const model = fakeModel(async (input) => {
+    const lost = vi.spyOn(engine.db, "update").mockImplementationOnce(() => {
+      throw new Error("Connection terminated unexpectedly");
+    });
+    input.onText("abc");
+    await vi.waitFor(() => expect(lost).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    lost.mockRestore();
+    input.onText("x".repeat(9_000));
+    throw Object.assign(new Error("cut"), { status: 503 });
+  });
+  const { engine, workflow } = await setup(buttonStep, { client: model.client });
+  await until(engine, await engine.startRun(workflow.id), "failed");
+  // 9,003 bytes at about 3 a token.
+  expect(await engine.db.select({ output: spendingCalls.outputTokens, estimated: spendingCalls.estimated }).from(spendingCalls)).toEqual([
+    { output: 3_001, estimated: true },
+  ]);
+});
+
 /** The database refuses every write to a session until the function it returns is called; `writes` counts those refused. */
 function sessionWritesLost(db: Engine["db"]) {
   const update = db.update.bind(db);

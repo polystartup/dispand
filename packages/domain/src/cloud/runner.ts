@@ -812,9 +812,9 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
         // answer that had begun to stream, or a call a stop cut once sent, is estimated from its size
         // (so stopping a turn over and over never spends unseen), and a call refused before it, never.
         if (reported) await this.record(row, execution, harness, at, { usage: reported });
-        else if (execution.text || (execution.controller.signal.aborted && sentTokens > 0))
+        else if (text.bytes() > 0 || (execution.controller.signal.aborted && sentTokens > 0))
           await this.record(row, execution, harness, at, {
-            usage: { input: sentTokens, output: tokensOfSize(Buffer.byteLength(execution.text)) },
+            usage: { input: sentTokens, output: tokensOfSize(text.bytes()) },
             estimated: true,
           });
       }
@@ -1107,9 +1107,11 @@ function sqlIncrement() {
  * Text deltas as events, one at a time: what streams in while one is being written goes out as
  * the next one, so a fast model doesn't queue a write per token. Each is within the protocol's size.
  * A write that fails is kept and thrown by `done` (left unhandled, it would end the process), and nothing is written after it.
+ * `bytes` is the size of all that streamed, written or not: the provider bills it either way.
  */
 export function textStream(emit: (delta: string) => Promise<void>) {
   let buffer = "";
+  let bytes = 0;
   let pumping: Promise<void> | null = null;
   let failed: { error: unknown } | undefined;
   // Started only with text buffered, so it always awaits before ending; it ends in the same tick
@@ -1128,7 +1130,9 @@ export function textStream(emit: (delta: string) => Promise<void>) {
     }
   };
   return {
+    bytes: () => bytes,
     push: (delta: string) => {
+      bytes += Buffer.byteLength(delta);
       if (!delta || failed) return;
       buffer += delta;
       pumping ??= pump();
