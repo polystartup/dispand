@@ -14,24 +14,30 @@ import { BannerSlot } from "../components/settings/parts.tsx";
 import { Canvas } from "../components/workflow/Canvas.tsx";
 import { WorkflowTabs } from "../components/workflow/Runs.tsx";
 import { StepPanel } from "../components/workflow/StepPanel.tsx";
-import { Autosaver, saverFor, type SaveState } from "../components/workflow/autosave.ts";
+import { Autosaver, saverFor, unsaved, type SaveState } from "../components/workflow/autosave.ts";
 import { qualifiedName } from "@dispand/domain/plugins/names";
 import { api, orpc } from "../lib/api.ts";
 
-export const Route = createFileRoute("/_app/settings/workflows/$id")({ component: EditWorkflow });
+export const Route = createFileRoute("/_app/settings/workflows/$id")({ component: WorkflowPage });
 
-function EditWorkflow() {
-  const { t } = useTranslation("workflows");
+function WorkflowPage() {
   const { id } = Route.useParams();
-  const workflow = useQuery(orpc.workflows.get.queryOptions({ input: { id }, staleTime: Infinity }));
+  return <EditWorkflow key={id} id={id} />;
+}
+
+function EditWorkflow({ id }: { id: string }) {
+  const { t } = useTranslation("workflows");
+  // Read again on every visit, except while edits of the last one wait to be saved: the cache holds them.
+  const [waiting] = useState(() => unsaved(id));
+  const workflow = useQuery(orpc.workflows.get.queryOptions({ input: { id }, staleTime: Infinity, refetchOnMount: waiting || "always" }));
   if (workflow.error)
     return (
       <p role="alert" className="text-[14px] text-danger">
         {t("editor.failed")}
       </p>
     );
-  if (!workflow.data) return null;
-  return <Editor key={id} workflow={workflow.data} />;
+  if (!workflow.data || !(waiting || workflow.isFetchedAfterMount)) return null;
+  return <Editor workflow={workflow.data} />;
 }
 
 type Workflow = Awaited<ReturnType<typeof api.workflows.get>>;
@@ -48,6 +54,13 @@ const issuesOf = (def: WorkflowDef, agents: { id: string }[] | undefined, tables
 ];
 type Ask = { takeOver?: true; workspaceKey?: boolean };
 type SaveInput = { id: string; name: string; def: WorkflowDef } & Ask;
+/** The version each workflow's edits are made from: the one opened, then what each save made. */
+const editedFrom = new Map<string, number>();
+async function save(input: SaveInput): Promise<Workflow> {
+  const saved = await api.workflows.update({ ...input, version: editedFrom.get(input.id) });
+  editedFrom.set(input.id, saved.version);
+  return saved;
+}
 /** What a save still waiting asks of the schedule's owner and key: an edit queued after it carries it on. */
 const askOf = (pending: SaveInput | null): Ask => ({
   ...(pending?.takeOver ? { takeOver: pending.takeOver } : {}),
@@ -77,7 +90,7 @@ function Editor({ workflow }: { workflow: Workflow }) {
       const { name: typed, def: now } = current.current;
       saver.change({ ...askOf(saver.latest), id: workflow.id, name: typed.trim() || workflow.name, def: now, ...ask });
       await saver.flush();
-      if (saver.state === "error") throw new Error("not saved");
+      if (saver.state === "error" || saver.state === "conflict") throw new Error("not saved");
     },
   });
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -97,9 +110,10 @@ function Editor({ workflow }: { workflow: Workflow }) {
     queryClient.setQueryData(getKey, saved);
     void queryClient.invalidateQueries({ queryKey: orpc.workflows.list.key() });
   });
-  const [saver] = useState(() =>
-    saverFor(workflow.id, () => new Autosaver<SaveInput, Workflow>((input) => api.workflows.update(input), { state: () => {}, saved: cache })),
-  );
+  const [saver] = useState(() => {
+    if (!unsaved(workflow.id)) editedFrom.set(workflow.id, workflow.version);
+    return saverFor(workflow.id, () => new Autosaver<SaveInput, Workflow>(save, { state: () => {}, saved: cache }));
+  });
   // This editor hears the queue's state while mounted (a save left running by a previous mount included).
   useEffect(() => saver.listen({ state: setState, saved: cache }), [saver, cache]);
   const first = useRef(true);
@@ -154,6 +168,7 @@ function Editor({ workflow }: { workflow: Workflow }) {
   }, []);
 
   const status = t(`editor.status.${state}`);
+  const failed = state === "error" || state === "conflict";
 
   return (
     <>
@@ -162,7 +177,7 @@ function Editor({ workflow }: { workflow: Workflow }) {
       </Link>
       {/* Not role="status" banners: the save state below is the page's one status. */}
       <BannerSlot>
-        {savedOnce && state !== "error" && issues.length === 0 && (
+        {savedOnce && !failed && issues.length === 0 && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-surface px-5 py-4 shadow-card">
             <p className="text-[15px] font-medium">{t("editor.saved")}</p>
             {/* The widget copies the saved workflow: wait for the edits to land. */}
@@ -181,8 +196,8 @@ function Editor({ workflow }: { workflow: Workflow }) {
           className="min-h-11 min-w-0 flex-1 rounded-lg bg-transparent text-[28px] font-semibold leading-tight tracking-tight placeholder:text-faint"
           placeholder={t("editor.namePlaceholder")}
         />
-        <span role="status" className={state === "error" ? "text-[13px] text-danger" : "text-[13px] text-muted"}>
-          {issues.length > 0 && state !== "error" ? t("editor.issues", { status, count: issues.length }) : status}
+        <span role="status" className={failed ? "text-[13px] text-danger" : "text-[13px] text-muted"}>
+          {issues.length > 0 && !failed ? t("editor.issues", { status, count: issues.length }) : status}
         </span>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>

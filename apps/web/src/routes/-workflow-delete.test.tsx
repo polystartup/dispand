@@ -25,7 +25,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 /** The editor, with the list beside it. */
-function show() {
+function show(id = "wf_1") {
   const root = createRootRoute();
   // The tree as the app generates it: the editor reads its id from under `/_app`.
   const app = createRoute({ getParentRoute: () => root, id: "_app" });
@@ -33,7 +33,7 @@ function show() {
   const list = createRoute({ getParentRoute: () => app, path: "/settings/workflows", component: () => <h1>The list</h1> });
   const router = createRouter({
     routeTree: root.addChildren([app.addChildren([list, editor as never])]),
-    history: createMemoryHistory({ initialEntries: ["/settings/workflows/wf_1"] }),
+    history: createMemoryHistory({ initialEntries: [`/settings/workflows/${id}`] }),
   });
   render(
     <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -120,4 +120,69 @@ test("taking a workflow's schedule over goes through the autosave queue, and an 
   await vi.waitFor(() => expect(fake.workflows.update).toHaveBeenCalledTimes(2), { timeout: 5000 });
   expect(fake.workflows.update.mock.calls[0]![0]).not.toHaveProperty("takeOver");
   expect(fake.workflows.update.mock.calls[1]![0]).toMatchObject({ name: "Invoices 2b", takeOver: true });
+});
+
+const manual = (label: string) => ({
+  trigger: { type: "manual" as const, field: { id: "start", key: "start", type: "button" as const, label } },
+  steps: [],
+  edges: [],
+});
+const saved = (id: string, version: number, label: string) => ({
+  id,
+  name: "Invoices",
+  version,
+  def: manual(label),
+  updatedAt: new Date(),
+  archived: false,
+  schedule: null,
+  fires: [],
+});
+
+test("coming back to a workflow changed meanwhile edits its newest version", async () => {
+  const user = userEvent.setup();
+  fake.workflows.get.mockResolvedValue(saved("wf_newer", 3, "Start"));
+  const router = show("wf_newer");
+  await screen.findByRole("textbox", { name: "Workflow name" });
+  await act(() => router.navigate({ to: "/settings/workflows" }));
+
+  fake.workflows.get.mockResolvedValue(saved("wf_newer", 4, "Approved"));
+  fake.workflows.update.mockClear().mockImplementation(async ({ name }) => ({ ...saved("wf_newer", 4, "Approved"), name }) as never);
+  act(() => router.history.back());
+  await user.type(await screen.findByRole("textbox", { name: "Workflow name" }), " 2");
+  await vi.waitFor(() => expect(fake.workflows.update).toHaveBeenCalled(), { timeout: 5000 });
+  expect(fake.workflows.update.mock.calls[0]![0]).toMatchObject({ name: "Invoices 2", version: 4, def: manual("Approved") });
+});
+
+test("coming back before an edit is saved shows the edit, and each save builds on the one before", async () => {
+  const user = userEvent.setup();
+  fake.workflows.get.mockResolvedValue(saved("wf_pending", 3, "Start"));
+  let release = () => {};
+  fake.workflows.update
+    .mockClear()
+    .mockImplementationOnce(async ({ name }) => new Promise((done) => (release = () => done({ ...saved("wf_pending", 4, "Start"), name } as never))));
+  fake.workflows.update.mockImplementation(async ({ name }) => ({ ...saved("wf_pending", 4, "Start"), name }) as never);
+  const router = show("wf_pending");
+  await user.type(await screen.findByRole("textbox", { name: "Workflow name" }), " 2");
+  await act(() => router.navigate({ to: "/settings/workflows" }));
+  act(() => router.history.back());
+  const name = await screen.findByRole("textbox", { name: "Workflow name" });
+  expect((name as HTMLInputElement).value).toBe("Invoices 2");
+  await user.type(name, "b");
+  act(() => release());
+  await vi.waitFor(() => expect(fake.workflows.update).toHaveBeenCalledTimes(2), { timeout: 5000 });
+  expect(fake.workflows.update.mock.calls.map(([input]) => [input.name, input.version])).toEqual([
+    ["Invoices 2", 3],
+    ["Invoices 2b", 4],
+  ]);
+});
+
+test("an edit of a workflow changed elsewhere while it is open says so", async () => {
+  const user = userEvent.setup();
+  fake.workflows.get.mockResolvedValue(saved("wf_conflict", 3, "Start"));
+  fake.workflows.update.mockRejectedValue(Object.assign(new Error("changed"), { code: "CONFLICT" }));
+  show("wf_conflict");
+  await user.type(await screen.findByRole("textbox", { name: "Workflow name" }), " 2");
+  expect(
+    await screen.findByText("Not saved: this workflow changed elsewhere. Reload the page to edit its newest version.", {}, { timeout: 5000 }),
+  ).toBeTruthy();
 });

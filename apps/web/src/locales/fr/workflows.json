@@ -16,7 +16,8 @@
       "saved": "Enregistré",
       "unsaved": "Modifié",
       "saving": "Enregistrement…",
-      "error": "Échec de l’enregistrement"
+      "error": "Échec de l’enregistrement",
+      "conflict": "Non enregistré : ce workflow a changé ailleurs. Rechargez la page pour modifier sa dernière version."
     },
     "back": "Workflows",
     "saved": "Workflow enregistré.",

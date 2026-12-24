@@ -16,7 +16,8 @@
       "saved": "Saved",
       "unsaved": "Edited",
       "saving": "Saving…",
-      "error": "Couldn't save"
+      "error": "Couldn't save",
+      "conflict": "Not saved: this workflow changed elsewhere. Reload the page to edit its newest version."
     },
     "back": "Workflows",
     "saved": "Workflow saved.",
