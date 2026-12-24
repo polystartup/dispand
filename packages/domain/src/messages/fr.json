@@ -748,7 +748,10 @@
     "kinds": "Seul un Job lancé par un élément d’une interrogation, une livraison d’un webhook ou un changement de table peut être gardé comme cas.",
     "running": "Ce Job est encore en cours : gardez-le une fois terminé.",
     "removed": "L’entrée de ce Job n’est plus conservée.",
-    "full": "Un agent garde au plus {{max}} cas : supprimez-en un d’abord."
+    "full": "Un agent garde au plus {{max}} cas : supprimez-en un d’abord.",
+    "going": "Les cas de cet agent sont déjà en cours : attendez qu’ils soient terminés.",
+    "runner": "Pour l’instant, les cas ne tournent que sur les agents qui utilisent l’API d’un modèle.",
+    "none": "Aucun cas de cet agent ne peut tourner : il n’en a pas, ou leurs déclencheurs ont été supprimés, prennent maintenant une autre entrée ou lisent ce que cet agent ne peut plus lire."
   },
   "skills": {
     "toolsUnavailable": "Cette compétence exige des outils indisponibles sur ce harnais.",

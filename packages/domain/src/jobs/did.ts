@@ -58,8 +58,8 @@ const isChange = (writes: Set<string>) => (g: AuditGroup) =>
       g.action === "memory.written" ||
       (g.action === "platform.call" && !!g.tool && ((g.tool in ROW_WRITES && !!g.tableId) || writes.has(g.tool)))));
 
-/** A steered Job's change sent to its person first (`callPlatformTool`): it waits for an approval, which counts it; never refused. */
-const ASKS_FIRST = new Set(["steered-asked", "steered-propose"]);
+/** A steered Job's change sent to its person first (`callPlatformTool`): it waits for an approval, which counts it; never refused. Nor is one a case run was stopped at. */
+const ASKS_FIRST = new Set(["steered-asked", "steered-propose", "case-change"]);
 
 const sum = (groups: AuditGroup[], keep: (g: AuditGroup) => boolean) => groups.filter(keep).reduce((n, g) => n + g.n, 0);
 

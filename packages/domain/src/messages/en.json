@@ -748,7 +748,10 @@
     "kinds": "Only a Job started by a poll's item, a webhook's delivery or a change of a table can be kept as a case.",
     "running": "This Job is still going: keep it once it has ended.",
     "removed": "This Job's input is no longer kept.",
-    "full": "An agent keeps at most {{max}} cases: delete one first."
+    "full": "An agent keeps at most {{max}} cases: delete one first.",
+    "going": "This agent's cases are already running: wait until they have ended.",
+    "runner": "Cases run only on agents that use a model's API for now.",
+    "none": "None of this agent's cases can run: it has none, or their triggers were deleted, take another input now, or read what this agent no longer may."
   },
   "skills": {
     "toolsUnavailable": "This skill requires tools unavailable on this harness.",

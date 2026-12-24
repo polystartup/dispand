@@ -73,6 +73,9 @@ export const steeredAsks = (proposalId: string): string =>
 export const STEERED_REFUSED =
   "This conversation is a trial of its trigger, or received text from outside the workspace's settings (an agent that can't change the workspace, a skill directory or a marketplace), so this can't be done in it: tell its person what you would have done.";
 
+/** What a case run is told of its first change: it is over (`Engine.stopCase`). */
+export const CASE_STOPPED = "This Job runs a saved case, to show what you would do: it stops at this change, which was not made.";
+
 /** What a Job on a CLI harness is told of a tool whose result would steer it (`PlatformTool.steers`). */
 export const STEERING_TOOL_ON_CLI =
   "This tool reads text from outside the workspace, which can't reach a Claude Code or Codex session yet: use it from a conversation on a cloud harness";

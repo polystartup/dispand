@@ -5,7 +5,7 @@ import { recordAudit, recordAuditAfter, type AuditEntry } from "../audit/record.
 import { auditResource } from "../audit/resource.ts";
 import type { TableView } from "../data/tables.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { tables } from "../db/schema.ts";
+import { proposals, runs, tables } from "../db/schema.ts";
 import { logError } from "../log.ts";
 import { sentence } from "../messages/index.ts";
 import { inputRefusal, type InitialContext } from "../rpc/context.ts";
@@ -35,9 +35,10 @@ import { rightsOf, type JobIdentity } from "./rights.ts";
 import { workspaceRefusal } from "../workspace/gate.ts";
 import { SPENDING_PROPOSALS } from "./spending-proposals.ts";
 import { tellPageMade } from "../pages/build.ts";
+import { caseOf } from "../engine/kept-input.ts";
 import { isSteered, markSteered, onCloudHarness } from "../engine/steering.ts";
 import { problemsText, setupProposal } from "./setup-propose.ts";
-import { STEERED_NEEDS_PROPOSAL, STEERED_REFUSED, STEERING_TOOL_ON_CLI, steeredAsks, steeredFree } from "./steered.ts";
+import { CASE_STOPPED, STEERED_NEEDS_PROPOSAL, STEERED_REFUSED, STEERING_TOOL_ON_CLI, steeredAsks, steeredFree } from "./steered.ts";
 import {
   allowed,
   APPLY,
@@ -238,6 +239,7 @@ async function attempt(app: PlatformApp, job: JobIdentity, tool: PlatformTool, i
       if (setup && "problems" in setup) return refuse("invalid", problemsText(setup.problems));
       const made = await createProposal(app, job, { tools: ALL_TOOLS.filter((t) => allowed(t, rights)), scope }, setup ? setup.proposal : parsed.data);
       if ("error" in made) return refuse("invalid", made.error);
+      if (made.proposalId && (await stopsAtChange(app, job, made.proposalId))) return refuse("case-change", CASE_STOPPED);
       const asks = made.proposalId
         ? `Now call the tool request_approval (in Claude Code it is mcp__dispand__request_approval, not a tool of the job server) with a message saying what you propose and why, and proposal: "${made.proposalId}". Once approved, call proposal_apply with proposalId "${made.proposalId}": it makes every call as listed, in order.`
         : "Nothing is left for this person to approve, so there is no proposal.";
@@ -266,6 +268,16 @@ async function attempt(app: PlatformApp, job: JobIdentity, tool: PlatformTool, i
     // A steered Job changes nothing without an approved item, whatever the tool (`platform/steered.ts`), read at each call: a
     // Job that proposes lists it; any other gets this exact call stored as one item, for its person to approve.
     if (!taken && !steeredFree(tool.name, parsed.data) && (await isSteered(app.db, job.runId))) {
+      if (await isCase(app.db, job.runId)) {
+        // Stored first, as any steered Job's is: a change that couldn't be proposed is told why, and the case goes on.
+        const would = proposable(tool)
+          ? await proposeCall(app, job, { tools: ALL_TOOLS.filter((t) => allowed(t, rights)), scope }, tool.name, parsed.data)
+          : null;
+        if (would && "error" in would) return refuse("invalid", would.error);
+        if (would) await stopsAtChange(app, job, would.proposalId);
+        else await app.engine.stopCase(job.runId, { kind: "change", items: [{ tool: tool.name, input: parsed.data }] });
+        return refuse("case-change", CASE_STOPPED);
+      }
       // Sent to ask first, unless no proposal can hold it: then refused (`jobs/did.ts` counts only those).
       if (allowed(PROPOSE, rights)) return refuse(proposable(tool) ? "steered-propose" : "steered", STEERED_NEEDS_PROPOSAL);
       if (!proposable(tool)) return refuse("steered", STEERED_REFUSED);
@@ -340,6 +352,20 @@ async function attempt(app: PlatformApp, job: JobIdentity, tool: PlatformTool, i
     logError("platform tool failed", err, { ref: `${job.runId}:${tool.name}` });
     return { ok: false, error: "The tool failed" };
   }
+}
+
+/** Whether the Job runs a saved case. */
+async function isCase(db: Db, runId: string): Promise<boolean> {
+  const [run] = await db.select({ trigger: runs.trigger }).from(runs).where(eq(runs.id, runId));
+  return !!run && caseOf(run.trigger) !== undefined;
+}
+
+/** Stops a case run at the changes it just proposed, kept as what it would have done; false for any other Job. */
+async function stopsAtChange(app: PlatformApp, job: JobIdentity, proposalId: string): Promise<boolean> {
+  if (!(await isCase(app.db, job.runId))) return false;
+  const [proposal] = await app.db.select({ items: proposals.items }).from(proposals).where(eq(proposals.id, proposalId));
+  await app.engine.stopCase(job.runId, { kind: "change", items: proposal!.items.map(({ tool, input }) => ({ tool, input })) });
+  return true;
 }
 
 /** A result read from outside steers the Job (`PlatformTool.steers`), even when the call then fails: the safe side. */

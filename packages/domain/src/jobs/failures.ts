@@ -1,8 +1,9 @@
-import { and, countDistinct, desc, eq, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
+import { and, countDistinct, desc, eq, isNull, lt, lte, ne, not, or, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import { agents, runs, user, workflows } from "../db/schema.ts";
 import { recordAudit } from "../audit/record.ts";
 import { STOPPED } from "../engine/errors.ts";
+import { isCaseRun } from "../engine/kept-input.ts";
 import { lockRuns } from "../engine/step-rows.ts";
 import { readableRun, type RunReader } from "../workspace/access.ts";
 import { type Access, hasRole } from "../workspace/authorize.ts";
@@ -16,10 +17,10 @@ export const attentionKey = (workspaceId: string, userId: string) => `${workspac
 /**
  * A failure someone may still acknowledge: a run that failed by itself (every stop fails it with
  * `STOPPED`: by hand, at a declined checkpoint, a revoked consult, a deleted agent), not a
- * consult's Job (the Job that asked gets its failure), not acknowledged yet.
+ * consult's Job (the Job that asked gets its failure), nor a case run (its results say it), not acknowledged yet.
  */
 const failedByItself = () =>
-  and(eq(runs.status, "failed"), or(isNull(runs.error), ne(runs.error, STOPPED)), sql`coalesce(${runs.cause}->>'kind', '') <> 'consult'`);
+  and(eq(runs.status, "failed"), or(isNull(runs.error), ne(runs.error, STOPPED)), sql`coalesce(${runs.cause}->>'kind', '') <> 'consult'`, not(isCaseRun));
 const unacknowledgedFailure = () => and(failedByItself(), isNull(runs.failureAcknowledgedAt));
 
 /** The failures that need the reader in `workspaceId`: their own, as the bell counts and the Inbox lists them. */

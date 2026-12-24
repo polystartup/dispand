@@ -1,4 +1,4 @@
-import { and, count, eq, gt, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, asc, count, eq, gt, inArray, isNotNull, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { eventFires, type JobCause, pollItems, type RunTrigger, runs, type triggers } from "../db/schema.ts";
 import { takesItems } from "../triggers/model.ts";
@@ -9,6 +9,21 @@ import { pollOutputs } from "./job-def.ts";
 
 /** Runs that are no trial: a trial of a trigger counts for none of its own Jobs (one at a time, a poll item's retries). */
 export const notTrial = sql`(${runs.trigger}->>'trial') is null`;
+
+/** Runs that run a saved case (`jobs/case-runs.ts`); as a condition, and read on one run's firing. */
+export const isCaseRun = sql`(${runs.trigger}->>'case') is not null`;
+export const caseOf = (firing: RunTrigger): string | undefined => ("case" in firing ? firing.case : undefined);
+
+/** The case run of `agentId` whose turn it is: the first not over, as they were made. They run one at a time (`Engine.advance`). */
+export async function currentCaseRun(db: Db | Tx, agentId: string): Promise<string | undefined> {
+  const [run] = await db
+    .select({ id: runs.id })
+    .from(runs)
+    .where(and(eq(runs.agentId, agentId), inArray(runs.status, ["running", "waiting"]), isCaseRun))
+    .orderBy(asc(runs.createdAt), asc(runs.id))
+    .limit(1);
+  return run?.id;
+}
 
 const HOUR_MS = 3_600_000;
 
@@ -60,16 +75,17 @@ export type KeptInput =
 /**
  * The cause and firing of a Job of `trigger` started from `input`, as the scheduler's would be for it (`fireTrigger`,
  * `fireItem`, `fireEvent`), or `jobs.start`'s for a button, always the root of its chain; `trial` marks it a trial and
- * `byOther` a failed Job run again by someone other than its person (`RunTrigger`). Null when the input isn't of the
- * trigger's kind.
+ * `byOther` a failed Job run again by someone other than its person (`RunTrigger`), `caseId` a trial of a saved case.
+ * Null when the input isn't of the trigger's kind.
  */
 export function startOf(
   trigger: Pick<typeof triggers.$inferSelect, "id" | "config">,
   input: KeptInput,
   trial: boolean,
   byOther = false,
+  caseId?: string,
 ): { cause: JobCause; firing: RunTrigger } | null {
-  const mark = { ...(trial ? { trial: true as const } : {}), ...(byOther ? { byOther: true as const } : {}) };
+  const mark = { ...(trial ? { trial: true as const } : {}), ...(byOther ? { byOther: true as const } : {}), ...(caseId ? { case: caseId } : {}) };
   const { config } = trigger;
   if (input.kind === "schedule" && config.kind === "schedule")
     return { cause: { kind: "schedule", scheduledFor: input.scheduledFor, depth: 0 }, firing: { type: "schedule", scheduledFor: input.scheduledFor, ...mark } };
@@ -83,8 +99,8 @@ export function startOf(
   }
   if (input.kind === "event" && config.kind === "primitive")
     return { cause: { kind: "event", eventId: input.eventId, depth: 0 }, firing: { type: "event", eventId: input.eventId, outputs: input.outputs, ...mark } };
-  // A trial is of a schedule, a poll or a table change only (`jobs.try`).
-  if (trial) return null;
+  // A trial is of a schedule, a poll or a table change only (`jobs.try`); a case may hold a webhook's delivery too.
+  if (trial && !caseId) return null;
   if (input.kind === "button" && config.kind === "manual" && config.placement === "button")
     return { cause: { kind: "user", depth: 0 }, firing: { type: "manual", ...(input.timezone ? { timezone: input.timezone } : {}), ...mark } };
   if (input.kind === "webhook" && config.kind === "webhook") {
