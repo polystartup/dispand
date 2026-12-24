@@ -226,6 +226,37 @@ test("a new conversation stays new when its agent or chat trigger changes; the t
   expect(opened).not.toContain("bills_run");
 });
 
+test("back on an agent from a new conversation, the next message starts a new one, not the chat this tab started earlier", async () => {
+  fake.agents.assistant.mockResolvedValue({ agentId: "agent_a", triggerId: "trigger_chat" });
+  fake.agents.list.mockResolvedValue([agentRow({ id: "agent_a", name: "Stem", harnessId: "h1" }), agentRow({ id: "clerk", name: "Clerk", harnessId: "h1" })]);
+  const cases = triggerRow({ id: "cases", name: "Cases", config: { kind: "manual", placement: "chat" } });
+  fake.triggers.list.mockImplementation(async ({ agentId }) =>
+    agentId === "clerk" ? [cases] : [triggerRow({ id: "trigger_chat", name: "Chat", config: { kind: "manual", placement: "chat" } })],
+  );
+  const started = runRow({ id: "clerk_run", agentId: "clerk", triggerId: "cases", status: "running", createdAt: new Date(3000), title: "First" });
+  fake.runs.list.mockImplementation(async ({ triggerId }) => (triggerId === "cases" && fake.jobs.start.mock.calls.length ? [started] : []));
+  fake.jobs.start.mockResolvedValueOnce({ runId: "clerk_run" }).mockResolvedValue({ runId: "clerk_run_2" });
+  fake.jobs.def.mockImplementation(async () => chatDef("cases", "clerk"));
+  fake.runs.sendChat.mockResolvedValue({});
+  fake.runs.stream.mockImplementation(async () => (async function* () {})());
+  const { user } = mount("new");
+  const pick = async (name: string) => {
+    await user.click(await screen.findByRole("button", { name: /settings/ }));
+    await user.click(await screen.findByRole("button", { name }));
+    expect(await screen.findByRole("region", { name })).toBeTruthy();
+  };
+  await pick("Clerk");
+  await user.type(await screen.findByLabelText("Message"), "First{Enter}");
+  await waitFor(() => expect(fake.jobs.start).toHaveBeenCalledTimes(1));
+  await pick("Stem");
+  await user.click(screen.getByRole("button", { name: "New conversation" }));
+  await pick("Clerk");
+  expect(await screen.findByText("Private")).toBeTruthy();
+  await user.type(await screen.findByLabelText("Message"), "Second{Enter}");
+  await waitFor(() => expect(fake.jobs.start).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(fake.runs.sendChat.mock.calls.map((c) => c[0].runId)).toEqual(["clerk_run", "clerk_run_2"]));
+});
+
 test("an agent without a chat trigger is talked to straight away, in the chat the server opens for it", async () => {
   fake.agents.assistant.mockResolvedValue({ agentId: "agent_a", triggerId: "trigger_chat" });
   fake.agents.list.mockResolvedValue([
