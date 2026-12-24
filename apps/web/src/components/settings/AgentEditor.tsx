@@ -134,11 +134,7 @@ export function AgentEditor({
   const tools = useQuery(orpc.tools.list.queryOptions());
   const create = useMutation(orpc.agents.create.mutationOptions());
   const update = useMutation(orpc.agents.update.mutationOptions());
-  const reset = useMutation(
-    orpc.plugins.resetOverride.mutationOptions({
-      onSuccess: () => onReset?.(),
-    }),
-  );
+  const reset = useMutation(orpc.plugins.resetOverride.mutationOptions({ onSuccess: () => onReset?.() }));
   // Which actions of the agent's own tools ask before use: saved one by one, apart from the form.
   const toolAsk = useQuery({ ...orpc.agents.toolAsk.queryOptions({ input: { id: agent?.id ?? "" } }), enabled: agent !== undefined });
   const asks = new Map((toolAsk.data ?? []).map((t) => [t.toolId, t.actions]));
@@ -161,10 +157,7 @@ export function AgentEditor({
     validators: { onDynamic: ({ value }) => ({ fields: textErrors(value, labels, i18n) }) },
     onSubmit: ({ value }) => save(value),
     // The last save's outcome is no more: this attempt was stopped before it was one.
-    onSubmitInvalid: () => {
-      create.reset();
-      update.reset();
-    },
+    onSubmitInvalid: () => [create, update].forEach((mutation) => mutation.reset()),
   });
   const values = useSelector(form.store, (s) => s.values);
   const { skillPackageIds, toolIds, consultMode, escalateMode, rights } = values;
@@ -183,6 +176,7 @@ export function AgentEditor({
   const agents = useQuery(orpc.agents.list.queryOptions());
   const people = useQuery(orpc.agents.people.queryOptions());
   // What its CLI sessions will leave out: as the last save returned it, else as the page read it.
+  const modelChosen = values.modelRule === null ? !!values.harnessId : !isEmptyRule(values.modelRule) && !!harnesses.data?.length;
   const leftOut = (update.data ?? agent)?.leftOut;
   const navigate = useNavigate();
 
@@ -489,11 +483,7 @@ export function AgentEditor({
               ),
           )}
         <div className="flex flex-wrap gap-2">
-          <SaveButton
-            mutation={[create, update]}
-            errorText={t("editor.saveFailed")}
-            disabled={!values.name.trim() || (values.modelRule === null ? !values.harnessId : isEmptyRule(values.modelRule) || !harnesses.data?.length)}
-          >
+          <SaveButton mutation={[create, update]} errorText={t("editor.saveFailed")} disabled={!values.name.trim() || !modelChosen}>
             {agent ? t("editor.save") : t("editor.create")}
           </SaveButton>
           <Button asChild variant="ghost">
