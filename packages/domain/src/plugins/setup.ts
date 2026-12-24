@@ -20,7 +20,7 @@ import { agents } from "../agents/procedures.ts";
 import { fields, tables } from "../data/tables.ts";
 import { logError } from "../log.ts";
 import { message, type MessageKey, type MessageValues, reasonOf, say, type Text } from "../messages/index.ts";
-import { CREATES, parseWithRefs, recordCreated, resolveRefs, snapshotToolPermissions } from "../platform/proposals.ts";
+import { CREATES, parseWithRefs, resolveRefs, snapshotToolPermissions } from "../platform/proposals.ts";
 import { emitLog, meter, recordError, tracer } from "../telemetry/index.ts";
 import { catalogEntry } from "../tools/catalog.ts";
 import { tools } from "../tools/procedures.ts";
@@ -650,7 +650,12 @@ export function runItemsAsOwner(context: PluginContext, pluginId: string, items:
               : undefined;
             const pluginElement = elementOf(item);
             output = await call(procedure as never, input as never, {
-              context: { ...context, approvedToolTargets: permissions, ...(pluginElement ? { pluginElement } : {}) } as never,
+              context: {
+                ...context,
+                approvedToolTargets: permissions,
+                ...(pluginElement ? { pluginElement } : {}),
+                ...(item.from ? { pluginRecord: { pluginId, from: item.from } } : {}),
+              } as never,
               path: [...path],
             });
           } catch (err) {
@@ -669,7 +674,6 @@ export function runItemsAsOwner(context: PluginContext, pluginId: string, items:
         }
         const kind = CREATES[item.tool];
         const id = kind ? idOf(output) : null;
-        if (kind && id) await recordCreated(context.db, pluginId, kind, id, item.from);
         made.push(id ? { ...item, createdId: id } : item);
         outcomes.push({ ...at, outcome: "made", ...(id ? { id } : {}) });
       }

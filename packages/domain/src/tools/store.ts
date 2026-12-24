@@ -10,6 +10,7 @@ import type { Db, Tx } from "../db/client.ts";
 import { posix } from "node:path";
 import { OPEN_WORLD_PROTOCOL, PluginServer } from "@dispand/runner-protocol";
 import { pluginFiles, plugins, runners, tools as toolsTable } from "../db/schema.ts";
+import { holdPlugin, recordCreated } from "../plugins/created.ts";
 import type { PluginComponents } from "../plugins/read-plugin.ts";
 import { runnerTarget } from "../plugins/runner-servers.ts";
 import { isLoopback } from "../harnesses/model.ts";
@@ -538,9 +539,11 @@ export const recordToolLife = (
   tool: Pick<Row, "id" | "name">,
 ) => recordAudit(tx, { ...calledBy(context), action, resource: { type: "tool", id: tool.id }, details: { toolName: tool.name } });
 
-export async function createTool(context: Pick<InitialContext, "db" | "secrets" | "tools" | "job"> & Admitted, input: ToolFields) {
+export async function createTool(context: Pick<InitialContext, "db" | "secrets" | "tools" | "job" | "pluginRecord"> & Admitted, input: ToolFields) {
   const row = await context.db.transaction(async (tx) => {
+    if (context.pluginRecord) await holdPlugin(tx, context.pluginRecord.pluginId);
     const made = await insertTool(tx, context.secrets, context.actorId, context.access.workspaceId, input);
+    if (context.pluginRecord) await recordCreated(tx, context.pluginRecord.pluginId, "tool", made.id, context.pluginRecord.from);
     await recordToolLife(tx, context, "tool.created", made);
     return made;
   });

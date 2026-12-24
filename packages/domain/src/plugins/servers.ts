@@ -5,11 +5,11 @@ import { z } from "zod";
 import { plugins as pluginsTable, runners, tools as toolsTable } from "../db/schema.ts";
 import { newId } from "../ids.ts";
 import type { Admitted, InitialContext } from "../rpc/context.ts";
-import { recordCreated } from "../platform/proposals.ts";
 import { managerProcedure } from "../rpc/context.ts";
 import { TRANSPORTS } from "../tools/mcp.ts";
 import { createTool, Name, nameTaken, recordToolLife, refreshRunnerActions, view as toolView, Url } from "../tools/store.ts";
 import { toolName } from "./components.ts";
+import { holdPlugin, recordCreated } from "./created.ts";
 import type { PluginComponents } from "./read-plugin.ts";
 import { message } from "../messages/index.ts";
 
@@ -43,15 +43,16 @@ export const addServer = managerProcedure.input(AddServerInput).handler(async ({
   if (!server.transport) throw new ORPCError("BAD_REQUEST", message("plugins.server.updateToAdd", { name: server.name }));
   if (server.url !== input.url || server.transport !== input.transport)
     throw new ORPCError("CONFLICT", message("plugins.server.changed", { name: server.name }));
-  const tool = await createTool(context, {
-    name: toolName(server.name),
-    url: server.url,
-    transport: server.transport,
-    headers: {},
-    plugin: { id: input.pluginId, component: server.name },
-  });
-  await recordCreated(context.db, input.pluginId, "tool", tool.id, `server:${server.name}`);
-  return tool;
+  return createTool(
+    { ...context, pluginRecord: { pluginId: input.pluginId, from: `server:${server.name}` } },
+    {
+      name: toolName(server.name),
+      url: server.url,
+      transport: server.transport,
+      headers: {},
+      plugin: { id: input.pluginId, component: server.name },
+    },
+  );
 });
 
 type Plugin = { name: string; components: PluginComponents; digest: string | null };
@@ -81,6 +82,7 @@ async function addRunnerServer(
   if (!runner) throw new ORPCError("NOT_FOUND", message("tools.runnerNotFound"));
   const name = toolName(server.name);
   const row = await context.db.transaction(async (tx) => {
+    await holdPlugin(tx, input.pluginId);
     const [made] = await tx
       .insert(toolsTable)
       .values({
@@ -96,9 +98,9 @@ async function addRunnerServer(
       })
       .returning()
       .catch((e: unknown) => nameTaken(e, name));
+    await recordCreated(tx, input.pluginId, "tool", made!.id, `server:${server.name}`);
     await recordToolLife(tx, context, "tool.created", made!);
     return made!;
   });
-  await recordCreated(context.db, input.pluginId, "tool", row.id, `server:${server.name}`);
   return toolView(context, await refreshRunnerActions(context.db, context.hub, row));
 }

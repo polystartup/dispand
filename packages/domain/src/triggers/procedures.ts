@@ -14,6 +14,7 @@ import { tableScope } from "../platform/rights.ts";
 import { pollProblem } from "../tools/pollable.ts";
 import { cronProblem, nextFireAfter } from "../workflows/schedule.ts";
 import { builtPowers } from "../pages/built.ts";
+import { holdPlugin, recordCreated } from "../plugins/created.ts";
 import { overriddenAfter, refuseOwnDelete, sameValue } from "../plugins/overrides.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
 import type { AuditAction } from "../audit/model.ts";
@@ -344,7 +345,7 @@ const create = memberProcedure
     const { agentId, name, instructions, concurrency, rateCap, config } = input;
     const row = await context.db.transaction(async (tx) => {
       // A plugin's trigger names its plugin: held before the agent, as the plugin's update and removal take them.
-      if (context.pluginElement) await tx.select({ id: plugins.id }).from(plugins).where(eq(plugins.id, context.pluginElement.pluginId)).for("key share");
+      if (context.pluginRecord) await holdPlugin(tx, context.pluginRecord.pluginId);
       // Its maker's (a Job's: its item's approver), on the workspace's key when no person approved it.
       const { ownerId, workspaceKey } = await ownershipAfter(tx, context, null, { workspaceKey: input.workspaceKey });
       const [created] = await tx
@@ -372,6 +373,7 @@ const create = memberProcedure
             : {}),
         })
         .returning();
+      if (context.pluginRecord) await recordCreated(tx, context.pluginRecord.pluginId, "trigger", created!.id, context.pluginRecord.from);
       await recordTrigger(tx, context, "trigger.created", created!, { instructions: config.kind === "manual" && instructions !== "" });
       return created!;
     });

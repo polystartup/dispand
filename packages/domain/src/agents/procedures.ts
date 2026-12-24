@@ -42,6 +42,7 @@ import { leftOut } from "../engine/tooling.ts";
 import { requiredToolIds, skillsAndTools } from "./skills-and-tools.ts";
 import { Permission, saveChosenTools, savedPermissions, setPermission, storedPermissions, toolPermissionTarget } from "./tool-ask.ts";
 import { effectiveTools } from "./tools.ts";
+import { holdPlugin, recordCreated } from "../plugins/created.ts";
 import { overriddenAfter, refuseOwnDelete, sameValue } from "../plugins/overrides.ts";
 import { agentValues } from "../plugins/update.ts";
 
@@ -363,7 +364,7 @@ const create = memberProcedure.input(AgentFields).handler(async ({ input, contex
   const harness = await requireHarness(context.db, context.access.workspaceId, fields.harnessId, fields.effort);
   const row = await context.db.transaction(async (tx) => {
     // A plugin's agent names its plugin: held before the tables, as the plugin's removal takes them.
-    if (context.pluginElement) await tx.select({ id: plugins.id }).from(plugins).where(eq(plugins.id, context.pluginElement.pluginId)).for("key share");
+    if (context.pluginRecord) await holdPlugin(tx, context.pluginRecord.pluginId);
     // Its tables first, as every agent's save takes them.
     const dataTables = await ownTables(tx, context.access.workspaceId, input.dataTables);
     const [row] = await tx
@@ -427,6 +428,7 @@ const create = memberProcedure.input(AgentFields).handler(async ({ input, contex
     await escalations(tx, row!.workspaceId, row!.id, people);
     // A rule it is made with says who chose it, as a later change of it does.
     if (row!.modelRule) await recordAgentUpdated(tx, calledBy(context), row!.id, ruleChange(row!.modelRule));
+    if (context.pluginRecord) await recordCreated(tx, context.pluginRecord.pluginId, "agent", row!.id, context.pluginRecord.from);
     // As saved: its row and its tables, read together.
     const [saved] = await agentsWithTables(tx).where(eq(agentsTable.id, row!.id));
     return saved!;

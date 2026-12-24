@@ -27,7 +27,6 @@ import {
   workflows,
   workspaceMembers,
   type ManagerStep,
-  type PluginCreated,
   type ProposalItem,
 } from "../db/schema.ts";
 import { assistantGuard } from "../agents/builtin.ts";
@@ -36,8 +35,8 @@ import { addresseeOf } from "../engine/addressee.ts";
 import { lockRun } from "../engine/step-rows.ts";
 import { eachScope } from "../db/scope.ts";
 import { workspaceScopes } from "../engine/discovery.ts";
-import { assertSameWorkspace } from "../db/same-workspace.ts";
 import { newId } from "../ids.ts";
+import { recordCreated } from "../plugins/created.ts";
 import { declared, destroys, type PageShown, type Powers } from "../pages/powers.ts";
 import { english, isMessageKey, type Message, type MessageValues, say, sentence, type Text } from "../messages/index.ts";
 import { canonical } from "./approvals.ts";
@@ -1021,32 +1020,6 @@ export async function recordInPlugin(db: Db, runId: string, proposalId: string):
       await recordCreated(tx, plugin.id, kind, id, draft && fits ? `agent:${draft.name}` : undefined);
     }
     return plugin.id;
-  });
-}
-
-/**
- * Lists `id` in a plugin's `created`, under its kind, and under `from` (a definition's key) when
- * it was made from one: a resumed setup finds it there, by id. Ids are only added.
- */
-export async function recordCreated(db: Db | Tx, pluginId: string, kind: (typeof CREATED_KINDS)[number], id: string, from?: string): Promise<void> {
-  await db.transaction(async (tx) => {
-    // No key update: one writer of the list at a time, while a new row naming the plugin (a conflict, an element) never waits.
-    const [plugin] = await tx
-      .select({ created: plugins.created, workspaceId: plugins.workspaceId })
-      .from(plugins)
-      .where(eq(plugins.id, pluginId))
-      .for("no key update");
-    // Removed meanwhile: nothing lists what was made.
-    if (!plugin) return;
-    // Only an element of the plugin's workspace (a field or a trigger follows its table or agent).
-    const named = { table: tables, agent: agents, tool: toolsTable } as const;
-    if (kind in named) await assertSameWorkspace(tx, plugin.workspaceId, [{ table: named[kind as keyof typeof named], ids: [id] }]);
-    const created: PluginCreated = { ...plugin.created, [kind]: [...new Set([...(plugin.created[kind] ?? []), id])] };
-    if (from) created.from = { ...plugin.created.from, [from]: id };
-    await tx
-      .update(plugins)
-      .set({ created, updatedAt: sql`now()` })
-      .where(eq(plugins.id, pluginId));
   });
 }
 
