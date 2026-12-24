@@ -1,9 +1,21 @@
 import { ORPCError } from "@orpc/server";
-import { and, asc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, or, sql } from "drizzle-orm";
+import { and, asc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, or, type SQL, sql } from "drizzle-orm";
 import { recordAudit } from "../audit/record.ts";
 import type { AuditDetails } from "../audit/model.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, harnesses, modelPrices, spending, spendingCalls, spendingLimits, triggers, workspaceSettings, type BudgetPeriod } from "../db/schema.ts";
+import {
+  agents,
+  harnesses,
+  modelPrices,
+  questions,
+  spending,
+  spendingCalls,
+  spendingLimits,
+  spendingReservations,
+  triggers,
+  workspaceSettings,
+  type BudgetPeriod,
+} from "../db/schema.ts";
 import type { CloudKind } from "../harnesses/cloud.ts";
 import { newId } from "../ids.ts";
 import { message } from "../messages/index.ts";
@@ -292,6 +304,38 @@ export async function budgetZone(db: Db, zone: string, now: Date): Promise<strin
 }
 
 /**
+ * Joins to `ended`, a period's row, its subject's row among `current`: its spend, its top-up, the calls under way that
+ * reserve on it and its Inbox items. `current`'s reach is the one kept, so the joined period is told reached if it is.
+ */
+async function joinCurrent(tx: Tx, ended: typeof spending.$inferSelect, current: SQL | undefined) {
+  const [row] = await tx
+    .select()
+    .from(spending)
+    .where(
+      and(
+        current,
+        eq(spending.scope, ended.scope),
+        ended.agentId ? eq(spending.agentId, ended.agentId) : isNull(spending.agentId),
+        ended.triggerId ? eq(spending.triggerId, ended.triggerId) : isNull(spending.triggerId),
+      ),
+    )
+    .for("update");
+  if (!row) return;
+  await tx.update(spendingReservations).set({ spendingId: ended.id }).where(eq(spendingReservations.spendingId, row.id));
+  await tx.update(questions).set({ spendingId: ended.id }).where(eq(questions.spendingId, row.id));
+  await tx.delete(spending).where(eq(spending.id, row.id));
+  await tx
+    .update(spending)
+    .set({
+      settledMicros: ended.settledMicros + row.settledMicros,
+      topUpCents: ended.topUpCents + row.topUpCents,
+      toppedUpBy: row.toppedUpBy ?? ended.toppedUpBy,
+      reachedAt: row.reachedAt,
+    })
+    .where(eq(spending.id, ended.id));
+}
+
+/**
  * The budget time zone, a zone `budgetZone` gave. The month going now keeps its spend and ends at
  * the new zone's next reset: its row moves to the new zone's month, so the ledger's next call counts
  * in that same row, which a call recorded meanwhile waits for (`lockedZone`): the workspace's month,
@@ -306,15 +350,28 @@ export async function setTimeZone(tx: Tx, at: Setter, zone: string, now: Date): 
   // The current month's rows (the workspace's, and each agent's and trigger's), then their current days.
   for (const period of ["month", "day"] as const) {
     const p = await periodOf(tx, period, zone, now);
+    const kind = and(
+      eq(spending.workspaceId, at.workspaceId),
+      period === "month" ? or(and(eq(spending.scope, "workspace"), isNull(spending.period)), eq(spending.period, "month")) : eq(spending.period, "day"),
+    );
+    const current = and(kind, lte(spending.periodStart, now), gt(spending.periodEnd, now));
+    // In the hour after a period a clock change cut short, the new zone's may start when that one did: it goes on in that one's row.
+    const ended = await tx
+      .select()
+      .from(spending)
+      .where(and(kind, eq(spending.periodStart, p.start), lte(spending.periodEnd, now)))
+      .for("update");
+    for (const row of ended) await joinCurrent(tx, row, current);
     await tx
       .update(spending)
       .set({ periodStart: p.start, periodEnd: p.end })
       .where(
-        and(
-          eq(spending.workspaceId, at.workspaceId),
-          period === "month" ? or(and(eq(spending.scope, "workspace"), isNull(spending.period)), eq(spending.period, "month")) : eq(spending.period, "day"),
-          lte(spending.periodStart, now),
-          gt(spending.periodEnd, now),
+        or(
+          current,
+          inArray(
+            spending.id,
+            ended.map((row) => row.id),
+          ),
         ),
       );
     // A deleted trigger's budget ends with its period, moved the same way.
