@@ -605,6 +605,12 @@ test("two field names are the same exactly when the database's index takes them 
   }
 });
 
+test("a field's position is one the database can store", async () => {
+  const archive = await written();
+  forgeRecord(archive, "fields", "f1", (f) => (f.position = 2 ** 31));
+  expect(await problems(archive)).toEqual([{ key: "archive.limit", values: { record: "f1", at: "position", max: 2 ** 31 - 1 } }]);
+});
+
 test("a container with endless entries is refused without listing them all", async () => {
   const archive = await written();
   let listed = 0;
