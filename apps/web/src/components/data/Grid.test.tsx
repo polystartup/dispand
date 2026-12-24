@@ -656,7 +656,8 @@ test("Download CSV reads every row the view shows, page by page, and saves them 
     expect(this.download).toBe("Projects.csv");
   });
 
-  await user.click(await screen.findByRole("button", { name: "Download CSV" }));
+  await user.click(await screen.findByRole("button", { name: "Download" }));
+  await user.click(await screen.findByRole("menuitem", { name: "CSV (.csv)" }));
 
   await waitFor(() => expect(click).toHaveBeenCalledOnce());
   expect(fake.rows.list).toHaveBeenNthCalledWith(2, { tableId: "tbl_1", query: { sort: [], filters: [] }, offset: 500, limit: 500 });
@@ -666,4 +667,29 @@ test("Download CSV reads every row the view shows, page by page, and saves them 
   expect(lines[0]).toBe("Name");
   expect(lines).toHaveLength(503);
   expect(lines[501]).toBe("R500");
+});
+
+test("the Download menu is a menu button: Enter opens it, arrows move, Enter picks Excel, Escape returns focus", async () => {
+  const user = setup([text("f_name", "Name")]);
+  const button = await screen.findByRole("button", { name: "Download" });
+  expect(button.getAttribute("aria-haspopup")).toBe("menu");
+  button.focus();
+  await user.keyboard("{Enter}");
+  expect(await screen.findAllByRole("menuitem")).toHaveLength(2);
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+  expect(document.activeElement).toBe(button);
+
+  const blobs: Blob[] = [];
+  URL.createObjectURL = vi.fn((blob: Blob) => (blobs.push(blob), "blob:x"));
+  URL.revokeObjectURL = vi.fn();
+  const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+    expect(this.download).toBe("Projects.xlsx");
+  });
+  await user.keyboard("{Enter}");
+  await screen.findByRole("menu");
+  await user.keyboard("{ArrowDown}{ArrowDown}{Enter}");
+  await waitFor(() => expect(click).toHaveBeenCalledOnce());
+  // An Excel file is a zip.
+  expect([...new Uint8Array(await blobs[0]!.arrayBuffer()).slice(0, 2)]).toEqual([0x50, 0x4b]);
 });

@@ -153,12 +153,13 @@ An import takes at most 5,000 rows, in a file of 10 MiB at most. A CSV file whos
 
 An agent that works on a table's data imports a CSV or Excel file the same way, with its `rows_import_file` tool: a file in a Files cell of a table it works on, or one a tool gave its Job. Its Jobs start no other Job unless it asks to. A steered Job asks your approval first, as for any other change.
 
-### Download as CSV
+### Download as CSV or Excel
 
-Press **Download CSV** above the grid to save the rows the current filter and sort show, with every field, as a CSV file that Excel, Numbers and Google Sheets open. Rows the grid hasn't loaded yet are included.
+Press **Download** above the grid and pick **CSV (.csv)** or **Excel (.xlsx)** to save the rows the current filter and sort show, with every field. Rows the grid hasn't loaded yet are included. While the file is prepared the button is disabled.
 
-- Choices are written by their label, links to a row by that row's first field, and files by their name (the files themselves stay in Dispand).
-- A value that starts with `=`, `+`, `-` or `@` is written with an apostrophe in front, so a spreadsheet shows it as text instead of running it as a formula. Numbers are written as they are.
+- Choices are written by their label, links to a row by that row's first field, and files by their name, joined by commas (the files themselves stay in Dispand).
+- **CSV**: a value that starts with `=`, `+`, `-` or `@` is written with an apostrophe in front, so a spreadsheet shows it as text instead of running it as a formula. Numbers are written as they are.
+- **Excel**: one sheet named after the table (cut to 31 characters, with `[ ] : * ? / \` replaced by `-`), a bold header row that stays at the top when you scroll, numbers as numbers, dates as dates (`yyyy-mm-dd`) and checkboxes as TRUE or FALSE. Text is always text, whatever it starts with: the file holds no formulas.
 - The file holds at most 100,500 rows. Past that, filter the table and download it in parts.
 - Rows added, changed or deleted by someone else while the file is prepared can be missing or written twice. Download again once the table is quiet.
 
@@ -166,7 +167,7 @@ Press **Download CSV** above the grid to save the rows the current filter and so
 
 ## Not available
 
-- A download is CSV only: no `.xlsx`. An import takes one sheet at a time, not `.xls` or OpenDocument files. It adds rows; it doesn't update rows that exist.
+- An import takes one sheet at a time, not `.xls` or OpenDocument files. It adds rows; it doesn't update rows that exist.
 - There are no saved views.
 
 ## Limits
@@ -180,7 +181,7 @@ Press **Download CSV** above the grid to save the rows the current filter and so
 | Files per cell, size per file | 20, 10 MiB |
 | Filters, sorts | 20, 3 |
 | Rows shown per page in the grid | 100 |
-| Rows in a CSV download | 100,500 |
+| Rows in a CSV or Excel download | 100,500 |
 | Rows and size of an import | 5,000, 10 MiB |
 | Tables an agent may be limited to | 100 |
 
