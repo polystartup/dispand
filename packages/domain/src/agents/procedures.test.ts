@@ -91,6 +91,25 @@ test("an agent keeps its model across edits that leave it out, and loses it with
   expect((await call(router.agents.update, { ...fields, id: agent.id, harnessId: other.id }, { context })).model).toBeUndefined();
 });
 
+test("a save names the values it was made from: one whose field moved since is refused, the fields it leaves out stay", async () => {
+  const { context, harness } = await setup();
+  const fields = { name: "Writer", harnessId: harness.id, systemPrompt: "Old" };
+  const agent = await call(router.agents.create, { ...fields, bundles: ["data", "configure"] }, { context });
+  // An approval meanwhile: new instructions, configure taken away.
+  await call(router.agents.update, { ...fields, id: agent.id, systemPrompt: "Approved", bundles: ["data"] }, { context });
+  // The page opened before it: its instructions as read are refused; leaving the rights out keeps them.
+  const stale = { ...fields, id: agent.id, description: "New", read: { systemPrompt: "Old", description: "" } };
+  await expect(call(router.agents.update, stale, { context })).rejects.toMatchObject({ code: "CONFLICT" });
+  const read = { name: "Writer", harnessId: harness.id, systemPrompt: "Approved", description: "", skillPackageIds: [], toolIds: [] };
+  const saved = await call(router.agents.update, { ...read, id: agent.id, description: "New", read }, { context });
+  expect(saved).toMatchObject({ description: "New", systemPrompt: "Approved", bundles: ["data"] });
+  // Who it may ask, as read before someone was taken off, is refused too.
+  await call(router.agents.update, { ...read, id: agent.id, escalations: [{ userId: context.ownerId }] }, { context });
+  await call(router.agents.update, { ...read, id: agent.id, escalations: [] }, { context });
+  const back = { ...read, id: agent.id, escalations: [{ userId: context.ownerId }], read: { escalations: [{ userId: context.ownerId }] } };
+  await expect(call(router.agents.update, back, { context })).rejects.toMatchObject({ code: "CONFLICT" });
+});
+
 test("cannot reference another workspace's harness", async () => {
   const { context, harness } = await setup();
   await context.db.insert(user).values({ id: "user_other", name: "Eve", email: "eve@example.com" });

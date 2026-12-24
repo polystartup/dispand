@@ -5,7 +5,7 @@ import { revalidateLogic, useForm, useSelector } from "@tanstack/react-form";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Lock, X } from "lucide-react";
-import { useState, type ComponentProps } from "react";
+import { useRef, useState, type ComponentProps } from "react";
 import type { i18n } from "i18next";
 import { Trans, useTranslation } from "react-i18next";
 import { z } from "zod";
@@ -62,6 +62,27 @@ function textErrors(value: Texts, labels: Record<keyof Texts, string>, i18n: i18
     );
   });
 }
+
+/** What an update always takes, and its effort whenever the form gives it (`fieldsOf`). */
+const ALWAYS_SENT = new Set(["name", "harnessId", "systemPrompt", "skillPackageIds", "toolIds", "effort"]);
+/** The fields whose value as read an update checks (`agents.update`'s `read`). */
+const READ_KEYS = {
+  name: 1,
+  description: 1,
+  harnessId: 1,
+  systemPrompt: 1,
+  model: 1,
+  bundles: 1,
+  dataTables: 1,
+  selfLearning: 1,
+  consultMode: 1,
+  escalateMode: 1,
+  preferAgents: 1,
+  skillPackageIds: 1,
+  toolIds: 1,
+  consults: 1,
+  escalations: 1,
+};
 
 /** The form's values: the agent's, or a new agent's on `defaultHarnessId`. */
 function initialValues(agent: Agent | undefined, defaultHarnessId: string | undefined) {
@@ -121,6 +142,8 @@ export function AgentEditor({
   const setPermission = useMutation(orpc.agents.setToolPermission.mutationOptions());
   // Read once, as the editor mounts: a read of the agent again doesn't change what is being edited (the page remounts it when it must).
   const [defaultValues] = useState(() => initialValues(agent, defaultHarnessId));
+  // What the server holds as far as this page knows: the values read, then each one saved.
+  const held = useRef(defaultValues);
   const [saved, setSaved] = useState(false);
   const assistant = agent?.builtIn === "assistant";
   const labels = {
@@ -170,15 +193,20 @@ export function AgentEditor({
     );
   }
 
-  async function save({ rights, escalations, model, effort, ...value }: typeof defaultValues) {
+  /** The form's values as `agents.create` and `agents.update` take them. */
+  const fieldsOf = ({ rights, escalations, model, effort, ...value }: typeof defaultValues) => ({
+    ...value,
+    // As the server keeps them: a value saved then read again is the same.
+    name: value.name.trim(),
+    ...(effort !== (agent?.effort ?? null) || value.harnessId !== agent?.harnessId ? { effort } : {}),
+    escalations: escalations.map(({ userId }) => ({ userId })),
+    ...rights,
+    model: model.trim() || null,
+  });
+
+  async function save(values: typeof defaultValues) {
     try {
-      const fields = {
-        ...value,
-        ...(effort !== (agent?.effort ?? null) || value.harnessId !== agent?.harnessId ? { effort } : {}),
-        escalations: escalations.map(({ userId }) => ({ userId })),
-        ...rights,
-        model: model || null,
-      };
+      const fields = fieldsOf(values);
       if (!agent) {
         const created = await create.mutateAsync(fields);
         // What its CLI sessions will leave out is told on its page.
@@ -186,7 +214,19 @@ export function AgentEditor({
         else await navigate({ to: "/settings/agents", search: { saved: true } });
         return;
       }
-      await update.mutateAsync({ ...fields, id: agent.id });
+      // Only what the person changed (and what an update requires), with the values it was read at: a field an
+      // approval moved since is refused, never written back, and one left out stays as it is now.
+      const was: Record<string, unknown> = fieldsOf(held.current);
+      const sent = Object.fromEntries(
+        Object.entries(fields).filter(
+          // A model goes with its harness: on another one, the one picked is said even if it has the same name.
+          ([key, value]) =>
+            ALWAYS_SENT.has(key) || (key === "model" && fields.harnessId !== was.harnessId) || JSON.stringify(value) !== JSON.stringify(was[key]),
+        ),
+      ) as typeof fields;
+      const read = Object.fromEntries(Object.keys(sent).flatMap((key) => (key in READ_KEYS ? [[key, was[key]]] : [])));
+      await update.mutateAsync({ ...sent, id: agent.id, read });
+      held.current = values;
       setSaved(true);
     } catch {
       // The save button says why, from the mutation's own error.

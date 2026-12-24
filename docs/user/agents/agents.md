@@ -43,7 +43,7 @@ The **Settings** tab shows these fields in this order.
 | **Prefer to ask agents over humans** | Shown only when it may both consult and escalate. | |
 | **System prompt** | What the agent is and how it works, sent at the start of every session. | 100,000 characters |
 
-Choose **Save** to apply your changes.
+Choose **Save** to apply your changes. Only what you changed is saved. If something you changed was also changed since you opened the page (by an approved proposal, for example), **Save** is refused and nothing is saved: open the agent again and redo your change.
 
 :::note
 Proposals and plugin views call the system prompt **Instructions**. It is the same field.

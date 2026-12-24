@@ -485,73 +485,107 @@ const ruleChange = (rule: ModelRule | null): AgentChanges =>
       }
     : { modelMode: "fixed" };
 
-const update = memberProcedure.input(AgentFields.extend({ id: z.string() })).handler(async ({ input, context }) => {
-  const { id, skillPackageIds, toolIds, toolPermissions, bundles, selfLearning, consults: entries, escalations: people, ...fields } = input;
-  const current = await find(context, id);
-  const ofWorkspace = eq(agentsTable.workspaceId, context.access.workspaceId);
-  const harness = await requireHarness(context.db, context.access.workspaceId, fields.harnessId, fields.effort);
-  await guard(context.db, context.access.workspaceId, id, { name: fields.name });
-  const { row, ended } = await context.db.transaction(async (tx) => {
-    // First: a consult opened meanwhile is either seen by `endConsults` or sees this change.
-    await lockConsults(tx, current.workspaceId);
-    // Then its tables, before its row (`ownTables`).
-    const dataTables = await ownTables(tx, current.workspaceId, input.dataTables);
-    const [locked] = await tx
-      .select({ id: agentsTable.id })
-      .from(agentsTable)
-      .where(and(eq(agentsTable.id, id), ofWorkspace))
-      .for("no key update");
-    if (!locked) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
-    // Read whole once held: no save changes its row or its tables meanwhile.
-    const [held] = await agentsWithTables(tx).where(eq(agentsTable.id, id));
-    const before = (await settingsOf(tx, id))!;
-    // A write that holds only while a field is as it was read (a Stem decision).
-    if (context.expectField && !sameValue("agent", context.expectField.field, before[context.expectField.field as keyof Settings], context.expectField.value))
-      throw new ORPCError("CONFLICT", message("triggers.fieldChanged"));
-    // A plugin's agent: what now differs from the plugin's values is the owner's override.
-    const overridden = overriddenAfter("agent", held!, { ...fields, bundles, selfLearning, dataTables, skillPackageIds, toolIds, consults: entries });
-    const [row] = await tx
-      .update(agentsTable)
-      .set({
-        ...fields,
-        // A model and an effort belong to their harness: left out, each stays on the same one, and goes with it.
-        model: fields.model === undefined ? sql`case when ${agentsTable.harnessId} = ${fields.harnessId} then ${agentsTable.model} end` : fields.model,
-        effort: fields.effort === undefined ? sql`case when ${agentsTable.harnessId} = ${fields.harnessId} then ${agentsTable.effort} end` : fields.effort,
-        ...(bundles ? { bundles } : {}),
-        ...(selfLearning ? { selfLearning } : {}),
-        ...(dataTables ? { allTables: dataTables === "all" } : {}),
-        overridden,
-        revision: sql`${agentsTable.revision} + 1`,
-      })
-      .where(and(eq(agentsTable.id, id), ofWorkspace))
-      .returning();
-    if (!row) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
-    if (dataTables) await setTables(tx, id, dataTables);
-    await attach(tx, {
-      workspaceId: row.workspaceId,
-      agentId: id,
-      packageIds: skillPackageIds,
-      toolIds,
-      harnessRunnerId: row.modelRule ? undefined : harness.runnerId,
-      permissions: toolPermissions,
-      targets: context.approvedToolTargets,
+/** The settings a save may say it was made from (`read`): an agent's values as `agents.get` gives them. */
+const READ_FIELDS = [
+  "name",
+  "description",
+  "harnessId",
+  "systemPrompt",
+  "model",
+  "bundles",
+  "dataTables",
+  "selfLearning",
+  "consultMode",
+  "escalateMode",
+  "preferAgents",
+  "skillPackageIds",
+  "toolIds",
+  "consults",
+  "escalations",
+] as const;
+
+const update = memberProcedure
+  .input(
+    AgentFields.extend({
+      id: z.string(),
+      /** The values the caller read, of the fields it sends: a save from values another write moved since is refused, never written over them. */
+      read: z.partialRecord(z.enum(READ_FIELDS), z.unknown()).optional(),
+    }),
+  )
+  .handler(async ({ input, context }) => {
+    const { id, read, skillPackageIds, toolIds, toolPermissions, bundles, selfLearning, consults: entries, escalations: people, ...fields } = input;
+    const current = await find(context, id);
+    const ofWorkspace = eq(agentsTable.workspaceId, context.access.workspaceId);
+    const harness = await requireHarness(context.db, context.access.workspaceId, fields.harnessId, fields.effort);
+    await guard(context.db, context.access.workspaceId, id, { name: fields.name });
+    const { row, ended } = await context.db.transaction(async (tx) => {
+      // First: a consult opened meanwhile is either seen by `endConsults` or sees this change.
+      await lockConsults(tx, current.workspaceId);
+      // Then its tables, before its row (`ownTables`).
+      const dataTables = await ownTables(tx, current.workspaceId, input.dataTables);
+      const [locked] = await tx
+        .select({ id: agentsTable.id })
+        .from(agentsTable)
+        .where(and(eq(agentsTable.id, id), ofWorkspace))
+        .for("no key update");
+      if (!locked) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
+      // Read whole once held: no save changes its row or its tables meanwhile.
+      const [held] = await agentsWithTables(tx).where(eq(agentsTable.id, id));
+      const before = (await settingsOf(tx, id))!;
+      // A write that holds only while a field is as it was read (a Stem decision).
+      if (context.expectField && !sameValue("agent", context.expectField.field, before[context.expectField.field as keyof Settings], context.expectField.value))
+        throw new ORPCError("CONFLICT", message("triggers.fieldChanged"));
+      // A page opened before an approval would bring back what it changed (a right taken away included).
+      if (read) {
+        // Who it may ask is a right too, kept apart from its settings.
+        const now = { ...before, ...("escalations" in read ? { escalations: (await escalationsOf(tx, id)).map(({ userId }) => ({ userId })) } : {}) };
+        if (Object.entries(read).some(([field, value]) => !sameValue("agent", field, now[field as keyof typeof now] ?? null, value ?? null)))
+          throw new ORPCError("CONFLICT", message("agent.changedSinceRead"));
+      }
+      // A plugin's agent: what now differs from the plugin's values is the owner's override.
+      const overridden = overriddenAfter("agent", held!, { ...fields, bundles, selfLearning, dataTables, skillPackageIds, toolIds, consults: entries });
+      const [row] = await tx
+        .update(agentsTable)
+        .set({
+          ...fields,
+          // A model and an effort belong to their harness: left out, each stays on the same one, and goes with it.
+          model: fields.model === undefined ? sql`case when ${agentsTable.harnessId} = ${fields.harnessId} then ${agentsTable.model} end` : fields.model,
+          effort: fields.effort === undefined ? sql`case when ${agentsTable.harnessId} = ${fields.harnessId} then ${agentsTable.effort} end` : fields.effort,
+          ...(bundles ? { bundles } : {}),
+          ...(selfLearning ? { selfLearning } : {}),
+          ...(dataTables ? { allTables: dataTables === "all" } : {}),
+          overridden,
+          revision: sql`${agentsTable.revision} + 1`,
+        })
+        .where(and(eq(agentsTable.id, id), ofWorkspace))
+        .returning();
+      if (!row) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
+      if (dataTables) await setTables(tx, id, dataTables);
+      await attach(tx, {
+        workspaceId: row.workspaceId,
+        agentId: id,
+        packageIds: skillPackageIds,
+        toolIds,
+        harnessRunnerId: row.modelRule ? undefined : harness.runnerId,
+        permissions: toolPermissions,
+        targets: context.approvedToolTargets,
+      });
+      await consults(tx, row.workspaceId, id, entries);
+      // A person taken off, or escalation narrowed, ends nothing: a question already asked moves on at its next use.
+      await escalations(tx, row.workspaceId, id, people);
+      // A right taken back (an entry removed, a mode narrowed, a bundle change across `configure`) ends the consults in flight on it, at once.
+      const ended = await context.engine.endConsults(tx, row.workspaceId, [id]);
+      const [first, ...others] = await changesOf(tx, before, (await settingsOf(tx, id))!);
+      const rule = JSON.stringify(held!.modelRule) === JSON.stringify(row.modelRule) ? {} : ruleChange(row.modelRule);
+      for (const changes of [{ ...first, ...rule }, ...others]) await recordAgentUpdated(tx, calledBy(context), id, changes);
+      // As saved: its row and its tables, read together.
+      const [saved] = await agentsWithTables(tx).where(eq(agentsTable.id, id));
+      return { row: saved!, ended };
     });
-    await consults(tx, row.workspaceId, id, entries);
-    // A person taken off, or escalation narrowed, ends nothing: a question already asked moves on at its next use.
-    await escalations(tx, row.workspaceId, id, people);
-    // A right taken back (an entry removed, a mode narrowed, a bundle change across `configure`) ends the consults in flight on it, at once.
-    const ended = await context.engine.endConsults(tx, row.workspaceId, [id]);
-    const [first, ...others] = await changesOf(tx, before, (await settingsOf(tx, id))!);
-    const rule = JSON.stringify(held!.modelRule) === JSON.stringify(row.modelRule) ? {} : ruleChange(row.modelRule);
-    for (const changes of [{ ...first, ...rule }, ...others]) await recordAgentUpdated(tx, calledBy(context), id, changes);
-    // As saved: its row and its tables, read together.
-    const [saved] = await agentsWithTables(tx).where(eq(agentsTable.id, id));
-    return { row: saved!, ended };
+    context.engine.settled(ended);
+    await context.engine.narrowSessions(id, context.db);
+    return { ...(await withPlugins(context.db, [row]))[0]!, ...(await sessionLeftOut(context.db, id, harness.runnerId)) };
   });
-  context.engine.settled(ended);
-  await context.engine.narrowSessions(id, context.db);
-  return { ...(await withPlugins(context.db, [row]))[0]!, ...(await sessionLeftOut(context.db, id, harness.runnerId)) };
-});
 
 const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
   const row = await find(context, input.id);
