@@ -120,7 +120,9 @@ function WindowRow({
             {shown.percent === undefined ? <span className="font-normal text-muted">{shown.text}</span> : t("mine.left", { percent: percent(left) })}
           </span>
           <span className="relative col-span-2 h-2 rounded-full bg-active sm:col-span-1" data-slot="window-bar">
-            {shown.percent !== undefined && <span aria-hidden className="absolute inset-y-0 left-0 rounded-full bg-[var(--accent)]" style={{ width: `${left}%` }} />}
+            {shown.percent !== undefined && (
+              <span aria-hidden className="absolute inset-y-0 left-0 rounded-full bg-[var(--accent)]" style={{ width: `${left}%` }} />
+            )}
             {/* One mark: the limit where the row has one (taller and wider than the pace mark), else the even pace. */}
             {shown.percent !== undefined && cap !== undefined ? (
               <span
@@ -132,7 +134,9 @@ function WindowRow({
               />
             ) : (
               shown.percent !== undefined &&
-              pace !== undefined && <span aria-hidden data-slot="even-pace" className="absolute -inset-y-1 w-0.5 rounded-full bg-fg" style={{ left: `${pace}%` }} />
+              pace !== undefined && (
+                <span aria-hidden data-slot="even-pace" className="absolute -inset-y-1 w-0.5 rounded-full bg-fg" style={{ left: `${pace}%` }} />
+              )
             )}
           </span>
           <span className="col-span-2 text-[13px] text-muted sm:col-span-1 sm:text-right">

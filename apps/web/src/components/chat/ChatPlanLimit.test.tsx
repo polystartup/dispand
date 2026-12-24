@@ -53,7 +53,7 @@ const mine = {
 
 function mount(person?: string, p: typeof plan | null = plan, onContinued = vi.fn(), consultPlan?: typeof plan) {
   fake.spending.mine.mockResolvedValue(mine);
-  fake.runs.access.mockResolvedValue(consultPlan ? { consultPlan } : {});
+  fake.runs.access.mockResolvedValue({ ...(consultPlan ? { consultPlan } : {}) } as Awaited<ReturnType<typeof fake.runs.access>>);
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <ConversationPerson.Provider value={person}>
