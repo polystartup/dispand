@@ -1,9 +1,11 @@
 import { addressKey, countDelivery, type Db, MAX_WEBHOOK_BODY_BYTES, receiveDelivery, type SecretBox } from "@dispand/domain";
-import { readLimitedBytes } from "./pair.ts";
+import { LateBody, readLimitedBytes } from "./pair.ts";
 
 /** Requests from one client address (`addressKey`) in a minute, any URL: past it, 429 before the body is read. */
 export const MAX_REQUESTS_PER_ADDRESS = 120;
 const WINDOW_MS = 60_000;
+/** How long a body may take to arrive: GitHub drops a delivery not answered within 10 s, so no real sender is slower. */
+export const BODY_DEADLINE_MS = 10_000;
 /** An event id header, at most: longer is no id the services we know send. */
 const MAX_KEY = 200;
 
@@ -40,7 +42,7 @@ const answer = (status: number, headers: Record<string, string> = {}) => new Res
 
 /**
  * `POST /hooks/<secret>`: a delivery to a webhook trigger. Public by design: the secret in the path is the key. Limited
- * per address before anything is read, the body capped before it is parsed, then stored for the scheduler to start its
+ * per address before anything is read, the body capped in size and in time before it is parsed, then stored for the scheduler to start its
  * Job (`receiveDelivery`). 202 once stored or already stored; an unknown, wrong or disabled URL, or a missing or wrong
  * signature, is 404, all alike; 503 while the install refuses the trigger's organization, for the sender to retry.
  */
@@ -50,7 +52,15 @@ export async function handleWebhook(request: Request, db: Db, secrets: SecretBox
     countDelivery("limited");
     return answer(429, { "retry-after": "60" });
   }
-  const raw = await readLimitedBytes(request, MAX_WEBHOOK_BODY_BYTES);
+  let raw: Buffer | null;
+  try {
+    raw = await readLimitedBytes(request, MAX_WEBHOOK_BODY_BYTES, BODY_DEADLINE_MS);
+  } catch (err) {
+    if (!(err instanceof LateBody)) throw err;
+    countDelivery("late");
+    // Its socket is already closed: no sender reads this.
+    return answer(408);
+  }
   if (raw === null) {
     countDelivery("too-large");
     return answer(413);
