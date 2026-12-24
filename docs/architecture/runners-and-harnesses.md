@@ -229,7 +229,8 @@
     runner never sees), or what the runner sent into it (3 bytes a token) when that is more; and its
     output from the bytes it had streamed. A turn cut while only its tools ran counts one such
     response too: we accept that over-count (mostly cache reads), so that cutting turns over and
-    over never spends unseen. `account/read` gives the login: `plan` for a personal subscription's session or a ChatGPT account on OpenAI's own provider.
+    over never spends unseen. A turn that ends `failed` reports the same estimate when something had streamed, and nothing
+    for a response refused before it. `account/read` gives the login: `plan` for a personal subscription's session or a ChatGPT account on OpenAI's own provider.
   - **A hold** cuts the running turn (Claude Code: `interrupt()`, a turn the CLI started by itself
     included, then each turn it had already taken is cut as it starts, and its background tasks (agents, teammates, shells), which may outlive their turn, are
     stopped (`stopTask`), not waited for: what they used comes with the CLI's next result, or with
