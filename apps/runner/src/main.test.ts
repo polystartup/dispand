@@ -1,6 +1,6 @@
 import { execFile, spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join, resolve } from "node:path";
@@ -327,6 +327,37 @@ test("a runner counts its old run folders at its start and removes none then; th
     await runUntil("connecting to", () => expect(readFileSync(join(state, "last-use.json"), "utf8")).toContain("unseen"));
     expect(existsSync(old)).toBe(true);
   } finally {
+    await rm(base, { recursive: true, force: true });
+  }
+});
+
+test("a runner starting with its clock behind, and no last use on record, reads that from its state files before it rewrites one", async () => {
+  const base = await realpath(await mkdtemp(join(SCRATCH, "behind-")));
+  const configDir = join(base, "config");
+  const state = join(configDir, "state", "r");
+  const env = { ...process.env, HOME: join(base, "home"), CLAUDE_CONFIG_DIR: "", CODEX_HOME: "", XDG_STATE_HOME: "" };
+  // The newest state file, which the connection rewrites as it is made, is from 10 days after this machine's clock.
+  const written = new Date((Math.floor(Date.now() / 1000) + 10 * 24 * 60 * 60) * 1000);
+  const backlog = join(state, "backlog.jsonl");
+  let runner: ReturnType<typeof spawn> | undefined;
+  try {
+    for (const dir of [state, join(base, "home"), join(base, "root", "runs", "run_a")]) await mkdir(dir, { recursive: true });
+    await writeFile(
+      join(configDir, "config.json"),
+      JSON.stringify({ server: "http://127.0.0.1:9", roots: [join(base, "root")], token: "tok", runnerId: "r", keepRunsDays: 5 }),
+    );
+    await writeFile(backlog, "");
+    await utimes(backlog, written, written);
+    runner = spawn(process.execPath, [resolve("src/main.ts"), "run", "--config", configDir], { env, stdio: "ignore" });
+    await vi.waitFor(() => expect(existsSync(join(state, "last-use.json"))).toBe(true), { timeout: 15_000 });
+    expect((await stat(backlog)).mtimeMs).toBeLessThan(written.getTime());
+    // Not dated by the wrong clock.
+    expect(JSON.parse(await readFile(join(state, "last-use.json"), "utf8"))).toEqual({ runs: {}, open: ["run_a"], newest: written.getTime() });
+  } finally {
+    if (runner) {
+      runner.kill("SIGTERM");
+      await new Promise((exited) => runner!.once("exit", exited));
+    }
     await rm(base, { recursive: true, force: true });
   }
 });

@@ -76,7 +76,7 @@ async function machine(keepRunsDays: number | undefined, runs: Record<string, nu
   const used = ages.flatMap(([key, days]) => (days === undefined ? [] : [[key, NOW - days * DAY]]));
   await writeFile(join(state, "last-use.json"), JSON.stringify({ runs: Object.fromEntries(used) }));
   // As the runner last wrote them, before the tests' clock.
-  for (const name of ["sessions.json", "last-use.json"]) await utimes(join(state, name), WRITTEN, WRITTEN);
+  for (const name of ["sessions.json", "last-use.json", ...ages.map(([key]) => join("usage", `cli-${key}.json`))]) await utimes(join(state, name), WRITTEN, WRITTEN);
   const events: [string, HarnessEvent][] = [];
   /** Ends each live session's turn. */
   const release: (() => void)[] = [];
@@ -537,6 +537,17 @@ test("first sweep with the clock behind and nothing on record, then corrected: f
   expect([m.lastUse(), m.open()]).toEqual([{}, ["run_a"]]);
   await (await m.swept()).cleanUpRuns(NOW);
   expect(m.lastUse()).toEqual({ run_a: NOW });
+  expect(await m.left()).toEqual(["run_a"]);
+});
+test("nothing on record and the clock behind a session's usage record, the newest of the state: folder kept once corrected", async () => {
+  const m = await machine(5, { run_a: undefined });
+  await rm(join(m.state, "last-use.json"));
+  const [old, used] = [new Date(NOW - 11 * DAY), new Date(NOW - 60 * 60 * 1000)];
+  await utimes(join(m.state, "sessions.json"), old, old);
+  await utimes(join(m.state, "usage", "cli-run_a.json"), used, used);
+  const sessions = await m.swept(NOW - 10 * DAY);
+  expect(m.open()).toEqual(["run_a"]);
+  await sessions.cleanUpRuns(NOW + DAY);
   expect(await m.left()).toEqual(["run_a"]);
 });
 test("used while the clock is behind, corrected after: kept 11 days after that use", async () => {

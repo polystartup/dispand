@@ -125,7 +125,7 @@
   at their own real path, checked again before each removal; a link in them, or inside a run folder, is removed, never what it points to.
   Age counts from the last use the runner recorded, never from the dates of files in the folder, which an agent can write. A date counts
   only if it was written once a session, or a start that failed, had left the folder, with a clock not behind the newest time the runner has
-  on record (with none, its own state files' newest modification time). Any other last use is unknown, and a folder whose last use is unknown
+  on record (with none, the newest modification time of its own state files, `usage/` too, read before the starting runner rewrites one). Any other last use is unknown, and a folder whose last use is unknown
   stays. A session's start saves a mark (in use, date unknown) that only such a date replaces, so a runner killed meanwhile, or an end that
   couldn't be saved, leaves the mark. A sweep dates a folder that is marked with no session in it, or has no date, as used now; with the clock
   behind, it leaves it unknown. The sweep at the runner's start removes nothing, and one that can't save `last-use.json` doesn't either.

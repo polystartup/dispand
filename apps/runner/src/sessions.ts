@@ -89,6 +89,8 @@ export type SessionsOptions = {
   forbidden?: string[];
   /** Where each CLI session id's run folder is kept (mode 0600): only a known pair resumes. */
   resumeMap: string;
+  /** When each run key was last used, read before anything rewrites a file beside `resumeMap`. Without it, read now. */
+  lastUse?: LastUse;
   /** False while the connection can keep no more events (its backlog, or the disk, is full): no session starts. */
   accepting?: () => boolean;
   /** An input came past the next number a session lacks (a gap, `ReceivedInputs`): the connection is closed, so its catch-up resends them in order. */
@@ -303,7 +305,7 @@ export class Sessions {
     this.resumes = new ResumeMap(options.resumeMap);
     // Beside the resume map: what each Claude Code session reported, which a resume's totals hold again.
     this.usage = usageStore(join(dirname(options.resumeMap), "usage"));
-    this.lastUse = new LastUse(join(dirname(options.resumeMap), "last-use.json"));
+    this.lastUse = options.lastUse ?? new LastUse(join(dirname(options.resumeMap), "last-use.json"));
   }
 
   /** Sessions already told "not running" on this connection, so a stream of messages is one event. */

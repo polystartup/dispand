@@ -62,7 +62,7 @@ export class LastUse {
     }
     this.runs = new Map(Object.entries(kept.runs));
     this.open = new Set(kept.open);
-    this.newest = kept.newest ?? newestFile(dirname(path));
+    this.newest = kept.newest ?? Math.max(newestFile(dirname(path)), newestFile(join(dirname(path), "usage")));
     for (const at of this.runs.values()) this.newest = Math.max(this.newest, at);
     this.told = kept.told;
   }

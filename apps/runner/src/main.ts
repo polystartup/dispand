@@ -37,7 +37,7 @@ import { selfContainer } from "./sandbox/egress.ts";
 import { randomUUID } from "node:crypto";
 import { mkdir, rm } from "node:fs/promises";
 import { setTimeout as sleep } from "node:timers/promises";
-import { DAY_MS } from "./cleanup.ts";
+import { DAY_MS, LastUse } from "./cleanup.ts";
 import {
   CODEX_STORE_CONFIG,
   markCodexSignIn,
@@ -332,6 +332,8 @@ async function run(args: string[]) {
   const token = loadToken(dir);
   // This pairing's own state (seq, backlog, resume map): a new pairing never sees another's.
   const state = stateDir(dir);
+  // Read before the connection rewrites the backlog there: with no time on record, the state files' dates tell whether the clock is behind.
+  const lastUse = new LastUse(join(state, "last-use.json"));
   // The image's workers use the runner's keys (its CLIs aren't signed in there); the bare install, its CLIs' own logins.
   const keyNames = image ? (Object.keys(config.modelKeys ?? {}) as ("anthropic" | "openai")[]) : [];
   let detected = await detectClis(env, keyNames, !!image);
@@ -561,6 +563,7 @@ async function run(args: string[]) {
     },
     forbidden: machineConfigPaths(dir, env),
     resumeMap: join(state, "sessions.json"),
+    lastUse,
     accepting: () => !conn.backlogFull,
     onGap: () => conn.reconnect(INPUT_GAP, "input gap"),
     skills: { server: config.server, token, stateDir: ownState, pluginServersDir: sharedState },
