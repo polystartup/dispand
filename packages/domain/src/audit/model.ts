@@ -108,6 +108,8 @@ export const AUDIT_ACTIONS = [
   "workspace.organizationRenamed",
   "workspace.deleted",
   "workspace.strictPermissionsSwitched",
+  "workspace.checkpointChanged",
+  "workspace.filesLimitChanged",
   "workspace.releaseNotesOn",
   "workspace.releaseNotesOff",
   "workspace.contentRemoved",
@@ -310,6 +312,12 @@ export const AuditDetails = z
     /** What a plugin's update (`plugin.updated`) found: definitions the new version adds (offered, made from Set up), elements it drops and removed; `kept` is the dropped ones left as the owner's own. */
     added: n,
     dropped: n,
+    /** The workspace's checkpoint before and after (`workspace.checkpointChanged`), in Jobs. */
+    checkpointBefore: n,
+    checkpointAfter: n,
+    /** The organization's files limit before (absent for no limit) and after (`workspace.filesLimitChanged`), in MiB. */
+    filesLimitMibBefore: n,
+    filesLimitMibAfter: n,
     /** What Stem's reading of a plugin's version had to judge (`plugin.notesRead`): the uses of what changed. */
     uses: n,
     /** The fixes Stem drafted that were asked of their people as their version installed (`plugin.updated`, `plugin.notesRead`). */

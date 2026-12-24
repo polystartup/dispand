@@ -39,7 +39,7 @@ export { MAX_FILE_BYTES, MAX_RESULT_FILES };
 const GRACE_MS = 3600_000;
 /** A file held for a chat message that was never sent (or left by a deleted Job) is kept this long. */
 const HELD_MS = 24 * 3600_000;
-const MIB = 1024 * 1024;
+export const MIB = 1024 * 1024;
 /**
  * What one Job keeps in all, whatever a file came from: 200 MiB is ten results of large files,
  * and 100 files five full results. A runaway loop of calls stops there, well before the disk.

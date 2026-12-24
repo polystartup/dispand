@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, test, vi } from "vitest";
-import { workspaceMembers, workspaceSettings } from "../db/schema.ts";
+import { audit, workspaceMembers, workspaceSettings } from "../db/schema.ts";
 import { settled, waitingSessions } from "../db/test-support.ts";
 import { router } from "../rpc/router.ts";
 import { approveAs, asCli, ownerContext, personContext, runnerWithClis, stemOf } from "../runners/test-support.ts";
@@ -73,6 +73,15 @@ test("checkpoint › any agent with configure changes it as a manager approved i
   await s.approved(s.other, [change], s.owner.ownerId);
   expect(await s.tool(s.other, "workspace_set_checkpoint", change.input)).toMatchObject({ ok: true, output: { checkpoint: 500 } });
   expect(await s.checkpoint()).toBe(500);
+  // The Job did it, beside its call's own row.
+  const { runId } = s.other;
+  const rows = await s.owner.db.select().from(audit).where(eq(audit.jobId, runId));
+  expect(rows.filter((r) => r.action === "workspace.checkpointChanged")).toMatchObject([
+    { actor: { type: "job", runId }, resourceId: s.owner.workspaceId, details: { checkpointBefore: 100, checkpointAfter: 500 } },
+  ]);
+  expect(rows.filter((r) => r.action === "platform.call" && r.details.tool === "workspace_set_checkpoint")).toMatchObject([
+    { actor: { type: "job", runId }, result: "ok" },
+  ]);
 });
 
 test("checkpoint › an approval by someone who no longer manages applies nothing", async () => {

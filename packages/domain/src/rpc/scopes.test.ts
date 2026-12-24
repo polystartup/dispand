@@ -47,12 +47,19 @@ function organizationScopes(): string[] {
   return found;
 }
 
-test("only orgOwner procedures, workspace.contacts and accepting an invitation to several workspaces open an organization scope", () => {
+test("only orgOwner procedures, workspace.contacts, workspace.setFilesLimit and accepting an invitation to several workspaces open an organization scope", () => {
   // The organization scope (no workspace) is opened in `orgOwner`, after `authorizeOrganization`, and in `workspace.contacts`,
   // for the organizations the caller's own membership rows (read under the person alone) name: it reads their owners, nothing else.
   // `inPlace` opens it for the recipient of an invitation to several workspaces (their token's rows, read under SYSTEM, name it),
   // so all its assignments commit together: it claims the token's rows, checks its inviter and writes the memberships and Audit.
-  expect(organizationScopes()).toEqual(["rpc/context.ts:orgOwner", "workspace/invitations.ts:inPlace", "workspace/people.ts:contacts"]);
+  // `setFilesLimit` opens it once its caller, never a Job, is found to be the organization's owner: the limit is the organization's,
+  // and its Audit row goes to each of its workspaces.
+  expect(organizationScopes()).toEqual([
+    "rpc/context.ts:orgOwner",
+    "workspace/invitations.ts:inPlace",
+    "workspace/people.ts:contacts",
+    "workspace/procedures.ts:setFilesLimit",
+  ]);
   const all = procedures(router);
   expect(all.length).toBeGreaterThan(100);
   // Every organization procedure goes through `orgOwner`.
