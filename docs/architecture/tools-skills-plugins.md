@@ -109,6 +109,11 @@
   entered stays in the tool's own sealed state, with the server it is bound to; a person's row has only what
   their sign-in gave (a registered client, tokens). `personStore` is `oauthStore` over that row: the same
   binding to the tool's target and to the sign-in it read, and a refresh turn per tool and person.
+  Any member connects an account on a server the workspace has a tool of already (`tools.connect`, given that tool's id; a new kind of tool is a manager's to add,
+  and the caller names no address or client): a private one goes on that server's private tool, made the first time (every tool of the server
+  locked, so two first accounts at once make one); a shared one is a new shared tool with the name they give, on no agent until given to one. The
+  new tool (`toolLike`) has the first one's address, transport and entered client, and its catalog entry's actions and defaults, or no action until
+  one is listed. A sign-in that can't start leaves no tool made for it. The callback finishes either as below.
   `tools.authorize` then starts the caller's own sign-in, the callback finds its flow in either table, and
   `tools.disconnectMine` ends the caller's own row alone. On a shared tool it ends the account for the person who connected it (`tools.connected_by`, set by the
   callback, null once the sign-in ends or they are deleted) and for nobody else: the tool stays, on its agents too, with its client; a manager renames

@@ -26,6 +26,7 @@ import { type Tx } from "../skills/procedures.ts";
 import { recordToolUpdated } from "../tools/procedures.ts";
 import { recordTrigger } from "../triggers/procedures.ts";
 import { checkChoices, type Element, inUse } from "./closure.ts";
+import { freeName } from "./names.ts";
 import { forgetConflicts } from "./resolve.ts";
 import { runnerTarget } from "./runner-servers.ts";
 import { deleteTriggers } from "../spending/kept.ts";
@@ -69,17 +70,6 @@ export const uninstallPreview = memberProcedure
     const elements = await inUse(context.db, context.access.workspaceId, row.id);
     return { elements, reviewed: removalReview(elements) };
   });
-
-/** A name among the owner's own: `name`, else `<name> (<plugin>)`, then with 2, 3… after it, cut so the whole fits a name. */
-function freeName(own: Set<string>, name: string, plugin: string): string {
-  let free = name;
-  for (let n = 1; own.has(free.toLowerCase()); n++) {
-    const suffix = ` (${plugin})${n > 1 ? ` ${n}` : ""}`.slice(-60);
-    free = `${name.slice(0, 100 - suffix.length)}${suffix}`;
-  }
-  own.add(free.toLowerCase());
-  return free;
-}
 
 /** Deletes the chats, schedules and other triggers an update dropped from agents that stay, each with its Audit row. */
 async function dropTriggers(tx: Tx, context: PluginContext, ids: string[]) {

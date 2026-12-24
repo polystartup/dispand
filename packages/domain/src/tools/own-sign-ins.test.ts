@@ -2,7 +2,7 @@ import { call } from "@orpc/server";
 import { and, asc, desc, eq } from "drizzle-orm";
 import { afterEach, expect, onTestFinished, test } from "vitest";
 import { givePermissions } from "../agents/test-support.ts";
-import { agentToolDecisions, audit, organizationMembers, polls, tools, toolSignIns, user, workspaceMembers } from "../db/schema.ts";
+import { agentToolDecisions, agentTools, audit, organizationMembers, polls, tools, toolSignIns, user, workspaceMembers, workspaces } from "../db/schema.ts";
 import { Engine } from "../engine/engine.ts";
 import { Scheduler } from "../engine/scheduler.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
@@ -577,6 +577,150 @@ test.each([
   await connect(pat, id);
   await change(owner, id);
   expect((await toolRow(owner, id)).connectedBy).toBeNull();
+});
+
+type Account = { account: "private" } | { account: "shared"; name: string };
+/** `ctx`'s person connects an account on the server of tool `id`, to the end; gives the tool that holds it. */
+async function add(ctx: Ctx, id: string, account: Account = { account: "private" }): Promise<string> {
+  const { toolId, url } = await call(router.tools.connect, { id, ...account }, { context: ctx });
+  expect(await finishToolAuthorization(ctx, ctx.ownerId, await browser(url))).toEqual({ toolId, ok: true });
+  return toolId;
+}
+const toolCount = async (ctx: Ctx) => (await ctx.db.select({ id: tools.id }).from(tools)).length;
+
+test("members connect private accounts on a tool a manager added: the first makes the server's one private tool, with its client, the next join it", async () => {
+  const { as, mcp } = await server({ client: { id: GIVEN.clientId, secret: GIVEN.clientSecret } });
+  const { owner, pat, sam } = await people();
+  const { id } = await make(owner, mcp.url, "shared");
+  await connect(owner, id, GIVEN);
+  await refresh(owner, id);
+  const before = await toolRow(owner, id);
+
+  const own = await add(pat, id);
+  expect(own).not.toBe(id);
+  expect(await toolRow(owner, own)).toMatchObject({
+    ...{ name: "Mail (private)", signInMode: "private", url: mcp.url, transport: "streamable-http", oauthStatus: "authorize", connectedBy: null },
+    // Listed by no one's account but a manager's own Refresh.
+    ...{ oauthClientId: GIVEN.clientId, actions: [], refreshedAt: null },
+  });
+  expect(openState(owner.secrets, own, (await toolRow(owner, own)).oauthSealed).entered).toEqual({
+    ...{ client_id: GIVEN.clientId, client_secret: GIVEN.clientSecret, issuer: as.url },
+  });
+  // From the shared tool or the private one, the same.
+  expect(await add(sam, id)).toBe(own);
+  expect(await add(sam, own)).toBe(own);
+  expect(await who(owner, own)).toEqual([
+    ["pat", "connected"],
+    ["sam", "connected"],
+  ]);
+  expect(await tokenOf(pat, own)).not.toBe(await tokenOf(sam, own));
+  // The workspace's own account is left as it was.
+  expect(await toolRow(owner, id)).toEqual(before);
+  expect(await toolCount(owner)).toBe(2);
+  expect((await owner.db.select().from(audit).where(eq(audit.resourceId, own)).orderBy(asc(audit.id))).map((r) => [r.ownerId, r.action, r.details])).toEqual([
+    ["pat", "tool.created", { toolName: "Mail (private)" }],
+    ["pat", "tool.signedIn", { userId: "pat" }],
+    ["sam", "tool.signedIn", { userId: "sam" }],
+    ["sam", "tool.signedIn", { userId: "sam" }],
+  ]);
+});
+
+test("a member connects a shared account as a tool with the name they give, which no agent has, with the first tool's client", async () => {
+  const { mcp } = await server({ client: { id: GIVEN.clientId, secret: GIVEN.clientSecret } });
+  const { owner, pat } = await people();
+  const { id } = await make(owner, mcp.url, "shared");
+  await connect(owner, id, GIVEN);
+  await refresh(owner, id);
+  await clerk(owner, id, ["echo"]);
+  const before = await toolRow(owner, id);
+  const taken = { code: "CONFLICT", data: { key: "tools.exists" } };
+  await expect(call(router.tools.connect, { id, account: "shared", name: "mail" }, { context: pat })).rejects.toMatchObject(taken);
+
+  const support = await add(pat, id, { account: "shared", name: "Support" });
+  const row = await toolRow(owner, support);
+  expect(row).toMatchObject({
+    name: "Support",
+    signInMode: "shared",
+    url: mcp.url,
+    oauthStatus: "connected",
+    connectedBy: "pat",
+    oauthClientId: GIVEN.clientId,
+  });
+  expect(row.actions.map((a) => a.name)).toEqual(["echo"]);
+  const agentsOf = () => owner.db.select({ toolId: agentTools.toolId }).from(agentTools);
+  expect(await agentsOf()).toEqual([{ toolId: id }]);
+  expect(await signIns(owner, support)).toEqual([]);
+  expect(await toolRow(owner, id)).toEqual(before);
+  // From a private tool too, and theirs to disconnect.
+  const sales = await add(pat, await add(pat, id), { account: "shared", name: "Sales" });
+  expect(await toolRow(owner, sales)).toMatchObject({ signInMode: "shared", oauthStatus: "connected" });
+  expect(await call(router.tools.disconnectMine, { id: support }, { context: pat })).toMatchObject({ oauthStatus: "authorize" });
+});
+
+test("a catalog tool's new accounts start with the entry's actions, and one private tool holds everyone's", async () => {
+  const { owner, pat } = await people();
+  // The entry's own server is never reached.
+  const starting = { ...pat, tools: createMcpConnector({ appUrl: APP, microsoftClient: { client_id: "install-id", client_secret: "install-s3cret" } }) };
+  const mail = await call(router.tools.addFromCatalog, { catalogId: "microsoft-mail" }, { context: owner });
+  const other = await call(router.tools.addFromCatalog, { catalogId: "microsoft-mail", name: "Other" }, { context: owner });
+  const begin = async (id: string, account: Account) => (await call(router.tools.connect, { id, ...account }, { context: starting })).toolId;
+  // Two at once, each from another tool: one private tool.
+  const [own, again] = await Promise.all([begin(mail.id, { account: "private" }), begin(other.id, { account: "private" })]);
+  expect(again).toBe(own);
+  const shared = await begin(mail.id, { account: "shared", name: "Support" });
+  for (const [id, signInMode] of [
+    [own, "private"],
+    [shared, "shared"],
+  ] as const) {
+    const { catalogId, pollable, disabled, actions } = await toolRow(owner, mail.id);
+    expect(actions.length).toBeGreaterThan(0);
+    expect(await toolRow(owner, id)).toMatchObject({ signInMode, catalogId, pollable, disabled, actions });
+  }
+});
+
+test("a member connects no account on a tool no manager added, nor where one can't sign in", async () => {
+  const { mcp } = await server();
+  const { owner, pat } = await people();
+  const http = { url: "https://open.example.com/mcp", transport: "streamable-http" as const };
+  const keys = await call(router.tools.create, { name: "Keys", url: mcp.url, transport: "streamable-http", headers: { a: "b" } }, { context: owner });
+  await owner.db.insert(workspaces).values({ id: "ws_b", organizationId: owner.organizationId });
+  await owner.db.insert(tools).values({ id: "tool_b", workspaceId: "ws_b", name: "B", kind: "http", ...http, auth: "oauth", oauthStatus: "authorize" });
+  const count = await toolCount(owner);
+  const none = { code: "NOT_FOUND", data: { key: "tools.notFound" } };
+  for (const account of [{ account: "private" }, { account: "shared", name: "Mine" }] as const) {
+    for (const id of ["tool_b", "gmail", mcp.url]) await expect(call(router.tools.connect, { id, ...account }, { context: pat })).rejects.toMatchObject(none);
+    await expect(call(router.tools.connect, { id: keys.id, ...account }, { context: pat })).rejects.toMatchObject({ data: { key: "tools.notOauth" } });
+  }
+  // A new kind of tool stays a manager's.
+  const forbidden = { code: "FORBIDDEN" };
+  await expect(make(pat, mcp.url)).rejects.toMatchObject(forbidden);
+  await expect(call(router.tools.installFromCatalog, { catalogId: "gmail", settings: {}, signInMode: "private" }, { context: pat })).rejects.toMatchObject(
+    forbidden,
+  );
+  expect(await toolCount(owner)).toBe(count);
+});
+
+test("an account whose sign-in can't start leaves no tool made for it, but keeps one another person signs in on", async () => {
+  // A server that registers no client, and none entered.
+  const { mcp } = await server({});
+  const { owner, pat, sam } = await people();
+  const { id } = await make(owner, mcp.url, "shared");
+  const needs = { data: { key: "tools.fail.needsClient" } };
+  for (const account of [{ account: "private" }, { account: "shared", name: "Support" }] as const)
+    await expect(call(router.tools.connect, { id, ...account }, { context: pat })).rejects.toMatchObject(needs);
+  expect(await toolCount(owner)).toBe(1);
+
+  const authorize = async (...given: Parameters<Ctx["tools"]["authorize"]>) => {
+    const [own] = await owner.db.select().from(tools).where(eq(tools.signInMode, "private"));
+    const seal = { id: "signin_sam", workspaceId: owner.workspaceId, toolId: own!.id, userId: "sam", oauthSealed: "x", oauthStatus: "authorize" as const };
+    await owner.db.insert(toolSignIns).values(seal);
+    return owner.tools.authorize(...given);
+  };
+  await expect(call(router.tools.connect, { id, account: "private" }, { context: { ...pat, tools: { ...pat.tools, authorize } } })).rejects.toMatchObject(
+    needs,
+  );
+  const [kept] = await owner.db.select().from(tools).where(eq(tools.signInMode, "private"));
+  expect((await who(sam, kept!.id)).map(([person]) => person)).toEqual(["pat", "sam"]);
 });
 
 test("a manager reads who is connected by name only; a member reads their own alone; a shared tool shows neither", async () => {
