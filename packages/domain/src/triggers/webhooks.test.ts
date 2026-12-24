@@ -10,7 +10,8 @@ import { FakeAdapter } from "../engine/test-support.ts";
 import { router } from "../rpc/router.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
 import { asCli, ownerContext, refusing, runnerWithClis } from "../runners/test-support.ts";
-import { MAX_IN_LINE, MAX_WAITING_DELIVERIES, receiveDelivery } from "./webhooks.ts";
+import { onPostgres } from "../runners/test-tags.ts";
+import { DELIVERY_WAIT_MS, MAX_IN_LINE, MAX_WAITING_DELIVERIES, receiveDelivery } from "./webhooks.ts";
 import { wouldDrop } from "./procedures.ts";
 import type { SignatureHeaders } from "./signatures.ts";
 
@@ -305,14 +306,51 @@ test("webhook events › with 100 deliveries waiting, a filtered one is still ac
 
 test("webhook events › a burst of filtered deliveries never holds up a wanted one, and each is counted", async () => {
   const s = await fromGitHub(["issues"]);
-  const burst = Array.from({ length: 200 }, (_, i) => s.event(i % 2 ? "push" : "ping"));
+  const burst = Array.from({ length: 100 }, (_, i) => s.event(i % 2 ? "push" : "ping"));
   expect(await s.event("issues", "guid-1")).toBe("stored");
   expect(new Set(await Promise.all(burst))).toEqual(new Set(["filtered"]));
   expect((await s.filtered()).map((f) => [f.name, f.count]).sort()).toEqual([
-    ["ping", 100],
-    ["push", 100],
+    ["ping", 50],
+    ["push", 50],
   ]);
 });
+
+// On PostgreSQL behind a pool only: on PGlite's one connection, whoever holds the row holds every query.
+test.skipIf(!onPostgres)(
+  "webhook events › past the wait, filtered deliveries are accepted uncounted while the trigger's counts are held, and hold up no other trigger",
+  async () => {
+    const s = await fromGitHub(["issues"]);
+    const other = await call(
+      router.triggers.create,
+      { agentId: s.trigger.agentId, name: "Other", instructions: "Read this.", config: { kind: "webhook" } },
+      { context: s.context },
+    );
+    const { path } = await call(router.triggers.replaceUrl, { id: other.id }, { context: s.context });
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    let free = false;
+    const holder = s.context.db.transaction(async (tx) => {
+      await tx.select({ id: triggers.id }).from(triggers).where(eq(triggers.id, s.trigger.id)).for("no key update");
+      await released;
+    });
+    // More than the pool has connections. Were they to wait for the row, this lets go of it, for the test to end.
+    const letGo = setTimeout(() => ((free = true), release()), DELIVERY_WAIT_MS + 5000);
+    const burst = Promise.all(Array.from({ length: 40 }, () => s.event("push")));
+    await new Promise((resolve) => setTimeout(resolve, DELIVERY_WAIT_MS + 500));
+    expect((await s.send("{}", null, path.slice("/hooks/".length))).result).toBe("stored");
+    expect(new Set(await burst)).toEqual(new Set(["filtered"]));
+    expect(free).toBe(false);
+    clearTimeout(letGo);
+    release();
+    await holder;
+    expect(await s.filtered()).toEqual([]);
+    const rows = await s.context.db.select().from(audit).where(eq(audit.action, "webhook.received"));
+    expect(rows.filter((r) => (r.details as { status: string }).status === "filtered")).toHaveLength(40);
+    // The row free again, they are counted again.
+    expect(await s.event("push")).toBe("filtered");
+    expect((await s.filtered()).map((f) => [f.name, f.count])).toEqual([["push", 1]]);
+  },
+);
 
 test("webhook events › the counts keep the 50 latest names, and start again when the list changes, not with another change", async () => {
   const s = await fromGitHub(["issues"]);

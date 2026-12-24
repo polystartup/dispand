@@ -60,21 +60,17 @@ async function inLine<T>(name: string, deadline: number, work: (deadline: number
 }
 
 /**
- * Takes the trigger's lock for this transaction, waiting until `deadline` at most for another replica's delivery to
- * commit. False when the wait ran out (`lock_timeout`): the savepoint rolls back and the transaction goes on to record it.
+ * Runs `work` in a savepoint of `tx`, waiting for its locks until `deadline` at most. False when the wait ran out
+ * (`lock_timeout`): the savepoint rolls back and the transaction goes on.
  */
-async function lockTrigger(tx: Tx, triggerId: string, deadline: number): Promise<boolean> {
-  const key = `dispand:webhook:${triggerId}`;
+async function withinWait(tx: Tx, deadline: number, work: (sp: Tx) => Promise<unknown>): Promise<boolean> {
   // What is left of the wait now, after the connection and the trigger's row were had.
   const waitMs = deadline - Date.now();
-  if (waitMs < 1) {
-    const held = await tx.execute(sql`select pg_try_advisory_xact_lock(hashtext(${key})) as "held"`);
-    return !!(held as unknown as { rows: { held: boolean }[] }).rows[0]?.held;
-  }
+  if (waitMs < 1) return false;
   try {
     await tx.transaction(async (sp) => {
       await sp.execute(sql`select set_config('lock_timeout', ${`${Math.ceil(waitMs)}ms`}, true)`);
-      await sp.execute(sql`select pg_advisory_xact_lock(hashtext(${key}))`);
+      await work(sp);
     });
   } catch (err) {
     if (errorCode(err) !== "55P03") throw err;
@@ -82,6 +78,19 @@ async function lockTrigger(tx: Tx, triggerId: string, deadline: number): Promise
   }
   await tx.execute(sql`select set_config('lock_timeout', '0', true)`);
   return true;
+}
+
+/**
+ * Takes the trigger's lock for this transaction, waiting until `deadline` at most for another replica's delivery to
+ * commit. False when the wait ran out: the transaction goes on to record it.
+ */
+async function lockTrigger(tx: Tx, triggerId: string, deadline: number): Promise<boolean> {
+  const key = `dispand:webhook:${triggerId}`;
+  if (deadline - Date.now() < 1) {
+    const held = await tx.execute(sql`select pg_try_advisory_xact_lock(hashtext(${key})) as "held"`);
+    return !!(held as unknown as { rows: { held: boolean }[] }).rows[0]?.held;
+  }
+  return withinWait(tx, deadline, (sp) => sp.execute(sql`select pg_advisory_xact_lock(hashtext(${key}))`));
 }
 
 /** What a delivery came to: stored for a Job, a repeat of a stored one, filtered by the trigger's event list, or refused. Only the first three are answered as accepted. */
@@ -136,7 +145,7 @@ export type Delivery = {
  * unsigned or wrongly signed delivery (`bad-signature`), answered as an unknown URL. Past `MAX_WAITING_DELIVERIES` waiting, `full`. Deliveries of one
  * trigger sent together wait their turn up to `DELIVERY_WAIT_MS`, then `busy`. While the install refuses the trigger's organization
  * (`workspace/gate.ts`), a delivery it would take is `refused` before anything is stored, for the sender to retry later. One whose event the
- * trigger's list leaves out is `filtered`: counted by name, never stored, apart from the deliveries that wait and their limits. Every result but `not-found`
+ * trigger's list leaves out is `filtered`: counted by name (unless the wait ran out), never stored, apart from the deliveries that wait and their limits. Every result but `not-found`
  * and `refused` has its Audit row.
  */
 export function receiveDelivery(db: Db, secrets: SecretBox, delivery: Delivery, now = new Date()): Promise<{ result: DeliveryResult; triggerId?: string }> {
@@ -188,8 +197,9 @@ async function store(db: Db, secrets: SecretBox, delivery: Delivery, now: Date):
       result: status === "stored" || status === "duplicate" || status === "filtered" ? "ok" : "refused",
       details: { triggerId: trigger.id, agentId: trigger.agentId, status, bytes: delivery.bytes },
     }).then(() => status);
-  const filter = async (tx: Tx, trigger: Row) => {
-    await countFiltered(tx, trigger.id, eventName(trigger.webhookSignature, delivery.signatures, delivery.body), now);
+  const filter = async (tx: Tx, trigger: Row, until: number) => {
+    // Past the wait, only its Audit row: a flood would else hold every connection of the pool on the trigger's row.
+    await withinWait(tx, until, (sp) => countFiltered(sp, trigger.id, eventName(trigger.webhookSignature, delivery.signatures, delivery.body), now));
     return record(tx, trigger, "filtered");
   };
   const deadline = Date.now() + DELIVERY_WAIT_MS;
@@ -199,7 +209,7 @@ async function store(db: Db, secrets: SecretBox, delivery: Delivery, now: Date):
     if (early === "not-found" || early === "refused") return early;
     // Filtered apart from the deliveries to store, so it never makes one wait. In a line of its own: each writes the trigger's
     // row, and a burst of them would else hold every connection of the pool on it.
-    if (early === "filtered") return inLine(`filtered:${found.id}`, deadline, () => db.transaction((tx) => filter(tx, seen!)), Infinity);
+    if (early === "filtered") return inLine(`filtered:${found.id}`, deadline, (until) => db.transaction((tx) => filter(tx, seen!, until)), Infinity);
     return inLine(found.id, deadline, (until) =>
       db.transaction(async (tx): Promise<DeliveryResult> => {
         // Read again under its lock: turned off, replaced or changed since, it receives nothing.
@@ -207,7 +217,7 @@ async function store(db: Db, secrets: SecretBox, delivery: Delivery, now: Date):
         const refusal = refusalOf(trigger);
         // While the organization is refused, nothing is stored or audited.
         if (!trigger || refusal === "not-found" || refusal === "refused" || (refusal && gated())) return refusal ?? "not-found";
-        if (refusal === "filtered") return filter(tx, trigger);
+        if (refusal === "filtered") return filter(tx, trigger, until);
         if (refusal) return record(tx, trigger, refusal);
         // Counted and written under one lock per trigger, waited for briefly, so deliveries sent together are all stored.
         if (!(await lockTrigger(tx, trigger.id, until))) return record(tx, trigger, "busy");

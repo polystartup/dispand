@@ -237,7 +237,7 @@ If you remove the check, or switch to HMAC, while a list is set, every delivery 
 
 **Latest deliveries** shows the last 20: when, how big, and **Started a Job**, **Waiting: the hour's cap is reached, or a Job is still going**, **Refused** or **Stopped**. It never shows what was sent: open the Job to read it.
 
-**Filtered**, under it, lists the events your list left out: each name, how many times it came and when it last did, for the 50 latest names. **(no name)** counts the deliveries that named no event. The counts start again when the list changes.
+**Filtered**, under it, lists the events your list left out: each name, how many times it came and when it last did, for the 50 latest names. **(no name)** counts the deliveries that named no event. The counts start again when the list changes, and may miss some deliveries during a flood; each one is still listed in the Audit.
 
 If Dispand's address can't be reached from the internet (a computer at home, a private network), the sheet says so: only services on the same network can call the URL. Give Dispand a public address, or use a **Poll**.
 

@@ -70,7 +70,8 @@ its repeats.
 A trigger's list of events (Only these events) is a cost control, not a boundary. Stripe's `type` is inside the signed body, but
 GitHub's event header isn't covered by its signature: whoever holds the URL and one signed body can send it again under another
 event's name, a body GitHub signed for this trigger all the same. A delivery the list leaves out is counted by name on the
-trigger and never stored; it waits behind no other, takes no repeat key and counts toward no limit but the address's, so a noisy
+trigger and never stored; once it has waited 3 seconds for that count, it is only recorded in the Audit, so a flood never holds
+the database's connections. It waits behind no wanted one, takes no repeat key and counts toward no limit but the address's, so a noisy
 sender can't push a wanted delivery into a 429. The name is the sender's text: it is shown in the trigger's settings and given to its
 Job inside a data block, never written to the Audit, telemetry or a log.
 
