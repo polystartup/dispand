@@ -56,6 +56,18 @@ test("a Read-only person invited by the owner opens on Data, reads a table and h
     await expect(reader.getByText("Read-only access opens Data and Pages only.")).toBeVisible();
     await reader.getByRole("link", { name: "Go to Data" }).click();
     await expect(reader).toHaveURL(/\/settings\/data/);
+
+    // The owner makes them a member from their row in People: the open page stays, says so on the next navigation, and Reload shows the new role.
+    await page.goto("/settings/people");
+    await hydrated(page);
+    await page.getByRole("combobox", { name: "Role for Robin" }).selectOption("member");
+    await expect(page.getByText("Robin is now Workspace member.")).toBeVisible();
+    await reader.getByRole("link", { name: "Pages" }).first().click();
+    await expect(reader.getByRole("status").filter({ hasText: /Your role in .+ changed\. Reload to see what you can do now\./ })).toBeVisible();
+    await expect(reader.getByRole("link", { name: /Inbox/ })).toHaveCount(0);
+    await reader.getByRole("button", { name: "Reload" }).click();
+    await hydrated(reader);
+    await expect(reader.getByRole("link", { name: /Inbox/ })).toBeVisible();
   } finally {
     await ctx.close();
   }
