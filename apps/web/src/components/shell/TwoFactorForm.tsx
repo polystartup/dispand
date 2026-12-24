@@ -400,6 +400,12 @@ function BackupCodes({ codes, email, onCodes, onDone }: { codes: string[]; email
     onCodes?.(true);
     return () => onCodes?.(false);
   }, [onCodes]);
+  // Closing or reloading the tab loses the codes too: the browser asks first, in its own words.
+  useEffect(() => {
+    const ask = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", ask);
+    return () => window.removeEventListener("beforeunload", ask);
+  }, []);
   // From a blob, not a `data:` link: the browser's history keeps a download's address.
   const download = () => {
     const file = `${t("twoFactor.file", { email, date: format.date(new Date()) })}\n\n${text}\n`;

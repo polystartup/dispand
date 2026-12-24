@@ -153,6 +153,26 @@ test("the backup codes download from a blob its link forgets, so the browser's h
   await vi.waitFor(() => expect(revoked).toHaveBeenCalledWith("blob:1"), { timeout: 3000 });
 });
 
+test("leaving the browser tab asks first only while backup codes show and aren't saved", async () => {
+  const asks = () => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+  const showCodes = async (user: ReturnType<typeof userEvent.setup>) => {
+    await press(user, "New backup codes");
+    expect(asks()).toBe(false);
+    await user.type(screen.getByLabelText("Current password"), "correct horse{Enter}");
+    await screen.findByRole("list");
+  };
+  const user = open(true);
+  await showCodes(user);
+  expect(asks()).toBe(true);
+  await press(user, "I saved them");
+  expect(asks()).toBe(false);
+  // Left without saving them, by closing the profile.
+  await showCodes(user);
+  expect(asks()).toBe(true);
+  cleanup();
+  expect(asks()).toBe(false);
+});
+
 test("a wrong password is said at its field, which keeps it", async () => {
   const user = open(false);
   auth.startTwoFactor.mockRejectedValue(new AuthCallError(400, "INVALID_PASSWORD"));
