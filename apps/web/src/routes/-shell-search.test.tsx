@@ -100,6 +100,7 @@ test("workspace settings follow account preferences and a single picker restores
     "Harnesses",
     "People",
     "Spending",
+    "Connected apps",
     "System",
     "Help",
     "Sign out",
@@ -119,12 +120,11 @@ test("workspace settings follow account preferences and a single picker restores
   await waitFor(() => expect(document.activeElement).toBe(opener));
 });
 
-test("Connected apps joins the account menu once the person has a connection", async () => {
-  fake.connectedApps.list.mockResolvedValue({ mine: [{ grantId: "g1" }], others: null } as never);
+test("Connected apps is in the account menu without any connection, where Access tokens are", async () => {
   const { user } = await open();
   await user.click(screen.getByRole("button", { name: /Account menu/ }));
   const menu = await screen.findByRole("menu");
-  expect(await within(menu).findByRole("menuitem", { name: "Connected apps" })).toBeTruthy();
+  expect(within(menu).getByRole("menuitem", { name: "Connected apps" })).toBeTruthy();
 });
 
 test("members see workspace resources and the teams, and a single self-hosted workspace has no heading or switch control", async () => {

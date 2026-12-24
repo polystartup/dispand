@@ -21,7 +21,6 @@ import { ShellPlace, useShellText } from "./ShellPlace.tsx";
 import { ThemeToggle } from "./ThemeToggle.tsx";
 import { ProfileDialog } from "./ProfileForm.tsx";
 import { hasWorkspacePicker, WorkspacePickerDialog } from "./WorkspaceSwitcher.tsx";
-import { useHasConnections } from "../settings/ConnectedApps.tsx";
 import { visibleWorkspaceDestinations } from "./workspace-destinations.ts";
 import { useWorkspaces } from "../../lib/workspace.tsx";
 import { isReader, managesWorkspace } from "../../lib/roles.ts";
@@ -50,12 +49,11 @@ function ShellEntries({ workspace, person }: { workspace: ShellWorkspace | undef
   );
 }
 
-/** The workspace's destinations: a component of its own, so a Read-only person's menu never asks whether they have connections. */
+/** The workspace's destinations, which a Read-only person's menu leaves out. */
 function Destinations({ workspace, onNavigate }: { workspace: ShellWorkspace; onNavigate: () => void }) {
   const { t } = useTranslation("shell");
   const pathname = useRouterState({ select: (state) => state.location.pathname });
-  const connected = useHasConnections();
-  return visibleWorkspaceDestinations(managesWorkspace(workspace.role), connected).map((item) => {
+  return visibleWorkspaceDestinations(managesWorkspace(workspace.role)).map((item) => {
     const selected = [item, ...item.aliases].some(({ to }) => pathname === to || pathname.startsWith(to + "/"));
     return (
       <DropdownMenuItem key={item.to} asChild onSelect={onNavigate}>
