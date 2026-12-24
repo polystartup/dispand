@@ -316,7 +316,7 @@ describe("deleting more rows than one call takes", () => {
     await user.click(dialog.getByText("Delete"));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(fake.rows.delete.mock.calls.map(([input]) => input)).toEqual([{ ids: ids.slice(0, 500) }, { ids: ids.slice(500) }]);
-    expect(screen.queryAllByRole("gridcell")).toEqual([]);
+    await waitFor(() => expect(screen.queryAllByRole("gridcell")).toEqual([]));
   });
 
   test("the dialog stays open while the rows are deleted, so a refusal is always seen", async () => {
