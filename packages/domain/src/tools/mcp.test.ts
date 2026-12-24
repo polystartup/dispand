@@ -144,6 +144,13 @@ test("a result with text gives an agent its structured content too, redacted, un
   expect(await said("wrapped")).toBe("plain");
 });
 
+test("a null structured content adds nothing to what an agent reads", async () => {
+  const actions = [{ name: "none", call: () => ({ content: [{ type: "text" as const, text: "done" }], structuredContent: null }) }];
+  const server = await fake(actions, "streamable-http", { serving: "modern" });
+  const target = { url: server.url, transport: "streamable-http" as const, headers: {} };
+  expect(await connector.callAction(target, "none", {}, signal())).toEqual({ text: "done", isError: false });
+});
+
 test("a long text is cut before the structured content is, and each cut is said", async () => {
   const half = MAX_RESULT_TEXT / 2;
   const result = (text: number, data: number) => () => ({
