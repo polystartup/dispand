@@ -163,6 +163,26 @@ test("words far apart in a document are each shown", async () => {
   expect(file!.passages.join(" ")).toContain("«Penalty»");
 });
 
+test("a file made of one word of 198,000 characters is found by its other words, and its passage comes in moments", async () => {
+  const s = await setup();
+  await s.keep("Contrat " + "a_".repeat(99_000));
+  await s.read();
+  const started = performance.now();
+  const [file] = await s.files("contrat");
+  expect(performance.now() - started).toBeLessThan(5_000);
+  expect(file!.passages[0]).toContain("«Contrat»");
+});
+
+test("a file with a long run of accents is searched in moments, its passage cut from it", async () => {
+  const s = await setup();
+  await s.keep("Contrat a" + "\u0301\u0323".repeat(99_000));
+  await s.read();
+  const started = performance.now();
+  const [file] = await s.files("contrat");
+  expect(performance.now() - started).toBeLessThan(5_000);
+  expect(file!.passages[0]).toContain("«Contrat»");
+});
+
 test("a table outside the agent's, or none, is Not found, and its files never appear in a search of every table", async () => {
   const s = await setup();
   const mine = await s.keep("Salary clause");
