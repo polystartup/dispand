@@ -3,7 +3,7 @@ import { and, asc, eq, inArray, isNotNull, or, type SQL, type SQLWrapper } from 
 import { z } from "zod";
 import { recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { organizationMembers, organizations, user, workspaceInvitations, workspaceMembers, workspaces } from "../db/schema.ts";
+import { organizationMembers, organizations, toolSignIns, user, workspaceInvitations, workspaceMembers, workspaces } from "../db/schema.ts";
 import { message } from "../messages/index.ts";
 import { signedInProcedure, notJob } from "../rpc/context.ts";
 import { inScope } from "../db/scope.ts";
@@ -115,6 +115,10 @@ export const people = signedInProcedure
     }),
   );
 
+/** Deletes the person's own tool sign-ins in workspaces they lost: being added back later restores none. */
+export const endPersonSignIns = (tx: Tx, workspaceIds: string[], userId: string) =>
+  tx.delete(toolSignIns).where(and(inArray(toolSignIns.workspaceId, workspaceIds), eq(toolSignIns.userId, userId)));
+
 /**
  * Removes a person's assignment to a workspace of the organization (`workspaces` names one or
  * several), with the pending invitations to them or from them there: old invitations can't restore
@@ -141,14 +145,11 @@ export async function removeAssignments(tx: Tx, organizationId: string, workspac
     .delete(workspaceMembers)
     .where(and(inArray(workspaceMembers.workspaceId, workspaceIds), eq(workspaceMembers.userId, userId), inArray(workspaceMembers.userId, ordinaryMembers)))
     .returning({ workspaceId: workspaceMembers.workspaceId });
+  const left = removed.map((r) => r.workspaceId);
   // Their personal subscriptions there end with their access: being added back later restores none.
-  await endPersonSubscriptions(
-    tx,
-    removed.map((r) => r.workspaceId),
-    userId,
-    by,
-  );
-  return removed.map((r) => r.workspaceId);
+  await endPersonSubscriptions(tx, left, userId, by);
+  await endPersonSignIns(tx, left, userId);
+  return left;
 }
 
 export const removePerson = signedInProcedure

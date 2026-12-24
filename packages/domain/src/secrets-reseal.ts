@@ -1,8 +1,8 @@
-import { and, eq, getTableName, gt, isNotNull, notLike, sql } from "drizzle-orm";
+import { and, eq, getTableName, gt, isNotNull, notLike, type SQL, sql } from "drizzle-orm";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import type { Db } from "./db/client.ts";
 import { eachScope, type Scope } from "./db/scope.ts";
-import { harnesses, pushKeys, pushSubscriptions, runs, tools, triggers } from "./db/schema.ts";
+import { harnesses, pushKeys, pushSubscriptions, runs, tools, toolSignIns, triggers } from "./db/schema.ts";
 import { workspaceScopes } from "./engine/discovery.ts";
 import { apiKeyAad } from "./harnesses/cloud.ts";
 import { errorKind, logError } from "./log.ts";
@@ -10,7 +10,7 @@ import { tokenAad } from "./platform/token.ts";
 import { subscriptionKeysAad, vapidAad } from "./push/keys.ts";
 import { SecretError, type SecretBox } from "./secrets.ts";
 import { emitLog, inSpan, meter, tracer } from "./telemetry/index.ts";
-import { oauthAad } from "./tools/oauth-store.ts";
+import { oauthAad, ownAad } from "./tools/oauth-store.ts";
 import { headerAad, urlAad } from "./tools/store.ts";
 import { signingSecretAad } from "./triggers/signatures.ts";
 
@@ -27,8 +27,8 @@ type Column = {
   table: PgTable;
   id: PgColumn;
   sealed: PgColumn;
-  /** What the AAD is made of (the row's id, or the column it names). */
-  key: PgColumn;
+  /** What the AAD is made of (the row's id, or what it names). */
+  key: PgColumn | SQL;
   aad: (key: string) => string;
   rewrite: (db: Db, id: string, from: string, to: string) => Promise<unknown[]>;
 };
@@ -82,13 +82,27 @@ const WORKSPACE_COLUMNS: Column[] = [
     id: tools.id,
     sealed: tools.oauthSealed,
     key: tools.id,
-    aad: oauthAad,
+    aad: (id) => oauthAad(id),
     rewrite: (db, id, from, to) =>
       db
         .update(tools)
         .set({ oauthSealed: to })
         .where(and(eq(tools.id, id), eq(tools.oauthSealed, from)))
         .returning({ id: tools.id }),
+  },
+  {
+    kind: "tool.own_oauth",
+    table: toolSignIns,
+    id: toolSignIns.id,
+    sealed: toolSignIns.oauthSealed,
+    key: sql`${toolSignIns.toolId} || ':' || ${toolSignIns.userId}`,
+    aad: ownAad,
+    rewrite: (db, id, from, to) =>
+      db
+        .update(toolSignIns)
+        .set({ oauthSealed: to })
+        .where(and(eq(toolSignIns.id, id), eq(toolSignIns.oauthSealed, from)))
+        .returning({ id: toolSignIns.id }),
   },
   {
     kind: "trigger.signing_secret",

@@ -2,7 +2,22 @@ import { call } from "@orpc/server";
 import { and, eq, sql } from "drizzle-orm";
 import { expect, test } from "vitest";
 import type { Db } from "../db/client.ts";
-import { attachments, audit, events, memories, organizations, pages, runs, spending, spendingLimits, workspaceMembers, workspaces } from "../db/schema.ts";
+import {
+  attachments,
+  audit,
+  events,
+  memories,
+  organizations,
+  pages,
+  runs,
+  spending,
+  spendingLimits,
+  tools,
+  toolSignInAgents,
+  toolSignIns,
+  workspaceMembers,
+  workspaces,
+} from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext, runnerWithClis, secondWorkspace } from "../runners/test-support.ts";
 
@@ -107,6 +122,12 @@ test("the organization's owner deletes a workspace and everything in it, its Job
       after: {},
       actor: { type: "user", userId: ownerId },
     });
+    const mail = { name: "Mail", kind: "http", url: "https://mail.example.com/mcp", transport: "streamable-http", auth: "oauth", signInMode: "each" } as const;
+    await db.insert(tools).values({ id: `tool_${workspaceId}`, workspaceId, ownerId, ...mail });
+    await db
+      .insert(toolSignIns)
+      .values({ id: `signin_${workspaceId}`, workspaceId, toolId: `tool_${workspaceId}`, userId: ownerId, oauthSealed: "x", oauthStatus: "connected" });
+    await db.insert(toolSignInAgents).values({ signInId: `signin_${workspaceId}`, agentId: agent.id, revision: 1 });
     await db.insert(pages).values({ id: `page_${workspaceId}`, workspaceId, ownerId, title: "Board" });
     return { runId };
   };
@@ -146,6 +167,8 @@ test("the organization's owner deletes a workspace and everything in it, its Job
       "spending",
       "spending_limits",
       "tables",
+      "tool_sign_ins",
+      "tools",
       "workflows",
       "workspace_members",
     ]),
@@ -176,6 +199,8 @@ test("the organization's owner deletes a workspace and everything in it, its Job
   // From the other workspace's tab, typed with spaces around it.
   expect(await call(router.organization.deleteWorkspace, { workspaceId: "ws_b", name: ` ${name} ` }, { context: onA })).toEqual({ deleted: true });
   for (const [t, n] of Object.entries(await count("ws_b"))) expect(n, t).toBe(0);
+  // Its agents' rows name no workspace: they go with the sign-in.
+  expect(await db.select({ id: toolSignInAgents.signInId }).from(toolSignInAgents)).toEqual([{ id: `signin_${owner.workspaceId}` }]);
   const afterA = await count(owner.workspaceId);
   expect({ ...afterA, audit: keptA.audit }).toEqual(keptA);
   expect(await db.select({ id: workspaces.id }).from(workspaces)).toEqual([{ id: owner.workspaceId }]);

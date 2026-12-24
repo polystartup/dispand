@@ -13,7 +13,7 @@ import { authorizeOrganization } from "./authorize.ts";
 import { DisplayName } from "./lifecycle.ts";
 import { deleteWorkspaceIn } from "./deletion.ts";
 import { emitLog, meter } from "../telemetry/index.ts";
-import { removeAssignments } from "./people.ts";
+import { endPersonSignIns, removeAssignments } from "./people.ts";
 import { inviteToWorkspaces } from "./invitations.ts";
 import { endPersonSubscriptions } from "../runners/subscriptions.ts";
 
@@ -202,18 +202,15 @@ const transferOwnership = orgOwnerProcedure.input(UserId).handler(({ context, in
       .where(member(input.userId, "member"))
       .returning({ userId: organizationMembers.userId });
     if (demoted.length !== 1 || promoted.length !== 1) throw missing();
-    // The former owner keeps only the workspaces they are assigned to: their subscriptions elsewhere end.
+    // The former owner keeps only the workspaces they are assigned to: their subscriptions and tool sign-ins elsewhere end.
     const unassigned = await tx
       .select({ id: workspaces.id })
       .from(workspaces)
       .leftJoin(workspaceMembers, and(eq(workspaceMembers.workspaceId, workspaces.id), eq(workspaceMembers.userId, context.ownerId)))
       .where(and(eq(workspaces.organizationId, organizationId), isNull(workspaceMembers.userId)));
-    await endPersonSubscriptions(
-      tx,
-      unassigned.map((w) => w.id),
-      context.ownerId,
-      context.ownerId,
-    );
+    const left = unassigned.map((w) => w.id);
+    await endPersonSubscriptions(tx, left, context.ownerId, context.ownerId);
+    await endPersonSignIns(tx, left, context.ownerId);
     await auditedEverywhere(tx, context, "workspace.ownershipTransferred", { userId: input.userId });
     return { transferred: true };
   }),

@@ -1,17 +1,18 @@
 import { call } from "@orpc/server";
-import { asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
 import { afterEach, expect, onTestFinished, test } from "vitest";
 import { givePermissions } from "../agents/test-support.ts";
-import { audit, polls, tools, toolSignIns } from "../db/schema.ts";
+import { audit, organizationMembers, polls, tools, toolSignIns, workspaceMembers } from "../db/schema.ts";
 import { Engine } from "../engine/engine.ts";
 import { Scheduler } from "../engine/scheduler.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
 import { stored } from "../messages/index.ts";
 import { router } from "../rpc/router.ts";
-import { ownerContext, personContext } from "../runners/test-support.ts";
+import { ownerContext, personContext, secondWorkspace } from "../runners/test-support.ts";
 import { SecretError } from "../secrets.ts";
 import { stopTelemetry } from "../telemetry/index.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
+import { ORGANIZATION_HEADER } from "../workspace/authorize.ts";
 import { InstalledTools } from "./executor.ts";
 import { createMcpConnector } from "./mcp.ts";
 import { finishToolAuthorization } from "./oauth.ts";
@@ -57,6 +58,9 @@ const start = async (ctx: Ctx, id: string, client?: typeof GIVEN) =>
 async function connect(ctx: Ctx, id: string, client?: typeof GIVEN) {
   expect(await finishToolAuthorization(ctx, ctx.ownerId, await start(ctx, id, client))).toEqual({ toolId: id, ok: true });
 }
+
+/** The owner on the organization's own pages. */
+const inOrganization = (ctx: Ctx) => ({ ...ctx, headers: new Headers([...ctx.headers, [ORGANIZATION_HEADER, ctx.organizationId]]) });
 
 const toolRow = async (ctx: Ctx, id: string) => (await ctx.db.select().from(tools).where(eq(tools.id, id)))[0]!;
 const signIns = (ctx: Ctx, id: string) => ctx.db.select().from(toolSignIns).where(eq(toolSignIns.toolId, id)).orderBy(asc(toolSignIns.userId));
@@ -380,6 +384,44 @@ test("a manager reads who is connected by name only; a member reads their own al
   expect(shared.signInMode).toBe("shared");
   expect(shared).not.toHaveProperty("mine");
   expect(shared).not.toHaveProperty("people");
+});
+
+test("removing a person from a workspace deletes their sign-ins there only; from the organization, everywhere", async () => {
+  const { owner } = await people();
+  const { b } = await secondWorkspace(owner);
+  const oauth = { kind: "http", url: "https://mail.example.com/mcp", transport: "streamable-http", auth: "oauth", signInMode: "each" } as const;
+  await owner.db.insert(workspaceMembers).values({ workspaceId: "ws_b", userId: "pat", role: "member" });
+  await owner.db.insert(tools).values([
+    { id: "tool_a", workspaceId: owner.workspaceId, name: "A", ...oauth },
+    { id: "tool_b", workspaceId: "ws_b", name: "B", ...oauth },
+  ]);
+  const at = (workspaceId: string, toolId: string, userId: string) => ({ id: `${toolId}_${userId}`, workspaceId, toolId, userId, oauthSealed: "x" });
+  const left = async () => (await owner.db.select({ id: toolSignIns.id }).from(toolSignIns).orderBy(asc(toolSignIns.id))).map((s) => s.id);
+  await owner.db.insert(toolSignIns).values(
+    [at(owner.workspaceId, "tool_a", "pat"), at("ws_b", "tool_b", "pat"), at(owner.workspaceId, "tool_a", "sam")].map((s) => ({
+      ...s,
+      oauthStatus: "connected" as const,
+    })),
+  );
+  await call(router.workspace.removePerson, { organizationId: owner.organizationId, workspaceId: "ws_b", userId: "pat" }, { context: b });
+  expect(await left()).toEqual(["tool_a_pat", "tool_a_sam"]);
+  await call(router.organization.removeMember, { userId: "pat" }, { context: inOrganization(owner) });
+  expect(await left()).toEqual(["tool_a_sam"]);
+});
+
+test("an owner who hands the organization over keeps their sign-ins only where they are assigned", async () => {
+  const { owner } = await people();
+  const oauth = { kind: "http", url: "https://mail.example.com/mcp", transport: "streamable-http", auth: "oauth", signInMode: "each" } as const;
+  await owner.db.insert(tools).values({ id: "tool_a", workspaceId: owner.workspaceId, name: "A", ...oauth });
+  await owner.db
+    .insert(toolSignIns)
+    .values({ id: "s", workspaceId: owner.workspaceId, toolId: "tool_a", userId: owner.ownerId, oauthSealed: "x", oauthStatus: "connected" });
+  await owner.db.delete(workspaceMembers).where(and(eq(workspaceMembers.workspaceId, owner.workspaceId), eq(workspaceMembers.userId, owner.ownerId)));
+  await call(router.organization.transferOwnership, { userId: "pat" }, { context: inOrganization(owner) });
+  expect(await owner.db.select({ role: organizationMembers.role }).from(organizationMembers).where(eq(organizationMembers.userId, "pat"))).toEqual([
+    { role: "owner" },
+  ]);
+  expect(await owner.db.select().from(toolSignIns)).toEqual([]);
 });
 
 test("each new procedure leaves its span, its count and a log with ids and kinds only", async () => {
