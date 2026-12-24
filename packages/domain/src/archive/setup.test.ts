@@ -604,12 +604,12 @@ test("an archive written before the setup existed still reads, with none; a kind
 
 /** For each kind: a record, a place whose id then names nothing (none for a kind that names nothing), and a value over a limit. */
 const HOSTILE: Record<SetupKind, { id: string; named?: [at: string, id: string, inMap?: string]; over: [at: string, value: unknown, max: number] }> = {
-  people: { id: "p1", over: ["name", "x".repeat(201), 200] },
+  people: { id: "p1", over: ["email", "x".repeat(255), 254] },
   runners: { id: "rn1", over: ["name", "x".repeat(101), 100] },
   harnesses: { id: "h1", named: ["runnerId", "rn9"], over: ["maxWorking", 101, 100] },
   marketplaces: { id: "mk1", named: ["ownerId", "p9"], over: ["url", "x".repeat(2001), 2000] },
   plugins: { id: "pl1", named: ["marketplaceId", "mk9"], over: ["description", "x".repeat(1025), 1024] },
-  tools: { id: "tl2", named: ["runnerId", "rn9"], over: ["disabled", Array(201).fill("a"), 200] },
+  tools: { id: "tl2", named: ["runnerId", "rn9"], over: ["actionsLeftOut", Array(201).fill("a"), 200] },
   skills: {
     id: "sk1",
     named: ["files.0.fileId", "a9", "files[].fileId"],
@@ -1390,4 +1390,31 @@ test("a key no form of the record has is refused at the part that has it, whatev
     text.replace(/^{"id":"tl1",/m, (start) => `${start}"extra":[],"kind":"http","more":true}\n${start}"kind":"http",`),
   );
   expect(await problems(archive)).toEqual([{ key: "archive.unknownKey", values: { record: "tl1", key: "extra" } }]);
+});
+
+test("what the product stored past a limit is repaired as it is written, never refused", async () => {
+  const { people, tools, agents } = setup();
+  const old = Array.from({ length: 200 }, (_, i) => `old_${i}`);
+  const [mail, ...others] = tools as [(typeof tools)[number], ...typeof tools];
+  const named = (id: string, name: string, email: string) => ({ id, name, email });
+  const long = [
+    ...people,
+    named("p3", "x".repeat(250), "long@example.com"),
+    named("p4", "", "empty@example.com"),
+    named("p5", " \t", `${"e".repeat(210)}@example.com`),
+    named("p6", `${"x".repeat(199)}\u{1F600}`, "half@example.com"),
+  ];
+  const read = await readBack(
+    await written({
+      people: long,
+      // A name twice, as two that held the address's secret are once it is masked.
+      tools: [{ ...mail, disabled: ["search", ...old, "huge", "huge"], pollable: [...old, "search"] }, ...others],
+      agents: [{ ...agents[0]!, toolIds: tools.slice(0, 2).map((t) => t.id) }, agents[1]!],
+    }),
+  );
+  expect(read.people.slice(2).map((p) => p.name)).toEqual(["x".repeat(200), "empty", "e".repeat(200), "x".repeat(199)]);
+  // What it offers stays off, too large to call included, then the latest of the others.
+  expect(read.tools[0]!.disabled).toEqual(["search", ...old.slice(2), "huge"]);
+  expect(read.tools[0]!.pollable).toEqual([...old.slice(1), "search"]);
+  expect(SETUP.agents.parse({ ...agents[0]!, toolIds: Array.from({ length: 100 }, (_, i) => `tl${i + 1}`) }).toolIds).toHaveLength(100);
 });

@@ -12,17 +12,11 @@ import { message } from "../messages/index.ts";
 import { asManager, requireManager, Scope } from "./people.ts";
 
 import { base, type InitialContext, notJob, orgOwnerProcedure, signedInProcedure } from "../rpc/context.ts";
+import { PersonName } from "../text.ts";
 import { authorize, authorizeOrganization } from "./authorize.ts";
 import { refuseOrganization } from "./gate.ts";
 
 export const Email = z.string().trim().max(254).toLowerCase().pipe(z.email());
-/** A person's name, as they type it. */
-export const PersonName = z
-  .string()
-  .trim()
-  .min(1)
-  .max(200)
-  .refine((name) => !name.includes("\0"));
 const Token = z.object({ token: z.string().regex(/^[A-Za-z0-9_-]{43}$/) });
 const hash = (token: string) => createHash("sha256").update(token).digest("hex");
 const missing = () => new ORPCError("NOT_FOUND", message("workspace.invitationNotFound"));

@@ -34,7 +34,7 @@ import { Name as RunnerName } from "../runners/procedures.ts";
 import { MAX_DESCRIPTION, MAX_FILES, SKILL_NAME } from "../skills/package.ts";
 import { MAX_REQUIRED_TOOLS } from "../skills/procedures.ts";
 import { Cents, PriceOf, TimeZoneInput } from "../spending/procedures.ts";
-import { StorableText } from "../text.ts";
+import { PersonName, StorableText } from "../text.ts";
 import { MAX_ACTIONS } from "../tools/inbound.ts";
 import { MAX_ITEM_BYTES, MAX_TOKEN } from "../tools/poll.ts";
 import { HeaderValue, Name as ToolName, splitSecretUrl, Url } from "../tools/store.ts";
@@ -57,7 +57,7 @@ import {
   WorkflowDef,
 } from "../workflows/model.ts";
 import { SaveInput } from "../workflows/procedures.ts";
-import { Email, PersonName } from "../workspace/invitations.ts";
+import { Email } from "../workspace/invitations.ts";
 import { Checkpoint } from "../workspace/procedures.ts";
 import {
   type ArchiveModel,

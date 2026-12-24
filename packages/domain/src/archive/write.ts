@@ -40,8 +40,10 @@ import {
 } from "./format.ts";
 import { checkChange, checkTables, type Held, once, setupChecker } from "./checks.ts";
 import { idsInCode } from "./ids.ts";
+import { keptNames } from "../tools/store.ts";
+import { MAX_PERSON_NAME } from "../text.ts";
 import { bytesOf, partsOf, valuesOf } from "./parts.ts";
-import { HELD_KINDS, SETUP, type SetupModel, type SetupRecord, type StreamedKind } from "./setup.ts";
+import { HELD_KINDS, type HeldSetupKind, SETUP, type SetupModel, type SetupRecord, type StreamedKind } from "./setup.ts";
 
 const README_TEXT = `This is an archive of a Dispand workspace. Load it into an empty workspace of another Dispand install.
 
@@ -175,6 +177,24 @@ export async function writeArchive(out: EntryWriter, model: ArchiveModel & Parti
   await out.add(MANIFEST, encode(`${JSON.stringify(parseRecord(Manifest, manifest, MANIFEST))}\n`));
 }
 
+/**
+ * A record with what the product stored past a limit it has now, or never checked, made to fit: one such value never stops an
+ * export. A person's name is cut, or taken from their address; a tool's lists lose names it no longer offers.
+ */
+const REPAIRS: { [K in HeldSetupKind]?: (record: SetupRecord<K>) => SetupRecord<K> } = {
+  people: (person) => {
+    // Never half a character at its end.
+    const cut = (text: string) =>
+      text
+        .trim()
+        .slice(0, MAX_PERSON_NAME)
+        .replace(/[\uD800-\uDBFF]$/, "")
+        .trim();
+    return { ...person, name: cut(person.name) || cut(person.email.split("@")[0]!) };
+  },
+  tools: (tool) => ({ ...tool, disabled: keptNames(tool.disabled, tool), pollable: tool.pollable && keptNames(tool.pollable, tool) }),
+};
+
 /** The streams of a model, each record as its schema reads it. */
 type Streams = { rows: AsyncIterable<ArchiveRow> } & { [K in StreamedKind]: AsyncIterable<SetupRecord<K>> };
 function streamsOf(model: ArchiveModel & Partial<SetupModel>): Streams {
@@ -209,6 +229,8 @@ function steady<T extends { id: string }>(kind: Kind, records: Iterable<unknown>
 function readAgain(stream: AsyncIterable<unknown> | undefined) {
   if (stream && (stream[Symbol.asyncIterator]() as unknown) === stream) throw new TypeError("The archive's writer reads this stream more than once");
 }
+
+const repaired = (kind: HeldSetupKind, record: unknown) => (REPAIRS[kind] as ((record: unknown) => unknown) | undefined)?.(record) ?? record;
 
 /** Refuses a kind's records past what its entry may have, or the setup's together. */
 function measurer() {
@@ -256,7 +278,7 @@ async function checkSetup(
   const held = Object.fromEntries(
     HELD_KINDS.map((kind) => {
       const schema: z.ZodType<{ id: string }> = SETUP[kind];
-      const records = byId((model[kind] ?? []).map((record) => parseRecord(schema, pick(schema, record), record.id)));
+      const records = byId((model[kind] ?? []).map((record) => parseRecord(schema, repaired(kind, pick(schema, record)), record.id)));
       const within = measure(kind);
       for (const record of records.values()) within(record);
       return [kind, records];

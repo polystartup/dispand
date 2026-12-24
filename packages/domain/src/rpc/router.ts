@@ -6,7 +6,8 @@ import { getIP } from "better-auth/api";
 import { and, count, eq, sql } from "drizzle-orm";
 import { account, session, user } from "../db/schema.ts";
 import { newId } from "../ids.ts";
-import { DisplayName } from "../text.ts";
+import { DisplayName, PersonName } from "../text.ts";
+import { Email } from "../workspace/invitations.ts";
 import { bootstrapOrganization } from "../workspace/lifecycle.ts";
 import { type Auth, withIdentity } from "../auth.ts";
 import { inScope, refusalOf, SYSTEM } from "../db/scope.ts";
@@ -92,8 +93,8 @@ function checkSetupCode(context: InitialContext, setupCode: string) {
 const setup = base
   .input(
     z.object({
-      name: z.string().trim().min(1),
-      email: z.email(),
+      name: PersonName,
+      email: Email,
       organizationName: DisplayName.optional(),
       workspaceName: DisplayName.optional(),
       setupCode: z.string().max(256),
@@ -118,7 +119,7 @@ const setup = base
         await tx.execute(sql`select pg_advisory_xact_lock(hashtext('dispand:setup'))`);
         const [row] = await tx.select({ n: count() }).from(user);
         if (row && row.n > 0) throw new ORPCError("FORBIDDEN", message("auth.setupRefused"));
-        await tx.insert(user).values({ id: ownerId, name: input.name, email: input.email.toLowerCase() });
+        await tx.insert(user).values({ id: ownerId, name: input.name, email: input.email });
         await tx.insert(account).values({
           id: newId("acct"),
           accountId: ownerId,

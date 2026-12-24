@@ -13,6 +13,15 @@ export const StorableText = (max: number) => z.string().max(max).refine(storable
 /** An organization's or a workspace's name, as people type it. */
 export const DisplayName = z.string().trim().min(1).pipe(StorableText(120));
 
+export const MAX_PERSON_NAME = 200;
+/** A person's name, as they type it. */
+export const PersonName = z
+  .string()
+  .trim()
+  .min(1)
+  .max(MAX_PERSON_NAME)
+  .refine((name) => !name.includes("\0"));
+
 /** `s` made storable: NUL and lone surrogates become U+FFFD. */
 export function storableText(s: string): string {
   return s.replaceAll("\u0000", "\uFFFD").toWellFormed();

@@ -50,11 +50,14 @@ import { agentValues } from "../plugins/update.ts";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
-const Ids = z
-  .array(z.string().max(64))
-  .max(50)
-  .default([])
-  .transform((ids) => [...new Set(ids)]);
+const ids = (max: number) =>
+  z
+    .array(z.string().max(64))
+    .max(max)
+    .default([])
+    .transform((ids) => [...new Set(ids)]);
+/** The most tools an agent has of its own: as many as one plugin's servers, which its install gives to its agents. */
+const MAX_TOOLS = 100;
 
 /** The agents it may consult, each at most once (the last one given wins). */
 const Consults = z
@@ -82,9 +85,9 @@ export const AgentFields = z.object({
   /** "Match tags": each Job's connection is matched at its start (`models/resolve.ts`); null: Fixed. Left out of an update, it stays. */
   modelRule: ModelRule.nullish(),
   /** The agent's skill packages; each brings the tools it requires, locked. */
-  skillPackageIds: Ids,
+  skillPackageIds: ids(50),
   /** Tools chosen for the agent itself, besides the ones its packages require. */
-  toolIds: Ids,
+  toolIds: ids(MAX_TOOLS),
   /** Exact actions that run without asking; omitted tools keep their permission or start with their defaults. */
   toolPermissions: widensWhenAbsent(
     z
@@ -97,7 +100,7 @@ export const AgentFields = z.object({
             .transform((names) => [...new Set(names)]),
         }),
       )
-      .max(50)
+      .max(MAX_TOOLS)
       .optional(),
   ),
   /** What its Jobs may do through Dispand's own tools; left out of an update, they stay as they are. */

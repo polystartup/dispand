@@ -55,6 +55,7 @@ See [Chat with agents](../agents/chats.md), [Jobs](../automate/jobs.md), [Harnes
 | **System prompt** | 100,000 characters | Fixed |
 | Agents an agent may consult (**May consult**) | 50; with **Auto**, the first 50 by name that qualify | Fixed |
 | People an agent may escalate to (**May escalate**) | 50; with **Auto**, the first 50 by name of the members with a profile | Fixed |
+| Tools chosen for an agent itself, besides those its skills bring | 100 | Fixed |
 | Tables an agent may be limited to (**Only these tables**) | 100 | Fixed |
 | Text of **Your profile** | 1,000 characters | Fixed |
 | Harness name | 100 characters | Fixed |

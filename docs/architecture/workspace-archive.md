@@ -157,6 +157,11 @@ carries is written, and checks it with the reader's schemas. It splits a record 
 the ceiling of a line.
 
 It stops at the first problem the reader would find, so an owner learns it while the workspace can still be changed.
+
+What the product stored before it had the limit it has now is repaired, not refused (`REPAIRS`, `write.ts`): a person's name
+is cut to 200 characters, or taken from their address when it is empty; a tool's `disabled` and `pollable` lose names twice in
+them, and past 200 the oldest its server no longer offers.
+
 Before any entry is added, it checks:
 
 - the number of files, whose entries must leave room for its own;

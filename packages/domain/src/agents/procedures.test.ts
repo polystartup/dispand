@@ -730,3 +730,25 @@ test("saving an agent past a CLI session's 20 runner tools names the ones that w
   const plain = await call(router.agents.create, { ...fields, name: "Cloud", harnessId: cloud.id }, { context });
   expect(plain).not.toHaveProperty("leftOut");
 });
+
+test("an agent may have as many tools as a plugin's install gives it, and is still saved with them", async () => {
+  const context = await ownerContext();
+  const { runnerId } = await runnerWithClis(context);
+  const harness = asCli(await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context }));
+  const ids = Array.from({ length: 101 }, (_, i) => `tool_${i}`);
+  await context.db.insert(tools).values(
+    ids.map((id) => ({
+      id,
+      ownerId: context.ownerId,
+      workspaceId: context.workspaceId,
+      name: id,
+      kind: "http" as const,
+      url: `https://${id.replace("_", "-")}.example.com/mcp`,
+      transport: "streamable-http" as const,
+    })),
+  );
+  const save = (toolIds: string[]) => call(router.agents.create, { name: "Clerk", harnessId: harness.id, systemPrompt: "", toolIds }, { context });
+  await expect(save(ids)).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  const { id } = await save(ids.slice(0, 100));
+  expect(await context.db.select().from(agentTools).where(eq(agentTools.agentId, id))).toHaveLength(100);
+});
