@@ -7,6 +7,18 @@ import type { HarnessEvent, SessionStart } from "@dispand/runner-protocol";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { Sessions } from "./sessions.ts";
 
+/** Set, stops a removal partway, as a runner killed there: the path's first file goes, and the removal never ends. */
+let killAt: string | undefined;
+vi.mock("node:fs/promises", async (original) => {
+  const fs = await original<typeof import("node:fs/promises")>();
+  const rm: typeof fs.rm = async (path, options) => {
+    if (path !== killAt) return fs.rm(path, options);
+    await fs.rm(join(path, "src", "a.txt"));
+    return new Promise(() => {});
+  };
+  return { ...fs, rm };
+});
+
 const DAY = 24 * 60 * 60 * 1000;
 const NOW = Date.parse("2026-06-15T12:00:00Z");
 
@@ -19,6 +31,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   vi.restoreAllMocks();
+  killAt = undefined;
   for (const dir of made.splice(0)) await rm(dir, { recursive: true, force: true });
 });
 
@@ -157,6 +170,21 @@ test("a resume of a removed folder, or of one being removed, says it can't resum
     ["ses_1", "cannot-resume"],
     ["ses_2", "cannot-resume"],
   ]);
+  expect(await m.left()).toEqual([]);
+});
+
+test("a runner stopped partway through a removal can't resume in what is left; its next sweep removes the rest", async () => {
+  const m = await machine(90, { run_a: 91 });
+  killAt = join(m.root, "runs", "run_a");
+  void m.runner().cleanUpRuns(NOW);
+  await vi.waitFor(() => expect(existsSync(join(m.root, "runs", "run_a", "src", "a.txt"))).toBe(false), { timeout: 20_000 });
+  expect(await m.left()).toEqual(["run_a"]);
+  killAt = undefined;
+  // Started again on what the stopped one left.
+  const restarted = m.runner();
+  await restarted.handle({ type: "session.start", start: start("ses_1", "run_a", "cli-run_a") });
+  expect(m.events).toEqual([["ses_1", expect.objectContaining({ type: "error", kind: "cannot-resume" })]]);
+  await restarted.cleanUpRuns(NOW);
   expect(await m.left()).toEqual([]);
 });
 

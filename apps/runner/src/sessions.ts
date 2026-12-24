@@ -162,7 +162,7 @@ class ResumeMap {
     return Object.entries(this.read()).flatMap(([id, key]) => (key === runKey ? [id] : []));
   }
 
-  /** Forgets every CLI session of `runKey`, whose folder is gone. */
+  /** Forgets every CLI session of `runKey`, whose folder is about to go. */
   forget(runKey: string): void {
     const kept = Object.entries(this.read()).filter(([, key]) => key !== runKey);
     writeDurable(this.path, JSON.stringify(Object.fromEntries(kept)), 0o600);
@@ -530,13 +530,16 @@ export class Sessions {
         inUse: (runKey) => this.runInUse(runKey, ""),
         removing: async (runKey, remove) => {
           this.removing.add(runKey);
+          const ids = this.resumes.of(runKey);
           try {
-            await remove();
-          } finally {
-            // Even when some of it couldn't go: no session resumes in half a folder, and if this fails `removing` still refuses it.
-            const ids = this.resumes.of(runKey);
-            for (const id of ids) this.usage.remove(id);
+            // Saved before any file goes: stopped partway, a runner started again never resumes in half a folder. If it can't be, nothing goes.
             if (ids.length > 0) this.resumes.forget(runKey);
+            try {
+              await remove();
+            } finally {
+              for (const id of ids) this.usage.remove(id);
+            }
+          } finally {
             this.removing.delete(runKey);
           }
         },
