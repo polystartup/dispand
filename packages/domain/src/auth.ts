@@ -1,4 +1,4 @@
-import { betterAuth, type BetterAuthOptions, type BetterAuthRateLimitStorage } from "better-auth";
+import { betterAuth, type BetterAuthOptions, type BetterAuthPlugin, type BetterAuthRateLimitStorage } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError, createAuthMiddleware, getSessionFromCtx, isAPIError } from "better-auth/api";
 import { deleteSessionCookie } from "better-auth/cookies";
@@ -67,6 +67,27 @@ function oidcProvider({ issuer, ...client }: NonNullable<SignInProviders["oidc"]
   };
   return { ...genericOAuth({ config: [config] }), init: () => ({ context: { genericOAuthPendingDiscovery: new Map([[config.providerId, config]]) } }) };
 }
+
+/**
+ * Better Auth keys a Microsoft identity by its `oid` alone, unique only within its tenant, and its `microsoft` provider has no
+ * option for it: this replaces the built provider's `accountSubject`. Without either claim, empty: Better Auth refuses it.
+ */
+const microsoftSubject = (): BetterAuthPlugin => ({
+  id: "microsoft-subject",
+  init: ({ socialProviders }) => ({
+    context: {
+      socialProviders: socialProviders.map((provider) =>
+        provider.id === "microsoft"
+          ? {
+              ...provider,
+              accountSubject: ({ profile }: { profile: { tid?: unknown; oid?: unknown } }) =>
+                profile.tid && profile.oid ? `${String(profile.tid)} ${String(profile.oid)}` : "",
+            }
+          : provider,
+      ),
+    },
+  }),
+});
 
 export type AuthOptions = {
   /** Public URL of the app. */
@@ -241,6 +262,7 @@ export function createAuth(db: Db, opts: AuthOptions) {
       // An authenticator app's codes and ten backup codes; no code by e-mail or SMS (no `sendOTP`).
       twoFactor({ issuer: "Dispand" }),
       invitationProvider(),
+      microsoftSubject(),
       ...(oidc ? [oidcProvider(oidc)] : []),
     ],
     rateLimit: { enabled: opts.rateLimit, ...(opts.rateLimitStorage ? { customStorage: opts.rateLimitStorage } : {}) },
