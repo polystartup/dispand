@@ -57,7 +57,7 @@ A session's tools (the Job's own tools, tools added by URL, runner tools) are co
 
 ### gVisor or runc
 
-At each start, the runner uses gVisor when Docker has `runsc` and a probe worker runs under it. Otherwise it uses Docker's default runtime (runc). Under runc:
+At each start, the runner uses gVisor when Docker has `runsc` and a probe worker runs under it. It asks up to 5 times, 2 seconds apart, when Docker or the probe fails. Otherwise it uses Docker's default runtime (runc). Under runc:
 
 - Claude Code runs in every permission mode, and restricted sessions run. A restricted session is a Job where Stem settles a plugin update's conflicts.
 - An ordinary Codex session is refused with `this runner's host has no gVisor: it runs only Claude Code and restricted Jobs there, not this Codex session`. Install gVisor and register it with Docker.

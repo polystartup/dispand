@@ -90,22 +90,27 @@ const LOOPBACK = new BlockList();
 LOOPBACK.addSubnet("127.0.0.0", 8);
 LOOPBACK.addAddress("::1", "ipv6");
 
+/** How many times a start asks for gVisor before it takes a failure for the host's own. */
+const RUNTIME_TRIES = 5;
+
 /**
  * Whether this host runs gVisor: registered with Docker, and a probe actually runs under it.
- * Otherwise runc, whose sessions are only the verified ones (`verified.ts`).
+ * Otherwise runc, whose sessions are only the verified ones (`verified.ts`). Asked again when Docker
+ * or the probe fails: runc for this whole run ends every subscription enrolled on the runner.
  */
-export async function detectRuntime(image: string, docker = "docker"): Promise<"runsc" | "runc"> {
+export async function detectRuntime(image: string, docker = "docker", waitMs = 2000): Promise<"runsc" | "runc"> {
   const env = { PATH: process.env.PATH, ...dockerEnv() };
-  const runtimes = await run(docker, ["info", "--format", "{{json .Runtimes}}"], { env }).then(
-    ({ stdout }) => JSON.parse(stdout || "{}") as Record<string, unknown>,
-    () => ({}),
-  );
-  if (!Object.hasOwn(runtimes, "runsc")) return "runc";
-  const runs = await run(docker, ["run", "--rm", "--runtime", "runsc", "--network", "none", "--read-only", image, "true"], { env }).then(
-    () => true,
-    () => false,
-  );
-  return runs ? "runsc" : "runc";
+  for (let tries = 1; ; tries++) {
+    try {
+      const { stdout } = await run(docker, ["info", "--format", "{{json .Runtimes}}"], { env });
+      if (!Object.hasOwn(JSON.parse(stdout || "{}") as Record<string, unknown>, "runsc")) return "runc";
+      await run(docker, ["run", "--rm", "--runtime", "runsc", "--network", "none", "--read-only", image, "true"], { env });
+      return "runsc";
+    } catch {
+      if (tries === RUNTIME_TRIES) return "runc";
+      await new Promise((r) => setTimeout(r, waitMs));
+    }
+  }
 }
 
 /** Every worker carries it. */

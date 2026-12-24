@@ -4,7 +4,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { Sandbox } from "./worker.ts";
+import { detectRuntime, Sandbox } from "./worker.ts";
 
 const IMAGE = `worker@sha256:${"0".repeat(64)}`;
 
@@ -44,4 +44,25 @@ test("a supervisor id a full disk kept from being written leaves no empty file, 
   restore();
   expect(await sandbox.sweep()).toBe(0);
   expect((await readFile(join(dir, ".supervisor-id"), "utf8")).trim()).toMatch(/^[0-9a-f-]{36}$/);
+});
+
+/** Fails the first `times` runs of `docker <command>` in `dir`. */
+const failFirst = (dir: string, command: string, times: number) =>
+  `if [ "$1" = ${command} ]; then echo x >> "${dir}/${command}"; [ "$(wc -l < "${dir}/${command}")" -gt ${times} ] || exit 1; fi`;
+
+test.each([
+  ["the probe fails at first", "run", 2, "runsc"],
+  ["Docker doesn't answer at first", "info", 2, "runsc"],
+  ["the probe never passes", "run", 1000, "runc"],
+])("a host with gVisor registered, when %s", async (_name, command, times, runtime) => {
+  const dir = await scratch();
+  const docker = await dockerDouble(dir, `${failFirst(dir, command, times)}\n[ "$1" != info ] || echo '{"runc":{},"runsc":{}}'`);
+  expect(await detectRuntime(IMAGE, docker, 1)).toBe(runtime);
+});
+
+test("a host without gVisor is told at once, with no probe", async () => {
+  const dir = await scratch();
+  const docker = await dockerDouble(dir, `echo "$1" >> "${dir}/asked"\necho '{"runc":{}}'`);
+  expect(await detectRuntime(IMAGE, docker, 1)).toBe("runc");
+  expect(await readFile(join(dir, "asked"), "utf8")).toBe("info\n");
 });
