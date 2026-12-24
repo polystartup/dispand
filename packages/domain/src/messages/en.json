@@ -120,6 +120,7 @@
       "ownAddress": "{{host}} is one of Dispand's own addresses.",
       "timeout": "{{host}} didn't answer in time.",
       "refusedHeaders": "{{host}} refused the request ({{status}}): check the headers.",
+      "needsScope": "{{host}} refused the request ({{status}}): the sign-in lacks a permission it needs. Re-authorize the tool and allow it.",
       "redirected": "{{host}} redirected the request elsewhere: enter the address it points to.",
       "answered": "{{host}} answered {{status}}.",
       "answeredSaying": "{{host}} answered {{status}} and said: “{{said}}”",
@@ -480,6 +481,7 @@
     "toolNotFound": "This tool doesn't exist.",
     "noSchedule": "This workflow has no schedule.",
     "runGoing": "A run of this workflow is still going.",
+    "changed": "This workflow changed meanwhile.",
     "ownerSkill": "Only the owner invokes a skill in a chat.",
     "schedule": {
       "fields": "Use 5 fields: minute hour day month weekday.",

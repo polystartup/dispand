@@ -41,7 +41,7 @@ import { GRANT_END_REASONS } from "../connector/model.ts";
 import type { Powers } from "../pages/powers.ts";
 import type { AgentSnapshot, Paused, PendingAction } from "./jsonb.ts";
 import type { ModelRule } from "../models/match.ts";
-import type { Matched } from "../models/resolve.ts";
+import type { Matched, Waiting } from "../models/resolve.ts";
 
 /** Their schemas are in `jsonb.ts`. */
 export type { AgentSnapshot, PendingAction };
@@ -1270,6 +1270,9 @@ export const stepRuns = pgTable(
     harnessId: text("harness_id").references(() => harnesses.id, { onDelete: "set null" }),
     // What its agent's model rule chose for it, at its first slot request (`models/resolve.ts`): every later start of it reads this.
     matched: jsonb("matched").$type<Matched>(),
+    // A rule's step waiting while every connection it matched was taken: those connections, in the rule's order. The first
+    // of them a slot frees and that is still available is handed (`engine/slots.ts`), then pinned in `matched`.
+    candidates: jsonb("candidates").$type<Waiting[]>(),
     // Holds one of its harness's slots: its session works on a turn, or is about to start.
     working: boolean("working").notNull().default(false),
     // Reported by the harness, independent of its slot; unknown until this session reports.
@@ -1315,6 +1318,9 @@ export const stepRuns = pgTable(
     unique().on(t.runId, t.nodeId, t.iteration),
     index("step_runs_queued_idx")
       .on(t.harnessId, t.queuedAt)
+      .where(sql`${t.queuedAt} is not null`),
+    index("step_runs_candidates_idx")
+      .using("gin", t.candidates.op("jsonb_path_ops"))
       .where(sql`${t.queuedAt} is not null`),
     index("step_runs_idle_idx")
       .on(t.idleSince)

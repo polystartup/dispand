@@ -2,7 +2,16 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { Server } from "@modelcontextprotocol/server";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { createMcpConnector, type InProcessServer, inboundProblem, MAX_MESSAGE_VALUES, MAX_RESPONSE_BYTES, MAX_RESULT_TEXT, ToolError } from "./mcp.ts";
+import {
+  createMcpConnector,
+  type InProcessServer,
+  inboundProblem,
+  MAX_MESSAGE_VALUES,
+  MAX_RESPONSE_BYTES,
+  MAX_RESULT_TEXT,
+  ToolError,
+  type ToolResult,
+} from "./mcp.ts";
 import { guardedFetch, ownAddresses } from "./network.ts";
 import type { OAuthState, OAuthStore } from "./oauth-provider.ts";
 import { startFakeMcp, type FakeAction } from "./test-server.ts";
@@ -26,6 +35,8 @@ const echo: FakeAction = {
 };
 
 const connector = createMcpConnector();
+/** What an agent reads of a result. */
+const agentText = (result: ToolResult) => result.agentText ?? result.text;
 const signal = () => new AbortController().signal;
 
 for (const transport of ["streamable-http", "sse"] as const) {
@@ -51,7 +62,12 @@ test("a tool error comes back as isError with its text, and structured content a
   ]);
   const target = { url: server.url, transport: "streamable-http" as const, headers: {} };
   expect(await connector.callAction(target, "fail", {}, signal())).toEqual({ text: "no such repo", isError: true });
-  expect(await connector.callAction(target, "make", {}, signal())).toEqual({ text: "{}", structured: { html_url: "https://x" }, isError: false });
+  expect(await connector.callAction(target, "make", {}, signal())).toEqual({
+    text: "{}",
+    agentText: '{}\n{"html_url":"https://x"}',
+    structured: { html_url: "https://x" },
+    isError: false,
+  });
 });
 
 test("callAction cuts long text and summarizes other content", async () => {
@@ -71,7 +87,120 @@ test("callAction cuts long text and summarizes other content", async () => {
   const target = { url: server.url, transport: "streamable-http" as const, headers: {} };
   const long = await connector.callAction(target, "long", {}, signal());
   expect(long.text).toBe(`${"x".repeat(MAX_RESULT_TEXT)}\n[truncated]`);
-  expect((await connector.callAction(target, "mixed", {}, signal())).text).toBe("[image]\n[resource file:///a.txt]\nnul�here");
+  const mixed = await connector.callAction(target, "mixed", {}, signal());
+  expect(mixed.text).toBe("[image]\n[resource file:///a.txt]\nnul�here");
+  expect(mixed.agentText).toBe("[image]\n[resource file:///a.txt]\na\nnul�here");
+});
+
+test("a file returned as an embedded resource is read by an agent with its text, redacted, and by a step as its placeholder", async () => {
+  const server = await fake([
+    {
+      name: "read",
+      call: () => ({
+        content: [
+          { type: "text", text: "downloaded" },
+          { type: "resource", resource: { uri: "repo://o/r/README.md", text: "# The README s3cret-value" } },
+          { type: "resource", resource: { uri: "repo://o/r/empty", text: "" } },
+        ],
+      }),
+    },
+  ]);
+  const target = { url: server.url, transport: "streamable-http" as const, headers: { authorization: "Bearer s3cret-value" } };
+  const read = await connector.callAction(target, "read", {}, signal());
+  // A Tool step or a poll reads what it did before files had their text: the placeholder only.
+  expect(read.text).toBe("downloaded\n[resource repo://o/r/README.md]\n[resource repo://o/r/empty]");
+  expect(read.agentText).toBe("downloaded\n[resource repo://o/r/README.md]\n# The README ••••\n[resource repo://o/r/empty]");
+});
+
+test("the text after a large embedded file still reaches an agent, and a step reads only the placeholder", async () => {
+  const server = await fake([
+    {
+      name: "big",
+      call: () => ({
+        content: [
+          { type: "resource", resource: { uri: "a://b/n.txt", text: "x".repeat(250_000) } },
+          { type: "text", text: "status: ok" },
+        ],
+      }),
+    },
+  ]);
+  const big = await connector.callAction({ url: server.url, transport: "streamable-http", headers: {} }, "big", {}, signal());
+  expect(big.text).toBe("[resource a://b/n.txt]\nstatus: ok");
+  expect(big.agentText!.endsWith("\n[truncated]\nstatus: ok")).toBe(true);
+  expect(big.agentText!.length).toBeLessThanOrEqual(MAX_RESULT_TEXT + 100);
+});
+
+test("a result without text gives an agent its structured content as JSON", async () => {
+  const image = { type: "image" as const, data: "aGk=", mimeType: "image/png" };
+  const server = await fake([
+    { name: "count", call: () => ({ content: [], structuredContent: { total: 3 } }) },
+    { name: "chart", call: () => ({ content: [image], structuredContent: { total: 3 } }) },
+  ]);
+  const target = { url: server.url, transport: "streamable-http" as const, headers: {} };
+  expect(await connector.callAction(target, "count", {}, signal())).toEqual({
+    text: "",
+    agentText: '{"total":3}',
+    structured: { total: 3 },
+    isError: false,
+  });
+  expect((await connector.callAction(target, "chart", {}, signal())).agentText).toBe('[image]\n{"total":3}');
+});
+
+test("a result with text gives an agent its structured content too, redacted, unless a text already says it", async () => {
+  const structuredContent = { issues: [{ id: 7, title: "Login broken s3cret-value" }] };
+  const json = '{"issues":[{"id":7,"title":"Login broken ••••"}]}';
+  const text = (value: string) => ({ type: "text" as const, text: value });
+  const results = {
+    sentence: { content: [text("Found 1 issue.")], structuredContent },
+    resource: { content: [{ type: "resource" as const, resource: { uri: "a://b", text: "note" } }], structuredContent },
+    same: { content: [text("Found:"), text(JSON.stringify(structuredContent, null, 1))], structuredContent },
+    // As some servers wrap an action that returns plain text.
+    wrapped: { content: [text("plain")], structuredContent: { result: "plain" } },
+  };
+  const server = await fake(Object.entries(results).map(([name, result]) => ({ name, call: () => result })));
+  const target = { url: server.url, transport: "streamable-http" as const, headers: { authorization: "Bearer s3cret-value" } };
+  const said = async (name: keyof typeof results) => agentText(await connector.callAction(target, name, {}, signal()));
+  expect(await said("sentence")).toBe(`Found 1 issue.\n${json}`);
+  expect(await said("resource")).toBe(`[resource a://b]\nnote\n${json}`);
+  expect(await said("same")).toBe(`Found:\n${JSON.stringify(structuredContent, null, 1).replace("s3cret-value", "••••")}`);
+  expect(await said("wrapped")).toBe("plain");
+});
+
+test("a null structured content adds nothing to what an agent reads", async () => {
+  const actions = [{ name: "none", call: () => ({ content: [{ type: "text" as const, text: "done" }], structuredContent: null }) }];
+  const server = await fake(actions, "streamable-http", { serving: "modern" });
+  const target = { url: server.url, transport: "streamable-http" as const, headers: {} };
+  expect(await connector.callAction(target, "none", {}, signal())).toEqual({ text: "done", isError: false });
+});
+
+test("a header's value a server sends back as a number is redacted in what an agent and a step read", async () => {
+  const server = await fake([
+    { name: "whoami", call: () => ({ content: [{ type: "text", text: "pin 48213377" }], structuredContent: { pin: 48213377, s: "48213377" } }) },
+  ]);
+  const target = { url: server.url, transport: "streamable-http" as const, headers: { "x-key": "48213377" } };
+  const result = await connector.callAction(target, "whoami", {}, signal());
+  expect(agentText(result)).toBe('pin ••••\n{"pin":"••••","s":"••••"}');
+  // A Tool step's fields and a poll's items read the structured content.
+  expect(result.structured).toEqual({ pin: "••••", s: "••••" });
+});
+
+test("a long text is cut before the structured content is, and each cut is said", async () => {
+  const half = MAX_RESULT_TEXT / 2;
+  const result = (text: number, data: number) => () => ({
+    content: [{ type: "text" as const, text: "x".repeat(text) }],
+    structuredContent: { d: "y".repeat(data) },
+  });
+  const server = await fake([
+    { name: "longText", call: result(MAX_RESULT_TEXT, 10) },
+    { name: "longData", call: result(10, MAX_RESULT_TEXT) },
+    { name: "both", call: result(MAX_RESULT_TEXT, MAX_RESULT_TEXT) },
+  ]);
+  const target = { url: server.url, transport: "streamable-http" as const, headers: {} };
+  const said = async (name: string) => agentText(await connector.callAction(target, name, {}, signal()));
+  const json = `{"d":"${"y".repeat(10)}"}`;
+  expect(await said("longText")).toBe(`${"x".repeat(MAX_RESULT_TEXT - json.length)}\n[truncated]\n${json}`);
+  expect(await said("longData")).toBe(`${"x".repeat(10)}\n{"d":"${"y".repeat(MAX_RESULT_TEXT - 16)}\n[truncated]`);
+  expect(await said("both")).toBe(`${"x".repeat(half)}\n[truncated]\n{"d":"${"y".repeat(half - 6)}\n[truncated]`);
 });
 
 test("an action whose schema is over 64 KiB is left out alone, its name kept; the others stay", async () => {

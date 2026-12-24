@@ -22,7 +22,7 @@ import { EngineError } from "./errors.ts";
 import { CLOUD_SOURCE, type HarnessAdapter, type InterruptOutcome } from "./harness.ts";
 import { messageText } from "./message-parts.ts";
 import { newRoot, rootGoing } from "./roots.ts";
-import { refusedOf, take, type Refused } from "./slots.ts";
+import { REFUSES_NONE, refusedOf, take, type Refused } from "./slots.ts";
 import { markSteered, runnerTakesSteering } from "./steering.ts";
 import { ACTIVE_STEP, followHarness, movedRunner, OPEN_STEP, owesAnswer, reopen, replaceSession } from "./step-lifecycle.ts";
 import { defOf, lockRun, oweSetupWake, personOf, pushStep, release, rootGoingLocked } from "./step-rows.ts";
@@ -287,7 +287,7 @@ export class Chats {
         if (!candidate) return;
         const settled = await this.db.transaction(async (tx) => {
           // The organization gate doesn't hold it: settling an idle chat ends work, it starts none.
-          if (!(await rootGoingLocked(tx, runId, null))) return;
+          if (!(await rootGoingLocked(tx, runId, REFUSES_NONE))) return;
           const run = await lockRun(tx, runId, { skipLocked: true });
           if (run?.status !== "running") return;
           // A concurrent input or harness event wins. Read the blockers again under the step lock.

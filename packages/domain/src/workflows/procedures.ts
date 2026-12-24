@@ -243,7 +243,7 @@ async function save(
     actorId: string;
     access: { organizationId: string; workspaceId: string };
   },
-  input: z.infer<typeof SaveInput>,
+  input: z.infer<typeof SaveInput> & { version?: number },
 ) {
   const workflow = input.id === undefined ? null : await find(context, input.id);
   const now = (context.now ?? (() => new Date()))();
@@ -278,6 +278,7 @@ async function save(
       .where(and(eq(workflowVersions.workflowId, workflow.id), eq(workflowVersions.version, current!.currentVersion)));
     let version = current!.currentVersion;
     if (canonical(stored!.def) !== canonical(input.def)) {
+      if (input.version !== undefined && input.version !== version) throw new ORPCError("CONFLICT", message("workflows.changed"));
       version += 1;
       await tx.insert(workflowVersions).values({ workflowId: workflow.id, version, ownerId: saver, def: input.def });
     }
@@ -293,7 +294,9 @@ async function save(
   return withSchedule(asReader(context), toWorkflow(row, input.def));
 }
 
-const update = memberProcedure.input(SaveInput.required({ id: true })).handler(({ input, context }) => save(context, input));
+/** `version`: the one the steps were edited from; the save is refused once a newer one holds other steps. */
+const UpdateInput = SaveInput.required({ id: true }).extend({ version: z.number().int().min(1).optional() });
+const update = memberProcedure.input(UpdateInput).handler(({ input, context }) => save(context, input));
 
 /** An agent's save, made only as an item of a proposal a person approved (`workflows_save`). */
 const saveProcedure = memberProcedure.input(SaveInput).handler(({ input, context }) => save(context, input));

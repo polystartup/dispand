@@ -87,6 +87,10 @@ Dispand is still a prototype, so a migration may rewrite or delete rows. The wor
    docker compose up -d
    ```
 
+   If you run the [example telemetry stack](telemetry.md#example-stack) and started it with `-f`,
+   first add its `COMPOSE_FILE` line to `.env`: without it, these commands leave the stack out and
+   the app stops sending telemetry.
+
 6. Watch the start with `docker compose logs -f app`, and check `docker compose ps` shows `app` as
    healthy. The app migrates the database before it takes any work. If its start fails, it logs
    `app.start failed`, tries again every 5 seconds and stays unhealthy. The app's log names only the

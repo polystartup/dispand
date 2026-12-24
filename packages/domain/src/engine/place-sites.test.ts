@@ -53,6 +53,10 @@ const CLASSIFIED: Record<string, [Kind, string]> = {
     "local",
     "asks which of this process's runner connections is ready (connectionFor) before a session's grants are read, sending nothing: the narrowing goes through narrow (gated)",
   ],
+  "engine.ts#Engine.constructor": [
+    "local",
+    "hands slots its view of which runners this process sees connected (runnerOnline), sending nothing: a rule step waiting on several harnesses takes one only on a runner it sees",
+  ],
   "session-starts.ts#SessionStarts.openSession": [
     "local",
     "asks whether this process sees a runner connected (runnerOnline) to order a model rule's candidates, sending nothing: one it doesn't see is only tried after the others",

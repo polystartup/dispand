@@ -213,6 +213,46 @@ test("drafts wait in the mailbox and run unasked; sending carries the whole mess
   ]);
 });
 
+test("a write Graph may have taken without an answer says so and where to look, never to try again", async () => {
+  const s = await setup();
+  await connect(s);
+  const message = { to: ["ada@example.com"], subject: "Hi", body: "Hello" };
+  const said = async (action: string) => (await callAction(s, action, message)).result;
+  const sent = { isError: true, text: "Microsoft didn't confirm: the message may have been sent. Check Sent Items before sending it again." };
+  const saved = { isError: true, text: "Microsoft didn't confirm: the draft may have been saved. Check Drafts before saving it again." };
+  for (const how of ["lost", 500, 503] as const) {
+    s.ms.answer(how);
+    expect(await said("send_message")).toEqual(sent);
+    expect(await said("create_draft")).toEqual(saved);
+  }
+  s.ms.answer("cut");
+  expect(await said("create_draft")).toEqual(saved);
+  // Lost on the second try, after the token was refreshed: the sign-in isn't what failed.
+  s.ms.answer("lost");
+  s.ms.expire();
+  expect(await said("send_message")).toEqual(sent);
+  // One Graph turned away wasn't taken.
+  s.ms.answer(429);
+  expect(await said("send_message")).toEqual({ isError: true, text: "Microsoft is busy: try again in a moment." });
+});
+
+test("a write Graph takes and never answers says so before the call's own deadline", async () => {
+  const s = await setup();
+  await connect(s);
+  s.ms.answer("never");
+  const message = { to: ["ada@example.com"], subject: "Hi", body: "Hello" };
+  // Every deadline a hundred times shorter, in the same order.
+  const timeout = AbortSignal.timeout.bind(AbortSignal);
+  const shorter = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => timeout(ms / 100));
+  try {
+    expect(await callAction(s, "send_message", message)).toMatchObject({ result: { isError: true, text: expect.stringContaining("Check Sent Items") } });
+    expect(await callAction(s, "create_draft", message)).toMatchObject({ result: { isError: true, text: expect.stringContaining("Check Drafts") } });
+  } finally {
+    shorter.mockRestore();
+  }
+  expect(s.ms.posted.map((p) => p.path)).toEqual(["/sendMail", "/messages"]);
+});
+
 test("a new message needs an address, and a malformed one is refused before Graph is asked", async () => {
   const s = await setup();
   await connect(s);

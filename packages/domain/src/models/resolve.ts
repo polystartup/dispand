@@ -1,6 +1,6 @@
 import { and, count, eq, inArray, isNull, or } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { harnesses, runners, stepRuns, subscriptionEnrollments, tools } from "../db/schema.ts";
+import { harnesses, runners, stepRuns, subscriptionEnrollments, tools, type Placement } from "../db/schema.ts";
 import { credentialProblem } from "../engine/problems.ts";
 import type { RunRow, StepRow } from "../engine/views.ts";
 import type { Effort } from "../harnesses/model.ts";
@@ -18,13 +18,16 @@ import { matches, type Candidate, type HarnessFacts, type ModelRule } from "./ma
 
 /** The connection a rule chose for a step: its harness, model (null: the harness's default), effort and who pays. */
 export type Matched = { harnessId: string; model: string | null; effort: Effort | null; billing: Candidate["billing"] };
+/** A connection a waiting step may be handed (`engine/slots.ts`), with its harness's runner and mode when it matched: a harness moved or switched since is passed over. */
+export type Waiting = Matched & { runnerId: string | null; bypass: boolean };
 
 const resolved = meter("models").counter("dispand.model_rule.resolved");
+const WORKSPACE: Placement = { kind: "workspace" };
 
 /**
- * The connection `rule` gives this step now: the first available candidate, or, when every one is busy, offline,
- * held or waiting on a sign-in, the first one neither a budget nor a sign-in blocks, else the first one no budget holds, else
- * the first (its step queues there, as a Fixed step does). A problem when nothing matches. `online`: whether a runner is connected, as the hub sees it.
+ * The connection `rule` gives this step now: the first available candidate. When none is, every candidate, for the
+ * step to wait on them all (`engine/slots.ts`); but when a budget holds every one, the first, for today's budget pause.
+ * A problem when nothing matches. `online`: whether a runner is connected, as the hub sees it.
  */
 export async function resolveRule(
   db: Db | Tx,
@@ -32,16 +35,25 @@ export async function resolveRule(
   step: Pick<StepRow, "id">,
   rule: ModelRule,
   { toolIds, online }: { toolIds: string[]; online?: (runnerId: string) => boolean },
-): Promise<{ matched: Matched } | { problem: string }> {
+): Promise<{ matched: Matched } | { waiting: Waiting[]; wake: string[] } | { problem: string }> {
   const facts = await factsOf(db, run, rule, { toolIds, online, held: (await budgetHolds(db, step.id)) !== null });
   const candidates = matches(rule, facts);
-  // None free now: one that waits for its slot or its runner first, as it gets one without a person, then one that waits for
-  // a sign-in, then one that waits for a budget's reset.
-  const chosen =
-    candidates.find((c) => !c.blocked) ??
-    candidates.find((c) => c.blocked !== "budget" && c.blocked !== "signIn") ??
-    candidates.find((c) => c.blocked !== "budget") ??
-    candidates[0];
+  const chosen = candidates.find((c) => !c.blocked) ?? (candidates.every((c) => c.blocked === "budget") ? candidates[0] : undefined);
+  const pinned = (c: Candidate): Matched => ({ harnessId: c.harnessId, model: c.model, effort: rule.effort, billing: c.billing });
+  if (!chosen && candidates.length) {
+    resolved.add(1, { "dispand.result": "waiting" });
+    spanEvent("models.rule", { "dispand.step.id": step.id, "dispand.result": "waiting" });
+    emitLog("models", "info", "model rule waits", { "dispand.step.id": step.id, "dispand.count": candidates.length });
+    // `wake`: the harnesses to offer it a slot freed since the match; an offline runner's wait for its hello.
+    const wake = [...new Set(candidates.filter((c) => c.blocked !== "offline").map((c) => c.harnessId))];
+    const ids = [...new Set(candidates.map((c) => c.harnessId))];
+    const runnerOf = new Map(
+      (await db.select({ id: harnesses.id, runnerId: harnesses.runnerId }).from(harnesses).where(inArray(harnesses.id, ids))).map((h) => [h.id, h.runnerId]),
+    );
+    const bypassed = new Set(facts.filter((f) => f.bypass).map((f) => f.id));
+    const waiting = candidates.map((c) => ({ ...pinned(c), runnerId: runnerOf.get(c.harnessId) ?? null, bypass: bypassed.has(c.harnessId) }));
+    return { waiting, wake };
+  }
   if (!chosen) {
     const why = await noMatchReason(db, run, rule);
     resolved.add(1, { "dispand.result": "no_match" });
@@ -61,7 +73,7 @@ export async function resolveRule(
     "dispand.billing.kind": chosen.billing,
     "dispand.count": candidates.length,
   });
-  return { matched: { harnessId: chosen.harnessId, model: chosen.model, effort: rule.effort, billing: chosen.billing } };
+  return { matched: pinned(chosen) };
 }
 
 /**
@@ -75,10 +87,36 @@ export async function ruleHeld(db: Db | Tx, run: RunFacts, rule: ModelRule, tool
   return (usable.length ? usable : all).every((c) => c.blocked === "budget");
 }
 
-/** How the choice went, for its counter: taken now, waiting for its harness, or held by a budget. */
-function outcome(chosen: Candidate): "chosen" | "waiting" | "held" {
-  if (!chosen.blocked) return "chosen";
-  return chosen.blocked === "budget" ? "held" : "waiting";
+/** How the choice went, for its counter: taken now, or held by a budget. */
+function outcome(chosen: Candidate): "chosen" | "held" {
+  return chosen.blocked ? "held" : "chosen";
+}
+
+/**
+ * Whether a waiting step's candidate is still available, but for the slot its harness is handing (`engine/slots.ts`):
+ * the credential it would run on, or null to pass it over. Read in the handing transaction. Whether its runner is
+ * connected is not asked: a start waits for the runner's return, as a Fixed step's does.
+ */
+export async function availableNow(db: Db | Tx, run: RunRow, stepId: string, c: Waiting): Promise<Placement | null> {
+  const [row] = await db
+    .select({ h: harnesses, runner: runners })
+    .from(harnesses)
+    .leftJoin(runners, eq(runners.id, harnesses.runnerId))
+    .where(and(eq(harnesses.id, c.harnessId), eq(harnesses.workspaceId, run.workspaceId)));
+  if (!row) return null;
+  const { h, runner } = row;
+  // What the match read of it then: a harness moved to another runner (its runner-bound tools stay behind) or switched
+  // into or out of skipping approvals (matched only when named) is no longer what the rule chose.
+  if (h.runnerId !== c.runnerId || (h.permissionMode === "bypassPermissions") !== c.bypass) return null;
+  const held = async () => (await budgetHolds(db, stepId)) !== null && !(await chargesNothing(db, h.id, c.model));
+  if (!runner) return h.type === "cloud" && c.billing === "workspace" && !(await held()) ? WORKSPACE : null;
+  if (runner.revokedAt || runner.workspaceId !== run.workspaceId || !h.permissionMode) return null;
+  if (c.billing === "user") {
+    const placement = await placementFor(db, run, { kind: h.kind, runnerId: runner.id });
+    return placement.kind === "personal" && (await signInState(db, placement.enrollmentId)) === "ok" ? placement : null;
+  }
+  if (await held()) return null;
+  return (await credentialProblem(db, h.kind, runner, WORKSPACE)) ? null : WORKSPACE;
 }
 
 /** Why nothing matched, as the person can fix it. */
@@ -147,11 +185,14 @@ async function workingOn(db: Db | Tx, harnessId: string): Promise<number> {
 /** The requester's live enrollment on this runner's CLI (`placementFor`, so only their own work's): usable, to sign in again, or none. */
 async function enrollmentOf(db: Db | Tx, run: RunFacts, kind: string, runnerId: string): Promise<HarnessFacts["enrollment"]> {
   const placement = await placementFor(db, run, { kind, runnerId });
-  if (placement.kind !== "personal") return null;
+  return placement.kind === "personal" ? signInState(db, placement.enrollmentId) : null;
+}
+
+async function signInState(db: Db | Tx, enrollmentId: string): Promise<HarnessFacts["enrollment"]> {
   const [enrolled] = await db
     .select({ signInNeeded: subscriptionEnrollments.signInNeeded })
     .from(subscriptionEnrollments)
-    .where(eq(subscriptionEnrollments.id, placement.enrollmentId));
+    .where(eq(subscriptionEnrollments.id, enrollmentId));
   if (!enrolled) return null;
   return enrolled.signInNeeded ? "signIn" : "ok";
 }

@@ -7,7 +7,7 @@ import { recordAudit } from "../audit/record.ts";
 import { loadTableSchemas } from "../data/tables.ts";
 import type { Db, Tx } from "../db/client.ts";
 import type { PendingAction } from "../db/jsonb.ts";
-import { agents, messages, questions, type QueueClass, runs, stepRuns } from "../db/schema.ts";
+import { agents, harnesses, messages, questions, type QueueClass, runs, stepRuns } from "../db/schema.ts";
 import { newId } from "../ids.ts";
 import { errorKind, logError } from "../log.ts";
 import { stored } from "../messages/index.ts";
@@ -29,7 +29,8 @@ import { startProblem } from "./problems.ts";
 import { othersValues, renderPrompt } from "./prompt-data.ts";
 import { rootGoing } from "./roots.ts";
 import { sessionHarness } from "./session-harness.ts";
-import { refusedOf, take, type Refused } from "./slots.ts";
+import type { Waiting } from "../models/resolve.ts";
+import { next, refusedOf, take, type Refused } from "./slots.ts";
 import { isSteered, sessionTakesSteering } from "./steering.ts";
 import { steerByCommunity } from "./tooling.ts";
 import { deliveredTranscript, resumeOwned, undeliveredMessages } from "./step-rows.ts";
@@ -144,6 +145,7 @@ export class SessionStarts {
     if (step.queuedAt) return;
     const resolved = await sessionHarness(this.db, run, node, step, (runnerId) => this.adapter.runnerOnline?.(runnerId) ?? true);
     if ("problem" in resolved) return this.host.failNow(step, resolved.problem);
+    if ("waiting" in resolved) return this.wait(run, step, resolved);
     const { systemPrompt, h, harness, runnerRow, placement, matched } = resolved;
     const values = valuesFor(def, steps, node.id, step.iteration);
     const prompt = renderPrompt(node.prompt ?? "", values, othersValues(def, run.source === "agent", node.id));
@@ -265,6 +267,50 @@ export class SessionStarts {
     // Chat messages sent while it was queued go once the start is written (an unwritten one is
     // resent with them by the runner's reconcile).
     await this.launch(harness, start, started, start.interactive ? async () => this.host.ask(started.id) : undefined);
+  }
+
+  /**
+   * A rule step whose every connection is taken queues on them all (`slots.ts`): the first of their harnesses to
+   * free a slot with its connection still available hands it, pinned. Their harnesses serve their queues right away,
+   * in their order, for a slot freed since the match. Its start goes once handed, as a queued start's does.
+   */
+  private async wait(run: RunRow, step: StepRow, { waiting: candidates, wake }: { waiting: Waiting[]; wake: string[] }) {
+    const cls: QueueClass = run.trigger.type === "manual" ? "person" : "new";
+    const [first] = candidates as [Waiting];
+    const handed = await this.db.transaction(async (tx) => {
+      const [open] = await tx
+        .select({ id: stepRuns.id })
+        .from(stepRuns)
+        .where(and(eq(stepRuns.id, step.id), eq(stepRuns.status, "pending"), isNull(stepRuns.matched), isNull(stepRuns.queuedAt), eq(stepRuns.working, false)))
+        .for("update");
+      if (!open) return [];
+      await tx
+        .update(stepRuns)
+        .set({ harnessId: first.harnessId, candidates, queuedAt: new Date(), queueClass: cls, pendingAction: { kind: "start" } })
+        .where(eq(stepRuns.id, step.id));
+      if (run.source === "agent") {
+        const [h] = await tx.select({ name: harnesses.name }).from(harnesses).where(eq(harnesses.id, first.harnessId));
+        await recordAudit(tx, {
+          workspaceId: run.workspaceId,
+          ownerId: run.ownerId,
+          actor: { type: "job", runId: run.id },
+          agentId: run.agentId,
+          jobId: run.id,
+          resource: { type: "job", id: run.id },
+          action: "job.queued",
+          details: { harnessId: first.harnessId, harnessName: h?.name ?? "" },
+        });
+      }
+      const ids: string[] = [];
+      // In id order: two such waits never take each other's harness locks the other way round.
+      for (const harnessId of [...wake].sort((a, b) => a.localeCompare(b))) ids.push(...(await next(tx, harnessId, this.refused)));
+      return ids;
+    });
+    const [queued] = await this.db.select().from(stepRuns).where(eq(stepRuns.id, step.id));
+    if (queued) this.host.publish([{ type: "step", step: stepView(queued) }]);
+    if (!handed.length) return;
+    const rows = await this.db.select({ id: stepRuns.id, runId: stepRuns.runId }).from(stepRuns).where(inArray(stepRuns.id, handed));
+    this.host.publish(rows.map((r) => ({ type: "slot" as const, runId: r.runId, stepId: r.id })));
   }
 
   /**

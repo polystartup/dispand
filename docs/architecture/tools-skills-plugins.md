@@ -12,7 +12,10 @@
   `context.tools`) is the one way to call an MCP server over HTTP: `listActions` (30 s, at most
   200 actions; an action whose schema is over 64 KiB is left out alone, its name kept in
   `tools.actions_left_out` and shown on the tool's page) and `callAction` (5 min; text parts joined, others as
-  `[image]`/`[resource <uri>]`, cut at 200,000 characters with "[truncated]", NUL and lone
+  `[image]`/`[resource <uri>]`: the `text` Tool steps and polls read; an agent reads `agentText`,
+  set when it differs: the same with an embedded resource's text after its placeholder (each file cut
+  to its share, so what follows it stays), then the structured content as JSON unless a text already says it; each cut at 200,000 characters with "[truncated]" (`agentText`: the
+  parts' text first, to half of it at most, then the structured content), NUL and lone
   surrogates made storable), one SDK client (`@modelcontextprotocol/client` v2) per listing or
   call. Its errors are `ToolError`s with a reason made here (host, status), never the server's
   text. Redirects are followed only within the tool's origin. Everything the server sends goes
@@ -21,7 +24,8 @@
   SSE stream together), and each message (a body read whole whatever its declared type, or an
   event of a stream, told apart with the SDK's own `isJsonContentType`) refused past 100,000 JSON
   values or 200 actions (`inboundProblem`). The screen rewrites nothing; what the SDK returns has
-  the tool's header values, and each word of them but a scheme name such as `Bearer`, replaced by
+  the tool's header values (but those of `x-mcp-toolsets` and `x-mcp-readonly`, which are
+  settings), and each word of them but a scheme name such as `Bearer`, replaced by
   "••••" field by field (`redact`: the server got them and may send them back) before anything
   reads or cuts it. A listing
   reads its pages one by one and stops past 200 actions or 64 pages; requests the server sends
@@ -58,7 +62,8 @@
   marks the tool `connected` in the write that saves the tokens and lists its actions on a fresh connection; a failure is stored
   as `actionsError`, and leaves the tokens the tool had. A listing or call (`connectionTarget`) of a tool not `connected` fails
   before any request; one whose refresh is refused (its tokens discarded, or none to refresh
-  with) marks the tool `reauthorize` and fails with that reason, and never starts a flow; tokens
+  with) marks the tool `reauthorize` and fails with that reason, and never starts a flow; one the
+  server refuses for more scope (`403 insufficient_scope`) fails alone, the tool still `connected`; tokens
   another connection rotated meanwhile are kept. Tokens are redacted from what the server sends
   back, with the client secrets. Only over https (or loopback), like headers. The entered
   client is bound to the issuer it is first used with (another issuer refuses the flow). The
@@ -74,8 +79,9 @@
   the connection's screen) before the SDK, which logs the description, reads it; an OAuth
   connection's requests are https only but to loopback (`httpsOnly`). Refreshes of one tool run
   one after the other in the process (a refresh token is used once), each with the tokens the
-  last one saved; a turn is only held by a connection still open (one that comes after the
-  connection ended is given back at once, and that attempt stops). Telemetry: `tool.oauth.<step>` spans and
+  last one saved; a connection gives its turn back as it ends, or, when it had sent a refresh,
+  once that one is saved or fails (30 s at most), so no other sends the same token meanwhile (a turn that
+  comes after the connection ended is given back at once, and that attempt stops). Telemetry: `tool.oauth.<step>` spans and
   `dispand.tool.oauth` (step, result). Settings → Tools
   (`_app.settings.tools.tsx`, `ToolSheet.tsx`) lists the tools, adds and edits them (header
   values are password fields, shown as "Set" once stored) and shows each action's parameters.

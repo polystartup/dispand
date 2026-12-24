@@ -84,7 +84,9 @@ test("a subscription-only rule waits for its busy subscription, never takes the 
   await setRule(rule({ billing: ["user"] }));
   expect((await job("mia")).status).toBe("running");
   const waiting = await job("mia");
-  expect(waiting.matched).toMatchObject({ harnessId: codex.id, billing: "user" });
+  expect(waiting.matched).toBeNull();
+  expect(waiting.candidates?.[0]).toMatchObject({ harnessId: codex.id, billing: "user" });
+  expect(waiting.candidates!.every((c) => c.billing === "user")).toBe(true);
   expect(waiting.queuedAt).not.toBeNull();
   const owners = await job(context.ownerId);
   expect(owners.status).toBe("failed");
@@ -118,7 +120,9 @@ test("with the budget spent, a rule takes the endpoint that doesn't charge, and 
   const first = await job(null);
   expect(first).toMatchObject({ matched: { harnessId: local.id }, status: "running", pendingAction: null });
   const second = await job(null);
-  expect(second).toMatchObject({ matched: { harnessId: local.id }, status: "pending" });
+  // Busy: it waits on every connection for the first slot, and the budget holds none of them for a model that doesn't charge.
+  expect(second).toMatchObject({ matched: null, status: "pending", pendingAction: { kind: "start" } });
+  expect(second.candidates!.map((c) => c.harnessId)).toContain(local.id);
   expect(second.queuedAt).not.toBeNull();
   // Only a harness that charges: held at the budget.
   await setRule(rule({ harness: [api.id] }));
@@ -143,7 +147,8 @@ test("with the budget spent, a Job waits for the busy endpoint that doesn't char
   for (const online of [true, false]) {
     adapter.runnerOnline = () => online;
     const waiting = await job("mia");
-    expect(waiting).toMatchObject({ matched: { harnessId: local.id }, status: "pending" });
+    expect(waiting).toMatchObject({ matched: null, status: "pending", pendingAction: { kind: "start" } });
+    expect(waiting.candidates!.map((c) => c.harnessId)).toContain(local.id);
     expect(waiting.queuedAt).not.toBeNull();
   }
 });

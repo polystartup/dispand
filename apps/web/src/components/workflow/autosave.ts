@@ -1,4 +1,4 @@
-export type SaveState = "saved" | "unsaved" | "saving" | "error";
+export type SaveState = "saved" | "unsaved" | "saving" | "error" | "conflict";
 
 /**
  * Debounced, serialized saves: `change` keeps only the latest value and saves it `delayMs` after
@@ -62,30 +62,33 @@ export class Autosaver<T, R> {
     this.pending = null;
     this.due = false;
     this.report("saving");
-    let failed = false;
+    let failed: SaveState | null = null;
     this.inFlight = this.save(value).then(
       // A newer value waiting means this result is already stale: only the latest save's result counts.
       (result) => {
         if (this.pending === null) this.on.saved(result);
       },
-      () => {
-        failed = true;
+      (err: unknown) => {
+        failed = (err as { code?: string }).code === "CONFLICT" ? "conflict" : "error";
         // Kept for the next try, unless something newer replaced it.
         this.pending ??= value;
       },
     );
     await this.inFlight;
     this.inFlight = null;
-    if (this.pending !== null && (this.due || failed === false)) {
+    if (this.pending !== null && (this.due || failed === null)) {
       if (this.due) return this.run();
       this.report("unsaved");
       return;
     }
-    this.report(failed ? "error" : "saved");
+    this.report(failed ?? "saved");
   }
 }
 
 const savers = new Map<string, Autosaver<unknown, unknown>>();
+
+/** Whether edits of `key` are still waiting to be saved. */
+export const unsaved = (key: string): boolean => (savers.get(key)?.state ?? "saved") !== "saved";
 
 /**
  * The one saver of `key` (a workflow) for the page's lifetime: an editor that leaves and comes

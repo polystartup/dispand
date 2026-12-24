@@ -42,7 +42,7 @@ type Options = {
   /** Actions per `tools/list` page, the next one always announced (default: one page). */
   pageSize?: number;
   /**
-   * Streamable HTTP only: the server is an OAuth protected resource of `authorizationServer`. A
+   * The server is an OAuth protected resource of `authorizationServer`. A
    * request without a bearer `accepts` gets a 401 naming its resource metadata.
    */
   oauth?: {
@@ -50,7 +50,7 @@ type Options = {
     accepts: (token: string) => boolean;
     /** The scopes its resource metadata lists. */
     scopesSupported?: string[];
-    /** Every request but a tool call goes through without a token (as Google's Gmail server lists its actions). */
+    /** Streamable HTTP only: every request but a tool call goes through without a token (as Google's Gmail server lists its actions). */
     openListing?: boolean;
   };
   /** Every request must carry `authorization: Bearer <apiKey>`, or gets a 401 (as an API-key server). */
@@ -153,6 +153,7 @@ export async function startFakeMcp(actions: FakeAction[], transport: "streamable
         await t.handleRequest(req, res, body);
         return;
       }
+      if (options.oauth && !protectedResource(req.url ?? "/", req.headers.authorization, res)) return;
       const url = new URL(req.url ?? "/", "http://fake");
       if (req.method === "GET" && url.pathname === "/sse") {
         const id = randomUUID();

@@ -11,7 +11,7 @@ import { credentialProblem } from "./problems.ts";
 import { placementFor } from "../runners/grants.ts";
 import type { Placement } from "../db/schema.ts";
 import type { RunRow, StepRow } from "./views.ts";
-import { resolveRule, type Matched } from "../models/resolve.ts";
+import { resolveRule, type Matched, type Waiting } from "../models/resolve.ts";
 import { skillsAndTools } from "../agents/skills-and-tools.ts";
 
 const WORKSPACE: Placement = { kind: "workspace" };
@@ -55,7 +55,11 @@ export async function sessionHarness(
   step: StepRow,
   /** Whether a runner is connected, as the hub sees it: a "Match tags" step prefers one that is. */
   online?: (runnerId: string) => boolean,
-): Promise<{ systemPrompt: string; h: HarnessRow; harness: Harness; runnerRow?: RunnerRow; placement: Placement; matched?: Matched } | { problem: string }> {
+): Promise<
+  | { systemPrompt: string; h: HarnessRow; harness: Harness; runnerRow?: RunnerRow; placement: Placement; matched?: Matched }
+  | { waiting: Waiting[]; wake: string[] }
+  | { problem: string }
+> {
   // A snapshot no writer makes (a bug, a migration) fails the step rather than run on a guess.
   if (run.snapshot && !AgentSnapshot.safeParse(run.snapshot).success) return { problem: STATE_UNREADABLE };
   // A Job runs the agent as it was when the Job was created; a workflow run, as it is now.
@@ -81,7 +85,8 @@ export async function sessionHarness(
   if (rule && !step.matched && !step.working && !step.queuedAt) {
     const toolIds = (run.snapshot?.tools ?? (await skillsAndTools(db, node.agentId ?? "")).tools).map((t) => t.toolId);
     const got = await resolveRule(db, run, step, rule, { toolIds, online });
-    if ("problem" in got) return got;
+    // Every connection it matches is taken: it waits on them all (`SessionStarts.wait`).
+    if (!("matched" in got)) return got;
     matched = got.matched;
   }
   // A pin outlives the rule: a workflow step whose agent went back to Fixed meanwhile keeps what was chosen for it.

@@ -52,6 +52,7 @@ const NEW_SESSION = {
   working: false,
   queuedAt: null,
   queueClass: null,
+  candidates: null,
 };
 
 /** The step's chat messages keep no input number of a session it no longer has (protocol 43): numbers belong to a session id. */
@@ -324,11 +325,17 @@ export async function reopen(
       if ("key" in reason) throw new EngineError("CLOSED", message(reason.key, reason.values));
       throw new EngineError("CLOSED", message("engine.chatRunnerGone"));
     }
-    harness = current.harness;
-    placement = current.placement;
-    // A rule's first choice is kept with the placement it says (`models/resolve.ts`).
-    matched = current.matched ?? matched;
-    sameHarness = harness.id === step.harness?.id && harness.kind === step.harness.kind && (isCloud(harness) || harness.runnerId === step.runnerId);
+    if ("waiting" in current) {
+      // A rule step never pinned, everything it matches taken now: its fresh start waits on them all (`openSession`).
+      placement = null;
+      sameHarness = false;
+    } else {
+      harness = current.harness;
+      placement = current.placement;
+      // A rule's first choice is kept with the placement it says (`models/resolve.ts`).
+      matched = current.matched ?? matched;
+      sameHarness = harness.id === step.harness?.id && harness.kind === step.harness.kind && (isCloud(harness) || harness.runnerId === step.runnerId);
+    }
   } else {
     // Its harness was moved to another runner: it continues there, fresh, whatever became of the old one.
     moved = await movedRunner(tx, step);
@@ -389,7 +396,7 @@ export async function reopen(
       ? []
       : await tx
           .update(stepRuns)
-          .set({ status: "pending", error: null, finishedAt: null, queuedAt: null, queueClass: null, pendingAction: null })
+          .set({ status: "pending", error: null, finishedAt: null, queuedAt: null, queueClass: null, pendingAction: null, candidates: null })
           .where(and(eq(stepRuns.runId, run.id), ne(stepRuns.id, step.id), isNull(stepRuns.startedAt), inArray(stepRuns.status, ["failed", "skipped"])))
           .returning();
   // They run on what is there now, checked as a start checks it: what they use may have been deleted once the run was over.

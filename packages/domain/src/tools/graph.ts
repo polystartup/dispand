@@ -53,14 +53,17 @@ export const segment = (value: string) => encodeURIComponent(value);
 
 type Attachment = { content: { type: "resource"; resource: { uri: string; mimeType: string; blob: string } }[] };
 
-/** Runs an action, its failures told in Dispand's words only. */
+/** For Graph's answer to a write: well under the call's own deadline, which would end it before it says the write may have gone through. */
+const WRITE_TIMEOUT_MS = 45_000;
+
+/** Runs an action, its failures told in Dispand's words only; `unanswered`: when Microsoft gave no answer to go by. */
 export const run =
-  <A>(work: (args: A) => Promise<ReturnType<typeof result> | Attachment>) =>
+  <A>(work: (args: A) => Promise<ReturnType<typeof result> | Attachment>, unanswered = "Microsoft couldn't be reached: try again in a moment.") =>
   async (args: A) => {
     try {
       return await work(args);
     } catch (error) {
-      const text = error instanceof Refusal || error instanceof SayError ? error.message : "Microsoft couldn't be reached: try again in a moment.";
+      const text = error instanceof Refusal || error instanceof SayError ? error.message : unanswered;
       return { content: [{ type: "text" as const, text }], isError: true };
     }
   };
@@ -77,22 +80,40 @@ export function graphServer(catalogId: string, place: Place, register: (server: 
     catalogId,
     serves: (url) => url === GRAPH_URL,
     open(_target, { signal, fetch, authProvider }) {
-      // The token is added here, and refreshed once on a 401, by the SDK's own middleware.
-      const authed = authProvider ? withOAuth(authProvider, GRAPH_URL)(fetch) : undefined;
-
       async function graph(url: string, init: RequestInit = {}): Promise<Response> {
-        if (!authed) throw new Refusal("Sign in on the tool's page first.");
+        if (!authProvider) throw new Refusal("Sign in on the tool's page first.");
         // The token goes to Graph alone, whatever an argument or a page token says: checked as the URL is sent.
         const target = URL.parse(url);
         if (!target || target.origin !== GRAPH.origin || !target.pathname.startsWith(`${GRAPH.pathname}/`) || target.hash)
           throw new Refusal(`That page token isn't one of this ${place}'s.`);
+        let lost: unknown;
+        // The token is added here, and refreshed once on a 401, by the SDK's own middleware.
+        const authed = withOAuth(
+          authProvider,
+          GRAPH_URL,
+        )(async (input, options) => {
+          try {
+            // The write alone, each try of it: not the token's renewal between them.
+            const write = input === target.href && init.method === "POST";
+            // The connection's screened fetch, to Graph alone, checked above (a Semgrep SSRF false positive).
+            // nosemgrep
+            return await fetch(input, write ? { ...options, signal: AbortSignal.any([signal, AbortSignal.timeout(WRITE_TIMEOUT_MS)]) } : options);
+          } catch (error) {
+            if (input === target.href) lost = error;
+            throw error;
+          }
+        });
         let response: Response;
         try {
           response = await authed(target.href, { ...init, signal, redirect: "error" });
         } catch (error) {
+          // Lost after a refresh, the middleware says the sign-in failed: it didn't.
+          if (lost !== undefined) throw new Error("unanswered", { cause: error });
           if (error instanceof UnauthorizedError) throw new Refusal(refusalFor(401, place));
           throw error;
         }
+        // A write Graph failed on may still have been taken: no refusal, no answer to go by.
+        if (init.method === "POST" && response.status >= 500) throw new Error("unanswered");
         if (!response.ok) throw new Refusal(refusalFor(response.status, place), response.status);
         return response;
       }
