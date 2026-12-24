@@ -90,44 +90,50 @@ export function PluginUpdateItem({
     <div className="flex flex-col gap-3">
       <p className="text-[15px]">{update.plugin ? t("update.intro", { assistant, plugin: update.plugin.name }) : t("update.introUnnamed", { assistant })}</p>
       <ul className="space-y-2 text-[13px]">
-        {update.items.map((c) => (
-          <li
-            key={c.id}
-            aria-label={t("plugins:update.fieldOf", { name: c.name ?? c.kind, field: field(c.field) })}
-            className="space-y-1 rounded-xl bg-stripe p-3"
-          >
-            <p>
-              <span className="font-medium text-fg">{c.name ?? c.kind}</span>{" "}
-              <span className="text-faint">{t("plugins:update.dotField", { field: field(c.field) })}</span>
-            </p>
-            {c.kind === "table" ? (
-              <TableRemovals item={askedUpdate.items.find((a) => a.id === c.id)!} />
-            ) : (
-              <>
-                <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-hover p-2 text-[12px]">{shown(c.merged)}</pre>
-                <details>
-                  <summary className="cursor-pointer text-muted">{t("agents:stem.compare")}</summary>
-                  <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-hover p-2 text-[12px]">{shown(c.mine)}</pre>
-                  <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-hover p-2 text-[12px]">{shown(c.next)}</pre>
-                </details>
-              </>
-            )}
-            <div className="flex gap-2">
-              <Button type="button" size="sm" disabled={answer.isPending} onClick={() => answer.mutate({ id: c.id, choice: "accept", reviewed: c.reviewed })}>
-                {t("agents:stem.accept", { assistant })}
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                disabled={answer.isPending}
-                onClick={() => answer.mutate({ id: c.id, choice: "decline", reviewed: c.reviewed })}
-              >
-                {t("agents:stem.keepMine")}
-              </Button>
-            </div>
-          </li>
-        ))}
+        {update.items.map((c) =>
+          c.managersOnly ? (
+            <li key={c.id} className="rounded-xl bg-stripe p-3 text-muted">
+              {t("messages:data.table.managersOnlyUse")}
+            </li>
+          ) : (
+            <li
+              key={c.id}
+              aria-label={t("plugins:update.fieldOf", { name: c.name ?? c.kind, field: field(c.field) })}
+              className="space-y-1 rounded-xl bg-stripe p-3"
+            >
+              <p>
+                <span className="font-medium text-fg">{c.name ?? c.kind}</span>{" "}
+                <span className="text-faint">{t("plugins:update.dotField", { field: field(c.field) })}</span>
+              </p>
+              {c.kind === "table" ? (
+                <TableRemovals item={askedUpdate.items.find((a) => a.id === c.id)!} />
+              ) : (
+                <>
+                  <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-hover p-2 text-[12px]">{shown(c.merged)}</pre>
+                  <details>
+                    <summary className="cursor-pointer text-muted">{t("agents:stem.compare")}</summary>
+                    <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-hover p-2 text-[12px]">{shown(c.mine)}</pre>
+                    <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-hover p-2 text-[12px]">{shown(c.next)}</pre>
+                  </details>
+                </>
+              )}
+              <div className="flex gap-2">
+                <Button type="button" size="sm" disabled={answer.isPending} onClick={() => answer.mutate({ id: c.id, choice: "accept", reviewed: c.reviewed })}>
+                  {t("agents:stem.accept", { assistant })}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  disabled={answer.isPending}
+                  onClick={() => answer.mutate({ id: c.id, choice: "decline", reviewed: c.reviewed })}
+                >
+                  {t("agents:stem.keepMine")}
+                </Button>
+              </div>
+            </li>
+          ),
+        )}
       </ul>
       {answer.error && (
         <p role="alert" className="text-[13px] text-danger">

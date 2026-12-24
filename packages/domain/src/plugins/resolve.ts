@@ -23,6 +23,8 @@ import { recordAudit } from "../audit/record.ts";
 import { recordInteraction } from "../engine/interactions.ts";
 import { message, reasonOf, say, SayError, type Text } from "../messages/index.ts";
 import type { DataEvent } from "../data/events.ts";
+import { HIDDEN_TABLE } from "../data/fields.ts";
+import { mayOpenTable, type TableCaller, tableMark } from "../data/table-access.ts";
 import { publish, removeFieldIn, retypeIn, updateFieldIn } from "../data/tables.ts";
 import { checkFile, putFile } from "../skills/procedures.ts";
 import { newId } from "../ids.ts";
@@ -488,11 +490,14 @@ export async function conflictView(db: Db | Tx, r: Conflict) {
   return { ...shown, reviewed: createHash("sha256").update(canonical(shown)).digest("hex") };
 }
 
+/** `managersOnly`: a table its reader may not open, and nothing of it is given but that. */
+type ApprovalItem = Awaited<ReturnType<typeof conflictView>> & Pick<Conflict, "kind" | "elementId"> & { name: string | null; managersOnly?: true };
+
 /**
- * A plugin update's Inbox Approval as its owner reads it: the plugin, and each item still waiting
+ * A plugin update's Inbox Approval as whoever holds it reads it: the plugin, and each item still waiting
  * (an element's field, with Stem's value and the owner's), with the token its answer carries.
  */
-export async function approvalView(db: Db, q: { runId: string; payload: unknown }) {
+export async function approvalView(db: Db, reader: TableCaller, q: { runId: string; payload: unknown }) {
   const pluginId = String((q.payload as { input?: { pluginId?: string } }).input?.pluginId ?? "");
   const [plugin] = await db
     .select({ id: pluginsTable.id, name: pluginsTable.name })
@@ -509,8 +514,17 @@ export async function approvalView(db: Db, q: { runId: string; payload: unknown 
     .where(and(eq(pluginConflicts.runId, q.runId), eq(pluginConflicts.status, "approval")))
     // One update's conflicts share their creation time: ordered by element and field, never by a random id.
     .orderBy(asc(pluginConflicts.kind), asc(pluginConflicts.elementId), asc(pluginConflicts.field));
-  const items = [];
+  const items: ApprovalItem[] = [];
   for (const r of rows) {
+    if (r.kind === "table") {
+      const [mark] = await db.select(tableMark).from(tablesTable).where(eq(tablesTable.id, r.elementId));
+      // One deleted since has no mark left to read: what is kept of it is a manager's.
+      if (!(await mayOpenTable(db, reader, mark ?? { id: r.elementId, managersOnly: true }))) {
+        const none = { name: null, mine: null, next: null, merged: null, reviewed: "" };
+        items.push({ id: r.id, kind: r.kind, elementId: HIDDEN_TABLE, field: r.field, status: r.status, ...none, managersOnly: true });
+        continue;
+      }
+    }
     const table = elementTable(r.kind);
     const [element] = await db
       .select({ name: table.name })
