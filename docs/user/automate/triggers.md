@@ -89,7 +89,7 @@ The Job starts when a row of a table changes, and is told the change.
 
 1. Under **Table**, pick the table. Only **primitive** tables are listed, plus **Another agent's Job**.
 2. Under **Starts when**, tick **A row is created**, **A row is changed** and **A row is deleted** as needed (at least one).
-3. For changes, **A change to** lets you tick **Any field** or only some fields.
+3. For changes, **A change to** lets you tick **Any field** or only some fields. A field ticked here can't be deleted from its table while the trigger is on.
 4. Set **At most, Jobs an hour**: a whole number from 1 to 1000, default 60. Past it, changes wait their turn and none is lost.
 
 A table is primitive when someone turns on **Changes to its rows are events** in its menu, under **Events and parent** (see [Tables](../data/tables.md)). If no table is primitive yet, the list says "No table's changes are events yet: open a table's menu, Events and parent."

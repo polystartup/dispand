@@ -402,6 +402,8 @@
       "choiceRemoval": "Retirer un choix vide les lignes qui l’utilisent : seul le propriétaire peut le faire.",
       "retypeToReference": "Créez plutôt un champ de référence : il nomme la table à laquelle il renvoie.",
       "isParent": "« {{field}} » est le parent de la table : changez d’abord le parent.",
+      "watched_one": "« {{field}} » est surveillé par le déclencheur {{triggers}}. Changez d’abord ce qu’il surveille, ou désactivez-le.",
+      "watched_other": "« {{field}} » est surveillé par ces déclencheurs : {{triggers}}. Changez d’abord ce qu’ils surveillent, ou désactivez-les.",
       "ofTable": "de la table {{table}}"
     },
     "row": {

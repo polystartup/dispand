@@ -247,6 +247,26 @@ test("deferred fires are retried trigger by trigger: one trigger's backlog doesn
   expect(await s.jobsOf(b.id)).toHaveLength(2);
 });
 
+test("a field a trigger that is on watches can't be deleted: the refusal names those triggers", async () => {
+  const s = await setup();
+  const [moved, relocated] = [await s.watch(s.clerk.id, { fields: [s.city.id] }), await s.watch(s.clerk.id, { fields: [s.name.id, s.city.id] })];
+  // One that watches every field, and one of another field, hold nothing back.
+  await s.watch(s.clerk.id);
+  await s.watch(s.clerk.id, { fields: [s.name.id] });
+  await call(router.triggers.update, { id: moved.id, name: "Moved" }, { context: s.context });
+  await call(router.triggers.update, { id: relocated.id, name: "Relocated" }, { context: s.context });
+  const remove = () => call(router.fields.delete, { id: s.city.id }, { context: s.context });
+  await expect(remove()).rejects.toMatchObject({
+    code: "CONFLICT",
+    message: "“City” is watched by these triggers: Moved, Relocated. Change what they watch or turn them off first.",
+  });
+  await call(router.triggers.update, { id: relocated.id, config: { ...relocated.config, fields: [s.name.id] } as TriggerConfig }, { context: s.context });
+  await expect(remove()).rejects.toMatchObject({ message: "“City” is watched by the trigger Moved. Change what it watches or turn it off first." });
+  await call(router.triggers.update, { id: moved.id, enabled: false }, { context: s.context });
+  await remove();
+  expect((await call(router.tables.get, { id: s.clients.id }, { context: s.context })).fields.map((f) => f.name)).toEqual(["Name"]);
+});
+
 test("a trigger can be turned off once what it watches changed under it", async () => {
   const s = await setup();
   const trigger = await s.watch(s.clerk.id);

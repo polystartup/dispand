@@ -402,6 +402,8 @@
       "choiceRemoval": "Removing a choice clears the rows that use it: only the owner does that.",
       "retypeToReference": "Create a reference field instead: it names the table it refers to.",
       "isParent": "“{{field}}” is the table's parent: change the parent first.",
+      "watched_one": "“{{field}}” is watched by the trigger {{triggers}}. Change what it watches or turn it off first.",
+      "watched_other": "“{{field}}” is watched by these triggers: {{triggers}}. Change what they watch or turn them off first.",
       "ofTable": "of the table {{table}}"
     },
     "row": {

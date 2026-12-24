@@ -2,7 +2,17 @@ import { ORPCError } from "@orpc/server";
 import { and, asc, count, eq, inArray, isNull, sql, ne } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
-import { agentTables, attachments, fields as fieldsTable, rows as rowsTable, runs, tables as tablesTable, workflows, workflowVersions } from "../db/schema.ts";
+import {
+  agentTables,
+  attachments,
+  fields as fieldsTable,
+  rows as rowsTable,
+  runs,
+  tables as tablesTable,
+  triggers,
+  workflows,
+  workflowVersions,
+} from "../db/schema.ts";
 import { beforeRemoval } from "../agents/audit.ts";
 import { calledBy } from "../audit/record.ts";
 import { newId } from "../ids.ts";
@@ -603,6 +613,20 @@ async function refuseIfParent(tx: Tx, field: FieldRow) {
   if (table?.parentFieldId === field.id) throw new ORPCError("CONFLICT", message("data.field.isParent", { field: field.name }));
 }
 
+/** A field can't go while a trigger that is on names it among those it watches: the trigger would stay on and start nothing. */
+async function refuseIfWatched(tx: Tx, field: FieldRow) {
+  const watching = await tx
+    .select({ name: triggers.name })
+    .from(triggers)
+    .where(and(eq(triggers.enabled, true), sql`${triggers.config} -> 'fields' @> ${JSON.stringify([field.id])}::jsonb`))
+    .orderBy(asc(triggers.createdAt), asc(triggers.id));
+  if (watching.length > 0)
+    throw new ORPCError(
+      "CONFLICT",
+      message("data.field.watched", { count: watching.length, field: field.name, triggers: watching.map((t) => t.name).join(", ") }),
+    );
+}
+
 const removeField = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
   const tableId = await context.db.transaction(async (tx) => {
     const removed = await removeFieldIn(tx, await lockField(tx, context.access.workspaceId, input.id));
@@ -615,6 +639,7 @@ const removeField = memberProcedure.input(z.object({ id: z.string() })).handler(
 /** `fields.delete`'s change of a field already read under its table's lock, in the caller's transaction. */
 export async function removeFieldIn(tx: Tx, field: FieldRow): Promise<string> {
   await refuseIfParent(tx, field);
+  await refuseIfWatched(tx, field);
   const rest = (await fieldsOf(tx, field.tableId)).filter((f) => f.id !== field.id);
   if (rest.length === 0) throw new ORPCError("BAD_REQUEST", message("data.table.lastField"));
   await tx.delete(fieldsTable).where(eq(fieldsTable.id, field.id));
