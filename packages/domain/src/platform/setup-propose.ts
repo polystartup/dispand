@@ -17,9 +17,9 @@ export const SetupProposeInput = z.object({
     .describe("The setup draft, as the Dispand plugin's skill writes it: business, tables, tools, agents, triggers, workflows and pages."),
 });
 
-/** What `createProposal` takes for it, with the agents kept as drafts and the page plans to propose once it is applied (tables and powers by name); or the draft's problems. */
+/** What `createProposal` takes for it, with the agents kept as drafts, the page plans to propose once it is applied (tables and powers by name) and the draft's notes; or the draft's problems. */
 export type SetupProposal =
-  | { proposal: { outcome: string; difference: string; plugin: string; items: unknown[] }; drafted: string[]; pages: SetupDraft["pages"] }
+  | { proposal: { outcome: string; difference: string; plugin: string; items: unknown[] }; drafted: string[]; pages: SetupDraft["pages"]; notes: string[] }
   | { problems: DraftProblem[] };
 
 /**
@@ -88,5 +88,6 @@ export async function setupProposal(db: Db, job: JobIdentity, input: z.infer<typ
     proposal: { outcome: input.outcome, difference: input.difference, plugin: preview.plugin, items: preview.items },
     drafted: preview.drafted,
     pages: draft.pages,
+    notes: preview.notes,
   };
 }

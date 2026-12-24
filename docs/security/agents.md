@@ -688,7 +688,9 @@
   every proposable tool classified, tested; a plugin install shows its whole setup as its access, its
   triggers by name, since their kinds are the plugin's definitions), never from the agent's words, and shows on the
   closed card: a sentence per kind says who can do what, losses, costs, third-party instructions and workflows show whole, and
-  the detail of access, information and other triggers is one click away. A group holding a flagged id opens. A question for a proposal is not
+  the detail of access, information and other triggers is one click away. The notes of a drafted setup (`setup_propose`), written
+  by whoever wrote its file, show as plain text above the items, under a heading that says whose they are: they approve and
+  change nothing. A group holding a flagged id opens. A question for a proposal is not
   answerable where its items aren't shown: a run's view carries them (`runs.get`, `runs.stream`), and the chat shows them whole. Each card's controls
   answer only its own Question. Only Approve grants the listed scope. Requesting changes
   declines that proposal with the supplied feedback. To anyone else the chat

@@ -1782,6 +1782,8 @@ export const proposals = pgTable(
     groups: jsonb("groups").$type<ProposalGroup[]>(),
     /** A fix Stem drafted from a plugin's newer version (`plugins/release-notes-job.ts`): for whom, and each edit. Null otherwise. */
     notes: jsonb("notes").$type<NotesDraft>(),
+    /** The notes of the drafted setup it was made from, for whoever approves it. Null: none. */
+    setupNotes: jsonb("setup_notes").$type<string[]>(),
     status: text("status", { enum: PROPOSAL_STATUSES }).notNull().default("draft"),
     // The Approval it was asked with.
     questionId: text("question_id"),

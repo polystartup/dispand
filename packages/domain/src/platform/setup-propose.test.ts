@@ -6,6 +6,7 @@ import { previewDraft } from "../plugins/setup-draft.ts";
 import { router } from "../rpc/router.ts";
 import { asCli, ownerContext, personContext, runnerWithClis, stemOf } from "../runners/test-support.ts";
 import { callPlatformTool, type JobIdentity, type ToolResult } from "./call.ts";
+import { proposalView } from "./proposals.ts";
 
 /** A small firm's setup: a table, an agent on a catalog tool with its trigger, and one that must run code with its own. */
 const draft = (over: object = {}) => ({
@@ -61,6 +62,17 @@ test("a draft becomes the proposal Stem would make for it, on Stem's harness, un
   expect(made.next).toContain("propose each page alone");
   const [recorded] = await s.owner.db.select().from(audit).where(eq(audit.action, "platform.call"));
   expect(recorded).toMatchObject({ resourceType: "proposal", resourceId: made.proposalId });
+});
+
+test("a draft's notes are kept with its proposal, for its card, and told to Stem", async () => {
+  const s = await stem();
+  const notes = ["send_message of Microsoft mail was Off for Intake: set it again"];
+  const made = output(await s.tool(ask(draft({ notes }))));
+  expect(made).toMatchObject({ notes });
+  expect(await proposalView(s.owner.db, s.owner.ownerId, made.proposalId)).toMatchObject({ setupNotes: notes });
+  const plain = output(await s.tool(ask(draft())));
+  expect(plain).not.toHaveProperty("notes");
+  expect(await proposalView(s.owner.db, s.owner.ownerId, plain.proposalId)).not.toHaveProperty("setupNotes");
 });
 
 test("with no CLI, an agent that must run code is kept as a draft, and its trigger waits for it", async () => {

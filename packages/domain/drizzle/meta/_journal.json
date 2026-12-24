@@ -1793,6 +1793,13 @@
       "when": 1798255598301,
       "tag": "0255_setup_exported",
       "breakpoints": true
+    },
+    {
+      "idx": 256,
+      "version": "7",
+      "when": 1798255611773,
+      "tag": "0256_proposal_setup_notes",
+      "breakpoints": true
     }
   ]
 }

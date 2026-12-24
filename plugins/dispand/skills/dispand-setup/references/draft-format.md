@@ -1649,6 +1649,16 @@ Its JSON Schema:
         ],
         "additionalProperties": false
       }
+    },
+    "notes": {
+      "description": "What whoever approves it should know or do themselves once it is in, a sentence each: shown on its approval card",
+      "maxItems": 100,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 300
+      }
     }
   },
   "required": [
