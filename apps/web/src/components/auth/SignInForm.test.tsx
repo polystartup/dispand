@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, expect, test, vi } from "vitest";
 
-const auth = vi.hoisted(() => ({ signIn: vi.fn(), signInWithCode: vi.fn() }));
+const auth = vi.hoisted(() => ({ signIn: vi.fn(), signInWithCode: vi.fn(), signInWithProvider: vi.fn() }));
 vi.mock("../../lib/auth-call.ts", async (original) => ({ ...(await original<typeof import("../../lib/auth-call.ts")>()), ...auth }));
 const { AuthCallError } = await import("../../lib/auth-call.ts");
 const { createI18n } = await import("../../lib/i18n.ts");
@@ -159,4 +159,40 @@ test("the code step reads in French", async () => {
   expect((await screen.findByRole("alert")).textContent).toBe(
     "Ce code n’a pas fonctionné. Les codes changent toutes les 30 secondes : saisissez le dernier affiché.",
   );
+});
+
+const PROVIDERS = [
+  { id: "google" as const, name: "Google" },
+  { id: "oidc" as const, name: "Acme ID" },
+];
+
+test("no provider, nothing new; each offered one is a button that starts its sign-in and comes back to where a password lands", async () => {
+  const { unmount } = render(<SignInForm onSuccess={vi.fn()} providers={[]} />);
+  expect(screen.queryByText("or")).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Continue with/ })).toBeNull();
+  unmount();
+
+  auth.signInWithProvider.mockResolvedValue(null);
+  const user = userEvent.setup();
+  render(<SignInForm onSuccess={vi.fn()} providers={PROVIDERS} returnTo="/settings/plugins?add=a%2Fb" />);
+  expect(screen.getByText("or")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Continue with Google" })).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Continue with Acme ID" }));
+  expect(auth.signInWithProvider).toHaveBeenCalledWith(
+    "oidc",
+    "/settings/plugins?add=a%2Fb",
+    "/login?provider=oidc&redirect=%2Fsettings%2Fplugins%3Fadd%3Da%252Fb",
+  );
+});
+
+test.each([
+  ["account_not_linked", "This Google account isn't linked to Dispand. Sign in with your password, then link Google in Your profile."],
+  ["signup_disabled", "This Google account isn't linked to Dispand. Sign in with your password, then link Google in Your profile."],
+  ["unable_to_create_session", "You can't sign in to Dispand with this account."],
+  ["access_denied", "Signing in with Google didn't finish. Try again, or sign in with your password."],
+  ["something_new", "Signing in with Google didn't finish. Try again, or sign in with your password."],
+])("a return with %s says so above the form, with the focus in the e-mail field", async (error, text) => {
+  render(<SignInForm onSuccess={vi.fn()} providers={PROVIDERS} failed={{ provider: "google", error }} />);
+  expect(screen.getByRole("alert").textContent).toBe(text);
+  expect(document.activeElement).toBe(screen.getByLabelText("Email"));
 });
