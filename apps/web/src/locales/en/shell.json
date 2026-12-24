@@ -172,7 +172,8 @@
     "linkedNow": "{{provider}} is linked. Next time, you can press Continue with {{provider}} on the sign-in page.",
     "unconfirmed": "{{provider}} didn't confirm {{email}} as this account's address, so it wasn't linked.",
     "taken": "This {{provider}} account is already linked to another Dispand account.",
-    "notLinkedNow": "{{provider}} wasn't linked. Try again."
+    "notLinkedNow": "{{provider}} wasn't linked. Try again.",
+    "loadFailed": "Sign-in methods couldn't load. Reload the page."
   },
   "twoFactor": {
     "title": "Two-factor sign-in",

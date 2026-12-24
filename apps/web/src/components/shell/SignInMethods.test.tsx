@@ -121,6 +121,17 @@ test("an address that says a provider is linked when it isn't says nothing", asy
   expect(screen.queryByText(LINKED_NOW)).toBeNull();
 });
 
+test("until the linked accounts are read no row says linked or not, and a failed read says so", async () => {
+  let fail!: (error: Error) => void;
+  const client = show([GOOGLE], new Promise((_, reject) => (fail = reject)));
+  await vi.waitFor(() => expect(client.isFetching()).toBe(1));
+  expect(screen.queryByText(/Google/)).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
+  fail(new AuthCallError(500));
+  expect((await screen.findByRole("alert")).textContent).toBe("Sign-in methods couldn't load. Reload the page.");
+  expect(screen.queryByText(/Google/)).toBeNull();
+});
+
 test.each([
   ["unable_to_link_account", "Google didn't confirm ada@example.com as this account's address, so it wasn't linked."],
   ["email_does_not_match", "Google didn't confirm ada@example.com as this account's address, so it wasn't linked."],
