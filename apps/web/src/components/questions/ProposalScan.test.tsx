@@ -119,6 +119,13 @@ test("a finished clean scan lets Approve through", async () => {
   expect(onAnswer).toHaveBeenCalledWith({ kind: "permission", decision: "allow" });
 });
 
+test("a proposal made while plugin scans were on lets Approve through once they are off", async () => {
+  fake.plugins.scanOf.mockResolvedValue({ scan: null, by: null });
+  mount({ digest: DIGEST });
+  await waitFor(() => expect(approve()!.disabled).toBe(false));
+  expect(screen.queryByText(/when the scan finishes/)).toBeNull();
+});
+
 test("malware leaves the block's words in place of Approve: only Deny", async () => {
   fake.plugins.scanOf.mockResolvedValue({ scan: scanned("malicious"), by: BY });
   mount({ digest: DIGEST });

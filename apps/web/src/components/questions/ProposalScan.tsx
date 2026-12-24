@@ -35,11 +35,11 @@ export function ProposalScanGate({ proposal, children }: { proposal: ProposalVie
  */
 export function useProposalScans(proposal: ProposalView) {
   const installs = scannedInstallItems(proposal);
-  const scans = useQueries({ queries: installs.map((item) => liveScanQuery((item.shown as { digest: string }).digest)) }).map(
-    (q) => q.data?.scan as ScanState | null | undefined,
-  );
+  const results = useQueries({ queries: installs.map((item) => liveScanQuery((item.shown as { digest: string }).digest)) });
+  const scans = results.map((q) => q.data?.scan as ScanState | null | undefined);
   const blocked = scans.some((s) => s?.status === "scanned" && s.verdict === "malicious");
-  const waitingAt = scans.findIndex((s) => s?.status !== "scanned");
+  // Plugin scans turned off since the proposal was made: nothing scans it, and the install goes through without one.
+  const waitingAt = scans.findIndex((s, i) => results[i]!.data?.by !== null && s?.status !== "scanned");
   return { blocked, waiting: waitingAt >= 0, install: waitingAt >= 0 ? (installs[waitingAt]!.input as ProposedInstall) : null };
 }
 

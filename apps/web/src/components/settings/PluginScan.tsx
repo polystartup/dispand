@@ -44,8 +44,9 @@ export const acceptedScan = (scan: ScanState | undefined) => (scan?.status === "
 /** A digest's scan, read again while it is pending: a proposal's card and its Approve follow it (Scan again restarts it). */
 export const liveScanQuery = (digest: string) => ({
   ...orpc.plugins.scanOf.queryOptions({ input: { digest } }),
-  refetchInterval: (query: { state: { data?: { scan: unknown } } }) => {
+  refetchInterval: (query: { state: { data?: { scan: unknown; by: unknown } } }) => {
     const scan = query.state.data?.scan as ScanState | null | undefined;
+    if (query.state.data?.by === null) return false;
     return !scan || scan.status === "pending" ? POLL_MS : false;
   },
 });
