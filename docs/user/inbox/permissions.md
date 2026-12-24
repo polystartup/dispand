@@ -14,6 +14,20 @@ Open the account menu, then **Agents**, then the agent. On its **Settings** tab,
 - A checkbox in front of the action's name. Unticked means off: the agent can't use the action, and a call is refused.
 - A switch, **Ask before use**, shown when the action is enabled. On means the agent asks first. Off means it runs without asking.
 
+Under each action, one line says how it was used by this agent in the last 30 days:
+
+- "Asked 41 times in 30 days: 41 allowed, 0 declined, by 2 people.": the Approvals the agent's Jobs asked for this action, how many were allowed and declined, and how many different people answered. An Approval nobody answered counts as asked only. When nobody has answered, or who did isn't known, the line leaves the people out.
+- "Ran 120 times in 30 days without asking.": the calls its Jobs made of this action with nobody asked, whether they succeeded or failed.
+- "Not used in 30 days.": neither happened, or the action is off now, whatever it did before.
+
+The line follows the action's setting: how often it was asked about for one that asks, how often it ran for one that runs. When only the other happened, because the setting changed since, it says that instead.
+
+The numbers come from the Approvals and the [Audit](../workspace/audit.md) of the agent's Jobs. Everyone who can open the agent's page sees them, and Stem reads them too. **Private conversations count, but only as numbers**: the line never says who answered, what was asked or in which conversation. A command of the CLI itself (shell, files), a poll and a workflow run aren't counted.
+
+On Claude Code and Codex, a call you allow with **Remember this decision** set to more than this call counts in both numbers: it was asked about, then ran under the remembered answer.
+
+There is no line when Dispand can't know. A tool that runs on a runner is called there, so its calls without asking aren't counted: only its Approvals are. And an action that ran before Dispand recorded whether a call was asked about shows how often it ran only once those calls are more than 30 days old.
+
 Ticking an action back on starts it at **Ask before use**. An action may say "read-only, according to the tool": that is what the tool's server declares, not something Dispand checks.
 
 A tool you added says "Save the agent to choose which of its actions ask before use." until you save the agent. A tool that comes with one of the agent's skills says "from skill *name*".

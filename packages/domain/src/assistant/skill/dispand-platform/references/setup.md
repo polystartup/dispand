@@ -204,7 +204,10 @@ item naming what earlier ones create.
   that asks for a sign-in when it is added becomes an OAuth tool by itself: its setup step is then a
   sign-in its owner does with **Connect**, with no settings to enter.
 - **Action permissions**: `agents_tool_ask` lists each chosen tool's actions with permission
-  `run`, `ask`, or `off`. Propose `agents_set_tool_permission` with a literal `action` name and
+  `run`, `ask`, or `off`, and its use in the agent's Jobs in the last 30 days (`last30Days`):
+  `asked`, `allowed`, `declined`, `people` (how many answered) and `ran` (calls made without
+  asking; `null` when unknown, as for a tool on a runner). They are numbers to cite, not a
+  judgment of the action. Propose `agents_set_tool_permission` with a literal `action` name and
   `permission` to change one. Off actions cannot run; re-enable with `ask`, and use `run` only
   for an explicit grant. An agent update keeps retained tools' permissions; an unasked list
   cannot restore an Off action. Changing a permission and then updating the agent in the same
