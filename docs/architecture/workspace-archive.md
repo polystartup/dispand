@@ -238,6 +238,7 @@ transcripts and setup steps, that is the only order there is.
   Refused are:
   - a session named by a step, as its own or as the one it waits to end, that another step has, and a question that names the session of another step:
     a runner's session too, which has no record;
+  - the folder of a step's session on its runner (`start.runKey`) that another step has: the runner goes on with the CLI's session it kept there;
   - a message a step's turn took, or a queued one became, and a proposal or its question, of another Job;
   - a file of another Job, or of none, in what a chat gives its model: `files` of `messages`, `queued`, `transcript` and what a session has yet to read;
   - a question that waits for a consulted Job, unless that Job names it back and is in the same conversation.
@@ -413,7 +414,7 @@ from the archive. What it holds is a sum of the ceilings, whatever the archive:
 | **An import in all (`MOST_HELD_OPENING`)** | **546.3 MiB** |
 
 `heldBytes` (`checks.ts`) computes the first from the manifest's counts, before any record is read: a table takes 19 bytes, a
-field 17, a choice 15, a file 77, a tool 44, a step 42, a workflow or a version of one 38, a question 16, a Job, a session, a message or a proposal 12, a trigger 10, any other 8, and the most of 15 or 30 more for each record of one kind.
+field 17, a choice 15, a file 77, a tool 44, a step 57, a workflow or a version of one 38, a question 16, a Job, a session, a message or a proposal 12, a trigger 10, any other 8, and the most of 15 or 30 more for each record of one kind.
 The writer computes it too, and refuses such a workspace before it writes anything. Two records are never held at once: every loop
 over them drops one before the next is read (`each`).
 
@@ -430,7 +431,8 @@ Measured, each in a process of its own, at the most held once garbage was collec
 | **The room full, of the setup and the history**, 2 GiB: 3,650,705 records and 2,965,100 choices, such names, and the large records of the first | 78 MiB | 81 MiB | **159 MiB** |
 | The same, in a container of 1 GB with the heap Node gives itself there, beside 220 MB of other objects | 79 MiB | 106 MiB | **185 MiB** |
 
-The last took 5.4 minutes, and the process 733 MB at its peak.
+The last took 5.4 minutes, and the process 733 MB at its peak. They were measured when a step took 15 bytes less, which only moves how
+many records fill the same room.
 
 An import read with a passphrase in a container of 1 GB, beside 220 MB the app has in Node's heap, garbage included: 84,000
 fields of 100 choices, which nearly fill the room, and two of the largest changes. The heap went up to 368 MB, the arrays

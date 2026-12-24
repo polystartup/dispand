@@ -1,7 +1,7 @@
 import { type HistoryKind, kindOf, refuse } from "./format.ts";
 import type { Ids } from "./held.ts";
 import type { HistoryRecord } from "./history.ts";
-import { numberOf, Owners, SEEN_BYTES } from "./numbers.ts";
+import { numberOf, Owners, Seen, SEEN_BYTES } from "./numbers.ts";
 
 /** What the product finds by its id alone, so that it is of one Job, whoever names it. */
 const OF_JOB = ["messages", "questions", "proposals"] as const;
@@ -9,7 +9,8 @@ const OF_JOB = ["messages", "questions", "proposals"] as const;
 const SESSIONS_OF_STEP = 2;
 /** The bytes held of each record, in the arrays below. */
 export const OWNER_BYTES = {
-  steps: SESSIONS_OF_STEP * SEEN_BYTES,
+  // And its folder on its runner.
+  steps: (SESSIONS_OF_STEP + 1) * SEEN_BYTES,
   sessions: 4,
   messages: 4,
   // Its Job, and the one it consulted.
@@ -21,7 +22,7 @@ const MANY = 2 ** 32 - 1;
 
 /**
  * Gives the check that refuses a record of the history that names one of another Job where the product finds it by its id
- * alone: a session, which takes what is sent to it, a question's answer, a proposal, a file's bytes. An artifact, and any other
+ * alone: a session, which takes what is sent to it, a session's folder, a question's answer, a proposal, a file's bytes. An artifact, and any other
  * Job, is read with its reader's own rights. Asked of each record in the order of `KINDS`, once its step's Job is known. A Job
  * and a step are told by one more than their place: 0 for none.
  */
@@ -35,6 +36,8 @@ export function ownerChecker(
   /** One more than the place of each session's step, alike; and a runner's sessions, which have no record. */
   const stepOfSession = new Uint32Array(ids.sessions.size);
   const runnerSessions = new Owners(SESSIONS_OF_STEP * room("steps"));
+  /** Each step's folder on its runner, which goes on with a CLI's session found there: in another step's, that one's transcript. */
+  const runKeys = new Seen(room("steps"));
   /** One more than the place of the Job a question says it was made for, at the question's; `MANY` for several. */
   const consulted = new Uint32Array(ids.questions.size);
   /** Refuses a message, a question or a proposal that a record of the Job `job` names, and another Job has. Its own record says whose it is. */
@@ -82,6 +85,7 @@ export function ownerChecker(
       const { sessionId, start, resumeAfter, codexInputId } = record as HistoryRecord<"steps">;
       const step = placeOf("steps", id);
       if (start && start.sessionId !== sessionId) refuse("archive.record", { record: id, at: "start.sessionId" });
+      if (start && !runKeys.add(start.runKey)) refuse("archive.record", { record: id, at: "start.runKey" });
       checkSession(id, "sessionId", sessionId, step);
       checkSession(id, "resumeAfter.sessionId", resumeAfter?.sessionId, step);
       checkOwner(id, "codexInputId", codexInputId, job);
