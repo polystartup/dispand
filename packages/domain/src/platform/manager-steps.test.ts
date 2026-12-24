@@ -112,6 +112,43 @@ test("manager steps › a member's proposal of only a manager-only item becomes 
   expect(cards).toHaveLength(1);
 });
 
+/** A drafted setup's notes, which its file carries for whoever approves it. */
+const NOTES = ["send_message of Gmail was Off for Mailer: set it again", "Ask before sending"];
+
+test.each([
+  ["beside the member's own items", { tables: [{ name: "Leads", primitive: false, fields: [] }] }, NOTES],
+  ["with nothing left for the member", {}, null],
+])("manager steps › a drafted setup's notes reach the manager's proposal, %s", async (_, more, membersNotes) => {
+  const w = await world();
+  const draft = {
+    business: "Mail desk",
+    agents: [],
+    // It uses a tool only a manager may add, so it waits for that one.
+    workflows: [
+      {
+        name: "Draft a reply",
+        def: {
+          trigger: { type: "manual", field: { id: "t", key: "go", type: "button", label: "Go" } },
+          steps: [{ id: "s", key: "mail", type: "tool", name: "Mail", toolId: "catalog:gmail", action: "create_draft", inputs: [] }],
+          edges: [{ from: "t", to: "s" }],
+        },
+      },
+    ],
+    notes: NOTES,
+    ...more,
+  };
+  const made = await w.tool("setup_propose", { outcome: "A mail desk", difference: "Mail is answered.", draft });
+  expect(made, JSON.stringify(made)).toMatchObject({ ok: true });
+  const { proposalId, managerStep } = (made as { output: { proposalId: string | null; managerStep: { stepId: string } } }).output;
+  if (membersNotes) {
+    expect(await proposalView(w.db, w.lea.ownerId, proposalId!)).toMatchObject({ setupNotes: membersNotes });
+    await w.db.update(proposals).set({ status: "approved" }).where(eq(proposals.id, proposalId!));
+  } else expect(proposalId).toBeNull();
+  expect(await w.tool("setup_steps", { send: { stepId: managerStep.stepId, to: "mia" } })).toMatchObject({ ok: true });
+  const approval = (await call(router.questions.list, { status: "pending" }, { context: w.mia })).find((q) => q.proposal);
+  expect(approval!.proposal).toMatchObject({ setup: "Mail desk", setupNotes: NOTES });
+});
+
 test("manager steps › every item only a manager may make has its own words in a step's title", () => {
   const managers = ALL_TOOLS.filter((t) => t.manager).map((t) => t.name);
   expect(managers.length).toBeGreaterThan(10);

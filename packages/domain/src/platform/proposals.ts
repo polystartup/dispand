@@ -497,17 +497,18 @@ export type ManagerStepMade = { stepId: string; title: string } & Pick<LeftOut, 
  * may make, for a manager's step on the conversation's setup card (`leaveOut`): with nothing else, there is no proposal
  * (`proposalId` null), only the step. `{ to }`: Dispand's words, asked of `to` rather than the Job's addressee (a manager's step sent);
  * `over`: by item, the workflow its save was first proposed over, refused once changed.
- * `{ notes }`: the agent's words, with those of the drafted setup it is made from, checked with its draft.
+ * `{ notes }`: the agent's words, with those of the drafted setup it is made from, checked with its draft; a manager's step
+ * keeps them too, and gives them back with its `to`.
  */
 export async function createProposal(
   app: PlatformApp,
   job: JobIdentity,
   { tools, scope }: Reach,
   input: unknown,
-  as: "agent" | "server" | { to: string; over: ManagerStep["items"] } | { notes: string[] } = "agent",
+  as: "agent" | "server" | { to: string; over: ManagerStep["items"]; notes?: string[] } | { notes: string[] } = "agent",
 ): Promise<{ proposalId: string | null; managerStep?: ManagerStepMade } | { error: string }> {
   const { db } = app;
-  const notes = typeof as === "object" && "notes" in as ? as.notes : [];
+  const notes = (typeof as === "object" && as.notes) || [];
   const to = typeof as === "object" && "to" in as ? as.to : undefined;
   const words = as === "server" || to !== undefined ? "server" : "agent";
   const parsed = (words === "agent" ? ProposeInput : SERVER_PROPOSAL).safeParse(input);
@@ -658,7 +659,7 @@ export async function createProposal(
         note: MANAGER_STEP_NOTE,
         instructions: [],
         required: true,
-        manager: { items: left!.step, from: id, plugin: parsed.data.plugin ?? null },
+        manager: { items: left!.step, from: id, plugin: parsed.data.plugin ?? null, ...(notes.length ? { notes } : {}) },
       });
     }
   });

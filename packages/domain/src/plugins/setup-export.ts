@@ -3,10 +3,11 @@ import { eq, getTableColumns } from "drizzle-orm";
 import { z } from "zod";
 import { members } from "../agents/escalations.ts";
 import { agents } from "../agents/procedures.ts";
+import { savedPermissions } from "../agents/tool-ask.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
 import { ROW_ID } from "../data/fields.ts";
 import { tables, unusedName } from "../data/tables.ts";
-import { workspaces, workspaceSettings } from "../db/schema.ts";
+import { tools as toolsTable, workspaces, workspaceSettings } from "../db/schema.ts";
 import { harnesses } from "../harnesses/procedures.ts";
 import { errorKind } from "../log.ts";
 import { memoriesRouter } from "../memory/procedures.ts";
@@ -18,7 +19,7 @@ import { skills } from "../skills/procedures.ts";
 import { agentLimitsOf, DEFAULT_JOB_LIMIT_CENTS, limitsOf, triggerLimitsOf } from "../spending/limits.ts";
 import { inSpan, tracer } from "../telemetry/index.ts";
 import { storableText } from "../text.ts";
-import { catalogEntry, declaredActions, defaultDisabled, defaultUnasked } from "../tools/catalog.ts";
+import { catalogEntry, declaredActions, defaultDisabled, defaultUnasked, enabledActions } from "../tools/catalog.ts";
 import { pollableNames } from "../tools/pollable.ts";
 import { tools } from "../tools/procedures.ts";
 import { INTERACTION, JOB } from "../triggers/model.ts";
@@ -130,13 +131,16 @@ async function readSetup(caller: PluginContext) {
     ...agentRows.map((a) => ({ scope: "agent" as const, agentId: a.id })),
   ];
   const toolRows = await call(tools.list, undefined, at);
+  // What was decided of each action, as stored: `agents.toolAsk` and `tools.pollable` say it only of those the server lists now.
+  const storedTools = await db.select().from(toolsTable).where(eq(toolsTable.workspaceId, workspaceId));
   return {
     tables: await Promise.all(tableRows.map(async (t) => ({ ...(await call(tables.get, { id: t.id }, at)), rowCount: t.rowCount }))),
-    tools: await Promise.all(
-      toolRows.map(async (t) => ({ ...t, polled: (await call(tools.pollable, { id: t.id }, at)).flatMap((a) => (a.allowed ? [a.name] : [])) })),
-    ),
+    tools: toolRows.map((t) => ({ ...t, pollable: storedTools.find((s) => s.id === t.id)?.pollable ?? null })),
     agents: await Promise.all(
-      agentRows.map(async (a) => ({ ...(await call(agents.get, { id: a.id }, at)), permissions: await call(agents.toolAsk, { id: a.id }, at) })),
+      agentRows.map(async (a) => ({
+        ...(await call(agents.get, { id: a.id }, at)),
+        permissions: await savedPermissions(db, { workspaceId, agentId: a.id, toolRows: storedTools }),
+      })),
     ),
     triggers: triggerRows,
     workflows: await Promise.all(asMade(await call(workflows.list, undefined, at)).map((w) => call(workflows.get, { id: w.id }, at))),
@@ -255,27 +259,38 @@ function loopingConsults(agents: { id: string; consults: { agentId: string }[] }
   );
 }
 
-/** The actions that would be freer there, for the exported agents, everyone or polls, than they are with these tools here. */
+/**
+ * The actions that would be freer there, for the exported agents, everyone or polls, than they are with these tools here: every
+ * choice stored here against what the file gives there, whether or not the tool's server still lists the action.
+ */
 function loosened(agents: Setup["agents"], tools: Setup["tools"]): Loosened[] {
   const byAgent = agents.flatMap((a) =>
-    a.permissions.flatMap(({ toolId, actions }) => {
-      const tool = tools.find((t) => t.id === toolId);
-      if (!tool || !a.tools.some((t) => t.toolId === toolId && t.explicit)) return [];
+    tools.flatMap((tool) => {
+      const saved = a.permissions.get(tool.id);
+      if (!saved || !a.tools.some((t) => t.toolId === tool.id && t.explicit)) return [];
       const there = asAdded(tool);
       const runs = defaultUnasked(there);
-      return actions.flatMap(({ name: action, permission }): Loosened[] =>
-        permission === "run" || there.disabled.includes(action) || (permission === "ask" && !runs.includes(action))
-          ? []
-          : [{ action, tool: entryOf(tool)?.name ?? tool.name, was: permission, for: "agent", agent: a.name }],
-      );
+      // One listed here that nobody decided on asks.
+      const undecided = enabledActions(tool).flatMap(({ name }) => ([...saved.unasked, ...saved.denied, ...saved.asks].includes(name) ? [] : [name]));
+      const as =
+        (was: Loosened["was"]) =>
+        (action: string): Loosened => ({ action, tool: entryOf(tool)?.name ?? tool.name, was, for: "agent", agent: a.name });
+      return [
+        ...saved.denied.filter((action) => !there.disabled.includes(action)).map(as("off")),
+        ...[...saved.asks, ...undecided].filter((action) => runs.includes(action)).map(as("ask")),
+      ];
     }),
   );
   const byTool = tools.flatMap((t) => {
     const there = asAdded(t);
     const off = t.disabled.filter((action) => !there.disabled.includes(action));
-    const unread = pollableNames({ pollable: there.pollable, actions: t.actions }).filter(
-      (action) => t.actions.some((a) => a.name === action) && ![...t.polled, ...t.disabled, ...there.disabled].includes(action),
-    );
+    // What polls would read there of what the server lists now and, against a choice made here, of what the entry declares.
+    // The choice is stored as what polls may read: one unlisted since that no entry declares is named nowhere.
+    const listed = pollableNames({ pollable: there.pollable, actions: t.actions });
+    const read = t.pollable
+      ? [...new Set([...listed, ...pollableNames(there)])]
+      : listed.filter((action) => t.actions.some((a) => a.name === action) && !t.disabled.includes(action));
+    const unread = read.filter((action) => ![...pollableNames(t), ...there.disabled].includes(action));
     const as =
       (scope: "workspace" | "polls") =>
       (action: string): Loosened => ({ action, tool: entryOf(t)?.name ?? t.name, was: "off", for: scope });

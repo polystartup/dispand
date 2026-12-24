@@ -565,6 +565,85 @@ test("an action that would be freer there is a line of its own, here and in the 
   expect(leftBehind(await exported(o.context, [other.id, second.id])).permissions).toEqual([lines[2]]);
 });
 
+/** What each stored choice below is about: an action its server still lists, one it no longer does, and one it lists under another name now. */
+const LISTINGS: [string, (action: string) => string[]][] = [
+  ["listed", (action) => [action]],
+  ["no longer listed", () => ["another"]],
+  ["renamed", (action) => [`${action}_v2`]],
+];
+
+test.each(LISTINGS)("a stored choice that would end up freer is a line, whatever its server lists now: %s", async (_, listing) => {
+  const o = await office();
+  const { db } = o.context;
+  const mail = await call(router.tools.addFromCatalog, { catalogId: "microsoft-mail" }, o.at);
+  const byUrl = await call(router.tools.add, { name: "Case law", url: "https://case-law.example/mcp", transport: "streamable-http" }, o.at);
+  const action = (name: string) => ({ name, description: "", inputSchema: { type: "object" } });
+  const lists = (id: string, names: string[]) =>
+    db
+      .update(tools)
+      .set({ actions: names.map(action) as never })
+      .where(eq(tools.id, id));
+  await lists(byUrl.id, ["write", "file"]);
+  const [off, ask] = [await o.agent("Intake", { toolIds: [mail.id, byUrl.id] }), await o.agent("Billing", { toolIds: [mail.id, byUrl.id] })];
+  const set = (agentId: string, toolId: string, name: string, permission: "ask" | "off") =>
+    call(router.agents.setToolPermission, { agentId, toolId, action: name, permission }, o.at);
+  for (const name of ["send_message", "create_draft", "search_messages"]) {
+    await set(off.id, mail.id, name, "off");
+    await set(ask.id, mail.id, name, "ask");
+  }
+  await set(off.id, byUrl.id, "write", "off");
+  await set(ask.id, byUrl.id, "write", "ask");
+  await call(router.tools.setPollable, { id: mail.id, action: "search_messages", allowed: false }, o.at);
+  await call(router.tools.setActionEnabled, { toolId: mail.id, action: "get_attachment", enabled: false }, o.at);
+  await call(router.tools.setActionEnabled, { toolId: byUrl.id, action: "file", enabled: false }, o.at);
+  await lists(mail.id, ["search_messages", "get_message", "get_attachment", "create_draft", "send_message"].flatMap(listing));
+  await lists(byUrl.id, ["write", "file"].flatMap(listing));
+
+  const result = await exported(o.context);
+  // Not the Ask of send_message, nor of an action of the tool by URL: each asks there too.
+  const lines = [
+    "create_draft of Microsoft mail was Ask for Billing: set it again",
+    "create_draft of Microsoft mail was Off for Intake: set it again",
+    "file of Case law was Off for the whole workspace: set it again",
+    "get_attachment of Microsoft mail was Off for the whole workspace: set it again",
+    "search_messages of Microsoft mail was Ask for Billing: set it again",
+    "search_messages of Microsoft mail was Off for Intake: set it again",
+    "search_messages of Microsoft mail was Off for polls: set it again",
+    "send_message of Microsoft mail was Off for Intake: set it again",
+    "write of Case law was Off for Intake: set it again",
+  ];
+  expect(result.problems).toEqual([]);
+  expect(leftBehind(result).permissions!.toSorted()).toEqual(lines);
+  expect(result.draft.notes!.toSorted()).toEqual(lines);
+});
+
+test("an agent's Off on an action turned off for the whole workspace is a line of its own", async () => {
+  const o = await office();
+  const mail = await call(router.tools.addFromCatalog, { catalogId: "microsoft-mail" }, o.at);
+  const { id } = await o.agent("Intake", { toolIds: [mail.id] });
+  await call(router.agents.setToolPermission, { agentId: id, toolId: mail.id, action: "send_message", permission: "off" }, o.at);
+  await call(router.tools.setActionEnabled, { toolId: mail.id, action: "send_message", enabled: false }, o.at);
+  expect(leftBehind(await exported(o.context)).permissions).toEqual([
+    "send_message of Microsoft mail was Off for Intake: set it again",
+    "send_message of Microsoft mail was Off for the whole workspace: set it again",
+  ]);
+});
+
+test("polls nobody chose for are no line, whichever of the entry's reads the server lists", async () => {
+  const o = await office();
+  const code = await call(router.tools.addFromCatalog, { catalogId: "github" }, o.at);
+  await o.context.db
+    .update(tools)
+    .set({ actions: [{ name: "get_me", description: "", inputSchema: { type: "object" } }] })
+    .where(eq(tools.id, code.id));
+  await o.agent("Clerk", { toolIds: [code.id] });
+  expect(pollLines(await exported(o.context))).toEqual([]);
+  // A choice made since holds for every read the entry declares.
+  await call(router.tools.setPollable, { id: code.id, action: "get_me", allowed: true }, o.at);
+  expect(pollLines(await exported(o.context))).toContain("search_code of GitHub was Off for polls: set it again");
+});
+const pollLines = (out: SetupExport) => (leftBehind(out).permissions ?? []).filter((line) => line.includes("polls"));
+
 test("a file holds at most the notes its reader takes, the last saying how many more there were", async () => {
   const o = await office();
   const mail = await call(router.tools.addFromCatalog, { catalogId: "gmail" }, o.at);
