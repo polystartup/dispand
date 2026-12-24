@@ -2,13 +2,14 @@ import { type Cell, cellText, type FieldSchema } from "@dispand/domain/data/fiel
 import type { RowQuery } from "@dispand/domain/data/query";
 import { matchQuery, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ColumnDef, flexRender, type RowSelectionState, rowSelectionFeature, tableFeatures, useTable } from "@tanstack/react-table";
-import { Maximize2, Plus, Trash2 } from "lucide-react";
+import { Download, Maximize2, Plus, Trash2 } from "lucide-react";
 import { type KeyboardEvent, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { api, orpc } from "../../lib/api.ts";
+import { toCsv } from "../../lib/csv.ts";
 import { type GridKey, type GridPos, nextCell } from "../../lib/grid-keys.ts";
 import { useTableWatch } from "../../lib/table-watch.ts";
 import { AttachmentCell } from "./AttachmentCell.tsx";
@@ -25,6 +26,9 @@ import { ViewBar } from "./ViewBar.tsx";
 const PAGE = 100;
 /** `rows.delete` takes this many ids. */
 const MAX_DELETE = 500;
+/** The most rows the list reads past (its offset stops at 100,000), in its largest pages. */
+const CSV_PAGE = 500;
+const CSV_MAX = 100_500;
 
 type Page = Awaited<ReturnType<typeof api.rows.list>>;
 type Row = Page["rows"][number];
@@ -47,6 +51,8 @@ const same = (a: Cell | undefined, b: Cell) => JSON.stringify(a ?? null) === JSO
  */
 type Props = {
   tableId: string;
+  /** The table's name, for the downloaded file. */
+  name: string;
   fields: FieldSchema[];
   selectedField?: string;
   onSchemaChanged: () => void;
@@ -149,6 +155,52 @@ function ConfirmedTint({ tint, cell }: Readonly<{ tint: ReturnType<typeof useCon
   return <span key={tint.shown.edit} aria-hidden data-confirmed="" className="pointer-events-none absolute inset-0.5" onAnimationEnd={tint.ended} />;
 }
 
+/** Every row the filter and sort show, read again from the server so rows not loaded yet count too, saved as a CSV file. */
+async function downloadCsv(tableId: string, name: string, fields: FieldSchema[], query: RowQuery) {
+  const rows: Row[] = [];
+  const files: Record<string, string> = {};
+  const labels: Record<string, string> = {};
+  let total = Infinity;
+  while (rows.length < Math.min(total, CSV_MAX)) {
+    const page = await api.rows.list({ tableId, query, offset: rows.length, limit: CSV_PAGE });
+    total = page.total;
+    if (page.rows.length === 0) break;
+    rows.push(...page.rows);
+    for (const [id, file] of Object.entries(page.attachments)) files[id] = file.name;
+    for (const [id, ref] of Object.entries(page.references)) labels[id] = ref.label;
+  }
+  const url = URL.createObjectURL(new Blob([toCsv(fields, rows, { files, rows: labels })], { type: "text/csv;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `${name || tableId}.csv`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+  return { written: rows.length, total };
+}
+
+function DownloadButton({
+  onMessage,
+  ...table
+}: {
+  tableId: string;
+  name: string;
+  fields: FieldSchema[];
+  query: RowQuery;
+  onMessage: (message: string | null) => void;
+}) {
+  const { t } = useTranslation("data");
+  const download = useMutation({
+    mutationFn: () => downloadCsv(table.tableId, table.name, table.fields, table.query),
+    onSuccess: ({ written, total }) => onMessage(written < total ? t("grid.downloadCut", { count: written }) : null),
+    onError: (err) => onMessage(t("grid.downloadFailed", { message: err.message })),
+  });
+  return (
+    <Button variant="ghost" size="sm" disabled={download.isPending} onClick={() => download.mutate()}>
+      <Download /> {download.isPending ? t("grid.downloading") : t("grid.download")}
+    </Button>
+  );
+}
+
 /** The rows loaded so far, page by page, with the files and references their cells name. `busy`: the owner is on a cell. */
 function useRows(tableId: string, query: RowQuery, busy: boolean) {
   const rowsQuery = useInfiniteQuery(
@@ -204,7 +256,7 @@ function DeleteRowsDialog({
   );
 }
 
-export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, onQueryChange, onOpenRow, requiredParent }: Props) {
+export function Grid({ tableId, name, fields, selectedField, onSchemaChanged, query, onQueryChange, onOpenRow, requiredParent }: Props) {
   const { t } = useTranslation(["data", "common"]);
   const typeLabel = useFieldTypeLabel();
   const [adding, setAdding] = useState(false);
@@ -416,6 +468,7 @@ export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, o
       )}
       <div className="flex min-h-9 flex-wrap items-center gap-3">
         <ViewBar fields={fields} query={query} onChange={onQueryChange} shown={total} total={filtered ? (all.data?.total ?? total) : total} />
+        <DownloadButton tableId={tableId} name={name} fields={fields} query={query} onMessage={setError} />
         {selectedIds.length > 0 && (
           <Button
             variant="outline"

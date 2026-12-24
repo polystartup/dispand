@@ -107,11 +107,20 @@ Both rights apply to the same tables: **All tables** or **Only these tables**, u
 
 Every table also has a **Memory** tab, which holds what agents learned about it (see [Memory](../agents/memory.md)).
 
+### Download as CSV
+
+Press **Download CSV** above the grid to save the rows the current filter and sort show, with every field, as a CSV file that Excel, Numbers and Google Sheets open. Rows the grid hasn't loaded yet are included.
+
+- Choices are written by their label, links to a row by that row's first field, and files by their name (the files themselves stay in Dispand).
+- A value that starts with `=`, `+`, `-` or `@` is written with an apostrophe in front, so a spreadsheet shows it as text instead of running it as a formula. Numbers are written as they are.
+- The file holds at most 100,500 rows. Past that, filter the table and download it in parts.
+- Rows added, changed or deleted by someone else while the file is prepared can be missing or written twice. Download again once the table is quiet.
+
 [Pages](pages.md) can show and change tables too, within the powers a person approved.
 
 ## Not available
 
-- There is no import or export of tables, CSV included. To load rows from a file, attach the file in a chat with an agent that has **Work on data**.
+- There is no import of tables, and no export but CSV. To load rows from a file, attach the file in a chat with an agent that has **Work on data**.
 - There are no saved views.
 
 ## Limits
@@ -125,6 +134,7 @@ Every table also has a **Memory** tab, which holds what agents learned about it 
 | Files per cell, size per file | 20, 10 MiB |
 | Filters, sorts | 20, 3 |
 | Rows shown per page in the grid | 100 |
+| Rows in a CSV download | 100,500 |
 | Tables an agent may be limited to | 100 |
 
 See [Limits and defaults](../reference/limits.md) for all limits.

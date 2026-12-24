@@ -355,12 +355,13 @@ Status: Prototype
     single select, files, and links to a row of another table) with inline editing; a table
     can be made primitive, so changes to its rows can start agents' Jobs, and given a parent
     table its rows belong to, field management (add, rename, reorder, retype,
-    delete), sort and filter, a row detail and image upload. A retype shows how many cells
+    delete), sort and filter, a row detail and image upload, and a CSV download of the rows
+    the filter and sort show. A retype shows how many cells
     would be cleared before anything changes. Data steps in a workflow create, update and find
     rows, and what they take from upstream is added to the agents' expected outputs. Grid and
     Table widgets show a table's rows on any page and update live; pages are made, renamed, pinned
     to the sidebar and deleted in Settings › Pages.
-  - **What it leaves out:** charts, import and export, formulas and rollups, relations between
+  - **What it leaves out:** charts, import, export other than CSV, formulas and rollups, relations between
     tables, saved views, and files from workflows (a Data step can't set a file field; files are
     uploaded by hand). Agents never read or write tables themselves: data reaches an agent only
     as values a workflow wires into its prompt.
