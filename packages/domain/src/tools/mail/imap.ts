@@ -18,6 +18,7 @@ export const PAGE_SIZE = 50;
 export const MAIL_CALL_BYTES = 3 * MAIL_BUDGET_BYTES;
 /** What a search reads of its messages before it stops and returns those it has, with a `next` for the rest. */
 export const SEARCH_READ_BYTES = 4 * 1024 * 1024;
+const SEARCH_BATCH = 10;
 
 /** Runs `work` on one IMAP connection, signed in, then closes it. Any failure ends the call with a reason of Dispand's own. */
 async function withImap<T>(
@@ -256,16 +257,20 @@ async function search(client: ImapFlow, args: Record<string, unknown>) {
     .filter((uid) => uid < below)
     .sort((a, b) => b - a)
     .slice(0, PAGE_SIZE);
-  // Each asked message once (null: before `since`), whatever else the server sends; reading stops at SEARCH_READ_BYTES.
-  const got = new Map<number, Record<string, unknown> | null>();
-  const wanted = new Set(uids);
+  // Newest first, a batch at a time, each asked message once whatever else the server sends. Past SEARCH_READ_BYTES the page
+  // ends after its last whole batch, so `next` skips nothing; an asked message the server leaves out is gone (expunged).
+  const messages: Record<string, unknown>[] = [];
   const start = client.stats().received;
-  if (uids.length > 0) {
-    for await (const message of client.fetch(uids.join(","), { uid: true, envelope: true, internalDate: true, size: true, flags: true }, { uid: true })) {
-      if (!wanted.has(message.uid) || got.has(message.uid)) continue;
+  let done = 0;
+  while (done < uids.length && (done === 0 || client.stats().received - start <= SEARCH_READ_BYTES)) {
+    const batch = uids.slice(done, done + SEARCH_BATCH);
+    const wanted = new Set(batch);
+    const rows = new Map<number, Record<string, unknown> | null>();
+    for await (const message of client.fetch(batch.join(","), { uid: true, envelope: true, internalDate: true, size: true, flags: true }, { uid: true })) {
+      if (!wanted.has(message.uid) || rows.has(message.uid)) continue;
       const received = message.internalDate ? new Date(message.internalDate) : undefined;
       const envelope = (message.envelope ?? {}) as Envelope;
-      got.set(
+      rows.set(
         message.uid,
         since && received && received < since
           ? null
@@ -279,21 +284,21 @@ async function search(client: ImapFlow, args: Record<string, unknown>) {
               seen: message.flags?.has("\\Seen") ?? false,
             },
       );
-      if (client.stats().received - start > SEARCH_READ_BYTES) break;
     }
+    for (const uid of batch) {
+      const row = rows.get(uid);
+      if (row) messages.push(row);
+    }
+    done += batch.length;
   }
-  // Newest first, up to the first message not read: everything from `next` up is in this page.
-  const missing = uids.findIndex((uid) => !got.has(uid));
-  const page = missing === -1 ? uids : uids.slice(0, missing);
-  if (page.length === 0 && uids.length > 0) throw new ToolError("tools.fail.mailTooMuch", { max: "4 MiB" });
-  const messages = page.flatMap((uid) => got.get(uid) ?? []);
-  const more = page.length < uids.length || (found || []).some((uid) => uid < (uids.at(-1) ?? 0));
-  const last = page.at(-1);
+  const last = uids[done - 1];
+  const more = done < uids.length || (found || []).some((uid) => uid < (uids.at(-1) ?? 0));
+  // The cursor first: a result cut at its text limit still shows it.
   return json({
-    messages,
     ...(more && last !== undefined
-      ? { next: String(last), note: `There are more: give \`next\` as \`cursor\` for the next page, or narrow the search with \`query\` or \`since\`.` }
+      ? { next: String(last), note: "There are more: give `next` as `cursor` for the next page, or narrow the search with `query` or `since`." }
       : {}),
+    messages,
   });
 }
 

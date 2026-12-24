@@ -460,6 +460,47 @@ describe("refusals", () => {
     expect(sent).toBeLessThan(96 * 1024 * 1024);
   });
 
+  test("a search whose headers pass its budget returns the newest whole batches and a cursor for the rest", async () => {
+    // Trusted like GreenMail, a scripted server with 30 messages of 300 KB subjects; it answers FETCH oldest first and leaves out the newest (expunged).
+    const subject = "s".repeat(300_000);
+    const envelope = (uid: number) =>
+      `* ${uid} FETCH (UID ${uid} INTERNALDATE "01-Dec-2026 08:00:00 +0000" RFC822.SIZE 10 FLAGS () ENVELOPE (NIL {${subject.length}}\r\n${subject} NIL NIL NIL NIL NIL NIL NIL NIL))\r\n`;
+    const server = createTlsServer({ key: mail.key, cert: mail.cert }, (socket) => {
+      socket.on("error", () => undefined);
+      socket.write("* OK [CAPABILITY IMAP4rev1] ready\r\n");
+      let buffered = "";
+      socket.on("data", (chunk) => {
+        buffered += chunk.toString();
+        for (let end = buffered.indexOf("\r\n"); end !== -1; end = buffered.indexOf("\r\n")) {
+          const [tag, ...words] = buffered.slice(0, end).split(" ");
+          buffered = buffered.slice(end + 2);
+          const command = words.join(" ").toUpperCase();
+          if (command.startsWith("EXAMINE") || command.startsWith("SELECT")) socket.write("* 30 EXISTS\r\n* OK [UIDVALIDITY 7] ok\r\n* OK [UIDNEXT 31] ok\r\n");
+          else if (command.startsWith("UID SEARCH")) socket.write(`* SEARCH ${Array.from({ length: 30 }, (_, i) => i + 1).join(" ")}\r\n`);
+          else if (command.startsWith("UID FETCH")) {
+            const asked = words[2]!
+              .split(",")
+              .map(Number)
+              .filter((uid) => uid !== 30);
+            for (const uid of asked.sort((x, y) => x - y)) socket.write(envelope(uid));
+          } else if (command.startsWith("LOGOUT")) socket.write("* BYE bye\r\n");
+          socket.write(`${tag} OK done\r\n`);
+        }
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    onTestFinished(() => void server.close());
+    const port = (server.address() as { port: number }).port;
+    const found = await connector({ ports: { 993: port } }).tools.callAction(target(), "search_messages", {}, signal());
+    const page = found.structured as { messages: { id: string }[]; next?: string; note?: string };
+    // Two batches of ten pass 4 MiB: 29 to 11 (30 is gone), then the rest from 11 down.
+    expect(page.messages.map((m) => m.id)).toEqual(Array.from({ length: 19 }, (_, i) => `7:${29 - i}`));
+    expect(page.next).toBe("11");
+    expect(page.note).toMatch(/cursor/);
+    // What the agent reads is cut at its text limit: the cursor comes before the messages.
+    expect(found.text.slice(0, 300)).toContain('"next":"11"');
+  });
+
   test("Dispand's own addresses are refused, when any address of the name is one; the name is resolved once and the socket goes to the checked IP", async () => {
     const own = connector({ blocked: ownAddresses() });
     await expect(connector({ blocked: ownAddresses(), lookup: async () => ["::1"] }).tools.listActions(target())).rejects.toMatchObject({
