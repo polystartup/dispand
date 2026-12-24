@@ -13,6 +13,10 @@ import { meter, spanEvent } from "../telemetry/index.ts";
 // The workspace hold: its organization's owner may pause one workspace (`workspaces.held_at`). Its work
 // waits as a refused organization's does, both decided by `workWaits`; people read it and change nothing
 // (`refuseHeld`, asked by every procedure `rpc/kinds.ts` classes as a write).
+//
+// The automations hold: a manager may hold what starts by itself (`workspaces.automations_held_at`), for as long as they
+// want. Only the scheduler's claims ask for it (`workWaits`, `unattended`): chats, people's own Jobs, consults and running
+// Jobs go on, and nothing people change is refused.
 
 /** Where a refusal was met: its metric's only attribute, never the organization, the link or words. */
 export type RefusalPath = "request" | "stream" | "job_call" | "work";
@@ -52,17 +56,26 @@ export function refuseOrganization(db: Db, organizationId: string): void {
 }
 
 /** What a workspace's row says of whether its work may go on, read with whatever names the workspace. */
-export const workPlace = { workspaceId: workspaces.id, organizationId: workspaces.organizationId, heldAt: workspaces.heldAt };
-export type WorkPlace = { workspaceId: string; organizationId: string; heldAt: Date | null };
+export const workPlace = {
+  workspaceId: workspaces.id,
+  organizationId: workspaces.organizationId,
+  heldAt: workspaces.heldAt,
+  automationsHeldAt: workspaces.automationsHeldAt,
+};
+export type WorkPlace = { workspaceId: string; organizationId: string; heldAt: Date | null; automationsHeldAt: Date | null };
 
 /**
  * Whether the workspace's work waits now: it is held, or the install refuses its organization. The one
- * check of the scheduler's claims, the slots and the engine, so work meets both the same way. Counted where
- * `path` says it was met.
+ * check of the scheduler's claims, the slots and the engine, so work meets both the same way. `unattended`: new work
+ * nobody starts, which waits while the workspace's automations are on hold too. Counted where `path` says it was met.
  */
-export function workWaits(db: Db, place: WorkPlace, path?: RefusalPath): boolean {
+export function workWaits(db: Db, place: WorkPlace, path?: RefusalPath, { unattended = false }: { unattended?: boolean } = {}): boolean {
   if (place.heldAt) {
     if (path) spanEvent("workspace.held", { "dispand.workspace.id": place.workspaceId, "dispand.refusal.path": path });
+    return true;
+  }
+  if (unattended && place.automationsHeldAt) {
+    if (path) spanEvent("workspace.automationsHeld", { "dispand.workspace.id": place.workspaceId, "dispand.refusal.path": path });
     return true;
   }
   return path ? !!organizationRefusal(db, place.organizationId, path) : !!refusalOf(db, place.organizationId);

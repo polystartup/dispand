@@ -26,6 +26,11 @@ export const MAX_WAITING_DELIVERIES = 100;
  * of the most one address may send (120 a minute, `MAX_REQUESTS_PER_ADDRESS` in `apps/web`), on top of the usual 100.
  */
 export const MAX_HELD_DELIVERIES = 10 * 120 + MAX_WAITING_DELIVERIES;
+/**
+ * Items of one poll trigger waiting for their Job while its workspace's automations are on hold, which may last days: once it
+ * has that many it stops reading (`pollFull`), and reads on from there once released. A page already read is kept whole.
+ */
+export const MAX_HELD_POLL_ITEMS = 1000;
 
 /**
  * How long a delivery may wait for the trigger's other deliveries, here and on other replicas, before `busy`: well

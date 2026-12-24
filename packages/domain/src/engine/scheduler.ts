@@ -1,4 +1,4 @@
-import { and, asc, type Column, count, desc, eq, gt, inArray, isNotNull, isNull, max, notInArray, sql } from "drizzle-orm";
+import { and, asc, type Column, count, desc, eq, gt, inArray, isNotNull, isNull, max, not, notInArray, or, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { detached, eachScope, inRunScope, inScope, refuses, type Scope, SYSTEM } from "../db/scope.ts";
 import {
@@ -37,6 +37,7 @@ import { canonicalJson, JOB, takesItems, type TriggerConfig } from "../triggers/
 import { latestFireBetween, nextFireAfter } from "../workflows/schedule.ts";
 import {
   type Allowed,
+  automationsHeld,
   claimOrganizations,
   deferredEventFire,
   deferredPollItem,
@@ -50,6 +51,7 @@ import {
   heldScopes,
   leftScopes,
   notPaused,
+  pollFull,
   pollItemWithin,
   pollScopes,
   scheduleWithin,
@@ -235,6 +237,8 @@ type Claimed = {
 };
 /** One page of a poll recorded: what it found, and where the walk is. */
 type Page = { status: Exclude<PollStatus, "calling">; found: number; fresh: number; runIds: string[]; token: string | null };
+/** The workspaces a tick may start new work in, and those whose polls it may read: one whose automations are on hold is only among the second. */
+type AllowedWork = { starts: Allowed; polls: Allowed };
 
 /** An agent's name now, for a Job event's outputs; empty when it is gone. */
 async function agentNameOf(tx: Tx, agentId: unknown): Promise<string> {
@@ -393,8 +397,8 @@ export class Scheduler {
     const claims: Claims = { started, failed: 0 };
     let walks: Promise<string[]>;
     try {
-      await eachScope(this.db, claimScopes, async () => void (await this.claim(allowed, claims)));
-      ({ walks } = await this.startWalks(allowed, now));
+      await eachScope(this.db, claimScopes, async () => void (await this.claim(allowed.starts, claims)));
+      ({ walks } = await this.startWalks(allowed.polls, now));
       await this.engine.announceCheckpoints();
       await this.continueRuns([...this.stalled, ...started]);
     } catch (err) {
@@ -454,17 +458,21 @@ export class Scheduler {
 
   /**
    * The workspaces of the organizations with work due whose work doesn't wait (`workWaits`), each one that
-   * does counted once: the claims take only theirs, and leave the rest due, to fire once allowed. Asked
+   * does counted once: the claims take only theirs, and leave the rest due, to fire once allowed. Polls are read
+   * while the automations are on hold: their items wait (`room`), and none is missed. Asked
    * before the claims' transactions, never under their locks; without a hook or a held workspace, no more is read.
    */
-  private async allowedWorkspaces(now: Date): Promise<Allowed> {
+  private async allowedWorkspaces(now: Date): Promise<AllowedWork> {
     if (!refuses(this.db)) {
-      const [held] = await inScope(SYSTEM, () => this.db.select({ id: workspaces.id }).from(workspaces).where(isNotNull(workspaces.heldAt)).limit(1));
-      if (!held) return null;
+      const holds = or(isNotNull(workspaces.heldAt), isNotNull(workspaces.automationsHeldAt));
+      const [held] = await inScope(SYSTEM, () => this.db.select({ id: workspaces.id }).from(workspaces).where(holds).limit(1));
+      if (!held) return { starts: null, polls: null };
     }
     const organizations = await claimOrganizations(this.db, now);
     const places = await inScope(SYSTEM, () => this.db.select(workPlace).from(workspaces).where(inArray(workspaces.organizationId, organizations)));
-    return places.filter((place) => !workWaits(this.db, place, "work")).map((place) => place.workspaceId);
+    const going = places.filter((place) => !workWaits(this.db, place, "work"));
+    const starting = going.filter((place) => !workWaits(this.db, place, "work", { unattended: true }));
+    return { starts: starting.map((place) => place.workspaceId), polls: going.map((place) => place.workspaceId) };
   }
 
   /**
@@ -476,7 +484,7 @@ export class Scheduler {
    */
   async claim(given?: Allowed, claims: Claims = { started: [], failed: 0 }): Promise<string[]> {
     const now = this.now();
-    const allowed = given !== undefined ? given : await this.allowedWorkspaces(now);
+    const allowed = given !== undefined ? given : (await this.allowedWorkspaces(now)).starts;
     await this.unit(claims, (tx) => this.claimSchedules(tx, now, allowed));
     // An agent's schedule triggers, under the same rules; each fire is a Job. The batch: those due now
     // that no other scheduler holds (one statement's `SKIP LOCKED`, let go as it ends), each claimed after.
@@ -592,7 +600,7 @@ export class Scheduler {
   /** Claims the due polls of `allowed` workspaces; their walks run on, the promise of the runs they start returned. */
   private async startPolls(given?: Allowed): Promise<{ walks: Promise<string[]> }> {
     const now = this.now();
-    const allowed = given !== undefined ? given : await this.allowedWorkspaces(now);
+    const allowed = given !== undefined ? given : (await this.allowedWorkspaces(now)).polls;
     const claimed = await this.db.transaction((tx) => this.claimPolls(tx, now, allowed));
     const queues = new Map<string, Claimed[]>();
     for (const c of claimed) {
@@ -610,13 +618,13 @@ export class Scheduler {
   /**
    * Claims due polls. Each is checked before its call against the tool and the agent as they are
    * now (`pollProblem`): one that may not read its action is recorded `skipped`, with why, and
-   * calls nothing.
+   * calls nothing. One that stopped reading (`pollFull`) isn't claimed: it stays due, its cursor and times as they are.
    */
   private async claimPolls(tx: Tx, now: Date, allowed: Allowed): Promise<Claimed[]> {
     const due = await tx
       .select()
       .from(triggers)
-      .where(and(dueTrigger("poll", now), triggerWithin(allowed)))
+      .where(and(dueTrigger("poll", now), triggerWithin(allowed), not(pollFull)))
       .orderBy(asc(triggers.nextFireAt))
       .limit(BATCH)
       .for("update", { skipLocked: true });
@@ -680,7 +688,7 @@ export class Scheduler {
   /**
    * One claimed poll: its call, then its items recorded. With a continuation, the walk's next
    * pages follow at once (one fixed query, the server's token passed on each later call), up to
-   * `MAX_WALK_PAGES`; past them the walk goes on at the next interval. In a `scheduler.poll` span
+   * `MAX_WALK_PAGES`; past them, or once it stopped reading (`pollFull`), the walk goes on at a later claim. In a `scheduler.poll` span
    * with counts and kinds only, never an item, an argument, the result or a token.
    */
   private runPoll(c: Claimed, now: Date): Promise<string[]> {
@@ -736,7 +744,7 @@ export class Scheduler {
             result = page.status;
             runIds.push(...page.runIds);
             token = page.token;
-          } while (token !== null && pages < MAX_WALK_PAGES && result !== "failed" && result !== "skipped");
+          } while (token !== null && pages < MAX_WALK_PAGES && result !== "failed" && result !== "skipped" && !(await this.stoppedReading(c.trigger.id)));
           span.setAttributes({ "dispand.poll.found": totals.found, "dispand.poll.fresh": totals.fresh, "dispand.poll.pages": pages });
           counts.counter("dispand.poll.items").add(totals.fresh, { "dispand.tool.kind": kind });
           if (continuation && (result === "polled" || result === "baseline")) {
@@ -768,6 +776,15 @@ export class Scheduler {
         }
       },
     );
+  }
+
+  /** Whether a poll trigger reads no further while its workspace's automations are on hold (`pollFull`). */
+  private async stoppedReading(triggerId: string): Promise<boolean> {
+    const [full] = await this.db
+      .select({ id: triggers.id })
+      .from(triggers)
+      .where(and(eq(triggers.id, triggerId), pollFull));
+    return !!full;
   }
 
   /**
@@ -1149,8 +1166,19 @@ export class Scheduler {
     return root && root.state !== "paused" ? { id: root.id, state: root.state } : null;
   }
 
-  /** How many Jobs a primitive or poll trigger may start now: what its rate cap leaves of the last hour, and one at a time, none while one is going. */
+  /**
+   * How many Jobs a primitive or poll trigger may start now: what its rate cap leaves of the last hour, and one at a time, none
+   * while one is going. None while its workspace's automations are on hold: what a poll reads waits, held by no budget.
+   */
   private async room(tx: Tx, trigger: TriggerRow, now: Date): Promise<number> {
+    const [onHold] = await tx
+      .select({ id: triggers.id })
+      .from(triggers)
+      .where(and(eq(triggers.id, trigger.id), automationsHeld));
+    if (onHold) {
+      await markWaiting(tx, trigger, undefined);
+      return 0;
+    }
     // A budget holds its new Jobs: its items and changes wait, as past the rate cap, and name it.
     const hold = await triggerHold(tx, trigger, now);
     await markWaiting(tx, trigger, hold?.by[0]);

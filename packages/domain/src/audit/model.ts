@@ -100,6 +100,8 @@ export const AUDIT_ACTIONS = [
   "workspace.deleted",
   "workspace.held",
   "workspace.released",
+  "workspace.automationsHeld",
+  "workspace.automationsReleased",
   "workspace.strictPermissionsSwitched",
   "workspace.contentRemoved",
   "workspace.invited",

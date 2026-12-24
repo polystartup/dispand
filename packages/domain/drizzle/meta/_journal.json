@@ -1604,6 +1604,13 @@
       "when": 1798078609809,
       "tag": "0228_workspace_hold",
       "breakpoints": true
+    },
+    {
+      "idx": 229,
+      "version": "7",
+      "when": 1798102837537,
+      "tag": "0229_automations_hold",
+      "breakpoints": true
     }
   ]
 }

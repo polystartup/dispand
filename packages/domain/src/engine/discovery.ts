@@ -21,6 +21,7 @@ import {
   workspaces,
 } from "../db/schema.ts";
 import { inScope, SYSTEM, type Scope } from "../db/scope.ts";
+import { MAX_HELD_POLL_ITEMS } from "../triggers/webhooks.ts";
 import { hasRole } from "../workspace/authorize.ts";
 import { ACTIVE_STEP, OPEN_STEP } from "./step-status.ts";
 
@@ -42,7 +43,8 @@ export const deferredPollItem = eq(pollItems.status, "deferred");
 /**
  * The workspaces a tick's claims may take work of: those asked about whose work doesn't wait
  * (`Scheduler.allowedWorkspaces`), or null when none can. Anything else stays due, unclaimed, like a
- * paused root's events: a refused organization's, a held workspace's, and one with nothing due when they were asked.
+ * paused root's events: a refused organization's, a held workspace's, one whose automations are on hold (but for its polls'
+ * reads), and one with nothing due when they were asked.
  */
 export type Allowed = string[] | null;
 /** A claimed row's workspace (`of`, a scalar subquery) among the `allowed` ones. */
@@ -57,6 +59,12 @@ export const triggerWithin = (allowed: Allowed) => within(allowed, agentWorkspac
 export const eventWithin = (allowed: Allowed) => within(allowed, sql`${events.workspaceId}`);
 export const eventFireWithin = (allowed: Allowed) => within(allowed, triggerWorkspace(eventFires.triggerId));
 export const pollItemWithin = (allowed: Allowed) => within(allowed, triggerWorkspace(pollItems.triggerId));
+/** A trigger whose workspace's automations are on hold (`workspace/gate.ts`). */
+export const automationsHeld = sql`exists (select 1 from ${agents} join ${workspaces} on ${workspaces.id} = ${agents.workspaceId}
+  where ${agents.id} = ${triggers.agentId} and ${workspaces.automationsHeldAt} is not null)`;
+/** A poll trigger that stopped reading: on hold, with as many items waiting as it may keep meanwhile. */
+export const pollFull = sql`(${automationsHeld} and (select count(*) from (select 1 from ${pollItems}
+  where ${pollItems.triggerId} = ${triggers.id} and ${deferredPollItem} limit ${MAX_HELD_POLL_ITEMS}) waiting) >= ${MAX_HELD_POLL_ITEMS})`;
 
 export const pendingChat = eq(chatQueue.state, "pending");
 export const queuedStep = isNotNull(stepRuns.queuedAt);

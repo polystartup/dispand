@@ -150,6 +150,8 @@
       "deleted": "Workspace deleted",
       "held": "Workspace paused",
       "released": "Workspace no longer paused",
+      "automationsHeld": "Automations put on hold",
+      "automationsReleased": "Automations released",
       "strictPermissionsSwitched": "Strict permissions switched",
       "strictPermissionsSwitched_on": "Strict permissions switched on",
       "strictPermissionsSwitched_off": "Strict permissions switched off",

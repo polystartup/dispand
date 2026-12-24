@@ -138,6 +138,9 @@ export const workspaces = pgTable("workspaces", {
   heldAt: timestamp("held_at", { withTimezone: true }),
   // When its last hold ended, until the scheduler has handed on what waited (`Engine.redrainReleased`); null after.
   releasedAt: timestamp("released_at", { withTimezone: true }),
+  // Since when its automations are on hold, and who put them there: only work nobody starts waits (`workWaits`, `unattended`); null while they aren't.
+  automationsHeldAt: timestamp("automations_held_at", { withTimezone: true }),
+  automationsHeldBy: text("automations_held_by").references(() => user.id, { onDelete: "set null" }),
 });
 
 const WORKSPACE_ROLES = ["manager", "member"] as const;
