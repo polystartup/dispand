@@ -599,7 +599,7 @@ export class Engine {
 
   /**
    * Runs saved cases of `agentId` as trials (`jobs/case-runs.ts`), one at a time: every Job is made now, in one transaction,
-   * steered, with the agent as it is, and each starts once the one before is over (`advance`, `finishRun`). `choose` says
+   * steered, with the agent as it is, and each starts once the one before is over (`advance`, `publish`). `choose` says
    * which, under the agent's lock, and writes what goes with them. Returns their ids, in order.
    */
   async startCases(
@@ -2405,7 +2405,7 @@ export class Engine {
       const [run] = await this.db.select().from(runs).where(eq(runs.id, runId));
       // A connector conversation has no step to advance: it ends only through `endConnectorConversation`.
       if (!run || !ACTIVE_RUN.includes(run.status) || run.trigger.type === "connector") return;
-      // An agent's case runs go one at a time: the end of the one before starts this one (`finishRun`).
+      // An agent's case runs go one at a time: the end of the one before starts this one (`publish`).
       if (caseOf(run.trigger) !== undefined && run.agentId && (await currentCaseRun(this.db, run.agentId)) !== runId) return;
       const def = await defOf(run, this.db);
       const steps = await this.db.select().from(stepRuns).where(eq(stepRuns.runId, runId));
@@ -2684,9 +2684,8 @@ export class Engine {
           }),
         );
         if (status === "failed") await retryPollItem(tx, row);
-        // An agent's next case run starts once this one is over.
-        const next = caseOf(row.trigger) !== undefined && row.agentId ? await currentCaseRun(tx, row.agentId) : undefined;
-        if (next) out.push({ type: "job", runId: next });
+        // Which case run is next is read once this commits (`publish`): another one ending now isn't seen as over from here.
+        if (caseOf(row.trigger) !== undefined && row.agentId) out.push({ type: "nextCase", runId: row.id, agentId: row.agentId });
       }
       await this.consults.answerConsult(tx, row, out);
       // A Stem Job's conflicts it didn't decide are the owner's again, however it ended; its merged values wait in one Inbox Approval.
@@ -2769,6 +2768,11 @@ export class Engine {
       else if (e.type === "job") {
         const started = this.announceCheckpoints().then(() => inRunScope(this.db, e.runId, () => this.continueRun(e.runId)));
         this.keep(started.catch((err: unknown) => logError("consulted Job start failed", err, { ref: e.runId })));
+      } else if (e.type === "nextCase") {
+        const { runId, agentId } = e;
+        // Two that ended at once may both find the same one: it starts once (`openSession`).
+        const next = inRunScope(this.db, runId, () => currentCaseRun(this.db, agentId)).then((id) => id && this.publish([{ type: "job", runId: id }]));
+        this.keep(next.then(() => undefined).catch((err: unknown) => logError("next case start failed", err, { ref: runId })));
       } else if (e.type === "end") this.endSessions(e.steps);
       else if (e.type === "reached") {
         const { runId, workspaceId, budgets, need } = e;

@@ -204,11 +204,11 @@ export class SessionStarts {
     const cls: QueueClass = run.trigger.type === "manual" ? "person" : "new";
     const held: Out[] = [];
     const [started, queued] = await this.db.transaction(async (tx) => {
-      // The step's row first, then its harness's (`slots.ts`): a step no longer pending takes nothing.
+      // The step's row first, then its harness's (`slots.ts`): a step no longer pending, or that another start queued meanwhile, takes nothing.
       const [open] = await tx
         .select({ id: stepRuns.id, placement: stepRuns.placement, matched: stepRuns.matched })
         .from(stepRuns)
-        .where(and(eq(stepRuns.id, step.id), eq(stepRuns.status, "pending")))
+        .where(and(eq(stepRuns.id, step.id), eq(stepRuns.status, "pending"), isNull(stepRuns.queuedAt)))
         .for("update");
       if (!open) return [];
       // Its credential is chosen once, when it is authorized, queued or not (`runners/grants.ts`).

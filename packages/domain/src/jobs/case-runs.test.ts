@@ -3,7 +3,8 @@ import { and, asc, eq, isNotNull } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { combineToolCallers } from "../cloud/runner.ts";
 import { fakeModel, say, type Script, use } from "../cloud/test-model.ts";
-import { agents, attachments, audit, cases, events, memories, messages, questions, runs, setupSteps, stepRuns, triggers } from "../db/schema.ts";
+import { agents, attachments, audit, cases, events, harnesses, memories, messages, questions, runs, setupSteps, stepRuns, triggers } from "../db/schema.ts";
+import { waitingSessions } from "../db/test-support.ts";
 import { createEngine } from "../engine/cli-harness.ts";
 import { isCaseRun, type KeptInput } from "../engine/kept-input.ts";
 import { STOPPED, stoppedByHand } from "../engine/errors.ts";
@@ -16,6 +17,7 @@ import { removeRunContent } from "../retention/runs.ts";
 import { router } from "../rpc/router.ts";
 import { ownActor } from "../runners/grants.ts";
 import { harnessIn, ownerContext, personContext, runEnded, secondWorkspace, stopsBeforeEmptied } from "../runners/test-support.ts";
+import { onPostgres } from "../runners/test-tags.ts";
 import { installedToolCaller } from "../tools/cloud.ts";
 import { InstalledTools } from "../tools/executor.ts";
 import { startFakeMcp } from "../tools/test-server.ts";
@@ -419,6 +421,77 @@ test("stopping one case run by hand starts the next", async () => {
     ["failed", null],
     ["succeeded", null],
   ]);
+});
+
+// Two transactions, each blind to the other's end until it commits: PGlite's one connection never has two.
+test.skipIf(!onPostgres)("two case runs stopped at the same moment start the one after them", async () => {
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  onTestFinished(() => release());
+  const rounds = 10;
+  const s = await setup(Array.from({ length: rounds }, () => [() => held.then(() => ({ text: "Late." })), say("Third.")]).flat());
+  for (const n of ["one", "two", "three"]) await s.keep(s.delivery(n));
+  for (let round = 0; round < rounds; round++) {
+    await s.run();
+    const [a, b, c] = (await s.caseRuns()).slice(-3);
+    await vi.waitFor(() => expect(s.model.inputs).toHaveLength(2 * round + 1));
+    await Promise.all([s.engine.stopRun(a!.id), s.engine.stopRun(b!.id)]);
+    await vi.waitFor(async () => expect((await s.caseRuns()).slice(-3).map((r) => r.status)).toEqual(["failed", "failed", "succeeded"]), {
+      timeout: 5000,
+    });
+    expect(s.model.inputs).toHaveLength(2 * round + 2);
+    expect(JSON.stringify(s.model.inputs.at(-1)!.items)).toContain("three");
+    expect(
+      await s.db
+        .select()
+        .from(audit)
+        .where(and(eq(audit.jobId, c!.id), eq(audit.action, "job.started"))),
+    ).toHaveLength(1);
+  }
+});
+
+test.skipIf(!onPostgres).each([
+  { place: "a free place", full: false, action: "job.started" as const },
+  { place: "no free place", full: true, action: "job.queued" as const },
+])("the ends of two case runs, both told after they commit, start the one after them once: $place", async ({ full, action }) => {
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  onTestFinished(() => release());
+  const s = await setup([full ? () => held.then(() => ({ text: "Late." })) : say("Third."), say("Again.")]);
+  for (const n of ["one", "two", "three"]) await s.keep(s.delivery(n));
+  await s.db.update(harnesses).set({ maxWorking: 1 });
+  if (full) {
+    await s.engine.startFromInput(s.mail, s.owner.ownerId, { kind: "poll", itemId: "m1", content: "{}" }, { trial: true });
+    await vi.waitFor(() => expect(s.model.inputs).toHaveLength(1));
+  }
+  // Nothing starts until both ends are told.
+  const none = vi.spyOn(s.engine, "continueRun").mockResolvedValue();
+  await s.run();
+  const [a, b, c] = await s.caseRuns();
+  await s.engine.stopRun(a!.id);
+  await s.engine.stopRun(b!.id);
+  await vi.waitFor(() => expect(none).toHaveBeenLastCalledWith(c!.id));
+  none.mockRestore();
+  const starts = vi.spyOn(s.engine, "continueRun");
+  // Its Job's step is held until both starts, each having read it as not started, wait for it.
+  await s.db.transaction(async (tx) => {
+    const job = and(eq(stepRuns.runId, c!.id), eq(stepRuns.nodeId, "job"));
+    expect(await tx.select({ id: stepRuns.id }).from(stepRuns).where(job).for("update")).toHaveLength(1);
+    for (const [i, ended] of [a!, b!].entries()) {
+      s.engine.settled([{ type: "nextCase", runId: ended.id, agentId: s.clerk.id }]);
+      await vi.waitFor(async () => expect(await waitingSessions(s.db)).toBe(i + 1));
+    }
+  });
+  expect(starts.mock.calls).toEqual([[c!.id], [c!.id]]);
+  await Promise.all(starts.mock.results.map((r) => r.value as Promise<void>));
+  if (!full) await runEnded(s.engine, c!.id);
+  expect(
+    await s.db
+      .select()
+      .from(audit)
+      .where(and(eq(audit.jobId, c!.id), eq(audit.action, action))),
+  ).toHaveLength(1);
+  expect(s.model.inputs).toHaveLength(1);
 });
 
 test("the results hide the earlier Job from who may not open it, and retention takes what a run would have done", async () => {
