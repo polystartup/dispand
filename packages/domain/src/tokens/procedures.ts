@@ -7,15 +7,14 @@ import { accessTokens, organizationMembers, user, workspaceMembers } from "../db
 import { newId } from "../ids.ts";
 import { message } from "../messages/index.ts";
 import { memberProcedure, notJob } from "../rpc/context.ts";
-import { authorize, type Role } from "../workspace/authorize.ts";
+import { authorize } from "../workspace/authorize.ts";
 import { MANAGER_GROUPS, TOKEN_DAYS, TOKEN_GROUPS } from "./model.ts";
-import { digestOf, endTokens, TOKEN_PREFIX } from "./tokens.ts";
+import { digestOf, endTokens, manages, TOKEN_PREFIX } from "./tokens.ts";
 
 // A person's access tokens in the workspace the request names: theirs to make, list and revoke, and
 // for a manager the workspace's others to list and revoke.
 
 const DAY = 24 * 3600_000;
-const manages = (role: Role | null) => role === "owner" || role === "manager";
 
 /** A token as it is listed: its first characters, never the rest. */
 const shown = {

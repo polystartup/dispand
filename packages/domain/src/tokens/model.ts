@@ -4,7 +4,7 @@
 export const TOKEN_GROUPS = ["jobs", "rows", "audit", "usage"] as const;
 export type TokenGroup = (typeof TOKEN_GROUPS)[number];
 
-/** The groups only a manager may choose. */
+/** The groups only a manager may choose, and a token gives only while its person is one. */
 export const MANAGER_GROUPS: readonly TokenGroup[] = ["audit", "usage"];
 
 /** How many days after it is made a token ends. */

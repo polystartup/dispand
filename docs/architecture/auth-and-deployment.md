@@ -321,7 +321,7 @@
   credentials for scripts, `dpt_` and 32 random bytes in base64url, for one workspace, some read groups (`jobs`, `rows`,
   `audit`, `usage`) and 30, 90 or 365 days. `access_tokens` keeps the SHA-256 of the token and its first 8 characters; the
   token is returned once, by the call that makes it. `findAccessToken` resolves one for the read API, which a later change
-  adds: a bearer of another shape makes no query, the person's role is read at each use, and the last use is written at most
+  adds: a bearer of another shape makes no query, the person's role is read at each use (`audit` and `usage` are left out while they don't manage the workspace), and the last use is written at most
   once a minute. `endTokens` is the one end path, deleting the row with its Audit row.
 - **Health** (`GET /api/health`, `src/server/health.ts`): 200 once the app started and the
   database answers and, in a process whose scheduler runs, while a tick completed in the last 5
