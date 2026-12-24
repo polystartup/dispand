@@ -228,6 +228,7 @@ test.each([
   ["tools", "fillSettings", ["tools.list", "tools.get"]],
   ["plugins", "resetOverride", ["tools.list"]],
   ["questions", "stopJobLimit", ["questions", "runs"]],
+  ["accessTokens", "revoke", ["accessTokens.list"]],
 ])("a failed %s.%s reads %j again", async (namespace, procedure, lists) => {
   const { client } = setup();
   const invalidate = vi.spyOn(client, "invalidateQueries").mockReturnValue(new Promise(() => {}));

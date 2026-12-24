@@ -117,6 +117,8 @@ const makesStale: Partial<Record<OrpcPath, OrpcPath[]>> = {
  */
 const staleOnFailure: Partial<Record<OrpcPath, OrpcPath[]>> = {
   "runs.stop": ["runs.list"],
+  // Already revoked, from another window: the list says so.
+  "accessTokens.revoke": ["accessTokens.list"],
   // A tool someone else changed since its page opened: opened again, it is the one saved now.
   "tools.update": ["tools.list"],
   "tools.authorize": ["tools.list", "tools.get"],
