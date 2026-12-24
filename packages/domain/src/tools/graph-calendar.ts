@@ -205,7 +205,7 @@ export function graphCalendarServer(): InProcessServer {
       "list_calendars",
       {
         description: `The person's calendars, ${PAGE_SIZE} a page: their ids, names, whether each is the default and whether it can be changed.`,
-        inputSchema: z.object({ pageToken: PageToken }),
+        inputSchema: z.strictObject({ pageToken: PageToken }),
         annotations: { readOnlyHint: true },
       },
       run(async ({ pageToken }) => {
@@ -230,7 +230,7 @@ export function graphCalendarServer(): InProcessServer {
       "list_events",
       {
         description: `The events between two times, earliest first, ${PAGE_SIZE} a page; each occurrence of a recurring event is listed, with its series' id. Pass \`next\` back as \`pageToken\` for the next page.`,
-        inputSchema: z.object({ ...Range, calendarId: CalendarId, timeZone: ShownIn, pageToken: PageToken }),
+        inputSchema: z.strictObject({ ...Range, calendarId: CalendarId, timeZone: ShownIn, pageToken: PageToken }),
         annotations: { readOnlyHint: true },
       },
       run(async ({ timeZone, pageToken, ...range }) => {
@@ -246,7 +246,7 @@ export function graphCalendarServer(): InProcessServer {
       "get_event",
       {
         description: "One event: its times, place, organizer, attendees and their answers, its text, its recurrence and its online meeting link.",
-        inputSchema: z.object({ id: z.string().min(1).max(500), timeZone: ShownIn }),
+        inputSchema: z.strictObject({ id: z.string().min(1).max(500), timeZone: ShownIn }),
         annotations: { readOnlyHint: true },
       },
       run(async ({ id, timeZone }) => {
@@ -268,7 +268,7 @@ export function graphCalendarServer(): InProcessServer {
       "find_free_time",
       {
         description: `The free stretches between two times in the person's calendar, at least \`minutes\` long, over at most ${FREE_DAYS} days. Events shown as free or working elsewhere don't take the time.`,
-        inputSchema: z.object({
+        inputSchema: z.strictObject({
           ...Range,
           minutes: z.number().int().min(5).max(1440).default(30).describe("The shortest stretch worth listing"),
           calendarId: CalendarId,
@@ -306,7 +306,7 @@ const When = z
   .refine((v) => !Number.isNaN(Date.parse(`${v.length === 10 ? `${v}T00:00` : v}Z`)), "Not a real date or time");
 const DAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"] as const;
 const Repeat = z
-  .object({
+  .strictObject({
     every: z.enum(["day", "week", "month", "year"]),
     interval: z.number().int().min(1).max(99).default(1).describe("Every 2 weeks: 2"),
     daysOfWeek: z.array(z.enum(DAYS)).min(1).max(7).optional().describe("For a weekly event: its days; the start's day by default"),
@@ -314,6 +314,7 @@ const Repeat = z
     count: z.number().int().min(1).max(999).optional().describe("How many times it happens"),
   })
   .refine((r) => !(r.until && r.count), "Give `until` or `count`, not both")
+  .refine((r) => r.every === "week" || !r.daysOfWeek, "`daysOfWeek` is for a weekly event only")
   .describe("Makes it recurring: from the start's date, in the event's time zone; with neither `until` nor `count`, it never ends");
 const Fields = {
   subject: z.string().max(1000),
@@ -325,8 +326,8 @@ const Fields = {
   attendees: z.array(z.email()).max(500).optional().describe("Addresses invited; Microsoft sends each an invitation"),
   repeat: Repeat.optional(),
 };
-const Create = z.object({ ...Fields, calendarId: CalendarId });
-const Update = z.object({
+const Create = z.strictObject({ ...Fields, calendarId: CalendarId });
+const Update = z.strictObject({
   id: z.string().min(1).max(500).describe("An event's id; an occurrence's changes it alone, its series' id changes every occurrence"),
   subject: Fields.subject.optional(),
   start: Fields.start.optional(),
@@ -362,6 +363,7 @@ function recurrenceOf(repeat: z.infer<typeof Repeat>, day: string, timeZone: str
 function eventOf(e: Omit<Update, "id">) {
   const timed = e.start !== undefined || e.end !== undefined;
   if (timed && (e.start === undefined || e.end === undefined || e.timeZone === undefined)) throw new Refusal("Give `start`, `end` and `timeZone` together.");
+  if (e.timeZone !== undefined && !timed) throw new Refusal("Give `start` and `end` with `timeZone`.");
   if (e.repeat && !timed) throw new Refusal("Give `start`, `end` and `timeZone` with `repeat`.");
   let when = {};
   if (e.start !== undefined && e.end !== undefined && e.timeZone !== undefined) {
@@ -432,7 +434,7 @@ function writeActions(server: McpServer, { graph, json }: Graph) {
     "delete_event",
     {
       description: "Deletes an event, an occurrence alone or a whole series; for a meeting the person organizes, Microsoft sends the attendees a cancellation.",
-      inputSchema: z.object({ id: z.string().min(1).max(500) }),
+      inputSchema: z.strictObject({ id: z.string().min(1).max(500) }),
     },
     run(async ({ id }) => {
       await send("DELETE", `/events/${segment(id)}`);
@@ -443,7 +445,7 @@ function writeActions(server: McpServer, { graph, json }: Graph) {
     "respond_to_event",
     {
       description: "Answers an invitation: accept, tentative or decline, with an optional comment, sent to the organizer unless `sendResponse` is false.",
-      inputSchema: z.object({
+      inputSchema: z.strictObject({
         id: z.string().min(1).max(500).describe("The invitation's event; a series' id answers every occurrence"),
         response: z.enum(["accept", "tentative", "decline"]),
         comment: z.string().max(10_000).optional(),
@@ -451,6 +453,7 @@ function writeActions(server: McpServer, { graph, json }: Graph) {
       }),
     },
     run(async ({ id, response, comment, sendResponse }) => {
+      if (comment && !sendResponse) throw new Refusal("A `comment` goes with the answer: leave it out when `sendResponse` is false.");
       await send("POST", `/events/${segment(id)}/${RESPONSES[response]}`, { ...(comment ? { comment } : {}), sendResponse });
       return result({ id, response });
     }),

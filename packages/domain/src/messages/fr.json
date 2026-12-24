@@ -166,7 +166,8 @@
       "mailTooLarge": "Cela dépasse {{max}}, le maximum qu’un appel mail lit.",
       "mailTooMuch": "Le serveur mail a envoyé plus de {{max}} pour un seul appel : affinez la recherche avec des mots ou une date, ou demandez un message à la fois.",
       "mailBadDate": "La date n’est pas une heure ISO 8601 valide.",
-      "mailNoRecipient": "Le message n’a aucun destinataire que le serveur accepte."
+      "mailNoRecipient": "Le message n’a aucun destinataire que le serveur accepte.",
+      "mailBadAddress": "Pas une adresse e-mail : {{addresses}}. Rien n’a été envoyé ni enregistré."
     },
     "call": {
       "gone": "L’outil n’existe plus.",

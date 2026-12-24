@@ -2,6 +2,7 @@ import { Server, type CallToolResult, type Tool } from "@modelcontextprotocol/se
 import { ImapFlow } from "imapflow";
 import type { Readable, Writable } from "node:stream";
 import PostalMime from "postal-mime";
+import { z } from "zod";
 import { ToolError } from "../errors.ts";
 import type { InProcessContext, InProcessServer, ToolTarget } from "../mcp.ts";
 import { IMAP_ENTRY, parseMailUrl, type Server as MailServerAddress } from "./address.ts";
@@ -169,6 +170,7 @@ const TOOLS: Tool[] = [
     description: `Search a folder's messages, newest first, ${PAGE_SIZE} a page. Give the page's \`next\` as \`cursor\` for the next one.`,
     inputSchema: {
       type: "object",
+      additionalProperties: false,
       properties: {
         query: { type: "string", description: "Words to find in the headers or the text." },
         folder: FOLDER,
@@ -181,7 +183,7 @@ const TOOLS: Tool[] = [
   {
     name: "get_message",
     description: "Read one message: its headers, its text, and the list of its attachments.",
-    inputSchema: { type: "object", properties: { id: ID, folder: FOLDER }, required: ["id"] },
+    inputSchema: { type: "object", additionalProperties: false, properties: { id: ID, folder: FOLDER }, required: ["id"] },
     annotations: { readOnlyHint: true },
   },
   {
@@ -189,6 +191,7 @@ const TOOLS: Tool[] = [
     description: `Read one attachment of a message, at most ${MAX_ATTACHMENT_BYTES / 1024 / 1024} MiB, as a file.`,
     inputSchema: {
       type: "object",
+      additionalProperties: false,
       properties: { id: ID, folder: FOLDER, attachment: { type: "integer", minimum: 0, description: "Its index in get_message's list." } },
       required: ["id", "attachment"],
     },
@@ -200,6 +203,7 @@ const TOOLS: Tool[] = [
       "Save a draft in the mailbox's Drafts folder, for the person to review and send from their mail app. With `replyToMessageId`, a reply: to its sender and with its subject unless given.",
     inputSchema: {
       type: "object",
+      additionalProperties: false,
       properties: {
         to: { type: "string", description: "Recipients, comma-separated." },
         cc: { type: "string", description: "Copy recipients, comma-separated." },
@@ -218,6 +222,7 @@ const TOOLS: Tool[] = [
       "Send a message now through the mailbox's SMTP server, and keep a copy in Sent. With `replyToMessageId`, a reply in that message's thread: give its recipients and subject all the same.",
     inputSchema: {
       type: "object",
+      additionalProperties: false,
       properties: {
         to: { type: "string", description: "Recipients, comma-separated." },
         cc: { type: "string", description: "Copy recipients, comma-separated." },
@@ -231,6 +236,17 @@ const TOOLS: Tool[] = [
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
   },
 ];
+
+const SCHEMAS = new Map(TOOLS.map((tool) => [tool.name, z.fromJSONSchema(tool.inputSchema as z.core.JSONSchema.JSONSchema)]));
+
+/** Why an action can't take these arguments, naming each it can't use: what a person approved is never dropped. */
+function refusal(name: string, args: Record<string, unknown>): string | undefined {
+  const checked = SCHEMAS.get(name)!.safeParse(args);
+  if (!checked.success) return z.prettifyError(checked.error);
+  if ((name === "create_draft" || name === "send_message") && args.folder && args.replyToMessageId === undefined)
+    return "`folder` is the folder of the message replied to: give it with `replyToMessageId`, or leave it out.";
+  return undefined;
+}
 
 const text = (value: unknown, fallback = "") => (typeof value === "string" ? value : fallback);
 
@@ -435,8 +451,11 @@ export function imapServer(options: MailServerOptions): InProcessServer {
         const { name } = request.params;
         const action = Object.hasOwn(ACTIONS, name) && listed.some((tool) => tool.name === name) ? ACTIONS[name] : undefined;
         if (!action) return { content: [{ type: "text", text: `No action ${name}.` }], isError: true };
+        const args = request.params.arguments ?? {};
+        const refused = refusal(name, args);
+        if (refused) return { content: [{ type: "text", text: refused }], isError: true };
         return withImap(address.imap, target, context, options, (client, signal) =>
-          action(client, request.params.arguments ?? {}, {
+          action(client, args, {
             from: target.headers.address ?? target.headers.user ?? "",
             signal,
             send: (built: Built, deadline: AbortSignal) => sendSmtp(address.smtp, target, options, deadline, built),

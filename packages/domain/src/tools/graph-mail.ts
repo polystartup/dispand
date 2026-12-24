@@ -45,7 +45,7 @@ export function graphMailServer(): InProcessServer {
       "search_messages",
       {
         description: `Search the mailbox, newest first, ${PAGE_SIZE} a page: a query searches every folder unless one is given; without a query, lists a folder (the inbox by default). \`since\` keeps messages received at or after that time. Pass \`next\` back as \`pageToken\` for the next page.`,
-        inputSchema: z.object({
+        inputSchema: z.strictObject({
           query: z.string().max(500).optional().describe("Words to search for (subject, body, people)"),
           folder: z.string().max(200).optional().describe("A folder: inbox (default), sentitems, drafts, archive, or a folder id"),
           since: z.iso.datetime({ offset: true }).optional().describe("ISO time: only messages received at or after it"),
@@ -78,7 +78,7 @@ export function graphMailServer(): InProcessServer {
       "get_message",
       {
         description: "One message: its headers, its body as text, and its attachments (name, type, size).",
-        inputSchema: z.object({ id: z.string().min(1).max(500) }),
+        inputSchema: z.strictObject({ id: z.string().min(1).max(500) }),
         annotations: { readOnlyHint: true },
       },
       run(async ({ id }) => {
@@ -109,7 +109,7 @@ export function graphMailServer(): InProcessServer {
       "get_attachment",
       {
         description: `One attachment of a message, as a file; at most ${MAX_ATTACHMENT_BYTES / 1024 / 1024} MiB.`,
-        inputSchema: z.object({ messageId: z.string().min(1).max(500), attachmentId: z.string().min(1).max(500) }),
+        inputSchema: z.strictObject({ messageId: z.string().min(1).max(500), attachmentId: z.string().min(1).max(500) }),
         annotations: { readOnlyHint: true },
       },
       run(async ({ messageId, attachmentId }) => {
@@ -143,10 +143,10 @@ export function graphMailServer(): InProcessServer {
 const Recipients = z.array(z.email()).min(1).max(100);
 const ReplyTo = z.string().min(1).max(500);
 /** A draft: new, or a reply in the conversation of `replyToMessageId` (Gmail's name for it), which the person reviews in their mail app. */
-const Draft = z.object({
+const Draft = z.strictObject({
   to: Recipients.optional().describe("Addresses; required for a new draft. For a reply, they replace the people it would go to"),
   cc: Recipients.optional(),
-  subject: z.string().max(1000).optional().describe("For a reply, Microsoft keeps the original's"),
+  subject: z.string().max(1000).optional().describe("For a new draft only: a reply keeps the original's"),
   body: z.string().max(1_000_000).describe("The text of the message"),
   replyToMessageId: ReplyTo.optional().describe("The message this answers: the draft joins its conversation, above its quoted text"),
 });
@@ -154,7 +154,7 @@ type Draft = z.infer<typeof Draft>;
 /** A message sent now: every address, the subject and the whole text are given, so the person approving sees exactly what goes out. */
 const Send = Draft.extend({
   to: Recipients.describe("Addresses it goes to, a reply's included"),
-  subject: z.string().max(1000),
+  subject: z.string().max(1000).describe("A reply's included"),
   replyToMessageId: ReplyTo.optional().describe("The message this answers: it joins its conversation, without quoting it"),
 });
 
@@ -181,6 +181,7 @@ function writeActions(server: McpServer, post: (path: string, body: unknown) => 
       inputSchema: Draft,
     },
     run(async (m: Draft) => {
+      if (m.replyToMessageId && m.subject) throw new Refusal("A draft reply keeps the original's subject: leave `subject` out.");
       const id = m.replyToMessageId
         ? await created(`/messages/${segment(m.replyToMessageId)}/createReply`, { comment: m.body, ...(m.to || m.cc ? { message: people(m) } : {}) })
         : await created("/messages", messageOf(m));

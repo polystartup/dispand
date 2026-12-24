@@ -257,13 +257,16 @@ describe("sending", () => {
     await deliver("Replies", [{ raw: message("Plan", "OK?"), at: new Date() }]);
     const [plan] = (await tools.callAction(target(), "search_messages", { folder: "Replies" }, signal())).structured!.messages as { id: string }[];
     const reply = { replyToMessageId: plan!.id, folder: "Replies", body: "Yes" };
-    await expect(tools.callAction(target(), "send_message", reply, signal())).rejects.toMatchObject({ say: { key: "tools.fail.mailNoRecipient" } });
+    expect(await tools.callAction(target(), "send_message", reply, signal())).toMatchObject({
+      isError: true,
+      text: expect.stringMatching(/at to[^]*at subject/),
+    });
     await tools.callAction(target(), "send_message", { ...reply, to: mail.user, subject: "Re: Plan" }, signal());
     expect((await rawOf("Sent", "Re: Plan"))?.source).toMatch(/^In-Reply-To: <Plan@mail\.test>\r$/m);
     // The inbox is shared with the other tests: what arrived there goes.
     await expect.poll(async () => (await rawOf("INBOX", "Re: Plan")) !== undefined).toBe(true);
     for (const subject of ["Sent now", "Re: Plan"]) await removeFrom("INBOX", subject);
-    await expect(tools.callAction(target(), "send_message", { subject: "Nobody", body: "x" }, signal())).rejects.toMatchObject({
+    await expect(tools.callAction(target(), "send_message", { to: " ", subject: "Nobody", body: "x" }, signal())).rejects.toMatchObject({
       say: { key: "tools.fail.mailNoRecipient" },
     });
 
@@ -432,6 +435,72 @@ describe("sending", () => {
       expect(smtpReason(error, "smtp.test").say).toEqual(key === "tools.fail.mailNoRecipient" ? { key } : { key, values: { host: "smtp.test" } });
     // A reason of Dispand's own (an own address, a timeout) stays as it is.
     expect(smtpReason(new ToolError("tools.fail.ownAddress", { host: "smtp.test" }), "other.test").say.key).toBe("tools.fail.ownAddress");
+  });
+});
+
+describe("fields a person approved", () => {
+  const said = async (tools: ReturnType<typeof connector>["tools"], action: string, args: Record<string, unknown>) =>
+    tools.callAction(target(), action, args, signal()).then(
+      (result) => (result.isError ? result.text : null),
+      (error: ToolError) => `${error.say.key} ${JSON.stringify(error.say.values)}`,
+    );
+
+  test("every action refuses by name, before it connects, a field it doesn't have and one of another type", async () => {
+    const { tools, lookups } = connector();
+    const actions = await tools.listActions(target());
+    lookups.length = 0;
+    for (const { name, inputSchema } of actions) {
+      const properties = inputSchema.properties as Record<string, { type: string }>;
+      const valid = Object.fromEntries(Object.entries(properties).map(([field, { type }]) => [field, type === "integer" ? 0 : "x"]));
+      expect(await said(tools, name, { ...valid, bcc: "legal@mail.test" }), name).toContain("bcc");
+      for (const field of Object.keys(properties)) expect(await said(tools, name, { ...valid, [field]: ["x"] }), name).toMatch(new RegExp(`\\b${field}\\b`));
+    }
+    for (const name of ["create_draft", "send_message"])
+      expect(await said(tools, name, { to: "sam@mail.test", subject: "Hi", body: "x", folder: "Asks" }), name).toContain("folder");
+    expect(lookups).toEqual([]);
+  });
+
+  test("an address that isn't one is refused by name: nothing is saved or sent to the others", async () => {
+    const { tools } = connector();
+    for (const name of ["create_draft", "send_message"])
+      for (const people of [{ to: `${mail.user}, legal` }, { to: mail.user, cc: "legal" }, { to: "legal" }])
+        expect(await said(tools, name, { ...people, subject: "Half addressed", body: "x" }), name).toMatch(/mailBadAddress.*legal/);
+    for (const folder of ["Drafts", "Sent", "INBOX"]) expect(await rawOf(folder, "Half addressed").catch(() => undefined)).toBeUndefined();
+  });
+
+  test("every field of every write changes the message it makes", async () => {
+    await deliver("Contracts", [{ raw: message("Contract", "Signed?"), at: new Date() }]);
+    const { tools } = connector();
+    const found = await tools.callAction(target(), "search_messages", { folder: "Contracts" }, signal());
+    const [asked] = found.structured!.messages as { id: string }[];
+    const args = { to: "sam@mail.test", cc: "lee@mail.test", subject: "The contract", body: "Yes", replyToMessageId: asked!.id, folder: "Contracts" };
+    /** The refusal, or the newest message of `folder` without what differs each time. */
+    const made = async (action: string, folder: string, given: Record<string, unknown>) => {
+      const refused = await said(tools, action, given);
+      if (refused !== null) return refused;
+      const client = new ImapFlow({ host: "127.0.0.1", port: mail.ports.imap, secure: false, auth: { user: mail.user, pass: mail.password }, logger: false });
+      await client.connect();
+      try {
+        await client.mailboxOpen(folder);
+        const newest = await client.fetchOne("*", { source: true });
+        return (newest as { source: Buffer }).source.toString().replace(/^(Message-ID|Date):.*\r\n/gim, "");
+      } finally {
+        await client.logout();
+      }
+    };
+    const writes = (await tools.listActions(target())).filter((a) => !a.readOnly);
+    const folders: Record<string, string> = { create_draft: "Drafts", send_message: "Sent" };
+    expect(writes.map((a) => a.name)).toEqual(Object.keys(folders));
+    for (const { name, inputSchema } of writes) {
+      // A field added to the action is added here.
+      expect(Object.keys(inputSchema.properties as object).sort()).toEqual(Object.keys(args).sort());
+      const whole = await made(name, folders[name]!, args);
+      expect(whole).toContain("Subject: The contract");
+      for (const field of Object.keys(args))
+        expect(await made(name, folders[name]!, Object.fromEntries(Object.entries(args).filter(([key]) => key !== field))), `${name}: ${field}`).not.toBe(
+          whole,
+        );
+    }
   });
 });
 
