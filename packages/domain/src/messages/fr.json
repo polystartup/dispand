@@ -119,6 +119,7 @@
       "ownAddress": "{{host}} est l’une des adresses propres de Dispand.",
       "timeout": "{{host}} n’a pas répondu à temps.",
       "refusedHeaders": "{{host}} a refusé la requête ({{status}}) : vérifiez les en-têtes.",
+      "needsScope": "{{host}} a refusé la requête ({{status}}) : il manque à la connexion une autorisation nécessaire. Réautorisez l’outil et accordez-la.",
       "redirected": "{{host}} a redirigé la requête ailleurs : saisissez l’adresse vers laquelle il pointe.",
       "answered": "{{host}} a répondu {{status}}.",
       "signInFailed": "La connexion à {{host}} a échoué.",

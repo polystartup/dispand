@@ -119,6 +119,7 @@
       "ownAddress": "{{host}} is one of Dispand's own addresses.",
       "timeout": "{{host}} didn't answer in time.",
       "refusedHeaders": "{{host}} refused the request ({{status}}): check the headers.",
+      "needsScope": "{{host}} refused the request ({{status}}): the sign-in lacks a permission it needs. Re-authorize the tool and allow it.",
       "redirected": "{{host}} redirected the request elsewhere: enter the address it points to.",
       "answered": "{{host}} answered {{status}}.",
       "signInFailed": "The sign-in to {{host}} failed.",
