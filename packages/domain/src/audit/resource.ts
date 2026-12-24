@@ -36,6 +36,8 @@ export const RESOURCE_OF: Record<string, AuditResource> = {
   pages: "page",
   // `setup_readiness`, `setup_steps`: what the Job's own conversation sets up.
   setup: "job",
+  // `setup_propose`, by its whole name: the proposal it makes, as `propose`'s.
+  setup_propose: "proposal",
   // `skills_search`: a search of the skill directory, outside the workspace: no row of its own.
   skills: "workspace",
 };
@@ -52,7 +54,7 @@ const idIn = (value: unknown, key: string): string | null => {
 
 /** The row's resource. `output`: undefined unless the call succeeded. */
 export function auditResource(tool: PlatformTool, input: unknown, output: unknown): { type: AuditResource; id: string | null } {
-  const type = RESOURCE_OF[resourceKey(tool)] ?? "workspace";
+  const type = RESOURCE_OF[tool.name] ?? RESOURCE_OF[resourceKey(tool)] ?? "workspace";
   if (output === undefined) return { type, id: null };
   const created = tool.creates?.id(output) ?? null;
   // `proposal_apply` succeeded: the proposal it named is one of the Job's, approved.

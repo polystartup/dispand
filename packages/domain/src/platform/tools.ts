@@ -15,6 +15,7 @@ import { JOB } from "../triggers/model.ts";
 import { triggerForms } from "../triggers/procedures.ts";
 import { checkpointOf } from "../engine/roots.ts";
 import { ApplyInput, CREATES, MAX_BYTES as MAX_PROPOSAL_BYTES, ProposeInput, type ProposalName } from "./proposals.ts";
+import { SetupProposeInput } from "./setup-propose.ts";
 import type { JobIdentity, PlatformApp, ToolResult } from "./call.ts";
 import { signalsWithin } from "../assistant/review.ts";
 import { AnswerInput, answerQuestion, getQuestion, GetInput, listQuestions, ListInput } from "../questions/inbox.ts";
@@ -785,6 +786,20 @@ export const APPLY: PlatformTool = {
   description:
     "Makes the calls of an approved proposal of yours for you, in order, each exactly as listed and checked like a direct call; a reference to an earlier item becomes the id that item created. Stops at the first call refused and gives each item's outcome. Call it again to go on from the first item not made yet.",
   input: ApplyInput,
+  tables: none,
+};
+
+/**
+ * `setup_propose`: `propose` for a drafted setup, whose items the server maps against the live workspace
+ * (`platform/setup-propose.ts`); handled by `callPlatformTool`, as `propose` is.
+ */
+export const SETUP_PROPOSE: PlatformTool = {
+  path: "",
+  name: "setup_propose",
+  bundle: "configure",
+  description:
+    "Proposes a whole setup drafted outside Dispand, such as one a person pasted from an AI app: Dispand checks the draft, maps it to the items you would propose for it, against this workspace, and makes the proposal. It answers the draft's problems to fix first (a name the workspace already has, a catalog tool it lacks), or the proposal's id, the agents kept as drafts because no harness fits them yet, and the pages to propose one by one once the setup is applied. Then ask with request_approval, as for propose.",
+  input: SetupProposeInput,
   tables: none,
 };
 

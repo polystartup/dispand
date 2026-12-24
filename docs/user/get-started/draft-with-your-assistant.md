@@ -47,7 +47,9 @@ Once the setup is in, Stem builds each page and proposes it on its own card, whe
 before you approve it.
 
 Nothing in your workspace changes until you approve a proposal. If Stem finds a problem in
-the draft, give the problem to your assistant: it fixes the draft and gives it to you again.
+the draft, give the problem to your assistant: it fixes the draft and gives it to you again. A name your
+workspace already has, such as a table called "Clients", is one Stem fixes itself: it gives the new one another
+name and tells you which.
 
 :::note
 A draft holds no tool permissions, budgets, memory or rows. Stem proposes those once the setup

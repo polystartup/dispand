@@ -19,6 +19,7 @@ import { AgentStep, ConditionStep, DataFilter, DataInput, DataStep, LoopStep, To
 import { definitionProblem, SaveInput } from "../workflows/procedures.ts";
 import { SKILL_NAME } from "../skills/package.ts";
 import { AgentFrontmatter, PrimitiveDefinition, TriggerDefinition } from "./definitions.ts";
+import { DraftInput as AgentDraftInput } from "./drafts.ts";
 import { marketplaces } from "./marketplace-procedures.ts";
 import { plugins } from "./procedures.ts";
 import { GITHUB_REPO } from "./skills-directory.ts";
@@ -139,6 +140,8 @@ export type DraftPreview =
        * the code still to write (no `artifactId`), its `{ "$item": n }` naming the setup's `items`.
        */
       pages: ProposalItem[];
+      /** The agents kept as drafts, with no harness that fits them yet. */
+      drafted: string[];
       /** What approving those items would do, by the card's classes (`consequencesOf`), each once. */
       consequences: ConsequenceKind[];
       /** The agents that would follow third-party instructions (their community skills), and so ask before each change they make. */
@@ -153,6 +156,7 @@ const INPUTS: Record<string, z.ZodType> = {
   tools_add: DraftTool,
   tools_add_from_catalog: tools.addFromCatalog["~orpc"].inputSchema!,
   agents_create: agents.create["~orpc"].inputSchema!,
+  agents_draft: AgentDraftInput,
   triggers_create: triggers.create["~orpc"].inputSchema!,
   marketplaces_add: marketplaces.add["~orpc"].inputSchema!,
   plugins_install: plugins.install["~orpc"].inputSchema!,
@@ -345,16 +349,48 @@ function draftProblems(draft: SetupDraft): DraftProblem[] {
 
 type Ref = string | { $item: number };
 
+/** The agents, each after the ones it consults, so it can name them; or the loop that keeps one from going first. */
+function consultOrder(agents: DraftAgent[]): DraftAgent[] | { problems: DraftProblem[] } {
+  const pending = [...agents];
+  const ordered: DraftAgent[] = [];
+  while (pending.length) {
+    const ready = pending.find((a) => a.consults.every((c) => !pending.some((o) => o !== a && same(o.name, c.agent))));
+    if (!ready) {
+      const loop = pending.map((a) => `“${a.name}”`).join(", ");
+      return { problems: [{ path: "agents", problem: `${loop} consult each other in a loop: one setup can't make every consult. Leave one out` }] };
+    }
+    ordered.push(ready);
+    pending.splice(pending.indexOf(ready), 1);
+  }
+  return ordered;
+}
+
+/** An agent no harness fits yet, as its draft (`agents_draft`): kept in the setup's plugin, with tables and tools by name. */
+function draftedAgent(business: string, a: DraftAgent): ProposalItem {
+  const { name, description, bundles, selfLearning, consultMode, escalateMode, preferAgents, tools: named, tables: on, systemPrompt } = a;
+  const kept = { bundles, selfLearning, consultMode, escalateMode, preferAgents, tables: on };
+  const defined = Object.fromEntries(Object.entries(kept).filter(([, v]) => v !== undefined));
+  return { tool: "agents_draft", input: { plugin: business, name, description, ...defined, harness: a.harness ?? "cloud", tools: named, systemPrompt } };
+}
+
+/** The agents a workflow names: its steps' and its chat trigger's. */
+function namedAgents(w: SetupDraft["workflows"][number]): string[] {
+  const field = w.def.trigger.field;
+  return [...w.def.steps.flatMap((s) => (s.type === "agent" ? [s.agentId] : [])), ...(field.type === "chat" ? [field.agentId] : [])];
+}
+
 /**
  * The items Stem would propose for a checked draft, in `setupItems`' order: every table, every
  * field, what makes a table primitive, the tools the agents use, the agents (each after those it
  * consults), then the triggers and the workflows. Each page follows as a proposal of its own. The repositories of agents' community
- * skills are added and their skills installed before the agents. `harnessOf` gives each agent's harness.
+ * skills are added and their skills installed before the agents. `harnessOf` gives each agent's harness; an agent with
+ * none that fits is kept as a draft of the setup's plugin (`agents_draft`), and its triggers, the workflows that name it
+ * and other agents' consults of it are left out, to propose once it is set up.
  */
 function draftItems(
   draft: SetupDraft,
-  harnessOf: (agent: DraftAgent) => string,
-): { items: ProposalItem[]; pages: ProposalItem[] } | { problems: DraftProblem[] } {
+  harnessOf: (agent: DraftAgent) => string | null,
+): { items: ProposalItem[]; pages: ProposalItem[]; drafted: string[] } | { problems: DraftProblem[] } {
   const items: ProposalItem[] = [];
   const ref = (): Ref => ({ $item: items.length });
   const tableOf = new Map<string, Ref>();
@@ -385,23 +421,18 @@ function draftItems(
     items.push({ tool: "tables_set_primitive", input: { id: tableNamed(t.name), primitive: t.primitive, ...parent } });
   }
 
-  // An agent comes after the ones it consults, so it can name them.
-  const pending = [...draft.agents];
-  const ordered: DraftAgent[] = [];
-  while (pending.length) {
-    const ready = pending.find((a) => a.consults.every((c) => !pending.some((o) => o !== a && same(o.name, c.agent))));
-    if (!ready) {
-      const loop = pending.map((a) => `“${a.name}”`).join(", ");
-      return { problems: [{ path: "agents", problem: `${loop} consult each other in a loop: one setup can't make every consult. Leave one out` }] };
-    }
-    ordered.push(ready);
-    pending.splice(pending.indexOf(ready), 1);
-  }
+  const ordered = consultOrder(draft.agents);
+  if ("problems" in ordered) return ordered;
 
+  const harnesses = new Map(ordered.map((a) => [a, harnessOf(a)]));
+  const made = ordered.filter((a) => harnesses.get(a) !== null);
+  const isDrafted = (name: string) => !made.some((a) => same(a.name, name));
+  const triggersMade = draft.triggers.filter((t) => !isDrafted(t.agent));
+  const workflowsMade = draft.workflows.filter((w) => !namedAgents(w).some(isDrafted));
   const toolOf = new Map<string, Ref>();
-  const pollTools = draft.triggers.flatMap((t) => (t.config.kind === "poll" && t.config.catalog !== undefined ? [`catalog:${t.config.catalog}`] : []));
-  const workflowTools = draft.workflows.flatMap((w) => w.def.steps.flatMap((s) => (s.type === "tool" ? [s.toolId] : [])));
-  for (const name of [...ordered.flatMap((a) => a.tools), ...pollTools, ...workflowTools]) {
+  const pollTools = triggersMade.flatMap((t) => (t.config.kind === "poll" && t.config.catalog !== undefined ? [`catalog:${t.config.catalog}`] : []));
+  const workflowTools = workflowsMade.flatMap((w) => w.def.steps.flatMap((s) => (s.type === "tool" ? [s.toolId] : [])));
+  for (const name of [...made.flatMap((a) => a.tools), ...pollTools, ...workflowTools]) {
     if (toolOf.has(name.toLowerCase())) continue;
     toolOf.set(name.toLowerCase(), ref());
     if (name.startsWith("catalog:")) items.push({ tool: "tools_add_from_catalog", input: { catalogId: name.slice("catalog:".length) } });
@@ -417,7 +448,7 @@ function draftItems(
   // One install per repository (a workspace installs an entry once), its skills one package: every agent taking
   // skills from it takes them all (`draftProblems`). Its first spelling names the repository and its entry.
   const installs = new Map<string, { repository: string; skills: string[] }>();
-  for (const { repository, skill } of ordered.flatMap((a) => a.communitySkills)) {
+  for (const { repository, skill } of made.flatMap((a) => a.communitySkills)) {
     const at = installs.get(repository.toLowerCase()) ?? { repository, skills: [] };
     if (!at.skills.includes(skill)) at.skills.push(skill);
     installs.set(repository.toLowerCase(), at);
@@ -432,17 +463,22 @@ function draftItems(
 
   const agentOf = new Map<string, Ref>();
   for (const a of ordered) {
+    const harnessId = harnesses.get(a)!;
+    if (harnessId === null) {
+      items.push(draftedAgent(draft.business, a));
+      continue;
+    }
     agentOf.set(a.name.toLowerCase(), ref());
     const toolIds: Ref[] = [];
     for (const t of a.tools) {
       const tool = toolOf.get(t.toLowerCase())!;
       if (!toolIds.includes(tool)) toolIds.push(tool);
     }
-    const consults = a.consults.map((c) => ({ agentId: agentOf.get(c.agent.toLowerCase())! }));
+    const consults = a.consults.filter((c) => !isDrafted(c.agent)).map((c) => ({ agentId: agentOf.get(c.agent.toLowerCase())! }));
     const input = {
       name: a.name,
       description: a.description,
-      harnessId: harnessOf(a),
+      harnessId,
       systemPrompt: a.systemPrompt,
       ...(a.bundles ? { bundles: a.bundles } : {}),
       ...(a.selfLearning ? { selfLearning: a.selfLearning } : {}),
@@ -457,7 +493,7 @@ function draftItems(
     items.push({ tool: "agents_create", input });
   }
 
-  for (const t of draft.triggers) {
+  for (const t of triggersMade) {
     let config: Record<string, unknown> = t.config;
     if (t.config.kind === "primitive") {
       const { table, fields: named, ...rest } = t.config;
@@ -473,7 +509,7 @@ function draftItems(
   // A table's Name field is made with the table: its item stands for it with `$field`.
   const fieldRef = (table: string, field: string) =>
     same(field, "Name") ? { ...(tableNamed(table) as { $item: number }), $field: "Name" } : fieldOf.get(fieldKey(table, field))!;
-  for (const w of draft.workflows) {
+  for (const w of workflowsMade) {
     const agentRef = (name: string) => agentOf.get(name.toLowerCase())!;
     const { trigger } = w.def;
     const steps = w.def.steps.map((s) => {
@@ -509,7 +545,7 @@ function draftItems(
     return { problems: [{ path: "draft", problem: `It makes ${items.length} items: a setup makes at most ${MAX_ITEMS}. Split it` }] };
   const bytes = Buffer.byteLength(JSON.stringify(items));
   if (bytes > MAX_BYTES) return { problems: [{ path: "draft", problem: `Its items are ${bytes} bytes as JSON: a setup is at most ${MAX_BYTES}. Shorten it` }] };
-  return { items, pages };
+  return { items, pages, drafted: ordered.filter((a) => harnesses.get(a) === null).map((a) => a.name) };
 }
 
 /**
@@ -517,7 +553,7 @@ function draftItems(
  * for it and what approving them would do. A draft is capped as a proposal is: at most 64 KiB as
  * JSON, and its items at most 60 and 64 KiB.
  */
-export function previewDraft(input: unknown, harnessOf: (agent: DraftAgent) => string): DraftPreview {
+export function previewDraft(input: unknown, harnessOf: (agent: DraftAgent) => string | null): DraftPreview {
   // An input that doesn't serialize (a cycle, a BigInt) is no draft a model could send.
   let bytes: number;
   try {
@@ -535,5 +571,5 @@ export function previewDraft(input: unknown, harnessOf: (agent: DraftAgent) => s
   if ("problems" in mapped) return mapped;
   const consequences = [...new Set(consequencesOf(mapped.items).map((c) => c.kind))].filter((k): k is ConsequenceKind => k !== "unclassified");
   const thirdParty = draft.agents.flatMap((a) => a.communitySkills.map((c) => ({ agent: a.name, ...c })));
-  return { draft, plugin: draft.business, items: mapped.items, pages: mapped.pages, consequences, thirdParty };
+  return { draft, plugin: draft.business, items: mapped.items, pages: mapped.pages, drafted: mapped.drafted, consequences, thirdParty };
 }

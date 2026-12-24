@@ -169,6 +169,10 @@ Status: Prototype
     no runner is connected (a cloud model has no shell), is proposed as a draft: it is kept in
     the setup's generated plugin, runs nothing and starts no Job. The card offers to connect a
     runner (or a model) now, and the plugin's row lists the draft with Set up once one exists.
+    A setup drafted outside Dispand (Dispand's plugin in an AI app) is proposed whole by
+    `setup_propose`: Dispand checks the draft, maps it to the items the agent would propose, against the
+    workspace as it is (a name it already has comes back as a problem to fix), and makes the proposal
+    under the draft's business name, with the agents no harness fits yet kept as drafts.
     Once a step is done on the card, the agent carries on by itself: the conversation shows
     "GitHub is signed in" as Dispand's line, never as the person's words.
     The same card lists what the agent asks the person to do outside Dispand (turn a setting on in
