@@ -1,0 +1,135 @@
+import type { Kind } from "./format.ts";
+
+// Where each table of the database goes, so that none is left out of an archive without a word. A test reads
+// every table the schema declares and fails for one that isn't here; the document lists them alike.
+
+export type Place =
+  /** In the archive: its data (`format`), or its `setup`. `as`: the kinds of the records, or the manifest. */
+  | { to: "format" | "setup"; as: Kind[] | "manifest"; which?: string }
+  /** What happened, and each person's own things: not in the archive yet. */
+  | { to: "history"; which?: string }
+  /** Goes with its runner or its person: not in the archive yet. */
+  | { to: "runner" }
+  /** Never leaves the install. */
+  | { to: "stays"; because: string };
+
+const HISTORY: Place[] = [{ to: "history" }];
+const RUNNER: Place[] = [{ to: "runner" }];
+const data = (...as: Kind[]): Place[] => [{ to: "format", as }];
+const setup = (...as: Kind[]): Place[] => [{ to: "setup", as }];
+const stays = (because: string): Place[] => [{ to: "stays", because }];
+
+const INSTALL = "It belongs to the install";
+const SIGNED = "Signed per install; passwords never leave it";
+const APPS = "Connected AI apps connect again: tokens are bound to the old address and stored as hashes";
+const PUSH = "Bound to the old install's notification key";
+const BRIEF = "It lasts minutes, and dies with its request or process";
+
+/** Where each table goes, by its name. One whose rows go to two places is in both, each with what it takes (`which`). */
+export const TABLES: Record<string, Place[]> = {
+  tables: data("tables"),
+  fields: data("fields"),
+  rows: data("rows"),
+  attachments: data("files"),
+
+  user: setup("people"),
+  workspaces: [{ to: "setup", as: "manifest" }],
+  workspace_members: setup("people"),
+  workspace_invitations: setup("invitations"),
+  workspace_settings: setup("settings"),
+  harnesses: setup("harnesses", "secrets"),
+  marketplaces: setup("marketplaces"),
+  tools: setup("tools", "secrets"),
+  plugins: setup("plugins"),
+  plugin_files: setup("plugins"),
+  plugin_native_files: setup("plugins"),
+  skill_packages: setup("skills"),
+  skill_package_tools: setup("skills"),
+  skills: setup("skills"),
+  skill_files: setup("skills"),
+  skill_file_upstream: setup("skills"),
+  agents: setup("agents"),
+  agent_skills: setup("agents"),
+  agent_tools: setup("agents"),
+  agent_tables: setup("agents"),
+  agent_consults: setup("agents"),
+  agent_escalations: setup("agents"),
+  agent_native_plugins: setup("agents"),
+  agent_tool_decisions: setup("decisions"),
+  triggers: setup("triggers", "secrets"),
+  schedules: setup("workflows"),
+  poll_items: setup("items"),
+  events: [
+    { to: "setup", as: ["changes"], which: "Not yet matched with the triggers, or still waiting for a Job" },
+    { to: "history", which: "Already processed" },
+  ],
+  workflows: setup("workflows"),
+  workflow_versions: [
+    { to: "setup", as: ["workflows"], which: "The current version of each workflow" },
+    { to: "history", which: "The earlier versions" },
+  ],
+  pages: [
+    { to: "setup", as: ["pages"], which: "The workspace's, which have no owner" },
+    { to: "history", which: "A person's own" },
+  ],
+  page_versions: setup("pages"),
+  memories: [
+    { to: "setup", as: ["memories"], which: "Shared: the workspace's, a table's or an agent's" },
+    { to: "history", which: "A person's private memory" },
+  ],
+  spending_limits: setup("budgets"),
+  model_prices: setup("prices"),
+  // Its name only.
+  runners: setup("runners"),
+
+  // On a person's own page only: the product refuses them on a workspace's.
+  widgets: HISTORY,
+  page_pins: HISTORY,
+  memory_revisions: HISTORY,
+  runs: HISTORY,
+  step_runs: HISTORY,
+  messages: HISTORY,
+  message_parts: HISTORY,
+  artifacts: HISTORY,
+  artifact_consents: HISTORY,
+  conversation_reads: HISTORY,
+  chat_queue: HISTORY,
+  cloud_sessions: HISTORY,
+  questions: HISTORY,
+  proposals: HISTORY,
+  setup_steps: HISTORY,
+  plugin_conflicts: HISTORY,
+  roots: HISTORY,
+  trigger_fires: HISTORY,
+  schedule_fires: HISTORY,
+  event_fires: HISTORY,
+  polls: HISTORY,
+  audit: HISTORY,
+  spending: HISTORY,
+  spending_calls: HISTORY,
+
+  subscription_enrollments: RUNNER,
+  subscription_limits: RUNNER,
+  personal_grants: RUNNER,
+
+  directory_skills: stays("A cache, read again by the next search: the community mark travels on each plugin and skill"),
+  organizations: stays(INSTALL),
+  organization_members: stays(INSTALL),
+  session: stays(SIGNED),
+  account: stays(SIGNED),
+  verification: stays(SIGNED),
+  oauth_client: stays(APPS),
+  oauth_resource: stays(APPS),
+  oauth_client_resource: stays(APPS),
+  oauth_refresh_token: stays(APPS),
+  oauth_access_token: stays(APPS),
+  oauth_consent: stays(APPS),
+  oauth_client_assertion: stays(APPS),
+  connector_grants: stays(APPS),
+  push_keys: stays(PUSH),
+  push_subscriptions: stays(PUSH),
+  push_deliveries: stays(PUSH),
+  runner_pair_requests: stays(BRIEF),
+  subscription_challenges: stays(BRIEF),
+  spending_reservations: stays(BRIEF),
+};
