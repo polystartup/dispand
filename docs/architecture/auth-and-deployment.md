@@ -136,6 +136,31 @@
   sign-out; the tabs it sends to the sign-in page drop theirs. It gives no access: it is only looked up in
   `workspace.mine`, so one they lost,
   or that is gone, is passed over.
+- **Workspace hold** (`workspace/gate.ts`): the organization's owner may pause one workspace for a few
+  minutes (`organization.holdWorkspace`, `organization.releaseWorkspace`; `workspaces.held_at`). Never a
+  manager, a member, a Job or an agent's tool. Each writes its Audit row (`workspace.held`,
+  `workspace.released`), once however often it is asked.
+  - Its work waits as a refused organization's does (above), never failed or refused. One check decides
+    both, `workWaits(db, place)`, of the workspace's row: the scheduler asks it for the workspaces its
+    claims may take work of (`allowedWorkspaces`), and the slots, `rootGoing` and the re-drain ask it for a
+    step's. Schedules, polls, table events and deferred items stay due, unprocessed: a schedule then
+    fires once, for its latest time, and a poll's next walk finds what came meanwhile.
+  - A webhook delivery is stored (202) and waits with the rest, unlike in a refused organization, which
+    answers 503. The limit on deliveries waiting is the same as ever: past it, 429.
+  - Released, `released_at` has every tick for a minute hand on what waited (`Engine.redrainReleased`),
+    then is cleared: on the row, so a restart in between loses nothing.
+  - People, connected apps and Jobs read it and change nothing. `rpc/kinds.ts` classes every
+    procedure, and every tool that is none, as reading a workspace, changing one, or leaving them alone (a
+    person's account, the organization, the hold). `member` refuses the changing ones with
+    `workspace.held`; those that find their workspace from their input ask `refuseHeld` once their caller is
+    admitted. One listed nowhere counts as a change, and `rpc/kinds.test.ts` fails on it. Removing or
+    deleting a person of the organization, or handing it over, changes every workspace: refused while any is held.
+  - A Job's installed tools and its runner tools' files are refused, a tool's sign-in answers 403 and can be
+    finished later, and a connected app reads in the conversation it has, but starts none.
+  - As for a refused organization, what was admitted before goes on: a turn already running, a tick's claims
+    under way, a write whose check passed just before. The engine records what they did. Retention
+    and the nightly purge run too.
+  - Every page of it says so at its top (`HeldNotice`, which asks `workspace.held` every 30 seconds).
 - **Place gate** (`engine/places.ts`): a process that embeds Dispand beside others on one
   database passes a `PlaceGate` to `buildApp` (`gate`), and the engine asks it before working on a
   step's place (the runner connection its session is on, its cloud session, its Tool step's call):
