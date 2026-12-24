@@ -605,11 +605,14 @@
       "trigger": "Triggers",
       "workflow": "Workflows"
     },
+    "goes": "What goes",
+    "arriveOff": "Triggers that start by themselves arrive off: turn each on once you’ve tried it.",
     "texts": "Text that goes out",
     "text": {
       "description": "{{name}}: description",
       "systemPrompt": "{{name}}: system prompt",
-      "instructions": "{{name}}: instructions"
+      "instructions": "{{name}}: instructions",
+      "address": "{{name}}: address"
     },
     "flag": "Looks like a key: anyone with this file can read it.",
     "leftBehind": "Stays behind",
@@ -622,12 +625,29 @@
       "pages": "Pages",
       "webhooks": "Webhooks",
       "jobTriggers": "Triggers on other agents’ Jobs",
-      "stem": "Stem and its triggers",
+      "stem": "Stem, its triggers and the workflows that use it",
       "budgets": "Budgets and limits",
       "memory": "Memory",
       "rows": "Rows and files",
       "people": "People and their roles",
-      "harnesses": "Harnesses and runners"
+      "harnesses": "Harnesses and runners",
+      "renamedTools": "Tools’ own names",
+      "permissions": "Choices about tool actions",
+      "urlTools": "Tools added by URL",
+      "remake": "Triggers and workflows to make again",
+      "rowRefs": "Triggers and workflows on a chosen row",
+      "nameField": "Changes to a table’s first field",
+      "consults": "Consults between agents that ask each other"
+    },
+    "leftHints": {
+      "renamedTools": "They arrive under the catalog’s names: rename them there.",
+      "permissions": "Set these choices again there.",
+      "urlTools": "Add them again in the other workspace, with their own address and key.",
+      "skills": "Write them again there, or bring them in a plugin.",
+      "remake": "Make them again there, once the tools and tables they use are set up.",
+      "rowRefs": "Choose the rows again there; these triggers arrive off.",
+      "nameField": "Rename or change the first field again there.",
+      "consults": "Add them again there, on the agent’s page."
     },
     "tooLarge": "Too large for one file: untick some items and export the rest separately.",
     "download": "Download",

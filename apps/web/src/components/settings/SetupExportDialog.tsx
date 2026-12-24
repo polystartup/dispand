@@ -14,9 +14,15 @@ const KINDS: Kind[] = ["table", "tool", "agent", "trigger", "workflow"];
 /** The kind of each key of a draft whose items the dialog ticks. */
 const DRAFT_KEY: Record<string, Kind> = { tables: "table", tools: "tool", agents: "agent", triggers: "trigger", workflows: "workflow" };
 
+/** What stays behind and has a line on what to do in the other workspace. */
+const HINTED = ["renamedTools", "permissions", "urlTools", "skills", "remake", "rowRefs", "nameField", "consults"] as const;
+
+type TextKey = "address" | "description" | "systemPrompt" | "instructions";
+
 /** The texts that go out, by path in the draft: what a person should read before handing the file on. */
-function textsOf({ draft }: SetupExport, label: (key: "description" | "systemPrompt" | "instructions", name: string) => string) {
+function textsOf({ draft }: SetupExport, label: (key: TextKey, name: string) => string) {
   const out: { path: string; label: string; text: string }[] = [];
+  draft.tools.forEach((x, i) => out.push({ path: `tools.${i}.url`, label: label("address", x.name), text: x.url }));
   draft.agents.forEach((a, i) => {
     out.push({ path: `agents.${i}.description`, label: label("description", a.name), text: a.description });
     out.push({ path: `agents.${i}.systemPrompt`, label: label("systemPrompt", a.name), text: a.systemPrompt });
@@ -97,7 +103,7 @@ function Group({
 /** What goes out in full, and what stays behind. */
 function Outgoing({ result, flagged }: { result: SetupExport; flagged: ReadonlySet<string> }) {
   const { t } = useTranslation("plugins");
-  const labelOf = (key: "description" | "systemPrompt" | "instructions", name: string) => t(`export.text.${key}`, { name });
+  const labelOf = (key: TextKey, name: string) => t(`export.text.${key}`, { name });
   return (
     <>
       <section aria-labelledby="export-texts" className="space-y-2">
@@ -127,9 +133,15 @@ function Outgoing({ result, flagged }: { result: SetupExport; flagged: ReadonlyS
             {t("export.leftBehind")}
           </h3>
           <ul className="text-[13px] text-muted">
-            {result.leftBehind.map((l) => (
-              <li key={l.kind}>{t("export.left", { kind: t(`export.leftKinds.${l.kind}`), names: l.names.join(", ") })}</li>
-            ))}
+            {result.leftBehind.map((l) => {
+              const hint = HINTED.find((kind) => kind === l.kind);
+              return (
+                <li key={l.kind}>
+                  {t("export.left", { kind: t(`export.leftKinds.${l.kind}`), names: l.names.join(", ") })}
+                  {hint && <p>{t(`export.leftHints.${hint}`)}</p>}
+                </li>
+              );
+            })}
           </ul>
         </section>
       )}
@@ -223,6 +235,10 @@ function ExportForm({ initial, onClose, onDone }: { initial: string; onClose: ()
 
           {result && (
             <>
+              <div className="space-y-1">
+                <h3 className="text-[14px] font-medium">{t("export.goes")}</h3>
+                <p className="text-[13px] text-muted">{t("export.arriveOff")}</p>
+              </div>
               {KINDS.map((kind) => {
                 const items = result.items.filter((i) => i.kind === kind);
                 if (items.length === 0) return null;

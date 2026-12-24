@@ -90,6 +90,35 @@ test("the business name is prefilled from the generated plugin, else the workspa
   await waitFor(() => expect(screen.getByLabelText("Business name")).toHaveProperty("value", "Northwind"));
 });
 
+test("what stays behind says what to do in the other workspace, and what goes says its triggers arrive off", async () => {
+  fake.plugins.exportSetup.mockResolvedValue(
+    result({
+      leftBehind: [
+        { kind: "signIns", names: ["Mail"] },
+        { kind: "urlTools", names: ["Case law", "Rates"] },
+        { kind: "rowRefs", names: ["One client"] },
+      ],
+    }),
+  );
+  await open();
+  const line = async (label: string) => (await screen.findByText(label)).closest("li")!.textContent;
+  expect(await line("Tools added by URL: Case law, Rates")).toContain("Add them again in the other workspace, with their own address and key.");
+  expect(await line("Triggers and workflows on a chosen row: One client")).toContain("Choose the rows again there; these triggers arrive off.");
+  expect(await line("Sign-ins and keys: Mail")).toBe("Sign-ins and keys: Mail");
+  expect(screen.getByRole("heading", { name: "What goes" }).parentElement!.textContent).toContain(
+    "Triggers that start by themselves arrive off: turn each on once you’ve tried it.",
+  );
+});
+
+test("a tool's address that looks like it holds a key is shown with its warning", async () => {
+  const { draft } = result();
+  const tools = [{ name: "Case law", url: "https://case-law.example/s/a1B2c3D4e5F6g7H8", transport: "streamable-http" as const }];
+  fake.plugins.exportSetup.mockResolvedValue(result({ draft: { ...draft, tools }, flags: [{ path: "tools.0.url" }] }));
+  await open();
+  const field = await screen.findByLabelText("Case law: address");
+  expect(field.closest("[data-flagged]")?.textContent).toContain("Looks like a key: anyone with this file can read it.");
+});
+
 test("unticking an item reads again with the ids still picked, and shows the problem under its item", async () => {
   fake.plugins.exportSetup.mockResolvedValueOnce(result());
   const user = await open();

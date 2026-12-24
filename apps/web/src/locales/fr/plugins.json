@@ -605,11 +605,14 @@
       "trigger": "Déclencheurs",
       "workflow": "Workflows"
     },
+    "goes": "Ce qui part",
+    "arriveOff": "Les déclencheurs qui démarrent seuls arrivent désactivés : activez chacun après l’avoir essayé.",
     "texts": "Textes qui sortent",
     "text": {
       "description": "{{name}} : description",
       "systemPrompt": "{{name}} : prompt système",
-      "instructions": "{{name}} : instructions"
+      "instructions": "{{name}} : instructions",
+      "address": "{{name}} : adresse"
     },
     "flag": "Ressemble à une clé : toute personne qui a ce fichier peut la lire.",
     "leftBehind": "Reste ici",
@@ -622,12 +625,29 @@
       "pages": "Pages",
       "webhooks": "Webhooks",
       "jobTriggers": "Déclencheurs sur les Jobs d’autres agents",
-      "stem": "Stem et ses déclencheurs",
+      "stem": "Stem, ses déclencheurs et les workflows qui l’utilisent",
       "budgets": "Budgets et limites",
       "memory": "Mémoire",
       "rows": "Lignes et fichiers",
       "people": "Personnes et leurs rôles",
-      "harnesses": "Harnais et runners"
+      "harnesses": "Harnais et runners",
+      "renamedTools": "Noms donnés aux outils",
+      "permissions": "Choix sur les actions des outils",
+      "urlTools": "Outils ajoutés par URL",
+      "remake": "Déclencheurs et workflows à refaire",
+      "rowRefs": "Déclencheurs et workflows sur une ligne choisie",
+      "nameField": "Changements du premier champ d’une table",
+      "consults": "Consultations entre agents qui se consultent l’un l’autre"
+    },
+    "leftHints": {
+      "renamedTools": "Ils arrivent sous le nom du catalogue : renommez-les là-bas.",
+      "permissions": "Refaites ces choix là-bas.",
+      "urlTools": "Ajoutez-les à nouveau dans l’autre espace de travail, avec leur adresse et leur clé.",
+      "skills": "Réécrivez-les là-bas, ou apportez-les dans un plugin.",
+      "remake": "Refaites-les là-bas, une fois configurés les outils et les tables qu’ils utilisent.",
+      "rowRefs": "Choisissez à nouveau les lignes là-bas ; ces déclencheurs arrivent désactivés.",
+      "nameField": "Renommez ou modifiez à nouveau le premier champ là-bas.",
+      "consults": "Ajoutez-les à nouveau là-bas, sur la page de l’agent."
     },
     "tooLarge": "Trop volumineux pour un seul fichier : décochez des éléments et exportez le reste à part.",
     "download": "Télécharger",

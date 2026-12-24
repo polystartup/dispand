@@ -193,19 +193,6 @@ A plugin's managers get a Notice in their [Inbox](../inbox/inbox.md), with **Ope
 
 There is one Notice at a time per plugin and kind. Members get none.
 
-## Export the workspace's setup
-
-Managers and the organization owner see **Export setup** beside the title of the **Installed** tab. It takes the workspace's tables, tools, agents, triggers and workflows out as one file, to set up again in another workspace.
-
-1. Click **Export setup**. The dialog "Export setup" opens.
-2. **Business name** names the file. It starts as the business of the plugin called "Generated: `<business>`", else the workspace's name.
-3. Under **Tables**, **Tools**, **Agents**, **Triggers** and **Workflows**, every item starts ticked. Untick what should stay here. If a ticked item needs one you unticked, the reason shows under it (for example "“Clients” isn't one of the draft's tables"), and **Download** stays off until it is solved.
-4. **Text that goes out** shows, in full, every agent's description and system prompt, every trigger's instructions and every workflow step's text. A text that looks like a key is highlighted: "Looks like a key: anyone with this file can read it."
-5. **Stays behind** lists, by kind, what a file can't carry: for example "Sign-ins and keys: Mail, Calendar". Sign in again, and give keys again, in the other workspace.
-6. Click **Download**. The file `<business>.dispand-setup.json` is saved, and the page reads "Setup exported. Paste it to Stem in the other workspace, or give it to your assistant." Only a download is recorded in the Audit log, with counts.
-
-If the setup is "Too large for one file: untick some items and export the rest separately.", **Download** is off until fewer items are ticked.
-
 ## Safety
 
 Plugins and marketplaces are text from other people. A Job that adds a marketplace, reads a marketplace's list, a plugin preview or a skill search becomes steered: from then on it asks before every change and every tool action ([Steered Jobs](../inbox/permissions.md#steered-jobs)). Agents make these reads only from a conversation on a cloud harness. See [Security model](../reference/security.md).
