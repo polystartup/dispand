@@ -858,9 +858,13 @@ export class RunnerHub {
           .for("no key update");
         if (!enrollment) return false;
         const [stored] = await tx.select().from(subscriptionLimits).where(eq(subscriptionLimits.enrollmentId, enrollmentId));
-        // A kept window says when it came: another runner of the account may have a later one (`planAccounts`).
-        const older = keptWindows(limits, stored?.limits.windows).map((w) => ({ ...w, reportedAt: w.reportedAt ?? stored!.reportedAt.toISOString() }));
-        const row = { limits: { ...limits, windows: [...limits.windows, ...older] }, reportedAt: new Date() };
+        // A kept window says when it came: another runner of the account may have a later one (`planAccounts`). So does
+        // one reported as it is stored: a runner sends again the windows its CLI's update left out (`withKeptWindows`).
+        const before = (stored?.limits.windows ?? []).map((w) => ({ ...w, reportedAt: w.reportedAt ?? stored!.reportedAt.toISOString() }));
+        const reported = limits.windows.map(
+          (w) => before.find((b) => windowKey(b) === windowKey(w) && b.usedPercent === w.usedPercent && b.resetsAt === w.resetsAt) ?? w,
+        );
+        const row = { limits: { ...limits, windows: [...reported, ...keptWindows(limits, before)] }, reportedAt: new Date() };
         await tx
           .insert(subscriptionLimits)
           .values({ enrollmentId, ...enrollment, ...row })

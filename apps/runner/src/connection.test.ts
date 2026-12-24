@@ -10,8 +10,10 @@ import { router } from "@dispand/domain";
 import { type HarnessEvent, parseRunnerMessage, PROTOCOL_VERSION, type RunnerToServer, type ServerToRunner } from "@dispand/runner-protocol";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { type WebSocket, WebSocketServer } from "ws";
+import { subscriptionEnrollments } from "../../../packages/domain/src/db/schema.ts";
 import { ownerContext, pairRunner } from "../../../packages/domain/src/runners/test-support.ts";
 import { Connection, MAX_FULL_ERRORS, UNREADABLE, WINDOW_BYTES, WINDOW_MESSAGES } from "./connection.ts";
+import { codexPlanLimits, withKeptWindows } from "./plan-limits.ts";
 
 const cleanup: (() => unknown)[] = [];
 afterEach(async () => {
@@ -173,6 +175,57 @@ test("talks to the real hub: hello first, events acked, server messages delivere
     ["ses_1", { type: "turn-end" }],
   ]);
   expect(context.hub.isOnline(runnerId)).toBe(true);
+});
+
+test("a figure a runner sends again is no new report: another runner's later one of the same account stays", async () => {
+  const context = await ownerContext();
+  const http = createServer();
+  http.on("upgrade", (req, socket, head) => context.hub.handleUpgrade(req, socket, head));
+  await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
+  cleanup.push(() => new Promise((resolve) => http.close(resolve)));
+  const identity = `sha256:${"a".repeat(64)}`;
+  const resetsAt = Math.floor(Date.now() / 1000) + 86_400;
+  /** A runner holding the account, reporting as its sessions do: each update over what it last sent. */
+  const holder = async (name: string) => {
+    const { runnerId, token } = await pairRunner(context, name);
+    const enrollmentId = `enr_${name}`;
+    const { workspaceId, ownerId: userId } = context;
+    await context.db.insert(subscriptionEnrollments).values({ id: enrollmentId, workspaceId, runnerId, userId, harness: "codex", identity });
+    const conn = new Connection({
+      server: `http://127.0.0.1:${(http.address() as AddressInfo).port}`,
+      token,
+      seqPath: await seqFile(),
+      hello: () => ({ ...hello(), clis: { subscriptions: [{ harness: "codex", identity, signInNeeded: false }] } }),
+      onMessage: () => {},
+    });
+    cleanup.push(() => conn.close());
+    conn.start();
+    let last: ReturnType<typeof codexPlanLimits> | undefined;
+    return async (...windows: { usedPercent: number; windowDurationMins: number }[]) => {
+      const [primary = null, secondary = null] = windows.map((w) => ({ ...w, resetsAt }));
+      last = withKeptWindows(codexPlanLimits({ ordinaryUsageAllowed: true, rateLimits: { primary, secondary, rateLimitReachedType: null } as never }), last);
+      const limits = last;
+      await vi.waitFor(() => expect(conn.reply({ type: "plan.limits", harness: "codex", limits, enrollmentId })).toBe(true), { timeout: 20_000 });
+    };
+  };
+  const used = async () => {
+    const mine = await call(router.spending.mine, { from: "2026-12-01", to: "2026-12-31" }, { context });
+    return Object.fromEntries((mine.enrollments[0]?.limits?.windows ?? []).map((w) => [w.minutes, w.usedPercent]));
+  };
+  const five = (usedPercent: number) => ({ usedPercent, windowDurationMins: 300 });
+  const weekly = (usedPercent: number) => ({ usedPercent, windowDurationMins: 10_080 });
+  const a = await holder("a");
+  const b = await holder("b");
+  await a(five(10), weekly(50));
+  await vi.waitFor(async () => expect(await used()).toEqual({ 300: 10, 10080: 50 }));
+  await b(weekly(90));
+  await vi.waitFor(async () => expect(await used()).toEqual({ 300: 10, 10080: 90 }));
+  // Its weekly goes out again with it, unchanged. Twice: the time it keeps is its first report's, not the last one's.
+  for (const percent of [20, 30]) {
+    await a(five(percent));
+    await vi.waitFor(async () => expect((await used())[300]).toBe(percent));
+    expect(await used()).toEqual({ 300: percent, 10080: 90 });
+  }
 });
 
 /** A fake server that records what it receives and acks only when told to. */

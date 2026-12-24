@@ -82,8 +82,9 @@
   machine's: Codex's from the same notifications, Claude Code's from each rate-limit event's own window (its relay passes
   model requests only, so it asks its provider nothing). Both are sparse: the runner keeps each enrollment's last windows.
   The server keeps them in `subscription_limits` only while that is the enrollment of this runner's CLI, locked in the
-  transaction that writes them, and they go with the enrollment. A window kept from an earlier report says when it came
-  (`reportedAt`). Only its subscriber reads them (`spending.mine`).
+  transaction that writes them, and they go with the enrollment. A window kept from an earlier report, or
+  reported again as it is stored (same key, percent and reset: the runner sends the ones an update left out), says when it
+  first came (`reportedAt`), so it never passes for newer than another runner's. Only its subscriber reads them (`spending.mine`).
 - **Usage reports and holds (protocol 42):** a session reports the tokens its CLI's calls used
   in `usage` events, before the end of the turn they belong to: per model, the counts since its
   last report (uncached input, cache reads, cache writes and of them those kept an hour, output
