@@ -167,6 +167,8 @@ function checkHeader(header: Header): { name: string; size: number } {
   if (type !== "file" || header.pax) refuse("archive.entryType", { entry });
   // After tar-stream applied a long-name header, so this is the name the entry goes by.
   if (name !== MANIFEST && !isEntryName(name)) refuse("archive.entryName", { entry });
+  // tar-stream gives a size it can't read as null, and an entry of that size never ends.
+  if (!Number.isSafeInteger(size)) refuse("archive.container");
   const max = name === MANIFEST ? MAX_LINE_BYTES : maxBytes(name);
   if (size > max) refuse("archive.tooLarge", { entry, max });
   return { name, size };
