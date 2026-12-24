@@ -162,7 +162,7 @@ test("Limit › a select per reported window and only those; saving, removing an
   expect(within(ws).getAllByRole("combobox")).toHaveLength(2);
   expect(within(ws).getByRole("combobox", { name: "Dispand stops at, Weekly · Opus" })).toBeTruthy();
   expect(screen.getAllByRole("combobox").filter((c) => c.tagName === "SELECT")).toHaveLength(2);
-  expect([...five.options].map((o) => o.textContent)).toEqual(["Off", "50%", "60%", "70%", "80%", "90%"]);
+  expect([...five.options].map((o) => o.textContent)).toEqual(["Off", "50% used", "60% used", "70% used", "80% used", "90% used"]);
   expect(five.value).toBe("");
   expect(screen.getByText(/^Dispand stops using this subscription once a window reaches the share you pick\./)).toBeTruthy();
 
@@ -200,7 +200,7 @@ test("Limit › a row with a limit shows one mark, the limit at its place on the
   const ws = await block("Claude Code on Workstation");
   const [five, week] = Array.from(ws.querySelectorAll("li"));
   // 80% used is 20% left on a bar that shows what is left.
-  const mark = within(five!).getByRole("img", { name: "Dispand stops at 80%" });
+  const mark = within(five!).getByRole("img", { name: "Dispand stops at 80% used" });
   expect(mark.style.left).toBe("20%");
   expect(mark.getAttribute("data-slot")).toBe("limit-mark");
   expect(five!.querySelector("[data-slot='even-pace']")).toBeNull();

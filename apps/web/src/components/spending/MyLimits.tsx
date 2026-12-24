@@ -173,7 +173,7 @@ function WindowRow({
             .sort((a, b) => a - b)
             .map((n) => (
               <option key={n} value={n}>
-                {percent(n)}
+                {t("mine.limit.option", { percent: percent(n) })}
               </option>
             ))}
         </select>

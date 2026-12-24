@@ -107,7 +107,7 @@ The Spending page shows the workspace's share of subscription use; see [Budgets]
 
 ## Stop before you use it all
 
-Under each window on **Your usage**, **Dispand stops at** sets the share at which Dispand stops using that subscription: **Off**, or 50%, 60%, 70%, 80% or 90%. It is off until you set it, and it saves at once.
+Under each window on **Your usage**, **Dispand stops at** sets the share at which Dispand stops using that subscription: **Off**, or **50% used** up to **90% used**, in tens. It counts what is used, while the row above it says what is left. It is off until you set it, and it saves at once.
 
 - Your provider counts all your use of the subscription, here and elsewhere, so a window can fill without Dispand. Dispand stops at the share you pick and keeps the rest for you.
 - It checks before each turn. A turn already under way finishes first, so use can go a little past the limit.

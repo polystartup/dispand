@@ -339,7 +339,8 @@
     "limit": {
       "label": "Dispand stops at",
       "name": "Dispand stops at, {{window}}",
-      "mark": "Dispand stops at {{percent}}",
+      "mark": "Dispand stops at {{percent}} used",
+      "option": "{{percent}} used",
       "off": "Off",
       "saved": "Limit saved.",
       "removed": "Limit removed.",
