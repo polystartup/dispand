@@ -56,7 +56,7 @@ export function tablePreviews(proposal: ProposalView): TablePreview[] {
       fields: fields.map((f) => ({ key: f.id, name: f.name, type: f.type, choices: f.choices, references: f.referencesTableId ?? undefined, was: {} })),
     });
   proposal.items.forEach((item, i) => {
-    if (namesForeign(proposal, i)) return;
+    if (item.managersOnly || namesForeign(proposal, i)) return;
     const input = (item.input ?? {}) as { id?: unknown; tableId?: unknown; name?: string; type?: FieldType; choices?: Choice[]; fieldIds?: unknown[] };
     if (item.tool === "tables_create") {
       const table = { $item: i };
