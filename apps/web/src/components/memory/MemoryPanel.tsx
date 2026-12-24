@@ -221,6 +221,29 @@ function EntryRow({ entry: askedEntry, onOpen }: { entry: Entry; onOpen: () => v
   );
 }
 
+/** An entry as read before Accept, `shown` being it with its hidden characters written out. */
+function EntryView({ entry, shown }: { entry: Entry; shown: Entry }) {
+  const { t } = useTranslation("memory");
+  return (
+    <>
+      {JSON.stringify(shown) !== JSON.stringify(entry) && (
+        <p role="note" className="rounded-lg bg-hover px-3 py-2 text-[13px] text-danger">
+          {t("hiddenText")}
+        </p>
+      )}
+      <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-[13px]">
+        <dt className="text-muted">{t("path")}</dt>
+        <dd className="font-mono">{shown.path}</dd>
+        <dt className="text-muted">{t("description")}</dt>
+        <dd>{shown.description}</dd>
+        <dt className="text-muted">{t("typeLabel")}</dt>
+        <dd>{TYPES.some((x) => x === entry.type) ? t(`type.${entry.type}`) : shown.type}</dd>
+      </dl>
+      <pre className="whitespace-pre-wrap break-words rounded-lg bg-stripe p-3 text-[13px]">{shown.body}</pre>
+    </>
+  );
+}
+
 /** One entry: read, then edited in place; or a new one; with `onMoved`, a private one can move to a shared memory. Mount it only while open. */
 function EntrySheet({ where, entry, onClose, onMoved }: { where: MemoryScope; entry?: Entry; onClose: () => void; onMoved?: (said: string) => void }) {
   const { t } = useTranslation("memory");
@@ -321,20 +344,7 @@ function EntrySheet({ where, entry, onClose, onMoved }: { where: MemoryScope; en
             entry &&
             shown && (
               <>
-                {JSON.stringify(shown) !== JSON.stringify(entry) && (
-                  <p role="note" className="rounded-lg bg-hover px-3 py-2 text-[13px] text-danger">
-                    {t("hiddenText")}
-                  </p>
-                )}
-                <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-[13px]">
-                  <dt className="text-muted">{t("path")}</dt>
-                  <dd className="font-mono">{shown.path}</dd>
-                  <dt className="text-muted">{t("description")}</dt>
-                  <dd>{shown.description}</dd>
-                  <dt className="text-muted">{t("typeLabel")}</dt>
-                  <dd>{TYPES.some((x) => x === entry.type) ? t(`type.${entry.type}`) : shown.type}</dd>
-                </dl>
-                <pre className="whitespace-pre-wrap break-words rounded-lg bg-stripe p-3 text-[13px]">{shown.body}</pre>
+                <EntryView entry={entry} shown={shown} />
                 {unread(entry) && (
                   <div className="text-[13px] text-muted">
                     <p className="font-medium text-fg">{t("notRead")}</p>
