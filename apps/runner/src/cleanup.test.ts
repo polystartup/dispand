@@ -1,0 +1,243 @@
+import { existsSync, readFileSync } from "node:fs";
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Options, query, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { HarnessEvent, SessionStart } from "@dispand/runner-protocol";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { Sessions } from "./sessions.ts";
+
+const DAY = 24 * 60 * 60 * 1000;
+const NOW = Date.parse("2026-06-15T12:00:00Z");
+
+const made: string[] = [];
+/** Every line the runner logged. */
+let logged: string[] = [];
+beforeEach(() => {
+  logged = [];
+  for (const level of ["log", "error"] as const) vi.spyOn(console, level).mockImplementation((...args) => void logged.push(args.join(" ")));
+});
+afterEach(async () => {
+  vi.restoreAllMocks();
+  for (const dir of made.splice(0)) await rm(dir, { recursive: true, force: true });
+});
+
+const start = (sessionId: string, runKey: string, resumeCliSessionId?: string): SessionStart => ({
+  sessionId,
+  harness: "claude-code",
+  cwd: { mode: "per-run", runKey },
+  systemPrompt: "",
+  prompt: "hi",
+  expectedOutputs: [],
+  interactive: false,
+  permissionMode: "default",
+  skills: [],
+  mcpServers: [],
+  ...(resumeCliSessionId === undefined ? {} : { resumeCliSessionId }),
+});
+
+/** A runner's root and state, holding run folders last used some days ago (`undefined`: with no record of it). */
+async function machine(keepRunsDays: number | undefined, runs: Record<string, number | undefined> = {}) {
+  const base = await realpath(await mkdtemp(join(tmpdir(), "cleanup-")));
+  made.push(base);
+  const root = join(base, "root");
+  const state = join(base, "state");
+  await mkdir(join(state, "usage"), { recursive: true });
+  await mkdir(join(root, "runs"), { recursive: true });
+  const ages = Object.entries(runs);
+  for (const [key] of ages) {
+    await mkdir(join(root, "runs", key, "src"), { recursive: true });
+    await writeFile(join(root, "runs", key, "src", "a.txt"), "x".repeat(700_000));
+    await mkdir(join(root, "cli", key, "claude-projects"), { recursive: true });
+    await writeFile(join(root, "cli", key, "claude-projects", "t.jsonl"), "x".repeat(300_000));
+    await writeFile(join(state, "usage", `cli-${key}.json`), "{}");
+  }
+  await writeFile(join(state, "sessions.json"), JSON.stringify(Object.fromEntries(ages.map(([key]) => [`cli-${key}`, key]))));
+  const used = ages.flatMap(([key, days]) => (days === undefined ? [] : [[key, NOW - days * DAY]]));
+  await writeFile(join(state, "last-use.json"), JSON.stringify({ runs: Object.fromEntries(used) }));
+  const events: [string, HarnessEvent][] = [];
+  /** Ends each live session's turn. */
+  const release: (() => void)[] = [];
+  const fake = ({ prompt, options }: { prompt: AsyncIterable<SDKUserMessage>; options?: Options }) => {
+    async function* script(): AsyncGenerator<SDKMessage> {
+      await prompt[Symbol.asyncIterator]().next();
+      yield { type: "system", subtype: "init", session_id: options!.resume ?? "cli-new" } as SDKMessage;
+      await new Promise<void>((done) => release.push(done));
+      yield { type: "result", subtype: "success", result: "ok", session_id: "cli-new" } as SDKMessage;
+    }
+    return Object.assign(script(), { interrupt: async () => undefined, setMcpServers: async () => ({ added: [], removed: [], errors: {} }) });
+  };
+  const runner = () =>
+    new Sessions(
+      { server: "https://dispand.test", roots: [root], allowBypass: false, ...(keepRunsDays === undefined ? {} : { keepRunsDays }) },
+      (sessionId, event) => events.push([sessionId, event]),
+      { claude: { query: fake as unknown as typeof query }, resumeMap: join(state, "sessions.json"), claudeVersion: "2.1.311" },
+    );
+  return {
+    base,
+    root,
+    state,
+    events,
+    release,
+    runner,
+    left: async () => (await readdir(join(root, "runs"))).sort(),
+    lastUse: () => (JSON.parse(readFileSync(join(state, "last-use.json"), "utf8")) as { runs: Record<string, number> }).runs,
+  };
+}
+
+test("a run folder unused for longer than keepRunsDays goes, with its transcripts and records; one used since stays whole", async () => {
+  const m = await machine(90, { "old-1": 91, "old-2": 400, recent: 89 });
+  await m.runner().cleanUpRuns(NOW);
+  expect(await m.left()).toEqual(["recent"]);
+  expect(await readdir(join(m.root, "cli"))).toEqual(["recent"]);
+  expect(await readdir(join(m.state, "usage"))).toEqual(["cli-recent.json"]);
+  expect(JSON.parse(await readFile(join(m.state, "sessions.json"), "utf8"))).toEqual({ "cli-recent": "recent" });
+  expect(m.lastUse()).toEqual({ recent: NOW - 89 * DAY });
+  expect(logged).toEqual(["Cleanup: removed 2 run folders unused for 90 days (2.0 MB)."]);
+});
+
+test("the period is the config's; one folder and one day are said so", async () => {
+  const m = await machine(1, { old: 2, today: 0 });
+  await m.runner().cleanUpRuns(NOW);
+  expect(await m.left()).toEqual(["today"]);
+  expect(logged).toEqual(["Cleanup: removed 1 run folder unused for 1 day (1.0 MB)."]);
+});
+
+test("a folder with no last use on record is given now, whatever its files' dates, and lives a whole period from there", async () => {
+  const m = await machine(90, { before: undefined });
+  await m.runner().cleanUpRuns(NOW);
+  expect(m.lastUse()).toEqual({ before: NOW });
+  expect(((await stat(join(m.state, "last-use.json"))).mode & 0o777).toString(8)).toBe("600");
+  // Kept across a restart of the runner.
+  await m.runner().cleanUpRuns(NOW + 90 * DAY);
+  expect(await m.left()).toEqual(["before"]);
+  expect(logged).toEqual([]);
+  await m.runner().cleanUpRuns(NOW + 90 * DAY + 1);
+  expect(await m.left()).toEqual([]);
+});
+
+test("records the runner can't read count as none: nothing is removed", async () => {
+  const m = await machine(90, { old: 400 });
+  for (const text of ["{", "[]", '{"runs":{"old":"1970-01-01"}}']) {
+    await writeFile(join(m.state, "last-use.json"), text);
+    await m.runner().cleanUpRuns(NOW);
+    expect(m.lastUse()).toEqual({ old: NOW });
+  }
+  expect(await m.left()).toEqual(["old"]);
+});
+
+test("a live session's folder stays however long it runs, and its start, each sweep and its end count as uses", async () => {
+  const m = await machine(90, { run_a: 400 });
+  const sessions = m.runner();
+  const before = Date.now();
+  await sessions.handle({ type: "session.start", start: start("ses_1", "run_a", "cli-run_a") });
+  await vi.waitFor(() => expect(m.release).toHaveLength(1), { timeout: 20_000 });
+  expect(m.lastUse().run_a).toBeGreaterThanOrEqual(before);
+  const later = Date.now() + 200 * DAY;
+  await sessions.cleanUpRuns(later);
+  expect(await m.left()).toEqual(["run_a"]);
+  expect(m.lastUse().run_a).toBe(later);
+  m.release[0]!();
+  await vi.waitFor(() => expect(sessions.ids()).toEqual([]), { timeout: 20_000 });
+  // Its end is its last use.
+  expect(m.lastUse().run_a).toBeGreaterThanOrEqual(before);
+  expect(m.lastUse().run_a).toBeLessThanOrEqual(Date.now());
+});
+
+test("a resume of a removed folder, or of one being removed, says it can't resume", async () => {
+  const m = await machine(90, { run_a: 91 });
+  const sessions = m.runner();
+  const sweep = sessions.cleanUpRuns(NOW);
+  // As soon as its removal has begun, and once it is over.
+  await vi.waitFor(() => expect(existsSync(join(m.root, "runs", "run_a", "src", "a.txt"))).toBe(false), { timeout: 20_000, interval: 0 });
+  await sessions.handle({ type: "session.start", start: start("ses_1", "run_a", "cli-run_a") });
+  await sweep;
+  await sessions.handle({ type: "session.start", start: start("ses_2", "run_a", "cli-run_a") });
+  expect(m.events.map(([id, e]) => [id, e.type === "error" && e.kind])).toEqual([
+    ["ses_1", "cannot-resume"],
+    ["ses_2", "cannot-resume"],
+  ]);
+  expect(await m.left()).toEqual([]);
+});
+
+test("a link in runs/ is removed once unused, never what it points to; a link inside a run folder likewise", async () => {
+  const m = await machine(90, { old: 91 });
+  const outside = join(m.base, "outside");
+  await mkdir(outside);
+  await writeFile(join(outside, "keep.txt"), "mine");
+  await symlink(outside, join(m.root, "runs", "linked"));
+  await symlink(outside, join(m.root, "runs", "old", "inner"));
+  const sessions = m.runner();
+  // First seen now.
+  await sessions.cleanUpRuns(NOW);
+  expect(await m.left()).toEqual(["linked"]);
+  await sessions.cleanUpRuns(NOW + 91 * DAY);
+  expect(await m.left()).toEqual([]);
+  expect(await readFile(join(outside, "keep.txt"), "utf8")).toBe("mine");
+});
+
+test.each(["runs", "cli"])("a %s folder that is itself a link is never swept", async (name) => {
+  const m = await machine(90, { old: 400 });
+  const outside = join(m.base, "outside");
+  await mkdir(join(outside, "old"), { recursive: true });
+  await writeFile(join(outside, "old", "keep.txt"), "mine");
+  await rm(join(m.root, name), { recursive: true });
+  await symlink(outside, join(m.root, name));
+  await m.runner().cleanUpRuns(NOW);
+  expect(existsSync(join(outside, "old", "keep.txt"))).toBe(true);
+  expect(existsSync(join(m.root, name === "runs" ? "cli" : "runs", "old"))).toBe(true);
+  expect(logged).toEqual([expect.stringMatching(/^Cleanup: this sweep failed/)]);
+  expect(logged.join()).not.toContain(m.base);
+});
+
+test("a file in runs/, a name that is no run key, and a record naming a path are left alone", async () => {
+  const m = await machine(90);
+  await writeFile(join(m.root, "runs", "notes"), "mine");
+  await mkdir(join(m.root, "runs", "my folder"));
+  await mkdir(join(m.root, "other"));
+  const old = NOW - 400 * DAY;
+  await writeFile(join(m.state, "last-use.json"), JSON.stringify({ runs: { notes: old, "my folder": old, "../other": old, ".": old, "..": old } }));
+  await m.runner().cleanUpRuns(NOW);
+  expect(await m.left()).toEqual(["my folder", "notes"]);
+  expect(existsSync(join(m.root, "other"))).toBe(true);
+  expect(logged).toEqual([]);
+});
+
+test.each([undefined, 0])("off (keepRunsDays %s), nothing is removed: what would go is counted and said once a day at most, across restarts", async (keep) => {
+  const m = await machine(keep, { "old-1": 91, "old-2": 400, recent: 1 });
+  const said =
+    "Cleanup is off: 2 run folders (2.0 MB) were last used more than 90 days ago. Set keepRunsDays in config.json to remove them (0 keeps everything).";
+  await m.runner().cleanUpRuns(NOW);
+  await m.runner().cleanUpRuns(NOW + 60_000);
+  expect(logged).toEqual([said]);
+  await m.runner().cleanUpRuns(NOW + DAY);
+  expect(logged).toEqual([said, said]);
+  expect(await m.left()).toEqual(["old-1", "old-2", "recent"]);
+  expect(await readdir(join(m.root, "cli"))).toHaveLength(3);
+  expect(await readdir(join(m.state, "usage"))).toHaveLength(3);
+});
+
+test("off with nothing old enough, it says nothing", async () => {
+  const m = await machine(undefined, { recent: 89 });
+  await m.runner().cleanUpRuns(NOW);
+  expect(logged).toEqual([]);
+});
+
+test("a folder that can't be removed is counted, never named, and the others still go; it is tried again", async () => {
+  const m = await machine(90, { bad: 91, good: 91 });
+  // Its usage record can't be removed as a file.
+  await rm(join(m.state, "usage", "cli-bad.json"));
+  await mkdir(join(m.state, "usage", "cli-bad.json"));
+  const sessions = m.runner();
+  await sessions.cleanUpRuns(NOW);
+  expect(existsSync(join(m.root, "runs", "good"))).toBe(false);
+  expect(m.lastUse()).toEqual({ bad: NOW - 91 * DAY });
+  expect(logged).toEqual([
+    "Cleanup: removed 1 run folder unused for 90 days (1.0 MB).",
+    "Cleanup: couldn't remove everything of 1 run folder, trying again at the next sweep.",
+  ]);
+  await rm(join(m.state, "usage", "cli-bad.json"), { recursive: true });
+  await sessions.cleanUpRuns(NOW);
+  expect(m.lastUse()).toEqual({});
+  expect(JSON.parse(await readFile(join(m.state, "sessions.json"), "utf8"))).toEqual({});
+});

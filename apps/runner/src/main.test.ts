@@ -285,6 +285,50 @@ test("run reports installed CLIs and launches a Codex installed after startup on
   }
 });
 
+test("a runner sweeps its old run folders at its start; the commands that rewrite its config never turn cleanup on", async () => {
+  const base = await realpath(await mkdtemp(join(SCRATCH, "sweep-")));
+  const configDir = join(base, "config");
+  const [old, state] = [join(base, "root", "runs", "old"), join(configDir, "state", "r")];
+  const env = { ...process.env, HOME: join(base, "home"), CLAUDE_CONFIG_DIR: "", CODEX_HOME: "", XDG_STATE_HOME: "", DISPAND_MODEL_KEY: "sk-x" };
+  // Nothing listens there: the sweep doesn't wait for Dispand.
+  const config = { server: "http://127.0.0.1:9", roots: [join(base, "root")], token: "tok", runnerId: "r" };
+  const path = join(configDir, "config.json");
+  /** What a run logs until it says `line`. */
+  const runUntil = async (line: string) => {
+    const runner = spawn(process.execPath, [resolve("src/main.ts"), "run", "--config", configDir], { env, stdio: ["ignore", "pipe", "pipe"] });
+    let out = "";
+    for (const stream of [runner.stdout, runner.stderr]) stream.on("data", (d) => (out += String(d)));
+    try {
+      await vi.waitFor(() => expect(out).toContain(line), { timeout: 15_000 });
+    } finally {
+      runner.kill("SIGTERM");
+      await new Promise((done) => runner.once("exit", done));
+    }
+  };
+  try {
+    for (const dir of [old, state, join(base, "home")]) await mkdir(dir, { recursive: true });
+    await writeFile(path, JSON.stringify(config));
+    await writeFile(join(state, "last-use.json"), JSON.stringify({ runs: { old: Date.now() - 100 * 24 * 60 * 60 * 1000 } }));
+    // An update brings the new code to a config from before it.
+    for (const command of [["native-plugins"], ["model-key", "anthropic"]])
+      await promisify(execFile)(process.execPath, ["src/main.ts", ...command.slice(0, 1), "--config", configDir, ...command.slice(1)], { env });
+    expect(JSON.parse(await readFile(path, "utf8"))).toEqual({
+      ...config,
+      allowBypass: false,
+      pluginTargets: "managed",
+      modelKeys: { anthropic: "sk-x" },
+    });
+    await writeFile(path, JSON.stringify(config));
+    await runUntil("Cleanup is off: 1 run folder (0.0 MB) was last used more than 90 days ago.");
+    expect(existsSync(old)).toBe(true);
+    await writeFile(path, JSON.stringify({ ...config, keepRunsDays: 90 }));
+    await runUntil("Cleanup: removed 1 run folder unused for 90 days (0.0 MB).");
+    expect(existsSync(old)).toBe(false);
+  } finally {
+    await rm(base, { recursive: true, force: true });
+  }
+});
+
 test("a runner starting leaves the files of another runner of the same user alone, and clears its own", async () => {
   const base = await realpath(await mkdtemp(join(SCRATCH, "two-runners-")));
   await mkdir(join(base, "bin"));

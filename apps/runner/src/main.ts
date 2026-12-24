@@ -36,6 +36,8 @@ import { serveInWorker, startLocal } from "./sandbox/plugins.ts";
 import { selfContainer } from "./sandbox/egress.ts";
 import { randomUUID } from "node:crypto";
 import { mkdir, rm } from "node:fs/promises";
+import { setTimeout as sleep } from "node:timers/promises";
+import { DAY_MS } from "./cleanup.ts";
 import {
   CODEX_STORE_CONFIG,
   markCodexSignIn,
@@ -295,6 +297,14 @@ async function stoppable<T>(wait: () => Promise<T>): Promise<T> {
     return await wait();
   } finally {
     process.off("SIGTERM", stop).off("SIGINT", stop);
+  }
+}
+
+/** Removes the run folders nobody used for `keepRunsDays` days: now, then once a day. */
+async function cleanUpDaily(sessions: Sessions): Promise<never> {
+  for (;;) {
+    await sessions.cleanUpRuns();
+    await sleep(DAY_MS, undefined, { ref: false });
   }
 }
 
@@ -596,6 +606,7 @@ async function run(args: string[]) {
   ).catch((err: unknown) => console.error(`dispand-runner: \`dispand-runner enroll\` can't reach this runner: ${(err as Error).message}`));
   // Connected once the check has settled: Dispand resumes lost sessions as soon as the runner says hello.
   await checked;
+  void cleanUpDaily(sessions);
   conn.start();
   console.log(`dispand-runner ${pkg.version}: connecting to ${config.server}`);
 }

@@ -26,6 +26,7 @@ import type { CodexCopies } from "./codex/standalone.ts";
 import { codexRequired, RESTRICTED_CODEX } from "./codex/version.ts";
 import { writeDurable } from "./durable.ts";
 import type { RunnerConfig } from "./config.ts";
+import { LastUse, sweepRuns } from "./cleanup.ts";
 import type { HarnessSession } from "./outcome.ts";
 import { codexMcpServers, mcpConfigFor, redact, ToolRefused, withJobServer } from "./mcp.ts";
 import { fetchPlugin, type Launch, launchPluginServer } from "./plugin-servers.ts";
@@ -156,6 +157,17 @@ class ResumeMap {
     writeDurable(this.path, JSON.stringify(map), 0o600);
   }
 
+  /** The CLI sessions that ran in `runKey`'s folder. */
+  of(runKey: string): string[] {
+    return Object.entries(this.read()).flatMap(([id, key]) => (key === runKey ? [id] : []));
+  }
+
+  /** Forgets every CLI session of `runKey`, whose folder is gone. */
+  forget(runKey: string): void {
+    const kept = Object.entries(this.read()).filter(([, key]) => key !== runKey);
+    writeDurable(this.path, JSON.stringify(Object.fromEntries(kept)), 0o600);
+  }
+
   /** The one rule for resuming, for both the folder and the CLI's `resume`. */
   resumable(start: SessionStart): boolean {
     const id = start.resumeCliSessionId;
@@ -236,6 +248,9 @@ export class Sessions {
   private readonly options: SessionsOptions;
   private readonly resumes: ResumeMap;
   private readonly usage: ReturnType<typeof usageStore>;
+  private readonly lastUse: LastUse;
+  /** Run keys whose folder is being removed: none resumes. */
+  private readonly removing = new Set<string>();
   /** Bumped by `stopAll`, with its message: a start that was still preparing when it ran never launches. */
   private stops = 0;
   private shuttingDown = false;
@@ -280,6 +295,7 @@ export class Sessions {
     this.resumes = new ResumeMap(options.resumeMap);
     // Beside the resume map: what each Claude Code session reported, which a resume's totals hold again.
     this.usage = usageStore(join(dirname(options.resumeMap), "usage"));
+    this.lastUse = new LastUse(join(dirname(options.resumeMap), "last-use.json"));
   }
 
   /** Sessions already told "not running" on this connection, so a stream of messages is one event. */
@@ -496,6 +512,40 @@ export class Sessions {
     for (const [id, other] of this.starting) if (id !== sessionId && other.cwd.runKey === runKey) return true;
     for (const [id, folder] of this.folders) if (id !== sessionId && basename(folder) === runKey) return true;
     return false;
+  }
+
+  /** A session that ended uses its run folder no more: its last use is now. */
+  private leaveFolder(start: SessionStart): void {
+    this.folders.delete(start.sessionId);
+    this.lastUse.touch([start.cwd.runKey]);
+  }
+
+  /** Removes the run folders nobody used for `keepRunsDays` days, with all this runner keeps of them (`sweepRuns`). Never throws. */
+  async cleanUpRuns(now = Date.now()): Promise<void> {
+    try {
+      await sweepRuns({
+        root: this.config.roots[0]!,
+        keepDays: this.config.keepRunsDays ?? 0,
+        lastUse: this.lastUse,
+        inUse: (runKey) => this.runInUse(runKey, ""),
+        removing: async (runKey, remove) => {
+          this.removing.add(runKey);
+          try {
+            await remove();
+          } finally {
+            // Even when some of it couldn't go: no session resumes in half a folder, and if this fails `removing` still refuses it.
+            const ids = this.resumes.of(runKey);
+            for (const id of ids) this.usage.remove(id);
+            if (ids.length > 0) this.resumes.forget(runKey);
+            this.removing.delete(runKey);
+          }
+        },
+        now,
+      });
+    } catch (err) {
+      // A file error's text names local paths: its code only.
+      console.error(`Cleanup: this sweep failed, trying again at the next one: ${(err as NodeJS.ErrnoException).code ?? (err as Error).message}`);
+    }
   }
 
   stagedPackages(sessionId: string): SkillPackage[] {
@@ -781,11 +831,12 @@ export class Sessions {
     }
     /** Stopped since it began, by `stopAll` or its own stop: it launches nothing more. */
     const stopped = () => this.stops !== stops || this.stoppedStarts.has(start);
-    const resuming = this.resumes.resumable(start);
+    const resuming = !this.removing.has(start.cwd.runKey) && this.resumes.resumable(start);
     if (start.resumeCliSessionId !== undefined && !resuming) {
       return emit({ type: "error", kind: "cannot-resume", message: "can't resume: this runner didn't run that CLI session in that folder" });
     }
     this.starting.set(start.sessionId, start);
+    this.lastUse.touch([start.cwd.runKey]);
     let created: string | undefined;
     let worker: Worker | undefined;
     let sessionTools: SessionTools | undefined;
@@ -1029,7 +1080,7 @@ export class Sessions {
           this.held.delete(start.sessionId);
           this.inputs.end(start.sessionId);
           this.bridges.delete(start.sessionId);
-          this.folders.delete(start.sessionId);
+          this.leaveFolder(start);
           this.staged.delete(start.sessionId);
           this.ending.delete(ended);
           if (this.grantRuns.get(start.cwd.runKey) === ended) this.grantRuns.delete(start.cwd.runKey);

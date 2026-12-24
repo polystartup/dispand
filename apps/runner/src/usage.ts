@@ -1,6 +1,6 @@
 // What a session's CLI calls used, as `usage` events (protocol 42): per model, the counts since the
 // session's last report, sent before the end of the turn they belong to.
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { type HarnessEvent, MAX_USAGE_MODEL, type ModelUsage, type UsageLogin } from "@dispand/runner-protocol";
 import { writeDurable } from "./durable.ts";
@@ -347,6 +347,11 @@ export function usageStore(dir: string) {
         // A full disk ends no session: a resume counts again what these totals held.
         console.error(`dispand-runner: can't keep a session's usage totals: ${(err as Error).message}`);
       }
+    },
+    /** Its run folder is gone (`cleanup.ts`). */
+    remove(cliSessionId: string) {
+      const path = file(cliSessionId);
+      if (path) rmSync(path, { force: true });
     },
   };
 }
