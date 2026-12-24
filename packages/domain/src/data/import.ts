@@ -30,9 +30,9 @@ export type ColumnMap = z.infer<typeof ColumnMap>;
 export type CsvFile = { header: string[]; rows: string[][]; separator: string | null } & Partial<Sheet>;
 /**
  * What a workbook's sheet says besides: the workbook's sheets that hold a value and the one read; per row, the columns whose cell is a
- * date, already `YYYY-MM-DD` (its time of day after it if it has one); and per column, its formulas with no saved value.
+ * date, already `YYYY-MM-DD` (its time of day after it if it has one), and the columns whose cell is a text; and per column, its formulas with no saved value.
  */
-type Sheet = { sheets: string[]; sheet: string; dates: number[][]; emptyFormulas: { column: number; count: number }[] };
+type Sheet = { sheets: string[]; sheet: string; dates: number[][]; texts: number[][]; emptyFormulas: { column: number; count: number }[] };
 
 /** UTF-8 (a byte order mark dropped), or else Windows-1252, as older Excel saves CSV. Null for bytes that are neither: an image, say. */
 function decode(bytes: Uint8Array): string | null {
@@ -98,10 +98,12 @@ export async function readXlsx(bytes: Uint8Array, sheet?: string): Promise<(CsvF
     return read.reason === "too-many-rows"
       ? sheetRefused("tooManyRows", read.sheets, sheet, MAX_IMPORT_ROWS)
       : sheetRefused("tooManyColumns", read.sheets, sheet, MAX_FIELDS);
+  // `reason` is one of the reader's own refusals, each a key of REFUSED (a Semgrep dynamic-method false positive)
+  // nosemgrep
   if ("reason" in read) return { problem: read.kind === "word" ? say("data.import.otherFormat") : REFUSED[read.reason](sheet ?? "") };
-  const { header, rows, sheets, dates, emptyFormulas } = read;
+  const { header, rows, sheets, dates, texts, emptyFormulas } = read;
   if (rows.length === 0) return sheetRefused("empty", sheets, sheet);
-  return { header, rows, separator: null, sheets, sheet: sheet ?? sheets[0]!, dates, emptyFormulas };
+  return { header, rows, separator: null, sheets, sheet: sheet ?? sheets[0]!, dates, texts, emptyFormulas };
 }
 
 /** Fields a column can fill. */
@@ -178,16 +180,16 @@ export function rowsOf(file: CsvFile, map: ColumnMap, fields: FieldSchema[]): { 
       const field = fieldId === null ? undefined : byId.get(fieldId);
       if (!field) return;
       const text = cells[c] ?? "";
-      // A workbook's cells are typed: its numbers are already plain, and a date cell is that date.
+      // A workbook's cells are typed: a number cell is already plain and a date cell is that date; a number written as text is read as in a CSV.
       const plain =
         field.type === "date"
           ? file.dates?.[r]?.includes(c)
             ? text
             : isoDate(text, dates ?? "day-first")
-          : file.separator === null
-            ? text
-            : field.type === "number"
-              ? plainNumber(text, numbers)
+          : field.type === "number" && (file.separator !== null || file.texts?.[r]?.includes(c))
+            ? plainNumber(text, numbers)
+            : file.separator === null
+              ? text
               : unguarded(text);
       const parsed = plain === null ? null : parseCellText(field, plain);
       if (parsed?.ok) {

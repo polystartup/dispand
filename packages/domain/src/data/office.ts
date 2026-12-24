@@ -28,7 +28,7 @@ export type OfficeText = { kind: OfficeKind; text: string };
 type SheetWant = { sheet?: string; maxRows?: number; maxColumns?: number };
 /**
  * One sheet's header (its first row with a value) and the rows after it, blank ones left out, with the name of every sheet that holds a
- * value. `dates`: per row, the columns whose cell is a date (`YYYY-MM-DD`, its time of day after it if it has one). `emptyFormulas`: per column, the formulas with no saved value, which read as empty.
+ * value. `dates`: per row, the columns whose cell is a date (`YYYY-MM-DD`, its time of day after it if it has one). `texts`: per row, the columns whose cell is a text. `emptyFormulas`: per column, the formulas with no saved value, which read as empty.
  */
 type OfficeSheet = {
   kind: "excel";
@@ -36,6 +36,7 @@ type OfficeSheet = {
   header: string[];
   rows: string[][];
   dates: number[][];
+  texts: number[][];
   emptyFormulas: { column: number; count: number }[];
 };
 /** `sheets`: with too many rows or columns, the name of every sheet that holds a value, as another may be read. */
@@ -140,6 +141,7 @@ function readSheet(sheets, cell) {
     header: header.map((c) => oneLine(textOf(c))),
     rows: rows.map((r) => r.map(textOf)),
     dates: rows.map((r) => r.flatMap((c, column) => (isDay(c) ? [column] : []))),
+    texts: rows.map((r) => r.flatMap((c, column) => (filled(c) && typeof c.value === "string" ? [column] : []))),
     emptyFormulas: header.map((_, column) => ({ column, count: rows.filter((r) => r[column].value === EMPTY_FORMULA).length })).filter((e) => e.count > 0),
   };
 }
