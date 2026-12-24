@@ -368,7 +368,7 @@ describe("in-process servers", () => {
   });
 
   test("an in-process mail server's error that echoes the mailbox password never carries it", async () => {
-    const PASSWORD = "mailbox-pass-0123";
+    const MAILBOX_SECRET = "mailbox-0123-kept";
     const mail: InProcessServer = {
       catalogId: "mail-entry",
       serves: (url) => url === ADDRESS,
@@ -384,11 +384,11 @@ describe("in-process servers", () => {
         return server;
       },
     };
-    const target = { url: ADDRESS, transport: "streamable-http" as const, headers: { user: "ada", password: PASSWORD }, catalogId: "mail-entry" };
+    const target = { url: ADDRESS, transport: "streamable-http" as const, headers: { user: "ada", password: MAILBOX_SECRET }, catalogId: "mail-entry" };
     const connector = createMcpConnector({ inProcess: [mail] });
     const thrown = await connector.callAction(target, "throw", {}, signal()).catch((e: unknown) => e);
     expect((thrown as ToolError).say.key).toBe("tools.fail.unreachable");
-    expect(JSON.stringify(thrown)).not.toContain(PASSWORD);
+    expect(JSON.stringify(thrown)).not.toContain(MAILBOX_SECRET);
     // Its public user name stays readable; the password is masked.
     expect(await connector.callAction(target, "said", {}, signal())).toEqual({ text: "NO [AUTHENTICATIONFAILED] ada ••••", isError: true });
   });
