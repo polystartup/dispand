@@ -25,8 +25,12 @@ const returnText = (error: string | undefined) =>
         ? "taken"
         : "notLinkedNow";
 
+/** Runs what takes the person away from Your profile, once they agree to lose the backup codes it may show. The page's own blocker asks without it. */
+type Leave = (go: () => void) => void;
+const goNow: Leave = (go) => go();
+
 /** Sign-in methods, in Your profile: the password, then each provider this install offers, linked or not. */
-export function SignInMethods({ returned }: { returned?: LinkReturn }) {
+export function SignInMethods({ returned, onLeave = goNow }: { returned?: LinkReturn; onLeave?: Leave }) {
   const { t } = useTranslation("shell");
   const { date } = useFormat();
   const offered = useQuery(orpc.auth.status.queryOptions()).data?.providers ?? [];
@@ -54,12 +58,12 @@ export function SignInMethods({ returned }: { returned?: LinkReturn }) {
         return row ? (
           <div key={provider.id} className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-[14px]">{t("signInMethods.linked", { provider: provider.name, date: date(row.since) })}</p>
-            <Unlink name={provider.name} accountId={row.accountId} />
+            <Unlink name={provider.name} accountId={row.accountId} onLeave={onLeave} />
           </div>
         ) : (
           <div key={provider.id} className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-[14px]">{t("signInMethods.notLinked", { provider: provider.name })}</p>
-            <Link id={provider.id} name={provider.name} />
+            <Link id={provider.id} name={provider.name} onLeave={onLeave} />
           </div>
         );
       })}
@@ -68,11 +72,11 @@ export function SignInMethods({ returned }: { returned?: LinkReturn }) {
 }
 
 /** The password asked before the browser goes to the provider; a wrong one is said under the field and the dialog stays. */
-function Link({ id, name }: { id: string; name: string }) {
+function Link({ id, name, onLeave }: { id: string; name: string; onLeave: Leave }) {
   const { t } = useTranslation(["shell", "common"]);
   const [open, setOpen] = useState(false);
   const field = useId();
-  const start = useMutation(orpc.profile.linkProvider.mutationOptions({ onSuccess: ({ url }) => goTo(url) }));
+  const start = useMutation(orpc.profile.linkProvider.mutationOptions({ onSuccess: ({ url }) => onLeave(() => goTo(url)) }));
   const error = start.error && (start.error as { code?: string }).code === "FORBIDDEN" ? t("signInMethods.wrongPassword") : start.error?.message;
   return (
     <Dialog
@@ -126,7 +130,7 @@ function Link({ id, name }: { id: string; name: string }) {
 }
 
 /** Asks before unlinking. Better Auth refuses when the session is over a day old: then the way is to sign in again. */
-function Unlink({ name, accountId }: { name: string; accountId: string }) {
+function Unlink({ name, accountId, onLeave }: { name: string; accountId: string; onLeave: Leave }) {
   const { t } = useTranslation(["shell", "common"]);
   const { t: authText } = useTranslation("auth");
   const client = useQueryClient();
@@ -165,7 +169,7 @@ function Unlink({ name, accountId }: { name: string; accountId: string }) {
             </Button>
           </DialogClose>
           {old ? (
-            <Button onClick={() => leave.mutate()}>{t("signInMethods.signOut")}</Button>
+            <Button onClick={() => onLeave(() => leave.mutate())}>{t("signInMethods.signOut")}</Button>
           ) : (
             <Button variant="destructive" aria-disabled={remove.isPending} onClick={() => !remove.isPending && remove.mutate()}>
               {remove.isPending ? t("signInMethods.unlinking") : t("signInMethods.unlinkConfirm", { provider: name })}
