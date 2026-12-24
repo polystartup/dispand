@@ -558,7 +558,7 @@ const authorize = memberProcedure
         });
         if (!saved) throw changed();
         await signedOut(tx, context, was, await endSignIns(tx, row.id));
-        const [ended] = await tx.update(toolsTable).set({ oauthStatus: "authorize" }).where(sameTarget(row)).returning();
+        const [ended] = await tx.update(toolsTable).set({ oauthStatus: "authorize", connectedBy: null }).where(sameTarget(row)).returning();
         return ended!;
       });
       reviewed = reviewToken(now);
@@ -613,18 +613,29 @@ async function ownSignIn(context: Pick<InitialContext, "db" | "secrets"> & Admit
   });
 }
 
-/** The tool `id` of private accounts, locked. */
-async function privateTool(tx: Tx, context: Admitted, id: string): Promise<Row> {
-  const row = await find(tx, context.access.workspaceId, id, true);
-  if (row.signInMode !== "private") bad("tools.notPrivate");
-  return row;
+/** Ends the account of a shared tool, held locked, for the person who connected or shared it. */
+async function disconnectShared(tx: Tx, context: Pick<InitialContext, "secrets" | "job"> & Admitted, row: Row): Promise<Row> {
+  if (row.auth !== "oauth") bad("tools.notOauth");
+  if (row.connectedBy !== context.actorId) throw new ORPCError("FORBIDDEN", message("tools.notYourAccount"));
+  const [ended] = await tx
+    .update(toolsTable)
+    // What its last listing failed on goes with it.
+    .set({ ...noSignIn(context.secrets, row.id, enteredClient(context.secrets, row.id, row.oauthSealed)), actionsError: null })
+    .where(eq(toolsTable.id, row.id))
+    .returning();
+  await signedOut(tx, context, row, false);
+  return ended!;
 }
 
-/** Ends the caller's own sign-in on a tool of private accounts, a flow not finished included: never anyone else's. */
+/**
+ * Ends the account the caller connected: their private one, a flow not finished included, or a shared tool's, if they connected
+ * or shared it. Never anyone else's: a manager removes the tool. The tool stays, on its agents too, with its client.
+ */
 const disconnectMine = memberProcedure.input(z.object({ id: z.string() })).handler(({ input, context }) =>
   signInChange("disconnect", input.id, async () => {
     const row = await context.db.transaction(async (tx) => {
-      const row = await privateTool(tx, context, input.id);
+      const row = await find(tx, context.access.workspaceId, input.id, true);
+      if (row.signInMode === "shared") return disconnectShared(tx, context, row);
       const [ended] = await tx
         .delete(toolSignIns)
         .where(and(eq(toolSignIns.toolId, row.id), eq(toolSignIns.userId, context.actorId)))

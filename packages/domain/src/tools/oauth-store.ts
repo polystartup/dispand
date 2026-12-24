@@ -76,7 +76,7 @@ export function enteredClient(secrets: SecretBox, toolId: string, sealed: string
 export function noSignIn(secrets: SecretBox, toolId: string, entered?: OAuthState["entered"]) {
   const state: OAuthState = { ...emptyState(), ...(entered ? { entered } : {}) };
   newSignIn(state);
-  return { ...sealState(secrets, toolId, state), oauthStatus: "authorize" as const };
+  return { ...sealState(secrets, toolId, state), oauthStatus: "authorize" as const, connectedBy: null };
 }
 
 /** The server a tool signs in to. */

@@ -48,6 +48,7 @@ export const ELEMENT_FIELDS = {
       "oauthStatus",
       "oauthStateHash",
       "oauthClientId",
+      "connectedBy",
       "runnerId",
       "runnerTool",
     ],

@@ -18,10 +18,10 @@ test("0229 keeps every tool as it was, shared, with its sign-in, and gives each 
 
   await migrateDb(db);
 
-  const { rows } = (await db.execute(sql`select id, sign_in_mode, oauth_sealed, oauth_status from tools order by id`)) as { rows: unknown[] };
+  const { rows } = (await db.execute(sql`select id, sign_in_mode, connected_by, oauth_sealed, oauth_status from tools order by id`)) as { rows: unknown[] };
   expect(rows).toEqual([
-    { id: "mail", sign_in_mode: "shared", oauth_sealed: "v2.sealed", oauth_status: "connected" },
-    { id: "open", sign_in_mode: "shared", oauth_sealed: null, oauth_status: null },
+    { id: "mail", sign_in_mode: "shared", connected_by: null, oauth_sealed: "v2.sealed", oauth_status: "connected" },
+    { id: "open", sign_in_mode: "shared", connected_by: null, oauth_sealed: null, oauth_status: null },
   ]);
   await expect(db.execute(sql`update tools set sign_in_mode = 'odd' where id = 'mail'`)).rejects.toThrow();
   const signIn = (id: string, tool: string, state: string | null) =>

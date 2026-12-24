@@ -577,7 +577,7 @@ export type ToolFields = {
 export const authOf = (oauth: boolean, headers: Record<string, unknown>): ToolAuth => (oauth ? "oauth" : Object.keys(headers).length > 0 ? "headers" : "none");
 
 /** A tool's OAuth columns cleared: a new server, or another way to sign in, starts over. */
-export const NO_OAUTH = { oauthSealed: null, oauthStatus: null, oauthStateHash: null, oauthClientId: null } as const;
+export const NO_OAUTH = { oauthSealed: null, oauthStatus: null, oauthStateHash: null, oauthClientId: null, connectedBy: null } as const;
 
 /**
  * Saves a new HTTP tool with its headers (and secret URL) sealed. The one way a tool row is

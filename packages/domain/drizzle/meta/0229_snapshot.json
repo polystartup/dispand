@@ -1,5 +1,5 @@
 {
-  "id": "b631e733-03b4-44f2-a9cf-ae5ef4175ea4",
+  "id": "03251e0a-a660-423b-a01e-dd138a2be26a",
   "prevId": "67facc7a-6b69-4fba-9214-34a56de3a913",
   "version": "7",
   "dialect": "postgresql",
@@ -11079,6 +11079,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "connected_by": {
+          "name": "connected_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -11210,6 +11216,19 @@
             "id"
           ],
           "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "tools_connected_by_user_id_fk": {
+          "name": "tools_connected_by_user_id_fk",
+          "tableFrom": "tools",
+          "tableTo": "user",
+          "columnsFrom": [
+            "connected_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },

@@ -2,7 +2,7 @@ import { call } from "@orpc/server";
 import { and, asc, desc, eq } from "drizzle-orm";
 import { afterEach, expect, onTestFinished, test } from "vitest";
 import { givePermissions } from "../agents/test-support.ts";
-import { agentToolDecisions, audit, organizationMembers, polls, tools, toolSignIns, workspaceMembers } from "../db/schema.ts";
+import { agentToolDecisions, audit, organizationMembers, polls, tools, toolSignIns, user, workspaceMembers } from "../db/schema.ts";
 import { Engine } from "../engine/engine.ts";
 import { Scheduler } from "../engine/scheduler.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
@@ -519,11 +519,64 @@ test("a tool of private accounts whose address must be replaced says so", async 
   expect(await get(owner, id)).toMatchObject({ signInMode: "private", oauthStatus: "reauthorize", signIn: "needed" });
 });
 
-test("a shared tool has no private account to disconnect", async () => {
+test("a shared account is disconnected only by who connected it: its client stays, on its agent too, and the Audit has ids and kinds alone", async () => {
+  const { as, mcp } = await server({ client: { id: GIVEN.clientId, secret: GIVEN.clientSecret } });
+  const { owner, pat, sam } = await people();
+  const { id } = await make(owner, mcp.url, "shared");
+  await call(router.tools.authorize, { id, client: GIVEN }, { context: owner });
+  await connect(pat, id);
+  expect((await toolRow(owner, id)).connectedBy).toBe("pat");
+  const runs = await clerk(owner, id, ["echo"]);
+  const before = await toolRow(owner, id);
+  const refused = { code: "FORBIDDEN", data: { key: "tools.notYourAccount" } };
+  for (const context of [sam, owner]) await expect(call(router.tools.disconnectMine, { id }, { context })).rejects.toMatchObject(refused);
+  expect(await toolRow(owner, id)).toEqual(before);
+
+  expect(await call(router.tools.disconnectMine, { id }, { context: pat })).toMatchObject({ oauthStatus: "authorize", enteredClientId: GIVEN.clientId });
+  const after = await toolRow(owner, id);
+  expect(after).toMatchObject({ connectedBy: null, oauthStatus: "authorize", actions: before.actions });
+  expect(openState(owner.secrets, id, after.oauthSealed)).toEqual({
+    issuers: {},
+    entered: { client_id: GIVEN.clientId, client_secret: GIVEN.clientSecret, issuer: as.url },
+    signIn: expect.any(String) as string,
+  });
+  expect(await runs()).toEqual(["echo"]);
+  expect((await audits(owner, id)).at(-1)).toEqual(["pat", "tool.updated", { operation: "signed-out" }]);
+  // Theirs no more.
+  await expect(call(router.tools.disconnectMine, { id }, { context: pat })).rejects.toMatchObject(refused);
+
+  const keys = await call(router.tools.create, { name: "Keys", url: mcp.url, transport: "streamable-http", headers: { a: "b" } }, { context: owner });
+  await expect(call(router.tools.disconnectMine, { id: keys.id }, { context: pat })).rejects.toMatchObject({ data: { key: "tools.notOauth" } });
+});
+
+test("a member can't rename or remove a shared account, their own included; a manager can, and the Audit says so", async () => {
+  const { mcp } = await server();
+  const { owner, pat, sam } = await people();
+  const { id } = await make(owner, mcp.url, "shared");
+  await connect(pat, id);
+  for (const context of [sam, pat]) {
+    await expect(call(router.tools.delete, { id }, { context })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(call(router.tools.update, { id, name: "Mine" }, { context })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  }
+  expect(await toolRow(owner, id)).toMatchObject({ name: "Mail", oauthStatus: "connected", connectedBy: "pat" });
+  await call(router.tools.update, { id, name: "Support" }, { context: owner });
+  expect(await toolRow(owner, id)).toMatchObject({ name: "Support", oauthStatus: "connected", connectedBy: "pat" });
+  await call(router.tools.delete, { id }, { context: owner });
+  expect((await audits(owner, id)).at(-1)).toEqual([owner.ownerId, "tool.deleted", { toolName: "Support" }]);
+});
+
+test.each([
+  ["another address", (ctx: Ctx, id: string) => call(router.tools.update, { id, url: "https://elsewhere.example.com/mcp" }, { context: ctx })],
+  ["another client", (ctx: Ctx, id: string) => call(router.tools.authorize, { id, client: GIVEN }, { context: ctx })],
+  ["leaving OAuth", (ctx: Ctx, id: string) => call(router.tools.update, { id, auth: "none" }, { context: ctx })],
+  ["their deletion", (ctx: Ctx) => ctx.db.delete(user).where(eq(user.id, "pat"))],
+])("%s leaves a shared tool nobody's account to disconnect", async (_, change) => {
+  const { mcp } = await server();
   const { owner, pat } = await people();
-  const shared = await call(router.tools.addFromCatalog, { catalogId: "gmail" }, { context: owner });
-  const refused = { code: "BAD_REQUEST", data: { key: "tools.notPrivate" } };
-  await expect(call(router.tools.disconnectMine, { id: shared.id }, { context: pat })).rejects.toMatchObject(refused);
+  const { id } = await make(owner, mcp.url, "shared");
+  await connect(pat, id);
+  await change(owner, id);
+  expect((await toolRow(owner, id)).connectedBy).toBeNull();
 });
 
 test("a manager reads who is connected by name only; a member reads their own alone; a shared tool shows neither", async () => {

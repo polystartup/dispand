@@ -118,7 +118,7 @@ async function finishFlow(
   const connectShared = async (tx: Tx) => {
     [done.connected] = await tx
       .update(toolsTable)
-      .set({ oauthStatus: "connected", signedInAt: new Date(), actionsError: null })
+      .set({ oauthStatus: "connected", signedInAt: new Date(), connectedBy: ownerId, actionsError: null })
       .where(eq(toolsTable.id, row.id))
       .returning();
     await recordSignedIn(tx, by, row.id);
