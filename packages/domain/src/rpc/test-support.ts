@@ -126,6 +126,8 @@ export const TOOL_READERS: Record<string, (s: Ids) => unknown[]> = {
   setup_readiness: () => [{}],
   // These conversations hold no file: another Job's and a private conversation's are refused in `platform/files-read.test.ts`.
   files_read: () => [{ attachmentId: "att_missing" }],
+  // Only files a table's row holds: never a conversation's (`platform/files-search.test.ts`).
+  files_search: () => [{ query: "secret" }],
   // The same read as `files_read`'s, refused for another Job's or a private conversation's in `platform/files-save.test.ts`.
   files_save: () => [{ attachmentId: "att_missing" }],
   pages_list: () => [{}],

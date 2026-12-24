@@ -71,6 +71,7 @@ test("the endpoint lists the Job's tools and runs one", async () => {
     "artifact_show",
     "files_read",
     "files_save",
+    "files_search",
     "memory_read",
     "notes_leave",
     "questions_answer",

@@ -56,7 +56,7 @@ Runs that belong to no conversation (a schedule's, a poll's, a button's or a tab
 
 An agent's Job reaches your data only through the tools it was given, and only within what you granted it. The exception is a CLI agent's machine: a Codex session on a bare runner can read files outside its run folder, such as `~/.ssh`. See [Sandbox and what a runner may do](../runners/sandbox.md).
 
-- **Tables.** With **Work on data**, it reads, adds, changes and deletes rows of the tables it may use. With **Change tables and fields**, it creates tables and changes their fields. "Deleting stays yours": it deletes a table or a field, or changes a field's type, only through a proposal that a person approves. Writing rows doesn't ask a person, so grant these rights with care.
+- **Tables.** With **Work on data**, it reads, adds, changes and deletes rows of the tables it may use, and searches the documents kept in them. With **Change tables and fields**, it creates tables and changes their fields. "Deleting stays yours": it deletes a table or a field, or changes a field's type, only through a proposal that a person approves. Writing rows doesn't ask a person, so grant these rights with care.
 - **Tool actions.** Each action is run, asked or off. An action set to **Ask before use** waits for a person, who sees the call in full. An approval holds for one exact call, unless you choose to remember it. See [Tool permissions](../inbox/permissions.md). By default Gmail asks before sending, and the Microsoft 365 mail connector can only create reply drafts: it has no send action.
 - **Memory.** It writes only where its **Learns** setting allows.
 - **Other agents and people.** It consults the agents under **May consult** and asks the people under **May escalate**.
