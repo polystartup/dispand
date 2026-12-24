@@ -81,6 +81,10 @@ Dispand shows `this runner image starts no session, CLI or tool until its sandbo
 
 The runner installs Claude Code at its first start, from the npm registry. Until that finishes, Claude Code sessions fail and Codex sessions run. The log says `dispand-runner: can't install Claude Code, its sessions will fail until it is: …` when it fails. Make sure the machine can reach the npm registry (or set `NPM_CONFIG_REGISTRY` to a mirror in the container's environment), then choose **Refresh CLIs** on the runner. The install is tried again at each refresh.
 
+## The model key is refused
+
+`The <provider> API refused the model key of <runner>: …`. The key is mistyped, revoked or for another provider. The step fails at the provider's first refusal, without retries. Set the key again with the command in the message, restart the runner, then start the work again. See [Set a model key](credentials.md#container-runner-set-a-model-key).
+
 ## Codex says it is not signed in
 
 On a bare install, `Sign in to Codex on <runner>: run codex login there, then refresh the CLIs in runner settings.` On a container runner, a Codex harness needs the OpenAI model key instead: `dispand-runner model-key openai`.

@@ -317,8 +317,8 @@ export async function checkDestination(url: URL, hostAddresses: HostAddresses): 
     throw new Told(`the address of the MCP server at ${url.host} is refused on this runner`);
 }
 
-/** The session's side of its forwarder: whether a limit holds it, and where each call's report goes. */
-export type Meter = { held(): boolean; used(report: Extract<HarnessEvent, { type: "usage" }> | undefined): void };
+/** The session's side of its forwarder: whether a limit holds it, where each call's report goes, and a provider's refusal of the runner's key (401). */
+export type Meter = { held(): boolean; used(report: Extract<HarnessEvent, { type: "usage" }> | undefined): void; keyRefused(provider: Provider): void };
 
 /**
  * Where a worker's CONNECT to `host` goes: every address the name has is checked, and the first,
@@ -445,6 +445,8 @@ export function modelForwarder(keys: ModelKeys, aborts: Set<AbortController>, or
         res.writeHead(502).end();
         return;
       }
+      // The CLI would send it again for minutes: no retry changes the key.
+      if (upstream.status === 401) meter?.keyRefused(name as Provider);
       const out: Record<string, string> = {};
       upstream.headers.forEach((v, k) => {
         if (!DROPPED.has(k) && k !== "content-encoding") out[k] = v;

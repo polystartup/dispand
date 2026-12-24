@@ -28,6 +28,7 @@ export {
   Answer,
   FailureKind,
   GRANT_ENDED,
+  MODEL_KEY_REFUSED,
   HarnessEvent,
   HoldReason,
   InputNumber,
