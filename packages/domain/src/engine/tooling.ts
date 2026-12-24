@@ -406,13 +406,14 @@ export async function sessionTooling(db: Db, sessionId: string): Promise<Tooling
 }
 
 /**
- * Marks the run steered when the session of its step `nodeId` gets community content (`plugins/community.ts`): its agent's
+ * Marks the run steered when the session of its step `nodeId` (or, with none, the run itself) gets community content (`plugins/community.ts`): its agent's
  * skills as the session reads them, its person's `/` picks included, and the native plugins it is granted. Called before every start (`SessionStarts.launchHere`);
  * whether it gets one.
  */
-export async function steerByCommunity(db: Db, runId: string, nodeId: string): Promise<boolean> {
+export async function steerByCommunity(db: Db, runId: string, nodeId?: string): Promise<boolean> {
   const [run] = await db.select().from(runs).where(eq(runs.id, runId));
-  const agentId = run && (await stepAgentId(db, run, nodeId));
+  // A run without steps (a connector conversation) is its own agent's.
+  const agentId = run && (nodeId === undefined ? run.agentId : await stepAgentId(db, run, nodeId));
   if (!run || !agentId) return false;
   const { skills } = await permittedTooling(db, run, agentId);
   const skill = (await communityIn(db, { skills, nativePlugins: [] })).size > 0;

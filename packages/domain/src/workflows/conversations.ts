@@ -34,10 +34,16 @@ type Conversation = {
   /** Whose it is, for someone else's: null once they may no longer open its workspace. Always null for the reader's own. */
   startedBy: string | null;
   canContinue: boolean;
+  /** For a conversation held in an AI host, its client's label (`connector/`), never its URL: listed "From {{client}}". */
+  client: string | null;
   activityAt: Date;
 };
 
 /** The runs with a decision waiting for `personId`. */
+// The AI host a connector conversation is held in, by its grant's label.
+const clientOf = sql`(select connector_grants.label from connector_grants
+  where runs.trigger->>'type' = 'connector' and connector_grants.id = runs.trigger->>'grantId')`;
+
 const asking = (db: Db, personId: string) =>
   db
     .select({ id: questions.runId })
@@ -135,7 +141,7 @@ export const conversations = memberProcedure
         select runs.id,
           case when ${workspaceScope} then 'workspace' else 'personal' end as scope,
           runs.shared_at is not null as shared, starter.name as "startedBy",
-          runs.agent_id as "agentId", runs.trigger_id as "triggerId",
+          runs.agent_id as "agentId", runs.trigger_id as "triggerId", ${clientOf} as client,
           coalesce(${jobAgentNameSql}, field_agent.name) as "agentName",
           coalesce(runs.content_removed_at is null and runs.owner_id = ${actorId} and agents.id = triggers.agent_id and triggers.enabled and triggers.kind = 'manual'
             and triggers.config->>'placement' = 'chat' and triggers.id = (${field})->>'id'
@@ -203,7 +209,7 @@ export const conversations = memberProcedure
           ${filter ? sql`` : sql`priority,`} "activityAt" desc, id desc) as position
         from prioritized where ${input.runId ? sql`true` : (filter ?? sql`priority < 6`)}
       )
-      select id, scope, state, title, "agentName", "agentId", "triggerId", shared, "startedBy", "canContinue", "activityAt"
+      select id, scope, state, title, "agentName", "agentId", "triggerId", shared, "startedBy", "canContinue", client, "activityAt"
       from ranked where position <= ${input.runId || filter ? sql`10` : sql`case when scope = 'personal' then ${input.own}::int else 3 end`} order by scope, position
     `);
       },

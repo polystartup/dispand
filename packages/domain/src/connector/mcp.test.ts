@@ -17,7 +17,7 @@ const untouchable = new Proxy(
     },
   },
 ) as Db;
-const appOf = () => ({ rateLimits: memoryRateLimits(), appUrl: APP_URL, db: untouchable, authDb: untouchable });
+const appOf = () => ({ rateLimits: memoryRateLimits(), appUrl: APP_URL, db: untouchable, authDb: untouchable, engine: untouchable as never });
 type App = ReturnType<typeof appOf>;
 
 /** A verifier that knows one token, for this resource, with no grant behind it: the protocol past the gate (`grants.test.ts` has the real one). */

@@ -628,7 +628,8 @@ export class Engine {
     // A given root (a consult's, a Stem hand-off's) is of the agent's workspace, whoever's agent it is.
     if (!agent || (given && given.workspaceId !== agent.workspaceId)) throw new EngineError("NOT_FOUND", message("agent.notFound"));
     // A consult's and a Stem Job's firing is no trigger: the consult's root is the asking Job's; a Stem Job's, the owner's hand-off.
-    if (firing.type === "consult" ? triggerId || !given : firing.type === "stem" ? !!triggerId : !trigger || !trigger.enabled)
+    // A connector conversation is Stem's chat, from its chat trigger.
+    if (firing.type === "consult" ? triggerId || !given : firing.type === "stem" ? !!triggerId : !trigger || (!trigger.enabled && firing.type !== "connector"))
       throw new EngineError("NOT_FOUND", message("triggers.notFound"));
     const root =
       given ??
@@ -718,20 +719,23 @@ export class Engine {
           causeKind: cause.kind,
           firing: firing.type,
           ...(cause.kind === "event" ? { eventId: cause.eventId } : {}),
+          ...(firing.type === "connector" ? { grantId: firing.grantId } : {}),
         },
       }),
     );
-    await tx.insert(stepRuns).values(
-      nodesOf(def).map((n) => ({
-        id: newId("step"),
-        runId,
-        nodeId: n.id,
-        harnessId: n.agentId ? snapshot.harnessId : null,
-        ...(chatSelection ? { chatSelection } : {}),
-        shareVersion: conversation.shareVersion,
-        status: "pending" as const,
-      })),
-    );
+    // A connector conversation has no step: no session ever starts for it.
+    if (firing.type !== "connector")
+      await tx.insert(stepRuns).values(
+        nodesOf(def).map((n) => ({
+          id: newId("step"),
+          runId,
+          nodeId: n.id,
+          harnessId: n.agentId ? snapshot.harnessId : null,
+          ...(chatSelection ? { chatSelection } : {}),
+          shareVersion: conversation.shareVersion,
+          status: "pending" as const,
+        })),
+      );
     const jobs = root.jobs + 1;
     const [counted] = await tx
       .update(roots)
@@ -755,6 +759,18 @@ export class Engine {
       const run = await lockRun(tx, runId);
       if (!run) throw new EngineError("NOT_FOUND", message("workflows.runNotFound"));
       if (!ACTIVE_RUN.includes(run.status)) throw new EngineError("CLOSED", message("engine.runOver"));
+      return this.stopIn(tx, runId, out);
+    });
+  }
+
+  /**
+   * Ends a connector conversation (`connector/conversations.ts`) as a stop does, the proposals and Approvals that wait in it
+   * expired. One already over, or a run of another kind, is left as it is.
+   */
+  endConnectorConversation(runId: string): Promise<void> {
+    return this.stopAll(async (tx, out) => {
+      const run = await lockRun(tx, runId);
+      if (!run || run.trigger.type !== "connector" || !ACTIVE_RUN.includes(run.status)) return [];
       return this.stopIn(tx, runId, out);
     });
   }
@@ -828,7 +844,9 @@ export class Engine {
   /** Fails every open step of the run, and the run, in `tx`; returns the steps, whose sessions end once it commits (`endSessions`). */
   private async stopIn(tx: Tx, runId: string, out: Out[], reason: StopReason = "stopped"): Promise<StepRow[]> {
     // Its caller locked it already, but a consult's, a root's or an agent's stop may not have its asker yet.
-    await lockRun(tx, runId);
+    const run = await lockRun(tx, runId);
+    // A connector conversation's questions wait in the run itself, as it has no step: they expire with it.
+    if (run?.trigger.type === "connector") await this.consults.expire(tx, eq(questions.runId, runId), out, reason);
     const open = await tx
       .select()
       .from(stepRuns)
@@ -2225,7 +2243,8 @@ export class Engine {
   private async advance(runId: string): Promise<void> {
     for (;;) {
       const [run] = await this.db.select().from(runs).where(eq(runs.id, runId));
-      if (!run || !ACTIVE_RUN.includes(run.status)) return;
+      // A connector conversation has no step to advance: it ends only through `endConnectorConversation`.
+      if (!run || !ACTIVE_RUN.includes(run.status) || run.trigger.type === "connector") return;
       const def = await defOf(run, this.db);
       const steps = await this.db.select().from(stepRuns).where(eq(stepRuns.runId, runId));
       const nodes = new Map(nodesOf(def).map((n) => [n.id, n]));

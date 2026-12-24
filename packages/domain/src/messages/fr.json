@@ -986,6 +986,8 @@
     }
   },
   "connector": {
-    "notFound": "Cette connexion n’existe pas, ou ce n’est pas à vous d’y mettre fin."
+    "notFound": "Cette connexion n’existe pas, ou ce n’est pas à vous d’y mettre fin.",
+    "noStem": "Cet espace de travail n’a pas de Stem avec qui parler. Demandez à un responsable de l’espace de le configurer dans Dispand.",
+    "failed": "Dispand n’a pas pu le faire pour l’instant. Réessayez dans un moment."
   }
 }

@@ -84,6 +84,8 @@ export const METRICS = {
   "dispand.connector.requests": ["dispand.result"],
   // A workspace tool call on `/mcp`: its tool's name, and ok, refused (the install refuses the grant's organization) or failed.
   "dispand.connector.tool_calls": ["mcp.tool.name", "dispand.result"],
+  // A connector conversation (`connector/conversations.ts`): held by its handle, joined, opened, or ended by the hourly pass.
+  "dispand.connector.conversations": ["dispand.result"],
   // A connector grant ended by the one end path (`connector/grants.ts`): its client's known label or `other`, and why.
   "dispand.connector.grants_ended": ["dispand.connector.client", "dispand.connector.end"],
   // A grant made at the Connect press (`connector/connect.ts`), by client label (a known one, else other).

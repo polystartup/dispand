@@ -56,6 +56,7 @@ const row: Conversation = {
   shared: false,
   startedBy: null,
   canContinue: true,
+  client: null,
   activityAt: new Date("2026-02-01T12:15:00Z"),
 };
 const theirs: Conversation = { ...row, scope: "workspace", shared: true, agentName: "Clerk", canContinue: false, state: "completed" };
@@ -78,6 +79,14 @@ test("marks the conversation that is open, whatever else its address says", asyn
   show();
   expect((await screen.findByRole("link", { name: /Travel receipts/ })).getAttribute("aria-current")).toBe("page");
   expect(screen.getByRole("link", { name: /Other/ }).getAttribute("aria-current")).toBeNull();
+});
+
+test("a conversation held in an AI app says which, by its label, and opens to be read there", async () => {
+  fake.runs.conversations.mockResolvedValue([{ ...row, id: "host", title: "Supplier list", client: "Claude", canContinue: false, state: "idle" }]);
+  show("fr");
+  const link = await screen.findByRole("link", { name: /Supplier list/ });
+  expect(link.textContent).toContain("Stem, depuis Claude");
+  expect(link.getAttribute("href")).toBe("/assistant?run=host");
 });
 
 test("shows each audience with its permitted targets and status next to the agent", async () => {

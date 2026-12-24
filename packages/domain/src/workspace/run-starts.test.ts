@@ -16,7 +16,16 @@ import type { WorkflowDef } from "../workflows/model.ts";
 // conversation, its person's.
 
 const CAUSES: Record<JobCause["kind"], true> = { user: true, schedule: true, event: true, poll: true, webhook: true, consult: true, stem: true, page: true };
-const FIRINGS: Record<RunTrigger["type"], true> = { manual: true, schedule: true, event: true, poll: true, webhook: true, consult: true, stem: true };
+const FIRINGS: Record<RunTrigger["type"], true> = {
+  manual: true,
+  schedule: true,
+  event: true,
+  poll: true,
+  webhook: true,
+  consult: true,
+  stem: true,
+  connector: true,
+};
 
 const SECRET = "Should the merger with the other firm go ahead?";
 
@@ -179,6 +188,11 @@ async function starts(s: Made) {
     "what she handed to Stem",
     await s.fire("ana", stem.agentId, undefined, { kind: "stem", pluginId: "plugin", depth: 0 }, { type: "stem", pluginId: "plugin", outputs: {} }),
   );
+  add(
+    "conversation",
+    "a Stem conversation from an AI host",
+    await s.fire("ana", stem.agentId, stem.triggerId, { kind: "user", depth: 0 }, { type: "connector", grantId: "cg_host" }),
+  );
   return { all, chat };
 }
 
@@ -249,7 +263,8 @@ test(
       {
         name: "Ana's other chat with Stem",
         job: jobOf("ana", stem.agentId, await s.press(ana, stem.triggerId)),
-        conversations: [idOf("a chat with Stem")],
+        // Her Stem conversations, those from an AI host too.
+        conversations: [idOf("a chat with Stem"), idOf("a Stem conversation from an AI host")],
       },
     ];
     await s.engine.idle();
@@ -264,7 +279,9 @@ test(
         ),
       );
     const said = new Map(all.map((r) => [r.id, `said in ${r.id}`]));
-    for (const { id } of all)
+    // A run with no step (a connector conversation) has no transcript of its own: the host holds it.
+    const spoken = new Set(steps.map((st) => st.runId));
+    for (const { id } of all.filter((r) => spoken.has(r.id)))
       await db
         .insert(messages)
         .values({ id: `msg_${id}`, ownerId: "ana", runId: id, stepRunId: steps.find((st) => st.runId === id)!.id, role: "assistant", text: said.get(id)! });
@@ -337,7 +354,7 @@ test(
         for (const list of told) expect(list.includes(`"id":"${id}"`), `jobs_list: ${name} is given ${how}`).toBe(may);
         const got = await tool("jobs_get", { id });
         expect(got.ok, `jobs_get: ${name} reads ${how}`).toBe(may);
-        expect(JSON.stringify(got).includes(said.get(id)!), `jobs_get: ${name} is told ${how}`).toBe(may);
+        if (spoken.has(id)) expect(JSON.stringify(got).includes(said.get(id)!), `jobs_get: ${name} is told ${how}`).toBe(may);
         expect((await tool("jobs_def", { runId: id })).ok, `jobs_def: ${name} reads ${how}`).toBe(may);
       }
     }

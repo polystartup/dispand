@@ -69,7 +69,7 @@ const toolsList = (owner: Owner, token: string) =>
       },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
     }),
-    { db: owner.db, authDb: owner.db, rateLimits: memoryRateLimits(), appUrl: APP_URL },
+    { db: owner.db, authDb: owner.db, engine: owner.engine, rateLimits: memoryRateLimits(), appUrl: APP_URL },
   );
 
 test("a person sees their connections in every workspace they open, with when they connected and last used them; a pending or ended one isn't listed", async () => {

@@ -58,6 +58,7 @@
   "messageSharedShort": "Message · partagé",
   "over": "Cette conversation est terminée",
   "onlyPerson": "{{name}} est la seule personne à pouvoir envoyer des messages dans cette conversation.",
+  "inHost": "Cette conversation se poursuit dans l’application d’IA où elle a commencé. Commencez-en une nouvelle pour discuter ici.",
   "personLeft": "La personne qui a commencé cette conversation est partie : la conversation ne peut plus continuer.",
   "agentDeleted": "L’agent {{agent}} a été supprimé : cette conversation ne peut plus continuer.",
   "answerAbove": "Répondez à la question ci-dessus pour continuer.",

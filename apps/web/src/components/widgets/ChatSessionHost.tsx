@@ -146,6 +146,8 @@ function useLock(readOnly: boolean, person: string | null | undefined, run: RunS
   if (person === null) return t("personLeft");
   // The run's own form of it, "Quill (Deleted)" (`deletedAgent`): here the sentence says it.
   if (run?.deletedAgentName) return t("agentDeleted", { agent: run.deletedAgentName.replace(/ \(Deleted\)$/, "") });
+  // Held in an AI host: its person goes on there, and starts a new conversation here.
+  if (run?.trigger.type === "connector" && !over) return t("inHost");
   if (over) return null;
   if (person !== undefined) return t("onlyPerson", { name: person });
   return readOnly ? t("runs:page.readOnly") : null;

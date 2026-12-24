@@ -749,3 +749,13 @@ configuration. Required tool actions still use the existing approval broker; sel
 no unasked actions. A session mounts the selected files only in the conversation that invoked them, on its
 runner. Deleted packages cease to be readable through the server. Local discovery
 paths never reach the browser; Codex skill inputs resolve paths only inside its runner.
+- **A conversation held in an AI host is a Stem conversation without a session.** Connected through `/mcp`, the host's
+  model does the thinking: Dispand makes a Job of the workspace's Stem from its chat, for the connection's person, with
+  no step, so it starts no session, no harness and no model of its own, and nothing that wakes a session (an answer, a
+  recovery, a runner connecting) starts one for it. Its rights are Stem's as for any Stem conversation of that person,
+  read at each call, and it is private to its person, who reads it with their other Stem conversations; the host's own
+  chat never reaches Dispand. A call goes on in the conversation its handle names, checked against the connection and
+  its person; without a valid handle, the connection's latest open conversation if that one is steered or was used in
+  the last hour, else a new one. It is steered from its start when Stem carries community content. It ends as a stop
+  does, with the Approvals waiting in it expired and their proposals withdrawn, when its person stops it, when the
+  connection ends, when its person loses the workspace, or after 30 days unused with nothing waiting.

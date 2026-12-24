@@ -88,6 +88,7 @@
     "personal": "Yours",
     "shared": "Shared",
     "agentAndPerson": "{{agent}} · {{name}}",
+    "fromClient": "{{agent}}, from {{client}}",
     "workspace": "Shared by others",
     "viewAll": "View All",
     "showMore": "Show More",

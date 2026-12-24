@@ -58,6 +58,7 @@
   "messageSharedShort": "Message · shared",
   "over": "This conversation is over",
   "onlyPerson": "Only {{name}} can send messages in this conversation.",
+  "inHost": "This conversation goes on in the AI app it started in. Start a new one to talk here.",
   "personLeft": "The person who started this conversation has left, so it can't go on.",
   "agentDeleted": "The agent {{agent}} was deleted, so this conversation can't go on.",
   "answerAbove": "Answer the question above to continue.",
