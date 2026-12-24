@@ -5,7 +5,7 @@ import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
 import { type EventActor, events, fields as fieldsTable, rows as rowsTable, runs, tables as tablesTable } from "../db/schema.ts";
 import { newId } from "../ids.ts";
-import { recordAudit } from "../audit/record.ts";
+import { recordAudits } from "../audit/record.ts";
 import { isMessageKey, type Message, message, say } from "../messages/index.ts";
 import { inStreamScope, untilRefused, validationKey, memberProcedure } from "../rpc/context.ts";
 import { type Cell, CELL_LIMITS, cellSchema, cellText, type FieldSchema, takes } from "./fields.ts";
@@ -202,18 +202,9 @@ export async function writeRow(
       .returning();
     if (table.primitive) {
       const set = Object.entries(input.values).filter(([, v]) => v !== null);
-      await recordEvent(tx, {
-        ownerId: input.ownerId,
-        workspaceId: table.workspaceId,
-        tableId: table.id,
-        tableName: table.name,
-        rowId: row!.id,
-        operation: "created",
-        changed: set.map(([id]) => id),
-        before: {},
-        after: Object.fromEntries(set),
-        actor: input.actor,
-      });
+      await recordEvents(tx, { ...writeOf(input, table), operation: "created" }, [
+        { rowId: row!.id, changed: set.map(([id]) => id), before: {}, after: Object.fromEntries(set) },
+      ]);
     }
     await adoptAttachments(tx, table.id, adopt);
     return { row: rowView(row!) };
@@ -237,70 +228,74 @@ export async function writeRow(
     const was = (id: string) => current.values[id] ?? null;
     const changed = Object.keys(input.values).filter((id) => JSON.stringify(was(id)) !== JSON.stringify(input.values[id]));
     if (changed.length > 0) {
-      await recordEvent(tx, {
-        ownerId: input.ownerId,
-        workspaceId: table.workspaceId,
-        tableId: table.id,
-        tableName: table.name,
-        rowId: row.id,
-        operation: "updated",
-        changed,
-        before: Object.fromEntries(changed.map((id) => [id, was(id)])),
-        after: Object.fromEntries(changed.map((id) => [id, input.values[id]!])),
-        actor: input.actor,
-      });
+      await recordEvents(tx, { ...writeOf(input, table), operation: "updated" }, [
+        {
+          rowId: row.id,
+          changed,
+          before: Object.fromEntries(changed.map((id) => [id, was(id)])),
+          after: Object.fromEntries(changed.map((id) => [id, input.values[id]!])),
+        },
+      ]);
     }
   }
   return { row: rowView(row) };
 }
 
+/** Whose write of which table an event records. */
+const writeOf = (by: { ownerId: string | null; actor: EventActor }, table: { id: string; workspaceId: string; name: string }) => ({
+  ownerId: by.ownerId,
+  actor: by.actor,
+  workspaceId: table.workspaceId,
+  tableId: table.id,
+  tableName: table.name,
+});
+
+/** Events inserted per statement: its parameters are bounded. */
+const INSERT_CHUNK = 1000;
+
 /**
- * Appends one row of the outbox, in the write's transaction. A Job's or a step's write keeps its
- * run's root cause as it is now (a chat's moves with each message), for the Jobs it leads to.
- * A person's or a Job's event also leaves its Audit row (`event.recorded`) when it is appended,
- * naming the event, never its values; a workflow step's leaves none.
+ * Appends rows' changes to the outbox, one event each, in bulk, in the write's transaction. A Job's
+ * or a step's write keeps its run's root cause as it is now (a chat's moves with each message), for
+ * the Jobs it leads to. A person's or a Job's event also leaves its Audit row (`event.recorded`) when
+ * it is appended, naming the event, never its values; a workflow step's leaves none.
  */
-async function recordEvent(
+async function recordEvents(
   tx: Tx,
-  e: {
-    ownerId: string | null;
-    workspaceId: string;
-    tableId: string;
-    tableName: string;
-    rowId: string;
-    operation: "created" | "updated" | "deleted";
-    changed: string[];
-    before: Record<string, Cell>;
-    after: Record<string, Cell>;
-    actor: EventActor;
-  },
+  by: { ownerId: string | null; workspaceId: string; tableId: string; tableName: string; operation: "created" | "updated" | "deleted"; actor: EventActor },
+  changes: { rowId: string; changed: string[]; before: Record<string, Cell>; after: Record<string, Cell> }[],
 ) {
-  const rootId = e.actor.type === "user" ? null : sql`(select ${runs.rootId} from ${runs} where ${runs.id} = ${e.actor.runId})`;
-  const id = newId("evt");
-  await tx.insert(events).values({
-    id,
-    ownerId: e.ownerId,
-    workspaceId: e.workspaceId,
-    tableId: e.tableId,
-    rowId: e.rowId,
-    operation: e.operation,
-    changedFieldIds: e.changed,
-    before: e.before,
-    after: e.after,
-    actor: e.actor,
-    rootId,
-  });
-  counts.counter("dispand.events.recorded").add(1, { "dispand.event.kind": "table", "dispand.event.operation": e.operation });
-  if (e.actor.type === "step") return;
-  await recordAudit(tx, {
-    workspaceId: e.workspaceId,
-    ownerId: e.ownerId,
-    actor: e.actor,
-    jobId: e.actor.type === "job" ? e.actor.runId : null,
-    action: "event.recorded",
-    resource: { type: "row", id: e.rowId },
-    details: { tableId: e.tableId, tableName: e.tableName, eventId: id, operation: e.operation, fields: e.changed.length },
-  });
+  if (changes.length === 0) return;
+  const { ownerId, workspaceId, tableId, tableName, operation, actor } = by;
+  const [writer] = actor.type === "user" ? [] : await tx.select({ rootId: runs.rootId, agentId: runs.agentId }).from(runs).where(eq(runs.id, actor.runId));
+  const appended = changes.map(({ rowId, changed, before, after }) => ({
+    id: newId("evt"),
+    ownerId,
+    workspaceId,
+    tableId,
+    rowId,
+    operation,
+    changedFieldIds: changed,
+    before,
+    after,
+    actor,
+    rootId: writer?.rootId ?? null,
+  }));
+  for (let i = 0; i < appended.length; i += INSERT_CHUNK) await tx.insert(events).values(appended.slice(i, i + INSERT_CHUNK));
+  counts.counter("dispand.events.recorded").add(appended.length, { "dispand.event.kind": "table", "dispand.event.operation": operation });
+  if (actor.type === "step") return;
+  await recordAudits(
+    tx,
+    appended.map((e) => ({
+      workspaceId,
+      ownerId,
+      actor,
+      agentId: writer?.agentId ?? null,
+      jobId: actor.type === "job" ? actor.runId : null,
+      action: "event.recorded",
+      resource: { type: "row", id: e.rowId },
+      details: { tableId, tableName, eventId: e.id, operation, fields: e.changedFieldIds.length },
+    })),
+  );
 }
 
 /** Who a procedure's write is by: the Job that called it as a tool, or the signed-in owner. */
@@ -547,8 +542,8 @@ const editFiles = memberProcedure
   });
 
 /**
- * Empties the reference cells that name rows of `tableId` just deleted, through `writeRow` (so
- * they are writes like any other). Returns the rows changed, by table. `by`: who deletes, and the tables
+ * Empties the reference cells that name rows of `tableId` just deleted, all of a field's in one
+ * statement, each an event of its row as `writeRow`'s are. Returns the rows changed, by table. `by`: who deletes, and the tables
  * they may write (`tablesOfCaller`); a referring table outside them refuses the whole delete with `outside`, naming nothing.
  */
 export async function clearReferences(
@@ -574,25 +569,41 @@ export async function clearReferences(
     if (tables !== "all" && !tables.includes(field.tableId)) throw outside();
     // The table first, then its rows: the order a schema change takes them in.
     const [table] = await tx
-      .select({ name: tablesTable.name, parentFieldId: tablesTable.parentFieldId, parentRequired: tablesTable.parentRequired })
+      .select({
+        id: tablesTable.id,
+        workspaceId: tablesTable.workspaceId,
+        name: tablesTable.name,
+        primitive: tablesTable.primitive,
+        parentFieldId: tablesTable.parentFieldId,
+        parentRequired: tablesTable.parentRequired,
+      })
       .from(tablesTable)
       .where(eq(tablesTable.id, field.tableId))
       .for("share");
+    const naming = and(eq(rowsTable.tableId, field.tableId), inArray(cellAsText(field.id), deletedIds));
     const hits = await tx
-      .select({ id: rowsTable.id })
+      .select({ id: rowsTable.id, was: sql<string>`${cellAsText(field.id)}` })
       .from(rowsTable)
-      .where(and(eq(rowsTable.tableId, field.tableId), inArray(cellAsText(field.id), deletedIds)))
+      .where(naming)
       // Locked, and the condition checked again on the row as it is then: a cell repointed meanwhile is kept.
       .for("update");
     // Children of a required parent keep it: the parent can't go while they exist.
-    if (hits.length > 0 && table?.parentRequired && table.parentFieldId === field.id) {
+    if (!table || hits.length === 0) continue;
+    if (table.parentRequired && table.parentFieldId === field.id) {
       throw new ORPCError("CONFLICT", message("data.row.children", { count: hits.length, table: table.name }));
     }
-    for (const hit of hits) {
-      const result = await writeRow(tx, { ownerId, workspaceId, tableId: field.tableId, rowId: hit.id, values: { [field.id]: null }, actor });
-      if ("problem" in result) throw new ORPCError("CONFLICT", message(result.problem.key, result.problem.values));
-      changed.set(field.tableId, [...(changed.get(field.tableId) ?? []), hit.id]);
-    }
+    // The rows just locked, by the same condition: no other row can come to name one deleted here.
+    await tx
+      .update(rowsTable)
+      .set({ values: sql`${rowsTable.values} || ${JSON.stringify({ [field.id]: null })}::jsonb`, updatedAt: sql`now()` })
+      .where(naming);
+    if (table.primitive)
+      await recordEvents(
+        tx,
+        { ...writeOf({ ownerId, actor }, table), operation: "updated" },
+        hits.map((hit) => ({ rowId: hit.id, changed: [field.id], before: { [field.id]: hit.was }, after: { [field.id]: null } })),
+      );
+    changed.set(field.tableId, [...(changed.get(field.tableId) ?? []), ...hits.map((hit) => hit.id)]);
   }
   return changed;
 }
@@ -623,20 +634,11 @@ const remove = memberProcedure.input(z.object({ ids: z.array(z.string()).min(1).
       const fieldIds = (
         await tx.select({ id: fieldsTable.id }).from(fieldsTable).where(eq(fieldsTable.tableId, tableId!)).orderBy(asc(fieldsTable.position))
       ).map((f) => f.id);
-      for (const r of deleted) {
-        await recordEvent(tx, {
-          ownerId: context.actorId,
-          workspaceId: table.workspaceId,
-          tableId: tableId!,
-          tableName: table.name,
-          rowId: r.id,
-          operation: "deleted",
-          changed: fieldIds,
-          before: Object.fromEntries(fieldIds.map((id) => [id, r.values[id] ?? null])),
-          after: {},
-          actor,
-        });
-      }
+      await recordEvents(
+        tx,
+        { ...writeOf({ ownerId: context.actorId, actor }, table), operation: "deleted" },
+        deleted.map((r) => ({ rowId: r.id, changed: fieldIds, before: Object.fromEntries(fieldIds.map((id) => [id, r.values[id] ?? null])), after: {} })),
+      );
     }
     // A page is refused as `pages.use` refuses it; a Job, as a table it can't reach (`platform/call.ts`).
     const outside = () =>

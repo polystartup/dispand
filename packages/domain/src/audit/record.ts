@@ -93,8 +93,11 @@ function cutDetails(details: AuditDetails): AuditDetails {
   return out;
 }
 
-async function insert(db: Db | Tx, entry: AuditEntry): Promise<void> {
-  // Throws on an entry outside the schema: its transaction fails with it.
+/** Rows inserted per statement: its parameters are bounded. */
+const INSERT_CHUNK = 1000;
+
+/** The entry as its row. Throws on one outside the schema: its transaction fails with it. */
+async function auditRow(db: Db | Tx, entry: AuditEntry): Promise<typeof audit.$inferInsert> {
   const parsed = Entry.parse(entry);
   const agentId =
     parsed.actor.type === "agent"
@@ -107,7 +110,7 @@ async function insert(db: Db | Tx, entry: AuditEntry): Promise<void> {
   const workspaceId = parsed.workspaceId ?? (await db.select({ workspaceId: runs.workspaceId }).from(runs).where(eq(runs.id, parsed.jobId!)))[0]?.workspaceId;
   if (!workspaceId) throw new Error("audit row with no workspace");
   const resourceId = parsed.resource.id && !isOpenedSecret(parsed.resource.id) ? parsed.resource.id : null;
-  await db.insert(audit).values({
+  return {
     id: `aud_${nextUlid()}`,
     workspaceId,
     ownerId: parsed.ownerId,
@@ -120,13 +123,23 @@ async function insert(db: Db | Tx, entry: AuditEntry): Promise<void> {
     result: parsed.result,
     details: cutDetails(parsed.details),
     traceId: currentTraceId() ?? null,
-  });
+  };
 }
 
 /** Writes a row in `tx`, with the change it records. Throws on an invalid entry, so the change fails with it. */
 export async function recordAudit(tx: Tx | Db, entry: AuditEntry): Promise<void> {
-  await insert(tx, entry);
-  counts.counter("dispand.audit.rows").add(1, { "dispand.audit.action": entry.action, "dispand.result": "ok" });
+  await tx.insert(audit).values(await auditRow(tx, entry));
+  written(entry);
+}
+
+const written = ({ action }: AuditEntry) => counts.counter("dispand.audit.rows").add(1, { "dispand.audit.action": action, "dispand.result": "ok" });
+
+/** `recordAudit` for many changes made in one go, in bulk. A Job's entries give their `agentId`, or each looks it up. */
+export async function recordAudits(tx: Tx | Db, entries: AuditEntry[]): Promise<void> {
+  const rows: (typeof audit.$inferInsert)[] = [];
+  for (const entry of entries) rows.push(await auditRow(tx, entry));
+  for (let i = 0; i < rows.length; i += INSERT_CHUNK) await tx.insert(audit).values(rows.slice(i, i + INSERT_CHUNK));
+  entries.forEach(written);
 }
 
 /** Writes a row for what already happened outside the database. Never throws: a failure is logged and counted. */
