@@ -5,9 +5,11 @@ import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
+import { Button } from "@/components/ui/button";
 import { useFormat } from "../../lib/format.ts";
 import { orpc } from "../../lib/api.ts";
 import { toDataSearch } from "../../lib/data-search.ts";
+import { refusal } from "../../lib/refusal.ts";
 import { useTableWatch } from "../../lib/table-watch.ts";
 import { AttachmentCell } from "../data/AttachmentCell.tsx";
 import { CellView } from "../data/CellView.tsx";
@@ -85,6 +87,19 @@ export function WidgetCell({
 }) {
   if (field.type === "attachment") return Array.isArray(value) && value.length > 0 ? <AttachmentCell ids={value} files={files} /> : null;
   return <CellView field={field} value={value} references={references} />;
+}
+
+/** Why a summary widget has nothing to show, and the way to ask again. */
+export function SummaryFailed({ error, onRetry }: { error: unknown; onRetry: () => void }) {
+  const { t } = useTranslation(["data", "common"]);
+  return (
+    <div className="grid gap-2">
+      <p role="status">{refusal(error, t("summary.failed"))}</p>
+      <Button variant="outline" size="sm" className="justify-self-start" onClick={onRetry}>
+        {t("common:routeError.retry")}
+      </Button>
+    </div>
+  );
 }
 
 /** What a summary widget works out, in words: "Sum of Amount", or "Sum" while its field isn't known. */

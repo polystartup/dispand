@@ -7,7 +7,7 @@ import { refusal } from "../../lib/refusal.ts";
 import { useTableWatch } from "../../lib/table-watch.ts";
 import { figureText, REFRESH_MS, summaryQuery, useOnline } from "../data/use-totals.ts";
 import { DataWidgetSettings } from "../dashboard/DataWidgetSettings.tsx";
-import { DataWidgetFrame, measureText, type NumberWidgetData, OpenInData } from "./data-widget.tsx";
+import { DataWidgetFrame, measureText, type NumberWidgetData, OpenInData, SummaryFailed } from "./data-widget.tsx";
 
 const SLOW_MS = 3000;
 
@@ -43,12 +43,12 @@ export function NumberWidget({ widget, editing }: { widget: NumberWidgetData; ed
   const measured = measure.op === "count" ? undefined : fields?.find((f) => f.id === measure.fieldId)?.name;
   let late: string | undefined;
   if (!online) late = t("data:summary.offline");
-  else if (data && summary.isError) late = t("data:summary.stale");
+  else if (data && summary.isError) late = refusal(summary.error, t("data:summary.stale"));
   return (
     <DataWidgetFrame widget={widget} editing={editing} extra={<DataWidgetSettings widget={widget} />} notice={gone}>
       <div className="@container min-h-0 flex-1 overflow-y-auto px-5 text-[14px] text-muted">
         {!data && summary.isError ? (
-          <p role="status">{refusal(summary.error, t("data:summary.failed"))}</p>
+          <SummaryFailed error={summary.error} onRetry={() => void summary.refetch()} />
         ) : (
           <>
             <Figure data={data} op={measure.op} loading={!data && online} />

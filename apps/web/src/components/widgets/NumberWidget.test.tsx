@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import "../../test/jsdom-shims.ts";
 import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, configure, render, screen } from "@testing-library/react";
+import { act, cleanup, configure, fireEvent, render, screen } from "@testing-library/react";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createI18n } from "../../lib/i18n.ts";
@@ -163,10 +163,32 @@ test("a failure says so without the error's words, and is asked again when the t
   show();
   await screen.findByText("Could not work out the figure. Try again.");
   expect(screen.queryByText(/secret/)).toBeNull();
-  expect(screen.queryByRole("button")).toBeNull();
   act(() => void window.dispatchEvent(new Event("visibilitychange")));
   await screen.findByText("7");
   expect(screen.queryByText("Could not work out the figure. Try again.")).toBeNull();
+});
+
+test("a failure is asked again with its button, while the tab stays visible", async () => {
+  fake.rows.summary.mockRejectedValueOnce(new Error("down")).mockResolvedValue({ value: "7", decimals: 0, rows: 1 });
+  show();
+  fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+  await screen.findByText("7");
+  expect(screen.queryByRole("button")).toBeNull();
+  cleanup();
+  fake.rows.summary.mockRejectedValue(new Error("down"));
+  show({}, "fr");
+  await screen.findByRole("button", { name: "Réessayer" });
+});
+
+test("a refresh the server refuses says why under the last figure", async () => {
+  const words = "“Amount” doesn't hold numbers.";
+  fake.rows.summary.mockResolvedValueOnce({ value: "5", decimals: 0, rows: 1 }).mockRejectedValue(refused("BAD_REQUEST", words, "data.summary.notNumber"));
+  const client = show();
+  await screen.findByText("5");
+  await act(() => client.invalidateQueries());
+  await screen.findByText(words);
+  expect(screen.getByText("5")).toBeTruthy();
+  expect(screen.queryByText("Could not refresh. Showing the last figure.")).toBeNull();
 });
 
 test("a refresh that fails, or going offline, keeps the last figure with a quiet line", async () => {

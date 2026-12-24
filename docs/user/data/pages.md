@@ -96,7 +96,8 @@ The widget shows the figure, what it is ("Sum of Amount") and how many rows it c
 
 - Sums are exact, and an average shows at most two more decimals than the values of the field have. Empty cells don't count: with no number at all, the figure is a dash and the widget says "No value".
 - Changes to the table reach the figure within about 10 seconds, while the tab is visible.
-- If the figure can't be refreshed, the last one stays, with a line that says so. The widget tries again by itself.
+- If the figure can't be refreshed, the last one stays, with a line that says so, or says why when the figure can no longer be worked out. The widget tries again when the table changes and when you come back to the tab.
+- If there is no figure to show yet, the widget says why. Click **Try again** to ask for it again.
 - A figure that takes more than 5 seconds is refused with "Too many rows to total here. Filter the table to total fewer rows." Add filters to the widget.
 - If the measured field or a filter's field is deleted, the widget says which to change in its settings.
 
