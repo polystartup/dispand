@@ -47,6 +47,7 @@ const READS = [
   "memory_read",
   "skills_read",
   "files_read",
+  "files_search",
   "setup_readiness",
 ];
 
