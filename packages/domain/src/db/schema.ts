@@ -2248,6 +2248,9 @@ export type ToolTransport = (typeof TRANSPORTS)[number];
 export const AUTHS = ["none", "headers", "oauth"] as const;
 export type ToolAuth = (typeof AUTHS)[number];
 export const OAUTH_STATUSES = ["authorize", "connected", "reauthorize"] as const;
+/** Whose account an OAuth tool signs in with: one for everyone, or each person's own (`tool_sign_ins`). */
+export const SIGN_IN_MODES = ["shared", "each"] as const;
+export type SignInMode = (typeof SIGN_IN_MODES)[number];
 /**
  * Tools: MCP servers agents and Tool steps call (`tools/`). `http` tools are called by URL from
  * the server (and by the CLIs), with headers sealed one by one (`headerAad(id, name, url)`, bound to the URL's origin);
@@ -2301,6 +2304,9 @@ export const tools = pgTable(
     runnerTool: text("runner_tool"),
     // How an HTTP tool signs in: nothing, its sealed headers, or OAuth (`tools/oauth.ts`; no headers then).
     auth: text("auth", { enum: AUTHS }).notNull().default("none"),
+    // `each`, an OAuth tool's only: each person connects their own account (`tool_sign_ins`), and the
+    // columns below hold only the client a manager entered.
+    signInMode: text("sign_in_mode", { enum: SIGN_IN_MODES }).notNull().default("shared"),
     // OAuth only. The sealed state (`oauthAad(id)`): client information and tokens per issuer,
     // discovery, the owner's entered client, and a flow under way with its verifier. Never leaves the server.
     oauthSealed: text("oauth_sealed"),
@@ -2320,8 +2326,56 @@ export const tools = pgTable(
     oneOf(t.kind, TOOL_KINDS),
     oneOf(t.transport, TRANSPORTS),
     oneOf(t.auth, AUTHS),
+    oneOf(t.signInMode, SIGN_IN_MODES),
     oneOf(t.oauthStatus, OAUTH_STATUSES),
   ],
+);
+
+/** A person's own sign-in on a tool whose `sign_in_mode` is `each` (`tools/oauth-store.ts`): theirs alone, gone with them, the tool or their place in the workspace. */
+export const toolSignIns = pgTable(
+  "tool_sign_ins",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    toolId: text("tool_id")
+      .notNull()
+      .references(() => tools.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    // As the tool's own columns, sealed for this person (`oauthAad(toolId, userId)`); the client a manager entered stays the tool's.
+    oauthSealed: text("oauth_sealed").notNull(),
+    oauthStatus: text("oauth_status", { enum: OAUTH_STATUSES }).notNull(),
+    oauthStateHash: text("oauth_state_hash"),
+    /** Whether the person lets their triggers use it. */
+    forTriggers: boolean("for_triggers").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("tool_sign_ins_tool_user_idx").on(t.toolId, t.userId),
+    uniqueIndex("tool_sign_ins_oauth_state_idx")
+      .on(t.oauthStateHash)
+      .where(sql`${t.oauthStateHash} is not null`),
+    oneOf(t.oauthStatus, OAUTH_STATUSES),
+  ],
+);
+
+/** The agents a person lets use their own sign-in, each at the revision they saw. Nothing reads or writes it yet. */
+export const toolSignInAgents = pgTable(
+  "tool_sign_in_agents",
+  {
+    signInId: text("sign_in_id")
+      .notNull()
+      .references(() => toolSignIns.id, { onDelete: "cascade" }),
+    agentId: text("agent_id")
+      .notNull()
+      .references(() => agents.id, { onDelete: "cascade" }),
+    revision: integer("revision").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.signInId, t.agentId] })],
 );
 
 const bytea = customType<{ data: Uint8Array; driverData: Uint8Array }>({ dataType: () => "bytea" });

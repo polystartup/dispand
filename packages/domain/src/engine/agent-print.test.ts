@@ -33,6 +33,7 @@ const LEFT_OUT: Partial<Record<keyof typeof schema, Record<string, string>>> = {
     ...{ workspaceId: ROW, ownerId: ROW, name: NAME, kind: ROW, catalogId: ROW, pluginComponent: ROW, upstream: ROW, overridden: ROW, createdAt: ROW },
     ...{ refreshedAt: LISTED, pollable: WORK, actionsLeftOut: "actions too large to be called: those that can be are in" },
     ...{ oauthSealed: SIGN_IN, oauthStatus: SIGN_IN, oauthStateHash: SIGN_IN },
+    signInMode: "whose account it signs in with: no call uses a person's own yet",
   },
   triggers: {
     ...{
@@ -76,8 +77,8 @@ const LEFT_OUT: Partial<Record<keyof typeof schema, Record<string, string>>> = {
   agentEscalations: {},
   skillPackageTools: {},
 };
-/** The other tables with a row for an agent: what it did, keeps or may spend. */
-const NOT_OF_IT = ["memories", "pageVersions", "questions", "runs", "spendingLimits"];
+/** The other tables with a row for an agent: what it did, keeps or may spend, and whose sign-ins it may use. */
+const NOT_OF_IT = ["memories", "pageVersions", "questions", "runs", "spendingLimits", "toolSignInAgents"];
 
 test("everything an agent is made of is in the hash, or says why not", async () => {
   const text = printOf(await testDb(), "agent_1").toSQL().sql;

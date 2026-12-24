@@ -43,6 +43,7 @@ export const ELEMENT_FIELDS = {
       "disabled",
       "pollable",
       "auth",
+      "signInMode",
       "oauthSealed",
       "oauthStatus",
       "oauthStateHash",

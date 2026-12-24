@@ -52,6 +52,9 @@ export const REFERENCES: Record<string, "part" | "history" | "content" | "needs"
   // An agent's tables: its own, gone with it, or with a table that leaves (`needs`).
   "agent_tables.agent_id": "part",
   "agent_tables.table_id": "needs",
+  // A person's own sign-in on a tool, and the agents they let use it: gone with either.
+  "tool_sign_ins.tool_id": "part",
+  "tool_sign_in_agents.agent_id": "part",
   "agent_tools.agent_id": "part",
   "agent_tools.tool_id": "needs",
   "attachments.table_id": "content",
