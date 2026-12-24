@@ -284,11 +284,11 @@
   the same one sent as the response, by its documented type or code (`failureOf`); only a connection
   that failed or was cut says the host couldn't be reached. An answer that ended for any reason but
   those its API documents as a normal end, its output limit or a refusal is a provider's error too, never a result. A transient one (408, 409, 429, a 5xx, a
-  connection lost or timed out, unless the provider's `x-should-retry` says otherwise; never an
+  connection lost or timed out, a stream that closes before its answer ends among them, unless the provider's `x-should-retry` says otherwise; never an
   account out of credit or at its spend limit) first makes the call again (a message queued
   meanwhile joins it, as at any model call), up to 5 times, after what the provider asks (`retry-after-ms`, `retry-after`, at most 5
   minutes) or else 5 s doubling (`retryDelay`, `cloud/clients.ts`; the SDKs' own retries are
-  off, as each bounds its waits its own way). Not once the answer's text began to stream, and in
+  off, as each bounds its waits its own way). Not once the answer's text or a tool call began to stream (thinking alone may be asked again, and what it streamed is counted), and in
   this process only: the wait is kept nowhere, so a restart makes the call at once. An answer cut
   midway, by an error, a stop or an interrupt, leaves its text in the history: a chat continued after it reads what the person can.
   Each model call sends that history within a context budget (`budgetContext`,

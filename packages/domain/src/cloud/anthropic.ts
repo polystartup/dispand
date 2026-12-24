@@ -32,7 +32,7 @@ export function createAnthropicClient(h: ClientHarness, deps: ClientDeps): Model
     maxRetries: 0,
   });
   return {
-    async turn({ system, items, tools, signal, onText, onUsage, onGenerated }) {
+    async turn({ system, items, tools, signal, onText, onUsage, onGenerated, onToolCall }) {
       const stream = client.messages.stream(
         {
           model: h.model,
@@ -68,7 +68,7 @@ export function createAnthropicClient(h: ClientHarness, deps: ClientDeps): Model
       // own parse is tolerant and would hand back a partial object).
       const json = new Map<number, string>();
       let usage: Usage | undefined;
-      for await (const event of stream) {
+      for await (const event of received(stream, signal)) {
         // Counted as they come: the input at the start, the output so far with each delta.
         if (event.type === "message_start") usage = usageOf(event.message.usage);
         // A delta's counts are cumulative; its input ones, when it has them, revise the start's.
@@ -81,6 +81,7 @@ export function createAnthropicClient(h: ClientHarness, deps: ClientDeps): Model
           usage = { input: uncached + cacheRead + cacheWrite, output: d.output_tokens, cacheRead, cacheWrite, cacheWrite1h: usage.cacheWrite1h ?? 0 };
         }
         if (usage && (event.type === "message_start" || event.type === "message_delta")) onUsage?.(usage);
+        if (event.type === "content_block_start" && event.content_block.type === "tool_use") onToolCall?.();
         if (event.type !== "content_block_delta") continue;
         onGenerated?.(generatedBytes(event.delta));
         if (event.delta.type === "text_delta") onText(event.delta.text);
@@ -101,6 +102,24 @@ export function createAnthropicClient(h: ClientHarness, deps: ClientDeps): Model
       };
     },
   };
+}
+
+/**
+ * A stream's events, one that closes before its message ends told as a lost connection, as the SDK tells one that
+ * was reset: the SDK's own error for it, when it has one, is a plain one with no cause.
+ */
+async function* received(stream: AsyncIterable<Anthropic.MessageStreamEvent>, signal: AbortSignal): AsyncGenerator<Anthropic.MessageStreamEvent> {
+  let ended = false;
+  try {
+    for await (const event of stream) {
+      if (event.type === "message_stop") ended = true;
+      yield event;
+    }
+  } catch (err) {
+    if (!(err instanceof Anthropic.AnthropicError) || err instanceof Anthropic.APIError || err.cause) throw err;
+  }
+  signal.throwIfAborted();
+  if (!ended) throw new Anthropic.APIConnectionError({ message: "The model's stream ended before the response did" });
 }
 
 /** Anthropic's counts, its input with both cache kinds in it as every client's is. */

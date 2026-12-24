@@ -48,6 +48,8 @@ export type TurnInput = {
   onUsage?: (usage: Usage) => void;
   /** The bytes of each streamed delta (`generatedBytes`): a call cut before its counts is sized from them. */
   onGenerated?: (bytes: number) => void;
+  /** A tool call began to stream: like text, a call that fails after it is never made again. */
+  onToolCall?: () => void;
 };
 
 /**

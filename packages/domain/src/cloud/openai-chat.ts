@@ -13,7 +13,7 @@ import {
   type ModelTurn,
 } from "./model-client.ts";
 import { capRefused, outputCap, promptTooLong } from "./models.ts";
-import { openAIClient } from "./openai-responses.ts";
+import { openAIClient, received } from "./openai-responses.ts";
 
 type Message = OpenAI.Chat.ChatCompletionMessageParam;
 type Assistant = OpenAI.Chat.ChatCompletionAssistantMessageParam;
@@ -37,7 +37,7 @@ export function createChatClient(h: ClientHarness, deps: ClientDeps): ModelClien
   // Every call is capped (`outputCap`), but on an endpoint that doesn't charge, which keeps the harness's own cap only.
   const cap = h.free && !h.maxTokens ? undefined : outputCap(h);
   return {
-    async turn({ system, items, tools, signal, onText, onUsage, onGenerated }) {
+    async turn({ system, items, tools, signal, onText, onUsage, onGenerated, onToolCall }) {
       const create = (withUsage: boolean, field: CapField) =>
         client.chat.completions.create(
           {
@@ -84,7 +84,7 @@ export function createChatClient(h: ClientHarness, deps: ClientDeps): ModelClien
       let finish: string | null = null;
       let usage: ModelTurn["usage"];
       const calls: { id: string; name: string; arguments: string }[] = [];
-      for await (const chunk of stream) {
+      for await (const chunk of received(stream)) {
         // The last chunk, with no choice, carries the counts.
         if (chunk.usage) {
           usage = { input: chunk.usage.prompt_tokens, output: chunk.usage.completion_tokens, cacheRead: chunk.usage.prompt_tokens_details?.cached_tokens ?? 0 };
@@ -99,6 +99,7 @@ export function createChatClient(h: ClientHarness, deps: ClientDeps): ModelClien
           onText(delta.content);
         }
         if (delta.refusal) refusal += delta.refusal;
+        if (delta.tool_calls?.length) onToolCall?.();
         for (const tc of delta.tool_calls ?? []) {
           // Some servers send no index: a name then starts a call, and what has none goes on with the last one.
           const at = (tc.index as number | undefined) ?? (tc.function?.name ? calls.length : Math.max(calls.length - 1, 0));
@@ -111,7 +112,7 @@ export function createChatClient(h: ClientHarness, deps: ClientDeps): ModelClien
       }
       // A cancelled or cut stream can end without an error: its tool calls must not run.
       signal.throwIfAborted();
-      if (finish === null) throw new Error("The model's stream ended before the response did");
+      if (finish === null) throw new OpenAI.APIConnectionError({ message: "The model's stream ended before the response did" });
       const present = calls.filter(Boolean);
       const stop = stopOf(finish, refusal !== "", present.length > 0);
       // Some servers send no id, or one twice: a result answers its call by id, so each call has its own.

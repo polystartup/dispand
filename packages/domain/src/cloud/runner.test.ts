@@ -1312,6 +1312,17 @@ test("a model call that fails once its answer began to stream isn't made again",
   expect(model.inputs).toHaveLength(1);
 });
 
+test("a model call that fails once a tool call began to stream isn't made again", async () => {
+  const model = fakeModel((input) => {
+    input.onToolCall?.();
+    throw Object.assign(new Error("cut"), { status: 503, headers: new Headers({ "retry-after-ms": "1" }) });
+  }, say("never"));
+  const { engine, workflow } = await setup(buttonStep, { client: model.client });
+  const run = await until(engine, await engine.startRun(workflow.id), "failed");
+  expect(run.error).toBe(stored("cloud.fail.providerError", { status: 503 }));
+  expect(model.inputs).toHaveLength(1);
+});
+
 test.each([false, true])(
   "a failed write while an answer streams fails its session only, and the call is still counted (the provider fails too: %s)",
   async (fail) => {

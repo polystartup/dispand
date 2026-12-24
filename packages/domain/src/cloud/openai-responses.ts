@@ -28,7 +28,7 @@ export function createResponsesClient(h: ClientHarness, deps: ClientDeps): Model
   // Every call is capped (`outputCap`), but on an endpoint that doesn't charge, which keeps the harness's own cap only.
   const cap = h.free && !h.maxTokens ? undefined : outputCap(h);
   return {
-    async turn({ system, items, tools, signal, onText, onUsage, onGenerated }) {
+    async turn({ system, items, tools, signal, onText, onUsage, onGenerated, onToolCall }) {
       const create = (withCap: boolean) =>
         client.responses.create(
           {
@@ -66,9 +66,10 @@ export function createResponsesClient(h: ClientHarness, deps: ClientDeps): Model
         return create(false);
       });
       let final: OpenAI.Responses.Response | undefined;
-      for await (const event of stream) {
+      for await (const event of received(stream)) {
         // Text, reasoning, refusals and tool arguments all stream as `delta`s.
         if ("delta" in event) onGenerated?.(generatedBytes(event.delta));
+        if (event.type === "response.output_item.added" && event.item.type === "function_call") onToolCall?.();
         if (event.type === "response.output_text.delta") onText(event.delta);
         else if (event.type === "response.completed" || event.type === "response.incomplete") {
           final = event.response;
@@ -81,10 +82,20 @@ export function createResponsesClient(h: ClientHarness, deps: ClientDeps): Model
         }
       }
       signal.throwIfAborted();
-      if (!final) throw new Error("The model's stream ended before the response did");
+      if (!final) throw new OpenAI.APIConnectionError({ message: "The model's stream ended before the response did" });
       return toTurn(final);
     },
   };
+}
+
+/** A stream's events, a connection lost while they come told as the SDK tells one lost before: `fetch` throws it as a `TypeError`. */
+export async function* received<T>(stream: AsyncIterable<T>): AsyncGenerator<T> {
+  try {
+    yield* stream;
+  } catch (err) {
+    if (err instanceof TypeError) throw new OpenAI.APIConnectionError({ message: "The connection was lost before the response ended", cause: err });
+    throw err;
+  }
 }
 
 // Only what the harness says: no key, organization, project or URL from the server's environment.

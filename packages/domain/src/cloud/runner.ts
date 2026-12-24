@@ -794,6 +794,7 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
     let reported: Usage | undefined;
     // The bytes the call streamed back (text, thinking, tool arguments): a cut call's output is sized from them.
     let generated = 0;
+    let called = false;
     let at = new Date();
     try {
       const { specs, names } = await this.specs(row.id);
@@ -853,6 +854,7 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
             onText: text.push,
             onUsage: (usage) => (reported = usage),
             onGenerated: (bytes) => (generated += bytes),
+            onToolCall: () => (called = true),
           }),
         ),
       );
@@ -868,8 +870,8 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
         if (cut) await this.record(row, execution, harness, at, cut);
       }
       // Made again once the session's loop comes back here (a message queued meanwhile joins it,
-      // as at any model call), unless its answer had begun to stream: that text is shown already.
-      const wait = execution.text ? undefined : retryDelay(err, execution.retries);
+      // as at any model call), unless its answer had begun to stream, as text (shown already) or a tool call.
+      const wait = execution.text || called ? undefined : retryDelay(err, execution.retries);
       if (wait !== undefined) {
         await this.waitToRetry(id, execution, harness.kind, wait);
         return;
