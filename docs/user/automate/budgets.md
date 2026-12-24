@@ -90,7 +90,7 @@ A budget can also hold a call before it is reached: "{name}'s daily budget has t
 
 An item reaches the Inbox of every manager of the workspace, with these choices:
 
-- **Wait until midnight** or **Wait until {date}**: do nothing, the work resumes at the next period under the same budget.
+- **Wait until midnight** or **Wait until {date}**: do nothing, the work resumes at the next period under the same budget. This helps only when the work fits the budget: a single call larger than the whole budget never fits, and only raising the budget lets it go on.
 - **Let it spend {amount} more today** or **more this month**: top up the budget for the current period only.
 - **Don't tell me again this month**, for an agent's or a trigger's budget.
 
@@ -106,7 +106,7 @@ An item reaches the Inbox of every manager, and for a workflow run, of the perso
 - **Stop this Job**: "It ends now, before its next model call. What it did so far stays."
 - **Change the limit per Job**.
 
-A Job that a person's conversation consulted, and a workflow run, only their person can stop: the item says "Only the person it works for can stop it."
+A Job that a person's conversation consulted, and a workflow run, only their person can stop: the item says "Only the person it works for can stop it." A workflow run has no **Let it go on**: raise the agent's limit per Job, and its steps go on.
 
 ### Stop what waits
 
