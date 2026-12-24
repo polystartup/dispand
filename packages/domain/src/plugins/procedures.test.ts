@@ -1547,3 +1547,24 @@ test("a plugin called like the platform skill leaves that name to it: Stem is st
     repo.remove();
   }
 });
+
+test("an imported agent whose server a new version drops stays the plugin's: what it lost isn't its owner's change, and Reset works", async () => {
+  const { ctx, fx, pluginId, agent, editAgent } = await withElements();
+  try {
+    const toolIds = (await agent()).tools.map((t) => t.toolId);
+    fx.plugin.commit({ ".mcp.json": JSON.stringify({}), "agents/reviewer.md": "---\nname: reviewer\n---\n\nYou review carefully.\n" });
+    const shown = await call(router.plugins.updatePreview, { id: pluginId }, { context: ctx });
+    const choices = Object.fromEntries(shown.removals.map((r) => [r.key, "delete" as const]));
+    expect(Object.keys(choices)).toEqual(toolIds.map((id) => `tool:${id}`));
+    await call(router.plugins.update, { id: pluginId, reviewed: shown.reviewed, choices }, { context: ctx });
+    expect(await agent()).toMatchObject({ systemPrompt: "You review carefully.", tools: [], overridden: [] });
+    // A tool the owner gives it is theirs, and Reset takes it off again.
+    const { id: own } = await call(router.tools.create, { name: "Mine", url: fx.server.url, transport: "streamable-http", headers: {} }, { context: ctx });
+    await editAgent({ toolIds: [own] });
+    expect((await agent()).overridden).toEqual(["toolIds"]);
+    expect(await call(router.plugins.resetOverride, { kind: "agent", id: (await agent()).id, field: "toolIds" }, { context: ctx })).toEqual({ overridden: [] });
+    expect((await agent()).tools).toEqual([]);
+  } finally {
+    await fx.remove();
+  }
+});

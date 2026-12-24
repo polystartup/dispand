@@ -28,7 +28,7 @@ import { changelogSection } from "./release-notes.ts";
 import { applyTable, type TablePlan, tablePlan, tablesOf } from "./table-apply.ts";
 import { type PrimitiveDefinition } from "./definitions.ts";
 import { agentValues, type ChangeClass, elementPlans, type UpdatableKind } from "./update.ts";
-import { sameValue } from "./overrides.ts";
+import { sameValue, withoutGone } from "./overrides.ts";
 import { agents as agentProcedures } from "../agents/procedures.ts";
 import { recordToolUpdated, tools as toolProcedures } from "../tools/procedures.ts";
 import { triggers as triggerProcedures } from "../triggers/procedures.ts";
@@ -532,6 +532,12 @@ export const update = managerProcedure
       const elements = (await elementPlans(context.db, context.access.workspaceId, row, contents, input.take)).filter(
         (e) => !shown.leaving.has(`${e.kind}:${e.id}`),
       );
+      // What the update deletes leaves the plugin's values kept underneath too: an imported agent's are its install's, which name every tool it came with.
+      const gone = new Set(shown.removals.filter((r) => input.choices[r.key] !== "keep").map((r) => r.id));
+      for (const e of elements) {
+        e.previous = withoutGone(e.previous, gone);
+        e.plan.upstream = withoutGone(e.plan.upstream, gone);
+      }
       const out = await context.db.transaction(async (tx) => {
         const locked = await findPlugin(tx, context.access.workspaceId, row.id, true);
         // What leaves, worked out again with the plugin's elements locked: removed only as the screen showed it.

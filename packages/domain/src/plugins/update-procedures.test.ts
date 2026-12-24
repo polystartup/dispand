@@ -1048,3 +1048,25 @@ test("a dropped skill's owner may take the plugin's side: it goes, with the file
   await updatePlugin(s.ctx, s.pluginId, [`skill:${s.packageId}:folder:b`]);
   expect(await s.view()).toEqual({ files: ["a/SKILL.md"], removed: [] });
 });
+
+test("an agent that still names a table the new version drops gets its other tables, and keeps no trace of the one that went", async () => {
+  const { ctx, pluginId, files, agent, preview, publish, remove } = await setUp();
+  try {
+    publish({ [DRAFTING]: edited(files[DRAFTING]!, "tables: [Matters, Research]", "tables: [Matters, Research, Clients]") }, [RESEARCH_TABLE]);
+    const shown = await preview();
+    const choices = Object.fromEntries(shown.removals.map((r) => [r.key, "delete" as const]));
+    const result = await call(router.plugins.update, { id: pluginId, reviewed: shown.reviewed, choices }, { context: ctx });
+    expect(result.failed).toBeUndefined();
+    const ids = Object.fromEntries((await ctx.db.select().from(schema.tables)).map((t) => [t.name, t.id]));
+    expect(Object.keys(ids).sort()).toEqual(["Clients", "Matters"]);
+    const both = [ids.Clients, ids.Matters].sort();
+    for (const name of ["Drafting", "Intake and research"]) {
+      const { dataTables, overridden, id } = await agent(name);
+      expect([[...dataTables].sort(), overridden]).toEqual([both, []]);
+      const [row] = await ctx.db.select().from(schema.agents).where(eq(schema.agents.id, id));
+      expect([...(row!.upstream!.dataTables as string[])].sort()).toEqual(both);
+    }
+  } finally {
+    remove();
+  }
+});
