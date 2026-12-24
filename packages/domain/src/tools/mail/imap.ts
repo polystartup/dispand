@@ -165,7 +165,7 @@ const json = (value: Record<string, unknown>): CallToolResult => ({ content: [{ 
 const FOLDER = { type: "string", description: "The folder, INBOX by default." };
 const ID = { type: "string", description: "The message's id, as search_messages gives it." };
 // `additionalProperties: false` on the writes alone: a read ignores a field it doesn't have, as nothing was approved.
-const TOOLS: Tool[] = [
+export const TOOLS: Tool[] = [
   {
     name: "search_messages",
     description: `Search a folder's messages, newest first, ${PAGE_SIZE} a page. Give the page's \`next\` as \`cursor\` for the next one.`,

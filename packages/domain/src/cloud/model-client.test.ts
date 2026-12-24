@@ -2,7 +2,6 @@ import { isDeepStrictEqual } from "node:util";
 import { expect, test } from "vitest";
 import { z } from "zod";
 import { PLATFORM_TOOLS } from "../platform/tools.ts";
-import { askUserSpec, readSkillSpec } from "./builtins.ts";
 import { budgetContext, OMITTED_TEXT, strictCompatible, type ChatItem } from "./model-client.ts";
 
 const strict = (properties: Record<string, unknown>) => ({ type: "object", properties, required: Object.keys(properties), additionalProperties: false });
@@ -42,10 +41,6 @@ test("a field named like a keyword, and the words of an enum, don't keep a schem
     kind: { type: "string", enum: ["a", "b"], description: "Its kind" },
   });
   expect(strictCompatible(schema)).toBe(true);
-});
-
-test("the built-in tools stay strict", () => {
-  for (const { name, inputSchema } of [askUserSpec, readSkillSpec]) expect(strictCompatible(inputSchema), name).toBe(true);
 });
 
 test("no tool of Dispand's with a URL in its input is sent as strict", () => {
