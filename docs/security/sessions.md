@@ -33,8 +33,8 @@
   session counts as ended once the runtime confirms its worker, and every process in it, is
   gone.
 - **A worker's only route is its supervisor** (`apps/runner/src/sandbox/egress.ts`). Each worker
-  is alone on an internal Docker network with no host address on it (`inhibit_ipv4`), which the
-  supervisor joins and listens on. Through it, a worker reaches the network only by `CONNECT`:
+  is alone on an internal Docker network with no host address on it (`inhibit_ipv4`), a /29 of
+  `198.19.0.0/17`, which the supervisor joins and listens on. Through it, a worker reaches the network only by `CONNECT`:
   the supervisor resolves the name, refuses it if any address it resolves to is a metadata or
   other host-only credential endpoint (AWS, GCP, Azure, Alibaba, Oracle, Linode; in any IPv4 or IPv6 form),
   loopback, link-local, one of the host's addresses (read at each check by a

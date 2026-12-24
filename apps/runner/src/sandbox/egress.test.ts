@@ -1,5 +1,5 @@
 import { expect, onTestFinished, test, vi } from "vitest";
-import { blockList, checkDestination, MAX_MODEL_REQUEST, modelForwarder, openEgress, PUBLIC_ONLY, refused, tunnelAddress } from "./egress.ts";
+import { blockList, checkDestination, createNetwork, MAX_MODEL_REQUEST, modelForwarder, openEgress, PUBLIC_ONLY, refused, tunnelAddress } from "./egress.ts";
 
 /** Names for IPv6 metadata services, and a public one: what a name resolves to is checked, not the name. */
 const NAMES: Record<string, string> = {
@@ -309,5 +309,39 @@ test("a route with no model key (a plugin's or a tool's worker) answers 403 to a
     expect(res.status).toBe(403);
   } finally {
     server.close();
+  }
+});
+
+test("a worker's network has a small subnet of the runner's own range, another one when Docker says it is taken", async () => {
+  const { mkdtemp, readFile, rm, writeFile } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = await mkdtemp(join(tmpdir(), "dispand-network-"));
+  try {
+    // A docker client that refuses the first subnet as taken, and every network named `broken` for another reason.
+    const docker = join(dir, "docker");
+    const log = join(dir, "log");
+    await writeFile(
+      docker,
+      `#!/bin/sh
+echo "$*" >> ${log}
+case "$*" in *broken) echo "Error response from daemon: no" >&2; exit 1 ;; esac
+[ "$(wc -l < ${log})" -gt 1 ] || { echo "Error response from daemon: invalid pool request: Pool overlaps with other one on this address space" >&2; exit 1; }
+`,
+      { mode: 0o755 },
+    );
+    await createNetwork(docker, ["--internal", "net"], { PATH: process.env.PATH });
+    const calls = (await readFile(log, "utf8")).trim().split("\n");
+    expect(calls).toHaveLength(2);
+    for (const call of calls) {
+      const [, third, last] = /^network create --subnet 198\.19\.(\d+)\.(\d+)\/29 --internal net$/.exec(call)!.map(Number);
+      expect(third).toBeLessThan(128);
+      expect(last! % 8).toBe(0);
+    }
+    // Any other refusal isn't tried again.
+    await expect(createNetwork(docker, ["broken"], { PATH: process.env.PATH })).rejects.toThrow("from daemon: no");
+    expect((await readFile(log, "utf8")).trim().split("\n")).toHaveLength(3);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
   }
 });

@@ -40,7 +40,7 @@ So an agent can read and write PDFs, spreadsheets and Word files in its run fold
 
 ### Network
 
-A worker's only route out is its supervisor, through an HTTPS proxy. The supervisor refuses connections to:
+Each worker gets its own Docker network, a small subnet of `198.19.0.0/17`. Its only route out is its supervisor, through an HTTPS proxy. The supervisor refuses connections to:
 
 - cloud metadata endpoints (AWS, GCP, Azure, Alibaba, Oracle, Linode),
 - loopback and link-local addresses,
