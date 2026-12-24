@@ -189,7 +189,7 @@ export async function readArchive(archive: EntryReader): Promise<{ ok: true; mod
     await each(rows, (row) => attempt(() => checkReferences(row, schema, tableOfRow)));
     if (problems.length > 0) return;
 
-    const check = recordChecker(known, has, ids, room);
+    const { check, checkConversations } = recordChecker(known, has, ids, room);
     const checkText = textChecker(archive, every("texts", DATA.texts), ids.texts, attempt, has);
     /** Checks a kind of the setup or the history against everything else. */
     async function checked<K extends SetupKind | HistoryKind>(kind: K, more?: (record: RecordOf<K>) => void): Promise<void> {
@@ -207,7 +207,10 @@ export async function readArchive(archive: EntryReader): Promise<{ ok: true; mod
     for (const kind of SETUP_KINDS)
       await (kind === "changes" ? checked(kind, (change) => checkChange(change, schema, ids.files, tableOfFile, tableOfRow)) : checked(kind));
     if (problems.length > 0) return;
-    for (const kind of HISTORY_KINDS) await checked(kind);
+    for (const kind of HISTORY_KINDS) {
+      await checked(kind);
+      if (kind === "jobs") checkConversations(attempt);
+    }
     if (problems.length > 0) return;
     await checkSkillTexts(again("skills"), ids.files, archive, attempt);
     if (problems.length > 0) return;
