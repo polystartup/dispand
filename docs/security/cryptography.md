@@ -45,7 +45,9 @@ count and the newest item's id ([services.md](services.md)).
   X25519MLKEM768 only if that group is actually negotiated: both ends supporting it isn't enough,
   as the server selects the group among those the client offers, and may select classical X25519
   ([OpenSSL's group selection](https://docs.openssl.org/3.5/man3/SSL_CTX_set1_curves/)).
-  `docs/user/self-hosting/reverse-proxy.md` says how to set up the proxy and check what it negotiates. Traffic recorded
+  `docs/user/self-hosting/reverse-proxy.md` says how to set up the proxy and check what it negotiates. An install made
+  with `npx dispand self-host --domain` gets Caddy (`deploy/compose.https.yaml`) at its defaults, which offer TLS 1.3
+  with X25519MLKEM768 and TLS 1.2 as the floor. Traffic recorded
   now, to be decrypted once a quantum computer can, stays safe only on connections that negotiated
   it.
 - **The connections the app's and the runner's Node code open use Node's TLS defaults**: that code

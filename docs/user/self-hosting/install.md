@@ -42,6 +42,7 @@ Options:
 | `--dir <folder>` | `~/.dispand/server` | Where the files go. |
 | `--port <port>` | `3000` | The port on `127.0.0.1`. A port in use stops the command: choose another. |
 | `--project <name>` | `dispand` | The Compose project's name, which prefixes its containers and volumes. |
+| `--domain <name>` | none | The name to serve Dispand at over HTTPS, such as `dispand.example.com`: see [With a domain name](#with-a-domain-name). Not with `--port`. |
 
 Run without a terminal (in a script), it asks nothing and takes the defaults.
 
@@ -65,8 +66,9 @@ clone, so `compose.yaml` stays as the command wrote it: when a release changes i
 
 The app is then reachable from this machine only, on plain HTTP: the command publishes it on
 `127.0.0.1`. On Linux, run Docker Engine 28.3.3 or later, as step 3 below explains, or neighbor hosts
-may reach it; the command warns about an older Engine. To reach it from other machines, put
-[HTTPS and a reverse proxy](reverse-proxy.md) in front of it, then, in the folder:
+may reach it; the command warns about an older Engine. To reach it from other machines, give it a
+name: run the command again with `--domain` ([With a domain name](#with-a-domain-name)). Or put
+[HTTPS and a reverse proxy](reverse-proxy.md) of your own in front of it, then, in the folder:
 
 1. In `.env`, set `DISPAND_HOST` to the name you serve Dispand at, without `https://`.
 2. In `compose.override.yaml`, remove the `environment:` and `BETTER_AUTH_URL` lines, and set the
@@ -76,6 +78,54 @@ may reach it; the command warns about an older Engine. To reach it from other ma
 
 Runners in a VM or on another machine need that HTTPS address too: add one with
 `npx dispand runner` ([Add a runner on a Mac](../runners/add-a-runner-on-a-mac.md)).
+
+### With a domain name
+
+Webhooks, connected AI apps, phone notifications, tool sign-ins and runners need Dispand at a public
+`https://` address. On a server that the internet reaches on ports 80 and 443, with a DNS name that
+points to it, run:
+
+```sh
+npx dispand self-host --domain dispand.example.com
+```
+
+Replace `dispand.example.com` with your name, without `https://`. Then the command:
+
+1. checks, with the rest of its list, that the name resolves to an address of this machine, and that
+   ports 80 and 443 are free. A name that doesn't resolve, or a port another program holds, stops it
+   before anything starts. A name that resolves to another address is a warning only: behind a
+   router or a cloud's NAT, the public address isn't on the machine. Go on if that address forwards
+   ports 80 and 443 here;
+2. writes `deploy/compose.https.yaml` of its release as `compose.override.yaml`: it adds
+   [Caddy](https://caddyserver.com) to the project, the only service published (on ports 80 and 443),
+   and publishes no port of the app. Caddy does what [the proxy must do](reverse-proxy.md#what-the-proxy-must-do).
+   It also turns IPv6 on for the project's network, so that each IPv6 visitor keeps their own address
+   for the sign-in limit. It needs Docker Engine 28.3.3 or later, and stops before it changes anything
+   on an older one, where other hosts could reach the app without going through Caddy;
+3. sets `DISPAND_HOST` to the name in `.env`, starts the project, and waits up to 2 minutes for
+   `https://dispand.example.com` to answer with a valid certificate, which Caddy gets from Let's
+   Encrypt on its own;
+4. opens `https://dispand.example.com/setup`, or prints it when the machine has no browser.
+
+Caddy renews the certificate before it expires, as long as the name points here and port 80 or 443
+stays reachable. Its certificates and its ACME account stay in the volume `caddy-data`.
+
+If the certificate doesn't arrive in time, the command says so and keeps everything: read
+`docker compose logs caddy` in the folder, fix what it names (most often the DNS record or a
+firewall on 80 and 443), and run the command again. See
+[The certificate doesn't arrive](troubleshooting.md#the-certificate-doesnt-arrive).
+
+An install made without `--domain` gains one the same way, with its data and secrets: run the
+command again with `--domain`. It replaces `compose.override.yaml` only when the file is as the
+command wrote it; with changes of yours in it, it stops and changes nothing. Once an install has a
+domain, running the command again, with or without `--domain`, keeps it. To move to another name,
+run it with the new one. If `.env` names a domain but `compose.override.yaml` is missing, the command
+stops rather than guess how the install is reached: run it with `--domain` to serve it with Caddy, or
+put your own override back.
+
+To upgrade, `docker compose pull` and `docker compose up -d` update Caddy with the app. The command
+never rewrites your `compose.override.yaml`: when a release changes `deploy/compose.https.yaml`, copy
+it over yours, then run `docker compose up -d --force-recreate`.
 
 ## Install by hand
 
