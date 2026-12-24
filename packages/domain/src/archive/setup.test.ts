@@ -5,42 +5,35 @@ import { Readable } from "node:stream";
 import { isDeepStrictEqual } from "node:util";
 import { expect, test } from "vitest";
 import { z } from "zod";
-import { ShowInput } from "../artifacts/show.ts";
 import { MAX_CONSULTS } from "../agents/consults.ts";
 import { type EntryManifest, MAX_MARKETPLACE_BYTES } from "../plugins/marketplace.ts";
 import { readPlugin } from "../plugins/read-plugin.ts";
 import { MAX_REQUIRED_TOOLS, rebaseFiles } from "../skills/procedures.ts";
-import { MAX_PAGES } from "../pages/procedures.ts";
-import { KEPT_VERSIONS } from "../pages/versions.ts";
 import { CELL_LIMITS } from "../data/fields.ts";
 import { TRIGGER_KINDS } from "../db/schema.ts";
-import { type Message, SayError } from "../messages/index.ts";
+import { english, type Message, SayError } from "../messages/index.ts";
 import { MAX_ITEM_BYTES } from "../tools/poll.ts";
 import { MAX_POLL_ARGUMENTS } from "../triggers/model.ts";
 import { MAX_WEBHOOK_BODY_BYTES } from "../triggers/webhooks.ts";
 import { type MemoryArchive, memoryArchive } from "./entries.ts";
 import {
   type ArchiveModel,
-  FieldRecord,
-  FileRecord,
   ID,
   type Kind,
   KINDS,
-  MAX_HELD_VALUES,
   MAX_LINE_BYTES,
   MAX_RECORD_CHARACTERS,
   MAX_RECORD_VALUES,
-  maxBytes,
   recordsEntry,
-  RowRecord,
   SETUP_KINDS,
   type SetupKind,
-  TableRecord,
 } from "./format.ts";
 import { DISTINCT, IDS, inCode } from "./ids.ts";
+import { LONG } from "./long.ts";
 import { joined } from "./parts.ts";
 import { readArchive } from "./read.ts";
-import { SETUP, type SetupRecord } from "./setup.ts";
+import type { Repair } from "./repairs.ts";
+import { DATA as DATA_RECORDS, SETUP, type SetupRecord } from "./setup.ts";
 import { all, decode, each, editManifest, forge, forgeRecord, manifestOf, problems } from "./test-support.ts";
 import { DATA, FILES, forged, type Forged, HASH, MARK, put, readBack, refusal, ROWS, type Setup, setup, T, written } from "./test-setup.ts";
 import { writeArchive } from "./write.ts";
@@ -119,6 +112,7 @@ const HOSTILE: Record<SetupKind, { id: string; named?: [at: string, id: string, 
   harnesses: { id: "h1", named: ["runnerId", "rn9"], over: ["maxWorking", 101, 100] },
   marketplaces: { id: "mk1", named: ["ownerId", "p9"], over: ["url", "x".repeat(2001), 2000] },
   plugins: { id: "pl1", named: ["marketplaceId", "mk9"], over: ["description", "x".repeat(1025), 1024] },
+  pluginTables: { id: "pt1", named: ["pluginId", "pl9"], over: ["component", "x".repeat(201), 200] },
   tools: { id: "tl2", named: ["runnerId", "rn9"], over: ["actionsLeftOut", Array(201).fill("a"), 200] },
   skills: {
     id: "sk1",
@@ -181,6 +175,8 @@ test("each id a record holds is checked: every place of the map, set to one that
   const model = setup();
   for (const kind of SETUP_KINDS) {
     for (const [at, to] of Object.entries(IDS[kind])) {
+      // A long text has a test of its own, below.
+      if (to === "texts") continue;
       // The first record that holds an id there, and where in it.
       const places = (value: unknown, [step, ...rest]: string[], path: string[] = []): string[] => {
         if (step === undefined) return typeof value === "string" ? [path.join(".")] : [];
@@ -207,8 +203,13 @@ test("each table, field, row and file keeps whose it is, a person of the archive
   const read = await readArchive(await written());
   if (!read.ok) throw new Error(JSON.stringify(read.problems));
   const { tables, fields, rows, files } = read.model;
-  const owners = (records: { ownerId: string | null }[]) => records.map((r) => r.ownerId);
-  expect([owners(tables), owners(fields), owners(await all(rows)), owners(files)]).toEqual([["p1", null], ["p1", "p2", "p1", "p1"], ["p2"], ["p1", null]]);
+  const owners = async (records: AsyncIterable<{ ownerId: string | null }>) => (await all(records)).map((r) => r.ownerId);
+  expect([await owners(tables), await owners(fields), await owners(rows), await owners(files)]).toEqual([
+    ["p1", null],
+    ["p1", "p2", "p1", "p1"],
+    ["p2"],
+    ["p1", null],
+  ]);
   for (const [kind, id] of [
     ["tables", "t2"],
     ["fields", "f4"],
@@ -255,14 +256,14 @@ test("a plugin an entry of another repository defines is read again as it was, a
       name: git.entryName,
       source: { type: "path", path: "." },
       skills,
-      manifest: JSON.parse(manifest!) as EntryManifest,
+      manifest: JSON.parse(manifest as string) as EntryManifest,
     });
     expect(contents.skills.map((s) => s.name)).toEqual(["greeting"]);
     expect(contents.mcpServers.map((s) => s.name)).toEqual(["crm"]);
   } finally {
     await rm(root, { recursive: true });
   }
-  const bytes = new Map(await Promise.all(read.model.files.map(async (f) => [f.id, Buffer.concat(await all(f.bytes))] as const)));
+  const bytes = new Map(await Promise.all((await all(read.model.files)).map(async (f) => [f.id, Buffer.concat(await all(f.bytes))] as const)));
   const { files, upstream } = (await all(read.model.skills))[0]!;
   const of = (list: typeof files) => list.map(({ path, fileId }) => ({ path, content: bytes.get(fileId)! }));
   const v2 = [{ path: "greet/SKILL.md", content: Buffer.from("v2") }, of(upstream)[1]!];
@@ -330,7 +331,7 @@ function strings(value: unknown, path: string[] = []): string[][] {
 
 test("no problem, and nothing the writer throws, holds a secret's value", { timeout: 120_000 }, async () => {
   const { secrets } = setup();
-  expect(secrets.filter((s) => JSON.stringify(s).includes(MARK))).toHaveLength(8);
+  expect(secrets.filter((s) => JSON.stringify(s).includes(MARK))).toHaveLength(10);
   const holds = (text: string) => text.includes(MARK) || text.includes(HASH);
   // Each value broken where it is, still holding the marker: too long, of another type, of a form its place doesn't take.
   const breaks = [(v: string) => `${v}${MARK}`.repeat(400), (v: string) => [v, MARK], (v: string) => ({ [v]: MARK }), (v: string) => `${v}\n\u0000${MARK}`];
@@ -381,8 +382,7 @@ test("secrets are in their own entry and nowhere else", async () => {
 /** `value` with properties no record has on every object of it, but in what someone else defines. */
 function withExtras(value: unknown, key = ""): unknown {
   if (Array.isArray(value)) return value.map((v) => withExtras(v));
-  if (typeof value !== "object" || value === null || ["arguments", "inputSchema", "manifest", "before", "after", "client", "tokens", "discovery"].includes(key))
-    return value;
+  if (typeof value !== "object" || value === null || ["before", "after"].includes(key)) return value;
   return { ...Object.fromEntries(Object.entries(value).map(([k, v]) => [k, withExtras(v, k)])), workspaceId: "ws_extra", tokenHash: "extra" };
 }
 
@@ -392,7 +392,7 @@ test("properties a record doesn't have are never written, at any depth", async (
   expect(await readBack(archive)).toEqual(setup());
 });
 
-const RECORDS: Record<Kind, z.core.$ZodType> = { tables: TableRecord, fields: FieldRecord, rows: RowRecord, files: FileRecord, ...SETUP };
+const RECORDS: Record<Kind, z.core.$ZodType> = { ...DATA_RECORDS, ...SETUP };
 /** Every place of a schema with the schema there, each form of a union included, the paths as the map writes them. */
 function* placesOf(schema: z.core.$ZodType, path = ""): Generator<{ path: string; schema: z.core.$ZodType }> {
   if (schema instanceof z.core.$ZodPipe)
@@ -410,7 +410,7 @@ const patternsOf = (schema: z.core.$ZodType) => (schema._zod.def.checks ?? []).f
 /** Places called an id that hold none of the archive's: a choice's and a step's, which are their record's own. */
 const OWN_IDS = new Set([
   "fields choices[].id",
-  "plugins tables[].definition.fields[].choices[].id",
+  "pluginTables definition.fields[].choices[].id",
   "workflows def.trigger.field.id",
   "workflows def.steps[].id",
   "workflows def.steps[].loopId",
@@ -422,19 +422,8 @@ const OWN_IDS = new Set([
   "workflows def.steps[].rowId",
   "secrets value.entered.client_id",
 ]);
-/** Places whose content no schema says: `checkCells` reads cells, and the others are someone else's JSON. */
-const OPAQUE = [
-  "changes after",
-  "changes before",
-  "rows cells",
-  "secrets value.discovery",
-  "secrets value.issuers[].client",
-  "secrets value.issuers[].tokens",
-  "tools actions[].inputSchema",
-  "tools actions[].outputSchema",
-  "triggers config.arguments",
-  "triggers plugin.upstream.config.arguments",
-];
+/** Places whose content no schema says: `checkCells` reads cells. JSON someone else defines is a text. */
+const OPAQUE = ["changes after", "changes before", "rows cells"];
 
 test("the id map has every place of every record schema that holds an archive id, and no other", () => {
   const found: Record<string, Record<string, Kind>> = {};
@@ -489,7 +478,7 @@ test("what a workspace has one of is refused twice", async () => {
     [await repeated("people", { ...people[0]!, id: "p3" }), "p3", "email"],
     [await repeated("invitations", { ...invitations[0]!, id: "in2" }), "in2", "email"],
     [await repeated("marketplaces", { ...marketplaces[0]!, id: "mk3" }), "mk3", "url"],
-    [await repeated("plugins", { ...plugins[0]!, id: "pl4", tables: [] }), "pl4", "entryName"],
+    [await repeated("plugins", { ...plugins[0]!, id: "pl4" }), "pl4", "entryName"],
     [await repeated("tools", { ...tools[0]!, id: "tl6", name: "MAIL" }), "tl6", "name"],
     [await repeated("skills", { ...skills[1]!, id: "sk3", name: "another" }), "sk3", "builtIn"],
     [await repeated("agents", { ...agents[1]!, id: "ag3" }), "ag3", "builtIn"],
@@ -503,7 +492,7 @@ test("what a workspace has one of is refused twice", async () => {
   // Two webhooks answering one address.
   const twin = [
     { ...triggers[5]!, id: "tr8" },
-    { ...secrets[8]!, id: "s9", triggerId: "tr8" },
+    { ...secrets.at(-1)!, id: "s9", triggerId: "tr8" },
   ];
   const archive = await written();
   for (const [i, kind] of (["triggers", "secrets"] as const).entries()) forge(archive, recordsEntry(kind), (text) => `${text}${JSON.stringify(twin[i])}\n`);
@@ -521,26 +510,14 @@ test("what a workspace has one of is refused twice", async () => {
 });
 
 test("a table is of one plugin at most, and its name is its own among the tables of that plugin, or of none", async () => {
-  const [git, site, ...rest] = setup().plugins as [Setup["plugins"][number], ...Setup["plugins"]];
-  const twin = [{ ...site!, tables: [{ ...git.tables[0]!, fields: [] }] }] as Setup["plugins"];
-  const archive = await written();
-  forge(archive, recordsEntry("plugins"), () => [git, ...twin, ...rest].map((p) => `${JSON.stringify(p)}\n`).join(""));
-  const say = { key: "archive.oneOnly", values: { record: "pl2", at: "tables[].tableId" } };
-  expect(await problems(archive)).toEqual([say]);
-  expect(await refusal({ plugins: [git, ...twin, ...rest] })).toEqual(say);
+  const twin = { ...setup().pluginTables[0]!, id: "pt2", pluginId: "pl2" };
+  expect(await repeated("pluginTables", twin)).toEqual([{ key: "archive.oneOnly", values: { record: "pt2", at: "tableId" } }]);
   // t1 is the plugin's, t2 the workspace's own: the same name twice.
   const named = await written();
   forgeRecord(named, "tables", "t2", (r) => (r.name = "COMPANIES"));
   expect((await readArchive(named)).ok).toBe(true);
-  forgeRecord(named, "plugins", "pl1", (r) => (r.tables = []));
+  forge(named, recordsEntry("pluginTables"), () => "");
   expect(await problems(named)).toEqual([{ key: "archive.oneOnly", values: { record: "t2", at: "name" } }]);
-});
-
-test("the writer refuses a setup past the ceiling of an entry before it writes anything", async () => {
-  const generated = setup().plugins[2] as Extract<SetupRecord<"plugins">, { source: "generated" }>;
-  const drafts = Array(100).fill({ ...generated.drafts[0]!, systemPrompt: wide.repeat(100_000) }) as typeof generated.drafts;
-  const plugins = [...setup().plugins, ...["pl4", "pl5"].map((id) => ({ ...generated, id, name: id, drafts }))];
-  expect(await refusal({ plugins })).toEqual({ key: "archive.tooLarge", values: { entry: "workspace/plugins.jsonl", max: 64 * 1024 * 1024 } });
 });
 
 test("a change's file is of its table's rows only, to the reader and to the writer", async () => {
@@ -574,8 +551,6 @@ test("a stream that can be read once only is refused, never written empty", asyn
     await expect(writeArchive(archive, { ...model, ...over }, "dispand 0.1.0")).rejects.toThrow(TypeError);
     expect(archive.bytes.size).toBe(0);
   }
-  // Rows nothing of the setup names are read once.
-  await writeArchive(memoryArchive(), { ...DATA, rows: once(ROWS), files: FILES, people: setup().people }, "dispand 0.1.0");
 });
 
 test("a stream whose passes give different records stops the writer: spent, changed, one added or one gone", async () => {
@@ -665,37 +640,75 @@ test("every time of the setup is one the database stores", async () => {
   ]);
 });
 
-test("as many full pages as the product allows fit the archive, in a script of three bytes a character too", () => {
-  const full = "漢".repeat(200_000);
-  expect([full, `${full}x`].map((code) => ShowInput.shape.code.safeParse(code).success)).toEqual([true, false]);
-  expect(MAX_PAGES * KEPT_VERSIONS * Buffer.byteLength(full)).toBeLessThan(maxBytes(recordsEntry("pages")));
-});
-
 test("JSON nested past what can be measured is a problem, not a crash", async () => {
-  const archive = await written();
-  const deep = `{"a":${"[".repeat(100_000)}${"]".repeat(100_000)}}`;
-  forge(archive, "secrets/secrets.jsonl", (text) => text.replace('{"authorizationServerUrl":"https://auth.example.com"}', () => deep));
-  expect(await problems(archive)).toEqual([{ key: "archive.notJson", values: { record: "s6" } }]);
+  const deep = (n: number) => `{"a":${"[".repeat(n)}${"]".repeat(n)}}`;
+  for (const [n, found] of [
+    [9_000, false],
+    [100_000, true],
+  ] as const) {
+    const archive = await written();
+    forgeRecord(archive, "secrets", "s13", (r) => (r.value = deep(n)));
+    const read = await readArchive(archive);
+    expect(read.ok ? [] : read.problems).toEqual(found ? [{ key: "archive.record", values: { record: "s13", at: "value" } }] : []);
+  }
+  // An action's schema and a poll's arguments, which the product's own checks go through: none throws, whatever stops it.
+  for (const n of [1_000, 8_350, 30_000]) {
+    const schema = await written();
+    forgeRecord(schema, "tools", "tl1", (r) => put(r, "actions.0.inputSchema", deep(n)));
+    const read = await readArchive(schema);
+    expect(read.ok ? [] : read.problems, `${n}`).toEqual(n > 10_000 ? [{ key: "archive.record", values: { record: "tl1", at: "actions.0.inputSchema" } }] : []);
+    const poll = await written();
+    forgeRecord(poll, "triggers", "tr5", (r) => put(r, "config.arguments", deep(Math.min(n, 8_000))));
+    const polled = await readArchive(poll);
+    if (!polled.ok) for (const { key, values } of polled.problems) expect([key, values?.record], `${n}`).toEqual(["archive.record", "tr5"]);
+  }
 });
 
 /** The most bytes a string or someone else's JSON takes in a record, each character escaped in six; null where the schema's own form keeps it short. */
 function mostBytes(at: string, schema: z.core.$ZodType): number | null {
   // In bytes, by the procedures and `setup.ts`; a cell is a long text at most.
-  if (at === "plugins entry.manifest") return MAX_MARKETPLACE_BYTES;
-  if (OPAQUE.includes(at)) return Math.max(6 * CELL_LIMITS["long-text"] + 2, 1000 * 1024);
+  if (OPAQUE.includes(at)) return 6 * CELL_LIMITS["long-text"] + 2;
   const checks = (schema._zod.def.checks ?? []).map((c) => c._zod.def as { maximum?: number });
   const max = checks.find((c) => c.maximum !== undefined)?.maximum;
   return schema._zod.def.type === "string" && max !== undefined ? 6 * max + 2 : null;
 }
 
-test("only an item's content, a page's code and an entry's manifest may pass the ceiling of a line alone, and all are read from pieces", () => {
+test("each text that may pass the ceiling of a line is read from pieces, up to its limit", () => {
   const large = KINDS.flatMap((kind) =>
     [...placesOf(RECORDS[kind])].flatMap(({ path, schema }) => ((mostBytes(`${kind} ${path}`, schema) ?? 0) > MAX_LINE_BYTES ? [`${kind} ${path}`] : [])),
   );
-  expect(large).toEqual(["plugins entry.manifest", "items content", "pages approvals[].code"]);
-  const pieces = { ...setup().items[1]!, content: ["a", "", "b"] };
-  expect(SETUP.items.parse(pieces).content).toBe("ab");
-  expect(SETUP.items.safeParse({ ...pieces, content: ["a", 1] }).success).toBe(false);
+  const long = Object.entries(LONG).flatMap(([kind, places]) => Object.keys(places).map((at) => `${kind} ${at}`));
+  // A name from before it had a limit is as long as a prompt, as is an issuer: no line has room for one of control characters alone.
+  const NAMES = ["people name", "secrets value.current", "secrets value.entered.issuer", "secrets issuer"];
+  expect([...new Set(large)].filter((at) => !NAMES.includes(at)).sort()).toEqual(long.sort());
+});
+
+test("a text past its limit is refused as its pieces come, before they are joined: a sign-in's discovery of 38 million characters", async () => {
+  const archive = await written();
+  const { value: _value, ...discovery } = setup().secrets.find((s) => s.id === "s13")!;
+  const piece = "漢".repeat(300_000);
+  const parts = Array.from({ length: 128 }, (_, i) =>
+    JSON.stringify({ ...(i === 0 ? discovery : { id: "s13" }), value: [piece], ...(i < 127 ? { more: true } : {}) }),
+  );
+  forge(archive, recordsEntry("secrets"), (text) => text.replace(/^{"id":"s13".*$/m, () => parts.join("\n")));
+  let read = 0;
+  let most = 0;
+  const watched = {
+    entries: () => archive.entries(),
+    async *open(name: string) {
+      for await (const chunk of archive.open(name)) {
+        yield chunk;
+        if (name === recordsEntry("secrets") && ++read % 64 === 0) most = Math.max(most, (globalThis.gc!(), process.memoryUsage().heapUsed));
+      }
+    },
+  };
+  const before = (globalThis.gc!(), process.memoryUsage().heapUsed);
+  const max = LONG.secrets!.value!.max!;
+  expect(await readArchive(watched)).toEqual({ ok: false, problems: [{ key: "archive.limit", values: { record: "s13", at: "value", max } }] });
+  expect((most - before) / 2 ** 20).toBeLessThan((2 * (max + 1_048_576)) / 2 ** 20 + 20);
+  // The writer says so too, by the record and the field, before it writes anything.
+  const long = setup().secrets.map((s) => (s.id === "s13" ? { ...s, value: `{"a":"${"x".repeat(max)}"}` } : s)) as Setup["secrets"];
+  expect(await refusal({ secrets: long })).toMatchObject({ values: { record: "s13", at: "value" } });
 });
 
 const linesOf = (archive: MemoryArchive, kind: Kind) =>
@@ -706,34 +719,29 @@ const wide = "\u0001";
 
 /** For each kind whose record may pass the ceiling of a line, one that does by far, and what it is long by. */
 function large(): Partial<Setup> {
-  const { plugins, tools, agents, triggers, items, changes, workflows, pages, secrets } = setup();
+  const { plugins, pluginTables, tools, agents, triggers, items, changes, workflows, pages, secrets } = setup();
   const prompt = wide.repeat(100_000);
   const texts = Array.from({ length: 6 }, (_, i) => `f${i + 10}`);
   const cells = (n: number) => Object.fromEntries(texts.slice(0, n).map((id) => [id, prompt]));
-  const schema = { type: "object", description: "漢".repeat(60_000) };
+  const schema = JSON.stringify({ type: "object", description: "漢".repeat(60_000) });
   const choices = Array.from({ length: 100 }, (_, i) => ({ id: `c${i}`, label: `${i}${wide.repeat(90)}` }));
-  const jwt = { access_token: "x".repeat(250_000) };
   return {
     plugins: [
-      {
-        ...plugins[0]!,
-        tables: [
-          {
-            tableId: "t1",
-            component: "Companies",
-            definition: {
-              name: "Companies",
-              primitive: true,
-              fields: Array.from({ length: 40 }, (_, i) => ({ name: `F${i}`, type: "single-select" as const, choices })),
-            },
-            fields: [],
-          },
-        ],
-      },
+      { ...plugins[0]!, entry: { manifest: JSON.stringify({ hooks: wide.repeat(400_000 / 6) }) } } as Setup["plugins"][number],
       plugins[1]!,
       {
         ...(plugins[2] as Extract<SetupRecord<"plugins">, { source: "generated" }>),
         drafts: Array(4).fill({ name: "Builder", description: "", systemPrompt: prompt, skills: [], tools: [], consults: [] }),
+      },
+    ],
+    pluginTables: [
+      {
+        ...pluginTables[0]!,
+        definition: {
+          name: "Companies",
+          primitive: true,
+          fields: Array.from({ length: 40 }, (_, i) => ({ name: `F${i}`, type: "single-select" as const, choices })),
+        },
       },
     ],
     tools: [{ ...tools[0]!, actions: Array.from({ length: 30 }, (_, i) => ({ name: `a${i}`, description: "", inputSchema: schema })) }, ...tools.slice(1)],
@@ -778,11 +786,7 @@ function large(): Partial<Setup> {
         })),
       },
     ],
-    secrets: secrets.map((s) =>
-      s.field === "oauth"
-        ? { ...s, value: { ...s.value, issuers: Array.from({ length: 6 }, (_, i) => ({ issuer: `https://${i}.example.com`, client: null, tokens: jwt })) } }
-        : s,
-    ),
+    secrets: secrets.map((s) => (s.field === "oauthTokens" ? { ...s, value: JSON.stringify({ access_token: "x".repeat(2_000_000) }) } : s)),
   };
 }
 const TEXTS = Array.from({ length: 6 }, (_, i) => ({
@@ -813,15 +817,13 @@ test("what the setup caps by its size is counted in bytes, with room for what th
   const long = setup().items.map((i) => (i.id === "it2" ? { ...i, content: over(content) } : i));
   await expect(written({ items: long })).rejects.toMatchObject({ say: { key: "archive.limit", values: { record: "it2", at: "content", max: content } } });
   expect(await forged("items", "it2", (r) => (r.key = "é".repeat(501)))).toEqual([{ key: "archive.limit", values: { record: "it2", at: "key", max: 500 } }]);
-  expect(await forged("secrets", "s6", (r) => put(r, "value.discovery", { a: over(256 * 1024) }))).toEqual([
-    { key: "archive.record", values: { record: "s6", at: "value.discovery" } },
-  ]);
-  expect(await forged("triggers", "tr5", (r) => put(r, "config.arguments", { a: over(3 * MAX_POLL_ARGUMENTS) }))).toEqual([
-    { key: "archive.record", values: { record: "tr5", at: "config.arguments" } },
+  // What the product counts in characters is counted so.
+  expect(await forged("triggers", "tr5", (r) => put(r, "config.arguments", JSON.stringify({ a: "é".repeat(MAX_POLL_ARGUMENTS) })))).toEqual([
+    { key: "archive.limit", values: { record: "tr5", at: "config.arguments", max: MAX_POLL_ARGUMENTS } },
   ]);
   // The longest a poll keeps, and the most arguments it has: three bytes a character.
   const { items, triggers } = setup();
-  const query = { query: "漢".repeat(MAX_POLL_ARGUMENTS - 20) };
+  const query = JSON.stringify({ query: "漢".repeat(MAX_POLL_ARGUMENTS - 20) });
   const longest = {
     items: items.map((i) => (i.id === "it2" ? { ...i, key: "漢".repeat(500), content: JSON.stringify("漢".repeat(MAX_ITEM_BYTES - 2)) } : i)),
     triggers: triggers.map((t) => (t.config.kind === "poll" ? { ...t, config: { ...t.config, arguments: query } } : t)),
@@ -943,14 +945,14 @@ test("the parts of one record have a ceiling together, and JSON nested deep in t
 const empties = (bytes: number) => `[${"{},".repeat(bytes / 3 - 1)}{}]`;
 
 test("a record of more values than one may have is refused before its parts are joined, in every kind", { timeout: 60_000 }, async () => {
-  const list = empties(MAX_LINE_BYTES / 2);
+  const list = empties(MAX_LINE_BYTES / 4);
   const key = { changes: "waitingTriggerIds", tools: "actions", rows: "cells" };
   for (const kind of ["changes", "tools", "rows"] as const) {
     const archive = await written();
     const id = ID[kind].source.slice(1, 3).replace("[", "") + "1";
     const head = kind === "rows" ? `"id":"${id}","tableId":"t1"` : `"id":"${id}"`;
     // A row's lists are fewer: flat keys.
-    const value = (i: number) => (kind === "rows" ? `{${Array.from({ length: 70_000 }, (_, n) => `"k${i}_${n}":0`).join()}}` : list);
+    const value = (i: number) => (kind === "rows" ? `{${Array.from({ length: 35_000 }, (_, n) => `"k${i}_${n}":0`).join()}}` : list);
     const times = `"ownerId":null,"createdAt":${JSON.stringify(T(1))},"updatedAt":${JSON.stringify(T(1))},`;
     const parts = 8;
     const lines = Array.from(
@@ -961,76 +963,52 @@ test("a record of more values than one may have is refused before its parts are 
     // Joined, it is refused for something else: a value its schema doesn't take.
     expect(await problems(archive), kind).toEqual([{ key: "archive.tooManyValues", values: { record: id, max: MAX_RECORD_VALUES } }]);
   }
-  // The writer, given such a record.
-  const [git, ...others] = setup().plugins as [Setup["plugins"][number], ...Setup["plugins"]];
+  // A plugin's table as large as the product takes is far from it, and the writer refuses one past it.
   const choices = Array.from({ length: 100 }, (_, i) => ({ id: `c${i}`, label: `${i}` }));
   const definition = {
     name: "T",
     primitive: true,
     fields: Array.from({ length: 200 }, (_, i) => ({ name: `F${i}`, type: "single-select" as const, choices })),
   };
-  const defined = { ...git, tables: Array.from({ length: 11 }, (_, i) => ({ tableId: `t${i + 1}`, component: "T", definition, fields: [] })) };
-  expect(await refusal({ plugins: [defined, ...others] })).toEqual({ key: "archive.tooManyValues", values: { record: "pl1", max: MAX_RECORD_VALUES } });
-});
-
-test("the tables, fields and files, which are held whole, have a ceiling of values together", { timeout: 60_000 }, async () => {
-  const choices = Array.from({ length: 100 }, (_, i) => ({ id: `c${i}`, label: `${i}` }));
-  const table = (t: number) => ({ id: `t${t}`, ownerId: null, name: `T${t}`, primitive: false, parentFieldId: null, parentRequired: false });
-  const field = (i: number) => ({
-    ...{ id: `f${i + 10}`, ownerId: null, tableId: `t${Math.floor(i / 200) + 3}`, name: `F${i}`, type: "single-select" as const, choices },
-    ...{ position: i % 200, referencesTableId: null },
+  const defined = [{ ...setup().pluginTables[0]!, definition }];
+  expect((await readBack(await written({ pluginTables: defined }))).pluginTables).toEqual(defined);
+  const [change, ...others] = setup().changes as [Setup["changes"][number], ...Setup["changes"]];
+  const waiting = { ...change, matched: true, waitingTriggerIds: ids("tr", 100_000), changedFieldIds: ids("f", 200) };
+  expect(await refusal({ changes: [waiting, ...others] })).toEqual({
+    key: "archive.noRecord",
+    values: { record: "ch1", at: "waitingTriggerIds[]", id: "tr8" },
   });
-  // 516 values each.
-  const count = Math.ceil(MAX_HELD_VALUES / 500);
-  const archive = await written();
-  const lines = (records: object[]) => records.map((r) => `${JSON.stringify(r)}\n`).join("");
-  const tables = Array.from({ length: Math.ceil(count / 200) }, (_, i) => table(i + 3));
-  const fields = Array.from({ length: count }, (_, i) => field(i));
-  forge(archive, recordsEntry("tables"), (text) => text + lines(tables));
-  forge(archive, recordsEntry("fields"), (text) => text + lines(fields));
-  const say = { key: "archive.tooManyHeldValues", values: { max: MAX_HELD_VALUES } };
-  expect(await problems(archive)).toEqual([say]);
-  const model = { ...DATA, tables: [...DATA.tables, ...tables], fields: [...DATA.fields, ...fields], rows: each(ROWS), files: FILES, people: setup().people };
-  await expect(writeArchive(memoryArchive(), model, "dispand 0.1.0")).rejects.toMatchObject({ say });
 });
 
-test(
-  "no record of the setup is held, while it is read or after: nested objects under keys of their own, in a tool's schemas",
-  { timeout: 120_000 },
-  async () => {
-    let k = 0;
-    // Each takes some ten bytes of text, and 160 of memory once parsed.
-    const chain = () => `${Array.from({ length: 400 }, () => `{"k${(k++).toString(36)}":`).join("")}0${"}".repeat(400)}`;
-    const schema = () => `{"a":[${Array.from({ length: 14 }, chain).join()}]}`;
-    const tools = Array.from({ length: 8 }, (_, t) => {
-      const id = `tl${t + 100}`;
-      const { actions: _actions, ...tool } = { ...setup().tools[0]!, id, name: id };
-      const parts = Array.from({ length: 2 }, () => Array.from({ length: 14 }, (_, i) => `{"name":"a${i}","description":"","inputSchema":${schema()}}`).join());
-      return parts
-        .map((list, i) => `${i === 0 ? JSON.stringify(tool).slice(0, -1) : `{"id":"${id}"`},"actions":[${list}]${i < 1 ? ',"more":true' : ""}}\n`)
-        .join("");
-    });
-    const archive = await written();
-    forge(archive, recordsEntry("tools"), (text) => text + tools.join(""));
-    const used = () => (globalThis.gc!(), process.memoryUsage().heapUsed / (1024 * 1024));
-    const before = used();
-    let most = 0;
-    const watched = {
-      entries: () => archive.entries(),
-      async *open(name: string) {
-        for await (const chunk of archive.open(name)) {
-          yield chunk;
-          if (name === recordsEntry("tools") && k++ % 8 === 0) most = Math.max(most, used() - before);
-        }
-      },
-    };
-    const read = await readArchive(watched);
-    expect(read.ok).toBe(true);
-    // Held, their 1.2 million objects take 200 MB. One record has 157,000, and the next is parsed as it goes.
-    expect(most).toBeLessThan(100);
-    expect(used() - before).toBeLessThan(10);
-  },
-);
+test("no record of the setup is held, while it is read or after, and JSON someone else defines is never parsed whole", { timeout: 120_000 }, async () => {
+  let k = 0;
+  // Each takes some ten bytes of text, and 176 of memory once parsed.
+  const chain = () => `${Array.from({ length: 400 }, () => `{"k${(k++).toString(36)}":`).join("")}0${"}".repeat(400)}`;
+  const schema = () => `{"a":[${Array.from({ length: 14 }, chain).join()}]}`;
+  const { actions: _actions, ...tool } = setup().tools[0]!;
+  const tools = Array.from({ length: 8 }, (_, t) => ({
+    ...{ ...tool, id: `tl${t + 100}`, name: `tl${t + 100}` },
+    actions: Array.from({ length: 28 }, (_, i) => ({ name: `a${i}`, description: "", inputSchema: schema() })),
+  })) as Setup["tools"];
+  const archive = await written({ tools: [...setup().tools, ...tools] });
+  const used = () => (globalThis.gc!(), process.memoryUsage().heapUsed / (1024 * 1024));
+  const before = used();
+  let most = 0;
+  const watched = {
+    entries: () => archive.entries(),
+    async *open(name: string) {
+      for await (const chunk of archive.open(name)) {
+        yield chunk;
+        if (name === recordsEntry("tools") && k++ % 8 === 0) most = Math.max(most, used() - before);
+      }
+    },
+  };
+  const read = await readArchive(watched);
+  expect(read.ok).toBe(true);
+  // Parsed, their 1.2 million objects take 200 MB; one record's text is 1.7 MB.
+  expect(most).toBeLessThan(25);
+  expect(used() - before).toBeLessThan(10);
+});
 
 test("a key no form of the record has is refused at the part that has it, whatever the parts after it hold", async () => {
   const archive = await written();
@@ -1040,61 +1018,113 @@ test("a key no form of the record has is refused at the part that has it, whatev
   expect(await problems(archive)).toEqual([{ key: "archive.unknownKey", values: { record: "tl1", key: "extra" } }]);
 });
 
-test("what the product stored past a limit is repaired as it is written, never refused", async () => {
-  const { people, tools, agents } = setup();
-  const old = Array.from({ length: 200 }, (_, i) => `old_${i}`);
-  const [mail, ...others] = tools as [(typeof tools)[number], ...typeof tools];
+test("what the product stored before a limit, and runs with, is written as it is", async () => {
+  const { people, tools, agents, plugins, marketplaces } = setup();
+  const old = Array.from({ length: 250 }, (_, i) => `old_${i}`);
   const named = (id: string, name: string, email: string) => ({ id, name, email, role: "member" as const, description: null });
-  const long = [
-    ...people,
-    named("p3", "x".repeat(250), "long@example.com"),
-    named("p4", "", "empty@example.com"),
-    named("p5", " \t", `${"e".repeat(210)}@example.com`),
-    named("p6", `${"x".repeat(199)}\u{1F600}`, "half@example.com"),
-  ];
-  const read = await readBack(
-    await written({
-      people: long,
-      // A name twice, as two that held the address's secret are once it is masked.
-      tools: [{ ...mail, disabled: ["search", ...old, "huge", "huge"], pollable: [...old, "search"] }, ...others],
-      agents: [{ ...agents[0]!, toolIds: tools.slice(0, 2).map((t) => t.id) }, agents[1]!],
-    }),
-  );
-  expect(read.people.slice(2).map((p) => p.name)).toEqual(["x".repeat(200), "empty", "e".repeat(200), "x".repeat(199)]);
-  // What it offers stays off, too large to call included, then the latest of the others.
-  expect(read.tools[0]!.disabled).toEqual(["search", ...old.slice(2), "huge"]);
-  expect(read.tools[0]!.pollable).toEqual([...old.slice(1), "search"]);
-  expect(SETUP.agents.parse({ ...agents[0]!, toolIds: Array.from({ length: 100 }, (_, i) => `tl${i + 1}`) }).toolIds).toHaveLength(100);
-});
-
-test("a tool whose actions, as last listed, are more than a record may have goes without them, to be listed again", async () => {
-  const [mail, ...others] = setup().tools as [Setup["tools"][number], ...Setup["tools"]];
-  const listed = (n: number, inputSchema: object) => Array.from({ length: n }, (_, i) => ({ name: `a${i}`, description: "", inputSchema: { ...inputSchema } }));
-  // Too many values, and a longer answer than a server may give.
-  for (const actions of [listed(26, { a: Array(20_000).fill({}) }), listed(200, { a: "漢".repeat(60_000) })]) {
-    const { tools } = await readBack(await written({ tools: [{ ...mail, actions }, ...others] }));
-    expect(tools[0]).toEqual({ ...mail, actions: [], refreshedAt: null });
-  }
-});
-
-test("an entry's manifest is as large as the marketplace file it was in, and one that outgrew it is left out", async () => {
-  const [git, ...others] = setup().plugins as [Extract<SetupRecord<"plugins">, { source: "git" }>, ...Setup["plugins"]];
-  const manifestOf = async (manifest: string, entry: object = {}) => {
-    const { plugins } = await readBack(await written({ plugins: [{ ...git, entry: { ...entry, manifest } }, ...others] }));
-    return (plugins[0] as typeof git).entry;
+  const over = {
+    people: [...people, named("p3", "x".repeat(250), "long@example.com"), named("p4", "", "empty@example.com"), named("p5", " \t", "blank@example.com")],
+    // A name twice, as two that held the address's secret are once it is masked.
+    tools: tools.with(0, { ...tools[0]!, disabled: ["search", ...old, "huge", "huge"], pollable: [...old, "search"] }),
+    agents: agents.with(0, { ...agents[0]!, name: " ", plugin: { ...agents[0]!.plugin!, upstream: { ...agents[0]!.plugin!.upstream!, name: " " } } }),
+    plugins: plugins.with(0, { ...plugins[0]!, name: " ", entryName: "\t" } as (typeof plugins)[number]),
+    marketplaces: marketplaces.with(0, { ...marketplaces[0]!, name: " " }),
   };
-  const most = JSON.stringify({ hooks: "x".repeat(MAX_MARKETPLACE_BYTES - 12) });
-  expect(Buffer.byteLength(most)).toBe(MAX_MARKETPLACE_BYTES);
-  expect((await manifestOf(most))!.manifest === most).toBe(true);
+  const repairs: Repair[] = [];
+  expect(await readBack(await written(over, [], memoryArchive(), repairs))).toEqual({ ...setup(), ...over });
+  expect(repairs).toEqual([]);
+});
+
+test("every value the writer changes is said, by its record, its place and what is there now, and never a secret's", async () => {
+  const { triggers, secrets, pages, tools, changes, plugins, pluginTables } = setup();
+  const repairs: Repair[] = [];
+  const read = await readBack(
+    await written(
+      {
+        triggers: triggers.with(2, { ...triggers[2]!, config: { kind: "primitive", tableId: "t1", operations: ["created"], fieldIds: ["f1", "f9"] } }),
+        secrets: secrets.map((s) => (s.field === "url" ? { ...s, value: { ...s.value, secrets: [MARK, `${MARK}\0`] } } : s)) as Setup["secrets"],
+        pages: pages.with(0, { ...pages[0]!, approvals: pages[0]!.approvals.with(1, { ...pages[0]!.approvals[1]!, code: "{{dispand:t9}}" }) }),
+        tools: [...tools, { ...tools[0]!, id: "tl9", name: "MAIL" }],
+        changes: changes.with(0, { ...changes[0]!, after: { f1: "Acme", f2: "r9" }, changedFieldIds: ["f1", "f9"] }),
+        plugins: plugins.with(0, { ...plugins[0]!, created: { ...plugins[0]!.created, fields: [{ fieldId: "f9", from: null }] } } as (typeof plugins)[number]),
+        pluginTables: [{ ...pluginTables[0]!, fields: [{ fieldId: "f9", name: "Gone" }] }],
+      },
+      [],
+      memoryArchive(),
+      repairs,
+    ),
+  );
+  expect(read.tools.at(-1)!.name).toBe("MAIL (2)");
+  const said = (kind: Kind, id: string, name: string | null, at: string, now: string | null) => ({
+    kind,
+    id,
+    name,
+    at,
+    change: now === null ? "removed" : "changed",
+    now,
+  });
+  expect(repairs.map(({ say: _say, ...repair }) => repair).toSorted((a, b) => (a.kind < b.kind ? -1 : 1))).toEqual([
+    said("changes", "ch1", "Companies", "changedFieldIds", null),
+    said("changes", "ch1", "Companies", "after.f2", null),
+    said("pages", "pg1", "Companies", "approvals.1.code", "dispand:t9"),
+    said("pluginTables", "pt1", "Companies", "fields", null),
+    said("plugins", "pl1", "greeter", "created.fields", null),
+    said("secrets", "s5", null, "value.secrets", null),
+    said("tools", "tl9", "MAIL", "name", "MAIL (2)"),
+    said("triggers", "tr3", "tr3", "config.fieldIds", null),
+  ]);
+  expect(JSON.stringify(repairs)).not.toContain(MARK);
+  // In words an export's page shows.
+  expect(repairs.map(({ say }) => english(say.key, say.values))).toContain("MAIL: “name” is now “MAIL (2)”.");
+  // Nothing to say of a workspace that has nothing to repair.
+  const none: Repair[] = [];
+  await written({}, [], memoryArchive(), none);
+  expect(none).toEqual([]);
+});
+
+test("an entry's manifest is as long as its marketplace's file may give, and one too long for its record is an entry of its own", async () => {
+  const [git, ...others] = setup().plugins as [Extract<SetupRecord<"plugins">, { source: "git" }>, ...Setup["plugins"]];
+  const withManifest = async (manifest: string) => {
+    const archive = await written({ plugins: [{ ...git, entry: { manifest } }, ...others] });
+    const { plugins } = await readBack(archive);
+    return { archive, manifest: (plugins[0] as typeof git).entry!.manifest };
+  };
+  const short = JSON.stringify({ hooks: "x".repeat(900_000) });
+  expect((await withManifest(short)).manifest === short).toBe(true);
   // A number of four characters there takes 21 as JSON.
-  expect(SETUP.plugins.safeParse({ ...git, entry: { manifest: `${most} ` } }).success).toBe(false);
-  const outgrown = JSON.stringify({ hooks: Array(300_000).fill(1e20) });
-  expect(await manifestOf(outgrown)).toBeNull();
-  expect(await manifestOf(outgrown, { skills: ["./greet"] })).toEqual({ skills: ["./greet"] });
+  const outgrown = JSON.stringify({ hooks: Array(MAX_MARKETPLACE_BYTES / 5 - 10).fill(1e20), note: "漢 \u{1F600}" });
+  expect(outgrown.length).toBeGreaterThan(4 * MAX_MARKETPLACE_BYTES);
+  const { archive, manifest } = await withManifest(outgrown);
+  expect(manifest).toEqual({ textId: "tx1" });
+  expect(decode(archive.bytes.get("texts/tx1")) === outgrown).toBe(true);
+  const read = await readArchive(archive);
+  if (!read.ok) throw new Error(JSON.stringify(read.problems));
+  for await (const { id, bytes } of read.model.texts) expect([id, Buffer.concat(await all(bytes)).toString() === outgrown]).toEqual(["tx1", true]);
+
+  // It is held to what its place takes, a piece at a time.
+  const at = { record: "pl1", at: "entry.manifest" };
+  for (const text of ["[]", '{"a":1', '{"a":"\\u0000"}', '{"a":"\0"}']) {
+    const wrong = (await withManifest(outgrown)).archive;
+    forge(wrong, "texts/tx1", () => text);
+    expect(await problems(wrong), text).toEqual([{ key: "archive.record", values: at }]);
+  }
+  const bytes = (await withManifest(outgrown)).archive;
+  bytes.bytes.set("texts/tx1", bytes.bytes.get("texts/tx1")!.with(20, 0xff));
+  expect(await problems(bytes)).toEqual([{ key: "archive.changed", values: { entry: "texts/tx1" } }]);
+  const { max } = LONG.plugins!["entry.manifest"]!;
+  const long = `{"a":"${"x".repeat(max!)}"}`;
+  forge(bytes, "texts/tx1", () => long);
+  expect(await problems(bytes)).toEqual([{ key: "archive.limit", values: { ...at, max } }]);
+  expect(await refusal({ plugins: [{ ...git, entry: { manifest: long } }, ...others] })).toEqual({ key: "archive.limit", values: { ...at, max } });
+  // One text is of one record.
+  const twice = (await withManifest(outgrown)).archive;
+  forge(twice, recordsEntry("plugins"), (text) => {
+    const [first, ...rest] = text.split("\n");
+    return [first, first!.replace('"id":"pl1"', '"id":"pl4"').replace('"entryName":"greeter"', '"entryName":"other"'), ...rest].join("\n");
+  });
+  expect(await problems(twice)).toEqual([{ key: "archive.textTwice", values: { record: "pl4", at: "entry.manifest", id: "tx1" } }]);
   for (const manifest of ["[]", "{", JSON.stringify({ hooks: "\0" })])
-    expect(await forged("plugins", "pl1", (r) => put(r, "entry.manifest", manifest), true)).toEqual([
-      { key: "archive.record", values: { record: "pl1", at: "entry.manifest" } },
-    ]);
+    expect(await forged("plugins", "pl1", (r) => put(r, "entry.manifest", manifest))).toEqual([{ key: "archive.record", values: at }]);
 });
 
 /** Places of a list's items that name a record, or a path, more than once may: what the items say of it differs. */

@@ -8,6 +8,7 @@ import {
   McpAction,
   McpServerName,
   SHORT,
+  TEXT,
 } from "@dispand/runner-protocol";
 import { z } from "zod";
 import { MAX_CONSULTS, ROUTING_MODES } from "../agents/consults.ts";
@@ -29,20 +30,20 @@ import { KEPT_VERSIONS } from "../pages/versions.ts";
 import { BUNDLES, MAX_AGENT_TABLES } from "../platform/bundles.ts";
 import { AgentFrontmatter, MAX_DEFINITIONS, PrimitiveDefinition } from "../plugins/definitions.ts";
 import { SourceUrl } from "../plugins/marketplace-procedures.ts";
-import { allStorable, EntryName, MAX_MARKETPLACE_BYTES, MAX_SKILL_FOLDER, MAX_SKILL_FOLDERS } from "../plugins/marketplace.ts";
+import { MAX_SKILL_FOLDER, MAX_SKILL_FOLDERS } from "../plugins/marketplace.ts";
 import { MAX_RUNNER_FILES } from "../plugins/fs.ts";
 import { ELEMENT_FIELDS } from "../plugins/overrides.ts";
 import { Name as RunnerName } from "../runners/procedures.ts";
 import { MAX_DESCRIPTION, MAX_FILES, SKILL_NAME } from "../skills/package.ts";
 import { MAX_REQUIRED_TOOLS } from "../skills/procedures.ts";
 import { Cents, PriceOf, TimeZoneInput } from "../spending/procedures.ts";
-import { PersonName, StorableText } from "../text.ts";
-import { MAX_ACTIONS } from "../tools/inbound.ts";
-import { MAX_ITEM_BYTES, MAX_ITEM_ID, MAX_TOKEN } from "../tools/poll.ts";
+import { StorableText } from "../text.ts";
+import { MAX_ACTIONS, MAX_RESPONSE_BYTES } from "../tools/inbound.ts";
+import { MAX_SCHEMA_BYTES } from "../tools/mcp.ts";
+import { MAX_ITEM_ID, MAX_TOKEN } from "../tools/poll.ts";
 import { HEADER_NAME, HeaderValue, Name as ToolName, splitSecretUrl, Url } from "../tools/store.ts";
 import { SigningSecret } from "../triggers/procedures.ts";
 import { JOB_OPERATIONS, MAX_POLL_ARGUMENTS, PollContinuation, ROW_OPERATIONS, TriggerConfig, TriggerFields } from "../triggers/model.ts";
-import { MAX_WEBHOOK_BODY_BYTES } from "../triggers/webhooks.ts";
 import {
   AgentStep,
   ConditionStep,
@@ -63,14 +64,16 @@ import { Email } from "../workspace/invitations.ts";
 import { Checkpoint } from "../workspace/procedures.ts";
 import { Description as Profile } from "../workspace/profile.ts";
 import {
-  type ArchiveModel,
+  type ArchiveField,
+  type ArchiveFile,
+  type ArchiveRow,
+  type ArchiveTable,
   Cells,
   FieldRecord,
   FileRecord,
   Id,
-  isObject,
   type Kind,
-  MAX_RECORDS,
+  MAX_INLINE,
   oneOf,
   Person,
   only,
@@ -78,28 +81,20 @@ import {
   SETUP_KINDS,
   type SetupKind,
   TableRecord,
+  TextRecord,
   Time,
   topKeys,
 } from "./format.ts";
+import { isJson } from "./json.ts";
+import { MAX_ITEM_CONTENT, MAX_PLUGIN_URL } from "./long.ts";
+import { maxOf } from "./max.ts";
 
 // The records of a workspace's setup, one kind per thing a person recognises. Every place that holds
 // an archive id is in `IDS` (`ids.ts`). A key is null when the thing has none, never left out, but
 // in a workflow's steps and a page's powers, which are as the product writes them.
 
-/** The most characters of a text, or items of a list, a procedure's schema takes: its number is there alone. */
-function maxOf(schema: z.core.$ZodType): number {
-  if (schema instanceof z.core.$ZodPipe) return maxOf(schema._zod.def.in);
-  if (schema instanceof z.core.$ZodDefault || schema instanceof z.core.$ZodOptional) return maxOf(schema._zod.def.innerType);
-  for (const check of schema._zod.def.checks ?? []) {
-    const { def } = check._zod;
-    if (def.check === "max_length") return (def as z.core.$ZodCheckMaxLengthDef).maximum;
-  }
-  throw new Error("This schema has no maximum");
-}
-
-/** The most an archive takes of what the product sets no limit to. */
-const MAX_CREATED = 10_000;
-const MAX_ISSUERS = 20;
+/** The most items of a list the product sets no limit to: a record's own ceilings come first, but for a list of ids. */
+const MAX_LISTED = 100_000;
 /** An address of 2,000 characters has room for some 330 parameters, each kept as it is sent and decoded. */
 const MAX_URL_SECRETS = 700;
 /**
@@ -107,34 +102,15 @@ const MAX_URL_SECRETS = 700;
  * encoded. One longer than a person may type must be what a whole address shows (`product.ts`).
  */
 const MAX_TEMPLATE = 18 * 2000;
-// Sizes, in bytes. Where the product counts characters, each may take three.
-const MAX_OAUTH_JSON = 256 * 1024;
-const MAX_ARGUMENTS_JSON = 3 * MAX_POLL_ARGUMENTS;
-/** A delivery's body as JSON, where a control character takes six, and its content type: more than an item a poll read, at three a character. */
-const MAX_ITEM_CONTENT = 6 * Math.max(MAX_ITEM_BYTES, MAX_WEBHOOK_BODY_BYTES) + 2000;
 
-/** A text that may pass the ceiling of a line alone: in parts, a list of its pieces (`parts.ts`). */
-const LongText = <T extends z.ZodType>(text: T) =>
-  z.preprocess((value) => (Array.isArray(value) && value.every((piece) => typeof piece === "string") ? value.join("") : value), text);
-
-/** An object someone else defines, as the text of its JSON: past the ceiling of a line, its keys could be taken for the parts' own. */
-export const EntryManifest = LongText(
-  z.string().refine((text) => {
-    if (Buffer.byteLength(text) > MAX_MARKETPLACE_BYTES) return false;
-    try {
-      const value: unknown = JSON.parse(text);
-      return isObject(value) && allStorable(value);
-    } catch {
-      return false;
-    }
-  }),
-);
-
-/** What someone else defines, as JSON: measured before anything reads it. It holds no id of the archive. */
-const JsonObject = (max: number) =>
-  z.custom<Record<string, unknown>>(
-    (value) => typeof value === "object" && value !== null && !Array.isArray(value) && Buffer.byteLength(JSON.stringify(value)) <= max && allStorable(value),
-  );
+/** JSON someone else defines, as its text of at most `max` characters: its keys are never taken for a part's own, and its values are never made. */
+const JsonText = (max: number, object = true) =>
+  z
+    .string()
+    .max(max)
+    .refine((text) => isJson(text, object));
+/** A text a record holds, or names once it is too long for it (`LONG`). */
+const Apart = <T extends z.ZodType<string>>(text: T) => z.union([text, only({ textId: Id("texts") })]);
 /** A text of at most `max` bytes. */
 const Bytes = (max: number) =>
   StorableText(max).superRefine((text, ctx) => {
@@ -159,7 +135,8 @@ const Role = z.enum(WORKSPACE_ROLES);
 /** Whoever is in the workspace, or is named by another record. */
 const PersonRecord = only({
   id: Id("people"),
-  name: PersonName,
+  /** As it is stored: one from before names had a limit is longer, or empty. */
+  name: StorableText(TEXT),
   email: Email,
   /** In the workspace; null for someone no longer in it. */
   role: Role.nullable(),
@@ -194,11 +171,13 @@ const HarnessRecord = oneOf("kind", [
   z.strictObject({ ...cloud, kind: z.literal("openai-compatible") }),
 ]);
 
+/** A name as it is stored: a file could give one of spaces alone, before its reading refused it. */
+const Stored = StorableText(MAX_NAME);
 /** Its plugins are listed again at its first sync. */
 const MarketplaceRecord = only({
   id: Id("marketplaces"),
   ownerId: Person,
-  name: EntryName,
+  name: Stored,
   url: SourceUrl,
   kind: z.enum(MARKETPLACE_KINDS),
   builtIn: z.boolean(),
@@ -209,11 +188,11 @@ const PackageFile = only({ path: z.string().refine(isSafeRelativePath), fileId: 
 const created = <K extends string>(key: K, kind: "tables" | "fields" | "agents" | "triggers" | "tools") =>
   z
     .array(only({ [key]: Id(kind), from: StorableText(SHORT).nullable() } as Record<K, z.ZodString> & { from: z.ZodNullable<ReturnType<typeof StorableText>> }))
-    .max(MAX_CREATED);
+    .max(MAX_LISTED);
 const plugin = {
   id: Id("plugins"),
   ownerId: Person,
-  name: EntryName,
+  name: Stored,
   description: StorableText(MAX_DESCRIPTION),
   created: only({
     tables: created("tableId", "tables"),
@@ -222,22 +201,11 @@ const plugin = {
     triggers: created("triggerId", "triggers"),
     tools: created("toolId", "tools"),
   }),
-  /** Its tables, whose own records say nothing of a plugin: their names in it, and the definition each was last merged with. */
-  tables: z
-    .array(
-      only({
-        tableId: Id("tables"),
-        component: StorableText(MAX_NAME).nullable(),
-        definition: PrimitiveDefinition.nullable(),
-        fields: z.array(only({ fieldId: Id("fields"), name: StorableText(MAX_NAME) })).max(MAX_FIELDS),
-      }),
-    )
-    .max(MAX_DEFINITIONS),
 };
 const installed = {
   ...plugin,
   marketplaceId: Id("marketplaces"),
-  entryName: EntryName,
+  entryName: Stored,
   url: SourceUrl,
   sha: z.string().regex(/^[0-9a-f]{40}$/),
   /** Its skills come from the public skill directory: whoever carries one asks before every change. */
@@ -256,7 +224,7 @@ const PluginRecord = oneOf("source", [
      */
     entry: only({
       skills: z.array(StorableText(MAX_SKILL_FOLDER)).max(MAX_SKILL_FOLDERS).optional(),
-      manifest: EntryManifest.optional(),
+      manifest: Apart(JsonText(MAX_INLINE)).optional(),
     }).nullable(),
     /**
      * The files a manager approved for agents' sessions, by the digest of their content, and the commit they were read at.
@@ -284,8 +252,20 @@ const PluginRecord = oneOf("source", [
   }),
 ]);
 
+/** A table of a plugin's, whose own record says nothing of it: its name in the plugin, and the definition it was last merged with. */
+const PluginTableRecord = only({
+  id: Id("pluginTables"),
+  pluginId: Id("plugins"),
+  tableId: Id("tables"),
+  component: StorableText(MAX_NAME).nullable(),
+  /** As the product keeps it: its parent may wait for a field, or a table, that an update adds. */
+  definition: PrimitiveDefinition.nullable(),
+  fields: z.array(only({ fieldId: Id("fields"), name: StorableText(MAX_NAME) })).max(MAX_FIELDS),
+});
+
 /** An address that holds a secret is a secret (`url`): here it is its template, as the product shows it. */
-const ToolUrl = StorableText(MAX_TEMPLATE).refine((url) => splitSecretUrl(url).url === url);
+const Template = (max: number) => StorableText(max).refine((url) => splitSecretUrl(url).url === url);
+const ToolUrl = Template(MAX_TEMPLATE);
 const tool = {
   id: Id("tools"),
   ownerId: Person,
@@ -296,20 +276,25 @@ const tool = {
       only({
         name: McpAction.shape.name,
         description: McpAction.shape.description,
-        inputSchema: McpAction.shape.inputSchema,
-        outputSchema: McpAction.shape.inputSchema.optional(),
+        inputSchema: JsonText(MAX_SCHEMA_BYTES),
+        outputSchema: JsonText(MAX_SCHEMA_BYTES).optional(),
         readOnly: McpAction.shape.readOnly,
       }),
     )
     .max(MAX_ACTIONS),
   actionsLeftOut: z.array(McpAction.shape.name).max(MAX_ACTIONS),
   refreshedAt: Time.nullable(),
-  disabled: z.array(McpAction.shape.name).max(MAX_ACTIONS),
+  /** As they are stored: from before a save kept as many as a server may offer, and each once. */
+  disabled: z.array(McpAction.shape.name).max(MAX_LISTED),
   /** The actions a poll may read; null: those the server marks read-only. */
-  pollable: z.array(McpAction.shape.name).max(MAX_ACTIONS).nullable(),
+  pollable: z.array(McpAction.shape.name).max(MAX_LISTED).nullable(),
   /** The catalog entry it was added from. */
   catalog: StorableText(MAX_NAME).nullable(),
-  plugin: fromPlugin({ name: ToolName.optional(), url: ToolUrl.optional(), transport: z.enum(TRANSPORTS).optional() }, ELEMENT_FIELDS.tool.overridable),
+  /** `url`: whatever the plugin gives, which an update keeps under the owner's own even where no tool could have it. */
+  plugin: fromPlugin(
+    { name: Stored.optional(), url: Template(MAX_PLUGIN_URL).optional(), transport: z.enum(TRANSPORTS).optional() },
+    ELEMENT_FIELDS.tool.overridable,
+  ),
 };
 const ToolRecord = oneOf("kind", [
   z.strictObject({
@@ -345,7 +330,7 @@ const SkillRecord = only({
 }).refine(filesAsMade, { path: ["files"] });
 
 const configured = {
-  name: AgentFields.shape.name,
+  name: Stored,
   description: AgentFields.shape.description.unwrap(),
   systemPrompt: AgentFields.shape.systemPrompt,
   bundles: z.array(z.enum(BUNDLES)).max(BUNDLES.length),
@@ -403,7 +388,7 @@ const Config = oneOf("kind", [
     kind: z.literal("poll"),
     toolId: Id("tools").nullable(),
     action: Poll.shape.action,
-    arguments: JsonObject(MAX_ARGUMENTS_JSON),
+    arguments: JsonText(MAX_POLL_ARGUMENTS),
     itemsPath: Poll.shape.itemsPath.unwrap(),
     idPath: Poll.shape.idPath,
     interval: Poll.shape.interval.unwrap(),
@@ -446,7 +431,7 @@ const ItemRecord = only({
   triggerId: Id("triggers"),
   /** What its source calls it. */
   key: StorableText(MAX_ITEM_ID).min(1),
-  content: LongText(Bytes(MAX_ITEM_CONTENT)),
+  content: Bytes(MAX_ITEM_CONTENT),
   firstSeen: Time,
   status: z.enum(POLL_ITEM_STATUSES),
   message: StorableText(SHORT).nullable(),
@@ -470,7 +455,7 @@ const ChangeRecord = only({
   agentId: Agent,
   createdAt: Time,
   matched: z.boolean(),
-  waitingTriggerIds: z.array(Id("triggers")).max(MAX_RECORDS),
+  waitingTriggerIds: z.array(Id("triggers")).max(MAX_LISTED),
 })
   .refine((c) => c.personId === null || c.agentId === null, { path: ["agentId"] })
   .refine((c) => c.matched === c.waitingTriggerIds.length > 0, { path: ["waitingTriggerIds"] });
@@ -565,7 +550,7 @@ const PageRecord = only({
       only({
         version: z.int32().min(1),
         /** An id of the workspace's in it is written `{{dispand:<archive id>}}` (`ids.ts`). */
-        code: LongText(ShowInput.shape.code),
+        code: ShowInput.shape.code,
         powers: only({
           deleteTables: Tables.optional(),
           deleteRows: Tables.optional(),
@@ -652,6 +637,7 @@ const DecisionRecord = only({
 }).refine((d) => d.decision === "run" || !d.strict, { path: ["strict"] });
 
 const Secret = StorableText(SHORT).min(1);
+const sent = { id: Id("secrets"), toolId: Id("tools"), value: JsonText(MAX_RESPONSE_BYTES) };
 /** A secret, opened: whose it is, and which. The format never opens or seals one. */
 const SecretRecord = oneOf("field", [
   z.strictObject({ id: Id("secrets"), harnessId: Id("harnesses"), field: z.literal("apiKey"), value: CloudFields.shape.apiKey.unwrap().min(1) }),
@@ -665,7 +651,7 @@ const SecretRecord = oneOf("field", [
     value: only({ url: Url, secrets: z.array(Secret).max(MAX_URL_SECRETS) }),
   }),
   /** The address a plugin gives its tool, whole, where the tool's record can only show its template. */
-  z.strictObject({ id: Id("secrets"), toolId: Id("tools"), field: z.literal("pluginUrl"), value: Url }),
+  z.strictObject({ id: Id("secrets"), toolId: Id("tools"), field: z.literal("pluginUrl"), value: StorableText(MAX_PLUGIN_URL).min(1) }),
   /** A mailbox's password too. `origin`: the only address it goes to. */
   z.strictObject({
     id: Id("secrets"),
@@ -679,31 +665,32 @@ const SecretRecord = oneOf("field", [
     origin: StorableText(maxOf(Url)).min(1),
     value: HeaderValue.min(1),
   }),
-  /** A sign-in: the client and the tokens of each authorization server. One under way doesn't travel: it names a person and this install. */
+  /** A sign-in. One under way doesn't travel: it names a person and this install. */
   z.strictObject({
     id: Id("secrets"),
     toolId: Id("tools"),
     field: z.literal("oauth"),
     value: only({
-      issuers: z
-        .array(only({ issuer: StorableText(SHORT), client: JsonObject(MAX_OAUTH_JSON).nullable(), tokens: JsonObject(MAX_OAUTH_JSON).nullable() }))
-        .max(MAX_ISSUERS),
       /** The issuer of the tokens saved last. */
-      current: StorableText(SHORT).nullable(),
+      current: StorableText(TEXT).nullable(),
       signIn: StorableText(MAX_NAME).nullable(),
-      discovery: JsonObject(MAX_OAUTH_JSON).nullable(),
       /** The client a person entered. */
-      entered: only({ client_id: Secret, client_secret: Secret.nullable(), issuer: StorableText(SHORT).nullable() }).nullable(),
+      entered: only({ client_id: Secret, client_secret: Secret.nullable(), issuer: StorableText(TEXT).nullable() }).nullable(),
       /** The client the install provided, by its id: its secret is the install's. */
       provided: StorableText(SHORT).nullable(),
     }),
   }),
+  /** What the sign-in's servers sent, each a record as large as an answer may be: an authorization server's client and tokens, and where it is. */
+  z.strictObject({ ...sent, field: z.literal("oauthClient"), issuer: StorableText(TEXT) }),
+  z.strictObject({ ...sent, field: z.literal("oauthTokens"), issuer: StorableText(TEXT) }),
+  z.strictObject({ ...sent, field: z.literal("oauthDiscovery") }),
   z.strictObject({ id: Id("secrets"), triggerId: Id("triggers"), field: z.literal("signingSecret"), value: SigningSecret }),
   /** The hash of the secret in a webhook's URL: the secret itself is kept nowhere. */
   z.strictObject({ id: Id("secrets"), triggerId: Id("triggers"), field: z.literal("webhookUrlHash"), value: z.string().regex(/^[0-9a-f]{64}$/) }),
 ]);
 
-/** The schema of each kind's records. */
+/** The schemas of the data's records, and of the setup's. */
+export const DATA = { tables: TableRecord, fields: FieldRecord, rows: RowRecord, files: FileRecord, texts: TextRecord };
 export const SETUP = {
   people: PersonRecord,
   invitations: InvitationRecord,
@@ -711,6 +698,7 @@ export const SETUP = {
   harnesses: HarnessRecord,
   marketplaces: MarketplaceRecord,
   plugins: PluginRecord,
+  pluginTables: PluginTableRecord,
   tools: ToolRecord,
   skills: SkillRecord,
   agents: AgentRecord,
@@ -728,9 +716,7 @@ export const SETUP = {
 } satisfies Record<SetupKind, z.ZodType>;
 
 const KEYS = Object.fromEntries(
-  Object.entries({ tables: TableRecord, fields: FieldRecord, rows: RowRecord, files: FileRecord, ...SETUP } satisfies Record<Kind, z.ZodType>).map(
-    ([kind, schema]) => [kind, new Set(topKeys(schema))],
-  ),
+  Object.entries({ ...DATA, ...SETUP } satisfies Record<Kind, z.ZodType>).map(([kind, schema]) => [kind, new Set(topKeys(schema))]),
 ) as Record<Kind, Set<string>>;
 /** The first key of a record, or of a part of one, that its kind doesn't have. */
 export function unknownKey(kind: Kind, part: Record<string, unknown>): string | undefined {
@@ -745,5 +731,15 @@ export type HeldSetupKind = Exclude<SetupKind, StreamedKind>;
 export const HELD_KINDS = SETUP_KINDS.filter((kind) => kind !== "items" && kind !== "changes");
 /** A workspace's setup as the writer takes it, each kind in the order its things were made. Items and changes are streams, as rows are; it reads each more than once. */
 export type SetupModel = { [K in HeldSetupKind]: SetupRecord<K>[] } & { [K in StreamedKind]: AsyncIterable<SetupRecord<K>> };
-/** A workspace as the reader gives it: every kind of its setup is a stream, read again from the archive, as any may be too large to hold. */
-export type WorkspaceModel = ArchiveModel & { [K in SetupKind]: AsyncIterable<SetupRecord<K>> };
+/**
+ * A workspace as the reader gives it: each kind is a stream, read again from the archive, as any may be too large to hold. Where
+ * a record names a long text (`textId`), `texts` has it, in the order the writer's records name them.
+ */
+export type WorkspaceModel = {
+  workspace: string;
+  tables: AsyncIterable<ArchiveTable>;
+  fields: AsyncIterable<ArchiveField>;
+  rows: AsyncIterable<ArchiveRow>;
+  files: AsyncIterable<ArchiveFile>;
+  texts: AsyncIterable<{ id: string; size: number; bytes: AsyncIterable<Uint8Array> }>;
+} & { [K in SetupKind]: AsyncIterable<SetupRecord<K>> };

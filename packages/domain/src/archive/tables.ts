@@ -27,8 +27,14 @@ const BRIEF = "It lasts minutes, and dies with its request or process";
 
 /** Where each table goes, by its name. One whose rows go to two places is in both, each with what it takes (`which`). */
 export const TABLES: Record<string, Place[]> = {
-  tables: data("tables"),
-  fields: data("fields"),
+  tables: [
+    { to: "format", as: ["tables"], which: "Each" },
+    { to: "setup", as: ["pluginTables"], which: "What a plugin's keeps of it: its name there, and the definition it was last merged with" },
+  ],
+  fields: [
+    { to: "format", as: ["fields"], which: "Each" },
+    { to: "setup", as: ["pluginTables"], which: "The plugin's name of each it made" },
+  ],
   rows: data("rows"),
   attachments: data("files"),
 

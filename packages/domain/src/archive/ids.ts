@@ -11,6 +11,7 @@ export const IDS: Record<Kind, Record<string, Kind>> = {
   fields: { ownerId: "people", tableId: "tables", referencesTableId: "tables" },
   rows: { ownerId: "people", tableId: "tables" },
   files: { ownerId: "people" },
+  texts: {},
   people: {},
   invitations: { inviterId: "people" },
   runners: {},
@@ -24,11 +25,11 @@ export const IDS: Record<Kind, Record<string, Kind>> = {
     "created.agents[].agentId": "agents",
     "created.triggers[].triggerId": "triggers",
     "created.tools[].toolId": "tools",
-    "tables[].tableId": "tables",
-    "tables[].fields[].fieldId": "fields",
+    "entry.manifest.textId": "texts",
     "files[].fileId": "files",
     "native.files[].fileId": "files",
   },
+  pluginTables: { pluginId: "plugins", tableId: "tables", "fields[].fieldId": "fields" },
   tools: { ownerId: "people", runnerId: "runners", "plugin.pluginId": "plugins" },
   skills: { ownerId: "people", pluginId: "plugins", "requiredToolIds[]": "tools", "files[].fileId": "files", "upstream[].fileId": "files" },
   agents: {
@@ -136,11 +137,10 @@ const KEYED: Partial<Record<Kind, string[]>> = {
     "created.agents[].agentId",
     "created.triggers[].triggerId",
     "created.tools[].toolId",
-    "tables[].tableId",
-    "tables[].fields[].fieldId",
     "files[].path",
     "native.files[].path",
   ],
+  pluginTables: ["fields[].fieldId"],
   skills: ["files[].path", "upstream[].path"],
 };
 /** Every list that holds an id, or a file's path, once: the lists of ids of `IDS`, and those of `KEYED`. Not a cell's files, which the product keeps as given. */
@@ -181,10 +181,14 @@ export function dropRepeats(kind: Kind, record: unknown): void {
   }
 }
 
-const IN_CODE = /\{\{dispand:([a-z]{1,2}[1-9]\d{0,14})\}\}/g;
+const IN_CODE = /\{\{dispand:([a-z]{1,2}[1-9]\d{0,11})\}\}/g;
 /** How a page's code names a thing of the workspace, in place of its database id: the code calls tables and fields by their ids. */
 export const inCode = (id: string) => `{{dispand:${id}}}`;
 /** `code`, its marks that name nothing left as text: any page may hold what looks like one. */
-export const withoutMarks = (code: string, has: Has) => code.replaceAll(IN_CODE, (mark, id: string) => (has(kindOf(id)!, id) ? mark : `dispand:${id}`));
+export const withoutMarks = (code: string, has: Has) =>
+  code.replaceAll(IN_CODE, (mark, id: string) => {
+    const kind = kindOf(id);
+    return kind && has(kind, id) ? mark : `dispand:${id}`;
+  });
 /** The ids a page's code names, with the kind each is of. */
 export const idsInCode = (code: string) => [...code.matchAll(IN_CODE)].map(([, id]) => ({ id: id!, kind: kindOf(id) }));

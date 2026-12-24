@@ -12,7 +12,7 @@ import {
   MAX_FILE_NAME,
   Name,
 } from "../data/fields.ts";
-import { isMessageKey, type MessageKey, type MessageValues, SayError } from "../messages/index.ts";
+import { type MessageKey, type MessageValues, SayError } from "../messages/index.ts";
 import { MAX_RUNNER_BYTES } from "../plugins/fs.ts";
 import { DisplayName, oneLine, StorableText } from "../text.ts";
 
@@ -24,60 +24,48 @@ import { DisplayName, oneLine, StorableText } from "../text.ts";
 export const FORMAT = 1;
 
 const MIB = 1024 * 1024;
-const GIB = 1024 * MIB;
-/** An organization's default files quota (10 GiB) in files of 100 KiB on average is about 100,000 of them. */
-export const MAX_ENTRIES = 100_000;
-/** The rows entry, the only large one: `MAX_ROWS` rows of 2 KiB each. A file has its own limit, `MAX_FILE_BYTES`. */
-export const MAX_ENTRY_BYTES = 4 * GIB;
+
+// The ceilings. Each bounds what is in memory at once, never how large a workspace may be: their sum is what the reader
+// holds at most (`MOST_HELD`), and no entry, nor the archive, has a size of its own.
+
 /** The largest file the product keeps: one of a plugin's native files, all of which may take this. An upload has 10 MiB. */
 const MAX_FILE_BYTES = MAX_RUNNER_BYTES;
-/** The tables and fields entries, which the reader holds whole: 500 tables of `MAX_FIELDS` take 17 MB, with room for some 300,000 choices. */
-export const MAX_HELD_BYTES = 32 * MIB;
-/** Any entry of the setup but the large ones: the reader holds none of it, so this bounds its time alone. */
-export const MAX_SETUP_BYTES = 64 * MIB;
-/** The files entry: a record takes at most 1,684 bytes, with a name of 255 characters each escaped in six. */
-export const MAX_FILES_BYTES = MAX_ENTRIES * 2048;
-/** The default files quota (10 GiB), a full rows entry (4 GiB), and room for the rest. */
-export const MAX_TOTAL_BYTES = 16 * GIB;
-/** The largest cell, a long text of 100,000 characters each escaped in six bytes, is 600,002. A row past this is several lines. */
+/** The largest cell, a long text of 100,000 characters each escaped in six bytes, is 600,002. A record past this is several lines. */
 export const MAX_LINE_BYTES = MIB;
 /** The lists and objects of one line at most: a row's own, its cells, and a list of files in each. A field has fewer, for its choices. */
 export const MAX_LINE_LISTS = 2 + MAX_FIELDS;
 /**
- * The characters of one record's texts, its parts together, each two bytes of memory at most. The largest is a change, whose
- * cells before and after are twice `MAX_FIELDS` of the largest.
+ * The characters of one record's texts, its parts together, each two bytes of memory at most; a text in pieces counts twice, as
+ * it is there twice while they are joined. The largest is a change, whose cells before and after are twice `MAX_FIELDS` of the largest.
  */
 export const MAX_RECORD_CHARACTERS = 2 * MAX_FIELDS * CELL_LIMITS["long-text"] + MIB;
 /**
- * The values of one record, its parts together, counted as its lists, objects, commas and keys. An object of one key takes
- * eight bytes of text and 160 of memory, so a ceiling on text alone doesn't bound what a record takes. The product's largest
- * is a tool's actions, about 200,000 where one message of its server holds them (`MAX_MESSAGE_VALUES`, without their keys);
- * then a change that waits for `MAX_RECORDS` triggers, 110,000.
+ * The values of one record, its parts together, counted as its lists, objects, commas and keys: a ceiling on text alone doesn't
+ * bound what a record takes. JSON someone else defines is a text, and counts none. The product's largest is a table's
+ * definition by its plugin, of `MAX_FIELDS` fields with 100 choices each: 101,000.
  */
-export const MAX_RECORD_VALUES = 400_000;
+export const MAX_RECORD_VALUES = 200_000;
+/** What a value takes once parsed, at most: an object under a key of its own, two of them, takes 176 bytes. */
+const VALUE_BYTES = 90;
+/** A longer text of a place that takes one so (`LONG`) is an entry of its own, read a piece at a time and never held. */
+export const MAX_INLINE = 1_000_000;
+/** The manifest lists the entries of records alone, some hundred bytes each: a file's and a long text's are in their records. */
+export const MAX_MANIFEST_BYTES = 64 * 1024;
 /**
- * The values of what the reader holds whole, counted alike: the tables, fields and files. `MAX_ALL_FIELDS` fields have 1.7
- * million and as many files 1.2: all of both, or some 250,000 choices with either.
+ * What the reader holds of all records together, in bytes: the only ceiling on how many there are, as it keeps each one's id,
+ * and of some kinds what others are checked by (`heldBytes`). Some ten million, whichever kinds they are of.
  */
-export const MAX_HELD_VALUES = 3_000_000;
-/** The manifest is one line, of about 15 MB for `MAX_ENTRIES`. */
-export const MAX_MANIFEST_BYTES = 32 * MIB;
-/** The reader keeps every row's id and table, to check what names it: about 50 MB of memory for this many. */
-export const MAX_ROWS = 2_000_000;
-/** The product sets no limit. Its Data page lists every table at once, and stops being of use long before this many. */
-export const MAX_TABLES = 10_000;
-/** Of all tables together, the reader holding every one: ten a table for `MAX_TABLES`, or 500 tables of `MAX_FIELDS`. */
-export const MAX_ALL_FIELDS = 100_000;
+export const MAX_HELD_BYTES = 128 * MIB;
+/** Of that, what an id takes, and what an entry of a file or a long text does besides: its number in the container's list and in the reader's, each an array that grows by half. */
+export const ID_BYTES = 8;
+export const ENTRY_BYTES = 2 * 2.5 * 8;
+/** A line, read, decoded and parsed; a file's pieces; what a check makes and drops. */
+const MAX_WORKING_BYTES = 16 * MIB;
+/** The most the reader holds: every record's part, and the largest record as it was parsed, checked and given. */
+export const MOST_HELD = MAX_HELD_BYTES + 2 * MAX_RECORD_CHARACTERS + 2 * VALUE_BYTES * MAX_RECORD_VALUES + MAX_WORKING_BYTES;
 
-/** Of each kind of the setup but those below. The product sets no limit, and lists each of them at once. */
-export const MAX_RECORDS = 100_000;
-/** 500 agents, each with a decision on 1,000 actions. */
-const MAX_DECISIONS = 500_000;
-/** A poll's items stay for good, so none is taken for new. The reader keeps each one's id and a hash: about 50 MB of memory for this many. */
-const MAX_ITEMS = 1_000_000;
-
-/** What `workspace/` held first. */
-const DATA_KINDS = ["tables", "fields", "rows", "files"] as const;
+/** The workspace's data. `texts`: those too long for the record they are of. */
+const DATA_KINDS = ["tables", "fields", "rows", "files", "texts"] as const;
 /** The setup, each kind after those most of its records name. An archive may have none of them. */
 export const SETUP_KINDS = [
   "people",
@@ -86,6 +74,7 @@ export const SETUP_KINDS = [
   "harnesses",
   "marketplaces",
   "plugins",
+  "pluginTables",
   "tools",
   "skills",
   "agents",
@@ -110,75 +99,92 @@ export const README = "README.txt";
 /** The secrets are apart from the rest, so that whoever opens the archive sees where they are. */
 export const recordsEntry = (kind: Kind) => (kind === "secrets" ? "secrets/secrets.jsonl" : `workspace/${kind}.jsonl`);
 export const fileEntry = (id: string) => `files/${id}`;
+export const textEntry = (id: string) => `texts/${id}`;
 
-/** The entries as large as the rows': the workspace's own pages may take 600 MB in Chinese, `MAX_PAGES` of `KEPT_VERSIONS` versions. */
-const LARGE = new Set<string>((["rows", "items", "changes", "pages"] as const).map(recordsEntry));
-const DATA = new Set<string>(DATA_KINDS.map(recordsEntry));
-
+/** What the ids of each kind start with. */
+export const PREFIX = {
+  tables: "t",
+  fields: "f",
+  rows: "r",
+  files: "a",
+  texts: "tx",
+  people: "p",
+  invitations: "in",
+  runners: "rn",
+  harnesses: "h",
+  marketplaces: "mk",
+  plugins: "pl",
+  pluginTables: "pt",
+  tools: "tl",
+  skills: "sk",
+  agents: "ag",
+  triggers: "tr",
+  items: "it",
+  changes: "ch",
+  workflows: "w",
+  pages: "pg",
+  memories: "me",
+  settings: "st",
+  budgets: "b",
+  prices: "pr",
+  decisions: "d",
+  secrets: "s",
+} satisfies Record<Kind, string>;
 /** What an id of each kind looks like: its prefix says which. */
-export const ID = Object.fromEntries(
-  Object.entries({
-    tables: "t",
-    fields: "f",
-    rows: "r",
-    files: "a",
-    people: "p",
-    invitations: "in",
-    runners: "rn",
-    harnesses: "h",
-    marketplaces: "mk",
-    plugins: "pl",
-    tools: "tl",
-    skills: "sk",
-    agents: "ag",
-    triggers: "tr",
-    items: "it",
-    changes: "ch",
-    workflows: "w",
-    pages: "pg",
-    memories: "me",
-    settings: "st",
-    budgets: "b",
-    prices: "pr",
-    decisions: "d",
-    secrets: "s",
-  } satisfies Record<Kind, string>).map(([kind, prefix]) => [kind, new RegExp(`^${prefix}[1-9]\\d{0,14}$`)]),
-) as Record<Kind, RegExp>;
+export const ID = Object.fromEntries(Object.entries(PREFIX).map(([kind, prefix]) => [kind, new RegExp(`^${prefix}[1-9]\\d{0,11}$`)])) as Record<Kind, RegExp>;
+const KIND_OF = new Map<string, Kind>(Object.entries(PREFIX).map(([kind, prefix]) => [prefix, kind as Kind]));
 /** The kind an id is of, by its prefix; undefined for what isn't an id as the format writes it. */
-export const kindOf = (id: unknown): Kind | undefined => (typeof id === "string" ? KINDS.find((kind) => ID[kind].test(id)) : undefined);
+export const kindOf = (id: unknown): Kind | undefined => (typeof id === "string" ? KIND_OF.get(/^([a-z]{1,2})[1-9]\d{0,11}$/.exec(id)?.[1] ?? "") : undefined);
 /** An id of a record of `kind`. Each place that holds one is in `IDS` (`ids.ts`), which the reader checks. */
 export const Id = (kind: Kind) => z.string().regex(ID[kind]);
 
+/** The entries that hold no records, by their folder: what each says is in a record of its kind. */
+const FOLDERS = { files: "files/", texts: "texts/" } as const;
+/** The file or the long text an entry's name is of; undefined for any other entry. */
+export function idOfEntry(name: string): { kind: "files" | "texts"; id: string } | undefined {
+  for (const kind of ["files", "texts"] as const) {
+    const id = name.startsWith(FOLDERS[kind]) ? name.slice(FOLDERS[kind].length) : "";
+    if (ID[kind].test(id)) return { kind, id };
+  }
+  return undefined;
+}
 /** Whether the format writes an entry of this name: a name is matched whole, and never used as a path. */
-export const isEntryName = (name: string) =>
-  name === README || KINDS.some((kind) => name === recordsEntry(kind)) || (name.startsWith("files/") && ID.files.test(name.slice("files/".length)));
+export const isEntryName = (name: string) => name === README || KINDS.some((kind) => name === recordsEntry(kind)) || idOfEntry(name) !== undefined;
 
-/** The most bytes an entry of this name may have. */
-export function maxBytes(name: string): number {
-  if (name.startsWith("files/")) return MAX_FILE_BYTES;
-  if (name === recordsEntry("files")) return MAX_FILES_BYTES;
-  if (LARGE.has(name)) return MAX_ENTRY_BYTES;
-  return name === README || DATA.has(name) ? MAX_HELD_BYTES : MAX_SETUP_BYTES;
+/** The most bytes an entry of this name may have; undefined for one that is read a piece at a time, whatever its size. */
+export const maxBytes = (name: string): number | undefined => (name === MANIFEST ? MAX_MANIFEST_BYTES : name.startsWith("files/") ? MAX_FILE_BYTES : undefined);
+
+/** Whether the kind is of the workspace's data, not of its setup. */
+export const isData = (kind: Kind): kind is (typeof DATA_KINDS)[number] => (DATA_KINDS as readonly string[]).includes(kind);
+/** Refuses more records of a kind than a workspace has. */
+export function checkCount(kind: Kind, count: number): void {
+  if (kind === "settings" && count > 1) refuse("archive.tooManyRecords", { max: 1, entry: recordsEntry(kind) });
 }
 
-/** The most records of each kind, and what says so. Each file has an entry too. */
-const MOST: Record<(typeof DATA_KINDS)[number], [MessageKey, number]> = {
-  tables: ["archive.tooManyTables", MAX_TABLES],
-  fields: ["archive.tooManyFields", MAX_ALL_FIELDS],
-  rows: ["archive.tooManyRows", MAX_ROWS],
-  files: ["archive.tooManyEntries", MAX_ENTRIES],
-};
-const MOST_SETUP: Partial<Record<SetupKind, number>> = { items: MAX_ITEMS, changes: MAX_ITEMS, decisions: MAX_DECISIONS, settings: 1 };
-/** Whether the kind is of the workspace's data, not of its setup. */
-export const isData = (kind: Kind): kind is (typeof DATA_KINDS)[number] => kind in MOST;
-export function checkCount(kind: Kind, count: number): void {
-  if (isData(kind)) {
-    const [key, max] = MOST[kind];
-    if (count > max) refuse(key, { max });
-    return;
+/**
+ * The lists and objects JSON opens, its commas and its colons, those in its strings not counted, and the characters of its
+ * strings, keys included. Asked before each parse: an empty list or object takes two or three bytes of text and up to sixty of
+ * memory, and one under a key of its own 176, so a ceiling of bytes alone doesn't bound what a parse takes. Every value but
+ * the first of its list or object follows a comma, and every key has a colon.
+ */
+export function marksOf(bytes: Uint8Array): { lists: number; commas: number; colons: number; characters: number } {
+  let lists = 0;
+  let commas = 0;
+  let colons = 0;
+  let characters = 0;
+  let inString = false;
+  for (let i = 0; i < bytes.length; i++) {
+    const byte = bytes[i]!;
+    if (byte === 0x22) inString = !inString;
+    else if (inString) {
+      // The first byte of a character, two of them past U+FFFF. The one after a backslash never ends the string, and `u` has four more.
+      if (byte < 0x80 || byte >= 0xc0) characters += byte >= 0xf0 ? 2 : 1;
+      if (byte === 0x5c) i += bytes[i + 1] === 0x75 ? 5 : 1;
+    } else if (byte === 0x5b || byte === 0x7b) lists++;
+    else if (byte === 0x2c) commas++;
+    else if (byte === 0x3a) colons++;
   }
-  const max = MOST_SETUP[kind] ?? MAX_RECORDS;
-  if (count > max) refuse("archive.tooManyRecords", { max, entry: recordsEntry(kind) });
+  return { lists, commas, colons, characters };
 }
 
 export const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -287,6 +293,7 @@ export const RowRecord = only({
   updatedAt: Time,
   cells: Cells,
 });
+const Sha256 = z.string().regex(/^[0-9a-f]{64}$/);
 export const FileRecord = only({
   id: Id("files"),
   /** Who uploaded it; null too for a skill's or a plugin's, which nobody did. */
@@ -294,8 +301,11 @@ export const FileRecord = only({
   name: StorableText(MAX_FILE_NAME).min(1),
   mediaType: z.enum([...IMAGE_TYPES, "application/octet-stream"]),
   size: z.int().min(0).max(MAX_FILE_BYTES),
+  sha256: Sha256,
   entry: z.string(),
 }).refine((f) => f.entry === fileEntry(f.id), { path: ["entry"] });
+/** A text too long for the record it is of, which names it in its place (`LONG`): its bytes, in UTF-8, are the entry `texts/<id>`. */
+export const TextRecord = only({ id: Id("texts"), size: z.int().min(0), sha256: Sha256 });
 
 const Count = z.int().min(0);
 export const Manifest = only({
@@ -304,13 +314,14 @@ export const Manifest = only({
   createdAt: z.iso.datetime(),
   workspace: DisplayName,
   counts: only({
-    ...({ tables: Count, fields: Count, rows: Count, files: Count } satisfies Record<(typeof DATA_KINDS)[number], typeof Count>),
+    ...(Object.fromEntries(DATA_KINDS.map((kind) => [kind, Count])) as Record<(typeof DATA_KINDS)[number], typeof Count>),
     // Absent with its entry.
     ...(Object.fromEntries(SETUP_KINDS.map((kind) => [kind, Count.optional()])) as Record<SetupKind, z.ZodOptional<typeof Count>>),
   }),
-  entries: z
-    .array(only({ name: z.string(), size: Count, sha256: z.string().regex(/^[0-9a-f]{64}$/) }))
-    .max(MAX_ENTRIES, "archive.tooManyEntries" satisfies MessageKey),
+  /** The choices of all fields together, which the reader keeps too. */
+  choices: Count,
+  /** The entries of records, and the README. A file's and a long text's are in their records. */
+  entries: z.array(only({ name: z.string(), size: Count, sha256: Sha256 })).max(2 * KINDS.length),
 });
 export type Manifest = z.infer<typeof Manifest>;
 
@@ -319,8 +330,8 @@ export type ArchiveField = z.infer<typeof FieldRecord>;
 export type ArchiveRow = z.infer<typeof RowRecord>;
 /** What a row's checks read of it, or of a change of one. */
 export type RowCells = Pick<ArchiveRow, "id" | "tableId" | "cells">;
-export type ArchiveFile = Omit<z.infer<typeof FileRecord>, "entry"> & { bytes: AsyncIterable<Uint8Array> };
-/** The data an archive holds; its setup is `SetupModel` (`setup.ts`). Rows and files' bytes are streams, so a large workspace is never held whole. */
+export type ArchiveFile = Omit<z.infer<typeof FileRecord>, "entry" | "sha256"> & { bytes: AsyncIterable<Uint8Array> };
+/** The data the writer takes; the setup is `SetupModel` (`setup.ts`). Rows and files' bytes are streams, so a large workspace is never held whole. */
 export type ArchiveModel = { workspace: string; tables: ArchiveTable[]; fields: ArchiveField[]; rows: AsyncIterable<ArchiveRow>; files: ArchiveFile[] };
 
 /** Stops on a problem. A name or key an archive gives goes through `oneLine` first, so it stays short. */
@@ -343,16 +354,13 @@ export function parseRecord<T>(schema: z.ZodType<T>, raw: unknown, record: strin
   const at = oneLine(issue.path.join("."));
   if (issue.code === "unrecognized_keys") return refuse("archive.unknownKey", { record, key: oneLine(issue.keys[0]!) });
   if (at === "") return refuse("archive.notJson", { record });
-  // Another key is a procedure's own, whose sentence has other values.
-  if (issue.code === "too_big" && issue.message.startsWith("archive.") && isMessageKey(issue.message))
-    return refuse(issue.message, { max: Number(issue.maximum) });
   if (issue.code === "too_big") return refuse("archive.limit", { record, at, max: Number(issue.maximum) });
   return refuse("archive.record", { record, at });
 }
 
 /**
  * What a cell of each type holds in an archive: ids of the archive where the product has its own, any other value as the
- * product stores it. One schema per type, not per field: an archive may have `MAX_ALL_FIELDS` of them.
+ * product stores it. One schema per type, not per field: an archive may have as many as it likes.
  */
 const CELLS = {
   ...(Object.fromEntries(FIELD_TYPES.map((type) => [type, cellSchema({ id: "", name: "", type, choices: [] })])) as Record<FieldType, z.ZodType<Cell>>),
@@ -389,19 +397,32 @@ export function checkFirst(part: Record<string, unknown>, record: string, first:
   for (const at of FIRST) if ((part[at] !== undefined) !== first) refuse("archive.record", { record, at });
 }
 
+/** What a cell's checks read of its field. `name`: what a problem calls it. */
+export type CellField = { tableId: string; type: FieldType; name: string; referencesTableId: string | null; hasChoice(id: string): boolean };
+/** What a row's checks read of the tables and fields, which the writer has whole, and the reader's own holds in typed arrays. */
+export type Schema = {
+  field(id: string): CellField | undefined;
+  /** The reference field whose cell every row of the table must fill, if any. */
+  requiredParent(tableId: string): string | undefined;
+};
+/** The table whose rows name a file, by its id: a `Map`, or the reader's own. */
+export type TableOfFile = { get(id: string): string | undefined; set(id: string, table: string): unknown };
+/** Which ids of one kind are there: a `Map`, or the reader's own. */
+export type Held = { has(id: string): boolean };
+
 /** What is wrong with a cell for its field: over a limit, or of another form; undefined when the field takes it. */
-export function cellIssue(field: ArchiveField, value: unknown): { max?: number } | undefined {
+export function cellIssue(field: CellField, value: unknown): { max?: number } | undefined {
   const issue = CELLS[field.type].safeParse(value).error?.issues[0];
   if (issue?.code === "too_big") return { max: Number(issue.maximum) };
-  const chosen = field.type !== "single-select" || value === null || field.choices.some((c) => c.id === value);
+  const chosen = field.type !== "single-select" || value === null || (typeof value === "string" && field.hasChoice(value));
   return issue || !chosen ? {} : undefined;
 }
 
 /** Checks that each cell is of a field of the row's table, and holds a value that field takes. */
-export function checkCells(row: RowCells, fields: Map<string, ArchiveField>): void {
+export function checkCells(row: RowCells, schema: Schema): void {
   // Key by key, never a list of them all: the first that is no field ends it.
   for (const id in row.cells) {
-    const field = fields.get(id);
+    const field = schema.field(id);
     if (field?.tableId !== row.tableId) return refuse("archive.noField", { record: row.id, id: oneLine(id) });
     const issue = cellIssue(field, row.cells[id]);
     if (issue?.max !== undefined) refuse("archive.limit", { record: row.id, at: field.name, max: issue.max });
@@ -413,10 +434,10 @@ export function checkCells(row: RowCells, fields: Map<string, ArchiveField>): vo
  * Checks that each file the cells name is there, and in the rows of one table only. `tableOfFile` keeps the table whose
  * rows first named each. The cells are checked.
  */
-export function checkFiles(row: RowCells, fields: Map<string, ArchiveField>, files: Map<string, unknown>, tableOfFile: Map<string, string>): void {
+export function checkFiles(row: RowCells, schema: Schema, files: Held, tableOfFile: TableOfFile): void {
   for (const [id, cell] of Object.entries(row.cells)) {
     if (!Array.isArray(cell)) continue;
-    const { name: field, tableId } = fields.get(id)!;
+    const { name: field, tableId } = schema.field(id)!;
     for (const file of cell) {
       if (!files.has(file)) refuse("archive.noFile", { record: row.id, field, id: file });
       if ((tableOfFile.get(file) ?? tableId) !== tableId) refuse("archive.fileOfOther", { record: row.id, field, id: file });
@@ -426,9 +447,10 @@ export function checkFiles(row: RowCells, fields: Map<string, ArchiveField>, fil
 }
 
 /** Checks that a whole row names its parent, where its table asks for one. */
-export function checkParent(row: RowCells, table: ArchiveTable, fields: Map<string, ArchiveField>): void {
-  const parent = table.parentRequired && table.parentFieldId !== null ? fields.get(table.parentFieldId) : undefined;
-  if (parent && (row.cells[parent.id] ?? null) === null) refuse("archive.parentRequired", { record: row.id, field: parent.name });
+export function checkParent(row: RowCells, schema: Schema): void {
+  const parent = schema.requiredParent(row.tableId);
+  if (parent !== undefined && (row.cells[parent] ?? null) === null)
+    refuse("archive.parentRequired", { record: row.id, field: schema.field(parent)?.name ?? parent });
 }
 
 /** Runs one check, and says what to do with its problem: stop there, or keep it and go on. */

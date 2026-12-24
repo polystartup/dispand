@@ -1102,6 +1102,11 @@
     "slowDown": "Dispand is getting too many calls from this connection. Try again in {{seconds}} seconds."
   },
   "archive": {
+    "repair": {
+      "removed": "{{item}}: “{{at}}” is left out, or part of it, as it no longer names what is there.",
+      "changed": "{{item}}: “{{at}}” was changed to what can be loaded.",
+      "now": "{{item}}: “{{at}}” is now “{{now}}”."
+    },
     "wrongPassphrase": "This passphrase doesn't open this file.",
     "wrongKey": "This archive was encrypted for another key than this move's.",
     "notArchive": "This file isn't an encrypted workspace archive, or its beginning is damaged.",
@@ -1119,13 +1124,12 @@
     "changed": "“{{entry}}” isn't as it was written: its bytes changed.",
     "unused": "“{{entry}}” isn't the file of any record.",
     "twice": "“{{record}}” is in the archive twice.",
+    "choices": "The archive holds {{held}} choices of single selects, and says it holds {{listed}}.",
+    "tooManyHeld": "The archive has more records than can be checked at once: they would take {{held}} MiB of memory, and may take {{max}}.",
+    "textTwice": "{{record}}: “{{at}}” names the long text {{id}}, which another place names too.",
     "count": "“{{entry}}” doesn't hold as many records as the manifest says ({{listed}}).",
-    "tooManyEntries": "An archive holds at most {{max}} entries besides its manifest.",
     "tooLarge": "“{{entry}}” is over the {{max}} bytes it may have.",
     "tooLargeInAll": "The archive's entries are over {{max}} bytes in all, the most it may hold.",
-    "tooManyTables": "An archive holds at most {{max}} tables.",
-    "tooManyFields": "An archive holds at most {{max}} fields, all tables together.",
-    "tooManyRows": "An archive holds at most {{max}} rows.",
     "lineTooLong": "{{record}} is over {{max}} bytes, the most one record may have.",
     "tooManyLists": "{{record}} holds more than {{max}} lists and objects, the most one record may have.",
     "notJson": "{{record}} isn't a JSON record.",
@@ -1146,7 +1150,6 @@
     "partTwice": "{{record}} has “{{at}}” in two parts.",
     "recordTooLarge": "{{record}} holds more than the {{max}} characters a record may have, its parts together.",
     "tooManyValues": "{{record}} holds more than {{max}} values, the most one record may have, its parts together.",
-    "tooManyHeldValues": "The archive's tables, fields and files hold more than {{max}} values together, the most they may have.",
     "fieldLimit": "{{record}} has more than {{max}} fields, the most a table has.",
     "noFields": "{{record}} has no field: a table keeps at least one.",
     "nameTwice": "{{record}}: in the table “{{table}}”, the field “{{name}}” has the name of another one, capitals aside. Rename one of them where the archive comes from.",

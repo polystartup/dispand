@@ -1,5 +1,6 @@
 import { oneLine } from "../text.ts";
 import { type Attempt, checkFirst, FIRST, isObject, type Kind, kindOf, MAX_LINE_BYTES, MAX_RECORD_CHARACTERS, MAX_RECORD_VALUES, refuse } from "./format.ts";
+import { LONG } from "./long.ts";
 import { unknownKey } from "./setup.ts";
 
 // A record too large for a line is several, its parts, one after the other. Each repeats the id and adds
@@ -10,7 +11,7 @@ import { unknownKey } from "./setup.ts";
 const REPEATED_BYTES = 2048;
 /** Of a text, in one piece: at most six bytes each. */
 const PIECE_CHARACTERS = 100_000;
-/** No record nests what is split deeper: a plugin's `tables[].definition.fields[].choices[]`. */
+/** No record nests what is split deeper: a plugin's table's `definition.fields[].choices[]`. */
 const MAX_DEPTH = 10;
 
 /** What each part of a record repeats. */
@@ -37,7 +38,7 @@ export function valuesOf(value: unknown): number {
 }
 
 /** The characters of the texts and keys of a value, as the reader counts them in a line. */
-export function charactersOf(value: unknown): number {
+function charactersOf(value: unknown): number {
   if (typeof value === "string") return value.length;
   if (typeof value !== "object" || value === null) return 0;
   let count = 0;
@@ -46,7 +47,52 @@ export function charactersOf(value: unknown): number {
   return count;
 }
 
-function* pieces(text: string) {
+/** Each object of a record that holds one of its long texts, as a text, a list of its pieces or the id of its own entry, with the key it is under. */
+export function* longTexts(kind: Kind, record: unknown): Generator<{ at: string; of: Record<string, unknown>; key: string }> {
+  function* under(value: unknown, [step, ...rest]: string[]): Generator<{ of: Record<string, unknown>; key: string }> {
+    if (!isObject(value) || step === undefined) return;
+    const key = step.replace("[]", "");
+    const next = value[key];
+    if (rest.length === 0) {
+      if (next !== undefined && next !== null) yield { of: value, key };
+    } else for (const item of step === key ? [next] : Array.isArray(next) ? next : []) yield* under(item, rest);
+  }
+  for (const at of Object.keys(LONG[kind] ?? {})) for (const found of under(record, at.split("."))) yield { at, ...found };
+}
+
+const lengthOf = (pieces: string[]) => pieces.reduce((length, piece) => length + piece.length, 0);
+const isPieces = (value: unknown): value is string[] => Array.isArray(value) && value.length > 0 && value.every((piece) => typeof piece === "string");
+
+/** Refuses a long text past its limit, by its place. */
+function checkLong(kind: Kind, at: string, length: number, record: string): void {
+  const max = LONG[kind]?.[at]?.max;
+  if (max !== undefined && length > max) refuse("archive.limit", { record, at, max });
+}
+
+/** Joins the pieces of a record's long texts, one text at a time, each in its place. `characters`: the record's, which with those of the text must stay under its ceiling. */
+function glue(kind: Kind, whole: unknown, record: string, characters: number): void {
+  for (const { at, of, key } of longTexts(kind, whole)) {
+    const pieces = of[key];
+    if (!isPieces(pieces)) continue;
+    const length = lengthOf(pieces);
+    checkLong(kind, at, length, record);
+    if (characters + length > MAX_RECORD_CHARACTERS) refuse("archive.recordTooLarge", { record, max: MAX_RECORD_CHARACTERS });
+    of[key] = pieces.join("");
+  }
+}
+
+/** The characters the reader holds of a record at most (`MAX_RECORD_CHARACTERS`): its own, and those of its longest text in pieces again. */
+export function heldCharacters(kind: Kind, record: { id: string }): number {
+  let longest = 0;
+  for (const { of, key } of longTexts(kind, record)) {
+    const text = of[key];
+    if (typeof text === "string" && bytesOf(text) > MAX_LINE_BYTES - REPEATED_BYTES) longest = Math.max(longest, text.length);
+  }
+  return charactersOf(record) + longest;
+}
+
+/** A text in pieces, none ending within a character. */
+export function* pieces(text: string) {
   for (let from = 0, to = 0; from < text.length; from = to) {
     to = from + PIECE_CHARACTERS;
     // Never between the two halves of a character.
@@ -113,10 +159,44 @@ export function* partsOf(kind: Kind, record: { id: string }): Generator<object> 
   yield open[0]!.node;
 }
 
+/**
+ * Gives each item of a stream to `use`, dropped before the next is read: a loop's variable keeps the last item until the next is
+ * there, and an ended loop's for as long as its function runs, each of them a record of the largest size. The reader has no other loop over records.
+ */
+export async function each<T>(items: AsyncIterable<T> | Iterable<T>, use: (item: T) => void | Promise<void>): Promise<void> {
+  const from = Symbol.asyncIterator in items ? items[Symbol.asyncIterator]() : items[Symbol.iterator]();
+  for (;;) {
+    let next: IteratorResult<T, unknown> | undefined = await from.next();
+    if (next.done) return;
+    await use(next.value);
+    next = undefined;
+  }
+}
+/** A stream of what `make` makes of each item of another, of which it holds none meanwhile. */
+export const mapped = <T, U>(items: () => AsyncIterable<T>, make: (item: T) => U): AsyncIterable<U> => ({
+  async *[Symbol.asyncIterator]() {
+    const from = items()[Symbol.asyncIterator]();
+    for (;;) {
+      let next: IteratorResult<T, unknown> | undefined = await from.next();
+      if (next.done) return;
+      let made: U | undefined = make(next.value);
+      next = undefined;
+      yield made;
+      made = undefined;
+    }
+  },
+});
+
 type Json = Record<string, unknown>;
 
+/** Of each list of a long text's pieces, how many characters it has so far. */
+type Lengths = WeakMap<unknown[], number>;
+/** The record whose parts are joined. */
+type Joining = { kind: Kind; record: string; lengths: Lengths };
+
 /** Adds what a part has to the record so far, and says how many keys and list items that is. A cell is in one part only. */
-function join(whole: Json, part: Json, record: string, path = "", depth = 0): number {
+function join(of: Joining, whole: Json, part: Json, path = "", depth = 0): number {
+  const { kind, record, lengths } = of;
   let added = 0;
   for (const [key, value] of Object.entries(part)) {
     const at = path + key;
@@ -129,7 +209,7 @@ function join(whole: Json, part: Json, record: string, path = "", depth = 0): nu
     }
     const had = whole[key];
     if (depth >= MAX_DEPTH || ["cells.", "before.", "after."].includes(path)) return twice();
-    if (isObject(had) && isObject(value)) added += join(had, value, record, `${at}.`, depth + 1);
+    if (isObject(had) && isObject(value)) added += join(of, had, value, `${at}.`, depth + 1);
     else if (Array.isArray(had) && Array.isArray(value)) {
       const last: unknown = had.at(-1);
       let from = 0;
@@ -137,10 +217,16 @@ function join(whole: Json, part: Json, record: string, path = "", depth = 0): nu
         if (!isObject(value[0])) return twice();
         const { more, ...rest } = value[0];
         delete last.more;
-        if (join(last, rest, record, `${at}[].`, depth + 1) === 0) refuse("archive.partEmpty", { record });
+        if (join(of, last, rest, `${at}[].`, depth + 1) === 0) refuse("archive.partEmpty", { record });
         if (more !== undefined) last.more = more;
         from = 1;
         added++;
+      }
+      if (LONG[kind]?.[at] && isPieces(had) && isPieces(value)) {
+        // As its pieces come: a text past its limit is never held whole, nor joined.
+        const length = (lengths.get(had) ?? lengthOf(had)) + lengthOf(value);
+        checkLong(kind, at, length, record);
+        lengths.set(had, length);
       }
       for (; from < value.length; from++, added++) had.push(value[from]);
     } else return twice();
@@ -165,6 +251,7 @@ export async function* joined(
 ): AsyncGenerator<Whole> {
   type Open = { id: unknown; record: string; whole: Json; characters: number; values: number; wrong: boolean };
   let open = undefined as Open | undefined;
+  const lengths: Lengths = new WeakMap();
   for await (const { read, characters, values, at } of lines) {
     let done = undefined as Whole | undefined;
     attempt(() => {
@@ -190,11 +277,12 @@ export async function* joined(
       if (unknown !== undefined) refuse("archive.unknownKey", { record, key: oneLine(unknown) });
       now.values += values;
       if (now.values > MAX_RECORD_VALUES) refuse("archive.tooManyValues", { record, max: MAX_RECORD_VALUES });
+      now.characters += characters;
       if (first && !more) {
+        glue(kind, raw, record, now.characters);
         done = { raw, record };
         return;
       }
-      now.characters += characters;
       if (now.characters > MAX_RECORD_CHARACTERS) refuse("archive.recordTooLarge", { record, max: MAX_RECORD_CHARACTERS });
       for (const [key, value] of Object.entries(head)) {
         if (typeof value !== "string") refuse("archive.record", { record, at: key });
@@ -210,11 +298,15 @@ export async function* joined(
         }
         whole.cells = {};
       }
-      if (join(whole, part, record) === 0) refuse("archive.partEmpty", { record });
+      if (join({ kind, record, lengths }, whole, part) === 0) refuse("archive.partEmpty", { record });
       now.wrong = false;
-      if (!more) done = { raw: whole, record };
+      if (more) return;
+      glue(kind, whole, record, now.characters);
+      done = { raw: whole, record };
     });
     if (done) yield done;
+    // Dropped before the next is read, or two would be held (`each`).
+    done = undefined;
   }
   const left = open?.record;
   if (left !== undefined) attempt(() => refuse("archive.partMissing", { record: left }));

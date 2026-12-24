@@ -1,0 +1,46 @@
+import { type Message, say } from "../messages/index.ts";
+import { oneLine } from "../text.ts";
+import { isObject, type Kind } from "./format.ts";
+
+/**
+ * A value the writer changed, for the workspace's owner to see before they confirm an export: of which record, by its id in the
+ * archive and its name when it has one, where in it, and what is there now: null once it is left out, or changed to what is
+ * too much to show. `say` says it in words. It never holds what was there, nor a value of a secret.
+ */
+export type Repair = { kind: Kind; id: string; name: string | null; at: string; change: "changed" | "removed"; now: string | null; say: Message };
+
+/** Where two values differ, and what the second has there. */
+function* differences(before: unknown, after: unknown, at: string): Generator<{ at: string; now: unknown }> {
+  if (Object.is(before, after)) return;
+  // Whole, in an entry of its own (`LONG`).
+  if (typeof before === "string" && isObject(after) && "textId" in after) return;
+  if (Array.isArray(before) && Array.isArray(after) && before.length === after.length) {
+    for (const [i, item] of before.entries()) yield* differences(item, after[i], `${at}.${i}`);
+  } else if (isObject(before) && isObject(after)) {
+    for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) yield* differences(before[key], after[key], at === "" ? key : `${at}.${key}`);
+  } else yield { at, now: Array.isArray(before) && Array.isArray(after) && after.length < before.length ? undefined : after };
+}
+
+/** What a person calls a record: undefined for one that has no name. */
+const nameOf = (record: Record<string, unknown>) =>
+  [record.name, record.title, record.component, record.key].find((name): name is string => typeof name === "string" && name.trim() !== "");
+
+/** Every value of a record that isn't as it was given: whatever changes it, none goes unsaid. `name`: what to call one with no name of its own. */
+export function* repairsOf(kind: Kind, before: object, after: { id: string }, name?: string): Generator<Repair> {
+  const { id } = after;
+  const named = nameOf(before as Record<string, unknown>) ?? name;
+  for (const { at, now } of differences(before, after, "")) {
+    const removed = now === undefined || now === null;
+    const shown = kind === "secrets" || removed || typeof now === "object" ? null : oneLine(String(now));
+    const item = named === undefined ? id : oneLine(named);
+    const values = { item, at: oneLine(at) };
+    yield {
+      ...{ kind, id, name: named === undefined ? null : oneLine(named), at, change: removed ? "removed" : "changed", now: shown },
+      say: removed
+        ? say("archive.repair.removed", values)
+        : shown === null
+          ? say("archive.repair.changed", values)
+          : say("archive.repair.now", { ...values, now: shown }),
+    };
+  }
+}

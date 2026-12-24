@@ -1102,6 +1102,11 @@
     "slowDown": "Dispand reçoit trop d’appels de cette connexion. Réessayez dans {{seconds}} secondes."
   },
   "archive": {
+    "repair": {
+      "removed": "{{item}} : « {{at}} » est laissé de côté, en tout ou partie, car il ne nomme plus ce qui existe.",
+      "changed": "{{item}} : « {{at}} » a été modifié pour pouvoir être chargé.",
+      "now": "{{item}} : « {{at}} » est maintenant « {{now}} »."
+    },
     "wrongPassphrase": "Cette phrase secrète n’ouvre pas ce fichier.",
     "wrongKey": "Cette archive a été chiffrée pour une autre clé que celle de ce transfert.",
     "notArchive": "Ce fichier n’est pas une archive chiffrée d’espace de travail, ou son début est endommagé.",
@@ -1119,13 +1124,12 @@
     "changed": "« {{entry}} » n’est plus tel qu’il a été écrit : ses octets ont changé.",
     "unused": "« {{entry}} » n’est le fichier d’aucun enregistrement.",
     "twice": "« {{record}} » est deux fois dans l’archive.",
+    "choices": "L’archive contient {{held}} choix de sélections simples, et dit en contenir {{listed}}.",
+    "tooManyHeld": "L’archive a plus d’enregistrements qu’on ne peut en vérifier à la fois : ils prendraient {{held}} Mio de mémoire, et peuvent en prendre {{max}}.",
+    "textTwice": "{{record}} : « {{at}} » nomme le long texte {{id}}, qu’un autre endroit nomme aussi.",
     "count": "« {{entry}} » ne contient pas autant d’enregistrements que le dit le manifeste ({{listed}}).",
-    "tooManyEntries": "Une archive contient au plus {{max}} entrées en plus de son manifeste.",
     "tooLarge": "« {{entry}} » dépasse les {{max}} octets auxquels il a droit.",
     "tooLargeInAll": "Les entrées de l’archive dépassent {{max}} octets en tout, le maximum qu’elle peut contenir.",
-    "tooManyTables": "Une archive contient au plus {{max}} tables.",
-    "tooManyFields": "Une archive contient au plus {{max}} champs, toutes tables confondues.",
-    "tooManyRows": "Une archive contient au plus {{max}} lignes.",
     "lineTooLong": "{{record}} dépasse {{max}} octets, le maximum d’un enregistrement.",
     "tooManyLists": "{{record}} contient plus de {{max}} listes et objets, le maximum d’un enregistrement.",
     "notJson": "{{record}} n’est pas un enregistrement JSON.",
@@ -1146,7 +1150,6 @@
     "partTwice": "{{record}} a « {{at}} » dans deux parties.",
     "recordTooLarge": "{{record}} dépasse les {{max}} caractères auxquels un enregistrement a droit, toutes ses parties comprises.",
     "tooManyValues": "{{record}} contient plus de {{max}} valeurs, le maximum d’un enregistrement, toutes ses parties comprises.",
-    "tooManyHeldValues": "Les tables, champs et fichiers de l’archive contiennent ensemble plus de {{max}} valeurs, le maximum auquel ils ont droit.",
     "fieldLimit": "{{record}} a plus de {{max}} champs, le maximum d’une table.",
     "noFields": "{{record}} n’a aucun champ : une table en garde au moins un.",
     "nameTwice": "{{record}} : dans la table « {{table}} », le champ « {{name}} » a le nom d’un autre, aux majuscules près. Renommez l’un des deux là d’où vient l’archive.",

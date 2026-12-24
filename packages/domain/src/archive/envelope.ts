@@ -9,7 +9,8 @@ import { extract, type Header, pack } from "tar-stream";
 import { type MessageKey, SayError } from "../messages/index.ts";
 import { oneLine } from "../text.ts";
 import type { EntryReader, EntryWriter } from "./entries.ts";
-import { isEntryName, MANIFEST, MAX_LINE_BYTES, MAX_TOTAL_BYTES, maxBytes, refuse } from "./format.ts";
+import { ENTRY_BYTES, ID_BYTES, idOfEntry, isEntryName, MANIFEST, MAX_HELD_BYTES, maxBytes, refuse } from "./format.ts";
+import { Ids } from "./held.ts";
 
 // The archive as one encrypted stream of bytes: a tar of its entries inside an age file
 // (`docs/architecture/workspace-archive.md`). Nothing here is ever on disk unencrypted.
@@ -45,22 +46,28 @@ export async function moveKey(): Promise<{ identity: string; recipient: string }
 const typed = (passphrase: string) => passphrase.normalize("NFC");
 
 type Spooled = { size: number; open(): AsyncGenerator<Uint8Array>; remove(): Promise<void> };
-type Spool = { put(source: Uint8Array | AsyncIterable<Uint8Array>, signal?: AbortSignal): Promise<Spooled>; remove(): Promise<void> };
+type Spool = {
+  put(source: Uint8Array | AsyncIterable<Uint8Array>, signal?: AbortSignal): Promise<Spooled>;
+  /** What was put there as the `n`th, from 1. */
+  open(n: number): AsyncGenerator<Uint8Array>;
+  remove(): Promise<void>;
+};
 
 /** Apart from `put`, whose scope holds the entry's finished stream: what is made there would keep it in memory. */
 function spooled(path: string, size: number, decrypter: Decrypter): Spooled {
   return {
     size,
-    async *open() {
-      const file = createReadStream(path);
-      try {
-        yield* await decrypter.decrypt(ReadableStream.from<Uint8Array>(file));
-      } finally {
-        file.destroy();
-      }
-    },
+    open: () => opened(path, decrypter),
     remove: () => rm(path),
   };
+}
+async function* opened(path: string, decrypter: Decrypter): AsyncGenerator<Uint8Array> {
+  const file = createReadStream(path);
+  try {
+    yield* await decrypter.decrypt(ReadableStream.from<Uint8Array>(file));
+  } finally {
+    file.destroy();
+  }
 }
 
 /** Files in a new folder of `dir`, each encrypted to a key that only this process's memory holds, under names made here. */
@@ -85,6 +92,7 @@ async function spoolIn(dir: string): Promise<Spool> {
       await pipeline(await encrypter.encrypt(ReadableStream.from(measured())), createWriteStream(path, { flags: "wx", mode: 0o600 }), { signal });
       return spooled(path, size, decrypter);
     },
+    open: (n) => opened(join(folder, String(n)), decrypter),
     remove: () => rm(folder, { recursive: true, force: true }),
   };
 }
@@ -98,7 +106,7 @@ async function spoolIn(dir: string): Promise<Spool> {
 export async function* sealArchive(
   lock: ArchiveLock,
   dir: string,
-  write: (out: EntryWriter) => Promise<void>,
+  write: (out: EntryWriter) => Promise<unknown>,
   signal?: AbortSignal,
 ): AsyncGenerator<Uint8Array> {
   const encrypter = new Encrypter();
@@ -133,12 +141,24 @@ export async function* sealArchive(
 /**
  * The entries of an encrypted archive someone hands over. `entries`, called once, decrypts it and keeps each entry in `dir`,
  * encrypted again under a key of this read, so `open` reads any of them, in any order, as often as asked: `dir` needs room
- * for the whole archive. What is wrong with the file is thrown as a `SayError`, which `readArchive` gives as a problem.
+ * for the whole archive, and `room` is how many bytes of it this archive may take: the format has no limit of its own. What is wrong with the file is thrown as a `SayError`, which `readArchive` gives as a problem.
  * `close` deletes what was kept: call it once done with the model, whatever happened.
  */
-export async function openArchive(source: AsyncIterable<Uint8Array>, key: ArchiveKey, dir: string): Promise<EntryReader & { close(): Promise<void> }> {
+export async function openArchive(
+  source: AsyncIterable<Uint8Array>,
+  key: ArchiveKey,
+  dir: string,
+  room: number,
+): Promise<EntryReader & { close(): Promise<void> }> {
   const spool = await spoolIn(dir);
-  const held = new Map<string, Spooled>();
+  /** Where each entry was put: the few of records by their names, the others by their numbers, as there may be millions. */
+  const records = new Map<string, number>();
+  const apart = { files: new Ids("files"), texts: new Ids("texts") };
+  let count = 0;
+  const placeOf = (name: string): number => {
+    const of = idOfEntry(name);
+    return of ? apart[of.kind].get(of.id)! : records.get(name)!;
+  };
   return {
     async *entries() {
       let upstream: Error | undefined;
@@ -170,11 +190,17 @@ export async function openArchive(source: AsyncIterable<Uint8Array>, key: Archiv
       try {
         for await (const entry of tar) {
           const { name, size } = checkHeader(entry.header);
-          if (held.has(name)) refuse("archive.twice", { record: name });
-          if (name !== MANIFEST) total += size;
-          if (total > MAX_TOTAL_BYTES) refuse("archive.tooLargeInAll", { max: MAX_TOTAL_BYTES });
+          if (records.has(name)) refuse("archive.twice", { record: name });
+          total += size;
+          if (total > room) refuse("archive.tooLargeInAll", { max: room });
+          const of = idOfEntry(name);
+          if (count * (ID_BYTES + ENTRY_BYTES) > MAX_HELD_BYTES)
+            refuse("archive.tooManyHeld", { held: MAX_HELD_BYTES / 2 ** 20 + 1, max: MAX_HELD_BYTES / 2 ** 20 });
           between -= 512 + Math.ceil(size / 512) * 512;
-          held.set(name, await spool.put(entry as AsyncIterable<Uint8Array>));
+          await spool.put(entry as AsyncIterable<Uint8Array>);
+          // One given twice is refused by the format, once all are listed.
+          if (of) apart[of.kind].add(of.id, ++count);
+          else records.set(name, ++count);
           yield { name, size };
         }
         await piped;
@@ -186,7 +212,7 @@ export async function openArchive(source: AsyncIterable<Uint8Array>, key: Archiv
         refuse("archive.container");
       }
     },
-    open: (name) => held.get(name)!.open(),
+    open: (name) => spool.open(placeOf(name)),
     close: () => spool.remove(),
   };
 }
@@ -201,8 +227,8 @@ function checkHeader(header: Header): { name: string; size: number } {
   if (name !== MANIFEST && !isEntryName(name)) refuse("archive.entryName", { entry });
   // tar-stream gives a size it can't read as null, and an entry of that size never ends.
   if (!Number.isSafeInteger(size)) refuse("archive.container");
-  const max = name === MANIFEST ? MAX_LINE_BYTES : maxBytes(name);
-  if (size > max) refuse("archive.tooLarge", { entry, max });
+  const max = maxBytes(name);
+  if (max !== undefined && size > max) refuse("archive.tooLarge", { entry, max });
   return { name, size };
 }
 
