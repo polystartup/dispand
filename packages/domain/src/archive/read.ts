@@ -444,13 +444,14 @@ function textChecker(archive: EntryReader, texts: Stream<{ id: string; size: num
   const taken = new Uint8Array(ids.size);
   /** Those of the record just read. */
   let waiting: { record: string; at: string; id: string }[] = [];
-  /** The records of texts, gone through once as records name them in order; from the start again for one named out of it. */
-  let next = texts[Symbol.asyncIterator]();
-  async function find(id: string): Promise<Entry> {
+  /** The records of texts, gone through once: the writer names them in their order. Reading them again for one named out of it took hours. */
+  const next = texts[Symbol.asyncIterator]();
+  /** Undefined for one named after a later one. */
+  async function find(id: string): Promise<Entry | undefined> {
     for (;;) {
       const { value, done } = await next.next();
-      if (done) next = texts[Symbol.asyncIterator]();
-      else if (value.id === id) return { name: textEntry(id), size: value.size, sha256: value.sha256 };
+      if (done) return undefined;
+      if (value.id === id) return { name: textEntry(id), size: value.size, sha256: value.sha256 };
     }
   }
   return {
@@ -482,7 +483,9 @@ function textChecker(archive: EntryReader, texts: Stream<{ id: string; size: num
               return wrong();
             }
           };
-          for await (const chunk of contents(archive, await find(id))) {
+          const entry = await find(id);
+          if (!entry) return wrong();
+          for await (const chunk of contents(archive, entry)) {
             const piece = read(chunk);
             length += piece.length;
             if (length > max) refuse("archive.limit", { record: of, at, max });

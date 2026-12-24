@@ -64,7 +64,8 @@ for a line is a list of its pieces, joined once all are there. `counts` counts l
 `LONG` (`long.ts`) lists the places that may hold such a text, each with its limit: an item's `content`, a page's `code`, a
 plugin entry's `manifest`, the address a plugin gives its tool, and what a sign-in's servers sent. Where the place says so
 (`manifest`), one of more than 1,000,000 characters isn't in its record at all: it is an entry of its own, named by
-`{"textId":"tx1"}` in its place, and is read a piece at a time. One text is of one place.
+`{"textId":"tx1"}` in its place, and is read a piece at a time. One text is of one place, and `texts.jsonl` has them in the
+order the records name them: the reader goes through it once, and refuses one named out of that order.
 
 **JSON someone else defines is a text**: an action's schemas, a poll's `arguments`, an entry's `manifest`, a sign-in's documents.
 The reader checks that it is JSON the database stores without parsing it (`json.ts`), so what it holds is its length, never
