@@ -109,9 +109,10 @@ test("someone else's Job opens read-only, says whose it is, and a denied refetch
   await act(() => client.invalidateQueries());
   expect(await screen.findByRole("alert")).toBeTruthy();
   expect(screen.queryByRole("heading", { name: "Engineering build" })).toBeNull();
+  expect(document.title).toBe("Dispand");
 });
 
-test("one failed check keeps the run as it was: its page, a Stop being confirmed and its stream; a first one that fails says so", async () => {
+test("one failed check keeps the run as it was: its page, its name in the tab, a Stop being confirmed and its stream; a first one that fails says so", async () => {
   fake.runs.access.mockResolvedValue({ ...hers, canManage: true, canStop: true });
   fake.runs.conversations.mockResolvedValue([]);
   fake.runs.stream.mockClear();
@@ -134,6 +135,7 @@ test("one failed check keeps the run as it was: its page, a Stop being confirmed
   fake.runs.access.mockRejectedValue(new ORPCError("BAD_GATEWAY", { status: 502 }));
   await failedRead(client, access);
   expect(screen.getByRole("heading", { name: "New mail" })).toBeTruthy();
+  expect(document.title).toBe("New mail · Run · Dispand");
   expect(screen.getByRole("button", { name: "Stop this run" })).toBeTruthy();
   expect(screen.queryByRole("alert")).toBeNull();
   expect(fake.runs.stream).toHaveBeenCalledTimes(1);

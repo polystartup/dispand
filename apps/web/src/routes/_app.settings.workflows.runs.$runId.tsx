@@ -120,7 +120,7 @@ function RunPage() {
 
   const name = workflow.data?.name ?? job.data?.trigger.field.label;
   // Nothing of a run its reader may no longer read stays in the tab's title.
-  usePageTitle(check.error || !run ? undefined : name ? `${name} · ${t("page.run")}` : t("page.run"));
+  usePageTitle(!access || !run ? undefined : name ? `${name} · ${t("page.run")}` : t("page.run"));
 
   if (check.error && !access)
     return (

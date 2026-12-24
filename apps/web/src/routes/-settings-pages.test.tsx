@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { ORPCError } from "@orpc/client";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -27,6 +28,8 @@ vi.mock("@tanstack/react-router", async (original) => ({
   ),
   useNavigate: () => navigate,
 }));
+const { failedRead } = await import("../test/failed-read.ts");
+const { orpc } = await import("../lib/api.ts");
 const { Route } = await import("./_app.settings.pages.tsx");
 const { Route: Help } = await import("./_app.help.tsx");
 const { Route: Table } = await import("./_app.settings.data.$tableId.tsx");
@@ -75,13 +78,22 @@ test("a page's tab is named after its heading, in the reader's language, and onl
 });
 
 test("a table's tab drops its name once the table can't be read anymore", async () => {
-  fake.tables.get.mockResolvedValueOnce(tableView({ name: "Customers" })).mockRejectedValue(new Error("gone"));
+  fake.tables.get.mockResolvedValueOnce(tableView({ name: "Customers" })).mockRejectedValue(new ORPCError("NOT_FOUND", { message: "Not found" }));
   show("en", Table);
   await screen.findByDisplayValue("Customers");
   expect(document.title).toBe("Customers · Dispand");
   await client.invalidateQueries();
   expect((await screen.findByRole("alert")).textContent).toBe("Could not load this table.");
   expect(document.title).toBe("Dispand");
+});
+
+test("a table's tab keeps its name while a failed read leaves the table on the page", async () => {
+  fake.tables.get.mockResolvedValueOnce(tableView({ name: "Customers" })).mockRejectedValue(new Error("offline"));
+  show("en", Table);
+  await screen.findByDisplayValue("Customers");
+  await failedRead(client, orpc.tables.get.key());
+  expect(screen.getByDisplayValue("Customers")).toBeTruthy();
+  expect(document.title).toBe("Customers · Dispand");
 });
 
 test("lists the person's pages, and pins one", async () => {
