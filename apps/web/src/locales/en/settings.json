@@ -236,8 +236,10 @@
     "lastUsed": "last used {{when}}",
     "neverUsed": "never used",
     "revoke": "Revoke",
-    "revokeNamed": "Revoke {{name}}",
-    "confirm": "Revoke {{name}}?",
+    "revokeNamed": "Revoke {{name}} ({{prefix}})",
+    "revokeNamedBy": "Revoke {{person}}'s {{name}} ({{prefix}})",
+    "confirm": "Revoke {{name}} ({{prefix}})?",
+    "confirmBy": "Revoke {{person}}'s {{name}} ({{prefix}})?",
     "effect": "Scripts using it stop at once.",
     "revokeToken": "Revoke token",
     "loadFailed": "Access tokens couldn't load. Reload the page."

@@ -236,8 +236,10 @@
     "lastUsed": "utilisé {{when}}",
     "neverUsed": "jamais utilisé",
     "revoke": "Révoquer",
-    "revokeNamed": "Révoquer {{name}}",
-    "confirm": "Révoquer {{name}} ?",
+    "revokeNamed": "Révoquer {{name}} ({{prefix}})",
+    "revokeNamedBy": "Révoquer {{name}} de {{person}} ({{prefix}})",
+    "confirm": "Révoquer {{name}} ({{prefix}}) ?",
+    "confirmBy": "Révoquer {{name}} de {{person}} ({{prefix}}) ?",
     "effect": "Les scripts qui l’utilisent s’arrêtent aussitôt.",
     "revokeToken": "Révoquer le jeton",
     "loadFailed": "Les jetons d’accès n’ont pas pu se charger. Rechargez la page."
