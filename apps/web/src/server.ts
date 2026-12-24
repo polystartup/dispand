@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import type { Db } from "@dispand/domain";
 import { upgradeRunner } from "@dispand/domain/upgrade";
 import { MAX_RESULT_BODY_BYTES } from "@dispand/runner-protocol";
-import handler, { createServerEntry } from "@tanstack/react-start/server-entry";
+import { createServerEntry, createStartHandler, defaultStreamHandler } from "@tanstack/react-start/server";
 import { serve as listen, type Server, type ServerMiddleware } from "srvx";
 
 // For the production entry, which reads its settings through the bundle like the rest of the server.
@@ -135,5 +135,28 @@ export async function serve(
   return server;
 }
 
-const entry = createServerEntry({ fetch: async (...args) => withPageSecurity(await handler.fetch(...args)) });
+// Start's handler itself, not its default entry: that one is already wrapped in `createServerEntry`, whose catch
+// prints an unexpected error whole before any catch around it runs.
+const startHandler = createStartHandler(defaultStreamHandler);
+
+/** An HTTP status an error carries (Start answers with it and prints nothing), as Start reads it. */
+const httpStatus = (error: unknown): boolean =>
+  [error, (error as { cause?: unknown } | null)?.cause].some((e) => {
+    const status = Number((e as { status?: unknown; statusCode?: unknown } | null)?.status ?? (e as { statusCode?: unknown } | null)?.statusCode);
+    return status >= 400 && status <= 599;
+  });
+
+const entry = createServerEntry({
+  fetch: async (...args) => {
+    try {
+      return withPageSecurity(await startHandler(...args));
+    } catch (error) {
+      // Start would print an unexpected error whole (its message, cause and stack): a failed query's holds its
+      // parameters (session tokens, e-mails, password hashes). Logged here without them, and answered 500.
+      if (error instanceof Response || httpStatus(error) || error === null || typeof error !== "object") throw error;
+      (await import("@dispand/domain")).logError("request failed", error);
+      return withPageSecurity(new Response(null, { status: 500, statusText: "Internal Server Error" }));
+    }
+  },
+});
 export default entry;
