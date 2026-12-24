@@ -28,6 +28,7 @@ import { pollProblem, toolPollProblem } from "../tools/pollable.ts";
 import { triggers as triggerProcedures } from "../triggers/procedures.ts";
 import type { AgentDefinition, PluginDefinitions, PrimitiveDefinition, TriggerDefinition } from "./definitions.ts";
 import { unreadTable } from "./fs.ts";
+import { fieldNamed } from "./table-merge.ts";
 import { definedConsultMode } from "../agents/consults.ts";
 import { definedEscalateMode } from "../agents/escalations.ts";
 import type { PluginComponents } from "./read-plugin.ts";
@@ -532,7 +533,7 @@ async function agentSetup(
         const rows =
           typeof tableId === "string"
             ? await db
-                .select({ id: fieldsTable.id, name: fieldsTable.name })
+                .select({ id: fieldsTable.id, name: fieldsTable.name, pluginField: fieldsTable.pluginField })
                 .from(fieldsTable)
                 .where(
                   and(
@@ -542,7 +543,7 @@ async function agentSetup(
                 )
             : [];
         for (const name of fields) {
-          const row = rows.find((r) => same(r.name, name));
+          const row = fieldNamed(rows, name);
           // A field this setup makes is named by its item.
           const item = prior.findIndex(
             (i) =>

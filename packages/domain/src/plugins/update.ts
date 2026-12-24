@@ -8,6 +8,7 @@ import { catalogEntry } from "../tools/catalog.ts";
 import { TriggerConfig } from "../triggers/model.ts";
 import { hasPlaceholder } from "./components.ts";
 import { unreadTable } from "./fs.ts";
+import { fieldNamed } from "./table-merge.ts";
 import { definedConsultMode } from "../agents/consults.ts";
 import { definedEscalateMode } from "../agents/escalations.ts";
 import { ELEMENT_FIELDS, type Overrides, sameValue, type Upstream } from "./overrides.ts";
@@ -266,8 +267,11 @@ export async function elementPlans(
     if (d.config.kind === "primitive") {
       const { table, fields: names, ...rest } = d.config;
       const tableId = tableNamed(table);
-      const rows = tableId && names ? await db.select({ id: fields.id, name: fields.name }).from(fields).where(eq(fields.tableId, tableId)) : [];
-      const ids = found((names ?? []).map((n) => rows.find((r) => lower(r.name) === lower(n))?.id));
+      const rows =
+        tableId && names
+          ? await db.select({ id: fields.id, name: fields.name, pluginField: fields.pluginField }).from(fields).where(eq(fields.tableId, tableId))
+          : [];
+      const ids = found((names ?? []).map((n) => fieldNamed(rows, n)?.id));
       config = tableId && ids.length === (names ?? []).length ? { ...rest, tableId, ...(names ? { fields: ids } : {}) } : undefined;
     } else if (d.config.kind === "poll") {
       const { server, catalog: entry, ...rest } = d.config;

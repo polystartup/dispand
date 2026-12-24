@@ -33,6 +33,10 @@ export type TableChange = {
 type Field = PrimitiveDefinition["fields"][number];
 const lower = (s: string) => s.toLowerCase();
 const find = (fields: Field[], name: string) => fields.find((f) => lower(f.name) === lower(name));
+/** The field a definition calls `name`: the one the plugin made under it, whatever its owner calls it now, else the table's field of that name. */
+export const fieldNamed = <F extends { name: string; pluginField: string | null }>(fields: F[], name: string): F | undefined =>
+  fields.find((f) => f.pluginField?.toLowerCase() === name.toLowerCase()) ?? fields.find((f) => f.name.toLowerCase() === name.toLowerCase());
+
 /** Choices as the cells hold them: an id with its label. */
 const choiceKeys = (choices: { id: string; label: string }[] | undefined) => (choices ?? []).map((c) => `${c.id}\u0000${c.label}`);
 const sameChoices = (a: { id: string; label: string }[] | undefined, b: { id: string; label: string }[] | undefined) =>

@@ -910,3 +910,43 @@ test("a text field a new version makes a single select takes the plugin's choice
     remove();
   }
 });
+
+test("a trigger naming a field its owner renamed follows the plugin, on the field made from that name", async () => {
+  const { ctx, pluginId, files, preview, publish, remove } = await setUp();
+  try {
+    const [conclusions] = await ctx.db.select().from(schema.fields).where(eq(schema.fields.pluginField, "Conclusions"));
+    await call(router.fields.update, { id: conclusions!.id, name: "Outcome" }, { context: ctx });
+    // A field of the owner's own that took the name since isn't the plugin's.
+    await call(router.fields.create, { tableId: conclusions!.tableId, name: "Conclusions", type: "text" }, { context: ctx });
+    publish({ [CHANGED]: edited(files[CHANGED]!, '"operations": ["updated"]', '"operations": ["updated"], "fields": ["Conclusions"]') });
+    const shown = await preview();
+    expect(shown.changes).toMatchObject([{ kind: "trigger", field: "config", after: { fields: [conclusions!.id] } }]);
+    await call(router.plugins.update, { id: pluginId, reviewed: shown.reviewed }, { context: ctx });
+    const [trigger] = await ctx.db.select().from(schema.triggers).where(eq(schema.triggers.pluginComponent, "Matter changed"));
+    expect(trigger!.config).toMatchObject({ fields: [conclusions!.id] });
+  } finally {
+    remove();
+  }
+});
+
+test("Set up makes a trigger naming a field its owner renamed, on the field made from that name", async () => {
+  const { ctx, pluginId, files, preview, publish, remove } = await setUp();
+  try {
+    const [conclusions] = await ctx.db.select().from(schema.fields).where(eq(schema.fields.pluginField, "Conclusions"));
+    await call(router.fields.update, { id: conclusions!.id, name: "Outcome" }, { context: ctx });
+    await call(router.fields.create, { tableId: conclusions!.tableId, name: "Conclusions", type: "text" }, { context: ctx });
+    publish({
+      "com.dispand/triggers/concluded.json": edited(
+        edited(files[CHANGED]!, '"name": "Matter changed"', '"name": "Matter concluded"'),
+        '"operations": ["updated"]',
+        '"operations": ["updated"], "fields": ["Conclusions"]',
+      ),
+    });
+    await call(router.plugins.update, { id: pluginId, reviewed: (await preview()).reviewed }, { context: ctx });
+    const shown = await call(router.plugins.setupPreview, { id: pluginId, pick: { triggers: ["Matter concluded"] } }, { context: ctx });
+    expect(shown.waiting).toEqual([]);
+    expect(shown.items).toMatchObject([{ tool: "triggers_create", input: { config: { fields: [conclusions!.id] } } }]);
+  } finally {
+    remove();
+  }
+});
