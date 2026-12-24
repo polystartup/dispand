@@ -361,7 +361,7 @@ interval }`, interval in seconds, 60 to a day, default 300; migration 0045) make
   A first walk never ends without the rest, as an item it never saw would start a Job once it comes
   into view: from the third such poll in a row, whatever they found, each cut one is `failed`
   (`engine.poll.firstCutShort`: add `{{lastPoll}}` or narrow the query), its items still recorded as
-  `baseline`, and the next comes at the interval, a new walk from the newest item found, until one is whole. While this process's walks go on, its ticks claim no poll: each stays due for the
+  `baseline`, and the next comes at the interval, a new walk from the newest item found, until one is whole. A next link is trusted to cover what a page cut: a cut page that names a next page doesn't count as cut short (a server that flags every page would otherwise never finish a first read). While this process's walks go on, its ticks claim no poll: each stays due for the
   first tick after they end, a cut-short or bounded one included, so a walk never overlaps itself
   or another poll of its runner's tool here (across processes, the claim only keeps two from
   calling one poll for the same time). The Jobs a tick's walks start go on once they all end
