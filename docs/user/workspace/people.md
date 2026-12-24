@@ -74,7 +74,7 @@ The person opens the link. Before they accept, the page shows who invited them, 
 - **They already have an account:** the invitation page shows a sign-in form. They enter their **Email** and **Password**, choose **Sign in**, review the invitation, then choose **Accept invitation**.
 - **They have no account:** they choose **Create an account**, enter their e-mail address and choose **Review invitation**, then enter a **Name** and a **Password** (8 to 128 characters) and choose **Create account and accept**. Dispand signs them in.
 
-When your install offers an [identity provider](../self-hosting/configuration.md#sign-in-with-an-identity-provider), the page also shows **Continue with Acme ID** (with your provider's name) below that form. The person signs in there and comes back to the same form with the invited address, and their name filled in if the provider gave one. They still choose a password. **Create account and accept** then creates the account with the provider already linked, so both sign them in. The provider must give the invited address, marked verified. They have 30 minutes to finish.
+When your install offers an [identity provider](../self-hosting/configuration.md#sign-in-with-an-identity-provider), the page also shows **Continue with Acme ID** (with your provider's name) below that form. The person signs in there and comes back to the same form with the invited address, and their name filled in if the provider gave one. They still choose a password. **Create account and accept** then creates the account with the provider already linked, so both sign them in. The provider must give the invited address, marked verified. They have 5 minutes to sign in at the provider, and 30 minutes in all to finish.
 
 Only an invitation made by the organization owner can create an account. A new person who opens a manager's invitation gets "Invitation unavailable." when they choose **Review invitation**: ask the owner to create the invitation instead. Self-hosted Dispand has no public sign-up and sends no e-mail: after the first owner, everyone joins through an invitation.
 :::
@@ -95,7 +95,7 @@ Messages the person may meet:
 | This invitation link is incomplete. Ask for a new link. | The link was cut when copied. Create a new one. |
 | Invitation unavailable. | It expired, was revoked or already used, was made for another address, or its inviter no longer manages the workspace. Create a new one. |
 | Acme ID didn't confirm you@example.com, the address this invitation is for. Use your password below, or another Acme ID account. | The provider gave another address, or didn't mark it verified. No account was created. |
-| Continuing with Acme ID didn't finish. Try again, or use your password below. | The provider refused, or the sign-in there wasn't completed. |
+| Continuing with Acme ID didn't finish. Try again, or use your password below. | The provider refused, the sign-in there wasn't completed, or it took more than 5 minutes. |
 | you@example.com already has a Dispand account. Sign in to accept the invitation. | An account with the invited address exists. Sign in with its password. |
 | This Acme ID account already signs in to another Dispand account. Choose Create an account to use a password, or another Acme ID account. | One provider account signs in to one Dispand account only. No account was created. |
 | This step with the provider ended. Open your invitation link again. | More than 30 minutes passed, or the page was opened in another browser. |
