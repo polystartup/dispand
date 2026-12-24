@@ -64,14 +64,16 @@ const FIELDS = [
   field("f10", "t2", 0),
   field("f11", "t2", 1, { type: "reference", referencesTableId: "t1" }),
 ];
+const TIMES = { createdAt: "2026-01-02T03:04:05.123456Z", updatedAt: "2026-02-03T04:05:06.789Z" };
 const ROWS: ArchiveRow[] = [
   {
     id: "r1",
     tableId: "t1",
+    ...TIMES,
     cells: { f1: "Acme", f2: "Two\nlines 🎉", f3: -1.5, f4: true, f5: "2026-02-28", f6: "https://example.com/a", f7: ["a1", "a2"], f8: "c1", f9: "r3" },
   },
-  { id: "r2", tableId: "t1", cells: { f1: null } },
-  { id: "r3", tableId: "t2", cells: { f10: "Main contact", f11: "r1" } },
+  { id: "r2", tableId: "t1", ...TIMES, cells: { f1: null } },
+  { id: "r3", tableId: "t2", ...TIMES, cells: { f10: "Main contact", f11: "r1" } },
 ];
 // The first is longer than several of age's pieces, so the archive has a middle.
 const FILES = [
@@ -140,7 +142,7 @@ test("what waits on disk, while writing and while reading, is encrypted", async 
     }
   };
   async function* rows(): AsyncGenerator<ArchiveRow> {
-    for (let n = 1; n <= 3_000; n++) yield { id: `r${n}`, tableId: "t1", cells: { f1: `${secret} ${"x".repeat(100)}` } };
+    for (let n = 1; n <= 3_000; n++) yield { id: `r${n}`, tableId: "t1", ...TIMES, cells: { f1: `${secret} ${"x".repeat(100)}` } };
     await check();
   }
   const bytes = await bytesOf(
@@ -437,7 +439,7 @@ test("a cancelled export stops reading its rows, and leaves nothing on disk", as
         out.destroy();
       }
       read = n;
-      yield { id: `r${n}`, tableId: "t1", cells: { f1: "x".repeat(1_000) } };
+      yield { id: `r${n}`, tableId: "t1", ...TIMES, cells: { f1: "x".repeat(1_000) } };
     }
   }
   const out = Readable.from(
@@ -475,7 +477,7 @@ test("100,000 rows and some files go through a file on disk with bounded memory"
   async function* rows(): AsyncGenerator<ArchiveRow> {
     for (let n = 1; n <= count; n++) {
       sample(n);
-      yield { id: `r${n}`, tableId: "t1", cells: { f1: `${n} ${filler}` } };
+      yield { id: `r${n}`, tableId: "t1", ...TIMES, cells: { f1: `${n} ${filler}` } };
     }
   }
   const megabyte = new Uint8Array(1024 * 1024);
