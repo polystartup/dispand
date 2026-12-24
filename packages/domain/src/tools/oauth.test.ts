@@ -678,6 +678,40 @@ test("a call cancelled while it waits for another's refresh gives its turn back,
   expect(refreshTurns()).toBe(0);
 });
 
+/** A call stopped once its refresh reached the server, while another call of the tool waits. */
+async function stoppedDuringRefresh(options: Parameters<typeof startFakeAuthServer>[0]) {
+  const { as, mcp } = await servers({ metadataDocuments: true, revokesOnReuse: true, refreshDelayMs: 300, ...options });
+  const ctx = await context();
+  const tool = await oauthTool(ctx, mcp.url);
+  await connect(ctx, tool.id);
+  as.expireAccessTokens();
+  const installed = new InstalledTools(ctx.db, ctx.secrets, ctx.tools);
+  const current = await row(ctx, tool.id);
+  const stop = new AbortController();
+  const refreshes = () => as.tokenRequests.filter((r) => r.form.grant_type === "refresh_token").map((r) => r.form.refresh_token!.slice(0, 4));
+  const stopped = installed.call(current, "echo", { text: "a" }, stop.signal);
+  await vi.waitFor(() => expect(refreshes()).toHaveLength(1));
+  const waiting = installed.call(current, "echo", { text: "b" }, new AbortController().signal);
+  stop.abort();
+  expect(await stopped).toEqual({ ok: false, error: keyed("tools.fail.cancelled") });
+  return { waited: await waiting, refreshes, status: async () => (await row(ctx, tool.id)).oauthStatus };
+}
+
+test("a call stopped during its refresh keeps its turn until the tokens are saved: the one waiting never sends the same refresh token", async () => {
+  const { waited, refreshes, status } = await stoppedDuringRefresh({});
+  expect(waited).toEqual({ ok: true, result: { text: "b", isError: false } });
+  expect(refreshes()).toEqual(["rt-1", "rt-2"]);
+  expect(await status()).toBe("connected");
+  expect(refreshTurns()).toBe(0);
+});
+
+test("a call stopped during a refresh that is then refused gives its turn back at once", async () => {
+  const { waited, status } = await stoppedDuringRefresh({ refusesRefresh: true });
+  expect(waited).toEqual({ ok: false, error: keyed("tools.fail.reauthorize") });
+  expect(await status()).toBe("reauthorize");
+  expect(refreshTurns()).toBe(0);
+});
+
 test("a tool stays connected when the member who added and connected it is deleted: the workspace's calls still refresh its tokens", async () => {
   const { as, mcp } = await servers({ metadataDocuments: true });
   const owner = await context();

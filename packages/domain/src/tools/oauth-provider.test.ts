@@ -1,5 +1,5 @@
-import { afterEach, expect, test } from "vitest";
-import { createOAuthProvider, GOOGLE_ISSUER, refreshTurns, setRefreshLock, type OAuthState, type OAuthStore } from "./oauth-provider.ts";
+import { afterEach, expect, test, vi } from "vitest";
+import { createOAuthProvider, GOOGLE_ISSUER, REFRESH_LIMIT_MS, refreshTurns, setRefreshLock, type OAuthState, type OAuthStore } from "./oauth-provider.ts";
 
 afterEach(() => setRefreshLock(undefined));
 
@@ -58,6 +58,44 @@ test("oauth-provider: a set lock is held across the refresh and released after",
   ended.release();
   expect(log.slice(4)).toEqual(["lock tool-locked", "unlock tool-locked"]);
   expect(refreshTurns()).toBe(0);
+});
+
+const refreshForm = () => ({ method: "POST", body: new URLSearchParams({ grant_type: "refresh_token" }) });
+
+test("oauth-provider: a refresh that never ends holds the turn of an ended connection for a limited time", async () => {
+  vi.useFakeTimers();
+  try {
+    const { provider, refreshing, release } = connection(memoryStore("tool-stuck", []));
+    await provider.tokens(ctx);
+    void refreshing(() => new Promise(() => {}))(`${ISSUER}/token`, refreshForm());
+    release();
+    vi.advanceTimersByTime(REFRESH_LIMIT_MS - 1);
+    expect(refreshTurns()).toBe(1);
+    vi.advanceTimersByTime(1);
+    expect(refreshTurns()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("oauth-provider: a refresh not sent when its connection ends is never sent", async () => {
+  const { provider, refreshing, release } = connection(memoryStore("tool-unsent", []));
+  await provider.tokens(ctx);
+  release();
+  expect(refreshTurns()).toBe(0);
+  const inner = vi.fn<typeof fetch>();
+  await expect(refreshing(inner)(`${ISSUER}/token`, refreshForm())).rejects.toMatchObject({ say: { key: "tools.fail.callEnded" } });
+  expect(inner).not.toHaveBeenCalled();
+});
+
+test("oauth-provider: a refresh that failed, refused or unanswered, holds nothing once its connection ends", async () => {
+  for (const answer of [async () => Response.json({ error: "invalid_scope" }), async () => Promise.reject(new TypeError("fetch failed"))]) {
+    const { provider, refreshing, release } = connection(memoryStore("tool-refused", []));
+    await provider.tokens(ctx);
+    await refreshing(answer)(`${ISSUER}/token`, refreshForm()).catch(() => undefined);
+    release();
+    expect(refreshTurns()).toBe(0);
+  }
 });
 
 test("oauth-provider: a callback told as failed saves nothing once its deadline passed", async () => {
