@@ -36,6 +36,8 @@ function fakeMicrosoft() {
   const codes = new Map<string, string>();
   const access = new Set<string>();
   const refresh = new Map<string, string>();
+  /** What becomes of a write Graph took: its answer is lost on the way, or an error comes instead. */
+  let answers: "well" | "lost" | "cut" | number = "well";
   let n = 0;
   const messages = [
     { id: "m2", subject: "Newer", receivedDateTime: "2026-12-20T10:00:00Z", from: { emailAddress: { name: "Ada", address: "ada@example.com" } } },
@@ -90,7 +92,10 @@ function fakeMicrosoft() {
       if (req.method === "POST") {
         const known = ["/messages", "/messages/m1/createReply", "/messages/m1/reply", "/sendMail"];
         if (!known.includes(path)) return Response.json({ error: { code: "ErrorItemNotFound", message: "nope" } }, { status: 404 });
-        posted.push({ path, body: JSON.parse(body) as unknown });
+        if (answers !== 429) posted.push({ path, body: JSON.parse(body) as unknown });
+        if (answers === "lost") throw new TypeError("fetch failed: other side closed");
+        if (answers === "cut") return new Response('{"id":', { status: 201 });
+        if (typeof answers === "number") return Response.json({ error: { code: "x" } }, { status: answers });
         return path.endsWith("/reply") || path === "/sendMail"
           ? new Response(null, { status: 202 })
           : Response.json({ id: `draft-${posted.length}` }, { status: 201 });
@@ -126,6 +131,7 @@ function fakeMicrosoft() {
     fetch,
     seen,
     posted,
+    answer: (how: typeof answers) => (answers = how),
     expire: () => access.clear(),
     revoke: () => (access.clear(), refresh.clear()),
     /** The person's browser at Microsoft: signs in, and comes back with a code for the client asked for. */
@@ -369,6 +375,29 @@ test("drafts wait in the mailbox and run unasked; sending carries the whole mess
     // A reply sent is exactly the message approved, in one request: its addresses, subject and text, without quoting.
     { path: "/messages/m1/reply", body: { message: { subject: "Re: Older", toRecipients: bob, body: { contentType: "Text", content: "Done" } } } },
   ]);
+});
+
+test("a write Graph may have taken without an answer says so and where to look, never to try again", async () => {
+  const s = await setup();
+  await connect(s);
+  const message = { to: ["ada@example.com"], subject: "Hi", body: "Hello" };
+  const said = async (action: string) => (await callAction(s, action, message)).result;
+  const sent = { isError: true, text: "Microsoft didn't confirm: the message may have been sent. Check Sent Items before sending it again." };
+  const saved = { isError: true, text: "Microsoft didn't confirm: the draft may have been saved. Check Drafts before saving it again." };
+  for (const how of ["lost", 500, 503] as const) {
+    s.ms.answer(how);
+    expect(await said("send_message")).toEqual(sent);
+    expect(await said("create_draft")).toEqual(saved);
+  }
+  s.ms.answer("cut");
+  expect(await said("create_draft")).toEqual(saved);
+  // Lost on the second try, after the token was refreshed: the sign-in isn't what failed.
+  s.ms.answer("lost");
+  s.ms.expire();
+  expect(await said("send_message")).toEqual(sent);
+  // One Graph turned away wasn't taken.
+  s.ms.answer(429);
+  expect(await said("send_message")).toEqual({ isError: true, text: "Microsoft is busy: try again in a moment." });
 });
 
 test("a new message needs an address, and a malformed one is refused before Graph is asked", async () => {

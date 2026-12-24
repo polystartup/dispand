@@ -74,14 +74,14 @@ const segment = (value: string) => encodeURIComponent(value);
 
 type Attachment = { content: { type: "resource"; resource: { uri: string; mimeType: string; blob: string } }[] };
 
-/** Runs an action, its failures told in Dispand's words only. */
+/** Runs an action, its failures told in Dispand's words only; `unanswered`: when Microsoft gave no answer to go by. */
 const run =
-  <A>(work: (args: A) => Promise<ReturnType<typeof result> | Attachment>) =>
+  <A>(work: (args: A) => Promise<ReturnType<typeof result> | Attachment>, unanswered = "Microsoft couldn't be reached: try again in a moment.") =>
   async (args: A) => {
     try {
       return await work(args);
     } catch (error) {
-      const text = error instanceof Refusal || error instanceof SayError ? error.message : "Microsoft couldn't be reached: try again in a moment.";
+      const text = error instanceof Refusal || error instanceof SayError ? error.message : unanswered;
       return { content: [{ type: "text" as const, text }], isError: true };
     }
   };
@@ -91,20 +91,34 @@ export function graphMailServer(): InProcessServer {
     catalogId: "microsoft-mail",
     serves: (url) => url === GRAPH_URL,
     open(_target, { signal, fetch, authProvider }) {
-      // The token is added here, and refreshed once on a 401, by the SDK's own middleware.
-      const authed = authProvider ? withOAuth(authProvider, GRAPH_URL)(fetch) : undefined;
-
       async function graph(url: string, init: RequestInit = {}): Promise<Response> {
-        if (!authed) throw new Refusal("Sign in on the tool's page first.");
+        if (!authProvider) throw new Refusal("Sign in on the tool's page first.");
         // The token goes to Graph alone, whatever an argument or a page token says.
         if (!url.startsWith(`${GRAPH_URL}/`)) throw new Refusal("That page token isn't one of this mailbox's.");
+        let lost: unknown;
+        // The token is added here, and refreshed once on a 401, by the SDK's own middleware.
+        const authed = withOAuth(
+          authProvider,
+          GRAPH_URL,
+        )(async (input, options) => {
+          try {
+            return await fetch(input, options);
+          } catch (error) {
+            if (input === url) lost = error;
+            throw error;
+          }
+        });
         let response: Response;
         try {
           response = await authed(url, { ...init, signal, redirect: "error" });
         } catch (error) {
+          // Lost after a refresh, the middleware says the sign-in failed: it didn't.
+          if (lost !== undefined) throw lost;
           if (error instanceof UnauthorizedError) throw new Refusal("Microsoft refused access to this mailbox: sign in again on the tool's page.");
           throw error;
         }
+        // A write Graph failed on may still have been taken: no refusal, no answer to go by.
+        if (init.method === "POST" && response.status >= 500) throw new Error("unanswered");
         if (!response.ok) throw new Refusal(refusalFor(response.status));
         return response;
       }
@@ -257,7 +271,7 @@ function writeActions(server: McpServer, post: (path: string, body: unknown) => 
         ? await created(`/messages/${segment(m.replyToMessageId)}/createReply`, { comment: m.body, ...(m.to || m.cc ? { message: people(m) } : {}) })
         : await created("/messages", messageOf(m));
       return result({ id, draft: true });
-    }),
+    }, "Microsoft didn't confirm: the draft may have been saved. Check Drafts before saving it again."),
   );
   server.registerTool(
     "send_message",
@@ -267,6 +281,6 @@ function writeActions(server: McpServer, post: (path: string, body: unknown) => 
       if (m.replyToMessageId) await post(`/messages/${segment(m.replyToMessageId)}/reply`, { message: messageOf(m) });
       else await post("/sendMail", { message: messageOf(m), saveToSentItems: true });
       return result({ sent: true });
-    }),
+    }, "Microsoft didn't confirm: the message may have been sent. Check Sent Items before sending it again."),
   );
 }
