@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import { expect, test } from "vitest";
 import { z } from "zod";
 import { PLATFORM_TOOLS } from "../platform/tools.ts";
+import { askUserSpec, readSkillSpec } from "./builtins.ts";
 import { budgetContext, OMITTED_TEXT, strictCompatible, type ChatItem } from "./model-client.ts";
 
 const strict = (properties: Record<string, unknown>) => ({ type: "object", properties, required: Object.keys(properties), additionalProperties: false });
@@ -12,6 +13,39 @@ test("a schema is sent as strict only when providers take it: closed objects, an
   // OpenAI refuses the whole request for a strict tool whose string has a format it doesn't know (`uri`).
   expect(strictCompatible(strict({ url: { type: "string", format: "uri" } }))).toBe(false);
   expect(strictCompatible(strict({ nested: strict({ url: { type: "string", format: "uri" } }) }))).toBe(false);
+});
+
+test.each([
+  { type: "string", minLength: 1 },
+  { type: "string", maxLength: 500 },
+  { type: "string", pattern: "^a" },
+  { type: "integer", minimum: 0 },
+  { type: "integer", maximum: 9 },
+  { type: "number", exclusiveMinimum: 0 },
+  { type: "number", exclusiveMaximum: 9 },
+  { type: "number", multipleOf: 2 },
+  { type: "array", items: { type: "string" }, minItems: 2 },
+  { type: "array", items: { type: "string" }, maxItems: 9 },
+  { type: "array", items: { type: "string" }, uniqueItems: true },
+  { oneOf: [{ type: "string" }, { type: "null" }] },
+  { type: "string", "x-order": 1 },
+])("a schema with a keyword a provider may refuse isn't sent as strict, at any depth: %j", (field) => {
+  expect(strictCompatible(strict({ field }))).toBe(false);
+  expect(strictCompatible(strict({ list: { type: "array", items: strict({ field }) } }))).toBe(false);
+  expect(strictCompatible(strict({ either: { anyOf: [field, { type: "null" }] } }))).toBe(false);
+});
+
+test("a field named like a keyword, and the words of an enum, don't keep a schema from strict mode", () => {
+  const schema = strict({
+    pattern: { type: "string" },
+    maxItems: { type: ["integer", "null"] },
+    kind: { type: "string", enum: ["a", "b"], description: "Its kind" },
+  });
+  expect(strictCompatible(schema)).toBe(true);
+});
+
+test("the built-in tools stay strict", () => {
+  for (const { name, inputSchema } of [askUserSpec, readSkillSpec]) expect(strictCompatible(inputSchema), name).toBe(true);
 });
 
 test("no tool of Dispand's with a URL in its input is sent as strict", () => {

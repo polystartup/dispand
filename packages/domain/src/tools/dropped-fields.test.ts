@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { strictCompatible } from "../cloud/model-client.ts";
 import { callAction, connect, OPERATOR, row, type Setup, setup } from "./test-support-microsoft.ts";
 
 // What a person approves is what a built-in tool does: a field it can't use is refused by name, never dropped.
@@ -167,3 +168,14 @@ test("a field that means nothing beside the others is refused by name before Mic
     expect(s.ms.seen.length).toBe(before);
   }
 });
+
+test.each(Object.keys(WRITES))(
+  "%s: no action is sent to a model provider in strict mode, which may refuse its limits and the whole call",
+  async (catalogId) => {
+    const s = await setup(OPERATOR, catalogId);
+    await connect(s);
+    const { actions } = await row(s);
+    expect(actions.map((a) => a.name).sort()).toEqual([...Object.keys(READS[catalogId]!), ...Object.keys(WRITES[catalogId]!)].sort());
+    expect(actions.filter((a) => strictCompatible(a.inputSchema)).map((a) => a.name)).toEqual([]);
+  },
+);

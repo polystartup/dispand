@@ -11,6 +11,7 @@ import { Scheduler } from "../../engine/scheduler.ts";
 import { FakeAdapter } from "../../engine/test-support.ts";
 import { router } from "../../rpc/router.ts";
 import { asCli, ownerContext, runnerWithClis } from "../../runners/test-support.ts";
+import { strictCompatible } from "../../cloud/model-client.ts";
 import { catalogEntry } from "../catalog.ts";
 import { ToolError } from "../errors.ts";
 import { InstalledTools } from "../executor.ts";
@@ -460,6 +461,12 @@ describe("fields a person approved", () => {
       for (const field of Object.keys(properties)) expect(await said(tools, name, { ...valid, [field]: ["x"] }), name).toMatch(new RegExp(`\\b${field}\\b`));
     }
     expect(lookups).toEqual([]);
+  });
+
+  test("no action is sent to a model provider in strict mode: each has an optional field, or a limit it may refuse", async () => {
+    const actions = await connector().tools.listActions(target());
+    expect(actions).toHaveLength(5);
+    expect(actions.filter((a) => strictCompatible(a.inputSchema)).map((a) => a.name)).toEqual([]);
   });
 
   test("a read ignores a field it doesn't have: a saved poll may give another provider's", async () => {
