@@ -17,8 +17,9 @@ These calls run only as an item of a proposal a person approved, in the same Job
 
 - `agents_create`, `agents_update`, `agents_set_tool_permission`, `agents_delete` (it can't be
   undone, and is refused for {{assistant}}, for an agent a workflow uses and for your own agent);
-- `triggers_create`, `triggers_update`, `triggers_delete`; except one thing: `triggers_update`
-  with only `enabled: false`, on a trigger of your own agent, runs at once;
+- `triggers_create`, `triggers_update`, `triggers_hold`, `triggers_release`, `triggers_delete`; except,
+  on a trigger of your own agent, a hold, a release and `triggers_update` with only
+  `enabled: false`: they run at once;
 - `tools_add_from_catalog` (a catalog entry's id, and a name if you want another), `tools_add`
   (a name, a URL and a transport), `tools_delete`: neither takes a credential;
 - `tables_delete`, `fields_delete` (they can't be undone);

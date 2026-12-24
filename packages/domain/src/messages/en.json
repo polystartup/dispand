@@ -469,6 +469,10 @@
       "argumentsTooLarge": "The arguments are larger than 16 KiB.",
       "pollSource": "A poll names one server or one catalog entry, not both."
     },
+    "cantHold": "A chat or a button starts only when someone asks: there is nothing to put on hold.",
+    "offNotHeld": "This trigger is off: turn it on first, then put it on hold.",
+    "notHeld": "This trigger is no longer on hold: nothing was dropped.",
+    "droppedOnHold": "it was dropped while its trigger was on hold",
     "notWebhook": "Only a Webhook trigger has a URL."
   },
   "workflows": {

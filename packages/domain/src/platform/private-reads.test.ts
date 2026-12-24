@@ -80,6 +80,8 @@ const NO_RUN_CONTENT: Record<string, string[]> = {
     "workflows_save",
     "triggers_create",
     "triggers_update",
+    "triggers_hold",
+    "triggers_release",
     "triggers_delete",
     "tools_add",
     "tools_add_from_catalog",

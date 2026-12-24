@@ -469,6 +469,10 @@
       "argumentsTooLarge": "Les arguments dépassent 16 Kio.",
       "pollSource": "Une interrogation nomme un serveur ou une entrée du catalogue, pas les deux."
     },
+    "cantHold": "Un chat ou un bouton ne démarre que si quelqu’un le demande : il n’y a rien à suspendre.",
+    "offNotHeld": "Ce déclencheur est désactivé : activez-le d’abord, puis suspendez-le.",
+    "notHeld": "Ce déclencheur n’est plus suspendu : rien n’a été abandonné.",
+    "droppedOnHold": "il a été abandonné pendant que son déclencheur était suspendu",
     "notWebhook": "Seul un déclencheur Webhook a une URL."
   },
   "workflows": {

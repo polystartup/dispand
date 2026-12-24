@@ -1128,6 +1128,9 @@ export const triggers = pgTable(
     workspaceKey: boolean("workspace_key").notNull().default(false),
     // Who changed it last (a Job's change: its approver, else its person), for its owner to see; null once they are deleted.
     changedBy: text("changed_by").references(() => user.id, { onDelete: "set null" }),
+    // On hold since (null: not held), beside `enabled`: it goes on listening, and what arrives waits (`Scheduler.room`). Who held it, for its view.
+    heldAt: timestamp("held_at", { withTimezone: true }),
+    heldBy: text("held_by").references(() => user.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },

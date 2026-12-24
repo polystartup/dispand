@@ -566,6 +566,22 @@ test("an agent turns its own trigger off directly; turning it on, any other chan
   expect(await s.tool("triggers_update", { id: theirs.id, enabled: false })).toMatchObject({ ok: true, output: { enabled: false } });
 });
 
+test("an agent holds and releases its own trigger directly, never drops what waits, and another agent's needs a proposal", async () => {
+  const s = await setup();
+  const watch = (agentId: string) =>
+    call(router.triggers.create, { agentId, name: "Calls", instructions: "Work.", config: { kind: "webhook" } }, { context: s.context });
+  const own = await watch(s.agent.id);
+  expect(await s.tool("triggers_hold", { id: own.id })).toMatchObject({ ok: true, output: { heldAt: expect.any(Date) } });
+  expect(await s.tool("triggers_drop_waiting", { id: own.id })).toMatchObject({ ok: false });
+  expect(await s.tool("triggers_release", { id: own.id })).toMatchObject({ ok: true, output: { heldAt: null } });
+  const theirs = await watch((await call(router.agents.create, { ...s.base, name: "Other", bundles: [] }, { context: s.context })).id);
+  expect(((await s.tool("triggers_hold", { id: theirs.id })) as { error: string }).error).toMatch(NEEDS);
+  const hold = s.idOf(await s.propose([{ tool: "triggers_hold", input: { id: theirs.id } }]));
+  await s.settle(hold, "approved");
+  expect(await s.tool("triggers_hold", { id: theirs.id })).toMatchObject({ ok: true });
+  expect(((await s.tool("triggers_release", { id: theirs.id })) as { error: string }).error).toMatch(NEEDS);
+});
+
 test("every tool marked as a grant is refused without a proposal", async () => {
   const s = await setup(["data", "configure"]);
   await s.onCloud();
@@ -587,6 +603,8 @@ test("every tool marked as a grant is refused without a proposal", async () => {
     "tools_delete",
     "triggers_create",
     "triggers_delete",
+    "triggers_hold",
+    "triggers_release",
     "triggers_update",
     "workflows_save",
     "workspace_set_checkpoint",
@@ -604,6 +622,8 @@ test("every tool marked as a grant is refused without a proposal", async () => {
     agents_draft: { plugin: "Acme", name: "Developer", harness: "cli", systemPrompt: "Build and test." },
     triggers_create: { agentId: s.agent.id, name: "Daily", instructions: "Work.", config: { kind: "manual", placement: "button" } },
     triggers_update: { id: "trigger_x", enabled: false },
+    triggers_hold: { id: "trigger_x" },
+    triggers_release: { id: "trigger_x" },
     triggers_delete: { id: "trigger_x" },
     tools_add: { name: "Mail", url: "https://mail.example.com/mcp", transport: "streamable-http" },
     tools_add_from_catalog: { catalogId: "firecrawl" },

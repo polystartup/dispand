@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, min, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, eventFires, fields, plugins, pollItems, polls, tables, triggerFires, triggers as triggersTable, WEBHOOK_SIGNATURES } from "../db/schema.ts";
@@ -18,7 +18,7 @@ import { calledBy, recordAudit } from "../audit/record.ts";
 import type { AuditAction } from "../audit/model.ts";
 import { pages, user, widgets, workspaces } from "../db/schema.ts";
 import { authorize } from "../workspace/authorize.ts";
-import { canonicalJson, Concurrency, configChecked, JOB, needsPrimitive, RateCap, TriggerConfig, TriggerFields } from "./model.ts";
+import { canonicalJson, Concurrency, configChecked, JOB, needsPrimitive, RateCap, takesItems, TriggerConfig, TriggerFields } from "./model.ts";
 import { replaceWebhookSecret } from "./webhooks.ts";
 import { signingSecretAad } from "./signatures.ts";
 import { ownershipAfter, ownershipChanges, personOfCall } from "../runners/grants.ts";
@@ -223,6 +223,21 @@ async function changedByOf(db: Db, row: Row) {
   return found ? { name: found.name, at: row.updatedAt } : null;
 }
 
+/** A trigger's hold, and what waits to start its Jobs (a budget's and the hour's cap's included): how many, since when the oldest. */
+async function holdView(db: Db, row: Row) {
+  const [by] = row.heldBy ? await db.select({ name: user.name }).from(user).where(eq(user.id, row.heldBy)) : [];
+  const [waiting] = takesItems(row.kind)
+    ? await db
+        .select({ n: count(), oldest: min(pollItems.firstSeen) })
+        .from(pollItems)
+        .where(and(eq(pollItems.triggerId, row.id), eq(pollItems.status, "deferred")))
+    : await db
+        .select({ n: count(), oldest: min(eventFires.createdAt) })
+        .from(eventFires)
+        .where(and(eq(eventFires.triggerId, row.id), eq(eventFires.status, "deferred")));
+  return { heldAt: row.heldAt, heldBy: by?.name ?? null, waiting: waiting!.n, oldestWaiting: waiting!.oldest };
+}
+
 async function view(context: Caller, row: Row) {
   const { db } = context;
   const events =
@@ -252,6 +267,8 @@ async function view(context: Caller, row: Row) {
     // Who its Jobs are, so who gets their approval requests first: its owner, whoever edits it (`ownershipAfter`). A chat's or
     // a button's are whoever starts them, so none is named.
     ...(kind === "manual" ? {} : { owner: await ownerOf(context, row) }),
+    // A chat or a button is never held: nothing starts it but a person.
+    ...(kind === "manual" ? {} : await holdView(db, row)),
     // A schedule kept on the workspace's model key: its Jobs never use its owner's subscription.
     ...(kind === "schedule" ? { workspaceKey: row.workspaceKey } : {}),
     // Someone other than its owner changed it last: who, and when.
@@ -291,7 +308,12 @@ export async function recordTrigger(
   context: Parameters<typeof calledBy>[0],
   action: Extract<AuditAction, `trigger.${string}`>,
   row: Pick<Row, "id" | "agentId" | "name" | "kind">,
-  { instructions = false, fields, owned = {} }: { instructions?: boolean; fields?: number; owned?: ReturnType<typeof ownershipChanges> } = {},
+  {
+    instructions = false,
+    fields,
+    items,
+    owned = {},
+  }: { instructions?: boolean; fields?: number; items?: number; owned?: ReturnType<typeof ownershipChanges> } = {},
 ) {
   await recordAudit(tx, {
     ...calledBy(context),
@@ -303,6 +325,7 @@ export async function recordTrigger(
       triggerKind: row.kind,
       ...(instructions ? { instructions: "changed" as const } : {}),
       ...(fields === undefined ? {} : { fields }),
+      ...(items === undefined ? {} : { items }),
       ...owned,
     },
   });
@@ -457,6 +480,63 @@ const update = memberProcedure
     return view(context, row);
   });
 
+/** What waited on a trigger on hold says once a person dropped it: it starts no Job. */
+const DROPPED_ON_HOLD = stored("triggers.droppedOnHold");
+
+/** The trigger, locked against a tick's claims and an edit; a webhook's delivery (`FOR KEY SHARE`) doesn't wait for it. */
+async function lockForHold(tx: Tx, workspaceId: string, id: string): Promise<Row> {
+  const [row] = await tx
+    .select()
+    .from(triggersTable)
+    .where(and(eq(triggersTable.id, id), inWorkspace(tx, workspaceId)))
+    .for("no key update");
+  if (!row) throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
+  return row;
+}
+
+/**
+ * Puts a trigger on hold, or releases it: it goes on listening, and what arrives waits (`Scheduler.room`) until the tick after its
+ * release. Neither is an edit: its owner, who changed it last and `updatedAt` stay, as a Job that fails in passing hands its item
+ * back only to a trigger not edited since (`retryPollItem`). One already so is left as it is.
+ */
+const holding = (hold: boolean) =>
+  memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
+    const row = await context.db.transaction(async (tx) => {
+      const current = await lockForHold(tx, context.access.workspaceId, input.id);
+      if (hold && current.kind === "manual") throw new ORPCError("BAD_REQUEST", message("triggers.cantHold"));
+      if (hold && !current.enabled) throw new ORPCError("BAD_REQUEST", message("triggers.offNotHeld"));
+      if (!!current.heldAt === hold) return current;
+      const now = (context.now ?? (() => new Date()))();
+      const [updated] = await tx
+        .update(triggersTable)
+        .set(hold ? { heldAt: now, heldBy: personOfCall(context) ?? context.actorId } : { heldAt: null, heldBy: null })
+        .where(eq(triggersTable.id, current.id))
+        .returning();
+      await recordTrigger(tx, context, hold ? "trigger.held" : "trigger.released", updated!);
+      return updated!;
+    });
+    return view(context, row);
+  });
+
+/** Drops everything that waits on a trigger on hold: it starts no Job, and the trigger stays on hold. A person's act only. */
+const dropWaiting = memberProcedure
+  .use(notJob)
+  .input(z.object({ id: z.string() }))
+  .handler(async ({ input, context }) => {
+    const items = await context.db.transaction(async (tx) => {
+      const row = await lockForHold(tx, context.access.workspaceId, input.id);
+      // Released meanwhile, what waits is starting: a drop meant for a hold takes none of it.
+      if (!row.heldAt) throw new ORPCError("CONFLICT", message("triggers.notHeld"));
+      const table = takesItems(row.kind) ? pollItems : eventFires;
+      const waiting = and(eq(table.triggerId, row.id), eq(table.status, "deferred"));
+      await lockFires(tx, takesItems(row.kind) ? { items: waiting } : { fires: waiting }, "no key update");
+      const dropped = await tx.update(table).set({ status: "stopped", message: DROPPED_ON_HOLD }).where(waiting).returning({ id: table.id });
+      if (dropped.length) await recordTrigger(tx, context, "trigger.dropped", row, { items: dropped.length });
+      return dropped.length;
+    });
+    return { items };
+  });
+
 const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
   const row = await find(context.db, context.access.workspaceId, input.id);
   await refuseOwnDelete(context.db, row.pluginId);
@@ -559,4 +639,16 @@ const forms = memberProcedure.input(z.object({ id: z.string() })).handler(async 
   return triggerForms(context.db, context.access.workspaceId, input.id, context.actorId);
 });
 
-export const triggers = { create, update, delete: remove, list, get, replaceUrl, setSignature, forms };
+export const triggers = {
+  create,
+  update,
+  delete: remove,
+  list,
+  get,
+  replaceUrl,
+  setSignature,
+  forms,
+  hold: holding(true),
+  release: holding(false),
+  dropWaiting,
+};

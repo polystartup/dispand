@@ -1062,6 +1062,8 @@ const REFS: Record<string, Record<string, ProposalName["kind"]>> = {
   fields_retype: { id: "field" },
   triggers_create: { agentId: "agent" },
   triggers_update: { id: "trigger" },
+  triggers_hold: { id: "trigger" },
+  triggers_release: { id: "trigger" },
   triggers_delete: { id: "trigger" },
   tools_delete: { id: "tool" },
   tools_add_from_catalog: { catalogId: "catalog" },
@@ -1280,6 +1282,9 @@ export const CONSEQUENCES: Record<string, (input: Input, before: Input) => (Cons
     ((input.enabled ?? before.enabled) !== false && starts(input.config ?? before.config) && (input.enabled === true || input.config !== undefined))
       ? ["running"]
       : [],
+  triggers_hold: () => [],
+  // What waited starts.
+  triggers_release: () => ["running"],
   triggers_delete: () => ["loss"],
   tools_add: () => ["information"],
   tools_add_from_catalog: () => ["information"],
