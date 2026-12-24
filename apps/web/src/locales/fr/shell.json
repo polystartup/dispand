@@ -140,7 +140,8 @@
     "linkedNow": "{{provider}} est lié. La prochaine fois, vous pourrez appuyer sur Continuer avec {{provider}} sur la page de connexion.",
     "unconfirmed": "{{provider}} n’a pas confirmé {{email}} comme adresse de ce compte, donc il n’a pas été lié.",
     "taken": "Ce compte {{provider}} est déjà lié à un autre compte Dispand.",
-    "notLinkedNow": "{{provider}} n’a pas été lié. Réessayez."
+    "notLinkedNow": "{{provider}} n’a pas été lié. Réessayez.",
+    "loadFailed": "Les méthodes de connexion n’ont pas pu être chargées. Rechargez la page."
   },
   "twoFactor": {
     "title": "Connexion en deux étapes",

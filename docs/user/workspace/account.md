@@ -59,7 +59,7 @@ A short, concrete profile works best: what you decide, which systems you know, w
 
 **Your profile** has a **Sign-in methods** section. The **Password** row has **Change password** (see below). Your password is never removed: it has no **Unlink**.
 
-When your install offers an identity provider, the section has one row for it. A provider never creates an account and never matches you by e-mail address: you link it yourself.
+When your install offers an identity provider, the section has one row for it. A provider never creates an account and never matches you by e-mail address: you link it yourself. If the section says "Sign-in methods couldn't load. Reload the page.", Dispand couldn't read which providers you linked: reload to see and change them.
 
 :::self-hosted
 The person who runs the server sets one OpenID Connect provider with the `OIDC_` variables. See [Configuration](../self-hosting/configuration.md#sign-in-with-an-identity-provider).
