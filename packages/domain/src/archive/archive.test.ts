@@ -2,8 +2,11 @@ import { createHash } from "node:crypto";
 import { getHeapStatistics } from "node:v8";
 import { call } from "@orpc/server";
 import { sql } from "drizzle-orm";
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { expect, test } from "vitest";
 import { CELL_LIMITS, FIELD_TYPES, MAX_CHOICES, MAX_FIELDS, MAX_FILE_NAME } from "../data/fields.ts";
+import { orderOf } from "../data/rows.ts";
+import { rows as rowsTable } from "../db/schema.ts";
 import { english, type Message, SayError } from "../messages/index.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, testDb } from "../runners/test-support.ts";
@@ -75,10 +78,13 @@ const FIELDS = [
   field("f10", "t2", 0),
   field("f11", "t2", 1, { type: "reference", referencesTableId: "t1" }),
 ];
+/** When a row was made and last changed: its first record gives both. */
+const TIMES = { createdAt: "2026-01-02T03:04:05.123456Z", updatedAt: "2026-02-03T04:05:06.789Z" };
 const ROWS: ArchiveRow[] = [
   {
     id: "r1",
     tableId: "t1",
+    ...TIMES,
     // Its main contact comes later in the archive.
     cells: {
       f1: "Acme",
@@ -92,9 +98,9 @@ const ROWS: ArchiveRow[] = [
       f9: "r3",
     },
   },
-  { id: "r2", tableId: "t1", cells: { f1: null, f3: null, f7: null, f9: null } },
-  { id: "r3", tableId: "t2", cells: { f10: "Main contact", f11: "r1" } },
-  { id: "r4", tableId: "t1", cells: {} },
+  { id: "r2", tableId: "t1", ...TIMES, cells: { f1: null, f3: null, f7: null, f9: null } },
+  { id: "r3", tableId: "t2", ...TIMES, cells: { f10: "Main contact", f11: "r1" } },
+  { id: "r4", tableId: "t1", ...TIMES, cells: {} },
 ];
 const FILES = [
   { id: "a1", name: "../logo.png", mediaType: "image/png" as const, size: PNG.length, bytes: PNG },
@@ -175,6 +181,77 @@ test("a workspace's tables, fields, rows and files read back as written", async 
   expect(files).toEqual(FILES);
 });
 
+test("a table's rows keep their times and their order", async () => {
+  const context = await ownerContext();
+  const { db } = context;
+  const table = await call(router.tables.create, { name: "Times" }, { context });
+  const create = (rows: [id: string, createdAt: string, updatedAt: string][]) =>
+    db.insert(rowsTable).values(
+      rows.map(([id, createdAt, updatedAt]) => ({
+        id,
+        tableId: table.id,
+        createdAt: sql`${createdAt}::timestamptz`,
+        updatedAt: sql`${updatedAt}::timestamptz`,
+      })),
+    );
+  const iso = (time: AnyPgColumn) => sql<string>`to_char(${time} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
+  const times = () =>
+    db
+      .select({ createdAt: iso(rowsTable.createdAt), updatedAt: iso(rowsTable.updatedAt) })
+      .from(rowsTable)
+      .orderBy(...orderOf([], []));
+  // Made in one millisecond, a microsecond apart, the first of them with the last id.
+  await create([
+    ["row_a", "2026-03-04T05:06:07.123457Z", "2026-03-04T05:06:08Z"],
+    ["row_b", "2026-03-05T00:00:00Z", "2026-03-06T00:00:00Z"],
+    ["row_c", "2026-03-04T05:06:07.123456Z", "2026-03-07T00:00:00.5Z"],
+  ]);
+  const made = await times();
+  expect(made.map((r) => r.createdAt)).toEqual(["2026-03-04T05:06:07.123456Z", "2026-03-04T05:06:07.123457Z", "2026-03-05T00:00:00.000000Z"]);
+  const rows = made.map((r, i) => ({ id: `r${i + 1}`, tableId: "t1", ...r, cells: {} }));
+  const read = await readArchive(await written({ tables: [TABLES[0]!], fields: [field("f1", "t1", 0)], rows: each(rows), files: [] }));
+  if (!read.ok) throw new Error(JSON.stringify(read.problems));
+  const loaded = await all(read.model.rows);
+  expect(loaded).toEqual(rows);
+  await db.delete(rowsTable);
+  // Whatever ids the rows get.
+  await create(loaded.map((r, i) => [`row_${9 - i}`, r.createdAt, r.updatedAt]));
+  expect(await times()).toEqual(made);
+});
+
+test("a row's times are ones the database stores, on its first part and no other", async () => {
+  for (const at of ["createdAt", "updatedAt"]) {
+    for (const time of [
+      undefined,
+      null,
+      1767322000000,
+      "yesterday",
+      "2026-02-30T00:00:00Z",
+      "2026-01-02T03:04:05",
+      "0000-01-01T00:00:00Z",
+      `2026-01-02T03:04:05.${"1".repeat(200)}Z`,
+    ]) {
+      const archive = await written();
+      forgeRecord(archive, "rows", "r4", (r) => (r[at] = time));
+      expect(await problems(archive), String(time)).toEqual([{ key: "archive.record", values: { record: "r4", at } }]);
+      const rows = each([{ ...ROWS[3]!, [at]: time }]);
+      await expect(written({ rows })).rejects.toMatchObject({ say: { key: "archive.record", values: { record: "r4", at } } });
+    }
+    const again = await written();
+    forge(again, "workspace/rows.jsonl", (text) =>
+      text.replace(/^{"id":"r4".*$/m, (line) => {
+        const row = JSON.parse(line) as object;
+        const parts = [
+          { ...row, cells: { f1: "a" }, more: true },
+          { id: "r4", tableId: "t1", [at]: TIMES.createdAt, cells: { f3: 1 } },
+        ];
+        return parts.map((part) => JSON.stringify(part)).join("\n");
+      }),
+    );
+    expect(await problems(again)).toEqual([{ key: "archive.record", values: { record: "r4", at } }]);
+  }
+});
+
 test("an empty workspace reads back empty", async () => {
   const read = await readArchive(await written({ tables: [], fields: [], rows: each([]), files: [] }));
   expect(read).toMatchObject({ ok: true, model: { tables: [], fields: [], files: [] } });
@@ -209,7 +286,7 @@ test("properties a record doesn't have are never written", async () => {
 
 test("the writer refuses what the reader would refuse in a record: a database id, a cell of another type, a file of another size", async () => {
   await expect(written({ tables: [{ ...TABLES[0]!, id: "tbl_01JFZ3K8" }] })).rejects.toMatchObject({ say: { key: "archive.record" } });
-  await expect(written({ rows: each([{ id: "r1", tableId: "t1", cells: { f3: "12" } }]) })).rejects.toMatchObject({ say: { key: "archive.cell" } });
+  await expect(written({ rows: each([{ id: "r1", tableId: "t1", ...TIMES, cells: { f3: "12" } }]) })).rejects.toMatchObject({ say: { key: "archive.cell" } });
   await expect(written({ rows: each([]), files: [{ ...FILES[0]!, size: 3, bytes: each([PNG]) }] })).rejects.toMatchObject({ say: { key: "archive.size" } });
   await expect(written({ files: [FILES[1]!, FILES[1]!].map((f) => ({ ...f, bytes: each([f.bytes]) })) })).rejects.toMatchObject({
     say: { key: "archive.twice" },
@@ -232,7 +309,7 @@ test("100,000 rows and their files stream through without being held", { timeout
   async function* rows(): AsyncGenerator<ArchiveRow> {
     for (let n = 1; n <= count; n++) {
       sample(n);
-      yield { id: `r${n}`, tableId: "t1", cells: { f1: `${n} ${filler}`, f9: n > 1 ? `r${n - 1}` : null } };
+      yield { id: `r${n}`, tableId: "t1", ...TIMES, cells: { f1: `${n} ${filler}`, f9: n > 1 ? `r${n - 1}` : null } };
     }
   }
   const megabyte = new Uint8Array(1024 * 1024);
@@ -400,7 +477,7 @@ test("a file's record must name its own entry, of its size, and every file has a
 test("a file is in the cells of one table only, however many of its rows name it", async () => {
   const twoTables = () => ({
     fields: [...FIELDS, field("f12", "t2", 2, { type: "attachment" })],
-    rows: each([ROWS[0]!, { id: "r2", tableId: "t1", cells: { f7: ["a1"] } }, { id: "r3", tableId: "t2", cells: { f11: "r1" } }]),
+    rows: each([ROWS[0]!, { ...ROWS[1]!, cells: { f7: ["a1"] } }, { ...ROWS[2]!, cells: { f11: "r1" } }]),
   });
   const archive = await written(twoTables());
   expect((await readArchive(archive)).ok).toBe(true);
@@ -517,17 +594,23 @@ test("a row as large as the product allows is written in parts, and reads back w
     const row = {
       id: "r1",
       tableId: "t1",
+      ...TIMES,
       cells: Object.fromEntries(ids.flatMap((id, i) => (id in stored.values ? [[`f${i + 1}`, stored.values[id]!]] : []))),
     };
     expect(Object.keys(row.cells)).toHaveLength(cells);
-    const archive = await written({ tables: [TABLES[0]!], fields, rows: each([row, { id: "r2", tableId: "t1", cells: { f1: "after" } }]), files: [] });
+    const archive = await written({
+      tables: [TABLES[0]!],
+      fields,
+      rows: each([row, { id: "r2", tableId: "t1", ...TIMES, cells: { f1: "after" } }]),
+      files: [],
+    });
     const lines = rowLines(archive);
     expect(Math.max(...lines.map((line) => Buffer.byteLength(line)))).toBeLessThanOrEqual(MAX_LINE_BYTES);
     const parts = lines.slice(0, -1).map((line) => JSON.parse(line) as Part);
     expect(parts.length).toBeGreaterThan(1);
     expect(parts.length).toBeLessThanOrEqual(cells);
-    expect(parts.map(({ id, tableId, more }) => ({ id, tableId, more }))).toEqual(
-      parts.map((_, i) => ({ id: "r1", tableId: "t1", more: i < parts.length - 1 ? true : undefined })),
+    expect(parts.map((part) => ({ ...part, cells: undefined }))).toEqual(
+      parts.map((_, i) => ({ id: "r1", tableId: "t1", ...(i === 0 ? TIMES : {}), more: i < parts.length - 1 ? true : undefined })),
     );
     const read = await readArchive(archive);
     if (!read.ok) throw new Error(JSON.stringify(read.problems));
@@ -535,7 +618,7 @@ test("a row as large as the product allows is written in parts, and reads back w
     // Not `toEqual` on the whole row: a difference would print 100 MB.
     expect(Object.keys(first!.cells)).toEqual(Object.keys(row.cells));
     expect(Object.entries(row.cells).every(([id, cell]) => first!.cells[id] === cell)).toBe(true);
-    expect([second, rest]).toEqual([{ id: "r2", tableId: "t1", cells: { f1: "after" } }, []]);
+    expect([second, rest]).toEqual([{ id: "r2", tableId: "t1", ...TIMES, cells: { f1: "after" } }, []]);
   }
 });
 
@@ -543,7 +626,7 @@ test("a row is split only when it would pass the ceiling of a line", async () =>
   const fields = Array.from({ length: 12 }, (_, i) => field(`f${i + 1}`, "t1", i, { type: "long-text" }));
   const lines = async (last: number) => {
     const cells = Object.fromEntries(fields.map((f, i) => [f.id, "x".repeat(i < 10 ? CELL_LIMITS["long-text"] : i === 10 ? last : 0)]));
-    return rowLines(await written({ tables: [TABLES[0]!], fields, rows: each([{ id: "r1", tableId: "t1", cells }]), files: [] }));
+    return rowLines(await written({ tables: [TABLES[0]!], fields, rows: each([{ id: "r1", tableId: "t1", ...TIMES, cells }]), files: [] }));
   };
   const spare = MAX_LINE_BYTES - (await lines(0))[0]!.length;
   // With its line feed, which counts in the writer.
@@ -555,32 +638,31 @@ test("a row is split only when it would pass the ceiling of a line", async () =>
 test("the parts of a row follow each other, are of one table, and each adds a cell", async () => {
   const partsOf = async (...parts: object[]) => {
     const archive = await written();
-    forge(archive, "workspace/rows.jsonl", (text) =>
-      text.replace('{"id":"r4","tableId":"t1","cells":{}}', parts.map((part) => JSON.stringify(part)).join("\n")),
-    );
+    forge(archive, "workspace/rows.jsonl", (text) => text.replace(/^{"id":"r4".*$/m, parts.map((part) => JSON.stringify(part)).join("\n")));
     return archive;
   };
   const part = (cells: object, more?: true, over: object = {}) => ({ id: "r4", tableId: "t1", cells, more, ...over });
-  const read = await readArchive(await partsOf(part({ f1: "a" }, true), part({ f3: null }, true), part({ f4: true })));
+  const start = (cells: object, more?: true, over: object = {}) => part(cells, more, { ...TIMES, ...over });
+  const read = await readArchive(await partsOf(start({ f1: "a" }, true), part({ f3: null }, true), part({ f4: true })));
   if (!read.ok) throw new Error(JSON.stringify(read.problems));
-  expect((await all(read.model.rows)).at(-1)).toEqual({ id: "r4", tableId: "t1", cells: { f1: "a", f3: null, f4: true } });
+  expect((await all(read.model.rows)).at(-1)).toEqual({ id: "r4", tableId: "t1", ...TIMES, cells: { f1: "a", f3: null, f4: true } });
 
-  const r9 = { id: "r9", tableId: "t1", cells: {} };
+  const r9 = { id: "r9", tableId: "t1", ...TIMES, cells: {} };
   for (const [parts, found] of [
-    [[part({ f1: "a" }, true), part({ f10: "b" }, undefined, { tableId: "t2" })], { key: "archive.partOfOther", values: { record: "r4", id: "t2" } }],
-    [[part({ f1: "a" }, true), part({ f3: 1, f1: "b" })], { key: "archive.cellTwice", values: { record: "r4", field: "Name" } }],
-    [[part({ f1: "a" }, true), part({})], { key: "archive.partEmpty", values: { record: "r4" } }],
-    [[part({}, true), part({ f1: "a" })], { key: "archive.partEmpty", values: { record: "r4" } }],
-    [[part({ f1: "a" }, true), r9], { key: "archive.partsApart", values: { record: "r4" } }],
-    [[part({ f1: "a" }, true)], { key: "archive.partMissing", values: { record: "r4" } }],
+    [[start({ f1: "a" }, true), part({ f10: "b" }, undefined, { tableId: "t2" })], { key: "archive.partOfOther", values: { record: "r4", id: "t2" } }],
+    [[start({ f1: "a" }, true), part({ f3: 1, f1: "b" })], { key: "archive.cellTwice", values: { record: "r4", field: "Name" } }],
+    [[start({ f1: "a" }, true), part({})], { key: "archive.partEmpty", values: { record: "r4" } }],
+    [[start({}, true), part({ f1: "a" })], { key: "archive.partEmpty", values: { record: "r4" } }],
+    [[start({ f1: "a" }, true), r9], { key: "archive.partsApart", values: { record: "r4" } }],
+    [[start({ f1: "a" }, true)], { key: "archive.partMissing", values: { record: "r4" } }],
     // One wrong part is one problem: the parts after it are still the row's.
-    [[part({ f3: "x" }, true), part({ f1: "a" }, true), part({ f4: true })], { key: "archive.cell", values: { record: "r4", field: "Field f3" } }],
-    [[part({ f1: "a" }), part({ f3: 1 })], { key: "archive.twice", values: { record: "r4" } }],
-    [[part({ f1: "a" }, undefined, { more: false })], { key: "archive.record", values: { record: "r4", at: "more" } }],
+    [[start({ f3: "x" }, true), part({ f1: "a" }, true), part({ f4: true })], { key: "archive.cell", values: { record: "r4", field: "Field f3" } }],
+    [[start({ f1: "a" }), start({ f3: 1 })], { key: "archive.twice", values: { record: "r4" } }],
+    [[start({ f1: "a" }, undefined, { more: false })], { key: "archive.record", values: { record: "r4", at: "more" } }],
   ] as const) {
     expect(await problems(await partsOf(...parts))).toEqual([found]);
   }
-  const apart = await problems(await partsOf(part({ f1: "a" }, true), r9, part({ f3: 1 })));
+  const apart = await problems(await partsOf(start({ f1: "a" }, true), r9, start({ f3: 1 })));
   expect(apart).toEqual([
     { key: "archive.partsApart", values: { record: "r4" } },
     { key: "archive.twice", values: { record: "r4" } },
@@ -590,7 +672,10 @@ test("the parts of a row follow each other, are of one table, and each adds a ce
 test("a required parent and a file are looked for in every part of a row", async () => {
   const parent = await written();
   const split = (last: string) => (text: string) =>
-    text.replace(/^{"id":"r3".*$/m, `{"id":"r3","tableId":"t2","cells":{"f11":${last}},"more":true}\n{"id":"r3","tableId":"t2","cells":{"f10":"x"}}`);
+    text.replace(
+      /^{"id":"r3".*$/m,
+      `{"id":"r3","tableId":"t2",${JSON.stringify(TIMES).slice(1, -1)},"cells":{"f11":${last}},"more":true}\n{"id":"r3","tableId":"t2","cells":{"f10":"x"}}`,
+    );
   forge(parent, "workspace/rows.jsonl", split('"r1"'));
   expect((await readArchive(parent)).ok).toBe(true);
   forge(parent, "workspace/rows.jsonl", (text) => split("null")(text.replace(/^{"id":"r3".*\n/m, "")));
@@ -680,7 +765,7 @@ test("the writer refuses the tables and fields the reader would, before it write
 
 test("the writer refuses a row of no table, without its required parent, or naming a file that is missing or of another table", async () => {
   const fields = [...FIELDS, field("f12", "t2", 2, { type: "attachment" })];
-  const r3 = (cells: ArchiveRow["cells"], tableId = "t2") => ({ id: "r3", tableId, cells });
+  const r3 = (cells: ArchiveRow["cells"], tableId = "t2") => ({ id: "r3", tableId, ...TIMES, cells });
   for (const [row, say] of [
     [r3({}, "t9"), { key: "archive.noTable", values: { record: "r3", id: "t9" } }],
     [r3({ f10: "x" }), { key: "archive.parentRequired", values: { record: "r3", field: "Field f11" } }],
@@ -822,12 +907,12 @@ test("a record of as many lists and objects as the product allows is read, whate
       ...files.map((_, i) => field(`f${i + 2}`, "t1", i + 1, { type: "attachment" })),
       field("f900", "t2", 0, { type: "single-select", choices }),
     ],
-    rows: each([{ id: "r1", tableId: "t1", cells }]),
+    rows: each([{ id: "r1", tableId: "t1", ...TIMES, cells }]),
     files,
   });
   const read = await readArchive(archive);
   if (!read.ok) throw new Error(JSON.stringify(read.problems));
-  expect(await all(read.model.rows)).toEqual([{ id: "r1", tableId: "t1", cells }]);
+  expect(await all(read.model.rows)).toEqual([{ id: "r1", tableId: "t1", ...TIMES, cells }]);
   expect(read.model.fields.at(-1)!.choices).toEqual(choices);
 });
 

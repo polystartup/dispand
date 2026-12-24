@@ -13,6 +13,7 @@ import {
   checkFiles,
   checkParent,
   checkTables,
+  checkTimes,
   FieldRecord,
   FileRecord,
   FORMAT,
@@ -31,6 +32,7 @@ import {
   parseRecord,
   recordsEntry,
   refuse,
+  type RowPart,
   RowRecord,
   TableRecord,
 } from "./format.ts";
@@ -128,7 +130,7 @@ export async function readArchive(archive: EntryReader): Promise<{ ok: true; mod
     const tableOfRow = new Map<string, string>();
     const tableOfFile = new Map<string, string>();
     /** The row whose last part said another follows: its cells so far, and whether a part of it was wrong. */
-    let open = undefined as (ArchiveRow & { wrong: boolean }) | undefined;
+    let open = undefined as (Pick<RowPart, "id" | "tableId" | "cells"> & { wrong: boolean }) | undefined;
     for await (const record of records("rows")) {
       attempt(() => {
         const { more, ...part } = parse("rows", RowRecord, record);
@@ -148,6 +150,7 @@ export async function readArchive(archive: EntryReader): Promise<{ ok: true; mod
         tableOfRow.set(row.id, table?.id ?? "");
         if (!table) return refuse("archive.noTable", { record: row.id, id: row.tableId });
         if (part.tableId !== row.tableId) refuse("archive.partOfOther", { record: row.id, id: part.tableId });
+        checkTimes(part, first);
         checkCells(part, fields);
         const ids = Object.keys(part.cells);
         if ((more || !first) && ids.length === 0) refuse("archive.partEmpty", { record: row.id });
@@ -170,7 +173,8 @@ export async function readArchive(archive: EntryReader): Promise<{ ok: true; mod
         for await (const record of records("rows")) {
           const { more, ...part } = parse("rows", RowRecord, record);
           if (row) Object.assign(row.cells, part.cells);
-          else row = part;
+          // The first part gives the times: `checkTimes`.
+          else row = part as ArchiveRow;
           if (more) continue;
           yield row;
           row = undefined;
