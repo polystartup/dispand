@@ -322,21 +322,13 @@ export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, o
         header: ({ table }) => (
           <SelectBox label={t("grid.selectAll")} checked={table.getIsAllRowsSelected()} onChange={table.getToggleAllRowsSelectedHandler()} />
         ),
-        cell: ({ row }) => (
-          <RowControls
-            name={rowName(row.original, fields[0], files, references) || t("row.untitled")}
-            selected={row.getIsSelected()}
-            onSelect={row.getToggleSelectedHandler()}
-            onOpen={() => onOpenRow(row.original.id)}
-          />
-        ),
       },
       ...fields.map((field): ColumnDef<typeof features, Row> => ({
         id: field.id,
         accessorFn: (r) => r.values[field.id] ?? null,
       })),
     ],
-    [fields, files, onOpenRow, references, t],
+    [fields, t],
   );
 
   const table = useTable({
@@ -493,7 +485,13 @@ export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, o
                   if (i === 0) {
                     return (
                       <td key={cell.id} className="h-12 w-[6.5rem] bg-inherit px-2 @xl:sticky @xl:left-0 @xl:z-[5]">
-                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                        {/* Not a column's `cell`: a new function there would remount the controls and drop the focus. */}
+                        <RowControls
+                          name={rowName(row.original, fields[0], files, references) || t("row.untitled")}
+                          selected={row.getIsSelected()}
+                          onSelect={row.getToggleSelectedHandler()}
+                          onOpen={() => onOpenRow(row.id)}
+                        />
                       </td>
                     );
                   }

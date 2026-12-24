@@ -414,6 +414,20 @@ describe("from the keyboard and to a screen reader", () => {
     expect(screen.getAllByRole("checkbox", { name: /^Select row/ }).map((b) => b.getAttribute("aria-label"))).toEqual(names.map((n) => `Select row: ${n}`));
   });
 
+  test.each([
+    ["checkbox", "Select row: Copper"],
+    ["button", "Open row: Copper"],
+  ])("the %s of a row keeps the focus when the rows are read again", async (role, name) => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    setup([text("f_name", "Name"), text("f_note", "Note")], undefined, undefined, client, [row("row_1", "Zinc", "Metal"), row("row_2", "Copper", "Wire")]);
+    const control = await screen.findByRole(role, { name });
+    act(() => control.focus());
+    fake.rows.list.mockResolvedValue(page([row("row_1", "Zinc", "Alloy"), row("row_2", "Copper", "Wire")]));
+    await act(() => client.invalidateQueries());
+    await screen.findByText("Alloy");
+    expect(document.activeElement).toBe(control);
+  });
+
   test("a row whose first field is a reference is named by the row it points to", async () => {
     const client: FieldSchema = { id: "f_client", name: "Client", type: "reference", choices: [], referencesTableId: "tbl_clients" };
     fake.rows.stream.mockResolvedValue((async function* () {})());
