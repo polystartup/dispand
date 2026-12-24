@@ -2330,7 +2330,8 @@ export const tools = pgTable(
     oauthClientId: text("oauth_client_id"),
     // When someone last signed it in through OAuth: what its agents send goes to that account since.
     signedInAt: timestamp("signed_in_at", { withTimezone: true }),
-    // Who connected the shared account it holds, or shared theirs: they may disconnect it. Null for none, and on one connected before this was kept.
+    // Who connected the shared account it holds, or shared theirs: they may disconnect it, and connect it again once they did. Null for none,
+    // on one connected before this was kept, and once they are deleted.
     connectedBy: text("connected_by").references(() => user.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },

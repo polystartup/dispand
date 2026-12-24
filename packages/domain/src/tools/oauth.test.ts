@@ -172,7 +172,7 @@ test("a member can't change or remove the entered client, which would end the co
 
   await expect(call(router.tools.authorize, { id: tool.id }, { context: pat })).rejects.toMatchObject({
     code: "FORBIDDEN",
-    data: { key: "tools.notYourSignIn" },
+    data: { key: "tools.askToReconnect" },
   });
   expect((await row(ctx, tool.id)).oauthSealed).toBe(before.oauthSealed);
 

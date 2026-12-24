@@ -253,7 +253,7 @@ export async function views({ db, tools, ...caller }: { db: Db; tools: ProvidesC
       return toView(r, tools, plugin ? { id: plugin.id, name: plugin.name } : null, server, {
         ...own.get(r.id),
         // The shared account it holds is the reader's, to disconnect (`tools.disconnectMine`).
-        connectedByMe: r.connectedBy === caller.actorId,
+        connectedByMe: r.connectedBy === caller.actorId && r.oauthStatus !== "authorize",
       });
     }),
   );
@@ -337,12 +337,12 @@ export async function find(db: Db | Tx, workspaceId: string, id: string, lock = 
 
 /**
  * Whether the person may sign in on the shared tool `row` now: a manager always, no one who left the workspace. A member,
- * where they connected its account; with none connected, where they made the tool, or a manager did.
+ * where they connected its account, connected still or not; where nobody ever did, if they made the tool, or a manager did.
  */
 export async function maySignIn(db: Db | Tx, row: Row, userId: string): Promise<boolean> {
   const role = await roleIn(db, row.workspaceId, userId);
   if (role !== "member") return role !== null;
-  if (row.oauthStatus !== "authorize") return row.connectedBy === userId;
+  if (row.oauthStatus !== "authorize" || row.connectedBy !== null || row.signedInAt !== null) return row.connectedBy === userId;
   return row.ownerId === userId || manages(db, row.workspaceId, row.ownerId);
 }
 

@@ -14,6 +14,7 @@ import {
   tools as toolsTable,
   toolSignInAgents,
   toolSignIns,
+  user,
 } from "../db/schema.ts";
 import type { AuditDetails } from "../audit/model.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
@@ -27,7 +28,7 @@ import { blocksSetup, setupReadiness } from "../platform/readiness.ts";
 import { postponeSetup } from "../platform/setup-inbox.ts";
 import { tickStep } from "../platform/setup-steps.ts";
 import { readableRun, runNotFound, stillReadable } from "../workspace/access.ts";
-import { manages } from "../workspace/authorize.ts";
+import { hasRole, manages } from "../workspace/authorize.ts";
 import { CATALOG, catalogEntry, declaredActions, defaultDisabled, fillHeaders, MissingSetting, runnerSnippet, searchCatalog } from "./catalog.ts";
 import { IMAP_ENTRY, mailTool } from "./mail/address.ts";
 import { AUTHS, ToolError, TRANSPORTS } from "./mcp.ts";
@@ -590,7 +591,7 @@ const authorize = memberProcedure
     });
   });
 
-/** Refuses a shared tool whose account is someone else's (`maySignIn`), or that another member is signing in to, but to a manager. */
+/** Refuses a shared tool whose account is someone else's, saying whom to ask (`maySignIn`), or that another member is signing in to, but to a manager. */
 async function requireOwnShared(context: Pick<InitialContext, "db" | "secrets"> & Admitted, row: Row) {
   if (context.access.role !== "member") return;
   const { pending } = openState(context.secrets, row.id, row.oauthSealed);
@@ -600,7 +601,20 @@ async function requireOwnShared(context: Pick<InitialContext, "db" | "secrets"> 
     pending.userId !== context.actorId &&
     pending.expiresAt > Date.now() &&
     !(await manages(context.db, row.workspaceId, pending.userId));
-  if (others || !(await maySignIn(context.db, row, context.actorId))) throw new ORPCError("FORBIDDEN", message("tools.notYourSignIn"));
+  if (!(await maySignIn(context.db, row, context.actorId))) await askElsewhere(context.db, row);
+  if (others) throw new ORPCError("FORBIDDEN", message("tools.notYourSignIn"));
+}
+
+/** The refusal to who may not sign in again on a shared account: whom to ask, who connected it, while they are in the workspace, or a manager. */
+async function askElsewhere(db: InitialContext["db"], row: Row): Promise<never> {
+  // Never connected: one another member began.
+  if (row.connectedBy === null && row.signedInAt === null) throw new ORPCError("FORBIDDEN", message("tools.notYourSignIn"));
+  const [person] = await db
+    .select({ name: user.name })
+    .from(user)
+    .where(and(eq(user.id, row.connectedBy ?? ""), hasRole(db, user.id, row.workspaceId)));
+  if (person) throw new ORPCError("FORBIDDEN", message("tools.askToReconnect", { name: person.name }));
+  throw new ORPCError("FORBIDDEN", message("tools.askManagerToReconnect"));
 }
 
 /** Refuses a tool that can't sign in with OAuth. */
@@ -756,14 +770,14 @@ async function ownSignIn(context: Pick<InitialContext, "db" | "secrets"> & Admit
   });
 }
 
-/** Ends the account of a shared tool, held locked, for the person who connected or shared it. */
+/** Ends the account of a shared tool, held locked, for the person who connected or shared it, who alone may connect it again but for a manager (`maySignIn`). */
 async function disconnectShared(tx: Tx, context: Pick<InitialContext, "secrets" | "job"> & Admitted, row: Row): Promise<Row> {
   if (row.auth !== "oauth") bad("tools.notOauth");
-  if (row.connectedBy !== context.actorId) throw new ORPCError("FORBIDDEN", message("tools.notYourAccount"));
+  if (row.connectedBy !== context.actorId || row.oauthStatus === "authorize") throw new ORPCError("FORBIDDEN", message("tools.notYourAccount"));
   const [ended] = await tx
     .update(toolsTable)
     // What its last listing failed on goes with it.
-    .set({ ...noSignIn(context.secrets, row.id, enteredClient(context.secrets, row.id, row.oauthSealed)), actionsError: null })
+    .set({ ...noSignIn(context.secrets, row.id, enteredClient(context.secrets, row.id, row.oauthSealed)), connectedBy: row.connectedBy, actionsError: null })
     .where(eq(toolsTable.id, row.id))
     .returning();
   await signedOut(tx, context, row, false);
