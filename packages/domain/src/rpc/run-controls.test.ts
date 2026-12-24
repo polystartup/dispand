@@ -96,6 +96,7 @@ const STARTERS = [
 /** Answers an item of the Inbox: whoever it goes to; a notice about spending, whoever manages the workspace. */
 const ADDRESSEES = [
   "questions.answer",
+  "questions.answerTogether",
   "questions.consent",
   "questions.acknowledge",
   "questions.mute",
@@ -353,6 +354,7 @@ test("run controls › only its person sends in a chat, changes its model or its
     ["jobs.continueOnSubscription", { runId }],
     ["runs.share", { runId, version: 0 }],
     ["runs.unshare", { runId, version: 1 }],
+    ["questions.answerTogether", { questionIds: ["q"], decision: "allow" }],
     ["questions.answer", { questionId: "q", answer: { kind: "permission", decision: "allow" } }],
     ["questions.consent", { questionId: "q" }],
     ["questions.mute", { questionId: "notice" }],
@@ -479,6 +481,7 @@ test("run controls › everyone in the workspace reads a colleague's workflow ru
     ["runs.share", { runId, version: 0 }],
     ["runs.unshare", { runId, version: 0 }],
     ["questions.answer", { questionId: "flow_q", answer: { kind: "permission", decision: "allow" } }],
+    ["questions.answerTogether", { questionIds: ["flow_q"], decision: "allow" }],
     ["questions.consent", { questionId: "flow_q" }],
     ["runs.acknowledge", { runId: "flow_failed" }],
     ["runs.acknowledge", { runId: "flow_failed", earlier: true }],

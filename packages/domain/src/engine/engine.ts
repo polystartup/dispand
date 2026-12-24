@@ -1196,8 +1196,8 @@ export class Engine {
   }
 
   /** Records the owner's answer (once) and sends it to the session (`QuestionFlow.answer`). */
-  answer(questionId: string, answer: Answer, by?: AnsweredBy, atUse?: AnswerCheck): Promise<void> {
-    return this.questions.answer(questionId, answer, by, atUse);
+  answer(questionId: string, answer: Answer, by?: AnsweredBy, atUse?: AnswerCheck, batch?: string): Promise<void> {
+    return this.questions.answer(questionId, answer, by, atUse, batch);
   }
 
   /** A Job of the consulted agent answers an item of its own inbox (`Consulting.answerFromInbox`). */
