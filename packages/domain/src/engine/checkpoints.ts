@@ -153,7 +153,7 @@ export class Checkpoints {
   private async stopRoot(
     tx: Tx,
     { id: rootId }: typeof roots.$inferSelect,
-    audited: (counted: { events: number; jobs: number }) => Promise<void>,
+    audited: (counted: { events: number; jobs: number }) => Promise<unknown>,
   ): Promise<{ outs: Map<string, Out[]>; sessions: StepRow[] }> {
     await tx.update(roots).set({ state: "stopped" }).where(eq(roots.id, rootId));
     await pausedGauge(tx);

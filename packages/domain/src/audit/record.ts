@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { monotonicFactory } from "ulid";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
@@ -80,7 +80,7 @@ const Entry = z.object({
 
 /** The details as stored: strings cut, any value equal to an opened secret dropped, the whole within `MAX_DETAILS`. */
 function cutDetails(details: AuditDetails): AuditDetails {
-  const out: Record<string, string | number | string[]> = {};
+  const out: Record<string, string | number | string[] | true> = {};
   for (const [key, value] of Object.entries(details)) {
     if (value === undefined) continue;
     if (typeof value === "string") {
@@ -126,10 +126,12 @@ async function auditRow(db: Db | Tx, entry: AuditEntry): Promise<typeof audit.$i
   };
 }
 
-/** Writes a row in `tx`, with the change it records. Throws on an invalid entry, so the change fails with it. */
-export async function recordAudit(tx: Tx | Db, entry: AuditEntry): Promise<void> {
-  await tx.insert(audit).values(await auditRow(tx, entry));
+/** Writes a row in `tx`, with the change it records, and gives its id. Throws on an invalid entry, so the change fails with it. */
+export async function recordAudit(tx: Tx | Db, entry: AuditEntry): Promise<string> {
+  const row = await auditRow(tx, entry);
+  await tx.insert(audit).values(row);
   written(entry);
+  return row.id;
 }
 
 const written = ({ action }: AuditEntry) => counts.counter("dispand.audit.rows").add(1, { "dispand.audit.action": action, "dispand.result": "ok" });
@@ -140,6 +142,16 @@ export async function recordAudits(tx: Tx | Db, entries: AuditEntry[]): Promise<
   for (const entry of entries) rows.push(await auditRow(tx, entry));
   for (let i = 0; i < rows.length; i += INSERT_CHUNK) await tx.insert(audit).values(rows.slice(i, i + INSERT_CHUNK));
   entries.forEach(written);
+}
+
+/** Marks an invitation's rows as sent by e-mail, known only after the transaction that wrote them. Never throws: a failure is logged. */
+export async function recordEmailed(db: Db, ids: string[]): Promise<void> {
+  const emailed: AuditDetails = { emailed: true };
+  await db
+    .update(audit)
+    .set({ details: sql`${audit.details} || ${JSON.stringify(emailed)}::jsonb` })
+    .where(inArray(audit.id, ids))
+    .catch((err: unknown) => logError("audit write failed", err));
 }
 
 /** Writes a row for what already happened outside the database. Never throws: a failure is logged and counted. */

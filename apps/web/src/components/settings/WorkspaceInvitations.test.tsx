@@ -34,7 +34,7 @@ test("creates a scoped handoff link and discards the secret when the dialog clos
   workspace.invitations.mockResolvedValue([]);
   workspace.invite.mockImplementation(async () => {
     workspace.invitations.mockResolvedValue([pending]);
-    return { id: pending.id, token, expiresAt: pending.expiresAt };
+    return { id: pending.id, token, expiresAt: pending.expiresAt, emailed: "off" };
   });
   const client = open();
   await user.click(await screen.findByRole("button", { name: "Invite person" }));
@@ -117,7 +117,7 @@ test("a successful creation keeps its link when refreshing the pending list fail
   workspace.invitations.mockResolvedValue([]);
   workspace.invite.mockImplementation(async () => {
     workspace.invitations.mockRejectedValue(new Error("Temporarily offline"));
-    return { id: pending.id, token, expiresAt: pending.expiresAt };
+    return { id: pending.id, token, expiresAt: pending.expiresAt, emailed: "off" };
   });
   open();
   const user = userEvent.setup();
@@ -162,7 +162,7 @@ test("replacing a link immediately updates the revocation target while the list 
           finish = resolve;
         }),
     );
-    return { id: pending.id, token, expiresAt: pending.expiresAt };
+    return { id: pending.id, token, expiresAt: pending.expiresAt, emailed: "off" };
   });
   open();
   const user = userEvent.setup();
@@ -188,6 +188,7 @@ test("the organization's owner picks several workspaces, a role in each, with th
         { id: pending.id, workspaceId: "engineering" },
         { id: "inv_finance", workspaceId: "finance" },
       ],
+      emailed: "off",
     };
   });
   const client = createQueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -233,7 +234,12 @@ test("the organization's owner picks several workspaces, a role in each, with th
 test("an invitation to other workspaces only keeps its link, though this workspace's list doesn't show it", async () => {
   const user = userEvent.setup();
   workspace.invitations.mockResolvedValue([]);
-  fake.organization.invite.mockResolvedValue({ token, expiresAt: pending.expiresAt, invitations: [{ id: "inv_finance", workspaceId: "finance" }] });
+  fake.organization.invite.mockResolvedValue({
+    token,
+    expiresAt: pending.expiresAt,
+    invitations: [{ id: "inv_finance", workspaceId: "finance" }],
+    emailed: "off",
+  });
   render(
     <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <WorkspaceInvitations

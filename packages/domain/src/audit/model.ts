@@ -298,6 +298,8 @@ export const AuditDetails = z
     status: kind,
     /** A workspace role given: `manager`, `member` or `reader`. */
     role: kind,
+    /** The invitation was sent by e-mail (`workspace.invited`); absent when it wasn't: never to which address. */
+    emailed: z.literal(true),
     elementKind: kind,
     /** A harness's kind (`claude-code`, `anthropic`). */
     harnessKind: kind,
