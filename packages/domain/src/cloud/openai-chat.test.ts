@@ -44,12 +44,22 @@ describe("openai-compatible chat client", () => {
 
   it.each([
     ["stop", "end"],
+    ["eos", "end"],
+    ["eos_token", "end"],
     ["length", "max_tokens"],
     ["model_length", "max_tokens"],
     ["content_filter", "refusal"],
   ])("ends an answer finished by %s as %s", async (finish, stop) => {
     const fetch = streams({ delta: { content: "One." }, finish_reason: finish });
     expect((await createModelClient(harness, { fetch }).turn({ system: "", items: [user], tools, ...collect() })).stop).toBe(stop);
+  });
+
+  it.each(["stop", "eos", "eos_token"])("runs the tool call of an answer finished by %s", async (finish) => {
+    const call = { index: 0, id: "a", function: { name: "web_search", arguments: '{"query":"one"}' } };
+    const fetch = streams({ delta: { tool_calls: [call] }, finish_reason: finish });
+    const turn = await createModelClient(harness, { fetch }).turn({ system: "", items: [user], tools, ...collect() });
+    expect(turn.stop).toBe("tool_use");
+    expect(turn.toolCalls).toEqual([{ id: "a", name: "web_search", args: { query: "one" } }]);
   });
 
   it.each(["tool_calls", "function_call"])("fails an answer finished by %s that holds no call", async (finish) => {

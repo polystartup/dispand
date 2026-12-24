@@ -134,12 +134,15 @@ export function createChatClient(h: ClientHarness, deps: ClientDeps): ModelClien
   };
 }
 
+/** What ends a whole answer: `stop`, or on some compatible servers the end-of-sequence token's name. */
+const NORMAL_ENDS = ["stop", "eos", "eos_token"];
+
 /** How an answer ended. One its server broke off, or whose calls can't be found, is a provider's error, never an answer. */
 function stopOf(finish: string, refused: boolean, called: boolean): ModelTurn["stop"] {
   if (finish === "length" || finish === "model_length") return "max_tokens";
   if (finish === "content_filter" || refused) return "refusal";
-  if (called && ["stop", "tool_calls", "function_call"].includes(finish)) return "tool_use";
-  if (finish === "stop") return "end";
+  if (called && [...NORMAL_ENDS, "tool_calls", "function_call"].includes(finish)) return "tool_use";
+  if (NORMAL_ENDS.includes(finish)) return "end";
   throw new OpenAI.APIError(undefined, undefined, "The model's answer was broken off", undefined);
 }
 
