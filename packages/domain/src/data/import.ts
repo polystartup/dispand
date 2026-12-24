@@ -74,7 +74,7 @@ export function readCsv(bytes: Uint8Array): CsvFile | { problem: Message } {
   return { header: header.map((h) => h.trim()), rows, separator: parsed.meta.delimiter };
 }
 
-const REFUSED: Record<SheetRefusal["reason"], (sheet: string) => Message> = {
+const REFUSED: Record<Exclude<SheetRefusal["reason"], "too-many-rows" | "too-many-columns">, (sheet: string) => Message> = {
   "not-office": () => say("data.import.unreadable"),
   unreadable: () => say("data.import.unreadable"),
   "old-format": () => say("data.import.otherFormat"),
@@ -82,16 +82,25 @@ const REFUSED: Record<SheetRefusal["reason"], (sheet: string) => Message> = {
   "too-complex": () => say("data.import.tooComplex"),
   "not-started": () => say("data.import.notStarted"),
   "no-sheet": (sheet) => say("data.import.noSheet", { sheet }),
-  "too-many-rows": () => say("data.import.tooManyRows", { max: MAX_IMPORT_ROWS }),
-  "too-many-columns": () => say("data.import.tooManyColumns", { max: MAX_FIELDS }),
 };
+
+/** A sheet that can't be imported: where others hold a value, the refusal names them, so that one of them can be asked for. */
+function sheetRefused(key: "empty" | "tooManyRows" | "tooManyColumns", sheets: string[], sheet = sheets[0], max?: number): { problem: Message } {
+  const limit = max === undefined ? undefined : { max };
+  if (sheet === undefined || sheets.every((name) => name === sheet)) return { problem: say(`data.import.${key}`, limit) };
+  return { problem: say(`data.import.${key}Sheet`, { ...limit, sheet, sheets }) };
+}
 
 /** An Excel file's sheet (the first that holds a value, or the one named) as `readCsv` gives a CSV file, or why it can't be read. */
 export async function readXlsx(bytes: Uint8Array, sheet?: string): Promise<(CsvFile & Sheet) | { problem: Message }> {
   const read = await officeRead(bytes, { sheet, maxRows: MAX_IMPORT_ROWS, maxColumns: MAX_FIELDS });
+  if ("sheets" in read && "reason" in read)
+    return read.reason === "too-many-rows"
+      ? sheetRefused("tooManyRows", read.sheets, sheet, MAX_IMPORT_ROWS)
+      : sheetRefused("tooManyColumns", read.sheets, sheet, MAX_FIELDS);
   if ("reason" in read) return { problem: read.kind === "word" ? say("data.import.otherFormat") : REFUSED[read.reason](sheet ?? "") };
   const { header, rows, sheets, dates, emptyFormulas } = read;
-  if (rows.length === 0) return { problem: say("data.import.empty") };
+  if (rows.length === 0) return sheetRefused("empty", sheets, sheet);
   return { header, rows, separator: null, sheets, sheet: sheet ?? sheets[0]!, dates, emptyFormulas };
 }
 

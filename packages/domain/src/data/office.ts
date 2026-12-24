@@ -38,7 +38,8 @@ type OfficeSheet = {
   dates: number[][];
   emptyFormulas: { column: number; count: number }[];
 };
-export type SheetRefusal = { kind?: OfficeKind; reason: OfficeReason | "no-sheet" | "too-many-rows" | "too-many-columns" };
+/** `sheets`: with too many rows or columns, the name of every sheet that holds a value, as another may be read. */
+export type SheetRefusal = { kind?: OfficeKind } & ({ reason: OfficeReason | "no-sheet" } | { reason: "too-many-rows" | "too-many-columns"; sheets: string[] });
 
 /**
  * The child: the file on stdin; on stdout what it is, on a line, then the answer in JSON. It starts by watching its own memory from a
@@ -130,11 +131,12 @@ function readSheet(sheets, cell) {
   const holding = sheets.filter((s) => s.cells.some((r) => r.some(filled)));
   const one = sheet === undefined ? holding[0] : sheets.find((s) => s.sheet === sheet);
   if (sheet !== undefined && !one) return { reason: "no-sheet" };
+  const names = holding.map((s) => s.sheet);
   const [header = [], ...rows] = (one?.cells ?? []).filter((r) => r.some(filled));
-  if (rows.length > maxRows) return { reason: "too-many-rows" };
-  if (header.length > maxColumns) return { reason: "too-many-columns" };
+  if (rows.length > maxRows) return { reason: "too-many-rows", sheets: names };
+  if (header.length > maxColumns) return { reason: "too-many-columns", sheets: names };
   return {
-    sheets: holding.map((s) => s.sheet),
+    sheets: names,
     header: header.map((c) => oneLine(textOf(c))),
     rows: rows.map((r) => r.map(textOf)),
     dates: rows.map((r) => r.flatMap((c, column) => (isDay(c) ? [column] : []))),
