@@ -115,6 +115,37 @@ test("an event adds or changes one message and leaves the others as they were", 
   expect(threadMessages(next, "s_chat")[3]).toBe(after[3]);
 });
 
+test("a finished turn's work is the same object while a later reply streams, and a new one once a row of it changes", () => {
+  const run = {
+    ...snapshot(
+      [
+        message("m1", "user", "First", 1),
+        message("m2", "tool", "Read", 2),
+        message("m3", "assistant", "Done.", 3),
+        message("m4", "user", "Second", 4),
+        message("m5", "tool", "Bash", 5),
+        message("m6", "assistant", "Wor", 6),
+      ],
+      [],
+    ),
+    steps: [{ id: "s_chat", turnStatus: "running", startedAt: at(0) }],
+  } as unknown as RunSnapshot;
+  const before = threadMessages(run, "s_chat");
+  const change = (row: unknown) => threadMessages(applyRunEvent(run, { type: "message", message: row } as never), "s_chat");
+  const streamed = change(message("m6", "assistant", "Working", 6));
+  expect(before.map((m) => m.id)).toEqual(["m1", "m2", "m4", "m5"]);
+  expect(streamed[1]).toBe(before[1]);
+  expect(streamed[3]).not.toBe(before[3]);
+  expect(streamed[3]!.content).toContainEqual({ type: "text", text: "Working" });
+  // The turn's end reaches its last row after its words.
+  const ended = change({ ...message("m3", "assistant", "Done.", 3), endedAt: at(4) });
+  expect(ended[1]).not.toBe(before[1]);
+  expect(ended[1]!.metadata).toEqual({ custom: { endedAt: at(4).getTime() } });
+  // The running turn, once over, is no longer live though no row changed.
+  const over = threadMessages({ ...run, steps: [{ ...run.steps[0]!, turnStatus: "idle" }] }, "s_chat");
+  expect(over[3]!.content[0]).toMatchObject({ args: { live: false } });
+});
+
 test("two replies in a row stay two messages, the second one arriving live (#475)", () => {
   const first = snapshot([message("a", "user", "Tell a story.", 1), message("b", "user", "Now reply PONG-B.", 2), message("r1", "assistant", "ENDA", 3)], []);
   const next = applyRunEvent(first, { type: "message", message: message("r2", "assistant", "PONG-B", 4) } as never)!;
