@@ -1,10 +1,9 @@
 // @vitest-environment jsdom
-import { ORPCError } from "@orpc/client";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { ScanFinding, ScanKind, ScanState } from "@dispand/domain";
+import type { ScanFinding, ScanState } from "@dispand/domain";
 import { createQueryClient } from "../../lib/query-client.ts";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
@@ -77,7 +76,6 @@ function openInstall() {
   );
   return onClose;
 }
-const installButton = () => screen.getByRole("button", { name: "Install" });
 
 const SHA = "4f2a9c1".padEnd(40, "0");
 const offered = { sha: SHA, scan: scanned([finding({ kind: "vulnerable", severity: "note" })], "notes") };
@@ -85,7 +83,7 @@ const offered = { sha: SHA, scan: scanned([finding({ kind: "vulnerable", severit
 test("while the scan runs, Install the scanned version reads that commit, and the install sends it", async () => {
   fake.plugins.scanOf.mockReturnValue(new Promise(() => undefined));
   fake.plugins.preview.mockImplementation(async (input: { sha?: string }) =>
-    input.sha ? preview(scanned([], "clean")) : ({ ...preview({ status: "pending" }), scannedVersion: offered } as Preview),
+    input.sha ? preview(scanned([], "clean")) : { ...preview({ status: "pending" }), scannedVersion: offered },
   );
   openInstall();
   const pick = await screen.findByRole("button", { name: "Install the scanned version" });
@@ -101,7 +99,7 @@ test("while the scan runs, Install the scanned version reads that commit, and th
 test("a scanned version that reads differently today says its scan doesn't apply", async () => {
   fake.plugins.scanOf.mockReturnValue(new Promise(() => undefined));
   fake.plugins.preview.mockImplementation(async (input: { sha?: string }) =>
-    input.sha ? preview({ status: "pending" }) : ({ ...preview({ status: "pending" }), scannedVersion: offered } as Preview),
+    input.sha ? preview({ status: "pending" }) : { ...preview({ status: "pending" }), scannedVersion: offered },
   );
   openInstall();
   await userEvent.click(await screen.findByRole("button", { name: "Install the scanned version" }));
@@ -135,7 +133,13 @@ test("the update sheet offers Update to the scanned version, and updates at that
   const onUpdated = vi.fn();
   render(
     <QueryClientProvider client={createQueryClient()}>
-      <PluginUpdateSheet id="plugin_1" name="acme" preview={updatePreview({ status: "pending" }, { scannedVersion: offered })} onClose={vi.fn()} onUpdated={onUpdated} />
+      <PluginUpdateSheet
+        id="plugin_1"
+        name="acme"
+        preview={updatePreview({ status: "pending" }, { scannedVersion: offered })}
+        onClose={vi.fn()}
+        onUpdated={onUpdated}
+      />
     </QueryClientProvider>,
   );
   expect(screen.getByText("Or wait: Update turns on when the scan finishes.")).toBeTruthy();

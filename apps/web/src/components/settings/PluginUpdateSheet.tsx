@@ -23,17 +23,15 @@ export function PluginUpdateSheet({
   name,
   description,
   preview: shownFirst,
-  at: atFirst,
   onClose,
   onUpdated,
 }: {
   id: string;
   name: string;
-  /** The commit the preview was read at, when it is the latest scanned version a manager picked. */
-  at?: string;
   /** The plugin's description, quoted on the scan's card as its own words. */
   description?: string | null;
-  preview: UpdatePreview;
+  /** `at`: the commit it was read at, when it is the latest scanned version a manager picked. */
+  preview: UpdatePreview & { at?: string };
   onClose: () => void;
   /** With the preview it applied, which a reread may have replaced. */
   onUpdated: (result: Awaited<ReturnType<typeof api.plugins.update>>, applied: UpdatePreview) => void;
@@ -41,7 +39,6 @@ export function PluginUpdateSheet({
   const { t } = useTranslation(["plugins", "messages"]);
   // Read again by Scan again, or when its scan finished under a press: the same plan with its scan now.
   const [preview, setPreview] = useState(shownFirst);
-  const [at, setAt] = useState(atFirst);
   const queryClient = useQueryClient();
   const live = useLiveScan(preview.digest, asScan(preview.scan));
   const scan = live.scan;
@@ -52,9 +49,8 @@ export function PluginUpdateSheet({
   const plan = removalPlan(preview.removals, removing);
   // Each table's changes, ticked as they start.
   const [ticked, setTicked] = useState(() => startingTicks(preview.tables));
-  const reread = async (scanAgain: boolean, sha = at) => {
+  const reread = async (scanAgain: boolean, sha = preview.at) => {
     const next = await api.plugins.updatePreview({ id, scanAgain, ...(sha ? { sha } : {}) });
-    setAt(sha);
     if (next.reviewed !== preview.reviewed) {
       // Read again, the plan itself changed: choices made on the old one don't carry over.
       setTake([]);
@@ -62,7 +58,7 @@ export function PluginUpdateSheet({
       setRemoving({});
       setTicked(startingTicks(next.tables));
     }
-    setPreview(next);
+    setPreview(sha ? { ...next, at: sha } : next);
     await restartScanPolls(queryClient);
   };
   const fieldsToStem = stem.filter((k) => !k.startsWith("table:")).length;
@@ -72,13 +68,16 @@ export function PluginUpdateSheet({
   // Malware, or a member reading the scan: nothing to choose, only the scan and Close.
   const readOnly = !!scan && !!preview.digest && (!manages || (scan.status === "scanned" && scan.verdict === "malicious"));
 
+  // The picked latest scanned version: the sheet names it, and the update is at that commit.
+  const atCommit = preview.at ? { sha: preview.at } : {};
+  const title = preview.at ? t("update.titleAt", { name: visibleText(name), sha: preview.at.slice(0, 7) }) : t("update.title", { name: visibleText(name) });
   const confirm = (unscanned = false) =>
     run(async () => {
       // A table handed to Stem sends no ticks: Stem picks its changes.
       const tables = Object.fromEntries(Object.entries(ticked).filter(([tableId]) => !stem.includes(`table:${tableId}`)));
       const scanned = unscanned ? { scan: "unscanned" as const } : acceptedScan(scan);
       try {
-        onUpdated(await api.plugins.update({ id, ...(at ? { sha: at } : {}), reviewed: preview.reviewed, ...scanned, take, choices: plan.choices, tables, stem }), preview);
+        onUpdated(await api.plugins.update({ id, ...atCommit, reviewed: preview.reviewed, ...scanned, take, choices: plan.choices, tables, stem }), preview);
         onClose();
       } catch (e) {
         if (!scanChanged(e)) throw e;
@@ -92,7 +91,7 @@ export function PluginUpdateSheet({
     <Sheet open onOpenChange={(open) => !open && onClose()}>
       <SheetContent className="w-full overflow-y-auto bg-surface sm:max-w-lg">
         <SheetHeader className="px-6 pt-6">
-          <SheetTitle className="text-[20px] tracking-tight">{at ? t("update.titleAt", { name: visibleText(name), sha: at.slice(0, 7) }) : t("update.title", { name: visibleText(name) })}</SheetTitle>
+          <SheetTitle className="text-[20px] tracking-tight">{title}</SheetTitle>
           <SheetDescription>{t("update.description")}</SheetDescription>
         </SheetHeader>
         <div className="space-y-5 px-6 pb-6">
@@ -105,7 +104,6 @@ export function PluginUpdateSheet({
             busy={busy}
             onScanAgain={() => void run(() => reread(true))}
             onUnscanned={() => void confirm(true)}
-            at={at}
             onOffered={(sha) => void run(() => reread(false, sha))}
           />
           {readOnly ? (
@@ -194,10 +192,9 @@ function UpdateScan({
   busy,
   onScanAgain,
   onUnscanned,
-  at,
   onOffered,
 }: {
-  preview: UpdatePreview;
+  preview: UpdatePreview & { at?: string };
   live: ReturnType<typeof useLiveScan>;
   description?: string | null;
   manages: boolean;
@@ -205,7 +202,6 @@ function UpdateScan({
   busy: boolean;
   onScanAgain: () => void;
   onUnscanned: () => void;
-  at?: string;
   onOffered: (sha: string) => void;
 }) {
   const { t } = useTranslation("plugins");
@@ -213,7 +209,7 @@ function UpdateScan({
   return (
     <>
       {!manages && <p className="text-[13px] text-muted">{t("member.update", { workspace })}</p>}
-      {at && live.scan.status !== "scanned" && <p className="text-[13px]">{t("scan.choice.relisted")}</p>}
+      {preview.at && live.scan.status !== "scanned" && <p className="text-[13px]">{t("scan.choice.relisted")}</p>}
       <PluginScan
         scan={live.scan}
         by={preview.by}

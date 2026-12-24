@@ -48,6 +48,8 @@ export function PluginInstallSheet({
   const [changed, setChanged] = useState<string | null>(null);
   const reread = (message: string) => {
     setChanged(message);
+    // An earlier scanned version may no longer be offered: read the newest again.
+    setAt(undefined);
     void preview.refetch();
   };
   // Scan again: the entry read again, and its scan asked for again.
@@ -68,7 +70,9 @@ export function PluginInstallSheet({
     <Sheet open onOpenChange={(open) => !open && onClose()}>
       <SheetContent className="w-full overflow-y-auto bg-surface sm:max-w-lg">
         <SheetHeader className="px-6 pt-6">
-          <SheetTitle className="text-[20px] tracking-tight">{at ? t("install.titleAt", { name: entryName, sha: at.slice(0, 7) }) : t("install.title", { name: entryName })}</SheetTitle>
+          <SheetTitle className="text-[20px] tracking-tight">
+            {at ? t("install.titleAt", { name: entryName, sha: at.slice(0, 7) }) : t("install.title", { name: entryName })}
+          </SheetTitle>
           <SheetDescription>{t("install.description")}</SheetDescription>
         </SheetHeader>
         <div className="px-6 pb-6">
