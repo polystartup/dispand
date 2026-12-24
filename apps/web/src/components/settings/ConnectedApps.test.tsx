@@ -7,6 +7,8 @@ import { formatters } from "../../lib/format.ts";
 import { createI18n } from "../../lib/i18n.ts";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
+const role = vi.hoisted(() => ({ current: "member" }));
+vi.mock("../../lib/workspace.tsx", () => ({ useWorkspaces: () => ({ workspaces: [], current: { role: role.current } }) }));
 const { fake } = await import("../../test/fake-api.ts");
 const { ConnectedApps } = await import("./ConnectedApps.tsx");
 
@@ -18,6 +20,7 @@ const mine = [{ grantId: "g1", label: "Claude", workspaceId: "ws_1", workspaceNa
 const others = [{ grantId: "g2", label: "Claude Code", connectedAt: at, lastUsedAt: null, person: "Pat" }];
 
 afterEach(() => {
+  role.current = "member";
   cleanup();
   vi.resetAllMocks();
 });
@@ -55,4 +58,13 @@ test("a manager also sees the workspace's other connections, by person; nothing 
   expect(screen.getByText("Other people's connections")).toBeTruthy();
   expect(screen.getByText(`Pat, Claude Code: connected ${date(at)}, not used yet`)).toBeTruthy();
   expect(screen.getByRole("button", { name: "Disconnect Claude Code (Pat)" })).toBeTruthy();
+});
+
+test("a Read-only person sees no AI apps section, and the list is not asked for", async () => {
+  role.current = "reader";
+  fake.connectedApps.list.mockRejectedValue(new Error("forbidden"));
+  mount();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(fake.connectedApps.list).not.toHaveBeenCalled();
 });
