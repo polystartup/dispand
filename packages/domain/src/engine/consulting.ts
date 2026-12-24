@@ -15,6 +15,8 @@ import { consultOutputs } from "./job-def.ts";
 import { refusedRun } from "./roots.ts";
 import { type firstHop, REFUSED_TEXT } from "./routing.ts";
 import { REFUSES_NONE, refusedOf, type Refused } from "./slots.ts";
+import { refusedOf, type Refused } from "./slots.ts";
+import { isManagersOnly, markManagersOnly } from "./managers-mark.ts";
 import { markSteered, takesSteering } from "./steering.ts";
 import { lockAgents, lockRoot, lockRun, lockRuns, rootGoingLocked } from "./step-rows.ts";
 import { isRunBound, type Out, type QuestionRow, questionView, runBound, type RunRow, type StepRow } from "./views.ts";
@@ -235,7 +237,7 @@ export class Consulting {
    * (`answerConsult`) or another Job's `questions_answer`: with why the asker may no longer have
    * it when a right was taken back since, else `answer`, as that Job's. An answer that steers the
    * asker (`steers`) marks it steered as it is recorded, or is refused where its session can't run
-   * steered (`takesSteering`). False when it no longer waited.
+   * steered (`takesSteering`). An answer of a managers' record makes its asker one (`markManagersOnly`). False when it no longer waited.
    */
   private async deliverConsult(
     tx: Tx,
@@ -248,8 +250,10 @@ export class Consulting {
     // Across the line only an answer carries the consulted Job's words: a failure's reason may be its runner's, so it is told in Dispand's.
     const given = across && outcome === "failed" ? failed(CONSULTED_FAILED) : answer;
     const steering = across && given.outcome === "answered";
-    const problem = (await deliveryProblem(tx, q)) ?? (steering && !(await takesSteering(tx, q.runId)) ? STEERING_ON_CLI : null);
     const answeredBy: AnsweredBy = { type: "agent", agentId: by.agentId!, runId: by.id, name: by.snapshot?.name ?? (await agentName(tx, by.agentId!)) };
+    const problem = (await deliveryProblem(tx, { ...q, answeredBy })) ?? (steering && !(await takesSteering(tx, q.runId)) ? STEERING_ON_CLI : null);
+    // What a managers' record says may hold what it read: its asker becomes one before it is told.
+    if (!problem && (await isManagersOnly(tx, by.id))) await markManagersOnly(tx, q.runId, { questionId: q.id, consultedJobId: by.id });
     return this.settleConsult(tx, q.id, problem ? failed(problem) : given, out, {
       by: answeredBy,
       outcome: problem && outcome === "answered" ? "failed" : outcome,

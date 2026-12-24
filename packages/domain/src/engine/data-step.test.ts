@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
 import { audit, events, rows, runs, stepRuns, tables, user } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
-import { runnerWithClis, asCli, ownerContext, inDataBlock } from "../runners/test-support.ts";
+import { runnerWithClis, asCli, ownerContext, personContext, inDataBlock } from "../runners/test-support.ts";
 import type { DataStep, WorkflowDef } from "../workflows/model.ts";
 import { runDataStep } from "./data-step.ts";
 import { Engine } from "./engine.ts";
@@ -342,4 +342,23 @@ test("table delete refused while a workflow uses it", async () => {
   await call(router.workflows.update, { id: workflow.id, name: "Ship", def }, { context });
   await call(router.tables.delete, { id: ids.tableId }, { context });
   expect(await context.db.select().from(rows)).toEqual([]);
+});
+
+test("managers only › a step on such a table runs for a person who manages the workspace, and marks its run; for anyone else the table is gone", async () => {
+  const { context, engine, workflow, ids } = await setup((ids) => ({
+    trigger: { type: "manual", field: { id: "n_go", key: "go", type: "button", label: "Go" } },
+    steps: [{ id: "n_find", key: "find", type: "data", name: "Find", action: "find-rows", tableId: ids.tableId, filters: [], limit: 10 }],
+    edges: [{ from: "n_go", to: "n_find" }],
+  }));
+  await personContext(context, "mem", "member");
+  await call(router.rows.create, { tableId: ids.tableId, values: { [ids.nameId]: "Payroll" } }, { context });
+  const ran = async (as: string) => runOf(engine, await engine.startRun(workflow.id, as));
+  expect((await ran("mem")).run).toMatchObject({ status: "succeeded", managersOnly: false });
+  await call(router.tables.setManagersOnly, { id: ids.tableId, managersOnly: true }, { context });
+  const byMember = await ran("mem");
+  expect(byMember.run).toMatchObject({ status: "failed", managersOnly: false });
+  expect(byMember.steps["n_find"]).toMatchObject({ status: "failed", error: stored("engine.fail.tableGone") });
+  const byManager = await ran(context.ownerId);
+  expect(byManager.run).toMatchObject({ status: "succeeded", managersOnly: true });
+  expect(byManager.steps["n_find"]!.outputs!.rows).toContain("Payroll");
 });

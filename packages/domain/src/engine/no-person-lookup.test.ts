@@ -162,6 +162,14 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     "identity",
   ],
   ["engine/addressee.ts", "addresseeOf", "if (run.ownerId && (await admits(run.ownerId))) return run.ownerId;", 1, "identity"],
+  // Whether the person the asking Job works for may still be told what a managers' record says.
+  [
+    "engine/consults.ts",
+    "deliveryProblem",
+    'if (q.answeredBy?.type === "agent" && (await isManagersOnly(db, q.answeredBy.runId)) && !(await manages(db, run.workspaceId, run.ownerId))) return MANAGERS_ONLY;',
+    1,
+    "identity",
+  ],
   [
     "engine/managers-mark.ts",
     "markManagersOnly",

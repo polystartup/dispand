@@ -419,12 +419,15 @@ export async function rowLabels(
     .innerJoin(tablesTable, eq(tablesTable.id, rowsTable.tableId))
     .leftJoin(fieldsTable, and(eq(fieldsTable.tableId, rowsTable.tableId), eq(fieldsTable.position, 0)))
     .where(and(inArray(rowsTable.id, ids), eq(tablesTable.workspaceId, caller.workspaceId)));
-  const closed = named.find((r) => r.mark.managersOnly);
-  const opens = !closed || (await mayOpenTable(db, caller, closed.mark));
+  const closed = await hiddenTables(
+    db,
+    caller,
+    named.filter((r) => r.mark.managersOnly).map((r) => r.tableId),
+  );
   return Object.fromEntries(
     named.map((r): [string, Awaited<ReturnType<typeof rowLabels>>[string]] => {
       const marked = r.mark.managersOnly ? { managersOnly: true as const } : {};
-      if (r.mark.managersOnly && !opens) return [r.id, { label: "", tableId: r.tableId, table: "", ...marked, hidden: true as const }];
+      if (closed.has(r.tableId)) return [r.id, { label: "", tableId: r.tableId, table: "", ...marked, hidden: true as const }];
       const via = (r.first?.type === "reference" || r.first?.type === "attachment") && r.value !== null ? { via: { type: r.first.type, value: r.value } } : {};
       return [r.id, { label: r.first && r.value !== null ? cellText(schemaOf(r.first), r.value) : "", tableId: r.tableId, table: r.table, ...marked, ...via }];
     }),
@@ -628,6 +631,8 @@ export async function clearReferences(
     // Children of a required parent keep it: the parent can't go while they exist.
     if (!table || hits.length === 0) continue;
     if (table.parentRequired && table.parentFieldId === field.id) {
+      // The refusal undoes a Job's mark with the rest, so it names no table that would need it.
+      if (actor.type === "job" && mark.managersOnly) throw new ORPCError("CONFLICT", message("data.table.referredByOther"));
       throw new ORPCError("CONFLICT", message("data.row.children", { count: hits.length, table: table.name }));
     }
     // The rows just locked, by the same condition: no other row can come to name one deleted here.

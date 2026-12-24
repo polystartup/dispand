@@ -31,7 +31,8 @@ import { type AuditEntry, recordAudit, recordAuditAfter } from "../audit/record.
 import { errorKind, logError } from "../log.ts";
 import { say, stored } from "../messages/index.ts";
 import { organizationRefusal } from "../workspace/gate.ts";
-import { inScope as tableInScope, tableMark } from "../data/table-access.ts";
+import { inScope as tableInScope, mayOpenTable, tableMark } from "../data/table-access.ts";
+import { markManagersOnly } from "./managers-mark.ts";
 import { tableScope } from "../platform/rights.ts";
 import { annotate, meter, recordError, spanEvent, tracer } from "../telemetry/index.ts";
 import { fillLastPoll, itemsOf, MAX_ITEM_BYTES, nextToken, noPolls, type PollCaller } from "../tools/poll.ts";
@@ -1429,14 +1430,19 @@ export class Scheduler {
       ? (await tx.select({ id: runs.id, agentId: runs.agentId, source: runs.source, cause: runs.cause }).from(runs).where(eq(runs.id, writerId)))[0]
       : null;
     if (writer?.source === "agent" && writer.agentId === trigger.agentId) return record("skipped-same-agent");
+    let managersOnly = false;
     if (event.tableId !== JOB) {
       // Another Job's event (`job`, written by that Job) holds ids and a status only: any agent may be started by it.
       const [agent] = await tx
-        .select({ bundles: agents.bundles, dataTables: tableScope, table: tableMark })
+        .select({ workspaceId: agents.workspaceId, bundles: agents.bundles, dataTables: tableScope, table: tableMark })
         .from(agents)
         .leftJoin(tables, eq(tables.id, event.tableId))
         .where(eq(agents.id, trigger.agentId));
-      if (!agent?.bundles.includes("data") || !tableInScope(agent.dataTables, agent.table ?? { id: event.tableId, managersOnly: false })) {
+      const table = agent?.table ?? { id: event.tableId, managersOnly: false };
+      // The Job will work for the trigger's owner: a table only managers open is there for it while they manage the workspace.
+      const worksFor = { type: "agent" as const, agentId: trigger.agentId, personId: trigger.ownerId, workspaceId: agent?.workspaceId ?? "" };
+      managersOnly = table.managersOnly;
+      if (!agent?.bundles.includes("data") || !tableInScope(agent.dataTables, table) || !(await mayOpenTable(tx, worksFor, table))) {
         return record("out-of-scope", { message: stored("engine.fail.scope.tableNow") });
       }
     }
@@ -1456,16 +1462,19 @@ export class Scheduler {
       : { kind: "event", eventId: event.id, depth: 0 };
     const outputs = event.tableId === JOB ? jobOutputs(event, await agentNameOf(tx, event.after.agentId)) : eventOutputs(event);
     try {
-      const runId = await tx.transaction((sp) =>
-        this.engine.createJob(sp, {
+      const runId = await tx.transaction(async (sp) => {
+        const id = await this.engine.createJob(sp, {
           ownerId: trigger.ownerId,
           agentId: trigger.agentId,
           triggerId: trigger.id,
           cause,
           firing: { type: "event", eventId: event.id, outputs },
           rootId: root.id,
-        }),
-      );
+        });
+        // Its definition holds the row (`eventOutputs`): marked as it is made.
+        if (managersOnly) await markManagersOnly(sp, id, { tableId: event.tableId });
+        return id;
+      });
       return record("started", { runId });
     } catch (err) {
       if (!(err instanceof EngineError)) throw err;

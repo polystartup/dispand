@@ -51,6 +51,7 @@
     },
     "guard": {
       "delete": "Stem ne peut pas être supprimé.",
+      "managersOnlyTable": "Stem ne peut pas travailler sur une table que seuls les gestionnaires peuvent ouvrir : donnez-la à un autre agent.",
       "rename": "Stem ne peut pas être renommé."
     },
     "itemCutShort": "Cet élément a pris trop de temps et a été clos comme interrompu : cet appel n’a rien créé. Appelez proposal_apply pour voir où en est la proposition."

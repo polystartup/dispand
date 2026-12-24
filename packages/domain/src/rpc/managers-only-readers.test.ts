@@ -2,18 +2,17 @@ import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
 import { pages, pageVersions, proposals, questions, widgets } from "../db/schema.ts";
+import { ALL_TOOLS, callPlatformTool, type JobIdentity } from "../platform/call.ts";
 import { procedureOf, procedurePaths } from "../platform/tools.ts";
 import { installReviewed, lawFirm, lawFirmMarket } from "../plugins/test-support.ts";
-import { jobIdentity, launchedStep, ownerContext, personContext } from "../runners/test-support.ts";
+import { approveAs, jobIdentity, launchedStep, ownerContext, personContext } from "../runners/test-support.ts";
 import { startFakeMcp } from "../tools/test-server.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
 import { manager } from "./context.ts";
 import { router } from "./router.ts";
 
-// No procedure tells a member or a Read-only person of a table only managers open. Every one is listed here: called on such
-// a table, or with why it reads none. A new one fails until it is.
-// The agents' tools get the same listing beside this one when a Job may open such a table; until then `reachOf` refuses each
-// call on one (`data/managers-only.test.ts`, "no Job opens one yet").
+// No procedure tells a member or a Read-only person of a table only managers open, and no tool an agent's Job that may not open
+// it. Every one is listed here: called on such a table, or with why it reads none. A new one fails until it is.
 
 type Context = Awaited<ReturnType<typeof ownerContext>>;
 type Setup = Awaited<ReturnType<typeof setup>>;
@@ -346,4 +345,145 @@ test("managers only › no procedure tells a member or a Read-only person of it,
       }
   // Nothing was changed by any of them.
   expect((await call(router.tables.get, { id: s.table }, { context: s.owner })).name).toBe("Zebra files");
+});
+
+/** Tools a Job calls on the table: one that may not open it gets "Not found", as for an id of nothing. In the order the Job that may calls them: each leaves the next its subject. */
+const ON_IT: Record<string, (s: Given) => unknown> = {
+  tables_get: (s) => ({ id: s.table }),
+  rows_list: (s) => ({ tableId: s.table }),
+  rows_get: (s) => ({ id: s.row }),
+  rows_create: (s) => ({ tableId: s.table, values: { [s.field]: "Zebra four" } }),
+  rows_update: (s) => ({ id: s.row, values: { [s.field]: "Zebra five" } }),
+  rows_delete: (s) => ({ ids: [s.spareRow] }),
+  tables_rename: (s) => ({ id: s.table, name: "Zebra papers" }),
+  tables_set_primitive: (s) => ({ id: s.table, primitive: true }),
+  fields_create: (s) => ({ tableId: s.table, name: "Zebra note", type: "text" }),
+  fields_update: (s) => ({ id: s.spareField, name: "Zebra spot" }),
+  fields_reorder: (s) => ({ tableId: s.spare, fieldIds: s.spareFields }),
+  fields_retype: (s) => ({ id: s.spareField, type: "number", dryRun: true }),
+  fields_delete: (s) => ({ id: s.spareField }),
+  triggers_create: (s) => ({
+    ...{ agentId: s.given, name: "Zebra watch", instructions: "Look." },
+    config: { kind: "primitive", tableId: s.table, operations: ["created"] },
+  }),
+  triggers_update: (s) => ({ id: s.trigger, name: "On a new file" }),
+  triggers_delete: (s) => ({ id: s.spareTrigger }),
+  workflows_save: (s) => ({ name: "Again", def: s.def }),
+  memory_read: (s) => ({ scope: "table", tableId: s.table }),
+  memory_add: (s) => ({ scope: "table", tableId: s.table, ...s.entry, path: "stripes.md" }),
+  memory_update: (s) => ({ scope: "table", tableId: s.table, ...s.entry, path: "stripes.md", body: "Zebra stripes" }),
+  memory_remove: (s) => ({ scope: "table", tableId: s.table, path: "stripes.md" }),
+  pages_get: () => ({ id: "page_built" }),
+  tables_delete: (s) => ({ id: s.spare }),
+};
+
+/** Tools that answer a Job which may not open it, with the table left out, and tell the one that may. Called before `ON_IT`, which changes what they tell. */
+const LEAVES_OUT: Record<string, (s: Given) => unknown> = {
+  tables_list: () => ({}),
+  // A row of another table that links to one of it.
+  rows_list: (s) => ({ tableId: s.research }),
+  rows_get: (s) => ({ id: s.linking }),
+  triggers_list: (s) => ({ agentId: s.agent }),
+  triggers_get: (s) => ({ id: s.trigger }),
+  workflows_get: (s) => ({ id: s.workflow }),
+  plugins_list: () => ({}),
+  audit_list: (s) => ({ resourceType: "table", resourceId: s.table }),
+};
+
+/** These read no table's data, or none of its own: by why. */
+const OTHER_TOOLS: Record<string, string[]> = {
+  "a table of its own that it makes, which every member opens": ["tables_create"],
+  "an agent, with its tables by id alone": ["agents_list", "agents_get", "agents_tool_ask"],
+  "an agent's save, whose tables its approver gives (`data/managers-only-agents.test.ts`)": [
+    ...["agents_create", "agents_update", "agents_delete", "agents_draft", "agents_set_tool_permission"],
+  ],
+  "each item it lists is one of the tools here, checked as that one when proposed and when made": ["propose", "setup_propose", "proposal_apply"],
+  "a signal on a table no agent works on: a Job opens none its agent doesn't name, so none is told": ["workspace_review"],
+  "a run's record, which no other Job reads once it used the table (`managers-only-runs.test.ts`)": [
+    ...["jobs_list", "jobs_get", "jobs_def", "jobs_show", "questions_list", "questions_get", "questions_answer"],
+    ...["spending_job", "setup_readiness", "setup_steps"],
+  ],
+  "a workflow or a page by its own name, which holds no table's": ["workflows_list", "pages_list"],
+  "what the Job itself wrote": ["artifact_show", "pages_build"],
+  "a plugin's own files, as its marketplace publishes them, or the field a manager handed to Stem": [
+    ...["plugins_discover", "plugins_preview", "plugins_install", "plugin_decide", "marketplaces_add", "skills_search"],
+  ],
+  "amounts, limits, tools and harnesses": [
+    ...["harnesses_limits", "harnesses_set_limit", "workspace_checkpoint", "workspace_set_checkpoint", "spending_month", "spending_agent"],
+    ...["spending_trigger", "spending_set_budget", "spending_set_job_limit", "spending_set_price", "spending_set_time_zone"],
+    ...["tools_list", "tools_get", "tools_catalog", "tools_add_from_catalog", "tools_add", "tools_delete"],
+  ],
+};
+
+test("managers only › every tool of an agent is listed: called on such a table below, or with why it reads none", () => {
+  const called = new Set([...Object.keys(ON_IT), ...Object.keys(LEAVES_OUT)]);
+  expect(ALL_TOOLS.map((t) => t.name).sort()).toEqual([...called, ...Object.values(OTHER_TOOLS).flat()].sort());
+});
+
+type Given = Awaited<ReturnType<typeof givenSetup>>;
+
+/** The same, with an agent given the table by name and one on every table, a Job of each working for a member or a manager, and a second such table to change and delete. */
+async function givenSetup() {
+  const s = await setup();
+  const manager = await personContext(s.owner, "man", "manager");
+  const spare = await call(router.tables.create, { name: "Zebra spare" }, { context: s.owner });
+  const { id: spareField } = await call(router.fields.create, { tableId: spare.id, name: "Zebra dot", type: "text" }, { context: s.owner });
+  await call(router.tables.setManagersOnly, { id: spare.id, managersOnly: true }, { context: s.owner });
+  const { id: spareRow } = await call(router.rows.create, { tableId: s.table }, { context: s.owner });
+  const input = { ...s.agentInput, bundles: ["data" as const, "configure" as const], selfLearning: ["data" as const] };
+  const given = await call(router.agents.create, { ...input, name: "Named", dataTables: [s.table, s.research, spare.id] }, { context: s.owner });
+  const roaming = await call(router.agents.create, { ...input, name: "Roaming", dataTables: "all" }, { context: s.owner });
+  const start = async (context: Context, agentId: string): Promise<JobIdentity> => {
+    const config = { kind: "manual" as const, placement: "button" as const };
+    const { id: triggerId } = await call(router.triggers.create, { agentId, name: "Start", instructions: "Go.", config }, { context: s.owner });
+    const { runId } = await call(router.jobs.start, { triggerId }, { context });
+    return { runId, ownerId: context.ownerId, workspaceId: s.owner.workspaceId, agentId };
+  };
+  // The plugin's trigger goes with the plugin alone: one of the workspace's own.
+  const config = { kind: "primitive" as const, tableId: s.table, operations: ["created" as const] };
+  const { id: spareTrigger } = await call(router.triggers.create, { agentId: given.id, name: "Spare", instructions: "Look.", config }, { context: s.owner });
+  const names = { spareTrigger, given: given.id, spare: spare.id, spareField, spareFields: [spareField, spare.fields[0]!.id], spareRow };
+  return { ...s, ...names, opens: await start(manager, given.id), closed: [await start(s.member, given.id), await start(manager, roaming.id)] };
+}
+
+test("managers only › no tool tells a Job of it that wasn't given it by name or works for a member, and each works for one given it, for a manager", async () => {
+  const s = await givenSetup();
+  const run = (job: JobIdentity, name: string, input: unknown) => callPlatformTool(s.owner, job, name, input);
+  /** The call by the Job; one that needs an approval, as the item of a proposal a manager approved. */
+  const made = async (job: JobIdentity, name: string, input: unknown) => {
+    const direct = await run(job, name, input);
+    if (direct.ok || !direct.error.includes("needs the owner's approval")) return direct;
+    const proposed = await run(job, "propose", { outcome: "One change", difference: "It.", items: [{ tool: name, input }] });
+    if (!proposed.ok) return proposed;
+    const { proposalId } = proposed.output as { proposalId: string };
+    await approveAs(s.owner.db, proposalId, "man");
+    const applied = await run(job, "proposal_apply", { proposalId });
+    return JSON.stringify(applied).includes("Every item is made.") ? applied : { ok: false as const, error: JSON.stringify(applied) };
+  };
+  for (const job of s.closed) {
+    const who = `for ${job.ownerId}`;
+    for (const [name, input] of Object.entries(LEAVES_OUT)) {
+      const told = await run(job, name, input(s));
+      // The Audit is a manager's to read, whatever it holds.
+      if (!(name === "audit_list" && job.ownerId === "mem")) expect(told, `${name} ${who}`).toMatchObject({ ok: true });
+      expect(JSON.stringify(told), `${name} ${who}`).not.toMatch(WORD);
+      expect(JSON.stringify(told), `${name} ${who}`).not.toContain(s.table);
+    }
+    for (const [name, input] of Object.entries(ON_IT)) {
+      expect(await run(job, name, input(s)), `${name} ${who}`).toEqual({ ok: false, error: "Not found" });
+      if (name !== "pages_get" && ALL_TOOLS.some((t) => t.name === name && (t.grant || t.write))) {
+        const proposed = await run(job, "propose", { outcome: "One change", difference: "It.", items: [{ tool: name, input: input(s) }] });
+        expect(proposed, `${name} proposed ${who}`).toMatchObject({ ok: false, error: `Item 1 (${name}): Not found` });
+      }
+    }
+  }
+  for (const [name, input] of Object.entries(LEAVES_OUT)) {
+    const told = await run(s.opens, name, input(s));
+    expect(told, name).toMatchObject({ ok: true });
+    expect(WORD.test(JSON.stringify(told)) || JSON.stringify(told).includes(s.table), `${name}: ${JSON.stringify(told)}`).toBe(true);
+  }
+  for (const [name, input] of Object.entries(ON_IT)) {
+    const done = await made(s.opens, name, input(s));
+    expect(done, `${name}: ${JSON.stringify(done)}`).toMatchObject({ ok: true });
+  }
 });

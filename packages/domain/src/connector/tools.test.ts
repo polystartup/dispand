@@ -247,3 +247,16 @@ test("a skill a connected app writes is saved only once its person approved it",
   );
   expect(saved).toEqual([]);
 });
+
+test("managers only › a connected app, Stem for its person, opens no such table, whoever they are", async () => {
+  const s = await connected();
+  const table = await call(router.tables.create, { name: "Salaries" }, { context: s });
+  await call(router.tables.setManagersOnly, { id: table.id, managersOnly: true }, { context: s });
+  const listed = await s.tool("tables_list");
+  expect(JSON.stringify(listed)).not.toContain("Salaries");
+  for (const [name, input] of [
+    ["tables_get", { id: table.id }],
+    ["rows_list", { tableId: table.id }],
+  ] as const)
+    expect(await s.tool(name, input), name).toMatchObject({ isError: true, structuredContent: { error: "Not found" } });
+});

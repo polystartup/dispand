@@ -1400,7 +1400,7 @@ export async function proposalView(db: Db, reader: string | Pick<JobIdentity, "r
   const { row, workspaceId, ownerId } = found;
   // A file its tools returned is the Job's owner's alone to open until a table has it (`openAttachment`).
   const person = typeof reader !== "string" ? null : { userId: readerId, ...(ownerId === readerId ? { runId: row.runId } : {}) };
-  const view = await itemsView(db, workspaceId, row.items, person);
+  const view = await itemsView(db, workspaceId, row.items, person ?? { type: "job", runId: row.runId, workspaceId });
   // The pages it makes, for the person deciding alone: the very code they approve, not the agent's word for it.
   const pageOf = (item: { tool: string; input: unknown }) =>
     item.tool === "pages_build" ? strings((item.input as { artifactId?: unknown } | null)?.artifactId) : [];
@@ -1941,7 +1941,7 @@ type ItemView = ReturnType<typeof itemView> & { managersOnly?: true };
 const WRITES = ["tableId", "id", "ids", "fieldIds"];
 
 /**
- * How `itemsView` gives its items to a person who may not open the tables in `hidden`: one that writes to such a table, or made
+ * How `itemsView` gives its items to a reader who may not open the tables in `hidden`: one that writes to such a table, or made
  * it, says so and nothing else (`managersOnly`); one that names it otherwise names `HIDDEN_TABLE`.
  */
 async function closedItems(db: Db, hidden: Set<string>, items: ProposalItem[]): Promise<(view: ItemView, index: number) => ItemView> {
@@ -1994,15 +1994,21 @@ async function closedItems(db: Db, hidden: Set<string>, items: ProposalItem[]): 
 
 /**
  * Items as a person deciding on them reads them, as in a proposal (`proposalView`): a plugin's setup shows its own so. Only
- * what the reader may open is named, whoever made it. `person`: who reads, and the run whose files they may open, if any; null for a Job,
+ * what the reader may open is named, whoever made it. `reader`: the person who reads, and the run whose files they may open, if any; or a Job,
  * which reads its own items by their ids, and is told nothing of rows its tables may leave out, nor the names of people.
  */
-export async function itemsView(db: Db, workspaceId: string, items: ProposalItem[], person: { userId: string; runId?: string } | null) {
+export async function itemsView(
+  db: Db,
+  workspaceId: string,
+  items: ProposalItem[],
+  reader: { userId: string; runId?: string } | Extract<TableCaller, { type: "job" }>,
+) {
   const beforeOf = await beforesOf(db, workspaceId, items);
-  const caller: TableCaller | null = person && { type: "user", userId: person.userId, workspaceId };
-  const hidden = caller ? await hiddenTables(db, caller) : new Set<string>();
+  const person = "userId" in reader ? reader : null;
+  const caller: TableCaller = "userId" in reader ? { type: "user", userId: reader.userId, workspaceId } : reader;
+  const hidden = await hiddenTables(db, caller);
   const closed = await closedItems(db, hidden, items);
-  const card = person && caller ? await cellsOf(db, { caller, hidden, runId: person.runId ?? null }, items, beforeOf) : null;
+  const card = person ? await cellsOf(db, { caller, hidden, runId: person.runId ?? null }, items, beforeOf) : null;
   const wanted = new Map<ProposalName["kind"], Set<string>>();
   for (const [kind, ids] of items.flatMap((item) => pointsAt(item, beforeOf(item)))) wanted.set(kind, new Set([...(wanted.get(kind) ?? []), ...ids]));
   const names: Record<string, ProposalName> = {};
@@ -2076,7 +2082,7 @@ export async function itemsView(db: Db, workspaceId: string, items: ProposalItem
     // Two tables share a name only when they are of different plugins.
     (r) => ({ name: r.name, ...(r.plugin ? { detail: { text: r.plugin } } : {}) }),
   );
-  if (person && caller)
+  if (person)
     await found(
       "row",
       async (w) => Object.entries(await cardRowLabels(db, caller, w, person.runId ?? null)).flatMap(([id, r]) => (r.hidden ? [] : [{ id, ...r }])),

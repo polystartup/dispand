@@ -6,11 +6,12 @@ import { forced, settled, waitingSessions } from "../db/test-support.ts";
 import { callPlatformTool } from "../platform/call.ts";
 import { tableScope } from "../platform/rights.ts";
 import { router } from "../rpc/router.ts";
-import { runnerWithClis, asCli, ownerContext, inDataBlock } from "../runners/test-support.ts";
+import { runnerWithClis, asCli, ownerContext, personContext, inDataBlock } from "../runners/test-support.ts";
 import { onPostgres } from "../runners/test-tags.ts";
 import { JOB, type TriggerConfig } from "../triggers/model.ts";
 import { Engine } from "./engine.ts";
 import { newRoot } from "./roots.ts";
+import { lostScope } from "./job-reads.ts";
 import { FakeAdapter } from "./test-support.ts";
 import { Scheduler } from "./scheduler.ts";
 import { stored } from "../messages/index.ts";
@@ -687,4 +688,37 @@ test("a deferred change is tried again even while an earlier one of its row wait
   s.time.add(3_600_001);
   await s.scheduler.claim();
   expect((await s.firesOf(trigger.id)).map((f) => f.status)).toEqual(["started", "deferred", "started"]);
+});
+
+test("managers only › a change of such a table starts a Job, marked as it is made, for an agent given it by name whose trigger's owner manages the workspace", async () => {
+  const s = await setup();
+  const named = await call(
+    router.agents.create,
+    { name: "Payroll", harnessId: s.clerk.harnessId, systemPrompt: "", bundles: ["data"], dataTables: [s.clients.id] },
+    { context: s.context },
+  );
+  const roaming = await s.watch(s.clerk.id);
+  const trigger = await s.watch(named.id);
+  const ada = await s.create({ [s.name.id]: "Ada" });
+  await s.scheduler.tick();
+  await call(router.tables.setManagersOnly, { id: s.clients.id, managersOnly: true }, { context: s.context });
+  const change = async (city: string) => {
+    await s.update(ada.id, { [s.city.id]: city });
+    await s.scheduler.tick();
+  };
+  await change("Paris");
+  expect((await s.firesOf(roaming.id)).map((f) => f.status)).toEqual(["out-of-scope"]);
+  const [job] = await s.jobsOf(trigger.id);
+  expect(job).toMatchObject({ managersOnly: true, ownerId: s.context.ownerId });
+  expect(JSON.stringify(job!.trigger)).toContain("Paris");
+  // Its start checks it again: its person manages the workspace no more.
+  expect(await lostScope(s.context.db, job!.id, null)).toBeNull();
+  await personContext(s.context, "mem", "member");
+  await s.context.db.update(runs).set({ ownerId: "mem" }).where(eq(runs.id, job!.id));
+  expect(await lostScope(s.context.db, job!.id, null)).toBe(stored("engine.fail.scope.table"));
+  // Nor is a Job made for a trigger's owner who doesn't.
+  await s.context.db.update(triggers).set({ ownerId: "mem" }).where(eq(triggers.id, trigger.id));
+  await change("Rome");
+  expect((await s.firesOf(trigger.id)).map((f) => f.status)).toEqual(["started", "out-of-scope"]);
+  expect(await s.jobsOf(trigger.id)).toHaveLength(1);
 });

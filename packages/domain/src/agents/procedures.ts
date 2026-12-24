@@ -6,7 +6,7 @@ import { z } from "zod";
 import { ModelRule } from "../models/match.ts";
 import { previewRule as preview } from "../models/resolve.ts";
 import { refuseChange, refuseNaming } from "../data/managers-only.ts";
-import { namedTables } from "../data/table-access.ts";
+import { markedTables, namedTables } from "../data/table-access.ts";
 import type { Db } from "../db/client.ts";
 import {
   agentNativePlugins,
@@ -553,6 +553,9 @@ const update = memberProcedure
       await refuseNaming(tx, context, namedTables(dataTables), "data.table.managersOnlyAgent");
       // Read whole once held: no save changes its row or its tables meanwhile.
       const [held] = await agentsWithTables(tx).where(eq(agentsTable.id, id));
+      // Every member's Stem, and every connected app's: nobody gives it one, a manager included.
+      if (held!.builtIn !== null && (await markedTables(tx, current.workspaceId, namedTables(dataTables))).length > 0)
+        throw new ORPCError("FORBIDDEN", message("agent.guard.managersOnlyTable"));
       const before = (await settingsOf(tx, id))!;
       // A write that holds only while a field is as it was read (a Stem decision).
       if (context.expectField && !sameValue("agent", context.expectField.field, before[context.expectField.field as keyof Settings], context.expectField.value))

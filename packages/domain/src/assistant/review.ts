@@ -3,7 +3,7 @@ import type { Db } from "../db/client.ts";
 import { agents, questions, runs, tables, tools, triggers } from "../db/schema.ts";
 import { errorKind } from "../log.ts";
 import type { TableScope } from "../platform/bundles.ts";
-import { inScope, openTables, tableMark } from "../data/table-access.ts";
+import { inScope, openTables, type TableCaller, tableMark, tellTables } from "../data/table-access.ts";
 import { tableScope } from "../platform/rights.ts";
 import { inSpan, tracer } from "../telemetry/index.ts";
 import { signInOf } from "../tools/catalog.ts";
@@ -59,7 +59,8 @@ export async function reviewSignals(
 ): Promise<ReviewSignal[]> {
   const { id: personId, job } = typeof person === "string" ? { id: person, job: undefined } : person;
   return inSpan(traces, "assistant.review", {}, errorKind, async (span) => {
-    const open = await openTables(db, job ? { type: "job", runId: job.runId, workspaceId } : { type: "user", userId: personId, workspaceId });
+    const caller: TableCaller = job ? { type: "job", runId: job.runId, workspaceId } : { type: "user", userId: personId, workspaceId };
+    const open = await openTables(db, caller);
     const [ownAgents, ownTables, ownTools, ownTriggers] = await Promise.all([
       db
         .select({ id: agents.id, name: agents.name, bundles: agents.bundles, dataTables: tableScope })
@@ -78,6 +79,7 @@ export async function reviewSignals(
         .innerJoin(agents, eq(agents.id, triggers.agentId))
         .where(eq(agents.workspaceId, workspaceId)),
     ]);
+    await tellTables(db, caller, ownTables);
     const signals: ReviewSignal[] = [];
     const triggered = new Set(ownTriggers.map((t) => t.agentId));
     for (const a of ownAgents)

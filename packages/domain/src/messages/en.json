@@ -51,6 +51,7 @@
     },
     "guard": {
       "delete": "Stem can't be deleted.",
+      "managersOnlyTable": "Stem can't work on a table only managers can open: give it to another agent.",
       "rename": "Stem can't be renamed."
     },
     "itemCutShort": "This item took too long and was closed as cut short: nothing was made by this call. Call proposal_apply to see where the proposal stands."
