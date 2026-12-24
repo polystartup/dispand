@@ -12,6 +12,7 @@ import { platformToolCaller } from "../platform/cloud.ts";
 import { router } from "../rpc/router.ts";
 import { launchedStep, ownerContext, pendingQuestion, runEnded, stopsBeforeEmptied } from "../runners/test-support.ts";
 import { installedToolCaller } from "./cloud.ts";
+import { ORGANIZATION_HEADER, WORKSPACE_HEADER } from "../workspace/authorize.ts";
 import type { InstalledTools } from "./executor.ts";
 import { createMcpConnector } from "./mcp.ts";
 import { changesOfTool, refreshTokens, signInAs } from "./test-support-changes.ts";
@@ -440,4 +441,26 @@ test.each(["allow", "deny"] as const)("a stored run %s controls repeat cloud cal
   expect((await s.pending(another)).payload).toMatchObject({ kind: "permission", toolName: "GitHub create_repository" });
   await s.engine.answer((await s.pending(another)).id, { kind: "permission", decision: "deny" });
   await s.until(another, "succeeded");
+});
+
+test("a cloud Job running when its workspace is held gets its person's answer, calls its tools and finishes", async () => {
+  const table = { id: "" };
+  const s = await setup([
+    use("GitHub_create_repository", { name: "acme" }),
+    () => ({ toolCalls: [{ id: "row", name: "rows_create", args: { tableId: table.id, values: {} } }] }),
+    say("Done."),
+  ]);
+  const { headers, organizationId, workspaceId } = s.context;
+  const context = {
+    ...s.context,
+    headers: new Headers({ cookie: headers.get("cookie")!, [ORGANIZATION_HEADER]: organizationId, [WORKSPACE_HEADER]: workspaceId }),
+  };
+  table.id = (await call(router.tables.create, { name: "Repositories" }, { context })).id;
+  const runId = await s.start();
+  const q = await s.pending(runId);
+  await call(router.organization.holdWorkspace, { workspaceId }, { context });
+  await call(router.questions.answer, { questionId: q.id, answer: { kind: "permission", decision: "allow" } }, { context });
+  await s.until(runId, "succeeded");
+  expect(s.calls).toEqual([["create_repository", { name: "acme" }]]);
+  expect((await call(router.rows.list, { tableId: table.id }, { context })).rows).toHaveLength(1);
 });

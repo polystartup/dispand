@@ -21,8 +21,8 @@ import { ACTIVE_RUN, idleChat } from "./discovery.ts";
 import { EngineError } from "./errors.ts";
 import { CLOUD_SOURCE, type HarnessAdapter, type InterruptOutcome } from "./harness.ts";
 import { messageText } from "./message-parts.ts";
-import { newRoot, rootGoing } from "./roots.ts";
-import { refusedOf, take, type Refused } from "./slots.ts";
+import { newRoot, refusedRun, rootGoing } from "./roots.ts";
+import { pastHold, refusedOf, take, type Refused } from "./slots.ts";
 import { markSteered, runnerTakesSteering } from "./steering.ts";
 import { ACTIVE_STEP, followHarness, movedRunner, OPEN_STEP, owesAnswer, reopen, replaceSession } from "./step-lifecycle.ts";
 import { defOf, lockRun, oweSetupWake, personOf, pushStep, release, rootGoingLocked } from "./step-rows.ts";
@@ -927,7 +927,7 @@ export class Chats {
     if (!step?.harnessId) return false;
     const out: Out[] = [];
     const working = await this.db.transaction(async (tx) => {
-      const rootGoes = await rootGoingLocked(tx, step.runId, this.refused);
+      const rootGoes = await rootGoingLocked(tx, step.runId, pastHold(this.refused));
       const [current] = await tx
         .select()
         .from(stepRuns)
@@ -936,7 +936,8 @@ export class Chats {
       if (!current || !ACTIVE_STEP.includes(current.status)) return false;
       // Decided under the step's lock, and the hold marks what was decided.
       const budget = await budgetHolds(tx, step.id);
-      if (!rootGoes || budget) {
+      // While its workspace is held, a session on its slot goes on (its answer came), and no other turn begins.
+      if (!rootGoes || budget || (!current.working && (await refusedRun(tx, step.runId, this.refused)))) {
         // Held at a budget, its turn hasn't begun: the slot a message took goes back with it.
         if (budget) await release(tx, current, out, this.refused);
         await this.host.hold(tx, step.id, { kind: "deliver" }, out, { decided: budget });
@@ -950,11 +951,11 @@ export class Chats {
   }
 
   /** Cloud and native followups join the person's queue; audit only a new queue entry. */
-  async takeChatSlot(tx: Tx, step: StepRow, out: Out[]): Promise<"working" | "queued"> {
+  async takeChatSlot(tx: Tx, step: StepRow, out: Out[], refused = this.refused): Promise<"working" | "queued"> {
     const [current] = await tx.select().from(stepRuns).where(eq(stepRuns.id, step.id)).for("update");
     if (!current || !ACTIVE_STEP.includes(current.status)) return "queued";
     if (!current.harnessId) return "working";
-    const got = await take(tx, { id: current.id, harnessId: current.harnessId }, "person", this.refused, { kind: "deliver" });
+    const got = await take(tx, { id: current.id, harnessId: current.harnessId }, "person", refused, { kind: "deliver" });
     if (got === "queued" && !current.queuedAt) {
       await pushStep(tx, current.id, out);
       const [job] = await tx

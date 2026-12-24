@@ -973,7 +973,8 @@ export class Engine {
     // A pending action no writer makes (a bug, a migration) fails the step rather than run on a guess.
     if (!PendingAction.safeParse(step.pendingAction).success) return this.failNow(step, STATE_UNREADABLE);
     // Its root paused at a checkpoint meanwhile: the slot goes back, what it waited to do waits on.
-    if (!(await rootGoing(this.db, step.runId, this.refused, step.id))) {
+    const refused = step.pendingAction.kind === "deliver" ? await this.delivery.refusedFor(step) : this.refused;
+    if (!(await rootGoing(this.db, step.runId, refused, step.id))) {
       return this.holdNow(stepId, step.pendingAction);
     }
     // What the slot was handed for is taken here (`pending_action`, cleared once), then decided in the session's
@@ -1246,10 +1247,11 @@ export class Engine {
     const limited = action.paused === "budget" || action.paused === "jobLimit";
     if (limited && (await budgetHolds(this.db, step.id))) return;
     const out: Out[] = [];
+    const refused = await this.delivery.refusedFor(step);
     const got = await this.db.transaction(async (tx) => {
       const got =
         action.kind === "deliver"
-          ? await this.chats.takeChatSlot(tx, step, out)
+          ? await this.chats.takeChatSlot(tx, step, out, refused)
           : step.harnessId
             ? await take(tx, { id: step.id, harnessId: step.harnessId }, "resume", this.refused, action)
             : "working";

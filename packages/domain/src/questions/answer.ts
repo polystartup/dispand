@@ -1,18 +1,20 @@
 import { ORPCError } from "@orpc/server";
 import { type Answer, type QuestionPayload, storable, TEXT } from "@dispand/runner-protocol";
-import { and, eq, inArray, ne, or } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, ne, or } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { proposals, questions, runs, spending } from "../db/schema.ts";
+import { proposals, questions, runs, spending, stepRuns, workspaces } from "../db/schema.ts";
 import type { PlatformApp } from "../platform/call.ts";
 import { answerText } from "../engine/answers.ts";
 import { EngineError, passOn } from "../engine/errors.ts";
 import type { QuestionRow } from "../engine/views.ts";
 import { isRunBound } from "../engine/views.ts";
+import { ACTIVE_STEP } from "../engine/step-status.ts";
 import { qualifies } from "../engine/routing.ts";
 import { message } from "../messages/index.ts";
 import { managerNames } from "../platform/proposals.ts";
 import { isFor } from "../spending/items.ts";
 import { manages } from "../workspace/authorize.ts";
+import { refuseHeld } from "../workspace/gate.ts";
 
 // The one way a person answers an item of their Inbox (an Approval, a question), from the Inbox or a chat alike: every
 // check is read at use, in the transaction that records the answer. The answerer is the item's addressee, it still waits
@@ -67,6 +69,21 @@ export function check(payload: QuestionPayload, answer: Answer): Answer {
 export type Answerer = { userId: string; workspaceId: string };
 
 /**
+ * Whether a running Job waits on the item, which a held workspace then still takes the answer of: its session asked it, or
+ * its root's checkpoint did. An Approval no session waits on (a manager's step, a connected app's) would only make changes.
+ */
+async function runningWaits(db: Db, q: QuestionRow): Promise<boolean> {
+  if (!q.stepRunId && !q.rootId) return false;
+  const [step] = await db
+    .select({ id: stepRuns.id })
+    .from(stepRuns)
+    .innerJoin(runs, eq(runs.id, stepRuns.runId))
+    .where(and(q.rootId ? eq(runs.rootId, q.rootId) : eq(stepRuns.id, q.stepRunId!), inArray(stepRuns.status, ACTIVE_STEP), isNotNull(stepRuns.sessionId)))
+    .limit(1);
+  return !!step;
+}
+
+/**
  * `answer`, given by `answerer` to the item `questionId` of their Inbox. Throws an ORPCError for a refusal. An approved
  * manager's step is then made (`applyManagerStep`), whatever that gives: the answer stands.
  */
@@ -78,6 +95,7 @@ export async function answerItem(app: PlatformApp, { userId, workspaceId }: Answ
     .where(and(eq(questions.id, questionId), inbox(db, userId, workspaceId)));
   // A notice is acknowledged (`acknowledge`), never answered: it has no run to deliver to.
   if (!q || !isRunBound(q)) throw new ORPCError("NOT_FOUND", message("questions.notFound"));
+  if (!(await runningWaits(db, q))) await refuseHeld(db, eq(workspaces.id, workspaceId));
   // Before anything reads its payload: a closed question takes no answer, and an escalation answers only to whom it
   // goes now, checked at use (`Engine.checkEscalation`), as listing it is.
   if (!q.route && q.status !== "pending") throw new ORPCError("CONFLICT", message("questions.answer.notPending"));

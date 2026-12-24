@@ -15,7 +15,7 @@ import { type HarnessAdapter, steering } from "./harness.ts";
 import { admitted, type PlaceGate, type PlaceWork } from "./places.ts";
 import { rootGoing } from "./roots.ts";
 import { owesSteeredStart } from "./steering.ts";
-import { refusedOf, type Refused } from "./slots.ts";
+import { pastHold, refusedOf, type Refused } from "./slots.ts";
 import { undeliveredMessages } from "./step-rows.ts";
 import { ACTIVE_STEP, holdsSlot } from "./step-status.ts";
 import { isRunBound, type MessageRow, type Out, type QuestionRow, runBound, type StepRow } from "./views.ts";
@@ -106,6 +106,11 @@ export class Delivery {
     return refusedOf(this.db);
   }
 
+  /** What a delivery to the step's session asks (`rootGoing`): a held workspace's running session gets the answer it waits for, and what it is owed beside it. */
+  async refusedFor({ sessionId }: { sessionId: string | null }): Promise<Refused> {
+    return sessionId && (await this.undeliveredAnswers(sessionId)).length ? pastHold(this.refused) : this.refused;
+  }
+
   /** Asks the step's sender for a pass of its input section (`inputs`), without waiting for it. */
   ask(stepId: string): void {
     void this.sender(stepId, null);
@@ -191,6 +196,7 @@ export class Delivery {
     const owed = await undeliveredMessages(this.db, stepId);
     if (!answers.length && !owed.length) return;
     const place = { id: stepId, sessionId };
+    const refused = answers.length ? pastHold(this.refused) : this.refused;
     // A message joining the turn goes before the answers where it cuts no tool: the turn they let go on has it at its next call.
     const beside =
       answers.length && owed.length && step.harness && !steering(step.harness).interruptsTools ? await this.steeringNow(stepId) : new Set<string>();
@@ -209,7 +215,7 @@ export class Delivery {
         sessionId,
         // Its place was asked once per kind, above: one ask per pass, whatever the rows. A process that loses the place
         // has lost its runner's connection with it, so a row it still writes fails, and the new holder's pass sends it.
-        async () => !this.later(step) && (await this.going(step)) && ("q" in row ? this.writeAnswer(step, row.q) : this.writeMessage(step, row.m)),
+        async () => !this.later(step) && (await this.going(step, refused)) && ("q" in row ? this.writeAnswer(step, row.q) : this.writeMessage(step, row.m)),
       ).catch((err: unknown) => {
         logError("q" in row ? "answer delivery failed" : "chat message delivery failed", err, { ref: "q" in row ? row.q.id : row.m.id });
         failed ??= { error: err };
@@ -233,8 +239,8 @@ export class Delivery {
    * Whether the step's root goes on and its organization may be used (`rootGoing`). When not, its step waits,
    * holding no slot: held once, as a second hold would take for a handed slot the one a turn under way keeps.
    */
-  private async going(step: StepRow): Promise<boolean> {
-    if (await rootGoing(this.db, step.runId, this.refused, step.id)) return true;
+  private async going(step: StepRow, refused: Refused): Promise<boolean> {
+    if (await rootGoing(this.db, step.runId, refused, step.id)) return true;
     const [now] = await this.db.select({ pendingAction: stepRuns.pendingAction }).from(stepRuns).where(eq(stepRuns.id, step.id));
     if (now && !now.pendingAction) await this.host.holdNow(step.id, { kind: "deliver" });
     return false;
@@ -307,7 +313,7 @@ export class Delivery {
     const checked = await this.checkedAnswer(runBound(row));
     // A personal step's checks its actor and enrollment again before it goes.
     if (step.placement?.kind === "personal" && checked.stepRunId && !(await this.host.personalAnswer(checked))) return this.held(step, checked.input);
-    if (checked.orphaned && !(await this.admitCodexInput(sessionId, checked.id))) return this.held(step, checked.input);
+    if (checked.orphaned && !(await this.admitCodexInput(sessionId, checked.id, pastHold(this.refused)))) return this.held(step, checked.input);
     // Numbered only while it is still owed as decided here: as words or not (`numberInput`).
     const input = { table: "questions", id: checked.id, orphaned: checked.orphaned } as const;
     const lost = this.lostCount(sessionId);
@@ -466,11 +472,11 @@ export class Delivery {
     return !!(await stepGrant(this.db, stepId));
   }
 
-  private async admitCodexInput(sessionId: string, inputId: string): Promise<boolean> {
+  private async admitCodexInput(sessionId: string, inputId: string, refused = this.refused): Promise<boolean> {
     return this.db.transaction(async (tx) => {
       const [step] = await tx.select().from(stepRuns).where(eq(stepRuns.sessionId, sessionId)).for("update");
       if (step?.harness?.kind !== "codex" || !step.start?.interactive) return true;
-      if (!step.working || !ACTIVE_STEP.includes(step.status) || !(await rootGoing(tx, step.runId, this.refused, step.id))) return false;
+      if (!step.working || !ACTIVE_STEP.includes(step.status) || !(await rootGoing(tx, step.runId, refused, step.id))) return false;
       // A personal worker's turn ended with its grant (under this row's lock): what is owed waits for the next worker.
       if (step.placement?.kind === "personal" && !(await stepGrant(tx, step.id))) return false;
       // The admitted input passes as itself, a resend of it too (written, not received yet): nothing goes before it.

@@ -6,16 +6,22 @@ import { storedToken } from "../connector/grants.ts";
 import { memoryRateLimits } from "../connector/limits.ts";
 import { type ConnectorApp, handleConnectorMcp } from "../connector/mcp.ts";
 import {
+  agentConsults,
+  agents,
   artifacts,
+  attachments,
   audit,
   connectorGrants,
   events,
+  harnesses,
   messages,
   oauthAccessToken,
   oauthClient,
   oauthRefreshToken,
   pollItems,
   polls,
+  questions,
+  roots,
   runs,
   stepRuns,
   tools as toolsTable,
@@ -29,16 +35,19 @@ import { JOB_STEP } from "../engine/job-def.ts";
 import { Scheduler } from "../engine/scheduler.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
 import { ALL_TOOLS, callPlatformTool } from "../platform/call.ts";
+import { askedName } from "../platform/exposed.ts";
 import { handleJobFiles } from "../platform/job-files.ts";
 import { handleJobToolsMcp } from "../platform/tools-mcp.ts";
 import { jobTokenOf } from "../platform/token.ts";
 import { manager as managing, member } from "../rpc/context.ts";
 import { READS, toolChanges, WRITES } from "../rpc/kinds.ts";
 import { router } from "../rpc/router.ts";
-import { asCli, harnessIn, jobIdentity, ownerContext, personContext, runnerWithClis, secondWorkspace } from "../runners/test-support.ts";
+import { asCli, harnessIn, jobIdentity, jobStepOf, ownerContext, personContext, runnerWithClis, secondWorkspace } from "../runners/test-support.ts";
+import { createMcpConnector } from "../tools/mcp.ts";
 import { handleToolOAuthCallback } from "../tools/oauth.ts";
 import { stateHash } from "../tools/oauth-store.ts";
 import type { PollCaller } from "../tools/poll.ts";
+import { startFakeMcp } from "../tools/test-server.ts";
 import { receiveDelivery } from "../triggers/webhooks.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
 import { ORGANIZATION_HEADER, WORKSPACE_HEADER } from "./authorize.ts";
@@ -403,15 +412,80 @@ test("a held workspace is read, a person's own profile and devices change, and i
   expect(await call(router.tables.create, { name: "More" }, { context: plain })).toMatchObject({ name: "More" });
 });
 
-test("a Job's tools read a held workspace and change nothing in it, its installed tools and its runner's files wait", async () => {
-  const owner = await setup();
-  const { db } = owner;
-  const { agent } = await agentIn(owner);
-  const job = await jobIdentity(owner, agent.id);
-  const [run] = await db.select().from(runs).where(eq(runs.id, job.runId));
-  const token = jobTokenOf(owner.secrets, run!)!;
-  const asJob = (path: string, body: unknown) =>
-    new Request(`https://dispand.test${path}`, {
+/** An agent with a mail tool whose `send_reply` asks its person first, and an engine whose sessions `adapter` records. */
+async function mailDesk() {
+  const base = await setup();
+  const { db } = base;
+  const replies: unknown[] = [];
+  const server = await startFakeMcp([
+    {
+      name: "send_reply",
+      inputSchema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
+      call: (args) => (replies.push(args), { content: [{ type: "text", text: "sent" }] }),
+    },
+  ]);
+  onTestFinished(() => server.close());
+  const adapter = new FakeAdapter();
+  const engine = new Engine(db, adapter, undefined, undefined, undefined, base.secrets);
+  onTestFinished(() => engine.stop());
+  const context = { ...base, engine, tools: createMcpConnector({ appUrl: "https://dispand.test" }) };
+  const mail = await call(router.tools.create, { name: "Mail", url: server.url, transport: "streamable-http", headers: {} }, { context });
+  const { agent, harness, runnerId } = await agentIn(context, [mail.id]);
+  const scheduler = new Scheduler(db, engine);
+  const tick = async () => {
+    await inScope(SYSTEM, () => scheduler.tick());
+    await engine.idle();
+  };
+  let seq = 0;
+  const emit = async (runId: string, event: Parameters<Engine["onHarnessEvent"]>[1]) => {
+    await engine.onHarnessEvent((await jobStepOf(db, runId)).sessionId!, event, { runnerId, seq: ++seq });
+    await engine.idle();
+  };
+  /** Its session asks its person, as the runner does; the question's id. */
+  const ask = async (runId: string, payload: Extract<Parameters<Engine["onHarnessEvent"]>[1], { type: "question" }>["payload"]) => {
+    const questionId = `rq_${seq + 1}`;
+    await emit(runId, { type: "question", questionId, payload });
+    return (await db.select().from(questions).where(eq(questions.runnerQuestionId, questionId)))[0]!;
+  };
+  const statusOf = async (runId: string) => (await db.select({ status: runs.status }).from(runs).where(eq(runs.id, runId)))[0]!.status;
+  const button = await call(
+    router.triggers.create,
+    { agentId: agent.id, name: "Go", instructions: "Go.", config: { kind: "manual", placement: "button" } },
+    { context },
+  );
+  const start = async () => {
+    const { runId } = await call(router.jobs.start, { triggerId: button.id }, { context });
+    await engine.idle();
+    return runId;
+  };
+  return { context, db, adapter, engine, agent, harness, runnerId, replies, tick, emit, ask, statusOf, start };
+}
+
+const WHICH = { kind: "choice" as const, questions: [{ question: "Which?", header: "", multiSelect: false, options: [{ label: "A", description: "" }] }] };
+const A = { kind: "choice" as const, answers: { "Which?": "A" } };
+
+test("a Job running when the hold starts makes its tool calls, sends its reply once its person allows it, uploads its files and finishes; a new start waits until release", async () => {
+  const s = await mailDesk();
+  const { context, db, agent } = s;
+  const { id } = await call(router.triggers.create, { agentId: agent.id, name: "Hook", instructions: "Reply.", config: { kind: "webhook" } }, { context });
+  const { path } = await call(router.triggers.replaceUrl, { id }, { context });
+  const deliver = (key: string) =>
+    receiveDelivery(db, context.secrets, {
+      secret: path.slice("/hooks/".length),
+      body: "{}",
+      raw: Buffer.from("{}"),
+      signatures: { github: null, stripe: null, hmac: null },
+      bytes: 2,
+      contentType: "application/json",
+      key,
+    });
+  await deliver("first");
+  await s.tick();
+  const [run] = await db.select().from(runs).where(eq(runs.triggerId, id));
+  const job = { runId: run!.id, ownerId: context.ownerId, workspaceId: context.workspaceId, agentId: agent.id };
+  const token = jobTokenOf(context.secrets, run!)!;
+  const asJob = (at: string, body: unknown) =>
+    new Request(`https://dispand.test${at}`, {
       method: "POST",
       headers: {
         authorization: `Bearer ${token}`,
@@ -421,16 +495,131 @@ test("a Job's tools read a held workspace and change nothing in it, its installe
       },
       body: JSON.stringify(body),
     });
-  await hold(owner);
-  expect(await callPlatformTool(owner, job, "tables_create", { name: "Leads" })).toEqual({ ok: false, error: HELD });
-  expect(await callPlatformTool(owner, job, "questions_list", {})).toMatchObject({ ok: true });
-  const file = await handleJobFiles(asJob("/mcp/job/files", { files: [{ name: "a.txt", base64: "eA==" }] }), owner);
-  expect([file.status, await file.json()]).toEqual([403, { error: HELD }]);
-  const called = await handleJobToolsMcp(
-    asJob("/mcp/job/tools", { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "anything", arguments: {} } }),
-    owner,
-  );
-  expect(await called.text()).toContain(HELD);
+  const mcp = async (method: string, params: unknown) => {
+    const text = await (await handleJobToolsMcp(asJob("/mcp/job/tools", { jsonrpc: "2.0", id: 1, method, params }), context)).text();
+    return (JSON.parse(/^data: (.*)$/m.exec(text)?.[1] ?? text) as { result: unknown }).result;
+  };
+
+  const table = await call(router.tables.create, { name: "Leads" }, { context });
+  await hold(context);
+  // Dispand's own tools, a change and a read.
+  expect(await callPlatformTool(context, job, "rows_create", { tableId: table.id, values: {} })).toMatchObject({ ok: true });
+  expect(await callPlatformTool(context, job, "questions_list", {})).toMatchObject({ ok: true });
+  // Its reply, which its person allows first.
+  const [action] = ((await mcp("tools/list", {})) as { tools: { name: string }[] }).tools;
+  const reply = { text: "On it." };
+  const asked = await s.ask(job.runId, { kind: "permission", toolName: askedName(action!.name), input: reply, canAlwaysAllow: false });
+  await call(router.questions.answer, { questionId: asked.id, answer: { kind: "permission", decision: "allow" } }, { context });
+  await s.engine.idle();
+  expect(s.adapter.answers.map(([, questionId]) => questionId)).toEqual([asked.runnerQuestionId]);
+  expect(await mcp("tools/call", { name: action!.name, arguments: reply })).toMatchObject({ content: [{ text: "sent" }] });
+  expect(s.replies).toEqual([reply]);
+  // Its runner tools' files.
+  const file = await handleJobFiles(asJob("/mcp/job/files", { files: [{ name: "a.txt", base64: "eA==" }] }), context);
+  expect(file.status).toBe(200);
+  expect(await db.select({ jobId: attachments.jobId }).from(attachments)).toEqual([{ jobId: job.runId }]);
+  await s.emit(job.runId, { type: "result", text: "Replied." });
+  expect(await s.statusOf(job.runId)).toBe("succeeded");
+
+  await deliver("second");
+  await s.tick();
+  expect(s.adapter.starts).toHaveLength(1);
+  await release(context);
+  await s.tick();
+  await s.tick();
+  expect(s.adapter.starts).toHaveLength(2);
+});
+
+test("a running Job's consult waits while held, and its consulted Job starts once released", async () => {
+  const s = await mailDesk();
+  const { context, db } = s;
+  await db.update(harnesses).set({ maxWorking: 2 }).where(eq(harnesses.id, s.harness.id));
+  const expert = await call(router.agents.create, { name: "Expert", harnessId: s.harness.id, systemPrompt: "" }, { context });
+  await db.update(agents).set({ consultMode: "whitelist" }).where(eq(agents.id, s.agent.id));
+  await db.insert(agentConsults).values({ agentId: s.agent.id, consultedId: expert.id });
+  const runId = await s.start();
+  await hold(context);
+  const { id } = await s.ask(runId, { kind: "consult", agentId: expert.id, question: "What is it?" });
+  await s.tick();
+  const consult = async () => (await db.select().from(questions).where(eq(questions.id, id)))[0]!;
+  expect(await consult()).toMatchObject({ status: "pending", consultRunId: null });
+  expect(s.adapter.starts).toHaveLength(1);
+  await release(context);
+  await s.tick();
+  await s.tick();
+  expect((await consult()).consultRunId).not.toBeNull();
+  expect(s.adapter.starts).toHaveLength(2);
+});
+
+test("while held, an answer takes the next free place before any new start, which gets none", async () => {
+  const s = await mailDesk();
+  const { context, db } = s;
+  await db.update(harnesses).set({ maxWorking: 1 }).where(eq(harnesses.id, s.harness.id));
+  const asking = await s.start();
+  const q = await s.ask(asking, WHICH);
+  // Its place went to another Job while it waits, and a third one queues.
+  const working = await s.start();
+  const queued = await s.start();
+  await hold(context);
+  await call(router.questions.answer, { questionId: q.id, answer: A }, { context });
+  await s.engine.idle();
+  expect(s.adapter.answers).toEqual([]);
+  await s.emit(working, { type: "result", text: "Done." });
+  expect(s.adapter.answers.map(([, id]) => id)).toEqual([q.runnerQuestionId]);
+  await s.emit(asking, { type: "result", text: "Done." });
+  await s.tick();
+  expect([await s.statusOf(working), await s.statusOf(asking)]).toEqual(["succeeded", "succeeded"]);
+  expect(await jobStepOf(db, queued)).toMatchObject({ status: "pending", working: false });
+  expect(s.adapter.starts).toHaveLength(2);
+  await release(context);
+  await s.tick();
+  expect(s.adapter.starts).toHaveLength(3);
+});
+
+test("while held, an answer its runner missed goes again once the runner is back", async () => {
+  const s = await mailDesk();
+  const { context } = s;
+  const runId = await s.start();
+  const q = await s.ask(runId, WHICH);
+  await hold(context);
+  s.adapter.online = false;
+  await call(router.questions.answer, { questionId: q.id, answer: A }, { context });
+  await s.engine.idle();
+  expect(s.adapter.answers).toHaveLength(1);
+  s.adapter.online = true;
+  await s.engine.reconcile(s.runnerId, [(await jobStepOf(s.db, runId)).sessionId!]);
+  await s.engine.idle();
+  expect(s.adapter.answers).toHaveLength(2);
+  expect((await s.db.select({ at: questions.deliveredAt }).from(questions).where(eq(questions.id, q.id)))[0]!.at).not.toBeNull();
+});
+
+test("while held, a paused root's Approval is answered while a Job of it runs; an Approval no session waits on is refused and stays", async () => {
+  const s = await mailDesk();
+  const { context, db } = s;
+  const runId = await s.start();
+  const [run] = await db.select({ rootId: runs.rootId }).from(runs).where(eq(runs.id, runId));
+  await db.update(roots).set({ state: "paused" }).where(eq(roots.id, run!.rootId!));
+  const approval = {
+    ownerId: context.ownerId,
+    addresseeId: context.ownerId,
+    runId,
+    placement: "notifications" as const,
+    kind: "approval" as const,
+    payload: { kind: "permission" as const, toolName: "request_approval", input: {}, canAlwaysAllow: false },
+    status: "pending" as const,
+  };
+  await db.insert(questions).values([
+    { ...approval, id: "q_root", rootId: run!.rootId },
+    { ...approval, id: "q_step" },
+  ]);
+  await hold(context);
+  const answer = (questionId: string) => call(router.questions.answer, { questionId, answer: { kind: "permission", decision: "allow" } }, { context });
+  await answer("q_root");
+  expect(await db.select({ state: roots.state }).from(roots).where(eq(roots.id, run!.rootId!))).toEqual([{ state: "going" }]);
+  await expect(answer("q_step")).rejects.toMatchObject(heldError);
+  expect(await db.select({ status: questions.status }).from(questions).where(eq(questions.id, "q_step"))).toEqual([{ status: "pending" }]);
+  await release(context);
+  await answer("q_step");
 });
 
 test("a connected app reads a held workspace in the conversation it has, and neither starts one nor changes anything", async () => {
@@ -494,6 +683,10 @@ test("a connected app reads a held workspace in the conversation it has, and nei
   expect(await tool("tables_create", { conversation, name: "Leads" })).toEqual({ isError: true, text: HELD });
   expect(toolChanges({ name: "answer_status" })).toBe(false);
   expect((await tool("answer_status", { conversation, approval: "q_none" })).text).toContain("Not found");
+  // A change its conversation's Job makes for it, as an approved proposal's, waits too.
+  const [run] = await db.select().from(runs);
+  const job = { runId: run!.id, ownerId: userId, workspaceId, agentId: run!.agentId! };
+  expect(await callPlatformTool(owner, job, "tables_create", { name: "Leads" })).toEqual({ ok: false, error: HELD });
 });
 
 test("a tool's sign-in finished while held answers the sentence and can be finished once released", async () => {

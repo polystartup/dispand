@@ -320,21 +320,15 @@ export const signedIn = os.$context<InitialContext>().middleware(async ({ contex
  * on every call. A Job is admitted in its run's workspace as a member, whatever the request says,
  * with no membership join: a removed starter's Job keeps going. What follows gets the access and
  * the actor, never an owner: data is the workspace's, whoever made it. Once admitted, an
- * organization the install refuses answers its refusal, and a procedure that changes the workspace
- * (`rpc/kinds.ts`) is refused while it is held (`workspace/gate.ts`).
+ * organization the install refuses answers its refusal, and a person's procedure that changes the
+ * workspace (`rpc/kinds.ts`) is refused while it is held (`workspace/gate.ts`); a running Job's goes on.
  */
 export const member = os.$context<InitialContext>().middleware(async ({ context, procedure, next }) => {
-  const unlessHeld = async (workspaceId: string) => {
-    if (changes(procedure)) await refuseHeld(context.db, eq(workspaces.id, workspaceId));
-  };
   const { ownerId: actorId, jobPlace } = await identify(context);
   if (jobPlace) {
     refuseOrganization(context.db, jobPlace.organizationId);
     const admitted: Admitted = { actorId, jobPlace, access: { ...jobPlace, userId: actorId, role: "member" } };
-    return inScope({ userId: actorId, ...jobPlace }, async () => {
-      await unlessHeld(jobPlace.workspaceId);
-      return next({ context: admitted });
-    });
+    return inScope({ userId: actorId, ...jobPlace }, () => next({ context: admitted }));
   }
   const [named, role] = await inScope({ userId: actorId }, async () => {
     const named = await resolveWorkspace(context.db, actorId, context.headers);
@@ -344,7 +338,7 @@ export const member = os.$context<InitialContext>().middleware(async ({ context,
   refuseOrganization(context.db, named.organizationId);
   const admitted: Admitted = { actorId, jobPlace, access: { ...named, userId: actorId, role } };
   return inScope({ userId: actorId, ...named }, async () => {
-    await unlessHeld(named.workspaceId);
+    if (changes(procedure)) await refuseHeld(context.db, eq(workspaces.id, named.workspaceId));
     return next({ context: admitted });
   });
 });

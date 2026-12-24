@@ -2,7 +2,8 @@ import { isProcedure } from "@orpc/server";
 
 // What each procedure of the router, and each tool the workspace's MCP endpoints and connected AI apps
 // expose, does to a workspace: it reads it, changes it, or leaves it alone. A held workspace
-// (`workspace/gate.ts`) answers the first and refuses the second. By declaration, never by omission: a test
+// (`workspace/gate.ts`) answers the first and refuses a person or a connected app the second, but for what a running
+// Job needs to end (`FOR_RUNNING`); a running Job's own calls all go on. By declaration, never by omission: a test
 // walks the router and the tools and fails on one that isn't in exactly one list, and one listed nowhere is
 // taken for a change.
 
@@ -186,8 +187,6 @@ export const WRITES: string[] = [
   "runs.share",
   "runs.unshare",
   "runs.acknowledge",
-  "questions.answer",
-  "questions.consent",
   "questions.acknowledge",
   "questions.mute",
   "questions.letGoOn",
@@ -263,6 +262,14 @@ export const WRITES: string[] = [
   "spending.topUp",
 ];
 
+/** Changes a workspace, and goes on while it is held: what a running Job needs of a person to end. */
+export const FOR_RUNNING: string[] = [
+  // Of a running Job's question only: any other is refused as it is found (`answerItem`).
+  "questions.answer",
+  // The second half of an answer another person gave a personal action.
+  "questions.consent",
+];
+
 /** Changes no workspace's content: a person's own account, the organization itself, and the hold. These go on while one is held. */
 export const APART: string[] = [
   "auth.setup",
@@ -327,10 +334,10 @@ export function notePaths(tree: object, prefix = ""): void {
     else if (value && typeof value === "object") notePaths(value, `${prefix}${key}.`);
 }
 
-/** Whether the procedure changes a workspace; one that isn't classed does. */
+/** Whether a held workspace refuses the procedure: it changes one, or isn't classed. */
 export function changes(procedure: object): boolean {
   const path = paths.get(procedure) ?? "";
-  return !READS.includes(path) && !APART.includes(path);
+  return ![READS, FOR_RUNNING, APART].some((list) => list.includes(path));
 }
 
 /** Whether the tool changes the workspace: as its procedure (`path`) does, else as it is listed; one that isn't classed does. */

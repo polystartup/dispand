@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { ALL_TOOLS } from "../platform/call.ts";
 import { procedurePaths } from "../platform/tools.ts";
-import { APART, changes, READS, toolChanges, TOOL_READS, TOOL_WRITES, WRITES } from "./kinds.ts";
+import { APART, changes, FOR_RUNNING, READS, toolChanges, TOOL_READS, TOOL_WRITES, WRITES } from "./kinds.ts";
 import { router } from "./router.ts";
 
 /** Each of `names` that isn't in exactly one of `lists`, and each listed one that is none of them. */
@@ -14,10 +14,10 @@ function unclassed(names: string[], lists: string[][]): string[] {
 const CONNECTOR = ["stem_start", "request_approval", "answer_status"];
 
 test("every procedure of the router is classed once: it reads a workspace, changes one, or leaves them alone", () => {
-  expect(unclassed(procedurePaths(router), [READS, WRITES, APART])).toEqual([]);
+  expect(unclassed(procedurePaths(router), [READS, WRITES, FOR_RUNNING, APART])).toEqual([]);
   // A new one, listed nowhere, fails the line above.
   const added = { ...router, tables: { ...router.tables, empty: router.tables.delete } };
-  expect(unclassed(procedurePaths(added), [READS, WRITES, APART])).toEqual(["tables.empty"]);
+  expect(unclassed(procedurePaths(added), [READS, WRITES, FOR_RUNNING, APART])).toEqual(["tables.empty"]);
 });
 
 test("every tool that is no procedure is classed once, as reading or changing the workspace", () => {

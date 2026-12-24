@@ -149,14 +149,21 @@
     answers 503. The limit on deliveries waiting is the same as ever: past it, 429.
   - Released, `released_at` has every tick for a minute hand on what waited (`Engine.redrainReleased`),
     then is cleared: on the row, so a restart in between loses nothing.
-  - People, connected apps and Jobs read it and change nothing. `rpc/kinds.ts` classes every
-    procedure, and every tool that is none, as reading a workspace, changing one, or leaving them alone (a
-    person's account, the organization, the hold). `member` refuses the changing ones with
+  - A running Job goes on to its end: its calls of Dispand's tools (`platform/call.ts`, `member`), its installed
+    tools and its runner tools' files go through. What it starts (a consult, another Job, a workflow run) waits.
+  - The answer its session waits for reaches it (`pastHold` in `engine/slots.ts`): the free places of a held
+    workspace's harness go to steps owed one, and to no other. A person may give it (`questions.answer`, and
+    `questions.consent` for a personal action), to a question a running session asked or its root's checkpoint; an
+    Approval no session waits on (a manager's step, a connected app's) is refused (`runningWaits`). A lost
+    session's resume waits.
+  - People and connected apps read it and change nothing else. `rpc/kinds.ts` classes every
+    procedure, and every tool that is none, as reading a workspace, changing one, going on for a running Job
+    (`FOR_RUNNING`), or leaving them alone (a person's account, the organization, the hold). `member` refuses the changing ones with
     `workspace.held`; those that find their workspace from their input ask `refuseHeld` once their caller is
     admitted. One listed nowhere counts as a change, and `rpc/kinds.test.ts` fails on it. Removing or
     deleting a person of the organization, or handing it over, changes every workspace: refused while any is held.
-  - A Job's installed tools and its runner tools' files are refused, a tool's sign-in answers 403 and can be
-    finished later, and a connected app reads in the conversation it has, but starts none.
+  - A tool's sign-in answers 403 and can be finished later. A connected app reads in the conversation it has,
+    but starts none, and its approved proposal is not made.
   - As for a refused organization, what was admitted before goes on: a turn already running, a tick's claims
     under way, a write whose check passed just before. The engine records what they did. Retention
     and the nightly purge run too.

@@ -1,6 +1,6 @@
-import { and, asc, count, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, asc, count, eq, exists, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { harnesses, runs, stepRuns, workspaces, type PendingAction, type QueueClass, type StepStatus } from "../db/schema.ts";
+import { harnesses, questions, runs, stepRuns, workspaces, type PendingAction, type QueueClass, type StepStatus } from "../db/schema.ts";
 import { meter, spanEvent } from "../telemetry/index.ts";
 import { workPlace, type WorkPlace, workWaits } from "../workspace/gate.ts";
 
@@ -25,6 +25,9 @@ export type Refused = ((place: WorkPlace) => boolean) | null;
 export function refusedOf(db: Db): NonNullable<Refused> {
   return (place) => workWaits(db, place, "work");
 }
+
+/** `refused` for what a running session is owed, an answer it waits for: a hold lets it go, so its Job finishes; a refused organization doesn't. */
+export const pastHold = (refused: Refused): Refused => refused && ((place) => refused({ ...place, heldAt: null }));
 
 const OPEN: StepStatus[] = ["pending", "running", "waiting"];
 
@@ -103,14 +106,22 @@ async function hand(tx: Tx, harness: HarnessRow, refused: Refused): Promise<stri
   const free = harness.maxWorking - (await workingOn(tx, harness.id));
   const handed: string[] = [];
   // A harness is one workspace's: one refused or held keeps its queue as it is, its places free,
-  // and nothing of another workspace waits behind it.
-  if (free > 0 && !(await refusedOn(tx, harness.id, refused))) {
+  // and nothing of another workspace waits behind it. A held one's places go only to the answers running sessions wait for.
+  const waits = free > 0 && (await refusedOn(tx, harness.id, refused));
+  if (free > 0 && (!waits || (waits.heldAt && !(await refusedOn(tx, harness.id, pastHold(refused)))))) {
     // Only steps of runs still going: a run that failed left its queue (`Engine.fail`).
     const queued = await tx
       .select({ id: stepRuns.id, queuedAt: stepRuns.queuedAt, queueClass: stepRuns.queueClass, pendingAction: stepRuns.pendingAction })
       .from(stepRuns)
       .innerJoin(runs, eq(runs.id, stepRuns.runId))
-      .where(and(eq(stepRuns.harnessId, harness.id), isNotNull(stepRuns.queuedAt), inArray(runs.status, ["running", "waiting"])))
+      .where(
+        and(
+          eq(stepRuns.harnessId, harness.id),
+          isNotNull(stepRuns.queuedAt),
+          inArray(runs.status, ["running", "waiting"]),
+          waits ? and(eq(stepRuns.pendingKind, "deliver"), owedAnswer(tx)) : undefined,
+        ),
+      )
       .orderBy(CLASS_ORDER, asc(stepRuns.queuedAt), asc(stepRuns.id))
       .limit(free)
       .for("update", { of: stepRuns, skipLocked: true });
@@ -136,6 +147,15 @@ async function hand(tx: Tx, harness: HarnessRow, refused: Refused): Promise<stri
   return handed;
 }
 
+/** A step whose session is owed an answer. */
+const owedAnswer = (tx: Tx) =>
+  exists(
+    tx
+      .select({ id: questions.id })
+      .from(questions)
+      .where(and(eq(questions.sessionId, stepRuns.sessionId), eq(questions.status, "answered"), isNull(questions.deliveredAt))),
+  );
+
 function lockHarness(tx: Tx, harnessId: string): Promise<HarnessRow | undefined> {
   return tx
     .select({ id: harnesses.id, kind: harnesses.kind, maxWorking: harnesses.maxWorking })
@@ -145,11 +165,11 @@ function lockHarness(tx: Tx, harnessId: string): Promise<HarnessRow | undefined>
     .then(([row]) => row);
 }
 
-/** Whether the work of the harness's workspace waits now; read without a lock. */
-async function refusedOn(tx: Tx, harnessId: string, refused: Refused): Promise<boolean> {
+/** The harness's workspace when its work waits now, else false; read without a lock. */
+async function refusedOn(tx: Tx, harnessId: string, refused: Refused): Promise<WorkPlace | false> {
   if (!refused) return false;
   const [row] = await tx.select(workPlace).from(harnesses).innerJoin(workspaces, eq(workspaces.id, harnesses.workspaceId)).where(eq(harnesses.id, harnessId));
-  return !!row && refused(row);
+  return !!row && refused(row) && row;
 }
 
 async function workingOn(tx: Tx, harnessId: string): Promise<number> {

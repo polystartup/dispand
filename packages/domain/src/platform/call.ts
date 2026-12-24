@@ -1,11 +1,11 @@
 import { call, ORPCError } from "@orpc/server";
-import { and, eq } from "drizzle-orm";
+import { and, eq, exists, sql } from "drizzle-orm";
 import { AuditId } from "../audit/model.ts";
 import { recordAudit, recordAuditAfter, type AuditEntry } from "../audit/record.ts";
 import { auditResource } from "../audit/resource.ts";
 import type { TableView } from "../data/tables.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { tables, workspaces } from "../db/schema.ts";
+import { runs, tables, workspaces } from "../db/schema.ts";
 import { logError } from "../log.ts";
 import { sentence } from "../messages/index.ts";
 import { inputRefusal, type InitialContext } from "../rpc/context.ts";
@@ -196,6 +196,24 @@ async function resolvedTable(db: Db, workspaceId: string, touched: (string | nul
   return found.length > 0 ? candidate : undefined;
 }
 
+/**
+ * The hold's refusal of a change a connected app makes through its conversation's Job (`connector/mcp.ts`), its approved
+ * proposal's items included. Any other Job that calls is running, and finishes what it does while its workspace is held.
+ */
+const appHeld = (db: Db, job: JobIdentity) =>
+  heldRefusal(
+    db,
+    and(
+      eq(workspaces.id, job.workspaceId),
+      exists(
+        db
+          .select({ id: runs.id })
+          .from(runs)
+          .where(and(eq(runs.id, job.runId), sql`${runs.trigger}->>'type' = 'connector'`)),
+      ),
+    ),
+  );
+
 async function attempt(app: PlatformApp, job: JobIdentity, tool: PlatformTool, input: unknown, at: ItemAt | undefined, seen: Seen): Promise<ToolResult> {
   const refuse = (reason: string, error: string): ToolResult => {
     seen.reason = reason;
@@ -211,9 +229,7 @@ async function attempt(app: PlatformApp, job: JobIdentity, tool: PlatformTool, i
     const rights = await rightsOf(app.db, job);
     if (!rights) return refuse("over", OVER);
     // Before any item is taken: a refusal that lifts must not use up an approved one.
-    const refused =
-      (await workspaceRefusal(app.db, job.workspaceId, "job_call")) ??
-      (toolChanges(tool) ? await heldRefusal(app.db, eq(workspaces.id, job.workspaceId)) : undefined);
+    const refused = (await workspaceRefusal(app.db, job.workspaceId, "job_call")) ?? (toolChanges(tool) ? await appHeld(app.db, job) : undefined);
     if (refused) return refuse("forbidden", refused.message);
     if (!allowed(tool, rights)) return refuse("bundle", `This agent may not use ${tool.name}`);
     // What a procedure would refuse (`storableInput`), refused here: `tool.tables`, `takeItem` and a tool's `run` query with it first.

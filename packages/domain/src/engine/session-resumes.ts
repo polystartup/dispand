@@ -262,7 +262,8 @@ export class SessionResumes {
           // Its root paused at a checkpoint, or its organization refused: nothing goes to it (a turn
           // under way finishes); what it would do now waits, held, for the root to go on (`goOn`) or
           // the organization to be allowed (`redrain`), a lost session's resume included.
-          if (!(await rootGoing(this.db, step.runId, this.refused, step.id))) {
+          // A held workspace's live session still gets the answer it waits for.
+          if (!(await rootGoing(this.db, step.runId, live ? await this.delivery.refusedFor(step) : this.refused, step.id))) {
             const lost = !!step.startDeliveredAt && !live;
             if (lost) await this.delivery.unconfirmNow(step);
             if (!step.startDeliveredAt || lost) {

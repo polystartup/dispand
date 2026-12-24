@@ -23,7 +23,7 @@ import { recordInteraction } from "./interactions.ts";
 import { admitted, type PlaceGate, type PlaceWork } from "./places.ts";
 import { rootGoing } from "./roots.ts";
 import { answerBy, nextMove, qualifies } from "./routing.ts";
-import { refusedOf, take, type Refused } from "./slots.ts";
+import { pastHold, refusedOf, take, type Refused } from "./slots.ts";
 import { lockAgents, lockRun, pushStep } from "./step-rows.ts";
 import { isRunBound, type Out, type QuestionRow, questionView, runBound, type StepRow } from "./views.ts";
 
@@ -437,12 +437,14 @@ export class QuestionFlow {
     await this.host.syncWaiting(tx, q.stepRunId!, q.runId, out);
     const [step] = await tx.select().from(stepRuns).where(eq(stepRuns.id, q.stepRunId!));
     if (step?.status !== "running" || !step.sessionId) return null;
+    // A held workspace's running session still gets it; a lost one's waits with its resume.
+    const refused = step.pendingAction?.kind === "resume" ? this.refused : pastHold(this.refused);
     // Its root paused at a checkpoint: the answer is kept, and goes once the root goes on.
-    if (!(await rootGoing(tx, step.runId, this.refused, step.id))) {
+    if (!(await rootGoing(tx, step.runId, refused, step.id))) {
       await this.host.hold(tx, step.id, { kind: "deliver" }, out);
       return null;
     }
-    if (step.harnessId && (await take(tx, { id: step.id, harnessId: step.harnessId }, "resume", this.refused, { kind: "deliver" })) === "queued") {
+    if (step.harnessId && (await take(tx, { id: step.id, harnessId: step.harnessId }, "resume", refused, { kind: "deliver" })) === "queued") {
       await pushStep(tx, step.id, out);
       return null;
     }
