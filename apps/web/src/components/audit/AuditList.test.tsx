@@ -202,7 +202,9 @@ test("every action, resource and detail has its words in English and French", ()
   for (const l of ["en", "fr"] as const) {
     for (const a of AUDIT_ACTIONS) {
       const [family, name] = a.split(".") as [string, string];
-      expect((words(l).action as Record<string, Record<string, string>>)[family]?.[name], `${l} ${a}`).toBeTruthy();
+      // A row that counts (`audit.downloaded`) has a form for one and for the others.
+      const keys = a === "audit.downloaded" ? ["downloaded_one", "downloaded_other"] : [name];
+      for (const key of keys) expect((words(l).action as Record<string, Record<string, string>>)[family]?.[key], `${l} ${a}`).toBeTruthy();
     }
     // Words that depend on the row: what paused a Job, what strict permissions were switched to.
     for (const a of ["job.paused_budget", "job.paused_jobLimit", "workspace.strictPermissionsSwitched_on", "workspace.strictPermissionsSwitched_off"]) {
@@ -321,9 +323,9 @@ test("the checkpoint and the files limit show their values before and after as p
   });
   mount(<AuditList />);
   const [checkpoint, files] = await screen.findAllByRole("listitem");
-  expect(within(checkpoint!).getByText("Checkpoint changed")).toBeTruthy();
+  expect(within(checkpoint!).getByText("Checkpoint changed from 100 to 250")).toBeTruthy();
   for (const n of ["100", "250"]) expect(within(checkpoint!).getByText(n)).toBeTruthy();
-  expect(within(files!).getByText("Files limit changed")).toBeTruthy();
+  expect(within(files!).getByText("Files limit changed from 10,240 MiB to 500 MiB")).toBeTruthy();
   for (const n of ["10,240", "500"]) expect(within(files!).getByText(n)).toBeTruthy();
 });
 
@@ -370,4 +372,51 @@ test("a colleague's private conversation reads as one: who and which agent, its 
   expect(created!.textContent).toContain("Job createdJob · a private conversation run_1");
   expect(within(created!).getByText("Bea")).toBeTruthy();
   expect(screen.queryByRole("link")).toBeNull();
+});
+
+test("the sign-in, password, download and limit rows read in words, in English and French", async () => {
+  fake.audit.traceUrl.mockResolvedValue({ traceUrl: null });
+  const rows = [
+    row("a1", { action: "profile.signedIn" }),
+    row("a2", { action: "profile.signedOut" }),
+    row("a3", { action: "profile.passwordChanged" }),
+    row("a4", { action: "audit.downloaded", details: { items: 1200 } }),
+    row("a5", { action: "workspace.checkpointChanged", details: { checkpointBefore: 3, checkpointAfter: 5 } }),
+    row("a6", { action: "workspace.filesLimitChanged", details: { filesLimitMibAfter: 50 } }),
+  ];
+  for (const [lang, words] of [
+    [
+      "en",
+      [
+        "Signed in",
+        "Signed out",
+        "Changed their password",
+        "Downloaded the Audit (1,200 rows)",
+        "Checkpoint changed from 3 to 5",
+        "Files limit changed from no limit to 50 MiB",
+      ],
+    ],
+    [
+      "fr",
+      [
+        "Connexion",
+        "Déconnexion",
+        "A changé son mot de passe",
+        /A téléchargé l’Audit \(1\s200 lignes\)/,
+        "Point de contrôle modifié, de 3 à 5",
+        "Limite de fichiers modifiée, de sans limite à 50 Mio",
+      ],
+    ],
+  ] as const) {
+    fake.audit.list.mockResolvedValue({ rows, next: null });
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <I18nextProvider i18n={createI18n(lang)}>
+          <AuditList />
+        </I18nextProvider>
+      </QueryClientProvider>,
+    );
+    for (const w of words) expect(await screen.findByText(w), `${lang} ${w}`).toBeTruthy();
+    cleanup();
+  }
 });

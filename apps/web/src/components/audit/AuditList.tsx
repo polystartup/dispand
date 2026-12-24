@@ -2,6 +2,7 @@ import { AUDIT_CENTS, AUDIT_PRICES, type AuditDetails } from "@dispand/domain/au
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Copy } from "lucide-react";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { type api, orpc } from "../../lib/api.ts";
@@ -23,6 +24,14 @@ const PRICES = new Set<string>(AUDIT_PRICES);
 function wordsFor({ action, details }: Row) {
   if (action === "job.paused") return details.reason === "planLimit" && details.scope === "runner" ? "runnerPlanLimit" : details.reason;
   return action === "workspace.strictPermissionsSwitched" ? details.status : undefined;
+}
+
+/** What a row's words name: the counts a limit moved from and to, or how many rows a download held. */
+function valuesFor({ action, details }: Row, t: TFunction<"audit">, number: (n: number) => string) {
+  const mib = (n?: number) => (n === undefined ? t("noLimit") : t("mib", { size: number(n) }));
+  if (action === "workspace.checkpointChanged") return { from: number(details.checkpointBefore ?? 0), to: number(details.checkpointAfter ?? 0) };
+  if (action === "workspace.filesLimitChanged") return { from: mib(details.filesLimitMibBefore), to: mib(details.filesLimitMibAfter) };
+  return action === "audit.downloaded" ? { count: details.items ?? 0, n: number(details.items ?? 0) } : {};
 }
 
 function Actor({ row }: { row: Row }) {
@@ -129,7 +138,7 @@ export function AuditList({ filter = {}, live = false }: { filter?: Filter; live
         {rows.map((row) => (
           <li key={row.id} className="rounded-xl px-4 py-3 text-[14px] even:bg-stripe">
             <div className="flex flex-wrap items-baseline gap-x-2">
-              <span className="font-medium">{t(`action.${row.action}`, { context: wordsFor(row) })}</span>
+              <span className="font-medium">{t(`action.${row.action}`, { context: wordsFor(row), ...valuesFor(row, t, number) })}</span>
               {row.result !== "ok" && <Status status={row.result} />}
               <span className="text-muted">
                 {t(`resource.${row.resourceType}`)}
