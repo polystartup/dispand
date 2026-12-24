@@ -1,0 +1,2 @@
+# Shell scripts run in Linux VMs, also when bundled by a Windows checkout.
+*.sh text eol=lf

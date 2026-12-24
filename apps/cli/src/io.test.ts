@@ -1,7 +1,10 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { expect, test } from "vitest";
-import { io, opener } from "./io.ts";
+import { io, lookupCommand, opener } from "./io.ts";
 
 test("the browser is opened with each system's own opener, the URL one argument", () => {
   const url = "http://127.0.0.1:4000/x?a=1&b=2";
@@ -38,4 +41,18 @@ test("a redirect is answered, never followed to another host", async () => {
   } finally {
     server.close();
   }
+});
+
+test("a program is looked up on PATH with each system's own command", () => {
+  expect(lookupCommand("linux", "docker")).toEqual(["sh", ["-c", 'command -v "$1" >/dev/null', "sh", "docker"]]);
+  expect(lookupCommand("win32", "multipass")).toEqual(["where", ["/q", "multipass"]]);
+});
+
+test("a command past its time limit is killed and fails, as a multipass waiting on a daemon that never starts", async () => {
+  // A fake multipass that hangs, run by this Node so the test runs on Windows too.
+  const multipass = join(mkdtempSync(join(tmpdir(), "dispand-cli-")), "multipass.mjs");
+  writeFileSync(multipass, "setInterval(() => {}, 1000);\n");
+  const started = Date.now();
+  expect(await io.run(process.execPath, [multipass, "list"], { onLine: () => {}, timeout: 500 })).not.toBe(0);
+  expect(Date.now() - started).toBeLessThan(5000);
 });

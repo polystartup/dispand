@@ -1,4 +1,5 @@
 import { homedir } from "node:os";
+import { join } from "node:path";
 import { expect, test, vi } from "vitest";
 
 // The self-test wait polls every 5 s: no real waiting here.
@@ -11,6 +12,9 @@ const LINK = "https://dispand.example/pair?code=ABCD-EFGH";
 const CLOUD_INIT = "#!/usr/bin/env bash\necho cloud-init\n";
 const PROBE = 'docker run --rm --runtime=runsc --entrypoint true "$(docker inspect -f "{{.Config.Image}}" dispand-runner)"';
 const UBUNTU = { "/etc/os-release": 'PRETTY_NAME="Ubuntu 24.04.5 LTS"\nID=ubuntu\nVERSION_ID="24.04"\n' };
+
+/** What Windows PowerShell prints of a PC: its edition id and name, a running hypervisor, the firmware's virtualization. */
+const WINDOWS_PRO = ["Professional", "Microsoft Windows 11 Pro", "False", "True"];
 
 const isPair = (args: string[]) => args.includes("pair");
 
@@ -25,7 +29,8 @@ function fake(
     stopped = false,
     server = async () => ({ status: 200, body: JSON.stringify({ buildId: "a".repeat(64) }) }),
     free = 100 * 1024 ** 3,
-  }: { files?: Record<string, string>; selfTest?: string; stopped?: boolean; server?: Io["get"]; free?: number } = {},
+    windows = WINDOWS_PRO,
+  }: { files?: Record<string, string>; selfTest?: string; stopped?: boolean; server?: Io["get"]; free?: number; windows?: string[] } = {},
 ) {
   const runs: { file: string; args: string[]; input?: string }[] = [];
   const opened: string[] = [];
@@ -34,6 +39,9 @@ function fake(
   const io: Io = {
     run: async (file, args, options = {}) => {
       runs.push({ file, args, ...(options.input === undefined ? {} : { input: options.input }) });
+      // Homebrew's install is on PATH at once; winget's only in a new terminal.
+      if (file === "brew" && args[0] === "install") installed.push(args.at(-1)!.split("/").at(-1)!);
+      if (file.endsWith("powershell.exe")) windows.forEach((line) => options.onLine?.(line));
       if (isPair(args)) {
         // The server's printed link may name any host: the one opened is built from --server.
         options.onLine?.("To pair this runner, open https://elsewhere.example/pair?code=ABCD-EFGH");
@@ -58,11 +66,12 @@ function fake(
   return { io, runs, opened, said, started };
 }
 
-test("Tart on Apple silicon, Multipass on Intel Macs, this machine or Multipass on Linux, nothing elsewhere yet", () => {
+test("Tart on Apple silicon, Multipass on Intel Macs, this machine or Multipass on Linux, Multipass on Windows", () => {
   expect(toolsFor("darwin", "arm64")).toEqual(["tart", "multipass"]);
   expect(toolsFor("darwin", "x64")).toEqual(["multipass"]);
   expect(toolsFor("linux", "x64")).toEqual(["host", "multipass"]);
-  expect(toolsFor("win32", "x64")).toEqual([]);
+  expect(toolsFor("win32", "x64")).toEqual(["multipass"]);
+  expect(toolsFor("freebsd", "x64")).toEqual([]);
 });
 
 test("a Tart runner: the VM, the install, the pairing link opened once, and the key on stdin only", async () => {
@@ -187,11 +196,12 @@ test("a missing tool without Homebrew, a declined install or a failed step stops
     addRunner(fake(["n"], ["brew"]).io, { server: "https://d", name: "b", platform: "darwin", arch: "x64", cloudInit: CLOUD_INIT }),
   ).rejects.toBeInstanceOf(Stop);
   const failing = fake([]);
-  failing.io.run = async () => 1;
+  // Multipass answers; everything else fails.
+  failing.io.run = async (_file, args) => (args[0] === "list" ? 0 : 1);
   await expect(addRunner(failing.io, { server: "https://d", name: "b", platform: "darwin", arch: "x64", cloudInit: CLOUD_INIT })).rejects.toThrow(
     "Making the VM failed",
   );
-  await expect(addRunner(fake([]).io, { server: "https://d", name: "b", platform: "win32", arch: "x64", cloudInit: CLOUD_INIT })).rejects.toThrow(
+  await expect(addRunner(fake([]).io, { server: "https://d", name: "b", platform: "freebsd", arch: "x64", cloudInit: CLOUD_INIT })).rejects.toThrow(
     /deploy\/runner/,
   );
 });
@@ -388,7 +398,8 @@ test("an address that answers but isn't a Dispand is a problem", async () => {
 });
 
 test("on this Linux machine: the system, Docker and gVisor to install, an earlier runner service, all in the list", async () => {
-  const service = `${homedir()}/.config/systemd/user/dispand-runner.service`;
+  // As `linux.ts` builds it, so the test runs on Windows too.
+  const service = join(homedir(), ".config/systemd/user/dispand-runner.service");
   const { io, said, runs } = fake(["1"], [], () => false, {
     files: { "/etc/os-release": 'PRETTY_NAME="Arch Linux"\nID=arch\n', [service]: "[Unit]" },
   });
@@ -408,4 +419,78 @@ test("a Multipass fallback that can't go on says that Docker and gVisor stay on 
     "Docker and gVisor stay on this machine, and nothing else was changed: fix the problem above, then run this again.",
   );
   expect(flat(said)).toContain("problem Multipass isn't installed.");
+});
+
+test("Windows: Multipass, installed with winget when missing; a new terminal is needed when it isn't on PATH yet", async () => {
+  const fresh = fake([""], ["winget"]);
+  const options = { server: "https://d.example", name: "box", platform: "win32", arch: "x64", cloudInit: CLOUD_INIT };
+  await expect(addRunner(fresh.io, options)).rejects.toThrow("Multipass is installed: open a new terminal, then run this again.");
+  expect(fresh.runs.map((r) => [r.file, ...r.args].join(" ")).slice(1)).toEqual([
+    "winget install --exact --id Canonical.Multipass --source winget --accept-package-agreements --accept-source-agreements",
+  ]);
+
+  const { io, runs } = fake(["none"], ["multipass"]);
+  await addRunner(io, options);
+  expect(runs.map((r) => [r.file, ...r.args].slice(0, 4).join(" "))).toEqual([
+    "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -NoProfile -NonInteractive -Command",
+    "multipass info box",
+    "multipass list",
+    "multipass launch 24.04 --name",
+    ...Array(7).fill("multipass exec box --"),
+  ]);
+});
+
+test("Windows: a Multipass that never answers (no virtualization) stops with how to check it, each try with a time limit", async () => {
+  const { io, runs } = fake([], ["multipass"]);
+  const limits: (number | undefined)[] = [];
+  // As the real run does to a client left waiting: killed at its limit, so it fails, 10 s later.
+  let now = 0;
+  vi.spyOn(Date, "now").mockImplementation(() => now);
+  io.run = async (file, args, options = {}) => (runs.push({ file, args }), file === "multipass" && limits.push(options.timeout), (now += 15_000), 1);
+  await expect(addRunner(io, { server: "https://d.example", name: "box", platform: "win32", arch: "x64", cloudInit: CLOUD_INIT })).rejects.toThrow(
+    /virtualization seems off or unavailable on this PC\.\nTo check: open Task Manager, Performance, CPU/,
+  );
+  // A try every 15 s (its 10 s, then 5 s apart) until 2 minutes have passed.
+  expect(runs.map((r) => [r.file, ...r.args].join(" ")).slice(2)).toEqual(Array(8).fill("multipass list"));
+  // `multipass info` first, which would wait on the daemon too.
+  expect(limits).toEqual(Array(9).fill(10_000));
+  vi.restoreAllMocks();
+});
+
+test("Windows: a key step that fails after the approval says how to finish in the VM's own shell", async () => {
+  const { io } = fake(["openai", "sk-SENTINEL"], ["multipass"], (args) => args.includes("model-key"));
+  await expect(addRunner(io, { server: "https://d.example", name: "box", platform: "win32", arch: "x64", cloudInit: CLOUD_INIT })).rejects.toThrow(
+    [
+      "Setting the key failed (multipass exec).",
+      "The runner box is paired. To finish, set its key and restart it:",
+      "  multipass shell box",
+      "  then, in the VM:",
+      `  (printf 'Key: '; read -rs KEY; echo; printf '%s\\n' "$KEY" | sudo docker exec -i dispand-runner dispand-runner model-key openai)`,
+      "  exit",
+      "  multipass exec box -- sudo docker restart dispand-runner",
+    ].join("\n"),
+  );
+});
+
+test("Windows: the edition and virtualization are in the list; Windows Home without VirtualBox and virtualization off are problems", async () => {
+  const options = { server: "https://d.example", name: "box", platform: "win32", arch: "x64", cloudInit: CLOUD_INIT, memory: 16 * 1024 ** 3, cpus: 8 };
+  const home = fake([], ["multipass"], () => false, { windows: ["Core", "Microsoft Windows 11 Home", "False", "False"] });
+  await expect(addRunner(home.io, options)).rejects.toThrow("Nothing was changed: fix the 2 problems above, then run this again.");
+  expect(home.runs.map((r) => r.file)).toEqual(["C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", "multipass"]);
+  const list = home.said.slice(home.said.indexOf("Checking what the runner needs:"));
+  expect(list.map((line) => line.trim().split(/\s+/)[0])).toEqual(["Checking", "ok", "ok", "problem", "problem", "ok", "ok", "ok", "ok"]);
+  const text = flat(list);
+  expect(text).toContain(
+    "Microsoft Windows 11 Home: Windows Home has no Hyper-V, so Multipass needs VirtualBox to make the VM. Install it (winget install Oracle.VirtualBox)",
+  );
+  expect(text).toContain("Virtualization is off on this PC, so it can't run the VM.");
+  expect(text).toContain("16 GiB of memory: the VM takes 8 GiB");
+
+  // Hyper-V running hides the firmware's flag; PowerShell that can't answer is a warning only.
+  const pro = fake(["none"], ["multipass"], () => false, { windows: ["Professional", "Microsoft Windows 11 Pro", "True", "False"] });
+  await addRunner(pro.io, options);
+  expect(flat(pro.said)).toContain("ok Microsoft Windows 11 Pro: Multipass makes the VM with Hyper-V ok Virtualization is on");
+  const unread = fake(["none"], ["multipass"], () => false, { windows: [] });
+  await addRunner(unread.io, options);
+  expect(flat(unread.said)).toContain("warning This PC's Windows edition and virtualization couldn't be read");
 });

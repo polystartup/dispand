@@ -66,6 +66,7 @@ test("the Node.js check: 26 and later pass; older ones say how to update, with t
   expect(updateNode("linux", { FNM_DIR: "/x" })).toBe("fnm use --install-if-missing 26");
   expect(updateNode("linux", { VOLTA_HOME: "/x" })).toBe("volta install node@26");
   expect(updateNode("linux", { MISE_SHELL: "zsh" })).toBe("mise use -g node@26");
+  expect(updateNode("win32", { NVM_HOME: "C:\\nvm" })).toBe("nvm install lts; nvm use lts");
   expect(updateNode("win32", {})).toBe("winget install OpenJS.NodeJS");
   expect(updateNode("darwin", {})).toMatch(/^brew install node/);
   expect(updateNode("linux", {})).toBe("https://nodejs.org/en/download");

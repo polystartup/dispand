@@ -1,0 +1,75 @@
+name: CLI on Windows
+
+# What GitHub's Windows VMs can run of `npx dispand runner`: the CLI's tests on Windows, the first file
+# on an old Node.js in Windows PowerShell, then its real path through the checks up to installing
+# Multipass with winget, and Multipass found in a new terminal. These VMs have
+# no nested virtualization, so Multipass's daemon can't run there: the rest is tried by hand on a
+# Windows PC.
+on:
+  pull_request:
+    paths:
+      - apps/cli/**
+      - .github/workflows/cli-windows.yml
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+      - run: pnpm install --frozen-lockfile --filter "{./apps/cli}..."
+      - run: pnpm --filter ./apps/cli run test
+      - run: pnpm --filter ./apps/cli run build
+      - name: On an old Node.js, in Windows PowerShell, the first file says so and how to update
+        shell: powershell
+        run: |
+          # The CLI's error line goes to stderr, which Windows PowerShell would otherwise take for a failure.
+          $ErrorActionPreference = 'Continue'
+          $out = mise exec node@12 -- node apps/cli/dist/dispand.mjs runner 2>&1 | Out-String
+          $code = $LASTEXITCODE
+          $out
+          if ($code -ne 1) { throw "exit code $code" }
+          if ($out -notmatch 'problem  Node\.js 12\.[0-9.]+: Dispand needs Node\.js 26 or later\.') { throw "no Node.js line" }
+          if ($out -notmatch 'Update Node\.js: ') { throw "no update line" }
+          # The expected exit code 1 would otherwise fail the step.
+          exit 0
+      - name: Without Multipass, the checks list this PC, then it installs Multipass with winget and asks for a new terminal
+        shell: bash
+        env:
+          # Git Bash would rewrite /CN=localhost as a path.
+          MSYS_NO_PATHCONV: "1"
+          NODE_EXTRA_CA_CERTS: ${{ runner.temp }}\cert.pem
+          NO_COLOR: "1"
+        run: |
+          # A stand-in Dispand at https://localhost:8443, with its build manifest only.
+          temp="$(cygpath -m "$RUNNER_TEMP")"
+          openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 -subj /CN=localhost \
+            -addext subjectAltName=DNS:localhost -keyout "$temp/key.pem" -out "$temp/cert.pem"
+          mkdir -p "$temp/www/runner" && printf '{"buildId":"%064d"}' 0 >"$temp/www/runner/build.json"
+          cd "$temp" && python -c 'import http.server, ssl, functools
+          handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory="www")
+          server = http.server.HTTPServer(("127.0.0.1", 8443), handler)
+          context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+          context.load_cert_chain("cert.pem", "key.pem")
+          server.socket = context.wrap_socket(server.socket, server_side=True)
+          server.serve_forever()' >stand-in.log 2>&1 &
+          cd "$GITHUB_WORKSPACE"
+          curl -fsS --retry 10 --retry-connrefused --cacert "$temp/cert.pem" https://localhost:8443/runner/build.json
+          if out="$(printf 'y\n' | node apps/cli/dist/dispand.mjs runner --server https://localhost:8443 2>&1)"; then exit 1; fi
+          echo "$out"
+          grep -q "ok       Dispand answers at https://localhost:8443" <<<"$out"
+          grep -q "ok       .*: Multipass makes the VM with" <<<"$out"
+          grep -q "ok       Virtualization is on" <<<"$out"
+          grep -q "install  Multipass isn't installed" <<<"$out"
+          grep -q "Multipass is installed: open a new terminal, then run this again." <<<"$out"
+      # Multipass's daemon never starts on these VMs (no virtualization), and its client then waits on
+      # it: the command's run in a new terminal, the VM and pairing are tried by hand on a Windows PC.
+      - name: In a new terminal, Multipass is found
+        shell: pwsh
+        run: |
+          $env:Path = $env:Path + ';' + [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
+          Get-Command multipass
