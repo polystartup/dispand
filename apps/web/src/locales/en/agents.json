@@ -603,6 +603,7 @@
     "triggerId": "Trigger id",
     "copyId": "Copy trigger id",
     "idCopied": "Trigger id copied",
+    "idManual": "Select the id and copy it.",
     "url": "Webhook URL",
     "copy": "Copy",
     "copied": "Copied.",
