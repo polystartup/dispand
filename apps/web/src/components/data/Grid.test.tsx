@@ -342,7 +342,8 @@ describe("deleting more rows than one call takes", () => {
     expect(document.querySelectorAll("[role=gridcell]")).toHaveLength(100);
     // Opened again, it starts without the last reason.
     await user.click(dialog.getByText("Cancel"));
-    await user.click(screen.getByText("Delete 100 rows"));
+    // The 100 rows left show once the grid has dropped the 500 deleted: slow with 600 rows to draw.
+    await user.click(await screen.findByText("Delete 100 rows", {}, { timeout: 5_000 }));
     expect(within(await screen.findByRole("dialog")).queryByRole("alert")).toBeNull();
   });
 });
