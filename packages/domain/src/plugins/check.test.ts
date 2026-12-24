@@ -122,6 +122,23 @@ const CASES: Record<string, [files: () => Record<string, FixtureFile>, expected:
       "bin: Runs the plugin's own programs",
     ],
   ],
+  "a Claude layout whose manifest lists its servers' files": [
+    () => ({
+      ".claude-plugin/plugin.json": json({
+        name: "it",
+        mcpServers: ["./missing.json", "./servers.json", { inline: { type: "ws", url: "x" }, twice: { type: "ws", url: "x" } }, "./more/servers.json"],
+      }),
+      "skills/ok/SKILL.md": skillMd("ok"),
+      "servers.json": json({ mcpServers: { far: { type: "ws", url: "wss://mcp.example.com" } } }),
+      "more/servers.json": json({ last: { type: "ws", url: "x" }, twice: { type: "ws", url: "x" }, far: { type: "ws", url: "x" } }),
+    }),
+    [
+      "servers.json: far: Its type isn't supported",
+      ".claude-plugin/plugin.json: inline: Its type isn't supported",
+      ".claude-plugin/plugin.json: twice: Its type isn't supported",
+      "more/servers.json: last: Its type isn't supported",
+    ],
+  ],
   "a Claude layout whose folders are links": [
     () => ({
       ".claude-plugin/plugin.json": json({ name: "it", mcpServers: "./linked/servers.json" }),

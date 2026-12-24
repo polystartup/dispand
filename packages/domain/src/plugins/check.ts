@@ -5,7 +5,7 @@ import { instructionsProblem } from "../triggers/procedures.ts";
 import { PackageError, validatePackage } from "../skills/package.ts";
 import { cronProblem } from "../workflows/schedule.ts";
 import { FOLDER, TriggerDefinition } from "./definitions.ts";
-import { kindAt, type NotImported, readJson } from "./fs.ts";
+import { kindAt, type NotImported, pluginPath, readJson } from "./fs.ts";
 import { readForInstall } from "./read-for-install.ts";
 import { componentsOf, type PluginComponents, type PluginContents, serverMap } from "./read-plugin.ts";
 
@@ -34,6 +34,22 @@ async function linksIn(root: string): Promise<string[]> {
   return links.sort();
 }
 
+/** The file of a Claude layout that gives the server `name`: the first to, in the reader's order (`readServers`). */
+async function serverFile(root: string, name: string): Promise<string> {
+  const holds = (value: unknown) => Object.hasOwn(serverMap(value) ?? {}, name);
+  if (holds(await readJson(root, ".mcp.json"))) return ".mcp.json";
+  const manifest = await readJson(root, MANIFEST.claude);
+  for (const item of [(manifest as { mcpServers?: unknown } | null | undefined)?.mcpServers].flat()) {
+    if (typeof item !== "string") {
+      if (holds(item)) break;
+      continue;
+    }
+    const file = pluginPath(root, item);
+    if (file !== null && holds(await readJson(root, file))) return file;
+  }
+  return MANIFEST.claude;
+}
+
 /** Where a person fixes what a note is about. */
 async function placeOf(root: string, layout: PluginContents["layout"], { component, name, reason }: NotImported): Promise<{ file: string; what?: string }> {
   switch (component) {
@@ -41,8 +57,7 @@ async function placeOf(root: string, layout: PluginContents["layout"], { compone
       return { file: MANIFEST[layout], what: name };
     case "mcp-server": {
       if (layout === "standard") return name === "mcp.json" ? { file: name } : { file: "mcp.json", what: name };
-      const servers = serverMap(await readJson(root, ".mcp.json"));
-      return { file: servers && Object.hasOwn(servers, name) ? ".mcp.json" : MANIFEST.claude, what: name };
+      return { file: await serverFile(root, name), what: name };
     }
     case "skill":
       return { file: reason.key === "notImported.skillsNotFolder" || name.startsWith("skills/") ? name : `skills/${name}` };
