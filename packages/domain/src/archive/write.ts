@@ -6,6 +6,7 @@ import {
   checkCells,
   checkCount,
   checkFiles,
+  checkImage,
   checkParent,
   checkTables,
   checkTimes,
@@ -28,6 +29,7 @@ import {
   type RowPart,
   RowRecord,
   TableRecord,
+  withHead,
 } from "./format.ts";
 
 const README_TEXT = `This is an archive of a Dispand workspace. Load it into an empty workspace of another Dispand install.
@@ -122,7 +124,9 @@ export async function writeArchive(out: EntryWriter, model: ArchiveModel, writte
   await addRecords("files", files.values());
   for (const file of model.files) {
     const entry = fileEntry(file.id);
-    if ((await add(entry, file.bytes)) !== file.size) refuse("archive.size", { entry });
+    const [bytes, tap] = withHead(file.bytes);
+    if ((await add(entry, bytes)) !== file.size) refuse("archive.size", { entry });
+    checkImage(entry, file.mediaType, tap.head);
   }
 
   const manifest = { format: FORMAT, writtenBy, createdAt: new Date().toISOString(), workspace: model.workspace, counts, entries: [...entries.values()] };

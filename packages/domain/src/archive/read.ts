@@ -11,6 +11,7 @@ import {
   checkCells,
   checkCount,
   checkFiles,
+  checkImage,
   checkParent,
   checkTables,
   checkTimes,
@@ -35,6 +36,7 @@ import {
   type RowPart,
   RowRecord,
   TableRecord,
+  withHead,
 } from "./format.ts";
 import { upgraded } from "./upgrades.ts";
 
@@ -72,9 +74,12 @@ export async function readArchive(archive: EntryReader): Promise<{ ok: true; mod
     checkEntries(manifest, held, attempt);
     if (problems.length > 0) return;
     const entries = new Map(manifest.entries.map((e) => [e.name, e]));
+    const heads = new Map<string, Uint8Array>();
     for (const entry of manifest.entries) {
       try {
-        for await (const _ of contents(archive, entry));
+        const [bytes, tap] = withHead(contents(archive, entry));
+        for await (const _ of bytes);
+        heads.set(entry.name, tap.head);
       } catch (err) {
         keep(err);
       }
@@ -115,11 +120,12 @@ export async function readArchive(archive: EntryReader): Promise<{ ok: true; mod
     const files = await readAll("files", FileRecord);
     if (problems.length > 0) return;
     checkTables(tables, fields, attempt);
-    for (const { entry, size } of files.values()) {
+    for (const { entry, size, mediaType } of files.values()) {
       attempt(() => {
         const listed = entries.get(entry);
         if (!listed) return refuse("archive.missing", { entry });
         if (listed.size !== size) refuse("archive.size", { entry });
+        checkImage(entry, mediaType, heads.get(entry)!);
       });
     }
     for (const name of entries.keys()) {

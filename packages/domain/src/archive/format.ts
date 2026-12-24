@@ -14,6 +14,7 @@ import {
   MAX_FILE_NAME,
   Name,
 } from "../data/fields.ts";
+import { detectImage } from "../data/files.ts";
 import { isMessageKey, type MessageKey, type MessageValues, SayError } from "../messages/index.ts";
 import { DisplayName, oneLine, StorableText } from "../text.ts";
 
@@ -121,8 +122,8 @@ export const FieldRecord = only({
 })
   .refine((f) => f.type === "single-select" || f.choices.length === 0, { path: ["choices"] })
   .refine((f) => (f.type === "reference") === (f.referencesTableId !== null), { path: ["referencesTableId"] });
-/** A time as the database stores it: to the microsecond, and of no year 0. */
-const Time = z.iso.datetime().regex(/^(?!0000).{19}(\.\d{1,6})?Z$/);
+/** A time as the database stores it, to the microsecond, from year 1000 on: the product shows no earlier year right. */
+const Time = z.iso.datetime().regex(/^(?!0).{19}(\.\d{1,6})?Z$/);
 /** A row, or a part of one too large for a line. Its cells are checked by `checkCells`, against its table's fields. */
 export const RowRecord = only({
   id: z.string().regex(ID.row),
@@ -194,6 +195,26 @@ const CELLS = {
   reference: z.string().regex(ID.row).nullable(),
   attachment: z.array(z.string().regex(ID.file)).max(CELL_LIMITS.attachments).nullable(),
 } satisfies Record<FieldType, z.ZodType<Cell>>;
+
+/** How many of a file's first bytes tell its image type (`detectImage`). */
+const HEAD_BYTES = 12;
+
+/** The bytes as they come, and once read, their first ones for `checkImage`. */
+export function withHead(bytes: AsyncIterable<Uint8Array>): [AsyncGenerator<Uint8Array>, { head: Uint8Array }] {
+  const tap = { head: new Uint8Array() };
+  async function* read() {
+    for await (const chunk of bytes) {
+      if (tap.head.length < HEAD_BYTES) tap.head = Buffer.concat([tap.head, chunk.subarray(0, HEAD_BYTES - tap.head.length)]);
+      yield chunk;
+    }
+  }
+  return [read(), tap];
+}
+
+/** Checks that a file given as an image starts as that image does: only a sniffed image is ever shown inline. */
+export function checkImage(entry: string, mediaType: string, head: Uint8Array): void {
+  if (mediaType !== "application/octet-stream" && detectImage(head) !== mediaType) refuse("archive.notImage", { entry });
+}
 
 /** Checks that a row's first record gives both its times, and that a later part gives none. */
 export function checkTimes(row: RowPart, first: boolean): void {

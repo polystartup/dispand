@@ -42,7 +42,7 @@ Ids are `t1`, `f3`, `r120` or `a7`: a table's, a field's, a row's or a file's.
   writes a table's rows in that order, and an import makes their ids in the archive's. `cells` by field id. A reference holds a row's id, an attachment a list of file ids, any other cell its value as
   the product stores it (`data/fields.ts`). An empty cell is `null` or absent. A row too large for a line is several
   records, below.
-- **File:** `mediaType` is the image type its first bytes gave, else `application/octet-stream`. Cells of one
+- **File:** `mediaType` is the image type its first bytes gave, else `application/octet-stream`. The writer and the reader both refuse a file given as an image that doesn't start as one. Cells of one
   table only name it.
 
 A row the product allows may pass the ceiling of a line many times over. It is then written in parts, one record each, one
