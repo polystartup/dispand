@@ -40,7 +40,8 @@ function TablePage() {
   const queryClient = useQueryClient();
   const navigate = useNavigate({ from: Route.fullPath });
   const table = useQuery(orpc.tables.get.queryOptions({ input: { id: tableId } }));
-  usePageTitle(table.data?.name);
+  // A refused read keeps the last data: nothing of a table that can't be shown stays in the tab's title.
+  usePageTitle(table.error ? undefined : table.data?.name);
   const [name, setName] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [settingEvents, setSettingEvents] = useState(false);

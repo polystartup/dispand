@@ -9,14 +9,19 @@ import { createI18n } from "../lib/i18n.ts";
 import { createQueryClient } from "../lib/query-client.ts";
 import { ChatSessionsContext } from "../lib/chat-sessions-context.ts";
 import type { ChatSessions } from "../lib/chat-sessions.tsx";
-import { agentRow } from "../test/fixtures.ts";
+import { agentRow, tableView } from "../test/fixtures.ts";
 
 const navigate = vi.hoisted(() => vi.fn());
 vi.mock("../lib/api.ts", async () => (await import("../test/fake-api.ts")).apiModule());
 const { fake } = await import("../test/fake-api.ts");
+vi.mock("../components/data/Grid.tsx", () => ({ Grid: () => null }));
 vi.mock("@tanstack/react-router", async (original) => ({
   ...(await original<object>()),
-  createFileRoute: () => (options: { component: () => unknown }) => ({ options, useParams: () => ({ pageId: "page_1" }) }),
+  createFileRoute: () => (options: { component: () => unknown }) => ({
+    options,
+    useParams: () => ({ pageId: "page_1", tableId: "table_1" }),
+    useSearch: () => ({}),
+  }),
   Link: ({ to, params, children }: { to: string; params?: { pageId: string }; children: React.ReactNode }) => (
     <a href={to.replace("$pageId", params?.pageId ?? "")}>{children}</a>
   ),
@@ -24,6 +29,7 @@ vi.mock("@tanstack/react-router", async (original) => ({
 }));
 const { Route } = await import("./_app.settings.pages.tsx");
 const { Route: Help } = await import("./_app.help.tsx");
+const { Route: Table } = await import("./_app.settings.data.$tableId.tsx");
 const { Route: OnePage } = await import("./_app.p.$pageId.tsx");
 
 type Page = Awaited<ReturnType<typeof fake.pages.list>>[number];
@@ -66,6 +72,16 @@ test("a page's tab is named after its heading, in the reader's language, and onl
   expect(document.title).toBe("Dispand");
   show("fr", Help);
   expect(document.title).toBe("Aide · Dispand");
+});
+
+test("a table's tab drops its name once the table can't be read anymore", async () => {
+  fake.tables.get.mockResolvedValueOnce(tableView({ name: "Customers" })).mockRejectedValue(new Error("gone"));
+  show("en", Table);
+  await screen.findByDisplayValue("Customers");
+  expect(document.title).toBe("Customers · Dispand");
+  await client.invalidateQueries();
+  expect((await screen.findByRole("alert")).textContent).toBe("Could not load this table.");
+  expect(document.title).toBe("Dispand");
 });
 
 test("lists the person's pages, and pins one", async () => {
