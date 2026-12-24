@@ -1709,6 +1709,13 @@
       "when": 1798147362730,
       "tag": "0243_poll_item_own",
       "breakpoints": true
+    },
+    {
+      "idx": 244,
+      "version": "7",
+      "when": 1798191014742,
+      "tag": "0244_plan_caps",
+      "breakpoints": true
     }
   ]
 }
