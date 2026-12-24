@@ -186,7 +186,7 @@
     The browser's step (below) must be for the address the callback checked: another invitation's is refused (`state_mismatch`) and stays unconfirmed.
     The mark that makes a callback an invitation's is in the server's own part of the `state`, which no request can set. What the provider confirmed (its subject and
     the name it gives), with the invitation's token and address, waits in an `HttpOnly` cookie, encrypted under a key derived from
-    `BETTER_AUTH_SECRET`, for 30 minutes at most: the token is in no address, and not in the database. The browser comes back to
+    `BETTER_AUTH_SECRET`, for 30 minutes at most from leaving for the provider (the callback doesn't extend it): the token is in no address, and not in the database. The browser comes back to
     `/invitation?provider=<id>`, with `&error=<code>` when refused; `workspace.invitationReturn` (public) reads that browser's own cookie, and the page then
     puts the address back to the invitation's link. `workspace.registerInvitation` checks the invitation again and, with `provider`, that the
     cookie is for this token, address and provider; it makes the person (their address marked verified), their password and the link in one transaction, and accepts the invitation

@@ -149,6 +149,7 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "an uninvited address makes no account through any provider route",
   "the provider step is good for its own invitation, address and browser only",
   "a provider's return with another invitation's step confirms nothing: that address gets no account from someone else's identity",
+  "the provider step ends 30 minutes after it started, however late the provider came back",
   "the invitation's token is in no address of the round trip, and not in clear in the database or the cookie".
 - **An organization's owner has a password**: ownership goes to no account without one.
   [`organization.test.ts`](packages/domain/src/workspace/organization.test.ts): "an account without a password can't be handed the organization".

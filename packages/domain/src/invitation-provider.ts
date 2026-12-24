@@ -15,16 +15,22 @@ const STEP_SECONDS = 30 * 60;
 const COOKIE = "invitation";
 
 const Start = z.object({ token: z.string(), email: z.string(), provider: z.enum(PROVIDER_IDS) });
-/** `accountId` and `name` once the provider confirmed the address: the identity to link, and what the provider calls its person. */
-const Step = Start.extend({ accountId: z.string().optional(), name: z.string().optional() });
+/**
+ * `exp`: when the step ends, in seconds, set as it starts and kept on the callback. `accountId` and `name` once the provider
+ * confirmed the address: the identity to link, and what the provider calls its person.
+ */
+const Step = Start.extend({ exp: z.number(), accountId: z.string().optional(), name: z.string().optional() });
+
+const now = () => Math.floor(Date.now() / 1000);
 
 /** The page the provider's round trip ends on; Better Auth adds `&error=<code>` when it refuses. */
 const pageOf = (provider: string) => `/invitation?provider=${provider}`;
 
 /** Keeps the step in this browser alone, encrypted: the invitation's token is stored nowhere else, and in no address. */
 async function keep(ctx: GenericEndpointContext, step: z.infer<typeof Step>) {
-  const { name, attributes } = ctx.context.createAuthCookie(COOKIE, { maxAge: STEP_SECONDS });
-  ctx.setCookie(name, await symmetricEncodeJWT(step, ctx.context.secretConfig, COOKIE, STEP_SECONDS), attributes);
+  const left = step.exp - now();
+  const { name, attributes } = ctx.context.createAuthCookie(COOKIE, { maxAge: left });
+  ctx.setCookie(name, await symmetricEncodeJWT(step, ctx.context.secretConfig, COOKIE, left), attributes);
 }
 
 async function kept(ctx: GenericEndpointContext) {
@@ -59,7 +65,7 @@ export const invitationProvider = () => ({
         idTokenNonce,
         redirectURI: `${ctx.context.baseURL}${getOAuthCallbackPath(provider)}`,
       });
-      await keep(ctx, ctx.body);
+      await keep(ctx, { ...ctx.body, exp: now() + STEP_SECONDS });
       return { url: url.toString() };
     }),
     /** The step this browser is at, null without one; `end` forgets it. */
