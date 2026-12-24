@@ -737,3 +737,27 @@ test("a Job reads how a person's account on a tool stands only in that person's 
   await s.change({ conversationId: runId, trigger: { type: "manual" }, cause: { kind: "user", depth: 0 }, sharedAt: new Date() }, runId);
   expect(await told()).toEqual(workspace);
 });
+
+test("a consult from a conversation held in an AI app, which has no step, is in that conversation", async () => {
+  const s = await setup();
+  const { db, engine } = s.context;
+  const host = await s.start();
+  await s.change({ trigger: HOST, shareVersion: 2 }, host);
+  await db.delete(stepRuns).where(eq(stepRuns.runId, host));
+  const [asker] = await db.select().from(runs).where(eq(runs.id, host));
+  const consulted = await db.transaction((tx) =>
+    engine.createJob(tx, {
+      ownerId: "pat",
+      agentId: s.agent.id,
+      cause: { kind: "consult", questionId: "q", jobId: host, depth: 1 },
+      firing: { type: "consult", questionId: "q", outputs: {} },
+      rootId: asker!.rootId!,
+    }),
+  );
+  const [made] = await db.select().from(runs).where(eq(runs.id, consulted));
+  expect(made!.conversationId).toBe(host);
+  expect((await jobStepOf(db, consulted)).shareVersion).toBe(2);
+  await s.signIn("pat");
+  expect(await s.sites.endpoint(consulted)).toContain("echoed");
+  expect(s.accounts()).toEqual(["pat"]);
+});

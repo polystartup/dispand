@@ -148,7 +148,7 @@
   `InstalledTools.call` says whose work it is (`Work`: a run and the agent calling, or a poll's trigger), and `connectionTarget`
   and `toolMark` take what it chose. `shared`: the tool's own. `private`: the row of the person whose own, private work the run is
   (`ownWork`, `runners/grants.ts`: their unshared conversation, a connected AI app's Stem one included, or a consult whose whole chain is
-  theirs, up to one), while they may open the workspace (`authorize`); else none, with a stored sentence saying why
+  theirs, up to one. The AI app's endpoint, `connector/mcp.ts`, offers no installed tool and no consult yet, so no private account is reached from there), while they may open the workspace (`authorize`); else none, with a stored sentence saying why
   (`tools.fail.own*`), and nothing is sent: a shared conversation and what it consulted, a workflow at any step, a page's code, a button's or
   any trigger's Job, a poll, someone with no sign-in. Never another person's, nor a shared account. A conversation shared while a call is under way gets neither its
   result nor the server's words, only that the action may have been carried out (`tools.fail.ownSharedDuring`). A poll with none is recorded `skipped` with that sentence. A sign-in made

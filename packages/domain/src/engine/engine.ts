@@ -145,9 +145,10 @@ async function conversationOf(tx: Tx, runId: string, def: WorkflowDef, cause: Jo
   if (cause.kind === "consult") {
     // With what its asker's session began under: the question may hold what that session does (`writePrivacyOf`).
     const [asker] = await tx
-      .select({ id: runs.conversationId, shareVersion: stepRuns.shareVersion })
+      // A conversation held in an AI app has no step: its calls are read as it is now.
+      .select({ id: runs.conversationId, shareVersion: sql<number>`coalesce(${stepRuns.shareVersion}, ${runs.shareVersion})` })
       .from(runs)
-      .innerJoin(stepRuns, eq(stepRuns.runId, runs.id))
+      .leftJoin(stepRuns, eq(stepRuns.runId, runs.id))
       .where(eq(runs.id, cause.jobId))
       .limit(1);
     if (asker) return asker;
