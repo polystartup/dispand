@@ -17,18 +17,18 @@ export const MIN_RECORD_DAYS = 730;
  */
 function pastPeriod(days: SQL, at: Column | SQL, workspaceId: Column | SQL, now: Date, indexed: Column | SQL = at): SQL {
   const before = (value: Column | SQL, period: SQL) => lt(sql`${value}`, sql`${now.toISOString()}::timestamptz - make_interval(days => ${period})`);
-  return and(
-    before(indexed, sql`(select min(${days}) from ${organizations})`),
-    before(
-      at,
-      sql`(select ${days} from ${organizations} join ${workspaces} on ${workspaces.organizationId} = ${organizations.id} where ${workspaces.id} = ${workspaceId})`,
-    ),
-  )!;
+  return and(before(indexed, sql`(select min(${days}) from ${organizations})`), before(at, daysOf(days, workspaceId)))!;
 }
+
+/** `days` of the organization of `workspaceId`. */
+const daysOf = (days: SQL, workspaceId: Column | SQL) =>
+  sql`(select ${days} from ${organizations} join ${workspaces} on ${workspaces.organizationId} = ${organizations.id} where ${workspaces.id} = ${workspaceId})`;
+
+const contentDays = sql`${organizations.contentRetentionDays}`;
 
 /** Past the organization's content period (`content_retention_days`). */
 export const pastContentPeriod = (at: Column | SQL, workspaceId: Column | SQL, now: Date, indexed?: Column) =>
-  pastPeriod(sql`${organizations.contentRetentionDays}`, at, workspaceId, now, indexed);
+  pastPeriod(contentDays, at, workspaceId, now, indexed);
 
 /** Past the organization's record period: its Audit period (`audit_retention_days`), or `MIN_RECORD_DAYS` when that is longer. */
 export const pastRecordPeriod = (at: Column | SQL, workspaceId: Column | SQL, now: Date, indexed?: Column) =>
@@ -37,18 +37,21 @@ export const pastRecordPeriod = (at: Column | SQL, workspaceId: Column | SQL, no
 /** When a run was last active: its end, or the end of a step of it that went on after (a failed run's other branch). */
 const lastActive = sql`greatest(${runs.finishedAt}, (select max(${stepRuns.finishedAt}) from ${stepRuns} where ${stepRuns.runId} = ${runs.id}))`;
 
+/** When an ended run's content is due to go (`runContentDue`): its organization's content period after it was last active. */
+export const runContentUntil = sql<Date>`${lastActive} + make_interval(days => ${daysOf(contentDays, runs.workspaceId)})`.mapWith(runs.finishedAt);
+
+/** A run over: ended, no step of it still running or waiting (a failed run's branch whose turn goes on, `Engine.closeEnded`). */
+export const runOver = and(
+  inArray(runs.status, ["succeeded", "failed"]),
+  notExists(sql`(select 1 from ${stepRuns} where ${stepRuns.runId} = ${runs.id} and ${inArray(stepRuns.status, ["running", "waiting"])})`),
+)!;
+
 /**
  * A run over and last active before the period `past` gives (`pastContentPeriod`, `pastRecordPeriod`):
- * ended, no step of it still running or waiting (a failed run's branch whose turn goes on,
- * `Engine.closeEnded`), and neither the run nor any step of it ended within the period. The
+ * over (`runOver`), and neither the run nor any step of it ended within the period. The
  * shortest period bounds the run's own end, which its index reads; the exact one, its last activity.
  */
-export const runPast = (past: typeof pastContentPeriod, now: Date) =>
-  and(
-    inArray(runs.status, ["succeeded", "failed"]),
-    past(lastActive, runs.workspaceId, now, runs.finishedAt),
-    notExists(sql`(select 1 from ${stepRuns} where ${stepRuns.runId} = ${runs.id} and ${inArray(stepRuns.status, ["running", "waiting"])})`),
-  );
+export const runPast = (past: typeof pastContentPeriod, now: Date) => and(runOver, past(lastActive, runs.workspaceId, now, runs.finishedAt));
 
 /**
  * A sweep goes through the runs `runPast` finds by their end, then id: the order of

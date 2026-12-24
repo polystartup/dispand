@@ -46,6 +46,7 @@ const ALSO = new Set([
   "spending.period_end", // a time
   "questions.answer_by", // a time
   "poll_items.first_seen", // a time
+  "cases.content_until", // a time
   "schedules.enabled", // a flag
   "triggers.enabled", // a flag
   "step_runs.working", // a flag
