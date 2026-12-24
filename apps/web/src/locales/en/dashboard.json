@@ -68,7 +68,8 @@
     "deleteBuiltText": "The page and its versions are deleted. The rows in your tables stay.",
     "deleteFailed": "Could not delete the page. Try again.",
     "deletePage": "Delete page",
-    "layoutFailed": "Could not save the layout: the widgets are back where they were saved. Move them again to retry."
+    "layoutFailed": "Could not save the layout: the widgets are back where they were saved. Move them again to retry.",
+    "managersOnly": "This page uses a table only managers can open."
   },
   "versions": {
     "title": "Versions of {{title}}",

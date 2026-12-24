@@ -69,3 +69,19 @@ test("JobRights offers the tables to an agent that only changes tables and field
   await user.click(screen.getByRole("checkbox", { name: "A deleted table" }));
   expect(seen).toHaveBeenLastCalledWith({ bundles: ["configure"], dataTables: [] });
 });
+
+test("JobRights tells a manager which table only managers open, and what the agent does with it", () => {
+  const listed: Rights = { bundles: ["data"], dataTables: ["t3"] };
+  const secret = [...tables, { id: "t3", name: "Salaries", managersOnly: true }];
+  render(<JobRights rights={listed} tables={secret} manager onChange={() => {}} />);
+  expect(screen.getByText("All tables leaves out tables only managers can open: add those by name.")).toBeTruthy();
+  expect(screen.getByRole("checkbox", { name: /Salaries/ }).closest("label")?.textContent).toContain("Managers only");
+  expect(screen.getByText("This agent reads Salaries only while it works for a manager.")).toBeTruthy();
+});
+
+test("JobRights tells a member nothing of such a table: no help, and what they can't see reads as a deleted table", () => {
+  render(<JobRights rights={{ bundles: ["data"], dataTables: ["t3"] }} tables={tables} onChange={() => {}} />);
+  expect(screen.queryByText(/tables only managers can open/)).toBeNull();
+  expect(screen.getByText("A deleted table")).toBeTruthy();
+  expect(screen.getByRole("checkbox", { name: "Clients" })).toBeTruthy();
+});

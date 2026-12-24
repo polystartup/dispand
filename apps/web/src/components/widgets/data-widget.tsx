@@ -61,7 +61,13 @@ export function DataWidgetFrame({
 }
 
 /** Why the widget has no rows to show yet, or null once it has a table and fields. */
-export function dataNotice(t: TFunction<["dashboard", "common"]>, table: { error: unknown; data?: unknown }, shown: FieldSchema[]): string | null {
+export function dataNotice(
+  t: TFunction<["dashboard", "common"]>,
+  table: { error: unknown; data?: unknown },
+  shown: FieldSchema[],
+  hiddenTable = false,
+): string | null {
+  if (hiddenTable) return t("page.managersOnly");
   if (table.error && !table.data) return (table.error as { code?: string }).code === "NOT_FOUND" ? t("widget.tableGone") : t("widget.tableFailed");
   if (!table.data) return t("common:loading");
   if (shown.length === 0) return t("widget.fieldsDeleted");

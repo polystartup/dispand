@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import "../test/jsdom-shims.ts";
+import { ORPCError } from "@orpc/client";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -59,4 +60,17 @@ test("the Triggers tab counts the table's triggers and shows them; Rows takes th
   await userEvent.setup().click(screen.getByRole("tab", { name: "Rows" }));
   const next = navigate.mock.calls.at(-1)![0] as { search: (prev: object) => object };
   expect(next.search({ tab: "triggers", memory: "m" })).toEqual({ tab: undefined, memory: undefined });
+});
+
+test("a table that went managers only under a member reads as one that isn't there, with a way back to Data", async () => {
+  fake.tables.get.mockRejectedValue(new ORPCError("NOT_FOUND", { message: "x" }));
+  search = {};
+  const Page = Route.options.component as () => React.JSX.Element;
+  render(
+    <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <Page />
+    </QueryClientProvider>,
+  );
+  expect((await screen.findByRole("alert")).textContent).toContain("This table doesn't exist or you can't open it.");
+  expect(screen.getByRole("link", { name: "Go to Data" }).getAttribute("href")).toBe("/settings/data");
 });

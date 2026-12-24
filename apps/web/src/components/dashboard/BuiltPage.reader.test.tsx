@@ -35,3 +35,14 @@ test("a Read-only person is told so when their page's change is refused for it, 
   await fails(new ORPCError("FORBIDDEN", { data: { key: "workspace.readOnly" } }));
   expect(screen.getByRole("status").textContent).toBe("You have read-only access, so you can’t change this.");
 });
+
+test("a page that uses a table only managers open says so and runs no code", () => {
+  ask = undefined as never;
+  render(
+    <QueryClientProvider client={createQueryClient()}>
+      <BuiltPage page={{ id: "page_1", title: "Payroll" }} latest={{ version: 1, code: "", tableGone: false, managersOnly: true }} heading={() => null} />
+    </QueryClientProvider>,
+  );
+  expect(screen.getByText("This page uses a table only managers can open.")).toBeTruthy();
+  expect(ask).toBeUndefined();
+});

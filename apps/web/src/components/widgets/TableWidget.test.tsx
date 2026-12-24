@@ -93,3 +93,21 @@ test("a table says it is loading until its rows are read", async () => {
   );
   expect(await screen.findByText(/Loading/)).toBeTruthy();
 });
+
+test("a table widget on a table only managers open says the page uses one, and shows no rows", async () => {
+  fake.tables.get.mockRejectedValue(Object.assign(new Error("gone"), { code: "NOT_FOUND" }));
+  fake.rows.list.mockResolvedValue({ rows: [], total: 0, attachments: {}, references: {} });
+  fake.rows.stream.mockResolvedValue((async function* () {})());
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <TableWidget
+        widget={
+          { id: "w1", pageId: "p", type: "table", title: "", tableId: "managers-only", managersOnly: true, config: { fieldIds: [] }, layout: {} } as never
+        }
+        editing={false}
+      />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText("This page uses a table only managers can open.")).toBeTruthy();
+  expect(screen.queryByText("This table no longer exists.")).toBeNull();
+});

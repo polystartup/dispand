@@ -1,3 +1,4 @@
+import { HIDDEN_TABLE } from "@dispand/domain/data/fields";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Input } from "@/components/ui/input";
@@ -78,7 +79,10 @@ export function PrimitiveTriggerPanel({
   const tables = useQuery(orpc.tables.list.queryOptions());
   // Jobs are no table: no fields to read.
   const builtIn = config.tableId === JOB;
-  const table = useQuery({ ...orpc.tables.get.queryOptions({ input: { id: config.tableId } }), enabled: !!config.tableId && !builtIn });
+  const table = useQuery({
+    ...orpc.tables.get.queryOptions({ input: { id: config.tableId } }),
+    enabled: !!config.tableId && !builtIn && config.tableId !== HIDDEN_TABLE,
+  });
   const operationsOf = (tableId: string) => (tableId === JOB ? JOB_OPERATIONS : OPERATIONS);
   const operationLabel = (op: Operation) => (config.tableId === JOB ? t(`jobTrigger.operations.${op as "created"}`) : t(`change.op.${op as "created"}`));
   const primitives = (tables.data ?? []).filter((tb) => tb.primitive || tb.id === config.tableId);
@@ -104,6 +108,11 @@ export function PrimitiveTriggerPanel({
         >
           <option value="">{t("change.pickTable")}</option>
           <option value={JOB}>{t("jobTrigger.option")}</option>
+          {config.tableId === HIDDEN_TABLE && (
+            <option value={HIDDEN_TABLE} disabled>
+              {t("change.hiddenTable")}
+            </option>
+          )}
           {primitives.map((tb) => (
             <option key={tb.id} value={tb.id}>
               {qualifiedName(tb.plugin?.name ?? null, tb.name)}

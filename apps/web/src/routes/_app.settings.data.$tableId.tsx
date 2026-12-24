@@ -1,3 +1,4 @@
+import { ORPCError } from "@orpc/client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { ChevronLeft, Ellipsis, Trash2, Zap } from "lucide-react";
@@ -8,6 +9,7 @@ import type { RowQuery } from "@dispand/domain/data/query";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { ManagersOnlyBadge, ManagersOnlySwitch } from "../components/data/ManagersOnly.tsx";
 import { Grid } from "../components/data/Grid.tsx";
 import { PrimitiveDialog } from "../components/data/PrimitiveDialog.tsx";
 import { RowDetail } from "../components/data/RowDetail.tsx";
@@ -18,8 +20,10 @@ import { type DataSearch, parseDataSearch, toDataSearch } from "../lib/data-sear
 import { orpc } from "../lib/api.ts";
 import { usePageTitle } from "../lib/page-title.ts";
 import { refused } from "../lib/run-watch.ts";
-import { isReader } from "../lib/roles.ts";
+import { isReader, managesWorkspace } from "../lib/roles.ts";
 import { useWorkspaces } from "../lib/workspace.tsx";
+
+const isNotFound = (error: unknown) => error instanceof ORPCError && error.code === "NOT_FOUND";
 
 const TABS = ["rows", "triggers", "memory"] as const;
 
@@ -68,13 +72,63 @@ function TableMenu({ onEvents, onDelete }: { onEvents: () => void; onDelete: () 
   );
 }
 
+function DeleteDialog({
+  open,
+  onOpenChange,
+  name,
+  remove,
+  tableId,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  name: string;
+  remove: { error: { message: string } | null; isPending: boolean; mutate: (input: { id: string }) => void };
+  tableId: string;
+}) {
+  const { t } = useTranslation("data");
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogTitle>{t("table.confirm", { name: name })}</DialogTitle>
+        <DialogDescription>{t("table.confirmText")}</DialogDescription>
+        {remove.error && (
+          <p role="alert" className="text-[13px] text-danger">
+            {remove.error.message}
+          </p>
+        )}
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" onClick={() => onOpenChange(false)}>
+            {t("table.cancel")}
+          </Button>
+          <Button variant="destructive" disabled={remove.isPending} onClick={() => remove.mutate({ id: tableId })}>
+            {t("table.delete")}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function TableGone() {
+  const { t } = useTranslation("data");
+  return (
+    <div role="alert" className="text-[14px]">
+      <p>{t("table.managersOnly.gone")}</p>
+      <Link to="/settings/data" className="text-accent underline-offset-2 hover:underline">
+        {t("table.managersOnly.goneLink")}
+      </Link>
+    </div>
+  );
+}
+
 function TablePage() {
   const { t } = useTranslation("data");
   const { tableId } = Route.useParams();
   const search = Route.useSearch();
   const { query, row } = useMemo(() => parseDataSearch(search), [search]);
   const queryClient = useQueryClient();
-  const reader = isReader(useWorkspaces().current?.role);
+  const role = useWorkspaces().current?.role;
+  const reader = isReader(role);
   const navigate = useNavigate({ from: Route.fullPath });
   const table = useQuery(orpc.tables.get.queryOptions({ input: { id: tableId } }));
   // A refused read keeps the last data: nothing of a table that can't be shown stays in the tab's title.
@@ -113,6 +167,8 @@ function TablePage() {
   const setQuery = (next: RowQuery) => void navigate({ to: ".", search: (prev) => toDataSearch(next, prev), replace: true });
   const openRow = useCallback((id: string | undefined) => void navigate({ to: ".", search: (prev) => ({ ...prev, row: id }) }), [navigate]);
 
+  // A table that went managers only under a member is, to them, one that isn't there.
+  if (table.error && !table.data && isNotFound(table.error)) return <TableGone />;
   if (refused(table.error) || (table.error && !table.data))
     return (
       <p role="alert" className="text-[14px] text-danger">
@@ -164,8 +220,10 @@ function TablePage() {
             className="min-h-11 min-w-0 flex-1 rounded-lg bg-transparent px-1 font-heading text-[1.75rem] font-semibold leading-tight tracking-[-0.035em] hover:bg-hover focus:bg-hover sm:text-[2.125rem]"
           />
         )}
+        {table.data.managersOnly && <ManagersOnlyBadge />}
         {!reader && <TableMenu onEvents={() => setSettingEvents(true)} onDelete={() => setConfirmDelete(true)} />}
       </div>
+      {managesWorkspace(role) && <ManagersOnlySwitch table={table.data} />}
       {rename.error && (
         <p role="alert" className="mb-4 text-[13px] text-danger">
           {rename.error.message}
@@ -206,25 +264,7 @@ function TablePage() {
 
       {!reader && settingEvents && <PrimitiveDialog table={table.data} open={settingEvents} onOpenChange={setSettingEvents} onSaved={schemaChanged} />}
 
-      <Dialog open={confirmDelete} onOpenChange={setConfirmDelete}>
-        <DialogContent>
-          <DialogTitle>{t("table.confirm", { name: table.data.name })}</DialogTitle>
-          <DialogDescription>{t("table.confirmText")}</DialogDescription>
-          {remove.error && (
-            <p role="alert" className="text-[13px] text-danger">
-              {remove.error.message}
-            </p>
-          )}
-          <div className="flex justify-end gap-2">
-            <Button variant="ghost" onClick={() => setConfirmDelete(false)}>
-              {t("table.cancel")}
-            </Button>
-            <Button variant="destructive" disabled={remove.isPending} onClick={() => remove.mutate({ id: tableId })}>
-              {t("table.delete")}
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
+      <DeleteDialog open={confirmDelete} onOpenChange={setConfirmDelete} name={table.data.name} remove={remove} tableId={tableId} />
     </div>
   );
 }

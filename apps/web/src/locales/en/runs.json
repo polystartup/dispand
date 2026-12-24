@@ -255,5 +255,6 @@
     "kept": "Kept as a case of its agent.",
     "seeCases": "See the agent's cases",
     "full": "An agent keeps at most 20 cases: delete one first."
-  }
+  },
+  "managersOnlyJob": "Managers only: this Job read a table only managers can open."
 }

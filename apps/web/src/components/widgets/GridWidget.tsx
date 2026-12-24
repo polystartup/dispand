@@ -1,3 +1,4 @@
+import { HIDDEN_TABLE } from "@dispand/domain/data/fields";
 import type { Cell, FieldSchema } from "@dispand/domain/data/fields";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -21,7 +22,7 @@ export function titleOf(field: FieldSchema, value: Cell | undefined, checked: st
 export function GridWidget({ widget, editing }: { widget: Extract<DataWidget, { type: "grid" }>; editing: boolean }) {
   const { t } = useTranslation(["dashboard", "common", "data"]);
   const { table, shown, all } = useDataWidget(widget);
-  const notice = dataNotice(t, table, shown);
+  const notice = dataNotice(t, table, shown, widget.tableId === HIDDEN_TABLE);
   const cover = all.find((f) => f.id === widget.config.coverFieldId && f.type === "attachment");
   return (
     <DataWidgetFrame widget={widget} editing={editing} extra={<DataWidgetSettings widget={widget} />} notice={notice ?? undefined}>
