@@ -1,9 +1,11 @@
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
-import { expect, onTestFinished, test } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 import { audit, session, twoFactor, user, verification } from "./db/schema.ts";
 import { router } from "./rpc/router.ts";
 import { cookiesOf, enrollTwoFactor, failingAudit, ownerContext, personContext, totpCode } from "./runners/test-support.ts";
+import { captureTelemetry } from "./telemetry/testing.ts";
+import { ORGANIZATION_HEADER } from "./workspace/authorize.ts";
 
 const PASSWORD = "correct horse battery";
 const EMAIL = "ada@example.com";
@@ -140,4 +142,46 @@ test("the people list says, to a manager and the owner, who has two-factor on", 
   expect(await list({ ...pat, headers })).toEqual(expected);
   const eve = await personContext(owner, "eve", "member");
   await expect(list(eve)).rejects.toMatchObject({ code: "NOT_FOUND" });
+});
+
+test("the secret and the codes reach no log, telemetry or Audit row, and the backup codes leave the server only when made", async () => {
+  const captured = await captureTelemetry();
+  onTestFinished(captured.stop);
+  const lines: unknown[] = [];
+  for (const level of ["log", "info", "warn", "error", "debug"] as const) {
+    const spy = vi.spyOn(console, level).mockImplementation((...args) => void lines.push(args));
+    onTestFinished(() => spy.mockRestore());
+  }
+  const owner = await ownerContext();
+  const pat = await personContext(owner, "pat", "member");
+  const made = await enrollTwoFactor(pat, "pat's password");
+  const again = await owner.auth.api.generateBackupCodes({ headers: made.headers, body: { password: "pat's password" } });
+  const pending = async () =>
+    new Headers({
+      cookie: cookiesOf((await owner.auth.api.signInEmail({ body: { email: "pat@example.com", password: "pat's password" }, returnHeaders: true })).headers),
+    });
+  const code = totpCode(made.totpURI);
+  await owner.auth.api.verifyTOTP({ headers: await pending(), body: { code } });
+  // Codes made anew replace the first ones.
+  await expect(owner.auth.api.verifyBackupCode({ headers: await pending(), body: { code: made.backupCodes[0]! } })).rejects.toMatchObject({ statusCode: 401 });
+  const used = await owner.auth.api.verifyBackupCode({ headers: await pending(), body: { code: again.backupCodes[0]! } });
+  const current = await owner.auth.api.getSession({ headers: made.headers });
+  const scope = { organizationId: owner.organizationId, workspaceId: owner.workspaceId };
+  const people = await call(router.workspace.people, scope, { context: owner });
+  const named = { ...owner, headers: new Headers([...owner.headers, [ORGANIZATION_HEADER, owner.organizationId]]) };
+  const switchedOff = await call(router.organization.disableTwoFactor, { userId: "pat" }, { context: named });
+
+  const stored = await owner.db.select().from(audit);
+  const said = JSON.stringify([lines, stored, used, current, people, switchedOff]) + (await captured.all());
+  const secret = new URL(made.totpURI).searchParams.get("secret")!;
+  for (const hidden of [secret, encodeURIComponent(made.totpURI), made.totpURI, ...made.backupCodes, ...again.backupCodes]) expect(said).not.toContain(hidden);
+  // Over HTTP nothing reads the codes back.
+  const view = await owner.auth.handler(
+    new Request("https://dispand.test/api/auth/two-factor/view-backup-codes", {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: "https://dispand.test", cookie: made.headers.get("cookie")! },
+      body: JSON.stringify({ userId: "pat" }),
+    }),
+  );
+  expect(view.status).toBe(404);
 });

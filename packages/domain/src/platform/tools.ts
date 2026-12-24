@@ -1598,6 +1598,7 @@ export const NOT_TOOLS: string[] = [
   "organization.removeMember",
   "organization.transferOwnership",
   "organization.archiveMember",
+  "organization.disableTwoFactor",
   "organization.archived",
   "organization.restoreMember",
   "organization.retention",
