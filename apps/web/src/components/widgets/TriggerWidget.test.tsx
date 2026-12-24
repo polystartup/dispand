@@ -67,6 +67,25 @@ test("TriggerWidget with a chat placement starts the Job with the first message"
   expect(fake.runs.start).not.toHaveBeenCalled();
 });
 
+test("what is typed right after the first message stays in the box while the new Job's definition loads", async () => {
+  fake.triggers.get.mockResolvedValue(trigger("chat"));
+  fake.runs.list.mockResolvedValue([]);
+  fake.jobs.start.mockResolvedValue({ runId: "run_1", chatSessionId: "ses_1" });
+  let loaded!: () => void;
+  fake.jobs.def.mockReturnValue(new Promise((done) => (loaded = () => done(chatDef("trigger_1", "agent_1")))) as never);
+  fake.runs.sendChat.mockResolvedValue({});
+  fake.runs.stream.mockImplementation(idle);
+  const user = mount();
+  await user.type(await screen.findByLabelText("Message"), "Anything urgent?{Enter}");
+  await waitFor(() => expect(fake.jobs.def).toHaveBeenCalled());
+  await user.keyboard("Second thought");
+  loaded();
+  await waitFor(() => expect(fake.runs.sendChat).toHaveBeenCalled());
+  const box = screen.getByLabelText<HTMLTextAreaElement>("Message");
+  expect(box.value).toBe("Second thought");
+  expect(document.activeElement).toBe(box);
+});
+
 test("a chat trigger's composer takes files: one attached before the first message goes with it", async () => {
   fake.triggers.get.mockResolvedValue(trigger("chat"));
   fake.runs.list.mockResolvedValue([]);
