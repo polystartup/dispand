@@ -120,5 +120,27 @@
     "save": "Enregistrer le mot de passe",
     "wrong": "Votre mot de passe actuel est incorrect.",
     "done": "Mot de passe changé. Vos autres appareils ont été déconnectés."
+  },
+  "twoFactor": {
+    "title": "Connexion en deux étapes",
+    "off": "Désactivée. La connexion ne demande que votre mot de passe.",
+    "on": "Activée. La connexion demande un code de votre application.",
+    "turnOn": "Activer",
+    "turnOff": "Désactiver",
+    "newCodes": "Nouveaux codes de secours",
+    "password": "Saisissez votre mot de passe pour continuer.",
+    "continue": "Continuer",
+    "offConfirm": "Désactiver la connexion en deux étapes ? La connexion ne demandera plus que votre mot de passe.",
+    "qr": "Code QR pour votre application d’authentification",
+    "copyKey": "Copier la clé",
+    "code": "Code de votre application",
+    "codeHint": "Scannez avec une application d’authentification, comme le gestionnaire de mots de passe de votre téléphone, puis saisissez le code qu’elle affiche.",
+    "confirm": "Confirmer",
+    "codes": "Codes de secours",
+    "codesText": "Chaque code fonctionne une fois si vous perdez votre téléphone. Gardez-les en lieu sûr : nous ne les afficherons plus.",
+    "oldCodes": "Vos anciens codes ne fonctionnent plus.",
+    "copy": "Copier",
+    "download": "Télécharger en texte",
+    "saved": "Je les ai enregistrés"
   }
 }

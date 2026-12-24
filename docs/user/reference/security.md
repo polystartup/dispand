@@ -120,7 +120,7 @@ No telemetry is sent unless you set `OTEL_EXPORTER_OTLP_ENDPOINT` (or a per-sign
 
 ## Sign-in and accounts
 
-There is no screen to set up two-factor authentication: see [Your account](../workspace/account.md).
+Each person can turn on two-factor sign-in, with an authenticator app and ten backup codes: see [Your account](../workspace/account.md#two-factor-sign-in). Nothing requires it.
 
 :::hosted
 There is no password reset.

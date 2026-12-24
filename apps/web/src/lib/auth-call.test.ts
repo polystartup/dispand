@@ -12,7 +12,8 @@ const client = vi.hoisted(() => ({
 vi.mock("better-auth/react", () => ({ createAuthClient: () => client }));
 const push = vi.hoisted(() => ({ unsubscribeDevice: vi.fn(async () => {}) }));
 vi.mock("./push.ts", () => push);
-const { AuthCallError, authCall, authErrorMessage, changePassword, codeErrorMessage, signIn, signInWithCode, signOut } = await import("./auth-call.ts");
+const { AuthCallError, authCall, authErrorMessage, changePassword, codeErrorMessage, confirmTwoFactor, signIn, signInWithCode, signOut } =
+  await import("./auth-call.ts");
 
 test("authCall returns the data when the call succeeds", async () => {
   await expect(authCall(async () => ({ data: { ok: true }, error: null }))).resolves.toEqual({ ok: true });
@@ -112,6 +113,8 @@ test("six digits, spaces ignored, are an authenticator code; anything else is a 
   await signInWithCode("12345");
   expect(client.twoFactor.verifyBackupCode.mock.calls).toEqual([[{ code: "aB3dE-fG7hI" }], [{ code: "12345" }]]);
   expect(client.twoFactor.verifyTotp).toHaveBeenCalledOnce();
+  await confirmTwoFactor("654 321");
+  expect(client.twoFactor.verifyTotp).toHaveBeenLastCalledWith({ code: "654321" });
 });
 
 test("codeErrorMessage says what the two-factor plugin refused, by its code, and never blames the email", () => {

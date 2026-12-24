@@ -5,6 +5,10 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
+vi.mock("../../lib/auth-call.ts", async (original) => ({
+  ...(await original<typeof import("../../lib/auth-call.ts")>()),
+  hasTwoFactor: async () => false,
+}));
 const { fake } = await import("../../test/fake-api.ts");
 const { ProfileDialog } = await import("./ProfileDialog.tsx");
 
@@ -30,6 +34,8 @@ test("ProfileDialog › shows the counter and the hint, saves, and blocks above 
   await vi.waitFor(() => expect(box.value).toBe("Billing"));
   expect(screen.getByText("What you know and can answer. Agents in every workspace you belong to read this to decide whether to ask you.")).toBeTruthy();
   expect(screen.getByText("7 / 1,000")).toBeTruthy();
+  // After the password, two-factor sign-in.
+  expect(await screen.findByRole("button", { name: "Turn on" })).toBeTruthy();
 
   const user = userEvent.setup();
   await user.clear(box);

@@ -120,5 +120,27 @@
     "save": "Save password",
     "wrong": "Your current password is wrong.",
     "done": "Password changed. Your other devices were signed out."
+  },
+  "twoFactor": {
+    "title": "Two-factor sign-in",
+    "off": "Off. Signing in asks only for your password.",
+    "on": "On. Signing in asks for a code from your app.",
+    "turnOn": "Turn on",
+    "turnOff": "Turn off",
+    "newCodes": "New backup codes",
+    "password": "Enter your password to continue.",
+    "continue": "Continue",
+    "offConfirm": "Turn off two-factor sign-in? Signing in will ask only for your password.",
+    "qr": "QR code for your authenticator app",
+    "copyKey": "Copy key",
+    "code": "Code from your app",
+    "codeHint": "Scan with an authenticator app such as your phone's password manager, then enter the code it shows.",
+    "confirm": "Confirm",
+    "codes": "Backup codes",
+    "codesText": "Each code works once if you lose your phone. Keep them somewhere safe: we won't show them again.",
+    "oldCodes": "Your old codes no longer work.",
+    "copy": "Copy",
+    "download": "Download as text",
+    "saved": "I saved them"
   }
 }
