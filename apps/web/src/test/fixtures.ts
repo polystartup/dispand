@@ -47,6 +47,7 @@ export const runnerRow = (
   tools: [],
   planLimits: {},
   planCaps: {},
+  disk: null,
   ...given,
 });
 

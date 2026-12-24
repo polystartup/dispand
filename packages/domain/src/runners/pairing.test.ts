@@ -263,6 +263,7 @@ test("list shows the workspace's runners only, and revoke hides them", async () 
       clis: {},
       planLimits: {},
       planCaps: {},
+      disk: null,
     },
   ]);
   await expect(call(router.runners.revoke, { runnerId: "runner_other" }, { context })).rejects.toMatchObject({
