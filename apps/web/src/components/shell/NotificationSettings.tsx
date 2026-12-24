@@ -143,12 +143,16 @@ function SummaryRow({
           <label htmlFor={id} className="cursor-pointer">
             {t("notifications.summary")}
           </label>
+          {/* While it saves, never `disabled`, which would drop the focus: from the keyboard, each arrow on the closed list saves. */}
           <select
             aria-label={t("notifications.summaryHour")}
             className={selectClass.replace("w-full", "w-auto")}
             value={at}
-            disabled={disabled || hour === null}
-            onChange={(e) => onChange({ summaryHour: Number(e.target.value), summaryTimeZone: zone ?? here })}
+            disabled={hour === null}
+            aria-disabled={disabled}
+            onChange={(e) => {
+              if (!disabled) onChange({ summaryHour: Number(e.target.value), summaryTimeZone: zone ?? here });
+            }}
           >
             {HOURS.map((h) => (
               <option key={h} value={h}>
@@ -214,7 +218,17 @@ function SummaryRow({
           {zone !== here && (
             <p className="flex flex-wrap items-center gap-x-1.5">
               <span>{t("notifications.browserZone", { zone: here })}</span>
-              <button type="button" disabled={disabled} className={link} onClick={() => onChange({ summaryTimeZone: here }, () => setPicked(undefined))}>
+              <button
+                type="button"
+                disabled={disabled}
+                className={link}
+                onClick={() =>
+                  onChange({ summaryTimeZone: here }, () => {
+                    setPicked(undefined);
+                    change.current?.focus();
+                  })
+                }
+              >
                 {t("notifications.useZone")}
               </button>
             </p>

@@ -87,11 +87,13 @@ const claimedRow = (due: DueSummary) =>
 export const recordPeriod = (db: Db, due: DueSummary, { from, at }: { from: Date | null; at: Date }) =>
   db.update(morningSummaries).set({ summarizedFrom: from, summarizedAt: at }).where(claimedRow(due));
 
-/** Gives the day back, the row as it was read: the next sweep tries again. */
-export async function returnClaim(db: Db, due: DueSummary): Promise<void> {
-  const { summarizedOn, summarizedFrom, summarizedAt } = due;
-  if (summarizedOn === null) await db.delete(morningSummaries).where(claimedRow(due));
-  else await db.update(morningSummaries).set({ summarizedOn, summarizedFrom, summarizedAt }).where(claimedRow(due));
+/** Gives the day back, so the next sweep tries again; the period still starts at `since`, on a later day too. */
+export async function returnClaim(db: Db, due: DueSummary, since: Date): Promise<void> {
+  const dayBefore = new Date(Date.parse(due.today) - 86_400_000).toISOString().slice(0, 10);
+  await db
+    .update(morningSummaries)
+    .set({ summarizedOn: due.summarizedOn ?? dayBefore, summarizedFrom: due.summarizedFrom, summarizedAt: since })
+    .where(claimedRow(due));
 }
 
 /** Where the person hears of it now: their devices with push on, and their verified address with e-mail on. Neither once they turned it off. */
@@ -121,9 +123,15 @@ export async function reachable(db: Db, { userId }: DueSummary) {
 
 /**
  * The summary's e-mail: the push's sentence, a link to its page, and how to turn e-mail off. It isn't one of the hourly ones.
- * Answers sent, refused (the mailer said so) or failed (it may have gone).
+ * Answers sent, refused (the mailer said so) or failed (it may have gone, as when it hasn't answered within `timeoutMs`).
  */
-export async function mailSummary(send: NoticeEmail, appUrl: string, workspaceId: string, { to, language }: { to: string; language: Language }) {
+export async function mailSummary(
+  send: NoticeEmail,
+  appUrl: string,
+  workspaceId: string,
+  { to, language }: { to: string; language: Language },
+  timeoutMs: number,
+) {
   const sentence = rendered(language, "push.summary");
   const text = [
     sentence,
@@ -135,12 +143,20 @@ export async function mailSummary(send: NoticeEmail, appUrl: string, workspaceId
   ].join("\n");
   let outcome = "sent";
   let refused = false;
+  let timer: NodeJS.Timeout | undefined;
   try {
-    await send({ to, subject: sentence, text });
+    await Promise.race([
+      send({ to, subject: sentence, text }),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new DOMException("The mailer didn't answer in time", "TimeoutError")), timeoutMs);
+      }),
+    ]);
   } catch (err) {
     outcome = "failed";
     refused = (err as { refused?: unknown } | undefined)?.refused === true;
     logError("push.summary email failed", err);
+  } finally {
+    clearTimeout(timer);
   }
   counts.counter("dispand.push.emailed").add(1, { "dispand.result": outcome });
   return refused ? "refused" : outcome;

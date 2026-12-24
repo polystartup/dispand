@@ -513,9 +513,10 @@
   Nothing to say keeps the claim and sends nothing; else a push of kind `summary` goes to each
   device, and an e-mail where that is on. Reaching them once is enough. A definite refusal (a push
   service's error status, or a mailer's error with `refused: true`) gives the claim back, for the
-  next sweep. After a timeout or an unclear error, which may have gone, or with no device left and no
-  e-mail, the day stays claimed and the last period is put back, so the next summary covers this
-  one's too. The claim and the last period are a row of
+  next sweep, and keeps where its period starts, so one skipped that day is covered by the next.
+  A push service and the mailer have 15 seconds each to answer. After a timeout or an unclear error,
+  which may have gone, or with no device left and no e-mail, the day stays claimed and the last
+  period is put back, so the next summary covers this one's too. The claim and the last period are a row of
   `morning_summaries` per workspace and person, not of `workspace_members`, which an organization's
   owner may have no row in. The push opens `/summary` (`routes/_app.summary.tsx`), which reads that
   period (`questions.summary`), then `questions.away` over it: up to now on the day it went, up to

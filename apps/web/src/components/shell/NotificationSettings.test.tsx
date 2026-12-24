@@ -158,6 +158,8 @@ test("Notifications › the summary's zone: changed by hand, and this browser's 
   expect(fake.notifications.update.mock.lastCall![0]).toEqual({ summaryTimeZone: "America/New_York" });
   expect(await screen.findByText("8:00, America/New_York")).toBeTruthy();
   expect(screen.queryByText(/Your browser is in/)).toBeNull();
+  // Its button is gone: the focus goes to the one beside the zone.
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Change" }));
   await userEvent.click(screen.getByRole("button", { name: "Change" }));
   await userEvent.selectOptions(screen.getByRole("combobox", { name: "Time zone" }), "Asia/Tokyo");
   await userEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -208,6 +210,41 @@ test("Notifications › the summary's zone from the keyboard: saved only once co
   expect(await screen.findByText("8:00, Asia/Tokyo")).toBeTruthy();
   expect(screen.queryByRole("combobox", { name: "Time zone" })).toBeNull();
   expect(document.activeElement).toBe(change);
+});
+
+test("Notifications › the summary's hour from the keyboard: each arrow saves, and the list keeps the focus", async () => {
+  inZone("Europe/Paris");
+  kept({ summaryHour: 8, summaryTimeZone: "Europe/Paris" });
+  show();
+  expect(await screen.findByText("8:00, Europe/Paris")).toBeTruthy();
+  const hour = screen.getByRole<HTMLSelectElement>("combobox", { name: "Hour of the morning summary" });
+  let answer = () => {};
+  const update = fake.notifications.update.getMockImplementation()!;
+  fake.notifications.update.mockImplementation(async (...args) => {
+    await new Promise<void>((resolve) => (answer = resolve));
+    return update(...args);
+  });
+  // jsdom doesn't move a closed list by its arrows: what one does in a browser, on the list only while it has the focus and isn't disabled.
+  const arrowDown = () => {
+    expect(document.activeElement).toBe(hour);
+    expect(hour.disabled).toBe(false);
+    fireEvent.change(hour, { target: { value: String(Number(hour.value) + 1) } });
+  };
+  hour.focus();
+  for (const next of ["9:00", "10:00"]) {
+    arrowDown();
+    await vi.waitFor(() => expect(hour.getAttribute("aria-disabled")).toBe("true"));
+    const saves = fake.notifications.update.mock.calls.length;
+    // While it saves, another change saves nothing.
+    arrowDown();
+    expect(fake.notifications.update).toHaveBeenCalledTimes(saves);
+    answer();
+    expect(await screen.findByText(`${next}, Europe/Paris`)).toBeTruthy();
+    await vi.waitFor(() => expect(hour.getAttribute("aria-disabled")).toBe("false"));
+  }
+  expect(fake.notifications.update.mock.calls.map(([change]) => change.summaryHour)).toEqual([9, 10]);
+  expect(hour.value).toBe("10");
+  expect(document.activeElement).toBe(hour);
 });
 
 test("Notifications › a zone picked but not saved is forgotten once the list is closed", async () => {

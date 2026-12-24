@@ -55,7 +55,7 @@ export const SUMMARY_EVERY_MS = 60_000;
 /** How many summaries are sent at once: a push service that hangs holds up only these. */
 export const SUMMARIES_AT_ONCE = 5;
 
-/** How long a push service has to answer. */
+/** How long a push service has to answer, and the mailer for a morning summary. */
 export const TIMEOUT_MS = 15_000;
 
 export type Send = (subscription: PushSubscription, payload: string, options: RequestOptions) => Promise<unknown>;
@@ -437,7 +437,9 @@ export class PushSender {
     if (!(await claimSummary(this.db, due))) return;
     // Until something is sent, an error is a sure refusal.
     let outcomes: string[] = ["refused"];
-    let recorded: Date | undefined;
+    let recorded = false;
+    // Where the last one ended, or one that never reached them starts; with neither, a day back.
+    const since = due.summarizedAt ?? new Date(now.getTime() - 86_400_000);
     try {
       // Check at use, as the Inbox does: an escalation no longer theirs moves on first.
       const routed = await this.db
@@ -445,15 +447,16 @@ export class PushSender {
         .from(questions)
         .where(and(waitingFor(this.db, userId, workspaceId), isNotNull(questions.route)));
       for (const { itemId } of routed) await this.stillTheirs({ itemId, ownerId: userId });
-      const since = due.summarizedAt ?? new Date(now.getTime() - 86_400_000);
       const away = await awaySummary(this.db, { userId, workspaceId }, { since, now, timeZone: due.timeZone });
       if (away.movingOn.length + away.waiting.count + away.jobs.totals.jobs === 0) {
+        // With none before it, the next one starts here, even if it goes days later.
+        if (!due.summarizedAt) await recordPeriod(this.db, due, { from: null, at: now });
         outcomes = [];
         return;
       }
       // Before it goes: the page it opens reads it.
       await recordPeriod(this.db, due, { from: away.since, at: now });
-      recorded = away.since;
+      recorded = true;
       const { devices, mailTo } = await reachable(this.db, due);
       const { email } = this.options;
       const vapid = devices.length > 0 ? await vapidKeys(this.db, this.secrets) : undefined;
@@ -465,7 +468,7 @@ export class PushSender {
             return { kind: "summary", text, itemId: workspaceId };
           }),
         ),
-        ...(email && mailTo ? [mailSummary(email.send, email.appUrl, workspaceId, mailTo)] : []),
+        ...(email && mailTo ? [mailSummary(email.send, email.appUrl, workspaceId, mailTo, TIMEOUT_MS)] : []),
       ]);
     } catch (err) {
       logError("push.summary failed", err);
@@ -473,9 +476,9 @@ export class PushSender {
       // Reached on one of their devices or by e-mail is enough: trying again would tell them twice.
       if (!outcomes.includes("sent")) {
         // One that failed with no clear answer (a timeout) may have gone: the day stays taken.
-        if (outcomes.includes("refused") && !outcomes.includes("failed")) await returnClaim(this.db, due);
+        if (outcomes.includes("refused") && !outcomes.includes("failed")) await returnClaim(this.db, due, since);
         // The period before it again; with none, this one's start, where the next one begins.
-        else if (recorded) await recordPeriod(this.db, due, { from: due.summarizedFrom, at: due.summarizedAt ?? recorded });
+        else if (recorded) await recordPeriod(this.db, due, { from: due.summarizedFrom, at: since });
       }
     }
   }

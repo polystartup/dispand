@@ -16,7 +16,7 @@ import {
 } from "../db/schema.ts";
 import { inScope, setTenancy, shared, SYSTEM, type Tenancy } from "../db/scope.ts";
 import { subscriptionKeysAad } from "../push/keys.ts";
-import { PushSender, type Send, SUMMARIES_AT_ONCE } from "../push/sender.ts";
+import { PushSender, type Send, SUMMARIES_AT_ONCE, TIMEOUT_MS } from "../push/sender.ts";
 import { router } from "../rpc/router.ts";
 import { harnessIn, ownerContext, personContext, recordScopes, secondWorkspace } from "../runners/test-support.ts";
 
@@ -147,13 +147,14 @@ test("nothing to say sends nothing and keeps the day's claim, and the next summa
   const { workspaceId, job, sent, sweep, rows } = await setup();
   await sweep(paris("08:00"));
   expect(sent).toEqual([]);
-  expect(await rows()).toEqual([{ workspaceId, userId: "user_bob", summarizedOn: "2026-03-10", summarizedFrom: null, summarizedAt: null }]);
+  expect(await rows()).toEqual([{ workspaceId, userId: "user_bob", summarizedOn: "2026-03-10", summarizedFrom: null, summarizedAt: paris("08:00") }]);
   // It came after the claim: tomorrow's.
   await job("run_1", paris("08:30"));
   await sweep(paris("09:00"));
   expect(sent).toEqual([]);
-  await sweep(paris("08:00", "2026-03-11"));
+  await sweep(paris("08:05", "2026-03-11"));
   expect(sent).toHaveLength(1);
+  expect((await rows())[0]).toMatchObject({ summarizedFrom: paris("08:00"), summarizedAt: paris("08:05", "2026-03-11") });
 });
 
 test("a Question that moves on, or something waiting in the Inbox, is something to say", async () => {
@@ -261,12 +262,54 @@ test("a failed send gives the claim back, so the next sweep tries again with the
   expect((await rows())[0]).toMatchObject({ summarizedOn: "2026-03-10", summarizedFrom: paris("08:00", "2026-03-09") });
 });
 
-test("a first summary that couldn't go leaves no trace", async () => {
-  const { failing, job, sweep, rows } = await setup();
+test("a first summary that couldn't go keeps where its period starts, and has none for its page", async () => {
+  const { bob, workspaceId, failing, job, sent, sweep, rows } = await setup();
   await job("run_1", paris("03:00"));
   failing.set("https://push.example.com/phone", 500);
   await sweep(paris("08:00"));
-  expect(await rows()).toEqual([]);
+  expect(await rows()).toEqual([
+    { workspaceId, userId: "user_bob", summarizedOn: "2026-03-09", summarizedFrom: null, summarizedAt: paris("08:00", "2026-03-09") },
+  ]);
+  expect(await call(router.questions.summary, undefined, { context: bob })).toBeNull();
+  failing.clear();
+  await sweep(paris("08:01"));
+  expect(sent).toHaveLength(1);
+  expect((await rows())[0]).toMatchObject({ summarizedOn: "2026-03-10", summarizedFrom: paris("08:00", "2026-03-09"), summarizedAt: paris("08:01") });
+});
+
+/** How many Jobs the page of Bob's last summary counts. */
+async function jobsCounted(bob: Awaited<ReturnType<typeof setup>>["bob"]) {
+  const period = await call(router.questions.summary, undefined, { context: bob });
+  return (await call(router.questions.away, { ...period!, timeZone: "Europe/Paris" }, { context: bob })).jobs.totals.jobs;
+}
+
+test("a first summary refused all morning leaves its period to the next day's, which counts both days' Jobs", async () => {
+  const { bob, failing, job, sent, sweep, rows } = await setup();
+  await job("run_1", paris("03:00"));
+  failing.set("https://push.example.com/phone", 503);
+  for (const time of ["08:00", "08:01", "09:30", "10:59", "11:00"]) await sweep(paris(time));
+  expect(sent).toEqual([]);
+  failing.clear();
+  await job("run_2", paris("12:00"));
+  await sweep(paris("08:00", "2026-03-11"));
+  expect(sent).toHaveLength(1);
+  expect((await rows())[0]).toMatchObject({ summarizedFrom: paris("08:00", "2026-03-09"), summarizedAt: paris("08:00", "2026-03-11") });
+  expect(await jobsCounted(bob)).toBe(2);
+});
+
+test("nothing to say, then a day refused: the third day's summary covers the last two", async () => {
+  const { bob, failing, job, sent, sweep, rows } = await setup();
+  await sweep(paris("08:00"));
+  await job("run_2", paris("12:00"));
+  failing.set("https://push.example.com/phone", 503);
+  for (const time of ["08:00", "08:01", "10:59"]) await sweep(paris(time, "2026-03-11"));
+  expect(sent).toEqual([]);
+  failing.clear();
+  await job("run_3", paris("12:00", "2026-03-11"));
+  await sweep(paris("08:00", "2026-03-12"));
+  expect(sent).toHaveLength(1);
+  expect((await rows())[0]).toMatchObject({ summarizedFrom: paris("08:00"), summarizedAt: paris("08:00", "2026-03-12") });
+  expect(await jobsCounted(bob)).toBe(2);
 });
 
 test("one device reached is enough: the one that failed doesn't make the other ring twice", async () => {
@@ -361,10 +404,31 @@ test("an e-mail the mailer says it refused is tried again on the next sweep", as
   const { mails, mail, sender, rows } = await byMail(Object.assign(new Error("no such mailbox"), { refused: true }), false);
   const s = sender(true);
   await s.summarize(() => paris("08:00"));
-  expect(await rows()).toEqual([]);
+  expect(await rows()).toMatchObject([{ summarizedOn: "2026-03-09", summarizedFrom: null, summarizedAt: paris("08:00", "2026-03-09") }]);
   mail.mockImplementation(async (m) => void mails.push(m));
   await s.summarize(() => paris("08:01"));
   expect(mails).toHaveLength(1);
+});
+
+test("a mailer that never answers holds up one sweep only: the next person due gets theirs, and the first isn't sent again that day", async () => {
+  const { owner, db, choose, subscribe, job, mail, sent, sender, rows } = await byMail(new Error("unused"), false);
+  await choose(await personContext(owner, "user_later", "member"), { summaryHour: 9 });
+  await subscribe("later", "user_later");
+  await job("run_later", paris("03:00"), { ownerId: "user_later" });
+  mail.mockImplementation(() => new Promise<never>(() => {}));
+  const s = sender(true);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  onTestFinished(() => void vi.useRealTimers());
+  const sweep = s.summarize(() => paris("08:00"));
+  while (mail.mock.calls.length === 0) await new Promise((resolve) => setImmediate(resolve));
+  vi.advanceTimersByTime(TIMEOUT_MS);
+  vi.useRealTimers();
+  await sweep;
+  expect(await rows()).toMatchObject([{ summarizedOn: "2026-03-10", summarizedFrom: null, summarizedAt: paris("08:00", "2026-03-09") }]);
+  await s.summarize(() => paris("09:00"));
+  expect(sent.map((p) => p.endpoint)).toEqual(["https://push.example.com/later"]);
+  expect(mail).toHaveBeenCalledTimes(1);
+  expect(await db.select().from(morningSummaries)).toHaveLength(2);
 });
 
 test("a push with no clear answer isn't sent again that day, even where another device refused it", async () => {
