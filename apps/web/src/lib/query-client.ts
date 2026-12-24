@@ -91,6 +91,7 @@ const makesStale: Partial<Record<OrpcPath, OrpcPath[]>> = {
   // What the Inbox item's actions close or change, and the runs it names.
   // A setup card counts the conversation's waiting Questions.
   "questions.answer": ["questions", "runs.conversations", "tools.setupReadiness"],
+  "questions.answerTogether": ["questions", "runs.conversations", "tools.setupReadiness"],
   "questions.consent": ["questions", "runs.conversations"],
   "questions.letGoOn": ["questions", "runs"],
   "questions.stopJobLimit": ["questions", "runs"],
@@ -159,6 +160,7 @@ const staleOnFailure: Partial<Record<OrpcPath, OrpcPath[]>> = {
   "questions.acknowledge": ["questions"],
   "questions.mute": ["questions"],
   "questions.answer": ["runs.conversations"],
+  "questions.answerTogether": ["runs.conversations"],
   "questions.consent": ["runs.conversations"],
   "questions.letGoOn": ["questions", "runs"],
   "questions.stopJobLimit": ["questions", "runs"],
