@@ -191,7 +191,7 @@ function SelectEditor({ field, value, onCommit, onCancel, inline }: Props) {
     let to: number;
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
-      onCommit(choices[i]!.id);
+      void onCommit(choices[i]!.id);
       return;
     } else if (e.key === "ArrowDown") to = Math.min(i + 1, choices.length - 1);
     else if (e.key === "ArrowUp") to = Math.max(i - 1, 0);
