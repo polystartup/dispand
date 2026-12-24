@@ -151,7 +151,7 @@ test("a manager stops the work nobody waits for at a share of a runner's own log
   await select.selectOption("80");
   await expect(page.getByRole("status").filter({ hasText: "Limit saved." })).toBeVisible();
   await expect(select).toBeFocused();
-  await expect(table.getByText(/^Past your limit: work nobody waits for waits until/)).toBeVisible();
+  await expect(table.getByText(/^Past this limit: work nobody waits for is held until/)).toBeVisible();
   expect((await select.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   expect(await axeViolations(page)).toEqual([]);
   await shots(page, "shared-login", table);

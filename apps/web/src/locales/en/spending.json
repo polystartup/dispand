@@ -165,8 +165,8 @@
     "used": "Used",
     "resets": "Resets",
     "stopsAt": "Dispand stops at: {{share}}",
-    "past": "Past your limit: work nobody waits for waits until {{reset}}.",
-    "pastRead": "Past the limit: work nobody waits for waits until {{reset}}.",
+    "past": "Past this limit: work nobody waits for is held until {{reset}}.",
+    "pastRead": "Past the limit: work nobody waits for is held until {{reset}}.",
     "note": "Work nobody waits for stops at this share. Chats go on."
   },
   "summary": {

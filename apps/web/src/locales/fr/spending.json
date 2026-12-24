@@ -165,7 +165,7 @@
     "used": "Utilisé",
     "resets": "Remise à zéro",
     "stopsAt": "Dispand s’arrête à : {{share}}",
-    "past": "Votre limite est dépassée : le travail que personne n’attend est suspendu jusqu’à {{reset}}.",
+    "past": "Cette limite est dépassée : le travail que personne n’attend est suspendu jusqu’à {{reset}}.",
     "pastRead": "Limite dépassée : le travail que personne n’attend est suspendu jusqu’à {{reset}}.",
     "note": "Le travail que personne n’attend s’arrête à cette part. Les conversations continuent."
   },

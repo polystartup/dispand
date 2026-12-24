@@ -981,7 +981,7 @@ test("Shared plan limits › a manager sets where each window stops, keeping foc
   expect([...week.options].map((o) => o.textContent)).toEqual(["Off", "50% used", "60% used", "70% used", "80% used", "90% used"]);
   // The table says what is used, so its bar does too, with the limit at its share.
   expect(within(table).getByRole("img", { name: "Dispand stops at 80% used" }).style.left).toBe("80%");
-  expect(within(table).getAllByText(/^Past your limit/)).toHaveLength(1);
+  expect(within(table).getAllByText(/^Past this limit: work nobody waits for is held until/)).toHaveLength(1);
   expect(screen.getByText("Work nobody waits for stops at this share. Chats go on.")).toBeTruthy();
   fake.runners.setPlanLimit.mockResolvedValue(undefined);
   fake.runners.list.mockResolvedValue([runner({ "300": 80, "10080": 70 })]);
@@ -1000,7 +1000,7 @@ test("Shared plan limits › a member reads each window's limit and changes none
   expect(within(table).getByText("Dispand stops at: 80% used")).toBeTruthy();
   expect(within(table).getByText("Dispand stops at: Off")).toBeTruthy();
   expect(within(table).getByRole("img", { name: "Dispand stops at 80% used" })).toBeTruthy();
-  expect(within(table).getAllByText(/^Past the limit/)).toHaveLength(1);
+  expect(within(table).getAllByText(/^Past the limit: work nobody waits for is held until/)).toHaveLength(1);
   expect(screen.getByText("Work nobody waits for stops at this share. Chats go on.")).toBeTruthy();
 });
 
