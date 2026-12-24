@@ -96,12 +96,6 @@ function Consent({ handle, view, onLost }: Readonly<{ handle: string; view: Extr
   const noModel = !!place && !place.hasModel;
   const managers = new Intl.ListFormat(i18n.language).format(place?.managers ?? []);
 
-  if (readOnly)
-    return (
-      <AuthCard title={t("connect.title", { client })} subtitle={who}>
-        <p role="status">{t("connect.readOnly")}</p>
-      </AuthCard>
-    );
   return (
     <AuthCard title={t("connect.title", { client })} subtitle={who}>
       <form
@@ -114,7 +108,7 @@ function Consent({ handle, view, onLost }: Readonly<{ handle: string; view: Extr
         <p className="font-medium">{t("connect.onlyYou", { client })}</p>
         {view.loopback && <p className="text-sm text-muted">{t("connect.loopback", { client })}</p>}
         {view.workspaces.length === 0 ? (
-          <p role="status">{t("connect.noWorkspace", { client })}</p>
+          <p role="status">{readOnly ? t("connect.readOnly") : t("connect.noWorkspace", { client })}</p>
         ) : (
           <label className="block">
             <span className="mb-1.5 block text-[13px] font-medium text-muted">{t("connect.workspace")}</span>
