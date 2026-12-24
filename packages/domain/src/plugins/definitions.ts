@@ -9,6 +9,7 @@ import { catalogEntry } from "../tools/catalog.ts";
 import { INTERACTION, ROW_OPERATIONS, TriggerConfig, TriggerFields } from "../triggers/model.ts";
 import { FOLDER, kindAt, list, Notes, PluginError, readRegular } from "./fs.ts";
 import { allStorable } from "./marketplace.ts";
+import { widensWhenAbsent } from "../platform/strict-input.ts";
 
 /**
  * The `com.dispand` extension of an Agent Plugins plugin: definitions of primitives (tables),
@@ -55,7 +56,7 @@ export const AgentFrontmatter = AgentFields.pick({ name: true, bundles: true, se
     /** Names of servers of the plugin's `mcp.json`, or `catalog:<id>` for an entry of Dispand's catalog. */
     tools: Names.default([]),
     /** The tables its Jobs may work on: all, or these, by name (the plugin's or the workspace's). */
-    tables: z.union([z.literal("all"), Names]).optional(),
+    tables: widensWhenAbsent(z.union([z.literal("all"), Names]).optional()),
     /** The plugin's other agents it may consult, by definition name. `ask` is read and ignored: marketplaces still publish it. */
     consults: z
       .array(z.object({ agent: Name, ask: z.boolean().optional() }).strict())

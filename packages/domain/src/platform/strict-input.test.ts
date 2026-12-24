@@ -181,3 +181,60 @@ test("a call or a proposed item with an unknown field changes nothing and names 
   expect(parsed).toMatchObject({ model: null });
   expect(parsed).not.toHaveProperty("description");
 });
+
+const clerk = { name: "Clerk", harnessId: "hrn_1", systemPrompt: "Work." };
+const rule = { v: 1, class: ["frontier"], provider: ["anthropic"], billing: ["user"], harness: ["hrn_1"] };
+const ruleGroups = ["class", "provider", "billing", "harness"];
+const onRows = { kind: "primitive", tableId: "tbl_1", operations: ["updated"], fields: ["fld_1"] };
+const onPoll = { kind: "poll", toolId: "tool_1", action: "search", arguments: { q: "x" }, idPath: "id" };
+/** The fields that, left out, give every table, model or event, or drop a guard: a tool, an input that sets one, and where it is. */
+const WIDENING: [tool: string, input: Record<string, unknown>, at: string[]][] = [
+  ...["agents_create", "agents_update"].flatMap((name): [string, Record<string, unknown>, string[]][] => {
+    const agent = name === "agents_update" ? { ...clerk, id: "agent_1" } : clerk;
+    return [
+      [name, { ...agent, dataTables: ["tbl_1"] }, ["dataTables"]],
+      [name, { ...agent, toolIds: ["tool_1"], toolPermissions: [{ toolId: "tool_1", unasked: [] }] }, ["toolPermissions"]],
+      ...ruleGroups.map((group): [string, Record<string, unknown>, string[]] => [name, { ...agent, modelRule: rule }, ["modelRule", group]]),
+    ];
+  }),
+  ["agents_update", { ...clerk, id: "agent_1", read: { name: "Clerk" } }, ["read"]],
+  ["agents_draft", { plugin: "Desk", name: "Clerk", harness: "cli", systemPrompt: "Work.", tables: ["Leads"] }, ["tables"]],
+  ...[onRows, onPoll].flatMap((config): [string, Record<string, unknown>, string[]][] => {
+    const at = ["config", config === onRows ? "fields" : "arguments"];
+    return [
+      ["triggers_create", { agentId: "agent_1", name: "Go", config }, at],
+      ["triggers_update", { id: "trg_1", config }, at],
+    ];
+  }),
+];
+
+test.each(WIDENING.map(([name, input, at]) => ({ name, input, at, field: at.join(".") })))(
+  "a null $field of $name is refused, never taken as the field left out, which would widen what it allows",
+  ({ name, input, at }) => {
+    const tool = ALL_TOOLS.find((t) => t.name === name)!;
+    const withField = (value: unknown) => {
+      const copy = structuredClone(input);
+      const holder = at.slice(0, -1).reduce((o, key) => o[key] as Record<string, unknown>, copy);
+      holder[at.at(-1)!] = value;
+      return tool.input.safeParse(copy);
+    };
+    expect(tool.input.safeParse(input).error?.issues).toBeUndefined();
+    expect(withField(undefined).success).toBe(true);
+    expect(withField(null).error?.issues).toMatchObject([{ path: at }]);
+  },
+);
+
+test("an agent proposed with null tables is refused: it would work on every table", async () => {
+  const context = await ownerContext();
+  const { runnerId } = await runnerWithClis(context);
+  const harness = asCli(await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context }));
+  const agent = await call(router.agents.create, { name: "Builder", harnessId: harness.id, systemPrompt: "", bundles: ["configure"] }, { context });
+  const trigger = await call(router.triggers.create, { agentId: agent.id, name: "Go", config: { kind: "manual", placement: "chat" } }, { context });
+  const { runId } = await call(router.jobs.start, { triggerId: trigger.id, message: "Hi" } as never, { context });
+  const job: JobIdentity = { runId, ownerId: context.ownerId, workspaceId: context.workspaceId, agentId: agent.id };
+  const input = { name: "Clerk", harnessId: harness.id, systemPrompt: "", bundles: ["data"], dataTables: null };
+  expect(await callPlatformTool(context, job, "propose", { outcome: "A desk", difference: "Today none.", items: [{ tool: "agents_create", input }] })).toEqual({
+    ok: false,
+    error: "Item 1 (agents_create): dataTables: Invalid input",
+  });
+});

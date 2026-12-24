@@ -24,7 +24,17 @@ function rebuilt<T extends z.ZodType>(schema: T, parts: object): T {
   return meta ? copy.meta(meta) : copy;
 }
 
-/** A null given for a field that may be left out and takes no null is that field left out: some models send every field. */
+const widening = new WeakSet<z.ZodType>();
+/** Marks a field that, left out, allows more (every table, any model) or drops a guard: a tool refuses its null, which may have meant none. */
+export function widensWhenAbsent<T extends z.ZodType>(field: T): T {
+  widening.add(field);
+  return field;
+}
+
+/**
+ * A null given for a field that may be left out and takes no null is that field left out: some models send every field.
+ * Never for one marked `widensWhenAbsent`.
+ */
 function nullAsAbsent(field: z.ZodType): z.ZodType {
   if (field._zod.optin === undefined || field.safeParse(null).success) return field;
   return z.preprocess((value) => (value === null ? undefined : value), field);
@@ -54,7 +64,9 @@ function closed<T extends z.ZodType>(schema: T): T {
   const def = schema._zod.def as unknown as Def;
   switch (def.type) {
     case "object": {
-      const shape = Object.fromEntries(Object.entries(def.shape).map(([name, field]) => [name, nullAsAbsent(strictInput(field))]));
+      const shape = Object.fromEntries(
+        Object.entries(def.shape).map(([name, field]) => [name, widening.has(field) ? strictInput(field) : nullAsAbsent(strictInput(field))]),
+      );
       return rebuilt(schema, { shape, catchall: z.never(), checks: [...(def.checks ?? []), withoutAbsent] });
     }
     case "array":
