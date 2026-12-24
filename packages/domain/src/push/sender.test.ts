@@ -6,7 +6,7 @@ import { organizationMembers, pushSubscriptions, questions, user, workspaceMembe
 import { inScope, SYSTEM } from "../db/scope.ts";
 import { rendered } from "../messages/index.ts";
 import { router } from "../rpc/router.ts";
-import { launchedStep, runnerWithClis, asCli, ownerContext, recordScopes } from "../runners/test-support.ts";
+import { launchedStep, personContext, runnerWithClis, asCli, ownerContext, recordScopes } from "../runners/test-support.ts";
 import { subscriptionKeysAad } from "./keys.ts";
 import { PushSender, pushTargets, type PushPayload, type Send } from "./sender.ts";
 
@@ -61,12 +61,12 @@ async function setup() {
     }
     sent.push({ endpoint: subscription.endpoint, payload: JSON.parse(payload) as PushPayload });
   });
-  const subscribe = async (device: string, language: "en" | "fr" = "en") => {
+  const subscribe = async (device: string, language: "en" | "fr" = "en", person = context) => {
     await tick();
     await call(
       router.push.subscribe,
       { endpoint: `https://push.example.com/${device}`, keys: { p256dh: "p256dh-key", auth: "auth-key" }, language },
-      { context },
+      { context: person },
     );
   };
   const sender = (windowMs = 10_000) => {
@@ -168,6 +168,28 @@ test("after signing out, that browser's subscription is gone and it gets no push
   await ask();
   await sender().flush();
   expect(sent.map((x) => x.endpoint)).toEqual([endpoint("laptop")]);
+});
+
+test("a browser someone else signs in on gets their pushes from then on, never the previous person's", async () => {
+  const { context, ask, sent, subscribe, sender, endpoint } = await setup();
+  const bo = await personContext(context, "bo", "member");
+  const askBo = async () => {
+    const id = await ask();
+    await context.db.update(questions).set({ ownerId: bo.ownerId, addresseeId: bo.ownerId }).where(eq(questions.id, id));
+    return id;
+  };
+  // The owner's session ended without signing out: the browser kept its subscription.
+  await subscribe("shared");
+  await ask();
+  await askBo();
+  await subscribe("shared", "en", bo);
+  await ask();
+  const asked = await askBo();
+  await sender().flush();
+  // Only what was asked since Bo came: their own start, not the owner's.
+  expect(sent).toEqual([{ endpoint: endpoint("shared"), payload: expect.objectContaining({ itemId: asked, count: 1 }) }]);
+  expect((await call(router.push.list, undefined, { context })).devices).toEqual([]);
+  expect((await call(router.push.list, undefined, { context: bo })).devices).toHaveLength(1);
 });
 
 test("three items within the window send one push with count 3, naming the newest", async () => {
