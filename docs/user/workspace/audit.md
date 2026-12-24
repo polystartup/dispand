@@ -38,6 +38,7 @@ The actions are grouped in families, which are also the options of the **What** 
 | **Profile** | "Profile updated"; signed in, signed out, changed their password; a password reset with the setup code; two-factor sign-in turned on or off, by the person (`self`) or the organization owner (`owner`). |
 | **Audit downloads** | Each time a manager downloads the Audit, with the number of rows. |
 | **Budgets** | Changes to budgets, limits per Job, prices and the time zone; a workspace budget 80% spent; a budget or a limit per Job reached and answered; paused work stopped, dropped or resumed. |
+| **Access tokens** | Access token made, revoked, or ended with its person's access. |
 
 Actors read as **You** for you, the person's name for others, **A former member** for a person purged after deletion, the agent's name or **A deleted agent**, or **Scheduler** for what Dispand did on its own schedule.
 
