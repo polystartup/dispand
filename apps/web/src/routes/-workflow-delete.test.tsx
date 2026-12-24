@@ -105,6 +105,7 @@ test("Back after deleting a workflow doesn't reopen it from the cache", async ()
   const router = show();
 
   await user.click(await screen.findByRole("button", { name: "Workflow menu" }));
+  expect(document.title).toBe("Invoices · Dispand");
   await user.click(await screen.findByRole("menuitem", { name: "Delete workflow" }));
   // The server's answer to the deleted one's id, held until the page has shown what it has meanwhile.
   let refuse!: (error: Error) => void;

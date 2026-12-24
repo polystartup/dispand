@@ -4,14 +4,16 @@ import { ChevronLeft } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { RunList, WorkflowTabs } from "../components/workflow/Runs.tsx";
 import { orpc } from "../lib/api.ts";
+import { usePageTitle } from "../lib/page-title.ts";
 
 export const Route = createFileRoute("/_app/settings/workflows/$id_/runs")({ component: WorkflowRuns });
 
 /** One workflow's latest runs. */
 function WorkflowRuns() {
-  const { t } = useTranslation("workflows");
+  const { t } = useTranslation(["workflows", "runs"]);
   const { id } = Route.useParams();
   const workflow = useQuery(orpc.workflows.get.queryOptions({ input: { id }, staleTime: Infinity }));
+  usePageTitle(workflow.data && `${workflow.data.name} · ${t("runs:tabs.runs")}`);
   return (
     <>
       <Link to="/settings/workflows" className="mb-1 inline-flex min-h-11 items-center gap-1 text-[13px] text-muted transition hover:text-fg">

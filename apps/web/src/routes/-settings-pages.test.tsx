@@ -23,6 +23,7 @@ vi.mock("@tanstack/react-router", async (original) => ({
   useNavigate: () => navigate,
 }));
 const { Route } = await import("./_app.settings.pages.tsx");
+const { Route: Help } = await import("./_app.help.tsx");
 const { Route: OnePage } = await import("./_app.p.$pageId.tsx");
 
 type Page = Awaited<ReturnType<typeof fake.pages.list>>[number];
@@ -57,6 +58,15 @@ function show(language: "en" | "fr" = "en", route: unknown = Route) {
   );
   return userEvent.setup();
 }
+
+test("a page's tab is named after its heading, in the reader's language, and only while it is open", async () => {
+  show();
+  expect(document.title).toBe("Pages · Dispand");
+  cleanup();
+  expect(document.title).toBe("Dispand");
+  show("fr", Help);
+  expect(document.title).toBe("Aide · Dispand");
+});
 
 test("lists the person's pages, and pins one", async () => {
   const user = show();

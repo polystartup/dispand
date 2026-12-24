@@ -15,6 +15,7 @@ import { MemoryPanel } from "../components/memory/MemoryPanel.tsx";
 import { StateTabs } from "../components/settings/Tabs.tsx";
 import { type DataSearch, parseDataSearch, toDataSearch } from "../lib/data-search.ts";
 import { orpc } from "../lib/api.ts";
+import { usePageTitle } from "../lib/page-title.ts";
 import { refused } from "../lib/run-watch.ts";
 
 const TABS = ["rows", "memory"] as const;
@@ -39,6 +40,7 @@ function TablePage() {
   const queryClient = useQueryClient();
   const navigate = useNavigate({ from: Route.fullPath });
   const table = useQuery(orpc.tables.get.queryOptions({ input: { id: tableId } }));
+  usePageTitle(table.data?.name);
   const [name, setName] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [settingEvents, setSettingEvents] = useState(false);

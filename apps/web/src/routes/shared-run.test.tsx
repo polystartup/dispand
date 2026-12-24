@@ -204,6 +204,7 @@ test("a paused Job's page says so, with each limit holding it and its cost", asy
   expect(await screen.findByText("Paused: this Job reached its $5 limit per Job.")).toBeTruthy();
   expect(screen.getByText("Estimated cost: $0.19 of a $5 limit")).toBeTruthy();
   expect(screen.getByText("Paused")).toBeTruthy();
+  expect(document.title).toBe("New mail · Run · Dispand");
 });
 
 test("a Job that finishes while its page is open reads its spend once more: the poll stops then, after its last calls", async () => {

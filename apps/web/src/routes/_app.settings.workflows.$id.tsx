@@ -18,6 +18,7 @@ import { StepPanel } from "../components/workflow/StepPanel.tsx";
 import { Autosaver, saverFor, unsaved, type SaveState } from "../components/workflow/autosave.ts";
 import { qualifiedName } from "@dispand/domain/plugins/names";
 import { api, orpc } from "../lib/api.ts";
+import { usePageTitle } from "../lib/page-title.ts";
 import { refused } from "../lib/run-watch.ts";
 import { refusal } from "../lib/refusal.ts";
 
@@ -102,6 +103,7 @@ const askOf = (pending: SaveInput | null): Ask => ({
 function Editor({ workflow, gone }: { workflow: Workflow; gone: boolean }) {
   const { t } = useTranslation("workflows");
   const [name, setName] = useState(workflow.name);
+  usePageTitle(name);
   const [def, setDef] = useState<WorkflowDef>(workflow.def);
   const [selected, setSelected] = useState<string | null>(workflow.def.trigger.field.id);
   const [saving, setSaving] = useState<SaveState>("saved");
