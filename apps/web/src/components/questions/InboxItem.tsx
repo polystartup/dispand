@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import { type api, orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
 import { ConsentPrompt } from "./ConsentPrompt.tsx";
+import { MoveMenu } from "./MoveItem.tsx";
 import { PluginUpdateItem } from "./PluginUpdateItem.tsx";
 import { RecordedProposalScope } from "./RecordedProposalScope.tsx";
 import { type About, approvalWords, checkpointInput, checkpointKind, QuestionForm, turnLimitInput } from "./QuestionForm.tsx";
@@ -104,6 +105,27 @@ function useInboxText() {
   return { askedText, answerLine };
 }
 
+/** Why an item reached you when it wasn't the agent's pick: passed to you, or the one before could no longer be asked. */
+function EscalationLine({ escalation, from }: { escalation: NonNullable<InboxEntry["escalation"]>; from: string }) {
+  const { t } = useTranslation("questions");
+  return (
+    <div className="mb-3 space-y-1 text-[13px]">
+      <p className="font-medium">{t("escalation.asksYou", { agent: from })}</p>
+      {escalation.reason === "passed" ? (
+        <p className="text-faint">{t("escalation.passedToYou", { name: escalation.by ?? t("escalation.formerMember") })}</p>
+      ) : escalation.previous || escalation.left ? (
+        <p className="text-faint">
+          {t(escalation.left === "timeout" ? "escalation.timedOut" : "escalation.previous", { name: escalation.previous ?? t("escalation.formerMember") })}
+        </p>
+      ) : escalation.reason === "noFit" ? (
+        <p className="text-faint">{t("escalation.noFit")}</p>
+      ) : escalation.reason === "creator" ? (
+        <p className="text-faint">{t("escalation.creator")}</p>
+      ) : null}
+    </div>
+  );
+}
+
 /** Who answered a done item, and when: an agent (with its Job), you, or someone else. */
 function AnsweredBy({ item }: { item: InboxEntry }) {
   const { t } = useTranslation("questions");
@@ -135,6 +157,11 @@ function useAnswer(onAnswered: (answer: Answer) => void) {
   const queryClient = useQueryClient();
   const [conflict, setConflict] = useState(false);
   const refresh = () => void queryClient.invalidateQueries({ queryKey: orpc.questions.key() });
+  // Answered, or moved, elsewhere: said before the card moves to Done.
+  const gone = () => {
+    setConflict(true);
+    setTimeout(refresh, 2500);
+  };
   const answer = useMutation(
     orpc.questions.answer.mutationOptions({
       onSuccess: (_, input) => onAnswered(input.answer as Answer),
@@ -143,12 +170,11 @@ function useAnswer(onAnswered: (answer: Answer) => void) {
         if (code === "NOT_FOUND") return refresh();
         if (code !== "CONFLICT") return;
         // Answered elsewhere (the chat, another tab): say so before the card moves to Done.
-        setConflict(true);
-        setTimeout(refresh, 2500);
+        gone();
       },
     }),
   );
-  return { answer, conflict };
+  return { answer, conflict, gone };
 }
 
 /** One Question or Approval of the Inbox: answerable while it waits, then shown with its answer, who gave it and when. */
@@ -157,17 +183,19 @@ export function InboxItem({
   notices = [],
   onNotices,
   onActed,
+  onMoved,
 }: {
   item: InboxEntry;
   /** What an answer to a plugin update's item couldn't make: kept by the Inbox, since this item moves to Done once answered. */ notices?: string[];
   onNotices?: (notices: string[]) => void;
   onActed?: OnActed;
+  /** The item was passed on: what the Inbox says of it, once it has left. */ onMoved?: (said: string) => void;
 }) {
   const item = visibleDeep(askedItem); // shown; the forms below get it as asked, and show it their own way
   const { t } = useTranslation("questions");
   const { t: tm } = useTranslation("messages");
   const { askedText, answerLine } = useInboxText();
-  const { answer, conflict } = useAnswer((given) => onActed?.(answerLine(given, item.payload, item.rootId)));
+  const { answer, conflict, gone } = useAnswer((given) => onActed?.(answerLine(given, item.payload, item.rootId)));
   // A workflow run's item names its workflow, a Job's its agent and its trigger.
   const from = (item.workflow ?? item.agent)?.name ?? t("run");
   const open = item.status === "pending";
@@ -213,24 +241,7 @@ export function InboxItem({
           </Link>
         )}
       </p>
-      <Started item={item} />
-      {item.escalation && open && (
-        <div className="mb-3 space-y-1 text-[13px]">
-          <p className="font-medium">{t("escalation.asksYou", { agent: from })}</p>
-          {/* Why it reached you when it wasn't the agent's pick. */}
-          {item.escalation.previous || item.escalation.left ? (
-            <p className="text-faint">
-              {t(item.escalation.left === "timeout" ? "escalation.timedOut" : "escalation.previous", {
-                name: item.escalation.previous ?? t("escalation.formerMember"),
-              })}
-            </p>
-          ) : item.escalation.reason === "noFit" ? (
-            <p className="text-faint">{t("escalation.noFit")}</p>
-          ) : item.escalation.reason === "creator" ? (
-            <p className="text-faint">{t("escalation.creator")}</p>
-          ) : null}
-        </div>
-      )}
+      {item.escalation && open && <EscalationLine escalation={item.escalation} from={from} />}
       {open && conflict ? (
         <p role="status" className="text-[14px] text-muted">
           {t("answeredElsewhere")}
@@ -269,6 +280,17 @@ export function InboxItem({
           )}
           {askedItem.proposal && <RecordedProposalScope proposal={askedItem.proposal} />}
           <ConsentPrompt question={item} onContinued={() => onActed?.(t("answered"))} />
+        </div>
+      )}
+      {open && !conflict && !consult && !item.rootId && item.placement !== "chat" && (item.kind === "approval" || item.escalation) && (
+        <div className="mt-3">
+          <MoveMenu
+            questionId={item.id}
+            kind={item.kind === "approval" ? "approval" : "question"}
+            pass
+            onPassed={(name) => onMoved?.(t("move.passed", { name }))}
+            onGone={gone}
+          />
         </div>
       )}
       {notices.map((n) => (

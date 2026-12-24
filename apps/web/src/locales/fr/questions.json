@@ -925,13 +925,42 @@
     "refusedChange": "« {{change}} » n’a pas été fait : {{reason}} La prochaine mise à jour du plugin le propose à nouveau.",
     "staleChange": "« {{change}} » a été ignoré : le champ a changé depuis l’approbation."
   },
+  "move": {
+    "menu": "Plus pour cet élément",
+    "pass": "Transmettre à…",
+    "title": "Transmettre à un·e collègue",
+    "loading": "Chargement des personnes qui peuvent la recevoir…",
+    "loadFailed": "Impossible de charger les personnes qui peuvent recevoir ceci. Réessayez.",
+    "nobody": "Personne d’autre ne peut ouvrir ce dont il s’agit.",
+    "search": "Chercher par nom",
+    "people": "Personnes qui peuvent recevoir ceci",
+    "option": "{{name}}, {{role}}",
+    "noMatch": "Personne ne porte ce nom.",
+    "typeMore": "Saisissez un nom pour trouver d’autres personnes.",
+    "passTo": "Transmettre à {{name}}",
+    "passToNobody": "Transmettre à…",
+    "cancel": "Annuler",
+    "passed": "Transmis à {{name}}.",
+    "failed": "Impossible de transmettre ceci à {{name}}. Réessayez.",
+    "role": {
+      "owner": "Propriétaire",
+      "manager": "Gestionnaire",
+      "member": "Membre"
+    },
+    "takeOver": "Reprendre",
+    "takeOverTitleApproval": "Reprendre cette approbation ?",
+    "takeOverTitleQuestion": "Reprendre cette question ?",
+    "takeOverBody": "Elle passe dans votre boîte de réception, et {{name}} ne peut plus y répondre.",
+    "takeOverFailed": "Impossible de la reprendre. Réessayez."
+  },
   "escalation": {
     "asksYou": "{{agent}} vous sollicite",
     "noFit": "Personne dans la liste ne convient",
     "creator": "La personne choisie ne peut pas être sollicitée",
     "previous": "{{name}} ne peut plus être sollicité·e",
     "timedOut": "{{name}} n’a pas répondu en 72 h",
-    "formerMember": "Un ancien membre"
+    "formerMember": "Un ancien membre",
+    "passedToYou": "{{name}} vous l’a transmis."
   },
   "consent": {
     "prompt": "Quelqu’un d’autre a répondu à votre action personnelle. Elle ne continue avec votre abonnement qu’une fois votre accord donné.",

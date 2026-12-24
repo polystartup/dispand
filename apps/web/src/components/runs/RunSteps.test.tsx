@@ -3,6 +3,7 @@ import { stored } from "@dispand/domain/messages/index.ts";
 import { addStep, defaultWorkflowDef, type WorkflowDef } from "@dispand/domain/workflows/model";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, expect, test, vi } from "vitest";
 import { createI18n } from "../../lib/i18n.ts";
@@ -457,4 +458,83 @@ test("a step held at the limit on a runner's login says it is the workspace's, n
   expect(screen.getByRole("status").textContent).toMatch(
     /^Waiting: the 5-hour window of this runner's ChatGPT login is past the share a manager set\. It goes on at \w{3}, .+, or when a manager raises the limit\.$/,
   );
+});
+
+/** A pending item of step s0 that waits on `waitsFor` (someone else than the reader), or on the reader when absent. */
+function itemOf(over: Record<string, unknown>) {
+  return {
+    id: "q1",
+    runId: "run_1",
+    stepRunId: "s0",
+    status: "pending",
+    payload: { kind: "permission", toolName: "Bash", input: {} },
+    answer: null,
+    ...over,
+  } as unknown as RunSnapshot["questions"][number];
+}
+function showItems(questions: RunSnapshot["questions"], manages = true) {
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <RunSteps
+        state={{ ...snapshot([row("s0", "n_brief", 0)]), questions }}
+        def={workflow()}
+        agentNames={new Map()}
+        peopleNames={
+          new Map([
+            ["u_lea", "Lea"],
+            ["u_alex", "Alex"],
+            ["u_noor", "Noor"],
+          ])
+        }
+        manages={manages}
+      />
+    </QueryClientProvider>,
+  );
+}
+
+test("an item at hop 0 that nobody moved is asked of the person who started it", () => {
+  showItems([itemOf({ waitsFor: "u_lea", escalation: { addresseeId: "u_lea", hop: 0 } })]);
+  expect(screen.getByText("Asked of Lea, who started it")).toBeTruthy();
+});
+
+test("a passed item says where it is now, and no longer who started it", () => {
+  showItems([itemOf({ waitsFor: "u_alex", escalation: { addresseeId: "u_alex", hop: 0, reason: "passed", by: "Lea" } })]);
+  expect(screen.getByText("Asked of Alex")).toBeTruthy();
+  expect(screen.getByText("Passed by Lea to Alex")).toBeTruthy();
+  expect(screen.queryByText(/who started it/)).toBeNull();
+});
+
+test("a taken over item says who took it over, a former member when they have left", () => {
+  showItems([itemOf({ waitsFor: "u_noor", escalation: { addresseeId: "u_noor", hop: 0, reason: "taken", by: "Noor" } })]);
+  expect(screen.getByText("Taken over by Noor")).toBeTruthy();
+  cleanup();
+  showItems([itemOf({ waitsFor: "u_noor", escalation: { addresseeId: "u_noor", hop: 0, reason: "taken", by: null } })]);
+  expect(screen.getByText("Taken over by a former member")).toBeTruthy();
+});
+
+test("a manager sees since when an item waits on someone, with Take over once the server accepts, and the line alone before", async () => {
+  const since = new Date("2026-11-05T09:00:00Z");
+  showItems([itemOf({ waitsFor: "u_lea", waitingSince: since, takeOver: false, escalation: { addresseeId: "u_lea", hop: 0 } })]);
+  expect(screen.getByText(/^Waiting on Lea since /)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "More for this item" })).toBeNull();
+  cleanup();
+  showItems([itemOf({ waitsFor: "u_lea", waitingSince: since, takeOver: true, escalation: { addresseeId: "u_lea", hop: 0 } })]);
+  await userEvent.click(screen.getByRole("button", { name: "More for this item" }));
+  expect(await screen.findByRole("menuitem", { name: "Take over" })).toBeTruthy();
+  expect(screen.queryByRole("menuitem", { name: "Pass to…" })).toBeNull();
+  cleanup();
+  // Not a manager: nothing about it.
+  showItems([itemOf({ waitsFor: "u_lea", waitingSince: since, takeOver: false })], false);
+  expect(screen.queryByText(/^Waiting on/)).toBeNull();
+});
+
+test("an item that waits on the reader offers Pass to…", async () => {
+  showItems([itemOf({ escalation: { addresseeId: "u_me", hop: 0 } })]);
+  await userEvent.click(screen.getByRole("button", { name: "More for this item" }));
+  expect(await screen.findByRole("menuitem", { name: "Pass to…" })).toBeTruthy();
+});
+
+test("what a manager is told of an item that waits on someone is open, not behind its fold", () => {
+  showItems([itemOf({ waitsFor: "u_lea", waitingSince: new Date("2026-11-05T09:00:00Z"), takeOver: false })]);
+  expect((screen.getByText("Questions (1)").closest("details") as HTMLDetailsElement).open).toBe(true);
 });

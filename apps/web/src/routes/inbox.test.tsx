@@ -820,3 +820,36 @@ test("Jobs stopped from their confirmation are said, and focus moves to Done, no
   await userEvent.click(await screen.findByRole("button", { name: "Stop it" }));
   await saidAndFocused("Stopped 1 Job.", () => screen.getByRole("heading", { name: "Done" }));
 });
+
+test("passing an item leaves the Inbox with a status line, and focus goes to the next item", async () => {
+  const item = (id: string): Question => ({
+    ...approval("pending", []),
+    id,
+    update: null,
+    payload: { kind: "permission", toolName: "Bash", input: { command: "ls" }, canAlwaysAllow: false },
+    agent: { id: "agent_clerk", name: id === "q_1" ? "Clerk" : "Scribe" },
+    step: { name: id === "q_1" ? "Clerk" : "Scribe" },
+    createdAt: new Date(id === "q_1" ? "2026-11-16T10:00:00Z" : "2026-11-16T09:00:00Z"),
+  });
+  fake.questions.list.mockResolvedValueOnce([item("q_1"), item("q_2")]).mockResolvedValue([item("q_2")]);
+  fake.agents.list.mockResolvedValue([]);
+  fake.runs.failures.mockResolvedValue([]);
+  fake.questions.notices.mockResolvedValue([]);
+  fake.questions.receivers.mockResolvedValue([{ id: "u_alex", name: "Alex", role: "member" }]);
+  fake.questions.pass.mockResolvedValue(undefined);
+  const Page = (Route as unknown as { options: { component: () => React.JSX.Element } }).options.component;
+  render(
+    <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <Page />
+    </QueryClientProvider>,
+  );
+  const first = await screen.findByRole("article", { name: "Approval from Clerk" });
+  await userEvent.click(within(first).getByRole("button", { name: "More for this item" }));
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Pass to…" }));
+  const dialog = await screen.findByRole("dialog", { name: "Pass this to a colleague" });
+  await userEvent.click(await within(dialog).findByRole("option", { name: "Alex, Member" }));
+  await userEvent.click(within(dialog).getByRole("button", { name: "Pass to Alex" }));
+  expect((await screen.findByRole("status", { name: "" })).textContent).toBe("Passed to Alex.");
+  await waitFor(() => expect(screen.queryByRole("article", { name: "Approval from Clerk" })).toBeNull());
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("article", { name: "Approval from Scribe" })));
+});
