@@ -155,7 +155,12 @@
   offered, as it would be the agent's for everyone) and an approval someone else gave (`takeApproval`, `approvedBy`) never
   cover it. `tools/call-sites.test.ts` lists every caller. `tools.get` and `list` give `signInMode`, `mine` (the caller's own
   status, or null) and, to a manager only, `people`: each member's name and whether they are
-  connected, never to a Job. `connectedByMe` says whether the reader connected the shared account, so is the one to disconnect it. `tool_sign_in_agents` (the agents a person lets use their sign-in) is not read or written yet.
+  connected, never to a Job. `connectedByMe` says whether the reader connected the shared account, so is the one to disconnect it.
+  **An agent asks before its first call with a person's private account**, whatever its settings or remembered answers say: `tool_sign_in_agents` keeps
+  the agents they allowed, one row per sign-in and agent (`keepApproved`, as an approved call goes). While an agent has none, `signInFor` says `asks`: that tool alone then
+  asks as a steered Job's tools do (nothing unasked, no "always"), in what a session lists and at the call, and the question's `about.note` says why. The row stands,
+  whatever changes of the agent, until its person removes it or their sign-in ends; one made again has none. Each action's Ask or Run applies on top.
+  A CLI session under way when they allow it still prompts for the actions set to run, as for any permission loosened meanwhile: the next session doesn't.
   The catalog (`tools/catalog.ts`) is a code constant: `github`
   (`https://api.githubcopilot.com/mcp/`) and `firecrawl` (`https://mcp.firecrawl.dev/v2/mcp`) are
   HTTP entries whose header templates (`Authorization: Bearer {token}`) are filled from the

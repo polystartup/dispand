@@ -3,7 +3,7 @@ import { toolPermissionTarget } from "../agents/tool-ask.ts";
 import { inputRequired, type CallToolResult, type ServerContext } from "@modelcontextprotocol/server";
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import type { ChatItem } from "../cloud/model-client.ts";
 import { fakeModel, say, use, type Script } from "../cloud/test-model.ts";
 import { attachments, audit, plugins, questions, tools as toolsTable } from "../db/schema.ts";
@@ -16,6 +16,7 @@ import type { InstalledTools } from "./executor.ts";
 import { createMcpConnector } from "./mcp.ts";
 import { changesOfTool, refreshTokens, signInAs } from "./test-support-changes.ts";
 import { startFakeMcp, type FakeMcp } from "./test-server.ts";
+import { signInOwn } from "./test-support-own.ts";
 
 const servers: FakeMcp[] = [];
 afterEach(async () => {
@@ -29,7 +30,7 @@ const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 
  * A cloud agent with the HTTP tool "GitHub" (`create_repository`, `list_repos`), and an engine wired as the app's.
  * `confirms`: its server speaks 2026-07-28, and both actions ask for a confirmation (Google's form) until they get `ALLOW_ONCE`.
  */
-async function setup(script: Script[], confirms = false) {
+async function setup(script: Script[], confirms = false, placement: "button" | "chat" = "button") {
   const base = { ...(await ownerContext()), tools: createMcpConnector({ appUrl: "https://dispand.test" }) };
   const calls: [string, Record<string, unknown>][] = [];
   const text = (t: string) => ({ content: [{ type: "text" as const, text: t }] });
@@ -99,7 +100,7 @@ async function setup(script: Script[], confirms = false) {
   const agent = await call(router.agents.create, { ...fields, toolIds: [tool.id], bundles: ["data"] }, { context });
   const trigger = await call(
     router.triggers.create,
-    { agentId: agent.id, name: "Go", instructions: "Make the repository.", config: { kind: "manual", placement: "button" } },
+    { agentId: agent.id, name: "Go", instructions: "Make the repository.", config: { kind: "manual", placement } },
     { context },
   );
   const until = async (runId: string, status: string) => expect((await runEnded(engine, runId)).status).toBe(status);
@@ -200,6 +201,26 @@ test("a cloud Job's call runs on its approval after a refresh of the account's t
   await s.engine.answer(asked.id, { kind: "permission", decision: "allow" });
   await s.until(runId, "succeeded");
   expect(s.calls).toEqual([["create_repository", { name: "acme" }]]);
+});
+
+test("a call with its person's private account runs once they approve it, whatever the agent's settings, and the next ones ask no more", async () => {
+  const s = await setup([use("GitHub_list_repos", {}), use("GitHub_list_repos", {}), say("Done.")], false, "chat");
+  const { context, tool, agent } = s;
+  const { ownerId } = context;
+  await call(router.agents.setToolPermission, { agentId: agent.id, toolId: tool.id, action: "list_repos", permission: "run" }, { context });
+  await context.db
+    .update(toolsTable)
+    .set({ auth: "oauth", oauthStatus: "authorize", signInMode: "private", headersSealed: {} })
+    .where(eq(toolsTable.id, tool.id));
+  await signInOwn(context, tool.id, ownerId, "mine");
+  const runId = await s.start();
+  const q = await s.pending(runId);
+  expect(q).toMatchObject({ addresseeId: ownerId, payload: { canAlwaysAllow: false }, remember: { scopes: [] } });
+  expect(q.about?.note?.key).toBe("questions.ownAccount");
+  expect(s.calls).toEqual([]);
+  await s.engine.answer(q.id, { kind: "permission", decision: "allow" }, { type: "user", userId: ownerId });
+  await vi.waitFor(() => expect(s.calls).toHaveLength(2), { timeout: 10_000 });
+  expect(s.server.requests.at(-1)!.authorization).toBe("Bearer at-mine");
 });
 
 test("a tool removed from the agent, or an action gone since, is refused without a call", async () => {

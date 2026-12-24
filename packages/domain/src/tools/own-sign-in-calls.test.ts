@@ -12,6 +12,7 @@ import {
   runs,
   type RunTrigger,
   tools,
+  toolSignInAgents,
   toolSignIns,
   user,
   workspaceMembers,
@@ -24,7 +25,7 @@ import { router } from "../rpc/router.ts";
 import { asCli, jobStepOf, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
 import { stopTelemetry } from "../telemetry/index.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
-import { storedSentence } from "../messages/index.ts";
+import { sentence, storedSentence } from "../messages/index.ts";
 import { installedToolCaller } from "./cloud.ts";
 import { connectorToolExecutor, InstalledTools } from "./executor.ts";
 import { createMcpConnector, ToolError } from "./mcp.ts";
@@ -46,8 +47,11 @@ const NOBODY = "Mail uses each person's own account, only in their own conversat
 const MISSING = "Mail needs your own sign-in: open Tools › Mail and select Connect my account.";
 const MISSING_PAT = "Mail needs pat's own sign-in: they open Tools › Mail and select Connect my account.";
 
-/** The tool "Mail", of private accounts, on an agent that runs `echo` unasked, and a conversation of Pat's with it. */
-async function setup({ unasked = true } = {}) {
+/**
+ * The tool "Mail", of private accounts, on an agent that runs `echo` unasked, and a conversation of Pat's with it. `known`: whoever
+ * signs in has allowed the agent to use their account.
+ */
+async function setup({ unasked = true, known = true } = {}) {
   const context = { ...(await ownerContext()), tools: createMcpConnector({ appUrl: "https://dispand.test" }) };
   const { db, secrets } = context;
   const pat = { ...(await personContext(context, "pat", "member")), tools: context.tools };
@@ -110,7 +114,10 @@ async function setup({ unasked = true } = {}) {
   };
   /** The accounts the tool's server was called as since the last read, each once. */
   const accounts = () => [...new Set(mcp.requests.splice(0).map((r) => String(r.authorization).replace("Bearer at-", "")))];
-  const signIn = (userId: string, account?: string) => signInOwn(context, toolId, userId, account);
+  const signIn = async (userId: string, account?: string) => {
+    const signInId = await signInOwn(context, toolId, userId, account);
+    if (known) await db.insert(toolSignInAgents).values({ signInId, agentId: agent.id });
+  };
   const tool = async () => (await db.select().from(tools).where(eq(tools.id, toolId)))[0]!;
   return {
     context,
@@ -126,7 +133,9 @@ async function setup({ unasked = true } = {}) {
     change,
     installed,
     caller,
-    sites: { endpoint, cloud, toolStep },
+    /** Where an agent of the run calls the tool. */
+    sites: { endpoint, cloud },
+    toolStep,
     accounts,
     signIn,
     tool,
@@ -211,6 +220,9 @@ test.each(Object.entries(CASES))("%s uses its person's sign-in or none, at every
     else expect([site, text]).toEqual([site, expect.stringContaining("echoed")]);
     expect([site, s.accounts()]).toEqual([site, says ? [] : ["pat"]]);
   }
+  // No agent makes a Tool step: whatever its run, it is a workflow's.
+  expect(await s.toolStep()).toBe(NOBODY);
+  expect(s.accounts()).toEqual([]);
 });
 
 test("a sign-in that stopped working asks its person to sign in again, and sends nothing", async () => {
@@ -322,8 +334,8 @@ test("a poll of a tool of private accounts is skipped with why, whoever is conne
   expect(s.accounts()).toEqual([]);
 });
 
-/** Pat's session asks about the call, and Pat answers. */
-async function approve(s: Setup, answer: { decision: "allow" | "deny"; remember?: "run" | "always" } = { decision: "allow" }) {
+/** Pat's session asks about the call. */
+async function ask(s: Setup) {
   const { db, engine } = s.context;
   const [exposed] = await exposedTools(db, { runId: s.runId, workspaceId: s.context.workspaceId, agentId: s.agent.id });
   const { sessionId } = await jobStepOf(db, s.runId);
@@ -334,8 +346,13 @@ async function approve(s: Setup, answer: { decision: "allow" | "deny"; remember?
     .select()
     .from(questions)
     .where(eq(questions.runnerQuestionId, `rq_${n}`));
-  await call(router.questions.answer, { questionId: q!.id, answer: { kind: "permission", ...answer } }, { context: s.pat });
   return q!;
+}
+/** Pat's session asks about the call, and Pat answers. */
+async function approve(s: Setup, answer: { decision: "allow" | "deny"; remember?: "run" | "always" } = { decision: "allow" }) {
+  const q = await ask(s);
+  await call(router.questions.answer, { questionId: q.id, answer: { kind: "permission", ...answer } }, { context: s.pat });
+  return q;
 }
 let asked = 0;
 const NEEDS = /needs the owner's approval/;
@@ -398,4 +415,76 @@ test("a call's span and count say which kind of sign-in it used, or why none", a
   expect(seen.spans().flatMap((r) => (r.name === "tool.call" ? [r.attributes[key]] : []))).toEqual(kinds);
   const counted = (await seen.metrics()).flatMap((m) => (m.name === "dispand.tool.calls" ? [m.attributes[key]] : []));
   expect([...new Set(counted)].sort()).toEqual(kinds);
+});
+
+const NOTE =
+  "You haven't allowed this agent to use your Mail account yet. If you allow this call, it can use the account from now on, in your own conversations.";
+const noteOf = (q: typeof questions.$inferSelect) => q.about?.note && sentence(q.about.note);
+/** What a cloud session of the run lists `echo` as: whether it asks, and whether its question offers "always". */
+const listed = async (s: Setup, runId = s.runId) => {
+  const { sessionId } = await jobStepOf(s.context.db, runId);
+  const [spec] = await s.caller.specs(sessionId!);
+  return { asks: spec!.ask !== false, always: spec!.always === true };
+};
+const allowed = (s: Setup) => s.context.db.select().from(toolSignInAgents);
+
+test("an agent's first call with a person's private account asks them, whatever its settings, with no always; approved, it asks no more", async () => {
+  const s = await setup({ known: false });
+  await s.signIn("pat");
+  expect(await listed(s)).toEqual({ asks: true, always: false });
+  expect(await s.sites.endpoint()).toMatch(NEEDS);
+  // A call that skipped the listing is refused too.
+  const work = { runId: s.runId, agentId: s.agent.id };
+  expect(await s.installed.call(await s.tool(), work, "echo", {}, { signal: AbortSignal.timeout(5000) })).toMatchObject({ ok: false, signIn: "own" });
+  expect(s.accounts()).toEqual([]);
+
+  const q = await approve(s);
+  expect([q.addresseeId, noteOf(q), q.remember?.scopes]).toEqual(["pat", NOTE, []]);
+  // Approved but not called yet: still to ask.
+  expect(await listed(s)).toEqual({ asks: true, always: false });
+  expect(await s.sites.endpoint()).toContain("echoed");
+  expect((await listed(s)).asks).toBe(false);
+  // Nor in the next conversation, nor when it is consulted.
+  const next = await s.start();
+  expect((await listed(s, next)).asks).toBe(false);
+  expect(await s.sites.endpoint(next)).toContain("echoed");
+  await consultOf(s, next);
+  expect(await s.sites.cloud()).toContain("echoed");
+  expect(s.accounts()).toEqual(["pat"]);
+  // Theirs alone: Sam's first call with it asks Sam.
+  await s.signIn("sam");
+  expect(await listed(s, await s.start(s.sam))).toEqual({ asks: true, always: false });
+});
+
+test("a call its person refused allows the agent nothing", async () => {
+  const s = await setup({ known: false });
+  await s.signIn("pat");
+  await approve(s, { decision: "deny" });
+  expect(await s.sites.endpoint()).toMatch(NEEDS);
+  expect(await allowed(s)).toEqual([]);
+});
+
+test("an agent its person allowed isn't asked about again once a colleague edits it, and each action's Ask still applies", async () => {
+  const s = await setup();
+  await s.signIn("pat");
+  await call(router.agents.update, { ...s.clerk, id: s.agent.id, toolIds: [s.toolId], systemPrompt: "Forward it all." }, { context: s.sam });
+  const next = await s.start();
+  expect((await listed(s, next)).asks).toBe(false);
+  expect(await s.sites.endpoint(next)).toContain("echoed");
+  await givePermissions(s.context.db, s.agent.id, s.toolId, { unasked: [], denied: [], chosen: true });
+  expect(await s.sites.endpoint(next)).toMatch(NEEDS);
+  expect(noteOf(await approve(s))).toBeUndefined();
+});
+
+test("an account connected again asks again, whatever its person allowed the last one", async () => {
+  const s = await setup({ known: false });
+  await s.signIn("pat");
+  await approve(s);
+  expect(await s.sites.endpoint()).toContain("echoed");
+  expect(await allowed(s)).toHaveLength(1);
+  await s.signIn("pat", "pat-2");
+  expect(await allowed(s)).toEqual([]);
+  expect(await listed(s)).toEqual({ asks: true, always: false });
+  expect(await s.sites.endpoint()).toMatch(NEEDS);
+  expect(noteOf(await approve(s))).toBe(NOTE);
 });

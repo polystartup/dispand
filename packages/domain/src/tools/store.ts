@@ -375,7 +375,7 @@ export function toolTarget(row: Row, secrets: SecretBox): ToolTarget {
  * or a person's own, which the connector's provider reads and refreshes. A tool not connected fails here, before any request,
  * so a sign-in that stopped working is never tried again until its owner re-authorizes it.
  */
-export function connectionTarget(db: Db, secrets: SecretBox, { tool: row, mine }: SignIn): ToolTarget {
+export function connectionTarget(db: Db, secrets: SecretBox, { tool: row, mine }: Pick<SignIn, "tool" | "mine">): ToolTarget {
   const target = toolTarget(row, secrets);
   if (mine) return { ...target, oauth: personStore(db, secrets, row, mine) };
   // A catalog tool added before its key: never called without it (some servers answer keyless).

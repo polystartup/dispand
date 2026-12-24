@@ -151,6 +151,7 @@
       "ownShared": "Cette conversation est partagée : {{name}} n’y utilise plus votre compte. Arrêtez le partage pour utiliser de nouveau votre compte.",
       "ownSharedDuring": "Cette conversation a été partagée pendant un appel de {{name}} avec votre compte : son résultat n’est pas donné ici. L’action a peut-être été effectuée.",
       "ownNobody": "{{name}} utilise le compte de chaque personne, seulement dans ses propres conversations, et ce travail n’en est pas une.",
+      "ownAsks": "{{name}} utilise le compte d’une personne : cet agent lui demande avant son prochain appel.",
       "ownMissing": "{{name}} a besoin de votre propre connexion : ouvrez Outils › {{name}} et sélectionnez Connecter mon compte.",
       "ownMissingOf": "{{name}} a besoin de la connexion de {{person}} : cette personne ouvre Outils › {{name}} et sélectionne Connecter mon compte.",
       "connectYours": "Connectez votre compte pour actualiser ses actions.",
@@ -372,6 +373,7 @@
   },
   "questions": {
     "notFound": "Cette question n’existe pas.",
+    "ownAccount": "Vous n’avez pas encore autorisé cet agent à utiliser votre compte {{name}}. Si vous autorisez cet appel, il pourra utiliser le compte désormais, dans vos propres conversations.",
     "answer": {
       "mismatch": "La réponse ne correspond pas à la question.",
       "notAsked": "La réponse cite une question qui n’a pas été posée.",

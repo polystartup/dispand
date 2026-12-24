@@ -1,0 +1,1 @@
+ALTER TABLE "tool_sign_in_agents" DROP COLUMN "revision";

@@ -22,7 +22,7 @@ export type ToolCalled = ({ ok: true; result: ToolResult } | { ok: false; error:
   signIn?: "shared" | "own" | NoSignIn["kind"];
 };
 import { enabledActions } from "./catalog.ts";
-import { type NoSignIn, signInFor, type Work } from "./sign-in-for.ts";
+import { keepApproved, type NoSignIn, signInFor, type Work } from "./sign-in-for.ts";
 import { connectionTarget, sameTool, toolMark } from "./store.ts";
 
 type Row = typeof toolsTable.$inferSelect;
@@ -137,6 +137,9 @@ export class InstalledTools {
       signIn = chosen.mine ? "own" : "shared";
       // Nor to another sign-in than the one it was listed or approved with.
       if (mark !== undefined && mark !== toolMark(this.secrets, chosen)) return { ok: false, error: stored("tools.changed"), signIn };
+      // Its person may have removed the agent since it was listed: they are asked first, whatever the caller read.
+      if (chosen.asks && !approved) return { ok: false, error: stored("tools.fail.ownAsks", { name: tool.name }), signIn };
+      if (approved) await keepApproved(this.db, chosen);
       const result = await this.connector.callAction(connectionTarget(this.db, this.secrets, chosen), action, args, signal, approved);
       return { ok: true, result, signIn, ...(result.confirmed ? { confirmation: "accepted" as const } : {}) };
     } catch (error) {

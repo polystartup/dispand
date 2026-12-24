@@ -151,6 +151,7 @@
       "ownShared": "This conversation is shared, so {{name}} no longer uses your account in it. Unshare it to use your account again.",
       "ownSharedDuring": "This conversation was shared while {{name}} was being called with your account, so its result isn't given here. The action may have been carried out.",
       "ownNobody": "{{name}} uses each person's own account, only in their own conversations, and this work isn't one.",
+      "ownAsks": "{{name}} uses a person's own account: this agent asks them before its next call.",
       "ownMissing": "{{name}} needs your own sign-in: open Tools › {{name}} and select Connect my account.",
       "ownMissingOf": "{{name}} needs {{person}}'s own sign-in: they open Tools › {{name}} and select Connect my account.",
       "connectYours": "Connect your account to refresh its actions.",
@@ -372,6 +373,7 @@
   },
   "questions": {
     "notFound": "This question doesn't exist.",
+    "ownAccount": "You haven't allowed this agent to use your {{name}} account yet. If you allow this call, it can use the account from now on, in your own conversations.",
     "answer": {
       "mismatch": "The answer doesn't match the question.",
       "notAsked": "The answer names a question that wasn't asked.",

@@ -134,7 +134,7 @@ test("the organization's owner deletes a workspace and everything in it, its Job
     await db
       .insert(toolSignIns)
       .values({ id: `signin_${workspaceId}`, workspaceId, toolId: `tool_${workspaceId}`, userId: ownerId, oauthSealed: "x", oauthStatus: "connected" });
-    await db.insert(toolSignInAgents).values({ signInId: `signin_${workspaceId}`, agentId: agent.id, revision: 1 });
+    await db.insert(toolSignInAgents).values({ signInId: `signin_${workspaceId}`, agentId: agent.id });
     await db.insert(pages).values({ id: `page_${workspaceId}`, workspaceId, ownerId, title: "Board" });
     return { runId };
   };

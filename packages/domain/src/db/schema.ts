@@ -35,6 +35,7 @@ import { type MemoryAuthor, MEMORY_TYPES } from "../memory/model.ts";
 import type { MarketplaceEntry } from "../plugins/marketplace.ts";
 import type { PluginDefinitions, PrimitiveDefinition } from "../plugins/definitions.ts";
 import type { NotImported, PluginComponents } from "../plugins/read-plugin.ts";
+import type { Message } from "../messages/index.ts";
 import type { ToolAction } from "../tools/mcp.ts";
 import { AUDIT_ACTIONS, AUDIT_RESOURCES, AUDIT_RESULTS, type AuditActor, type AuditDetails } from "../audit/model.ts";
 import { GRANT_END_REASONS } from "../connector/model.ts";
@@ -1720,8 +1721,9 @@ export const questions = pgTable(
     // Who answered; null for answers given before this was recorded.
     answeredBy: jsonb("answered_by").$type<AnsweredBy>(),
     // For a permission about one of a Job's exposed tools, or a runner tool's action: the tool and
-    // action it is for, in full; for a runner tool, its id too (what "always allow" acts on).
-    about: jsonb("about").$type<{ tool: string; action: string; description: string; toolId?: string }>(),
+    // action it is for, in full; for a runner tool, its id too (what "always allow" acts on). `note`: why it asks
+    // whatever the agent's settings say (a person's private account they haven't allowed it to use).
+    about: jsonb("about").$type<{ tool: string; action: string; description: string; toolId?: string; note?: Message }>(),
     // The proposal this Approval is for (`platform/proposals.ts`): what the owner approves is its items, not the agent's words.
     proposalId: text("proposal_id"),
     // When a server-side call used this approval up (`platform/approvals.ts`): one approval, one call.
@@ -2367,7 +2369,7 @@ export const toolSignIns = pgTable(
   ],
 );
 
-/** The agents a person lets use their own sign-in, each at the revision they saw. Nothing reads or writes it yet. */
+/** The agents a person allowed to use their own sign-in, each as they approved its first call (`tools/sign-in-for.ts`), until they remove it. */
 export const toolSignInAgents = pgTable(
   "tool_sign_in_agents",
   {
@@ -2377,7 +2379,6 @@ export const toolSignInAgents = pgTable(
     agentId: text("agent_id")
       .notNull()
       .references(() => agents.id, { onDelete: "cascade" }),
-    revision: integer("revision").notNull(),
   },
   (t) => [primaryKey({ columns: [t.signInId, t.agentId] })],
 );
