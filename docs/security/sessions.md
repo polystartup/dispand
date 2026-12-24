@@ -132,7 +132,7 @@
   Two limits: a clock wrong but later than the newest time on record passes for right (far ahead, it makes folders look old, and once
   corrected nothing is dated until that time has passed), and a resume refused because its use couldn't be saved is only known in
   memory: a runner restarted before another try counts from the use before it. A live or starting session's folder stays, and none
-  resumes in a folder being removed, nor in what a runner stopped partway left of it: its CLI sessions are forgotten, and that saved,
+  starts, new or resumed, on a run key being removed, nor resumes in what a runner stopped partway left of it: its CLI sessions are forgotten, and that saved,
   before its files go. If that can't be saved, the folder stays. A session whose mark can't be saved doesn't start, new or resumed. A
   folder that fails is counted and the sweep goes on. Its log lines hold counts and bytes only, and nothing of it goes to Dispand
   (`cleanup.test.ts`). It can't see that a Job waits on a person: past the

@@ -255,7 +255,7 @@ export class Sessions {
   private readonly resumes: ResumeMap;
   private readonly usage: ReturnType<typeof usageStore>;
   private readonly lastUse: LastUse;
-  /** Run keys whose folder is being removed: none resumes. */
+  /** Run keys whose folder and transcripts are being removed: no session starts on one, new or resumed. */
   private readonly removing = new Set<string>();
   /** Whether the sweep at this runner's start has begun. */
   private swept = false;
@@ -849,9 +849,10 @@ export class Sessions {
     /** Stopped since it began, by `stopAll` or its own stop: it launches nothing more. */
     const stopped = () => this.stops !== stops || this.stoppedStarts.has(start);
     const resuming = !this.removing.has(start.cwd.runKey) && this.resumes.resumable(start);
-    if (start.resumeCliSessionId !== undefined && !resuming) {
+    if (start.resumeCliSessionId !== undefined && !resuming)
       return emit({ type: "error", kind: "cannot-resume", message: "can't resume: this runner didn't run that CLI session in that folder" });
-    }
+    // Its new folder and transcripts would go with the old ones.
+    if (this.removing.has(start.cwd.runKey)) return emit({ type: "error", message: "this run's folder is being removed: try again" });
     if (!this.lastUse.use(start.cwd.runKey)) return emit(USE_NOT_SAVED);
     this.starting.set(start.sessionId, start);
     let created: string | undefined;

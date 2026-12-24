@@ -5,13 +5,17 @@ import { join } from "node:path";
 import type { Options, query, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { HarnessEvent, SessionStart } from "@dispand/runner-protocol";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { Sessions } from "./sessions.ts";
+import type { Sandbox } from "./sandbox/worker.ts";
+import { Sessions, type SessionsOptions } from "./sessions.ts";
 
 /** Set, stops a removal partway, as a runner killed there: the path's first file goes, and the removal never ends. */
 let killAt: string | undefined;
+/** Runs before each removal of a path. */
+let beforeRm: ((path: string) => Promise<void>) | undefined;
 vi.mock("node:fs/promises", async (original) => {
   const fs = await original<typeof import("node:fs/promises")>();
   const rm: typeof fs.rm = async (path, options) => {
+    await beforeRm?.(String(path));
     if (path !== killAt) return fs.rm(path, options);
     await fs.rm(join(path, "src", "a.txt"));
     return new Promise(() => {});
@@ -34,6 +38,7 @@ beforeEach(() => {
 afterEach(async () => {
   vi.restoreAllMocks();
   killAt = undefined;
+  beforeRm = undefined;
   for (const dir of made.splice(0)) await rm(dir, { recursive: true, force: true });
 });
 
@@ -84,11 +89,11 @@ async function machine(keepRunsDays: number | undefined, runs: Record<string, nu
     }
     return Object.assign(script(), { interrupt: async () => undefined, setMcpServers: async () => ({ added: [], removed: [], errors: {} }) });
   };
-  const runner = () =>
+  const runner = (extra: Partial<SessionsOptions> = {}) =>
     new Sessions(
       { server: "https://dispand.test", roots: [root], allowBypass: false, ...(keepRunsDays === undefined ? {} : { keepRunsDays }) },
       (sessionId, event) => events.push([sessionId, event]),
-      { claude: { query: fake as unknown as typeof query }, resumeMap: join(state, "sessions.json"), claudeVersion: "2.1.311" },
+      { claude: { query: fake as unknown as typeof query }, resumeMap: join(state, "sessions.json"), claudeVersion: "2.1.311", ...extra },
     );
   const kept = () => JSON.parse(readFileSync(join(state, "last-use.json"), "utf8")) as { runs: Record<string, number>; open?: string[] };
   return {
@@ -283,6 +288,62 @@ test("a resume of a removed folder, or of one being removed, says it can't resum
     ["ses_1", "cannot-resume"],
     ["ses_2", "cannot-resume"],
   ]);
+  expect(await m.left()).toEqual([]);
+});
+
+const BEING_REMOVED = { type: "error", message: "this run's folder is being removed: try again" };
+
+test("a new session on a run key being removed, its folder already gone, is refused; tried again after, it keeps its folder", async () => {
+  const m = await machine(90, { run_a: 91 });
+  const folder = join(m.root, "runs", "run_a");
+  await rm(folder, { recursive: true });
+  const sessions = await m.swept();
+  beforeRm = async (path) => {
+    if (path === folder) await sessions.handle({ type: "session.start", start: start("ses_1", "run_a") });
+  };
+  await sessions.cleanUpRuns(NOW);
+  expect(m.events).toEqual([["ses_1", BEING_REMOVED]]);
+  expect(sessions.ids()).toEqual([]);
+  // Refused before its mark: the key's record went with the rest.
+  expect([m.lastUse(), m.open()]).toEqual([{}, []]);
+  await sessions.handle({ type: "session.start", start: start("ses_2", "run_a") });
+  await sessions.cleanUpRuns(NOW);
+  expect(sessions.ids()).toEqual(["ses_2"]);
+  expect(await m.left()).toEqual(["run_a"]);
+});
+
+test("a new session in a worker, between the removals of its key's folder and transcripts, is refused; tried again after, its transcripts stay", async () => {
+  const m = await machine(90, { run_a: 91 });
+  const transcripts = join(m.root, "cli", "run_a");
+  const worker = async (_workspace: string, cliHome: string) => {
+    await mkdir(join(cliHome, "claude-projects"), { recursive: true });
+    await writeFile(join(cliHome, "claude-projects", "new.jsonl"), "new");
+    return { launch: undefined, claudeConfigDir: "/x", codexHome: "/y", remove: async () => {}, outOfMemory: async () => undefined };
+  };
+  const sessions = m.runner({ sandbox: { runtime: "runsc", worker } as unknown as Sandbox });
+  await sessions.cleanUpRuns(NOW);
+  beforeRm = async (path) => {
+    if (path === transcripts) await sessions.handle({ type: "session.start", start: start("ses_1", "run_a") });
+  };
+  await sessions.cleanUpRuns(NOW);
+  expect(m.events).toEqual([["ses_1", BEING_REMOVED]]);
+  expect(existsSync(transcripts)).toBe(false);
+  await sessions.handle({ type: "session.start", start: start("ses_2", "run_a") });
+  await sessions.cleanUpRuns(NOW);
+  expect(sessions.ids()).toEqual(["ses_2"]);
+  expect(existsSync(join(transcripts, "claude-projects", "new.jsonl"))).toBe(true);
+});
+
+test("a run folder whose files couldn't be removed goes at the next sweep", async () => {
+  const m = await machine(90, { run_a: 91 });
+  const sessions = await m.swept();
+  let tries = 0;
+  beforeRm = async (path) => {
+    if (path.includes("run_a") && !tries++) throw new Error("EBUSY");
+  };
+  await sessions.cleanUpRuns(NOW);
+  expect(await m.left()).toEqual(["run_a"]);
+  await sessions.cleanUpRuns(NOW);
   expect(await m.left()).toEqual([]);
 });
 

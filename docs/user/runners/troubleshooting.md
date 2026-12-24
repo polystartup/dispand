@@ -111,6 +111,8 @@ A Job that waits longer than that for an answer to a Question or for an Approval
 
 `Cleanup: couldn't remove everything of 1 run folder, trying again at the next sweep.` means the runner's user may not delete some of its files. Delete that folder on the machine yourself.
 
+`this run's folder is being removed: try again` means a session was about to start while cleanup was removing that run's old folder. Try again: the removal is usually over in a few seconds.
+
 ## A session is refused because its use cannot be saved
 
 `can't start: this runner can't save when its run folders were last used (its log says why). Free some space, then try again before you restart the runner.` The runner starts or resumes a session only once it has saved that the run folder is in use, so cleanup never removes a folder used since. Its log gives the cause, such as `ENOSPC` for a full disk. Free some space, or let the runner's user write its state folder, then try again before you restart the runner: the conversation is still there. After a restart, the runner no longer knows you tried, and if the folder was already unused for longer than [`keepRunsDays`](config.md#keeprunsdays), cleanup can remove it a day later.
