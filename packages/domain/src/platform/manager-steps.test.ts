@@ -319,3 +319,38 @@ test("manager steps › a manager's setup is unchanged, and spending items for a
   expect(late).toMatchObject({ ok: false, error: expect.stringContaining("come first in a proposal, before any other write: move it up") });
   expect(await w.db.select({ id: questions.id }).from(questions).where(isNotNull(questions.proposalId))).toEqual([]);
 });
+
+test("manager steps › a declined setup proposed again replaces its unsent step", async () => {
+  const w = await world();
+  const items = [GMAIL, { tool: "tables_create", input: { name: "Leads" } }];
+  const first = await w.propose(items);
+  const mine = await w.tool("setup_steps", { add: [{ title: "Add a sender" }] });
+  expect(mine).toMatchObject({ ok: true });
+  await w.db.update(proposals).set({ status: "declined" }).where(eq(proposals.id, first.proposalId!));
+  // Revised: another tool too, so the items differ from the declined ones.
+  const second = await w.propose([{ tool: "tools_add_from_catalog", input: { catalogId: "github" } }, ...items.slice(1)]);
+  expect((await w.read()).asked.map((s) => s.title)).toEqual(["Add a sender", "A manager adds GitHub"]);
+  expect(await w.tool("setup_steps", { send: { stepId: first.managerStep!.stepId, to: "mia" } })).toMatchObject({ ok: false });
+  expect(await w.tool("setup_steps", { send: { stepId: second.managerStep!.stepId, to: "mia" } })).toMatchObject({ ok: true });
+});
+
+test("manager steps › a step with no proposal of its own is replaced once its items are proposed again, and only then", async () => {
+  const w = await world();
+  await w.propose([GMAIL]);
+  await w.propose([BUDGET]);
+  expect((await w.read()).asked.map((s) => s.title)).toEqual(["A manager adds Gmail", "A manager adds a budget"]);
+  await w.propose([BUDGET, GMAIL]);
+  expect((await w.read()).asked.map((s) => s.title)).toEqual(["A manager adds a budget, Gmail"]);
+});
+
+test("manager steps › a step its manager may still approve stays when its items are proposed again; one they declined is replaced", async () => {
+  const w = await world();
+  const { stepId } = (await w.propose([GMAIL])).managerStep!;
+  expect(await w.tool("setup_steps", { send: { stepId, to: "mia" } })).toMatchObject({ ok: true });
+  const again = (await w.propose([GMAIL])).managerStep!.stepId;
+  expect((await w.read()).asked.map((s) => s.id)).toEqual([stepId, again]);
+  const [approval] = await w.db.select({ id: questions.id }).from(questions).where(isNotNull(questions.proposalId));
+  await call(router.questions.answer, { questionId: approval!.id, answer: { kind: "permission", decision: "deny" } }, { context: w.mia });
+  const last = (await w.propose([GMAIL])).managerStep!.stepId;
+  expect((await w.read()).asked.map((s) => s.id)).toEqual([last]);
+});

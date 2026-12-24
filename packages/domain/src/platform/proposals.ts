@@ -1,6 +1,6 @@
 import { JOB_SERVER_NAME, storable } from "@dispand/runner-protocol";
 import { randomBytes } from "node:crypto";
-import { and, asc, eq, getTableColumns, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, asc, eq, exists, getTableColumns, inArray, isNotNull, isNull, ne, notExists, or, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../db/client.ts";
 import {
@@ -24,12 +24,14 @@ import {
   user,
   workflows,
   workspaceMembers,
+  type ManagerStep,
   type PluginCreated,
   type ProposalItem,
 } from "../db/schema.ts";
 import { assistantGuard } from "../agents/builtin.ts";
 import { memberOf } from "../agents/escalations.ts";
 import { addresseeOf } from "../engine/addressee.ts";
+import { lockRun } from "../engine/step-rows.ts";
 import { assertSameWorkspace } from "../db/same-workspace.ts";
 import { newId } from "../ids.ts";
 import { declared, destroys, type PageShown, type Powers } from "../pages/powers.ts";
@@ -610,7 +612,8 @@ export async function createProposal(
         difference: difference ?? null,
         groups: groups ?? null,
       });
-    if (step)
+    if (step) {
+      await dropReplacedSteps(tx, job.runId, left!.step);
       await tx.insert(setupSteps).values({
         id: step.id,
         runId: job.runId,
@@ -620,8 +623,36 @@ export async function createProposal(
         required: true,
         manager: { items: left!.step, from: id, plugin: parsed.data.plugin ?? null },
       });
+    }
   });
   return { proposalId: id, ...(step ? { managerStep: { stepId: step.id, title: step.title, drafted: left!.drafted, dropped: left!.dropped } } : {}) };
+}
+
+/**
+ * Deletes the manager's steps of `runId` that a new one holding `items` replaces: left by a proposal its person declined,
+ * or with every item proposed again. One a manager may still approve, or whose items are being made (`sentState`), stays.
+ */
+async function dropReplacedSteps(tx: Tx, runId: string, items: ManagerStep["items"]): Promise<void> {
+  // A step being sent now is seen as sent (`sendManagerStep`).
+  await lockRun(tx, runId);
+  const named = (key: "from" | "proposalId", status: SQL | undefined) =>
+    tx
+      .select({ id: proposals.id })
+      .from(proposals)
+      .where(and(sql`${proposals.id} = ${setupSteps.manager} ->> ${key}`, status));
+  await tx
+    .delete(setupSteps)
+    .where(
+      and(
+        eq(setupSteps.runId, runId),
+        ne(setupSteps.state, "done"),
+        isNotNull(setupSteps.manager),
+        notExists(
+          named("proposalId", or(eq(proposals.status, "asked"), and(eq(proposals.status, "approved"), sql`${setupSteps.manager} ->> 'stopped' IS NULL`))),
+        ),
+        or(exists(named("from", eq(proposals.status, "declined"))), sql`${setupSteps.manager} -> 'items' <@ ${JSON.stringify(items)}::jsonb`),
+      ),
+    );
 }
 
 /** Under a manager's step's title: who does it, and how. */
