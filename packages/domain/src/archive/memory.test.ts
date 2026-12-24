@@ -18,6 +18,8 @@ test("what the reader holds is the sum of its ceilings, which leaves the app the
   // Of all records together, by how many of each kind the manifest says there are.
   expect(heldBytes({ rows: 1_000_000 }, 0)).toBe(8_000_000);
   expect(heldBytes({ rows: 1_000_000, items: 10 }, 10)).toBe(8_000_000 + 10 * 8 + 10 * 15 + 10 * 30);
+  // A step with its Job and two runner's sessions, and what there is one of while steps are checked.
+  expect(heldBytes({ steps: 10, sessions: 10, messages: 10, questions: 10, proposals: 10 }, 0)).toBe(10 * (42 + 12 + 12 + 16 + 12) + 10 * 30);
 });
 
 test("two of the largest records, one after the other, are never held at once", { timeout: 120_000 }, async () => {
