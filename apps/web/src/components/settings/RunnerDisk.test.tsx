@@ -59,6 +59,12 @@ test("a runner that never reported its disk says only that, never zeros", () => 
   expect(shown({}, true)).toEqual({ lines: ["This runner hasn't reported its disk. Update it to see it."], row: "" });
 });
 
+test("run folders not measured yet are said so, never 0 kB", () => {
+  expect(shown({ runsBytes: null }).lines.slice(0, 2)).toEqual(["12 GB free of 40 GB", "Run folders: not measured yet"]);
+  cleanup();
+  expect(shown({ runsBytes: null, language: "fr" }).lines[1]).toBe("Dossiers d’exécution : pas encore mesurés");
+});
+
 test("an offline runner's last figures say when they came", () => {
   expect(shown({ status: "offline" }).lines).toEqual([
     "12 GB free of 40 GB",

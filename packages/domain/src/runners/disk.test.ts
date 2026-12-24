@@ -9,7 +9,7 @@ import { captureTelemetry } from "../telemetry/testing.ts";
 import { ownerContext, pairRunner } from "./test-support.ts";
 import { upgradeRunner } from "./upgrade.ts";
 
-const disk = { type: "runner.disk", freeBytes: 12e9, totalBytes: 40e9, runsBytes: 0, keepRunsDays: null };
+const disk = { type: "runner.disk", freeBytes: 12e9, totalBytes: 40e9, runsBytes: null, keepRunsDays: null };
 
 /** A paired runner connected to the hub, what it sends as is, and the disk the runners list gives for it. */
 async function connected() {
@@ -34,7 +34,7 @@ test("a runner's disk is null until it reports one, then its latest report with 
   const before = Date.now();
   send(disk);
   await vi.waitFor(async () =>
-    expect(await listed()).toEqual({ freeBytes: 12e9, totalBytes: 40e9, runsBytes: 0, keepRunsDays: null, reportedAt: expect.any(String) }),
+    expect(await listed()).toEqual({ freeBytes: 12e9, totalBytes: 40e9, runsBytes: null, keepRunsDays: null, reportedAt: expect.any(String) }),
   );
   const reportedAt = Date.parse((await listed())!.reportedAt);
   expect(reportedAt).toBeGreaterThanOrEqual(before);

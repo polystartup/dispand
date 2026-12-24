@@ -559,8 +559,8 @@ export class Sessions {
     if (!this.runInUse(start.cwd.runKey, "")) this.lastUse.date([start.cwd.runKey]);
   }
 
-  /** The bytes the run folders held after the last sweep: 0 until this process's first one ends. */
-  runsBytes = 0;
+  /** The bytes the run folders held after the last sweep: null until this process's first one has summed them. */
+  runsBytes: number | null = null;
 
   /** Removes the run folders nobody used for `keepRunsDays` days, with all this runner keeps of them (`sweepRuns`); the first call, at its start, only dates them. Never throws. */
   async cleanUpRuns(now = Date.now()): Promise<void> {

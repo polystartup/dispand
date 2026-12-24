@@ -47,7 +47,7 @@ export function RunnerDisk({ runner: { disk, status } }: { runner: Runner }) {
         <>
           <p className={almostFull(disk) ? "text-danger" : undefined}>{t("disk.free", { free: size(disk.freeBytes), total: size(disk.totalBytes) })}</p>
           {almostFull(disk) && <p>{t("disk.mayFail")}</p>}
-          <p>{t("disk.runs", { size: size(disk.runsBytes) })}</p>
+          <p>{disk.runsBytes === null ? t("disk.runsNotMeasured") : t("disk.runs", { size: size(disk.runsBytes) })}</p>
           <p className="text-muted">
             {disk.keepRunsDays ? (
               t("disk.cleanup", { count: disk.keepRunsDays })

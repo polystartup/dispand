@@ -32,7 +32,7 @@ If the check fails, Dispand says `Could not check the CLIs. Make sure the runner
 The **Disk** block shows what the runner last reported about its machine. It reports each time it connects and after each daily cleanup sweep, so the figures can be up to a day old while it stays connected.
 
 - `<free> free of <total>`: the disk that holds the runner's first root, where its sessions work. Sizes are decimal: 1 GB is 1,000,000,000 bytes.
-- `Run folders: <size>`: what the sessions' run folders hold, as the last sweep counted them. It reads `0 kB` after the runner starts, until its first sweep ends. The CLIs' transcripts are not counted.
+- `Run folders: <size>`: what the sessions' run folders hold, as the last sweep counted them. It reads `Run folders: not measured yet` after the runner starts, until its first sweep has counted them. The CLIs' transcripts are not counted.
 - `Run folders unused for <days> days are removed.`: cleanup is on.
 - `Cleanup is off: old run folders stay on the machine.`: nothing is removed. To turn cleanup on, set [`keepRunsDays`](config.md#keeprunsdays) in the runner's `config.json`, for example to `90`, and restart the runner.
 - `Reported <time>`: the runner isn't connected, and these are its last figures.

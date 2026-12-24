@@ -368,6 +368,7 @@
     "low": "Disque presque plein : {{free}} libres",
     "free": "{{free}} libres sur {{total}}",
     "runs": "Dossiers d’exécution : {{size}}",
+    "runsNotMeasured": "Dossiers d’exécution : pas encore mesurés",
     "cleanup_one": "Les dossiers d’exécution inutilisés depuis {{count}} jour sont supprimés.",
     "cleanup_other": "Les dossiers d’exécution inutilisés depuis {{count}} jours sont supprimés.",
     "cleanupOff": "Le nettoyage est désactivé : les anciens dossiers d’exécution restent sur la machine. Pour l’activer, définissez keepRunsDays dans le <docs>config.json</docs> du runner.",

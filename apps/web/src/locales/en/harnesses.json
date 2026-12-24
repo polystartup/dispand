@@ -368,6 +368,7 @@
     "low": "Disk almost full: {{free}} free",
     "free": "{{free}} free of {{total}}",
     "runs": "Run folders: {{size}}",
+    "runsNotMeasured": "Run folders: not measured yet",
     "cleanup_one": "Run folders unused for {{count}} day are removed.",
     "cleanup_other": "Run folders unused for {{count}} days are removed.",
     "cleanupOff": "Cleanup is off: old run folders stay on the machine. To turn it on, set keepRunsDays in the runner's <docs>config.json</docs>.",

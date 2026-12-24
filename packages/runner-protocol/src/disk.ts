@@ -12,8 +12,8 @@ export const RunnerDiskMessage = z
     /** The file system of the runner's first root. */
     freeBytes: Bytes,
     totalBytes: Bytes,
-    /** What its run folders hold, as its last sweep summed them: 0 until the first one ends. */
-    runsBytes: Bytes,
+    /** What its run folders hold, as its last sweep summed them: null, not measured yet, until the first one since it started has. */
+    runsBytes: Bytes.nullable(),
     /** Null while cleanup is off. */
     keepRunsDays: z.int().min(0).nullable(),
   })

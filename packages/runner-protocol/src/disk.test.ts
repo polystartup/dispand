@@ -9,6 +9,8 @@ test("a runner's disk report, with cleanup on or off, came with protocol 57, whi
   expect(OLDEST_PROTOCOL_VERSION).toBeLessThan(57);
   expect(parsed()).toEqual(disk);
   expect(parsed({ keepRunsDays: null })).toEqual({ ...disk, keepRunsDays: null });
+  // Not measured yet.
+  expect(parsed({ runsBytes: null })).toEqual({ ...disk, runsBytes: null });
   expect(parsed({ freeBytes: 0, runsBytes: 0 })).toMatchObject({ freeBytes: 0, runsBytes: 0 });
   expect(parsed({ freeBytes: 40e9 })).toMatchObject({ freeBytes: 40e9 });
 });
@@ -16,7 +18,7 @@ test("a runner's disk report, with cleanup on or off, came with protocol 57, whi
 test("only whole numbers from 0, and no more free than there is, pass; anything else named never comes through", () => {
   for (const key of ["freeBytes", "totalBytes", "runsBytes", "keepRunsDays"])
     for (const bad of [-1, 1.5, "1", undefined, Number.MAX_SAFE_INTEGER + 1]) expect(() => parsed({ [key]: bad }), `${key} ${bad}`).toThrow(ProtocolError);
-  for (const key of ["freeBytes", "totalBytes", "runsBytes"]) expect(() => parsed({ [key]: null }), key).toThrow(ProtocolError);
+  for (const key of ["freeBytes", "totalBytes"]) expect(() => parsed({ [key]: null }), key).toThrow(ProtocolError);
   expect(() => parsed({ freeBytes: 40e9 + 1 })).toThrow(ProtocolError);
   expect(parsed({ path: "/srv/work" })).toEqual(disk);
 });
