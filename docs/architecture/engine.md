@@ -194,6 +194,24 @@ scheduled_for)`, so a time never fires twice: `skipped-overlap` while a run of t
   succeeds), without waiting for the tick's polls; if the process stops first, the next boot's `recover()` does. The schedule trigger completes with `scheduled_for` (ISO 8601
   with the schedule's offset; the run's start time for a manual start). Sessions of runs fired at
   boot start when their runner says hello.
+- **Who a trigger is open to** (`triggers.access`): `workspace`, everyone who may open the workspace, or `private`, its owner alone. One condition
+  decides, `openTrigger` (`triggers/access.ts`), and every procedure, list and tool that tells of a trigger goes through it; any other value would be
+  open to nobody. A Job reads its person's private ones only as their own unshared conversation, and an item it applies there counts as whoever approved it.
+  A person who manages the workspace is told that others exist, on which agent and whose (`triggers.closed`), and what each costs (`spending.month`, by its id), and
+  may delete them. Wherever others read a name, a private trigger is "Private trigger" (`recordedName`): the Audit, the name its Jobs and its budget keep,
+  the spending views, a plugin's removal. The spending views give its owner the name back, and leave it out for a member, its spend in the rest of its agent's work.
+  It follows no update of its plugin. The chat a person opens on an agent is never a private trigger (`firstChatTrigger`).
+- **A trigger that uses a private account** (`triggers/private-use.ts`): it polls a tool of private accounts, or its agent has one; a chat never does, as each
+  person's chat uses their own. It is made `private`, and becomes so as its owner's save has it use one, unless they ask for `workspace`. That save opens the use in their name
+  (`triggers.private_opened_by`), and so does an agent's first private tool for the triggers of who gave it; asking for `private` opens it again. Only its owner changes its
+  access or points it at a private account (`FORBIDDEN` for anyone else); any other edit of a workspace one is accepted and changes neither. The use ends as the owner changes, or as someone else has it
+  poll another tool, and is read at each use (`ownTrigger`, `runners/grants.ts`): who opened it is its owner still.
+- **A private trigger's Job is its owner's private conversation** (`runs.conversation_id` is its own id, written as it is made), so `readableRun` and all that rests on it
+  keep it theirs: it asks them alone, reads and writes their private memory with the agent, fires no trigger on Jobs, and goes with them if they are deleted. It is no
+  chat (`ofChat`): it is listed under its trigger, not among the chats, and can't be shared. Jobs made before the trigger was private stay the
+  workspace's to read, and use no private account from then on. `triggers/private-job-readers.test.ts` asks every reader of Jobs about one.
+- **A private trigger whose owner left** the workspace stops (`standing`, read by the claims, the deliveries and `createJob`): it fires nothing, refuses what waited, and stays until
+  they are back or a manager deletes it.
 - **Jobs and triggers:** an agent owns `triggers` rows (`triggers/`): `manual` (a chat or a
   button) or `schedule` (cron and timezone, checked by `cronProblem`), each with a name,
   instructions added to the prompt, a concurrency (`parallel` or `one-at-a-time`) and, for a
@@ -344,7 +362,8 @@ interval }`, interval in seconds, 60 to a day, default 300; migration 0045) make
   baseline across its pages (`last_checked_at` set when it ends). A next page that can't be
   followed (not text, not a link, without the parameter, past 8 KiB) fails the poll and keeps the
   cursor; a token is the server's opaque string, never in a message, a log or telemetry. Changing
-  what the trigger reads clears the cursor (a new baseline); changing only its continuation keeps
+  what the trigger reads clears the cursor (a new baseline), and so does a new sign-in, or, on a private account, another owner or a use opened again;
+  a new owner of a poll of a shared account goes on where it was. Changing only its continuation keeps
   the walk's query and starts it over from its first page. A poll without a continuation
   reads one call's result, as before. A result the server cut short at its own cap
   (`_meta.result_has_more`, `hasMore` over HTTP and in `tool.called`) is polled again on the
@@ -354,8 +373,8 @@ interval }`, interval in seconds, 60 to a day, default 300; migration 0045) make
   calling one poll for the same time). The Jobs a tick's walks start go on once they all end
   (`continueRun`, retried every tick until it succeeds), and `Scheduler.stop` waits for the walks
   under way and for their Jobs to go on. A second transaction per page, the trigger locked `FOR NO KEY
-UPDATE`, records nothing when the trigger was turned off, changed or taken over meanwhile, nor when its tool's sign-in
-  ended or was replaced (`engine.poll.signIn`) or its private account serves no trigger (`signInFor`), which refuses the
+UPDATE`, records nothing when the trigger was turned off, changed or taken over meanwhile, nor when the sign-in it reads with
+  (`pollSignIn`: the tool's, or on a tool of private accounts the trigger's owner's, while its private use holds) ended or was replaced, which refuses the
   trigger's waiting items too; else inserts
   each item into `poll_items` once (unique on `(trigger_id, item_id)`, with its content as JSON,
   its `first_seen` the claim's time, or its walk's start): the baseline poll as `baseline`, starting nothing, later

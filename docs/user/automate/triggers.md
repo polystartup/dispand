@@ -44,6 +44,26 @@ For a trigger that starts by itself (any kind but **Chat** and **Button**), the 
 Any member can chat with any agent: if the agent has no enabled **Chat** trigger, Dispand creates one named "Chat" when someone starts a conversation. See [Chat with agents](../agents/chats.md).
 :::
 
+## Private triggers
+
+A trigger is open to the workspace, or private to its owner.
+
+- **Open to the workspace**: every member sees it, edits it and starts it, and reads its Jobs.
+- **Private**: only its owner does. Its Jobs are private conversations: they are listed under the trigger, not among the owner's chats, and can't be shared. They ask their questions to the owner alone, use the owner's private memory with the agent, and never start a trigger set to **Another agent's Job**.
+
+A trigger that uses a private account is private when you create it, and becomes private when your own change makes it use one. It uses a private account when it polls one, or when its agent has a tool where each person connects their own account. A **Chat** trigger never becomes private this way: each person's chat uses their own account already.
+
+Its Jobs then use the account of the trigger's owner, and only theirs:
+
+- Only the owner can open the trigger to the workspace, or point it at a private account. Once it is open, everyone reads its Jobs, with what those read in the owner's account.
+- When someone else edits a trigger open to the workspace, it goes on using the owner's account.
+- When someone takes the trigger over, or someone other than its owner has it poll another tool, its Jobs use no private account until its owner makes it private again.
+- The agent asks its owner once before it first uses the account, as in a chat. A poll doesn't ask: you chose what it reads.
+
+People who manage the workspace know that a private trigger exists, on which agent, whose it is and what it costs, under the name "Private trigger". They can't open it, and they can delete it. When its owner leaves the workspace, a private trigger stops and stays there until the owner is back or a manager deletes it. A private trigger that came with a plugin doesn't follow the plugin's updates.
+
+Jobs a trigger started before it became private stay readable by the workspace.
+
 ## Settings of a trigger
 
 - **Enabled**: when off, the trigger starts nothing. The switch appears once the trigger exists. For a schedule it is the **Paused** switch inside the schedule settings.
@@ -112,7 +132,7 @@ A tool is asked for its list every few minutes. Each new item starts a Job, and 
 6. Set **Every (minutes)**: from 1 to 1440, default 5.
 7. Set **At most, Jobs an hour**: from 1 to 1000, default 60. Past it, new items wait their turn and none is lost.
 
-The first poll only records what exists: the trigger shows "First poll: {n} item(s) recorded, no Job". The same happens after you change the tool, the action, the arguments, **Items at** or **Item id at**, or turn the trigger back on, when someone makes the trigger theirs, and when someone signs in to the tool again: new items waiting for a Job are then dropped. Later polls start a Job for each item whose id is new. An item bigger than 256 KiB is refused ("The item is larger than 256 KiB."). A walk reads at most 20 pages of a result; the rest comes at the next poll. While a tool waits for a sign-in, its polls are skipped until its owner signs in on the tool's page.
+The first poll only records what exists: the trigger shows "First poll: {n} item(s) recorded, no Job". The same happens after you change the tool, the action, the arguments, **Items at** or **Item id at**, or turn the trigger back on, and when someone signs in to the tool again. For a poll of a private account, it also happens when the trigger's owner changes: new items waiting for a Job are then dropped. A poll of a shared account goes on where it was when someone makes the trigger theirs. Later polls start a Job for each item whose id is new. An item bigger than 256 KiB is refused ("The item is larger than 256 KiB."). A walk reads at most 20 pages of a result; the rest comes at the next poll. While a tool waits for a sign-in, its polls are skipped until its owner signs in on the tool's page.
 
 **Latest polls** in the trigger's settings lists the last polls with how many items they found, how many were new, and what each item did: **Started a Job**, **Waiting: the hour's cap is reached, or a Job is still going**, **Skipped: the agent may no longer read this action**, **Refused** or **Stopped**.
 

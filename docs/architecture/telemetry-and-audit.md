@@ -115,7 +115,8 @@
   (with `fields`, how many settings the call gave, and `owner` `changed` or `workspaceKey` `on`/`off` when a take-over
   or the schedule's key changed them) and `trigger.deleted`, by the person or the Job; `trigger.workflowSchedule` for the
   same change of a workflow's schedule, about the workflow;
-  with the agent's id, the trigger's name and its kind (`triggerKind`), never its config or
+  with the agent's id, the trigger's name ("Private trigger" for a private one, here and in every row that names it) and its kind (`triggerKind`), who it is open to as
+  that is set (`status` `private` or `workspace`), never its config or
   instructions, and `instructions` `changed` when a manual trigger's
   own did or, with `scope` `agent`, when the chat its agent opens on now has others; `trigger.deleted` only
   for the row the call's delete removed, or one a plugin no longer has while its agent stays; and the "Chat" trigger `agents.chat` makes for an agent that has none

@@ -207,6 +207,8 @@ Remove the tool from those first. A tool that came with a [plugin](plugins.md) h
 
 | Message | What to do |
 | --- | --- |
+| "Ask `<name>` or a manager to reconnect it." | Someone else connected this shared account. Only they or a manager can sign in to it again, also after they disconnected it. |
+| "Ask a manager to reconnect it." | The person who connected this shared account left the workspace. A manager signs in to it again. |
 | "`<name>` needs sign-in: fill its settings on its page in Settings → Tools." | A manager opens the tool from the account menu, then **Plugins**, then the **Tools** tab, enters its settings and clicks **Save settings**. |
 | "The sign-in to this tool stopped working: re-authorize it on its page in Settings → Tools." | Open the tool from the account menu, then **Plugins**, then the **Tools** tab, and click **Re-authorize**. |
 | "`<host>` refused the request (`<status>`): check the headers." | Check the header name and value. |

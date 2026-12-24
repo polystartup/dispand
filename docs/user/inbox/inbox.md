@@ -45,7 +45,7 @@ The card reads "The agent wants to use *tool*: *action*", with the action's desc
 
 When it is offered, a group named **Remember this decision** lets you choose how long the answer holds. See [Tool permissions](permissions.md#remember-a-decision).
 
-The first time an agent would use your own account on a tool, the card also says so. Selecting **Allow** then lets the agent use that account from now on, in your own conversations.
+The first time an agent would use your own account on a tool, the card also says so. Selecting **Allow** then lets the agent use that account from now on, in your own conversations and in the Jobs of [your triggers that use it](../automate/triggers.md#private-triggers).
 
 One Approval allows exactly the call shown, once. If the agent asks again with other arguments, it asks again.
 

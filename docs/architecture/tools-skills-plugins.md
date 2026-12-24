@@ -117,12 +117,13 @@
   one is listed. The entry, the actions turned off and those polls may read are the first one's. A sign-in that can't start leaves no tool made for it. The callback finishes either as below.
   A shared account its person began and never finished (theirs by `owner_id`, `authorize`, no `signed_in_at`) is taken up again by `tools.connect` with the
   same name on the same server, and is theirs to delete (`tools.deleteMine`; any other tool is a manager's, `tools.delete`).
-  Who signs in on a shared tool (`maySignIn`): a manager, or the member who connected its account, and only a manager where none is recorded. With no account connected,
-  the member who made the tool, or any member where a manager made it, but while another member's sign-in is under way. Anyone else is refused (`tools.notYourSignIn`). The callback asks again
+  Who signs in on a shared tool (`maySignIn`): a manager, or the member who connected its account, connected still or disconnected since, and only a manager where none is recorded (they were deleted, or it was connected before this was kept).
+  Where nobody ever connected one, the member who made the tool, or any member where a manager made it, but while another member's sign-in is under way (`tools.notYourSignIn`). Anyone else is refused, told whom to
+  ask: who connected it, by name while they are in the workspace, or a manager (`tools.askToReconnect`, `tools.askManagerToReconnect`). The callback asks again
   in the transaction that saves the tokens: a person removed from the workspace, or a manager no more, meanwhile connects nothing.
   `tools.authorize` then starts the caller's own sign-in, the callback finds its flow in either table, and
   `tools.disconnectMine` ends the caller's own row alone. On a shared tool it ends the account for the person who connected it (`tools.connected_by`, set by the
-  callback or as they shared it, null once the sign-in ends or they are deleted) and for nobody else: the tool stays, on its agents too, with its client; a manager renames
+  callback or as they shared it, kept as they disconnect it, null once another address or client ends the sign-in or they are deleted) and for nobody else: the tool stays, on its agents too, with its client; a manager renames
   or removes it (`tools.update`, `tools.delete`). `tools.shareMine` makes the caller's private account a shared tool with the name they give, in one transaction: a new tool (`toolLike`),
   their tokens sealed for it, them as `connected_by`, and their private sign-in deleted. It waits for a refresh of theirs under way (`refreshTurn`), whose
   new tokens it would lose, and nobody else can share their account. A failed sign-in
@@ -148,15 +149,15 @@
   `InstalledTools.call` says whose work it is (`Work`: a run and the agent calling, or a poll's trigger), and `connectionTarget`
   and `toolMark` take what it chose. `shared`: the tool's own. `private`: the row of the person whose own, private work the run is
   (`ownWork`, `runners/grants.ts`: their unshared conversation, a connected AI app's Stem one included, or a consult whose whole chain is
-  theirs, up to one. The AI app's endpoint, `connector/mcp.ts`, offers no installed tool and no consult yet, so no private account is reached from there), while they may open the workspace (`authorize`); else none, with a stored sentence saying why
-  (`tools.fail.own*`), and nothing is sent: a shared conversation and what it consulted, a workflow at any step, a page's code, a button's or
-  any trigger's Job, a poll, someone with no sign-in. Never another person's, nor a shared account. A conversation shared while a call is under way gets neither its
-  result nor the server's words, only that the action may have been carried out (`tools.fail.ownSharedDuring`). A poll with none is recorded `skipped` with that sentence. A sign-in made
+  theirs, up to one; or a Job of a trigger they own and opened that use of (`ownTrigger`), by itself or by hand by them, with what it consults. The AI app's endpoint, `connector/mcp.ts`, offers no installed tool and no consult yet, so no private account is reached from there), while they may open the workspace (`authorize`); else none, with a stored sentence saying why
+  (`tools.fail.own*`), and nothing is sent: a shared conversation and what it consulted, a workflow at any step, a page's code, the Job of
+  any other trigger or of one someone else pressed, someone with no sign-in. A poll's own call reads with its trigger's owner's, under the same condition, and asks nothing first: its owner chose what it reads. Never another person's, nor a shared account. A conversation shared while a call is under way gets neither its
+  result nor the server's words, only that the action may have been carried out (`tools.fail.ownSharedDuring`). A poll with none to use is recorded `skipped` with that sentence. A sign-in made
   again is a new row id, so an approval's mark, an answer remembered for the run (`ToolSubject.signIn`; "always" isn't
   offered, as it would be the agent's for everyone) and an approval someone else gave (`takeApproval`, `approvedBy`) never
   cover it. `tools/call-sites.test.ts` lists every caller. `tools.get` and `list` give `signInMode`, `mine` (the caller's own
   status, or null; to a Job, only in its person's own, private work, `ownWork`: any other is told how the tool stands for the workspace) and, to a manager only, `people`: each member's name and whether they are
-  connected, never to a Job. `connectedByMe` says whether the reader connected the shared account, so is the one to disconnect it.
+  connected, never to a Job. `connectedByMe` says whether the reader connected the shared account it has, so is the one to disconnect it.
   **An agent asks before its first call with a person's private account**, whatever its settings or remembered answers say: `tool_sign_in_agents` keeps
   the agents they allowed, one row per sign-in and agent (`keepApproved`, in the transaction that uses the approval up, before the call goes). While an agent has none, `signInFor` says `asks`: that tool alone then
   asks as a steered Job's tools do (nothing unasked, no "always"), in what a session lists and at the call, and the question's `about.note` says why. The row stands,
