@@ -64,7 +64,8 @@ export function useLiveScan(digest: string | undefined, initial: ScanState | und
 export function useScanSummary() {
   const { t } = useTranslation("plugins");
   return (findings: ScanFinding[]) => {
-    const warnings = findings.filter((f) => f.severity !== "note").length;
+    // Possible malware no second check confirmed counts as a warning, as the report shows it.
+    const warnings = findings.filter((f) => f.severity !== "note" || f.kind === UNCONFIRMED).length;
     const notes = findings.length - warnings;
     const parts = [...(warnings ? [t("scan.summary.warnings", { count: warnings })] : []), ...(notes ? [t("scan.summary.notes", { count: notes })] : [])];
     return parts.length ? parts.join(" · ") : t("scan.summary.nothing");

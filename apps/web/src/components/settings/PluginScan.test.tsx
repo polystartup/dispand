@@ -124,6 +124,17 @@ test("a scan's report writes out invisible characters in what it shows from the 
   expect(report.textContent).toContain("api⟨U+200B⟩.acme.dev");
 });
 
+test("a summary counts possible malware a second check couldn't confirm as a warning, as the report shows it", async () => {
+  const { useScanSummary } = await import("./PluginScan.tsx");
+  let text = "";
+  function Probe() {
+    text = useScanSummary()([finding({ kind: "unconfirmedMalware", severity: "note" }), finding({ kind: "vulnerable", severity: "note" })]);
+    return null;
+  }
+  render(<Probe />);
+  expect(text).toBe("1 warning · 1 note");
+});
+
 test("nothing found reads as nothing found, never as a pass", async () => {
   fake.plugins.preview.mockResolvedValue(preview(scanned([], "clean")));
   openInstall();
