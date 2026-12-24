@@ -10,9 +10,10 @@ Dispand workspace as you. **Connected apps** lists what you connected, and disco
 It appears in the account menu once you have a connection.
 
 :::note
-A connected app reads and changes the workspace exactly as Stem would for you. For now, a change that needs
-an approval can't be asked for from the app: ask Stem in Dispand for it. Approvals from connected apps come in
-a later version.
+A connected app reads and changes the workspace exactly as Stem would for you. When a change needs your
+approval, the app asks for it in your Dispand **Inbox** and gives you its link: approve or decline it there.
+Once you approve, Dispand makes the change itself, and the app learns your answer, and your reason if you
+gave one, the next time it checks.
 :::
 
 ## Conversations in the app

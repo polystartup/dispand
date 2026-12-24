@@ -13,6 +13,7 @@ import {
 } from "@modelcontextprotocol/server";
 import type { BetterAuthRateLimitStorage } from "better-auth";
 import { eq } from "drizzle-orm";
+import { REQUEST_APPROVAL, REQUEST_APPROVAL_ARGUMENTS, REQUEST_APPROVAL_DESCRIPTION } from "@dispand/runner-protocol";
 import { z } from "zod";
 import { findAssistant } from "../agents/builtin.ts";
 import { inScope } from "../db/scope.ts";
@@ -26,6 +27,7 @@ import { inSpan, meter, recordError, tracer } from "../telemetry/index.ts";
 import { organizationRefusal } from "../workspace/gate.ts";
 import { conversationFor, type ConversationsApp, NoStem } from "./conversations.ts";
 import { connectorTokens, grantOf, type ConnectorGrant, type GrantStores } from "./grants.ts";
+import { answerStatus, requestApproval } from "./approvals.ts";
 import { callRefused, signInRefused } from "./limits.ts";
 
 // Dispand's MCP server for AI hosts (`/mcp`): stateless, on MCP 2026-07-28 and, for hosts that
@@ -209,6 +211,40 @@ async function serverFor(app: ConnectorApp, grant: ConnectorGrant | undefined): 
           if (typeof handle !== "string") return handle;
           const job = { runId: handle, ownerId: grant.userId, workspaceId: grant.workspaceId, agentId: stem!.agentId };
           return answered(handle, await callPlatformTool(app, job, tool.name, rest));
+        }),
+    );
+  // Stem's own request_approval, with Stem's words and inputs; asked in the person's Inbox, as no session waits on it.
+  if (stem)
+    server.registerTool(
+      REQUEST_APPROVAL,
+      {
+        description: REQUEST_APPROVAL_DESCRIPTION,
+        inputSchema: z.strictObject({
+          message: z.string().describe(REQUEST_APPROVAL_ARGUMENTS.message),
+          proposal: z.string().optional().describe(REQUEST_APPROVAL_ARGUMENTS.proposal),
+          conversation: CONVERSATION,
+        }),
+      },
+      ({ conversation, ...args }) =>
+        toolCall(app, grant, REQUEST_APPROVAL, async () => {
+          const handle = await conversationOf(conversation, false);
+          if (typeof handle !== "string") return handle;
+          return answered(handle, await requestApproval(app, grant, handle, args));
+        }),
+    );
+  if (stem)
+    server.registerTool(
+      "answer_status",
+      {
+        description:
+          "Whether an Approval you asked with request_approval still waits, or its answer and the person's reason. Once approved, Dispand makes what its proposal lists: this says what was made.",
+        inputSchema: z.strictObject({ approval: z.string().max(64).describe("The id request_approval gave you"), conversation: CONVERSATION }),
+      },
+      ({ approval, conversation }) =>
+        toolCall(app, grant, "answer_status", async () => {
+          const handle = await conversationOf(conversation, false);
+          if (typeof handle !== "string") return handle;
+          return answered(handle, await answerStatus(app, grant, approval));
         }),
     );
   return server;

@@ -1,11 +1,14 @@
+import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { ensureAssistant } from "../agents/builtin.ts";
 import { inScope } from "../db/scope.ts";
-import { audit, connectorGrants, oauthAccessToken, oauthClient, oauthRefreshToken, runs, tables } from "../db/schema.ts";
+import { audit, connectorGrants, oauthAccessToken, oauthClient, oauthRefreshToken, proposals, questions, runs, tables } from "../db/schema.ts";
+import { router } from "../rpc/router.ts";
 import { harnessIn, ownerContext } from "../runners/test-support.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
-import { storedToken } from "./grants.ts";
+import { requestApproval } from "./approvals.ts";
+import { type ConnectorGrant, storedToken } from "./grants.ts";
 import { memoryRateLimits } from "./limits.ts";
 import { type ConnectorApp, handleConnectorMcp } from "./mcp.ts";
 
@@ -94,4 +97,123 @@ test("a connection past its rate answers a tool error, counted as limited, and r
     attributes: { "mcp.tool.name": "tables_create", "dispand.result": "limited" },
   });
   await t.stop();
+});
+
+test("request_approval asks the person in their Inbox, for the conversation's proposal or in words, and gives its link", async () => {
+  const s = await connected();
+  const proposed = await s.tool("propose", {
+    outcome: "Track leads",
+    difference: "A table for them.",
+    items: [{ tool: "tables_create", input: { name: "Leads" } }],
+  });
+  const { conversation } = proposed.structuredContent!;
+  const proposalId = (proposed.structuredContent!.result as { proposalId: string }).proposalId;
+  const asked = await s.tool("request_approval", { message: "Create the Leads table?", proposal: proposalId, conversation });
+  expect(asked.isError).toBeUndefined();
+  const { approval, link, status } = asked.structuredContent!.result as { approval: string; link: string; status: string };
+  expect({ status, link }).toEqual({ status: "waiting", link: `${APP_URL}/inbox?item=${approval}&w=${s.workspaceId}` });
+  const [q] = await s.db.select().from(questions).where(eq(questions.id, approval));
+  expect(q).toMatchObject({ runId: conversation, addresseeId: s.ownerId, placement: "notifications", stepRunId: null, proposalId, status: "pending" });
+  expect((await s.db.select({ status: proposals.status }).from(proposals).where(eq(proposals.id, proposalId)))[0]!.status).toBe("asked");
+  const inbox = await call(router.questions.list, { status: "all" }, { context: s });
+  expect(inbox.map((item: { id: string }) => item.id)).toContain(approval);
+  // In words only: no proposal, still the person's to answer.
+  const words = await s.tool("request_approval", { message: "Email the client?", conversation });
+  const wordsId = (words.structuredContent!.result as { approval: string }).approval;
+  expect((await s.db.select().from(questions).where(eq(questions.id, wordsId)))[0]).toMatchObject({ proposalId: null, status: "pending" });
+  // No tool the model calls answers it: the person answers in Dispand.
+  for (const id of [approval, wordsId]) expect((await s.tool("questions_answer", { questionId: id, text: "yes", conversation })).isError).toBe(true);
+  expect((await s.db.select({ status: questions.status }).from(questions).where(eq(questions.id, approval)))[0]!.status).toBe("pending");
+  // Its conversation's end expires both, and the proposal goes back to a draft.
+  await s.app.engine.endConnectorConversation(conversation);
+  expect((await s.db.select({ status: questions.status }).from(questions).where(eq(questions.runId, conversation))).map((r) => r.status)).toEqual([
+    "expired",
+    "expired",
+  ]);
+  expect((await s.db.select({ status: proposals.status }).from(proposals).where(eq(proposals.id, proposalId)))[0]!.status).toBe("draft"); // The app reads it as expired, and can't ask in that conversation any more.
+  expect((await s.tool("answer_status", { approval })).structuredContent!.result).toMatchObject({ status: "expired" });
+  const grant: ConnectorGrant = { grantId: "g1", userId: s.ownerId, organizationId: s.organizationId, workspaceId: s.workspaceId, role: "owner" };
+  expect(await requestApproval(s.app, grant, conversation, { message: "Again?" })).toEqual({
+    ok: false,
+    error: "This conversation is over: start a new one with stem_start.",
+  });
+});
+
+test("an Approval asked in words: empty words are refused; approved with no reason, nothing is applied", async () => {
+  const s = await connected();
+  const started = await s.tool("tables_list", {});
+  const { conversation } = started.structuredContent!;
+  expect((await s.tool("request_approval", { message: " ", conversation })).isError).toBe(true);
+  const { approval } = (await s.tool("request_approval", { message: "Email the client?", conversation })).structuredContent!.result as { approval: string };
+  await call(router.questions.answer, { questionId: approval, answer: { kind: "permission", decision: "allow" } }, { context: s });
+  const status = (await s.tool("answer_status", { approval, conversation })).structuredContent!.result as Record<string, unknown>;
+  expect(status).toMatchObject({ status: "approved" });
+  expect(status).not.toHaveProperty("reason");
+  expect(status).not.toHaveProperty("applied");
+});
+
+test("approved in the Inbox, Dispand makes the proposal in the conversation, once; answer_status says what was made", async () => {
+  const s = await connected();
+  const proposed = await s.tool("propose", {
+    outcome: "Track leads",
+    difference: "A table for them.",
+    items: [{ tool: "tables_create", input: { name: "Leads" } }],
+  });
+  const { conversation } = proposed.structuredContent!;
+  const proposalId = (proposed.structuredContent!.result as { proposalId: string }).proposalId;
+  const asked = await s.tool("request_approval", { message: "Create the Leads table?", proposal: proposalId, conversation });
+  const { approval } = asked.structuredContent!.result as { approval: string };
+  expect((await s.tool("answer_status", { approval })).structuredContent!.result).toMatchObject({ status: "waiting" });
+  await call(router.questions.answer, { questionId: approval, answer: { kind: "permission", decision: "allow", message: "Go ahead" } }, { context: s });
+  expect(await s.db.select({ name: tables.name }).from(tables).where(eq(tables.name, "Leads"))).toEqual([{ name: "Leads" }]);
+  // Asked again, nothing is made twice.
+  const status = (await s.tool("answer_status", { approval, conversation })).structuredContent!.result;
+  expect(status).toMatchObject({
+    status: "approved",
+    reason: "Go ahead",
+    applied: { items: [expect.objectContaining({ tool: "tables_create", outcome: "made before" })] },
+  });
+  expect(await s.db.select({ name: tables.name }).from(tables).where(eq(tables.name, "Leads"))).toHaveLength(1);
+});
+
+test("declined, nothing is made and the reason comes back; another connection's Approval is not found", async () => {
+  const s = await connected();
+  const proposed = await s.tool("propose", {
+    outcome: "Track leads",
+    difference: "A table for them.",
+    items: [{ tool: "tables_create", input: { name: "Leads" } }],
+  });
+  const { conversation } = proposed.structuredContent!;
+  const proposalId = (proposed.structuredContent!.result as { proposalId: string }).proposalId;
+  const { approval } = (await s.tool("request_approval", { message: "Create it?", proposal: proposalId, conversation })).structuredContent!.result as {
+    approval: string;
+  };
+  await call(router.questions.answer, { questionId: approval, answer: { kind: "permission", decision: "deny", message: "Not now" } }, { context: s });
+  expect((await s.tool("answer_status", { approval })).structuredContent!.result).toMatchObject({ status: "declined", reason: "Not now" });
+  expect(await s.db.select().from(tables).where(eq(tables.name, "Leads"))).toEqual([]);
+  // The same person's other connection doesn't reach it.
+  await s.db
+    .update(runs)
+    .set({ trigger: { type: "connector", grantId: "g_other" } })
+    .where(eq(runs.id, conversation));
+  const other = await s.tool("answer_status", { approval });
+  expect(other.isError).toBe(true);
+  expect(other.structuredContent!.error).toMatch(/^Not found/);
+});
+
+test("approved after its connection ended, before the hourly pass expires it, nothing is made", async () => {
+  const s = await connected();
+  const proposed = await s.tool("propose", {
+    outcome: "Track leads",
+    difference: "A table for them.",
+    items: [{ tool: "tables_create", input: { name: "Leads" } }],
+  });
+  const { conversation } = proposed.structuredContent!;
+  const proposalId = (proposed.structuredContent!.result as { proposalId: string }).proposalId;
+  const { approval } = (await s.tool("request_approval", { message: "Create it?", proposal: proposalId, conversation })).structuredContent!.result as {
+    approval: string;
+  };
+  await s.db.update(connectorGrants).set({ endedAt: new Date(), endReason: "person" }).where(eq(connectorGrants.id, "g1"));
+  await call(router.questions.answer, { questionId: approval, answer: { kind: "permission", decision: "allow" } }, { context: s });
+  expect(await s.db.select().from(tables).where(eq(tables.name, "Leads"))).toEqual([]);
 });

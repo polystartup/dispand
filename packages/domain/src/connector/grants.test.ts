@@ -29,6 +29,7 @@ import { memoryRateLimits } from "./limits.ts";
 import { type ConnectorApp, handleConnectorMcp } from "./mcp.ts";
 import { toolsOf } from "../platform/call.ts";
 import { z } from "zod";
+import { REQUEST_APPROVAL_DESCRIPTION, REQUEST_APPROVAL_INPUT_SCHEMA } from "@dispand/runner-protocol";
 
 const APP_URL = "https://dispand.test";
 const MCP = `${APP_URL}/mcp`;
@@ -129,7 +130,15 @@ test("a valid token passes the gate for its grant: Stem's tools and stem_start a
   const own = await toolsOf(db, { runId: conversation, ownerId: "pat", workspaceId: "ws", agentId: stem.agentId });
   expect(own.length).toBeGreaterThan(20);
   const listed = (await client.listTools()).tools;
-  expect(listed.map((t) => t.name)).toEqual(["stem_start", ...own.map((t) => t.name)]);
+  expect(listed.map((t) => t.name)).toEqual(["stem_start", ...own.map((t) => t.name), "request_approval", "answer_status"]);
+  // Stem's own request_approval, its inputs unchanged.
+  const approval = listed.find((t) => t.name === "request_approval")!;
+  expect(approval.description).toBe(REQUEST_APPROVAL_DESCRIPTION);
+  expect(approval.inputSchema.properties).toEqual({
+    ...REQUEST_APPROVAL_INPUT_SCHEMA.properties,
+    conversation: expect.objectContaining({ type: "string", maxLength: 64 }),
+  });
+  expect(approval.inputSchema.required).toEqual(REQUEST_APPROVAL_INPUT_SCHEMA.required);
   for (const tool of own) {
     const schema = z.toJSONSchema(tool.input, { io: "input" }) as { properties?: Record<string, unknown> };
     const shown = listed.find((t) => t.name === tool.name)!.inputSchema;

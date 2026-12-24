@@ -762,3 +762,8 @@ paths never reach the browser; Codex skill inputs resolve paths only inside its 
   Every tool answers it as it answers Stem's cloud chat (`platform/stepless.test.ts`): a result from outside steers it
   at the call that reads it, after which every change asks; its cards (shown Jobs, artifacts, its setup card) are kept
   on the run, with no step; it counts as a conversation for setup steps and a manager's step.
+  Its `request_approval` has no session to wait in: the Approval goes to its person's Inbox, as a manager's step's
+  does, and only a person answers it there (no tool a model calls does). It names a proposal only if that proposal is
+  the conversation's own draft; the conversation's end expires it and withdraws the proposal. Once its person approves
+  it, Dispand applies the proposal in the conversation as its Job, each item once (`proposal_apply`'s path), and the app
+  reads the answer with `answer_status`, which finds only an Approval its own connection asked for its person.

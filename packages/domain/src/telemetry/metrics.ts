@@ -86,6 +86,10 @@ export const METRICS = {
   "dispand.connector.tool_calls": ["mcp.tool.name", "dispand.result"],
   // A connector conversation (`connector/conversations.ts`): held by its handle, joined, opened, or ended by the hourly pass.
   "dispand.connector.conversations": ["dispand.result"],
+  // Approvals a connected app asked (`connector/approvals.ts`): with a proposal, or in words.
+  "dispand.connector.approvals": ["dispand.result"],
+  // An approved proposal of a connected app's conversation, applied by Dispand (`connector/approvals.ts`): applied or stopped.
+  "dispand.connector.applied": ["dispand.result"],
   // A connector grant ended by the one end path (`connector/grants.ts`): its client's known label or `other`, and why.
   "dispand.connector.grants_ended": ["dispand.connector.client", "dispand.connector.end"],
   // A grant made at the Connect press (`connector/connect.ts`), by client label (a known one, else other).

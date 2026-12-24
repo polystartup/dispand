@@ -26,7 +26,7 @@ const traces = tracer("platform");
 const counts = meter("platform");
 
 /** The conversation's Job, as its items are proposed and made: its run, its person, its agent. */
-async function jobOf(db: PlatformApp["db"], runId: string): Promise<JobIdentity | null> {
+export async function jobOf(db: PlatformApp["db"], runId: string): Promise<JobIdentity | null> {
   const [run] = await db.select({ ownerId: runs.ownerId, workspaceId: runs.workspaceId, agentId: runs.agentId }).from(runs).where(eq(runs.id, runId));
   return run?.ownerId && run.agentId ? { runId, ownerId: run.ownerId, workspaceId: run.workspaceId, agentId: run.agentId } : null;
 }
