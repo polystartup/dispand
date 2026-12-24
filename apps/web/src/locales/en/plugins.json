@@ -479,7 +479,7 @@
       "unscanned": "Install without a scan…",
       "unscannedUpdate": "Update without a scan…"
     },
-    "finishedMeanwhile": "Its scan finished while you were choosing. Read what it found, then install.",
+    "finishedMeanwhile": "Its scan finished while you were choosing. Read what it found, then go on.",
     "unconfirmedMalware": "A first review found what looks like malware here; it couldn't be confirmed. Look closely before going on.",
     "tooLarge": "{{path}} (too large to scan)",
     "done": {

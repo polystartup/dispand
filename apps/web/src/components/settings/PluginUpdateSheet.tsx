@@ -209,7 +209,7 @@ function UpdateScan({
         says={description}
         action="update"
         manages={manages}
-        runsCode={preview.runsNatively.after.length > 0}
+        runsCode={preview.runsNatively.after.length > 0 || preview.runsNatively.code}
         unknown={live.unknown}
         busy={busy}
         onScanAgain={onScanAgain}

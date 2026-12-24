@@ -479,7 +479,7 @@
       "unscanned": "Installer sans analyse…",
       "unscannedUpdate": "Mettre à jour sans analyse…"
     },
-    "finishedMeanwhile": "Son analyse s’est terminée pendant votre choix. Lisez ce qu’elle a trouvé, puis installez.",
+    "finishedMeanwhile": "Son analyse s’est terminée pendant votre choix. Lisez ce qu’elle a trouvé, puis continuez.",
     "unconfirmedMalware": "Un premier examen a trouvé ici ce qui ressemble à un logiciel malveillant ; il n’a pas pu être confirmé. Regardez de près avant de continuer.",
     "tooLarge": "{{path}} (trop volumineux pour l’analyse)",
     "done": {

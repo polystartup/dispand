@@ -99,8 +99,8 @@ export function devPluginScans(): PluginScans {
       scannedAt: new Date(s.at).toISOString(),
       ...report(s.entry, s.update),
     });
-    if (s.update) return { status: "pending" };
     if (s.again) return Date.now() - s.at > SOON_MS ? done() : { status: "pending" };
+    if (s.update) return { status: "pending" };
     if (s.entry.includes("failed")) return { status: "failed" };
     if (s.entry.includes("limited")) return { status: "limited" };
     if (s.entry.includes("soon")) return Date.now() - s.at > SOON_MS ? { ...done(), ...report("warning", false) } : { status: "pending" };

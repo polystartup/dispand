@@ -239,7 +239,7 @@ test("a scan that changed under the press reads the entry again and says so", as
   openInstall();
   await screen.findByRole("region", { name: "What we found" });
   await userEvent.click(installButton());
-  await screen.findByText("Its scan finished while you were choosing. Read what it found, then install.");
+  await screen.findByText("Its scan finished while you were choosing. Read what it found, then go on.");
   expect(fake.plugins.preview).toHaveBeenCalledTimes(2);
 });
 
@@ -272,6 +272,18 @@ test("the update sheet waits for the scan, and updates without one only through 
   await userEvent.click(screen.getByRole("button", { name: "Update without a scan…" }));
   await userEvent.click(screen.getByRole("button", { name: "Update without a scan" }));
   await waitFor(() => expect(fake.plugins.update.mock.calls[0]![0]).toMatchObject({ id: "plugin_1", scan: "unscanned" }));
+});
+
+test("an update that changes code its runners run warns of code, even with no native entry", async () => {
+  fake.plugins.scanOf.mockReturnValue(new Promise(() => undefined));
+  const preview = { ...updatePreview({ status: "pending" }), runsNatively: { before: [], after: [], changed: false, code: true } } as UpdatePreview;
+  render(
+    <QueryClientProvider client={createQueryClient()}>
+      <PluginUpdateSheet id="plugin_1" name="Acme" preview={preview} onClose={vi.fn()} onUpdated={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Update without a scan…" }));
+  expect(screen.getByText(/its code runs on your runners/)).toBeTruthy();
 });
 
 test("native approval waits for a finished scan, with no unscanned choice", async () => {
