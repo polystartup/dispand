@@ -73,7 +73,7 @@ A chat is never found, your own and shared ones included, and neither is a Job t
 
 ### Read the Job a webhook delivery started
 
-When a service calls a [webhook trigger](../automate/triggers.md) with an `Idempotency-Key` header, find the Job by the trigger's id and that key. Encode the key for a URL:
+When a service calls a [webhook trigger](../automate/triggers.md) with an `Idempotency-Key` header, find the Job by the trigger's id and that key. The key must be ASCII: a delivery sent with any other character in its key isn't found. Encode the key for a URL:
 
 ```sh
 curl -H "Authorization: Bearer $DISPAND_TOKEN" \
