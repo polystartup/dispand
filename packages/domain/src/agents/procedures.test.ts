@@ -123,6 +123,14 @@ test("two people who change the same agent's tags from one read: the second save
   expect((await call(router.agents.get, { id: agent.id }, { context })).modelRule).toEqual(first.modelRule);
 });
 
+test("a save from an agent with no rule (Fixed) read as none goes through", async () => {
+  const { context, harness } = await setup();
+  const fields = { name: "Writer", harnessId: harness.id, systemPrompt: "" };
+  const agent = await call(router.agents.create, { ...fields, modelRule: null }, { context });
+  const saved = await call(router.agents.update, { ...fields, id: agent.id, modelRule: { v: 1, class: ["economy"] }, read: { modelRule: null } }, { context });
+  expect(saved.modelRule).toMatchObject({ class: ["economy"] });
+});
+
 test("cannot reference another workspace's harness", async () => {
   const { context, harness } = await setup();
   await context.db.insert(user).values({ id: "user_other", name: "Eve", email: "eve@example.com" });
