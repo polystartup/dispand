@@ -120,7 +120,7 @@ const staleOnFailure: Partial<Record<OrpcPath, OrpcPath[]>> = {
   // A tool someone else changed since its page opened: opened again, it is the one saved now.
   "tools.update": ["tools.list"],
   "tools.authorize": ["tools.list", "tools.get"],
-  // Where each person signs in, why their own listing failed is on their sign-in.
+  // On a tool of private accounts, why the person's own listing failed is on their account.
   "tools.refresh": ["tools.list"],
   // Maybe another version came in since the dialog opened: choosing again is then among those there are now.
   "pages.restore": ["pages.versions", "pages.get"],

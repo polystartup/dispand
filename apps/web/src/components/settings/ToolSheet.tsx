@@ -388,7 +388,7 @@ export function ToolActions({
   const { t } = useTranslation("tools");
   const stored = useStored();
   const { list } = useFormat();
-  // Where each person signs in, why their own sign-in or listing failed is theirs alone.
+  // On a tool of private accounts, why the reader's own sign-in or listing failed is theirs alone.
   const failed = tool.actionsError ?? tool.mine?.error;
   return (
     <section aria-labelledby="tool-actions" className="space-y-3">
