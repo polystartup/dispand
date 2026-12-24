@@ -251,7 +251,7 @@
     "built_one": "{{count}} page créée par un agent le lance : son bouton ne marchera plus.",
     "built_other": "{{count}} pages créées par des agents le lancent : leurs boutons ne marcheront plus.",
     "counting": "Recherche des pages qui l’utilisent…",
-    "countFailed": "Dispand n’a pas pu vérifier quelles pages l’utilisent. Ses formulaires sur les pages, de tout le monde, sont supprimés avec lui.",
+    "countFailed": "Dispand n’a pas pu vérifier quelles pages l’utilisent. Ses formulaires sur les pages, de tout le monde, sont supprimés avec lui, et un bouton d’une page construite par un agent cesse de fonctionner.",
     "turnOffText": "Pour l’arrêter un moment, désactivez-le plutôt : il ne lance plus rien jusqu’à ce qu’on le réactive, et ses formulaires restent.",
     "turnOff": "Désactiver plutôt",
     "cancel": "Annuler",
