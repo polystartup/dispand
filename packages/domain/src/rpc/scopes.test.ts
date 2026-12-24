@@ -126,7 +126,7 @@ test("a procedure refuses a Job only through notJob, and these are the procedure
     .filter((p) => p.middlewares.includes(notJob))
     .map((p) => p.path)
     .sort();
-  // A person's own acts: a webhook URL they are shown once and its signature check, dropping what waits on a trigger on hold, their workspaces, invitations, profile and what they hear about, the notes Jobs left them, subscriptions with their use and connected apps, what they send a chat, who reads it, the artifacts they let run, the chat they open on an agent, what a model rule matches for them, the inputs they keep as cases and run again, whether it was changed since they wrote to it, a conversation's setup card, their setups in their Inbox, a download of the Audit, and the owner's say over plugins and native CLI rules.
+  // A person's own acts: a webhook URL they are shown once and its signature check, dropping what waits on a trigger on hold, their workspaces, invitations, profile and what they hear about, the notes Jobs left them, subscriptions with their use and connected apps, what they send a chat, who reads it, the artifacts they let run, the chat they open on an agent, what a model rule matches for them, the inputs they keep as cases and run again, whether it was changed since they wrote to it, a conversation's setup card, their setups in their Inbox, whom they pass an item of it to or take one over from, a download of the Audit, and the owner's say over plugins and native CLI rules.
   expect(refusing).toEqual([
     "agents.chat",
     "agents.cliRules",
@@ -172,10 +172,13 @@ test("a procedure refuses a Job only through notJob, and these are the procedure
     "questions.away",
     "questions.letGoOn",
     "questions.mute",
+    "questions.pass",
+    "questions.receivers",
     "questions.setups",
     "questions.stopJobLimit",
     "questions.stuck",
     "questions.summary",
+    "questions.takeOver",
     "rows.import",
     "rows.importNew",
     "runners.approvePairing",
@@ -321,6 +324,8 @@ test("every use of a reader variant and every direct read of workspace_members i
     "platform/proposals.ts#itemsView canRead",
     "platform/proposals.ts#managersOf workspaceMembers",
     "platform/proposals.ts#managersOf workspacePeopleRows",
+    // Whom an item may be passed to: each asked by `mayReceive`, which leaves a reader out.
+    "questions/move.ts#receiversOf workspacePeopleRows",
     // The `reader` gate, and the type it shares with `member`.
     "rpc/context.ts#gate authorizeReading",
     "rpc/context.ts#reader authorizeReading",

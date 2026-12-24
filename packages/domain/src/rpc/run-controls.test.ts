@@ -93,8 +93,11 @@ const STARTERS = [
   // The skills a conversation's message box offers.
   "assistantCommands",
 ];
-/** Answers an item of the Inbox: whoever it goes to; a notice about spending, whoever manages the workspace. */
+/** Answers an item of the Inbox, or passes it on: whoever it goes to; takes one over, of a run in no conversation: a manager; a notice about spending, whoever manages the workspace. */
 const ADDRESSEES = [
+  "questions.receivers",
+  "questions.pass",
+  "questions.takeOver",
   "questions.answer",
   "questions.consent",
   "questions.acknowledge",
@@ -353,6 +356,9 @@ test("run controls › only its person sends in a chat, changes its model or its
     ["jobs.continueOnSubscription", { runId }],
     ["runs.share", { runId, version: 0 }],
     ["runs.unshare", { runId, version: 1 }],
+    ["questions.receivers", { questionId: "q" }],
+    ["questions.pass", { questionId: "q", to: "mia" }],
+    ["questions.takeOver", { questionId: "q" }],
     ["questions.answer", { questionId: "q", answer: { kind: "permission", decision: "allow" } }],
     ["questions.consent", { questionId: "q" }],
     ["questions.mute", { questionId: "notice" }],
@@ -478,6 +484,8 @@ test("run controls › everyone in the workspace reads a colleague's workflow ru
     ["runs.stop", { runId }],
     ["runs.share", { runId, version: 0 }],
     ["runs.unshare", { runId, version: 0 }],
+    ["questions.receivers", { questionId: "flow_q" }],
+    ["questions.pass", { questionId: "flow_q", to: "mia" }],
     ["questions.answer", { questionId: "flow_q", answer: { kind: "permission", decision: "allow" } }],
     ["questions.consent", { questionId: "flow_q" }],
     ["runs.acknowledge", { runId: "flow_failed" }],

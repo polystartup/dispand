@@ -40,6 +40,7 @@ import {
   type RowEvent,
   type RunEvent,
 } from "../engine/views.ts";
+import { memberName } from "../questions/receive.ts";
 import { proposalView } from "../platform/proposals.ts";
 import { loadToolSchemas } from "../tools/executor.ts";
 import { newId } from "../ids.ts";
@@ -429,13 +430,17 @@ export async function requireOwnedRun(context: RunReader, runId: string) {
  * items go to whoever reads the run, its decision to its addressee alone (`QuestionFlow.answer`).
  * `waitsFor`: on one that waits for someone else than the reader, that person's id, or null for an agent.
  * `answeredBy`: "you", another person's id, or the agent's name. `consultRunId`: the Job a consult made, in the same
- * conversation. A Job is told neither.
+ * conversation. A Job is told neither, nor who passed or took over an item (`escalation.by`), by name while they may open the workspace.
  */
 export async function runQuestion(
   db: Db,
   reader: Parameters<typeof proposalView>[1],
-  { addresseeId, answeredBy, consultRunId, ...q }: ReturnType<typeof questionView>,
+  { addresseeId, answeredBy, consultRunId, escalation, ...q }: ReturnType<typeof questionView>,
 ) {
+  const moved =
+    typeof reader === "string" && escalation?.by
+      ? { reason: escalation.reason, by: await memberName(db, escalation.by, sql`(select workspace_id from runs where id = ${q.runId})`) }
+      : {};
   const by =
     answeredBy?.type === "user"
       ? answeredBy.userId === reader
@@ -446,6 +451,7 @@ export async function runQuestion(
         : null;
   return {
     ...q,
+    ...(escalation ? { escalation: { addresseeId: escalation.addresseeId, hop: escalation.hop, ...moved } } : {}),
     ...(addresseeId !== undefined && addresseeId !== reader ? { waitsFor: addresseeId } : {}),
     ...(typeof reader === "string" && by ? { answeredBy: by } : {}),
     ...(typeof reader === "string" && consultRunId ? { consultRunId } : {}),

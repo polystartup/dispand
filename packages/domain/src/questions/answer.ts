@@ -2,7 +2,7 @@ import { ORPCError } from "@orpc/server";
 import { type Answer, type QuestionPayload, storable, TEXT } from "@dispand/runner-protocol";
 import { and, eq, inArray, ne, or } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { proposals, questions, runs } from "../db/schema.ts";
+import { questions, runs } from "../db/schema.ts";
 import type { PlatformApp } from "../platform/call.ts";
 import { answerText } from "../engine/answers.ts";
 import { EngineError, passOn } from "../engine/errors.ts";
@@ -13,6 +13,7 @@ import { message } from "../messages/index.ts";
 import { managerNames } from "../platform/proposals.ts";
 import { isFor, itemsOf } from "../spending/items.ts";
 import { manages } from "../workspace/authorize.ts";
+import { managerOnly } from "./receive.ts";
 
 // The one way a person answers an item of their Inbox (an Approval, a question), from the Inbox or a chat alike: every
 // check is read at use, in the transaction that records the answer. The answerer is the item's addressee, it still waits
@@ -122,10 +123,6 @@ export async function answerItem(app: PlatformApp, { userId, workspaceId }: Answ
  */
 async function managingAnswerer(tx: Tx, q: QuestionRow, answer: Answer, userId: string, workspaceId: string): Promise<void> {
   if (!q.proposalId || answer.kind !== "permission" || answer.decision === "deny") return;
-  const [asked] = await tx.select({ items: proposals.items }).from(proposals).where(eq(proposals.id, q.proposalId));
-  // Loaded here, not imported: the tools import the router, which imports this module's procedure.
-  const { ALL_TOOLS } = await import("../platform/call.ts");
-  const managerOnly = new Set(ALL_TOOLS.filter((t) => t.manager).map((t) => t.name));
-  if (!asked?.items.some((item) => managerOnly.has(item.tool)) || (await manages(tx, workspaceId, userId))) return;
+  if (!(await managerOnly(tx, q)) || (await manages(tx, workspaceId, userId))) return;
   throw new EngineError("FORBIDDEN", message("questions.answer.managerOnly", { managers: (await managerNames(tx, q.runId)).join(", ") }));
 }

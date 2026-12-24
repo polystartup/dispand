@@ -3,7 +3,9 @@ import { alias } from "drizzle-orm/pg-core";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, type AnsweredBy, type JobCause, organizationMembers, type Route, runs, workflows, workspaces } from "../db/schema.ts";
 import { escalationRights } from "../agents/escalations.ts";
+import { mayReceive, type Received } from "../questions/receive.ts";
 import { authorize } from "../workspace/authorize.ts";
+import { movedBy } from "./views.ts";
 
 // Routing: a question a run asks a person outside a chat goes to one person, hop by hop. A run a
 // person started asks them first (0), whatever its agent's "May escalate" says: asking the starter
@@ -12,7 +14,8 @@ import { authorize } from "../workspace/authorize.ts";
 // the member the agent picked (1), else the agent's creator (2), else the organization's owner
 // (3), and only while escalation is on. A workflow run has no agent: its creator, then the owner.
 // Each hop's rule is read live, here only: when the question is recorded, and at each later use
-// (check at use).
+// (check at use). An item a person moved (passed on, or taken over by a manager) has a rule of its own
+// instead, whatever the agent's mode: whom it went to, while they may receive it (`mayReceive`).
 
 /** What an unattended question gets at once when its agent may not ask a person. */
 export const REFUSED_TEXT = "Your agent may not ask a person: decide, or end with what you have";
@@ -165,13 +168,17 @@ export const NOBODY_TEXT = "Nobody answered this question: decide, or end with w
 
 type Escalation = { runId: string; addresseeId: string | null; route: Route | null };
 
+/** `allowed`, for the item's addressee as its route put them there: on its hop, or by a person's move. */
+const holds = async (tx: Tx, q: Escalation & Received & { route: Route }, userId: string): Promise<boolean> =>
+  movedBy(q.route) ? mayReceive(tx, userId, q) : allowed(tx, await placeOf(tx, q.runId), q.route.hop, userId);
+
 /**
  * Whether a routed question's addressee may still be asked, read live: the rule that put them on
  * their hop (for an escalation, with escalation still enabled). True for any other question (no route).
  */
-export async function qualifies(tx: Tx, q: Escalation): Promise<boolean> {
+export async function qualifies(tx: Tx, q: Escalation & Received): Promise<boolean> {
   if (!q.route || !q.addresseeId) return true;
-  return allowed(tx, await placeOf(tx, q.runId), q.route.hop, q.addresseeId);
+  return holds(tx, { ...q, route: q.route }, q.addresseeId);
 }
 
 /**
@@ -179,11 +186,11 @@ export async function qualifies(tx: Tx, q: Escalation): Promise<boolean> {
  * person's answer only then): still its addressee, still in its workspace, and, for an escalation,
  * still allowed at its hop.
  */
-export async function answererHolds(tx: Tx, q: Escalation & { answeredBy: AnsweredBy | null }): Promise<boolean> {
+export async function answererHolds(tx: Tx, q: Escalation & Received & { answeredBy: AnsweredBy | null }): Promise<boolean> {
   const by = q.answeredBy;
   if (by?.type !== "user" || by.userId !== q.addresseeId) return false;
+  if (q.route) return holds(tx, { ...q, route: q.route }, by.userId);
   const place = await placeOf(tx, q.runId);
-  if (q.route) return allowed(tx, place, q.route.hop, by.userId);
   return (await authorize(tx, by.userId, place.organizationId, place.workspaceId)) !== null;
 }
 

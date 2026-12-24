@@ -404,6 +404,15 @@
       "answeredBy": "{{name}} a déjà répondu.",
       "managerOnly": "Seul un gestionnaire de l’espace de travail peut approuver ceci. Demandez à l’un d’eux ({{managers}}) de faire ce changement, ou refusez-le.",
       "itemByItem": "Répondez à cette approbation élément par élément, dans la boîte de réception."
+    },
+    "move": {
+      "already": "Cette demande attend déjà cette personne.",
+      "checkpoint": "Un point de contrôle reste à la personne à qui il a été envoyé.",
+      "conversation": "Ce qu’une conversation demande reste à la personne à qui la demande a été envoyée.",
+      "kind": "Cet élément ne peut être ni transmis ni repris.",
+      "personal": "Cette action utilise l’abonnement personnel de quelqu’un : elle reste à la personne à qui elle a été envoyée.",
+      "receiver": "Cette personne ne peut pas la recevoir : elle doit être membre de l’espace de travail, pouvoir ouvrir ce dont il s’agit, et être gestionnaire de l’espace de travail quand seul un gestionnaire peut approuver.",
+      "tooSoon": "Un gestionnaire peut reprendre cette demande une fois qu’elle a attendu 24 heures la même personne."
     }
   },
   "data": {

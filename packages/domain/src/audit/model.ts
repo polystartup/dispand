@@ -371,7 +371,7 @@ export const AuditDetails = z
     tool: kind,
     /** A tool's action name. */
     action: name,
-    /** Whom an escalation reached, and whom it left, by id (`engine/routing.ts`); its hop's number is `hop`, why it went there `reason`. */
+    /** Whom an escalation reached, and whom it left, by id (`engine/routing.ts`); its hop's number is `hop`, why it went there `reason` (`passed` or `taken` when a person moved it). */
     to: id,
     from: id,
     hop: n,
