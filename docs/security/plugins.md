@@ -143,7 +143,8 @@
   against the pinned revision with every other changed file (markdown no hook or server names by
   path only, since its text is on the screen's other sections). Any change to the native revision
   makes an update stop on its screen, and the screen's token covers the whole revision, so one
-  that moved since is refused. A runner gets
+  that moved since is refused. A revision pinned before the screen listed all of this stays pinned without a new
+  approval; its next update or native approval shows the full listing. A runner gets
   a revision's files (`GET /runner/native-plugins/<plugin id>?digest=`) only while a live session
   on that runner holds it: the agent of that session's run is granted the plugin, in the plugin's workspace,
   and that digest is still the pinned one (`sessionHolds`), checked at each request; 404 once the session has
