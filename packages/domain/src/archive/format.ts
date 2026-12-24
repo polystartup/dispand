@@ -441,12 +441,15 @@ export const TextRecord = only({ id: Id("texts"), size: z.int().min(0), sha256: 
 const Count = z.int().min(0);
 /** The install's public address, as it is set there (`BETTER_AUTH_URL`): that of its `/mcp`, which connected apps' tokens name, and of its sign-in. */
 export const Address = z.url({ protocol: /^https?$/ }).max(2000);
+/** What an export was made for: to move the workspace, held from then on where it was, or as a copy of one that kept working. */
+export const PURPOSES = ["move", "backup"] as const;
 export const Manifest = only({
   format: z.literal(FORMAT),
   writtenBy: StorableText(200).min(1),
   createdAt: z.iso.datetime(),
   workspace: DisplayName,
   address: Address,
+  purpose: z.enum(PURPOSES),
   counts: only({
     ...(Object.fromEntries(DATA_KINDS.map((kind) => [kind, Count])) as Record<(typeof DATA_KINDS)[number], typeof Count>),
     // Absent with its entry.
@@ -472,6 +475,8 @@ export type ArchiveFile = Omit<z.infer<typeof FileRecord>, "entry" | "sha256"> &
 export type ArchiveModel = {
   workspace: string;
   address: string;
+  /** A backup's where none is given. */
+  purpose?: (typeof PURPOSES)[number];
   tables: ArchiveTable[];
   fields: ArchiveField[];
   rows: AsyncIterable<ArchiveRow>;

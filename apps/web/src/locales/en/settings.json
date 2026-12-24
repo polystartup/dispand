@@ -202,5 +202,59 @@
     "confirm": "Disconnect {{client}}?",
     "effect": "It loses access at once. Changes already made stay.",
     "loadFailed": "Connected apps couldn't load. Reload the page."
+  },
+  "moveWorkspace": {
+    "title": "Move this workspace",
+    "download": "Download an encrypted copy"
+  },
+  "exportCopy": {
+    "title": "Download an encrypted copy of {{workspace}}",
+    "everything": "Everything goes in, passwords, keys and each person's private conversations, pages and memory included, encrypted with a passphrase you choose.",
+    "readers": "Whoever has the file and the passphrase can read all of it. Everyone in {{workspace}} is told.",
+    "checking": "Checking that everything can go in…",
+    "checkFailed": "The check failed.",
+    "refused": "No copy can be made yet. {{reason}}",
+    "checkAgain": "Check again",
+    "changes_one": "{{count}} thing changes in the file, not here:",
+    "changes_other": "{{count}} things change in the file, not here:",
+    "more_one": "And {{count}} more.",
+    "more_other": "And {{count}} more.",
+    "purpose": "What is this copy for?",
+    "move": "Move with this file: {{workspace}} stops working here and stays read-only until you release it.",
+    "backup": "Keep a backup: {{workspace}} keeps working here.",
+    "passphrase": {
+      "first": "Passphrase",
+      "again": "Passphrase again",
+      "show": "Show",
+      "hide": "Hide",
+      "showNamed": "Show: {{field}}",
+      "hideNamed": "Hide: {{field}}",
+      "short_one": "Use at least {{count}} character, or press Suggest one.",
+      "short_other": "Use at least {{count}} characters, or press Suggest one.",
+      "differ": "The two passphrases differ.",
+      "suggest": "Suggest one",
+      "copy": "Copy",
+      "copied": "Copied.",
+      "failed": "The browser couldn't copy it. Select it and copy it yourself.",
+      "lost": "Nobody can open the file without this passphrase, us included. If you lose it, the copy is lost."
+    },
+    "download": "Download",
+    "downloading": "Making the file. Keep this window open until it is saved.",
+    "failed": "The download stopped before its end, and nothing was saved. Try again.",
+    "done": {
+      "move": "The file is saved. {{workspace}} is now read-only here. Keep the file and its passphrase apart.",
+      "backup": "The file is saved. {{workspace}} keeps working here. Keep the file and its passphrase apart."
+    },
+    "close": "Close"
+  },
+  "confirmation": {
+    "password": "Enter your password to continue",
+    "failed": "We couldn't check how you sign in. Close this and try again."
+  },
+  "release": {
+    "named": "Release {{workspace}}",
+    "title": "Release {{workspace}}?",
+    "warning": "If the copy was already loaded elsewhere, both will run the same triggers and schedules.",
+    "failed": "It wasn't released. Try again."
   }
 }

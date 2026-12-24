@@ -74,7 +74,7 @@ export async function markHeld(
   await pastHold(tx, "mark", workspaceId);
   await tx
     .update(workspaces)
-    .set(hold ? { heldAt: now, releasedAt: null, readyingAt: null } : { heldAt: null, releasedAt: now })
+    .set(hold ? { heldAt: now, releasedAt: null, readyingAt: null } : { heldAt: null, releasedAt: now, exportedAt: null })
     .where(eq(workspaces.id, workspaceId));
   await recordAudit(tx, {
     workspaceId,

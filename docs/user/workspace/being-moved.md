@@ -11,6 +11,8 @@ First it gets ready, for some 10 minutes. Every page says at its top: "Acme is g
 
 Then every page says: "Acme is being moved. Work starts again in a few minutes. You can read everything, but not change anything." Other workspaces of the organization work as usual.
 
+A workspace its owner [exported to move](export.md#move-a-workspace) says since when instead, and stays read-only until they release it.
+
 ## What you can still do
 
 - Read everything: tables, pages, Jobs, chats, the Inbox.

@@ -1600,6 +1600,10 @@ export const NOT_TOOLS: string[] = [
   "organization.markRunnerGone",
   "organization.holdWorkspace",
   "organization.releaseWorkspace",
+  // Neither a copy of it, nor confirming who its owner is.
+  "organization.exportPlan",
+  "organization.confirmation",
+  "organization.confirm",
   "workspace.held",
   "organization.assign",
   "organization.unassign",

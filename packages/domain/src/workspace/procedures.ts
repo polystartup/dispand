@@ -130,13 +130,13 @@ const setStrictPermissions = managerProcedure.input(z.object({ strict: z.boolean
   return { strict };
 });
 
-/** Whether the workspace is held (`workspace/gate.ts`), or gets ready to be (`workspace/readying.ts`): what every page of it says at its top. */
+/** Whether the workspace is held (`workspace/gate.ts`), since which export when it was exported to move, or gets ready to be held (`workspace/readying.ts`): what every page of it says at its top. */
 const held = memberProcedure.handler(async ({ context }) => {
   const [row] = await context.db
-    .select({ heldAt: workspaces.heldAt, readying: sql<boolean>`${readying(workspaces.id)}` })
+    .select({ heldAt: workspaces.heldAt, exportedAt: workspaces.exportedAt, readying: sql<boolean>`${readying(workspaces.id)}` })
     .from(workspaces)
     .where(eq(workspaces.id, context.access.workspaceId));
-  return { held: !!row?.heldAt, readying: !!row?.readying };
+  return { held: !!row?.heldAt, readying: !!row?.readying, exportedAt: (row?.heldAt && row.exportedAt) ?? null };
 });
 
 /** What could be better in the workspace (`assistant/review.ts`), its hours read in the workspace's budget time zone. */

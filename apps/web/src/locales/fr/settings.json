@@ -202,5 +202,59 @@
     "confirm": "Déconnecter {{client}} ?",
     "effect": "Elle perd l’accès immédiatement. Les changements déjà faits restent.",
     "loadFailed": "Les applications connectées n’ont pas pu se charger. Rechargez la page."
+  },
+  "moveWorkspace": {
+    "title": "Déplacer cet espace de travail",
+    "download": "Télécharger une copie chiffrée"
+  },
+  "exportCopy": {
+    "title": "Télécharger une copie chiffrée de {{workspace}}",
+    "everything": "Tout y est, y compris les mots de passe, les clés et les conversations, pages et mémoires privées de chaque personne, chiffré avec une phrase secrète que vous choisissez.",
+    "readers": "Quiconque a le fichier et la phrase secrète peut tout lire. Tous les membres de {{workspace}} sont prévenus.",
+    "checking": "Vérification que tout peut y entrer…",
+    "checkFailed": "La vérification a échoué.",
+    "refused": "Aucune copie n’est possible pour l’instant. {{reason}}",
+    "checkAgain": "Vérifier à nouveau",
+    "changes_one": "{{count}} élément change dans le fichier, pas ici :",
+    "changes_other": "{{count}} éléments changent dans le fichier, pas ici :",
+    "more_one": "Et {{count}} de plus.",
+    "more_other": "Et {{count}} de plus.",
+    "purpose": "À quoi sert cette copie ?",
+    "move": "Déplacer avec ce fichier : {{workspace}} cesse de fonctionner ici et reste en lecture seule jusqu’à ce que vous le libériez.",
+    "backup": "Garder une sauvegarde : {{workspace}} continue de fonctionner ici.",
+    "passphrase": {
+      "first": "Phrase secrète",
+      "again": "Phrase secrète, à nouveau",
+      "show": "Afficher",
+      "hide": "Masquer",
+      "showNamed": "Afficher : {{field}}",
+      "hideNamed": "Masquer : {{field}}",
+      "short_one": "Utilisez au moins {{count}} caractère, ou appuyez sur En proposer une.",
+      "short_other": "Utilisez au moins {{count}} caractères, ou appuyez sur En proposer une.",
+      "differ": "Les deux phrases secrètes sont différentes.",
+      "suggest": "En proposer une",
+      "copy": "Copier",
+      "copied": "Copiée.",
+      "failed": "Le navigateur n’a pas pu la copier. Sélectionnez-la et copiez-la vous-même.",
+      "lost": "Personne ne peut ouvrir le fichier sans cette phrase secrète, nous compris. Si vous la perdez, la copie est perdue."
+    },
+    "download": "Télécharger",
+    "downloading": "Création du fichier. Gardez cette fenêtre ouverte jusqu’à son enregistrement.",
+    "failed": "Le téléchargement s’est arrêté avant la fin et rien n’a été enregistré. Réessayez.",
+    "done": {
+      "move": "Le fichier est enregistré. {{workspace}} est maintenant en lecture seule ici. Gardez le fichier et sa phrase secrète séparément.",
+      "backup": "Le fichier est enregistré. {{workspace}} continue de fonctionner ici. Gardez le fichier et sa phrase secrète séparément."
+    },
+    "close": "Fermer"
+  },
+  "confirmation": {
+    "password": "Saisissez votre mot de passe pour continuer",
+    "failed": "Impossible de vérifier comment vous vous connectez. Fermez cette fenêtre et réessayez."
+  },
+  "release": {
+    "named": "Libérer {{workspace}}",
+    "title": "Libérer {{workspace}} ?",
+    "warning": "Si la copie a déjà été chargée ailleurs, les deux exécuteront les mêmes déclencheurs et planifications.",
+    "failed": "Il n’a pas été libéré. Réessayez."
   }
 }

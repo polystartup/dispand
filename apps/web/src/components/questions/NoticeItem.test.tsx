@@ -376,3 +376,17 @@ test("Jobs at their limit per Job say how many, whose and their limit, with no A
   expect(within(item).getByText("They wait before their next model call, until someone answers: a limit per Job never resets.")).toBeTruthy();
   expect(within(item).queryByRole("button", { name: "Acknowledge" })).toBeNull();
 });
+
+test("an export's notice says who took what and when, links to what an export holds, and closes with an acknowledgement", async () => {
+  fake.questions.acknowledge.mockResolvedValue(undefined);
+  const exported = { kind: "notice", notice: "exported", by: "Ada", workspace: "Engineering", at: "2026-11-20T12:00:00.000Z", purpose: "move" } as const;
+  show(notice(exported));
+  expect(screen.getByRole("heading").textContent).toBe("Ada exported Engineering on Nov 20, 2026, including your private conversations.");
+  expect(screen.getByText("It was exported to move: Engineering is read-only here until its owner releases it.")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "What an export holds" }).getAttribute("href")).toMatch(/docs\/user\/workspace\/export\.md$/);
+  await userEvent.setup().click(screen.getByRole("button"));
+  expect(fake.questions.acknowledge).toHaveBeenCalled();
+  cleanup();
+  show(notice({ ...exported, by: null, purpose: "backup" }), undefined, "fr");
+  expect(screen.getByRole("heading").textContent).toMatch(/^Quelqu’un a exporté Engineering le 20 nov\. 2026/);
+});

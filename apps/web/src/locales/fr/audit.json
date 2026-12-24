@@ -172,7 +172,8 @@
       "strictPermissionsSwitched_off": "Autorisations strictes désactivées",
       "contentRemoved": "Contenu effacé par la conservation des données",
       "releaseNotesOn": "Stem lit désormais les notes de version",
-      "releaseNotesOff": "Stem ne lit plus les notes de version"
+      "releaseNotesOff": "Stem ne lit plus les notes de version",
+      "exported": "Espace de travail exporté"
     },
     "profile": {
       "updated": "Profil mis à jour",
@@ -337,7 +338,13 @@
     "timeZoneBefore": "Fuseau horaire avant",
     "why": "Reprise après",
     "answer": "Réponse",
-    "via": "Par"
+    "via": "Par",
+    "purpose": "Exporté",
+    "people": "Personnes",
+    "rows": "Lignes",
+    "files": "Fichiers",
+    "workflows": "Workflows",
+    "messages": "Messages"
   },
   "filters": {
     "label": "Filtrer l’audit",

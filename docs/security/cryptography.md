@@ -48,8 +48,10 @@ updates this page.
 - **The key that signs notifications is every person's of the install**, so one shared by several organizations gives it to no archive and
   takes none from one (`Tenancy.severalOrganizations`). Tests: "an install takes an archive's notification keys only when it holds one organization, as it
   does by default" (`packages/domain/src/push/keys.test.ts`).
-- **scrypt runs synchronously**, for 1.2 to 1.5 seconds per passphrase, so the route that calls this code must run it off
-  the main thread.
+- **An export makes its key on Node's thread pool** (`passphraseRecipient`, `archive/envelope.ts`): the library's own scrypt is
+  JavaScript, and would hold the server for 1.2 to 1.5 seconds. It is age's scrypt recipient, through the library's own interface for
+  another, and a test opens it with the library. The reader still uses the library's, which runs synchronously: the route that
+  calls it must run it off the main thread.
 - **An identity or recipient string must be validated before it reaches the library**, because the library's error for a
   malformed one contains the string.
 

@@ -1,5 +1,6 @@
 import { ORPCError, os, ValidationError } from "@orpc/server";
 import { storable } from "@dispand/runner-protocol";
+import type { BetterAuthRateLimitStorage } from "better-auth";
 import { eq } from "drizzle-orm";
 import { runs } from "../db/schema.ts";
 import { inScope, refusalOf, refuses } from "../db/scope.ts";
@@ -62,6 +63,10 @@ export type InitialContext = {
   traceUrl?: string;
   /** The commit this server was built from (`DISPAND_COMMIT`), if its build recorded one: names the runner image Settings gives (`runners/image.ts`). */
   commit?: string;
+  /** Where tries at a password are counted (`exports/confirm.ts`): the install's own storage; this process's memory when absent. */
+  rateLimits?: BetterAuthRateLimitStorage;
+  /** Where an export's pieces wait, encrypted (`exports/start.ts`): on a disk with room for the largest; the system's own folder when absent. */
+  exportsDir?: string;
   /** The clock schedules are computed from (tests set it); the system clock when absent. */
   now?: () => Date;
   /** How often an idle stream asks the install again about its organization (tests set it); `ORGANIZATION_RECHECK_MS` when absent. */

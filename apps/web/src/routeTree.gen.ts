@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as AppRouteImport } from './routes/_app'
+import { Route as ExportsRouteImport } from './routes/exports'
 import { Route as InvitationRouteImport } from './routes/invitation'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
@@ -74,6 +75,11 @@ import { Route as AppSettingsWorkflowsRunsRunIdRouteImport } from './routes/_app
 
 const AppRoute = AppRouteImport.update({
   id: '/_app',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ExportsRoute = ExportsRouteImport.update({
+  id: '/exports',
+  path: '/exports',
   getParentRoute: () => rootRouteImport,
 } as any)
 const InvitationRoute = InvitationRouteImport.update({
@@ -395,6 +401,7 @@ const AppSettingsWorkflowsRunsRunIdRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
+  '/exports': typeof ExportsRoute
   '/invitation': typeof InvitationRoute
   '/login': typeof LoginRoute
   '/reset-password': typeof ResetPasswordRoute
@@ -457,6 +464,7 @@ export interface FileRoutesByFullPath {
   '/settings/workflows/runs/': typeof AppSettingsWorkflowsRunsIndexRoute
 }
 export interface FileRoutesByTo {
+  '/exports': typeof ExportsRoute
   '/invitation': typeof InvitationRoute
   '/login': typeof LoginRoute
   '/reset-password': typeof ResetPasswordRoute
@@ -522,6 +530,7 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_app': typeof AppRouteWithChildren
+  '/exports': typeof ExportsRoute
   '/invitation': typeof InvitationRoute
   '/login': typeof LoginRoute
   '/reset-password': typeof ResetPasswordRoute
@@ -588,6 +597,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/exports'
     | '/invitation'
     | '/login'
     | '/reset-password'
@@ -650,6 +660,7 @@ export interface FileRouteTypes {
     | '/settings/workflows/runs/'
   fileRoutesByTo: FileRoutesByTo
   to:
+    | '/exports'
     | '/invitation'
     | '/login'
     | '/reset-password'
@@ -714,6 +725,7 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/_app'
+    | '/exports'
     | '/invitation'
     | '/login'
     | '/reset-password'
@@ -779,6 +791,7 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   AppRoute: typeof AppRouteWithChildren
+  ExportsRoute: typeof ExportsRoute
   InvitationRoute: typeof InvitationRoute
   LoginRoute: typeof LoginRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
@@ -816,6 +829,13 @@ declare module '@tanstack/react-router' {
       path: ''
       fullPath: '/'
       preLoaderRoute: typeof AppRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/exports': {
+      id: '/exports'
+      path: '/exports'
+      fullPath: '/exports'
+      preLoaderRoute: typeof ExportsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/invitation': {
@@ -1324,6 +1344,7 @@ const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
 
 const rootRouteChildren: RootRouteChildren = {
   AppRoute: AppRouteWithChildren,
+  ExportsRoute: ExportsRoute,
   InvitationRoute: InvitationRoute,
   LoginRoute: LoginRoute,
   ResetPasswordRoute: ResetPasswordRoute,

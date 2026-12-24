@@ -1216,6 +1216,7 @@ const HISTORY: Omit<History, InstallKind> = {
       answer: { kind: "notice", action: "topped-up", cents: 100 },
     }),
     question("qu12", { pluginId: "pl1", payload: { kind: "notice", notice: "pluginScan", scan: "lateWarnings", count: 2, byId: "p1" }, status: "pending" }),
+    question("qu13", { spendingId: "sp1", payload: { kind: "notice", notice: "exported", personId: "p1", at: T(4), purpose: "move" }, addresseeId: "p2" }),
   ],
   proposals: [
     {

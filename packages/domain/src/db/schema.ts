@@ -140,6 +140,8 @@ export const workspaces = pgTable("workspaces", {
   releasedAt: timestamp("released_at", { withTimezone: true }),
   // Since when it gets ready to be held (`workspace/readying.ts`): no new Job starts, what runs goes on; null while it doesn't.
   readyingAt: timestamp("readying_at", { withTimezone: true }),
+  // When it was last exported to move (`exports/start.ts`), which is why it is held; null once released.
+  exportedAt: timestamp("exported_at", { withTimezone: true }),
 });
 
 export const WORKSPACE_ROLES = ["manager", "member"] as const;

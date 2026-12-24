@@ -520,7 +520,6 @@
       "selfLearning": "Apprend",
       "escalateMode": "Peut solliciter",
       "preferAgents": "Préfère les agents",
-      "effort": "Effort",
       "modelRule": "Règle de modèle",
       "toolPermissions": "Permissions des outils",
       "escalations": "Personnes qu’il peut solliciter"
@@ -980,6 +979,13 @@
     "changeBudget": "Modifier le budget",
     "openSpending": "Ouvrir Dépenses",
     "loadFailed": "Impossible de charger vos avis.",
+    "exported": {
+      "title": "{{owner}} a exporté {{workspace}} le {{date}}, y compris vos conversations privées.",
+      "someone": "Quelqu’un",
+      "move": "L’export sert à le déplacer : {{workspace}} est en lecture seule ici jusqu’à ce que son propriétaire le libère.",
+      "backup": "L’export sert de sauvegarde : {{workspace}} continue de fonctionner ici.",
+      "docs": "Ce que contient un export"
+    },
     "openPlugin": "Ouvrir le plugin",
     "malware": {
       "title": "Logiciel malveillant trouvé dans {{plugin}}",

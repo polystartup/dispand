@@ -228,6 +228,7 @@ export async function readArchive(archive: EntryReader): Promise<Read | { ok: fa
     const model: WorkspaceModel = {
       workspace: manifest.workspace,
       address: manifest.address,
+      purpose: manifest.purpose,
       tables,
       fields,
       rows,

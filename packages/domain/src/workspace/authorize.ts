@@ -1,7 +1,9 @@
+import { ORPCError } from "@orpc/server";
 import { and, asc, type Column, eq, exists, isNotNull, isNull, or, type SQL, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { inScope, SYSTEM } from "../db/scope.ts";
 import { organizationMembers, runs, user, workspaceMembers, workspaces } from "../db/schema.ts";
+import { message } from "../messages/index.ts";
 import { refuseOrganization } from "./gate.ts";
 
 /** A person's role in a workspace: an organization owner is `owner` in each of its workspaces. */
@@ -120,6 +122,16 @@ export async function authorizeOrganization(db: Db | Tx, userId: string, organiz
     .from(organizationMembers)
     .where(and(eq(organizationMembers.organizationId, organizationId), eq(organizationMembers.userId, userId), eq(organizationMembers.role, "owner")));
   return row ? "owner" : null;
+}
+
+/** One of the organization's workspaces, by its name; NOT_FOUND for any other. */
+export async function ownedWorkspace(db: Db | Tx, organizationId: string, workspaceId: string): Promise<{ name: string }> {
+  const [found] = await db
+    .select({ name: workspaces.name })
+    .from(workspaces)
+    .where(and(eq(workspaces.id, workspaceId), eq(workspaces.organizationId, organizationId)));
+  if (!found) throw new ORPCError("NOT_FOUND", message("workspace.membershipNotFound"));
+  return found;
 }
 
 /**

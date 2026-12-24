@@ -34,7 +34,7 @@ The actions are grouped in families, which are also the options of the **What** 
 | **Triggers** | Triggers created, changed or deleted. |
 | **Pages** | Pages renamed, deleted or put back to an earlier version; changes made from a page. |
 | **Plugin changes** | Plugin changes decided; native plugins granted, approved, requested or removed. |
-| **Workspace access** | Invitations issued, revoked and accepted; access given and removed; removal from the organization; ownership transfers; people deleted, purged and restored; runners registered and revoked; harnesses moved to another runner; personal subscriptions enrolled and ended; data retention changed; strict permissions switched on or off; content removed by retention. |
+| **Workspace access** | Invitations issued, revoked and accepted; access given and removed; removal from the organization; ownership transfers; people deleted, purged and restored; runners registered and revoked; harnesses moved to another runner; personal subscriptions enrolled and ended; data retention changed; strict permissions switched on or off; the workspace held, exported and released; content removed by retention. |
 | **Profile** | "Profile updated". |
 | **Budgets** | Changes to budgets, limits per Job, prices and the time zone; a workspace budget 80% spent; a budget or a limit per Job reached and answered; paused work stopped, dropped or resumed. |
 

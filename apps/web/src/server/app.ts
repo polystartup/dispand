@@ -10,8 +10,10 @@ import {
   graphCalendarServer,
   graphMailServer,
   createSecretBox,
+  clearExports,
   DatabaseLocked,
   DataEvents,
+  exportsDirIn,
   guardedFetch,
   imapServer,
   type MailServerOptions,
@@ -82,6 +84,8 @@ export type App = {
   rateLimits: BetterAuthRateLimitStorage;
   /** Where attachment files' bytes live: `buildApp`'s `files`, or `DISPAND_FILES_DIR` on local disk. */
   files: FileStore;
+  /** Where an export's pieces wait, encrypted, while it is made (`exports/start.ts` of the domain). */
+  exportsDir: string;
   gitFileUrls: boolean;
   traceUrl?: string;
   /** The skill directory Stem searches, with the fetch that reaches it; absent when the setting turns it off. */
@@ -225,6 +229,7 @@ export function buildApp(db: Db, config: ServerConfig, options: BuildOptions = {
     ...(options.pluginScans ? { pluginScans: options.pluginScans } : {}),
     rateLimits: options.rateLimitStorage ?? memoryRateLimits(),
     files,
+    exportsDir: exportsDirIn(config.filesDir),
     gitFileUrls: config.gitFileUrls,
     traceUrl: config.traceUrl,
     // Like tool calls, never the app's own addresses in production; no redirect is followed (`plugins/skills-directory.ts`).
@@ -268,6 +273,8 @@ async function startBackground(app: App): Promise<void> {
   await engine.settleIdleChats();
   // Before any runner can connect (the upgrade handler waits for this app); cloud sessions go on.
   await engine.recover();
+  // What a stopped process left of an export: pieces whose key went with it.
+  await clearExports(app.exportsDir).catch((err: unknown) => logError("exports.clear failed", err));
   // Each workspace that got its monthly budget with an upgrade is told so once, in its Inbox.
   await openUpgradeNotices(db).catch((err: unknown) => logError("spending.upgradeNotices failed", err));
   // Fires what fell due while the app was down (once per schedule, for the latest time), then every 15 s.

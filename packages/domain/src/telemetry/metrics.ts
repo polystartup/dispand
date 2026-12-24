@@ -38,6 +38,10 @@ export const METRICS = {
   "dispand.rpc.duration": ["rpc.method", "dispand.result"],
   // A use of an organization its install refuses (`workspace/gate.ts`), by where it was met: a request, a stream, a Job's call, background work.
   "dispand.organization.refusals": ["dispand.refusal.path"],
+  // An owner's confirmation of who they are (`exports/confirm.ts`): ok, refused (a wrong password) or limited.
+  "dispand.workspace.confirmations": ["dispand.result"],
+  // An export of a workspace (`exports/start.ts`): what for, and whether it was read to its end (ok), failed, or was left.
+  "dispand.workspace.exports": ["dispand.export.purpose", "dispand.result"],
   // Work on a step's place the engine's gate refused (`engine/places.ts`), by what it was.
   "dispand.engine.gate_refusals": ["dispand.gate.work"],
   // A step of a run that had ended, closed because nothing would let it go on (`Engine.closeEnded`).

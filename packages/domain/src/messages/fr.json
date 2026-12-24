@@ -15,7 +15,8 @@
     "held": "{{workspace}} est en cours de déplacement. Le travail reprend dans quelques minutes. Vous pouvez tout lire, mais rien modifier.",
     "holdBusy": "Une écriture est encore en cours dans cet espace de travail. Réessayez dans un instant.",
     "readying": "{{workspace}} se prépare à être déplacé. Les nouveaux Jobs attendent, ceux en cours continuent.",
-    "atWork": "{{workspace}} travaille encore. Attendez la fin du travail en cours, ou arrêtez-le."
+    "atWork": "{{workspace}} travaille encore. Attendez la fin du travail en cours, ou arrêtez-le.",
+    "exportedNotice": "{{workspace}} a été exporté le {{date}} pour être déplacé. Cette copie est en lecture seule."
   },
   "organization": {
     "refused": "Cette organisation ne peut pas être utilisée pour le moment."
@@ -1171,6 +1172,21 @@
     "repeated": "{{record}} : « {{at}} » contient {{id}} deux fois.",
     "secretField": "{{record}} est un secret, « {{field}} », de {{id}}, qui n’a pas de tel secret.",
     "secretOrigin": "{{record}} est un secret conservé pour une autre adresse que celle que {{id}} appelle."
+  },
+  "export": {
+    "tooManyThings": "Cet espace de travail contient trop d’éléments pour un seul fichier : plus de {{max}} lignes, messages et autres enregistrements.",
+    "fileLost": "Le fichier « {{file}} » manque là où cette installation garde les fichiers : la copie ne l’aurait pas. Remettez-le depuis une sauvegarde, ou retirez-le de sa ligne, puis réessayez.",
+    "notConfirmed": "Confirmez que c’est bien vous, puis réessayez. Une confirmation dure cinq minutes.",
+    "wrongPassword": "Ce n’est pas votre mot de passe. Réessayez.",
+    "signInAgain": "Vous vous connectez ici sans mot de passe. Déconnectez-vous, reconnectez-vous, puis revenez dans les cinq minutes.",
+    "tooManyTries": "Trop d’essais. Attendez une minute, puis réessayez.",
+    "jobsRunning_one": "{{workspace}} est figé, et {{count}} Job s’y termine encore. Téléchargez une fois qu’il a fini, ou arrêtez-le.",
+    "jobsRunning_other": "{{workspace}} est figé, et {{count}} Jobs s’y terminent encore. Téléchargez une fois qu’ils ont fini, ou arrêtez-les.",
+    "underWay": "Une autre copie est en cours de création ou de vérification. Attendez la fin, puis réessayez.",
+    "unnamed": {
+      "removed": "Dans l’historique, ou un élément privé : « {{at}} » est laissé de côté, en tout ou partie, car il ne nomme plus ce qui existe.",
+      "changed": "Dans l’historique, ou un élément privé : « {{at}} » a été modifié pour pouvoir être chargé."
+    }
   },
   "assistant": {
     "starterNotFound": "Aucune configuration prête à l’emploi ne porte ce nom : starters_get sans id les liste."

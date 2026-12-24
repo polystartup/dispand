@@ -293,7 +293,8 @@ export async function planArchive(given: Model, signal?: AbortSignal): Promise<P
   const records = { tables, fields, files, rows, ...held, items, changes };
   /** Its long texts come before its records: a kind is gone through for them only when it has some. */
   const withTexts = LATER_KINDS.filter((kind, i) => (textsBefore[LATER_KINDS[i + 1]!] ?? texts) > textsBefore[kind]);
-  const checked = { workspace: model.workspace, address, files: model.files, records, history, withTexts, long, choices };
+  const { workspace, purpose = "backup", files: bytes } = model;
+  const checked = { workspace, address, purpose, files: bytes, records, history, withTexts, long, choices };
   return { repairs, write: (out, writtenBy) => writeChecked(out, writtenBy, checked) };
 }
 
@@ -322,6 +323,7 @@ function historyAgain(past: Record<LaterKind, AsyncIterable<{ id: string }>>, te
 type Checked = {
   workspace: string;
   address: string;
+  purpose: Manifest["purpose"];
   files: ArchiveModel["files"];
   records: Held & {
     tables: Map<string, ArchiveTable>;
@@ -338,7 +340,7 @@ type Checked = {
 async function writeChecked(
   out: EntryWriter,
   writtenBy: string,
-  { workspace, address, files, records, history, withTexts, long, choices }: Checked,
+  { workspace, address, purpose, files, records, history, withTexts, long, choices }: Checked,
 ): Promise<void> {
   const entries: Manifest["entries"] = [];
   const counts: Partial<Record<Kind, number>> = {};
@@ -397,7 +399,7 @@ async function writeChecked(
         for await (const { record } of history[kind]()) yield record;
       })(),
     );
-  const manifest = { format: FORMAT, writtenBy, createdAt: new Date().toISOString(), workspace, address, counts, choices, entries };
+  const manifest = { format: FORMAT, writtenBy, createdAt: new Date().toISOString(), workspace, address, purpose, counts, choices, entries };
   await out.add(MANIFEST, encode(`${JSON.stringify(parseRecord(Manifest, manifest, MANIFEST))}\n`));
 }
 

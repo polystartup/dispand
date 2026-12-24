@@ -520,7 +520,6 @@
       "selfLearning": "Learns",
       "escalateMode": "May escalate",
       "preferAgents": "Prefers agents",
-      "effort": "Effort",
       "modelRule": "Model rule",
       "toolPermissions": "Tool permissions",
       "escalations": "People it may ask"
@@ -980,6 +979,13 @@
     "changeBudget": "Change the budget",
     "openSpending": "Open Spending",
     "loadFailed": "Could not load your notices.",
+    "exported": {
+      "title": "{{owner}} exported {{workspace}} on {{date}}, including your private conversations.",
+      "someone": "Someone",
+      "move": "It was exported to move: {{workspace}} is read-only here until its owner releases it.",
+      "backup": "It was exported as a backup: {{workspace}} keeps working here.",
+      "docs": "What an export holds"
+    },
     "openPlugin": "Open the plugin",
     "malware": {
       "title": "Malware found in {{plugin}}",

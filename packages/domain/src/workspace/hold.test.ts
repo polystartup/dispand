@@ -111,7 +111,10 @@ const tried = (work: Promise<unknown>) =>
   work.catch((err: unknown) => {
     if (!heldRefusal(err)) throw err;
   });
-const release = (context: Owner) => call(router.organization.releaseWorkspace, { workspaceId: context.workspaceId }, { context });
+const release = async (context: Owner) => {
+  await call(router.organization.confirm, { password: "correct horse battery" }, { context });
+  return call(router.organization.releaseWorkspace, { workspaceId: context.workspaceId }, { context });
+};
 
 async function agentIn(context: Owner, toolIds: string[] = []) {
   const { runnerId } = await runnerWithClis(context);

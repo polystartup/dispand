@@ -288,6 +288,7 @@ const PLACES: Record<Kind, Record<string, Kind | readonly Kind[]>> = {
     sessionId: "sessions",
     "payload.agentId": "agents",
     "payload.triggerId": "triggers",
+    "payload.personId": "people",
     "payload.reopened.personId": "people",
     "payload.reopened.jobId": "jobs",
     "payload.source.triggerId": "triggers",

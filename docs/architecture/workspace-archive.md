@@ -1,7 +1,7 @@
 # The workspace archive
 
-One archive holds a workspace's data, for its owner to load into an empty workspace of another Dispand install. Only the
-format and its encrypted container exist so far (`packages/domain/src/archive/`): no export or import yet. It holds the
+One archive holds a workspace's data, for its owner to load into an empty workspace of another Dispand install. The format
+and its encrypted container are in `packages/domain/src/archive/`, the export in `packages/domain/src/exports/`; there is no import yet. It holds the
 workspace's data (tables, fields, rows and files), its setup, secrets included, its history with each person's own
 things, and what its install ties to its people and its address, so that the workspace works after an import as it did, and a
 person finds what they had. **It holds secrets in plain text, and is only ever written inside the encrypted container** (below).
@@ -24,7 +24,7 @@ The format writes to and reads from named entries (`EntryWriter`, `EntryReader` 
 | `workspace/<kind>.jsonl` | The setup, the history, then what is bound to the install, one entry per kind (below) |
 | `secrets/secrets.jsonl` | The setup's secrets, each with the record it is of |
 | `secrets/<kind>.jsonl` | The kinds bound to the install whose records hold a secret (`holdsSecrets`): no value of theirs is ever in a problem or a repair |
-| `manifest.json` | Written last: `format`, `writtenBy` (the build), `createdAt`, `workspace` (its name), `address` (the public address of the install it comes from), `counts` of each kind, the number of `choices` of all fields, and `entries`: the `name`, `size` in bytes and `sha256` of the README and of each entry of records. A file's and a long text's are in their records, so that the manifest is as small whatever the workspace holds |
+| `manifest.json` | Written last: `format`, `writtenBy` (the build), `createdAt`, `workspace` (its name), `address` (the public address of the install it comes from), `purpose` (`move`: the workspace is held where it was; `backup`: it kept working there, so what it holds may have gone on since), `counts` of each kind, the number of `choices` of all fields, and `entries`: the `name`, `size` in bytes and `sha256` of the README and of each entry of records. A file's and a long text's are in their records, so that the manifest is as small whatever the workspace holds |
 
 ## Records
 
@@ -527,7 +527,7 @@ be deleted.
 - Writing: a tar entry starts with its size, known only once its stream ended, so each entry waits there until then. `dir`
   needs room for the largest entry. No byte is given meanwhile, so `sealArchive` takes an `AbortSignal`: aborted when the
   consumer goes away, it stops the reading of the entry, and what waited is deleted. A cancel waits for the database or
-  file read in progress, so the export route must put a timeout on its reads, or pass them the same signal.
+  file read in progress, so the export ends one its reader left (below).
 - Reading: the caller says how many bytes of the disk an archive may take (`room`), as the format has no size of its own: past
   it, the archive is refused. What waits there is as large as the archive, never larger. A tar is read from its start, its manifest is last, and the format opens entries in any order and more than
   once. Going through the source again for each would decrypt all of it as many times as there are files. So it is
@@ -549,6 +549,29 @@ anyone can encrypt to a public key or choose a passphrase. Each is a problem `re
 | More than 256 KiB of tar outside the entries' headers and bytes | The library merges a global pax header into each later one without a pause: a few megabytes held the server for half a minute. The parser takes these bytes 4 KiB at a time, with a turn of the event loop between |
 | An entry's size that isn't a whole number | The tar library gives one it can't read as `null`, and such an entry would never end. An extended or long-name header with a size it can't read, or below zero, isn't refused: it counts as empty, so the block after it is read as the next header |
 | A tar that is broken, or an entry longer than its header says | What is over isn't a header |
+
+## The export
+
+`organization.exportPlan`, `organization.confirm` and the route `POST /exports` (`apps/web/src/server/exports.ts`), which calls
+`startExport`: a procedure like any other, on no router, as the API gives no stream of bytes. All are the organization's owner's.
+
+- **Confirmed again.** `requireConfirmed` (`exports/confirm.ts`) is asked by `startExport` and by `organization.releaseWorkspace`. Better
+  Auth checks the password (`verifyPassword`) and keeps the confirmation in its `verification` table for five minutes, for the
+  session that made it. Someone with no password is confirmed by a session made in the last five minutes. Five tries a minute, counted by person.
+- **Checked first.** The plan gives what the writer would change (`Repair`), without its new value, and without the item's name for what
+  may be private: the history, and what is bound to the install.
+- **Held first, to move.** `held_at` is set in a transaction of its own. While a Job is at work the export is refused, the workspace
+  staying held: read then, the file would miss what it does next. `exported_at` says why it is held; a release clears both.
+- **Told before a byte leaves.** The Audit row (`workspace.exported`: what for, and counts) and a notice for each member
+  are committed before the read begins: whoever takes the file, or a part of it, did so in the open. An export that then fails has them too.
+- **Of one moment.** `withWorkspace` reads all of it in one `REPEATABLE READ` read-only transaction, open until the last byte. Each stream
+  is a cursor (`cursor.ts`), and everything is numbered first (`names.ts`), in memory: 2,000,000 things at most. Better Auth's tables are
+  read in a transaction of their login where they have one. On PGlite, which has one connection, everything else waits meanwhile.
+- **Of one workspace.** Every table is read by the workspace's id or by what hangs on it (`scope.ts`). `people` are its members and whoever a
+  record names; how someone signs in, and their browsers, only of who is in it now.
+- **As it is read.** The response gives what `sealArchive` makes when the browser asks for more. What waits on disk is in `.exports`, in the
+  folder of the install's files, encrypted (below), and emptied at each start. A browser that takes nothing for two minutes, or goes away, ends the export. A
+  failure past the first byte cuts the response, and the reader refuses a file cut short. One export or check at a time in a process: a passphrase takes 256 MiB.
 
 ## The format's version
 

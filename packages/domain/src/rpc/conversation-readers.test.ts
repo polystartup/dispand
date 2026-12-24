@@ -76,6 +76,8 @@ const OTHERS: Record<string, string[]> = {
     ...["workspace.invitations", "workspace.invitation", "workspace.registrationPreview", "workspace.mine", "workspace.managed", "workspace.contacts"],
     ...["workspace.people", "workspace.checkpoint", "workspace.filesLimit", "workspace.strictPermissions", "workspace.held"],
     ...["organization.directory", "organization.archived", "organization.retention", "organization.workspaceDeletion"],
+    // What the check lists of a private conversation, page or memory is its kind, never its name (`exports/export.test.ts`).
+    ...["organization.exportPlan", "organization.confirmation"],
   ],
   "what is at work, by an agent's or a tool's name: of a conversation's Job, not even its id": ["organization.workLeft"],
   "the setups Dispand ships, the same for everyone": ["starters.get"],
@@ -92,7 +94,7 @@ const CHANGES = new Set(
     "retype editFiles upload hold authorize installFromCatalog addFromCatalog fillSettings tickSetupStep postponeSetup sendSetupStep setPollable setActionEnabled invite acceptInvitation",
     "registerInvitation revokeInvitation removePerson setCheckpoint setFilesLimit setStrictPermissions assign unassign removeMember archiveMember",
     "restoreMember transferOwnership setRetention deleteWorkspace stopJobs dropItems setBudget setJobLimit setTimeZone setPrice setPlanLimit continuePastPlanLimit topUp approvePairing refusePairing replaceUrl setSignature",
-    "disconnect import importFile importNew rerun markRead holdWorkspace releaseWorkspace readyWorkspace stopAtWork cancelReadying markRunnerGone",
+    "disconnect import importFile importNew rerun markRead holdWorkspace releaseWorkspace readyWorkspace stopAtWork cancelReadying markRunnerGone confirm",
   ].flatMap((line) => line.split(" ")),
 );
 

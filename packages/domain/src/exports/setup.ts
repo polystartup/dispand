@@ -1,0 +1,632 @@
+import { and, eq, isNull, sql } from "drizzle-orm";
+import { strictTargets } from "../agents/tool-ask.ts";
+import type { ArchiveModel, ArchiveRow } from "../archive/format.ts";
+import { inCode } from "../archive/ids.ts";
+import type { SetupModel, SetupRecord } from "../archive/setup.ts";
+import type { Cell } from "../data/fields.ts";
+import * as db from "../db/schema.ts";
+import { withoutCredentials } from "../harnesses/model.ts";
+import { apiKeyAad } from "../harnesses/cloud.ts";
+import { agentsWithTables } from "../platform/rights.ts";
+import { openState } from "../tools/oauth-store.ts";
+import { headerAad, originOf, splitSecretUrl, urlAad } from "../tools/store.ts";
+import { signingSecretAad } from "../triggers/signatures.ts";
+import { type DoneWhen, JOB, type TriggerConfig } from "../triggers/model.ts";
+import type { WorkflowDef } from "../workflows/model.ts";
+import { again, all, rowsOf } from "./cursor.ts";
+import type { Names } from "./names.ts";
+import { namedPeople, type Source, within } from "./scope.ts";
+
+// A workspace's data and setup as the archive's writer takes them (`archive/setup.ts`), each thing by its number in the export.
+// What a record names that is gone is null, or left out of its list; cells are given as they are stored.
+
+type Bytes = ArchiveModel["files"][number]["bytes"];
+
+/** The things the setup holds whole, numbered in the order they were made. */
+export async function numberSetup(at: Source, names: Names) {
+  const { tx, workspaceId: w } = at;
+  const in_ = within(at);
+  const numbered = async <T extends { id: string }>(kind: Parameters<Names["add"]>[0], rows: AsyncIterable<T>): Promise<T[]> => {
+    const found = await all(rows);
+    for (const { id } of found) names.add(kind, id);
+    return found;
+  };
+  const people = await numbered("people", rowsOf(tx, db.user, { where: sql`${db.user.id} in (${namedPeople(at)})`, order: [db.user.createdAt, db.user.id] }));
+  const tables = await numbered("tables", rowsOf(tx, db.tables, { where: eq(db.tables.workspaceId, w), order: [db.tables.createdAt, db.tables.id] }));
+  const fields = await numbered(
+    "fields",
+    rowsOf(tx, db.fields, { where: in_.table(db.fields.tableId), order: [db.fields.tableId, db.fields.position, db.fields.id] }),
+  );
+  const attachments = await numbered(
+    "files",
+    rowsOf(tx, db.attachments, { where: eq(db.attachments.workspaceId, w), order: [db.attachments.createdAt, db.attachments.id] }),
+  );
+  const runners = await numbered("runners", rowsOf(tx, db.runners, { where: eq(db.runners.workspaceId, w), order: [db.runners.createdAt, db.runners.id] }));
+  const harnesses = await numbered(
+    "harnesses",
+    rowsOf(tx, db.harnesses, { where: eq(db.harnesses.workspaceId, w), order: [db.harnesses.createdAt, db.harnesses.id] }),
+  );
+  const marketplaces = await numbered(
+    "marketplaces",
+    rowsOf(tx, db.marketplaces, { where: eq(db.marketplaces.workspaceId, w), order: [db.marketplaces.createdAt, db.marketplaces.id] }),
+  );
+  const plugins = await numbered("plugins", rowsOf(tx, db.plugins, { where: eq(db.plugins.workspaceId, w), order: [db.plugins.installedAt, db.plugins.id] }));
+  const tools = await numbered("tools", rowsOf(tx, db.tools, { where: eq(db.tools.workspaceId, w), order: [db.tools.createdAt, db.tools.id] }));
+  // As the product reads them, for the marks of what was allowed with each.
+  const toolRows = await tx.select().from(db.tools).where(eq(db.tools.workspaceId, w));
+  const packages = await numbered(
+    "skills",
+    rowsOf(tx, db.skillPackages, { where: eq(db.skillPackages.workspaceId, w), order: [db.skillPackages.createdAt, db.skillPackages.id] }),
+  );
+  const scopes = new Map((await agentsWithTables(tx).where(eq(db.agents.workspaceId, w))).map((a) => [a.id, a.dataTables]));
+  const agents = await numbered("agents", rowsOf(tx, db.agents, { where: eq(db.agents.workspaceId, w), order: [db.agents.createdAt, db.agents.id] }));
+  const triggers = await numbered(
+    "triggers",
+    rowsOf(tx, db.triggers, { where: in_.agent(db.triggers.agentId), order: [db.triggers.createdAt, db.triggers.id] }),
+  );
+  const workflows = await numbered(
+    "workflows",
+    rowsOf(tx, db.workflows, {
+      where: and(eq(db.workflows.workspaceId, w), isNull(db.workflows.archivedAt)),
+      order: [db.workflows.createdAt, db.workflows.id],
+    }),
+  );
+  const pages = await numbered(
+    "pages",
+    rowsOf(tx, db.pages, { where: and(eq(db.pages.workspaceId, w), isNull(db.pages.ownerId)), order: [db.pages.createdAt, db.pages.id] }),
+  );
+  const memories = await numbered(
+    "memories",
+    rowsOf(tx, db.memories, { where: and(eq(db.memories.workspaceId, w), sql`${db.memories.scope} <> 'person'`), order: [db.memories.id] }),
+  );
+  const budgets = await numbered(
+    "budgets",
+    rowsOf(tx, db.spendingLimits, { where: and(eq(db.spendingLimits.workspaceId, w), isNull(db.spendingLimits.endsAt)), order: [db.spendingLimits.id] }),
+  );
+  return {
+    ...{ people, tables, fields, attachments, runners, harnesses, marketplaces, plugins, tools, packages, agents, scopes, triggers, workflows, pages },
+    ...{ memories, budgets, toolRows },
+  };
+}
+export type SetupRows = Awaited<ReturnType<typeof numberSetup>>;
+
+/** A definition, the ids of its steps each where a step of its type has one; null for what is gone. */
+export const definitionOf =
+  (names: Names) =>
+  (def: WorkflowDef): SetupRecord<"workflows">["def"] => {
+    const { its, field } = names;
+    const step = (s: WorkflowDef["steps"][number]) => ({
+      ...s,
+      ...("agentId" in s ? { agentId: its("agents", s.agentId) } : {}),
+      ...("toolId" in s ? { toolId: its("tools", s.toolId) } : {}),
+      ...("tableId" in s ? { tableId: its("tables", s.tableId) } : {}),
+      ...(s.type === "data" && "inputs" in s ? { inputs: s.inputs.map((i) => ({ ...i, fieldId: field(i.fieldId) })) } : {}),
+      ...("filters" in s ? { filters: s.filters.map((f) => ({ ...f, fieldId: field(f.fieldId) })) } : {}),
+    });
+    const { trigger } = def;
+    const started = "agentId" in trigger.field ? { ...trigger.field, agentId: its("agents", trigger.field.agentId) } : trigger.field;
+    return { ...def, trigger: { ...trigger, field: started }, steps: def.steps.map(step) } as never;
+  };
+
+/** What every kind's records are made with. */
+function groundOf(at: Source, rows: SetupRows, names: Names) {
+  const { tx, workspaceId: w } = at;
+  const { its, those, field } = names;
+  /** Of what is held whole, and so is there. */
+  const id = (kind: Parameters<Names["find"]>[0], of: string) => names.find(kind, of)!;
+  const conditionsOf = (conditions: DoneWhen["rowMeets"]) =>
+    conditions?.map(({ fieldId, op, value }) => ({ fieldId: its("fields", fieldId), op, value: value ?? null })) ?? null;
+  const configOf = (config: TriggerConfig): SetupRecord<"triggers">["config"] => {
+    if (config.kind === "poll")
+      return { ...config, toolId: its("tools", config.toolId), arguments: JSON.stringify(config.arguments), continuation: config.continuation ?? null };
+    if (config.kind !== "primitive") return config;
+    if (config.tableId === JOB) return { kind: "job", operations: config.operations as never };
+    return {
+      ...{ kind: "primitive", tableId: its("tables", config.tableId), operations: config.operations as never },
+      ...{ fieldIds: config.fields?.map(field) ?? null, conditions: conditionsOf(config.conditions) },
+    };
+  };
+  const checkOf = (check: DoneWhen | null): SetupRecord<"triggers">["doneWhen"] =>
+    check && { wroteIn: check.wroteIn === undefined ? null : { tableId: its("tables", check.wroteIn) }, rowMeets: conditionsOf(check.rowMeets) };
+  /** What an element of a plugin keeps of it, its values as `read` gives them. */
+  const kept = (
+    row: { pluginId: string | null; pluginComponent: string | null; upstream: Record<string, unknown> | null; overridden: string[] },
+    read: Record<string, (value: never) => unknown> = {},
+  ) =>
+    row.pluginId === null
+      ? null
+      : ({
+          ...{ pluginId: id("plugins", row.pluginId), component: row.pluginComponent, overridden: row.overridden },
+          upstream: row.upstream && Object.fromEntries(Object.entries(row.upstream).map(([key, value]) => [key, read[key]?.(value as never) ?? value])),
+        } as never);
+  const scope = (list: "all" | string[]) => (list === "all" ? list : those("tables", list));
+  /** The lists of a link table, by who has them. */
+  const listed = (links: { of: string; to: string }[]) => (of: string) => links.filter((l) => l.of === of).map((l) => l.to);
+  return { at, tx, w, in_: within(at), rows, names, its, those, field, id, definition: definitionOf(names), configOf, checkOf, kept, scope, listed };
+}
+type Ground = ReturnType<typeof groundOf>;
+
+/** Who is in the workspace or named by it, whom it invited, and its settings. */
+async function peopleKinds(g: Ground) {
+  const { at, tx, w, id } = g;
+  const { people } = g.rows;
+  const [workspace] = await tx.select().from(db.workspaces).where(eq(db.workspaces.id, w));
+  const [settings] = await tx.select().from(db.workspaceSettings).where(eq(db.workspaceSettings.workspaceId, w));
+  const members = new Map((await tx.select().from(db.workspaceMembers).where(eq(db.workspaceMembers.workspaceId, w))).map((m) => [m.userId, m.role]));
+  const inOrganization = new Map(
+    (await tx.select().from(db.organizationMembers).where(eq(db.organizationMembers.organizationId, at.organizationId))).map((m) => [m.userId, m.role]),
+  );
+  const invitations = await all(
+    rowsOf(tx, db.workspaceInvitations, { where: eq(db.workspaceInvitations.workspaceId, w), order: [db.workspaceInvitations.id] }),
+  );
+  return {
+    people: people.map((p) => ({
+      ...{ id: id("people", p.id), name: p.name, email: p.email, description: p.description },
+      ...{ role: members.get(p.id) ?? null, organizationRole: inOrganization.get(p.id) ?? null },
+      ...{ emailVerified: p.emailVerified, image: p.image, language: p.language as "en" | "fr" | null, lastHere: p.lastWorkspaceId === w },
+      archived: p.archivedAt === null ? null : { at: p.archivedAt, here: p.archivedBy === at.organizationId },
+      ...{ createdAt: p.createdAt, updatedAt: p.updatedAt },
+    })),
+    invitations: invitations.map((i, n) => ({
+      ...{ id: `in${n + 1}`, email: i.email, role: i.role, inviterId: id("people", i.inviterId), expiresAt: i.expiresAt },
+    })),
+    settings:
+      settings || workspace!.budgetsSince
+        ? [
+            {
+              ...{ id: "st1", checkpoint: settings?.checkpoint ?? 100, strictPermissions: settings?.strictPermissions ?? false },
+              ...{ budgetTimeZone: settings?.budgetTimeZone ?? null, budgetsSince: workspace!.budgetsSince?.toISOString() ?? null },
+            },
+          ]
+        : [],
+    workspace: workspace!.name,
+  };
+}
+
+/** Where its models, plugins and tools come from. */
+async function sourceKinds(g: Ground) {
+  const { tx, in_, its, id, kept } = g;
+  const { tables, fields, runners, harnesses, marketplaces, tools } = g.rows;
+  const prices = await tx.select().from(db.modelPrices).where(in_.harness(db.modelPrices.harnessId)).orderBy(db.modelPrices.harnessId, db.modelPrices.model);
+  return {
+    runners: runners.map((r) => ({
+      ...{ id: id("runners", r.id), ownerId: its("people", r.ownerId), name: r.name, lastSeq: r.lastSeq },
+      ...{ createdAt: r.createdAt, revokedAt: r.revokedAt },
+    })),
+    harnesses: harnesses.map(
+      (h) =>
+        ({
+          ...{ ...h, id: id("harnesses", h.id), ownerId: its("people", h.ownerId), runnerId: its("runners", h.runnerId) },
+          ...{ baseUrl: h.baseUrl && withoutCredentials(h.baseUrl), systemPrompt: h.systemPrompt ?? "" },
+        }) as never,
+    ),
+    marketplaces: marketplaces.map((m) => ({ ...m, id: id("marketplaces", m.id), ownerId: its("people", m.ownerId) })),
+    pluginTables: tables
+      .filter((t) => t.pluginId !== null)
+      .map((t, i) => ({
+        ...{ id: `pt${i + 1}`, pluginId: id("plugins", t.pluginId!), tableId: id("tables", t.id), component: t.pluginComponent, definition: t.definition },
+        fields: fields.filter((f) => f.tableId === t.id && f.pluginField).map((f) => ({ fieldId: id("fields", f.id), name: f.pluginField! })),
+      })),
+    tools: tools.map(
+      (t) =>
+        ({
+          ...{ ...t, id: id("tools", t.id), ownerId: its("people", t.ownerId), runnerId: its("runners", t.runnerId), catalog: t.catalogId, plugin: kept(t) },
+          signedInById: its("people", t.signedInBy),
+          actions: t.actions.map(({ inputSchema, outputSchema, ...action }) => ({
+            ...{ ...action, inputSchema: JSON.stringify(inputSchema) },
+            ...(outputSchema === undefined ? {} : { outputSchema: JSON.stringify(outputSchema) }),
+          })),
+        }) as never,
+    ),
+    prices: prices.map((p, n) => ({
+      ...{ id: `pr${n + 1}`, harnessId: id("harnesses", p.harnessId), model: p.model, setById: its("people", p.setBy) },
+      rates: p.free ? null : { input: p.inputMicros!, output: p.outputMicros!, cacheRead: p.cacheReadMicros!, cacheWrite: p.cacheWriteMicros! },
+    })),
+  };
+}
+
+/** What each agent may do with its tools' actions. */
+async function decisionsOf(g: Ground) {
+  const { tx, w, id } = g;
+  const { agents } = g.rows;
+  /** An agent's Runs, whether each is still for the agent and the tool as they are here. */
+  const decisions: SetupModel["decisions"] = [];
+  for (const agent of agents) {
+    const saved = await tx
+      .select()
+      .from(db.agentToolDecisions)
+      .where(eq(db.agentToolDecisions.agentId, agent.id))
+      .orderBy(db.agentToolDecisions.toolId, db.agentToolDecisions.action);
+    const strict = saved.some((d) => d.strictTarget !== null) ? await strictTargets(tx, w, agent.id, g.rows.toolRows) : null;
+    for (const d of saved) {
+      const tool = g.rows.toolRows.find((t) => t.id === d.toolId)!;
+      const holds = d.strictTarget !== null && strict?.(tool) === d.strictTarget;
+      const of = { agentId: id("agents", d.agentId), toolId: id("tools", d.toolId), action: d.action };
+      decisions.push({ id: `d${decisions.length + 1}`, ...of, decision: d.decision, strict: holds });
+    }
+  }
+  return decisions;
+}
+
+/** The agents and what starts them. */
+async function agentKinds(g: Ground) {
+  const { tx, in_, its, those, id, configOf, checkOf, kept, scope, listed } = g;
+  const { agents, triggers } = g.rows;
+  const { agentSkills, agentTools, agentConsults, agentEscalations, agentNativePlugins } = db;
+  const skillsOf = listed(
+    await tx
+      .select({ of: agentSkills.agentId, to: agentSkills.packageId })
+      .from(agentSkills)
+      .where(in_.agent(agentSkills.agentId))
+      .orderBy(agentSkills.packageId),
+  );
+  const toolsOf = listed(
+    await tx.select({ of: agentTools.agentId, to: agentTools.toolId }).from(agentTools).where(in_.agent(agentTools.agentId)).orderBy(agentTools.toolId),
+  );
+  const consultsOf = listed(
+    await tx
+      .select({ of: agentConsults.agentId, to: agentConsults.consultedId })
+      .from(agentConsults)
+      .where(in_.agent(agentConsults.agentId))
+      .orderBy(agentConsults.consultedId),
+  );
+  const escalationsOf = listed(
+    await tx
+      .select({ of: agentEscalations.agentId, to: agentEscalations.userId })
+      .from(agentEscalations)
+      .where(in_.agent(agentEscalations.agentId))
+      .orderBy(agentEscalations.userId),
+  );
+  const nativeOf = listed(
+    await tx
+      .select({ of: agentNativePlugins.agentId, to: agentNativePlugins.pluginId })
+      .from(agentNativePlugins)
+      .where(in_.agent(agentNativePlugins.agentId))
+      .orderBy(agentNativePlugins.pluginId),
+  );
+  return {
+    agents: agents.map((a) => ({
+      ...{ ...a, id: id("agents", a.id), ownerId: its("people", a.ownerId), harnessId: id("harnesses", a.harnessId) },
+      dataTables: scope(g.rows.scopes.get(a.id)!),
+      ...{ skillPackageIds: those("skills", skillsOf(a.id)), toolIds: those("tools", toolsOf(a.id)), consults: those("agents", consultsOf(a.id)) },
+      ...{ escalations: those("people", escalationsOf(a.id)), nativePluginIds: those("plugins", nativeOf(a.id)) },
+      modelRule: a.modelRule && { ...a.modelRule, harnessIds: a.modelRule.harness.map((h) => its("harnesses", h)) },
+      plugin: kept(a, {
+        dataTables: scope,
+        skillPackageIds: (ids: string[]) => those("skills", ids),
+        toolIds: (ids: string[]) => those("tools", ids),
+        consults: (list: { agentId: string }[]) =>
+          those(
+            "agents",
+            list.map((c) => c.agentId),
+          ),
+      }),
+    })),
+    triggers: triggers.map((t) => ({
+      ...{ ...t, id: id("triggers", t.id), ownerId: its("people", t.ownerId), agentId: id("agents", t.agentId), changedById: its("people", t.changedBy) },
+      ...{ config: configOf(t.config), doneWhen: checkOf(t.doneWhen), plugin: kept(t, { config: configOf, doneWhen: checkOf }) },
+      pollCursor: t.pollCursor && { lastPoll: t.pollCursor.lastPoll, startedAt: t.pollCursor.startedAt, nextPage: t.pollCursor.token },
+    })),
+    decisions: await decisionsOf(g),
+  };
+}
+
+/** The workflows, the shared pages and memory, and the budgets. */
+async function workKinds(g: Ground) {
+  const { tx, w, in_, its, those, id, names, definition } = g;
+  const { workflows, pages } = g.rows;
+  const schedules = new Map(
+    (await all(rowsOf(tx, db.schedules, { where: in_.workflow(db.schedules.workflowId), order: [db.schedules.workflowId] }))).map((s) => [s.workflowId, s]),
+  );
+  const versions = new Map(
+    (
+      await all(
+        rowsOf(tx, db.workflowVersions, {
+          where: sql`(${db.workflowVersions.workflowId}, ${db.workflowVersions.version}) in (select id, current_version from ${db.workflows} where ${eq(db.workflows.workspaceId, w)} and ${isNull(db.workflows.archivedAt)})`,
+          order: [db.workflowVersions.workflowId],
+        }),
+      )
+    ).map((v) => [v.workflowId, v]),
+  );
+  const approvals = await all(
+    rowsOf(tx, db.pageVersions, { where: in_.page(db.pageVersions.pageId), order: [db.pageVersions.pageId, db.pageVersions.version] }),
+  );
+  return {
+    workflows: workflows.map((flow) => {
+      const { def, ownerId } = versions.get(flow.id)!;
+      const schedule = schedules.get(flow.id);
+      return {
+        ...{
+          id: id("workflows", flow.id),
+          ownerId: its("people", flow.ownerId),
+          name: flow.name,
+          version: flow.currentVersion,
+          savedById: its("people", ownerId),
+        },
+        def: definition(def),
+        schedule: schedule
+          ? {
+              ...{ ownerId: its("people", schedule.ownerId), enabled: schedule.enabled, workspaceKey: schedule.workspaceKey },
+              ...{ nextFireAt: schedule.nextFireAt, lastCheckedAt: schedule.lastCheckedAt },
+            }
+          : null,
+      };
+    }),
+    pages: pages.map((p) => ({
+      ...{ id: id("pages", p.id), title: p.title, createdAt: p.createdAt },
+      approvals: approvals
+        .filter((v) => v.pageId === p.id)
+        .map((v) => ({
+          version: v.version,
+          code: v.code.replaceAll(/\b(?:tbl|fld|row)_\w+/g, (named) => {
+            const found = names.find(["tables", "fields", "rows"], named);
+            return found ? inCode(found) : named;
+          }),
+          powers: Object.fromEntries(
+            Object.entries(v.powers).map(([power, on]) => {
+              const kind = power === "startAgents" ? "triggers" : power === "startWorkflows" ? "workflows" : "tables";
+              return [power, Array.isArray(on) ? those(kind, on) : on];
+            }),
+          ),
+          ...{ agentId: its("agents", v.agentId), approvedById: its("people", v.approvedBy), approvedAt: v.createdAt },
+        })),
+    })),
+    memories: g.rows.memories.map((m) => ({
+      ...{ ...m, id: id("memories", m.id), ownerId: its("people", m.ownerId), tableId: its("tables", m.tableId), agentId: its("agents", m.agentId) },
+      writtenBy: m.author.type === "agent" ? { agentId: its("agents", m.author.agentId), configure: m.author.configure } : null,
+    })),
+    budgets: g.rows.budgets.map((b) => ({
+      ...{ id: id("budgets", b.id), kind: b.kind, period: b.period, cents: b.amountCents, setById: its("people", b.setBy) },
+      ...{ agentId: its("agents", b.agentId), triggerId: its("triggers", b.triggerId) },
+    })),
+  };
+}
+
+/** Files the archive makes of what the database holds: a skill's, a plugin's. */
+function packer(g: Ground) {
+  const { tx, names } = g;
+  const made: ArchiveModel["files"] = [];
+  /** The files of `owner`, each one's content read as its turn comes. */
+  const packaged = async (table: typeof db.skillFiles | typeof db.skillFileUpstream | typeof db.pluginFiles | typeof db.pluginNativeFiles, owner: string) => {
+    const key = "packageId" in table ? table.packageId : table.pluginId;
+    const listed = await tx
+      .select({
+        path: table.path,
+        size: sql<number>`octet_length(${table.content})`.mapWith(Number),
+        print: sql<string>`encode(sha256(${table.content}), 'hex')`,
+      })
+      .from(table)
+      .where(eq(key, owner))
+      .orderBy(table.path);
+    return listed.map(({ path, size, print }) => {
+      const bytes: Bytes = again(async function* () {
+        const [file] = await tx
+          .select({ content: table.content })
+          .from(table)
+          .where(and(eq(key, owner), eq(table.path, path)));
+        yield new Uint8Array(file!.content);
+      });
+      return { path, print, file: { name: path.split("/").at(-1)!, size, bytes } };
+    });
+  };
+  type Packaged = Awaited<ReturnType<typeof packaged>>;
+  const keep = (list: Packaged, same: Map<string, string> = new Map()) =>
+    list.map(({ path, print, file }) => {
+      // The one its owner left alone is one file of the archive, named in both lists.
+      const known = same.get(`${path}\0${print}`);
+      const fileId = known ?? `a${names.count("files") + made.length + 1}`;
+      if (!known) made.push({ id: fileId, ownerId: null, jobId: null, mediaType: "application/octet-stream", ...file });
+      same.set(`${path}\0${print}`, fileId);
+      return { path, fileId };
+    });
+  return { made, packaged, keep };
+}
+
+/** The plugins, with the files that aren't read again where they came from. */
+async function pluginsOf(g: Ground, { packaged, keep }: ReturnType<typeof packer>) {
+  const { its, id, names } = g;
+  const { marketplaces, plugins } = g.rows;
+  const found: SetupModel["plugins"] = [];
+  for (const p of plugins) {
+    /** The key of the definition each was made from. */
+    const from = new Map(Object.entries(p.created.from ?? {}).map(([key, made]) => [made, key]));
+    const list = (kind: (typeof db.CREATED_KINDS)[number]) =>
+      (p.created[kind] ?? []).flatMap((made) => {
+        const found = names.find(`${kind}s`, made);
+        return found ? [{ [`${kind}Id`]: found, from: from.get(made) ?? null } as never] : [];
+      });
+    const common = {
+      ...{ id: id("plugins", p.id), ownerId: its("people", p.ownerId), name: p.name, description: p.description },
+      created: { tables: list("table"), fields: list("field"), agents: list("agent"), triggers: list("trigger"), tools: list("tool") },
+    };
+    if (p.source === "generated") {
+      found.push({ ...common, source: "generated", drafts: p.definitions.agents });
+      continue;
+    }
+    const marketplace = marketplaces.find((m) => m.id === p.marketplaceId)!;
+    const installed = {
+      ...common,
+      marketplaceId: id("marketplaces", marketplace.id),
+      entryName: p.entryName!,
+      url: p.url!,
+      sha: p.sha!,
+      community: p.community,
+      ...{ contentDigest: p.contentDigest, autoUpdateById: its("people", p.autoUpdateBy), updatedAt: p.updatedAt },
+    };
+    if (marketplace.kind === "well-known") {
+      found.push({ ...installed, source: "site", files: keep(await packaged(db.pluginFiles, p.id)) });
+      continue;
+    }
+    const { skills, manifest } = marketplace.entries.find((e) => e.name === p.entryName) ?? {};
+    // Where the approved native files are read again; the files themselves once the plugin moved on without them.
+    const native =
+      p.nativeSha === p.sha
+        ? { url: p.url, root: p.nativeRoot, files: [] }
+        : { url: null, root: null, files: p.nativeSha ? keep(await packaged(db.pluginNativeFiles, p.id)) : [] };
+    found.push({
+      ...{ ...installed, source: "git", root: p.nativeRoot },
+      entry: skills || manifest ? { ...(skills ? { skills } : {}), ...(manifest ? { manifest: JSON.stringify(manifest) } : {}) } : null,
+      native: p.nativeSha && p.nativeDigest ? { sha: p.nativeSha, digest: p.nativeDigest, scanDigest: p.nativeScanDigest, ...native } : null,
+    });
+  }
+  return found;
+}
+
+/** The skills, with their files. */
+async function skillsOf(g: Ground, { packaged, keep }: ReturnType<typeof packer>) {
+  const { tx, in_, its, those, id, listed } = g;
+  const { packages } = g.rows;
+  const { skillPackageTools } = db;
+  const requiredBy = listed(
+    await tx
+      .select({ of: skillPackageTools.packageId, to: skillPackageTools.toolId })
+      .from(skillPackageTools)
+      .where(in_.skill(skillPackageTools.packageId))
+      .orderBy(skillPackageTools.toolId),
+  );
+  const found: SetupModel["skills"] = [];
+  for (const s of packages) {
+    // Each install has its own built-in skill: only that one travels without its files.
+    const [files, upstream] = s.builtIn ? [[], []] : [await packaged(db.skillFiles, s.id), await packaged(db.skillFileUpstream, s.id)];
+    const same = new Map<string, string>();
+    found.push({
+      ...{
+        ...s,
+        id: id("skills", s.id),
+        ownerId: its("people", s.ownerId),
+        pluginId: its("plugins", s.pluginId),
+        requiredToolIds: those("tools", requiredBy(s.id)),
+      },
+      files: keep(files, same),
+      upstream: keep(upstream, same),
+    });
+  }
+  return found;
+}
+
+/** The secrets, opened: they go into the encrypted archive and nowhere else. */
+function secretsOf(g: Ground) {
+  const { at, id } = g;
+  const { runners, harnesses, tools, triggers } = g.rows;
+  // Each opened from its seal: the writer puts them in the `secrets/` folder alone.
+  type Secret = SetupModel["secrets"][number];
+  type Without<T> = T extends unknown ? Omit<T, "id"> : never;
+  const opened: Without<Secret>[] = [];
+  for (const r of runners) if (r.tokenHash) opened.push({ runnerId: id("runners", r.id), field: "runnerTokenHash", value: r.tokenHash });
+  for (const h of harnesses) {
+    const harnessId = id("harnesses", h.id);
+    if (h.apiKeySealed) opened.push({ harnessId, field: "apiKey", value: at.secrets.open(h.apiKeySealed, apiKeyAad(h.id)) });
+    if (h.baseUrl && h.baseUrl !== withoutCredentials(h.baseUrl)) opened.push({ harnessId, field: "baseUrl", value: h.baseUrl });
+  }
+  for (const t of tools) {
+    const toolId = id("tools", t.id);
+    const url = t.urlSealed
+      ? (JSON.parse(at.secrets.open(t.urlSealed, urlAad(t.id))) as { url: string; secrets: string[] })
+      : t.url && splitSecretUrl(t.url).secretUrl;
+    if (url) opened.push({ toolId, field: "url", value: url });
+    for (const [name, sealed] of Object.entries(t.headersSealed))
+      opened.push({ toolId, field: "header", name, origin: originOf(t.url!)!, value: at.secrets.open(sealed, headerAad(t.id, name, t.url!)) });
+    if (!t.oauthSealed) continue;
+    // A sign-in under way (`pending`) stays: it names a person and this install.
+    const { issuers, current, signIn, entered, provided, discovery } = openState(at.secrets, t.id, t.oauthSealed);
+    const client = entered && { client_id: entered.client_id, client_secret: entered.client_secret ?? null, issuer: entered.issuer ?? null };
+    opened.push({ toolId, field: "oauth", value: { current: current ?? null, signIn: signIn ?? null, entered: client ?? null, provided: provided ?? null } });
+    for (const [issuer, its] of Object.entries(issuers)) {
+      if (its.client) opened.push({ toolId, field: "oauthClient", issuer, value: JSON.stringify(its.client) });
+      if (its.tokens) opened.push({ toolId, field: "oauthTokens", issuer, value: JSON.stringify(its.tokens) });
+    }
+    if (discovery) opened.push({ toolId, field: "oauthDiscovery", value: JSON.stringify(discovery) });
+  }
+  for (const t of triggers) {
+    const triggerId = id("triggers", t.id);
+    if (t.webhookSigningSecretSealed)
+      opened.push({ triggerId, field: "signingSecret", value: at.secrets.open(t.webhookSigningSecretSealed, signingSecretAad(t.id)) });
+    if (t.webhookSecretHash) opened.push({ triggerId, field: "webhookUrlHash", value: t.webhookSecretHash });
+  }
+  return opened.map((s, n) => ({ id: `s${n + 1}`, ...s }) as Secret);
+}
+
+/** The workspace's own files, read from the store as their turn comes. */
+function filesOf(g: Ground) {
+  const { at, its, id } = g;
+  const { attachments } = g.rows;
+  const files: ArchiveModel["files"] = attachments.map((a) => ({
+    ...{ id: id("files", a.id), ownerId: its("people", a.ownerId), jobId: its("jobs", a.jobId), name: a.name, size: a.size },
+    // As its first bytes said when it was uploaded: the writer checks it again.
+    mediaType: (a.image ? a.mime : "application/octet-stream") as ArchiveModel["files"][number]["mediaType"],
+    bytes: again(async function* () {
+      const body = await at.files.stream(a.ownerId, a.id);
+      if (!body) throw new Error("A file of the workspace is gone from the store");
+      yield* body as AsyncIterable<Uint8Array>;
+    }),
+  }));
+  return files;
+}
+
+/** The tables with their rows, and what waits on a change of one or came from outside. */
+function dataKinds(g: Ground) {
+  const { tx, in_, its, those, field, id, names } = g;
+  const { tables, fields } = g.rows;
+  const types = new Map(fields.map((f) => [f.id, f.type]));
+  const cells = (values: Record<string, unknown>) =>
+    Object.fromEntries(
+      Object.entries(values).map(([fieldId, cell]) => {
+        const type = types.get(fieldId);
+        const named = (kind: "rows" | "files", value: unknown) => names.find(kind, String(value)) ?? value;
+        const value = type === "reference" ? named("rows", cell) : type === "attachment" && Array.isArray(cell) ? cell.map((f) => named("files", f)) : cell;
+        return [names.find("fields", fieldId) ?? fieldId, value];
+      }),
+    ) as Record<string, Cell>;
+  const { rows: rowsTable, pollItems, events, eventFires } = db;
+  const actorAgent = sql<string | null>`(select ${db.runs.agentId} from ${db.runs} where ${db.runs.id} = ${events.actorRunId})`;
+  const waiting = sql<
+    string[]
+  >`(select coalesce(jsonb_agg(${eventFires.triggerId} order by ${eventFires.triggerId}), '[]') from ${eventFires} where ${eq(eventFires.eventId, events.id)} and ${eq(eventFires.status, "deferred")})`;
+  return {
+    tables: tables.map((t) => ({ ...t, id: id("tables", t.id), ownerId: its("people", t.ownerId), parentFieldId: its("fields", t.parentFieldId) })),
+    fields: fields.map((f) => ({
+      ...{ ...f, id: id("fields", f.id), ownerId: its("people", f.ownerId) },
+      ...{ tableId: id("tables", f.tableId), referencesTableId: its("tables", f.referencesTableId) },
+    })),
+    rows: again(async function* (): AsyncGenerator<ArchiveRow> {
+      for await (const r of rowsOf(tx, rowsTable, { where: in_.table(rowsTable.tableId), order: [rowsTable.createdAt, rowsTable.id] }))
+        yield {
+          ...{ id: id("rows", r.id), tableId: id("tables", r.tableId), ownerId: its("people", r.ownerId), cells: cells(r.values) },
+          ...{ createdAt: r.createdAt, updatedAt: r.updatedAt },
+        };
+    }),
+    items: again(async function* (): AsyncGenerator<SetupRecord<"items">> {
+      for await (const i of rowsOf(tx, pollItems, { where: in_.trigger(pollItems.triggerId), order: [pollItems.firstSeen, pollItems.id] }))
+        yield { ...i, id: id("items", i.id), triggerId: id("triggers", i.triggerId), key: i.itemId, jobId: its("jobs", i.runId) };
+    }),
+    changes: again(async function* (): AsyncGenerator<SetupRecord<"changes">> {
+      const more = { actorAgentId: actorAgent, waiting };
+      const read = rowsOf<typeof events, { actorAgentId: string | null; waiting: string[] }>(tx, events, {
+        where: in_.changes,
+        order: [events.createdAt, events.id],
+        more,
+        size: 10,
+      });
+      for await (const c of read)
+        yield {
+          ...{ id: id("changes", c.id), ownerId: its("people", c.ownerId), tableId: id("tables", c.tableId), rowId: its("rows", c.rowId) },
+          ...{ operation: c.operation as never, changedFieldIds: c.changedFieldIds.map(field), before: cells(c.before), after: cells(c.after) },
+          ...{
+            personId: c.actor.type === "user" ? its("people", c.actor.userId) : null,
+            agentId: c.actor.type === "user" ? null : its("agents", c.actorAgentId),
+          },
+          ...{ jobId: names.nameOrNull("jobs", c.actorRunId), stepId: c.actor.type === "step" ? names.named("steps", c.actor.stepId) : null },
+          ...{ rootId: its("roots", c.rootId), createdAt: c.createdAt, matched: c.processedAt !== null, waitingTriggerIds: those("triggers", c.waiting) },
+        };
+    }),
+  };
+}
+
+export async function setupOf(at: Source, rows: SetupRows, names: Names): Promise<SetupModel & Omit<ArchiveModel, "address">> {
+  const g = groundOf(at, rows, names);
+  const files = packer(g);
+  const setup = { ...(await peopleKinds(g)), ...(await sourceKinds(g)), ...(await agentKinds(g)), ...(await workKinds(g)), ...dataKinds(g) };
+  const plugins = await pluginsOf(g, files);
+  const skills = await skillsOf(g, files);
+  return { ...setup, plugins, skills, secrets: secretsOf(g), files: [...filesOf(g), ...files.made] };
+}

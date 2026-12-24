@@ -20,6 +20,8 @@ import { emitLog, meter } from "../telemetry/index.ts";
 import { removeAssignments } from "./people.ts";
 import { inviteToWorkspaces } from "./invitations.ts";
 import { EngineError } from "../engine/errors.ts";
+import { confirm, confirmation, requireConfirmed } from "../exports/confirm.ts";
+import { exportPlan } from "../exports/start.ts";
 import type { RunnerHub } from "../runners/hub.ts";
 import { revokeRunner } from "../runners/pairing.ts";
 import { endPersonSubscriptions } from "../runners/subscriptions.ts";
@@ -472,12 +474,14 @@ const markRunnerGone = orgOwnerProcedure.input(Held.extend({ runnerId: z.string(
 
 /**
  * Holds or releases one of the organization's workspaces (`workspace/hold.ts`), for its owner, never a manager, a
- * member or a Job. It is held only once nothing is at work there, else refused with what is (`refuseAtWork`). Asked again,
- * it changes and records nothing. Released, the scheduler's next tick goes on with what waited (`Engine.redrainReleased`).
+ * member or a Job. It is held only once nothing is at work there, else refused with what is (`refuseAtWork`). A release asks
+ * them to confirm who they are first (`exports/confirm.ts`): a copy loaded elsewhere may run by then. Asked again, it changes
+ * and records nothing. Released, the scheduler's next tick goes on with what waited (`Engine.redrainReleased`).
  */
 const setHeld = (hold: boolean) =>
-  orgOwnerProcedure.input(Held).handler(({ context, input: { workspaceId } }) =>
-    holding(() =>
+  orgOwnerProcedure.input(Held).handler(async ({ context, input: { workspaceId } }) => {
+    if (!hold) await requireConfirmed(context);
+    return holding(() =>
       inOwned(context, workspaceId, async (tx) => {
         const now = context.now?.() ?? new Date();
         await lockHold(tx, workspaceId);
@@ -487,8 +491,8 @@ const setHeld = (hold: boolean) =>
         if ((await markHeld(tx, { workspaceId, ownerId: context.ownerId, hold, now })) && !hold) await moveCancelled(tx, workspaceId);
         return { held: hold };
       }),
-    ),
-  );
+    );
+  });
 
 export const organization = {
   directory,
@@ -501,6 +505,9 @@ export const organization = {
   markRunnerGone,
   holdWorkspace: setHeld(true),
   releaseWorkspace: setHeld(false),
+  exportPlan,
+  confirmation,
+  confirm,
   rename,
   assign,
   unassign,
