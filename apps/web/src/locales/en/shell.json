@@ -120,5 +120,39 @@
     "save": "Save password",
     "wrong": "Your current password is wrong.",
     "done": "Password changed. Your other devices were signed out."
+  },
+  "automations": {
+    "region": "Automations on hold",
+    "held": "Automations are on hold since {{since}}, held by {{name}}.",
+    "heldNobody": "Automations are on hold since {{since}}.",
+    "date": "{{date}}",
+    "dateAge_one": "{{date}} ({{count}} day)",
+    "dateAge_other": "{{date}} ({{count}} days)",
+    "waiting_zero": "Nothing waits.",
+    "waiting_one": "{{count}} thing waits.",
+    "waiting_other": "{{count}} things wait.",
+    "stopped_one": "{{names}} stopped reading at 1,000 waiting: release to go on.",
+    "stopped_other": "{{names}} stopped reading at 1,000 waiting each: release to go on.",
+    "goesOn": "Chats and Jobs you start yourself go on.",
+    "hold": {
+      "open": "Hold all automations",
+      "title": "Hold every automation of {{workspace}}?",
+      "text": "Schedules, polls, webhooks and table changes keep what arrives and start nothing. Chats, and Jobs people start themselves, go on. Jobs already running go on: stop them on their page.",
+      "cancel": "Cancel",
+      "failed": "Couldn't hold the automations. Try again."
+    },
+    "release": {
+      "open": "Release them",
+      "title_zero": "Release the automations?",
+      "title_one": "Release {{count}} waiting?",
+      "title_other": "Release {{count}} waiting?",
+      "text": "They start in their usual order, within each trigger's hourly cap, and each costs what a Job of it usually costs. The oldest waits since {{since}}.",
+      "nothing": "Nothing waits. Schedules, polls, webhooks and table changes start Jobs again.",
+      "act_zero": "Release",
+      "act_one": "Release {{count}}",
+      "act_other": "Release {{count}}",
+      "keep": "Keep on hold",
+      "failed": "Couldn't release the automations. Try again."
+    }
   }
 }

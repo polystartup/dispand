@@ -55,6 +55,20 @@ const reached = (over: Partial<Reached> = {}): Reached => ({
   ...over,
 });
 
+test("the notice of an automations hold says who held them and in which workspace, is acknowledged, and says once they are released", async () => {
+  fake.questions.acknowledge.mockResolvedValue(undefined);
+  const held = { ...notice({ kind: "notice", notice: "automationsHeld" }), heldBy: { name: "Léa", workspace: "Acme" } };
+  show(held);
+  expect(screen.getByRole("heading", { name: "Léa put every automation of Acme on hold." })).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Acknowledge" }));
+  expect(fake.questions.acknowledge.mock.calls[0]![0]).toEqual({ questionId: held.id });
+  cleanup();
+  show({ ...held, heldBy: { name: null, workspace: "Acme" }, status: "answered", answer: { kind: "notice", action: "released" }, answeredAt: new Date() });
+  expect(screen.getByRole("heading", { name: "Every automation of Acme was put on hold." })).toBeTruthy();
+  expect(screen.getByText(/^Released/)).toBeTruthy();
+  expect(screen.queryByRole("button")).toBeNull();
+});
+
 test("the upgrade notice names the budget and the limit per Job, links to them and is acknowledged", async () => {
   fake.questions.acknowledge.mockResolvedValue(undefined);
   show(notice({ kind: "notice", notice: "upgrade", budgetCents: 5000, jobLimitCents: 500 }));

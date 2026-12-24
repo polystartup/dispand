@@ -261,6 +261,22 @@ function useNoticeWords() {
           still: null,
           failed: t("jobLimit.failed"),
         };
+      case "automationsHeld": {
+        const { name = null, workspace = "" } = entry.heldBy ?? {};
+        return {
+          title: name ? t("notice.automationsHeld.title", { name, workspace }) : t("notice.automationsHeld.titleNobody", { workspace }),
+          text: open ? [t("notice.automationsHeld.text")] : [],
+          lines: [],
+          link: t("notice.openSpending"),
+          act: t("notice.acknowledge"),
+          acted: t("notice.acknowledged"),
+          mute: null,
+          others: [] as string[],
+          still: null,
+          failed: t("notice.acknowledgeFailed"),
+          done: entry.answer?.action === "released" ? t("notice.automationsHeld.released") : t("notice.acknowledged"),
+        };
+      }
       // The upgrade notice (unnamed here: a web file naming that word is taken for a WebSocket upgrade, `server/upgrade-entries.test.ts`).
       default: {
         const values = { budget: format.money.limit(notice.budgetCents), jobLimit: format.money.limit(notice.jobLimitCents) };

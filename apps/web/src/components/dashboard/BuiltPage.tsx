@@ -58,7 +58,10 @@ export function BuiltPage({
     [id, version, queryClient],
   );
   return (
-    <div data-fills-screen className="flex h-[calc(100dvh-3rem-var(--top-gap))] flex-col pb-[env(safe-area-inset-bottom)] md:h-dvh">
+    <div
+      data-fills-screen
+      className="flex h-[calc(100dvh-3rem-var(--top-gap)-var(--notice-height,0px))] flex-col pb-[env(safe-area-inset-bottom)] md:h-[calc(100dvh-var(--notice-height,0px))]"
+    >
       <header ref={header} tabIndex={-1} data-focus-inset className="outline-none md:px-4 md:py-0.5">
         {heading(restored)}
       </header>

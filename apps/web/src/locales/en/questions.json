@@ -774,6 +774,12 @@
       "title": "This workspace now has a monthly budget of {{budget}}",
       "text": "Its agents may now spend up to {{budget}} a month, and {{jobLimit}} for each Job. When a limit is reached, the work pauses; none is lost."
     },
+    "automationsHeld": {
+      "title": "{{name}} put every automation of {{workspace}} on hold.",
+      "titleNobody": "Every automation of {{workspace}} was put on hold.",
+      "text": "Schedules, polls, webhooks and table changes start nothing until a manager releases them, from the top of any page.",
+      "released": "Released"
+    },
     "warned": {
       "title": "This workspace has used 80% of its {{month}} budget",
       "text": "{{amount}} so far. At {{limit}}, all its metered work pauses until {{date}}."

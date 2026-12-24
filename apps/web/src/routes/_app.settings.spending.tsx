@@ -3,6 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { PageHeader } from "../components/Placeholder.tsx";
 import { useEditing } from "../components/spending/BudgetEditor.tsx";
+import { HoldAutomations } from "../components/shell/AutomationsHold.tsx";
 import { AgentsAndTriggers, JobLimits, PauseAlerts } from "../components/spending/BudgetTables.tsx";
 import { Prices } from "../components/spending/Prices.tsx";
 import { ThisWorkspace, TimeZoneAsk } from "../components/spending/ThisWorkspace.tsx";
@@ -30,6 +31,9 @@ function Spending() {
   return (
     <>
       <PageHeader title={t("title")} subtitle={t("subtitle")} />
+      <div className="mb-6 empty:hidden">
+        <HoldAutomations />
+      </div>
       {spending.error && !spending.data && (
         <p role="alert" className="text-[14px] text-danger">
           {t("failed")}

@@ -56,6 +56,8 @@ const makesStale: Partial<Record<OrpcPath, OrpcPath[]>> = {
   "workflows.create": ["workflows", "pages"],
   "workflows.setScheduleEnabled": ["workflows", "pages"],
   // People are read by the workspace and by the organization's directory.
+  "workspace.holdAutomations": ["workspace.held", "questions", "spending.waits"],
+  "workspace.releaseAutomations": ["workspace.held", "questions", "spending.waits", "triggers"],
   "workspace.removePerson": ["workspace", "organization"],
   "organization.assign": ["organization", "workspace"],
   "organization.unassign": ["organization", "workspace"],

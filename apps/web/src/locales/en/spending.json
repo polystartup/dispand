@@ -127,6 +127,8 @@
     "pausedSince_month": "{{count}} paused since {{time}}",
     "waiting_day": "{{list}} waiting · first {{first}}, last {{last}}",
     "waiting_month": "{{list}} waiting · first {{first}}, last {{last}}",
+    "schedule": "{{name}}, a schedule",
+    "scheduleDue": "Due since {{time}}: it starts once.",
     "chatsTheirs": "A person's chat is stopped only by that person, from the chat.",
     "ownOnly": "You can stop only the ones you started.",
     "otherJobs_one": "{{count}} other Job",

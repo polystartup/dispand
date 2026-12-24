@@ -11,10 +11,10 @@ import { invalidatePaths } from "../../lib/query-client.ts";
 type Waits = Awaited<ReturnType<typeof api.spending.waits>>;
 type JobGroup = NonNullable<Waits["started"]>;
 type Items = Waits["items"][number];
-/** Whose budget, as `spending.waits` names it. */
-export type WaitsSubject = Parameters<typeof api.spending.waits>[0]["subject"];
-/** A reached budget the sheet opens on: whose, its period, and the words its opener says of it. */
-export type WaitsBudget = { subject: WaitsSubject; period: "day" | "month"; about: string };
+/** Whose budget, as `spending.stopJobs` names it. */
+export type WaitsSubject = Parameters<typeof api.spending.stopJobs>[0]["subject"];
+/** What the sheet opens on, a reached budget or the automations hold (nothing to stop or drop): whose, its period, and the words its opener says of it. */
+export type WaitsBudget = { subject: WaitsSubject | { scope: "automations" }; period: "day" | "month"; about: string };
 
 /** A budget's subject from its scope and its agent's or trigger's id. */
 export const waitsSubject = (scope: "workspace" | "agent" | "trigger", id: string | null | undefined): WaitsSubject =>
@@ -27,7 +27,7 @@ const control = "w-full sm:w-auto";
 const CHANGED = ["spending", "questions", "runs", "jobs", "triggers"];
 
 /** Whether a budget holds anything this reader is told of. */
-const holdsAny = (w: Waits) => !!(w.started || w.triggers.length || w.workflowRuns || w.consults || w.items.length || w.otherJobs);
+const holdsAny = (w: Waits) => !!(w.started || w.triggers.length || w.workflowRuns || w.consults || w.items.length || w.schedules?.length || w.otherJobs);
 
 /** A confirmation as its opener named it: its words, and the action on exactly what it counted, which says what it did. */
 type Asking = { title: string; body: string; act: string; keep: string; failed: string; run: () => Promise<string> };
@@ -226,7 +226,14 @@ function Groups({ budgets, manages, title, open }: Opened & { title: RefObject<H
         {said}
       </p>
       {shown.map(({ budget, read }) => (
-        <Budget key={JSON.stringify(budget.subject)} budget={budget} manages={manages} waits={read.data} failed={read.isError} ask={askers(budget.subject)} />
+        <Budget
+          key={JSON.stringify(budget.subject)}
+          budget={budget}
+          manages={manages}
+          waits={read.data}
+          failed={read.isError}
+          ask={budget.subject.scope === "automations" ? null : askers(budget.subject)}
+        />
       ))}
       {shown.length === 0 && <p className="text-[14px]">{t("waits.nothing")}</p>}
       <Dialog open={!!asking && open} onOpenChange={(next) => !next && setAsking(null)}>
@@ -247,7 +254,19 @@ function Groups({ budgets, manages, title, open }: Opened & { title: RefObject<H
 }
 
 /** One budget's groups: its Jobs by who started them or by trigger, its waiting items by trigger, and what the reader may only count. */
-function Budget({ budget, manages, waits: w, failed, ask }: { budget: WaitsBudget; manages: boolean; waits: Waits | undefined; failed: boolean; ask: Askers }) {
+function Budget({
+  budget,
+  manages,
+  waits: w,
+  failed,
+  ask,
+}: {
+  budget: WaitsBudget;
+  manages: boolean;
+  waits: Waits | undefined;
+  failed: boolean;
+  ask: Askers | null;
+}) {
   const { t } = useTranslation("spending");
   const format = useFormat();
   const counted = useCounted();
@@ -261,7 +280,7 @@ function Budget({ budget, manages, waits: w, failed, ask }: { budget: WaitsBudge
   const jobs = (g: JobGroup | null, name: string, lines: string[] = [], key = name) =>
     g && (
       <Group key={key} title={name} lines={[paused(g), ...lines]}>
-        {g.runIds.length > 0 && <Opener label={t("waits.stop.open")} onClick={ask.stop(g.runIds)} />}
+        {ask && g.runIds.length > 0 && <Opener label={t("waits.stop.open")} onClick={ask.stop(g.runIds)} />}
       </Group>
     );
   // Work the reader reads but can't stop: another person's chat to a manager, anyone else's to a member; a workflow run, to all but its starter.
@@ -289,8 +308,11 @@ function Budget({ budget, manages, waits: w, failed, ask }: { budget: WaitsBudge
               title={t("waits.itemsFrom", { name: i.name })}
               lines={[t(`waits.waiting_${budget.period}`, { list: counted(i.pollItems, i.tableChanges), first: when(i.firstSeen), last: when(i.lastSeen) })]}
             >
-              {i.pollItemIds.length + i.tableChangeIds.length > 0 && <Opener label={t("waits.drop.open")} onClick={ask.drop(i)} />}
+              {ask && i.pollItemIds.length + i.tableChangeIds.length > 0 && <Opener label={t("waits.drop.open")} onClick={ask.drop(i)} />}
             </Group>
+          ))}
+          {w.schedules?.map((s) => (
+            <Group key={`schedule:${s.id}`} title={t("waits.schedule", { name: s.name })} lines={[t("waits.scheduleDue", { time: when(s.since) })]} />
           ))}
           {w.otherJobs > 0 && <Group title={null} lines={[t("waits.otherJobs", { count: w.otherJobs })]} />}
         </>

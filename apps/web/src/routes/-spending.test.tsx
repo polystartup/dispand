@@ -1056,3 +1056,20 @@ test("Subscription usage › says when the days asked for are no longer kept", a
   open(spendingOf({ timeZone: "UTC" }));
   expect(await screen.findByText("Days before Dec 10 are no longer kept.")).toBeTruthy();
 });
+
+test("a manager may hold every automation from here while none is on hold; a member may not", async () => {
+  const going = { held: false, automationsHeldAt: null, automationsHeldBy: null, waiting: null };
+  fake.workspace.held.mockResolvedValue(going);
+  open(spendingOf(), "manager");
+  await userEvent.click(await screen.findByRole("button", { name: "Hold all automations" }));
+  expect(screen.getByRole("dialog", { name: "Hold every automation of Engineering?" })).toBeTruthy();
+  cleanup();
+  open(spendingOf(), "member");
+  await screen.findByRole("heading", { name: SETTINGS });
+  expect(screen.queryByRole("button", { name: "Hold all automations" })).toBeNull();
+  cleanup();
+  fake.workspace.held.mockResolvedValue({ ...going, automationsHeldAt: new Date(), waiting: { count: 0, oldest: null, stoppedPolls: [] } });
+  open(spendingOf(), "manager");
+  await screen.findByRole("heading", { name: SETTINGS });
+  expect(screen.queryByRole("button", { name: "Hold all automations" })).toBeNull();
+});

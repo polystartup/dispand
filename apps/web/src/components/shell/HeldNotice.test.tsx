@@ -10,13 +10,15 @@ const { fake } = await import("../../test/fake-api.ts");
 const { HeldNotice } = await import("./HeldNotice.tsx");
 const { renderWorkspaceRouter, workspaceA } = await import("../../test/workspace-router.tsx");
 
+const GOING = { held: false, automationsHeldAt: null, automationsHeldBy: null, waiting: null };
+
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
 });
 
 test("a held workspace's page says so at its top, in the page's language; any other's says nothing", async () => {
-  fake.workspace.held.mockResolvedValue({ held: true });
+  fake.workspace.held.mockResolvedValue({ ...GOING, held: true });
   await renderWorkspaceRouter([workspaceA], "/", HeldNotice);
   expect((await screen.findByRole("status")).textContent).toBe(
     `${workspaceA.name} is paused for a few minutes. Running Jobs are finishing: you can still answer their questions or stop them. You can read everything else, but not change it.`,
@@ -31,7 +33,7 @@ test("a held workspace's page says so at its top, in the page's language; any ot
     `${workspaceA.name} est en pause pour quelques minutes. Les Jobs en cours se terminent : vous pouvez encore répondre à leurs questions ou les arrêter. Vous pouvez lire tout le reste, mais pas le modifier.`,
   );
   cleanup();
-  fake.workspace.held.mockClear().mockResolvedValue({ held: false });
+  fake.workspace.held.mockClear().mockResolvedValue(GOING);
   await renderWorkspaceRouter([workspaceA], "/", HeldNotice);
   await waitFor(() => expect(fake.workspace.held).toHaveBeenCalled());
   expect(screen.queryByRole("status")).toBeNull();

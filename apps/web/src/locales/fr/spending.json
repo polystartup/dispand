@@ -127,6 +127,8 @@
     "pausedSince_month": "{{count}} en pause depuis le {{time}}",
     "waiting_day": "{{list}} en attente · de {{first}} à {{last}}",
     "waiting_month": "{{list}} en attente · du {{first}} au {{last}}",
+    "schedule": "{{name}}, une planification",
+    "scheduleDue": "Attend depuis le {{time}} : elle se lance une fois.",
     "chatsTheirs": "Seule la personne d’une conversation peut l’arrêter, depuis la conversation.",
     "ownOnly": "Vous ne pouvez arrêter que ce que vous avez lancé.",
     "otherJobs_one": "{{count}} autre Job",
