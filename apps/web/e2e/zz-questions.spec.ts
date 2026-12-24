@@ -294,7 +294,18 @@ test("Approvals of one agent for one action are answered in one go, once each wa
     await expect(allow).toBeDisabled();
     await input.evaluate((el) => el.scrollTo(0, el.scrollHeight));
     await expect(allow).toBeEnabled();
+
+    // A card with a reply started is left out, until the reply is cleared.
+    const reply = group.getByRole("article").first().getByLabel("Message to the agent");
+    await reply.fill("Not today");
+    await expect(group.getByText("1 left for you to answer: you started a reply on it.")).toBeVisible();
+    await expect(group.getByRole("button", { name: "Allow these 2" })).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: test.info().outputPath("approvals-together-left-phone.png"), animations: "disabled" });
     await page.setViewportSize({ width: 1100, height: 900 });
+    await page.evaluate(() => scrollTo(0, 0));
+    await shoot(page, "approvals-together-left");
+    await reply.clear();
+    await expect(allow).toBeEnabled();
     await page.evaluate(() => scrollTo(0, 0));
     await shoot(page, "approvals-together-ready");
     await allow.click();

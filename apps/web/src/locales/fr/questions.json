@@ -36,9 +36,14 @@
   "group": {
     "title": "{{count}} en attente : {{tool}} {{action}}, par {{agent}}",
     "showing": "{{shown}} affichées sur {{count}}",
-    "allow": "Autoriser ces {{count}}",
-    "decline": "Refuser ces {{count}}",
-    "lookFirst": "Regardez d’abord les {{count}} : les boutons s’activent une fois chacune vue à l’écran.",
+    "left_one": "{{count}} vous reste à traiter : vous avez commencé à y répondre.",
+    "left_other": "{{count}} vous restent à traiter : vous avez commencé à y répondre.",
+    "allow_one": "Autoriser l’autre",
+    "allow_other": "Autoriser ces {{count}}",
+    "decline_one": "Refuser l’autre",
+    "decline_other": "Refuser ces {{count}}",
+    "lookFirst_one": "Regardez d’abord l’autre : les boutons s’activent une fois vue à l’écran.",
+    "lookFirst_other": "Regardez d’abord les {{count}} : les boutons s’activent une fois chacune vue à l’écran.",
     "done": {
       "allow_one": "{{count}} autorisée.",
       "allow_other": "{{count}} autorisées.",

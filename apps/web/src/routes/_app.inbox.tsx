@@ -69,7 +69,9 @@ function Inbox() {
   const updates = useQuery({ ...orpc.notes.list.queryOptions(), enabled: !actor });
   const setupList = useWaitingSetups(!actor);
   const setups = actor ? [] : (setupList.data ?? []);
-  const show = (q: InboxEntry) => <InboxItem item={q} {...noticesOf(q.id)} onActed={(text, stays) => acted(q.id, stays)(text)} />;
+  const show = (q: InboxEntry, onStarted?: (started: boolean) => void) => (
+    <InboxItem item={q} onStarted={onStarted} {...noticesOf(q.id)} onActed={(text, stays) => acted(q.id, stays)(text)} />
+  );
   const waitingNow: { id: string; cards?: string[]; at: Date; show: () => ReactNode }[] = [
     ...together(open).map(({ id, items: of, alone }) => ({
       id,

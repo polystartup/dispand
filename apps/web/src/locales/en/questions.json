@@ -36,9 +36,14 @@
   "group": {
     "title": "{{count}} waiting: {{tool}} {{action}}, by {{agent}}",
     "showing": "Showing {{shown}} of {{count}}",
-    "allow": "Allow these {{count}}",
-    "decline": "Decline these {{count}}",
-    "lookFirst": "Look at all {{count}} first: the buttons work once each was on screen.",
+    "left_one": "{{count}} left for you to answer: you started a reply on it.",
+    "left_other": "{{count}} left for you to answer: you started a reply on them.",
+    "allow_one": "Allow the other one",
+    "allow_other": "Allow these {{count}}",
+    "decline_one": "Decline the other one",
+    "decline_other": "Decline these {{count}}",
+    "lookFirst_one": "Look at the other one first: the buttons work once it was on screen.",
+    "lookFirst_other": "Look at all {{count}} first: the buttons work once each was on screen.",
     "done": {
       "allow_one": "Allowed {{count}}.",
       "allow_other": "Allowed {{count}}.",

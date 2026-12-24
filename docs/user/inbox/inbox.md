@@ -73,6 +73,7 @@ One Approval allows exactly the call shown, once. If the agent asks again with o
 When two or more Approvals from the same agent for the same action of an installed tool wait for you, they stand together under a heading, such as "4 waiting: Gmail send_message, by Support agent". Each keeps its full card below it, with its own buttons.
 
 - **Allow these 4** and **Decline these 4** answer the ones shown in one go. They work once every card was on your screen, from its top to its end. When another one arrives, look at it first. When an input is longer than its box, scroll that box to its end too: the card counts as seen only then.
+- A card on which you typed a message or changed **Remember this decision** is left out of the group: the buttons don't answer it, the heading says "1 left for you to answer: you started a reply on it.", and it joins the group again once you clear the message and put the choice back.
 - Each one is still its own answer: it is checked and recorded in the [Audit](../workspace/audit.md) as if you had answered it alone. The Audit rows of one go share an id, **Answered together**.
 - With more than 10, the heading says "Showing 10 of 14", and the buttons answer only the 10 shown. The next ones show once those are answered.
 - A line then says what happened, such as "Allowed 3. 1 was already answered.", and lists each one that wasn't answered and why. The others stay answered.

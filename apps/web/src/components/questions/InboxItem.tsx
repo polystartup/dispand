@@ -157,11 +157,13 @@ export function InboxItem({
   notices = [],
   onNotices,
   onActed,
+  onStarted,
 }: {
   item: InboxEntry;
   /** What an answer to a plugin update's item couldn't make: kept by the Inbox, since this item moves to Done once answered. */ notices?: string[];
   onNotices?: (notices: string[]) => void;
   onActed?: OnActed;
+  /** Told whether an answer was started on it (`QuestionForm`). */ onStarted?: (started: boolean) => void;
 }) {
   const item = visibleDeep(askedItem); // shown; the forms below get it as asked, and show it their own way
   const { t } = useTranslation("questions");
@@ -254,6 +256,7 @@ export function InboxItem({
           busy={answer.isPending}
           error={answer.error?.message ?? null}
           onAnswer={(a) => answer.mutate({ questionId: item.id, answer: a })}
+          onStarted={onStarted}
         />
       ) : (
         <div className="space-y-2 text-[14px]">

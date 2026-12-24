@@ -1,7 +1,7 @@
 import type { Answer, QuestionPayload } from "@dispand/runner-protocol";
 import type { LimitAsked } from "@dispand/domain/agents/limits";
 import { visibleDeep } from "@dispand/domain/visible-text";
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -39,10 +39,12 @@ export type QuestionFormProps = {
   error?: string | null;
   /** In a conversation: what to do instead of an approval is written there, not on the card. */
   inChat?: boolean;
+  /** Told whether the person started an answer on an Approval: a message typed, or Remember changed. */
+  onStarted?: (started: boolean) => void;
 };
 
 /** Renders what an agent asks and hands back the owner's answer. Presentational: sending is the caller's. */
-export function QuestionForm({ question, onAnswer, busy, error, inChat }: QuestionFormProps) {
+export function QuestionForm({ question, onAnswer, busy, error, inChat, onStarted }: QuestionFormProps) {
   const { t } = useTranslation("questions");
   // Shown with every hidden character written out; answered with what was asked, as it is.
   const shown = visibleDeep(question);
@@ -70,6 +72,7 @@ export function QuestionForm({ question, onAnswer, busy, error, inChat }: Questi
           busy={busy}
           inChat={inChat}
           trial={!!question.trial}
+          onStarted={onStarted}
         />
       )}
       {payload.kind === "confirm-outputs" && <Confirm payload={payload} onAnswer={onAnswer} busy={busy} />}
@@ -307,12 +310,14 @@ function Permission({
   busy,
   inChat,
   trial,
+  onStarted,
 }: Part<Extract<QuestionPayload, { kind: "permission" }>> & {
   about: About | null;
   proposalId: string | null;
   proposal: ProposalView | null;
   inChat?: boolean;
   trial?: boolean;
+  onStarted?: (started: boolean) => void;
   offer?: { scopes: ("run" | "always")[]; label: string; decisions?: ("allow" | "deny")[] };
 }) {
   const { t } = useTranslation("questions");
@@ -321,6 +326,8 @@ function Permission({
   const radio = useId();
   const trialNote = useId();
   const [message, setMessage] = useState("");
+  const started = message.trim() !== "" || (scope !== "" && offer?.scopes.includes(scope) === true);
+  useEffect(() => onStarted?.(started), [onStarted, started]);
   const send = (decision: "allow" | "allow-always" | "deny") =>
     onAnswer?.({
       kind: "permission",

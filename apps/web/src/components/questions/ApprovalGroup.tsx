@@ -58,7 +58,8 @@ function useSeen(ids: string[]) {
 
 /**
  * The waiting Approvals of one agent for one action, newest first, each its full card (`show`): from two, under a heading
- * that allows or declines the ones shown in one go, once each was on screen. One alone renders here too, with no heading,
+ * that allows or declines the ones shown in one go, once each was seen, but those the person started to answer: an answer
+ * to the group would lose what they typed. One alone renders here too, with no heading,
  * so its card keeps what was typed in it when another joins.
  */
 export function ApprovalGroup({
@@ -69,20 +70,27 @@ export function ApprovalGroup({
 }: {
   items: InboxEntry[];
   /** The item the page was opened on: among those shown, wherever it stands. */ target?: string;
-  show: (item: InboxEntry) => ReactNode;
+  show: (item: InboxEntry, onStarted: (started: boolean) => void) => ReactNode;
   onAnswered: (answered: Answered) => void;
 }) {
   const { t } = useTranslation("questions");
   const id = useId();
   const queryClient = useQueryClient();
-  const past = items.slice(SHOWN).find((i) => i.id === target);
-  const shown = past ? [...items.slice(0, SHOWN - 1), past] : items.slice(0, SHOWN);
+  // The cards an answer was started on, by id: false once what was typed is cleared and Remember put back.
+  const [started, setStarted] = useState<Record<string, boolean>>({});
+  const onStarted = (of: string) => (now: boolean) => setStarted((prev) => ((prev[of] ?? false) === now ? prev : { ...prev, [of]: now }));
+  // Newer ones never push out a card an answer was started on, even cleared since, nor the target.
+  const rank = (i: InboxEntry) => (started[i.id] ? 0 : i.id === target ? 1 : i.id in started ? 2 : 3);
+  const kept = items.toSorted((a, b) => rank(a) - rank(b)).slice(0, SHOWN);
+  const shown = items.filter((i) => kept.includes(i));
+  const joined = shown.filter((i) => !started[i.id]);
+  const left = shown.length - joined.length;
   const { list, seen } = useSeen(shown.map((i) => i.id));
   const answer = useMutation(
     orpc.questions.answerTogether.mutationOptions({
       // The items as they were answered: the list may be read again, without them, before the answer comes back. Told from
       // here, not from `mutate`, whose callbacks are dropped once the group is gone.
-      onMutate: () => shown,
+      onMutate: () => joined,
       onSuccess: (results, { decision }, sent) =>
         onAnswered({
           decision,
@@ -95,9 +103,9 @@ export function ApprovalGroup({
       onSettled: () => queryClient.invalidateQueries({ queryKey: orpc.questions.key() }),
     }),
   );
-  const ready = shown.every((i) => seen(i.id));
-  const count = shown.length;
-  const send = (decision: "allow" | "deny") => answer.mutate({ questionIds: shown.map((i) => i.id), decision });
+  const ready = joined.every((i) => seen(i.id));
+  const count = joined.length;
+  const send = (decision: "allow" | "deny") => answer.mutate({ questionIds: joined.map((i) => i.id), decision });
   const { agent, about } = visibleDeep({ agent: items[0]!.agent, about: items[0]!.about });
   const grouped = items.length > 1;
   return (
@@ -109,16 +117,19 @@ export function ApprovalGroup({
             <h3 id={id} className="text-[15px] font-medium wrap-anywhere">
               {t("group.title", { count: items.length, tool: about!.tool, action: about!.action, agent: agent!.name })}
             </h3>
-            {items.length > count && <p className="text-[13px] text-muted">{t("group.showing", { shown: count, count: items.length })}</p>}
+            {items.length > shown.length && <p className="text-[13px] text-muted">{t("group.showing", { shown: shown.length, count: items.length })}</p>}
+            {left > 0 && <p className="text-[13px] text-muted">{t("group.left", { count: left })}</p>}
           </div>
-          <div className="flex flex-wrap gap-2 max-md:flex-col">
-            <Button disabled={!ready || answer.isPending} aria-describedby={`${id}-first`} onClick={() => send("allow")}>
-              {t("group.allow", { count })}
-            </Button>
-            <Button variant="secondary" disabled={!ready || answer.isPending} aria-describedby={`${id}-first`} onClick={() => send("deny")}>
-              {t("group.decline", { count })}
-            </Button>
-          </div>
+          {count > 0 && (
+            <div className="flex flex-wrap gap-2 max-md:flex-col">
+              <Button disabled={!ready || answer.isPending} aria-describedby={`${id}-first`} onClick={() => send("allow")}>
+                {t("group.allow", { count })}
+              </Button>
+              <Button variant="secondary" disabled={!ready || answer.isPending} aria-describedby={`${id}-first`} onClick={() => send("deny")}>
+                {t("group.decline", { count })}
+              </Button>
+            </div>
+          )}
           {!ready && (
             <p id={`${id}-first`} className="text-[13px] text-muted">
               {t("group.lookFirst", { count })}
@@ -132,11 +143,11 @@ export function ApprovalGroup({
         </div>
       )}
       {/* On a phone, a control focused from below stops under the heading, not behind it. */}
-      <ul ref={list} className={`flex flex-col gap-4 ${grouped ? "max-md:[&_:is(a,button,input,textarea)]:scroll-mt-72" : ""}`}>
+      <ul ref={list} className={`flex flex-col gap-4 ${grouped ? "max-md:[&_:is(a,button,input,textarea)]:scroll-mt-84" : ""}`}>
         {shown.map((item) => (
           <li key={item.id} id={`item-${item.id}`} className="relative">
             <span aria-hidden data-edge className="absolute top-0 size-px" />
-            {show(item)}
+            {show(item, onStarted(item.id))}
             <span aria-hidden data-edge className="absolute bottom-0 size-px" />
           </li>
         ))}

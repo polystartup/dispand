@@ -167,7 +167,10 @@ test("one that arrives after the others were seen disables the buttons until it 
   const g = await group("2 waiting: Gmail send_message, by Support agent");
   const [added, before] = within(g).getAllByRole("listitem");
   expect(within(before!).getByLabelText<HTMLTextAreaElement>("Message to the agent").value).toBe("Not today");
+  // The one typed on is left out: the buttons wait for the one that arrived.
   scrollTo(before!);
+  expect(button("Allow the other one").disabled).toBe(true);
+  await userEvent.clear(within(before!).getByLabelText("Message to the agent"));
   expect(button("Allow these 2").disabled).toBe(true);
   scrollTo(added!);
   expect(button("Allow these 2").disabled).toBe(false);
@@ -243,6 +246,58 @@ test("more than 10 show 10, and the buttons answer only those", async () => {
   fake.questions.answerTogether.mockResolvedValue([]);
   await userEvent.click(button("Allow these 10"));
   expect(fake.questions.answerTogether.mock.calls[0]![0].questionIds).toEqual(Array.from({ length: 10 }, (_, i) => `q_${i + 1}`));
+});
+
+test("a card with a reply started or Remember changed is left out of the group until it is put back", async () => {
+  const remember = { scopes: ["run" as const], label: "Gmail: send_message" };
+  mount(several(3).map((q) => ({ ...q, remember })));
+  const g = await group("3 waiting: Gmail send_message, by Support agent");
+  scrollTo(g);
+  fake.questions.answerTogether.mockResolvedValue([]);
+  const [first, second, third] = within(g).getAllByRole("article");
+  const reply = (card: HTMLElement) => within(card).getByLabelText<HTMLTextAreaElement>("Message to the agent");
+
+  await userEvent.type(reply(second!), "Not today");
+  expect(within(g).getByText("1 left for you to answer: you started a reply on it.")).toBeTruthy();
+  expect(reply(second!).value).toBe("Not today");
+  expect(within(second!).getByRole("button", { name: "Allow" })).toBeTruthy();
+  await userEvent.click(button("Allow these 2"));
+  expect(fake.questions.answerTogether.mock.calls[0]![0]).toEqual({ questionIds: ["q_1", "q_3"], decision: "allow" });
+
+  await userEvent.click(within(third!).getByLabelText("Remember this for this run only"));
+  expect(within(g).getByText("2 left for you to answer: you started a reply on them.")).toBeTruthy();
+  await userEvent.click(button("Decline the other one"));
+  expect(fake.questions.answerTogether.mock.calls[1]![0]).toEqual({ questionIds: ["q_1"], decision: "deny" });
+
+  // Every card left out: nothing for the group's buttons to answer.
+  await userEvent.type(reply(first!), "Wait");
+  expect(within(g).getByText("3 left for you to answer: you started a reply on them.")).toBeTruthy();
+  expect(within(g).queryByRole("button", { name: /these|the other/ })).toBeNull();
+
+  await userEvent.clear(reply(first!));
+  await userEvent.clear(reply(second!));
+  await userEvent.click(within(third!).getByLabelText("Just this call"));
+  expect(within(g).queryByText(/left for you/)).toBeNull();
+  await userEvent.click(button("Allow these 3"));
+  expect(fake.questions.answerTogether.mock.calls[2]![0].questionIds).toEqual(["q_1", "q_2", "q_3"]);
+});
+
+test("a card with a reply started stays shown, with its text, when newer ones fill the 10", async () => {
+  const all = several(14);
+  const client = mount(all.slice(4), all);
+  const g = await group("10 waiting: Gmail send_message, by Support agent");
+  const last = () => within(within(g).getAllByRole("article").at(-1)!).getByLabelText<HTMLTextAreaElement>("Message to the agent");
+  await userEvent.type(last(), "Not today");
+  await act(() => client.invalidateQueries());
+  await group("14 waiting: Gmail send_message, by Support agent");
+  expect(within(g).getAllByRole("article")).toHaveLength(10);
+  expect(last().value).toBe("Not today");
+  // Cleared, it stays where it is and is answered with the others.
+  await userEvent.clear(last());
+  scrollTo(g);
+  fake.questions.answerTogether.mockResolvedValue([]);
+  await userEvent.click(button("Allow these 10"));
+  expect(fake.questions.answerTogether.mock.calls[0]![0].questionIds).toEqual([...all.slice(0, 9), all[13]!].map((q) => q.id));
 });
 
 test("a long tool input counts as seen once its end was shown inside its own box", async () => {
