@@ -33,6 +33,7 @@ import {
   sealToolUrls,
   RunnerHub,
   starterHop,
+  takeOverAfter,
   Scheduler,
   startTelemetry,
   stopTelemetry,
@@ -204,6 +205,7 @@ export function buildApp(db: Db, config: ServerConfig, options: BuildOptions = {
   const app = {} as App;
   const files = options.files ?? localFiles(config.filesDir);
   if (config.starterHopMs) starterHop.ms = config.starterHopMs;
+  if (config.takeOverMs) takeOverAfter.ms = config.takeOverMs;
   const engine = createEngine(db, hub, secrets, dataEvents, {
     connector: tools,
     tools: platformToolCaller(() => app),

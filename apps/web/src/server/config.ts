@@ -30,6 +30,8 @@ export type ServerConfig = {
   gitFileUrls: boolean;
   /** Development only: `DISPAND_STARTER_HOP_MS`, how long the person who started a run has before its question escalates, instead of 72 h (e2e). */
   starterHopMs?: number;
+  /** Development only: `DISPAND_TAKE_OVER_MS`, how long an item waits for the same person before a manager may take it over, instead of 24 h (e2e). */
+  takeOverMs?: number;
   /**
    * Development only, on an in-memory database: `DISPAND_UNLIMITED_WORKSPACES=1` lifts the one-workspace
    * limit (`dispand_workspace_limit()`) for e2e tests of several workspaces. Disabling its trigger lasts
@@ -86,6 +88,8 @@ export function loadServerConfig(
   if (previousKey !== undefined && !key32.test(previousKey)) throw new Error("DISPAND_SECRET_KEY_PREVIOUS must be 32 bytes, base64");
   const hopMs = production ? undefined : env.DISPAND_STARTER_HOP_MS?.trim() || undefined;
   if (hopMs !== undefined && !/^[1-9][0-9]{0,8}$/.test(hopMs)) throw new Error("DISPAND_STARTER_HOP_MS must be a number of milliseconds");
+  const takeOverMs = production ? undefined : env.DISPAND_TAKE_OVER_MS?.trim() || undefined;
+  if (takeOverMs !== undefined && !/^[1-9][0-9]{0,8}$/.test(takeOverMs)) throw new Error("DISPAND_TAKE_OVER_MS must be a number of milliseconds");
   const traceUrl = env.DISPAND_TRACE_URL?.trim() || undefined;
   if (traceUrl && (!/^https?:\/\//.test(traceUrl) || !traceUrl.includes("{traceId}") || !URL.canParse(traceUrl.replaceAll("{traceId}", "0")))) {
     throw new Error("DISPAND_TRACE_URL must be an http(s) URL with {traceId} in it");
@@ -123,6 +127,7 @@ export function loadServerConfig(
     ...(!production && env.DISPAND_UNLIMITED_WORKSPACES === "1" && settings.DATABASE_URL === "pglite://memory" ? { unlimitedWorkspaces: true } : {}),
     ...(!production && env.DISPAND_DEV_PLUGIN_SCANS === "1" ? { devPluginScans: true } : {}),
     ...(hopMs ? { starterHopMs: Number(hopMs) } : {}),
+    ...(takeOverMs ? { takeOverMs: Number(takeOverMs) } : {}),
     ...(traceUrl ? { traceUrl } : {}),
     skillsDirectory,
     mailSmtp: smtp === "on",
