@@ -1730,6 +1730,13 @@
       "when": 1798199588810,
       "tag": "0246_plugin_release_notes",
       "breakpoints": true
+    },
+    {
+      "idx": 247,
+      "version": "7",
+      "when": 1798208341143,
+      "tag": "0247_two_factor",
+      "breakpoints": true
     }
   ]
 }

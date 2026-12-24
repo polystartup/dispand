@@ -63,6 +63,8 @@ export const user = pgTable(
     name: text("name").notNull(),
     email: text("email").notNull().unique(),
     emailVerified: boolean("email_verified").notNull().default(false),
+    /** Whether a sign-in asks for a code after the password: on once a code of the person's authenticator (`two_factor`) was confirmed. */
+    twoFactorEnabled: boolean("two_factor_enabled").notNull().default(false),
     image: text("image"),
     /** The page language the user chose ("en" or "fr"); null follows the browser's. */
     language: text("language"),
@@ -219,6 +221,23 @@ export const verification = pgTable("verification", {
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * Better Auth's two-factor plugin: a person's authenticator secret and unused backup codes, both encrypted under the
+ * auth secret; `verified` once a code confirmed them. The plugin counts wrong codes in a row and locks for a while.
+ */
+export const twoFactor = pgTable("two_factor", {
+  id: text("id").primaryKey(),
+  userId: text("user_id")
+    .notNull()
+    .unique()
+    .references(() => user.id, { onDelete: "cascade" }),
+  secret: text("secret").notNull(),
+  backupCodes: text("backup_codes").notNull(),
+  verified: boolean("verified").notNull().default(true),
+  failedVerificationCount: integer("failed_verification_count").notNull().default(0),
+  lockedUntil: timestamp("locked_until", { withTimezone: true }),
 });
 
 // The tables of Better Auth's OAuth provider plugin (`@better-auth/oauth-provider`), the authorization

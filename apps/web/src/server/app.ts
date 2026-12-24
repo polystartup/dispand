@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { BlockList } from "node:net";
 import {
+  auditPerson,
   closeDb,
   closeInterruptedItems,
   createAuth,
@@ -167,6 +168,8 @@ export function buildApp(db: Db, config: ServerConfig, options: BuildOptions = {
     ...config,
     rateLimitStorage: options.rateLimitStorage,
     resetEmail: options.resetEmail,
+    // On the domain database, whichever login Better Auth has.
+    audit: (...did) => auditPerson(db, ...did),
   });
   const hub = new RunnerHub(db, options.runnerAdmission);
   try {
