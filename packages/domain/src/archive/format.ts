@@ -121,10 +121,15 @@ export const FieldRecord = only({
 })
   .refine((f) => f.type === "single-select" || f.choices.length === 0, { path: ["choices"] })
   .refine((f) => (f.type === "reference") === (f.referencesTableId !== null), { path: ["referencesTableId"] });
+/** A time as the database stores it: to the microsecond, and of no year 0. */
+const Time = z.iso.datetime().regex(/^(?!0000).{19}(\.\d{1,6})?Z$/);
 /** A row, or a part of one too large for a line. Its cells are checked by `checkCells`, against its table's fields. */
 export const RowRecord = only({
   id: z.string().regex(ID.row),
   tableId: z.string().regex(ID.table),
+  /** When the row was made and last changed, on its first record only: `checkTimes`. */
+  createdAt: Time.optional(),
+  updatedAt: Time.optional(),
   cells: z.custom<Record<string, Cell>>((cells) => typeof cells === "object" && cells !== null && !Array.isArray(cells)),
   /** The next record is the row's too, with others of its cells. */
   more: z.literal(true).optional(),
@@ -153,7 +158,9 @@ export type Manifest = z.infer<typeof Manifest>;
 export type ArchiveTable = z.infer<typeof TableRecord>;
 export type ArchiveField = z.infer<typeof FieldRecord>;
 export type RowPart = z.infer<typeof RowRecord>;
-export type ArchiveRow = Omit<RowPart, "more">;
+export type ArchiveRow = Required<Omit<RowPart, "more">>;
+/** What a row and each part of one have. */
+type RowCells = Pick<RowPart, "id" | "tableId" | "cells">;
 export type ArchiveFile = Omit<z.infer<typeof FileRecord>, "entry"> & { bytes: AsyncIterable<Uint8Array> };
 /** What an archive holds. Rows and files' bytes are streams, so a large workspace is never held whole. */
 export type ArchiveModel = { workspace: string; tables: ArchiveTable[]; fields: ArchiveField[]; rows: AsyncIterable<ArchiveRow>; files: ArchiveFile[] };
@@ -188,8 +195,13 @@ const CELLS = {
   attachment: z.array(z.string().regex(ID.file)).max(CELL_LIMITS.attachments).nullable(),
 } satisfies Record<FieldType, z.ZodType<Cell>>;
 
+/** Checks that a row's first record gives both its times, and that a later part gives none. */
+export function checkTimes(row: RowPart, first: boolean): void {
+  for (const at of ["createdAt", "updatedAt"] as const) if ((row[at] !== undefined) !== first) refuse("archive.record", { record: row.id, at });
+}
+
 /** Checks that each cell is of a field of the row's table, and holds a value that field takes. */
-export function checkCells(row: ArchiveRow, fields: Map<string, ArchiveField>): void {
+export function checkCells(row: RowCells, fields: Map<string, ArchiveField>): void {
   // Key by key, never a list of them all: the first that is no field ends it.
   for (const id in row.cells) {
     const field = fields.get(id);
@@ -206,7 +218,7 @@ export function checkCells(row: ArchiveRow, fields: Map<string, ArchiveField>): 
  * Checks that each file the cells name is there, and in the rows of one table only. `tableOfFile` keeps the table whose
  * rows first named each. The cells are checked.
  */
-export function checkFiles(row: ArchiveRow, fields: Map<string, ArchiveField>, files: Map<string, unknown>, tableOfFile: Map<string, string>): void {
+export function checkFiles(row: RowCells, fields: Map<string, ArchiveField>, files: Map<string, unknown>, tableOfFile: Map<string, string>): void {
   for (const [id, cell] of Object.entries(row.cells)) {
     if (!Array.isArray(cell)) continue;
     const { name: field, tableId } = fields.get(id)!;
@@ -219,7 +231,7 @@ export function checkFiles(row: ArchiveRow, fields: Map<string, ArchiveField>, f
 }
 
 /** Checks that a whole row names its parent, where its table asks for one. */
-export function checkParent(row: ArchiveRow, table: ArchiveTable, fields: Map<string, ArchiveField>): void {
+export function checkParent(row: RowCells, table: ArchiveTable, fields: Map<string, ArchiveField>): void {
   const parent = table.parentRequired && table.parentFieldId !== null ? fields.get(table.parentFieldId) : undefined;
   if (parent && (row.cells[parent.id] ?? null) === null) refuse("archive.parentRequired", { record: row.id, field: parent.name });
 }
