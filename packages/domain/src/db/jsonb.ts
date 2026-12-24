@@ -9,8 +9,8 @@ import { BUNDLES, type TableScope } from "../platform/bundles.ts";
 
 /**
  * Why an action can't spend its subscription now (`runners/grants.ts`), or a limit holds its model
- * calls (`spending/holds.ts`): `budget`, or `jobLimit`, its limit per Job; or its person's own limit on their
- * subscription holds its next turn: `planLimit` (`spending/plan-holds.ts`).
+ * calls (`spending/holds.ts`): `budget`, or `jobLimit`, its limit per Job; or a limit on the subscription it runs on,
+ * its person's on their own or a manager's on the runner's login, holds its next turn: `planLimit` (`spending/plan-holds.ts`).
  */
 export const Paused = z.enum(["off", "actor", "enrollment", "access", "ended", "approver", "worker", "grant", "budget", "jobLimit", "planLimit"]);
 export type Paused = z.infer<typeof Paused>;
@@ -21,7 +21,7 @@ export type Paused = z.infer<typeof Paused>;
  * `need`, the worst case of the call it would make, in millionths of a dollar, as it was told; and
  * `call`, what that call sends (its estimated input, its output cap, its model), priced again at each
  * check, so it goes on once it fits at the price then in force (`spending/holds.ts`); `by`, whose
- * budget holds it. At its person's plan limit: `plan`.
+ * budget holds it. At a plan limit: `plan`.
  */
 export const PendingAction = z.object({
   kind: z.enum(["start", "deliver", "resume"]),
@@ -44,10 +44,18 @@ export const PendingAction = z.object({
     })
     .optional(),
   /**
-   * Held at its person's own plan limit: the CLI, the window that holds longest (`windowKey`) and its reset. Whoever may
-   * open the Job reads it, so never how much is used nor the share they set.
+   * Held at a plan limit: the CLI, the window that holds longest (`windowKey`) and its reset. Whoever may
+   * open the Job reads it, so never how much is used nor the share set. `runnerId`: the runner whose own login's limit it
+   * is, a manager's; absent for a person's on their own subscription.
    */
-  plan: z.object({ harness: z.enum(["claude-code", "codex"]), window: z.string().max(200), until: z.iso.datetime() }).optional(),
+  plan: z
+    .object({
+      harness: z.enum(["claude-code", "codex"]),
+      window: z.string().max(200),
+      until: z.iso.datetime(),
+      runnerId: z.string().max(200).optional(),
+    })
+    .optional(),
 });
 export type PendingAction = z.infer<typeof PendingAction>;
 

@@ -8,7 +8,7 @@ import { stored } from "../messages/index.ts";
 import { ownActor, placementFor, type RunFacts } from "../runners/grants.ts";
 import { budgetHolds } from "../spending/holds.ts";
 import { chargesNothing } from "../spending/prices.ts";
-import { planHold } from "../spending/plan-holds.ts";
+import { loginHold, nobodyWaits, planHold } from "../spending/plan-holds.ts";
 import { emitLog, meter, spanEvent } from "../telemetry/index.ts";
 import { classOf } from "./catalog.ts";
 import { matches, type Candidate, type HarnessFacts, type ModelRule } from "./match.ts";
@@ -27,8 +27,8 @@ const WORKSPACE: Placement = { kind: "workspace" };
 
 /**
  * The connection `rule` gives this step now: the first available candidate. When none is, every candidate, for the
- * step to wait on them all (`engine/slots.ts`); but when budgets hold every one, or the requester's own plan limit does, the
- * first, for its pause until the budget's day or the window's reset (a subscription-only rule never uses a metered key).
+ * step to wait on them all (`engine/slots.ts`); but when budgets hold every one, or plan limits do (the requester's own,
+ * or a manager's on a runner's login), the first, for its pause until the budget's day or the window's reset (a subscription-only rule never uses a metered key).
  * A problem when nothing matches. `online`: whether a runner is connected, as the hub sees it.
  */
 export async function resolveRule(
@@ -126,6 +126,8 @@ export async function availableNow(db: Db | Tx, run: RunRow, stepId: string, c: 
     return placement.kind === "personal" && (await signInState(db, placement.enrollmentId, run.id)) === "ok" ? placement : null;
   }
   if (await held()) return null;
+  // A runner's login at its manager's limit takes no work nobody waits for.
+  if (loginHold(runner, h.kind) && (await nobodyWaits(db, run.id))) return null;
   return (await credentialProblem(db, h.kind, runner, WORKSPACE)) ? null : WORKSPACE;
 }
 
@@ -161,6 +163,8 @@ async function factsOf(
         .from(tools)
         .where(and(eq(tools.workspaceId, run.workspaceId), eq(tools.kind, "runner"), inArray(tools.id, toolIds)))
     : [];
+  // Only a Job's (`resolveRule`): a preview is of work started by hand, which somebody waits for.
+  const unattended = runId ? await nobodyWaits(db, runId) : false;
   const facts: HarnessFacts[] = [];
   for (const { h, runner } of rows) {
     if (h.type !== "cloud" && (!runner || !h.permissionMode)) continue;
@@ -178,6 +182,7 @@ async function factsOf(
       // A cloud harness is the workspace's own credential; a CLI's needs its runner's model key for its provider.
       key: !runner || !(await credentialProblem(db, h.kind, runner, { kind: "workspace" })),
       held: held && !(await chargesNothing(db, h.id, h.model)),
+      loginHeld: unattended && !!runner && !!loginHold(runner, h.kind),
       // With a Job's id only (`resolveRule`): neither a preview nor a trigger's gate (`ruleHeld`) reads a plan limit.
       enrollment: runner ? await enrollmentOf(db, run, h.kind, runner.id, runId ?? null) : null,
     });

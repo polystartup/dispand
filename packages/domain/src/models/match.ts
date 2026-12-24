@@ -45,6 +45,8 @@ export type HarnessFacts = {
   key: boolean;
   /** A budget holds this Job's metered work on it now: never on an endpoint that doesn't charge. */
   held: boolean;
+  /** Its runner's own login is at the manager's limit on it, for this work nobody waits for. */
+  loginHeld: boolean;
   /** The requester's live enrollment on this CLI's runner: `ok`, `signIn` when it must be signed in again, or `planLimit` when their own limit on it holds; null: none. */
   enrollment: "ok" | "signIn" | "planLimit" | null;
 };
@@ -92,13 +94,15 @@ export function matches(rule: ModelRule, harnesses: readonly HarnessFacts[]): Ca
         const blocked =
           billing === "workspace" && h.held
             ? "budget"
-            : billing === "user" && (h.enrollment === "signIn" || h.enrollment === "planLimit")
-              ? h.enrollment
-              : !h.online
-                ? "offline"
-                : !h.free
-                  ? "busy"
-                  : undefined;
+            : billing === "workspace" && h.loginHeld
+              ? "planLimit"
+              : billing === "user" && (h.enrollment === "signIn" || h.enrollment === "planLimit")
+                ? h.enrollment
+                : !h.online
+                  ? "offline"
+                  : !h.free
+                    ? "busy"
+                    : undefined;
         const at = CATALOG.entries.findIndex((e) => e.model === model);
         ranked.push({
           c: { harnessId: h.id, model, billing, ...(blocked ? { blocked } : {}) },

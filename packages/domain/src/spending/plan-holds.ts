@@ -2,15 +2,30 @@ import type { PlanWindow } from "@dispand/runner-protocol";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import type { PendingAction } from "../db/jsonb.ts";
-import { type JobCause, runs, stepRuns, subscriptionEnrollments, subscriptionLimits, subscriptionPlanCaps, workspaces } from "../db/schema.ts";
+import {
+  harnesses,
+  type JobCause,
+  runners,
+  runs,
+  type RunTrigger,
+  stepRuns,
+  subscriptionEnrollments,
+  subscriptionLimits,
+  subscriptionPlanCaps,
+  workspaces,
+} from "../db/schema.ts";
 import { limitHeldStep } from "../engine/discovery.ts";
 import { liveEnrollments } from "../runners/enrollments.ts";
+import { byHand, PROVIDER } from "../runners/grants.ts";
 import { spanEvent } from "../telemetry/index.ts";
 
 // A person's own limit on their own subscription: per window its provider reports, the share at which Dispand starts no
 // new turn on it. The provider's figure counts all their use, in Dispand or not. The limit is its subscriber's alone,
 // one per CLI: every enrollment of theirs for it, on whichever runner and account, has it. The windows are the account's
 // (`identity`): its enrollments share them. Claude's digest names a sign-in, not its account, so each keeps its own.
+//
+// And a manager's limit on a runner's own login, per CLI (`runners.plan_caps`), on the windows the runner reports for it
+// (`runners.plan_limits`): it keeps the rest for people, so it holds only work nobody waits for (`nobodyWaits`).
 
 /** Window key (`windowKey`) to the share, 1 to 99, at which it holds. */
 export type PlanCaps = Record<string, number>;
@@ -104,7 +119,7 @@ export async function enrollmentHolds(db: Db | Tx, enrollmentId: string, now: Da
   return planHolds(limits?.windows ?? [], caps, now);
 }
 
-/** What a step held at its person's plan limit says of it (`PendingAction.plan`). */
+/** What a step held at a plan limit says of it (`PendingAction.plan`). */
 export type PlanHold = NonNullable<PendingAction["plan"]>;
 
 /**
@@ -123,14 +138,14 @@ export async function planHold(db: Db | Tx, runId: string, enrollmentId: string,
 }
 
 /** The run, then each Job that asked for it up its chain of consults, with until when its person let it go on past plan limits. */
-async function* chainOf(db: Db | Tx, runId: string): AsyncGenerator<{ id: string; until: Date | null }> {
+async function* chainOf(db: Db | Tx, runId: string) {
   // Each consult's asker was made before it: the walk ends.
   for (let id: string | undefined = runId; id;) {
-    const [run]: { cause: JobCause | null; until: Date | null }[] = await db
-      .select({ cause: runs.cause, until: runs.planOverrideUntil })
+    const [run]: { cause: JobCause | null; until: Date | null; source: string; trigger: RunTrigger; conversationId: string | null }[] = await db
+      .select({ cause: runs.cause, until: runs.planOverrideUntil, source: runs.source, trigger: runs.trigger, conversationId: runs.conversationId })
       .from(runs)
       .where(eq(runs.id, id));
-    yield { id, until: run?.until ?? null };
+    yield { id, until: run?.until ?? null, run };
     id = run?.cause?.kind === "consult" ? run.cause.jobId : undefined;
   }
 }
@@ -138,6 +153,50 @@ async function* chainOf(db: Db | Tx, runId: string): AsyncGenerator<{ id: string
 async function continuedPast(db: Db | Tx, runId: string, now: Date): Promise<boolean> {
   for await (const { until } of chainOf(db, runId)) if (until && until > now) return true;
   return false;
+}
+
+/** Whether nobody waits for `runId`: neither it nor a Job that asked for it up its chain of consults is in a conversation or was started by hand. */
+export async function nobodyWaits(db: Db | Tx, runId: string): Promise<boolean> {
+  for await (const { run } of chainOf(db, runId)) if (run && (run.conversationId !== null || byHand(run))) return false;
+  return true;
+}
+
+/**
+ * What holds a turn of work nobody waits for on `runner`'s own login for CLI `kind`: of the windows at the manager's
+ * limit, the one that resets last. Null while none is, or when the runner's model key serves that CLI.
+ */
+export function loginHold(
+  runner: Pick<typeof runners.$inferSelect, "id" | "clis" | "planLimits" | "planCaps">,
+  kind: string,
+  now = new Date(),
+): PlanHold | null {
+  if (kind !== "claude-code" && kind !== "codex") return null;
+  if (runner.clis.modelKeys?.includes(PROVIDER[kind])) return null;
+  const { windows, until } = planHolds(runner.planLimits[kind]?.windows ?? [], runner.planCaps[kind] ?? {}, now);
+  const last = windows.find((w) => w.resetsAt === until);
+  return last ? { harness: kind, window: last.key, until: new Date(last.resetsAt).toISOString(), runnerId: runner.id } : null;
+}
+
+/**
+ * What holds the next turn of a step on the workspace's credential, at its runner's login (`loginHold`): checked before a
+ * turn only (`starting`, a start not sent yet, or one it already holds), since a turn under way has no mark of its own.
+ */
+export async function runnerHold(db: Db | Tx, stepId: string, now: Date, starting: boolean): Promise<PlanHold | null> {
+  const [row] = await db
+    .select({ step: stepRuns, kind: harnesses.kind, runner: runners })
+    .from(stepRuns)
+    .innerJoin(harnesses, eq(harnesses.id, stepRuns.harnessId))
+    // Where it runs; a step not started yet, where its harness is now.
+    .innerJoin(runners, sql`${runners.id} = case when ${stepRuns.status} = 'pending' then ${harnesses.runnerId} else ${stepRuns.runnerId} end`)
+    .where(eq(stepRuns.id, stepId));
+  if (row?.step.placement?.kind !== "workspace") return null;
+  const { status, startDeliveredAt, startInput, pendingAction, runId } = row.step;
+  const unsent = status === "pending" || (!startDeliveredAt && startInput === null);
+  if (!starting && !unsent && pendingAction?.paused !== "planLimit") return null;
+  const hold = loginHold(row.runner, row.kind, now);
+  const held = !!hold && (await nobodyWaits(db, runId));
+  if (hold) spanEvent("spending.plan_limit", { "dispand.run.id": runId, "dispand.result": held ? "held" : "passed" });
+  return held ? hold : null;
 }
 
 /** Whether `runId` is `top`, or a consult whose chain goes up to it. */

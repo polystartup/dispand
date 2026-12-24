@@ -3,7 +3,7 @@ import { type HarnessFacts, matches, ModelRule } from "./match.ts";
 
 // The editor's example workspace: Codex on xyz and Claude Code on studio carry her enrolled subscription (studio is
 // busy), Codex on laptop has no enrollment of hers, and each provider has a cloud harness with a key.
-const base = { bypass: false, model: null, online: true, free: true, key: false, held: false, enrollment: null } as const;
+const base = { bypass: false, model: null, online: true, free: true, key: false, held: false, loginHeld: false, enrollment: null } as const;
 const harnesses: HarnessFacts[] = [
   { ...base, id: "h_xyz", name: "xyz", kind: "codex", enrollment: "ok" },
   { ...base, id: "h_studio", name: "studio", kind: "claude-code", enrollment: "ok", free: false },

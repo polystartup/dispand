@@ -41,17 +41,20 @@ export async function recordPaused(tx: Tx, stepId: string, reason: Hold, job?: J
   await pausedRow(tx, stepId, job ? { reason, scope: "job", limit: toCents(job.limitMicros), spent: toCents(job.spentMicros) } : { reason, scope });
 }
 
-/** A step newly held at its person's own plan limit: its Job's `job.paused`, with the window that holds it and none of its figures. */
+/** Whose plan limit a row is about, when it is a manager's on a runner's own login: that runner. A person's own says nothing. */
+const ofLogin = (runnerId: string | undefined): AuditDetails => (runnerId ? { scope: "runner", runnerId } : {});
+
+/** A step newly held at a plan limit: its Job's `job.paused`, with the window that holds it and none of its figures. */
 export async function recordPlanPaused(tx: Tx, stepId: string, plan: PlanHold): Promise<void> {
   countPlanHold(plan.harness, "held");
   emitLog("spending", "info", "step held at a plan limit", { "dispand.step.id": stepId, "dispand.harness.kind": plan.harness });
-  await pausedRow(tx, stepId, { reason: "planLimit", window: plan.window });
+  await pausedRow(tx, stepId, { reason: "planLimit", ...ofLogin(plan.runnerId), window: plan.window });
 }
 
 /** A step a plan limit held, let go (at a reset, or its limit raised or removed), or let past it by its person. */
 export const countPlanHold = (harness: PlanHold["harness"], result: "held" | "released" | "overridden") =>
   counts
-    .counter("dispand.plan_limit.holds", { description: "Steps a person's own plan limit held, and what let them go on" })
+    .counter("dispand.plan_limit.holds", { description: "Steps a plan limit held, and what let them go on" })
     .add(1, { "dispand.harness.kind": harness, "dispand.result": result });
 
 async function pausedRow(tx: Tx, stepId: string, details: AuditDetails): Promise<void> {
@@ -261,11 +264,11 @@ export async function recordResumed(db: Db, workspaceId: string, by: HeldBy, job
   emitLog("spending", "info", "budget released work", { "dispand.spending.why": why, "dispand.spending.resumed": jobs });
 }
 
-/** Work a person's own plan limit held going on again, as `recordResumed` tells a budget's: in that person's own list alone (`audit/list.ts`). */
+/** Work a plan limit held going on again, as `recordResumed` tells a budget's: a person's own in their list alone (`audit/list.ts`), a runner's login's (`runnerId`) in the workspace's. */
 export async function recordPlanResumed(
   db: Db,
   workspaceId: string,
-  { userId, harness }: { userId: string | null; harness: PlanHold["harness"] },
+  { userId, harness, runnerId }: { userId: string | null; harness: PlanHold["harness"]; runnerId?: string | undefined },
   jobs: number,
   why: ResumedWhy,
 ): Promise<void> {
@@ -275,7 +278,7 @@ export async function recordPlanResumed(
     actor: { type: "scheduler" },
     action: "budget.resumed",
     resource: { type: "budget" },
-    details: { setting: "plan-limit", harnessKind: harness, why, jobs },
+    details: { setting: "plan-limit", ...ofLogin(runnerId), harnessKind: harness, why, jobs },
   });
   emitLog("spending", "info", "plan limit released work", { "dispand.harness.kind": harness, "dispand.spending.why": why, "dispand.spending.resumed": jobs });
 }
