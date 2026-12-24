@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { defineConfig } from "@playwright/test";
 import { authFile } from "./e2e/auth-file.ts";
 
@@ -27,8 +28,15 @@ const server = (port: number, extra: Record<string, string> = {}) => ({
   reuseExistingServer,
 });
 
-/** Matches the spec files with these names exactly (`pages` is not `yy-pages`). */
-const specs = (...names: string[]) => new RegExp(`/(${names.join("|")})\\.spec\\.ts$`);
+/**
+ * Matches the spec files with these names exactly (`pages` is not `yy-pages`). A name with no file throws: a renamed
+ * spec would otherwise leave its project, or run in "main-1" beside the app it expects, without a word.
+ */
+const specs = (...names: string[]) => {
+  const missing = names.filter((name) => !existsSync(new URL(`e2e/${name}.spec.ts`, import.meta.url)));
+  if (missing.length) throw new Error(`playwright.config.ts names specs that don't exist: ${missing.join(", ")}`);
+  return names.map((name) => `**/${name}.spec.ts`);
+};
 /** The specs of "main-2" to "main-4", besides the ones every chain runs. */
 const CHAINS = [
   ["skills", "tools", "widgets"],

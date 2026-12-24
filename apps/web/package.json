@@ -27,7 +27,7 @@
     "dev": "NODE_OPTIONS=\"--import ./telemetry-preload.mjs\" vite dev",
     "build": "vite build",
     "typecheck": "tsc -p .",
-    "test": "vitest run --passWithNoTests",
+    "test": "vitest run",
     "test:e2e": "playwright test",
     "prepack": "tsc -p tsconfig.pack.json",
     "start": "node --import ./telemetry-preload.mjs server.ts"
