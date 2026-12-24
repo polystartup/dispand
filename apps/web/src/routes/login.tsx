@@ -1,10 +1,12 @@
 import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-router";
+import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { z } from "zod";
 import { AuthCard } from "../components/auth/AuthCard.tsx";
 import { SignInForm } from "../components/auth/SignInForm.tsx";
 import { returnPath } from "../lib/return-path.ts";
 import { useHydratedMark } from "../lib/hydrated-mark.ts";
+import { forgetProviderSignIn } from "../lib/sign-out-channel.ts";
 
 /** The page sign-in came from (`?redirect`, set by the app's guard) when it is one of this app's, else a new conversation: `href` wins over `to`. */
 const back = (from: string | undefined) => ({ to: "/" as const, href: returnPath(from) });
@@ -29,6 +31,8 @@ function Login() {
   const { t } = useTranslation("auth");
   const navigate = useNavigate();
   const { redirect: to, provider, error } = Route.useSearch();
+  // Here, a provider sign-in this tab left for didn't end.
+  useEffect(forgetProviderSignIn, []);
   // Only where this server makes its own accounts: an embedding server signs people in, and resets them, its own way.
   const { enrollsAccounts, providers } = Route.useRouteContext().auth;
   return (
