@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
@@ -18,6 +18,9 @@ afterEach(() => {
 const COMMIT = "0123456789abcdef0123456789abcdef01234567";
 const IMAGE = "ghcr.io/polystartup/dispand-runner:sha-0123456";
 const PAIR = "docker exec -it dispand-runner dispand-runner pair --server https://dispand.test --root /var/lib/dispand-runner/work";
+
+// The repository, by path: jsdom replaces the URL class node:fs knows.
+const root = fileURLToPath(import.meta.url).replace(/apps\/web\/src\/.*$/, "");
 
 /** The sheet open on its setup steps. */
 async function opened(onConnected = vi.fn()) {
@@ -108,7 +111,11 @@ test("AddRunner › runs the setup files of the server's commit; only the cloud 
   );
   expect(screen.getByLabelText("User data").textContent).not.toContain("DISPAND_RUNNER_IMAGE");
   await user.click(screen.getByRole("radio", { name: "Docker Compose" }));
-  expect(screen.getByLabelText("Commands to run in a new folder").textContent).not.toContain("DISPAND_RUNNER_IMAGE");
+  const compose = screen.getByLabelText("Commands to run in a new folder").textContent;
+  expect(compose).not.toContain("DISPAND_RUNNER_IMAGE");
+  // The host's name, which pairing shows for approval: the container's own is its id.
+  expect(compose).toContain(`printf 'DOCKER_GID=%s\\nDISPAND_MACHINE_NAME=%s\\n' "$(stat -c %g /var/run/docker.sock)" "$(hostname)" > .env`);
+  expect(readFileSync(root + "deploy/runner/compose/compose.yaml", "utf8")).toContain('DISPAND_MACHINE_NAME: "${DISPAND_MACHINE_NAME:-}"');
   await user.click(screen.getByRole("radio", { name: "AWS" }));
   expect(screen.getByLabelText("Or with the AWS CLI").textContent).toContain(`ParameterKey=RunnerImage,ParameterValue=${IMAGE}`);
 });
@@ -159,8 +166,6 @@ test("AddRunner › Google Cloud, Oracle Cloud and Linode set up the server's co
 
 test("AddRunner › every setup file and README a target links to is in deploy/runner", async () => {
   const user = await opened();
-  // The repository, by path: jsdom replaces the URL class node:fs knows.
-  const root = fileURLToPath(import.meta.url).replace(/apps\/web\/src\/.*$/, "");
   const files = new RegExp(`${COMMIT}/(deploy/runner/[\\w./-]+)`, "g");
   const seen = new Set<string>();
   for (const target of TARGETS) {

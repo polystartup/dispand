@@ -161,7 +161,7 @@ function targetParts(t: TFunction<"harnesses">, target: Target, image: string, r
         { text: t("addRunner.compose.text") },
         {
           label: t("addRunner.compose.commands"),
-          value: `curl -fsSLO ${RAW}/compose/compose.yaml\nprintf 'DOCKER_GID=%s\\n' "$(stat -c %g /var/run/docker.sock)" > .env\ndocker compose up -d`,
+          value: `curl -fsSLO ${RAW}/compose/compose.yaml\nprintf 'DOCKER_GID=%s\\nDISPAND_MACHINE_NAME=%s\\n' "$(stat -c %g /var/run/docker.sock)" "$(hostname)" > .env\ndocker compose up -d`,
         },
         { note: t("addRunner.compose.desktop") },
       ];
