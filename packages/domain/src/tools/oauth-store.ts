@@ -2,14 +2,16 @@ import { createHash, randomUUID } from "node:crypto";
 import { ORPCError } from "@orpc/server";
 import { and, eq, isNull } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { tools as toolsTable } from "../db/schema.ts";
+import { tools as toolsTable, toolSignIns } from "../db/schema.ts";
 import { secretAad, type SecretBox, SecretError } from "../secrets.ts";
-import { meter, recordError, tracer } from "../telemetry/index.ts";
+import { emitLog, meter, recordError, tracer } from "../telemetry/index.ts";
 import { ToolError } from "./errors.ts";
 import type { OAuthState, OAuthStore } from "./oauth-provider.ts";
 
-/** Where a tool's OAuth state is sealed. */
-export const oauthAad = (toolId: string) => secretAad("tools", toolId, "oauth");
+/** Where a tool's OAuth state is sealed; with `userId`, that person's own on it (`tool_sign_ins`), which opens from no one else's row. */
+export const oauthAad = (toolId: string, userId?: string) => (userId === undefined ? secretAad("tools", toolId, "oauth") : ownAad(`${toolId}:${userId}`));
+/** `oauthAad` of a person's sign-in, from its key (`tool:person`). */
+export const ownAad = (key: string) => secretAad("tool_sign_ins", key, "oauth");
 
 /** What the callback finds a flow by: the `state` itself is only in the seal. */
 export const stateHash = (state: string) => createHash("sha256").update(state).digest("base64url");
@@ -25,8 +27,8 @@ export function newSignIn(state: OAuthState): void {
 /** Which sign-in the state holds: one made before they had ids goes by its issuer; null before the first. */
 const signInIn = (state: OAuthState) => state.signIn ?? state.current ?? null;
 
-export function openState(secrets: SecretBox, toolId: string, sealed: string | null): OAuthState {
-  return sealed === null ? emptyState() : (JSON.parse(secrets.open(sealed, oauthAad(toolId))) as OAuthState);
+export function openState(secrets: SecretBox, toolId: string, sealed: string | null, userId?: string): OAuthState {
+  return sealed === null ? emptyState() : (JSON.parse(secrets.open(sealed, oauthAad(toolId, userId))) as OAuthState);
 }
 
 /** A sign-in no key opens: nothing is sent with it, and one can't be told from another. */
@@ -51,6 +53,15 @@ export function sealState(secrets: SecretBox, toolId: string, state: OAuthState)
   };
 }
 
+/** The columns of a person's own sign-in: what it gave them, never the client a manager entered, which stays the tool's. */
+export function sealOwn(secrets: SecretBox, toolId: string, userId: string, { entered: _entered, ...state }: OAuthState) {
+  return {
+    oauthSealed: secrets.seal(JSON.stringify(state), oauthAad(toolId, userId)),
+    oauthStateHash: state.pending ? stateHash(state.pending.state) : null,
+    updatedAt: new Date(),
+  };
+}
+
 /** The columns of a tool that starts over with no sign-in: told apart from one it had, or never finished, before. */
 export function noSignIn(secrets: SecretBox, toolId: string) {
   const state = emptyState();
@@ -60,6 +71,15 @@ export function noSignIn(secrets: SecretBox, toolId: string) {
 
 /** The server a tool signs in to. */
 export type OAuthTarget = { id: string; url: string | null; transport: string | null };
+
+/** Where a store's sealed state lives: the tool's own row, or a person's (`tool_sign_ins`). */
+type Place = {
+  key: string;
+  /** The state, while the tool still is where the store found it; `lock`: its rows held until the transaction ends. */
+  read(db: Db | Tx, lock: boolean): Promise<OAuthState | undefined>;
+  write(tx: Tx, state: OAuthState): Promise<unknown>;
+  reauthorize(tx: Tx): Promise<unknown>;
+};
 
 /**
  * The tool's OAuth state in the database, sealed with the secret box; each change on the row
@@ -77,39 +97,98 @@ export function oauthStore(
 ): OAuthStore {
   const toolId = row.id;
   const mine = sameTarget(row);
-  const held = signInIn(openState(secrets, toolId, row.oauthSealed));
-  /** The state, while it is the one the store is bound to; else what a flow hands over belongs to nobody. */
-  const own = (found: { sealed: string | null } | undefined) => {
-    const state = found && openState(secrets, toolId, found.sealed);
-    return state && signInIn(state) === held ? state : undefined;
+  const place: Place = {
+    key: toolId,
+    async read(db, lock) {
+      const query = db.select({ sealed: toolsTable.oauthSealed }).from(toolsTable).where(mine);
+      const [found] = await (lock ? query.for("update") : query);
+      return found && openState(secrets, toolId, found.sealed);
+    },
+    write: (tx, state) =>
+      tx
+        .update(toolsTable)
+        .set(sealState(secrets, toolId, state))
+        .where(mine),
+    reauthorize: (tx) => tx.update(toolsTable).set({ oauthStatus: "reauthorize" }).where(mine),
   };
+  return storeAt(db, place, openState(secrets, toolId, row.oauthSealed), signedIn);
+}
+
+/**
+ * One person's own sign-in on `tool`, as `oauthStore` keeps the shared one, bound to the tool and to that sign-in alike. The
+ * client a manager entered is read from the tool and stays there, the server it is bound to at its first use included.
+ */
+export function personStore(
+  db: Db | Tx,
+  secrets: SecretBox,
+  tool: OAuthTarget,
+  mine: Pick<typeof toolSignIns.$inferSelect, "id" | "userId" | "oauthSealed">,
+  signedIn?: (tx: Tx) => Promise<unknown>,
+): OAuthStore {
+  const own = eq(toolSignIns.id, mine.id);
+  const place: Place = {
+    key: `${tool.id}:${mine.userId}`,
+    async read(db, lock) {
+      // The tool's row first, as everything that locks both.
+      const query = db
+        .select({ tool: toolsTable.oauthSealed, own: toolSignIns.oauthSealed })
+        .from(toolsTable)
+        .innerJoin(toolSignIns, eq(toolSignIns.toolId, toolsTable.id))
+        .where(and(sameTarget(tool), own));
+      const [found] = await (lock ? query.for("update") : query);
+      return found && { ...openState(secrets, tool.id, found.own, mine.userId), entered: openState(secrets, tool.id, found.tool).entered };
+    },
+    async write(tx, state) {
+      await tx
+        .update(toolSignIns)
+        .set(sealOwn(secrets, tool.id, mine.userId, state))
+        .where(own);
+      if (!state.entered?.issuer) return;
+      const [found] = await tx.select({ sealed: toolsTable.oauthSealed }).from(toolsTable).where(sameTarget(tool));
+      const shared = openState(secrets, tool.id, found!.sealed);
+      if (!shared.entered || shared.entered.issuer) return;
+      shared.entered.issuer = state.entered.issuer;
+      await tx
+        .update(toolsTable)
+        .set(sealState(secrets, tool.id, shared))
+        .where(sameTarget(tool));
+    },
+    reauthorize: (tx) => tx.update(toolSignIns).set({ oauthStatus: "reauthorize", updatedAt: new Date() }).where(own),
+  };
+  return storeAt(db, place, openState(secrets, tool.id, mine.oauthSealed, mine.userId), signedIn);
+}
+
+/** Ends every person's own sign-in on the tool, flows not finished included, and says whether one was made: `tx` holds the tool's row. */
+export async function endSignIns(tx: Db | Tx, toolId: string): Promise<boolean> {
+  const ended = await tx.delete(toolSignIns).where(eq(toolSignIns.toolId, toolId)).returning({ status: toolSignIns.oauthStatus });
+  return ended.some((s) => s.status !== "authorize");
+}
+
+/** The store of the sign-in `was` holds, at `place`. */
+function storeAt(db: Db | Tx, place: Place, was: OAuthState, signedIn?: (tx: Tx) => Promise<unknown>): OAuthStore {
+  const held = signInIn(was);
+  /** The state, while it is the one the store is bound to; else what a flow hands over belongs to nobody. */
+  const own = (state: OAuthState | undefined) => (state && signInIn(state) === held ? state : undefined);
   const locked = (run: (tx: Tx, state: OAuthState) => Promise<void>) =>
     db.transaction(async (tx) => {
-      const [found] = await tx.select({ sealed: toolsTable.oauthSealed }).from(toolsTable).where(mine).for("update");
-      const state = own(found);
+      const state = own(await place.read(tx, true));
       if (state) await run(tx, state);
       return state !== undefined;
     });
   return {
-    key: toolId,
-    async read() {
-      const [found] = await db.select({ sealed: toolsTable.oauthSealed }).from(toolsTable).where(mine);
-      return own(found) ?? emptyState();
-    },
+    key: place.key,
+    read: async () => own(await place.read(db, false)) ?? emptyState(),
     change: (edit) =>
       locked(async (tx, state) => {
         const tokens = () => state.issuers[state.current ?? ""]?.tokens;
         const had = tokens();
         edit(state);
-        await tx
-          .update(toolsTable)
-          .set(sealState(secrets, toolId, state))
-          .where(mine);
+        await place.write(tx, state);
         if (tokens() && tokens() !== had) await signedIn?.(tx);
       }),
     reauthorize: () =>
       locked(async (tx) => {
-        await tx.update(toolsTable).set({ oauthStatus: "reauthorize" }).where(mine);
+        await place.reauthorize(tx);
       }),
   };
 }
@@ -128,15 +207,24 @@ export function sameTarget(row: OAuthTarget) {
 const traces = tracer("tools");
 const counts = meter("tools");
 
-export type OAuthStep = "authorize" | "callback" | "refresh";
+export type OAuthStep = "authorize" | "callback" | "refresh" | SignInChange;
+/** What a person changes of a sign-in besides making it: ends their own, lets their triggers use it, or says whose account the tool uses. */
+type SignInChange = "disconnect" | "for-triggers" | "mode";
 
 /** Counts a step of a sign-in and how it ended: never a token, code, verifier, secret or the server's words. */
 export function countOAuth(step: OAuthStep, result: string): void {
   counts.counter("dispand.tool.oauth").add(1, { "dispand.oauth.step": step, "dispand.result": result });
 }
 
+/** `oauthStep` for a change that also leaves a log. */
+export function signInChange<T>(step: SignInChange, toolId: string, fn: () => Promise<T>): Promise<T> {
+  const log = (result: string) =>
+    emitLog("tools", "info", "tool sign-in changed", { "dispand.tool.id": toolId, "dispand.oauth.step": step, "dispand.result": result });
+  return oauthStep(step, toolId, fn, log);
+}
+
 /** Runs a step of a tool's sign-in in a span with the tool's id and how it ended, and counts it. */
-export function oauthStep<T>(step: OAuthStep, toolId: string, fn: () => Promise<T>): Promise<T> {
+export function oauthStep<T>(step: OAuthStep, toolId: string, fn: () => Promise<T>, ended?: (result: string) => void): Promise<T> {
   return traces.startActiveSpan(`tool.oauth.${step}`, { attributes: { "dispand.tool.id": toolId, "dispand.oauth.step": step } }, async (span) => {
     let result = "ok";
     try {
@@ -149,6 +237,7 @@ export function oauthStep<T>(step: OAuthStep, toolId: string, fn: () => Promise<
       span.setAttribute("dispand.result", result);
       span.end();
       countOAuth(step, result);
+      ended?.(result);
     }
   });
 }

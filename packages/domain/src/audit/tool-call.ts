@@ -39,7 +39,11 @@ export function recordToolCall(
 
 /**
  * Records that a tool was signed in, or given other credentials, in that change's transaction: who and which tool, nothing
- * of the account. What its agents send goes to that account from now on.
+ * of the account. What its agents send goes to that account from now on. `details`: whose sign-in it is, where each person has theirs.
  */
-export const recordSignedIn = (tx: Tx, by: Pick<AuditEntry, "ownerId" | "actor"> & { workspaceId: string; jobId?: string | null }, toolId: string) =>
-  recordAudit(tx, { ...by, action: "tool.signedIn", resource: { type: "tool", id: toolId } });
+export const recordSignedIn = (
+  tx: Tx,
+  by: Pick<AuditEntry, "ownerId" | "actor"> & { workspaceId: string; jobId?: string | null },
+  toolId: string,
+  details: { userId?: string } = {},
+) => recordAudit(tx, { ...by, action: "tool.signedIn", resource: { type: "tool", id: toolId }, details });

@@ -9,7 +9,7 @@ import { type Holder } from "../agents/usage.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { posix } from "node:path";
 import { OPEN_WORLD_PROTOCOL, PluginServer } from "@dispand/runner-protocol";
-import { pluginFiles, plugins, runners, tools as toolsTable } from "../db/schema.ts";
+import { pluginFiles, plugins, runners, type SignInMode, tools as toolsTable, toolSignIns } from "../db/schema.ts";
 import type { PluginComponents } from "../plugins/read-plugin.ts";
 import { runnerTarget } from "../plugins/runner-servers.ts";
 import { isLoopback } from "../harnesses/model.ts";
@@ -22,9 +22,11 @@ import { type RunnerHub, RunnerRequestFailed } from "../runners/hub.ts";
 import { secretAad, type SecretBox } from "../secrets.ts";
 import { canonicalHash } from "../platform/approvals.ts";
 import { workspaceRefusal } from "../workspace/gate.ts";
+import { workspacePeopleRows } from "../workspace/people.ts";
 import { catalogEntry, signInOf } from "./catalog.ts";
 import { ToolError, type ToolAction, type ToolAuth, type ToolConnector, type ToolTarget, type ToolTransport } from "./mcp.ts";
-import { oauthStore, signInMark, UNOPENED } from "./oauth-store.ts";
+import { ReauthorizeError } from "./oauth-provider.ts";
+import { endSignIns, oauthStore, personStore, signInMark, UNOPENED } from "./oauth-store.ts";
 import type { Admitted, InitialContext } from "../rpc/context.ts";
 import { uniqueConstraint } from "../db/unique.ts";
 
@@ -79,6 +81,13 @@ export function bad(key: MessageKey, values?: MessageValues): never {
   throw new ORPCError("BAD_REQUEST", message(key, values));
 }
 
+/**
+ * What a tool where each person signs in shows besides: the caller's own sign-in (null: none started) and, to a manager
+ * only, who is connected, by name: never an account, nor whether someone lets their triggers use it.
+ */
+type OwnView = { mine?: { status: OAuthStatus; forTriggers: boolean } | null; people?: { name: string; connected: boolean }[] };
+type OAuthStatus = (typeof toolSignIns.$inferSelect)["oauthStatus"];
+
 type PluginRef = { id: string; name: string };
 /**
  * A plugin's stdio server on a runner, as its page shows it: the plugin's name, the launch
@@ -120,7 +129,7 @@ export function unchangedSince(row: Row, reviewed: string | undefined) {
  * The owner's view: header names only, never their values (sealed or not). A secret URL shows
  * as its template, with `urlSet`.
  */
-function toView(row: Row, providedClient: boolean, plugin: PluginRef | null, pluginServer: PluginServerView | null = null) {
+function toView(row: Row, providedClient: boolean, plugin: PluginRef | null, pluginServer: PluginServerView | null = null, own: OwnView = {}) {
   return {
     id: row.id,
     name: row.name,
@@ -136,6 +145,8 @@ function toView(row: Row, providedClient: boolean, plugin: PluginRef | null, plu
     // OAuth: connected, needs authorization, or re-authorize; and the client id the owner entered (its secret stays sealed).
     oauthStatus: row.auth === "oauth" ? (row.oauthStatus ?? "authorize") : null,
     enteredClientId: row.oauthClientId,
+    signInMode: row.signInMode,
+    ...own,
     // Whether the install provides a client for its sign-in: never which one.
     providedClient,
     // Whether it waits for its owner to sign in, and where in the app they do it.
@@ -156,9 +167,30 @@ function toView(row: Row, providedClient: boolean, plugin: PluginRef | null, plu
 }
 export type ToolView = ReturnType<typeof toView>;
 
-/** The views of `rows`, with the plugin each came from. */
+/** `OwnView` of each of `rows` where each person signs in, by the tool's id, for the caller. */
+async function ownViews(db: Db, { actorId, access }: Admitted, rows: Row[]): Promise<Map<string, OwnView>> {
+  const ids = rows.filter((r) => r.signInMode === "each").map((r) => r.id);
+  if (ids.length === 0) return new Map();
+  const manages = access.role === "owner" || access.role === "manager";
+  const found = await db
+    .select({ toolId: toolSignIns.toolId, userId: toolSignIns.userId, status: toolSignIns.oauthStatus, forTriggers: toolSignIns.forTriggers })
+    .from(toolSignIns)
+    .where(and(inArray(toolSignIns.toolId, ids), manages ? undefined : eq(toolSignIns.userId, actorId)));
+  const members = manages ? await workspacePeopleRows(db, access) : [];
+  return new Map(
+    ids.map((id) => {
+      const of = (userId: string) => found.find((s) => s.toolId === id && s.userId === userId);
+      const mine = of(actorId);
+      const people = members.map(({ userId, name }) => ({ name, connected: of(userId)?.status === "connected" }));
+      return [id, { mine: mine ? { status: mine.status, forTriggers: mine.forTriggers } : null, ...(manages ? { people } : {}) }];
+    }),
+  );
+}
+
+/** The views of `rows` for the caller, with the plugin each came from. */
 /** `tools` says whether the install provides a client for a tool's sign-in. */
-export async function views({ db, tools }: { db: Db; tools: Pick<ToolConnector, "providesClient"> }, rows: Row[]): Promise<ToolView[]> {
+export async function views({ db, tools, ...caller }: { db: Db; tools: Pick<ToolConnector, "providesClient"> } & Admitted, rows: Row[]): Promise<ToolView[]> {
+  const own = await ownViews(db, caller, rows);
   const ids = [...new Set(rows.flatMap((r) => (r.pluginId ? [r.pluginId] : [])))];
   const found = ids.length
     ? await db
@@ -184,7 +216,7 @@ export async function views({ db, tools }: { db: Db; tools: Pick<ToolConnector, 
         plugin && PluginServer.safeParse({ tool: r.id, plugin: plugin.name, digest: plugin.digest, entry }).success
           ? { plugin: plugin.name, entry: entry!, digest: plugin.digest!, commandIsFile: file.length > 0 }
           : null;
-      return toView(r, r.auth === "oauth" && (tools.providesClient?.(r) ?? false), plugin ? { id: plugin.id, name: plugin.name } : null, server);
+      return toView(r, r.auth === "oauth" && (tools.providesClient?.(r) ?? false), plugin ? { id: plugin.id, name: plugin.name } : null, server, own.get(r.id));
     }),
   );
 }
@@ -297,6 +329,8 @@ export function toolTarget(row: Row, secrets: SecretBox): ToolTarget {
  * so a sign-in that stopped working is never tried again until its owner re-authorizes it.
  */
 export function connectionTarget(db: Db, secrets: SecretBox, row: Row): ToolTarget {
+  // Nothing says yet whose account a call would use: none is made.
+  if (row.signInMode === "each") throw new ToolError("tools.fail.ownAccounts", { name: row.name });
   const target = toolTarget(row, secrets);
   // A catalog tool added before its key: never called without it (some servers answer keyless).
   if (row.auth !== "oauth" && row.pluginId === null && signInOf(row) === "needed") throw new ToolError("tools.fail.needsSignIn", { name: row.name });
@@ -304,6 +338,23 @@ export function connectionTarget(db: Db, secrets: SecretBox, row: Row): ToolTarg
   if (row.oauthStatus === "reauthorize") throw new ToolError("tools.fail.reauthorize");
   if (row.oauthStatus !== "connected") throw new ToolError("tools.fail.notConnected", { name: row.name });
   return { ...target, oauth: oauthStore(db, secrets, row) };
+}
+
+/** `userId`'s own sign-in on the tool, connected or not. */
+export async function signInBy(db: Db | Tx, toolId: string, userId: string) {
+  const [mine] = await db
+    .select()
+    .from(toolSignIns)
+    .where(and(eq(toolSignIns.toolId, toolId), eq(toolSignIns.userId, userId)));
+  return mine;
+}
+
+/** The target of a listing by `userId`, with their own sign-in: one they lack, or must make again, is theirs alone to make. */
+async function ownTarget(db: Db, secrets: SecretBox, row: Row, userId: string | undefined): Promise<ToolTarget> {
+  const mine = userId === undefined ? undefined : await signInBy(db, row.id, userId);
+  if (mine?.oauthStatus === "reauthorize") throw new ReauthorizeError("tools.fail.reauthorize");
+  if (mine?.oauthStatus !== "connected") throw new ReauthorizeError("tools.fail.connectYours");
+  return { ...toolTarget(row, secrets), oauth: personStore(db, secrets, row, mine) };
 }
 
 /**
@@ -344,15 +395,18 @@ async function storeListing(db: Db, row: Row, asked: Date, values: Partial<Row>,
 /**
  * Lists the tool's actions again and stores them, or the reason it failed (the last actions
  * stay). The reason is a `ToolError`'s short text: at most a bounded, redacted line of the server's answer.
+ * Where each person signs in, it is `userId`'s listing, with their own sign-in: one they must make first is thrown to
+ * them (`ReauthorizeError`), never stored for everyone.
  */
-export async function refreshActions(db: Db, secrets: SecretBox, connector: ToolConnector, row: Row): Promise<Row> {
+export async function refreshActions(db: Db, secrets: SecretBox, connector: ToolConnector, row: Row, userId?: string): Promise<Row> {
   const asked = new Date();
   let values: Partial<Row>;
   try {
-    const listed = await connector.listActions(connectionTarget(db, secrets, row));
+    const listed = await connector.listActions(row.signInMode === "each" ? await ownTarget(db, secrets, row, userId) : connectionTarget(db, secrets, row));
     const actionsLeftOut = listed.flatMap((a) => (a.leftOut ? [a.name] : []));
     values = { actions: listed.filter((a) => !a.leftOut), actionsLeftOut, actionsError: null, refreshedAt: asked };
   } catch (error) {
+    if (row.signInMode === "each" && error instanceof ReauthorizeError) throw error;
     if (!(error instanceof ToolError)) logError("tools.refresh failed", error, { ref: row.id });
     values = { actionsError: error instanceof ToolError ? error.stored : stored("tools.fail.listFailed") };
   }
@@ -411,9 +465,11 @@ export async function discoverUnlisted(db: Db, hub: Pick<RunnerHub, "request">, 
   if (rows.length) emitLog("runners", "info", "runner tools listed on connect", { "dispand.runner.id": runnerId, "dispand.count": listed });
 }
 
-/** Lists the tool's actions again, however it is reached. */
-export function refreshAny(context: Pick<InitialContext, "db" | "secrets" | "tools" | "hub">, row: Row): Promise<Row> {
-  return row.kind === "runner" ? refreshRunnerActions(context.db, context.hub, row) : refreshActions(context.db, context.secrets, context.tools, row);
+/** Lists the tool's actions again for the caller, however it is reached. */
+export function refreshAny(context: Pick<InitialContext, "db" | "secrets" | "tools" | "hub"> & Pick<Admitted, "actorId">, row: Row): Promise<Row> {
+  return row.kind === "runner"
+    ? refreshRunnerActions(context.db, context.hub, row)
+    : refreshActions(context.db, context.secrets, context.tools, row, context.actorId);
 }
 
 /**
@@ -438,6 +494,8 @@ export type ToolFields = {
   headers: Record<string, string>;
   /** OAuth: no headers; its owner connects it afterwards. Otherwise it follows from the headers. */
   oauth?: boolean;
+  /** Whose account it signs in with: `each` with OAuth only; shared unless said. */
+  signInMode?: SignInMode;
   catalogId?: string;
   /** The actions a poll may read (a catalog entry's); absent: the ones the server calls read-only. */
   pollable?: string[];
@@ -469,6 +527,7 @@ export async function insertTool(db: Db | Tx, secrets: SecretBox, ownerId: strin
   if (!Headers.safeParse(input.headers).success) bad("tools.headersInvalid");
   const headers = normalize(input.headers);
   for (const [name, value] of Object.entries(headers)) if (!value) bad("tools.headerNoValue", { header: name });
+  if (input.signInMode === "each" && !input.oauth) bad("tools.notOauth");
   if (input.oauth && (Object.keys(headers).length > 0 || input.secretUrl)) bad("tools.oauthNoHeaders");
   checkTarget(input.secretUrl?.url ?? input.url, Object.keys(headers).length > 0 || input.secretUrl !== undefined || input.oauth === true);
   const id = newId("tool");
@@ -487,6 +546,7 @@ export async function insertTool(db: Db | Tx, secrets: SecretBox, ownerId: strin
       headersSealed,
       auth: authOf(input.oauth === true, headers),
       oauthStatus: input.oauth ? "authorize" : null,
+      signInMode: input.signInMode ?? "shared",
       catalogId: input.catalogId ?? null,
       pollable: input.pollable ?? null,
       disabled: input.disabled ?? [],
@@ -526,6 +586,7 @@ export async function retarget(db: Db | Tx, row: Row, url: string, transport: To
     .where(eq(toolsTable.id, row.id))
     .returning();
   if (!updated) throw new ORPCError("NOT_FOUND", message("tools.notFound"));
+  await endSignIns(db, updated.id);
   await askAgain(db, updated.id);
   return updated;
 }

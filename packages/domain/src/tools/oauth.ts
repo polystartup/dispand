@@ -2,9 +2,9 @@ import { timingSafeEqual } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { recordSignedIn } from "../audit/tool-call.ts";
 import type { Auth } from "../auth.ts";
-import type { Db } from "../db/client.ts";
+import type { Db, Tx } from "../db/client.ts";
 import { inScope, SYSTEM } from "../db/scope.ts";
-import { runs, tools as toolsTable, workspaces } from "../db/schema.ts";
+import { runs, tools as toolsTable, toolSignIns, workspaces } from "../db/schema.ts";
 import { asMember } from "../workspace/authorize.ts";
 import { answerRefusal } from "../workspace/gate.ts";
 import { logError } from "../log.ts";
@@ -13,7 +13,7 @@ import type { SecretBox } from "../secrets.ts";
 import { ToolError } from "./errors.ts";
 import { refusedListing, type ToolConnector } from "./mcp.ts";
 import { clientDocumentUrl, clientMetadata, fixedDiscovery } from "./oauth-provider.ts";
-import { oauthStep, oauthStore, openState, sealState, stateHash } from "./oauth-store.ts";
+import { oauthStep, oauthStore, openState, personStore, sealOwn, sealState, stateHash } from "./oauth-store.ts";
 import { refreshActions, toolTarget } from "./store.ts";
 import type { Engine } from "../engine/engine.ts";
 import { blocksSetup } from "../platform/readiness.ts";
@@ -23,27 +23,44 @@ export type OAuthApp = { db: Db; auth: Auth; secrets: SecretBox; tools: ToolConn
 const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
 /**
- * Takes the flow a callback's `state` names, started by `userId` on a tool of the workspace, and
- * removes it: a flow is used once, by the person who started it, and only before it expires. Null
+ * Takes the flow a callback's `state` names, started by `userId` on a tool of the workspace (the tool's, or
+ * their own sign-in's, `mine`), and removes it: a flow is used once, by the person who started it, and only before it expires. Null
  * for a `state` that names none of theirs.
  */
 async function takeFlow(db: Db, secrets: SecretBox, userId: string, state: string) {
   return db.transaction(async (tx) => {
-    const [row] = await tx
+    const oauth = eq(toolsTable.auth, "oauth");
+    const [shared] = await tx
       .select()
       .from(toolsTable)
-      .where(and(eq(toolsTable.oauthStateHash, stateHash(state)), eq(toolsTable.auth, "oauth")))
+      .where(and(eq(toolsTable.oauthStateHash, stateHash(state)), oauth))
       .for("update");
+    const [own] = shared
+      ? []
+      : await tx
+          .select({ row: toolsTable, mine: toolSignIns })
+          .from(toolsTable)
+          .innerJoin(toolSignIns, eq(toolSignIns.toolId, toolsTable.id))
+          .where(and(eq(toolSignIns.oauthStateHash, stateHash(state)), oauth))
+          .for("update");
+    const row = shared ?? own?.row;
+    const mine = own?.mine;
     if (!row) return null;
-    const sealed = openState(secrets, row.id, row.oauthSealed);
+    const sealed = mine ? openState(secrets, row.id, mine.oauthSealed, mine.userId) : openState(secrets, row.id, row.oauthSealed);
     const pending = sealed.pending;
     if (!pending || !same(pending.state, state) || pending.userId !== userId) return null;
     delete sealed.pending;
-    await tx
-      .update(toolsTable)
-      .set(sealState(secrets, row.id, sealed))
-      .where(eq(toolsTable.id, row.id));
-    return pending.expiresAt > Date.now() ? { row, pending: pending } : null;
+    if (mine)
+      await tx
+        .update(toolSignIns)
+        .set(sealOwn(secrets, row.id, mine.userId, sealed))
+        .where(eq(toolSignIns.id, mine.id));
+    else
+      await tx
+        .update(toolsTable)
+        .set(sealState(secrets, row.id, sealed))
+        .where(eq(toolsTable.id, row.id));
+    return pending.expiresAt > Date.now() ? { row, mine, pending: pending } : null;
   });
 }
 
@@ -61,13 +78,20 @@ export async function finishToolAuthorization(
   const state = params.get("state");
   if (!state || state.length > 200) return { ok: false };
   // The flow's workspace, under SYSTEM; the person's membership there, then the rest in its scope.
-  const [placed] = await inScope(SYSTEM, () =>
-    app.db
+  const placed = await inScope(SYSTEM, async () => {
+    const [shared] = await app.db
       .select({ organizationId: workspaces.organizationId, workspaceId: workspaces.id })
       .from(toolsTable)
       .innerJoin(workspaces, eq(workspaces.id, toolsTable.workspaceId))
-      .where(eq(toolsTable.oauthStateHash, stateHash(state))),
-  );
+      .where(eq(toolsTable.oauthStateHash, stateHash(state)));
+    if (shared) return shared;
+    const [own] = await app.db
+      .select({ organizationId: workspaces.organizationId, workspaceId: workspaces.id })
+      .from(toolSignIns)
+      .innerJoin(workspaces, eq(workspaces.id, toolSignIns.workspaceId))
+      .where(eq(toolSignIns.oauthStateHash, stateHash(state)));
+    return own;
+  });
   return (await asMember(app.db, ownerId, placed, () => finishFlow(app, ownerId, state, params))) ?? { ok: false };
 }
 
@@ -79,21 +103,30 @@ async function finishFlow(
 ): Promise<{ toolId?: string; to?: string; ok: boolean }> {
   const flow = await takeFlow(app.db, app.secrets, ownerId, state);
   if (!flow) return { ok: false };
-  const { row, pending } = flow;
+  const { row, mine, pending } = flow;
   // Back to the conversation it started from, whatever the outcome: its setup card shows it.
   const to = pending.runId ? await conversationPath(app.db, ownerId, pending.runId) : null;
   const back = { toolId: row.id, ...(to ? { to } : {}) };
   const done: { connected?: typeof row } = {};
   // What its agents send goes to this person's account from the moment its tokens are saved: it is connected, and told, in that write.
-  const store = oauthStore(app.db, app.secrets, row, async (tx) => {
+  const by = { workspaceId: row.workspaceId, ownerId, actor: { type: "user" as const, userId: ownerId } };
+  const connectMine = async (tx: Tx) => {
+    await tx.update(toolSignIns).set({ oauthStatus: "connected" }).where(eq(toolSignIns.id, mine!.id));
+    await recordSignedIn(tx, by, row.id, { userId: ownerId });
+    done.connected = row;
+  };
+  const connectShared = async (tx: Tx) => {
     [done.connected] = await tx
       .update(toolsTable)
       .set({ oauthStatus: "connected", signedInAt: new Date(), actionsError: null })
       .where(eq(toolsTable.id, row.id))
       .returning();
-    await recordSignedIn(tx, { workspaceId: row.workspaceId, ownerId, actor: { type: "user", userId: ownerId } }, row.id);
-  });
+    await recordSignedIn(tx, by, row.id);
+  };
+  const store = mine ? personStore(app.db, app.secrets, row, mine, connectMine) : oauthStore(app.db, app.secrets, row, connectShared);
   const fail = async (reason: string) => {
+    // One person's failed sign-in is no error of the tool, which everyone sees.
+    if (mine) return { ...back, ok: false };
     // A tool whose server refused its listing keeps what it has: the failed sign-in fixed nothing, so its setup step stays.
     if (!refusedListing(row.actionsError))
       await app.db.transaction(async (tx) => {
@@ -118,7 +151,7 @@ async function finishFlow(
   const { connected } = done;
   if (!connected) return { ...back, ok: false };
   // A fresh connection, with the tokens just saved.
-  const fresh = await refreshActions(app.db, app.secrets, app.tools, connected).catch((error: unknown) => {
+  const fresh = await refreshActions(app.db, app.secrets, app.tools, connected, ownerId).catch((error: unknown) => {
     logError("tools.refresh failed", error, { ref: row.id });
     return connected;
   });

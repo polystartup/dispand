@@ -132,7 +132,9 @@
   with `polls` `changed`, the action's name (`action`) and the choice (`status` `on` or `off`), in the transaction of the choice; none when the stored choice is already the same (the first choice for a tool still on the server's own defaults is a change). A tool's new name, or fewer headers or another way to sign in with no sign-in or move to say it,
   leaves one with no detail. A tool signed in through OAuth, or given other credentials where it is:
   `tool.signedIn`, with its id and nothing of the account. One whose OAuth sign-in ends without another (a client entered or removed, OAuth left
-  for no sign-in): `tool.updated` with `operation` `signed-out`, written with that change, as the next sign-in may never be made. A native plugin's grant, its end with the plugin included, says whether the agent's set changed (`access`), and its
+  for no sign-in): `tool.updated` with `operation` `signed-out`, written with that change, as the next sign-in may never be made.
+  Where each person signs in, both name whose sign-in it is (`userId`), but for a change of the tool that ends everyone's, which leaves one `signed-out` with none. Whether
+  someone's triggers may use theirs: `tool.updated` with `operation` `for-triggers`, `status` `on` or `off` and `userId`; whose account the tool uses: `operation` `sign-in-mode`, with the mode in `status`. A native plugin's grant, its end with the plugin included, says whether the agent's set changed (`access`), and its
   approved version, by itself or with the plugin's update, whether it is another one (`content`). A native plugin's preference per runner and CLI
   (`runners/workspace-plugin.ts`): `plugin.nativeDeclined` when a person removes it there, so later
   reviews there leave it unticked, and `plugin.nativeDeclineCleared` when they install it there

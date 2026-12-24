@@ -203,6 +203,11 @@ const HOUR_MS = 3_600_000;
 
 /** What a poll of a tool waiting for its owner's sign-in says on its trigger. */
 export const NEEDS_SIGN_IN_POLL = stored("tools.fail.pollNeedsSignIn");
+/** Why a poll may not call the tool for want of a sign-in: none made, or each person's own, which none uses yet. */
+const signInProblem = (tool: typeof tools.$inferSelect): string | null => {
+  if (tool.signInMode === "each") return stored("tools.fail.ownAccounts", { name: tool.name });
+  return signInOf(tool) === "needed" ? NEEDS_SIGN_IN_POLL : null;
+};
 
 /** Polls a trigger keeps, the latest (what its sheet shows). */
 const POLLS_KEPT = 20;
@@ -622,7 +627,7 @@ export class Scheduler {
         .where(eq(triggers.id, t.id));
       const [tool] = await tx.select().from(tools).where(eq(tools.id, config.toolId));
       // A tool waiting for its owner's sign-in is called by nothing, its polls included, until it is signed in.
-      const problem = (await pollProblemText(tx, t.agentId, config.toolId, config.action)) ?? (tool && signInOf(tool) === "needed" ? NEEDS_SIGN_IN_POLL : null);
+      const problem = (await pollProblemText(tx, t.agentId, config.toolId, config.action)) ?? (tool ? signInProblem(tool) : null);
       const pollId = newId("poll");
       const workspaceId = await workspaceOfAgent(tx, t.agentId);
       await tx.insert(polls).values({ id: pollId, ownerId: t.ownerId, triggerId: t.id, at: now, status: problem ? "skipped" : "calling", message: problem });
@@ -706,7 +711,7 @@ export class Scheduler {
                 ? "The trigger changed before its poll"
                 : repointed
                   ? stored("engine.poll.changed")
-                  : ((await pollProblemText(this.db, c.trigger.agentId, toolId, action)) ?? (tool && signInOf(tool) === "needed" ? NEEDS_SIGN_IN_POLL : null));
+                  : ((await pollProblemText(this.db, c.trigger.agentId, toolId, action)) ?? (tool ? signInProblem(tool) : null));
             if (problem || !tool) {
               result = "skipped";
               await this.db

@@ -308,6 +308,8 @@ const LISTED: Record<string, string[]> = {
     "update eventFires",
     "update pollItems",
   ],
+  // Other tables: a tool's row, and a person's sign-in on it, held as its sealed state changes.
+  "tools/oauth-store.ts": ["lock ? update", "lock ? update"],
   // Another table: a tool's row, held by its save.
   "tools/store.ts": ["lock ? no key update"],
   // A trigger's creation names its agent, holding nothing. A trigger's edit: its row first, then its waiting items through `lockFires`, then the row's write.

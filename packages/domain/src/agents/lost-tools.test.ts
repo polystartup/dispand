@@ -37,6 +37,7 @@ const TAKES: Record<string, [tables: string, why: string]> = {
 const KEEPS: Record<string, string> = {
   "secrets-reseal.ts#WORKSPACE_COLUMNS[2].rewrite": "the same address, sealed another way",
   "tools/oauth-store.ts#oauthStore": "its sign-in's sealed state alone (`sealState`)",
+  "tools/oauth-store.ts#personStore": "the entered client's server alone, in that sealed state",
   "tools/oauth.ts#takeFlow": "its sign-in's sealed state alone (`sealState`)",
   "tools/reseal.ts#sealOne": "the same address, its secret sealed, and that secret taken out of its listing",
   "tools/store.ts#storeListing": "`endUnlistedRuns` in that same transaction",

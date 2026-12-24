@@ -1220,6 +1220,10 @@ export const NOT_TOOLS: string[] = [
   "tools.update",
   "tools.refresh",
   "tools.authorize",
+  // Whose account a tool signs in with is a manager's choice, and a person's own sign-in is theirs alone: never a Job's.
+  "tools.setSignInMode",
+  "tools.disconnectMine",
+  "tools.setForTriggers",
   // A conversation's setup card, read by its person: a Job reads its own through `setup_readiness`.
   "tools.setupReadiness",
   // A step its agent asked of them, ticked by the conversation's person alone.

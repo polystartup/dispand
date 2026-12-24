@@ -1,0 +1,404 @@
+import { call } from "@orpc/server";
+import { asc, desc, eq } from "drizzle-orm";
+import { afterEach, expect, onTestFinished, test } from "vitest";
+import { givePermissions } from "../agents/test-support.ts";
+import { audit, polls, tools, toolSignIns } from "../db/schema.ts";
+import { Engine } from "../engine/engine.ts";
+import { Scheduler } from "../engine/scheduler.ts";
+import { FakeAdapter } from "../engine/test-support.ts";
+import { stored } from "../messages/index.ts";
+import { router } from "../rpc/router.ts";
+import { ownerContext, personContext } from "../runners/test-support.ts";
+import { SecretError } from "../secrets.ts";
+import { stopTelemetry } from "../telemetry/index.ts";
+import { captureTelemetry } from "../telemetry/testing.ts";
+import { InstalledTools } from "./executor.ts";
+import { createMcpConnector } from "./mcp.ts";
+import { finishToolAuthorization } from "./oauth.ts";
+import { emptyState, openState, personStore } from "./oauth-store.ts";
+import { pollCaller } from "./poll.ts";
+import { startFakeAuthServer } from "./test-auth-server.ts";
+import { startFakeMcp, type FakeAction } from "./test-server.ts";
+
+// A tool where each person signs in: everyone's own account, kept apart, that no call uses yet.
+
+const APP = "https://dispand.test";
+const GIVEN = { clientId: "given-id", clientSecret: "given-s3cret" };
+const ACTIONS: FakeAction[] = [{ name: "echo", annotations: { readOnlyHint: true }, inputSchema: { type: "object" }, call: () => ({ content: [] }) }];
+
+afterEach(() => stopTelemetry());
+
+type Options = Parameters<typeof startFakeAuthServer>[0];
+async function server(options: Options = { metadataDocuments: true }) {
+  const as = await startFakeAuthServer(options);
+  onTestFinished(as.close);
+  const mcp = await startFakeMcp(ACTIONS, "streamable-http", { oauth: { authorizationServer: as.url, accepts: (t: string) => as.accepts(t) } });
+  onTestFinished(mcp.close);
+  return { as, mcp };
+}
+
+async function people() {
+  const owner = { ...(await ownerContext()), tools: createMcpConnector({ appUrl: APP }) };
+  const pat = { ...(await personContext(owner, "pat", "member")), tools: owner.tools };
+  const sam = { ...(await personContext(owner, "sam", "member")), tools: owner.tools };
+  return { owner, pat, sam };
+}
+type Ctx = Awaited<ReturnType<typeof people>>["owner"];
+
+const make = (ctx: Ctx, url: string, signInMode: "shared" | "each" = "each") =>
+  call(router.tools.create, { name: "Mail", url, transport: "streamable-http", headers: {}, auth: "oauth", signInMode }, { context: ctx });
+
+async function browser(url: string): Promise<URLSearchParams> {
+  const res = await fetch(url, { redirect: "manual" });
+  return new URL(res.headers.get("location")!).searchParams;
+}
+const start = async (ctx: Ctx, id: string, client?: typeof GIVEN) =>
+  browser((await call(router.tools.authorize, { id, ...(client ? { client } : {}) }, { context: ctx })).url);
+async function connect(ctx: Ctx, id: string, client?: typeof GIVEN) {
+  expect(await finishToolAuthorization(ctx, ctx.ownerId, await start(ctx, id, client))).toEqual({ toolId: id, ok: true });
+}
+
+const toolRow = async (ctx: Ctx, id: string) => (await ctx.db.select().from(tools).where(eq(tools.id, id)))[0]!;
+const signIns = (ctx: Ctx, id: string) => ctx.db.select().from(toolSignIns).where(eq(toolSignIns.toolId, id)).orderBy(asc(toolSignIns.userId));
+const who = async (ctx: Ctx, id: string) => (await signIns(ctx, id)).map((s) => [s.userId, s.oauthStatus]);
+const mine = async (ctx: Ctx, id: string) => (await signIns(ctx, id)).find((s) => s.userId === ctx.ownerId)!;
+const tokenOf = async (ctx: Ctx, id: string) => {
+  const state = openState(ctx.secrets, id, (await mine(ctx, id)).oauthSealed, ctx.ownerId);
+  return state.issuers[state.current!]!.tokens!.access_token;
+};
+const get = (ctx: Ctx, id: string) => call(router.tools.get, { id }, { context: ctx });
+const audits = async (ctx: Ctx, id: string) =>
+  (await ctx.db.select().from(audit).where(eq(audit.resourceId, id)).orderBy(asc(audit.at), asc(audit.id)))
+    .filter((r) => r.action !== "tool.created")
+    .map((r) => [r.ownerId, r.action, r.details]);
+
+test("a person's sealed sign-in doesn't open from another person's row, nor from the tool's", async () => {
+  const { mcp } = await server();
+  const { owner, pat, sam } = await people();
+  const { id } = await make(owner, mcp.url);
+  await connect(pat, id);
+  await connect(sam, id);
+  const [, sams] = await signIns(owner, id);
+  await owner.db.update(toolSignIns).set({ oauthSealed: sams!.oauthSealed }).where(eq(toolSignIns.userId, "pat"));
+  const copied = await mine(pat, id);
+  expect(() => openState(owner.secrets, id, copied.oauthSealed, "pat")).toThrow(SecretError);
+  expect(() => openState(owner.secrets, id, copied.oauthSealed)).toThrow(SecretError);
+  const row = await toolRow(owner, id);
+  expect(() => personStore(owner.db, owner.secrets, row, copied)).toThrow(SecretError);
+});
+
+test("each person connects, renews and disconnects their own account only, and the Audit says whose", async () => {
+  const { as, mcp } = await server();
+  const { owner, pat, sam } = await people();
+  const { id } = await make(owner, mcp.url);
+  expect(await get(pat, id)).toMatchObject({ signInMode: "each", mine: null });
+  await connect(pat, id);
+  await connect(sam, id);
+  expect(await who(owner, id)).toEqual([
+    ["pat", "connected"],
+    ["sam", "connected"],
+  ]);
+  expect(await toolRow(owner, id)).toMatchObject({ oauthStatus: "authorize", oauthStateHash: null, signedInAt: null, actions: [{ name: "echo" }] });
+  const [pats, sams] = [await tokenOf(pat, id), await tokenOf(sam, id)];
+  expect(pats).not.toBe(sams);
+
+  // Renewed by a listing that found the token expired, then by a new sign-in: Sam's stays as it was.
+  as.expireAccessTokens();
+  expect(await call(router.tools.refresh, { id }, { context: pat })).toMatchObject({ actionsError: null });
+  const renewed = await tokenOf(pat, id);
+  expect(renewed).not.toBe(pats);
+  await connect(pat, id);
+  expect(await tokenOf(pat, id)).not.toBe(renewed);
+  expect(await tokenOf(sam, id)).toBe(sams);
+
+  expect(await call(router.tools.disconnectMine, { id }, { context: pat })).toMatchObject({ mine: null });
+  // Nothing left to end: no one else's is touched, and nothing more is said.
+  await call(router.tools.disconnectMine, { id }, { context: pat });
+  expect(await who(owner, id)).toEqual([["sam", "connected"]]);
+  expect(await audits(owner, id)).toEqual([
+    ["pat", "tool.signedIn", { userId: "pat" }],
+    ["sam", "tool.signedIn", { userId: "sam" }],
+    ["pat", "tool.signedIn", { userId: "pat" }],
+    ["pat", "tool.updated", { operation: "signed-out", userId: "pat" }],
+  ]);
+});
+
+test.each(["shared", "each"] as const)("the callback of a %s tool finishes a flow only for the person who started it", async (mode) => {
+  const { as, mcp } = await server();
+  const { owner, pat, sam } = await people();
+  const { id } = await make(owner, mcp.url, mode);
+  const params = await start(pat, id);
+  expect(await finishToolAuthorization(sam, "sam", params)).toEqual({ ok: false });
+  expect(await finishToolAuthorization(owner, owner.ownerId, params)).toEqual({ ok: false });
+  expect(as.tokenRequests).toHaveLength(0);
+  expect(await finishToolAuthorization(pat, "pat", params)).toEqual({ toolId: id, ok: true });
+  // Used once.
+  expect(await finishToolAuthorization(pat, "pat", params)).toEqual({ ok: false });
+  expect(await who(owner, id)).toEqual(mode === "each" ? [["pat", "connected"]] : []);
+  expect((await toolRow(owner, id)).oauthStatus).toBe(mode === "each" ? "authorize" : "connected");
+});
+
+test("a person's refused sign-in leaves nothing on the tool the others see", async () => {
+  const { mcp } = await server();
+  const { owner, pat } = await people();
+  const { id } = await make(owner, mcp.url);
+  const params = await start(pat, id);
+  const refused = new URLSearchParams({ state: params.get("state")!, error: "access_denied" });
+  expect(await finishToolAuthorization(pat, "pat", refused)).toEqual({ toolId: id, ok: false });
+  expect((await toolRow(owner, id)).actionsError).toBeNull();
+  expect(await get(pat, id)).toMatchObject({ mine: { status: "authorize", forTriggers: false } });
+});
+
+test("switching the mode ends the sign-ins of the one left, both ways, and gives none to anyone", async () => {
+  const { mcp } = await server();
+  const { owner, pat, sam } = await people();
+  const { id } = await make(owner, mcp.url, "shared");
+  await connect(pat, id);
+  const before = (await toolRow(owner, id)).oauthSealed;
+  const under = await start(pat, id);
+  await expect(call(router.tools.setSignInMode, { id, mode: "each" }, { context: pat })).rejects.toMatchObject({ code: "FORBIDDEN" });
+
+  expect(await call(router.tools.setSignInMode, { id, mode: "each" }, { context: owner })).toMatchObject({ signInMode: "each", mine: null });
+  const ended = await toolRow(owner, id);
+  expect(ended).toMatchObject({ oauthStatus: "authorize", oauthStateHash: null });
+  expect(ended.oauthSealed).not.toBe(before);
+  expect(openState(owner.secrets, id, ended.oauthSealed)).toEqual({ ...emptyState(), signIn: expect.any(String) as string });
+  expect(await signIns(owner, id)).toEqual([]);
+  // A shared flow that was under way connects nobody.
+  expect(await finishToolAuthorization(pat, "pat", under)).toEqual({ ok: false });
+
+  await connect(pat, id);
+  await connect(sam, id);
+  // Again to the mode it has: nothing changes.
+  await call(router.tools.setSignInMode, { id, mode: "each" }, { context: owner });
+  expect(await signIns(owner, id)).toHaveLength(2);
+  const own = await start(sam, id);
+  expect(await call(router.tools.setSignInMode, { id, mode: "shared" }, { context: owner })).toMatchObject({ signInMode: "shared", oauthStatus: "authorize" });
+  expect(await signIns(owner, id)).toEqual([]);
+  expect(openState(owner.secrets, id, (await toolRow(owner, id)).oauthSealed).issuers).toEqual({});
+  expect(await finishToolAuthorization(sam, "sam", own)).toEqual({ ok: false });
+  expect((await audits(owner, id)).filter(([, action]) => action === "tool.updated")).toEqual([
+    [owner.ownerId, "tool.updated", { operation: "sign-in-mode", status: "each" }],
+    [owner.ownerId, "tool.updated", { operation: "sign-in-mode", status: "shared" }],
+  ]);
+});
+
+test("only a tool that signs in with OAuth takes each person's sign-in: refused as it is made and at the switch", async () => {
+  const { owner } = await people();
+  const refused = { code: "BAD_REQUEST", data: { key: "tools.notOauth" } };
+  const http = { name: "Open", url: "https://open.example.com/mcp", transport: "streamable-http" as const };
+  const context = owner;
+  await expect(call(router.tools.create, { ...http, headers: {}, signInMode: "each" }, { context })).rejects.toMatchObject(refused);
+  await expect(call(router.tools.create, { ...http, headers: { a: "b" }, auth: "headers", signInMode: "each" }, { context })).rejects.toMatchObject(refused);
+  await expect(
+    call(router.tools.create, { kind: "runner", name: "Files", runnerId: "r", runnerTool: "files", signInMode: "each" }, { context }),
+  ).rejects.toMatchObject(refused);
+  await expect(call(router.tools.add, { ...http, signInMode: "each" }, { context })).rejects.toMatchObject(refused);
+  await expect(call(router.tools.addFromCatalog, { catalogId: "github", signInMode: "each" }, { context })).rejects.toMatchObject(refused);
+  for (const catalogId of ["github", "imap", "fetch"])
+    await expect(call(router.tools.installFromCatalog, { catalogId, settings: {}, signInMode: "each" }, { context })).rejects.toMatchObject(refused);
+  expect(await owner.db.select().from(tools)).toEqual([]);
+
+  expect(await call(router.tools.addFromCatalog, { catalogId: "gmail", signInMode: "each" }, { context })).toMatchObject({ signInMode: "each" });
+  const installed = await call(router.tools.installFromCatalog, { catalogId: "gmail", name: "Mine", settings: {}, signInMode: "each" }, { context });
+  expect(installed).toMatchObject({ tool: { signInMode: "each" } });
+  // Without the choice, as ever.
+  expect(await call(router.tools.addFromCatalog, { catalogId: "gmail", name: "Ours" }, { context })).toMatchObject({ signInMode: "shared" });
+  await owner.db.insert(tools).values({ id: "tool_keys", workspaceId: owner.workspaceId, kind: "http", ...http, auth: "headers" });
+  await expect(call(router.tools.setSignInMode, { id: "tool_keys", mode: "each" }, { context })).rejects.toMatchObject(refused);
+  expect((await toolRow(owner, "tool_keys")).signInMode).toBe("shared");
+});
+
+test.each([
+  ["another address", (ctx: Ctx, id: string, url: string) => call(router.tools.update, { id, url }, { context: ctx })],
+  ["another transport", (ctx: Ctx, id: string) => call(router.tools.update, { id, transport: "sse" }, { context: ctx })],
+  ["another client", (ctx: Ctx, id: string) => call(router.tools.authorize, { id, client: GIVEN }, { context: ctx })],
+])("%s ends every person's sign-in, and a refresh under way saves nothing", async (_, change) => {
+  let during: (() => Promise<unknown>) | undefined;
+  const beforeToken = async () => {
+    const run = during;
+    during = undefined;
+    await run?.();
+  };
+  const { as, mcp } = await server({ metadataDocuments: true, client: { id: GIVEN.clientId, secret: GIVEN.clientSecret }, beforeToken });
+  const { owner, pat, sam } = await people();
+  const { id } = await make(owner, mcp.url);
+  await connect(pat, id);
+  await connect(sam, id);
+  as.expireAccessTokens();
+  during = () => change(owner, id, "https://elsewhere.example.com/mcp");
+  await call(router.tools.refresh, { id }, { context: pat }).catch(() => undefined);
+  expect((await who(owner, id)).filter(([user]) => user !== owner.ownerId)).toEqual([]);
+});
+
+test("a tool that leaves OAuth ends every person's sign-in and is shared again", async () => {
+  const { mcp } = await server();
+  const { owner, pat } = await people();
+  const { id } = await make(owner, mcp.url);
+  await connect(pat, id);
+  await call(router.tools.update, { id, auth: "none" }, { context: owner });
+  expect(await signIns(owner, id)).toEqual([]);
+  expect((await toolRow(owner, id)).signInMode).toBe("shared");
+  expect((await audits(owner, id)).at(-1)).toEqual([owner.ownerId, "tool.updated", { operation: "signed-out" }]);
+});
+
+test("the client a manager entered stays the tool's: each person signs in with it, bound to its server, and no person's row holds it", async () => {
+  const { as, mcp } = await server({ client: { id: GIVEN.clientId, secret: GIVEN.clientSecret } });
+  const { owner, pat } = await people();
+  const { id } = await make(owner, mcp.url);
+  await expect(call(router.tools.authorize, { id, client: GIVEN }, { context: pat })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  await connect(owner, id, GIVEN);
+  await connect(pat, id);
+  expect(as.tokenRequests).toHaveLength(2);
+  expect((await toolRow(owner, id)).oauthClientId).toBe(GIVEN.clientId);
+  expect(openState(owner.secrets, id, (await toolRow(owner, id)).oauthSealed).entered).toEqual({
+    client_id: GIVEN.clientId,
+    client_secret: GIVEN.clientSecret,
+    issuer: as.url,
+  });
+  for (const ctx of [owner, pat]) {
+    const state = openState(ctx.secrets, id, (await mine(ctx, id)).oauthSealed, ctx.ownerId);
+    expect(state.entered).toBeUndefined();
+    expect(JSON.stringify(state)).not.toContain(GIVEN.clientSecret);
+  }
+  // A refresh uses the tool's client too.
+  as.expireAccessTokens();
+  expect(await call(router.tools.refresh, { id }, { context: pat })).toMatchObject({ actionsError: null });
+});
+
+test("every call of a tool where each person signs in fails closed, even for someone connected", async () => {
+  const { mcp } = await server();
+  const { owner } = await people();
+  const { id } = await make(owner, mcp.url);
+  await connect(owner, id);
+  const sent = mcp.requests.length;
+  const called = await new InstalledTools(owner.db, owner.secrets, owner.tools).call(await toolRow(owner, id), "echo", {}, AbortSignal.timeout(5000));
+  expect(called).toEqual({ ok: false, error: stored("tools.fail.ownAccounts", { name: "Mail" }) });
+  expect(mcp.requests).toHaveLength(sent);
+});
+
+test("a poll of a tool where each person signs in is skipped with the same reason", async () => {
+  const { mcp } = await server();
+  const { owner } = await people();
+  const { id } = await make(owner, mcp.url);
+  await connect(owner, id);
+  const cloud = { type: "cloud" as const, name: "API", kind: "anthropic" as const, apiKey: "sk-ant-test", model: "claude-opus-5-5", systemPrompt: "" };
+  const harness = await call(router.harnesses.create, cloud, { context: owner });
+  const agent = await call(router.agents.create, { name: "Clerk", harnessId: harness.id, systemPrompt: "", toolIds: [id] }, { context: owner });
+  await givePermissions(owner.db, agent.id, id, { unasked: ["echo"], denied: [], chosen: true });
+  const config = { kind: "poll" as const, toolId: id, action: "echo", arguments: {}, itemsPath: "items", idPath: "id", interval: 300 };
+  const trigger = await call(router.triggers.create, { agentId: agent.id, name: "New", instructions: "Read.", config }, { context: owner });
+  const engine = new Engine(owner.db, new FakeAdapter());
+  onTestFinished(() => engine.stop());
+  const caller = pollCaller(new InstalledTools(owner.db, owner.secrets, owner.tools), { call: () => Promise.reject(new Error("no runner")) });
+  const scheduler = new Scheduler(owner.db, engine, { now: () => new Date(Date.now() + 600_000), polls: caller });
+  const sent = mcp.requests.length;
+  await scheduler.poll();
+  const [last] = await owner.db.select().from(polls).where(eq(polls.triggerId, trigger.id)).orderBy(desc(polls.at));
+  expect(last).toMatchObject({ status: "skipped", message: stored("tools.fail.ownAccounts", { name: "Mail" }) });
+  expect(mcp.requests).toHaveLength(sent);
+});
+
+test("a listing uses the account of who asks, and is refused without one, leaving nothing on the tool", async () => {
+  const { as, mcp } = await server();
+  const { owner, pat, sam } = await people();
+  const { id } = await make(owner, mcp.url);
+  await connect(pat, id);
+  const sent = mcp.requests.length;
+  const refused = { code: "BAD_REQUEST", data: { key: "tools.fail.connectYours" } };
+  await expect(call(router.tools.refresh, { id }, { context: sam })).rejects.toMatchObject(refused);
+  await expect(call(router.tools.refresh, { id }, { context: owner })).rejects.toMatchObject(refused);
+  expect(mcp.requests).toHaveLength(sent);
+  expect((await toolRow(owner, id)).actionsError).toBeNull();
+  await call(router.tools.refresh, { id }, { context: pat });
+  expect(mcp.requests.at(-1)!.authorization).toBe(`Bearer ${await tokenOf(pat, id)}`);
+
+  // Pat's grant stops working: theirs to sign in again, and Sam's listing goes on.
+  await connect(sam, id);
+  const state = openState(owner.secrets, id, (await mine(pat, id)).oauthSealed, "pat");
+  const pats = personStore(owner.db, owner.secrets, await toolRow(owner, id), await mine(pat, id));
+  await pats.change((s) => void delete s.issuers[state.current!]!.tokens!.refresh_token);
+  as.expireAccessTokens();
+  await expect(call(router.tools.refresh, { id }, { context: pat })).rejects.toMatchObject({ data: { key: "tools.fail.reauthorize" } });
+  expect(await who(owner, id)).toEqual([
+    ["pat", "reauthorize"],
+    ["sam", "connected"],
+  ]);
+  expect((await toolRow(owner, id)).actionsError).toBeNull();
+  expect(await call(router.tools.refresh, { id }, { context: sam })).toMatchObject({ actionsError: null });
+});
+
+test("a person lets their triggers use their own sign-in, and only once they have one", async () => {
+  const { mcp } = await server();
+  const { owner, pat, sam } = await people();
+  const { id } = await make(owner, mcp.url);
+  await connect(pat, id);
+  await expect(call(router.tools.setForTriggers, { id, on: true }, { context: sam })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  expect(await call(router.tools.setForTriggers, { id, on: true }, { context: pat })).toMatchObject({ mine: { status: "connected", forTriggers: true } });
+  await call(router.tools.setForTriggers, { id, on: true }, { context: pat });
+  await connect(sam, id);
+  expect((await signIns(owner, id)).map((s) => s.forTriggers)).toEqual([true, false]);
+  await call(router.tools.setForTriggers, { id, on: false }, { context: pat });
+  expect((await audits(owner, id)).filter(([, action]) => action === "tool.updated")).toEqual([
+    ["pat", "tool.updated", { operation: "for-triggers", status: "on", userId: "pat" }],
+    ["pat", "tool.updated", { operation: "for-triggers", status: "off", userId: "pat" }],
+  ]);
+  const shared = await call(router.tools.addFromCatalog, { catalogId: "gmail" }, { context: owner });
+  const refused = { code: "BAD_REQUEST", data: { key: "tools.notOwnAccounts" } };
+  await expect(call(router.tools.setForTriggers, { id: shared.id, on: true }, { context: pat })).rejects.toMatchObject(refused);
+  await expect(call(router.tools.disconnectMine, { id: shared.id }, { context: pat })).rejects.toMatchObject(refused);
+});
+
+test("a manager reads who is connected by name only; a member reads their own alone; a shared tool shows neither", async () => {
+  const { mcp } = await server();
+  const { owner, pat, sam } = await people();
+  const { id } = await make(owner, mcp.url);
+  await connect(pat, id);
+  await start(sam, id);
+  const token = await tokenOf(pat, id);
+  const managed = await get(owner, id);
+  const { people: listed } = managed as { people: { name: string; connected: boolean }[] };
+  expect(listed.map((p) => Object.keys(p))).toEqual(listed.map(() => ["name", "connected"]));
+  expect(listed).toEqual(
+    expect.arrayContaining([
+      { name: "pat", connected: true },
+      { name: "sam", connected: false },
+    ]),
+  );
+  expect(listed).toHaveLength(3);
+  const [inList] = await call(router.tools.list, undefined, { context: owner });
+  expect(inList).toEqual(managed);
+  const seen = await get(pat, id);
+  expect(seen).toMatchObject({ mine: { status: "connected", forTriggers: false } });
+  expect(seen).not.toHaveProperty("people");
+  expect((await call(router.tools.list, undefined, { context: pat }))[0]).not.toHaveProperty("people");
+  for (const shown of [managed, seen]) {
+    expect(JSON.stringify(shown)).not.toContain(token);
+    expect(JSON.stringify(shown)).not.toContain("@example.com");
+  }
+  const shared = await call(router.tools.addFromCatalog, { catalogId: "gmail" }, { context: owner });
+  expect(shared.signInMode).toBe("shared");
+  expect(shared).not.toHaveProperty("mine");
+  expect(shared).not.toHaveProperty("people");
+});
+
+test("each new procedure leaves its span, its count and a log with ids and kinds only", async () => {
+  const { mcp } = await server();
+  const { owner } = await people();
+  const { id } = await make(owner, mcp.url);
+  await connect(owner, id);
+  const token = await tokenOf(owner, id);
+  const t = await captureTelemetry();
+  await call(router.tools.setForTriggers, { id, on: true }, { context: owner });
+  await call(router.tools.disconnectMine, { id }, { context: owner });
+  await call(router.tools.setSignInMode, { id, mode: "shared" }, { context: owner });
+  await expect(call(router.tools.disconnectMine, { id }, { context: owner })).rejects.toThrow();
+  const steps = ["for-triggers", "disconnect", "mode", "disconnect"];
+  const spans = t.spans().filter((s) => s.name.startsWith("tool.oauth."));
+  expect(spans.map((s) => [s.name, s.attributes["dispand.result"]])).toEqual(steps.map((s, i) => [`tool.oauth.${s}`, i === 3 ? "refused" : "ok"]));
+  const logged = t.logs().filter((l) => l.body === "tool sign-in changed");
+  expect(logged.map((l) => l.attributes)).toMatchObject(
+    steps.map((s, i) => ({ "dispand.tool.id": id, "dispand.oauth.step": s, "dispand.result": i === 3 ? "refused" : "ok" })),
+  );
+  expect(JSON.stringify([spans.map((s) => s.attributes), logged.map((l) => l.attributes)])).not.toContain(token);
+});
