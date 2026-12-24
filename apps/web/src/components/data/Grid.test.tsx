@@ -28,6 +28,8 @@ afterEach(() => {
 
 const text = (id: string, name: string): FieldSchema => ({ id, name, type: "text", choices: [] });
 const project: FieldSchema = { id: "f_project", name: "Project", type: "single-select", choices: [{ id: "c_dispand", label: "Dispand" }] };
+/** Every field's cell: the first field's is its row's header, the others are grid cells. */
+const cells = () => [...document.querySelectorAll("td[data-field]")];
 const page = (rows: Outputs["rows"]["list"]["rows"]) => ({ rows, total: rows.length, attachments: {}, references: {} });
 const saved = { id: "row_1", tableId: "tbl_1", values: { f_name: "Dispand", f_note: "Agents" }, createdAt: new Date(), updatedAt: new Date() };
 
@@ -80,7 +82,7 @@ test("New row creates nothing until the form is saved, then creates the row with
   expect(fake.rows.create).toHaveBeenCalledExactlyOnceWith({ tableId: "tbl_1", values: { f_name: "Dispand", f_note: "Agents" } });
   await waitFor(() => expect(form.isConnected).toBe(false));
   // The row comes from the list, once.
-  await waitFor(() => expect(screen.getAllByRole("gridcell").map((c) => c.textContent)).toEqual(["Dispand", "Agents"]));
+  await waitFor(() => expect(cells().map((c) => c.textContent)).toEqual(["Dispand", "Agents"]));
 });
 
 test("cancelling the form creates nothing", async () => {
@@ -145,7 +147,7 @@ test("the form stays open until the list holds the new row, and can't be closed 
 
   answer(page([saved]));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  expect(screen.getAllByRole("gridcell").map((c) => c.textContent)).toEqual(["Dispand"]);
+  expect(cells().map((c) => c.textContent)).toEqual(["Dispand"]);
 });
 
 test("a table of files only creates its row empty, to fill in its detail", async () => {
@@ -164,7 +166,7 @@ describe("a confirmed edit", () => {
     const promise = new Promise<typeof saved>((r) => (resolve = r));
     return { promise, resolve };
   };
-  const tinted = () => [...document.querySelectorAll("[data-confirmed]")].map((s) => s.closest("[role=gridcell]")?.getAttribute("data-field"));
+  const tinted = () => [...document.querySelectorAll("[data-confirmed]")].map((s) => s.closest("td")?.getAttribute("data-field"));
   const open = async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const user = setup([text("f_name", "Name"), text("f_note", "Note")], undefined, undefined, client, [listed]);
@@ -183,7 +185,7 @@ describe("a confirmed edit", () => {
     await edit(user, "Notes");
     await waitFor(() => expect(tinted()).toEqual(["Note"]));
     // The row stays where it is and keeps the keyboard.
-    expect(screen.getAllByRole("gridcell").map((c) => c.textContent)).toEqual(["Dispand", "Notes"]);
+    expect(cells().map((c) => c.textContent)).toEqual(["Dispand", "Notes"]);
     expect(document.activeElement).toBe(screen.getByRole("grid"));
   });
 
@@ -233,7 +235,7 @@ test("with reduced motion a confirmed edit gets no tint: the value is the confir
     await user.click(await screen.findByRole("gridcell", { name: "Agents" }));
     await user.keyboard("Notes{Enter}");
     await waitFor(() => expect(fake.rows.update).toHaveBeenCalledOnce());
-    await waitFor(() => expect(screen.getAllByRole("gridcell").map((c) => c.textContent)).toEqual(["Dispand", "Notes"]));
+    await waitFor(() => expect(cells().map((c) => c.textContent)).toEqual(["Dispand", "Notes"]));
     expect(document.querySelector("[data-confirmed]")).toBeNull();
   } finally {
     window.matchMedia = media;
@@ -246,17 +248,17 @@ describe("rows read again while a cell is edited", () => {
   const open = async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const user = setup([text("f_name", "Name")], undefined, undefined, client, [first, second, third]);
-    await user.click(await screen.findByRole("gridcell", { name: "Copper" }));
+    await user.click(await screen.findByRole("rowheader", { name: "Copper" }));
     return { user, client };
   };
-  const shown = () => screen.getAllByRole("gridcell").map((c) => c.getAttribute("aria-selected") + ":" + c.textContent);
+  const shown = () => cells().map((c) => c.getAttribute("aria-selected") + ":" + c.textContent);
 
   test("the edit stays on its row when a row above it goes", async () => {
     const { user, client } = await open();
     await user.keyboard("T");
     fake.rows.list.mockResolvedValue(page([second, third]));
     await act(() => client.invalidateQueries());
-    await waitFor(() => expect(screen.getAllByRole("gridcell")).toHaveLength(2));
+    await waitFor(() => expect(cells()).toHaveLength(2));
     fake.rows.update.mockResolvedValue(row("row_2", "Tin"));
     await user.keyboard("in{Enter}");
     await waitFor(() => expect(fake.rows.update).toHaveBeenCalledExactlyOnceWith({ id: "row_2", values: { f_name: "Tin" } }));
@@ -316,7 +318,7 @@ describe("deleting more rows than one call takes", () => {
     await user.click(dialog.getByText("Delete"));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(fake.rows.delete.mock.calls.map(([input]) => input)).toEqual([{ ids: ids.slice(0, 500) }, { ids: ids.slice(500) }]);
-    await waitFor(() => expect(screen.queryAllByRole("gridcell")).toEqual([]));
+    await waitFor(() => expect(cells()).toEqual([]));
   });
 
   test("the dialog stays open while the rows are deleted, so a refusal is always seen", async () => {
@@ -339,11 +341,91 @@ describe("deleting more rows than one call takes", () => {
     await user.click(dialog.getByText("Delete"));
     expect((await dialog.findByRole("alert")).textContent).toBe("Could not delete the rows: a row has children");
     expect(dialog.getByText("Delete 100 rows?")).toBeTruthy();
-    expect(document.querySelectorAll("[role=gridcell]")).toHaveLength(100);
+    expect(cells()).toHaveLength(100);
     // Opened again, it starts without the last reason.
     await user.click(dialog.getByText("Cancel"));
     // The 100 rows left show once the grid has dropped the 500 deleted: slow with 600 rows to draw.
     await user.click(await screen.findByText("Delete 100 rows", {}, { timeout: 5_000 }));
     expect(within(await screen.findByRole("dialog")).queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("from the keyboard and to a screen reader", () => {
+  const row = (id: string, name: string | null, note: string) => ({ ...saved, id, values: { f_name: name, f_note: note } });
+  const open = async (rows = [row("row_1", "Zinc", "Metal"), row("row_2", "Copper", "Wire"), row("row_3", null, "Blank")]) => {
+    const user = setup([text("f_name", "Name"), text("f_note", "Note")], undefined, undefined, undefined, rows);
+    if (rows.length > 0) await screen.findByText("Metal");
+    const grid = screen.getByRole("grid");
+    act(() => grid.focus());
+    return { user, grid };
+  };
+  /** The cell the grid tells a screen reader it is on, checked against the outlined one. */
+  const activeText = () => {
+    const id = screen.getByRole("grid").getAttribute("aria-activedescendant");
+    const active = id === null ? null : document.getElementById(id);
+    expect(cells().filter((c) => c.getAttribute("aria-selected") === "true")).toEqual(active ? [active] : []);
+    return active?.textContent;
+  };
+
+  test.each(["ArrowDown", "ArrowRight", "Home", "Enter", "F2"])("%s selects the first cell when none is, without editing it", async (key) => {
+    const { user } = await open();
+    expect(activeText()).toBeUndefined();
+    await user.keyboard(`{${key}}`);
+    expect(activeText()).toBe("Zinc");
+    expect(screen.queryByRole("textbox")).toBeNull();
+  });
+
+  test("the active cell follows the keys, and Enter or F2 edits it", async () => {
+    const { user } = await open();
+    await user.keyboard("{ArrowDown}{ArrowDown}{End}");
+    expect(activeText()).toBe("Wire");
+    await user.keyboard("{Home}");
+    expect(activeText()).toBe("Copper");
+    await user.keyboard("{Control>}{End}{/Control}");
+    expect(activeText()).toBe("Blank");
+    await user.keyboard("{PageUp}");
+    expect(activeText()).toBe("Metal");
+    await user.keyboard("{F2}");
+    expect(screen.getByRole("textbox", { name: "Note" })).toHaveProperty("value", "Metal");
+    await user.keyboard("{Escape}{Escape}");
+    expect(activeText()).toBeUndefined();
+  });
+
+  test("Tab leaves the grid's cells alone until one is selected, and Alt+Left stays the browser's", async () => {
+    const { user, grid } = await open();
+    await user.keyboard("{Alt>}{ArrowLeft}{/Alt}");
+    expect(activeText()).toBeUndefined();
+    await user.tab();
+    expect(activeText()).toBeUndefined();
+    expect(document.activeElement).not.toBe(grid);
+  });
+
+  test("a grid without rows has no cell to select", async () => {
+    const { user } = await open([]);
+    await user.keyboard("{ArrowDown}{Enter}");
+    expect(activeText()).toBeUndefined();
+  });
+
+  test("each row is named by its first field, in its header and its controls", async () => {
+    await open();
+    expect(screen.getAllByRole("rowheader").map((c) => c.textContent)).toEqual(["Zinc", "Copper", ""]);
+    const names = ["Zinc", "Copper", "Untitled"];
+    expect(screen.getAllByRole("button", { name: /^Open row/ }).map((b) => b.getAttribute("aria-label"))).toEqual(names.map((n) => `Open row: ${n}`));
+    expect(screen.getAllByRole("checkbox", { name: /^Select row/ }).map((b) => b.getAttribute("aria-label"))).toEqual(names.map((n) => `Select row: ${n}`));
+  });
+
+  test("a row whose first field is a reference is named by the row it points to", async () => {
+    const client: FieldSchema = { id: "f_client", name: "Client", type: "reference", choices: [], referencesTableId: "tbl_clients" };
+    fake.rows.stream.mockResolvedValue((async function* () {})());
+    fake.rows.list.mockResolvedValue({
+      ...page([{ ...saved, values: { f_client: "row_ada" } }]),
+      references: { row_ada: { label: "Ada", tableId: "tbl_clients" } },
+    });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <Grid tableId="tbl_1" fields={[client]} onSchemaChanged={() => {}} query={{ sort: [], filters: [] }} onQueryChange={() => {}} onOpenRow={() => {}} />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByRole("button", { name: "Open row: Ada" })).toBeTruthy();
   });
 });
