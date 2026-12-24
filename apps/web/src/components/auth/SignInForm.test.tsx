@@ -190,6 +190,8 @@ test.each([
   ["signup_disabled", "This Google account isn't linked to Dispand. Sign in with your password, then link Google in Your profile."],
   ["unable_to_create_session", "You can't sign in to Dispand with this account."],
   ["access_denied", "Signing in with Google didn't finish. Try again, or sign in with your password."],
+  ["constructor", "Signing in with Google didn't finish. Try again, or sign in with your password."],
+  ["__proto__", "Signing in with Google didn't finish. Try again, or sign in with your password."],
   ["something_new", "Signing in with Google didn't finish. Try again, or sign in with your password."],
 ])("a return with %s says so above the form, with the focus in the e-mail field", async (error, text) => {
   render(<SignInForm onSuccess={vi.fn()} providers={PROVIDERS} failed={{ provider: "google", error }} />);
