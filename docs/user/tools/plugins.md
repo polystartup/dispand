@@ -88,31 +88,65 @@ A plugin's agents, tools and triggers are shown as `<plugin>/<name>`. On their p
 
 ## Export a setup
 
-A manager can export the workspace's setup as one file that another workspace can use: the next client, a second business, or a trial workspace moved to the real one. On the **Installed** tab, click **Export setup**, beside the list's title.
+A manager can export the workspace's setup as one file that another workspace can use: the next client, a second business, or a trial workspace moved to the real one. On the **Installed** tab, click **Export setup**, beside the page's title. The dialog says "Take this workspace's setup out as a file, to set it up again in another workspace."
 
-The dialog **Export setup** has these parts:
+The dialog has these parts:
 
-- **Business name**: it names the file and the proposal in the other workspace. It starts as the name of the "Generated: …" plugin, or the workspace's name when there is none.
-- **What goes**: your tables, tools, agents, triggers and workflows, each item ticked. Unticking an item that another one needs shows why, for example "Intake uses this table."
-- **Text that goes out**: every agent's instructions and description, every trigger's instructions and every workflow step's text, in full, exactly as the file holds them. A value that looks like a key is highlighted: "Looks like a key: anyone with this file can read it." Change it in the workspace and export again, or export anyway.
-- **Stays behind**: one line per kind, with the items it covers.
+- **Business name**: "It names the file." It starts as the name of the "Generated: …" plugin, or the workspace's name when there is none. It is at most 100 characters.
+- **What goes**: your **Tables**, **Tools**, **Agents**, **Triggers** and **Workflows**, each with a checkbox. Under the title is the sentence "Everything that starts by itself arrives off: turn each on once you've tried it." That covers triggers and workflow schedules. If you untick an item that another item needs, the dialog shows the problem under the item that needs it, and **Download** stays off until you fix it. A tool that nothing ticked uses stays in the workspace: "Stays here: nothing that goes uses it."
+- **Text that goes out**: every text the file holds, in full, under the item it belongs to: descriptions, instructions, prompts, schedules and the like. Ids the app made are folded under **Internal ids**. A value that looks like a key is highlighted with "Looks like a key: anyone with this file can read it." A text that names a row of this workspace is highlighted with "Names a row of this workspace, which another workspace doesn't have." Change the text in the workspace and export again, or export anyway.
+- **Stays behind**: what the file leaves out, one line per kind with its names, and for many kinds a line on what to do in the other workspace.
 
-A file holds at most 60 items and 64 KiB. Past that the dialog says "Too large for one file: untick some items and export the rest separately."
+A file holds at most 60 items and 64 KiB. Past that the dialog shows "Too large for one file: untick some items. Items that use each other must go in the same file." and **Download** stays off.
 
-Click **Download** to get `<business>.dispand-setup.json`. The file is a setup draft, the format described in [Draft a setup with your AI assistant](../get-started/draft-with-your-assistant.md). Paste it to Stem in the other workspace, or give it to your assistant, read the one proposal and approve it. Triggers and tools arrive as in any proposal; each client then signs in to their own accounts.
+Click **Download** to get `<business>.dispand-setup.json`. Before it saves, Dispand reads the setup again. If anything you were shown has changed, nothing is saved: the dialog says "The setup changed since you read it. Check it below, then download it again." So the file holds only what the dialog showed. Then the dialog closes with "Setup exported. Paste it to Stem in the other workspace, or give it to your assistant."
 
-What always stays behind:
+The file is a setup draft, the format described in [Draft a setup with your AI assistant](../get-started/draft-with-your-assistant.md). Paste it to Stem in the other workspace, or give it to your assistant, read the one proposal and approve it. The file's notes show on the approval card under **Notes from the setup**.
 
-- sign-ins and keys;
-- the secret part of a tool's address: the address goes without it, and needs its key again;
-- runner tools and tools that can't be carried;
-- skills written in the workspace, because a setup file holds no files (a plugin can carry them);
-- pages, which can't travel yet;
-- webhook triggers and their secrets;
-- budgets and limits;
-- memory, rows and files;
-- people, roles and approvals that people decided;
-- harness and runner choices.
+### What stays behind
+
+Each kind appears under **Stays behind** only when something of it is left. The names come after the kind, as "Sign-ins and keys: Mail". The dialog adds a line on what to do for these kinds:
+
+- **Tools' own names**: they arrive under the catalog's names. Rename them there.
+- **Tool actions that would be freer there**: see [Permissions](#permissions).
+- **Tools added by URL**: tools you added with an address that you didn't tick, or that nothing ticked uses, or whose address may hold a secret. Add them again in the other workspace, with their own address and key, then give them to their agents and set their actions.
+- **Skills**: write them again there, or bring them in a plugin.
+- **To make again**: triggers and workflows whose tool or table wouldn't take them there. Make them again once the tools and tables they use are set up. For a table and its parent, choose the parent again.
+- **Workflows and polls that need a chosen row**: they stay behind. Make them again there, with a row of that workspace.
+- **Triggers with a condition on a chosen row**: they go without that condition and arrive off. Choose the row again there, then turn them on.
+- **Triggers with a new name**: triggers of two agents had the same name. Rename them there if you like.
+- **Changes to a table's first field**: rename or change the first field again there.
+- **Consults**: add them again there, on the agent's page.
+- **Installed plugins**: install them again there if you want their updates. What they made here goes as your own.
+- **Agents that ask chosen people**: choose the people again, on the agent's page.
+- **Agents' own model, effort or tags**: choose them again, on the agent's page.
+- **Schedules on the workspace's model key**: choose the workspace's model key again there.
+- **Workspace settings**: set them again there. Strict permissions are under Harnesses, **Jobs before a checkpoint** and **Time zone of budgets** under Spending, **Stem reads release notes** on the Installed plugins page.
+
+These kinds stay behind with no line, because they are never part of a file:
+
+- **Sign-ins and keys**: you sign in to each tool again in the other workspace.
+- **Other tools**: runner tools, tools that can't be carried, and catalog tools that nothing ticked uses.
+- **Pages**.
+- **Webhooks**.
+- **Triggers on other agents' Jobs**.
+- **Stem, its triggers and the workflows that use it**: each workspace has its own Stem.
+- **Budgets and limits**.
+- **Memory**.
+- **Rows and files**.
+- **People and their roles**.
+- **Harnesses and runners**.
+
+### Permissions
+
+A tool action that was Off or Ask here can be freer in the other workspace, because a tool added there starts with its own defaults. For each one the dialog adds a line under **Tool actions that would be freer there**, in one of these forms:
+
+- "`<action>` of `<tool>` was Off for `<agent>`: set it again"
+- "`<action>` of `<tool>` was Ask for `<agent>`: set it again"
+- "`<action>` of `<tool>` was Off for the whole workspace: set it again"
+- "`<action>` of `<tool>` was Off for polls: set it again"
+
+The file carries the same lines in its notes, so the person who loads it sees them on the approval card under **Notes from the setup**. The file also carries a note for each trigger that lost a condition on a row and arrives off, and for each workflow that stayed behind because it needs a chosen row. At most 100 notes of 300 characters each fit in a file.
 
 The export changes nothing in the workspace. The [Audit log](../workspace/audit.md) records that a setup was exported, with counts only. The file is not a backup, and Dispand has no way to publish it or send it to another workspace: you pass the file on yourself. For several clients, see [The same setup for several clients](../get-started/same-setup-for-several-clients.md).
 
