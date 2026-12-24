@@ -30,7 +30,7 @@ The runner also keeps its state (the last event number, events Dispand has not a
 | --- | --- | --- |
 | `server` | String, required | Your Dispand's address. Must be `https://`. Plain `http://` is accepted only for `localhost`, `127.0.0.0/8` and `::1`. |
 | `roots` | List of absolute paths, at least one | Where sessions run. Each new session gets a fresh folder `<first root>/runs/<run key>`; resuming a CLI session reuses the folder it ran in. Only the first root is used for runs. |
-| `allowBypass` | `true` or `false`, default `false` | Lets harnesses with **Bypass permissions** run. Without it, such a session is refused with `bypassPermissions is not allowed by this runner's config (allowBypass)`. |
+| `allowBypass` | `true` or `false`, default `false` | Lets harnesses with **Bypass permissions** run on a bare install. Without it, such a session is refused there with `bypassPermissions is not allowed by this runner's config (allowBypass)`. A container runner ignores it and allows bypass mode, since its worker container is the sandbox. |
 | `modelKeys` | `{ "anthropic": "…", "openai": "…" }` | The container runner's model keys. Set them with `dispand-runner model-key`, not by hand. |
 | `mcpServers` | Object of up to 100 named servers | The MCP servers this machine runs for Dispand's runner tools. See below. |
 | `allowedPlugins` | List of up to 100 records | The plugin servers this machine allows. Written by `allow-plugin`. |
@@ -93,10 +93,10 @@ It downloads the plugin's files, checks the name and digest, prints the launch e
 
 ## Edit the configuration in the container
 
-Edit the file with Node, which the image includes. For example, to allow bypass permissions:
+Edit the file with Node, which the image includes. For example, to forbid every poll on a server you listed under `mcpServers` as `search`:
 
 ```sh
-sudo docker exec dispand-runner node -e 'const fs=require("fs"),f="/var/lib/dispand-runner/.config/dispand-runner/config.json",c=JSON.parse(fs.readFileSync(f,"utf8"));c.allowBypass=true;fs.writeFileSync(f,JSON.stringify(c,null,2)+"\n")'
+sudo docker exec dispand-runner node -e 'const fs=require("fs"),f="/var/lib/dispand-runner/.config/dispand-runner/config.json",c=JSON.parse(fs.readFileSync(f,"utf8"));c.mcpServers.search.pollable=[];fs.writeFileSync(f,JSON.stringify(c,null,2)+"\n")'
 sudo docker restart dispand-runner
 ```
 
