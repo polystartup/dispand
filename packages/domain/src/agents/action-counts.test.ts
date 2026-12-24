@@ -2,7 +2,7 @@ import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
 import { recordToolCall } from "../audit/tool-call.ts";
-import { audit, questions, runs, tools, type AnsweredBy } from "../db/schema.ts";
+import { audit, organizations, questions, runs, tools, type AnsweredBy } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
@@ -109,6 +109,17 @@ test("what can't be known isn't given as a count: a runner tool's calls leave no
     .set({ details: { toolId: "mail", toolName: "mail", action: "search" } })
     .where(eq(audit.action, "tool.call"));
   expect(await s.read("mail", "search")).toEqual({ ...NOTHING, ran: null });
+});
+
+test("calls aren't counted once the Audit is kept for less than the 30 days: the rows already deleted would read as calls never made", async () => {
+  const s = await setup();
+  await s.ask({ decision: "allow" });
+  await s.ran({ ...OK, asked: false });
+  await s.db.update(organizations).set({ auditRetentionDays: 30 });
+  expect(await s.read()).toMatchObject({ asked: 1, ran: 1 });
+  await s.db.update(organizations).set({ auditRetentionDays: 29 });
+  expect(await s.read()).toMatchObject({ asked: 1, ran: null });
+  expect(await s.read("notes")).toEqual({ ...NOTHING, ran: null });
 });
 
 test("a private conversation's counts, for a member who can't open it, as numbers only", async () => {

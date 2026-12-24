@@ -66,10 +66,12 @@ test.each([
   ["run", { ran: 1, asked: 4, allowed: 4, people: 1 }, "Ran 1 time in 30 days without asking."],
   ["ask", {}, "Not used in 30 days."],
   ["run", {}, "Not used in 30 days."],
-  ["off", { asked: 2, declined: 2, people: 1, ran: 5 }, "Not used in 30 days."],
+  ["off", {}, "Not used in 30 days."],
   // Its permission changed since: what happened, never "Not used".
   ["run", { asked: 2, allowed: 2, people: 1 }, "Asked 2 times in 30 days: 2 allowed, 0 declined, by 1 person."],
   ["ask", { ran: 7 }, "Ran 7 times in 30 days without asking."],
+  ["off", { asked: 2, declined: 2, people: 1, ran: 5 }, "Asked 2 times in 30 days: 0 allowed, 2 declined, by 1 person."],
+  ["off", { ran: 5 }, "Ran 5 times in 30 days without asking."],
 ] as const)("an action on %s used %o reads as such, beside its checkbox", (permission, used, line) => {
   render(<ToolAsk tool="Mail" actions={[{ ...actions[1]!, permission, last30Days: { ...unused, ...used } }]} onChange={() => {}} />);
   const shown = screen.getByText(line);
@@ -77,8 +79,8 @@ test.each([
   expect(screen.getByRole("checkbox", { name: "Enable Mail send", hidden: true }).getAttribute("aria-describedby")).toBe(shown.id);
 });
 
-test("an action whose calls aren't known says nothing rather than that it wasn't used", () => {
-  render(<ToolAsk tool="Mail" actions={[{ ...actions[0]!, last30Days: { ...unused, ran: null } }]} onChange={() => {}} />);
+test.each(["run", "ask", "off"] as const)("an action on %s whose calls aren't known says nothing rather than that it wasn't used", (permission) => {
+  render(<ToolAsk tool="Mail" actions={[{ ...actions[0]!, permission, last30Days: { ...unused, ran: null } }]} onChange={() => {}} />);
   expect(screen.queryByText(/30 days/)).toBeNull();
   expect(screen.getByRole("checkbox", { name: "Enable Mail search", hidden: true }).hasAttribute("aria-describedby")).toBe(false);
 });

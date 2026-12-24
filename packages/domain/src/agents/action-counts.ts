@@ -1,11 +1,12 @@
 import { and, eq, gte, inArray, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
-import { audit, questions, runs } from "../db/schema.ts";
+import { audit, organizations, questions, runs, workspaces } from "../db/schema.ts";
 import { errorKind } from "../log.ts";
 import { inSpan, tracer } from "../telemetry/index.ts";
 
 const traces = tracer("agents");
-const WINDOW_MS = 30 * 86_400_000;
+const WINDOW_DAYS = 30;
+const WINDOW_MS = WINDOW_DAYS * 86_400_000;
 
 /**
  * An action's use by one agent in the last 30 days. `people`: how many answered. `ran`: its calls made without asking;
@@ -67,6 +68,13 @@ export function actionCounts(
           )
           .groupBy(audit.resourceId, sql`2`)
       : [];
+    // An Audit kept for less has already lost some of these calls.
+    const [org] = await db
+      .select({ days: organizations.auditRetentionDays })
+      .from(workspaces)
+      .innerJoin(organizations, eq(organizations.id, workspaces.organizationId))
+      .where(eq(workspaces.id, agent.workspaceId));
+    const kept = !!org && org.days >= WINDOW_DAYS;
     // A runner tool's calls go from the CLI to its runner: the server records none.
     const onRunner = new Set(tools.filter((t) => t.kind === "runner").map((t) => t.id));
     return (toolId, action) => {
@@ -77,7 +85,7 @@ export function actionCounts(
         allowed: q?.allowed ?? 0,
         declined: q?.declined ?? 0,
         people: q?.people ?? 0,
-        ran: onRunner.has(toolId) || c?.unknown ? null : (c?.ran ?? 0),
+        ran: !kept || onRunner.has(toolId) || c?.unknown ? null : (c?.ran ?? 0),
       };
     };
   });

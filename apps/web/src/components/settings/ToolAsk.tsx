@@ -21,15 +21,12 @@ export function ToolAsk({
   const id = useId();
   /** What the action's permission led to in 30 days, or what an earlier one did; none when its calls aren't known. */
   const used = ({ permission, last30Days: { asked, allowed, declined, people, ran } }: AskAction) => {
-    if (permission !== "off") {
-      if (ran && (permission === "run" || !asked)) return t("toolAsk.ran", { count: ran });
-      if (asked) {
-        const context = people === 0 ? "nobody" : people === 1 ? "single" : "many";
-        return t("toolAsk.asked", { context, count: asked, allowed, declined, people });
-      }
-      if (ran === null) return null;
+    if (ran && (permission === "run" || !asked)) return t("toolAsk.ran", { count: ran });
+    if (asked) {
+      const context = people === 0 ? "nobody" : people === 1 ? "single" : "many";
+      return t("toolAsk.asked", { context, count: asked, allowed, declined, people });
     }
-    return t("toolAsk.unused");
+    return ran === null ? null : t("toolAsk.unused");
   };
   if (actions.length === 0) return <p className="text-[12px] text-faint">{t("toolAsk.none")}</p>;
   const asking = actions.filter((a) => a.permission === "ask").length;
