@@ -723,7 +723,7 @@ export function Grid({
               </tr>
             ))}
           </tbody>
-          <TotalRow fields={fields} totals={totals} readOnly={readOnly} onFocus={leaveCell} onUp={toLastRow} />
+          <TotalRow fields={fields} totals={totals} rowIndex={total + 2} readOnly={readOnly} onFocus={leaveCell} onUp={toLastRow} />
         </table>
         <RowsState pending={rowsQuery.isPending} failed={!!rowsQuery.error} empty={readOnly && rows.length === 0 && !filtered} />
       </div>

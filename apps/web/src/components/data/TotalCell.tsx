@@ -94,13 +94,13 @@ function TotalCell({ field, total, onChoose, className, ...props }: CellProps & 
 /** Moves the focus to the total of the column `col`, if it has one. */
 export const focusTotal = (grid: HTMLTableElement | null, col: number) => grid?.querySelector<HTMLElement>(`[data-total="${col}"]`)?.focus();
 
-type RowProps = { fields: FieldSchema[]; totals: Totals; readOnly: boolean; onUp: (col: number) => void; onFocus: () => void };
+type RowProps = { fields: FieldSchema[]; totals: Totals; rowIndex: number; readOnly: boolean; onUp: (col: number) => void; onFocus: () => void };
 
 /**
  * The grid's last line: a total under each number column, none without one. One Tab stop, the total
  * last reached: Left and Right go from one to the next, Up goes back to the rows (`onUp`).
  */
-export function TotalRow({ fields, totals: { offered, totals, choose, noticeId }, readOnly, onUp, onFocus }: RowProps) {
+export function TotalRow({ fields, totals: { offered, totals, choose, noticeId }, rowIndex, readOnly, onUp, onFocus }: RowProps) {
   const [reached, setReached] = useState<string | null>(null);
   const numbers = fields.flatMap((f, col) => (f.type === "number" ? [{ id: f.id, col }] : []));
   const stop = numbers.find((n) => n.id === reached) ?? numbers[0];
@@ -115,7 +115,7 @@ export function TotalRow({ fields, totals: { offered, totals, choose, noticeId }
   if (!offered) return null;
   return (
     <tfoot data-focus-inset>
-      <tr className="bg-soft">
+      <tr aria-rowindex={rowIndex} className="bg-soft">
         <td className="h-12 w-[6.5rem] bg-inherit @xl:sticky @xl:left-0 @xl:z-[5]" />
         {fields.map((field, col) => {
           const total = totals.get(field.id);

@@ -285,6 +285,14 @@ test("one click on a total while a cell is edited saves the cell and opens the m
   expect(fake.rows.update).toHaveBeenCalledExactlyOnceWith({ id: "row_1", values: { f_amount: 5 } });
 });
 
+test("the line is counted after every row, those not loaded included", async () => {
+  fake.rows.list.mockResolvedValue({ rows: [row], total: 5000, attachments: {}, references: {} });
+  show();
+  await screen.findByRole("rowheader", { name: "Acme" });
+  expect(screen.getByRole("grid").getAttribute("aria-rowcount")).toBe("5002");
+  expect(document.querySelector("tfoot tr")!.getAttribute("aria-rowindex")).toBe("5002");
+});
+
 test("on a phone the menu is a sheet from the bottom", async () => {
   const media = window.matchMedia;
   window.matchMedia = ((query: string) => ({ matches: query.includes("639px"), addEventListener: () => {}, removeEventListener: () => {} })) as never;
