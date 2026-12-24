@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { connectTools } from "./tools.ts";
 
 test("a session's tool server is offered to Claude Code in-process and to Codex as a namespace, and called by the supervisor", async () => {
@@ -101,6 +101,39 @@ test("once its session stops, no further tool server is connected: none launches
     expect(tools.has("second", "echo")).toBe(false);
     expect(asked).toBe(3);
   } finally {
+    await tools.close();
+  }
+});
+
+test("a call has longer than Dispand's own 5 minutes, and one that times out says its action may have completed", async () => {
+  const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
+  const { InMemoryTransport } = await import("@modelcontextprotocol/sdk/inMemory.js");
+  const tools = await connectTools(
+    { echo: { type: "stdio", command: process.execPath, args: [resolve("src/fixtures/echo-mcp.ts")], env: { ECHO_CALL_HANG: "1" } } },
+    async () => fetch,
+  );
+  const [relay, cli] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: "cli", version: "1.0.0" });
+  await tools.claude(async () => ({ allow: true })).echo!.instance.connect(relay);
+  await client.connect(cli);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    const answers: string[] = [];
+    const direct = tools.call("echo", "echo", { text: "hi" }).catch((err: Error) => answers.push(err.message));
+    const relayed = client
+      .callTool({ name: "echo", arguments: { text: "hi" } }, undefined, { timeout: 3_600_000 })
+      .then((r) => answers.push(JSON.stringify(r)));
+    // The relay hands its call on in later ticks: its timer is set by then.
+    await new Promise((r) => setImmediate(r));
+    await vi.advanceTimersByTimeAsync(5 * 60_000 + 1000);
+    expect(answers).toEqual([]);
+    await vi.advanceTimersByTimeAsync(60_000);
+    await Promise.all([direct, relayed]);
+    expect(answers).toHaveLength(2);
+    for (const answer of answers) expect(answer).toContain("its action may have completed");
+  } finally {
+    vi.useRealTimers();
+    await client.close();
     await tools.close();
   }
 });

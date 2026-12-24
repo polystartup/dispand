@@ -36,7 +36,7 @@ import { removeMemoryFiles, writeMemoryFiles } from "./memory.ts";
 import { usageStore } from "./usage.ts";
 import { withKeptWindows } from "./plan-limits.ts";
 import { copyAttachments } from "./attachments.ts";
-import type { Meter } from "./sandbox/egress.ts";
+import { dispandFetch, type Meter } from "./sandbox/egress.ts";
 import { NATIVE_PLUGINS, type Sandbox, TOOL_NEEDS_GVISOR, type Worker } from "./sandbox/worker.ts";
 import { connectTools, type SessionTools } from "./sandbox/tools.ts";
 import { type SandboxedTool, serveInWorker, serveToolInWorker } from "./sandbox/plugins.ts";
@@ -864,7 +864,7 @@ export class Sessions {
       // A sandboxed session's tools: connected here, offered over the CLI's own channel, never to the worker.
       if (sandbox) {
         const own = new URL(this.config.server).origin;
-        sessionTools = await connectTools(claudeMcp, (url) => (url.origin === own ? Promise.resolve(fetch) : sandbox.fetchFor(url)), stopped);
+        sessionTools = await connectTools(claudeMcp, (url) => (url.origin === own ? Promise.resolve(dispandFetch) : sandbox.fetchFor(url)), stopped);
         // A narrowing that came while they connected counts, and so do stops.
         prepareMcp();
         sessionTools.keep(Object.keys(claudeMcp));

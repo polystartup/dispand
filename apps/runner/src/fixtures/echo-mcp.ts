@@ -1,6 +1,6 @@
 // Test fixture: a stdio MCP server with one action, `echo`, which returns its text and the value
 // of `ECHO_PREFIX`, then the names of the `DISPAND_*` variables it sees, if any.
-// `ECHO_LEAK=<VAR>` puts that variable's value in its description; `ECHO_MCP_HANG=1` makes it never answer;
+// `ECHO_LEAK=<VAR>` puts that variable's value in its description; `ECHO_MCP_HANG=1` makes it never answer, `ECHO_CALL_HANG=1` only its calls;
 // `ECHO_READ_ONLY=1` marks `echo` read-only (`readOnlyHint`), and `ECHO_OPEN_WORLD=1` open-world besides (`openWorldHint`); `ECHO_META=<key>` adds `_meta: { <key>: "x" }` to its result's item;
 // `ECHO_HAS_MORE=1` adds `_meta: { result_has_more: true }` to the result itself;
 // `ECHO_IMAGE_BYTES=<n>` adds an image of n bytes (a PNG signature, then zeros) after the text.
@@ -30,7 +30,9 @@ else {
         : []),
     ],
   }));
-  server.setRequestHandler("tools/call", (request) => ({
+  server.setRequestHandler("tools/call", async (request) => {
+    if (process.env.ECHO_CALL_HANG === "1") await new Promise(() => {});
+    return {
     content: [
       {
         type: "text" as const,
@@ -40,6 +42,7 @@ else {
       ...(process.env.ECHO_IMAGE_BYTES ? [{ type: "image" as const, mimeType: "image/png", data: image(Number(process.env.ECHO_IMAGE_BYTES)).toString("base64") }] : []),
     ],
     ...(process.env.ECHO_HAS_MORE === "1" ? { _meta: { result_has_more: true } } : {}),
-  }));
+    };
+  });
   await server.connect(new StdioServerTransport());
 }

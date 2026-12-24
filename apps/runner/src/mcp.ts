@@ -163,6 +163,13 @@ export function deniedTools(refs: McpServerRef[], harness: "claude-code" | "code
 /** How a session's CLI starts the proxy: this same runner, by the path it was started from. */
 export const PROXY_ENTRY = { command: process.execPath, args: [process.argv[1] ?? "", "mcp-proxy"] };
 
+/**
+ * How long one tool call of a session may take: above Dispand's own 5 minutes (`CALL_TIMEOUT_MS`,
+ * `packages/domain/src/tools/mcp.ts`), whose answer then comes first. Without it Claude Code cuts a
+ * call over HTTP at 60 s, as the MCP client does, and Codex cuts any at its own default.
+ */
+export const SESSION_CALL_TIMEOUT_MS = 6 * 60_000;
+
 /** Where a Job's session sends its runner tools' files, and the token it sends them with. */
 export type ProxyFiles = { url: string; token: string };
 
@@ -196,7 +203,7 @@ export function mcpConfigFor(
   for (const ref of refs) {
     if (ref.name in out) throw new ToolRefused(`the MCP server name ${ref.name} is given twice`);
     if (ref.type === "http") {
-      out[ref.name] = { type: ref.transport === "sse" ? "sse" : "http", url: ref.url, headers: ref.headers };
+      out[ref.name] = { type: ref.transport === "sse" ? "sse" : "http", url: ref.url, headers: ref.headers, timeout: SESSION_CALL_TIMEOUT_MS };
       continue;
     }
     // A plugin's server behind the same proxy, from its own launch (its root or data folder, never the CLI's).
@@ -238,7 +245,10 @@ export function codexMcpServers(
   const env: Record<string, string> = {};
   Object.entries(mcpConfigFor(refs, local, options)).forEach(([name, config], i) => {
     const ref = refs.find((ref) => ref.name === name);
-    const disabled = ref && ref.type !== "http" && ref.denied?.length ? { disabled_tools: ref.denied } : {};
+    const limits = {
+      tool_timeout_sec: SESSION_CALL_TIMEOUT_MS / 1000,
+      ...(ref && ref.type !== "http" && ref.denied?.length ? { disabled_tools: ref.denied } : {}),
+    };
     if (config.type === "sse") throw new ToolRefused(`Codex can't use the MCP server ${name}: it only speaks SSE`);
     if (config.type === "http") {
       const names: Record<string, string> = {};
@@ -246,7 +256,7 @@ export function codexMcpServers(
         names[header] = `DISPAND_MCP_${i}_${j}`;
         env[`DISPAND_MCP_${i}_${j}`] = value;
       });
-      servers[name] = { url: config.url, env_http_headers: names, default_tools_approval_mode: "prompt", ...disabled };
+      servers[name] = { url: config.url, env_http_headers: names, default_tools_approval_mode: "prompt", ...limits };
     } else if (config.type === "stdio" || config.type === undefined) {
       const { [PROXY_TOKEN]: token, ...rest } = config.env ?? {};
       if (token !== undefined) env[PROXY_TOKEN] = token;
@@ -256,7 +266,7 @@ export function codexMcpServers(
         env: rest,
         ...(token !== undefined ? { env_vars: [PROXY_TOKEN] } : {}),
         default_tools_approval_mode: "prompt",
-        ...disabled,
+        ...limits,
       };
     }
   });

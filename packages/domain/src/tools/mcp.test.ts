@@ -588,3 +588,25 @@ describe("a 2025 server that answers the 2026-07-28 probe rudely", () => {
     expect(server.methods).toEqual(expect.arrayContaining(["server/discover", "initialize", "tools/call"]));
   });
 });
+
+test("a call that times out once sent says its action may have completed; one that never connected, only that nothing answered", async () => {
+  const timeout = AbortSignal.timeout.bind(AbortSignal);
+  const spy = vi.spyOn(AbortSignal, "timeout").mockImplementation(() => timeout(500));
+  try {
+    const server = await fake([{ name: "send", call: () => new Promise(() => {}) as never }]);
+    const target = { url: server.url, transport: "streamable-http" as const, headers: {} };
+    const host = new URL(server.url).host;
+    await expect(connector.callAction(target, "send", {}, signal())).rejects.toThrow(
+      `${host} didn't answer in time: the action may have completed. Check before trying again.`,
+    );
+    const silent = createServer(() => {});
+    await new Promise<void>((resolve) => silent.listen(0, "127.0.0.1", resolve));
+    closers.push(() => new Promise((resolve) => (silent.closeAllConnections(), silent.close(() => resolve()))));
+    const nowhere = `127.0.0.1:${(silent.address() as AddressInfo).port}`;
+    await expect(connector.callAction({ ...target, url: `http://${nowhere}/mcp` }, "send", {}, signal())).rejects.toThrow(
+      new ToolError("tools.fail.timeout", { host: nowhere }).message,
+    );
+  } finally {
+    spy.mockRestore();
+  }
+});

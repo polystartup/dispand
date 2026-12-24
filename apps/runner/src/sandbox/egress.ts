@@ -16,6 +16,7 @@ import { promisify } from "node:util";
 import type { HarnessEvent } from "@dispand/runner-protocol";
 import { Told } from "../failure.ts";
 import { forwardedCall } from "../usage.ts";
+import { SESSION_CALL_TIMEOUT_MS } from "../mcp.ts";
 
 const run = promisify(execFile);
 
@@ -147,6 +148,15 @@ export function refused(list: BlockList, address: string): boolean {
   return list.check(address, "ipv6");
 }
 
+/** Above a call's own limit, which says how it ended: undici's default (5 minutes) would cut a call as Dispand answers it. */
+const WAIT = { headersTimeout: SESSION_CALL_TIMEOUT_MS + 60_000, bodyTimeout: SESSION_CALL_TIMEOUT_MS + 60_000 };
+
+const fetchOver = (dispatcher: Agent) =>
+  ((input: Parameters<typeof fetch>[0], init?: RequestInit) => undiciFetch(input, { ...(init as object), dispatcher })) as unknown as typeof fetch;
+
+/** A `fetch` for tool calls to Dispand itself. */
+export const dispandFetch = fetchOver(new Agent(WAIT));
+
 /**
  * A `fetch` for destinations the supervisor is sent to (a tool's URL): every address a socket
  * resolves to is checked as a worker's CONNECT is, at each connection, so a name that changes
@@ -170,9 +180,7 @@ export function guardedFetch(hostAddresses: HostAddresses): typeof fetch {
       );
     });
   };
-  const agent = new Agent({ connect: { lookup } });
-  return ((input: Parameters<typeof fetch>[0], init?: RequestInit) =>
-    undiciFetch(input, { ...(init as object), dispatcher: agent })) as unknown as typeof fetch;
+  return fetchOver(new Agent({ connect: { lookup }, ...WAIT }));
 }
 
 /** The host's own addresses now; rejects when they can't be read (every check then refuses). */
