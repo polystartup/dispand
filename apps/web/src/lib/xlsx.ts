@@ -24,7 +24,8 @@ export async function toXlsx(
     if (value === null) return null;
     // Only a real number: a field retyped to text during the download holds text.
     if (typeof value === "number" || typeof value === "boolean") return { value };
-    if (field.type === "date" && /^\d{4}-\d{2}-\d{2}$/.test(value as string)) return { value: new Date(`${value}T00:00:00Z`), format: "yyyy-mm-dd" };
+    if (field.type === "date" && typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value))
+      return { value: new Date(`${value}T00:00:00Z`), format: "yyyy-mm-dd" };
     if (field.type === "reference") return { value: names.rows[String(value)] ?? String(value) };
     return { value: cellText(field, value, names.files) };
   };

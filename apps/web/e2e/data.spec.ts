@@ -258,10 +258,10 @@ test("sort, filter, row detail and files", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Download" })).toBeFocused();
 
   // A medium table: 3,000 more rows, imported, still download (no blob: worker under the page policy).
-  await page.getByRole("button", { name: "Import CSV" }).click();
+  await page.getByRole("button", { name: "Import a file" }).click();
   const dialog = page.getByRole("dialog");
   const many = "name,score,mission statement\n" + Array.from({ length: 3000 }, (_, i) => `Launch ${i},${i},Mission ${i}`).join("\n") + "\n";
-  await dialog.getByLabel(/CSV file/).setInputFiles({ name: "many.csv", mimeType: "text/csv", buffer: Buffer.from(many) });
+  await dialog.getByLabel(/^File \(/).setInputFiles({ name: "many.csv", mimeType: "text/csv", buffer: Buffer.from(many) });
   await dialog.getByRole("button", { name: "Import 3000 rows" }).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByText("3002 rows", { exact: true })).toBeVisible();

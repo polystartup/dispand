@@ -213,16 +213,29 @@ function DownloadButton({
     onSuccess: ({ written, total }) => onMessage(written < total ? t("grid.downloadCut", { count: written }) : null),
     onError: (err) => onMessage(t("grid.downloadFailed", { message: err.message })),
   });
+  // The button is disabled while the file builds, which drops focus on the page: give it back once enabled, unless focus went elsewhere meanwhile.
+  const button = useRef<HTMLButtonElement>(null);
+  const picked = useRef(false);
+  useEffect(() => {
+    if (picked.current && !mutation.isPending) {
+      picked.current = false;
+      if (!document.activeElement || document.activeElement === document.body) button.current?.focus();
+    }
+  }, [mutation.isPending]);
+  const pick = (format: Format) => {
+    picked.current = true;
+    mutation.mutate(format);
+  };
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="sm" disabled={mutation.isPending}>
+        <Button ref={button} variant="ghost" size="sm" disabled={mutation.isPending}>
           <Download /> {mutation.isPending ? t("grid.downloading") : t("grid.download")}
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start">
-        <DropdownMenuItem onSelect={() => mutation.mutate("csv")}>{t("grid.downloadCsv")}</DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => mutation.mutate("xlsx")}>{t("grid.downloadXlsx")}</DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => pick("csv")}>{t("grid.downloadCsv")}</DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => pick("xlsx")}>{t("grid.downloadXlsx")}</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );
