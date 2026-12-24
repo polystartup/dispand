@@ -27,7 +27,7 @@ function readers(): string[] {
       if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier) && /db\/schema\.ts$|^\.\/schema\.ts$/.test(node.moduleSpecifier.text)) {
         const bindings = node.importClause?.namedBindings;
         if (bindings && ts.isNamespaceImport(bindings)) namespace = bindings.name.text;
-        if (bindings && ts.isNamedImports(bindings) && !node.importClause?.isTypeOnly)
+        if (bindings && ts.isNamedImports(bindings) && node.importClause?.phaseModifier !== ts.SyntaxKind.TypeKeyword)
           found ||= bindings.elements.some((e) => HOLDING.includes((e.propertyName ?? e.name).text));
       }
       if (

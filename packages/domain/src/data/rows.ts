@@ -29,9 +29,8 @@ import { type Filter, filterValue, GroupBy, MAX_GROUPS, Measure, queryProblem, R
 import { MAX_FIELDS, publish } from "./tables.ts";
 import { DEFAULT_TIME_ZONE } from "../spending/limits.ts";
 import { hiddenTables, inScope, mayOpenTable, type TableCaller, tableCaller, type TableMark, tableMark } from "./table-access.ts";
-import type { TableScope } from "../platform/bundles.ts";
 import { readableFiles } from "../platform/files-read.ts";
-import { callerReaches, rightsOf, tablesOfCaller } from "../platform/rights.ts";
+import { callerReaches, rightsOf } from "../platform/rights.ts";
 import { annotate, meter } from "../telemetry/index.ts";
 
 // Rows of a table. Every write goes through `writeRow`, which takes the table's row `FOR SHARE`:
@@ -438,7 +437,7 @@ export async function rowLabels(
   const closed = named.find((r) => r.mark.managersOnly);
   const opens = !closed || (await mayOpenTable(db, caller, closed.mark));
   return Object.fromEntries(
-    named.map((r) => {
+    named.map((r): [string, Awaited<ReturnType<typeof rowLabels>>[string]] => {
       const marked = r.mark.managersOnly ? { managersOnly: true as const } : {};
       if (r.mark.managersOnly && !opens) return [r.id, { label: "", tableId: r.tableId, table: "", ...marked, hidden: true as const }];
       const via = (r.first?.type === "reference" || r.first?.type === "attachment") && r.value !== null ? { via: { type: r.first.type, value: r.value } } : {};
@@ -891,7 +890,7 @@ const ImportOptions = z.object({
   dryRun: z.boolean(),
   startJobs: z.boolean().default(false),
 });
-type ImportContext = Pick<InitialContext, "db" | "job" | "dataEvents" | "auditCall"> & { actorId: string; access: { workspaceId: string } };
+type ImportContext = Pick<InitialContext, "db" | "job" | "dataEvents" | "auditCall" | "pageTables"> & { actorId: string; access: { workspaceId: string } };
 
 /** A file's bytes as a workbook's sheet or as CSV, which they are by their first ones, or the problem that stops it. */
 async function parseFile(bytes: Uint8Array, sheet: string | undefined): Promise<CsvFile> {
@@ -915,7 +914,8 @@ async function importInto(tx: Tx, context: ImportContext, tableId: string, file:
     .from(tablesTable)
     .where(and(eq(tablesTable.id, tableId), eq(tablesTable.workspaceId, workspaceId)))
     .for("share");
-  if (!table) throw new ORPCError("NOT_FOUND", message("data.table.notFound"));
+  // One only managers open, or a Job's agent doesn't work on, is one that isn't there.
+  if (!table || !(await callerReaches(tx, context, tableCaller(context), table))) throw new ORPCError("NOT_FOUND", message("data.table.notFound"));
   const fields = (await tx.select().from(fieldsTable).where(eq(fieldsTable.tableId, table.id)).orderBy(asc(fieldsTable.position))).map(schemaOf);
   // A link can't be filled from a file yet, so neither can a required parent.
   if (table.parentRequired && table.parentFieldId) {

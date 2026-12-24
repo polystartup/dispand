@@ -2,7 +2,7 @@ import { ORPCError } from "@orpc/server";
 import { and, asc, count, desc, eq, inArray, min, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
-import { refuseChange, refuseNaming, shownConfig, watchedTable } from "../data/managers-only.ts";
+import { refuseChange, refuseNaming, shownConfig, shownDoneWhen, triggerTables } from "../data/managers-only.ts";
 import { hiddenTables, inScope, type TableMark, tableCaller, tableMark } from "../data/table-access.ts";
 import {
   agents,
@@ -122,12 +122,12 @@ async function checkDoneWhen(db: Db | Tx, agent: Awaited<ReturnType<typeof requi
   }
   if (check.wroteIn !== undefined) {
     const [table] = await db
-      .select({ id: tables.id })
+      .select(tableMark)
       .from(tables)
       .where(and(eq(tables.id, check.wroteIn), eq(tables.workspaceId, agent.workspaceId)));
     if (!table) throw new ORPCError("NOT_FOUND", message("triggers.tableNotFound"));
-    if (!agent.bundles.includes("data") || (agent.dataTables !== "all" && !agent.dataTables.includes(check.wroteIn)))
-      throw new ORPCError("BAD_REQUEST", message("triggers.invalid.doneWhenTable"));
+    // One only managers open is no part of "all": the agent writes in it only named.
+    if (!agent.bundles.includes("data") || !inScope(agent.dataTables, table)) throw new ORPCError("BAD_REQUEST", message("triggers.invalid.doneWhenTable"));
   }
 }
 
@@ -425,6 +425,7 @@ async function view(context: Caller, row: Row) {
       : [];
   const open = await opens(context, [...events, ...fires]);
   const { id, agentId, name, kind, enabled, instructions, concurrency, rateCap, config, nextFireAt, overridden } = row;
+  const hidden = await hiddenTables(db, tableCaller(context), triggerTables(config, row.doneWhen));
   return {
     id,
     /** The plugin it is a trigger of, and the fields its owner changed. */
@@ -437,7 +438,7 @@ async function view(context: Caller, row: Row) {
     instructions,
     concurrency,
     rateCap,
-    config: shownConfig(config, await hiddenTables(db, tableCaller(context), watchedTable(config))),
+    config: shownConfig(config, hidden),
     ...(nextFireAt ? { nextFireAt } : {}),
     // When a person last saved it: a trial's page offers to turn it on only while it is as it was tried.
     updatedAt: row.updatedAt,
@@ -470,7 +471,7 @@ async function view(context: Caller, row: Row) {
             .then((m) => m && JSON.stringify(m)),
         }
       : {}),
-    doneWhen: row.doneWhen,
+    doneWhen: shownDoneWhen(row.doneWhen, config, hidden),
     // Why its check can't be read now (its table or a field deleted since): Jobs aren't checked until it is fixed.
     ...(row.doneWhen
       ? {
@@ -575,7 +576,7 @@ const create = memberProcedure
       if (context.pluginRecord) await holdPlugin(tx, context.pluginRecord.pluginId);
       const agent = await requireAgent(tx, context.access.workspaceId, agentId);
       await refuseChange(tx, context, { agentIds: [agentId] });
-      await refuseNaming(tx, context, watchedTable(config), "data.table.managersOnlyTrigger");
+      await refuseNaming(tx, context, triggerTables(config, input.doneWhen), "data.table.managersOnlyTrigger");
       await checkConfig(tx, agent, config);
       if (input.doneWhen) await checkDoneWhen(tx, agent, config, input.doneWhen);
       checkInstructions(config, instructions);
@@ -648,9 +649,14 @@ const update = memberProcedure
       ) {
         throw new ORPCError("CONFLICT", message("triggers.fieldChanged"));
       }
-      await refuseChange(tx, context, { agentIds: [previous.agentId], tableIds: watchedTable(previous.config) });
+      await refuseChange(tx, context, { agentIds: [previous.agentId], tableIds: triggerTables(previous.config, previous.doneWhen) });
       const config = input.config ?? previous.config;
-      await refuseNaming(tx, context, watchedTable(config), "data.table.managersOnlyTrigger");
+      await refuseNaming(
+        tx,
+        context,
+        triggerTables(config, input.doneWhen === undefined ? previous.doneWhen : input.doneWhen),
+        "data.table.managersOnlyTrigger",
+      );
       if (config.kind !== previous.kind) throw new ORPCError("BAD_REQUEST", message("triggers.kindFixed"));
       if (configChecked(config, input.enabled ?? previous.enabled))
         await checkConfig(tx, await requireAgent(tx, context.access.workspaceId, previous.agentId), config);
@@ -855,6 +861,9 @@ async function lockForHold(tx: Tx, workspaceId: string, id: string): Promise<Row
 async function setHold(context: InitialContext & Admitted, id: string, hold: boolean, expected?: number) {
   const row = await context.db.transaction(async (tx) => {
     const current = await lockForHold(tx, context.access.workspaceId, id);
+    // A person's word on what names a table only managers open is a manager's; an agent holds its own trigger unasked.
+    if (!context.job || context.approvedBy)
+      await refuseChange(tx, context, { agentIds: [current.agentId], tableIds: triggerTables(current.config, current.doneWhen) });
     if (hold && current.kind === "manual") throw new ORPCError("BAD_REQUEST", message("triggers.cantHold"));
     if (hold && !current.enabled) throw new ORPCError("BAD_REQUEST", message("triggers.offNotHeld"));
     const unasked = !!context.job && !context.approvedBy;
@@ -889,6 +898,7 @@ const dropWaiting = memberProcedure
   .handler(async ({ input, context }) => {
     const items = await context.db.transaction(async (tx) => {
       const row = await lockForHold(tx, context.access.workspaceId, input.id);
+      await refuseChange(tx, context, { agentIds: [row.agentId], tableIds: triggerTables(row.config, row.doneWhen) });
       // Released meanwhile, what waits is starting: a drop meant for a hold takes none of it.
       if (!row.heldAt) throw new ORPCError("CONFLICT", message("triggers.notHeld"));
       const { table, where } = waitingOn(row);
@@ -909,7 +919,7 @@ const remove = memberProcedure
     await refuseOwnDelete(context.db, row.pluginId);
     // Its budget goes on holding its Jobs until its period ends, and its limit per Job stays theirs (`deleteTriggers`).
     await context.db.transaction(async (tx) => {
-      await refuseChange(tx, context, { agentIds: [row.agentId], tableIds: watchedTable(row.config) });
+      await refuseChange(tx, context, { agentIds: [row.agentId], tableIds: triggerTables(row.config, row.doneWhen) });
       const [locked] = await tx.select().from(triggersTable).where(eq(triggersTable.id, row.id)).for("update");
       if (locked) refuseDropOnPersonsHold(context, locked);
       if (locked && input.expected !== undefined) await refuseMoreWaiting(tx, locked, input.expected);
@@ -973,7 +983,7 @@ const replaceUrl = memberProcedure
         .where(and(eq(triggersTable.id, input.id), inWorkspace(tx, context.access.workspaceId)))
         .for("update");
       if (!row) throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
-      await refuseChange(tx, context, { agentIds: [row.agentId], tableIds: watchedTable(row.config) });
+      await refuseChange(tx, context, { agentIds: [row.agentId], tableIds: triggerTables(row.config, row.doneWhen) });
       if (row.kind !== "webhook") throw new ORPCError("BAD_REQUEST", message("triggers.notWebhook"));
       const made = await replaceWebhookSecret(tx, row.id, now);
       await recordTrigger(tx, context, "trigger.urlReplaced", row);
@@ -1002,7 +1012,7 @@ const setSignature = memberProcedure
         .where(and(eq(triggersTable.id, input.id), inWorkspace(tx, context.access.workspaceId)))
         .for("update");
       if (!row) throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
-      await refuseChange(tx, context, { agentIds: [row.agentId], tableIds: watchedTable(row.config) });
+      await refuseChange(tx, context, { agentIds: [row.agentId], tableIds: triggerTables(row.config, row.doneWhen) });
       if (row.kind !== "webhook") throw new ORPCError("BAD_REQUEST", message("triggers.notWebhook"));
       if (input.preset === "standard" && !standardKey(input.secret)) throw new ORPCError("BAD_REQUEST", message("triggers.notStandardSecret"));
       await tx

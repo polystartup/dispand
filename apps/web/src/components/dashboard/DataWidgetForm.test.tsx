@@ -18,6 +18,7 @@ const table = {
   name: "Projects",
   primitive: false,
   parent: null,
+  managersOnly: false,
   fields: [
     { id: "f_name", tableId: "tbl_1", name: "Name", type: "text" as const, choices: [], position: 0, referencesTableId: null },
     { id: "f_files", tableId: "tbl_1", name: "Price", type: "attachment" as const, choices: [], position: 1, referencesTableId: null },
@@ -25,7 +26,9 @@ const table = {
 };
 
 function submitWith(kind: "grid" | "table", config: { fieldIds: string[]; coverFieldId?: string; sort?: { fieldId: string; dir: "asc" | "desc" } }) {
-  fake.tables.list.mockResolvedValue([{ id: "tbl_1", name: "Projects", primitive: false, plugin: null, rowCount: 0, updatedAt: new Date() }]);
+  fake.tables.list.mockResolvedValue([
+    { id: "tbl_1", name: "Projects", managersOnly: false, primitive: false, plugin: null, rowCount: 0, updatedAt: new Date() },
+  ]);
   fake.tables.get.mockResolvedValue(table);
   const onSubmit = vi.fn();
   render(

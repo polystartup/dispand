@@ -184,6 +184,16 @@ function tablesOf(
 const fieldsOf = (db: Db | Tx, tableId: string) =>
   db.select({ id: fields.id, name: fields.name, pluginField: fields.pluginField }).from(fields).where(eq(fields.tableId, tableId));
 
+/** A plugin's table, by its mark and its component, as an update plans with it (`elementPlans`). */
+const MARKED_COMPONENT = { ...tableMark, component: tables.pluginComponent };
+
+/** The workspace's own tables, by their mark and their name. */
+const ownTables = (db: Db | Tx, workspaceId: string) =>
+  db
+    .select({ ...tableMark, name: tables.name })
+    .from(tables)
+    .where(and(eq(tables.workspaceId, workspaceId), isNull(tables.pluginId)));
+
 /**
  * The plan of every agent, tool and trigger of a plugin for an update to `contents`. A
  * definition's names are resolved to ids as a setup resolves them, by what the plugin's elements
@@ -205,10 +215,7 @@ export async function elementPlans(
     // In a fixed order: the plans follow it into the update's token.
     agentsWithTables(db).where(mine(agents)).orderBy(asc(agents.id)),
     db.select().from(tools).where(mine(tools)).orderBy(asc(tools.id)),
-    db
-      .select({ ...tableMark, component: tables.pluginComponent })
-      .from(tables)
-      .where(mine(tables)),
+    db.select(MARKED_COMPONENT).from(tables).where(mine(tables)),
     db.select().from(triggers).where(mine(triggers)).orderBy(asc(triggers.id)),
     db.select({ id: skillPackages.id }).from(skillPackages).where(mine(skillPackages)),
   ]);
@@ -232,10 +239,7 @@ export async function elementPlans(
   }
 
   // What a definition's names stand for, now.
-  const local = await db
-    .select({ ...tableMark, name: tables.name })
-    .from(tables)
-    .where(and(eq(tables.workspaceId, workspaceId), isNull(tables.pluginId)));
+  const local = await ownTables(db, workspaceId);
   const ownTable = (name: string) => local.find((t) => lower(t.name) === lower(name))?.id;
   const marked = [...tableRows, ...local].flatMap((t) => (t.managersOnly ? [t.id] : []));
   const tableNamed = (name: string) =>

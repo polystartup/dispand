@@ -28,6 +28,7 @@ The actions are grouped in families, which are also the options of the **What** 
 | **Tool actions** | Every action of an agent's tools and how it ended; tools changed, signed in to an account, or moved to another runner. |
 | **Polls** | Each poll, with the number of new items it found. |
 | **Row changes** | Changes to rows of primitive tables, by a person or a Job: the table, the operation and how many fields changed, never the values. |
+| **Tables** | Rows imported into a table; a table made managers only, or opened to everyone again. |
 | **Memory writes** | Writes to memory. |
 | **Agents** | Agents changed or deleted. |
 | **Harnesses**, **Skills** | Harnesses or skills changed. |
