@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import {
   Client,
   InMemoryTransport,
@@ -460,13 +461,30 @@ function filesOf(result: CallToolResult, clean: (text: string) => string): ToolF
   return files;
 }
 
-/** A result's text: an embedded resource's own under its placeholder, and the structured content as JSON when no part holds any. */
+const cut = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}\n[truncated]` : text);
+
+/** Whether a text of the result is its structured content already: as JSON, or alone in the `result` field some servers wrap it in. */
+function says(text: string, structured: unknown): boolean {
+  if (isDeepStrictEqual(structured, { result: text })) return true;
+  try {
+    return isDeepStrictEqual(JSON.parse(text), structured);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A result's text, all an agent reads of it: an embedded resource's own under its placeholder, then the
+ * structured content as JSON, unless a text already says it. Past `MAX_RESULT_TEXT` the parts' text is
+ * cut first, to half of it at most, so a long text can't push the structured content out.
+ */
 function summarize(result: CallToolResult, clean: <T>(value: T) => T): string {
-  let hasText = false;
+  const structured = result.structuredContent;
+  let said = structured === undefined;
   const parts = result.content.map((part) => {
     switch (part.type) {
       case "text":
-        hasText ||= part.text !== "";
+        said ||= says(part.text, structured);
         return clean(part.text);
       case "image":
         return "[image]";
@@ -475,7 +493,7 @@ function summarize(result: CallToolResult, clean: <T>(value: T) => T): string {
       case "resource": {
         const placeholder = `[resource ${clean(part.resource.uri)}]`;
         if (!("text" in part.resource) || !part.resource.text) return placeholder;
-        hasText = true;
+        said ||= says(part.resource.text, structured);
         return `${placeholder}\n${clean(part.resource.text)}`;
       }
       case "resource_link":
@@ -484,9 +502,12 @@ function summarize(result: CallToolResult, clean: <T>(value: T) => T): string {
         return `[${clean((part as { type: string }).type)}]`;
     }
   });
-  if (!hasText && result.structuredContent !== undefined) parts.push(JSON.stringify(clean(result.structuredContent)));
   const text = parts.join("\n");
-  return text.length > MAX_RESULT_TEXT ? `${text.slice(0, MAX_RESULT_TEXT)}\n[truncated]` : text;
+  if (said) return cut(text, MAX_RESULT_TEXT);
+  const json = JSON.stringify(clean(structured));
+  const room = Math.max(MAX_RESULT_TEXT - json.length, MAX_RESULT_TEXT / 2);
+  const data = cut(json, MAX_RESULT_TEXT - Math.min(text.length, room));
+  return text ? `${cut(text, room)}\n${data}` : data;
 }
 
 /** An OAuth error code, as RFC 6749 spells them. */
