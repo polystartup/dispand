@@ -755,6 +755,11 @@
     "turnsOn": "Il est activé.",
     "offUntil": "Désactivé jusqu’à ce que vous l’activiez.",
     "pollSends": "Chaque interrogation appelle {{action}} avec :",
+    "events": {
+      "only": "Ne lance un Job que pour ces événements :",
+      "every": "Lance un Job pour chaque événement.",
+      "before": "Avant : seulement {{events}}."
+    },
     "reviewAll_one": "Voir {{count}} modification",
     "reviewAll_other": "Voir les {{count}} modifications",
     "groupHolds": {
