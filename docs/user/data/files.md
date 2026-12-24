@@ -56,7 +56,7 @@ Ask an agent that works on a table of documents, such as "which contracts renew 
 
 An agent has the tool when it has **Work on data**, and finds only files that a row of one of its tables holds at that moment. A search gives it at most 20 files, best match first, each with its name, its row and up to three short passages. On a cloud harness, the conversation shows the words of each search. The Audit records the table, if the agent named one, and how many files were found, never the words. Stem doesn't have the tool, so neither has an AI app connected to the workspace.
 
-An agent can put a phrase in quotes to find its words in that order, and `-` before a word to leave out documents that hold it.
+An agent can put a phrase in quotes to find its words in that order, and `-` before a word to leave out documents that hold it. Both work best on words that matter: a phrase far into a long document can be missed, and a common word such as "will" or "son" may not be left out.
 
 - **What is read.** Text files (UTF-8 or Windows-1252), PDFs that hold text, and Word (`.docx`) and Excel (`.xlsx`, `.xlsm`) files, as [Word and Excel files](#word-and-excel-files) says. Dispand tells what a file is by its content, never by its name.
 - **What is not.** Images, scans without a text layer, files protected by a password, old Office formats and every other format. A file attached to a chat, or that a tool returned to a Job, is not read until a table keeps it.

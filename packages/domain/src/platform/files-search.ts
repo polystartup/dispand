@@ -29,7 +29,7 @@ export const SearchFilesInput = z.strictObject({ query: z.string().max(500), tab
 type Search = z.infer<typeof SearchFilesInput>;
 
 export const SEARCH_FILES_DESCRIPTION =
-  "Searches the text of the documents kept in Files fields of the tables you work on: text files, PDFs, Word and Excel files. Give words (they match in English and French, with or without accents; quote a phrase, put - before a word to exclude it) and optionally a table id. Answers at most 20 files, best first, each with its attachment id, its row and table, its name and up to three short passages. Read a whole file with files_read.";
+  "Searches the text of the documents kept in Files fields of the tables you work on: text files, PDFs, Word and Excel files. Give words (they match in English and French, with or without accents; quote a phrase, put - before a word to exclude it; a phrase may be missed far into a long document, and an excluded word may still show when it is a common word in one of the languages: search single words then) and optionally a table id. Answers at most 20 files, best first, each with its attachment id, its row and table, its name and up to three short passages. Read a whole file with files_read.";
 
 const NONE = "No document matches.";
 const WAIT = "Some documents are still being read: try again in a minute.";
