@@ -17,7 +17,16 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Whether this run takes the sandbox tests: not on a lower pull request of a stack (stack.yml).
+  stack:
+    uses: ./.github/workflows/stack.yml
+    permissions:
+      contents: read
+      pull-requests: read
+
   sandbox:
+    needs: [stack]
+    if: needs.stack.outputs.heavy == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

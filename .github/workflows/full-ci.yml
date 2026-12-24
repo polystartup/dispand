@@ -1,0 +1,37 @@
+name: Full CI
+
+# The `full-ci` label on a lower pull request of a stack runs the heavy jobs it skips (stack.yml): this
+# re-runs the head's latest run of each workflow that skips them, whose decision then reads the label.
+# Any other label only skips this job. A pull request from a fork runs everything already.
+on:
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+jobs:
+  rerun:
+    if: github.event.label.name == 'full-ci' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          for workflow in ci.yml runner-images.yml runner-sandbox.yml; do
+            # This pull request's latest run of the head (another pull request can share the commit).
+            id=$(gh api "repos/$REPO/actions/workflows/$workflow/runs?head_sha=$SHA&event=pull_request&per_page=30" |
+              jq -r --argjson pr "$PR" '[.workflow_runs[]|select(any(.pull_requests[]; .number == $pr))][0].id // empty')
+            [ -n "$id" ] || continue
+            # A run still in progress can't be re-run: stop it first.
+            gh run cancel "$id" -R "$REPO" >/dev/null 2>&1 || true
+            gh run watch "$id" -R "$REPO" -i 15 >/dev/null 2>&1 || true
+            gh run rerun "$id" -R "$REPO"
+          done

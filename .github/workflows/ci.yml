@@ -16,13 +16,24 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Whether this run takes the heavy jobs: not on a lower pull request of a stack (stack.yml).
+  stack:
+    uses: ./.github/workflows/stack.yml
+    permissions:
+      contents: read
+      pull-requests: read
+
   ci:
+    needs: [stack]
+    # Even when `stack` failed: its Check then fails, instead of the required check never reporting.
+    if: ${{ !cancelled() }}
     uses: ./.github/workflows/node-ci.yml
     permissions:
       contents: read
       id-token: write # nosemgrep (the OIDC permission, not a token)
     with:
       e2e: true
+      heavy: ${{ needs.stack.outputs.heavy }}
 
   # packages/domain's tests on a PostgreSQL server (DISPAND_TEST_DATABASE_URL: a database per
   # Vitest worker, behind a pool, `runners/test-support.ts`), where transactions interleave as they
@@ -30,6 +41,8 @@ jobs:
   # Tests tagged in `packages/domain/vitest.config.ts` are skipped there, each for its tag's reason.
   postgres:
     name: Domain tests on PostgreSQL (${{ matrix.shard }})
+    needs: [stack]
+    if: needs.stack.outputs.heavy == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -49,22 +62,27 @@ jobs:
           DISPAND_TEST_DATABASE_URL: postgres://dispand:dispand@localhost:5432/dispand
 
   # One name for the shards above, for the ruleset once they are a required check: it fails when one
-  # of them failed or was cancelled, and stays the same when the shards change.
+  # of them failed or was cancelled, and stays the same when the shards change. Skipped shards pass
+  # only on a lower pull request of a stack, as `stack` decided.
   postgres-check:
     name: Domain tests on PostgreSQL
-    needs: [postgres]
+    needs: [stack, postgres]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - env:
+          STACK: ${{ needs.stack.result }}
+          HEAVY: ${{ needs.stack.outputs.heavy }}
           RESULT: ${{ needs.postgres.result }}
-        run: '[ "$RESULT" = success ]'
+        run: '[ "$STACK" = success ] && { [ "$RESULT" = success ] || { [ "$HEAVY" = false ] && [ "$RESULT" = skipped ]; }; }'
 
   # `npx dispand self-host` from the packed CLI, as a person runs it without a terminal: a fresh install up to
   # the owner's sign-up page, then a rerun over it, which keeps its .env. It pulls the `latest` image.
   self-host:
     name: Self-host installer
+    needs: [stack]
+    if: needs.stack.outputs.heavy == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -91,6 +109,8 @@ jobs:
   # server installs them, then compiled and run there (apps/web/package-check/check.sh).
   packages:
     name: Packed packages
+    needs: [stack]
+    if: needs.stack.outputs.heavy == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -112,6 +132,8 @@ jobs:
   # (apps/cli/test/try-smoke.mjs).
   try:
     name: npx dispand try (${{ matrix.os }})
+    needs: [stack]
+    if: needs.stack.outputs.heavy == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:

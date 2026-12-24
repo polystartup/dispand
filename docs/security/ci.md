@@ -5,6 +5,14 @@
   workflow. [That workflow](../../.github/workflows/node-ci.yml) grants it only to the
   `sonar` job. The scan runs on pushes to `main` and same-repository pull requests, with
   Dependabot excluded. Fork pull requests and merge-queue runs cannot take this path.
+- **Pull request runs read the stack and may re-run their own workflows, nothing more.**
+  [The stack check](../../.github/workflows/stack.yml) gets `pull-requests: read` to see whether
+  another open pull request is based on this one and whether it carries the `full-ci` label. It
+  passes the head branch's name to `gh` through the environment, never through a shell, and any
+  failed lookup runs every test. [The label's workflow](../../.github/workflows/full-ci.yml) gets
+  `actions: write`, and only for the `full-ci` label on a pull request from this repository: it
+  re-runs that head's runs, so anyone who may label a pull request (triage access) can re-run its CI
+  and nothing else. It checks out no code.
 - **The credential is short-lived and scoped to the Dispand SonarQube Cloud project.**
   SonarQube Cloud's GitHub repository binding controls which identity it accepts. The pinned
   SonarQube auth action exchanges the job's identity token for a project analysis token

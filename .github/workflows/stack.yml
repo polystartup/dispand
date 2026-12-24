@@ -1,0 +1,44 @@
+name: Stack position
+
+# Called first by the workflows with heavy jobs (ci.yml, runner-images.yml, runner-sandbox.yml):
+# `heavy` is "false" only on a lower pull request of a stack without the `full-ci` label
+# (.github/stack-heavy.sh). Those jobs then skip there, and the pull request on top runs them on a
+# head that holds this one's commits; the merge queue runs everything on every pull request. A job
+# that waits on this one and must report always checks that it succeeded: if it fails, `heavy` is
+# empty and every heavy job is skipped, which must never read as a pass.
+on:
+  workflow_call:
+    outputs:
+      heavy:
+        description: '"true" to run the heavy jobs, "false" to skip them'
+        value: ${{ jobs.position.outputs.heavy }}
+
+permissions:
+  contents: read
+
+jobs:
+  position:
+    name: Stack position
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      heavy: ${{ steps.position.outputs.heavy }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github
+      - run: .github/stack-heavy.test.sh
+      - id: position
+        run: .github/stack-heavy.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
