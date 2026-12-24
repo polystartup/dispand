@@ -87,7 +87,7 @@ function RunPage() {
   const job = useQuery({ ...orpc.jobs.def.queryOptions({ input: { runId } }), enabled: run?.source === "agent", staleTime: Infinity });
   const agents = useQuery(orpc.agents.list.queryOptions());
   // Whom the run's escalations went to, by name: asked before any early return, as every hook is.
-  const people = useQuery({ ...orpc.agents.people.queryOptions(), enabled: !!state?.questions.some((q) => q.escalation) });
+  const people = useQuery({ ...orpc.agents.people.queryOptions(), enabled: !!state?.questions.some((q) => q.escalation || q.waitsFor) });
   // A step's instructions are kept from its start: asked again as each one starts.
   const started = state?.steps.filter((s) => s.prompt !== null).length;
   const instructions = useQuery({
