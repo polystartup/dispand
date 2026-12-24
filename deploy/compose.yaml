@@ -55,6 +55,11 @@ services:
       ZOOM_OAUTH_CLIENT_SECRET: ${ZOOM_OAUTH_CLIENT_SECRET:-}
       DOCUSIGN_OAUTH_CLIENT_ID: ${DOCUSIGN_OAUTH_CLIENT_ID:-}
       DOCUSIGN_OAUTH_CLIENT_SECRET: ${DOCUSIGN_OAUTH_CLIENT_SECRET:-}
+      # An OpenID Connect provider people may sign in with besides their password; all four or none.
+      OIDC_ISSUER: ${OIDC_ISSUER:-}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
+      OIDC_NAME: ${OIDC_NAME:-}
     volumes:
       # Attachments, in /data/files. The volume is mounted on /data, which the image owns as the
       # app's user, so a new volume starts writable by it.
