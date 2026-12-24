@@ -1,5 +1,5 @@
 import { MAX_CHOICES, type FieldSchema } from "@dispand/domain/data/fields";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Plus, X } from "lucide-react";
 import { type SubmitEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -44,7 +44,17 @@ export function ChoicesDialog({ field, onClose, onDone }: { field: FieldSchema; 
   const { t } = useTranslation("data");
   const [before] = useState<Row[]>(field.choices);
   const [rows, setRows] = useState(before);
-  const save = useMutation(orpc.fields.update.mutationOptions({ onSuccess: () => (onClose(), onDone()) }));
+  const queryClient = useQueryClient();
+  const save = useMutation(
+    orpc.fields.update.mutationOptions({
+      onSuccess: () => (onClose(), onDone()),
+      // A colleague changed the choices: opened again, the dialog starts from those there are now. Any other
+      // failure reads nothing: the page shows this query, and a failed read would replace it, this dialog included.
+      onError: (err) => {
+        if ((err as { code?: string }).code === "CONFLICT") void queryClient.invalidateQueries({ queryKey: orpc.tables.get.key() });
+      },
+    }),
+  );
   const { choices, invalid, removed } = choicesToSave(rows, before);
   const unchanged = choices.length === before.length && choices.every((c, i) => c.id === before[i]!.id && c.label === before[i]!.label);
   const edit = (id: string, label: string) => setRows(rows.map((r) => (r.id === id ? { ...r, label } : r)));

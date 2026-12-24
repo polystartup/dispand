@@ -27,10 +27,13 @@ const status = {
 };
 
 /** The Edit choices dialog of `field`, open. */
-async function openChoices(field: typeof status | { id: string; name: string; type: "text"; choices: [] } = status) {
+async function openChoices(
+  field: typeof status | { id: string; name: string; type: "text"; choices: [] } = status,
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+) {
   const onChanged = vi.fn();
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       <FieldMenu field={field} fields={[field]} tableId="t_1" onChanged={onChanged} />
     </QueryClientProvider>,
   );
@@ -135,4 +138,18 @@ test("a choice a colleague adds while the dialog is open is never sent as seen: 
   expect((await screen.findByRole("alert")).textContent).toContain("The choices changed meanwhile.");
   // Opened again, the dialog starts from the choices there are now.
   expect(client.getQueryState(tableKey)?.isInvalidated).toBe(true);
+});
+
+test("a save that fails for another reason doesn't read the table again: a failed read would replace the page and the dialog", async () => {
+  fake.fields.update.mockRejectedValue(new ORPCError("BAD_GATEWAY", { message: "The server is restarting." }));
+  const client = createQueryClient({ defaultOptions: { queries: { retry: false } } });
+  const tableKey = orpc.tables.get.queryKey({ input: { id: "t_1" } });
+  client.setQueryData(tableKey, {} as never);
+  const { user } = await openChoices(status, client);
+  await user.click(await screen.findByRole("menuitem", { name: "Edit choices" }));
+  await user.type(await screen.findByLabelText("Choice 1"), "er");
+  await user.click(screen.getByRole("button", { name: "Save choices" }));
+  expect((await screen.findByRole("alert")).textContent).toBe("Something went wrong. Try again.");
+  expect(client.getQueryState(tableKey)?.isInvalidated).toBe(false);
+  expect(screen.getByLabelText<HTMLInputElement>("Choice 1").value).toBe("Newer");
 });
