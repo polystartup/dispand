@@ -120,7 +120,7 @@ async function skillPlan(db: Db | Tx, row: PluginRow, contents: PluginContents, 
   let files = rebaseFiles(mine, old, next).filter((f) => mineOf.has(skillOf(f.path)));
   const inSkill = (name: string) => (f: { path: string }) => skillOf(f.path) === name;
   const theirs = mine.filter((f) => !same(f.content, at(old, f.path)));
-  const dropped = [...new Set(old.map((f) => skillOf(f.path)))].filter((name) => !has(name) && theirs.some(inSkill(name))).sort();
+  const dropped = [...new Set(old.map((f) => skillOf(f.path)))].filter((name) => !has(name) && theirs.some(inSkill(name))).sort((a, b) => a.localeCompare(b));
   for (const name of dropped) {
     const field = `folder:${name}`;
     const key = `skill:${pkg.id}:${field}`;
