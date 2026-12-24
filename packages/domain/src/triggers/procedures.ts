@@ -2,13 +2,25 @@ import { ORPCError } from "@orpc/server";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, eventFires, fields, plugins, pollItems, polls, tables, triggerFires, triggers as triggersTable, WEBHOOK_SIGNATURES } from "../db/schema.ts";
+import {
+  agents,
+  eventFires,
+  fields,
+  plugins,
+  pollItems,
+  polls,
+  tables,
+  triggerFires,
+  TRIGGER_ACCESS,
+  triggers as triggersTable,
+  WEBHOOK_SIGNATURES,
+} from "../db/schema.ts";
 import { triggerHold } from "../spending/holds.ts";
 import { deleteTriggers } from "../spending/kept.ts";
 import { lockFires } from "../engine/step-rows.ts";
 import { newId } from "../ids.ts";
 import { message, stored } from "../messages/index.ts";
-import { memberProcedure, notJob, type Admitted, type InitialContext } from "../rpc/context.ts";
+import { managerProcedure, memberProcedure, notJob, type Admitted, type InitialContext } from "../rpc/context.ts";
 import { readableIds } from "../workspace/access.ts";
 import { tableScope } from "../platform/rights.ts";
 import { pollProblem } from "../tools/pollable.ts";
@@ -18,6 +30,7 @@ import { calledBy, recordAudit } from "../audit/record.ts";
 import type { AuditAction } from "../audit/model.ts";
 import { pages, user, widgets, workspaces } from "../db/schema.ts";
 import { authorize } from "../workspace/authorize.ts";
+import { closedTriggers, openTrigger, recordedName, triggerReader } from "./access.ts";
 import { canonicalJson, Concurrency, configChecked, JOB, needsPrimitive, RateCap, TriggerConfig, TriggerFields } from "./model.ts";
 import { replaceWebhookSecret } from "./webhooks.ts";
 import { signingSecretAad } from "./signatures.ts";
@@ -244,6 +257,8 @@ async function view(context: Caller, row: Row) {
     name,
     kind,
     enabled,
+    // Whose it is to see: its owner's alone, or everyone's here (`openTrigger`).
+    ...({ access: row.access } as { access?: Row["access"] }),
     instructions,
     concurrency,
     rateCap,
@@ -257,7 +272,7 @@ async function view(context: Caller, row: Row) {
     // Someone other than its owner changed it last: who, and when.
     ...(kind !== "manual" && row.changedBy && row.changedBy !== row.ownerId ? { changedBy: await changedByOf(db, row) } : {}),
     // A budget holds its new Jobs now, read at use (`triggerHold`): its list row says it waits for a budget.
-    waitingForBudget: !!(await triggerHold(db, { id: row.id, name: row.name, agentId: row.agentId })),
+    waitingForBudget: !!(await triggerHold(db, row)),
     lastFires: fires.map((f) => ({
       scheduledFor: f.scheduledFor,
       status: f.status,
@@ -283,15 +298,20 @@ async function view(context: Caller, row: Row) {
 }
 
 /**
- * A trigger's Audit row, in its change's transaction: its agent, name and kind, never its config or instructions, only that a
- * manual trigger's `instructions` changed.
+ * A trigger's Audit row, in its change's transaction: its agent, name (`recordedName`: never a private one's) and kind, never its
+ * config or instructions, only that a manual trigger's `instructions` changed; and, as it is made or changed, who it is open to (`status`).
  */
 export async function recordTrigger(
   tx: Tx,
   context: Parameters<typeof calledBy>[0],
   action: Extract<AuditAction, `trigger.${string}`>,
-  row: Pick<Row, "id" | "agentId" | "name" | "kind">,
-  { instructions = false, fields, owned = {} }: { instructions?: boolean; fields?: number; owned?: ReturnType<typeof ownershipChanges> } = {},
+  row: Pick<Row, "id" | "agentId" | "name" | "kind" | "access">,
+  {
+    instructions = false,
+    fields,
+    owned = {},
+    access,
+  }: { instructions?: boolean; fields?: number; owned?: ReturnType<typeof ownershipChanges>; access?: Row["access"] } = {},
 ) {
   await recordAudit(tx, {
     ...calledBy(context),
@@ -299,22 +319,47 @@ export async function recordTrigger(
     resource: { type: "trigger", id: row.id },
     details: {
       agentId: row.agentId,
-      triggerName: row.name,
+      triggerName: recordedName(row),
       triggerKind: row.kind,
       ...(instructions ? { instructions: "changed" as const } : {}),
       ...(fields === undefined ? {} : { fields }),
+      ...(access ? { status: access } : {}),
       ...owned,
     },
   });
 }
 
-async function find(db: Db, workspaceId: string, id: string) {
+/** Whether the caller manages the workspace themselves: a Job never does. */
+const managing = ({ access, job }: Pick<Admitted, "access"> & { job?: unknown }) => !job && (access.role === "owner" || access.role === "manager");
+
+/** The trigger, open to the caller (`openTrigger`), or one a manager may delete (`toDelete`). */
+async function find(context: Pick<InitialContext, "db" | "job" | "approvedBy"> & Admitted, id: string, toDelete = false) {
+  const { db } = context;
   const [row] = await db
     .select()
     .from(triggersTable)
-    .where(and(eq(triggersTable.id, id), inWorkspace(db, workspaceId)));
+    .where(
+      and(
+        eq(triggersTable.id, id),
+        inWorkspace(db, context.access.workspaceId),
+        toDelete && managing(context) ? undefined : openTrigger(triggerReader(context)),
+      ),
+    );
   if (!row) throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
   return row;
+}
+
+/** Who may open it: only its owner says otherwise, in their own name (`accessAfter`). */
+const Access = z
+  .enum(TRIGGER_ACCESS)
+  .optional()
+  .describe("private: only its owner sees, runs or edits it, and its Jobs are theirs alone. workspace: everyone in the workspace. Only its owner changes it");
+
+/** Its access after a save asked for `asked`: as it was (`now`), unless its owner themselves (`person`, or who approved the item) changes it. */
+function accessAfter(now: Row["access"], asked: Row["access"] | undefined, person: string | null, ownerId: string | null): Row["access"] {
+  if (asked === undefined || asked === now) return now;
+  if (person === null || person !== ownerId) throw new ORPCError("FORBIDDEN", message("triggers.ownAccess"));
+  return asked;
 }
 
 /** The explicit acts on its owner and key (`ownershipAfter`): only a schedule is kept on the workspace's key. */
@@ -334,7 +379,7 @@ const Ownership = {
 };
 
 const create = memberProcedure
-  .input(TriggerFields.extend({ agentId: z.string(), workspaceKey: Ownership.workspaceKey }))
+  .input(TriggerFields.extend({ agentId: z.string(), access: Access, workspaceKey: Ownership.workspaceKey }))
   .handler(async ({ input, context }) => {
     const agent = await requireAgent(context.db, context.access.workspaceId, input.agentId);
     await checkConfig(context.db, agent, input.config);
@@ -355,6 +400,7 @@ const create = memberProcedure
           changedBy: personOfCall(context) ?? context.actorId,
           agentId,
           kind: config.kind,
+          access: accessAfter("workspace", input.access, personOfCall(context), ownerId),
           name,
           instructions,
           concurrency,
@@ -371,7 +417,10 @@ const create = memberProcedure
             : {}),
         })
         .returning();
-      await recordTrigger(tx, context, "trigger.created", created!, { instructions: config.kind === "manual" && instructions !== "" });
+      await recordTrigger(tx, context, "trigger.created", created!, {
+        instructions: config.kind === "manual" && instructions !== "",
+        ...(created!.access === "private" ? { access: created!.access } : {}),
+      });
       return created!;
     });
     return view(context, row);
@@ -387,13 +436,14 @@ const update = memberProcedure
       concurrency: Concurrency.optional(),
       rateCap: RateCap.optional(),
       config: TriggerConfig.optional(),
+      access: Access,
       ...Ownership,
     }),
   )
   .handler(async ({ input, context }) => {
     const now = (context.now ?? (() => new Date()))();
     const row = await context.db.transaction(async (tx) => {
-      const seen = and(eq(triggersTable.id, input.id), inWorkspace(tx, context.access.workspaceId));
+      const seen = and(eq(triggersTable.id, input.id), inWorkspace(tx, context.access.workspaceId), openTrigger({ ...triggerReader(context), db: tx }));
       // Locked: the scheduler moves a schedule's times under the same lock.
       const [previous] = await tx.select().from(triggersTable).where(seen).for("update");
       if (!previous) throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
@@ -412,6 +462,7 @@ const update = memberProcedure
       const enabled = input.enabled ?? previous.enabled;
       // Whoever saves it, it stays its owner's, but for the explicit acts (`ownershipAfter`).
       const owned = await ownershipAfter(tx, context, previous, { takeOver: input.takeOver, workspaceKey: input.workspaceKey });
+      const access = accessAfter(previous.access, input.access, personOfCall(context), owned.ownerId);
       // Another owner's poll starts from the present, as one that reads something else.
       const pollTaken = config.kind === "poll" && owned.ownerId !== previous.ownerId;
       // Items a poll found waiting under the trigger's old source are never told under the new one.
@@ -432,6 +483,7 @@ const update = memberProcedure
           concurrency: input.concurrency ?? previous.concurrency,
           rateCap: input.rateCap ?? previous.rateCap,
           enabled,
+          access,
           config,
           // A plugin's trigger: what now differs from the plugin's values is the owner's override; on or off is their setting.
           overridden: overriddenAfter("trigger", previous, {
@@ -454,6 +506,7 @@ const update = memberProcedure
         instructions: config.kind === "manual" && updated!.instructions !== previous.instructions,
         fields: Object.keys(input).filter((k) => k !== "id" && input[k as keyof typeof input] !== undefined).length,
         owned: ownershipChanges(previous, owned),
+        ...(access === previous.access ? {} : { access }),
       });
       return updated!;
     });
@@ -461,13 +514,14 @@ const update = memberProcedure
   });
 
 const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
-  const row = await find(context.db, context.access.workspaceId, input.id);
+  // Its owner's, or a manager's, who may delete one they can't read.
+  const row = await find(context, input.id, true);
   await refuseOwnDelete(context.db, row.pluginId);
   // Its budget goes on holding its Jobs until its period ends, and its limit per Job stays theirs (`deleteTriggers`).
   await context.db.transaction(async (tx) => {
     // What this call deleted: a concurrent delete or rename isn't recorded as this one's.
     const [gone] = await deleteTriggers(tx, context.access.workspaceId, [input.id]);
-    if (gone) await recordTrigger(tx, context, "trigger.deleted", { ...row, name: gone.name });
+    if (gone) await recordTrigger(tx, context, "trigger.deleted", { ...row, ...gone });
   });
 });
 
@@ -476,13 +530,25 @@ const list = memberProcedure.input(z.object({ agentId: z.string() })).handler(as
   const rows = await context.db
     .select()
     .from(triggersTable)
-    .where(eq(triggersTable.agentId, input.agentId))
+    .where(and(eq(triggersTable.agentId, input.agentId), openTrigger(triggerReader(context))))
     .orderBy(asc(triggersTable.createdAt), asc(triggersTable.id));
   return Promise.all(rows.map((row) => view(context, row)));
 });
 
 const get = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
-  return view(context, await find(context.db, context.access.workspaceId, input.id));
+  return view(context, await find(context, input.id));
+});
+
+/**
+ * To who manages the workspace, the triggers they can't open, other people's private ones: that each is there, on which agent, and
+ * whose (`owner` null once they may no longer open the workspace). What it costs is in `spending.month`, by its id; they may delete it. Never a Job's read.
+ */
+const closed = managerProcedure.use(notJob).handler(async ({ context }) => {
+  const { db, access } = context;
+  const ids = [...(await closedTriggers(triggerReader(context), access.workspaceId))];
+  if (!ids.length) return [];
+  const rows = await db.select().from(triggersTable).where(inArray(triggersTable.id, ids)).orderBy(asc(triggersTable.createdAt), asc(triggersTable.id));
+  return Promise.all(rows.map(async (row) => ({ id: row.id, agentId: row.agentId, owner: await ownerOf(context, row) })));
 });
 
 /**
@@ -498,7 +564,7 @@ const replaceUrl = memberProcedure
       const [row] = await tx
         .select()
         .from(triggersTable)
-        .where(and(eq(triggersTable.id, input.id), inWorkspace(tx, context.access.workspaceId)))
+        .where(and(eq(triggersTable.id, input.id), inWorkspace(tx, context.access.workspaceId), openTrigger({ ...triggerReader(context), db: tx })))
         .for("update");
       if (!row) throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
       if (row.kind !== "webhook") throw new ORPCError("BAD_REQUEST", message("triggers.notWebhook"));
@@ -526,7 +592,7 @@ const setSignature = memberProcedure
       const [row] = await tx
         .select()
         .from(triggersTable)
-        .where(and(eq(triggersTable.id, input.id), inWorkspace(tx, context.access.workspaceId)))
+        .where(and(eq(triggersTable.id, input.id), inWorkspace(tx, context.access.workspaceId), openTrigger({ ...triggerReader(context), db: tx })))
         .for("update");
       if (!row) throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
       if (row.kind !== "webhook") throw new ORPCError("BAD_REQUEST", message("triggers.notWebhook"));
@@ -558,8 +624,8 @@ export async function triggerForms(db: Db | Tx, workspaceId: string, triggerId: 
 
 /** What deleting the trigger takes with it, for its confirmation. */
 const forms = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
-  await find(context.db, context.access.workspaceId, input.id);
+  await find(context, input.id, true);
   return triggerForms(context.db, context.access.workspaceId, input.id, context.actorId);
 });
 
-export const triggers = { create, update, delete: remove, list, get, replaceUrl, setSignature, forms };
+export const triggers = { create, update, delete: remove, list, get, closed, replaceUrl, setSignature, forms };

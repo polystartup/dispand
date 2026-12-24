@@ -132,6 +132,7 @@ import { recordReached, type ResumedWhy } from "../spending/audit.ts";
 import type { Gate, HeldCall } from "../spending/reservations.ts";
 import type { Applying } from "../spending/scopes.ts";
 import { CATALOG } from "../models/catalog.ts";
+import { recordedName } from "../triggers/access.ts";
 
 const traces = tracer("engine");
 const counts = meter("engine");
@@ -692,7 +693,7 @@ export class Engine {
       triggerId: triggerId ?? null,
       // Kept once the trigger is deleted: its calls still count toward its budget.
       jobTriggerId: trigger?.id ?? null,
-      jobTriggerName: trigger?.name ?? null,
+      jobTriggerName: trigger ? recordedName(trigger) : null,
       def,
       snapshot,
       cause,
@@ -723,7 +724,7 @@ export class Engine {
         details: {
           agentId,
           agentName: agent.name,
-          ...(trigger ? { triggerId: trigger.id, triggerName: trigger.name } : {}),
+          ...(trigger ? { triggerId: trigger.id, triggerName: recordedName(trigger) } : {}),
           rootId,
           causeKind: cause.kind,
           firing: firing.type,

@@ -28,6 +28,7 @@ import { type Access, authorize, hasRole } from "../workspace/authorize.ts";
 import { awaitingPersonalConsent } from "./consent.ts";
 import { answerItem, inbox, ofWorkspace } from "./answer.ts";
 import { nodesOf, type WorkflowDef } from "../workflows/model.ts";
+import { nameFor, triggerReader } from "../triggers/access.ts";
 
 /**
  * Another person's answers to the caller's own personal actions, waiting for their consent
@@ -142,7 +143,7 @@ const list = memberProcedure.input(z.object({ status: z.enum(["pending", "all"])
         agentId: runs.agentId,
         agentName: jobAgentNameSql,
         triggerId: triggers.id,
-        triggerName: triggers.name,
+        triggerName: nameFor(triggerReader(context)),
         cause: runs.cause,
         version: runs.version,
         def: runs.def,

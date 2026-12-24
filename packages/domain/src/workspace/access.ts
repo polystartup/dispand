@@ -31,7 +31,7 @@ export function accessibleWorkspaces({ db, ownerId: userId, job }: RunReader) {
  * other Job. Both their other conversations with its agent (`readableRun`) and their private memory with it
  * (`memory/read.ts`, `memory/tools.ts`) ask this.
  */
-function privatePerson(db: Db | Tx, runId: string) {
+export function privatePerson(db: Db | Tx, runId: string) {
   const caller = alias(runs, "reader_job");
   return db
     .select({ id: caller.ownerId })

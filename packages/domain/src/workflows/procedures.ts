@@ -63,6 +63,7 @@ import { conversationRunners } from "./conversation-runners.ts";
 import { share, sharingOf, unshare } from "./sharing.ts";
 import { toolIdsOf } from "./tool-steps.ts";
 import { conversations, TITLE_LENGTH } from "./conversations.ts";
+import { openTrigger, triggerReader } from "../triggers/access.ts";
 import { ownershipAfter, ownershipChanges, type OwnershipAsk, personOfCall } from "../runners/grants.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
 
@@ -946,7 +947,7 @@ const listRuns = memberProcedure
         .select({ id: triggers.id })
         .from(triggers)
         .innerJoin(agents, eq(agents.id, triggers.agentId))
-        .where(and(eq(triggers.id, input.triggerId), eq(agents.workspaceId, context.access.workspaceId)));
+        .where(and(eq(triggers.id, input.triggerId), eq(agents.workspaceId, context.access.workspaceId), openTrigger(triggerReader(context))));
       if (!trigger) throw new ORPCError("NOT_FOUND", message("workflows.triggerNotFound"));
     }
     if (input.workflowId) await find(context, input.workflowId, true);

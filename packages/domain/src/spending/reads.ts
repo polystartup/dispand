@@ -5,6 +5,7 @@ import { limitsOf } from "./limits.ts";
 import { periodOf } from "./periods.ts";
 import { add, agentBudgetRows, jobLimitRows, NONE, type Reader, type Spend, spendColumns, spendOf, total, triggerBudgetRows } from "./rows.ts";
 import { workspaceSpending } from "./settings.ts";
+import { recordedNameSql } from "../triggers/access.ts";
 
 // What the workspace spent this month, read from the ledger as it kept each call: by agent, trigger,
 // harness and model, never by person (`usage.ts` reads subscription use by person).
@@ -62,7 +63,7 @@ export async function monthReads(db: Db | Tx, workspaceId: string, readable: Rea
   );
   const liveTriggers = new Map(
     triggerIds.length
-      ? (await db.select({ id: triggers.id, name: triggers.name }).from(triggers).where(inArray(triggers.id, triggerIds))).map((t) => [t.id, t.name])
+      ? (await db.select({ id: triggers.id, name: recordedNameSql }).from(triggers).where(inArray(triggers.id, triggerIds))).map((t) => [t.id, t.name])
       : [],
   );
   type Agent = {

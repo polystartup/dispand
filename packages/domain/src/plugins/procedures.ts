@@ -48,6 +48,7 @@ import { uninstallPreview, uninstall } from "./uninstall-procedures.ts";
 import { tableChangesOf, applyTableChange, updatePreview, update, handToStem, approveNative, nativePreview } from "./update-procedures.ts";
 import { nativeReview } from "./native-code.ts";
 import { fromDirectory } from "./community.ts";
+import { recordedNameSql } from "../triggers/access.ts";
 
 /**
  * What the owner reviewed of a plugin at that commit: its MCP servers as read (the marketplace's
@@ -311,7 +312,7 @@ async function createdNames(db: Db, workspaceId: string, rows: PluginRow[]) {
     ),
     trigger: await load(all("trigger"), (ids) =>
       db
-        .select({ id: triggersTable.id, name: sql<string>`${agentsTable.name} || ': ' || ${triggersTable.name}` })
+        .select({ id: triggersTable.id, name: sql<string>`${agentsTable.name} || ': ' || ${recordedNameSql}` })
         .from(triggersTable)
         .innerJoin(agentsTable, eq(agentsTable.id, triggersTable.agentId))
         .where(

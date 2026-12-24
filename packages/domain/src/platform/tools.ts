@@ -26,6 +26,7 @@ import type { WorkflowDef } from "../workflows/model.ts";
 import { definitionProblem } from "../workflows/procedures.ts";
 import { router } from "../rpc/router.ts";
 import type { Bundle, TableScope } from "./bundles.ts";
+import { closedTriggers, jobReader, openTrigger } from "../triggers/access.ts";
 import { JOB } from "../triggers/model.ts";
 import { triggerForms } from "../triggers/procedures.ts";
 import { checkpointOf } from "../engine/roots.ts";
@@ -202,6 +203,8 @@ async function checkpointBefore(app: PlatformApp, job: JobIdentity, input: unkno
 async function deletedTriggerBudget(app: PlatformApp, job: JobIdentity, input: unknown): Promise<unknown> {
   const triggerId = (input as { id: string }).id;
   const now = new Date();
+  // Of someone's private trigger, as of one that isn't there: nothing.
+  if ((await closedTriggers(jobReader(app.db, job), job.workspaceId)).has(triggerId)) return undefined;
   // The forms on pages that go with it, everyone's: how many, never whose.
   const { forms: count } = await triggerForms(app.db, job.workspaceId, triggerId, null);
   const forms = count ? { forms: count } : {};
@@ -372,7 +375,7 @@ async function runsOnShown(app: PlatformApp, job: JobIdentity, input: unknown, o
           .innerJoin(agents, eq(agents.id, triggers.agentId))
           .innerJoin(workspaces, eq(workspaces.id, agents.workspaceId))
           .leftJoin(user, eq(user.id, triggers.ownerId))
-          .where(and(eq(triggers.id, id), eq(agents.workspaceId, job.workspaceId)))
+          .where(and(eq(triggers.id, id), eq(agents.workspaceId, job.workspaceId), openTrigger(jobReader(app.db, job))))
       : await app.db
           .select({
             ownerId: schedules.ownerId,
@@ -1182,6 +1185,8 @@ export const NOT_TOOLS: string[] = [
   "auth.me",
   // A webhook trigger's URL: made and shown to a person only, so no agent ever holds one.
   "triggers.replaceUrl",
+  // That other people have private triggers: a manager's to know, never a Job's.
+  "triggers.closed",
   // Its signature check: a person's only, so no agent turns it off.
   "triggers.setSignature",
   // A person's own profile: written by them, never by an agent.

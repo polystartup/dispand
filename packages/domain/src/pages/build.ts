@@ -13,6 +13,7 @@ import { inSpan, tracer } from "../telemetry/index.ts";
 import { type PageShown, Powers } from "./powers.ts";
 import { MAX_PAGES, PageTitle } from "./procedures.ts";
 import { addVersion, holdPage, missingTable, startedBy } from "./versions.ts";
+import { jobReader, openTrigger } from "../triggers/access.ts";
 
 // `pages_build`: an agent proposes a page it showed in its conversation, and once a person
 // approves it, its code is the workspace's page. The approval is the consent: what they approved
@@ -112,7 +113,7 @@ export async function pageShown(app: PlatformApp, job: JobIdentity, input: unkno
   }
   const missing = await missingTable(app.db, job.workspaceId, powers);
   if (missing) return `powers names ${missing}, which is no table of this workspace: make its tables first, and give the ids they have`;
-  const unstartable = await notStartable(app.db, job.workspaceId, powers.startAgents ?? [], powers.startWorkflows ?? []);
+  const unstartable = await notStartable(app.db, job, powers.startAgents ?? [], powers.startWorkflows ?? []);
   if (unstartable) return unstartable;
   const { deleteRows } = powers;
   if (Array.isArray(deleteRows)) {
@@ -130,13 +131,21 @@ export async function pageShown(app: PlatformApp, job: JobIdentity, input: unkno
 }
 
 /** Why a page can't start one of these: it isn't there, or it opens a chat, which a page has no place for. */
-async function notStartable(db: Db, workspaceId: string, triggerIds: string[], workflowIds: string[]): Promise<string | undefined> {
+async function notStartable(db: Db, job: JobIdentity, triggerIds: string[], workflowIds: string[]): Promise<string | undefined> {
+  const { workspaceId } = job;
   const buttons = triggerIds.length
     ? await db
         .select({ id: triggers.id })
         .from(triggers)
         .innerJoin(agents, eq(agents.id, triggers.agentId))
-        .where(and(inArray(triggers.id, triggerIds), eq(agents.workspaceId, workspaceId), sql`${triggers.config}->>'placement' = 'button'`))
+        .where(
+          and(
+            inArray(triggers.id, triggerIds),
+            eq(agents.workspaceId, workspaceId),
+            openTrigger(jobReader(db, job)),
+            sql`${triggers.config}->>'placement' = 'button'`,
+          ),
+        )
     : [];
   const trigger = triggerIds.find((id) => !buttons.some((b) => b.id === id));
   if (trigger) return `powers.startAgents names ${trigger}, which is no button of an agent: give ids of triggers of kind manual, with placement button`;

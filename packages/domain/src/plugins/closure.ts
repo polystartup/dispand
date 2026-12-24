@@ -24,6 +24,7 @@ import { requiredToolIds } from "../agents/skills-and-tools.ts";
 import { tableScope } from "../platform/rights.ts";
 import { tableInUse } from "../data/tables.ts";
 import { message, type Message, type MessageKey, type MessageValues, say } from "../messages/index.ts";
+import { recordedName } from "../triggers/access.ts";
 import { filesOverridden } from "../skills/runner-access.ts";
 import { agentInUse } from "../workflows/procedures.ts";
 
@@ -146,10 +147,13 @@ function leavingRows(db: Db | Tx, pluginId: string, leaving?: Set<string>) {
           .from(triggers)
           .where(mine(triggers))
           .orderBy(asc(triggers.id))
-          .then((rows) => rows.filter(goes("trigger")))
+          .then((rows) => rows.filter(goes("trigger")).map(named))
       : Promise.resolve([]),
   ]);
 }
+
+/** A trigger as a removal names it to whoever makes it: a private one, by none of its words. */
+const named = (t: typeof triggers.$inferSelect) => ({ ...t, name: recordedName(t) });
 
 /**
  * A plugin's elements that leave, each with why their removal asks about it and what it needs.
@@ -191,11 +195,13 @@ export async function inUse(
   const listed = (value: unknown, id: string) =>
     Array.isArray(value) && value.some((v) => v === id || (typeof v === "object" && v !== null && (v as { agentId?: unknown }).agentId === id));
   const nameOf = new Map(others.map((a) => [a.id, a.name]));
-  const allTriggers = await db
-    .select()
-    .from(triggers)
-    .where(inArray(triggers.agentId, db.select({ id: agents.id }).from(agents).where(eq(agents.workspaceId, workspaceId))))
-    .orderBy(asc(triggers.id));
+  const allTriggers = (
+    await db
+      .select()
+      .from(triggers)
+      .where(inArray(triggers.agentId, db.select({ id: agents.id }).from(agents).where(eq(agents.workspaceId, workspaceId))))
+      .orderBy(asc(triggers.id))
+  ).map(named);
   const widgetRows = await db
     .select({ triggerId: widgets.triggerId, tableId: widgets.tableId })
     .from(widgets)

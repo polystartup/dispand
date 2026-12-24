@@ -14,6 +14,7 @@ import { consultsOfJob } from "./consults.ts";
 import { inReadableRun, readableIds, readableRun, runNotFound, type RunReader, stillReadable } from "../workspace/access.ts";
 import { recordingReads } from "../workspace/private-reads.ts";
 import { message } from "../messages/index.ts";
+import { openTrigger, triggerReader } from "../triggers/access.ts";
 
 /** A member procedure's caller as a run reader: its person is the actor. */
 const asReader = (c: Pick<InitialContext, "db" | "job"> & Pick<Admitted, "actorId">) => ({ db: c.db, job: c.job, ownerId: c.actorId });
@@ -42,7 +43,7 @@ const start = memberProcedure
       })
       .from(triggers)
       .innerJoin(agents, eq(agents.id, triggers.agentId))
-      .where(and(eq(triggers.id, input.triggerId), eq(agents.workspaceId, context.access.workspaceId)));
+      .where(and(eq(triggers.id, input.triggerId), eq(agents.workspaceId, context.access.workspaceId), openTrigger(triggerReader(context))));
     if (!trigger) throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
     if (trigger.config.kind !== "manual") throw new ORPCError("BAD_REQUEST", message("jobs.manualOnly"));
     if (!trigger.enabled) throw new ORPCError("BAD_REQUEST", message("jobs.disabled"));

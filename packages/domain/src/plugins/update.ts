@@ -167,7 +167,12 @@ export async function elementPlans(
     agentsWithTables(db).where(mine(agents)).orderBy(asc(agents.id)),
     db.select().from(tools).where(mine(tools)).orderBy(asc(tools.id)),
     db.select({ id: tables.id, component: tables.pluginComponent }).from(tables).where(mine(tables)),
-    db.select().from(triggers).where(mine(triggers)).orderBy(asc(triggers.id)),
+    // A private one follows no update: what would change shows its settings, which are its owner's alone.
+    db
+      .select()
+      .from(triggers)
+      .where(and(mine(triggers), eq(triggers.access, "workspace")))
+      .orderBy(asc(triggers.id)),
     db.select({ id: skillPackages.id }).from(skillPackages).where(mine(skillPackages)),
   ]);
   const taken = (kind: UpdatableKind, id: string) => take.filter((k) => k.startsWith(`${kind}:${id}:`)).map((k) => k.slice(`${kind}:${id}:`.length));

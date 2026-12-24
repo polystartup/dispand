@@ -4,6 +4,7 @@ import { spendingCalls, triggers } from "../db/schema.ts";
 import { type NoticeRow, type ReachedPayload, subjectOf } from "./items.ts";
 import { limitsOf } from "./limits.ts";
 import { type OtherLimit, otherLimits, spendColumns, spendOf, total } from "./rows.ts";
+import { recordedNameSql } from "../triggers/access.ts";
 
 // What a reached budget's open item says beyond what it was opened with, read at use: every other limit on the same work, and the trigger spending most under it.
 
@@ -36,7 +37,7 @@ async function topTrigger(db: Db | Tx, workspaceId: string, p: ReachedPayload): 
     .orderBy(desc(sql`sum(${spendingCalls.costMicros})`))
     .limit(1);
   if (!top?.triggerId) return null;
-  const [live] = await db.select({ name: triggers.name }).from(triggers).where(eq(triggers.id, top.triggerId));
+  const [live] = await db.select({ name: recordedNameSql }).from(triggers).where(eq(triggers.id, top.triggerId));
   return { name: live?.name ?? top.kept ?? "", deleted: !live, spentMicros: total(spendOf(top)) };
 }
 

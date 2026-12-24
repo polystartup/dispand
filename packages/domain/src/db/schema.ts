@@ -1080,6 +1080,9 @@ export type WebhookSignature = (typeof WEBHOOK_SIGNATURES)[number];
 export type TriggerKind = (typeof TRIGGER_KINDS)[number];
 export const TRIGGER_CONCURRENCIES = ["parallel", "one-at-a-time"] as const;
 export type TriggerConcurrency = (typeof TRIGGER_CONCURRENCIES)[number];
+/** Who a trigger is open to (`openTrigger`, `triggers/access.ts`): its owner alone, or everyone who may open its workspace. */
+export const TRIGGER_ACCESS = ["private", "workspace"] as const;
+export type TriggerAccess = (typeof TRIGGER_ACCESS)[number];
 
 /**
  * A poll's walk under way: `{{lastPoll}}` as it was when the walk began (every page runs that one
@@ -1100,6 +1103,8 @@ export const triggers = pgTable(
     kind: text("kind", { enum: TRIGGER_KINDS }).notNull(),
     enabled: boolean("enabled").notNull().default(true),
     name: text("name").notNull(),
+    // Who sees, reads, edits, starts and deletes it, and reads its Jobs: read through `openTrigger` only.
+    access: text("access", { enum: TRIGGER_ACCESS }).notNull().default("workspace"),
     // Added to the Job's prompt for this trigger.
     instructions: text("instructions").notNull().default(""),
     concurrency: text("concurrency", { enum: TRIGGER_CONCURRENCIES }).notNull().default("parallel"),
@@ -1138,6 +1143,7 @@ export const triggers = pgTable(
       .on(t.nextFireAt)
       .where(sql`${t.enabled}`),
     oneOf(t.kind, TRIGGER_KINDS),
+    oneOf(t.access, TRIGGER_ACCESS),
     oneOf(t.concurrency, TRIGGER_CONCURRENCIES),
     oneOf(t.webhookSignature, WEBHOOK_SIGNATURES),
   ],

@@ -4,11 +4,12 @@ import { agents, polls, triggers } from "../db/schema.ts";
 import { STALE_TICK_MS } from "../engine/scheduler.ts";
 import { managerProcedure } from "../rpc/context.ts";
 import { workspaceRunners } from "../runners/procedures.ts";
+import { openTrigger, triggerReader } from "../triggers/access.ts";
 
 /**
  * What a workspace's managers check when something seems wrong (the System page): its runners and
  * their protocol against the server's, how long ago this process's scheduler last ticked, and its
- * poll triggers whose latest poll failed. Only the workspace's own rows: the tick's age is the one
+ * poll triggers whose latest poll failed, but for other people's private ones. Only the workspace's own rows: the tick's age is the one
  * install-wide fact, and `/api/health` already tells it to anyone.
  */
 const status = managerProcedure.handler(async ({ context }) => {
@@ -28,7 +29,15 @@ const status = managerProcedure.handler(async ({ context }) => {
     .from(polls)
     .innerJoin(triggers, eq(triggers.id, polls.triggerId))
     .innerJoin(agents, eq(agents.id, triggers.agentId))
-    .where(and(eq(agents.workspaceId, workspaceId), eq(triggers.kind, "poll"), eq(triggers.enabled, true), ne(polls.status, "calling")))
+    .where(
+      and(
+        eq(agents.workspaceId, workspaceId),
+        eq(triggers.kind, "poll"),
+        eq(triggers.enabled, true),
+        openTrigger(triggerReader(context)),
+        ne(polls.status, "calling"),
+      ),
+    )
     .orderBy(polls.triggerId, desc(polls.at), desc(polls.id))
     .as("latest");
   const failingPolls = await context.db

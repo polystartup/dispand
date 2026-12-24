@@ -48,6 +48,7 @@ import { type ById, NEW_TABLE, tableOf, toFieldIds } from "./field-names.ts";
 import { FieldWalk, madeId, type Shape } from "./proposal-fields.ts";
 import { tableScope } from "./rights.ts";
 import { splitSecretUrl } from "../tools/store.ts";
+import { nameFor, openTrigger, recordedNameSql, type TriggerReader } from "../triggers/access.ts";
 import { configChecked, needsPrimitive } from "../triggers/model.ts";
 import { tableIdsOf } from "../workflows/data-steps.ts";
 import { agentIdsOf, type WorkflowDef, workflowEffects } from "../workflows/model.ts";
@@ -1091,7 +1092,7 @@ const BEFORE_KEYS = [
 ] as const;
 
 /** The fields of a trigger an update shows before and after. */
-const TRIGGER_BEFORE_KEYS = ["name", "instructions", "config", "enabled", "rateCap", "concurrency"] as const;
+const TRIGGER_BEFORE_KEYS = ["name", "instructions", "config", "enabled", "access", "rateCap", "concurrency"] as const;
 
 /** What each creating tool creates (its output's `id`): what `{ "$item": n }` may name, and how a reference reads: "the new table “Tasks” (item 3)". */
 export const CREATES: Record<string, (typeof CREATED_KINDS)[number]> = {
@@ -1141,7 +1142,13 @@ export async function proposalView(db: Db, reader: string | Pick<JobIdentity, "r
   const { row, workspaceId, ownerId } = found;
   // A file its tools returned is the Job's owner's alone to open until a table has it (`openAttachment`).
   const person = typeof reader !== "string" ? null : ownerId === readerId ? { runId: row.runId } : {};
-  const view = await itemsView(db, workspaceId, row.items, person);
+  const view = await itemsView(
+    db,
+    workspaceId,
+    row.items,
+    person,
+    typeof reader === "string" ? { db, ownerId: reader } : { db, ownerId: readerId, job: reader },
+  );
   // The pages it makes, for the person deciding alone: the very code they approve, not the agent's word for it.
   const pageOf = (item: { tool: string; input: unknown }) =>
     item.tool === "pages_build" ? strings((item.input as { artifactId?: unknown } | null)?.artifactId) : [];
@@ -1275,11 +1282,14 @@ export const CONSEQUENCES: Record<string, (input: Input, before: Input) => (Cons
   triggers_create: (input) => (starts(input.config) && input.enabled !== false ? ["running"] : []),
   // As it will be: its enabled state and config, where the item doesn't give them, as they are now.
   // Turned on with values the person can't read here (another member's trigger): it may start, so it says so.
-  triggers_update: (input, before) =>
-    (input.enabled === true && (input.config ?? before.config) === undefined) ||
+  triggers_update: (input, before) => [
+    ...((input.enabled === true && (input.config ?? before.config) === undefined) ||
     ((input.enabled ?? before.enabled) !== false && starts(input.config ?? before.config) && (input.enabled === true || input.config !== undefined))
-      ? ["running"]
-      : [],
+      ? (["running"] as const)
+      : []),
+    // Opened to the workspace: everyone reads it and its Jobs from then on.
+    ...(input.access === "workspace" ? (["information"] as const) : []),
+  ],
   triggers_delete: () => ["loss"],
   tools_add: () => ["information"],
   tools_add_from_catalog: () => ["information"],
@@ -1369,7 +1379,7 @@ function seenOf(tool: string, shown: unknown): unknown {
  * What an item changes, as it is now: an agent's or a trigger's fields the item gives, as they
  * stand. A checkpoint's, against the before it was proposed from: the value its write compares.
  */
-async function beforesOf(db: Db, workspaceId: string, items: ProposalItem[]) {
+async function beforesOf(db: Db, workspaceId: string, items: ProposalItem[], reader?: TriggerReader) {
   const updated = strings(items.filter((i) => i.tool === "agents_update").map((i) => (i.input as { id?: unknown } | null)?.id));
   const current = new Map(
     (updated.length
@@ -1389,7 +1399,7 @@ async function beforesOf(db: Db, workspaceId: string, items: ProposalItem[]) {
           .select({ ...Object.fromEntries(TRIGGER_BEFORE_KEYS.map((k) => [k, triggers[k]])), id: triggers.id })
           .from(triggers)
           .innerJoin(agents, eq(agents.id, triggers.agentId))
-          .where(and(inArray(triggers.id, retimed), eq(agents.workspaceId, workspaceId)))
+          .where(and(inArray(triggers.id, retimed), eq(agents.workspaceId, workspaceId), reader ? openTrigger(reader) : eq(triggers.access, "workspace")))
       : []
     ).map((t) => [t.id, t as Record<string, unknown>]),
   );
@@ -1628,9 +1638,10 @@ function itemView(item: ProposalItem, before: Record<string, unknown> | undefine
  * Items as a person deciding on them reads them, as in a proposal (`proposalView`): a plugin's setup shows its own so. Only
  * what the reader may open is named, whoever made it. `person`: the run whose files they may open, if any; null for a Job,
  * which reads its own items by their ids, and is told nothing of rows its tables may leave out, nor the names of people.
+ * `reader`: who they are, for the private triggers that are theirs; none, for none of anyone's.
  */
-export async function itemsView(db: Db, workspaceId: string, items: ProposalItem[], person: { runId?: string } | null = {}) {
-  const beforeOf = await beforesOf(db, workspaceId, items);
+export async function itemsView(db: Db, workspaceId: string, items: ProposalItem[], person: { runId?: string } | null = {}, reader?: TriggerReader) {
+  const beforeOf = await beforesOf(db, workspaceId, items, reader);
   const card = person ? await cellsOf(db, workspaceId, items, person.runId ?? null, beforeOf) : null;
   const wanted = new Map<ProposalName["kind"], Set<string>>();
   for (const [kind, ids] of items.flatMap((item) => pointsAt(item, beforeOf(item)))) wanted.set(kind, new Set([...(wanted.get(kind) ?? []), ...ids]));
@@ -1725,7 +1736,7 @@ export async function itemsView(db: Db, workspaceId: string, items: ProposalItem
     "trigger",
     (w) =>
       db
-        .select({ id: triggers.id, name: triggers.name, agent: agents.name })
+        .select({ id: triggers.id, name: reader ? nameFor(reader) : recordedNameSql, agent: agents.name })
         .from(triggers)
         .innerJoin(agents, eq(agents.id, triggers.agentId))
         .where(and(inArray(triggers.id, w), eq(agents.workspaceId, workspaceId))),

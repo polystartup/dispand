@@ -1,8 +1,9 @@
 import { and, eq, inArray, isNull, notInArray } from "drizzle-orm";
 import type { Tx } from "../db/client.ts";
-import { eventFires, pollItems, runs, spendingLimits, triggers } from "../db/schema.ts";
+import { eventFires, pollItems, runs, spendingLimits, type TriggerAccess, triggers } from "../db/schema.ts";
 import { lockFires, lockRuns, lockTriggers } from "../engine/step-rows.ts";
 import { emitLog } from "../telemetry/index.ts";
+import { recordedNameSql } from "../triggers/access.ts";
 import { lockedZone, periodOf } from "./periods.ts";
 
 // A deleted trigger's limits: its Jobs, running or paused, stay under its budget until the period
@@ -13,14 +14,14 @@ import { lockedZone, periodOf } from "./periods.ts";
  * Their rows, every run made from them and their fires first, in the order every path that locks
  * several takes them (`lockTriggers` in `engine/step-rows.ts`), so the delete's foreign keys, which
  * clear their runs' trigger and drop their fires in table order, only meet rows already held: a
- * stop, an answer or a checkpoint's decline locking some of them waits instead of deadlocking.
+ * stop, an answer or a checkpoint's decline locking some of them waits instead of deadlocking. Gives each as records name it.
  */
-export async function deleteTriggers(tx: Tx, workspaceId: string, ids: string[]): Promise<{ id: string; name: string }[]> {
+export async function deleteTriggers(tx: Tx, workspaceId: string, ids: string[]): Promise<{ id: string; name: string; access: TriggerAccess }[]> {
   if (ids.length === 0) return [];
   await lockTriggers(tx, inArray(triggers.id, ids));
   await lockRuns(tx, [], inArray(runs.triggerId, ids));
   await lockFires(tx, { items: inArray(pollItems.triggerId, ids), fires: inArray(eventFires.triggerId, ids) }, "update");
-  const gone = await tx.delete(triggers).where(inArray(triggers.id, ids)).returning({ id: triggers.id, name: triggers.name });
+  const gone = await tx.delete(triggers).where(inArray(triggers.id, ids)).returning({ id: triggers.id, name: recordedNameSql, access: triggers.access });
   await keepTriggerLimits(tx, workspaceId, gone);
   return gone;
 }

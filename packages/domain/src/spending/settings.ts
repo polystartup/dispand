@@ -12,6 +12,7 @@ import { workspaceMonth } from "./holds.ts";
 import { agentLimitsOf, type Budget, limitsOf, triggerLimitsOf } from "./limits.ts";
 import { lockedZone, periodOf } from "./periods.ts";
 import { listPrice, type Rates } from "./prices.ts";
+import { recordedNameSql } from "../triggers/access.ts";
 
 // What a workspace may spend, as people read and change it on Settings › Spending: its limits, its
 // month, and its models' prices. Only a person who manages the workspace writes them
@@ -243,7 +244,7 @@ export async function setAgentJobLimit(tx: Tx, at: Setter, agentId: string, cent
  */
 async function limitedTrigger(tx: Tx, at: Setter, triggerId: string, chatRefused: boolean) {
   const [trigger] = await tx
-    .select({ id: triggers.id, name: triggers.name, config: triggers.config, agentId: agents.id })
+    .select({ id: triggers.id, name: recordedNameSql, config: triggers.config, agentId: agents.id })
     .from(triggers)
     .innerJoin(agents, eq(agents.id, triggers.agentId))
     .where(and(eq(triggers.id, triggerId), eq(agents.workspaceId, at.workspaceId)))

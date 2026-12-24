@@ -24,6 +24,7 @@ import { GridConfig, TableConfig } from "./config.ts";
 import { BREAKPOINTS, fits, GridPos, placeBelow } from "./layout.ts";
 import { use } from "./use.ts";
 import { missingTable, restore, versions } from "./versions.ts";
+import { openTrigger, triggerReader } from "../triggers/access.ts";
 
 const Title = z.string().trim().min(1).max(100);
 
@@ -202,7 +203,7 @@ const create = memberProcedure
         .select({ name: triggers.name, config: triggers.config })
         .from(triggers)
         .innerJoin(agents, eq(agents.id, triggers.agentId))
-        .where(and(eq(triggers.id, input.triggerId), eq(agents.workspaceId, page.workspaceId)));
+        .where(and(eq(triggers.id, input.triggerId), eq(agents.workspaceId, page.workspaceId), openTrigger(triggerReader(context))));
       if (!trigger) throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
       const { config } = trigger;
       if (config.kind !== "manual") throw new ORPCError("BAD_REQUEST", message("pages.manualTriggerForm"));

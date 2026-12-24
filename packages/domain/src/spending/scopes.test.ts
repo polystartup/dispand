@@ -93,8 +93,8 @@ test("scopes › an agent's budget holds its Jobs, chats, consults and workflow 
   });
   expect(await callHeld(context.db, flow, 1)).toMatchObject({ hold: "budget", by: { scope: "agent", agentId: a } });
   // Its triggers make no Job meanwhile, until its day ends; the other agent's do.
-  expect((await triggerHold(context.db, { id: "trg_a", name: "Watch", agentId: a }))?.until).toBeInstanceOf(Date);
-  expect(await triggerHold(context.db, { id: "trg_b", name: "Watch", agentId: b })).toBeNull();
+  expect((await triggerHold(context.db, { id: "trg_a", name: "Watch", access: "workspace", agentId: a }))?.until).toBeInstanceOf(Date);
+  expect(await triggerHold(context.db, { id: "trg_b", name: "Watch", access: "workspace", agentId: b })).toBeNull();
 });
 
 test("scopes › Stem's day is everyone's: what one person's chat spends holds another's, until the next day", async () => {
@@ -130,7 +130,7 @@ test("scopes › Stem's budget, its triggers' and its limit per Job hold as any 
   expect(await budgetHolds(context.db, pats)).toBeNull();
   await agentBudget(context, stem, 0, "day");
   expect(await budgetHolds(context.db, pats)).toBe("budget");
-  expect((await triggerHold(context.db, { id: "trg_stem", name: "Watch", agentId: stem }))?.until).toBeInstanceOf(Date);
+  expect((await triggerHold(context.db, { id: "trg_stem", name: "Watch", access: "workspace", agentId: stem }))?.until).toBeInstanceOf(Date);
 });
 
 test("scopes › a Job held by two budgets goes on at the later reset", async () => {

@@ -6,6 +6,7 @@ import { stored } from "../messages/index.ts";
 import { byOf, type HeldBy, heldByMark, lastPaused } from "./audit.ts";
 import { heldBy } from "./holds.ts";
 import { budgetOf } from "./items.ts";
+import { recordedNameSql } from "../triggers/access.ts";
 import { takesItems } from "../triggers/model.ts";
 import { lockedZone } from "./periods.ts";
 import { type Applying, noRoom, periodState, type Subject } from "./scopes.ts";
@@ -331,7 +332,7 @@ export async function whatWaits(
       group,
       triggerId: runs.jobTriggerId,
       triggerName: runs.jobTriggerName,
-      live: triggers.name,
+      live: sql<string | null>`case when ${triggers.id} is not null then ${recordedNameSql} end`,
       ownerId: runs.ownerId,
       conversationId: runs.conversationId,
       source: runs.source,
@@ -341,7 +342,7 @@ export async function whatWaits(
     .innerJoin(runs, eq(runs.id, stepRuns.runId))
     .leftJoin(triggers, eq(triggers.id, runs.jobTriggerId))
     .where(heldHere)
-    .groupBy(runs.id, triggers.name);
+    .groupBy(runs.id, triggers.id);
   const groupOf = (rows: typeof held): JobGroup | null => {
     if (rows.length === 0) return null;
     const times = rows.flatMap((r) => (paused.get(r.runId) ? [paused.get(r.runId)!.getTime()] : []));
@@ -366,7 +367,7 @@ export async function whatWaits(
     db
       .select({
         triggerId: table.triggerId,
-        name: triggers.name,
+        name: recordedNameSql,
         n: count(),
         first: min(at),
         last: max(at),
@@ -376,7 +377,7 @@ export async function whatWaits(
       .from(table)
       .innerJoin(triggers, eq(triggers.id, table.triggerId))
       .where(waiting(table))
-      .groupBy(table.triggerId, triggers.name);
+      .groupBy(table.triggerId, triggers.id);
   const [polled, changed] = await Promise.all([seen(pollItems, pollItems.firstSeen), seen(eventFires, eventFires.createdAt)]);
   const items = new Map<string, WhatWaits["items"][number]>();
   for (const [rows, kind] of [

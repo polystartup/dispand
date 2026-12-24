@@ -1,0 +1,2 @@
+ALTER TABLE "triggers" ADD COLUMN "access" text DEFAULT 'workspace' NOT NULL;--> statement-breakpoint
+ALTER TABLE "triggers" ADD CONSTRAINT "triggers_access_check" CHECK ("triggers"."access" in ('private', 'workspace'));

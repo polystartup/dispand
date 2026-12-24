@@ -33,6 +33,7 @@ import { fillLastPoll, itemsOf, MAX_ITEM_BYTES, nextToken, noPolls, type PollCal
 import { pollProblemText } from "../tools/pollable.ts";
 import { signInOf } from "../tools/catalog.ts";
 import { signInFor } from "../tools/sign-in-for.ts";
+import { recordedName } from "../triggers/access.ts";
 import { canonicalJson, JOB, takesItems, type TriggerConfig } from "../triggers/model.ts";
 import { latestFireBetween, nextFireAfter } from "../workflows/schedule.ts";
 import {
@@ -111,7 +112,7 @@ type Claims = { started: string[]; failed: number };
 /** A trigger's firing that ends with no Job and won't be tried again, in `tx` with its fire's record. */
 async function skipped(
   tx: Tx,
-  trigger: Pick<TriggerRow, "id" | "ownerId" | "agentId" | "name">,
+  trigger: Pick<TriggerRow, "id" | "ownerId" | "agentId" | "name" | "access">,
   firing: "schedule" | "event" | "poll" | "webhook",
   reason: Skipped,
   extra: { eventId?: string; items?: number } = {},
@@ -123,7 +124,7 @@ async function skipped(
     action: "job.skipped",
     resource: { type: "trigger", id: trigger.id },
     result: reason === "refused" || reason === "out-of-scope" ? "refused" : "ok",
-    details: { triggerId: trigger.id, triggerName: trigger.name, agentId: trigger.agentId, firing, reason, ...extra },
+    details: { triggerId: trigger.id, triggerName: recordedName(trigger), agentId: trigger.agentId, firing, reason, ...extra },
   });
 }
 

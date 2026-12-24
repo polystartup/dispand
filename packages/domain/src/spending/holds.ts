@@ -1,6 +1,6 @@
 import { and, eq, gt, inArray, isNull, lte, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, runs, spending, spendingReservations, stepRuns, workspaces } from "../db/schema.ts";
+import { agents, runs, spending, spendingReservations, stepRuns, type TriggerAccess, workspaces } from "../db/schema.ts";
 import { inScope, type Scope, SYSTEM } from "../db/scope.ts";
 import { limitsOf } from "./limits.ts";
 import { periodOf } from "./periods.ts";
@@ -8,6 +8,7 @@ import { CLOUD_KINDS, type CloudKind } from "../harnesses/model.ts";
 import { priceOf } from "./prices.ts";
 import { jobSpent, RESERVATION_TTL_MS, worstCase } from "./reservations.ts";
 import { type Applying, limitsFor, noRoom, type PeriodState, periodState, stepOf } from "./scopes.ts";
+import { recordedName } from "../triggers/access.ts";
 
 // Whether a budget holds work, read at use from the limits in force and the period's totals: nothing
 // stores "held" to keep in sync. A step marked `paused` is only told so; the sweep that releases it
@@ -149,7 +150,7 @@ export function staleReservationScopes(db: Db, now: Date): Promise<Scope[]> {
  */
 export async function triggerHold(
   db: Db | Tx,
-  trigger: { id: string; name: string; agentId: string },
+  trigger: { id: string; name: string; access: TriggerAccess; agentId: string },
   now = new Date(),
 ): Promise<{ by: (Applying & { state: PeriodState })[]; until: Date } | null> {
   const { agentId } = trigger;
@@ -157,7 +158,7 @@ export async function triggerHold(
   if (!agent) return null;
   const limits = await limitsFor(
     db,
-    { workspaceId: agent.workspaceId, agentId, chat: false, placement: null, trigger: { id: trigger.id, name: trigger.name } },
+    { workspaceId: agent.workspaceId, agentId, chat: false, placement: null, trigger: { id: trigger.id, name: recordedName(trigger) } },
     now,
   );
   const by: (Applying & { state: PeriodState })[] = [];

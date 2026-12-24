@@ -476,6 +476,7 @@
     "fieldChanged": "This field changed meanwhile.",
     "kindFixed": "A trigger's kind can't change.",
     "ownOnly": "Only the person themselves can take this over or take it off the workspace's model key: an agent can propose it, for that person to approve.",
+    "ownAccess": "Only the trigger's owner can change who sees it.",
     "invalid": {
       "operations": "These changes aren't ones of what the trigger watches.",
       "interaction": "Questions and Approvals no longer start Jobs.",
