@@ -7,10 +7,11 @@ export function RoleChangedNotice({ workspace, lost }: { workspace: string; lost
   return (
     <div
       role="status"
-      className="fixed inset-x-4 top-[max(1rem,env(safe-area-inset-top))] z-60 pointer-events-auto mx-auto flex max-w-md items-center justify-between gap-3 rounded-xl bg-surface p-3 text-[14px] shadow-pop"
+      aria-live="polite"
+      className="fixed inset-x-4 top-[max(3.5rem,env(safe-area-inset-top))] z-60 pointer-events-none mx-auto sm:top-[max(1rem,env(safe-area-inset-top))] flex max-w-md items-center justify-between gap-3 rounded-xl bg-surface p-3 text-[14px] shadow-pop"
     >
       <span>{lost ? t("shell:roleChanged.lost", { workspace, role: t("settings:people.role.reader") }) : t("shell:roleChanged.changed", { workspace })}</span>
-      <Button size="sm" onClick={() => location.reload()}>
+      <Button size="sm" className="pointer-events-auto" onClick={() => location.reload()}>
         {t("shell:roleChanged.reload")}
       </Button>
     </div>
