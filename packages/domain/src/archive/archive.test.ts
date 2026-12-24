@@ -8,10 +8,12 @@ import {
   type ArchiveModel,
   type ArchiveRow,
   FORMAT,
+  MAX_ALL_FIELDS,
   MAX_ENTRIES,
   MAX_ENTRY_BYTES,
   MAX_LINE_BYTES,
   MAX_ROWS,
+  MAX_TABLES,
   MAX_TOTAL_BYTES,
 } from "./format.ts";
 import { readArchive } from "./read.ts";
@@ -480,7 +482,41 @@ test("the ceilings are checked from the manifest, before any entry is read", asy
   ]);
   expect(await refused((m) => m.entries.push(...listed(MAX_ENTRIES, 0)))).toEqual([{ key: "archive.tooManyEntries", values: { max: MAX_ENTRIES } }]);
   expect(await refused((m) => (m.counts.rows = MAX_ROWS + 1))).toEqual([{ key: "archive.tooManyRows", values: { max: MAX_ROWS } }]);
+  expect(await refused((m) => (m.counts.tables = MAX_TABLES + 1))).toEqual([{ key: "archive.tooManyTables", values: { max: MAX_TABLES } }]);
+  expect(await refused((m) => (m.counts.fields = MAX_ALL_FIELDS + 1))).toEqual([{ key: "archive.tooManyFields", values: { max: MAX_ALL_FIELDS } }]);
+  expect(await refused((m) => (m.counts.files = MAX_ENTRIES + 1))).toEqual([{ key: "archive.tooManyEntries", values: { max: MAX_ENTRIES } }]);
   expect(new Set(opened)).toEqual(new Set(["manifest.json"]));
+});
+
+test("the writer refuses more tables than the reader takes", async () => {
+  const tables = Array.from({ length: MAX_TABLES + 1 }, (_, i) => ({ ...TABLES[0]!, id: `t${i + 1}` }));
+  await expect(written({ tables })).rejects.toMatchObject({ say: { key: "archive.tooManyTables", values: { max: MAX_TABLES } } });
+});
+
+test("as many fields as an archive may have are held in little memory", { timeout: 120_000 }, async () => {
+  const gc = (globalThis as { gc?: () => void }).gc!;
+  const tables = Array.from({ length: MAX_ALL_FIELDS / MAX_FIELDS }, (_, i) => ({ ...TABLES[0]!, id: `t${i + 1}` }));
+  const archive = await written({
+    tables,
+    fields: Array.from({ length: MAX_ALL_FIELDS }, (_, i) => field(`f${i + 1}`, `t${Math.floor(i / MAX_FIELDS) + 1}`, i % MAX_FIELDS, { type: "url" })),
+    rows: each([]),
+    files: [],
+  });
+  gc();
+  const before = process.memoryUsage().heapUsed;
+  let held = 0;
+  const open = archive.open;
+  // The rows are opened to be parsed once every field is held.
+  archive.open = (name) => {
+    if (name === "workspace/rows.jsonl") {
+      gc();
+      held = process.memoryUsage().heapUsed - before;
+    }
+    return open(name);
+  };
+  expect((await readArchive(archive)).ok).toBe(true);
+  expect(held).toBeGreaterThan(1024 * 1024);
+  expect(held).toBeLessThan(100 * 1024 * 1024);
 });
 
 test("a container with endless entries is refused without listing them all", async () => {

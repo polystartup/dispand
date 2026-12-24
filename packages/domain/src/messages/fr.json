@@ -1114,6 +1114,8 @@
     "tooManyEntries": "Une archive contient au plus {{max}} entrées en plus de son manifeste.",
     "tooLarge": "« {{entry}} » dépasse les {{max}} octets auxquels il a droit.",
     "tooLargeInAll": "Les entrées de l’archive dépassent {{max}} octets en tout, le maximum qu’elle peut contenir.",
+    "tooManyTables": "Une archive contient au plus {{max}} tables.",
+    "tooManyFields": "Une archive contient au plus {{max}} champs, toutes tables confondues.",
     "tooManyRows": "Une archive contient au plus {{max}} lignes.",
     "lineTooLong": "{{record}} dépasse {{max}} octets, le maximum d’un enregistrement.",
     "notJson": "{{record}} n’est pas un enregistrement JSON.",

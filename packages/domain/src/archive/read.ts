@@ -10,8 +10,8 @@ import {
   type ArchiveRow,
   type ArchiveTable,
   checkCells,
+  checkCount,
   FieldRecord,
-  fieldsById,
   FileRecord,
   FORMAT,
   isArchiveId,
@@ -22,7 +22,6 @@ import {
   Manifest,
   MAX_ENTRIES,
   MAX_LINE_BYTES,
-  MAX_ROWS,
   MAX_TOTAL_BYTES,
   maxBytes,
   parseRecord,
@@ -121,7 +120,6 @@ export async function readArchive(archive: EntryReader): Promise<{ ok: true; mod
     }
     if (problems.length > 0) return;
 
-    const byId = fieldsById([...fields.values()]);
     const tableOfRow = new Map<string, string>();
     for await (const record of records("rows")) {
       attempt(() => {
@@ -131,7 +129,7 @@ export async function readArchive(archive: EntryReader): Promise<{ ok: true; mod
         // The table's own string, so the map keeps one per table.
         tableOfRow.set(row.id, table?.id ?? "");
         if (!table) return refuse("archive.noTable", { record: row.id, id: row.tableId });
-        checkCells(row, byId);
+        checkCells(row, fields);
         const parent = table.parentRequired && table.parentFieldId !== null ? fields.get(table.parentFieldId) : undefined;
         if (parent && (row.cells[parent.id] ?? null) === null) refuse("archive.parentRequired", { record: row.id, field: parent.name });
         for (const [id, cell] of Object.entries(row.cells)) {
@@ -211,7 +209,7 @@ async function readManifest(archive: EntryReader, held: Map<string, number>): Pr
 function checkEntries(manifest: Manifest, held: Map<string, number>, attempt: Attempt) {
   if (manifest.entries.length > MAX_ENTRIES) refuse("archive.tooManyEntries", { max: MAX_ENTRIES });
   if (manifest.entries.reduce((n, e) => n + e.size, 0) > MAX_TOTAL_BYTES) refuse("archive.tooLargeInAll", { max: MAX_TOTAL_BYTES });
-  if (manifest.counts.rows > MAX_ROWS) refuse("archive.tooManyRows", { max: MAX_ROWS });
+  for (const kind of KINDS) checkCount(kind, manifest.counts[kind]);
   const listed = new Set<string>([MANIFEST]);
   for (const { name, size } of manifest.entries) {
     attempt(() => {

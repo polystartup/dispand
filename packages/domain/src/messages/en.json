@@ -1114,6 +1114,8 @@
     "tooManyEntries": "An archive holds at most {{max}} entries besides its manifest.",
     "tooLarge": "“{{entry}}” is over the {{max}} bytes it may have.",
     "tooLargeInAll": "The archive's entries are over {{max}} bytes in all, the most it may hold.",
+    "tooManyTables": "An archive holds at most {{max}} tables.",
+    "tooManyFields": "An archive holds at most {{max}} fields, all tables together.",
     "tooManyRows": "An archive holds at most {{max}} rows.",
     "lineTooLong": "{{record}} is over {{max}} bytes, the most one record may have.",
     "notJson": "{{record}} isn't a JSON record.",
