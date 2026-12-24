@@ -199,7 +199,7 @@ export async function elementPlans(
   const catalog = await db
     .select({ id: tools.id, catalogId: tools.catalogId })
     .from(tools)
-    .where(and(eq(tools.workspaceId, workspaceId), isNotNull(tools.catalogId)))
+    .where(and(eq(tools.workspaceId, workspaceId), isNotNull(tools.catalogId), eq(tools.signInMode, "shared")))
     .orderBy(asc(tools.createdAt));
   const toolNamed = (name: string) =>
     name.startsWith("catalog:") ? catalog.find((t) => t.catalogId === name.slice("catalog:".length))?.id : toolRows.find((t) => t.pluginComponent === name)?.id;

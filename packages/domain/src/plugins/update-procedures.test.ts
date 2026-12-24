@@ -649,6 +649,10 @@ test("Set up says an agent is made without a catalog tool that runs on the owner
     publish({ [DRAFTING]: edited(files[DRAFTING]!, 'tools: ["catalog:gmail"]', 'tools: ["catalog:gmail", "catalog:github"]') });
     await call(router.plugins.update, { id: pluginId, reviewed: (await preview()).reviewed }, { context: ctx });
     expect((await preview()).changes).toEqual([]);
+    // One of private accounts is no agent's of the plugin.
+    const own = { workspaceId: ctx.workspaceId, name: "Mine", kind: "http" as const, url: "https://git.example.com/mcp", catalogId: "github" };
+    await ctx.db.insert(schema.tools).values({ ...own, id: "tool_mine", transport: "streamable-http", auth: "oauth", signInMode: "private" });
+    expect((await preview()).changes).toEqual([]);
     await call(router.tools.addFromCatalog, { catalogId: "github" }, { context: ctx });
     expect((await preview()).changes).toMatchObject([{ kind: "agent", name: "Drafting", field: "toolIds", class: "widening" }]);
   } finally {

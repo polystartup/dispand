@@ -380,6 +380,33 @@ test("the fixture's agents are set up as the plugin's, with their tables, skill 
   remove();
 });
 
+test("a catalog tool of private accounts is never given to a plugin's agents: the shared one is, or one is added", async () => {
+  const { ctx, pluginId, remove } = await installed();
+  try {
+    const harnessId = await cloudHarness(ctx);
+    const pick = {
+      ...ALL,
+      agents: [
+        { name: "Drafting", harnessId },
+        { name: "Intake and research", harnessId },
+      ],
+    };
+    const gmail = { ownerId: ctx.ownerId, workspaceId: ctx.workspaceId, kind: "http" as const, url: "https://mail.example.com/mcp", catalogId: "gmail" };
+    const row = { ...gmail, transport: "streamable-http" as const, auth: "oauth" as const, oauthStatus: "authorize" as const };
+    await ctx.db.insert(toolsTable).values({ ...row, id: "tool_private", name: "Gmail (private)", signInMode: "private", createdAt: new Date(0) });
+    const items = async () => (await call(router.plugins.setupPreview, { id: pluginId, pick }, { context: ctx })).items;
+    const alone = await items();
+    expect(JSON.stringify(alone)).not.toContain("tool_private");
+    expect(alone.filter((i) => i.tool === "tools_add_from_catalog")).toHaveLength(1);
+    await ctx.db.insert(toolsTable).values({ ...row, id: "tool_shared", name: "Gmail" });
+    const beside = JSON.stringify(await items());
+    expect(beside).not.toContain("tool_private");
+    expect(beside).toContain("tool_shared");
+  } finally {
+    remove();
+  }
+});
+
 test("an agent whose consult the pick leaves out is made without it, and Set up says when it joins", async () => {
   const { ctx, pluginId, remove } = await installed();
   const harnessId = await cloudHarness(ctx);
