@@ -740,6 +740,8 @@ const access = signedInProcedure.input(runInput).handler(async ({ input, context
     const consultPlan = await consultPlanHold(context.db, run);
     return {
       workspaceId: place.workspaceId,
+      // Only whoever may read the run is answered, and a managers' record is read by managers alone.
+      managersOnly: run.managersOnly,
       canManage: run.ownerId === context.ownerId,
       canStop: await mayStopRun(context.db, { id: context.ownerId, manages: manages(context, role) }, run.id),
       startedBy: starter?.name ?? null,
