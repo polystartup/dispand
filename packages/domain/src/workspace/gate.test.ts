@@ -329,6 +329,7 @@ test("every procedure called into a refused organization answers its refusal, bu
     "workspace.invitation": { token: own },
     "workspace.acceptInvitation": { token: own },
     "workspace.registrationPreview": { token, email: "grace@example.com" },
+    "workspace.invitationProvider": { token, email: "grace@example.com", provider: "oidc" },
     "workspace.registerInvitation": { token, email: "grace@example.com", name: "Grace", password: "a long password" },
     "auth.resetPassword": { email: "grace@example.com", setupCode: "not the setup code", password: "a long password" },
   };
@@ -344,7 +345,7 @@ test("every procedure called into a refused organization answers its refusal, bu
       (error.data as { organizationId?: string } | undefined)?.organizationId === s.a.organizationId;
     if (!refused) answered.push(path);
   }
-  // Into no organization (first-run setup, the person, their workspaces to choose from, their profile, signing out a device),
+  // Into no organization (first-run setup, the person, their workspaces to choose from, their profile, signing out a device, what this browser came back from a provider with),
   // `runs.stream`, which admits on each read, and `workspace.contacts`, which does read an organization (its name and its
   // owner's name and address) so a person with no workspace there still knows whom to ask.
   expect(answered).toEqual([
@@ -354,6 +355,7 @@ test("every procedure called into a refused organization answers its refusal, bu
     "auth.me",
     "runs.stream",
     "push.unsubscribe",
+    "workspace.invitationReturn",
     "workspace.mine",
     "workspace.managed",
     "workspace.contacts",

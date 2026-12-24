@@ -82,8 +82,16 @@ test("every procedure admits its caller through a gate, but the few meant to be 
   const open = procedures(router)
     .filter((p) => !p.middlewares.some((m) => gates.includes(m)))
     .map((p) => p.path);
-  // First-run setup and its status, and a new account's sign-up through an invitation, checked by its token.
-  expect(open).toEqual(["auth.setup", "auth.resetPassword", "auth.status", "workspace.registerInvitation", "workspace.registrationPreview"]);
+  // First-run setup and its status, and a new account's sign-up through an invitation, checked by its token: with a provider too, whose way back is read from the browser's own cookie.
+  expect(open).toEqual([
+    "auth.setup",
+    "auth.resetPassword",
+    "auth.status",
+    "workspace.registerInvitation",
+    "workspace.registrationPreview",
+    "workspace.invitationProvider",
+    "workspace.invitationReturn",
+  ]);
 });
 
 /**
@@ -176,6 +184,8 @@ test("a procedure refuses a Job only through notJob, and these are the procedure
     "workspace.acceptInvitation",
     "workspace.contacts",
     "workspace.invitation",
+    "workspace.invitationProvider",
+    "workspace.invitationReturn",
     "workspace.invitations",
     "workspace.invite",
     "workspace.managed",

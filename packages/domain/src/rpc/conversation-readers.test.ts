@@ -60,6 +60,7 @@ const OTHERS: Record<string, string[]> = {
       "audit.traceUrl",
     ],
     ...["workspace.invitations", "workspace.invitation", "workspace.registrationPreview", "workspace.mine", "workspace.managed", "workspace.contacts"],
+    ...["workspace.invitationProvider", "workspace.invitationReturn"],
     ...["workspace.people", "workspace.checkpoint", "workspace.filesLimit", "workspace.strictPermissions"],
     ...["organization.directory", "organization.archived", "organization.retention", "organization.workspaceDeletion"],
   ],

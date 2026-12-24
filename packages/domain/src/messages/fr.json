@@ -687,7 +687,8 @@
     "personOnly": "Seule une personne peut faire cela, pas un agent.",
     "wrongPassword": "Ce mot de passe est incorrect.",
     "passwordThrottled": "Trop d’essais : attendez quelques secondes et réessayez.",
-    "providerUnavailable": "Ce fournisseur d’identité est injoignable ou n’est pas configuré ici : réessayez plus tard."
+    "providerUnavailable": "Ce fournisseur d’identité est injoignable ou n’est pas configuré ici : réessayez plus tard.",
+    "providerStepEnded": "Cette étape avec le fournisseur a pris fin. Ouvrez de nouveau votre lien d’invitation."
   },
   "audit": {
     "badCursor": "Ce curseur n’est pas valide : reprenez la liste depuis le début.",

@@ -1,7 +1,9 @@
 import { createHash, randomBytes } from "node:crypto";
 import { ORPCError } from "@orpc/server";
+import { isAPIError } from "better-auth/api";
 import { and, asc, eq, gt, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
+import { PROVIDER_IDS } from "../audit/model.ts";
 import { recordAudit } from "../audit/record.ts";
 import { withIdentity } from "../auth.ts";
 import type { Db, Tx } from "../db/client.ts";
@@ -309,20 +311,54 @@ export const invitation = signedInProcedure
     return summary(context.db, rows, parts, context.ownerId);
   });
 
+const Recipient = Token.extend({ email: Email });
+
+/** An invitation that may make an account for `email` now, which has none: its workspaces, each with its row. */
+async function registrable(context: InitialContext, { token, email }: z.infer<typeof Recipient>) {
+  const parts = await partsOf(context.db, token);
+  const rows = await eachPart(context.db, parts, token, () => eq(workspaceInvitations.email, email));
+  await inScope(parts[0]!, () => vouched(context.db, context, rows[0], parts[0]!));
+  refusedFor(context, rows[0].organizationId);
+  // No account yet: identities live on authDb, and db may see only the workspace's people.
+  const [taken] = await inScope(parts[0]!, () => context.authDb.select({ id: user.id }).from(user).where(eq(user.email, email)));
+  if (taken) throw missing();
+  return { parts, rows };
+}
+
 /** A new user can review the owner's trusted handoff before choosing a password. */
 export const registrationPreview = base
   .use(notJob)
-  .input(Token.extend({ email: Email }))
+  .input(Recipient)
   .handler(async ({ context, input }) => {
-    const parts = await partsOf(context.db, input.token);
-    const rows = await eachPart(context.db, parts, input.token, () => eq(workspaceInvitations.email, input.email));
-    await inScope(parts[0]!, () => vouched(context.db, context, rows[0], parts[0]!));
-    refusedFor(context, rows[0].organizationId);
-    // No account yet: identities live on authDb, and db may see only the workspace's people.
-    const [taken] = await inScope(parts[0]!, () => context.authDb.select({ id: user.id }).from(user).where(eq(user.email, input.email)));
-    if (taken) throw missing();
+    const { parts, rows } = await registrable(context, input);
     return summary(context.db, rows, parts);
   });
+
+/**
+ * Sends an invited person with no account to an identity provider: the address for the browser. It comes back to
+ * `/invitation?provider=<provider>`, with `&error=<code>` when refused, and `invitationReturn` says what came of it.
+ */
+export const invitationProvider = base
+  .use(notJob)
+  .input(Recipient.extend({ provider: z.enum(PROVIDER_IDS) }))
+  .handler(async ({ context, input }) => {
+    await registrable(context, input);
+    const started = await context.auth.api.startInvitationProvider({ headers: context.headers, body: input, returnHeaders: true }).catch((err: unknown) => {
+      // Not set on this install, or its discovery can't be read now.
+      if (isAPIError(err) && err.body?.code === "PROVIDER_NOT_FOUND") throw new ORPCError("SERVICE_UNAVAILABLE", message("auth.providerUnavailable"));
+      throw err;
+    });
+    for (const cookie of started.headers.getSetCookie()) context.resHeaders.append("set-cookie", cookie);
+    return { url: started.response.url };
+  });
+
+/** The invitation this browser left for a provider from, and whether the provider confirmed its address; null without one. */
+export const invitationReturn = base.use(notJob).handler(async ({ context }) => {
+  const step = await context.auth.api.invitationStep({ headers: context.headers, body: { end: false } });
+  if (!step) return null;
+  const { token, email, provider, name, accountId } = step;
+  return { token, email, provider, confirmed: accountId !== undefined, name: name ?? null };
+});
 
 /** The token's rows addressed as `address` says. */
 const ofToken = (token: string, address: SQL) => and(eq(workspaceInvitations.tokenHash, hash(token)), address)!;
@@ -379,7 +415,18 @@ async function vouched(db: Db | Tx, context: Pick<InitialContext, "setup">, row:
   if (context.setup === false || (await authority(db, row.inviterId, part, row.invited !== null)) !== "owner") throw missing();
 }
 
-/** A new account through an invitation's direct handoff, vouched for by its inviter. */
+/** The identity the provider confirmed for this very invitation and address, in this browser. */
+async function confirmedIdentity({ auth, headers }: InitialContext, input: { token: string; email: string; provider: string }) {
+  const step = await auth.api.invitationStep({ headers, body: { end: false } });
+  if (!step?.accountId || step.token !== input.token || step.email !== input.email || step.provider !== input.provider)
+    throw new ORPCError("BAD_REQUEST", message("auth.providerStepEnded"));
+  return { accountId: step.accountId, providerId: step.provider };
+}
+
+/**
+ * A new account through an invitation's direct handoff, vouched for by its inviter. `provider`: linked to it too, as the
+ * identity that confirmed the address (`invitationProvider`). The only place an account is made with a provider.
+ */
 export const registerInvitation = base
   .use(notJob)
   .input(
@@ -392,9 +439,12 @@ export const registerInvitation = base
         .max(200)
         .refine((name) => !name.includes("\0")),
       password: z.string().min(8).max(128),
+      provider: z.enum(PROVIDER_IDS).optional(),
     }),
   )
   .handler(async ({ context, input }) => {
+    const { provider } = input;
+    const identity = provider && (await confirmedIdentity(context, { ...input, provider }));
     const parts = await partsOf(context.db, input.token);
     const address = eq(workspaceInvitations.email, input.email);
     const [row] = await eachPart(context.db, parts, input.token, () => address);
@@ -410,15 +460,41 @@ export const registerInvitation = base
         async (tx) => {
           const [created] = await tx
             .insert(user)
-            .values({ id: userId, email: input.email, name: input.name })
+            .values({ id: userId, email: input.email, name: input.name, emailVerified: !!identity })
             .onConflictDoNothing({ target: user.email })
             .returning({ id: user.id });
           if (!created) throw missing();
           const password = await (await context.auth.$context).password.hash(input.password);
           await tx.insert(account).values({ id: newId("acct"), userId, accountId: userId, providerId: "credential", password });
+          if (!identity) return;
+          const [linked] = await tx
+            .select({ id: account.id })
+            .from(account)
+            .where(and(eq(account.providerId, identity.providerId), eq(account.accountId, identity.accountId)));
+          if (linked) throw missing();
+          await tx.insert(account).values({ id: newId("acct"), userId, ...identity });
         },
-        (tx) => grant(tx, parts, ofToken(input.token, address), userId, (inviterId) => vouched(tx, context, { inviterId, invited: row.invited }, parts[0]!)),
+        async (tx) => {
+          const joined = await grant(tx, parts, ofToken(input.token, address), userId, (inviterId) =>
+            vouched(tx, context, { inviterId, invited: row.invited }, parts[0]!),
+          );
+          if (provider)
+            for (const { workspaceId } of joined.workspaces)
+              await recordAudit(tx, {
+                workspaceId,
+                ownerId: userId,
+                actor: { type: "user", userId },
+                action: "profile.providerLinked",
+                resource: { type: "user", id: userId },
+                details: { provider },
+              });
+          return joined;
+        },
       ),
     );
+    if (identity) {
+      const { headers } = await context.auth.api.invitationStep({ headers: context.headers, body: { end: true }, returnHeaders: true });
+      for (const cookie of headers.getSetCookie()) context.resHeaders.append("set-cookie", cookie);
+    }
     return { ...granted, deleted };
   });
