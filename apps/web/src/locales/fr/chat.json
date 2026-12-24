@@ -390,5 +390,13 @@
     "weekly-summary": "Résumé hebdomadaire",
     "client-follow-up": "Relances clients",
     "github-issue-triage": "Trier les tickets GitHub"
+  },
+  "planLimit": {
+    "past": "La fenêtre {{window}} de votre abonnement {{subscription}} a dépassé les {{percent}} que vous avez fixés pour Dispand ({{used}} utilisés).",
+    "waits": "La réponse attend sa réinitialisation, le {{time}}.",
+    "continue": "Continuer quand même",
+    "change": "Modifier la limite",
+    "continued": "Cette conversation utilise votre abonnement jusqu’au {{time}}, au-delà de votre limite.",
+    "failed": "Impossible de continuer cette conversation. Réessayez."
   }
 }

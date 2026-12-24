@@ -390,5 +390,13 @@
     "weekly-summary": "Weekly business summary",
     "client-follow-up": "Client follow-ups",
     "github-issue-triage": "Triage GitHub issues"
+  },
+  "planLimit": {
+    "past": "Your {{subscription}} subscription's {{window}} window is past the {{percent}} you set for Dispand ({{used}} used).",
+    "waits": "The reply waits until it resets at {{time}}.",
+    "continue": "Continue anyway",
+    "change": "Change the limit",
+    "continued": "This conversation uses your subscription until {{time}}, past your limit.",
+    "failed": "Couldn't continue this conversation. Try again."
   }
 }

@@ -56,6 +56,7 @@ import { isTrial } from "../runs/RunTrial.tsx";
 import { Button } from "../ui/button.tsx";
 import { AgentText } from "./AgentText.tsx";
 import { ChatLine, ChatMoved, pickedIn } from "./ChatMoved.tsx";
+import { ChatPlanLimit } from "./ChatPlanLimit.tsx";
 import { ChatSpending } from "./ChatSpending.tsx";
 import { DraftPrompt } from "../ArtifactFrame.tsx";
 import { ArtifactPart } from "./ArtifactPart.tsx";
@@ -745,6 +746,13 @@ function ChatThreadView({
                       <ChatMoved runId={run.run.id} messages={run.messages.length} status={step?.status} picked={pickedIn(step)} />
                     )}
                     {!empty && agentUpdated && <ChatLine>{t("agentUpdated")}</ChatLine>}
+                    {run && !removed && (
+                      <ChatPlanLimit
+                        runId={run.run.id}
+                        plan={step?.paused === "planLimit" ? step.plan : undefined}
+                        onContinued={() => root.current?.querySelector<HTMLTextAreaElement>('textarea[name="input"]')?.focus()}
+                      />
+                    )}
                     {run && !removed && (
                       <ChatSpending runId={run.run.id} chatStepId={chatStepId} paused={!!step?.paused} messages={run.messages.length} turn={step?.turnStatus} />
                     )}
