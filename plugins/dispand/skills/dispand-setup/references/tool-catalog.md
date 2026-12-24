@@ -52,7 +52,8 @@ gives its key, in Dispand once the setup is in: a draft holds no credentials.
   - `get_attachment` (reads): Get an attachment
   - `create_draft`: Create a draft
   - `send_message`: Send a message
-- `catalog:imap`, Mail (IMAP): Search and read a mailbox by IMAP, signed in with an app password: iCloud, Yahoo, Fastmail, GMX, Orange, Free, your company's server and others. Dispand connects to it itself. Agents in this workspace can read the mailbox you connect.
+- `catalog:imap`, Mail (IMAP): Search, read and draft mail in a mailbox by IMAP, signed in with an app password: iCloud, Yahoo, Fastmail, GMX, Orange, Free, your company's server and others. Dispand connects to it itself. Agents in this workspace can read the mailbox you connect and save drafts in it.
   - `search_messages` (reads) (a poll trigger may read it): Search messages
   - `get_message` (reads): Read a message
   - `get_attachment` (reads): Read an attachment
+  - `create_draft`: Create a draft

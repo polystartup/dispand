@@ -68,6 +68,7 @@
     "diff": "^9.0.0",
     "drizzle-orm": "^0.45.4",
     "imapflow": "2.15.1",
+    "nodemailer": "11.1.0",
     "openai": "^7.74.1",
     "pdfjs-dist": "^6.5.438",
     "pg": "^8.23.1",

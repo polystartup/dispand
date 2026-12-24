@@ -2,6 +2,7 @@ import { lookup as dnsLookup } from "node:dns/promises";
 import { BlockList, isIP } from "node:net";
 import { Server, type CallToolResult, type Tool } from "@modelcontextprotocol/server";
 import { ImapFlow } from "imapflow";
+import { createTransport } from "nodemailer";
 import PostalMime from "postal-mime";
 import { ToolError } from "../errors.ts";
 import type { InProcessContext, InProcessServer, ToolTarget } from "../mcp.ts";
@@ -215,6 +216,24 @@ const TOOLS: Tool[] = [
     },
     annotations: { readOnlyHint: true },
   },
+  {
+    name: "create_draft",
+    description:
+      "Save a draft in the mailbox's Drafts folder, for the person to review and send from their mail app. With `replyToMessageId`, a reply: to its sender and with its subject unless given.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        to: { type: "string", description: "Recipients, comma-separated." },
+        cc: { type: "string", description: "Copy recipients, comma-separated." },
+        subject: { type: "string" },
+        body: { type: "string", description: "The text of the message." },
+        replyToMessageId: { type: "string", description: "The id of the message it replies to, as search_messages gives it." },
+        folder: { type: "string", description: "The folder of the message it replies to, INBOX by default." },
+      },
+      required: ["body"],
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+  },
 ];
 
 const text = (value: unknown, fallback = "") => (typeof value === "string" ? value : fallback);
@@ -308,10 +327,47 @@ async function getAttachment(client: ImapFlow, args: Record<string, unknown>): P
   };
 }
 
-const ACTIONS: Record<string, (client: ImapFlow, args: Record<string, unknown>) => Promise<CallToolResult>> = {
+/** The folder drafts go to: the one the server marks `\Drafts`, else a top-level Drafts, made if missing as mail apps do. */
+async function draftsFolder(client: ImapFlow): Promise<string> {
+  const folders = await client.list();
+  const found = folders.find((f) => f.specialUse === "\\Drafts") ?? folders.find((f) => /^drafts$/i.test(f.path));
+  if (found) return found.path;
+  await client.mailboxCreate("Drafts");
+  return "Drafts";
+}
+
+/** A message built as nodemailer would send it, without sending it. */
+async function compose(message: Parameters<ReturnType<typeof createTransport>["sendMail"]>[0]): Promise<Buffer> {
+  const built = await createTransport({ streamTransport: true, buffer: true }).sendMail(message); // NOSONAR: builds the message in memory, connects to nothing
+  return built.message as Buffer;
+}
+
+async function createDraft(client: ImapFlow, args: Record<string, unknown>, from: string): Promise<CallToolResult> {
+  const original = args.replyToMessageId === undefined ? undefined : (await read(client, { id: args.replyToMessageId, folder: args.folder })).parsed;
+  const subject = text(args.subject, original ? `Re: ${(original.subject ?? "").replace(/^re:\s*/i, "")}` : "");
+  const to = text(args.to, original ? (original.replyTo?.[0] ?? original.from)?.address : "");
+  const raw = await compose({
+    from,
+    to,
+    cc: text(args.cc),
+    subject,
+    text: text(args.body),
+    ...(original?.messageId
+      ? { inReplyTo: original.messageId, references: [...(original.references ?? "").split(/\s+/).filter(Boolean), original.messageId] }
+      : {}),
+  });
+  if (raw.byteLength > MAIL_BUDGET_BYTES) throw new ToolError("tools.fail.mailTooLarge", { max: "16 MiB" });
+  const folder = await draftsFolder(client);
+  await client.append(folder, raw, ["\\Draft", "\\Seen"]);
+  return json({ folder, to, subject });
+}
+
+type Action = (client: ImapFlow, args: Record<string, unknown>, from: string) => Promise<CallToolResult>;
+const ACTIONS: Record<string, Action> = {
   search_messages: search,
   get_message: getMessage,
   get_attachment: getAttachment,
+  create_draft: createDraft,
 };
 
 /**
@@ -323,8 +379,8 @@ export function imapServer(options: MailServerOptions): InProcessServer {
   return {
     catalogId: IMAP_ENTRY,
     serves: (url) => parseMailUrl(url) !== null,
-    // The user is the address, in every From and To: only the password is redacted.
-    publicHeaders: ["user"],
+    // The address and the user are in every From and To: only the password is redacted.
+    publicHeaders: ["address", "user"],
     open(target, context) {
       const address = parseMailUrl(target.url)!;
       const server = new Server({ name: "dispand-imap", version: "1.0.0" }, { capabilities: { tools: {} } });
@@ -336,7 +392,9 @@ export function imapServer(options: MailServerOptions): InProcessServer {
         const { name } = request.params;
         const action = Object.hasOwn(ACTIONS, name) ? ACTIONS[name] : undefined;
         if (!action) return { content: [{ type: "text", text: `No action ${name}.` }], isError: true };
-        return withImap(address.imap, target, context, options, (client) => action(client, request.params.arguments ?? {}));
+        return withImap(address.imap, target, context, options, (client) =>
+          action(client, request.params.arguments ?? {}, target.headers.address ?? target.headers.user ?? ""),
+        );
       });
       return server;
     },

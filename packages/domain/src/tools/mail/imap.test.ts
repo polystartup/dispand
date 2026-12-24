@@ -32,7 +32,7 @@ const signal = () => new AbortController().signal;
 const target = (more: Partial<ToolTarget> = {}): ToolTarget => ({
   url: ADDRESS,
   transport: "streamable-http",
-  headers: { user: mail.user, password: mail.password },
+  headers: { address: mail.user, user: mail.user, password: mail.password },
   catalogId: "imap",
   ...more,
 });
@@ -101,10 +101,11 @@ describe("reading a mailbox", () => {
       { raw: withAttachment("Quote"), at: new Date(Date.now() - 3600_000) },
     ]);
     const { tools } = connector();
-    expect((await tools.listActions(target())).map((a) => [a.name, a.readOnly])).toEqual([
+    expect((await tools.listActions(target())).map((a) => [a.name, a.readOnly === true])).toEqual([
       ["search_messages", true],
       ["get_message", true],
       ["get_attachment", true],
+      ["create_draft", false],
     ]);
     const found = await tools.callAction(target(), "search_messages", { folder: "Read" }, signal());
     const messages = found.structured!.messages as { id: string; subject: string; from: string }[];
@@ -170,6 +171,61 @@ test("HTML becomes text in linear time, whatever a sender crafts", () => {
   for (const crafted of ["<script".repeat(300_000), "</style<style".repeat(200_000), "<".repeat(2_000_000), `${" ".repeat(2_000_000)}x`, "<br".repeat(500_000)])
     htmlText(crafted);
   expect(performance.now() - started).toBeLessThan(2_000);
+});
+
+describe("drafting", () => {
+  /** A message's source and flags, read straight through the test server's plain port. */
+  async function rawOf(folder: string, subject: string) {
+    const client = new ImapFlow({ host: "127.0.0.1", port: mail.ports.imap, secure: false, auth: { user: mail.user, pass: mail.password }, logger: false });
+    await client.connect();
+    try {
+      await client.mailboxOpen(folder);
+      for await (const m of client.fetch("1:*", { source: true, flags: true, envelope: true }))
+        if (m.envelope?.subject === subject) return { source: m.source!.toString(), flags: [...(m.flags ?? [])] };
+      return undefined;
+    } finally {
+      await client.logout();
+    }
+  }
+
+  test("saves a new message, and a reply in its thread, in Drafts, made when missing; nothing is sent", async () => {
+    await deliver("Asks", [{ raw: message("Budget", "Can you send it?"), at: new Date() }]);
+    const { tools } = connector();
+    const found = await tools.callAction(target(), "search_messages", { folder: "Asks" }, signal());
+    const [asked] = found.structured!.messages as { id: string }[];
+
+    const reply = await tools.callAction(target(), "create_draft", { replyToMessageId: asked!.id, folder: "Asks", body: "Here it is." }, signal());
+    expect(reply.structured).toMatchObject({ folder: "Drafts", to: "alex@mail.test", subject: "Re: Budget" });
+    const fresh = await tools.callAction(
+      target(),
+      "create_draft",
+      { to: "sam@mail.test, kim@mail.test", cc: "lee@mail.test", subject: "Hello", body: "Hi all" },
+      signal(),
+    );
+    expect(fresh.structured).toMatchObject({ folder: "Drafts", subject: "Hello" });
+
+    const replied = await rawOf("Drafts", "Re: Budget");
+    expect(replied?.flags).toEqual(expect.arrayContaining(["\\Draft"]));
+    expect(replied?.source).toMatch(/^From: someone@mail\.test\r$/m);
+    expect(replied?.source).toMatch(/^In-Reply-To: <Budget@mail\.test>\r$/m);
+    expect(replied?.source).toMatch(/^References: <Budget@mail\.test>\r$/m);
+    expect(replied?.source).toContain("Here it is.");
+    expect((await rawOf("Drafts", "Hello"))?.source).toMatch(/^Cc: lee@mail\.test\r$/m);
+    // Nothing went out: the only messages are the ones delivered and the drafts.
+    expect(await rawOf("INBOX", "Re: Budget")).toBeUndefined();
+
+    // A tool saved before its address was kept drafts from its user, which is the address by default.
+    const older = target({ headers: { user: mail.user, password: mail.password } });
+    const untitled = await tools.callAction(older, "create_draft", { to: "sam@mail.test", body: "No subject" }, signal());
+    expect(untitled.structured).toMatchObject({ folder: "Drafts", subject: "" });
+    await expect(
+      tools.callAction(target(), "create_draft", { to: "sam@mail.test", subject: "Huge", body: "x".repeat(17 * 1024 * 1024) }, signal()),
+    ).rejects.toMatchObject({ say: { key: "tools.fail.mailTooLarge" } });
+
+    await expect(tools.callAction(target(), "create_draft", { replyToMessageId: "1:999999", body: "x" }, signal())).rejects.toMatchObject({
+      say: { key: "tools.fail.messageNotFound" },
+    });
+  });
 });
 
 describe("refusals", () => {
