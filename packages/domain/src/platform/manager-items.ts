@@ -1,5 +1,6 @@
 import { and, eq, inArray, isNotNull } from "drizzle-orm";
-import type { Db } from "../db/client.ts";
+import type { Db, Tx } from "../db/client.ts";
+import { heldInHost } from "../engine/steering.ts";
 import { harnesses, stepRuns, tables, tools as toolsTable, type ManagerStep, type ProposalGroup, type ProposalItem } from "../db/schema.ts";
 import type { z } from "zod";
 import { catalogEntry } from "../tools/catalog.ts";
@@ -28,8 +29,12 @@ function mapRefs(value: unknown, to: (ref: Ref) => unknown): unknown {
   return value;
 }
 
-/** Whether `runId` is a conversation, which has a setup card to hold a manager's step: a Job with no chat has none. */
-export async function isConversation(db: Db, runId: string): Promise<boolean> {
+/**
+ * Whether `runId` is a conversation, which has a setup card to hold a manager's step: a chat, or one held in an AI host
+ * (`heldInHost`). A Job with no chat has none.
+ */
+export async function isConversation(db: Db | Tx, runId: string): Promise<boolean> {
+  if (await heldInHost(db, runId)) return true;
   const [step] = await db
     .select({ start: stepRuns.start })
     .from(stepRuns)

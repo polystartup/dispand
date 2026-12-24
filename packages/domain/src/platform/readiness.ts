@@ -412,17 +412,16 @@ export async function addSetupCard(app: PlatformApp, job: JobIdentity): Promise<
       .where(and(eq(messages.runId, job.runId), eq(messages.role, "tool"), sql`${messages.result}->>'kind' = 'setup'`))
       .limit(1);
     if (shown) return null;
-    // The Job's step: the one whose session calls.
+    // The Job's step: the one whose session calls; none in a conversation held in an AI host.
     const [step] = await tx
       .select({ id: stepRuns.id })
       .from(stepRuns)
       .where(and(eq(stepRuns.runId, job.runId), isNotNull(stepRuns.sessionId)))
       .limit(1);
-    if (!step) return null;
     const result: SetupRef = { kind: "setup", runId: job.runId };
     const [message] = await tx
       .insert(messages)
-      .values({ id: newId("msg"), ownerId: job.ownerId, runId: job.runId, stepRunId: step.id, role: "tool", text: "setup", result })
+      .values({ id: newId("msg"), ownerId: job.ownerId, runId: job.runId, stepRunId: step?.id ?? null, role: "tool", text: "setup", result })
       .returning();
     return message!;
   });

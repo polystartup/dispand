@@ -1358,9 +1358,8 @@ export const messages = pgTable(
     runId: text("run_id")
       .notNull()
       .references(() => runs.id, { onDelete: "cascade" }),
-    stepRunId: text("step_run_id")
-      .notNull()
-      .references(() => stepRuns.id, { onDelete: "cascade" }),
+    /** The step whose session wrote it; null in a conversation held in an AI host, which has none. */
+    stepRunId: text("step_run_id").references(() => stepRuns.id, { onDelete: "cascade" }),
     role: text("role", { enum: MESSAGE_ROLES }).notNull(),
     text: text("text").notNull(),
     /** A user message's attached files: attachments of the run, by id, with the name they came with. */
@@ -1425,9 +1424,8 @@ export const artifacts = pgTable(
     runId: text("run_id")
       .notNull()
       .references(() => runs.id, { onDelete: "cascade" }),
-    stepRunId: text("step_run_id")
-      .notNull()
-      .references(() => stepRuns.id, { onDelete: "cascade" }),
+    /** The step whose session wrote it; null in a conversation held in an AI host, which has none. */
+    stepRunId: text("step_run_id").references(() => stepRuns.id, { onDelete: "cascade" }),
     messageId: text("message_id")
       .notNull()
       .references(() => messages.id, { onDelete: "cascade" }),
