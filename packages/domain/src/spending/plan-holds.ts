@@ -155,9 +155,12 @@ async function continuedPast(db: Db | Tx, runId: string, now: Date): Promise<boo
   return false;
 }
 
-/** Whether nobody waits for `runId`: neither it nor a Job that asked for it up its chain of consults is in a conversation or was started by hand. */
+/**
+ * Whether nobody waits for `runId`: neither it nor a Job that asked for it up its chain of consults is in a conversation,
+ * was started by hand, or was handed a plugin update's conflicts by a person (`startedByHand`).
+ */
 export async function nobodyWaits(db: Db | Tx, runId: string): Promise<boolean> {
-  for await (const { run } of chainOf(db, runId)) if (run && (run.conversationId !== null || byHand(run))) return false;
+  for await (const { run } of chainOf(db, runId)) if (run && (run.conversationId !== null || byHand(run) || run.cause?.kind === "stem")) return false;
   return true;
 }
 

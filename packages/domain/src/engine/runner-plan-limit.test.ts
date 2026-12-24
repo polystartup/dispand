@@ -286,8 +286,28 @@ test("Match tags passes over a login at the manager's limit for work nobody wait
   const [login] = await s.db.select({ id: harnesses.id }).from(harnesses).where(eq(harnesses.kind, "codex"));
   expect(await chosen(await s.scheduled())).toBe(login!.id);
   await s.report(95);
-  expect(await chosen(await s.scheduled())).toBe(api.id);
+  const moved = await s.scheduled();
+  expect(await chosen(moved)).toBe(api.id);
+  // The Job goes on where the rule put it, not held by the login it left.
+  expect((await s.step(moved)).pendingAction).toBeNull();
   expect(await chosen(await s.byHand("button"))).toBe(login!.id);
+});
+
+test("a Job a person handed a plugin update's conflicts to is waited for, so the login's limit doesn't hold it", async () => {
+  const s = await setup();
+  await s.limit(80);
+  await s.report(95);
+  const runId = await s.db.transaction((tx) =>
+    s.engine.createJob(tx, {
+      ownerId: "mia",
+      agentId: s.agent.id,
+      cause: { kind: "stem", pluginId: "plugin_1", depth: 0 },
+      firing: { type: "stem", pluginId: "plugin_1", outputs: { conflicts: "[]" } },
+    }),
+  );
+  await s.engine.continueRun(runId);
+  await s.engine.idle();
+  expect(s.startsOf(runId)).toBe(1);
 });
 
 test("only a manager sets a runner's limit, on a runner of their workspace, never a Job; every member reads it, and its Audit rows are the workspace's", async () => {

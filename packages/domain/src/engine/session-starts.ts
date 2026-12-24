@@ -217,8 +217,9 @@ export class SessionStarts {
       // that read no pin and finds one now goes no further (`models/resolve.ts`).
       if (matched) {
         if (open.matched) return [];
-        await tx.update(stepRuns).set({ matched, placement }).where(eq(stepRuns.id, step.id));
-      } else if (!open.placement) await tx.update(stepRuns).set({ placement }).where(eq(stepRuns.id, step.id));
+        // Its harness too, before `rootGoing`: a hold on a runner's login is read from the harness the step will run on.
+        await tx.update(stepRuns).set({ matched, placement, harnessId: h.id }).where(eq(stepRuns.id, step.id));
+      } else if (!open.placement) await tx.update(stepRuns).set({ placement, harnessId: h.id }).where(eq(stepRuns.id, step.id));
       // Its root paused at a checkpoint: it starts once the root goes on (`goOn`).
       if (!(await rootGoing(tx, run.id, this.refused, step.id))) {
         await this.host.hold(tx, step.id, { kind: "start" }, held);
