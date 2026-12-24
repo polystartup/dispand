@@ -791,8 +791,7 @@ export class Sessions {
         else {
           if (this.shuttingDown || stopped()) return await halt();
           // Its code, or its image, runs in a worker of its own, which goes with the session.
-          const root = this.config.roots[0]!;
-          const served = tool ? await serveToolInWorker(sandbox, tool, root) : await serveInWorker(sandbox, launch!, root);
+          const served = await (tool ? serveToolInWorker(sandbox, tool, this.config.roots[0]!) : serveInWorker(sandbox, launch!, this.config.roots[0]!));
           pluginWorkers.push(served);
           launches.set(ref.name, served.launch);
         }
