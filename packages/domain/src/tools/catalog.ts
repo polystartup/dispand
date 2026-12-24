@@ -19,6 +19,12 @@ export type PollPreset = {
   itemsPath: string;
   idPath: string;
   continuation?: PollContinuation;
+  /**
+   * The actions whose result is one new item (its id at `idPath`), such as Drive's create_file:
+   * one called by a Job this trigger started is recorded as the trigger's own, so it never starts
+   * another Job (`recordOwnItems`).
+   */
+  creates?: string[];
 };
 
 /**
@@ -277,6 +283,8 @@ export const CATALOG: readonly CatalogEntry[] = [
       itemsPath: "files",
       idPath: "id",
       continuation: { path: "nextPageToken", argument: "pageToken" },
+      // Both return the new file: a Job that writes its result to Drive doesn't start itself again.
+      creates: ["create_file", "copy_file"],
     },
     docs: "docs/services/google-workspace.md",
   }),

@@ -141,7 +141,7 @@ To see what the poll would find before you save, press **Check** under **Item id
 
 The first poll only records what exists: the trigger shows "First poll: {n} item(s) recorded, no Job". The same happens after you change the tool, the action, the arguments, **Items at** or **Item id at**, or turn the trigger back on. Later polls start a Job for each item whose id is new. An item bigger than 256 KiB is refused ("The item is larger than 256 KiB."). A walk reads at most 20 pages of a result; the rest comes at the next poll. While a tool waits for a sign-in, its polls are skipped until its owner signs in on the tool's page.
 
-**Latest polls** in the trigger's settings lists the last polls with how many items they found, how many were new, and what each item did: **Started a Job**, **Waiting: the hour's cap is reached, or a Job is still going**, **Skipped: the agent may no longer read this action**, **Refused** or **Stopped**.
+**Latest polls** in the trigger's settings lists the last polls with how many items they found, how many were new, and what each item did: **Started a Job**, **Waiting: the hour's cap is reached, or a Job is still going**, **Skipped: the agent may no longer read this action**, **Refused**, **Stopped**, or **Made by one of this trigger's Jobs: no Job** (a Google Drive file one of its Jobs created, see [Google Workspace](../tools/google-workspace.md)).
 
 ### Mail presets
 

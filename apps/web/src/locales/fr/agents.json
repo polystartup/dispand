@@ -363,6 +363,7 @@
       "out-of-scope": "Ignoré : l’agent ne peut plus lire cette action",
       "refused": "Refusé",
       "stopped": "Arrêté",
+      "own": "Créé par un Job de ce déclencheur : aucun Job",
       "withMessage": "{{status}} : {{message}}"
     },
     "tool": "Outil",

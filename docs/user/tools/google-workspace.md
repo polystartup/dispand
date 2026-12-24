@@ -11,9 +11,9 @@ Each of these is a catalog entry for one of Google's hosted servers: **Google Ca
 
 When you give one of these tools to an agent, its reads run without asking: listing, searching and reading events, calendars, files, documents and spreadsheets. Everything else asks first: creating, updating, deleting or answering events, and creating, updating, sharing or trashing files. See [Tool permissions](../inbox/permissions.md).
 
-Google may also ask you to confirm a sensitive call before it runs, such as changing a shared event or trashing a file.
+Google may ask for a confirmation during a sensitive call, such as changing an event with guests, sharing a file or trashing it. Dispand never shows you that request: it confirms only a call you approved on its Approval, and declines any call that ran without asking, which then fails. So keep **Ask before use** on for those actions. See [When the server asks for a confirmation](tools.md#when-the-server-asks-for-a-confirmation).
 
-**Google Drive** has a poll preset: a [Poll trigger](../automate/triggers.md) on it starts a Job for each file created since the last poll. A file someone shares with you later, created before that, doesn't start one.
+**Google Drive** has a poll preset: a [Poll trigger](../automate/triggers.md) on it starts a Job for each file created since the last poll. A file someone shares with you later, created before that, doesn't start one. Nor does a file that one of the trigger's own Jobs creates or copies in Drive, so a Job that writes its result to Drive doesn't start itself again. A file another trigger's Job, a conversation or another app makes does start one: if two triggers write where each other watches, they can start each other until a limit stops them.
 
 ## Connect one
 

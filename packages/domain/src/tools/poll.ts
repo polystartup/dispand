@@ -1,11 +1,15 @@
 import { storable } from "@dispand/runner-protocol";
-import type { tools as toolsTable } from "../db/schema.ts";
+import { eq } from "drizzle-orm";
+import type { Db } from "../db/client.ts";
+import { pollItems, triggers, type tools as toolsTable } from "../db/schema.ts";
 import { newId } from "../ids.ts";
 import { plainText, stored } from "../messages/index.ts";
 import { runnerTarget } from "../plugins/runner-servers.ts";
 import { type RunnerHub, RunnerRequestFailed } from "../runners/hub.ts";
 import type { PollContinuation } from "../triggers/model.ts";
+import { catalogEntry } from "./catalog.ts";
 import type { InstalledTools } from "./executor.ts";
+import type { ToolResult } from "./mcp.ts";
 
 // A poll trigger's call: one action of a tool, outside any Job, and the items of its result.
 
@@ -158,4 +162,38 @@ export function nextToken(data: unknown, continuation: PollContinuation): { toke
   }
   if (token.length > MAX_TOKEN || !storable(token)) return { error: stored("tools.poll.nextTooLong") };
   return { token };
+}
+
+/**
+ * After a Job's call of an action that makes one of its poll's items (the catalog preset's
+ * `creates`, such as Drive's create_file): the item it returned is recorded as its trigger's own
+ * (`own`), for each poll trigger on this tool whose item started this Job, so that trigger's polls
+ * never start a Job for what its own Jobs made. Only an id a call returned is recorded: an item
+ * anyone else makes is never skipped. A failed write only loses that skip.
+ */
+export async function recordOwnItems(
+  db: Db,
+  runId: string,
+  tool: Pick<ToolRow, "id" | "catalogId">,
+  action: string,
+  called: { ok: true; result: ToolResult } | { ok: false },
+): Promise<void> {
+  if (!called.ok || called.result.isError || !catalogEntry(tool.catalogId)?.poll?.creates?.includes(action)) return;
+  const read = called.result.structured ? { ok: true as const, data: called.result.structured } : parse(called.result.text, false);
+  if (!read.ok) return;
+  const started = await db
+    .selectDistinct({ id: triggers.id, ownerId: triggers.ownerId, config: triggers.config })
+    .from(pollItems)
+    .innerJoin(triggers, eq(triggers.id, pollItems.triggerId))
+    .where(eq(pollItems.runId, runId));
+  const values = started.flatMap((t) => {
+    if (t.config.kind !== "poll" || t.config.toolId !== tool.id) return [];
+    const found = itemsOf({ items: [read.data] }, "items", t.config.idPath);
+    const id = "items" in found ? found.items[0]?.id : undefined;
+    // Its id only: what the Job made isn't kept.
+    return id
+      ? [{ id: newId("item"), ownerId: t.ownerId, triggerId: t.id, itemId: id, content: JSON.stringify({ id }), firstSeen: new Date(), status: "own" as const }]
+      : [];
+  });
+  if (values.length) await db.insert(pollItems).values(values).onConflictDoNothing();
 }

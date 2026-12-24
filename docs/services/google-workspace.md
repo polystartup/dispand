@@ -21,10 +21,17 @@ asked with `access_type=offline` and `prompt=consent`, so Google gives a refresh
   The ones the server marks read-only run without asking when a person gives the tool to an
   agent; every other one asks: creating, updating, deleting or answering events, and creating,
   updating, sharing or trashing files.
-- **Confirmations.** Google's `/mcp/v1` servers ask a person to confirm some sensitive calls
-  before they run (form elicitation), such as changing shared events or trashing files.
+- **Confirmations.** Google's `/mcp/v1` servers ask for a confirmation during some sensitive
+  calls (form elicitation), such as changing shared events, sharing or trashing files. Dispand
+  shows the person none: it accepts one only for a call a person approved, and declines it for
+  a call that ran without asking, which then fails (docs/user/tools/tools.md, "When the server
+  asks for a confirmation").
 - **The poll preset** of Google Drive starts a Job for each file created since the last poll
   (`createdTime > '{{lastPoll}}'`); a file shared with you later, created before, is not an item.
+  A file a Job of that trigger makes with `create_file` or `copy_file` is recorded, from the id the
+  call returns, as the trigger's own item (`own`), so it starts no Job: the preset's `creates`.
+  A file made any other way (another trigger's Job, a conversation, a consult, another app) is an
+  ordinary item.
   Calendar has no preset: its listing reads events by their time, never by when they were made.
 - **The project.** Enable each server's API and its MCP API in the project
   (`calendar-json.googleapis.com` and `calendarmcp.googleapis.com`, `drive.googleapis.com` and

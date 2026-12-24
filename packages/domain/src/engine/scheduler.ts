@@ -1,5 +1,5 @@
 import { hourRoom, notTrial, pollSource } from "./kept-input.ts";
-import { and, asc, type Column, desc, eq, inArray, isNull, max, notInArray, type SQL, sql } from "drizzle-orm";
+import { and, asc, type Column, desc, eq, inArray, isNull, max, ne, notInArray, type SQL, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { meetsConditions, watches } from "./watch.ts";
 import { detached, eachScope, inRunScope, inScope, refuses, type Scope, SYSTEM } from "../db/scope.ts";
@@ -666,7 +666,8 @@ export class Scheduler {
       const [newest] = await tx
         .select({ at: max(pollItems.firstSeen) })
         .from(pollItems)
-        .where(eq(pollItems.triggerId, t.id));
+        // An item its own Jobs made was recorded at the call, not found by a poll.
+        .where(and(eq(pollItems.triggerId, t.id), ne(pollItems.status, "own")));
       claimed.push({
         pollId,
         workspaceId,
