@@ -514,6 +514,26 @@ test("a provider's return with another invitation's step confirms nothing: that 
   expect(await people(owner)).toEqual(before);
 });
 
+test("the provider step ends 30 minutes after it started, however late the provider came back", async () => {
+  const { guest, token } = await invited();
+  vi.useFakeTimers({ toFake: ["Date"] });
+  onTestFinished(() => void vi.useRealTimers());
+  const started = Date.now();
+  const at = (minutes: number) => vi.setSystemTime(started + minutes * 60_000);
+  const resHeaders = new Headers();
+  const { url } = await call(router.workspace.invitationProvider, { token, email: NEW.email, provider: "oidc" }, { context: { ...guest, resHeaders } });
+  at(5);
+  const { response } = await through(guest, url, cookiesOf(resHeaders));
+  const kept = response.headers.getSetCookie().find((c) => c.includes(".invitation="));
+  expect(Number(/Max-Age=(\d+)/i.exec(kept!)![1])).toBeLessThanOrEqual(25 * 60);
+  const returned = () =>
+    call(router.workspace.invitationReturn, undefined, { context: { ...guest, headers: new Headers({ cookie: cookiesOf(response.headers) }) } });
+  at(29);
+  expect(await returned()).toMatchObject({ confirmed: true });
+  at(31);
+  expect(await returned()).toBeNull();
+});
+
 test("an uninvited address makes no account through any provider route", async () => {
   const { owner, guest, token, stub } = await invited();
   stub.identity = { ...NEW, sub: "subject-x", email: "stranger@example.com" };
