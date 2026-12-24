@@ -199,6 +199,8 @@ export async function elementPlans(
   const tableNamed = (name: string) =>
     tableRows.find((t) => t.component !== null && lower(t.component) === lower(name))?.id ??
     (unreadTable(contents, name) ? undefined : local.find((t) => lower(t.name) === lower(name))?.id);
+  // A name that may be the table of a file that wasn't read: until it is, the agent's tables stay as they are, as a trigger's config does.
+  const unsure = (name: string) => !tableNamed(name) && unreadTable(contents, name) !== undefined;
   const catalog = await db
     .select({ id: tools.id, catalogId: tools.catalogId })
     .from(tools)
@@ -232,7 +234,7 @@ export async function elementPlans(
           systemPrompt: d.systemPrompt,
           bundles: d.bundles ?? [],
           selfLearning: d.selfLearning ?? [],
-          dataTables: Array.isArray(d.tables) ? found(d.tables.map(tableNamed)) : "all",
+          ...(Array.isArray(d.tables) && d.tables.some(unsure) ? {} : { dataTables: Array.isArray(d.tables) ? found(d.tables.map(tableNamed)) : "all" }),
           skillPackageIds: pkg && d.skills.some((s) => installed.includes(s)) ? [pkg.id] : [],
           toolIds: found(d.tools.map(toolNamed)),
           consults: d.consults.flatMap((c) => {

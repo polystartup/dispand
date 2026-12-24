@@ -1070,3 +1070,26 @@ test("an agent that still names a table the new version drops gets its other tab
     remove();
   }
 });
+
+test("a new table file that isn't read takes no table of the owner's away from an agent working on it", async () => {
+  const { ctx, pluginId, files, agent, preview, publish, remove } = await setUp();
+  try {
+    const { id } = await call(router.tables.create, { name: "Contacts" }, { context: ctx });
+    const upkeep = edited(files[UPKEEP]!, "tables: [Matters]", "tables: [Matters, Contacts]");
+    publish({ [UPKEEP]: upkeep });
+    await updatePlugin(ctx, pluginId);
+    expect((await agent("Matter upkeep")).dataTables).toContain(id);
+
+    publish({ "com.dispand/primitives/invoices.json": "{ not JSON", [UPKEEP]: `${upkeep}\nBe brief.\n` });
+    const shown = await preview();
+    expect(shown.changes.map((c) => [c.name, c.field, c.class])).toEqual([["Matter upkeep", "systemPrompt", "wording"]]);
+    await call(router.plugins.update, { id: pluginId, reviewed: shown.reviewed }, { context: ctx });
+    expect(await agent("Matter upkeep")).toMatchObject({ dataTables: expect.arrayContaining([id]), systemPrompt: expect.stringContaining("Be brief.") });
+
+    // The file fixed: nothing to give back.
+    publish({ "com.dispand/primitives/invoices.json": NEW_TABLE });
+    expect((await preview()).changes).toEqual([]);
+  } finally {
+    remove();
+  }
+});
