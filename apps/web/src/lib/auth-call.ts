@@ -68,6 +68,9 @@ export function codeErrorMessage(t: TFunction<"auth">, error: unknown): string {
  */
 export const sessionEnded = (error: unknown) => error instanceof AuthCallError && error.status === 401 && error.code !== "INVALID_CODE";
 
+/** Whether a call failed without the server's answer to it, so what it asked for may be done: nothing came back, or a 5xx. */
+export const answerLost = (error: unknown) => error instanceof AuthCallError && (error.status === 0 || error.status >= 500);
+
 /** Whether the account's codes, backup codes included, are refused for now. */
 export const codesAreLocked = (error: unknown) => error instanceof AuthCallError && error.code === "ACCOUNT_TEMPORARILY_LOCKED";
 

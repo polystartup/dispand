@@ -73,7 +73,10 @@ With two-factor sign-in on, your password alone no longer signs you in: signing 
 4. Enter the 6 digits the app shows in **Code from your app**, then choose **Turn on**. Until then, two-factor sign-in stays off.
 5. Under "Save your backup codes", keep the ten codes somewhere safe, with **Copy** or **Download as text**, then choose **I saved them**. They aren't shown again: closing **Your profile** before that asks you first.
 
-If the connection drops as you turn it on, you may see "Two-factor sign-in is on, but we couldn't show your backup codes. Make new ones now." Choose **New backup codes**.
+If the connection drops as you turn it on, you may see one of these:
+
+- "Two-factor sign-in is on, but we couldn't show your backup codes. Make new ones now." Choose **New backup codes**.
+- "Your session ended, and two-factor sign-in may now be on. Sign in again, then make new backup codes in Your profile." Choose **Sign in**. If you are asked for a code, two-factor sign-in is on: enter the one your app shows, then choose **New backup codes** in **Your profile**.
 
 Devices already signed in stay signed in.
 
@@ -91,7 +94,7 @@ After your **Email** and **Password**, the sign-in page says "Enter your code": 
 
 ### Backup codes
 
-Each backup code signs you in once, in place of a code from the app. To replace them, open **Your profile**, choose **New backup codes**, enter your password and choose **Get new codes**. The old codes stop working.
+Each backup code signs you in once, in place of a code from the app. To replace them, open **Your profile**, choose **New backup codes**, enter your password and choose **Get new codes**. The old codes stop working. If the connection drops before the new ones show, choose **Cancel**, then make new codes again: the old ones may no longer work.
 
 ### If you lose your phone
 
