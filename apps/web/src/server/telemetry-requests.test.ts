@@ -13,6 +13,10 @@ test("a password reset link, pairing, the runner socket, a delivery's key on the
     "//api/v1/triggers/trg_1/deliveries/order-42",
     "/api//v1/triggers/trg_1/deliveries/order-42",
     "//hooks/x",
+    // Spellings the router accepts too: percent-encoded, other case.
+    "/%68ooks/x",
+    "/HOOKS/x",
+    "/api/%76%31/triggers/trg_1/deliveries/order-42",
     "/pair?code=ABCD-EFGH",
     "/runner/ws",
     "/oauth/callback?code=x&state=y",
@@ -25,7 +29,18 @@ test("a password reset link, pairing, the runner socket, a delivery's key on the
   ]) {
     expect(ignoredIncoming(url)).toBe(true);
   }
-  for (const url of ["/", "/inbox", "/pairs", "/api/rpc/rows/get", "/api/v1/tables", "/runner/install.sh", "/files/att_1", "/api/healthz", "/connected"]) {
+  for (const url of [
+    "/",
+    "/inbox",
+    "/pairs",
+    "/api/rpc/rows/get",
+    "/api/v1/tables",
+    "/runner/install.sh",
+    "/files/att_1",
+    "/api/healthz",
+    "/connected",
+    "/%E0%A4%A",
+  ]) {
     expect(ignoredIncoming(url)).toBe(false);
   }
 });
