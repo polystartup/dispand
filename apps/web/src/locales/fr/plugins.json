@@ -491,8 +491,8 @@
   "unscanned": {
     "title": "Installer sans analyse ?",
     "titleUpdate": "Mettre à jour sans analyse ?",
-    "native": "{{name}} n’a pas encore analysé cette version. Ses instructions atteignent vos agents, et son code s’exécute sur vos runners, dès qu’un agent l’utilise. Son analyse continue : si elle trouve un problème, les responsables sont prévenus, et vous pourrez alors le retirer.",
-    "skills": "{{name}} n’a pas encore analysé cette version. Ses instructions atteignent vos agents dès que l’un d’eux l’utilise. Son analyse continue : si elle trouve un problème, les responsables sont prévenus, et vous pourrez alors le retirer.",
+    "native": "{{name}} n’a pas encore analysé cette version. Ses instructions atteignent vos agents, et son code s’exécute sur vos runners, dès qu’un agent l’utilise. Son analyse continue : si elle trouve un problème, les gestionnaires sont prévenus, et vous pourrez alors le retirer.",
+    "skills": "{{name}} n’a pas encore analysé cette version. Ses instructions atteignent vos agents dès que l’un d’eux l’utilise. Son analyse continue : si elle trouve un problème, les gestionnaires sont prévenus, et vous pourrez alors le retirer.",
     "back": "Retour",
     "submit": "Installer sans analyse",
     "submitUpdate": "Mettre à jour sans analyse"
@@ -509,7 +509,7 @@
     "close": "Fermer"
   },
   "member": {
-    "install": "Seul un responsable peut installer des plugins. Demandez à un responsable de {{workspace}}.",
-    "update": "Seul un responsable peut mettre à jour des plugins. Demandez à un responsable de {{workspace}}."
+    "install": "Seul un gestionnaire peut installer des plugins. Demandez à un gestionnaire de {{workspace}}.",
+    "update": "Seul un gestionnaire peut mettre à jour des plugins. Demandez à un gestionnaire de {{workspace}}."
   }
 }
