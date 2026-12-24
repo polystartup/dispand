@@ -4,7 +4,8 @@ import type { CloudHarnessConfig } from "../harnesses/cloud.ts";
 import { oneLine } from "../text.ts";
 
 export type ToolSpec = { name: string; description: string; inputSchema: Record<string, unknown> };
-export type ToolCall = { id: string; name: string; args: unknown };
+/** `cut`: its answer stopped before every call in it was finished, so it is answered as cut and never run (`runner.ts`). */
+export type ToolCall = { id: string; name: string; args: unknown; cut?: true };
 
 /**
  * A file attached to a user message: its attachment and name, with its bytes read for each model

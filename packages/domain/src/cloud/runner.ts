@@ -207,21 +207,17 @@ export function providerError(err: unknown, h: { kind: ClientHarness["kind"]; ba
   }
 }
 
-/** Marks the arguments of a tool call its answer stopped inside of. */
-const CUT = "__cut";
-const isCut = (args: unknown) => typeof args === "object" && args !== null && CUT in args;
-
 /**
- * An answer stopped at its output limit or by the provider's filter stops inside its last tool call: that call is kept as cut,
- * answered so and never run on arguments it didn't finish. `cutAgain`: the answer before was cut too, so the turn ends.
+ * An answer stopped at its output limit or by the provider's filter may stop inside any of its tool calls (a provider can
+ * stream them interleaved): each is kept as cut, answered so and never run on arguments it may not have finished.
+ * `cutAgain`: the answer before was cut too, so the turn ends.
  */
 function cutCalls(turn: ModelTurn, items: ChatItem[]): { toolCalls: ToolCall[]; cutAgain: boolean } {
-  const stopped = turn.stop === "max_tokens" || turn.stop === "refusal";
-  if (!stopped) return { toolCalls: turn.toolCalls, cutAgain: false };
+  if (turn.stop !== "max_tokens" && turn.stop !== "refusal") return { toolCalls: turn.toolCalls, cutAgain: false };
   const before = items.findLast((i) => i.role !== "tool");
   return {
-    toolCalls: turn.toolCalls.map((c, i, all) => (i === all.length - 1 ? { ...c, args: { [CUT]: true } } : c)),
-    cutAgain: before?.role === "assistant" && before.toolCalls.some((c) => isCut(c.args)),
+    toolCalls: turn.toolCalls.map((c) => ({ ...c, cut: true as const })),
+    cutAgain: before?.role === "assistant" && before.toolCalls.some((c) => c.cut),
   };
 }
 
@@ -987,7 +983,7 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
         return this.emit(id, { status: "waiting", pending: { questionId, callId: call.id, payload, ...(askedKey ? { key: askedKey } : {}) } }, event);
       };
       const args = call.args;
-      if (isCut(args)) {
+      if (call.cut) {
         await done(TEXTS.cutArgs(call.name), true);
         return null;
       }

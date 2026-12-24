@@ -156,7 +156,7 @@ export const TEXTS = {
   restarted: "Dispand restarted while this call was running: it may or may not have run. Check before retrying.",
   invalidArgs: (name: string) => `The arguments for ${name} weren't valid JSON: call it again with valid JSON.`,
   cutArgs: (name: string) =>
-    `Your answer was cut off inside your call to ${name}, so it didn't run. Call it again with shorter arguments: split the work into several smaller calls.`,
+    `Your answer was cut off before this call to ${name} was surely complete, so it didn't run. Call it again with shorter arguments: split the work into several smaller calls.`,
   unknownTool: (name: string) => `There is no tool named ${name}.`,
   changedTool: (name: string) =>
     `${name} wasn't called: its address, account or tool changed since the owner was asked. Call it again if it is still needed: the owner is asked again.`,

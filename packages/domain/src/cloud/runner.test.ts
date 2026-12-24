@@ -1402,6 +1402,33 @@ test.each(["max_tokens", "refusal"] as const)("a call the answer stopped in befo
   expect(lastTool(model.inputs[1]!.items)).toMatchObject({ callId: "x", result: TEXTS.cutArgs("GitHub_list_repos"), isError: true });
 });
 
+test("no call of an answer stopped at the output limit runs, whichever was being written; a field named like the mark is an argument", async () => {
+  const { tools, calls } = fakeTools();
+  const model = fakeModel(
+    () => ({
+      toolCalls: [
+        { id: "a", name: "GitHub_list_repos", args: {} },
+        { id: "b", name: "GitHub_list_repos", args: { page: 2 } },
+      ],
+      stop: "max_tokens",
+    }),
+    use("GitHub_list_repos", { __cut: false }, "c"),
+    say("Done."),
+  );
+  const { engine, workflow } = await setup(buttonStep, { client: model.client, tools });
+  const runId = await engine.startRun(workflow.id);
+  const q = await pendingQuestion(engine, runId);
+  expect(q.payload).toMatchObject({ input: { __cut: false } });
+  await engine.answer(q.id, { kind: "permission", decision: "allow" });
+  await until(engine, runId, "succeeded");
+  expect(calls).toEqual([["t1:list_repos", { __cut: false }]]);
+  const answered = model.inputs[1]!.items.filter((i) => i.role === "tool");
+  expect(answered.map((i) => [i.callId, i.result])).toEqual([
+    ["a", TEXTS.cutArgs("GitHub_list_repos")],
+    ["b", TEXTS.cutArgs("GitHub_list_repos")],
+  ]);
+});
+
 test("an empty text delta doesn't stall the session", async () => {
   const model = fakeModel((input) => {
     input.onText("");
