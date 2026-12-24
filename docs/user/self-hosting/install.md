@@ -74,8 +74,10 @@ may reach it; the command warns about an older Engine. To reach it from other ma
    shows for where your proxy runs.
 3. Run `docker compose up -d`, and sign in at the `https://` address.
 
-Runners in a VM or on another machine need that HTTPS address too: add one with
-`npx dispand runner` ([Add a runner on a Mac](../runners/add-a-runner-on-a-mac.md)).
+A container or VM runner, on this machine too, needs that HTTPS address: until Dispand has it, **Add runner** says so
+instead of showing its steps. Then add one with `npx dispand runner` ([Add a runner on a Mac](../runners/add-a-runner-on-a-mac.md)).
+On Linux, a bare runner on this same machine doesn't need it: it pairs over `http://127.0.0.1:3000` (the install's port, if you chose another with `--port`), but runs agents
+without a sandbox. See [Bare install](../runners/bare-install.md).
 
 ## Install by hand
 

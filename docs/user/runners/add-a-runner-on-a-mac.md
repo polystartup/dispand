@@ -55,3 +55,27 @@ with the same name shows how) and run the command again.
 
 If a step after the approval stops, the runner is still paired. The terminal shows the
 two commands that set its key, typed hidden, and restart it.
+
+## Set or change the model key
+
+The runner's container is inside the VM, so the key commands Dispand shows don't work in your
+Mac's own terminal. Run these there instead: they reach into the VM, and the key stays
+hidden while you type it. Use `openai` in place of `anthropic` for Codex. If you gave the
+VM another name with `--name`, put it in place of the `dispand-runner` that follows `exec`
+(`exec -i` in the first Tart command).
+
+For a Tart VM:
+
+```sh
+(printf 'Key: '; read -rs KEY; echo; printf '%s\n' "$KEY" | tart exec -i dispand-runner sudo docker exec -i dispand-runner dispand-runner model-key anthropic)
+tart exec dispand-runner sudo docker restart dispand-runner
+```
+
+For a Multipass VM, on a Mac or on Linux:
+
+```sh
+(printf 'Key: '; read -rs KEY; echo; printf '%s\n' "$KEY" | multipass exec dispand-runner -- sudo docker exec -i dispand-runner dispand-runner model-key anthropic)
+multipass exec dispand-runner -- sudo docker restart dispand-runner
+```
+
+See [Model keys and machine logins](credentials.md) for what the key is for.

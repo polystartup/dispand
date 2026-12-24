@@ -412,6 +412,10 @@ export const run: Run = async (args, io) => {
   // HTTPS only, checked before any VM is made: the runner takes plain HTTP for its own loopback alone,
   // which in the VM is not this Mac.
   const server = URL.canParse(typed) && new URL(typed).protocol === "https:" ? new URL(typed).origin : undefined;
+  if (typed.startsWith("http://"))
+    throw new Stop(
+      `A runner can't use ${typed}: it needs your Dispand's https:// address. Put HTTPS in front of Dispand first: https://github.com/polystartup/dispand/blob/main/docs/user/self-hosting/reverse-proxy.md`,
+    );
   if (!server) throw new Stop(`${typed || "No address"} isn't a Dispand address: it starts with https://.`);
   const root = process.getuid?.() === 0;
   await addRunner(io, {

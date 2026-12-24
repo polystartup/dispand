@@ -155,7 +155,12 @@ test("each charged call through the forwarder is reported by its provider's coun
   let held = false;
   const reports: unknown[] = [];
   const forwarder = createServer(
-    modelForwarder({ anthropic: "k" }, new Set(), { anthropic: await listen(provider) }, { held: () => held, used: (r) => reports.push(r) }),
+    modelForwarder(
+      { anthropic: "k" },
+      new Set(),
+      { anthropic: await listen(provider) },
+      { held: () => held, used: (r) => reports.push(r), keyRefused: () => {} },
+    ),
   );
   const base = await listen(forwarder);
   const post = (path: string) => fetch(`${base}/anthropic${path}`, { method: "POST", body: "{}" });
@@ -189,12 +194,42 @@ test("each charged call through the forwarder is reported by its provider's coun
   }
 });
 
+test("a provider's 401 on the runner's key is told to the session, no other refusal is", async () => {
+  const { createServer } = await import("node:http");
+  const listen = async (s: import("node:http").Server) => {
+    await new Promise<void>((r) => s.listen(0, "127.0.0.1", r));
+    return `http://127.0.0.1:${(s.address() as { port: number }).port}`;
+  };
+  const provider = createServer((req, res) => void (req.resume(), res.writeHead(Number(req.headers["x-status"])).end("{}")));
+  const refusals: string[] = [];
+  const forwarder = createServer(
+    modelForwarder(
+      { anthropic: "k" },
+      new Set(),
+      { anthropic: await listen(provider) },
+      { held: () => false, used: () => {}, keyRefused: (name) => refusals.push(name) },
+    ),
+  );
+  const base = await listen(forwarder);
+  const post = async (status: number) =>
+    (await fetch(`${base}/anthropic/v1/messages`, { method: "POST", body: "{}", headers: { "x-status": String(status) } })).status;
+  try {
+    for (const status of [200, 400, 403, 429, 529]) expect(await post(status)).toBe(status);
+    expect(refusals).toEqual([]);
+    expect(await post(401)).toBe(401);
+    expect(refusals).toEqual(["anthropic"]);
+  } finally {
+    forwarder.close();
+    provider.close();
+  }
+});
+
 test("the forwarder refuses an OpenAI response asked to run in the background, which it couldn't count or stop, and a request past 32 MiB", async () => {
   const { createServer } = await import("node:http");
   const provider = createServer((_req, res) => res.end("{}"));
   await new Promise<void>((r) => provider.listen(0, "127.0.0.1", r));
   const origin = `http://127.0.0.1:${(provider.address() as { port: number }).port}`;
-  const forwarder = createServer(modelForwarder({ openai: "k" }, new Set(), { openai: origin }, { held: () => false, used: () => {} }));
+  const forwarder = createServer(modelForwarder({ openai: "k" }, new Set(), { openai: origin }, { held: () => false, used: () => {}, keyRefused: () => {} }));
   await new Promise<void>((r) => forwarder.listen(0, "127.0.0.1", r));
   const base = `http://127.0.0.1:${(forwarder.address() as { port: number }).port}/openai/v1/responses`;
   try {

@@ -40,7 +40,7 @@ test("first launch: setup, Stem's page adds a harness and Stem starts on it, the
   await sheet.getByLabel("Name").fill("Claude on Workstation");
   await sheet.getByLabel("Runner").click();
   await page.getByRole("option", { name: "Add a runner…" }).click();
-  await expect(sheet.getByLabel("Pair command", { exact: true })).toBeVisible();
+  await expect(sheet.getByRole("heading", { name: "First, put Dispand on HTTPS" })).toBeVisible();
   runner = await FakeRunner.pair(page, "Workstation");
   await expect(sheet.getByLabel("Runner", { exact: true })).toContainText("Workstation", { timeout: 15_000 });
   await sheet.getByRole("button", { name: "Create harness" }).click();

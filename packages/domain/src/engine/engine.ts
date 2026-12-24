@@ -4,7 +4,7 @@ import { invokedSnapshot } from "../assistant/invoke.ts";
 import type { CloudEvent, SetupEvent } from "../messages/record-result.ts";
 import { offerForQuestion } from "../agents/remember.ts";
 import { EventPublisher } from "@orpc/server";
-import { type Answer, cutToolArgs, GRANT_ENDED, type HarnessEvent, type QuestionPayload, toolArgs } from "@dispand/runner-protocol";
+import { type Answer, cutToolArgs, GRANT_ENDED, type HarnessEvent, MODEL_KEY_REFUSED, type QuestionPayload, toolArgs } from "@dispand/runner-protocol";
 import { and, count, desc, eq, gte, inArray, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { prepared } from "../db/prepared.ts";
@@ -38,6 +38,7 @@ import {
   pollItems,
   questions,
   roots,
+  runners,
   runs,
   schedules,
   spendingLimits,
@@ -2159,7 +2160,7 @@ export class Engine {
           await transcriptGone(tx, step);
           spanEvent("engine.transcript", { "dispand.transcript.action": "gone", "dispand.step.id": step.id });
         }
-        await this.fail(tx, step, own ? event.message : plainText(event.message), out);
+        await this.fail(tx, step, own ? event.message : ((await keyRefused(tx, step, event.message)) ?? plainText(event.message)), out);
         return null;
     }
   }
@@ -2668,6 +2669,14 @@ export class Engine {
       .catch((err: unknown) => logError("question change lost", err));
     this.keep(told);
   }
+}
+
+/** What a runner's `MODEL_KEY_REFUSED` says to people, with the runner's name; null for any other error. */
+async function keyRefused(tx: Tx, step: StepRow, said: string): Promise<string | null> {
+  const provider = (["anthropic", "openai"] as const).find((p) => MODEL_KEY_REFUSED[p] === said);
+  if (!provider || !step.runnerId) return null;
+  const [runner] = await tx.select({ name: runners.name }).from(runners).where(eq(runners.id, step.runnerId));
+  return runner ? stored("engine.fail.modelKeyRefused", { runner: runner.name, provider }) : null;
 }
 
 /**

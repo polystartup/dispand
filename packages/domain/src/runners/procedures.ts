@@ -7,6 +7,7 @@ import type { Db } from "../db/client.ts";
 import type { Auth } from "../auth.ts";
 import { managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
 import { newId } from "../ids.ts";
+import { isLoopback } from "../harnesses/model.ts";
 import { type RunnerHub, RunnerRequestFailed } from "./hub.ts";
 import { imageUpdate, pairCommand, runnerImage } from "./image.ts";
 import { approvePairing, findPairing, refusePairing, revokeRunner } from "./pairing.ts";
@@ -22,8 +23,11 @@ const Name = z.string().trim().min(1).max(100);
  * commit, which the clouds' templates take, with the commit of the setup files.
  */
 function setupOf(context: { auth: Auth; commit?: string }) {
+  const server = new URL(context.auth.options.baseURL);
+  // Null without an https address others reach: a container's loopback is its own, and `pair` refuses plain http elsewhere.
+  const reachable = server.protocol === "https:" && !isLoopback(server);
   // `ref`: where the setup files are read, the same commit as the image, so neither moves with `main`.
-  return { pairCommand: pairCommand(context.auth.options.baseURL), image: runnerImage(context.commit), ref: context.commit ?? "main" };
+  return { pairCommand: reachable ? pairCommand(context.auth.options.baseURL) : null, image: runnerImage(context.commit), ref: context.commit ?? "main" };
 }
 
 const setup = managerProcedure.handler(({ context }) => setupOf(context));

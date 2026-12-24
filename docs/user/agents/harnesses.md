@@ -44,9 +44,11 @@ Rules to know:
 - A key is sent only to an `https://` address.
 - The address can't contain a user name or password: the key has its own field.
 - Changing the base URL drops the stored key and the prices set for it.
-- If the check fails, the form says why ("The provider refused the key.", "The provider accepted the key but refuses its calls.", or that it couldn't reach the host) and that nothing was filled in: complete the fields yourself, or correct the key.
+- If the check fails, the form says why ("The provider refused the key.", "The provider accepted the key but refuses its calls.", that it couldn't reach the host, or what the host answered instead of its models: a 404 often means the base URL lacks `/v1`) and that nothing was filled in: complete the fields yourself, or correct the key.
 
 :::self-hosted
+In a Docker install, `localhost` in a base URL is Dispand's own container, not the machine. For a model server on the same machine, use `http://host.docker.internal:<port>/v1` with Docker Desktop, or the address of the machine's `docker0` interface on Linux (`ip -4 addr show docker0`). The server must listen on that address, not only on `127.0.0.1`.
+
 A key goes over plain `http://` only to an address on the Dispand server itself: `localhost`, a `127.x.x.x` address or `[::1]`.
 :::
 
@@ -66,12 +68,13 @@ You need a runner first. See [Runners](../runners/index.md) and [Add a runner](.
 6. Pick the **Default model**: **CLI default** or one the CLI lists, and its reasoning effort. If the list fails, use **Custom model…** to type an id.
 7. Choose **Create harness**.
 
-If plugins you installed can install natively on this harness, a **Native plugins** step follows: tick the ones you want. Then the page says, for example, "Claude on build-01 is ready." with a **Create an agent** button.
+If plugins you installed can install natively on this harness, a **Native plugins** step follows: tick the ones you want. Then the page says, for example, "Claude on build-01 is ready." with a **Create an agent** button. When its runner still needs something, it says "Claude on build-01 is saved." with what to do.
 
 The hint under **Runner** tells you what to fix:
 
 - A CLI that is too old: update it on the runner to the minimum version (see [Update a runner](../runners/update.md)), then choose **Refresh CLIs** on the runner: open the account menu, then **Harnesses**, then the **Runners** tab. See [Manage runners](../runners/manage.md).
-- Codex not signed in, with a hint to run `codex login`. On a container runner, `codex login` doesn't apply: set the runner's OpenAI key with `dispand-runner model-key openai` and restart the runner. On a bare install, run `codex login` as the runner's user, then refresh the CLIs. See [Model keys and machine logins](../runners/credentials.md).
+- A container runner without the key of the CLI's provider: run the command the hint shows on the runner's machine, or [inside its VM](../runners/add-a-runner-on-a-mac.md#set-or-change-the-model-key) if `npx dispand runner` made one. It sets the key and restarts the runner. Signing in to a CLI inside the container does nothing.
+- Codex not signed in, on a bare install: run `codex login` as the runner's user, then refresh the CLIs. See [Model keys and machine logins](../runners/credentials.md).
 
 A harness can't change between CLI and cloud. Create a new one instead.
 

@@ -643,6 +643,7 @@
       "cliTooOld": "{{cli}} sur {{runner}} est trop ancien : mettez-le à jour en version {{min}} ou ultérieure là-bas, puis actualisez les CLI dans Harnais › Runners.",
       "personalOnly": "La CLI de {{runner}} n'exécute que le travail de la personne qui y a inscrit son abonnement : pour le reste, définissez la clé de modèle du runner sur ce runner, avec `dispand-runner model-key anthropic` pour Claude Code ou `dispand-runner model-key openai` pour Codex.",
       "codexSignIn": "Connectez-vous à Codex sur {{runner}} : lancez `codex login` là-bas, puis actualisez les CLI dans Harnais › Runners.",
+      "modelKeyRefused": "L’API {{provider}} a refusé la clé de modèle de {{runner}} : sur sa machine, redéfinissez-la avec `sudo docker exec -it dispand-runner dispand-runner model-key {{provider}}`, puis lancez `sudo docker restart dispand-runner`. Si `npx dispand runner` a créé ce runner dans une VM, lancez les deux dans cette VM : la page « Add a runner on a Mac » de la documentation donne les commandes.",
       "modelKeyMissing": "{{runner}} n’a pas de clé de modèle {{provider}}, nécessaire à toute exécution sur ce runner, sauf au travail d’une personne qu’elle y exécute sur son propre abonnement : définissez-la avec `dispand-runner model-key {{provider}}` sur ce runner.",
       "scope": {
         "poll": "L’agent ne peut plus lire l’action de l’outil qui a trouvé cet élément.",
@@ -700,6 +701,9 @@
     },
     "models": {
       "unreachable": "Impossible de joindre {{host}}.",
+      "notFound": "{{host}} a répondu 404 : vérifiez le chemin de l’URL de base, souvent /v1.",
+      "answered": "{{host}} a répondu {{status}} au lieu de sa liste de modèles.",
+      "notList": "{{host}} n’a pas répondu avec une liste de modèles : vérifiez le chemin de l’URL de base, souvent /v1.",
       "keyRefused": "Le fournisseur a refusé la clé.",
       "keyNoAccess": "Le fournisseur accepte la clé mais refuse ses appels."
     }

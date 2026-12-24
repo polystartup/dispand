@@ -36,7 +36,7 @@ The first time someone opens the workspace, Stem needs a model to run on.
 - To use Claude Code or Codex instead, choose **Use Claude Code or Codex instead**. It opens the CLI harness form, which needs a runner: see [Add a runner](../runners/add.md).
 - A **member** sees "A workspace manager connects the AI model Stem uses." The page moves on by itself, within a few seconds, once a manager has added one.
 
-If the provider refuses the key, the form says so: check that you copied all of it, or create a new one. If the key works but the provider refuses its calls, check the account's billing or the key's permissions. Other harness types are described in [Harnesses](harnesses.md).
+If the provider refuses the key, the form says so: check that you copied all of it, or create a new one. If the key works but the provider refuses its calls, check the account's billing or the key's permissions. If Anthropic or OpenAI can't be reached or answers with an error, try again in a moment. If Dispand can't connect to your OpenAI-compatible server, the form names the address it tried or what the server answered: see [Create a cloud harness](harnesses.md#create-a-cloud-harness) for the address to use. Other harness types are described in [Harnesses](harnesses.md).
 
 An empty conversation with Stem reads "Describe your business or use case and how you'd like to automate it." Two starters help you begin: **Set up an agent** and **Review my workspace**. Each puts a sentence in the message box for you to send or edit.
 
