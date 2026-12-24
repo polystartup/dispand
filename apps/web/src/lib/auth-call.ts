@@ -58,8 +58,12 @@ const codeErrors = {
 export function codeErrorMessage(t: TFunction<"auth">, error: unknown): string {
   const { status, code } = error instanceof AuthCallError ? error : new AuthCallError(0);
   if (code && code in codeErrors) return t(codeErrors[code as keyof typeof codeErrors]);
-  return status === 400 || status === 401 ? t("error.other") : authErrorMessage(t, error);
+  if (status === 401) return t("error.sessionEnded");
+  return status === 400 ? t("error.other") : authErrorMessage(t, error);
 }
+
+/** Whether the account's codes, backup codes included, are refused for now. */
+export const codesAreLocked = (error: unknown) => error instanceof AuthCallError && error.code === "ACCOUNT_TEMPORARILY_LOCKED";
 
 /** Whether the sign-in a code was for is over, so only the password starts another: its cookie expired, or it has no tries left. */
 export const signInIsOver = (error: unknown) =>
@@ -73,14 +77,15 @@ export const signIn = async (email: string, password: string) => {
   return { needsCode };
 };
 
-const withoutSpaces = (typed: string) => typed.replace(/\s/g, "");
+const bare = (typed: string) => typed.replace(/[\s-]/g, "");
 
-/** Finishes a sign-in with six digits from an authenticator app (spaces ignored), or anything else as a backup code. */
+/** Finishes a sign-in with six digits from an authenticator app, or anything else as a backup code; spaces and hyphens don't count. */
 export const signInWithCode = async (typed: string) => {
-  const digits = withoutSpaces(typed);
-  await (/^\d{6}$/.test(digits)
-    ? authCall(() => authClient.twoFactor.verifyTotp({ code: digits }))
-    : authCall(() => authClient.twoFactor.verifyBackupCode({ code: typed.trim() })));
+  const code = bare(typed);
+  await (/^\d{6}$/.test(code)
+    ? authCall(() => authClient.twoFactor.verifyTotp({ code }))
+    : // Better Auth compares the whole code, with the hyphen it put after the fifth character.
+      authCall(() => authClient.twoFactor.verifyBackupCode({ code: `${code.slice(0, 5)}-${code.slice(5)}` })));
   announceSessionChange("signed-in");
 };
 
@@ -110,8 +115,12 @@ export const saveLastWorkspace = (lastWorkspaceId: string) => authCall(() => aut
 export const changePassword = (currentPassword: string, newPassword: string) =>
   authCall(() => authClient.changePassword({ currentPassword, newPassword, revokeOtherSessions: true }));
 
-/** Whether the signed-in person has two-factor sign-in on. */
-export const hasTwoFactor = async () => (await authCall(() => authClient.getSession()))?.user.twoFactorEnabled ?? false;
+/** Whether the signed-in person has two-factor sign-in on, and their email. No session is an answer to Better Auth, not an error: it throws the 401 here. */
+export const twoFactorState = async () => {
+  const session = await authCall(() => authClient.getSession());
+  if (!session) throw new AuthCallError(401);
+  return { on: !!session.user.twoFactorEnabled, email: session.user.email };
+};
 
 /** Makes the secret and the backup codes, for the person's password; two-factor stays off until `confirmTwoFactor`. */
 export const startTwoFactor = async (password: string) => {
@@ -120,8 +129,8 @@ export const startTwoFactor = async (password: string) => {
   return { totpURI: made.totpURI, backupCodes: made.backupCodes };
 };
 
-/** Turns two-factor on with a code that proves the app has the secret (spaces ignored). */
-export const confirmTwoFactor = (code: string) => authCall(() => authClient.twoFactor.verifyTotp({ code: withoutSpaces(code) }));
+/** Turns two-factor on with a code that proves the app has the secret (spaces and hyphens ignored). */
+export const confirmTwoFactor = (code: string) => authCall(() => authClient.twoFactor.verifyTotp({ code: bare(code) }));
 
 export const stopTwoFactor = (password: string) => authCall(() => authClient.twoFactor.disable({ password }));
 

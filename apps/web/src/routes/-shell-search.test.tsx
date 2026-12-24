@@ -8,7 +8,12 @@ import { type Workspace, WorkspaceScope, workspaceSearch } from "../lib/workspac
 import { workspaceA, workspaceB } from "../test/workspace-router.tsx";
 import { idleStream } from "../test/fake-api.ts";
 vi.mock("../lib/api.ts", async () => (await import("../test/fake-api.ts")).apiModule());
-vi.mock("../lib/auth-call.ts", () => ({ signOut: vi.fn(), saveLanguage: vi.fn(), saveLastWorkspace: async () => null, hasTwoFactor: async () => false }));
+vi.mock("../lib/auth-call.ts", () => ({
+  signOut: vi.fn(),
+  saveLanguage: vi.fn(),
+  saveLastWorkspace: async () => null,
+  twoFactorState: async () => ({ on: false, email: "ada@example.com" }),
+}));
 const { fake } = await import("../test/fake-api.ts");
 const { Route: App } = await import("./_app.tsx");
 afterEach(() => {

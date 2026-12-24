@@ -4,8 +4,12 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, expect, test, vi } from "vitest";
+import { AuthCallError } from "../lib/auth-call.ts";
 import { createI18n } from "../lib/i18n.ts";
 import { ConnectPage } from "./connect/-consent.tsx";
+
+const auth = vi.hoisted(() => ({ signIn: vi.fn(), signInWithCode: vi.fn() }));
+vi.mock("../lib/auth-call.ts", async (original) => ({ ...(await original<typeof import("../lib/auth-call.ts")>()), ...auth }));
 
 const HANDLE = "h".repeat(22);
 const ready = (over: Partial<Extract<ConnectView, { state: "ready" }>> = {}): ConnectView => ({
@@ -85,6 +89,28 @@ test("a manager without a model is asked to add one; signed out, the page signs 
   cleanup();
   mount({ state: "lost" });
   expect(await screen.findByText("You're all set. Go back to your chat and press Connect again.")).toBeTruthy();
+});
+
+test("a code step left too long keeps the email and the pending consent: the password, then a code, still reach it", async () => {
+  const { fetch } = mount({ state: "signIn", client: "Claude" });
+  auth.signIn.mockResolvedValue({ needsCode: true });
+  auth.signInWithCode.mockRejectedValueOnce(new AuthCallError(401, "INVALID_TWO_FACTOR_COOKIE")).mockResolvedValueOnce(undefined);
+  fireEvent.change(await screen.findByLabelText("Email"), { target: { value: "ada@example.com" } });
+  const step = async (label: string, value: string) => {
+    fireEvent.change(await screen.findByLabelText(label), { target: { value } });
+    const button = screen.getByRole<HTMLButtonElement>("button", { name: "Sign in" });
+    await waitFor(() => expect(button.disabled).toBe(false));
+    fireEvent.click(button);
+  };
+  await step("Password", "password");
+  await step("Code", "123456");
+  expect((await screen.findByRole("alert")).textContent).toBe("This sign-in took too long. Enter your password again.");
+  expect(screen.getByRole("heading", { name: "Sign in to connect Claude" })).toBeTruthy();
+  fetch.mockResolvedValue(Response.json(ready()));
+  await step("Password", "password");
+  await step("Code", "123456");
+  expect(await screen.findByRole("heading", { name: "Connect Claude to Dispand?" })).toBeTruthy();
+  expect(auth.signIn).toHaveBeenLastCalledWith("ada@example.com", "password");
 });
 
 test("a refused request goes back to the client at once; a broken one says to start again in it", async () => {

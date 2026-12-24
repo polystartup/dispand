@@ -76,12 +76,12 @@ Devices already signed in stay signed in.
 :::self-hosted
 ### Sign in with a code
 
-After your **Email** and **Password**, the sign-in page asks for a **Code**: enter the 6 digits your authenticator app shows, or one of your backup codes, then choose **Sign in**. **Back** returns to the password, to use another account. Every sign-in asks for a code: no device is remembered.
+After your **Email** and **Password**, the sign-in page says "Enter your code": in **Code**, type the 6 digits your authenticator app shows, or one of your backup codes, then choose **Sign in**. Spaces and hyphens don't matter. **Back** returns to the password, to use another account. Every sign-in asks for a code: no device is remembered.
 
 | Message | What to do |
 | --- | --- |
-| That code is wrong or expired. Codes change every 30 seconds. | Enter the code the app shows now. If it keeps failing, check that your phone sets its time automatically. |
-| Too many tries. Wait a few minutes and try again. | After 5 wrong codes, enter your password again. After 10 in a row, wait 15 minutes. |
+| That code didn't work. Codes change every 30 seconds, so enter the latest one. | Enter the code the app shows now. If it keeps failing, check that your phone sets its time automatically. |
+| Too many attempts. Wait a few minutes, then try again. | After 5 wrong codes, enter your password again. After 10 in a row, wait 15 minutes: until then backup codes are refused too. |
 | This sign-in took too long. Enter your password again. | The code must follow the password within 10 minutes. Start again. |
 :::
 

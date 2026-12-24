@@ -6,7 +6,7 @@ import { I18nextProvider } from "react-i18next";
 import { afterEach, expect, test, vi } from "vitest";
 
 const auth = vi.hoisted(() => ({
-  hasTwoFactor: vi.fn(),
+  twoFactorState: vi.fn(),
   startTwoFactor: vi.fn(),
   confirmTwoFactor: vi.fn(),
   stopTwoFactor: vi.fn(),
@@ -29,9 +29,9 @@ afterEach(() => {
 });
 
 function open(on: boolean | Error, language: "en" | "fr" = "en") {
-  auth.hasTwoFactor.mockImplementation(async () => {
+  auth.twoFactorState.mockImplementation(async () => {
     if (on instanceof Error) throw on;
-    return on;
+    return { on, email: "ada@example.com" };
   });
   auth.startTwoFactor.mockResolvedValue({ totpURI, backupCodes });
   auth.renewBackupCodes.mockResolvedValue(backupCodes);
@@ -110,7 +110,7 @@ test("a wrong password is said at its field, which keeps it", async () => {
   const password = screen.getByLabelText<HTMLInputElement>("Current password");
   await user.type(password, "nope{Enter}");
   const alert = await screen.findByRole("alert");
-  expect(alert.textContent).toBe("Your password is wrong.");
+  expect(alert.textContent).toBe("That password isn't right. Try again.");
   expect(document.activeElement).toBe(alert);
   expect(password.getAttribute("aria-describedby")!.split(" ")).toContain(alert.id);
   expect(password.value).toBe("nope");
@@ -121,7 +121,7 @@ test("a wrong code keeps the QR code and what was typed; leaving there leaves it
   auth.confirmTwoFactor.mockRejectedValue(new AuthCallError(401, "INVALID_CODE"));
   await user.type(code, "000000{Enter}");
   const alert = await screen.findByRole("alert");
-  expect(alert.textContent).toBe("That code is wrong or expired. Codes change every 30 seconds.");
+  expect(alert.textContent).toBe("That code didn't work. Codes change every 30 seconds, so enter the latest one.");
   expect(document.activeElement).toBe(alert);
   expect(code.getAttribute("aria-describedby")!.split(" ")).toContain(alert.id);
   expect(code.value).toBe("000000");
@@ -149,7 +149,7 @@ test("turning it off asks for the password, then to confirm; cancelled, it stays
   auth.stopTwoFactor.mockRejectedValueOnce(new AuthCallError(400, "INVALID_PASSWORD"));
   await user.click(confirm);
   // The server checks the password with the change: refused, the password is asked again.
-  expect((await screen.findByRole("alert")).textContent).toBe("Your password is wrong.");
+  expect((await screen.findByRole("alert")).textContent).toBe("That password isn't right. Try again.");
   expect(screen.queryByText(question)).toBeNull();
   await user.type(screen.getByLabelText("Current password"), "{Enter}");
   await press(user, "Turn off");
