@@ -423,10 +423,16 @@ test("an archive of many small files is read, though most of it is their headers
 });
 
 test("a file kept for reading holds less than 100 bytes of memory", async () => {
-  const heap = () => {
-    (globalThis as { gc?: () => void }).gc!();
-    const { heapUsed, arrayBuffers } = process.memoryUsage();
-    return heapUsed + arrayBuffers;
+  // Buffers let go of are freed a moment after they are collected: what is held is the least of a few looks.
+  const heap = async () => {
+    let least = Infinity;
+    for (let look = 0; look < 5; look++) {
+      (globalThis as { gc?: () => void }).gc!();
+      const { heapUsed, arrayBuffers } = process.memoryUsage();
+      least = Math.min(least, heapUsed + arrayBuffers);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    return least;
   };
   const { identity, recipient } = await moveKey();
   const encrypter = new Encrypter();
@@ -434,11 +440,11 @@ test("a file kept for reading holds less than 100 bytes of memory", async () => 
   const count = 5_000;
   const tar = Buffer.concat([...Array.from({ length: count }, (_, n) => raw(`files/a${n + 1}`, octal(1), "x")), END]);
   const source = await encrypter.encrypt(tar);
-  const before = heap();
+  const before = await heap();
   const archive = await openArchive(each([source]), { identity }, dir, ROOM);
   let n = 0;
   for await (const _ of archive.entries()) n++;
-  const perEntry = (heap() - before) / count;
+  const perEntry = ((await heap()) - before) / count;
   await archive.close();
   expect(n).toBe(count);
   expect(perEntry).toBeLessThan(100);
