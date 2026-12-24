@@ -363,7 +363,7 @@ own, and no kind has a number of records: what the reader keeps of them all is o
 | Ceiling (`format.ts`) | Value | The product's own |
 | --- | --- | --- |
 | What the reader holds of all records (`heldBytes`) | 128 MiB: 16 million rows, or 1.8 million files, or as many of each as fit | None |
-| A record's characters, a text in pieces counted twice | 41,048,576 | 40,000,000: a change of a row of 200 cells of 100,000, before and after |
+| A record's characters, with what each of its parts repeats, a text in pieces counted twice | 41,048,576 | 40,000,000: a change of a row of 200 cells of 100,000, before and after |
 | A record's values: its lists, objects, commas and keys | 210,000 | 204,000: a plugin's table of 200 fields, beside the 200 of its update, with 100 choices each |
 | A line: one record, or a part of one | 1 MiB | None: a longer record is several |
 | Lists and objects in a line of tables, fields, rows or files | 202 | 202: a row's own, its cells, and a list of files in each |

@@ -83,14 +83,20 @@ function glue(kind: Kind, whole: unknown, record: string, characters: number): v
   }
 }
 
-/** The characters the reader holds of a record at most (`MAX_RECORD_CHARACTERS`): its own, and those of its longest text in pieces again. */
+/** What a value and its key take of a line, and whether that is more than a part has room for, which cuts it. */
+const sizeOf = (key: string, value: unknown) => bytesOf(key) + bytesOf(value) + 2;
+const isCut = (size: number) => size > MAX_LINE_BYTES - REPEATED_BYTES;
+
+/** The characters the reader holds of a record at most (`MAX_RECORD_CHARACTERS`): those of each of its parts, what they repeat included, and of its longest text in pieces again. */
 export function heldCharacters(kind: Kind, record: { id: string }): number {
+  let count = 0;
+  for (const part of partsOf(kind, record)) count += charactersOf(part);
   let longest = 0;
   for (const { of, key } of longTexts(kind, record)) {
     const text = of[key];
-    if (typeof text === "string" && bytesOf(text) > MAX_LINE_BYTES - REPEATED_BYTES) longest = Math.max(longest, text.length);
+    if (typeof text === "string" && isCut(sizeOf(key, text))) longest = Math.max(longest, text.length);
   }
-  return charactersOf(record) + longest;
+  return count + longest;
 }
 
 /** A text in pieces, none ending within a character. */
@@ -138,9 +144,9 @@ export function* partsOf(kind: Kind, record: { id: string }): Generator<object> 
     return part;
   };
   function* add(key: string, value: unknown): Generator<object> {
-    const size = bytesOf(key) + bytesOf(value) + 2;
+    const size = sizeOf(key, value);
     // What a line has room for is never cut.
-    const whole = size <= MAX_LINE_BYTES - REPEATED_BYTES;
+    const whole = !isCut(size);
     if (added && left < (whole ? size : REPEATED_BYTES)) yield next();
     if (whole) {
       put(key, value, size);
