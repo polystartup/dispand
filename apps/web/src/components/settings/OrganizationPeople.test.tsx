@@ -20,10 +20,10 @@ const directory: Outputs["organization"]["directory"] = {
     { workspaceId: "ops", name: "Operations" },
   ],
   people: [
-    { userId: "ada", name: "Ada", email: "ada@example.com", role: "owner", workspaces: [] },
-    { userId: "pat", name: "Pat", email: "pat@example.com", role: "member", workspaces: [{ workspaceId: "eng", role: "manager" }] },
+    { userId: "ada", name: "Ada", email: "ada@example.com", role: "owner", elsewhere: false, workspaces: [] },
+    { userId: "pat", name: "Pat", email: "pat@example.com", role: "member", elsewhere: false, workspaces: [{ workspaceId: "eng", role: "manager" }] },
     // Restored: in the organization, no workspace role yet.
-    { userId: "sam", name: "Sam", email: "sam@example.com", role: "member", workspaces: [] },
+    { userId: "sam", name: "Sam", email: "sam@example.com", role: "member", elsewhere: false, workspaces: [] },
   ],
 };
 

@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import { and, asc, eq, isNotNull, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, ne } from "drizzle-orm";
 import { z } from "zod";
 import { recordAudit } from "../audit/record.ts";
 import type { AuditAction, AuditDetails } from "../audit/model.ts";
@@ -54,7 +54,10 @@ async function auditedEverywhere(tx: Tx, context: Caller, action: AuditAction, d
   }
 }
 
-/** The organization's workspaces and its people, each with their organization role and workspace roles. */
+/**
+ * The organization's workspaces and its people, each with their organization role and workspace roles. `elsewhere`:
+ * they belong to another organization too, so their account isn't this owner's to change (`requireOnlyHere`).
+ */
 const directory = orgOwnerProcedure.handler(async ({ context }) => {
   const { organizationId } = context.access;
   const spaces = await context.db
@@ -74,9 +77,25 @@ const directory = orgOwnerProcedure.handler(async ({ context }) => {
     .innerJoin(workspaces, eq(workspaces.id, workspaceMembers.workspaceId))
     .where(eq(workspaces.organizationId, organizationId))
     .orderBy(asc(workspaceMembers.workspaceId));
+  // Read under SYSTEM: this scope sees only its own organization's memberships. Ids only, and no organization is named.
+  const others = await inScope(SYSTEM, () => {
+    const here = context.db
+      .select({ userId: organizationMembers.userId })
+      .from(organizationMembers)
+      .where(eq(organizationMembers.organizationId, organizationId));
+    return context.db
+      .selectDistinct({ userId: organizationMembers.userId })
+      .from(organizationMembers)
+      .where(and(inArray(organizationMembers.userId, here), ne(organizationMembers.organizationId, organizationId)));
+  });
+  const elsewhere = new Set(others.map((o) => o.userId));
   return {
     workspaces: spaces,
-    people: people.map((p) => ({ ...p, workspaces: assignments.filter((a) => a.userId === p.userId).map(({ workspaceId, role }) => ({ workspaceId, role })) })),
+    people: people.map((p) => ({
+      ...p,
+      elsewhere: elsewhere.has(p.userId),
+      workspaces: assignments.filter((a) => a.userId === p.userId).map(({ workspaceId, role }) => ({ workspaceId, role })),
+    })),
   };
 });
 
@@ -145,8 +164,8 @@ async function removeFromOrganization(tx: Tx, organizationId: string, userId: st
   if (!removed) throw missing();
 }
 
-/** Refuses a change to the account of a person who isn't a member here (its owner included), or who belongs to another organization too. */
-async function requireOnlyHere(db: Db, organizationId: string, userId: string) {
+/** Refuses a change to the account of a person who isn't a member here (its owner included), or, with `refused`, who belongs to another organization too. */
+async function requireOnlyHere(db: Db, organizationId: string, userId: string, refused: ORPCError<string, unknown>) {
   // Their memberships in every organization, read under SYSTEM: this scope sees only its own.
   const memberships = await inScope(SYSTEM, () =>
     db
@@ -155,7 +174,7 @@ async function requireOnlyHere(db: Db, organizationId: string, userId: string) {
       .where(eq(organizationMembers.userId, userId)),
   );
   if (!memberships.some((m) => m.organizationId === organizationId && m.role === "member")) throw missing();
-  if (memberships.length > 1) throw new ORPCError("CONFLICT", message("workspace.otherOrganization"));
+  if (memberships.length > 1) throw refused;
 }
 
 /**
@@ -166,7 +185,7 @@ async function requireOnlyHere(db: Db, organizationId: string, userId: string) {
  */
 const archiveMember = orgOwnerProcedure.input(UserId).handler(async ({ context, input }) => {
   const { organizationId } = context.access;
-  await requireOnlyHere(context.db, organizationId, input.userId);
+  await requireOnlyHere(context.db, organizationId, input.userId, new ORPCError("CONFLICT", message("workspace.otherOrganization")));
   return withIdentity(
     context,
     async (authTx) => {
@@ -196,7 +215,7 @@ const disableTwoFactor = orgOwnerProcedure
   .input(UserId)
   .handler(async ({ context, input: { userId } }) => {
     const { organizationId } = context.access;
-    await requireOnlyHere(context.db, organizationId, userId);
+    await requireOnlyHere(context.db, organizationId, userId, new ORPCError("FORBIDDEN", message("workspace.twoFactorOtherOrganization")));
     return withIdentity(
       context,
       async (authTx) => {

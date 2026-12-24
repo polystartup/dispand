@@ -100,10 +100,16 @@ The person loses their role in this workspace. Pending invitations to or from th
 When a member has lost their phone and their backup codes, the organization owner lets them back in. Managers can't.
 
 1. Make sure it is them asking: call them, or see them in person.
-2. On **People**, find the person and choose **Turn off two-factor**. Only a member with it on has this button, and your own row never does.
+2. On **People**, find the person and choose **Turn off two-factor**. Only a member with it on has this button. Your own row never does, nor does someone who belongs to another organization too.
 3. Confirm **Turn off two-factor**.
 
-The person signs in with their password only until they turn it on again. Audit records "Two-factor sign-in turned off". For someone who belongs to another organization too, Dispand refuses with "This person belongs to another organization too."
+The person signs in with their password only until they turn it on again. Audit records "Two-factor sign-in turned off".
+
+Someone who belongs to another organization too uses the same account there, so you can't lower its protection: they sign in with a backup code.
+
+:::self-hosted
+Without one, whoever runs the server resets their password with the setup code: see [Your account](account.md#what-an-account-cant-do).
+:::
 
 ## Organization members (owner only)
 
