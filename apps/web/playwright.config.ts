@@ -37,12 +37,18 @@ const specs = (...names: string[]) => {
   if (missing.length) throw new Error(`playwright.config.ts names specs that don't exist: ${missing.join(", ")}`);
   return names.map((name) => `**/${name}.spec.ts`);
 };
-/** The specs of "main-2" to "main-4", besides the ones every chain runs. */
+/**
+ * The specs of "main-2" to "main-4", besides the ones every chain runs, balanced by the time each takes on CI (its log
+ * gives each test's): about 400 s of tests per chain, theirs included. yz-axe is most of that: "main-3" scans its
+ * pages in dark (`NOT_HERE`), "main-4" in light.
+ */
 const CHAINS = [
-  ["skills", "tools", "widgets"],
-  ["workflows", "y-journey", "yx-memory"],
-  ["yx-memory-pages", "yy-data-steps", "yy-pages", "yz-assistant", "yz-axe"],
+  ["skills", "tools", "widgets", "chat-motion", "chat-picker", "data", "touch", "yx-memory-pages", "yz-plugins-lifecycle"],
+  ["workflows", "y-journey", "yx-memory", "yz-axe"],
+  ["yy-data-steps", "yy-pages", "yz-assistant", "yz-axe"],
 ];
+/** What a chain's specs leave to another chain: a project matches its tests by file, then describe, then title. */
+const NOT_HERE = [undefined, /yz-axe\.spec\.ts (light |the sign-in page)/, /yz-axe\.spec\.ts dark /];
 
 /** The projects of the specs that share an app and its owner: "main-1" takes every spec the others don't name. */
 const main = [
@@ -54,6 +60,7 @@ const main = [
   ...CHAINS.map((chain, i) => ({
     name: `main-${i + 2}`,
     testMatch: specs("auth", "settings", ...chain, "yz-audit", "zzz-telemetry"),
+    ...(NOT_HERE[i] && { grepInvert: NOT_HERE[i] }),
     port: 3103 + i,
   })),
 ];
@@ -86,6 +93,8 @@ export default defineConfig({
   // Required: more workers would share an app, its owner and its data (and zzz-telemetry.spec.ts
   // must stay last in its chain).
   workers: 1,
+  // Each test with its time in CI's log: what the projects are balanced by (Playwright's default there prints dots).
+  reporter: "list",
   // Playwright's 5 s and 30 s are too short for pages the dev server still compiles on a slow CI machine. No single
   // expectation or action takes longer than 15 s there (`actionTimeout` below), so a page that hangs still fails.
   timeout: 120_000,
