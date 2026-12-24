@@ -110,7 +110,7 @@ test("the runs list is in French", async () => {
   expect(await screen.findByText("Stem")).toBeTruthy();
   expect(screen.getByText("échoué")).toBeTruthy();
   expect(screen.getByText("Manuel")).toBeTruthy();
-  expect(screen.getByText(/1 janv\. 2026.* · 1 min 0 s/)).toBeTruthy();
+  expect(screen.getByText(/1er janv\. 2026.* · 1 min 0 s/)).toBeTruthy();
 });
 
 test("“Load more” reads the next page from the cursor its last run carries, and goes once no run carries one", async () => {

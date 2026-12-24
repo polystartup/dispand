@@ -13,7 +13,7 @@
   "iterations": "Itérations",
   "iteration": "Itération {{i}}",
   "iterationOf": "Itération {{i}} sur {{total}}",
-  "since": "depuis {{when}}",
+  "since": "depuis le {{when}}",
   "stillGoing": "toujours en cours",
   "outputs": "Sorties",
   "systemPrompt": "Prompt système",
@@ -34,7 +34,7 @@
     "agent": "Agent",
     "run": "Exécution",
     "version": "Version {{version}}",
-    "started": "Démarrée {{when}}",
+    "started": "Démarrée le {{when}}",
     "took": "a duré {{duration}}",
     "contentRemoved": "La conservation des données a effacé le contenu de cette exécution le {{when}}. Ce qui s’est passé reste : ses étapes, ses heures, qui ou quoi l’a lancée et ses jetons."
   },

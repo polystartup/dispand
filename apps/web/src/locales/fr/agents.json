@@ -489,7 +489,7 @@
     "manual": "Sélectionnez l’URL et copiez-la.",
     "once": "Copiez-la maintenant : Dispand ne l’affiche qu’une fois. Quiconque a cette URL peut démarrer les Jobs de cet agent avec le texte de son choix : gardez-la comme un mot de passe.",
     "try": "Essayez :",
-    "madeAt": "Créée {{when}}.",
+    "madeAt": "Créée le {{when}}.",
     "none": "Pas encore d’URL.",
     "make": "Créer l’URL",
     "replace": "Remplacer l’URL",

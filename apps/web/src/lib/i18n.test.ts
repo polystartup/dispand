@@ -98,3 +98,14 @@ test("French texts say what they mean: the accepted checkbox words, the button's
   expect(t("questions:checkpoint.text.schedule", { count: 100 })).toContain("Ce travail est en pause");
   expect(t("plugins:update.says.primitive")).toBe("Changer si elle enregistre chaque changement de ses lignes");
 });
+
+test('French dates read as dates: budget states, "le" before a date, plural and schedule words', () => {
+  const t = createI18n("fr").getFixedT("fr") as unknown as (key: string, options?: object) => string;
+  expect(t("spending:budgets.under", { reset: t("spending:budgets.on", { date: "1er janvier" }) })).toBe("Sous le budget · remise à zéro le 1er janvier");
+  expect(t("spending:budgets.reached", { reset: t("spending:budgets.midnight") })).toBe("Atteint · en pause, reprise à minuit");
+  expect(t("runs:page.started", { when: "1er janv." })).toBe("Démarrée le 1er janv.");
+  expect(t("data:retype.convertedCleared", { count: 1, cleared: 1 })).toBe("1 valeur sera convertie. Valeurs non convertibles, donc effacées : 1.");
+  expect(t("workflows:describeSchedule.weekly", { weekday: t("workflows:schedule.weekday.1"), time: "09:00" })).toBe("Chaque lundi à 09:00");
+  expect(t("workflows:describeSchedule.monthly", { day: 1, time: "09:00" })).toBe("Chaque mois, jour 1, à 09:00");
+  expect(t("spending:usage.tokensTotal", { total: 0 })).toBe("Jetons traités : 0");
+});

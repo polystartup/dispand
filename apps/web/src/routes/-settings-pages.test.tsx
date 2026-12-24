@@ -307,11 +307,11 @@ test("a page whose table was deleted says so, and goes back to the version befor
   expect(newAssistantConversation).toHaveBeenLastCalledWith("agent_1", "Corrige la page « Refunds », elle contient une erreur : ");
 
   await user.click(screen.getByRole("button", { name: "Utiliser la version précédente" }));
-  const confirm = within(await screen.findByRole("dialog", { name: /^Utiliser la version du 1 janv. 2026/ }));
+  const confirm = within(await screen.findByRole("dialog", { name: /^Utiliser la version du 1er janv. 2026/ }));
   fake.pages.restore.mockRejectedValueOnce(Object.assign(new Error("changed"), { code: "CONFLICT" }));
   await user.click(confirm.getByRole("button", { name: "Utiliser cette version" }));
   expect((await screen.findByRole("alert")).textContent).toContain("La page a peut-être changé");
-  await user.click(screen.getByRole("button", { name: /^Utiliser la version du 1 janv. 2026/ }));
+  await user.click(screen.getByRole("button", { name: /^Utiliser la version du 1er janv. 2026/ }));
   fake.pages.restore.mockImplementation(async () => {
     fake.pages.get.mockResolvedValue(at(3, false));
     return { version: 3 };
@@ -327,7 +327,7 @@ test("a page whose table was deleted says so, and goes back to the version befor
   const shown = document.querySelector("iframe");
   await user.click(screen.getByRole("button", { name: "Options de Refunds" }));
   await user.click(await screen.findByRole("menuitem", { name: "Versions" }));
-  await user.click(await screen.findByRole("button", { name: /^Utiliser la version du 1 janv. 2026/ }));
+  await user.click(await screen.findByRole("button", { name: /^Utiliser la version du 1er janv. 2026/ }));
   fake.pages.restore.mockImplementation(async () => {
     fake.pages.get.mockResolvedValue(at(5, false));
     return { version: 4 };

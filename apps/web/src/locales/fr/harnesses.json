@@ -368,7 +368,7 @@
     "minutes_other": "{{count}} minutes",
     "ofModel": "{{window}} · {{model}}",
     "used": "{{percent}} utilisé",
-    "usedResets": "{{percent}} utilisé, remis à zéro {{when}}",
+    "usedResets": "{{percent}} utilisé · remise à zéro {{when}}",
     "wasReset": "remis à zéro à {{time}}",
     "reached": "Limite atteinte",
     "asOf": "mis à jour {{when}}"
