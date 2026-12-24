@@ -31,12 +31,12 @@ const NOT_THEIRS =
 
 const traces = tracer("platform");
 
-/** One live enrollment of each account `userId` has on the CLI in the Job's workspace: an account's enrollments share its limit. */
+/** The live enrollments `userId` has on the CLI in the Job's workspace: their limit is one per person and CLI. */
 async function accountsOf(db: Db | Tx, job: JobIdentity, userId: string, harness: z.infer<typeof Input>["harness"]): Promise<string[]> {
   const place = await placeOfRun(db, job.runId);
   if (!place) return [];
   const live = await liveEnrollments(db, place, and(eq(subscriptionEnrollments.userId, userId), eq(subscriptionEnrollments.harness, harness)));
-  return [...new Map(live.map((e) => [e.identity, e.id])).values()];
+  return live.map((e) => e.id);
 }
 
 /** Refused unless its Approval goes to the Job's own person, who has a subscription on that CLI. Nothing of it is shown. */
@@ -51,7 +51,7 @@ async function shown(app: PlatformApp, job: JobIdentity, input: unknown): Promis
   return undefined;
 }
 
-/** Sets it on every account the approver has on that CLI here, as them: all or none, and none for anyone but the Job's person. */
+/** Sets the approver's limit on that CLI here, as them, through one live enrollment of theirs; none for anyone but the Job's person. */
 function applied(app: PlatformApp, job: JobIdentity, { harness, window, percent }: z.infer<typeof Input>, by: string | undefined): Promise<ToolResult> {
   return traces.startActiveSpan(
     "platform.plan_limit",
@@ -63,9 +63,9 @@ function applied(app: PlatformApp, job: JobIdentity, { harness, window, percent 
         const set =
           subscriber !== null &&
           (await app.db.transaction(async (tx) => {
-            const accounts = await accountsOf(tx, job, subscriber, harness);
-            for (const enrollmentId of accounts) await changePlanLimit(tx, { workspaceId: job.workspaceId, by: subscriber }, { enrollmentId, window, percent });
-            return accounts.length > 0;
+            const [enrollmentId] = await accountsOf(tx, job, subscriber, harness);
+            if (enrollmentId) await changePlanLimit(tx, { workspaceId: job.workspaceId, by: subscriber }, { enrollmentId, window, percent });
+            return enrollmentId !== undefined;
           }));
         result = set ? "ok" : "refused";
         if (set) return { ok: true, output: { harness, window, percent } };
@@ -85,7 +85,7 @@ export const PLAN_LIMIT: PlatformTool = {
   path: "",
   name: "spending_set_plan_limit",
   bundle: "configure",
-  description: `Sets a limit on the person's own Claude or ChatGPT subscription in this workspace: Dispand stops using it once that window's use, which the provider counts everywhere and not only in Dispand, reaches the share you give. Off by default. It holds for every account they have on that CLI here. Only the subscriber can approve it, not a manager; you read no figure of their use. ${NEEDS_PROPOSAL}`,
+  description: `Sets a limit on the person's own Claude or ChatGPT subscription in this workspace: Dispand stops using it once that window's use, which the provider counts everywhere and not only in Dispand, reaches the share you give. Off by default. It holds on every runner and account they have on that CLI here. Only the subscriber can approve it, not a manager; you read no figure of their use. ${NEEDS_PROPOSAL}`,
   input: Input,
   tables: async () => [],
   grant: true,

@@ -62,7 +62,7 @@ async function setup() {
     return { id, item: (applied as { output: { items: { outcome: string; error?: string }[] } }).output.items[0]! };
   };
   const caps = async () =>
-    (await db.select().from(subscriptionPlanCaps).orderBy(subscriptionPlanCaps.identity)).map((c) => [c.userId, c.identity, c.caps] as const);
+    (await db.select().from(subscriptionPlanCaps).orderBy(subscriptionPlanCaps.userId, subscriptionPlanCaps.harness)).map((c) => [c.userId, c.harness, c.caps] as const);
   const sets = () =>
     db
       .select({ ownerId: audit.ownerId, actor: audit.actor, details: audit.details })
@@ -73,23 +73,20 @@ async function setup() {
 
 const LIMIT = { harness: "claude-code", window: "10080:Opus", percent: 80 };
 
-test("plan limit › proposed and approved by the subscriber, it applies once to each of their accounts, with its Audit rows", async () => {
+test("plan limit › proposed and approved by the subscriber, it sets their one limit for that CLI, with its Audit row", async () => {
   const s = await setup();
   for (const job of [s.chats.lea, s.builder]) expect((await toolsOf(s.db, job)).map((t) => t.name)).toContain(TOOL);
   // Alone, an agent sets none.
   expect(await s.tool(s.chats.lea, TOOL, LIMIT)).toMatchObject({ ok: false, error: expect.stringMatching(/needs the owner's approval/) });
   const { id, item } = await s.apply(s.chats.lea, LIMIT);
   expect(item).toMatchObject({ outcome: "made" });
-  expect(await s.caps()).toEqual([
-    ["lea", "sha256:a", { "10080:Opus": 80 }],
-    ["lea", "sha256:b", { "10080:Opus": 80 }],
-  ]);
+  expect(await s.caps()).toEqual([["lea", "claude-code", { "10080:Opus": 80 }]]);
   const set = {
     ownerId: "lea",
     actor: { type: "user", userId: "lea" },
     details: { setting: "plan-limit", harnessKind: "claude-code", window: "10080:Opus", percent: 80 },
   };
-  expect(await s.sets()).toEqual([set, set]);
+  expect(await s.sets()).toEqual([set]);
   // It changes nothing of what the workspace may spend, and sets nothing up.
   expect((await proposalView(s.db, "lea", id))!.consequences).toEqual([]);
   expect((await s.db.select().from(messages).where(eq(messages.runId, s.chats.lea.runId))).filter((m) => m.text === "setup")).toEqual([]);
@@ -102,7 +99,7 @@ test("plan limit › approved with null, it removes that window's limit and leav
   await s.apply(s.chats.lea, LIMIT);
   await s.apply(s.chats.lea, { ...LIMIT, window: "300", percent: 50 });
   expect((await s.apply(s.chats.lea, { ...LIMIT, percent: null })).item).toMatchObject({ outcome: "made" });
-  expect((await s.caps()).map((c) => c[2])).toEqual([{ "300": 50 }, { "300": 50 }]);
+  expect((await s.caps()).map((c) => c[2])).toEqual([{ "300": 50 }]);
 });
 
 test("plan limit › anyone else's approval sets nothing, a manager with a subscription of their own included", async () => {
