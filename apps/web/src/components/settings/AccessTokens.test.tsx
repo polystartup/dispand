@@ -4,6 +4,8 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { I18nextProvider } from "react-i18next";
 import { afterEach, expect, test, vi } from "vitest";
 import { formatters } from "../../lib/format.ts";
+import { createQueryClient } from "../../lib/query-client.ts";
+import { ORPCError } from "@orpc/client";
 import { createI18n } from "../../lib/i18n.ts";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
@@ -28,9 +30,10 @@ afterEach(() => {
 });
 
 function mount() {
+  // The app's own client: it reads the list again before a dialog's own onSuccess runs.
   render(
     <I18nextProvider i18n={createI18n("en")}>
-      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
         <AccessTokens />
       </QueryClientProvider>
     </I18nextProvider>,
@@ -49,6 +52,14 @@ test("no tokens says so and offers New token; a reader sees their own tokens, ca
   expect(await screen.findByText("Monthly report")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "New token" })).toBeNull();
   expect(screen.getByRole("button", { name: "Revoke Monthly report (dpt_k3J9)" })).toBeTruthy();
+});
+
+test("a reader's empty list does not invite them to make a token", async () => {
+  role.current = "reader";
+  fake.accessTokens.list.mockResolvedValue({ mine: [], others: null });
+  mount();
+  expect(await screen.findByText("No access tokens. A token is made by someone who can change this workspace.")).toBeTruthy();
+  expect(screen.queryByText(/Make one/)).toBeNull();
 });
 
 test("the dialog and its token survive the list turning from empty into one row, and Done leaves focus on New token", async () => {
@@ -104,6 +115,40 @@ test("after a revoke, focus moves to the section heading", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Revoke Monthly report (dpt_k3J9)" }));
   fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Revoke token" }));
   await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Access tokens" })));
+});
+
+test("a revoke answered NOT_FOUND closes the dialog and moves focus to the heading", async () => {
+  fake.accessTokens.list.mockResolvedValueOnce({ mine: [row], others: null }).mockResolvedValue({ mine: [], others: null });
+  fake.accessTokens.revoke.mockRejectedValue(new ORPCError("NOT_FOUND", { message: "gone" }));
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: "Revoke Monthly report (dpt_k3J9)" }));
+  fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Revoke token" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Access tokens" })));
+});
+
+test("a revoke that fails for another reason keeps the dialog and, once closed, returns focus to the Revoke button", async () => {
+  fake.accessTokens.list.mockResolvedValue({ mine: [row], others: null });
+  fake.accessTokens.revoke.mockRejectedValue(new Error("down"));
+  mount();
+  const button = await screen.findByRole("button", { name: "Revoke Monthly report (dpt_k3J9)" });
+  fireEvent.click(button);
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Revoke token" }));
+  await within(dialog).findByRole("alert");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await waitFor(() => expect(document.activeElement).toBe(button));
+});
+
+test("a list that fails to refresh while rows are shown says it may be out of date", async () => {
+  fake.accessTokens.list.mockResolvedValueOnce({ mine: [row, { ...row, id: "tok_3", name: "Other" }], others: null }).mockRejectedValue(new Error("down"));
+  fake.accessTokens.revoke.mockResolvedValue({ revoked: true });
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: "Revoke Monthly report (dpt_k3J9)" }));
+  fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Revoke token" }));
+  expect((await screen.findByRole("alert")).textContent).toBe("This list may be out of date. Reload the page.");
+  expect(screen.getByText("Monthly report")).toBeTruthy();
 });
 
 test("a failed list says to reload", async () => {
@@ -205,7 +250,7 @@ test("rows show name, prefix, what it reads, end and last use; Revoke asks first
   expect(within(dialog).getByText("Scripts using it stop at once.")).toBeTruthy();
   fireEvent.click(within(dialog).getByRole("button", { name: "Revoke token" }));
   await waitFor(() => expect(fake.accessTokens.revoke).toHaveBeenCalledWith({ tokenId: "tok_1" }, expect.anything()));
-  await waitFor(() => expect(fake.accessTokens.list).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(fake.accessTokens.list.mock.calls.length).toBeGreaterThan(1));
 });
 
 test("a manager also sees other people's tokens, by person", async () => {

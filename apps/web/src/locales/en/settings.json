@@ -294,6 +294,7 @@
     "title": "Access tokens",
     "emptyTitle": "No access tokens",
     "emptyText": "No access tokens. Make one to let a script read this workspace.",
+    "emptyReader": "No access tokens. A token is made by someone who can change this workspace.",
     "new": "New token",
     "dialogTitle": "New access token",
     "name": "Name",
@@ -328,6 +329,7 @@
     "confirmBy": "Revoke {{person}}'s {{name}} ({{prefix}})?",
     "effect": "Scripts using it stop at once.",
     "revokeToken": "Revoke token",
-    "loadFailed": "Access tokens couldn't load. Reload the page."
+    "loadFailed": "Access tokens couldn't load. Reload the page.",
+    "stale": "This list may be out of date. Reload the page."
   }
 }
