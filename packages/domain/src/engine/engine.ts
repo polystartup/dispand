@@ -1496,7 +1496,7 @@ export class Engine {
     if (step.pendingAction) {
       if (step.working) await this.handOver(step.id);
       // Held while its root was paused or its organization refused: it takes a slot once that is over.
-      else if (!step.queuedAt && (await rootGoing(this.db, step.runId, this.refused, step.id))) await this.wake(step);
+      else if (!step.queuedAt && (await rootGoing(this.db, step.runId, await this.delivery.refusedFor(step), step.id))) await this.wake(step);
       return false;
     }
     if (!step.sessionId || !ACTIVE_STEP.includes(step.status)) return false;

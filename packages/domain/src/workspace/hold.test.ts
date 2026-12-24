@@ -33,6 +33,7 @@ import {
 import { inScope, SYSTEM } from "../db/scope.ts";
 import { Engine } from "../engine/engine.ts";
 import { JOB_STEP } from "../engine/job-def.ts";
+import type { PlaceGate } from "../engine/places.ts";
 import { Scheduler } from "../engine/scheduler.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
 import { ALL_TOOLS, callPlatformTool } from "../platform/call.ts";
@@ -648,6 +649,57 @@ test("while held, a paused root's Approval is answered while a Job of it runs; a
   await release(context);
   await answer("q_step");
 });
+
+test.each([false, true])(
+  "an answer kept while its root was paused goes from the process with the runner once another process approves the checkpoint (held: %s)",
+  async (held) => {
+    const s = await mailDesk();
+    const { context, db } = s;
+    // Another process on the same database: the runner's connection isn't its own, so its gate refuses every place.
+    const elsewhere: PlaceGate = {
+      admits: () => false,
+      drives: () => false,
+      carry: { interrupt: async () => "failed", steer: async () => false, stop: async () => false },
+    };
+    const adapter = new FakeAdapter();
+    const other = new Engine(db, adapter, undefined, undefined, undefined, context.secrets, elsewhere);
+    onTestFinished(() => other.stop());
+    const runId = await s.start();
+    const q = await s.ask(runId, WHICH);
+    const [run] = await db.select({ rootId: runs.rootId }).from(runs).where(eq(runs.id, runId));
+    await db.update(roots).set({ state: "paused" }).where(eq(roots.id, run!.rootId!));
+    await db.insert(questions).values({
+      id: "q_root",
+      ownerId: context.ownerId,
+      addresseeId: context.ownerId,
+      runId,
+      rootId: run!.rootId,
+      placement: "notifications",
+      kind: "approval",
+      payload: { kind: "permission", toolName: "checkpoint", input: {}, canAlwaysAllow: false },
+      status: "pending",
+    });
+    await call(router.questions.answer, { questionId: q.id, answer: A }, { context });
+    await s.engine.idle();
+    expect(s.adapter.answers).toEqual([]);
+    expect(await jobStepOf(db, runId)).toMatchObject({ working: false, queuedAt: null, pendingAction: { kind: "deliver" } });
+    if (held) await hold(context);
+    await call(
+      router.questions.answer,
+      { questionId: "q_root", answer: { kind: "permission", decision: "allow" } },
+      { context: { ...context, engine: other } },
+    );
+    await other.idle();
+    expect(await db.select({ state: roots.state }).from(roots).where(eq(roots.id, run!.rootId!))).toEqual([{ state: "going" }]);
+    expect([...adapter.answers, ...s.adapter.answers]).toEqual([]);
+    // The process with the runner's connection is told.
+    const step = await jobStepOf(db, runId);
+    await s.engine.deliver(step.id);
+    await s.engine.idle();
+    expect(s.adapter.answers).toEqual([[step.sessionId, q.runnerQuestionId, A]]);
+    expect(adapter.answers).toEqual([]);
+  },
+);
 
 test("while held, a running Job is stopped by whoever may stop it, and by nobody else", async () => {
   const s = await mailDesk();
