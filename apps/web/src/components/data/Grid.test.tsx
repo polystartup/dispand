@@ -319,6 +319,20 @@ describe("deleting more rows than one call takes", () => {
     expect(screen.queryAllByRole("gridcell")).toEqual([]);
   });
 
+  test("the dialog stays open while the rows are deleted, so a refusal is always seen", async () => {
+    const { user, dialog } = await deleteAll();
+    let refuse: () => void = () => {};
+    fake.rows.delete.mockReturnValueOnce(new Promise((_, reject) => (refuse = () => reject(new Error("a row has children")))) as never);
+    await user.click(dialog.getByText("Delete"));
+    await waitFor(() => expect(fake.rows.delete).toHaveBeenCalledOnce());
+    await user.click(dialog.getByText("Cancel"));
+    await user.keyboard("{Escape}");
+    await act(async () => refuse());
+    expect((await screen.findByRole("alert", {}, { timeout: 2_000 })).textContent).toBe("Could not delete the rows: a row has children");
+    await user.click(dialog.getByText("Cancel"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
   test("a batch refused says why in the dialog, and the rows already deleted are gone", async () => {
     const { user, dialog } = await deleteAll();
     fake.rows.delete.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("a row has children"));

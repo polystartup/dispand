@@ -500,7 +500,8 @@ export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, o
         />
       )}
 
-      <Dialog open={confirmDelete} onOpenChange={setConfirmDelete}>
+      {/* A deletion under way finishes in this dialog: closed meanwhile, it couldn't say why it was refused. */}
+      <Dialog open={confirmDelete} onOpenChange={(open) => !remove.isPending && setConfirmDelete(open)}>
         <DialogContent>
           <DialogTitle>{t("grid.deleteTitle", { count: selectedIds.length })}</DialogTitle>
           <DialogDescription>{t("grid.irreversible")}</DialogDescription>
@@ -510,7 +511,7 @@ export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, o
             </p>
           )}
           <div className="flex justify-end gap-2">
-            <Button variant="ghost" onClick={() => setConfirmDelete(false)}>
+            <Button variant="ghost" disabled={remove.isPending} onClick={() => setConfirmDelete(false)}>
               {t("grid.cancel")}
             </Button>
             <Button variant="destructive" disabled={remove.isPending} onClick={() => remove.mutate(selectedIds)}>
