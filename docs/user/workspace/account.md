@@ -69,9 +69,11 @@ With two-factor sign-in on, your password alone no longer signs you in: signing 
 
 1. Open the account menu, then **Your profile**. Under **Two-factor sign-in**, choose **Turn on**.
 2. Enter your **Current password** and choose **Continue**.
-3. Scan the QR code with an authenticator app, such as your phone's password manager. If you can't scan it, choose **Copy key** and paste the key into the app.
-4. Enter the 6 digits the app shows in **Code from your app**, then choose **Confirm**. Until then, two-factor sign-in stays off.
-5. Keep the ten backup codes somewhere safe, with **Copy** or **Download as text**, then choose **I saved them**. They aren't shown again.
+3. Scan the QR code with an authenticator app, such as your phone's password manager. On a phone, choose **Open in your authenticator app** instead. If neither works, choose **Copy key** and paste the key into the app.
+4. Enter the 6 digits the app shows in **Code from your app**, then choose **Turn on**. Until then, two-factor sign-in stays off.
+5. Under "Save your backup codes", keep the ten codes somewhere safe, with **Copy** or **Download as text**, then choose **I saved them**. They aren't shown again: closing **Your profile** before that asks you first.
+
+If the connection drops as you turn it on, you may see "Two-factor sign-in is on, but we couldn't show your backup codes. Make new ones now." Choose **New backup codes**.
 
 Devices already signed in stay signed in.
 
@@ -89,7 +91,7 @@ After your **Email** and **Password**, the sign-in page says "Enter your code": 
 
 ### Backup codes
 
-Each backup code signs you in once, in place of a code from the app. To replace them, open **Your profile**, choose **New backup codes** and enter your password. The old codes no longer work.
+Each backup code signs you in once, in place of a code from the app. To replace them, open **Your profile**, choose **New backup codes**, enter your password and choose **Get new codes**. The old codes stop working.
 
 ### If you lose your phone
 
@@ -102,7 +104,7 @@ Each backup code signs you in once, in place of a code from the app. To replace 
 
 ### Turn it off
 
-In **Your profile**, under **Two-factor sign-in**, choose **Turn off**, enter your password, choose **Continue**, then **Turn off** again. Turning it on or off is recorded in Audit.
+In **Your profile**, under **Two-factor sign-in**, choose **Turn off**, enter your password, then choose **Turn off** again. **Keep it on** changes nothing. Turning it on or off is recorded in Audit.
 
 ## Language
 

@@ -1,8 +1,9 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { useCallback, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Button } from "@/components/ui/button";
 import { SaveButton } from "@/components/ui/save";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { orpc } from "../../lib/api.ts";
 import { PasswordForm } from "./PasswordForm.tsx";
@@ -16,8 +17,18 @@ const MAX = 1000;
  */
 export function ProfileDialog({ open, onOpenChange, returnFocus }: { open: boolean; onOpenChange: (open: boolean) => void; returnFocus: () => void }) {
   const { t } = useTranslation("shell");
+  const codesShown = useRef(false);
+  const onCodes = useCallback((shown: boolean) => void (codesShown.current = shown), []);
+  // Leaving loses the backup codes on the page, so it asks first; staying gives the focus back to where it was.
+  const [leaving, setLeaving] = useState(false);
+  const before = useRef<Element>(null);
+  const change = (next: boolean) => {
+    if (next || !codesShown.current) return onOpenChange(next);
+    before.current = document.activeElement;
+    setLeaving(true);
+  };
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={change}>
       <DialogContent
         onCloseAutoFocus={(event) => {
           event.preventDefault();
@@ -28,7 +39,27 @@ export function ProfileDialog({ open, onOpenChange, returnFocus }: { open: boole
         <DialogDescription>{t("profile.hint")}</DialogDescription>
         <ProfileForm />
         <PasswordForm />
-        <TwoFactorForm />
+        <TwoFactorForm onCodes={onCodes} />
+        <Dialog open={leaving} onOpenChange={setLeaving}>
+          <DialogContent onCloseAutoFocus={() => (before.current as HTMLElement | null)?.focus()}>
+            <DialogTitle>{t("twoFactor.leaveTitle")}</DialogTitle>
+            <DialogDescription>{t("twoFactor.leaveText")}</DialogDescription>
+            <div className="flex flex-wrap justify-end gap-2">
+              <DialogClose asChild>
+                <Button variant="outline">{t("twoFactor.stay")}</Button>
+              </DialogClose>
+              <Button
+                variant="destructive"
+                onClick={() => {
+                  setLeaving(false);
+                  onOpenChange(false);
+                }}
+              >
+                {t("twoFactor.leave")}
+              </Button>
+            </div>
+          </DialogContent>
+        </Dialog>
       </DialogContent>
     </Dialog>
   );

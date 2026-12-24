@@ -8,7 +8,8 @@ import { type Workspace, WorkspaceScope, workspaceSearch } from "../lib/workspac
 import { workspaceA, workspaceB } from "../test/workspace-router.tsx";
 import { idleStream } from "../test/fake-api.ts";
 vi.mock("../lib/api.ts", async () => (await import("../test/fake-api.ts")).apiModule());
-vi.mock("../lib/auth-call.ts", () => ({
+vi.mock("../lib/auth-call.ts", async (original) => ({
+  ...(await original<typeof import("../lib/auth-call.ts")>()),
   signOut: vi.fn(),
   saveLanguage: vi.fn(),
   saveLastWorkspace: async () => null,

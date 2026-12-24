@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { base32 } from "@better-auth/utils/base32";
 import { createOTP } from "@better-auth/utils/otp";
 import { accountMenu, openWorkspacePage } from "./session.ts";
@@ -176,21 +177,36 @@ test("two-factor sign-in: turned on in Your profile, a code then a backup code s
   await expect(page).toHaveURL(/\/assistant\?run=new$/);
 
   let section = await profile();
-  await expect(section).toContainText("Off. Signing in asks only for your password.");
+  await expect(section).toContainText("Off. You sign in with your password only.");
   await section.getByRole("button", { name: "Turn on" }).click();
   await section.getByLabel("Current password").fill(password);
   await section.getByRole("button", { name: "Continue" }).click();
-  await expect(section.getByRole("img", { name: "QR code for your authenticator app" })).toBeVisible();
+  await expect(section.getByRole("img", { name: "QR code for your authenticator app. The same key is written below." })).toBeVisible();
   // What an authenticator app makes from the key, with the library the server checks it with.
-  const key = await section.getByText(/^[A-Z2-7]{20,}$/).innerText();
-  const app = createOTP(new TextDecoder().decode(base32.decode(key)));
+  const key = await section.getByText(/^([A-Z2-7]{4} )+[A-Z2-7]{1,4}$/).innerText();
+  const app = createOTP(new TextDecoder().decode(base32.decode(key.replaceAll(" ", ""))));
   await section.getByLabel("Code from your app").fill(await app.totp());
-  await section.getByRole("button", { name: "Confirm" }).click();
+  await section.getByRole("button", { name: "Turn on" }).click();
   const codes = section.getByRole("list", { name: "Backup codes" }).getByRole("listitem");
   await expect(codes).toHaveCount(10);
   const backup = await codes.first().innerText();
+  // The file is made on the click, from no address that holds the codes; leaving without them asks first.
+  const downloading = page.waitForEvent("download");
+  await section.getByRole("button", { name: "Download as text" }).click();
+  const download = await downloading;
+  expect(download.url()).toMatch(/^blob:/);
+  const saved = await readFile(await download.path(), "utf8");
+  expect(saved.startsWith("Dispand backup codes for ada@example.com, ")).toBe(true);
+  expect(saved).toContain(`\n\n${backup}\n`);
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog", { name: "Leave without saving your backup codes?" }).getByRole("button", { name: "Go back to the codes" }).click();
+  // Whole at the narrowest width.
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: 320, height: 700 });
+  for (const box of [codes.first(), codes.last()]) expect(await box.evaluate((li) => li.scrollWidth <= li.clientWidth)).toBe(true);
+  await page.setViewportSize(size);
   await section.getByRole("button", { name: "I saved them" }).click();
-  await expect(section).toContainText("On. Signing in asks for a code from your app.");
+  await expect(section).toContainText("On. You sign in with your password and a code from your app.");
   await page.keyboard.press("Escape");
 
   // A wrong code is refused in place; the app's code signs in.
@@ -200,22 +216,23 @@ test("two-factor sign-in: turned on in Your profile, a code then a backup code s
   await expect(code).toBeFocused();
   await code.fill("not-a-code");
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("alert")).toHaveText("That code is wrong or expired. Codes change every 30 seconds.");
+  await expect(page.getByRole("alert")).toHaveText("That code didn't work. Codes change every 30 seconds, so enter the latest one.");
   await code.fill(await app.totp());
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL(/\/assistant\?run=new$/);
 
   await signOut();
   await passwordStep();
-  await code.fill(backup);
+  // Typed without its hyphen, as from paper.
+  await code.fill(backup.replace("-", " "));
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL(/\/assistant\?run=new$/);
 
   // Off again: the specs that follow sign this person in with the password alone.
   section = await profile();
   await section.getByRole("button", { name: "Turn off" }).click();
-  await section.getByLabel("Current password").fill(password);
-  await section.getByRole("button", { name: "Continue" }).click();
-  await section.getByRole("button", { name: "Turn off" }).click();
-  await expect(section).toContainText("Off. Signing in asks only for your password.");
+  const off = page.getByRole("dialog", { name: "Turn off two-factor sign-in?" });
+  await off.getByLabel("Current password").fill(password);
+  await off.getByRole("button", { name: "Turn off" }).click();
+  await expect(section).toContainText("Off. You sign in with your password only.");
 });
