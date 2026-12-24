@@ -10,7 +10,7 @@ import { useDescribeSchedule } from "../workflow/panels/ScheduleTriggerPanel.tsx
 import { pageOf, PageProposal } from "./PageProposal.tsx";
 import { PluginInstallItem } from "./PluginInstallItem.tsx";
 import { WorkflowEffects } from "./WorkflowEffects.tsx";
-import { accessGroups, grantOf, labelOf, List, Permissions, TableName } from "./ProposalPermissions.tsx";
+import { accessGroups, grantOf, labelOf, List, Permissions, TableName, tellsAccess } from "./ProposalPermissions.tsx";
 import {
   ChangeConfig,
   ConsultMode,
@@ -177,15 +177,24 @@ function TableList({ tables, items, names }: { tables: unknown[]; items: Proposa
  * What approving does in a few sentences, each with its icon: the agents given access by what they may do, then a count for
  * every other kind. What an agent chose to call things is set in elements of their own (`<bdi>`), apart from the card's words.
  */
+/** What an agent update sets that is about its rights; anything else changes the agent itself. */
+const RIGHTS = new Set(["id", "bundles", "dataTables", "selfLearning"]);
+
 function Overview({ proposal, grants }: { proposal: ProposalView; grants: NonNullable<ReturnType<typeof grantOf>>[] }) {
   const { t } = useTranslation("questions");
   const word = useWord();
   const list = proposal.consequences ?? [];
   const access = accessGroups(grants);
   // An access an agent's rights don't tell (a plugin's whole setup) is counted as any other kind is.
-  const granted = (c: { item: number; kind: Kind }) => c.kind === "access" && grantOf(proposal.items[c.item]!, c.item) !== null;
-  // An agent changed without new rights (its instructions, its harness) still gets its own line.
-  const retuned = list.filter((c) => c.kind === "access" && !granted(c) && proposal.items[c.item]!.tool.startsWith("agents_"));
+  const grantFor = (c: { item: number; kind: Kind }) => (c.kind === "access" ? grantOf(proposal.items[c.item]!, c.item) : null);
+  const granted = (c: { item: number; kind: Kind }) => grantFor(c) !== null;
+  // An agent changed without new rights (its instructions, its harness, alongside rights taken away) still gets its own line.
+  const retuned = list.filter((c) => {
+    const item = proposal.items[c.item]!;
+    if (c.kind !== "access" || !item.tool.startsWith("agents_")) return false;
+    const grant = grantFor(c);
+    return grant === null || (item.tool === "agents_update" && !tellsAccess(grant) && Object.keys(item.input as object).some((k) => !RIGHTS.has(k)));
+  });
   const plain = (c: { item: number; kind: Kind }) => granted(c) || retuned.includes(c);
   const named = (labels: string[]) => (
     <List

@@ -478,6 +478,29 @@ test("an agent whose instructions or harness change without new rights has its o
   expect(overview.map((line) => line.textContent)).toEqual(["1 existing agent's instructions or settings change: Bookkeeper."]);
 });
 
+test("an agent changed while its rights are emptied has its own line, not one of new access", () => {
+  render(
+    <ProposalSummary
+      proposal={{
+        ...factory,
+        consequences: [{ item: 1, kind: "access" }],
+        items: [
+          { tool: "tables_create", input: { name: "Requests" }, refs: [], used: false, creates: "table" },
+          {
+            tool: "agents_update",
+            input: { id: "agent_2", systemPrompt: "Answer briefly.", bundles: [], dataTables: [] },
+            refs: ["id"],
+            used: false,
+          },
+        ],
+        names: { ...factory.names, agent_2: { kind: "agent", name: "Bookkeeper" } },
+      }}
+    />,
+  );
+  const overview = within(document.querySelector("[data-overview]") as HTMLElement).getAllByRole("listitem");
+  expect(overview.map((line) => line.textContent)).toEqual(["1 existing agent's instructions or settings change: Bookkeeper."]);
+});
+
 test("names in the overview are set apart from the card's words", () => {
   render(<ProposalSummary proposal={factory} />);
   const [line] = within(document.querySelector("[data-overview]") as HTMLElement).getAllByRole("listitem");
