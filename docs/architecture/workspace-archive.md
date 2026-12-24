@@ -256,9 +256,17 @@ objects are counted before each parse, and in the manifest the commas too, which
 strings don't count.
 
 The values of a record, and of the setup held whole, are counted the same way: the lists, objects and commas of each line,
-before it is parsed and before a part is joined to those before it. The largest setup taken holds about 300 MB of memory at
-most; without that ceiling, three valid entries of 64 MiB held over 3 GB. A key that no form of a kind has is refused at the
-part that has it, so nothing is kept of it.
+before it is parsed and before a part is joined to those before it. Without that ceiling, three valid entries of 64 MiB held
+over 3 GB.
+
+**The largest setup taken holds about 1.5 GB of memory**, and is read in a heap of 1.8 GB (`--max-old-space-size=1792`),
+besides what the rows', items' and files' ids take. Measured, at the 512 MiB it may have: 526 MB of Latin-1 text, which takes a
+byte a character; 1,049 MB once each text has one other character, as every character then takes two; and 1,458 MB with
+5,000,000 values too, in objects of a key each. The ceiling isn't lower because a workspace can fill it: 50 pages of 20
+versions of 200,000 characters are 200 MB, and more in a script of two or three bytes a character. Past the pages' own
+256 MiB, or another ceiling, the writer does refuse a workspace.
+
+A key that no form of a kind has is refused at the part that has it, so nothing is kept of it.
 
 ## The encrypted container
 

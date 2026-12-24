@@ -5,10 +5,13 @@ import { Readable } from "node:stream";
 import { isDeepStrictEqual } from "node:util";
 import { expect, test } from "vitest";
 import { z } from "zod";
+import { ShowInput } from "../artifacts/show.ts";
 import { MAX_CONSULTS } from "../agents/consults.ts";
 import { type EntryManifest, MAX_MARKETPLACE_BYTES } from "../plugins/marketplace.ts";
 import { readPlugin } from "../plugins/read-plugin.ts";
 import { MAX_REQUIRED_TOOLS, rebaseFiles } from "../skills/procedures.ts";
+import { MAX_PAGES } from "../pages/procedures.ts";
+import { KEPT_VERSIONS } from "../pages/versions.ts";
 import { CELL_LIMITS } from "../data/fields.ts";
 import { TRIGGER_KINDS } from "../db/schema.ts";
 import { type Message, SayError } from "../messages/index.ts";
@@ -28,6 +31,7 @@ import {
   MAX_RECORD_VALUES,
   MAX_SETUP_BYTES,
   MAX_SETUP_VALUES,
+  maxBytes,
   recordsEntry,
   RowRecord,
   SETUP_KINDS,
@@ -1136,6 +1140,14 @@ test("the parts of a record go together", async () => {
     ["skills", "sk1", "files.0.path", "../SKILL.md", "files.0.path"],
   ] as const)
     expect(await forged(kind, id, (r) => put(r, path, value)), `${id} ${path}`).toEqual([{ key: "archive.record", values: { record: id, at } }]);
+});
+
+test("as many full pages as the product allows fit the archive", () => {
+  const full = "x".repeat(200_000);
+  expect([full, `${full}x`].map((code) => ShowInput.shape.code.safeParse(code).success)).toEqual([true, false]);
+  const most = MAX_PAGES * KEPT_VERSIONS * full.length;
+  expect(most).toBeLessThan(maxBytes(recordsEntry("pages")));
+  expect(maxBytes(recordsEntry("pages"))).toBeLessThan(MAX_SETUP_BYTES);
 });
 
 test("the setup's entries have a ceiling together, checked before any is read", async () => {

@@ -59,11 +59,14 @@ export const MAX_TABLES = 10_000;
 /** Of all tables together, the reader holding every one: ten a table for `MAX_TABLES`, or 500 tables of `MAX_FIELDS`. */
 export const MAX_ALL_FIELDS = 100_000;
 
-/** Of the setup, all together, but its items and changes: the reader holds them whole too. */
+/**
+ * Of the setup, all together, but its items and changes: the reader holds them whole too, a text of one character past Latin-1
+ * at two bytes for each of its characters. Not lower: the product's own pages alone may take 200 MB of it, or 600 in Chinese.
+ */
 export const MAX_SETUP_BYTES = 512 * MIB;
-/** Its values, counted as a record's: `MAX_DECISIONS` have three million. They take about 300 MB of memory. */
+/** Its values, counted as a record's: `MAX_DECISIONS` have three million. They take up to 500 MB of memory, each in an object of its own. */
 export const MAX_SETUP_VALUES = 5_000_000;
-/** The pages entry: `MAX_PAGES` pages of `KEPT_VERSIONS` versions, each a full 200,000 characters. */
+/** The pages entry: `MAX_PAGES` pages of `KEPT_VERSIONS` versions, each a full 200,000 characters of one byte. */
 const MAX_PAGES_BYTES = 256 * MIB;
 /** Of each kind of the setup but those below. The product sets no limit, and lists each of them at once. */
 export const MAX_RECORDS = 100_000;
