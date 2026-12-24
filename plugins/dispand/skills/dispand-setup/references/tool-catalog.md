@@ -963,7 +963,7 @@ gives its key, in Dispand once the setup is in: a draft holds no credentials.
   - `fred_session_create`: Fred session create
   - `fred_session_nest`: Fred session nest
   - `fred_session_interact`: Fred session interact
-- `catalog:docusign`, DocuSign: Read envelopes, templates and agreements, and create, send and change envelopes and workflows, through DocuSign's hosted server. Signs in with an integration key you create, which DocuSign must first allow through its MCP allowlisting form.
+- `catalog:docusign`, DocuSign: Read envelopes and templates, and create, send and change envelopes and workflows, through DocuSign's hosted server. Signs in with an integration key you create, which DocuSign must first allow through its MCP allowlisting form.
   - `getEnvelope`: Get envelope
   - `getEnvelopes`: Get envelopes
   - `listRecipients`: List recipients

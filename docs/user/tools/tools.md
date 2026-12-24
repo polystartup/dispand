@@ -153,7 +153,7 @@ An HTTP catalog tool added without its key (for example one an agent proposed) s
 | Zoom | HTTP, OAuth | Meetings, recordings, notes and docs | A Zoom General app you build: see below |
 | Calendly | HTTP, OAuth | Event types, bookings, availability and contacts | A Calendly account: sign in with **Connect** |
 | Fireflies | HTTP, OAuth | Meeting transcripts, summaries and soundbites | A Fireflies account: sign in with **Connect** |
-| DocuSign | HTTP, OAuth | Envelopes, templates, agreements and workflows | An integration key DocuSign has allowed for its MCP server: see below |
+| DocuSign | HTTP, OAuth | Envelopes, templates and workflows | An integration key DocuSign has allowed for its MCP server: see below |
 | Gmail | HTTP, OAuth | Mail through Google's hosted server, for Google Workspace accounts. Under **Mail**, **Google** | Your own Google client. See [Gmail](gmail.md) |
 | Google Calendar | HTTP, OAuth | Events and calendars | The install's Google client, or your own. See [Google Calendar, Drive, Docs and Sheets](google-workspace.md) |
 | Google Drive | HTTP, OAuth | Files: search, read, create, share | The install's Google client, or your own. See [Google Calendar, Drive, Docs and Sheets](google-workspace.md) |
@@ -193,7 +193,7 @@ These ask for a client of your own, created at the vendor with Dispand's callbac
 - **Dropbox**: create an app in the Dropbox App Console (scoped access, full Dropbox) with the permissions the install screen lists. Its app key and app secret are the client ID and secret.
 - **Box**: a Box admin turns on the Box MCP server in the Admin Console, under **Integrations**, and adds integration credentials for Dispand.
 - **Zoom**: build a **General app** in the Zoom App Marketplace, with the scopes of the tools you want.
-- **DocuSign**: create an integration key with a secret key, then submit DocuSign's [MCP allowlisting form](https://docusign.co1.qualtrics.com/jfe/form/SV_7ZGKu320DhPkPrw) for it: until DocuSign approves it, every call fails. The entry uses DocuSign's production server, which also needs the key taken through DocuSign's Go-Live; with a free developer account, add `https://mcp-d.docusign.com/mcp` as your own MCP server instead.
+- **DocuSign**: create an integration key with a secret key, then submit DocuSign's [MCP allowlisting form](https://docusign.co1.qualtrics.com/jfe/form/SV_7ZGKu320DhPkPrw) for it: until DocuSign approves it, every call fails. The entry uses DocuSign's production server, which also needs the key taken through DocuSign's Go-Live; with a free developer account, add `https://mcp-d.docusign.com/mcp` as your own MCP server instead. Dispand asks for the `signature`, `adm_store_unified_repo_read` and `aow_manage` scopes, so the integration key must allow them. Its agreement actions and `startClmWorkflow` need scopes Dispand doesn't ask for, so they start turned off workspace-wide.
 
 Dropbox, Zoom, Calendly and DocuSign publish no read-only marks for their actions, so every action of theirs asks.
 

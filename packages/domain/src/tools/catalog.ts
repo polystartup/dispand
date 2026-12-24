@@ -1582,12 +1582,15 @@ export const CATALOG: readonly CatalogEntry[] = [
     id: "docusign",
     name: "DocuSign",
     description:
-      "Read envelopes, templates and agreements, and create, send and change envelopes and workflows, through DocuSign's hosted server. Signs in with an integration key you create, which DocuSign must first allow through its MCP allowlisting form.",
+      "Read envelopes and templates, and create, send and change envelopes and workflows, through DocuSign's hosted server. Signs in with an integration key you create, which DocuSign must first allow through its MCP allowlisting form.",
     url: "https://mcp.docusign.com/mcp",
     transport: "streamable-http",
     headers: [],
     settings: [],
-    oauth: { scopes: ["signature"], params: {}, client: "own" },
+    // eSignature, and the Workflow Builder's two scopes (both advertised by its server). Agreement Manager's
+    // actions also need `models_read`, which its server doesn't advertise, and CLM's `spring_read spring_write`,
+    // full access to CLM for one action: those actions start turned off.
+    oauth: { scopes: ["signature", "adm_store_unified_repo_read", "aow_manage"], params: {}, client: "own" },
     evidence: "https://developers.docusign.com/platform/mcp-server/mcp-tools",
     // Names from its docs, none marked read-only: every action asks, `createEnvelope` (a real signature request) above all.
     actions: [
@@ -1599,9 +1602,9 @@ export const CATALOG: readonly CatalogEntry[] = [
       write("getUserInfo", "Get user info"),
       write("getAccount", "Get account"),
       write("getBrands", "Get brands"),
-      write("getAllAgreements", "Get all agreements"),
-      write("getAgreementDetails", "Get agreement details"),
-      write("getAgreementsAggregationAnswers", "Get agreements aggregation answers"),
+      write("getAllAgreements", "Get all agreements", { disabled: true }),
+      write("getAgreementDetails", "Get agreement details", { disabled: true }),
+      write("getAgreementsAggregationAnswers", "Get agreements aggregation answers", { disabled: true }),
       write("getWorkflowsList", "Get workflows list"),
       write("getWorkflowInstance", "Get workflow instance"),
       write("createEnvelope", "Create envelope"),
@@ -1611,7 +1614,7 @@ export const CATALOG: readonly CatalogEntry[] = [
       write("sendReminder", "Send reminder"),
       write("triggerWorkflow", "Trigger workflow"),
       write("cancelWorkflowInstance", "Cancel workflow instance"),
-      write("startClmWorkflow", "Start clm workflow"),
+      write("startClmWorkflow", "Start clm workflow", { disabled: true }),
     ],
   }),
   {

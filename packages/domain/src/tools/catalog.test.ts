@@ -188,3 +188,10 @@ test("ClickUp Brain asks: it sends a prompt for ClickUp's AI to answer, though i
   expect(clickup.unasked).not.toContain("clickup_get_brain_response");
   expect(clickup.unasked).toContain("clickup_get_folder");
 });
+
+test("DocuSign asks for the scopes its turned-on actions need, and the actions that need more start turned off", () => {
+  const docusign = CATALOG.find((e) => e.id === "docusign");
+  if (docusign?.kind !== "http") throw new Error("expected DocuSign's HTTP entry");
+  expect(docusign.oauth?.scopes).toEqual(["signature", "adm_store_unified_repo_read", "aow_manage"]);
+  expect(defaultDisabled(docusign).sort()).toEqual(["getAgreementDetails", "getAgreementsAggregationAnswers", "getAllAgreements", "startClmWorkflow"]);
+});
