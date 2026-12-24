@@ -58,8 +58,11 @@ test("buildApp with authDb sends Better Auth's queries there", async () => {
   const session = await app.auth.api.getSession({ headers: new Headers({ cookie }) });
   expect(session?.user.email).toBe("ada@example.com");
   expect(identity.statements.some((s) => s.includes('"session"'))).toBe(true);
-  // The guarded domain database saw nothing (a statement there would have thrown, unscoped).
-  expect(domain.statements).toEqual([]);
+  expect(identity.statements.filter((s) => s.includes('"audit"'))).toEqual([]);
+  // The guarded domain database (a statement with no scope would have thrown) saw the sign-in's Audit row alone: the workspaces it goes to, then the row.
+  const seen = domain.statements.map((s) => JSON.stringify(s));
+  expect(seen.filter((s) => s.includes("insert into")).map((s) => s.includes('insert into \\"audit\\"'))).toEqual([true]);
+  expect(seen.filter((s) => /(from|join|into|update) \\"(session|account|verification|two_factor)\\"/.test(s))).toEqual([]);
 });
 
 test("turning two-factor on through a separate authDb writes its Audit row on the domain database, as the person", async () => {
@@ -78,8 +81,8 @@ test("turning two-factor on through a separate authDb writes its Audit row on th
   await enrollTwoFactor({ auth: app.auth, headers: new Headers({ cookie: cookiesOf(signIn.headers) }) }, "correct horse battery");
   expect(identity.statements.some((s) => s.includes('update "two_factor"'))).toBe(true);
   expect(identity.statements.filter((s) => s.includes('"audit"'))).toEqual([]);
-  // The guarded domain database refuses a statement with no scope: the row was written in the person's.
-  expect(domain.statements.filter((s) => JSON.stringify(s).includes("insert into")).length).toBe(1);
+  // The guarded domain database refuses a statement with no scope: the sign-in's row and this one were written in the person's.
+  expect(domain.statements.filter((s) => JSON.stringify(s).includes("insert into")).length).toBe(2);
 });
 
 test("the app hashes passwords with Better Auth's scrypt, never the tests' fast hasher", async () => {

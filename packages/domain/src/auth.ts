@@ -53,6 +53,9 @@ export type AuthOptions = {
  */
 export function createAuth(db: Db, opts: AuthOptions) {
   const reset = opts.resetEmail;
+  const record = async (userId: string, action: AuditAction, details: AuditDetails = {}) => {
+    await opts.audit?.(userId, action, details).catch((err: unknown) => logError("audit write failed", err));
+  };
   return betterAuth({
     baseURL: opts.baseURL,
     secret: opts.secret,
@@ -97,28 +100,34 @@ export function createAuth(db: Db, opts: AuthOptions) {
         // No device is trusted: whatever a code's request asks, the next sign-in asks for a code again.
         if (ctx.path?.startsWith("/two-factor/") && (ctx.body as { trustDevice?: unknown } | undefined)?.trustDevice)
           return { context: { body: { trustDevice: false } } };
-        const named = ctx.path === "/sign-out" ? LastWorkspace.safeParse(ctx.headers?.get(LAST_WORKSPACE_HEADER)) : undefined;
-        if (!named?.success) return;
-        // Only a shortcut for the next sign-in: whatever fails, the session still ends.
-        try {
-          const session = await getSessionFromCtx(ctx);
-          if (session) await ctx.context.internalAdapter.updateUser(session.user.id, { lastWorkspaceId: named.data });
-        } catch {
-          // Not saved: the next sign-in opens the first workspace.
-        }
+        if (ctx.path !== "/sign-out") return;
+        // Whatever fails, the session still ends. The Audit rows are written here, as the endpoint forgets whose session it ended.
+        const session = await getSessionFromCtx(ctx).catch(() => null);
+        if (!session) return;
+        const named = LastWorkspace.safeParse(ctx.headers?.get(LAST_WORKSPACE_HEADER));
+        // Only a shortcut for the next sign-in: not saved, it opens the first workspace.
+        if (named.success) await ctx.context.internalAdapter.updateUser(session.user.id, { lastWorkspaceId: named.data }).catch(() => {});
+        await record(session.user.id, "profile.signedOut");
       }),
       // Better Auth sends the session's cookie again with each profile save. Arriving late, after a new sign-in, it would
       // bring the ended session's back and sign the person out. The app caches nothing in it: it isn't sent.
       after: createAuthMiddleware(async (ctx) => {
         if (ctx.path === "/update-user") ctx.context.responseHeaders?.delete("set-cookie");
-        // On once a code is confirmed (not at `/two-factor/enable`, which only makes the secret). `session` is the one the
-        // request came with, none at a sign-in: its person's two-factor was the other way before a change.
-        const turned = ({ "/two-factor/verify-totp": true, "/two-factor/disable": false } as Record<string, boolean>)[ctx.path];
+        if (isAPIError(ctx.context.returned)) return;
+        // `was` is who the request came signed in as, none at a sign-in; `made` whose session it made, if any.
         const was = ctx.context.session?.user;
-        if (turned === undefined || !was || was.twoFactorEnabled === turned || isAPIError(ctx.context.returned)) return;
-        await opts
-          .audit?.(was.id, turned ? "profile.twoFactorEnabled" : "profile.twoFactorDisabled", { by: "self" })
-          .catch((err: unknown) => logError("audit write failed", err));
+        const made = ctx.context.newSession?.user;
+        // A sign-in is complete once it made a session that lasts. This runs before the two-factor plugin's own hook, which
+        // ends the password step's session when a code is still to come: that step is no sign-in, the code's is.
+        const byPassword = ctx.path === "/sign-in/email" && !made?.twoFactorEnabled;
+        const byCode = !was && (ctx.path === "/two-factor/verify-totp" || ctx.path === "/two-factor/verify-backup-code");
+        if (made && (byPassword || byCode)) return record(made.id, "profile.signedIn");
+        if (!was) return;
+        if (ctx.path === "/change-password") return record(was.id, "profile.passwordChanged");
+        // On once a code is confirmed (not at `/two-factor/enable`, which only makes the secret): the person's two-factor was the other way before a change.
+        const turned = ({ "/two-factor/verify-totp": true, "/two-factor/disable": false } as Record<string, boolean>)[ctx.path];
+        if (turned === undefined || was.twoFactorEnabled === turned) return;
+        await record(was.id, turned ? "profile.twoFactorEnabled" : "profile.twoFactorDisabled", { by: "self" });
       }),
     },
     // The authorization server AI hosts sign in through; its HTTP routes are gated in `connector/oauth.ts`.

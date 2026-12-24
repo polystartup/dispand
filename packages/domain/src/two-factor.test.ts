@@ -16,7 +16,7 @@ const passwordStep = (context: Pick<Owner, "auth">, password = PASSWORD, cookie?
 const flagOf = async ({ db }: Pick<Owner, "db">, id: string) => (await db.select({ on: user.twoFactorEnabled }).from(user).where(eq(user.id, id)))[0]!.on;
 const auditOf = async ({ db }: Pick<Owner, "db">) =>
   (await db.select().from(audit).orderBy(audit.id))
-    .filter((r) => r.action.startsWith("profile."))
+    .filter((r) => r.action.startsWith("profile.twoFactor"))
     .map((r) => ({ action: r.action, workspaceId: r.workspaceId, actor: r.actor, resourceId: r.resourceId, details: r.details }));
 
 test("two-factor is on only once a code is confirmed, with the person's password asked first", async () => {
