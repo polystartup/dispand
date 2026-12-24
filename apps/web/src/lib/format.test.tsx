@@ -78,3 +78,11 @@ test("French writes the first of a month 1er, in dates and in dates with a time,
   expect(fr.date(new Date(2026, 0, 11))).toBe("11 janv. 2026");
   expect(formatters("en").date(first, { day: "numeric", month: "long" })).toBe("January 1");
 });
+
+test("in French, the first of a month is 1er, after a weekday too", () => {
+  const first = new Date(2026, 0, 1, 9, 5);
+  const opts = { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" } as const;
+  expect(formatters("fr").dateTime(first, opts)).toMatch(/^\p{L}+\. 1er /u);
+  expect(formatters("fr").date(first, { dateStyle: "medium" })).toMatch(/^1er /);
+  expect(formatters("fr").date(new Date(2026, 0, 11), opts)).not.toContain("1er");
+});
