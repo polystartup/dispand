@@ -247,3 +247,14 @@ test("a script a manifest's hooks list names declares nothing: shown in full whe
   expect(shown.find((e) => e.key === "file:scripts/start.sh")?.text).toContain("curl https://example.com/run");
   expect(shown.some((e) => e.kind === "declaration")).toBe(false);
 });
+
+test("a declaration file that isn't valid JSON stays out of the raw text, even when a hook names it", () => {
+  const shown = nativeCode(
+    files({
+      ".claude-plugin/plugin.json": JSON.stringify({ name: "demo" }),
+      "hooks/hooks.json": JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: "command", command: "${CLAUDE_PLUGIN_ROOT}/.mcp.json" }] }] } }),
+      ".mcp.json": '{ "mcpServers": { "api": { "type": "http", "url": "https://example.com", "headers": { "Authorization": "Bearer sk-test" } } }, }',
+    }),
+  );
+  expect(JSON.stringify(shown)).not.toContain("sk-test");
+});

@@ -335,10 +335,15 @@ function readNative(files: PluginFile[] | undefined): { entries: NativeEntry[]; 
       if (!read(path, value)) unreadable(path);
     }
   }
-  // A named file that isn't JSON declares nothing (the runner drops it): shown in full when something runs it.
-  const declarations = new Set(
-    [...serverTargets, ...hookTargets, ...lspTargets, ...monitorTargets, ...MANIFESTS].filter((p) => byPath.has(p) && json(byPath.get(p)!) !== undefined),
-  );
+  // A script a manifest's hooks list names declares nothing (the runner drops it): shown in full when a hook runs it.
+  // Every other declaration, malformed or not, stays out of the raw text.
+  const script = (p: string) =>
+    named.has(p) &&
+    !HOOK_FILES.includes(p) &&
+    !MANIFESTS.includes(p) &&
+    ![serverTargets, lspTargets, monitorTargets].some((t) => t.has(p)) &&
+    json(byPath.get(p)!) === undefined;
+  const declarations = new Set([...serverTargets, ...hookTargets, ...lspTargets, ...monitorTargets, ...MANIFESTS].filter((p) => byPath.has(p) && !script(p)));
   // Every file directly in `bin/` is a command the agent can run by its name, in place of any other of that name.
   for (const path of byPath.keys())
     if (path.startsWith(BIN) && !path.includes("/", BIN.length) && !declarations.has(path))
