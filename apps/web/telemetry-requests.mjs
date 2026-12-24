@@ -27,9 +27,14 @@ const IGNORED = [
 
 /** Whether an incoming request (`url`: its path and query) is left out. */
 export function ignoredIncoming(url) {
-  const path = String(url ?? "")
-    .split("?", 1)[0]
-    .replace(/\/{2,}/g, "/");
+  let path = String(url ?? "").split("?", 1)[0];
+  // The router decodes and folds case before matching, so `/%68ooks/` and `/HOOKS/` reach a hook too.
+  try {
+    path = decodeURIComponent(path);
+  } catch {
+    // A malformed escape: the router answers 400, so the raw path is matched.
+  }
+  path = path.toLowerCase().replace(/\/{2,}/g, "/");
   return IGNORED.some((re) => re.test(path));
 }
 
