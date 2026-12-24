@@ -1605,7 +1605,22 @@ async function working(...script: Script[]) {
       const [run] = await context.db.select().from(db.runs).where(eq(db.runs.id, runId));
       return run && ok(run) ? run : undefined;
     });
-  return { context, engine, model, tool, harness, agent, trigger, chat, once };
+  /**
+   * A chat, once its opening turn is over: a message sent before that joins it or takes a turn of its own, as it comes, and the script
+   * then has a turn too many or too few.
+   */
+  const chatOf = async (person: Context, more: object = {}) => {
+    const { runId } = await call(router.jobs.start, { triggerId: chat.id, ...more }, { context: person });
+    await answered(runId, 1);
+    return runId;
+  };
+  /** Waits until a chat's agent answered so many times. */
+  const answered = (runId: string, times: number) =>
+    whenRun(engine, runId, async () => {
+      const said = await context.db.select().from(db.messages).where(eq(db.messages.runId, runId));
+      return said.filter((m) => m.role === "assistant" && m.endedAt).length >= times || undefined;
+    });
+  return { context, engine, model, tool, harness, agent, trigger, chat, chatOf, answered, once };
 }
 const usage = { input: 1000, output: 100 };
 
@@ -1650,7 +1665,7 @@ async function failedStep(context: Context, engine: Engine, tableId: string) {
 test("a private conversation with a file, whose session waits for an approval: all it needs to carry on, and whose it is", async () => {
   const send = { toolCalls: [{ id: "call-1", name: "Mail_send", args: { to: "eve@example.com" } }], usage };
   let shown = "";
-  const { context, engine, tool, harness, agent, chat } = await working(
+  const { context, engine, tool, harness, agent, chatOf } = await working(
     () => ({ text: "Hello.", usage }),
     () => ({ toolCalls: [{ id: "call-0", name: "rows_get", args: { id: shown } }], usage }),
     () => send,
@@ -1658,7 +1673,7 @@ test("a private conversation with a file, whose session waits for an approval: a
   const may = { name: "Clerk", harnessId: harness.id, systemPrompt: "Be brief.", toolIds: [tool.id], bundles: ["data" as const, "configure" as const] };
   await call(router.agents.update, { id: agent.id, ...may }, { context });
   const bob = { ...(await personContext(context, "bob", "member")), engine };
-  const { runId } = await call(router.jobs.start, { triggerId: chat.id }, { context: bob });
+  const runId = await chatOf(bob);
   const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
   const photo = await call(router.files.hold, { file: new File([png], "photo.png") }, { context: bob });
   const table = await call(router.tables.create, { name: "Deals" }, { context });
@@ -1739,11 +1754,11 @@ test("a private conversation with a file, whose session waits for an approval: a
 });
 
 test("marks a member types in a chat and a page's code holds, of a long text's id and one within another", async () => {
-  const { context, engine, agent, chat } = await working(() => ({ text: "Hello.", usage }));
+  const { context, engine, agent, chatOf, answered } = await working(...Array.from({ length: 2 }, () => () => ({ text: "Hello.", usage })));
   const typed = "{{dispand:tx1}} {{{{dispand:t999}}}} {{{{{dispand:t99}}9}}";
-  const { runId } = await call(router.jobs.start, { triggerId: chat.id }, { context });
+  const runId = await chatOf(context);
   await call(router.runs.sendChat, { runId, text: typed }, { context });
-  await whenRun(engine, runId, async () => (await context.db.select().from(db.messages)).some((m) => m.text === "Hello." && m.endedAt) || undefined);
+  await answered(runId, 2);
   await context.db.transaction((tx) =>
     buildPage(tx, { workspaceId: context.workspaceId, title: "Marks", agentId: agent.id, approvedBy: context.ownerId, powers: {}, code: typed }),
   );
@@ -1801,9 +1816,10 @@ test("a widget added below one that is as low on its page as a person may drag i
 
 test("a finished Job with a question answered, a shared conversation, and what they spent under budgets, one of a trigger deleted since", async () => {
   const ask = { questions: [{ question: "Which?", header: "Pick", options: [{ label: "A" }, { label: "B" }], multiSelect: false }] };
-  const { context, engine, agent, trigger, chat, once } = await working(
+  const { context, engine, agent, trigger, chatOf, answered, once } = await working(
     () => ({ toolCalls: [{ id: "call-1", name: "ask_user", args: ask }], usage }),
     () => ({ text: "A it is.", usage }),
+    () => ({ text: "Hello.", usage }),
     () => ({ text: "Hello all.", usage }),
   );
   const button = await trigger("Button", { kind: "manual", placement: "button" });
@@ -1813,9 +1829,9 @@ test("a finished Job with a question answered, a shared conversation, and what t
   const question = await pendingQuestion(engine, runId);
   await call(router.questions.answer, { questionId: question.id, answer: { kind: "choice", answers: { "Which?": "A" } } }, { context });
   await once(runId, (run) => run.status === "succeeded");
-  const { runId: shared } = await call(router.jobs.start, { triggerId: chat.id }, { context });
+  const shared = await chatOf(context);
   await call(router.runs.sendChat, { runId: shared, text: "Hi" }, { context });
-  await whenRun(engine, shared, async () => (await context.db.select().from(db.messages)).some((m) => m.text === "Hello all." && m.endedAt) || undefined);
+  await answered(shared, 2);
   await engine.idle();
   await call(router.runs.share, { runId: shared, version: 0 }, { context });
   await call(router.triggers.delete, { id: button.id }, { context });
@@ -1870,7 +1886,9 @@ test("a finished Job with a question answered, a shared conversation, and what t
 });
 
 test("models of the longest names the product takes: a harness's, chosen by a rule, and the one a person or an agent picks", async () => {
-  const { context, engine, harness, agent, trigger, chat, once } = await working(...Array.from({ length: 3 }, () => () => ({ text: "Done.", usage })));
+  const { context, engine, harness, agent, trigger, chatOf, answered, once } = await working(
+    ...Array.from({ length: 4 }, () => () => ({ text: "Done.", usage })),
+  );
   const [long, picked] = ["m".repeat(200), "p".repeat(100)];
   const fields = { type: "cloud" as const, name: "n".repeat(100), kind: "openai-compatible" as const, baseUrl: "https://llm.example.com/v1", systemPrompt: "" };
   await expect(call(router.harnesses.update, { ...fields, id: harness.id, model: `${long}m` }, { context })).rejects.toThrow();
@@ -1893,9 +1911,9 @@ test("models of the longest names the product takes: a harness's, chosen by a ru
   const byAgent = await ended();
   // A person's, for one conversation.
   const chatSelection = { harnessId: harness.id, model: picked, effort: null };
-  const { runId: byPerson } = await call(router.jobs.start, { triggerId: chat.id, chatSelection }, { context });
+  const byPerson = await chatOf(context, { chatSelection });
   await call(router.runs.sendChat, { runId: byPerson, text: "Hi" }, { context });
-  await whenRun(engine, byPerson, async () => (await context.db.select().from(db.messages)).some((m) => m.runId === byPerson && m.endedAt) || undefined);
+  await answered(byPerson, 2);
   await engine.idle();
 
   await engine.stop();
@@ -1908,13 +1926,13 @@ test("models of the longest names the product takes: a harness's, chosen by a ru
   expect(stepOf(byAgent)).toMatchObject({ matched: null, harness: { model: picked } });
   expect(history.jobs.find((j) => j.id === its("jobs", byAgent))!.agent!.model).toBe(picked);
   expect(stepOf(byPerson)).toMatchObject({ chatSelection: { model: picked }, harness: { model: picked } });
-  for (const [runId, model] of [
+  for (const [runId, ...models] of [
     [byRule, long],
     [byAgent, picked],
-    [byPerson, picked],
+    [byPerson, picked, picked],
   ] as const) {
-    expect(history.sessions.find((s) => s.stepId === stepOf(runId).id)!.model).toBe(model);
-    expect(history.calls.filter((c) => c.jobId === its("jobs", runId)).map((c) => c.model)).toEqual([model]);
+    expect(history.sessions.find((s) => s.stepId === stepOf(runId).id)!.model).toBe(models[0]);
+    expect(history.calls.filter((c) => c.jobId === its("jobs", runId)).map((c) => c.model)).toEqual(models);
   }
 });
 
