@@ -309,7 +309,7 @@ test("a tar made to harm, encrypted as it should be, is refused at the entry it 
   expect(await refused(raw("files/a1", octal(5_000), "x"))).toEqual([{ key: "archive.container" }]);
   const huge = (entry: string, max: number) => [{ key: "archive.tooLarge", values: { entry, max } }];
   expect(await refused(raw("workspace/rows.jsonl", octal(MAX_ENTRY_BYTES + 1)))).toEqual(huge("workspace/rows.jsonl", MAX_ENTRY_BYTES));
-  expect(await refused(raw("files/a1", "77777777777"))).toEqual(huge("files/a1", 10 * 1024 * 1024));
+  expect(await refused(raw("files/a1", "77777777777"))).toEqual(huge("files/a1", 11 * 1024 * 1024));
   expect(await refused(raw("manifest.json", octal(MAX_LINE_BYTES + 1)))).toEqual(huge("manifest.json", MAX_LINE_BYTES));
 
   // GNU's long name, then an extended header's name, size and a global one's: each over a harmless plain header.

@@ -185,7 +185,7 @@ const setup = (): Omit<SetupModel, "items" | "changes"> & { items: SetupRecord<"
       source: "git",
       root: "plugins/greeter",
       entry: { skills: ["./skills/greet"], manifest: JSON.stringify({ mcpServers: { crm: { type: "http", url: "https://crm.example.com/mcp" } } }) },
-      native: { sha: SHA, digest: `sha256:${HASH}` },
+      native: { sha: SHA, digest: `sha256:${HASH}`, url: null, root: null, files: [{ path: ".mcp.json", fileId: "a2" }] },
       created: {
         tables: [{ tableId: "t1", from: "primitive:Companies" }],
         fields: [{ fieldId: "f2", from: "field:Companies.Parent" }],
@@ -1129,6 +1129,10 @@ test("the parts of a record go together", async () => {
     ["changes", "ch1", "agentId", "ag1", "agentId"],
     ["changes", "ch1", "matched", true, "waitingTriggerIds"],
     ["skills", "sk1", "files", [], "files"],
+    // Native files are read again somewhere, or are there.
+    ["plugins", "pl1", "native.files", [], "native.files"],
+    ["plugins", "pl1", "native.url", "https://example.com/plugins.git", "native.files"],
+    ["plugins", "pl1", "native.root", "plugins/greeter", "native.root"],
     ["skills", "sk1", "files.0.path", "../SKILL.md", "files.0.path"],
   ] as const)
     expect(await forged(kind, id, (r) => put(r, path, value)), `${id} ${path}`).toEqual([{ key: "archive.record", values: { record: id, at } }]);
@@ -1521,6 +1525,7 @@ test("an entry's manifest is as large as the marketplace file it was in, and one
 const REPEATABLE = new Set([
   // One content at two paths.
   "plugins files[].fileId",
+  "plugins native.files[].fileId",
   "skills files[].fileId",
   "skills upstream[].fileId",
   "workflows def.steps[].agentId",
