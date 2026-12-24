@@ -32,6 +32,8 @@ export function SignInMethods({ returned }: { returned?: LinkReturn }) {
   const offered = useQuery(orpc.auth.status.queryOptions()).data?.providers ?? [];
   const linked = useQuery({ queryKey: LINKED, queryFn: linkedProviders, gcTime: 0, retry: false });
   const back = offered.find((p) => p.id === returned?.provider);
+  // Anyone can write `?linked=` in a link: only the account itself says a provider is linked.
+  const said = returned && (returned.error || linked.data?.some((l) => l.provider === returned.provider));
   return (
     <section aria-labelledby="sign-in-methods" className="space-y-3 pt-4">
       <h3 id="sign-in-methods" className="text-[15px] font-semibold">
@@ -39,7 +41,7 @@ export function SignInMethods({ returned }: { returned?: LinkReturn }) {
       </h3>
       {/* A live region that exists before its text, so it is read. */}
       <p role="status" className="text-[13px] text-muted empty:hidden">
-        {back && returned && t(`signInMethods.${returnText(returned.error)}`, { provider: back.name, email: returned.email })}
+        {back && said && t(`signInMethods.${returnText(returned.error)}`, { provider: back.name, email: returned.email })}
       </p>
       <div>
         <p className="text-[14px] font-medium">{t("signInMethods.password")}</p>

@@ -196,7 +196,7 @@
     provider says the address is verified and it is the account's. Microsoft Entra doesn't say so by default: its app must
     be set to emit `email` and `verified_primary_email` in the ID token (Better Auth reads that claim, `verified_secondary_email`
     and `email_verified`, not `xms_edov`), or every Microsoft link is refused. Better Auth's own `/link-social`, which asks for no
-    password, isn't served. The browser comes back to `/?linked=<provider>` or `/?link=<provider>&error=<code>`, and Your profile opens there and says what came of it. Both hold only our provider id and Better Auth's error code, are read once and taken from the address. A sign-in's error comes back to `/login?provider=<id>&error=<code>` the same way; an unknown code only gets the general text.
+    password, isn't served. The browser comes back to `/profile?linked=<provider>` or `/profile?link=<provider>&error=<code>`, and Your profile says what came of it. Both hold only our provider id and Better Auth's error code, are read once and taken from the address; it says a provider is linked only when the account has it, whatever the address says. A sign-in's error comes back to `/login?provider=<id>&error=<code>` the same way; an unknown code only gets the general text.
   - **Every account keeps its password**: unlinking it is refused. A provider can be unlinked, by a session under a day old (Better Auth's `freshAge`); an older one is asked to sign in again. Each link and unlink writes a
     `profile.providerLinked` or `profile.providerUnlinked` Audit row in each workspace the person can open, saying only which provider.
   - **The provider changes nothing on the person**: not their name, their address or whether it is marked verified. Its
@@ -204,6 +204,8 @@
     reads them, and the Better Auth paths that would answer them aren't served. The callback's code is in its URL: its requests make no span (`telemetry-requests.mjs`).
   - **A provider that is down locks nobody out**: its discovery document is read at the first request that names it, for 10
     seconds at most, never at start. Without its settings it is gone, and its `account` rows do nothing.
+  - **On a shared browser**, a page back from a provider with a session tells the other tabs, as a password sign-in does, so the
+    previous person's screens go. The tab notes in its own storage that it left for a provider: no link can pretend it.
   - **Two-factor:** a provider sign-in never stands for Dispand's code. For a person with two-factor on, the session the provider's return made is ended at once and the browser goes back to the sign-in page, where only the password and a code sign in.
   - **Someone who leaves:** removing them at the provider only stops new sign-ins through it. Their sessions last up
     to 7 days, renewed while they use the app, and their password still signs in. Removing them in **People** ends their access; an archived person gets no session through a provider either.
