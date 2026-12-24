@@ -1,5 +1,5 @@
 import { call } from "@orpc/server";
-import { asc, eq, isNotNull, isNull } from "drizzle-orm";
+import { asc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
 import { fakeModel, type Script } from "../cloud/test-model.ts";
 import { type Cell, MAX_CHOICES, MAX_FIELDS } from "../data/fields.ts";
@@ -1706,6 +1706,17 @@ test("calls a model names with ids and tools of any length, answered and waiting
   // Past what a record keeps, it is a text of its own.
   for (const { callId } of [first!.toolCalls[0]!, answered])
     expect(Buffer.from(archive.bytes.get(`texts/${(callId as unknown as { textId: string }).textId}`)!).toString() === id).toBe(true);
+});
+
+test("a Job made when its agent had a bundle that is gone since", async () => {
+  const { context, engine, chat } = await working(() => ({ text: "Hello.", usage }));
+  const { runId } = await call(router.jobs.start, { triggerId: chat.id }, { context });
+  await engine.stop();
+  // As one made before migration 0099 is: it took the bundle from the agents, not from their Jobs.
+  await context.db.update(db.runs).set({ snapshot: sql`jsonb_set(${db.runs.snapshot}, '{bundles}', '["inbox", "data"]')` });
+  const { history, its, repairs } = await exported(context);
+  expect(history.jobs.find((j) => j.id === its("jobs", runId))!.agent!.bundles).toEqual(["data"]);
+  expect(repairs).toMatchObject([{ kind: "jobs", id: its("jobs", runId), at: "agent.bundles", change: "removed" }]);
 });
 
 test("a widget added below one that is as low on its page as a person may drag it", async () => {

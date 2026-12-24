@@ -286,6 +286,7 @@ What is repaired (`REPAIRS`, `fitChange` and `tellApart`):
   left as `dispand:t9`, the braces of another around it taken with its own. No mark names a long text (`tx1`), which is its record's alone.
 - **A widget** loses the fields that are gone from its columns, its cover and its order.
 - **An Audit row's details** lose what this version has no place for.
+- **A Job's agent as it was** loses the bundles this version doesn't have (`inbox`), which give the Job nothing.
 
 Nothing is ever cut: a step's output, a tool's answer, a model's turn, a conflict's value and a session's last event travel whole,
 whatever their length.
