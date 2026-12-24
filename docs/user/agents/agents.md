@@ -96,7 +96,7 @@ Two rights, each with a scope:
 - **Work on data**: its Jobs can read, add, change and delete rows.
 - **Change tables and fields**: its Jobs can create tables, rename them, and add, change and order fields. Deleting a table or a field, or changing a field's type, goes through a proposal a person approves. An agent with this right is one that "configures" the workspace: it can make proposals, and it is the only kind that gets the `/` command picker in chat.
 
-Then choose **All tables** or **Only these tables** (up to 100). See [Tables](../data/tables.md).
+Then choose **All tables** or **Only these tables** (up to 100). A table only managers can open is listed to managers only, with a **Managers only** badge, and **All tables** leaves it out: add it by name. See [Tables](../data/tables.md).
 
 ### Spending
 
