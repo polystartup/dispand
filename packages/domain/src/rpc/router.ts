@@ -4,7 +4,7 @@ import { z } from "zod";
 import { ORPCError } from "@orpc/server";
 import { getIP } from "better-auth/api";
 import { and, count, eq, sql } from "drizzle-orm";
-import { account, session, user } from "../db/schema.ts";
+import { account, session, twoFactor, user } from "../db/schema.ts";
 import { newId } from "../ids.ts";
 import { bootstrapOrganization, DisplayName } from "../workspace/lifecycle.ts";
 import { type Auth, withIdentity } from "../auth.ts";
@@ -138,7 +138,7 @@ const setup = base
 
 /**
  * Sets a new password for an account with the server's setup code, for whoever runs the server (who already holds
- * its database), and ends that account's sessions. The answer is the same whether or not an account uses the address.
+ * its database), ends that account's sessions and turns its two-factor off. The answer is the same whether or not an account uses the address.
  */
 const resetPassword = base
   .input(z.object({ email: z.email(), setupCode: z.string().max(256), password: z.string().min(8).max(128) }))
@@ -152,7 +152,7 @@ const resetPassword = base
     const found = await (await context.auth.$context).internalAdapter.findUserByEmail(input.email.toLowerCase());
     if (!found) return { done: true };
     const userId = found.user.id;
-    // On one database (the only place a reset is offered) the password, the ended sessions and the Audit rows commit together.
+    // On one database (the only place a reset is offered) the password, two-factor, the ended sessions and the Audit rows commit together.
     // Each workspace the person can open gets its row, none in an organization the install refuses (as `workspace/profile.ts`).
     await withIdentity(
       context,
@@ -161,6 +161,8 @@ const resetPassword = base
           .update(account)
           .set({ password, updatedAt: new Date() })
           .where(and(eq(account.userId, userId), eq(account.providerId, "credential")));
+        await tx.delete(twoFactor).where(eq(twoFactor.userId, userId));
+        await tx.update(user).set({ twoFactorEnabled: false }).where(eq(user.id, userId));
         await tx.delete(session).where(eq(session.userId, userId));
       },
       async (tx) => {

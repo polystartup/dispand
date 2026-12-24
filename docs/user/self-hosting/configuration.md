@@ -53,7 +53,7 @@ These go in `.env`.
 | Variable | Required | Default | What it does |
 | --- | --- | --- | --- |
 | `DISPAND_HOST` | yes | none | The name the app is served at, without a scheme (`dispand.example.com`). The app's public address becomes `https://<DISPAND_HOST>`. |
-| `DISPAND_AUTH_SECRET` | yes | none | Signs session cookies. Use a random string of at least 32 characters (`openssl rand -base64 32`). Losing or changing it signs everyone out. |
+| `DISPAND_AUTH_SECRET` | yes | none | Signs session cookies. Use a random string of at least 32 characters (`openssl rand -base64 32`). It also encrypts the authenticator secrets of two-factor sign-in. Losing or changing it signs everyone out and locks out everyone who turned two-factor sign-in on, until a [reset with the setup code](../workspace/account.md#what-an-account-cant-do) turns it off. |
 | `DISPAND_SECRET_KEY` | yes | none | Seals the secrets stored in the database: 32 bytes in base64 (`openssl rand -base64 32`). See [Rotate the secret key](secret-key.md). |
 | `DISPAND_SECRET_KEY_PREVIOUS` | no | unset | Only while you rotate the secret key: the key `DISPAND_SECRET_KEY` held before. |
 | `DISPAND_SETUP_CODE` | yes | none | The code the first visit asks for when you create the owner account. At least 16 characters. Required at every start. |
@@ -84,7 +84,7 @@ Compose-level variable above instead.
 | --- | --- | --- | --- |
 | `DATABASE_URL` | yes | none | The database: `postgres://user:password@host:5432/name`, or `pglite:///<directory>` for the embedded PGlite. Compose builds it. See [Database](database.md). |
 | `BETTER_AUTH_URL` | yes | none | The app's public address. It must be the address the browser uses: it is the only origin the app trusts for sign-in, `https://` turns on secure cookies, and OAuth callbacks and push notifications use it. Compose builds it from `DISPAND_HOST`. |
-| `BETTER_AUTH_SECRET` | yes | none | The session-signing secret. Compose: `DISPAND_AUTH_SECRET`. |
+| `BETTER_AUTH_SECRET` | yes | none | Signs session cookies and encrypts the authenticator secrets of two-factor sign-in. Changing it locks out everyone who turned two-factor sign-in on: a [reset with the setup code](../workspace/account.md#what-an-account-cant-do) gets them back in. Compose: `DISPAND_AUTH_SECRET`. |
 | `DISPAND_SETUP_CODE` | yes | none | At least 16 characters, or the start fails with `DISPAND_SETUP_CODE must be at least 16 characters`. |
 | `DISPAND_SECRET_KEY` | yes | none | Exactly 32 bytes in strict base64: 43 characters then `=`, as `openssl rand -base64 32` prints. Otherwise the start fails with `DISPAND_SECRET_KEY must be 32 bytes, base64`. |
 | `DISPAND_SECRET_KEY_PREVIOUS` | no | unset | The same format, or the start fails with `DISPAND_SECRET_KEY_PREVIOUS must be 32 bytes, base64`. An empty value counts as unset. It only opens: the new key seals. The same key in both fails every start with `app.start failed`. |

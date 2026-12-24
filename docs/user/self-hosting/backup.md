@@ -18,7 +18,8 @@ Self-hosted Dispand makes no backups itself.
 - **The `.env` file**, and above all `DISPAND_SECRET_KEY` and `DISPAND_AUTH_SECRET`, apart from the
   backups, in a password manager for example. API keys and tool headers in a dump are sealed with
   `DISPAND_SECRET_KEY`: a dump without it opens no stored secret, and whoever holds both opens them
-  all. Without `DISPAND_AUTH_SECRET`, every session ends and people sign in again.
+  all. Without `DISPAND_AUTH_SECRET`, every session ends, and
+  whoever turned two-factor sign-in on is locked out until a [reset with the setup code](../workspace/account.md#what-an-account-cant-do).
 
 :::note[Not in the backup]
 A runner's own CLI transcripts stay on the runner's machine. A backup of the server doesn't hold

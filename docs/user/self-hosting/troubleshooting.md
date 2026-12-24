@@ -61,7 +61,7 @@ the image you ran before (see [Upgrade](upgrade.md#upgrade)) and open an issue o
 ## The first visit
 
 **There is no setup screen: you see the sign-in page.** An owner account already exists. Sign in with it.
-There is no password reset on a self-hosted install: see [Your account](../workspace/account.md).
+If you forgot its password, reset it with the setup code: see [Your account](../workspace/account.md#what-an-account-cant-do).
 
 **"Could not create the account. Check the details and try again."** The setup code doesn't match
 `DISPAND_SETUP_CODE` of the running container, or an account already exists. Check the value:
@@ -92,6 +92,8 @@ address, which the app reads from the `X-Real-IP` header your proxy sets: see
 [HTTPS and reverse proxy](reverse-proxy.md#what-the-proxy-must-do).
 
 **Everyone was signed out.** `DISPAND_AUTH_SECRET` changed or was lost. People sign in again.
+Codes of two-factor sign-in no longer work after that: whoever turned it on needs a
+[reset with the setup code](../workspace/account.md#what-an-account-cant-do).
 
 ## Through the reverse proxy
 
