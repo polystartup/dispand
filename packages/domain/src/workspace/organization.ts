@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import { and, asc, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull, not, sql } from "drizzle-orm";
 import { z } from "zod";
 import { recordAudit } from "../audit/record.ts";
 import type { AuditAction, AuditDetails } from "../audit/model.ts";
@@ -8,7 +8,7 @@ import { cases, organizationMembers, organizations, session, user, workspaceMemb
 import { withIdentity } from "../auth.ts";
 import { inScope, SYSTEM } from "../db/scope.ts";
 import { message } from "../messages/index.ts";
-import { lockContentPeriod } from "../retention/cases.ts";
+import { caseDue, lockContentPeriod } from "../retention/cases.ts";
 import { orgOwnerProcedure } from "../rpc/context.ts";
 import { authorizeOrganization } from "./authorize.ts";
 import { DisplayName } from "./lifecycle.ts";
@@ -55,8 +55,8 @@ async function auditedEverywhere(tx: Tx, context: Caller, action: AuditAction, d
   }
 }
 
-/** The time of the organization's cases (`cases.content_until`) moves by `days`, in each workspace's own scope, as its Jobs' content does. */
-async function moveCases(tx: Tx, context: Caller, days: number) {
+/** The time of the organization's cases (`cases.content_until`) moves by `days`, in each workspace's own scope, as its Jobs' content does; one already due stays due, as its Job may be emptied. */
+async function moveCases(tx: Tx, context: Caller, days: number, now: Date) {
   if (days === 0) return;
   const { organizationId } = context.access;
   for (const { id } of await tx.select({ id: workspaces.id }).from(workspaces).where(eq(workspaces.organizationId, organizationId)))
@@ -64,7 +64,7 @@ async function moveCases(tx: Tx, context: Caller, days: number) {
       tx
         .update(cases)
         .set({ contentUntil: sql`${cases.contentUntil} + make_interval(days => ${days}::int)` })
-        .where(eq(cases.workspaceId, id)),
+        .where(and(eq(cases.workspaceId, id), not(caseDue(now)))),
     );
 }
 
@@ -307,7 +307,7 @@ const setRetention = orgOwnerProcedure.input(z.object({ personDays: Days, auditD
       .update(organizations)
       .set({ personRetentionDays: input.personDays, auditRetentionDays: input.auditDays, contentRetentionDays: input.contentDays })
       .where(eq(organizations.id, context.access.organizationId));
-    await moveCases(tx, context, input.contentDays - before.contentDays);
+    await moveCases(tx, context, input.contentDays - before.contentDays, (context.now ?? (() => new Date()))());
     await auditedEverywhere(tx, context, "workspace.retentionChanged", {});
     return input;
   }),

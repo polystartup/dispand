@@ -5,6 +5,7 @@ import { agents, audit, cases, fields, type RunTrigger, runs, stepRuns, user, wo
 import { sweepAudit } from "../audit/sweep.ts";
 import { CliHarnessAdapter } from "../engine/cli-harness.ts";
 import { Engine } from "../engine/engine.ts";
+import { removeRunContent } from "../retention/runs.ts";
 import { sweepContent } from "../retention/sweep.ts";
 import { router } from "../rpc/router.ts";
 import { harnessIn, ownerContext, personContext, recordingHub, secondWorkspace } from "../runners/test-support.ts";
@@ -270,6 +271,19 @@ test("a case goes with its Job's record when the content period is longer than t
   expect(await s.kept(id)).toBeUndefined();
   const rows = (await s.audited("workspace.contentRemoved")).filter((r) => r.resourceType === "workspace");
   expect(rows).toMatchObject([{ workspaceId: s.workspaceId, details: { jobs: 1 } }]);
+});
+
+test("a longer content period never brings back a case already due", async () => {
+  const s = await setup();
+  const runId = await s.job(poll());
+  const { id } = await s.keep(runId);
+  // Its Job emptied, its case not swept yet.
+  const later = daysAgo(-81);
+  expect(await removeRunContent(s.db, runId, later)).toBe(true);
+  await s.setContentDays(3650, later);
+  expect(await s.kept(id)).toMatchObject({ contentUntil: daysAgo(-80) });
+  await sweepContent(s.db, later);
+  expect(await s.kept(id)).toBeUndefined();
 });
 
 test("a deleted person's cases stay with the agent; a deleted agent's go", async () => {
