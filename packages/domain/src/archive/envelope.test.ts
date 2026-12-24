@@ -405,6 +405,27 @@ test("an archive of many small files is read, though most of it is their headers
   await archive.close();
 });
 
+test("an entry kept for reading holds less than 1.5 KiB of memory", async () => {
+  const heap = () => {
+    (globalThis as { gc?: () => void }).gc!();
+    return process.memoryUsage().heapUsed;
+  };
+  const { identity, recipient } = await moveKey();
+  const encrypter = new Encrypter();
+  encrypter.addRecipient(recipient);
+  const count = 5_000;
+  const tar = Buffer.concat([...Array.from({ length: count }, (_, n) => raw(`files/a${n + 1}`, octal(1), "x")), END]);
+  const source = await encrypter.encrypt(tar);
+  const before = heap();
+  const archive = await openArchive(each([source]), { identity }, dir);
+  let n = 0;
+  for await (const _ of archive.entries()) n++;
+  const perEntry = (heap() - before) / count;
+  await archive.close();
+  expect(n).toBe(count);
+  expect(perEntry).toBeLessThan(1536);
+});
+
 test("a cancelled export stops reading its rows, and leaves nothing on disk", async () => {
   const { recipient } = await moveKey();
   const cancel = new AbortController();
