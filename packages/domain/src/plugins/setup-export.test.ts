@@ -832,9 +832,10 @@ test("what the draft's reader would refuse with no way out stays behind by name:
   const { id } = await o.agent("Clerk");
   const watch = (tableId: string, more: object = {}) => ({ kind: "primitive", tableId, operations: ["updated"], ...more });
   await o.trigger(id, "On kept name", watch(kept.id));
-  await o.trigger(id, "On deleted field", watch(matters.id, { fields: [stage] }));
+  // Off: a field can't go, nor a table become ordinary, while a trigger that is on watches it.
+  await o.trigger(id, "On deleted field", watch(matters.id, { fields: [stage] }), { enabled: false });
   await o.trigger(id, "On matters", watch(matters.id));
-  await o.trigger(id, "On clients", watch(clients.id));
+  await o.trigger(id, "On clients", watch(clients.id), { enabled: false });
   await o.workflow("Stage it", {
     type: "data",
     action: "create-row",
@@ -872,7 +873,7 @@ const FATES = {
     ...{ instructions: "draft", concurrency: "draft", rateCap: "draft", config: "rowConditions", doneWhen: "rowConditions" },
     ...{ owner: "people", workspaceKey: "workspaceKeys", changedBy: HISTORY, nextFireAt: DERIVED, waitingForBudget: DERIVED },
     ...{ tryRefused: DERIVED, conditionProblem: "remake", doneWhenProblem: "remake", webhookUrlAt: "webhooks", webhookSignature: "webhooks" },
-    ...{ lastFires: HISTORY, lastPolls: HISTORY, lastDeliveries: HISTORY, lastEvents: HISTORY },
+    ...{ lastFires: HISTORY, lastPolls: HISTORY, lastDeliveries: HISTORY, lastEvents: HISTORY, updatedAt: HISTORY },
   } satisfies Record<keyof Of<typeof getTriggers>[number], Fate>,
   table: { id: ID, name: "draft", primitive: "draft", fields: "nameField", parent: "remake" } satisfies Record<keyof Of<typeof getTable>, Fate>,
   field: {
