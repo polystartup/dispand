@@ -58,6 +58,7 @@ export const READERS: Record<string, (s: Ids) => unknown[]> = {
   "questions.list": (s) => [{ status: "all" }, ...s.agents.map((agentId) => ({ status: "all", agentId }))],
   "questions.notices": () => [{ status: "all" }],
   "questions.setups": once,
+  "questions.stuck": once,
   "questions.count": once,
   "questions.stream": once,
   "memories.list": (s) => [{ scope: "workspace" }, ...s.agents.flatMap((agentId) => ["agent", "person"].map((scope) => ({ scope, agentId })))],

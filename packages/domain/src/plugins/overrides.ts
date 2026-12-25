@@ -61,6 +61,7 @@ export const ELEMENT_FIELDS = {
       "actionsLeftOut",
       "refreshedAt",
       "signedInAt",
+      "signedInBy",
       "catalogId",
       "pluginId",
       "pluginComponent",

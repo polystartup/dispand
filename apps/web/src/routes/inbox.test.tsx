@@ -23,7 +23,10 @@ vi.mock("@tanstack/react-router", () => ({
 const { WorkspaceScope } = await import("../lib/workspace.tsx");
 const { Route } = await import("./_app.inbox.tsx");
 
-beforeEach(() => void fake.questions.setups.mockResolvedValue([]));
+beforeEach(() => {
+  fake.questions.setups.mockResolvedValue([]);
+  fake.questions.stuck.mockResolvedValue({ signIns: [] });
+});
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
@@ -409,9 +412,25 @@ test("Not now takes a setup out of the Inbox, or says it couldn't", async () => 
   expect(fake.tools.postponeSetup).toHaveBeenLastCalledWith({ runId: "run_1" }, expect.anything());
 });
 
+test("a tool whose sign-in stopped working is stuck, with what uses it, who signed it in and Sign in again", async () => {
+  const signedInAt = new Date("2026-12-03T10:12:00Z");
+  fake.questions.stuck.mockResolvedValue({ signIns: [{ id: "tool_gmail", name: "Gmail", signedInAt, signedInBy: "Ada", agents: 2, triggers: 1 }] });
+  const user = inboxWith([]);
+  const section = within(await screen.findByRole("region", { name: "Stuck" }));
+  const item = within(await section.findByRole("article", { name: "Gmail's sign-in stopped working." }));
+  expect(item.getByText("2 agents and 1 trigger use it.")).toBeTruthy();
+  expect(item.getByText(/^Signed in by Ada, /)).toBeTruthy();
+  expect(screen.queryByText("Nothing waits for you")).toBeNull();
+  fake.tools.authorize.mockRejectedValueOnce(new Error("offline"));
+  await user.click(item.getByRole("button", { name: "Sign in again" }));
+  expect(fake.tools.authorize).toHaveBeenLastCalledWith({ id: "tool_gmail" }, expect.anything());
+  expect(await item.findByRole("alert")).toBeTruthy();
+});
+
 test("an agent's inbox shows none of the reader's setups", async () => {
   search.actor = "agent_expert";
   inboxWith([setupOf("run_1", "Team inbox", [step("a1", "Turn on forwarding")])]);
   expect(await screen.findByText("Nothing waits for this agent")).toBeTruthy();
   expect(fake.questions.setups).not.toHaveBeenCalled();
+  expect(fake.questions.stuck).not.toHaveBeenCalled();
 });

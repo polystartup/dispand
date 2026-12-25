@@ -20,6 +20,7 @@ Dispand never answers for you. An Approval waits until a person answers it. A Qu
 The page is titled **Inbox**, with the subtitle "What your agents ask you, and what was answered." It shows:
 
 - First, what waits for you: Questions, Approvals, spending items and other notices, and setup items, newest first. You answer each one in place.
+- **Stuck**: work that can't go on by itself and won't fail on its own. Each item leaves once its cause is fixed. For now, a tool whose sign-in stopped working: "Gmail's sign-in stopped working.", how many agents and triggers use it, and who signed it in and when. **Sign in again** starts the tool's sign-in and brings you back to its page. The person who signed the tool in and the workspace's managers see it. A setup item doesn't list that sign-in again.
 - **Failed**: runs of yours that failed by themselves. **Acknowledge** takes one out of your Inbox. The run stays failed.
 - **Done**: the latest answered or expired items: up to 100 Questions and Approvals, and up to 100 notices.
 
