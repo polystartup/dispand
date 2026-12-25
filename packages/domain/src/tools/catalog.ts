@@ -1,5 +1,6 @@
 import type { PollContinuation } from "../triggers/model.ts";
-import { refusedListing, type ToolAction, type ToolTransport } from "./mcp.ts";
+import { refusedListing } from "./errors.ts";
+import type { ToolAction, ToolTransport } from "./mcp.ts";
 import { MAIL_SCHEME } from "./mail/address.ts";
 import { GMAIL_URL, GRAPH_URL, type OAuthRequest } from "./oauth-provider.ts";
 
@@ -38,9 +39,19 @@ type Shared = { id: string; name: string; description: string; unasked?: string[
 export type CatalogAction = { name: string; description: string; readOnly?: true; pollable?: true; ask?: boolean; disabled?: true };
 
 /**
+ * Whose OAuth client an entry's sign-in uses. `registers`: Dispand's own, which the vendor's
+ * authorization server registers or reads from its metadata document, so there is nothing to
+ * enter. `own`: one the owner registers with the vendor and enters on the tool's page. `google`
+ * and `microsoft` (`ProvidedClass`): the client of that vendor the install provides
+ * (`ProvidedClient`), or else the owner's own.
+ */
+export type CatalogClient = "registers" | "own" | ProvidedClass;
+export type ProvidedClass = "google" | "microsoft";
+
+/**
  * A tool Dispand knows how to set up. `http` entries become HTTP tools, their headers filled
  * from the settings (and sealed), or signing in with OAuth (`oauth`: the scopes the sign-in asks
- * for, and the authorization request's extra parameters), connected afterwards on the tool's
+ * for, the authorization request's extra parameters, and whose client it uses), connected afterwards on the tool's
  * page. `runner` entries run on the owner's machine: Dispand only shows the snippet to add to the
  * runner's config, and their keys and sign-ins never leave that machine.
  */
@@ -51,7 +62,9 @@ export type CatalogEntry =
       transport: ToolTransport;
       headers: { name: string; template: string }[];
       settings: CatalogSetting[];
-      oauth?: OAuthRequest;
+      oauth?: OAuthRequest & { client: CatalogClient };
+      /** Dispand serves it itself (an in-process server): its actions are Dispand's own code, so its address needs no `https:` and its reads no `evidence`. */
+      inProcess?: true;
       actions: CatalogAction[];
     })
   | (Shared & { kind: "runner"; server: { command: string; args: string[]; env: string[] } });
@@ -153,6 +166,38 @@ export const CATALOG: readonly CatalogEntry[] = [
       read("firecrawl_check_crawl_status", "Check the status of a crawl"),
     ],
   }),
+  http({
+    id: "tavily",
+    name: "Tavily",
+    description:
+      "Search the web, and extract, crawl and map sites, for AI agents. Signs in to your Tavily account, with no client to enter; each call spends its credits and asks.",
+    url: "https://mcp.tavily.com/mcp/",
+    transport: "streamable-http",
+    headers: [],
+    settings: [],
+    // Tavily's authorization server registers Dispand; it has no narrower scope than these.
+    oauth: { scopes: ["openid", "offline_access"], params: {}, client: "registers" },
+    // Names from its docs. Each call spends credits and can carry what the Job read: every action asks.
+    actions: [
+      write("tavily_search", "Search the web"),
+      write("tavily_extract", "Extract the content of pages"),
+      write("tavily_crawl", "Crawl a site"),
+      write("tavily_map", "Map a site's pages"),
+      write("tavily_research", "Research a question across the web"),
+    ],
+  }),
+  http({
+    id: "exa",
+    name: "Exa",
+    description: "Search the web and fetch pages, with Exa's search engine, free at a limited rate and with no sign-in. Each call asks.",
+    // Keyless at a free rate limit, from an IPv4 address that reaches Exa directly.
+    url: "https://mcp.exa.ai/mcp",
+    transport: "streamable-http",
+    headers: [],
+    settings: [],
+    // Names from its keyless listing. What it fetches can carry what the Job read: every action asks, whatever the server marks read-only.
+    actions: [write("web_search_exa", "Search the web"), write("web_fetch_exa", "Fetch the content of pages")],
+  }),
   {
     id: "fetch",
     name: "Fetch",
@@ -178,7 +223,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     settings: [],
     // Google lists every Gmail scope as supported: the sign-in asks for reading and composing only,
     // and for a refresh token (`access_type=offline`, which Google gives on consent).
-    oauth: { scopes: GMAIL_SCOPES, params: { access_type: "offline", prompt: "consent" } },
+    oauth: { scopes: GMAIL_SCOPES, params: { access_type: "offline", prompt: "consent" }, client: "google" },
     // Search, read and draft run. `gmail.compose` allows sending too: send actions aren't declared
     // here, so they ask, as do labels and trash.
     actions: [
@@ -209,7 +254,8 @@ export const CATALOG: readonly CatalogEntry[] = [
     transport: "streamable-http",
     headers: [],
     settings: [],
-    oauth: { scopes: ["Mail.ReadWrite", "Mail.Send", "offline_access", "User.Read"], params: { prompt: "select_account" } },
+    oauth: { scopes: ["Mail.ReadWrite", "Mail.Send", "offline_access", "User.Read"], params: { prompt: "select_account" }, client: "microsoft" },
+    inProcess: true,
     actions: [
       read("search_messages", "Search messages, newest first", { pollable: true }),
       read("get_message", "Get a message"),
@@ -236,7 +282,8 @@ export const CATALOG: readonly CatalogEntry[] = [
     transport: "streamable-http",
     headers: [],
     settings: [],
-    oauth: { scopes: ["Calendars.ReadWrite", "offline_access"], params: { prompt: "select_account" } },
+    oauth: { scopes: ["Calendars.ReadWrite", "offline_access"], params: { prompt: "select_account" }, client: "microsoft" },
+    inProcess: true,
     actions: [
       read("list_calendars", "List calendars"),
       read("list_events", "List events in a time range"),
@@ -257,6 +304,7 @@ export const CATALOG: readonly CatalogEntry[] = [
       "Search, read and draft mail in a mailbox by IMAP, and send it unless the install turns sending off, signed in with an app password: iCloud, Yahoo, Fastmail, GMX, Orange, Free, your company's server and others. Dispand connects to it itself. Agents in this workspace can read the mailbox you connect and save drafts in it.",
     // Each tool's own address is built from its settings (`mail/address.ts`); this is only its scheme.
     url: MAIL_SCHEME,
+    inProcess: true,
     transport: "streamable-http",
     headers: [],
     settings: [
@@ -328,6 +376,18 @@ export const CATALOG: readonly CatalogEntry[] = [
 
 /** The catalog entry a tool was installed from, if it is still in the catalog. */
 export const catalogEntry = (catalogId: string | null | undefined) => (catalogId ? CATALOG.find((e) => e.id === catalogId) : undefined);
+
+/**
+ * Which of the install's provided clients a tool's sign-in is offered: its catalog entry's class,
+ * when that is `google` or `microsoft` and the tool is at the entry's address exactly; a custom
+ * tool, or one moved elsewhere, none.
+ */
+export function providedClass(tool: { catalogId?: string | null; url: string | null }): ProvidedClass | undefined {
+  const entry = catalogEntry(tool.catalogId);
+  if (entry?.kind !== "http" || tool.url !== entry.url) return undefined;
+  const client = entry.oauth?.client;
+  return client === "google" || client === "microsoft" ? client : undefined;
+}
 
 /** Workspace-wide defaults declared by a catalog entry, including its action flags. */
 export function defaultDisabled(entry: { disabled?: string[]; actions?: { name: string; disabled?: true }[] }): string[] {

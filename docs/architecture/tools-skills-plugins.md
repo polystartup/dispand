@@ -102,7 +102,8 @@
   The catalog (`tools/catalog.ts`) is a code constant: `github`
   (`https://api.githubcopilot.com/mcp/`) and `firecrawl` (`https://mcp.firecrawl.dev/v2/mcp`) are
   HTTP entries whose header templates (`Authorization: Bearer {token}`) are filled from the
-  owner's settings; `fetch` (`uvx mcp-server-fetch`) and `brave-search`
+  owner's settings; `tavily` is an OAuth entry whose authorization server registers
+  Dispand (`client: "registers"`), and `exa` an open server (keyless, rate-limited); both declare their actions as asking, so every search asks; `fetch` (`uvx mcp-server-fetch`) and `brave-search`
   (`npx -y @brave/brave-search-mcp-server`, `BRAVE_API_KEY`) are runner entries. `tools.catalog`
   searches names and descriptions; `tools.installFromCatalog` creates an HTTP tool through the
   same `createTool` as `tools.create` (with `catalog_id`), or returns, for a runner entry, the
@@ -129,12 +130,16 @@
   navigates in the app for a path with one leading `/` and no `.` or `..` segment (`isAppPath`);
   every other link stays a button that opens a new tab.
   The mail entries (`docs/services/`): `gmail` is an OAuth HTTP entry for Google's hosted Gmail
-  server, whose `oauth` (scopes and authorization parameters) goes into the tool's `ToolTarget`
+  server, whose `oauth` (scopes, authorization parameters and `client`: `registers` when the
+  vendor's authorization server registers Dispand or reads its metadata document, `own` when the
+  owner must enter a client, `google` or `microsoft` for that vendor's client the install provides,
+  which `providedClass` offers only to such an entry at its address, each class its own vendor's
+  client; the install text says which) goes into the tool's `ToolTarget`
   (`oauthRequest`, while `catalog_id` names it): `tools.authorize` then starts the flow with the
   SDK's `auth` at once (the server lists its actions without a token), asking for those scopes
   instead of the metadata's whole list, with `access_type=offline`; `gmail-runner`
   (`@artymclabin/gmail-mcp`) and `microsoft-365` (`@softeria/ms-365-mcp-server`, mail actions
-  only) are runner entries, pinned. An entry may name `unasked` (the actions that run unasked when
+  only) are runner entries, pinned. An entry Dispand serves itself is marked `inProcess`: its address may use a scheme of its own. An entry may name `unasked` (the actions that run unasked when
   a person gives the tool to an agent, `defaultUnasked`; every other action asks, whatever the server says),
   `pollable` (written to `tools.pollable` at install) and `poll`, a poll trigger's preset that the
   trigger sheet fills in when the tool is picked. A runner tool created from the catalog's "Pick

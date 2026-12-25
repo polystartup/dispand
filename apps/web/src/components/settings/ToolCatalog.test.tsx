@@ -10,6 +10,7 @@ vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts"))
 const { fake } = await import("../../test/fake-api.ts");
 const { ToolCatalog } = await import("./ToolCatalog.tsx");
 const { createI18n } = await import("../../lib/i18n.ts");
+type Entry = Awaited<ReturnType<typeof fake.tools.catalog>>[number];
 
 afterEach(() => {
   cleanup();
@@ -137,4 +138,36 @@ test("another provider: known servers, an Outlook address, a domain change that 
 
   await user.click(screen.getByRole("button", { name: "Back" }));
   expect(screen.getByText("Connect your mail")).toBeTruthy();
+});
+
+const oauthEntry = (name: string, client: "registers" | "own" | "google", scopes: string[]) =>
+  ({
+    id: name.toLowerCase(),
+    name,
+    description: `${name} tools`,
+    kind: "http",
+    url: `https://mcp.${name.toLowerCase()}.example/mcp`,
+    transport: "streamable-http",
+    headers: [],
+    settings: [],
+    oauth: { scopes, params: {}, client },
+    actions: [],
+  }) as unknown as Entry;
+
+test.each([
+  ["Vendor", "registers", "with no client to enter"],
+  ["Crm", "own", "with a client you register with its vendor"],
+  ["Calendar", "google", "with the Google client this install provides, if any"],
+] as const)("an OAuth entry's install text says whose client %s signs in with, and the scopes it asks for", async (name, client, says) => {
+  fake.tools.catalog.mockResolvedValue([oauthEntry(name, client, ["https://scopes.example/auth/read"])]);
+  render(
+    <I18nextProvider i18n={createI18n("en")}>
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <ToolCatalog onClose={() => {}} onInstalled={() => {}} onPickRunner={() => {}} />
+      </QueryClientProvider>
+    </I18nextProvider>,
+  );
+  await userEvent.setup().click(await screen.findByRole("button", { name: (n) => n.startsWith(name) }));
+  const text = (await screen.findByText((content) => content.includes(says))).textContent;
+  expect(text).toContain("The sign-in asks for read only.");
 });

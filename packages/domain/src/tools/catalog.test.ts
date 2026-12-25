@@ -1,6 +1,8 @@
 import { permissionsOf } from "../agents/test-support.ts";
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
+import { existsSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { expect, test } from "vitest";
 import { tools } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
@@ -130,5 +132,33 @@ test("catalog disabled defaults combine entry and action declarations and exclud
     expect(defaultUnasked({ ...result, actions: [{ name: "get_me", readOnly: true }] })).not.toContain("get_me");
   } finally {
     entry.disabled = before;
+  }
+});
+
+const repo = fileURLToPath(new URL("../../../../", import.meta.url));
+const userDocs = readFileSync(`${repo}docs/user/tools/tools.md`, "utf8");
+
+test.each(CATALOG.map((e) => [e.id, e] as const))("%s holds what every entry must", (_, e) => {
+  // A row of the catalog's table in the user docs names it.
+  expect(userDocs.split("\n").some((line) => line.startsWith(`| ${e.name} |`))).toBe(true);
+  if (e.docs) expect(existsSync(`${repo}${e.docs}`)).toBe(true);
+  if (e.kind === "runner") return;
+  // A vendor's server is reached over https; an entry Dispand serves itself may have a scheme of its own.
+  if (!e.inProcess) expect(new URL(e.url).protocol).toBe("https:");
+  const names = e.actions.map((a) => a.name);
+  expect(new Set(names).size).toBe(names.length);
+  if (e.poll) expect(e.pollable ?? e.actions.filter((a) => a.readOnly).map((a) => a.name)).toContain(e.poll.action);
+  // An OAuth entry takes no header settings, and each provided client goes only to its vendor's servers.
+  if (e.oauth) expect(e.settings).toEqual([]);
+  if (e.oauth?.client === "google") expect(new URL(e.url).hostname).toMatch(/^[a-z]+mcp\.googleapis\.com$/);
+  if (e.oauth?.client === "microsoft") expect(new URL(e.url).hostname).toBe("graph.microsoft.com");
+});
+
+test("a search entry's actions all ask, even those its server marks read-only", () => {
+  for (const id of ["firecrawl", "tavily", "exa"]) {
+    const entry = catalogEntry(id)!;
+    const listed = [{ name: "web_search_exa", readOnly: true }, ...(entry.kind === "http" ? entry.actions : [])].map((a) => ({ name: a.name, readOnly: true }));
+    const unasked = defaultUnasked({ catalogId: id, actions: listed });
+    expect(unasked.filter((name) => /search|scrape|crawl|map|extract|fetch/.test(name) && !name.endsWith("_status"))).toEqual([]);
   }
 });
