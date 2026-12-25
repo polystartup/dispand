@@ -8,10 +8,10 @@ import { router } from "../rpc/router.ts";
 import { onPostgres } from "../runners/test-tags.ts";
 import { InstalledTools } from "../tools/executor.ts";
 import { keepAnswer } from "../tools/sign-in-for.ts";
-import { MINUTE, privateMail } from "./test-support-private.ts";
+import { MINUTE, privateMail, type PrivateMail } from "./test-support-private.ts";
 
 // A trigger's use of a private account is checked as it is used, against the sign-in it was opened for, whatever its agent held when that
-// one ended.
+// one ended; and what a trigger took while it was private starts no Job of the workspace.
 
 const NOBODY = /this work isn't one/;
 
@@ -122,6 +122,72 @@ test("a Job of a trigger its ended opening no longer covers isn't told how its o
   expect(await mine()).toMatchObject({ status: "connected" });
   await s.signIn("pat");
   expect(await mine()).toBeUndefined();
+});
+
+/** Pat's poll of Mail past its baseline, private, one Job an hour: `m2` started a Job and `m3` waits. */
+async function waiting() {
+  const s = await privateMail();
+  const { id } = await s.make(s.pat, s.poll("mail"));
+  await s.update(s.pat, id, { rateCap: 1 });
+  const tick = async (minutes = 6) => {
+    s.time.add(minutes * MINUTE);
+    await s.scheduler.tick();
+  };
+  await tick();
+  s.mailbox.push({ id: "m2" }, { id: "m3" });
+  await tick();
+  expect(await s.itemsOf(id)).toEqual({ m2: "started", m3: "deferred" });
+  return { ...s, id, tick };
+}
+/** Whether each Job of the trigger is the workspace's to read. */
+const open = async (s: PrivateMail, id: string) => (await s.jobsOf(id)).map((r) => r.conversationId === null).sort();
+
+test("a poll's item that waited behind the rate cap while the trigger was private starts no Job of the workspace", async () => {
+  const s = await waiting();
+  s.time.add(MINUTE);
+  await s.update(s.pat, s.id, { access: "workspace" });
+  await s.tick(61);
+  expect(await s.itemsOf(s.id)).toEqual({ m2: "started", m3: "refused" });
+  s.mailbox.push({ id: "m4" });
+  await s.tick(61);
+  expect(await s.itemsOf(s.id)).toMatchObject({ m3: "refused", m4: "started" });
+  expect(await open(s, s.id)).toEqual([false, true]);
+});
+
+test("a poll's item recorded by a call under way as the trigger is opened starts no Job of the workspace", async () => {
+  const s = await waiting();
+  await s.update(s.pat, s.id, { rateCap: 60 });
+  s.mailbox.push({ id: "m4" });
+  s.during.call = async () => {
+    delete s.during.call;
+    s.time.add(1000);
+    await s.update(s.pat, s.id, { access: "workspace" });
+  };
+  // `m3` starts before the poll's call, while the trigger is still private.
+  await s.tick();
+  expect(await s.itemsOf(s.id)).toEqual({ m2: "started", m3: "started", m4: "refused" });
+  expect(await open(s, s.id)).toEqual([false, false]);
+});
+
+test.each([0, 1000])("a delivery received while the webhook was private, %s ms after its opener's clock, starts no Job of the workspace", async (ahead) => {
+  const s = await privateMail();
+  const { id } = await s.make(s.pat, s.CONFIGS.webhook);
+  expect(await s.deliver(id, new Date(s.time.now().getTime() + ahead))).toMatchObject({ result: "stored" });
+  await s.update(s.pat, id, { access: "workspace" });
+  s.time.add(MINUTE);
+  await s.scheduler.tick();
+  expect([Object.values(await s.itemsOf(id)), await open(s, id)]).toEqual([["refused"], []]);
+  // The rest is the workspace's to see, and what came before its owner's alone.
+  await s.fire("webhook", id);
+  expect(await open(s, id)).toEqual([true]);
+  const seen = async (context: typeof s.pat) => (await call(router.triggers.get, { id }, { context })).lastDeliveries!.length;
+  expect([await seen(s.pat), await seen(s.sam)]).toEqual([2, 1]);
+});
+
+test("items of a trigger still private start its Jobs", async () => {
+  const s = await waiting();
+  await s.tick(61);
+  expect([await s.itemsOf(s.id), await open(s, s.id)]).toEqual([{ m2: "started", m3: "started" }, [false, false]]);
 });
 
 test.each(["the deletion", "the disconnection"])("an agent's deletion and its owner's disconnection at the same time both finish, %s first", async (first) => {

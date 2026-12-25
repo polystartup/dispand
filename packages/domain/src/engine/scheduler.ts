@@ -956,11 +956,21 @@ export class Scheduler {
   }
 
   /**
-   * Decides deferred items of one locked poll or webhook trigger: refused when it is off, out of
+   * Decides deferred items of one locked poll or webhook trigger: refused when it is off, or when it took them
+   * while it was private and is open to the workspace now (a poll's new ones come here as they are recorded), out of
    * scope when a poll's agent may no longer read its action (checked again before any Job), else a
    * Job for each of the first `room`, the rest left deferred.
    */
-  private async fireItems(tx: Tx, trigger: TriggerRow, items: ItemRow[], now: Date, room: number): Promise<string[]> {
+  private async fireItems(tx: Tx, trigger: TriggerRow, waiting: ItemRow[], now: Date, room: number): Promise<string[]> {
+    const early = waiting.filter((i) => trigger.access === "workspace" && trigger.openedAt !== null && i.firstSeen < trigger.openedAt).map((i) => i.id);
+    const items = waiting.filter((i) => !early.includes(i.id));
+    if (early.length) {
+      await tx
+        .update(pollItems)
+        .set({ status: "refused", message: stored("engine.fire.private") })
+        .where(inArray(pollItems.id, early));
+      await skipped(tx, trigger, trigger.kind === "webhook" ? "webhook" : "poll", "refused", { items: early.length });
+    }
     const ids = items.map((i) => i.id);
     if (ids.length === 0) return [];
     if (!trigger.enabled || !takesItems(trigger.config.kind) || !(await stands(tx, trigger))) {

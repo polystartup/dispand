@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import { and, asc, desc, eq, gte, inArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, max, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
 import {
@@ -455,6 +455,18 @@ async function dropWaiting(tx: Tx, triggerId: string): Promise<void> {
     .where(waiting);
 }
 
+/**
+ * When the trigger, held locked, is opened to the workspace: now, the wait for its lock over, and after all it took while private, whichever
+ * server's clock said when.
+ */
+async function openingTime(tx: Tx, context: { now?: () => Date }, triggerId: string): Promise<Date> {
+  const [newest] = await tx
+    .select({ at: max(pollItems.firstSeen) })
+    .from(pollItems)
+    .where(eq(pollItems.triggerId, triggerId));
+  return new Date(Math.max((context.now ?? (() => new Date()))().getTime(), (newest?.at?.getTime() ?? 0) + 1));
+}
+
 const update = memberProcedure
   .input(
     z.object({
@@ -517,7 +529,7 @@ const update = memberProcedure
           rateCap: input.rateCap ?? previous.rateCap,
           enabled,
           ...use,
-          ...(access === "workspace" && previous.access !== "workspace" ? { openedAt: now } : {}),
+          ...(access === "workspace" && previous.access !== "workspace" ? { openedAt: await openingTime(tx, context, previous.id) } : {}),
           config,
           // A plugin's trigger: what now differs from the plugin's values is the owner's override; on or off is their setting.
           overridden: overriddenAfter("trigger", previous, {

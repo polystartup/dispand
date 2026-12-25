@@ -215,6 +215,7 @@ const LISTED: Record<string, string[]> = {
     "update pollItems",
     "update pollItems",
     "update pollItems",
+    "update pollItems",
     "update triggers",
     "update triggers",
     "update triggers",
