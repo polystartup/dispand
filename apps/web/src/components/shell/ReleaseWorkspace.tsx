@@ -7,7 +7,7 @@ import { orpc } from "../../lib/api.ts";
 import { refusal } from "../../lib/refusal.ts";
 import { ConfirmationField, useConfirmation } from "../settings/Confirmation.tsx";
 
-/** For the organization's owner, on a workspace exported to move: it goes on here, once they confirm who they are. */
+/** For the organization's owner, on a held workspace, exported or not: it goes on here, once they confirm who they are. */
 export function ReleaseWorkspace({ workspace }: { workspace: { workspaceId: string; name: string } }) {
   const { t } = useTranslation("settings");
   const [open, setOpen] = useState(false);

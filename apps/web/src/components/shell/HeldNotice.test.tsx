@@ -42,6 +42,28 @@ test("a held workspace's page says so at its top, in the page's language; any ot
   expect(screen.queryByRole("status")).toBeNull();
 });
 
+test("a workspace held by an export that was refused is released by its owner too, and by nobody else", async () => {
+  fake.workspace.held.mockResolvedValue({ held: true, exportedAt: null });
+  await renderWorkspaceRouter([{ ...workspaceA, role: "manager" }], "/", HeldNotice);
+  await screen.findByRole("status");
+  expect(screen.queryByRole("button")).toBeNull();
+  cleanup();
+
+  fake.organization.confirmation.mockResolvedValue({ by: "password", confirmed: false });
+  fake.organization.confirm.mockResolvedValue({ confirmed: true });
+  fake.organization.releaseWorkspace.mockResolvedValue({ held: false });
+  await renderWorkspaceRouter([{ ...workspaceA, role: "owner" }], "/", HeldNotice);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: `Release ${workspaceA.name}` }));
+  const dialog = within(screen.getByRole("dialog"));
+  const release = dialog.getByRole<HTMLButtonElement>("button", { name: `Release ${workspaceA.name}` });
+  // Confirmed again, as ever.
+  await user.type(await dialog.findByLabelText("Enter your password to continue"), "her password");
+  await user.click(release);
+  await waitFor(() => expect(fake.organization.releaseWorkspace).toHaveBeenCalledWith({ workspaceId: workspaceA.workspaceId }, expect.anything()));
+  expect(fake.organization.confirm).toHaveBeenCalledBefore(fake.organization.releaseWorkspace);
+});
+
 test("a workspace exported to move says since when, and its owner alone releases it, confirmed again", async () => {
   fake.workspace.held.mockResolvedValue({ held: true, exportedAt: new Date("2026-03-04T12:00:00Z") });
   await renderWorkspaceRouter([{ ...workspaceA, role: "manager" }], "/", HeldNotice);
