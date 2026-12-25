@@ -18,6 +18,21 @@ export function usePrivateTools(agentId: string, pollToolId?: string) {
 }
 
 const ownerOf = (trigger: Trigger | undefined) => (trigger && "owner" in trigger ? trigger.owner : null);
+
+/** What saving the form drops of the trigger, said before it is saved: once it opens a private one to the workspace, or makes it the saver's (as any save does once its owner left). */
+export function Drops({ trigger, opening, takeOver }: { trigger: Trigger | undefined; opening: boolean; takeOver: boolean }) {
+  const { t } = useTranslation("tools");
+  const drops = trigger?.drops;
+  if (!drops) return null;
+  const dropping = trigger.access === "private" ? opening : takeOver || !ownerOf(trigger);
+  return (
+    <div role="status" className="text-[13px] text-muted empty:hidden">
+      {dropping && drops.waiting > 0 && <p>{t("own.access.dropsWaiting", { count: drops.waiting })}</p>}
+      {dropping && drops.polls && <p>{t("own.access.dropsPolls")}</p>}
+    </div>
+  );
+}
+
 /** Whether the reader is whose Jobs it starts, who alone says who has access: a new trigger's maker. */
 export const isYours = (trigger: Trigger | undefined) => !trigger || ownerOf(trigger)?.you === true;
 

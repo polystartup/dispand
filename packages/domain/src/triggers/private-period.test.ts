@@ -177,6 +177,35 @@ test("a private trigger deleted: the Audit's rows of its polls and deliveries st
   for (const action of ["poll.run", "webhook.received"] as const) expect([await rows(s.mia, action), (await rows(s.pat, action)) > 0]).toEqual([0, true]);
 });
 
+test("its owner is told what opening it drops, and who takes over a poll of a private account what that drops: as many as go, and nothing when none does", async () => {
+  const s = await setup();
+  const drops = async (id: string, context = s.pat) => (await call(router.triggers.get, { id }, { context })).drops;
+  expect([await drops(s.polling.id), await drops(s.hook.id)]).toEqual([
+    { waiting: 1, polls: true },
+    { waiting: 1, polls: false },
+  ]);
+  // Never to a Job, whose conversation others may read.
+  const job = { ...s.pat, job: { ...s.jobs[0]!, runId: s.privateJobs[0]! } } as typeof s.pat;
+  expect(await drops(s.polling.id, job)).toBeUndefined();
+  s.time.add(MINUTE);
+  for (const id of s.theirs) await s.update(s.pat, id, { access: "workspace" });
+  for (const context of [s.pat, s.sam]) for (const id of s.theirs) expect(await drops(id, context)).toBeUndefined();
+  // Items wait again, at the cap: a take-over drops those of the private account's poll, and lets a webhook's go on.
+  await receive(s, s.path, "open");
+  s.mailbox.push({ id: "open-1" }, { id: "open-2" });
+  s.time.add(6 * MINUTE);
+  await s.scheduler.tick();
+  const waiting = Object.values(await s.itemsOf(s.polling.id)).filter((status) => status === "deferred").length;
+  expect(waiting).toBeGreaterThan(0);
+  expect([await drops(s.polling.id, s.sam), await drops(s.polling.id), await drops(s.hook.id, s.sam)]).toEqual([
+    { waiting, polls: false },
+    undefined,
+    undefined,
+  ]);
+  await s.update(s.sam, s.polling.id, { takeOver: true });
+  expect(Object.values(await s.itemsOf(s.polling.id))).not.toContain("deferred");
+});
+
 /** A promise, and what settles it. */
 function gated() {
   let resolve!: () => void;

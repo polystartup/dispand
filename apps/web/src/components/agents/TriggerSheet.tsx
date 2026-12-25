@@ -18,7 +18,7 @@ import { FormField } from "../settings/parts.tsx";
 import { ScheduleTriggerPanel } from "../workflow/panels/ScheduleTriggerPanel.tsx";
 import { type PollForm, PollTriggerPanel } from "./PollTriggerPanel.tsx";
 import { type ChangeConfig, PrimitiveTriggerPanel } from "./PrimitiveTriggerPanel.tsx";
-import { type Access, isYours, TriggerAccess, usePrivateTools } from "./TriggerAccess.tsx";
+import { type Access, Drops, isYours, TriggerAccess, usePrivateTools } from "./TriggerAccess.tsx";
 import { WebhookTriggerPanel } from "./WebhookTriggerPanel.tsx";
 import { firstChoice, type Ownership, ownershipAsk, RunsOn, type RunsOnChoice, useEnrolled } from "./RunsOn.tsx";
 import type { Trigger } from "./TriggerList.tsx";
@@ -296,6 +296,7 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
           {starts !== "chat" && starts !== "button" && (
             <Recipient trigger={trigger} takeOver={takeOver || (runsOn === "mine" && theirs)} onTakeOver={takeItOver} />
           )}
+          <Drops trigger={trigger} opening={usesPrivate && access === "workspace"} takeOver={takeOver} />
           <div className="flex items-center justify-between gap-3">
             <SaveButton pending={busy} disabled={busy}>
               {trigger ? t("sheet.save") : t("sheet.createButton")}

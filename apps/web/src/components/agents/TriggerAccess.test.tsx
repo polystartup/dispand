@@ -105,6 +105,55 @@ test("the owner of a private button may open it to the workspace", async () => {
   expect(fake.triggers.update.mock.calls[0]![0]).toMatchObject({ access: "workspace" });
 });
 
+const pollOf = (given: Record<string, unknown>) =>
+  triggerRow({
+    ...{ kind: "poll", config: { kind: "poll", toolId: "tool_gmail", action: "list", arguments: {}, itemsPath: "items", idPath: "id", interval: 300 } },
+    ...given,
+  } as never);
+
+test("opening a private trigger to the workspace says first what goes: the items that wait, by their count, and its poll history", async () => {
+  fake.tools.list.mockResolvedValue([gmail("private")]);
+  fake.tools.pollable.mockResolvedValue([{ name: "list", pollable: true }] as never);
+  const mine = { access: "private", owner: { name: "Ana", you: true } };
+  const user = mount(pollOf({ ...mine, drops: { waiting: 2, polls: true } }));
+  const group = await screen.findByRole("group", { name: "Who has access" });
+  expect(screen.queryByText(/will be/)).toBeNull();
+  await user.click(within(group).getByRole("radio", { name: "Workspace" }));
+  expect(screen.getByText("2 waiting items will be dropped.")).toBeTruthy();
+  expect(screen.getByText("Its poll history will be cleared.")).toBeTruthy();
+  await user.click(within(group).getByRole("radio", { name: "Private" }));
+  expect(screen.queryByText(/will be/)).toBeNull();
+  cleanup();
+
+  // One that waits; no poll; nothing at all.
+  for (const [drops, said] of [
+    [{ waiting: 1, polls: false }, ["1 waiting item will be dropped."]],
+    [{ waiting: 0, polls: true }, ["Its poll history will be cleared."]],
+    [undefined, []],
+  ] as const) {
+    const again = mount(pollOf({ ...mine, ...(drops ? { drops } : {}) }));
+    await again.click(within(await screen.findByRole("group", { name: "Who has access" })).getByRole("radio", { name: "Workspace" }));
+    expect(screen.queryAllByText(/will be (dropped|cleared)/).map((p) => p.textContent)).toEqual(said);
+    cleanup();
+  }
+});
+
+test("taking over a poll of a private account says first how many waiting items go, and keeping it theirs takes that back", async () => {
+  fake.tools.list.mockResolvedValue([gmail("private")]);
+  fake.tools.pollable.mockResolvedValue([{ name: "list", pollable: true }] as never);
+  const user = mount(pollOf({ access: "workspace", owner: { name: "Ana", you: false }, drops: { waiting: 1, polls: false } }));
+  const take = await screen.findByRole("button", { name: "Make it mine" });
+  expect(screen.queryByText(/will be dropped/)).toBeNull();
+  await user.click(take);
+  expect(screen.getByText("1 waiting item will be dropped.")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Keep it theirs" }));
+  expect(screen.queryByText(/will be dropped/)).toBeNull();
+  cleanup();
+  // Its owner left: any save makes it the saver's.
+  mount(pollOf({ access: "workspace", owner: null, drops: { waiting: 1, polls: false } }));
+  expect(await screen.findByText("1 waiting item will be dropped.")).toBeTruthy();
+});
+
 test("a workspace poll its owner points at their private account shows Private, and saves what it shows", async () => {
   const [mail, wiki] = [gmail("private"), toolRow({ id: "tool_wiki", name: "Wiki" })];
   fake.tools.list.mockResolvedValue([mail, wiki]);

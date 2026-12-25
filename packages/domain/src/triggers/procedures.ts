@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
 import {
@@ -256,6 +256,7 @@ async function view(context: Caller, row: Row) {
   const uses = await privateUse(db, row);
   const reader = { ownerId: context.actorId, job: context.job };
   const shared = sharedUse(reader, row, uses);
+  const drops = await dropsOf(context, row);
   return {
     id,
     /** The plugin it is a trigger of, and the fields its owner changed. */
@@ -271,6 +272,8 @@ async function view(context: Caller, row: Row) {
     ...(shared ? { information: shared } : {}),
     // To its owner: that it runs without their account until they allow it (`allowAccount`).
     ...(unopenedUse(reader, row, uses) ? { withoutAccount: true as const } : {}),
+    // What opening it, or taking it over, drops.
+    ...(drops ? { drops } : {}),
     instructions,
     concurrency,
     rateCap,
@@ -464,6 +467,21 @@ async function leavePrivatePeriod(tx: Tx, triggerId: string, now: Date): Promise
   await tx.delete(polls).where(endedPolls(triggerId));
 }
 const endedPolls = (triggerId: string) => and(eq(polls.triggerId, triggerId), ne(polls.status, "calling"));
+
+/**
+ * What a person's save drops of the trigger, for its form to say first: of a private one, as its owner opens it, what waits and its polls
+ * (`leavePrivatePeriod`); of a poll of a private account, as someone else takes it over, what waits (`dropWaiting`). Null when nothing would go, and to a Job.
+ */
+async function dropsOf({ db, job, actorId }: Caller, row: Row): Promise<{ waiting: number; polls: boolean } | null> {
+  const opening = row.access === "private";
+  if (job || !(opening || (row.ownerId !== actorId && (await privatePolled(db, row.config)) !== null))) return null;
+  const [waiting] = await db
+    .select({ n: count() })
+    .from(pollItems)
+    .where(and(eq(pollItems.triggerId, row.id), eq(pollItems.status, "deferred")));
+  const polled = opening && (await db.select({ id: polls.id }).from(polls).where(endedPolls(row.id)).limit(1)).length > 0;
+  return waiting!.n || polled ? { waiting: waiting!.n, polls: polled } : null;
+}
 
 const update = memberProcedure
   .input(

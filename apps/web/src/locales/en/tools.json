@@ -265,7 +265,10 @@
       "managerDelete": "Delete",
       "managerDeleteNamed": "Delete {{person}}'s private trigger",
       "without": "This trigger runs without your {{tool}} account until you allow it.",
-      "allow": "Allow it to use my account"
+      "allow": "Allow it to use my account",
+      "dropsWaiting_one": "{{count}} waiting item will be dropped.",
+      "dropsWaiting_other": "{{count}} waiting items will be dropped.",
+      "dropsPolls": "Its poll history will be cleared."
     },
     "connectAnother": "Connect an account",
     "againDialog": {
