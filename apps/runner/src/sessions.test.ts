@@ -1335,13 +1335,13 @@ test("a start whose memory names a file a CLI loads as instructions doesn't star
 
 test("a Codex Job session finds its memory files while it runs, and they are gone once the runner has shut down", async () => {
   // A turn that never ends: the session stays live until it is stopped.
-  const { base, events, sessions, codexStart } = await codexSetup(undefined, { FAKE_CODEX_HANG_ON: "turn/start" });
+  const { base, codex, sessions, codexStart } = await codexSetup(undefined, { FAKE_CODEX_HANG_ON: "turn/start" });
   const files = [
     { scope: "workspace", path: "MEMORY.md", text: "# Workspace\n" },
     { scope: "workspace", path: "billing.md", text: "Monthly.\n" },
   ];
   await sessions.handle({ type: "session.start", start: { ...codexStart("ses_1", "run_a"), jobToken: "dj_token", memory: files } });
-  await waitFor(() => expect(events.some(([, e]) => e.type === "cli-session")).toBe(true));
+  await waitFor(async () => expect((await codex.received()).some((m) => m.method === "turn/start")).toBe(true));
   const dir = join(base, "root", "runs", "run_a", ".dispand", "memory");
   expect(readdirSync(join(dir, "workspace"))).toEqual(["MEMORY.md", "billing.md"]);
   expect(readFileSync(join(dir, "workspace", "billing.md"), "utf8")).toBe("Monthly.\n");

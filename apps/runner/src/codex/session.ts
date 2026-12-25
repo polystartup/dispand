@@ -944,7 +944,8 @@ async function openThread(
   // A `sandbox_mode` in the user's config.toml makes Codex ignore profiles: no turn runs then.
   if (opened.activePermissionProfile?.id !== (bypass ? BYPASS_PROFILE : PROFILE)) return finish({ type: "error", message: PROFILE_REFUSED });
   const opening = opened.thread.id;
-  emit({ type: "cli-session", cliSessionId: opening });
+  // Codex writes a new thread's rollout only once a turn starts: until then it can't be resumed (`turnLearner`).
+  if (start.resumeCliSessionId) emit({ type: "cli-session", cliSessionId: opening });
   // Before any turn (no turn starts until `threadId` is set below): a managed server Codex
   // loaded from a native plugin would skip the relay.
   const loaded = unsteered || (deps.nativeManaged?.length && !restricted) ? await loadedServers(codex, opening) : [];
@@ -1093,6 +1094,24 @@ async function cutTurn(state: CodexState) {
     await state.rpc.request("turn/interrupt", { threadId: state.threadId, turnId: state.turnId }).catch(() => undefined);
 }
 
+/**
+ * Learns the running turn's id, from `turn/start`'s reply or `turn/started`: an interrupt asked before it was known is
+ * sent now. A new thread is reported with its first turn: Codex writes its rollout only then, and can't resume it before.
+ */
+function turnLearner(start: CodexSessionStart, state: CodexState, usage: ReturnType<typeof codexUsage>, emit: (e: HarnessEvent) => void) {
+  let unreported = !start.resumeCliSessionId;
+  return (id: string) => {
+    if (state.turnId) return;
+    state.turnId = id;
+    if (unreported) emit({ type: "cli-session", cliSessionId: state.threadId! });
+    unreported = false;
+    usage.started(state.threadId!, id);
+    emit({ type: "turn-start", turnId: id, interruptible: true });
+    if (state.interrupted && state.rpc && state.threadId)
+      void state.rpc.request("turn/interrupt", { threadId: state.threadId, turnId: id }).catch(() => undefined);
+  };
+}
+
 /** Reports what still waits for its model as the runner stops. */
 function settleAtStop(usage: ReturnType<typeof codexUsage>) {
   try {
@@ -1126,6 +1145,7 @@ export function startCodexSession(start: CodexSessionStart, cwd: string, session
   /** How Codex reaches its models: a plan login for a personal subscription's, or when its account is a ChatGPT one. */
   let plan = !!deps.subscriptionRelay;
   const usage = codexUsage(emit, () => (plan ? "plan" : "key"), start.resumeCliSessionId);
+  const learnTurn = turnLearner(start, state, usage, emit);
   const input = codexInput({ start, cwd, deps, restricted, state, stopCodex, learnTurn, finish, emit, usage });
   /** The changes of each file change item, as last reported: what its approval is about. */
   const fileChanges = new Map<string, FileUpdateChange[]>();
@@ -1178,16 +1198,6 @@ export function startCodexSession(start: CodexSessionStart, cwd: string, session
     fileChanges,
     requestAborts,
   });
-
-  /** The running turn's id, from `turn/start`'s reply or `turn/started`: an interrupt asked before it was known is sent now. */
-  function learnTurn(id: string) {
-    if (state.turnId) return;
-    state.turnId = id;
-    usage.started(state.threadId!, id);
-    emit({ type: "turn-start", turnId: id, interruptible: true });
-    if (state.interrupted && state.rpc && state.threadId)
-      void state.rpc.request("turn/interrupt", { threadId: state.threadId, turnId: id }).catch(() => undefined);
-  }
 
   const notifications = codexNotifications({
     start,
