@@ -297,7 +297,7 @@ describe("a value that doesn't fit, still in its editor", () => {
   /** The grid with its query in state, as the page keeps it in the URL; 1,234 is typed in the cell of `at`, then left. */
   async function typed(at: string) {
     fake.rows.list.mockImplementation(async (input) => page(input.query?.sort?.length ? [five, nine] : [nine, five]));
-    fake.rows.stream.mockResolvedValue((async function* () {})());
+    fake.rows.stream.mockImplementation(idleStream as never);
     fake.rows.update.mockResolvedValue(nine);
     let change!: (next: { sorted?: boolean; fields?: FieldSchema[] }) => void;
     function Page() {
