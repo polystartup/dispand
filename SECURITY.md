@@ -128,6 +128,28 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`assistant.spec.ts`](apps/web/e2e/assistant.spec.ts) (end to end): "a generated artifact shows as a card, runs only after Run, in a frame that reaches nothing" and
   "a running artifact's WebRTC reaches no server in Chromium, the only browser that applies the page's connection list".
   [`show.test.ts`](packages/domain/src/artifacts/show.test.ts): "each person lets an artifact run for themselves, for that version alone, and takes it back".
+- **A Job reads only the files it may, checked at every use**: a file of a table it works on with Work on data, or one of
+  its own Job; any other is answered as one that does not exist, and each model call reads the right again.
+  Losing the table stops new copies only: a CLI run keeps reading the copy it already holds in its session's run folder.
+  [`files-read.test.ts`](packages/domain/src/platform/files-read.test.ts): "a file of a table outside the agent's, of another Job, held for a chat, or no file at all: the same words",
+  "without Work on data, a table's file is refused as if it weren't there",
+  "the right is read at every model call: once the agent loses the table, the file is no longer sent" and
+  "Stem has no files_read, so neither has a connected AI app";
+  [`files-read-cli.test.ts`](packages/domain/src/platform/files-read-cli.test.ts): "a file outside the Job's reach is refused before any runner is asked" and
+  "the runner's fetch as a session serves only a file that session's Job may read now",
+  "Stem's session, which has no files_read, fetches no file, whatever its tables".
+- **A Job hands over only a file of its own, downloaded by the run's readers alone**: a file of a table it didn't
+  make or of another Job is refused as one that does not exist, and a private conversation's file stays its person's until shared.
+  [`files-save.test.ts`](packages/domain/src/platform/files-save.test.ts): "a file of the Job's own is handed as it is, a table's taking it since; any other file, or none: the same words",
+  "whoever may read the run downloads the file; one made in a person's private chat stays theirs until shared" and
+  "Stem has no files_save, so neither has a connected AI app".
+- **A runner hands back only a regular file inside the session's run folder, and only to the request it was sent**: no
+  link, `..`, hard link or swap between check and read, at most 10 MiB; the server takes the upload only from that runner,
+  for a request of that Job's session still waiting, once.
+  [`send-file.test.ts`](apps/runner/src/send-file.test.ts): "a regular file inside the run folder is read; nothing outside it, through a link, or not a plain file",
+  "a folder swapped for a link before the read is refused, never followed";
+  [`hub.test.ts`](packages/domain/src/runners/hub.test.ts): "handBackFile takes the file only its own runner uploads while the request waits, once, and is traced";
+  [`files-send-cli.test.ts`](packages/domain/src/platform/files-send-cli.test.ts): "a path outside the working folder, or given with another file, is refused before any runner is asked".
 - **File downloads never run in the app's origin**: only a sniffed raster image is shown inline.
   [`files.test.ts`](apps/web/src/server/files.test.ts): "an SVG or HTML named .png is served as a download, never inline".
 - **First-run setup creates the initial owner** only with the setup code, and only once.
@@ -312,6 +334,9 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "steered › a Job whose agent carries a community skill is steered from its start, on a cloud harness too",
   "steered › an agent carrying a community skill starts steered on a runner that takes steered starts, and never on an older one",
   "steered › a Job that can't propose asks its person for each write, the exact call, and makes it once approved";
+  [`trial.test.ts`](packages/domain/src/engine/trial.test.ts): "trying a schedule that is off starts one Job now, a trial, steered from its start, and leaves the trigger off and unfired",
+  "a runner too old for a steered start refuses a trial, and the trigger says why before anyone presses",
+  "a Table change is tried on a recorded change it watches and whose row meets its conditions now; one they refuse isn't offered or tried";
   [`community.test.ts`](packages/domain/src/plugins/community.test.ts): "community skills › an install from a repository the directory gave is marked, and its card shows what the token binds";
   [`steered.test.ts`](packages/domain/src/platform/steered.test.ts): "steered › every tool is free for a steered Job, or a change it proposes, or refused";
   "steered › the tools whose results come from outside are exactly these, and each steers the Job that reads them";
@@ -372,9 +397,18 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "its settings are sealed to the whole address, both servers: any other mailbox address can't open them";
   [`mcp.test.ts`](packages/domain/src/tools/mcp.test.ts): "in-process servers › %s reaches no server",
   "in-process servers › a short reason of its own reaches the caller as is, and anything else only as unreachable".
-- **A Web Push carries no content**: a sentence saying the item's kind (a question, a decision, a reached budget or limit per Job) and,
-  when there is one, the agent or workflow it is for, how many items it announces, and the newest one's id.
-  [`sender.test.ts`](packages/domain/src/push/sender.test.ts): "a new approval sends one payload of exactly the sentence, the count and the item's id, no question text".
+- **A Web Push carries no content**: a sentence saying the item's kind (a question, a decision, a reached budget or limit per Job, a failed Job, never why it failed, a note, never its words) and,
+  when there is one, the agent or workflow it is for, how many items it announces, the newest one's id, and, for the app icon's
+  badge, how many items wait for its recipient in that workspace: a number, no words.
+  [`sender.test.ts`](packages/domain/src/push/sender.test.ts): "a new approval sends one payload of exactly the sentence, the count, the item's id and the number waiting, no question text",
+  "a push's badge counts every item waiting in that workspace, those pushed before too, never one answered",
+  "a Job of theirs that failed sends one push naming its agent, never its error, and the Inbox item's run",
+  "a note pushes only once its person turned notes on: its agent's name, never its words, and once per device".
+- **A notice e-mail carries no content either**: the push's sentence for the newest item, how many items wait, a link to the Inbox and to
+  Your profile to turn it off, only to the person's verified address, at most one an hour per workspace, and only where the install gives a mail sender
+  (`noticeEmail`; none on a self-hosted install).
+  [`sender.test.ts`](packages/domain/src/push/sender.test.ts): "e-mail is off by default, can't be turned on unverified or where the install sends none, and the mail tells no content",
+  "a note is mailed once its person turned notes on, by its agent's name, never its words, and once".
 
 ### [Secrets, logs and telemetry](docs/security/secrets-and-telemetry.md)
 
@@ -491,7 +525,7 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`runner.test.ts`](packages/domain/src/cloud/runner.test.ts): "a call cut mid-answer counts what it streamed when the provider's counts say less, and never less than they say";
   [`clients.test.ts`](packages/domain/src/cloud/clients.test.ts): "the %s client sizes every streamed delta, its tool arguments too, for a call cut before its counts".
 - **A personal subscription is spent only on its subscriber's own work, and never enters a worker.** Their own work: a Job
-  or chat they start by hand, a workflow run they start themselves (not a page's code or a Job), a consult whose
+  or chat they start by hand (or run again themselves when it failed), a workflow run they start themselves (not a page's code or a Job), a consult whose
   every Job up its chain is theirs, the first one started by hand, and the Jobs and runs of a schedule they own unless it
   is kept on the workspace's model key. Others may edit the schedule, its agent or its workflow without telling them, and
   it stays theirs; only the person themselves takes a schedule over or takes it off the workspace key (an agent only
@@ -503,6 +537,7 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "anyone who edits it may keep her schedule on the workspace key; only she takes it off, or someone takes it over";
   "a Job sets whose a schedule is, or its key, only as the person themselves approved it; a revoked enrollment still ends it";
   [`proposals.test.ts`](packages/domain/src/platform/proposals.test.ts): "Runs on in a proposal: its owner approves their own subscription; someone else's approval can't set it, nor an agent alone";
+  [`rerun.test.ts`](packages/domain/src/jobs/rerun.test.ts): "a manager runs a member's failed Job again as theirs, on the workspace's credential; another member may not";
   [`supervisor.test.ts`](apps/runner/src/subscriptions/supervisor.test.ts): "the subscription logins are never among a worker's mounts".
 - **An agent's model tags only filter the workspace's own harnesses, and a step's choice is made once.** A "Match tags"
   rule picks among the workspace's harnesses that pass what a Fixed choice passes; a subscription is used only for its
