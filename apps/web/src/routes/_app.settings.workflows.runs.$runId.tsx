@@ -9,6 +9,7 @@ import { ConversationPerson } from "../components/chat/reader.ts";
 import { RunConsults } from "../components/runs/RunConsults.tsx";
 import { RunDid } from "../components/runs/RunDid.tsx";
 import { JobSpend } from "../components/runs/JobSpend.tsx";
+import { RunAgain } from "../components/runs/RunAgain.tsx";
 import { RunFailure } from "../components/runs/RunFailure.tsx";
 import { RunFiles } from "../components/runs/RunFiles.tsx";
 import { RunSteps } from "../components/runs/RunSteps.tsx";
@@ -185,6 +186,7 @@ function RunPage() {
           </p>
         )}
         <RunFailure runId={run.id} access={access} />
+        {access && run.source === "agent" && <RunAgain runId={run.id} rerun={access.rerun} />}
         {run.contentRemovedAt && (
           <p role="status" className="mt-3 rounded-xl bg-surface px-4 py-3 text-[14px] text-muted shadow-card">
             {t("page.contentRemoved", { when: format.date(run.contentRemovedAt) })}

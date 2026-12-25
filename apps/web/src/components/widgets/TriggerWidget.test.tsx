@@ -117,6 +117,7 @@ test("a chat on a dashboard says who reads it, and its person shares it and stop
     startedBy: null,
     acknowledged: null,
     canAcknowledge: false,
+    rerun: { of: null, by: null, can: false },
     conversation: { id: "run_1", workspaceId: "w_1", ...sharing, mine: true, person: "Ada" },
   }));
   fake.runs.share.mockImplementation(async () => (sharing = { shared: true, version: 2 }));

@@ -70,7 +70,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "workflows/procedures.ts",
     "access",
-    "return { workspaceId: place.workspaceId, canManage: run.ownerId === context.ownerId, canStop: await mayStopRun(context.db, { id: context.ownerId, manages: manages(context, role) }, run.id), startedBy: starter?.name ?? null, acknowledged: may && failure?.at ? { at: failure.at, by: failure.by } : null, canAcknowledge: may && !!failure?.open, conversation: await sharingOf(context.db, run, context.ownerId), };",
+    "return { workspaceId: place.workspaceId, canManage: run.ownerId === context.ownerId, canStop: await mayStopRun(context.db, { id: context.ownerId, manages: manages(context, role) }, run.id), startedBy: starter?.name ?? null, acknowledged: may && failure?.at ? { at: failure.at, by: failure.by } : null, canAcknowledge: may && !!failure?.open, rerun: await rerunLinks(context, run, may), conversation: await sharingOf(context.db, run, context.ownerId), };",
     1,
     "caller",
   ],

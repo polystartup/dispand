@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { orpc } from "../../lib/api.ts";
 
@@ -14,22 +15,9 @@ export const joined = (parts: [number, string][]) =>
     .map(([, words]) => words)
     .join(", ");
 
-/**
- * What a Job did, from its own Audit rows (`jobs.did`): rows per table, tool actions and how they
- * ended, what it asked, memory written, consults, refusals. A Job that ended having changed nothing
- * says so, neutrally; on a CLI, what it did in its own shell isn't seen, and the block says that.
- */
-export function RunDid({ runId, live, succeeded }: { runId: string; live: boolean; succeeded: boolean }) {
-  const { t } = useTranslation("runs");
-  const did = useQuery({
-    ...orpc.jobs.did.queryOptions({ input: { runId } }),
-    // The Job ending is read once more, whatever the polling had reached.
-    queryKey: [...orpc.jobs.did.queryKey({ input: { runId } }), live],
-    refetchInterval: live ? 5000 : false,
-  });
-  if (!did.data) return null;
-  const d = did.data;
-  const lines = [
+/** The lines of what a Job did: rows per table, tool actions and how they ended, what it asked, memory, consults, refusals. */
+export function didLines(d: Did, t: TFunction<"runs">): string[] {
+  return [
     ...d.tables.map((tb) =>
       t("did.line", {
         subject: tb.name ?? t("did.deletedTable"),
@@ -59,6 +47,24 @@ export function RunDid({ runId, live, succeeded }: { runId: string; live: boolea
     ...(d.consults ? [t("did.consults", { count: d.consults })] : []),
     ...(d.refused ? [t("did.refused", { count: d.refused })] : []),
   ];
+}
+
+/**
+ * What a Job did, from its own Audit rows (`jobs.did`): rows per table, tool actions and how they
+ * ended, what it asked, memory written, consults, refusals. A Job that ended having changed nothing
+ * says so, neutrally; on a CLI, what it did in its own shell isn't seen, and the block says that.
+ */
+export function RunDid({ runId, live, succeeded }: { runId: string; live: boolean; succeeded: boolean }) {
+  const { t } = useTranslation("runs");
+  const did = useQuery({
+    ...orpc.jobs.did.queryOptions({ input: { runId } }),
+    // The Job ending is read once more, whatever the polling had reached.
+    queryKey: [...orpc.jobs.did.queryKey({ input: { runId } }), live],
+    refetchInterval: live ? 5000 : false,
+  });
+  if (!did.data) return null;
+  const d = did.data;
+  const lines = didLines(d, t);
   const nothing = changedNothing(d, succeeded);
   if (!lines.length && !nothing && d.kept) return null;
 

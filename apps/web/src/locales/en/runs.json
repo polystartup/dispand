@@ -108,6 +108,16 @@
     "emptyText": "Your workflow runs, your Jobs and your chats show up here once they start.",
     "link": "All your runs, Jobs and chats are in Your work."
   },
+  "again": {
+    "run": "Run again",
+    "hint": "A new Job of its trigger starts from the same input, with the agent as it is now.",
+    "twice": "Running it again may do this twice:",
+    "confirm": "Run it again",
+    "keep": "Keep it as it is",
+    "unknown": "What it did isn't all known: running it again may repeat some of it.",
+    "of": "Runs again a failed Job: open it",
+    "by": "Run again: open the new Job"
+  },
   "failure": {
     "acknowledgedBy": "Failure acknowledged by {{name}} on {{when}}.",
     "acknowledged": "Failure acknowledged on {{when}}.",
