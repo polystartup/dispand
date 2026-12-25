@@ -38,7 +38,8 @@ import { lockRun } from "../engine/step-rows.ts";
 import { eachScope } from "../db/scope.ts";
 import { workspaceScopes } from "../engine/discovery.ts";
 import { newId } from "../ids.ts";
-import { logError } from "../log.ts";
+import { errorKind, logError } from "../log.ts";
+import { inSpan, tracer } from "../telemetry/index.ts";
 import { recordCreated } from "../plugins/created.ts";
 import { declared, destroys, type PageShown, type Powers } from "../pages/powers.ts";
 import { english, isMessageKey, type Message, type MessageValues, say, sentence, type Text } from "../messages/index.ts";
@@ -897,17 +898,21 @@ export async function approverOf(db: Db, proposalId: string): Promise<string | u
 const stillMaking = (item: ProposalItem | undefined, at: TakenItem) => item?.pending === true && item.usedAt === at.usedAt;
 
 /**
- * Records how a used item's call ended: made (with what it created, for the items that name it), or failed. Nothing, once
- * the item was closed as cut short (`closeCut`): what that recorded stands.
+ * Records how a used item's call ended: made (with what it created, for the items that name it), or failed. Once the item
+ * was closed as cut short (`closeCut`): nothing, except for one closed as `interrupted` and neither settled nor taken again
+ * since, whose call (one `checkStillMaking` can't refuse) came back after all: it is recorded as made, or failed.
  */
 export async function recordOutcome(db: Db, at: TakenItem, outcome: { createdId?: string; nameFieldId?: string } | { failed: true }): Promise<void> {
   await db.transaction(async (tx) => {
     const [row] = await tx.select({ items: proposals.items }).from(proposals).where(eq(proposals.id, at.proposalId)).for("update");
-    if (!row || !stillMaking(row.items[at.index], at)) return;
+    const taken = row?.items[at.index];
+    if (!row || !(stillMaking(taken, at) || (taken?.interrupted && taken.usedAt === at.usedAt))) return;
     const items = row.items.map((item, i) => {
       if (i !== at.index) return item;
       const ended = { ...item, ...outcome };
       delete ended.pending;
+      delete ended.interrupted;
+      if (!("failed" in outcome)) delete ended.failed;
       return ended;
     });
     await tx.update(proposals).set({ items }).where(eq(proposals.id, at.proposalId));
@@ -922,6 +927,8 @@ const ROW_WITH_CHANGE = /^(tables|fields|rows)_/;
  * three times over. An item still being made past it was cut short: its process ended, or its call never came back.
  */
 export const MAKING_MS = 15 * 60_000;
+
+const traces = tracer("platform");
 
 const beingMade = sql`${proposals.items} @> '[{"pending": true}]'::jsonb`;
 
@@ -945,14 +952,22 @@ async function closeCut(db: Db, id: string, runId: string, now: Date): Promise<v
   if (closed) await recordInPlugin(db, runId, id).catch((e: unknown) => logError("generated plugin not recorded", e, { ref: id }));
 }
 
-/** The hourly sweep (`startBackground`), under SYSTEM: every proposal's items cut short (`closeCut`), workspace by workspace. */
+/**
+ * The hourly sweep (`startBackground`), under SYSTEM, before the Audit sweep removes the rows it reads: every proposal's
+ * items cut short (`closeCut`), workspace by workspace. Traced with how many proposals it looked at.
+ */
 export async function closeInterruptedItems(db: Db, now = new Date()): Promise<void> {
-  await eachScope(db, workspaceScopes, async () => {
-    const cut = await db.select({ id: proposals.id, runId: proposals.runId }).from(proposals).where(beingMade);
-    for (const { id, runId } of cut) {
-      // One that fails is logged: the others are closed all the same.
-      await closeCut(db, id, runId, now).catch((e: unknown) => logError("interrupted items not closed", e, { ref: id }));
-    }
+  await inSpan(traces, "platform.proposals_close_cut", {}, errorKind, async (span) => {
+    let looked = 0;
+    await eachScope(db, workspaceScopes, async () => {
+      const cut = await db.select({ id: proposals.id, runId: proposals.runId }).from(proposals).where(beingMade);
+      looked += cut.length;
+      for (const { id, runId } of cut) {
+        // One that fails is logged: the others are closed all the same.
+        await closeCut(db, id, runId, now).catch((e: unknown) => logError("interrupted items not closed", e, { ref: id }));
+      }
+    });
+    span.setAttribute("dispand.proposals.pending", looked);
   });
 }
 

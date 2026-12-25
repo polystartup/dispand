@@ -2058,7 +2058,7 @@ test("the sweep leaves an item being made to its call, and closes it past the lo
   expect(await db.select().from(tablesTable)).toHaveLength(1);
 });
 
-test("an item closed as interrupted stays so when its call's outcome comes late", async () => {
+test("an item closed as interrupted, its call back late after all, is recorded as that call ended, unless taken again since", async () => {
   const s = await setup();
   const { db } = s.context;
   const id = await approve(s, [{ tool: "agents_create", input: s.newAgent }]);
@@ -2066,10 +2066,14 @@ test("an item closed as interrupted stays so when its call's outcome comes late"
   if (!taken || "error" in taken) throw new Error("not taken");
   await closeInterruptedItems(db, pastMaking());
   await expect(db.transaction((tx) => checkStillMaking(tx, taken))).rejects.toThrow(/closed as cut short/);
+  expect((await proposalView(db, s.context.ownerId, id))!.items[0]).toMatchObject({ used: true, pending: false, failed: true, interrupted: true });
   await recordOutcome(db, taken, { createdId: "agent-late" });
-  const item = (await proposalView(db, s.context.ownerId, id))!.items[0]!;
-  expect(item).toMatchObject({ used: true, pending: false, failed: true, interrupted: true });
-  expect(item.createdId).toBeNull();
+  const made = (await proposalView(db, s.context.ownerId, id))!.items[0]!;
+  expect(made).toMatchObject({ used: true, failed: false, createdId: "agent-late" });
+  expect(made.interrupted).toBeFalsy();
+  // An outcome of an earlier take of an item taken again since changes nothing.
+  await recordOutcome(db, { ...taken, usedAt: new Date(0).toISOString() }, { failed: true });
+  expect((await proposalView(db, s.context.ownerId, id))!.items[0]).toMatchObject({ failed: false, createdId: "agent-late" });
 });
 
 test("a Job's next apply closes its own item cut short, without waiting for the sweep", async () => {

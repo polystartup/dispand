@@ -157,12 +157,13 @@ test("getApp opens and migrates, then starts the background work in order; close
     "openUpgradeNotices",
     "scheduler.start",
     "sweepAttachments",
-    "sweepAudit",
+    // Before the Audit sweep, which waits for it: the rows it reads stay until it is done.
+    "closeInterruptedItems",
     "sweepContent",
     "sweepGrants",
     "followPlugins",
-    "closeInterruptedItems",
     "push.start",
+    "sweepAudit",
   ]);
   order.length = 0;
   await closeApp();
