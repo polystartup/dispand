@@ -236,7 +236,8 @@ export const PRODUCT: { [K in SetupKind | LaterKind]: Record<string, Check<K>> }
         const problem = packageProblem(files, "files", known);
         if (problem) return problem;
       }
-      return folders.size === 0 ? { at: "files" } : undefined;
+      // One installed for none of its skills has none.
+      return undefined;
     },
     native(plugin, known) {
       const files = (plugin.source === "git" && plugin.native?.files) || [];
