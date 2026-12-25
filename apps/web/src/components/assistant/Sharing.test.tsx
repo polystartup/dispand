@@ -126,6 +126,13 @@ test("its person shares it from the line under its title, sends the link, and st
   expect(document.activeElement).toBe(await label(PRIVATE));
 });
 
+test("a private trigger's Job is its person's own but nobody shares it: the line says Private and offers no Share", async () => {
+  told({ canShare: false });
+  mount();
+  expect(await screen.findByText("Private")).toBeTruthy();
+  expect(screen.queryByRole("button")).toBeNull();
+});
+
 test("what it read of its person's others is named with its count, and only when it read some", async () => {
   read({ conversations: 2, memory: true, before: true });
   const { dialog } = await open();

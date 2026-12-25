@@ -48,7 +48,8 @@ export function WhoReads({ runId, agent, beside }: { runId: string; agent: strin
   // Nothing is said before it is known: never "Private" of a conversation that others read.
   if (!conversation && !lost) return sharing.known ? null : <p className={`${line} min-h-11 sm:min-h-8`} />;
   // Once emptied, there is nothing left to share, but one shared before can still be stopped.
-  if (lost || (conversation?.mine && conversation.id === runId && (conversation.shared || !run?.run.contentRemovedAt)))
+  // A private trigger's Job can't be shared: the server refuses, so no control is offered.
+  if (lost || (conversation?.mine && conversation.canShare !== false && conversation.id === runId && (conversation.shared || !run?.run.contentRemovedAt)))
     return <ShareDialog runId={runId} agent={agent} sharing={sharing} beside={beside} />;
   if (!conversation?.shared) return <PrivateLine />;
   const text = conversation.mine ? t("sharedChat") : conversation.person ? t("sharedBy", { name: conversation.person }) : t("sharedByFormer");
