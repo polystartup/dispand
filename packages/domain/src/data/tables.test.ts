@@ -196,7 +196,7 @@ test("retype reads a large table in batches: every row converted once, one choic
   );
   const filled = ids.filter((_, i) => i % 7 !== 0).length;
   const dry = await call(router.fields.retype, { id: name.id, type: "single-select", dryRun: true }, { context });
-  expect(dry).toEqual({ converted: filled, cleared: 0, field: name });
+  expect(dry).toEqual({ converted: filled, cleared: 0, files: 0, field: name });
   const done = await call(router.fields.retype, { id: name.id, type: "single-select", dryRun: false }, { context });
   expect(done.converted).toBe(filled);
   expect(done.field.choices.map((c) => c.label.toLowerCase()).sort()).toEqual(["idea", "live"]);

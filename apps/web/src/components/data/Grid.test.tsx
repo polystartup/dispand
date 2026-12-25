@@ -249,7 +249,8 @@ test("with reduced motion a confirmed edit gets no tint: the value is the confir
 test("a click elsewhere keeps the editor open on a value that doesn't fit, until it is fixed or cancelled", async () => {
   const amount: FieldSchema = { id: "f_amount", name: "Amount", type: "number", choices: [] };
   const done: FieldSchema = { id: "f_done", name: "Done", type: "checkbox", choices: [] };
-  const user = setup([amount, done], undefined, undefined, undefined, [{ ...saved, values: { f_amount: 5 } }]);
+  // The first field is its row's header, not a cell.
+  const user = setup([text("f_name", "Name"), amount, done], undefined, undefined, undefined, [{ ...saved, values: { f_name: "Row", f_amount: 5 } }]);
   fake.rows.update.mockResolvedValue({ ...saved, values: { f_amount: 1234 } });
   const [cell, other] = await screen.findAllByRole("gridcell");
   await user.dblClick(cell!);
@@ -275,7 +276,8 @@ test("a click elsewhere keeps the editor open on a value that doesn't fit, until
 describe("a value that doesn't fit, still in its editor", () => {
   const amount: FieldSchema = { id: "f_amount", name: "Amount", type: "number", choices: [] };
   const count: FieldSchema = { id: "f_count", name: "Count", type: "number", choices: [] };
-  const row = (id: string, n: number) => ({ ...saved, id, values: { f_amount: n, f_count: n * 10 } });
+  const name = text("f_name", "Name");
+  const row = (id: string, n: number) => ({ ...saved, id, values: { f_name: `Row ${n}`, f_amount: n, f_count: n * 10 } });
   const [nine, five] = [row("row_a", 9), row("row_b", 5)];
   const editor = () => screen.queryByRole<HTMLInputElement>("textbox", { name: "Amount" });
   const cells = () => screen.getAllByRole("gridcell").map((c) => c.getAttribute("data-field"));
@@ -287,11 +289,21 @@ describe("a value that doesn't fit, still in its editor", () => {
     fake.rows.update.mockResolvedValue(nine);
     let change!: (next: { sorted?: boolean; fields?: FieldSchema[] }) => void;
     function Page() {
-      const [state, setState] = useState({ fields: [amount, count], query: { sort: [], filters: [] } as RowQuery });
+      const [state, setState] = useState({ fields: [name, amount, count], query: { sort: [], filters: [] } as RowQuery });
       change = ({ sorted, fields }) =>
         setState((s) => ({ fields: fields ?? s.fields, query: sorted ? { sort: [{ fieldId: "f_amount", dir: "asc" }], filters: [] } : s.query }));
       const onQueryChange = (query: RowQuery) => setState((s) => ({ ...s, query }));
-      return <Grid tableId="tbl_1" fields={state.fields} onSchemaChanged={() => {}} query={state.query} onQueryChange={onQueryChange} onOpenRow={() => {}} />;
+      return (
+        <Grid
+          tableId="tbl_1"
+          name="Projects"
+          fields={state.fields}
+          onSchemaChanged={() => {}}
+          query={state.query}
+          onQueryChange={onQueryChange}
+          onOpenRow={() => {}}
+        />
+      );
     }
     render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -327,7 +339,7 @@ describe("a value that doesn't fit, still in its editor", () => {
 
   test("follows its field when the field moves", async () => {
     const { user, change } = await typed("9");
-    change({ fields: [count, amount] });
+    change({ fields: [name, count, amount] });
     expect(cells()).toEqual(["Count", "Amount", "Count", "Amount"]);
     expect(editor()?.value).toBe("1,234");
     await user.clear(editor()!);
@@ -337,7 +349,7 @@ describe("a value that doesn't fit, still in its editor", () => {
 
   test("is dropped with its field", async () => {
     const { user, change } = await typed("9");
-    change({ fields: [count] });
+    change({ fields: [name, count] });
     expect(screen.queryByRole("textbox")).toBeNull();
     await user.click(screen.getByRole("gridcell", { name: "50" }));
     expect(fake.rows.update).not.toHaveBeenCalled();

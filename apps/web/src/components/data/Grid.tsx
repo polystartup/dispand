@@ -264,6 +264,28 @@ function DeleteRowsDialog({
   );
 }
 
+/**
+ * Changes made elsewhere (another tab, a workflow) reach the grid, but never while the owner is on
+ * a cell: rows don't move under the cursor. What came meanwhile is read once the cell is left.
+ */
+function useReadWhenLeft(tableId: string, busy: boolean) {
+  const queryClient = useQueryClient();
+  const [stale, setStale] = useState(false);
+  const refresh = () => {
+    void queryClient.invalidateQueries({ queryKey: orpc.rows.list.key({ input: { tableId } }) });
+    void queryClient.invalidateQueries({ queryKey: orpc.tables.get.key({ input: { id: tableId } }) });
+  };
+  useTableWatch(tableId, () => (busy ? setStale(true) : refresh()));
+  const readStale = useEffectEvent(() => {
+    setStale(false);
+    refresh();
+  });
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (!busy && stale) readStale();
+  }, [busy, stale]);
+}
+
 export function Grid({ tableId, name, fields, selectedField, onSchemaChanged, query, onQueryChange, onOpenRow, requiredParent }: Props) {
   const { t } = useTranslation(["data", "common"]);
   const typeLabel = useFieldTypeLabel();
@@ -292,22 +314,7 @@ export function Grid({ tableId, name, fields, selectedField, onSchemaChanged, qu
   const [confirmDelete, setConfirmDelete] = useState(false);
   const gridRef = useRef<HTMLTableElement>(null);
 
-  // Changes made elsewhere (another tab, a workflow) reach the grid, but never while the owner is on
-  // a cell: rows don't move under the cursor. What came meanwhile is read once the cell is left.
-  const [stale, setStale] = useState(false);
-  const refresh = () => {
-    void queryClient.invalidateQueries({ queryKey: listKey });
-    void queryClient.invalidateQueries({ queryKey: orpc.tables.get.key({ input: { id: tableId } }) });
-  };
-  useTableWatch(tableId, () => (busy ? setStale(true) : refresh()));
-  const readStale = useEffectEvent(() => {
-    setStale(false);
-    refresh();
-  });
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (!busy && stale) readStale();
-  }, [busy, stale]);
+  useReadWhenLeft(tableId, busy);
 
   const tint = useConfirmedTint(tableId);
 
@@ -376,7 +383,8 @@ export function Grid({ tableId, name, fields, selectedField, onSchemaChanged, qu
     onSuccess: () => {
       setSelection({});
       setConfirmDelete(false);
-      setActive(null);
+      // An editor held on a value that doesn't fit stays, on its own row.
+      if (!heldByEditor(gridRef.current)) setActive(null);
     },
   });
 
@@ -431,7 +439,7 @@ export function Grid({ tableId, name, fields, selectedField, onSchemaChanged, qu
     if (!field || !row) return;
     if (field.type === "checkbox") return commit(pos, row.values[field.id] !== true);
     if (field.type === "attachment") return onOpenRow(row.id);
-    setEditing({ rowId: row.id, fieldId: field.id, initialText });
+    setEditing({ initialText });
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLTableElement>) => {
