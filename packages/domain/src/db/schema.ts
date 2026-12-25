@@ -748,11 +748,8 @@ export type CloudSessionStatus = (typeof CLOUD_SESSION_STATUSES)[number];
 /** Who waits on a queued step, served in this order (`engine/slots.ts`): a person, a resume, a new start. */
 export const QUEUE_CLASSES = ["person", "resume", "new"] as const;
 export type QueueClass = (typeof QUEUE_CLASSES)[number];
-/**
- * A step's credential: the workspace's, or its actor's own subscription on its runner (`runners/grants.ts`). `signedIn`:
- * its enrollment ended for a new sign-in (`endEnrollments`), so it moves to its actor's next one by itself (`engine/re-enroll.ts`).
- */
-export type Placement = { kind: "workspace" } | { kind: "personal"; enrollmentId: string; actorId: string; signedIn?: true };
+/** A step's credential: the workspace's, or its actor's own subscription on its runner (`runners/grants.ts`). */
+export type Placement = { kind: "workspace" } | { kind: "personal"; enrollmentId: string; actorId: string };
 
 /** What made a Job, and how many Jobs deep its chain is (0 for a user or a schedule): information only, never a limit. */
 export type JobCause = (
