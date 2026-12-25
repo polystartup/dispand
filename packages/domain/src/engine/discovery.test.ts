@@ -10,7 +10,7 @@ import { Engine } from "./engine.ts";
 import { FakeAdapter } from "./test-support.ts";
 import { Scheduler } from "./scheduler.ts";
 import { contentSweepScopes } from "../retention/sweep.ts";
-import { eventScopes, heldScopes, leftScopes, pollScopes, recoverScopes, redrainScopes, scheduledScopes, unaskedScopes } from "./discovery.ts";
+import { eventScopes, heldScopes, leftScopes, pollScopes, recoverScopes, redrainScopes, scheduledScopes, unaskedScopes, waitingScopes } from "./discovery.ts";
 
 // What `shared.each` never runs: each listing of a loop, on two workspaces. Work due in B lists
 // B's scope; A, with its agent and workflow but nothing due, is never listed.
@@ -162,6 +162,11 @@ const cases: [string, Listing, (f: Fixture) => Promise<unknown>][] = [
       });
     },
   ],
+  [
+    "a step queued for a slot",
+    waitingScopes,
+    async (f) => f.run("running", { status: "pending", queuedAt: new Date(), queueClass: "new", pendingAction: { kind: "start" } }),
+  ],
   ["a step held at a budget", heldScopes, async (f) => f.run("running", { status: "waiting", pendingAction: { kind: "start", paused: "budget" } })],
   [
     "a held step whose former session ended",
@@ -272,8 +277,9 @@ test("a tick claims in the workspaces with due work, then polls in those with po
   await new Scheduler(f.db, engine, { now: () => NOW }).tick();
   // First the conversations of people gone and the checkpoints nobody is asked about (none), then the deadline sweep's
   // pass (no routed question lapsed anywhere), the consults to open (none), the dead reservations',
-  // the budgets' and the limits per Job's (nothing reserved or held anywhere), then the claims and the polls.
-  expect(listed).toEqual([[], [], [], [], [], [], [], [f.b], [f.b]]);
+  // the budgets', the rule steps waiting on candidates' and the limits per Job's (nothing reserved, queued or held
+  // anywhere), then the claims and the polls.
+  expect(listed).toEqual([[], [], [], [], [], [], [], [], [f.b], [f.b]]);
 });
 
 test("recover goes on in the workspaces with work to recover", async () => {
