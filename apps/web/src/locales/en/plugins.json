@@ -200,7 +200,10 @@
       "works": "Its skills, agents and tools still work; sessions already running keep its native code until they end.",
       "approve": "Approve the native code of the version installed now, or remove the plugin.",
       "act": "Remove the plugin, or update it to a version with no malware."
-    }
+    },
+    "found": "{{version}} is available. Stem found changes for {{count}} people.",
+    "foundOne": "{{version}} is available. Stem found a change for {{name}}.",
+    "reading": "Stem is reading {{version}}…"
   },
   "removal": {
     "kind": {
@@ -555,5 +558,35 @@
     "stopped": "Stopped: malware was found in the installed version.",
     "by": "Turned on by {{name}}.",
     "failed": "Could not change Update by itself. Try again."
+  },
+  "notes": {
+    "label": "Stem reads release notes",
+    "text": "When a plugin has a new version, Stem compares it with the one installed and reads its release notes. If something your agents, workflows or triggers use changes, Stem writes the fix for each owner to approve once the version is installed. Stem reads it once per new version, on its own model, and only when the version changes something this workspace uses. This counts against Stem's budget.",
+    "by": "Turned on by {{name}}.",
+    "cloudOnly": "Needs a cloud harness: Stem runs on {{harness}}. Change it in Stem settings.",
+    "memberOn": "Stem reads release notes."
+  },
+  "found": {
+    "title": "What Stem found",
+    "lead": "Stem compared {{version}} with the version installed. Once you update, {{people}} will be asked to approve a change.",
+    "item": "{{item}} · {{owner}}",
+    "failed": "Stem couldn't read {{version}}: {{reason}}."
+  },
+  "history": {
+    "title": "History",
+    "updated": "Updated to {{version}} by {{name}}",
+    "updatedAuto": "Updated to {{version}} by itself",
+    "updatedNoVersion": "Updated by {{name}}",
+    "updatedAutoNoVersion": "Updated by itself",
+    "someone": "someone",
+    "nothingUsed": "Stem: nothing in this workspace uses what changed in {{version}}.",
+    "nothingToChange": "Stem read {{version}}: nothing to change.",
+    "proposed": "Stem read {{version}}: changes for {{names}}.",
+    "proposedDropped": "Stem read {{version}}: its changes were dropped before anyone was asked.",
+    "failed": "Stem couldn't read {{version}}: {{reason}}.",
+    "approved": "{{name}} approved",
+    "declined": "{{name}} declined",
+    "dropped": "A change for {{name}} was dropped: {{item}} changed since Stem read it.",
+    "noNotes": "No release notes."
   }
 }

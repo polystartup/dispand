@@ -700,3 +700,115 @@ test("a manager's step says whose setup it is, and without a setup's name, only 
   render(<ProposalSummary proposal={{ ...step, from: null }} />);
   expect(screen.getByText(/^The agent asks you to approve these changes/)).toBeTruthy();
 });
+
+test("a fix Stem drafted from a plugin's notes says so, says the version is installed, marks each change by its source, and says Dispand makes it", () => {
+  render(
+    <ProposalSummary
+      proposal={{
+        id: "prop_fix",
+        status: "asked",
+        outcome: "Keep replies in plain words",
+        difference: "Drafting now writes plainly; the step still asks for formal letters.",
+        groups: null,
+        consequences: [
+          { item: 0, kind: "instructions" },
+          { item: 0, kind: "running" },
+        ],
+        items: [
+          {
+            tool: "workflows_save",
+            input: {
+              id: "wf_1",
+              name: "Replies",
+              def: {
+                trigger: { type: "manual", field: { id: "n0", key: "start", type: "button", label: "Start" } },
+                steps: [
+                  { id: "draft", key: "draft", type: "agent", name: "Draft the reply", agentId: "agent_d", prompt: "Ask Drafting for a reply in plain words." },
+                ],
+                edges: [{ from: "n0", to: "draft" }],
+              },
+            },
+            refs: ["id"],
+            used: false,
+          },
+        ],
+        names: { wf_1: { kind: "workflow", name: "Replies" }, agent_d: { kind: "agent", name: "Drafting" } },
+        notes: {
+          plugin: "law-firm",
+          version: "1.1.0",
+          installedAt: "2026-12-20T10:00:00Z",
+          edits: [
+            {
+              id: "wf_1",
+              kind: "workflow",
+              field: "step:draft",
+              mark: "notes",
+              step: "Draft the reply",
+              before: "Ask Drafting for a formal reply.",
+              after: "Ask Drafting for a reply in plain words.",
+            },
+          ],
+          changed: [],
+        },
+      }}
+    />,
+  );
+  expect(screen.getByText("Written by Stem after reading the plugin author's notes for law-firm 1.1.0.")).toBeTruthy();
+  expect(screen.getByText(/law-firm was updated to 1\.1\.0 on .*\. Until you approve, Replies may not work as before\./)).toBeTruthy();
+  expect(screen.getByText("Only in its notes")).toBeTruthy();
+  // The change in words: the step by its name, its text before and after; the full definition folded.
+  expect(screen.getByText("The step “Draft the reply”")).toBeTruthy();
+  expect(screen.getByText("Ask Drafting for a formal reply.")).toBeTruthy();
+  expect(screen.getByText("Ask Drafting for a reply in plain words.")).toBeTruthy();
+  expect(screen.getByRole("button", { name: /Full definition/ }).getAttribute("aria-expanded")).toBe("false");
+  expect(screen.queryByText(/changed since Stem wrote/)).toBeNull();
+  // Dispand makes the change, not the agent; "On approval" names the agent it starts, never by its id.
+  expect(screen.getByText("Approving lets Dispand make exactly this change, once.")).toBeTruthy();
+  const effects = document.querySelector("[data-consequences]")!;
+  expect(effects.textContent).toContain("Draft the reply starts Drafting on every run.");
+  expect(effects.textContent).not.toContain("agent_d");
+});
+
+test("a fix whose item changed since it was drafted names each changed field, says that item is refused, and opens the full definition", () => {
+  render(
+    <ProposalSummary
+      proposal={{
+        id: "prop_fix",
+        status: "asked",
+        outcome: "Keep replies in plain words",
+        difference: "Plainly.",
+        groups: null,
+        consequences: [{ item: 0, kind: "instructions" }],
+        items: [
+          {
+            tool: "workflows_save",
+            input: {
+              id: "wf_1",
+              name: "Replies",
+              def: { trigger: { type: "manual", field: { id: "n0", key: "start", type: "button", label: "Start" } }, steps: [], edges: [] },
+            },
+            refs: ["id"],
+            used: false,
+          },
+        ],
+        names: { wf_1: { kind: "workflow", name: "Replies" } },
+        notes: {
+          plugin: "law-firm",
+          version: "1.1.0",
+          installedAt: null,
+          edits: [{ id: "wf_1", kind: "workflow", field: "step:draft", mark: "files", step: "Draft", before: "Formal.", after: "Plain." }],
+          changed: [
+            { id: "wf_1", field: "name" },
+            { id: "wf_1", field: "step:check", step: "Check" },
+          ],
+        },
+      }}
+    />,
+  );
+  expect(
+    screen.getByText(
+      "Replies changed since Stem wrote this fix (name and The step “Check”): its change won’t be made when you approve, and Replies stays as it is.",
+    ),
+  ).toBeTruthy();
+  expect(screen.getByRole("button", { name: /Full definition/ }).getAttribute("aria-expanded")).toBe("true");
+});

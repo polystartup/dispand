@@ -11,6 +11,7 @@ import { ReleaseNotes, startingTicks, TableChanges, UpdatePlan } from "./PluginU
 import { acceptedScan, asScan, asScanned, PluginScan, restartScanPolls, scanAllows, useLiveScan } from "./PluginScan.tsx";
 import { scanChanged } from "./PluginInstallSheet.tsx";
 import { useWorkspaces } from "../../lib/workspace.tsx";
+import { type Found, StemFound } from "./StemFound.tsx";
 
 export type UpdatePreview = Awaited<ReturnType<typeof api.plugins.updatePreview>>;
 
@@ -23,6 +24,7 @@ export function PluginUpdateSheet({
   name,
   description,
   preview: shownFirst,
+  found,
   onClose,
   onUpdated,
 }: {
@@ -32,6 +34,8 @@ export function PluginUpdateSheet({
   description?: string | null;
   /** `at`: the commit it was read at, when it is the latest scanned version a manager picked. */
   preview: UpdatePreview & { at?: string };
+  /** What Stem found in this version, for a manager; null otherwise. */
+  found?: Found | null;
   onClose: () => void;
   /** With the preview it applied, which a reread may have replaced. */
   onUpdated: (result: Awaited<ReturnType<typeof api.plugins.update>>, applied: UpdatePreview) => void;
@@ -112,6 +116,7 @@ export function PluginUpdateSheet({
             </Button>
           ) : (
             <>
+              {found && found.sha === preview.sha && <StemFound found={found} />}
               <ReleaseNotes notes={preview.releaseNotes} />
               <UpdatePlan
                 conflicts={preview.conflicts}

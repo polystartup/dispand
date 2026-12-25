@@ -814,6 +814,23 @@
         "notText": "Not text: kept as it is",
         "replaced": "Replaces a file that isn't text"
       }
+    },
+    "notes": {
+      "source": "Written by Stem after reading the plugin author's notes for {{plugin}} {{version}}.",
+      "after": "{{plugin}} was updated to {{version}} on {{date}}. Until you approve, {{items}} may not work as before.",
+      "files": "Changed in its files",
+      "onlyNotes": "Only in its notes",
+      "instructions": "Instructions",
+      "step": "The step “{{step}}”",
+      "unnamed": "An item",
+      "changes": "What changes",
+      "gone": "deleted since",
+      "full": "Full definition",
+      "fullDetail": "Exactly what approving writes",
+      "changed": "{{item}} changed since Stem wrote this fix ({{fields}}): its change won’t be made when you approve, and {{item}} stays as it is.",
+      "coversOne": "Approving lets Dispand make exactly this change, once.",
+      "covers": "Approving lets Dispand make every change listed, once each. If one can’t be made, the changes already made stay made.",
+      "order": "the order of its steps"
     }
   },
   "inbox": {
@@ -972,6 +989,10 @@
     "autoOff": {
       "title": "Auto-update is off for {{plugin}}",
       "text": "The manager who turned it on no longer manages this workspace, so it stopped following new versions. Open the plugin to turn it back on."
+    },
+    "notesOff": {
+      "title": "Stem no longer reads release notes",
+      "text": "The manager who turned it on no longer manages this workspace, so Stem stopped reading new plugin versions. A manager can turn it back on in Settings › Plugins."
     },
     "lateScan": {
       "title_one": "{{plugin}}'s scan found {{count}} warning",

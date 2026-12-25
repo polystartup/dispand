@@ -67,6 +67,8 @@ const pluginParts = {
   community: false,
   autoUpdate: { by: null, scanned: false },
   availableSha: null,
+  found: null,
+  history: null,
 };
 
 export const marketplacePlugin = (given: Partial<PluginRow<"marketplace">> = {}): PluginRow<"marketplace"> => ({

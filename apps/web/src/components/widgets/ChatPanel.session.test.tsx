@@ -424,6 +424,7 @@ test("a message answers the proposal it is written under, and leaves another con
               outcome: null,
               difference: null,
               groups: null,
+              notes: null,
               consequences: [],
               items: [
                 {

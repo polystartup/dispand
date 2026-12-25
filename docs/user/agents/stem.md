@@ -69,6 +69,8 @@ Stem knows a few setups that already work, and can start you from one. Pick one 
 
 Stem asks two or three questions to fit the setup to your business, then proposes it like any other setup. Its triggers that start by themselves arrive off: try one from its sheet (**Try it now** for a schedule; **Check**, then **Try it on this item** for a poll), and turn it on once the result is right.
 
+Stem can also read plugins' release notes and write fixes for the people whose agents, workflows or triggers a new version changes. See [Stem reads release notes](../tools/plugins.md#stem-reads-release-notes).
+
 ## Setup steps
 
 After a proposal, some steps can only be done by you: sign in to a tool, enter a tool's settings, connect a harness or a runner, or mark an outside step done. Stem shows them in a setup bar above the message box and in your Inbox. Each step has a button (**Sign in**, **Enter settings**, **Connect**, **See how**, **Set up** or **Mark as done**). Keys you enter go straight to the tool: the agent never sees them. In the Inbox, **Not now** takes the list out of the Inbox, and it stays in the conversation.

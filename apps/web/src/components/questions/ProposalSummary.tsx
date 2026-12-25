@@ -4,6 +4,8 @@ import { Collapsible } from "radix-ui";
 import { type ReactNode, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { useFormat } from "../../lib/format.ts";
+import { lineDiff } from "../../lib/line-diff.ts";
+import { LineDiff } from "./LineDiff.tsx";
 import { useWorkspaces } from "../../lib/workspace.tsx";
 import { Button } from "../ui/button.tsx";
 import { useDescribeSchedule } from "../workflow/panels/ScheduleTriggerPanel.tsx";
@@ -23,6 +25,7 @@ import {
   nameOf,
   namesAt,
   namesForeign,
+  NamesOnly,
   PlainRefs,
   ProposalItems,
   originalOf,
@@ -72,9 +75,9 @@ export function ProposalSummary({ proposal: askedProposal }: { proposal: Proposa
         </p>
       )}
       {notMine && <p className="text-[13px] font-medium text-danger">{t("proposal.forManagers")}</p>}
-      {single && <ProposalItems proposal={proposal} />}
+      {proposal.notes ? <NotesFix proposal={proposal} notes={proposal.notes} /> : single && <ProposalItems proposal={proposal} />}
       <div data-proposal-review className="grid grid-cols-1 gap-3 empty:hidden">
-        {!single && <Groups proposal={proposal} />}
+        {!single && !proposal.notes && <Groups proposal={proposal} />}
         {!single && <Schedules proposal={proposal} />}
         <Consequences proposal={proposal} brief={single} />
         {!single && proposal.plugin && (
@@ -83,7 +86,87 @@ export function ProposalSummary({ proposal: askedProposal }: { proposal: Proposa
           </p>
         )}
       </div>
-      {proposal.outcome && <p className="text-sm text-muted">{t(single ? "proposal.coversOne" : "proposal.covers")}</p>}
+      {proposal.outcome && (
+        <p className="text-sm text-muted">
+          {t(proposal.notes ? (single ? "proposal.notes.coversOne" : "proposal.notes.covers") : single ? "proposal.coversOne" : "proposal.covers")}
+        </p>
+      )}
+    </>
+  );
+}
+
+/**
+ * A fix Stem drafted after reading a plugin author's notes: said as such, since those notes are a stranger's words; when
+ * the version is installed, that the edited items may not work as before until approved. Then each change in words, the
+ * text it was drafted against and after, marked by whether the plugin's files changed what it answers or only its notes say so; and
+ * per item changed since it was drafted, what changed and that approving refuses that item alone. The full definition
+ * stays below, folded, opened when an item changed.
+ */
+function NotesFix({ proposal, notes }: { proposal: ProposalView; notes: NonNullable<ProposalView["notes"]> }) {
+  const { t } = useTranslation("questions");
+  const format = useFormat();
+  const named = (id: string) => proposal.names[id]?.name ?? t("proposal.notes.unnamed");
+  const items = [...new Set(notes.edits.map((e) => named(e.id)))];
+  const fieldOf = (field: string, step?: string) =>
+    field.startsWith("step:")
+      ? t("proposal.notes.step", { step: step ?? field.slice("step:".length) })
+      : field === "instructions"
+        ? t("proposal.notes.instructions")
+        : field;
+  // Per item changed since the fix was drafted: what changed, and that this item alone is refused.
+  const stale = [...new Set(notes.changed.map((c) => c.id))].map((id) => ({
+    id,
+    fields: format.list(
+      notes.changed
+        .filter((c) => c.id === id)
+        .map((c) => (c.field === "gone" ? t("proposal.notes.gone") : c.field === "order" ? t("proposal.notes.order") : fieldOf(c.field, c.step))),
+    ),
+  }));
+  return (
+    <>
+      <div className="flex flex-col gap-2 text-sm">
+        <p className="text-muted">{t("proposal.notes.source", { plugin: notes.plugin ?? "", version: notes.version ?? "" })}</p>
+        {notes.installedAt && (
+          <p>
+            {t("proposal.notes.after", {
+              plugin: notes.plugin ?? "",
+              version: notes.version ?? "",
+              date: format.date(notes.installedAt),
+              items: items.join(", "),
+            })}
+          </p>
+        )}
+      </div>
+      <ol aria-label={t("proposal.notes.changes")} className="flex flex-col gap-3">
+        {notes.edits.map((e) => (
+          <li key={`${e.id}|${e.field}`} className="flex flex-col gap-2 rounded-2xl bg-row p-3 text-sm">
+            <p className="flex flex-wrap items-center gap-2">
+              <span className="font-semibold">{named(e.id)}</span>
+              <span className="text-muted">{fieldOf(e.field, e.step)}</span>
+              <span className={e.mark === "files" ? "rounded-full bg-soft px-2 py-0.5 text-xs" : "rounded-full bg-warning/10 px-2 py-0.5 text-xs text-warning"}>
+                {t(e.mark === "files" ? "proposal.notes.files" : "proposal.notes.onlyNotes")}
+              </span>
+            </p>
+            {/* Too long to compare cheaply: both whole. */}
+            <LineDiff
+              lines={
+                lineDiff(e.before, e.after) ?? [
+                  { kind: "del", line: e.before },
+                  { kind: "add", line: e.after },
+                ]
+              }
+            />
+          </li>
+        ))}
+      </ol>
+      {stale.map((x) => (
+        <p key={x.id} className="text-[13px] font-medium text-danger">
+          {t("proposal.notes.changed", { item: named(x.id), fields: x.fields })}
+        </p>
+      ))}
+      <Fold Icon={Layers} title={t("proposal.notes.full")} detail={t("proposal.notes.fullDetail")} foreign={stale.length > 0}>
+        <ProposalItems proposal={proposal} />
+      </Fold>
     </>
   );
 }
@@ -107,20 +190,22 @@ function Consequences({ proposal, brief }: { proposal: ProposalView; brief: bool
   const grants = list.flatMap((c) => (c.kind === "access" ? [grantOf(proposal.items[c.item]!, c.item)] : [])).filter((g) => g !== null);
   return (
     <PlainRefs value>
-      <div data-consequences className="rounded-2xl bg-soft px-4 py-3 text-sm">
-        <p className="font-semibold">{t("proposal.consequences.title")}</p>
-        {!brief && <Overview proposal={proposal} grants={grants} />}
-        <Kinds list={list.filter(open)} proposal={proposal} brief={brief} />
-        {folded.length > 0 && (
-          <details className="group mt-1">
-            <summary className="flex cursor-pointer items-center gap-2 font-medium hover:underline">
-              {t("proposal.consequences.details")}
-              <ChevronDown aria-hidden className="size-4 shrink-0 text-muted group-open:rotate-180" />
-            </summary>
-            <Kinds list={folded} proposal={proposal} brief={brief} />
-          </details>
-        )}
-      </div>
+      <NamesOnly value={proposal.notes != null}>
+        <div data-consequences className="rounded-2xl bg-soft px-4 py-3 text-sm">
+          <p className="font-semibold">{t("proposal.consequences.title")}</p>
+          {!brief && <Overview proposal={proposal} grants={grants} />}
+          <Kinds list={list.filter(open)} proposal={proposal} brief={brief} />
+          {folded.length > 0 && (
+            <details className="group mt-1">
+              <summary className="flex cursor-pointer items-center gap-2 font-medium hover:underline">
+                {t("proposal.consequences.details")}
+                <ChevronDown aria-hidden className="size-4 shrink-0 text-muted group-open:rotate-180" />
+              </summary>
+              <Kinds list={folded} proposal={proposal} brief={brief} />
+            </details>
+          )}
+        </div>
+      </NamesOnly>
     </PlainRefs>
   );
 }

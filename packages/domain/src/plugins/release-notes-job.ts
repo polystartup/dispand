@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { canonical } from "../platform/approvals.ts";
 import { canonicalHash } from "../platform/approvals.ts";
 import { DATA_OVERHEAD, TEXT } from "@dispand/runner-protocol";
 import { call, ORPCError } from "@orpc/server";
@@ -7,7 +8,7 @@ import { z } from "zod";
 import { findAssistant } from "../agents/builtin.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
 import { agents, harnesses, pluginReadings, proposals, questions, runs, triggers, user, workspaces, workspaceSettings } from "../db/schema.ts";
-import type { ProposalItem, ReadingFacts } from "../db/schema.ts";
+import type { NotesDraft, ProposalItem, ReadingFacts } from "../db/schema.ts";
 import { inScope } from "../db/scope.ts";
 import { EngineError } from "../engine/errors.ts";
 import { markSteered } from "../engine/steering.ts";
@@ -31,6 +32,7 @@ import { agentValues } from "./update.ts";
 import { updatePlan } from "./update-procedures.ts";
 import { pluginUses } from "./uses.ts";
 import { FIX_TOOLS, NotesProposeInput, TOOL_OF } from "./notes-input.ts";
+import { pluginScanNotice } from "./scan-notices.ts";
 
 // Stem reads a plugin's newer version when the workspace asks it to (Settings › Plugins: "Stem reads release notes"). Code
 // computes the fact: what changed in the plugin's files, and what in this workspace uses it (`pluginUses`). A Job of
@@ -68,8 +70,11 @@ async function boxOf(db: App["db"], workspaceId: string): Promise<string | null>
   return row?.by ?? null;
 }
 
-/** Turns the box off once its manager no longer manages the workspace, only while it is still set as them: a row naming them, no one acting. */
-async function turnedOff(db: App["db"], workspaceId: string, by: string) {
+/**
+ * Turns the box off once its manager no longer manages the workspace, only while it is still set as them: a row naming them,
+ * no one acting, and a Notice to the managers, on the plugin whose reading found it.
+ */
+async function turnedOff(db: App["db"], workspaceId: string, pluginId: string, by: string) {
   await db.transaction(async (tx) => {
     const off = await tx
       .update(workspaceSettings)
@@ -85,8 +90,11 @@ async function turnedOff(db: App["db"], workspaceId: string, by: string) {
       resource: { type: "workspace", id: workspaceId },
       details: { userId: by, reason: "manager_left" },
     });
+    await pluginScanNotice(tx, workspaceId, pluginId, "notesOff", 0);
   });
 }
+
+const NO_NOTES = "No release notes.";
 
 /** What a reading of a version ended as, or why there was none: the box off, or the version read already. */
 export type NotesOutcome = "off" | "read" | "reading" | "nothingUsed" | "failed";
@@ -103,7 +111,7 @@ export function readNotes(app: App, place: Place, pluginId: string, sha: string)
       const by = await boxOf(app.db, place.workspaceId);
       if (!by) return "off";
       if (!(await manages(app.db, place.workspaceId, by))) {
-        await turnedOff(app.db, place.workspaceId, by);
+        await turnedOff(app.db, place.workspaceId, pluginId, by);
         return "off";
       }
       const [reading] = await app.db
@@ -198,7 +206,7 @@ async function read(
       1,
     ),
     uses: JSON.stringify(shown, null, 1),
-    notes: (plan.read.changelog && version ? changelogSince(plan.read.changelog, row.version, version) : null) ?? "No release notes.",
+    notes: (plan.read.changelog && version ? changelogSince(plan.read.changelog, row.version, version) : null) ?? NO_NOTES,
   };
   const size = Object.values(outputs).reduce((n, v) => n + v.length + DATA_OVERHEAD, NOTES_PROMPT.length);
   if (size > TEXT) return fail("too_large");
@@ -215,7 +223,7 @@ async function read(
       await markSteered(tx, id, "release-notes");
       await tx
         .update(pluginReadings)
-        .set({ runId: id, facts: { ...facts, shown: digests } })
+        .set({ runId: id, facts: { ...facts, shown: digests, ...(outputs.notes === NO_NOTES ? { noNotes: true as const } : {}) } })
         .where(eq(pluginReadings.id, readingId));
       return id;
     })
@@ -366,6 +374,63 @@ async function currentOf(db: App["db"], kind: (typeof EDITABLE)[number], id: str
   }
   const w = await workflowOf(db, id);
   return w ? { input: { id, name: w.name, def: w.def } } : null;
+}
+
+/**
+ * A fix's card: per edit, the text it was drafted against (what approval checks) and the new one; and per item, every
+ * field of the element changed since, against the state it was drafted against (the item, its edits undone): the same
+ * comparison approval makes, step order included. An item with such a field is refused when approved; the others apply.
+ * Names and fields only; the texts go to the Approval's reader alone.
+ */
+export async function notesChanges(db: App["db"], notes: NotesDraft, items: { tool: string; input: unknown }[]) {
+  const edits: { id: string; kind: string; field: string; mark: "files" | "notes"; before: string; after: string; step?: string }[] = [];
+  const changed: { id: string; field: string; step?: string }[] = [];
+  for (const item of items) {
+    const input = item.input as Record<string, unknown>;
+    const id = input.id as string;
+    const kind = EDITABLE.find((k) => TOOL_OF[k] === item.tool)!;
+    const drafted = structuredClone(input);
+    for (const e of notes.edits.filter((e) => e.use.id === id)) {
+      const step = kind === "workflow" ? stepOf(input, e.field) : undefined;
+      edits.push({
+        id,
+        kind,
+        field: e.field,
+        mark: e.mark,
+        before: e.before,
+        after: e.after,
+        ...(step ? { step: (step as { name?: string }).name || e.field.slice("step:".length) } : {}),
+      });
+      setField(kind, drafted, e.field, e.before);
+    }
+    const now = await currentOf(db, kind, id);
+    if (!now) {
+      changed.push({ id, field: "gone" });
+      continue;
+    }
+    if (kind !== "workflow") {
+      for (const field of new Set([...Object.keys(drafted), ...Object.keys(now.input)]))
+        if (canonical(drafted[field] ?? null) !== canonical(now.input[field] ?? null))
+          changed.push({ id, field: field === "systemPrompt" ? "instructions" : field });
+      continue;
+    }
+    if (drafted.name !== now.input.name) changed.push({ id, field: "name" });
+    const [a, b] = [drafted.def as WorkflowDef, now.input.def as WorkflowDef];
+    if (canonical(a.trigger) !== canonical(b.trigger)) changed.push({ id, field: "trigger" });
+    if (canonical(a.edges) !== canonical(b.edges)) changed.push({ id, field: "edges" });
+    for (const stepId of new Set([...a.steps, ...b.steps].map((s) => s.id))) {
+      const [x, y] = [a.steps.find((s) => s.id === stepId), b.steps.find((s) => s.id === stepId)];
+      if (canonical(x ?? null) !== canonical(y ?? null)) changed.push({ id, field: `step:${stepId}`, step: (y ?? x)!.name || stepId });
+    }
+    if (reordered(a.steps, b.steps)) changed.push({ id, field: "order" });
+  }
+  return { edits, changed };
+}
+
+/** Whether the steps both lists hold come in another order: an added or removed step alone is no reorder. */
+export function reordered(a: { id: string }[], b: { id: string }[]) {
+  const both = (x: { id: string }[], y: { id: string }[]) => x.map((s) => s.id).filter((s) => y.some((t) => t.id === s));
+  return both(a, b).join("\n") !== both(b, a).join("\n");
 }
 
 const stepOf = (input: Record<string, unknown>, field: string) =>

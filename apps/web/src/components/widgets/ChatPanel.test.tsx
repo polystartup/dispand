@@ -658,6 +658,7 @@ function proposalQuestion(shown = true): RunSnapshot["questions"][number] {
           outcome: null,
           difference: null,
           groups: null,
+          notes: null,
           consequences: [],
           items: [
             {

@@ -37,6 +37,7 @@ async function lookThenUpdate(
   else if (needsReview(preview) || !quiet || !manages) review(preview);
   else await apply({ id, reviewed: preview.reviewed, ...acceptedScan(scan) });
 }
+import { FoundLine, History } from "./StemFound.tsx";
 
 type Plugin = Awaited<ReturnType<typeof api.plugins.list>>[number];
 
@@ -154,6 +155,8 @@ export function PluginRow({ plugin: p, selected }: { plugin: Plugin; selected?: 
       <RowScan plugin={p} manages={manages} onRemove={() => setRemoving(true)} onUpdateTo={look} />
       {p.sha !== null && <AutoUpdate plugin={p} manages={manages} onChanged={refresh} />}
       <Newer plugin={p} />
+      <FoundLine found={p.found} />
+      <History lines={p.history} />
       {p.sha !== null && (
         <p className="text-[13px]">
           <span className="text-muted">{t("row.skills")}</span>
@@ -316,6 +319,7 @@ export function PluginRow({ plugin: p, selected }: { plugin: Plugin; selected?: 
           name={p.name}
           description={p.description}
           preview={reviewing}
+          found={p.found}
           onClose={() => setReviewing(null)}
           onUpdated={(result, applied) => {
             updated(result);

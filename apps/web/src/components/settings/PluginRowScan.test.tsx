@@ -44,6 +44,8 @@ const plugin: Plugin = {
   community: false,
   autoUpdate: { by: null, scanned: false },
   availableSha: null,
+  found: null,
+  history: null,
 };
 const report = (findings: Extract<ScanState, { status: "scanned" }>["report"]["findings"]) => ({
   facts: { hooks: 1, servers: 0, contacts: [], reads: [], installs: [], scripts: [] },
