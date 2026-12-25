@@ -303,6 +303,8 @@ function Permission({
         <>
           {about ? (
             <div className="text-[15px]">
+              {/* A call with the person's private account says so on the card, before anything else. */}
+              {about.note && <p className="mb-1 text-[13px] font-medium text-muted">{t("withYourAccount", { tool: about.tool, action: about.action })}</p>}
               <p>
                 <Trans
                   t={t}

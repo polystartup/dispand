@@ -250,8 +250,10 @@ test.each([
   );
   const { rerender } = render(form({ payload, about }));
   const note = screen.getByText(said);
+  expect(screen.getByText(language === "en" ? "Mail · send · with your account" : "Mail · send · avec votre compte")).toBeTruthy();
   expect(screen.getByText("Sends an email.").compareDocumentPosition(note)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   // Any other question of the tool has none.
   rerender(form({ payload, about: { ...about, note: undefined } }));
   expect(screen.queryByText(said)).toBeNull();
+  expect(screen.queryByText(/with your account|avec votre compte/)).toBeNull();
 });

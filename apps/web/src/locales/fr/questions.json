@@ -112,6 +112,7 @@
   "otherFor": "Autre : {{question}}",
   "otherPlaceholder": "Autre…",
   "sendAnswer": "Envoyer la réponse",
+  "withYourAccount": "{{tool}} · {{action}} · avec votre compte",
   "wantsToUseAction": "L’agent veut utiliser <0>{{tool}}</0> : <1>{{action}}</1>",
   "wantsToUse": "L’agent veut utiliser <0>{{tool}}</0>.",
   "toolInput": "Entrée de l’outil",
