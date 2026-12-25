@@ -81,6 +81,7 @@ const NO_RUN_CONTENT: Record<string, string[]> = {
     "spending_set_job_limit",
     "spending_set_price",
     "spending_set_time_zone",
+    "spending_set_plan_limit",
     "workflows_save",
     "triggers_create",
     "triggers_update",

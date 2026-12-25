@@ -101,6 +101,7 @@ const TOOL_CHANGES = [
   "setup_steps",
   "plugin_decide",
   "notes_leave",
+  "spending_set_plan_limit",
 ];
 
 test("conversation readers › every procedure and tool is listed: called below, or with why it shows nothing of a conversation", () => {
