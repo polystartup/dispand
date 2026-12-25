@@ -150,7 +150,11 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "a manager is told that a private trigger is there, whose and on which agent, and may delete it; a member neither",
   "a Job reads its person's private triggers only in their own unshared conversation, and changes one only as they approve";
   [`private-job-readers.test.ts`](packages/domain/src/triggers/private-job-readers.test.ts): "private trigger's Jobs › no list, count, search or read tells anyone else of one, and its owner finds them under the trigger, not among their chats",
-  "private trigger's Jobs › they start no trigger on other agents' Jobs";
+  "private trigger's Jobs › they start no trigger on other agents' Jobs",
+  "private trigger's Jobs › a page's versions say only that one may start, and a plugin's removal that there is one, to who manages the workspace alone",
+  "private trigger's Jobs › what a deleted private trigger cost is in the rest of its agent's work, but for whose it was";
+  [`private-writes.test.ts`](packages/domain/src/triggers/private-writes.test.ts): "nobody but its owner changes a private trigger, its poll's query included, by any path that writes one";
+  [`update-procedures.test.ts`](packages/domain/src/plugins/update-procedures.test.ts): "a private trigger stays as its owner has it when a new version drops or changes it, and the update's screen says nothing of it";
   [`private-left.test.ts`](packages/domain/src/triggers/private-left.test.ts): "a private trigger stops as its owner leaves the workspace, whatever fires it, and stays; back, it goes on".
 - **Workspace access to a job is checked against the current membership.**
   [`job-access.test.ts`](packages/domain/src/workspace/job-access.test.ts): "a signed-in person's job reads follow current workspace access, including an open stream".
@@ -359,7 +363,15 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "what a trigger's Job consults is its owner's own work too; a deleted trigger's Job is nobody's, and one whose owner left has no account";
   [`private-use.test.ts`](packages/domain/src/triggers/private-use.test.ts): "a trigger that uses a private account is made private, its use opened by its owner; one that uses none, and a chat, are the workspace's",
   "nobody else points a trigger at a private account or opens one, and their edit of a workspace trigger changes neither its access nor its use",
-  "changing a trigger's owner, or someone else its account, ends the use, until its owner opens it again".
+  "changing a trigger's owner, or someone else its account, ends the use, until its owner opens it again";
+  [`private-writes.test.ts`](packages/domain/src/triggers/private-writes.test.ts): "a colleague edits a trigger its owner opened to the workspace, its poll's query included, and it reads on with the owner's account; the owner alone is told so".
+- **An agent in a trigger's Job uses its owner's private account only once that owner allowed that agent on it, asked once and beside the Job; nothing else of the agent is part of it.**
+  [`private-asks.test.ts`](packages/domain/src/triggers/private-asks.test.ts): "a %s trigger's Job asks its owner once for the agent and the account, and goes on without the tool; the trigger fires on, and later Jobs use what they allow",
+  "a session of a trigger's Job calls the tool without asking, whatever the agent's settings, so that nothing of it waits",
+  "another private tool someone else gives the agent %s is asked for once and ends nothing; nor does a change of its words",
+  "said no, no Job of a trigger asks again; in a chat the owner may still allow it",
+  "a question asked apart ends with its account or its agent, and only its person's answer counts",
+  "an agent its owner removed from the account: its polls record nothing, say why, and start from the present once they allow it again".
 - **No call of a tool skips that choice**: each says whose work it is.
   [`call-sites.test.ts`](packages/domain/src/tools/call-sites.test.ts): "every call of an installed tool, and every choice of its sign-in, is listed with whose work it passes".
 - **A person's sealed sign-in opens only for its tool and that person.**

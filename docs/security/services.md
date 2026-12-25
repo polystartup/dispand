@@ -137,8 +137,8 @@
   A trigger that uses one is private to its owner unless they open it to the workspace: everyone then reads its Jobs, with what they read in the account,
   which only the owner may decide. Nobody else can open the use or point a trigger at a private account. A colleague's other edits of a workspace trigger,
   its instructions included, are accepted and don't end the use: whoever opens such a trigger to the workspace trusts its members with
-  what it does in the account, and each action's Ask still goes to its owner. The use ends as the trigger changes owner, or as someone else has it poll another tool,
-  and is checked at each call, with nothing kept in step.
+  what it does in the account, and each action's Ask still goes to its owner. They may change what its poll reads there too, and its owner is told so. The use ends as the
+  trigger changes owner, or as it polls another account, and is checked at each call, with nothing kept in step.
 
   The same rule covers a Stem conversation in an AI app they connected, but no private account is reachable there yet: the app's endpoint (`/mcp`) offers no
   installed tool and no consult.
@@ -159,8 +159,12 @@
   (`tools.removeAllowedAgent`), never a manager nor a Job: no view names them, and the Audit row of a removal doesn't say which. The Audit does name the agent of each tool
   call, as for any tool, so a manager can tell from it that an agent called a tool of private accounts.
 
-  A poll is no call of the agent's, and isn't asked about: its owner chose the account and the action it reads. So a poll goes on handing its trigger's agent new items
-  after its person removed that agent from the account, until they change or turn off the trigger, though the agent's own calls are refused.
+  In a trigger's Job the call is refused and its person asked beside it, once for the agent and the account, in their Inbox (`tools/ask-later.ts`): nobody else who reads the
+  Job is told of the question, only their own answer counts, and a no is kept, so no trigger's Job asks again. The Job never waits and the trigger is never paused. What they allow is that
+  pair and nothing of the agent's content, which colleagues may change; another tool of private accounts, however the agent came to it, is another pair, asked for anew.
+
+  A poll is no call of the agent's, and isn't asked about: its owner chose the account and the action it reads. Removing the agent from the account stops its polls there
+  too, one under way included: they record nothing until its person allows the agent again.
 
   An accepted limit: a colleague can edit a shared agent that a person already allowed on their private account, so that it acts differently in that person's own
   chats and in the Jobs of their triggers (changed instructions, a new consult, a rewritten skill or harness). The person sees what it does there, and each action's Ask or Run still applies. A
