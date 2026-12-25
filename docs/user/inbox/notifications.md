@@ -1,6 +1,6 @@
 ---
 title: Notifications
-description: How Dispand tells you something waits or a Job of yours failed, with the Inbox count and browser notifications, and how to choose them in Your profile.
+description: How Dispand tells you something waits or a Job of yours failed (Inbox count, notifications, a morning summary), and how to choose in Your profile.
 sidebar:
   order: 3
 ---
@@ -20,6 +20,7 @@ With browser notifications on, your browser alerts you when something needs you,
 Open the account menu and select **Your profile**. Under **Notifications**:
 
 - **Tell me when** has three switches: **An approval or question waits for me** and **A Job of mine fails**, both on to start, and **An agent leaves me a note**, off to start, so notes never become noise.
+  **A morning summary, at** *8:00* is there too, off to start (see [Morning summary](#morning-summary)).
 - **Tell me by** has **Notifications on my devices**, on to start, with the browser's own settings below it, and **E-mail to** *your address*, off to start (see [E-mail](#e-mail)).
 
 Each switch saves as you flip it, and the page says "Saved.". With a switch off, nothing of that kind is sent to any of your devices; turned on again, what still waits goes out as one notification. The Inbox links there at the bottom: "Choose what you hear about and how in Your profile."
@@ -85,6 +86,18 @@ The switch shows only where it can reach you. Otherwise the section says why:
 
 - "This Dispand doesn't send e-mail. Turn on notifications on your devices instead." Your install has no way to send mail.
 - "Your e-mail address isn't verified, so nothing is sent to it."
+
+## Morning summary
+
+Turn on **A morning summary, at** *8:00* under **Tell me when** to get one notice a day in each of your workspaces, only when there is something to say. Choose an hour from 5:00 to 11:00. It is read in your browser's time zone when you turn it on, shown below the switch, such as "8:00, Europe/Paris". Select **Change** to choose another, then **Save**. If your browser is in another time zone later, the section says so and offers it: nothing changes by itself.
+
+The notice says "Your morning summary is ready." and nothing else, on what you chose under **Tell me by**. An e-mail for it comes on top of the one an hour of [E-mail](#e-mail). Selecting it opens **Your morning summary**:
+
+- **Moves on soon**: the Questions waiting for you that go to someone else, or close unanswered, within 24 hours. Select one to answer it.
+- **Waits for you**: how many things wait in the Inbox, and since when.
+- **Since yesterday 8:00**: how many Jobs of yours a schedule or a trigger started since the last summary, and how they ended, by agent and trigger, those with failures first. Select one to open that agent's Jobs. Conversations and Jobs you started yourself aren't counted.
+
+A part with nothing in it isn't shown. Opened on a later day, the page shows the Jobs of the last summary's period, and says "Newer things are in the Inbox.". A summary that couldn't be sent by 11:00 (by noon if you chose 11:00) is skipped that day. So is one with no device or e-mail to go to, and one that may already have gone out, so that you don't get it twice. The next one covers its period, up to 7 days.
 
 ## If it doesn't work
 

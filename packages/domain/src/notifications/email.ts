@@ -21,7 +21,7 @@ import { failureItemsOf, sourceOf, unacknowledgedFailure } from "../jobs/failure
 import { errorKind, logError } from "../log.ts";
 import { type Language, rendered } from "../messages/index.ts";
 import { asked, itemText, ofItem, toldKinds } from "../push/items.ts";
-import { waitingTotal } from "../questions/procedures.ts";
+import { waitingTotal } from "../questions/waiting.ts";
 import { isFor, mayBeFor } from "../spending/items.ts";
 import { inSpan, meter, tracer } from "../telemetry/index.ts";
 import { authorize } from "../workspace/authorize.ts";

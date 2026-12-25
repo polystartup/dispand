@@ -40,18 +40,15 @@ import { message } from "../messages/index.ts";
 import { inStreamScope, untilRefused, managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
 import { readableIds, readableRun, type RunReader } from "../workspace/access.ts";
 import { type Access, authorize, hasRole } from "../workspace/authorize.ts";
-import { awaitingPersonalConsent } from "./consent.ts";
 import { pluginScanWords } from "../plugins/scan-notices.ts";
+import { lastSummary } from "../notifications/summary.ts";
+import { awaySummary } from "./away.ts";
 import { failingPolls, heldRunners, lostSignIns } from "./stuck.ts";
 import { answerItem, inbox, ofWorkspace } from "./answer.ts";
+import { awaitingConsentOf, waitingFor, waitingTotal } from "./waiting.ts";
 import { nodesOf, type WorkflowDef } from "../workflows/model.ts";
 import { JOB } from "../triggers/model.ts";
-
-/**
- * Another person's answers to the caller's own personal actions, waiting for their consent
- * (`awaitsConsentOf`, the same rule as `Engine.consent`). Read on a query that joins each question's step.
- */
-const awaitingConsentOf = (db: Db, userId: string, workspaceId: string) => and(awaitingPersonalConsent(userId), ofWorkspace(db, workspaceId));
+import { knownTimezone } from "../workflows/schedule.ts";
 
 type ListingContext = {
   db: Db;
@@ -92,25 +89,6 @@ async function escalationOf(db: Db, workspaceId: string, q: typeof questionsTabl
     : [];
   // `left`: why that person was passed, for "can no longer be asked" or "didn't answer in 72 h".
   return { addresseeId: q.addresseeId, hop: q.route.hop, reason: q.route.reason, previous: previous?.name ?? null, left: q.route.left ?? null };
-}
-
-/**
- * Questions that wait for the owner. Chat questions count too: a chat the owner isn't looking at
- * would block silently. They show inline in their chat as well; answering in either place works.
- */
-const waiting = (db: Db, userId: string, workspaceId: string) => and(inbox(db, userId, workspaceId), eq(questionsTable.status, "pending"));
-
-/** What waits for the person, as the Inbox lists it and the bell counts it: their pending items, and the answers awaiting their consent. */
-const waitingFor = (db: Db, userId: string, workspaceId: string) => or(waiting(db, userId, workspaceId), awaitingConsentOf(db, userId, workspaceId));
-
-/** How many items wait for the person in the workspace, the Inbox's own items only (no failures, no setups): a push's badge. */
-export async function waitingTotal(db: Db, userId: string, workspaceId: string): Promise<number> {
-  const [row] = await db
-    .select({ n: count() })
-    .from(questionsTable)
-    .leftJoin(stepRuns, eq(stepRuns.id, questionsTable.stepRunId))
-    .where(waitingFor(db, userId, workspaceId));
-  return row!.n;
 }
 
 /**
@@ -455,6 +433,20 @@ const stuck = memberProcedure.use(notJob).handler(async ({ context }) => ({
   polls: await failingPolls(context.db, context.actorId, context.access),
 }));
 
+/** What the person comes back to (`awaySummary`): theirs alone, after the Inbox's own check at use. */
+const away = memberProcedure
+  .use(notJob)
+  .input(z.object({ since: z.date(), until: z.date().optional(), timeZone: z.string().max(64).refine(knownTimezone, "workflows.schedule.unknownTimezone") }))
+  .handler(async ({ input, context }) => {
+    await checkListed(context);
+    return awaySummary(context.db, { userId: context.actorId, workspaceId: context.access.workspaceId }, { ...input, now: context.now?.() });
+  });
+
+/** The period of the person's last morning summary in the workspace, for its page; null before their first. */
+const summary = memberProcedure
+  .use(notJob)
+  .handler(({ context }) => lastSummary(context.db, { userId: context.actorId, workspaceId: context.access.workspaceId }));
+
 const countPending = memberProcedure.handler(({ context }) => pendingCount(context));
 
 /** The pending count as it is, then again after every change while the client listens. */
@@ -677,4 +669,19 @@ const stopJobLimit = memberProcedure
     return { jobs: stopped.length };
   });
 
-export const questions = { list, notices, setups, stuck, count: countPending, stream, answer, consent, acknowledge, mute, letGoOn, stopJobLimit };
+export const questions = {
+  list,
+  notices,
+  setups,
+  stuck,
+  away,
+  summary,
+  count: countPending,
+  stream,
+  answer,
+  consent,
+  acknowledge,
+  mute,
+  letGoOn,
+  stopJobLimit,
+};

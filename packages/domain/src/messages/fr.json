@@ -642,7 +642,8 @@
     "failed_one": "Un Job de {{agent}} a échoué.",
     "failed_other": "Un Job de {{agent}} a échoué, et {{count}} Jobs ont échoué en tout.",
     "note_one": "{{agent}} vous a laissé une note.",
-    "note_other": "{{agent}} vous a laissé une note, et {{count}} nouvelles notes en tout."
+    "note_other": "{{agent}} vous a laissé une note, et {{count}} nouvelles notes en tout.",
+    "summary": "Votre résumé du matin est prêt."
   },
   "engine": {
     "selectionSteered": "Cette conversation a reçu le texte d’un agent qui ne peut pas modifier l’espace de travail : elle ne continue que sur un harnais cloud, ou sur un runner mis à jour depuis.",

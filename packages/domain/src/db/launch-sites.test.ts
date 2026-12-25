@@ -170,6 +170,13 @@ const ALLOWED: [string, string, string, number, Kind, string?][] = [
   ],
   [
     "push/sender.ts",
+    "PushSender.start",
+    "this.summaries = setInterval(detached(() => void inScope(SYSTEM, () => this.summarize())), SUMMARY_EVERY_MS);",
+    1,
+    "detached",
+  ],
+  [
+    "push/sender.ts",
     "PushSender.wake",
     "this.timer = setTimeout(detached(() => { this.timer = undefined; void inScope(SYSTEM, () => this.flush()); }), delay);",
     1,

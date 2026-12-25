@@ -162,11 +162,13 @@ test("a procedure refuses a Job only through notJob, and these are the procedure
     "profile.get",
     "profile.update",
     "questions.acknowledge",
+    "questions.away",
     "questions.letGoOn",
     "questions.mute",
     "questions.setups",
     "questions.stopJobLimit",
     "questions.stuck",
+    "questions.summary",
     "rows.import",
     "rows.importNew",
     "runners.approvePairing",
@@ -305,6 +307,8 @@ test("every use of a reader variant and every direct read of workspace_members i
     // Fixtures.
     "db/upgrade-fixture.ts#SEEDED_TABLES[4] workspace_members",
     "db/upgrade-fixture.ts#seedPreUpgrade workspace_members",
+    // Whom a morning summary may go to: `authorize` drops a reader before one is claimed or sent (`push/sender.ts`).
+    "notifications/summary.ts#dueSummaries workspaceMembers",
     // Managers only.
     "platform/proposals.ts#managersOf workspaceMembers",
     "platform/proposals.ts#managersOf workspacePeopleRows",

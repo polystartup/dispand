@@ -92,6 +92,8 @@ export const METRICS = {
   "dispand.push.emailed": ["dispand.result"],
   // A note a Job left its person (`notes/notes.ts`): left, or refused (in a conversation, past the cap).
   "dispand.notes.left": ["dispand.result"],
+  // A person's away summary read (`questions/away.ts`).
+  "dispand.away.reads": [],
   // The `inbox` bundle's tools (`questions/inbox.ts`).
   "dispand.inbox.calls": ["dispand.inbox.tool", "dispand.result"],
   // A request to `/mcp` (`connector/mcp.ts`): connected, sign_in (the 401) or limited (the 429).

@@ -5,7 +5,7 @@ import { audit, notes, runs, stepRuns } from "../db/schema.ts";
 import { Engine } from "../engine/engine.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
 import { callPlatformTool, type JobIdentity } from "../platform/call.ts";
-import { waitingTotal } from "../questions/procedures.ts";
+import { waitingTotal } from "../questions/waiting.ts";
 import { removeRunContent } from "../retention/runs.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";

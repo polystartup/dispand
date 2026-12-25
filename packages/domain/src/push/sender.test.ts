@@ -532,6 +532,8 @@ test("Your profile's switches: off for failures or for what waits stops that pus
     note: false,
     push: true,
     email: false,
+    summaryHour: null,
+    summaryTimeZone: null,
     mail: "noMail",
     address: "ada@example.com",
   });
@@ -551,6 +553,8 @@ test("Your profile's switches: off for failures or for what waits stops that pus
     note: false,
     push: false,
     email: false,
+    summaryHour: null,
+    summaryTimeZone: null,
   });
   await failed();
   await ask();

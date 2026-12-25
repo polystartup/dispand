@@ -4,15 +4,17 @@ import { z } from "zod";
 import { notificationSettings, user } from "../db/schema.ts";
 import { message } from "../messages/index.ts";
 import { notJob, signedInProcedure } from "../rpc/context.ts";
+import { knownTimezone } from "../workflows/schedule.ts";
 
 // What a person hears about and how: theirs, whichever workspace they open, and never written by an agent.
 
 /** No row: the defaults, as each column's. */
-export const DEFAULT_SETTINGS = { waiting: true, jobFailed: true, note: false, push: true, email: false };
+export const DEFAULT_SETTINGS = { waiting: true, jobFailed: true, note: false, push: true, email: false, summaryHour: null, summaryTimeZone: null };
 
 /**
  * How an install sends a notice by e-mail (`buildApp`'s `noticeEmail`): an edition that sends mail gives one; a plain
  * install has none, and offers no e-mail. `text` is plain text; replies to it aren't read.
+ * It rejects with an error whose `refused` is true only when the mail surely didn't go: any other error may have sent it.
  */
 export type NoticeEmail = (mail: { to: string; subject: string; text: string }) => Promise<void>;
 
@@ -27,6 +29,8 @@ const columns = {
   note: notificationSettings.note,
   push: notificationSettings.push,
   email: notificationSettings.email,
+  summaryHour: notificationSettings.summaryHour,
+  summaryTimeZone: notificationSettings.summaryTimeZone,
 };
 
 /**
@@ -43,7 +47,22 @@ const get = signedInProcedure.use(notJob).handler(async ({ context }) => {
 /** Changes the switches given, keeps the others. E-mail turns on only where it can reach the person. */
 const update = signedInProcedure
   .use(notJob)
-  .input(z.object({ waiting: z.boolean(), jobFailed: z.boolean(), note: z.boolean(), push: z.boolean(), email: z.boolean() }).partial())
+  .input(
+    z
+      .object({
+        waiting: z.boolean(),
+        jobFailed: z.boolean(),
+        note: z.boolean(),
+        push: z.boolean(),
+        email: z.boolean(),
+        // The morning summary's hour, null to turn it off.
+        summaryHour: z.int().min(5).max(11).nullable(),
+        summaryTimeZone: z.string().max(64).refine(knownTimezone, "workflows.schedule.unknownTimezone"),
+      })
+      .partial()
+      // An hour means nothing without its zone.
+      .refine((i) => i.summaryHour == null || i.summaryTimeZone !== undefined, "workflows.schedule.unknownTimezone"),
+  )
   .handler(async ({ context, input }) => {
     if (input.email) {
       const [person] = await context.db.select({ verified: user.emailVerified }).from(user).where(eq(user.id, context.ownerId));
