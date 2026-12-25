@@ -247,7 +247,12 @@
     },
     "itemRefMade": "{{what}}: <0/>",
     "notYours": "{{id}}: not one of yours",
-    "deleted": { "table": "Deleted table", "field": "Deleted field", "row": "Deleted row", "value": "Not available" },
+    "deleted": {
+      "table": "Deleted table",
+      "field": "Deleted field",
+      "row": "Deleted row",
+      "value": "Not available"
+    },
     "untitledRow": "Untitled row",
     "fieldNow": "now “{{name}}”",
     "operations": {
@@ -381,7 +386,8 @@
         "config": "When it fires",
         "concurrency": "Jobs at once",
         "rateCap": "Jobs an hour",
-        "enabled": "On"
+        "enabled": "On",
+        "doneWhen": "Done when"
       },
       "triggers_update": {
         "id": "Trigger",
@@ -390,7 +396,8 @@
         "config": "When it fires",
         "concurrency": "Jobs at once",
         "rateCap": "Jobs an hour",
-        "enabled": "On"
+        "enabled": "On",
+        "doneWhen": "Done when"
       },
       "triggers_delete": {
         "id": "Trigger"
@@ -448,12 +455,28 @@
       "agents_delete": {
         "id": "Agent"
       },
-      "rows_create": { "tableId": "Table", "values": "Values" },
-      "rows_update": { "id": "Row", "values": "New values" },
-      "rows_delete": { "ids": "Rows" },
+      "rows_create": {
+        "tableId": "Table",
+        "values": "Values"
+      },
+      "rows_update": {
+        "id": "Row",
+        "values": "New values"
+      },
+      "rows_delete": {
+        "ids": "Rows"
+      },
       "rows_import_file": { "tableId": "Table", "attachmentId": "File", "map": "Columns", "dryRun": "Dry run", "startJobs": "Start Jobs" },
-      "memory_remove": { "scope": "Memory", "tableId": "Table", "path": "Path" },
-      "workflows_save": { "id": "Workflow", "name": "Name", "def": "Definition" }
+      "memory_remove": {
+        "scope": "Memory",
+        "tableId": "Table",
+        "path": "Path"
+      },
+      "workflows_save": {
+        "id": "Workflow",
+        "name": "Name",
+        "def": "Definition"
+      }
     },
     "labels": {
       "id": "Agent",
@@ -617,7 +640,10 @@
       "thing": "the new “<0/>”",
       "nameField": "the Name field of the new table “<0/>”"
     },
-    "bundleWords": { "data": "work on data", "configure": "change tables and fields and make proposals" },
+    "bundleWords": {
+      "data": "work on data",
+      "configure": "change tables and fields and make proposals"
+    },
     "newAgent": "new",
     "newAgentNumbered": "new, item {{n}}",
     "noTable": "no table",
@@ -736,6 +762,11 @@
       "ready": "{{title}} is ready",
       "pinned": "Pinned to your sidebar.",
       "open": "Open page"
+    },
+    "doneWhen": {
+      "none": "No check",
+      "wrote": "It added or changed a row in <0/>",
+      "row": "The row that started it, when the Job ends:"
     }
   },
   "inbox": {
@@ -910,7 +941,11 @@
     "privateText": "An agent it asked waits before its next model call, until someone answers: a limit per Job never resets.",
     "privateNext": "An agent it asked waits at its next model call, if it doesn't already, until someone answers: a limit per Job never resets.",
     "notYours": "Only the person it works for can stop it.",
-    "done": { "letGoOn": "Let go on, up to {{amount}} each", "stopped": "Stopped", "released": "No limit per Job holds them any more" },
+    "done": {
+      "letGoOn": "Let go on, up to {{amount}} each",
+      "stopped": "Stopped",
+      "released": "No limit per Job holds them any more"
+    },
     "jobs": "Its Jobs",
     "job": "Job started {{time}}",
     "spent": "{{amount}} of {{limit}} spent",
@@ -949,7 +984,10 @@
   "budget": {
     "title": {
       "workspace": "This workspace reached its monthly budget",
-      "agent": { "day": "{{agent}} reached its daily budget", "month": "{{agent}} reached its monthly budget" },
+      "agent": {
+        "day": "{{agent}} reached its daily budget",
+        "month": "{{agent}} reached its monthly budget"
+      },
       "trigger": {
         "day": "{{trigger}}, a trigger of {{agent}}, reached its daily budget",
         "month": "{{trigger}}, a trigger of {{agent}}, reached its monthly budget"
@@ -966,12 +1004,28 @@
         "month": "The monthly budget of {{trigger}}, a trigger of {{agent}}, has too little left for the next call"
       }
     },
-    "reset": { "day": "at midnight", "dayZoned": "at midnight ({{zone}})", "month": "on {{date}}" },
+    "reset": {
+      "day": "at midnight",
+      "dayZoned": "at midnight ({{zone}})",
+      "month": "on {{date}}"
+    },
     "goesOn": "Its work goes on {{reset}} under the same budget, whether or not anyone answers.",
-    "wait": { "day": "Wait until midnight", "month": "Wait until {{date}}" },
-    "waited": { "day": "Waited until midnight", "month": "Waited until {{date}}" },
-    "toppedUp": { "day": "Let it spend {{amount}} more today", "month": "Let it spend {{amount}} more this month" },
-    "raised": { "day": "Raised to {{amount}} a day", "month": "Raised to {{amount}} a month" },
+    "wait": {
+      "day": "Wait until midnight",
+      "month": "Wait until {{date}}"
+    },
+    "waited": {
+      "day": "Waited until midnight",
+      "month": "Waited until {{date}}"
+    },
+    "toppedUp": {
+      "day": "Let it spend {{amount}} more today",
+      "month": "Let it spend {{amount}} more this month"
+    },
+    "raised": {
+      "day": "Raised to {{amount}} a day",
+      "month": "Raised to {{amount}} a month"
+    },
     "removed": "Its budget was removed",
     "wentOn": "Went on {{reset}} under the same budget",
     "body": {
@@ -996,8 +1050,14 @@
       "tableChanges_one": "{{count}} table change",
       "tableChanges_other": "{{count}} table changes"
     },
-    "topUp": { "day": "Let it spend {{amount}} more today", "month": "Let it spend {{amount}} more this month" },
-    "topUpLabel": { "day": "Top-up for today", "month": "Top-up for this month" },
+    "topUp": {
+      "day": "Let it spend {{amount}} more today",
+      "month": "Let it spend {{amount}} more this month"
+    },
+    "topUpLabel": {
+      "day": "Top-up for today",
+      "month": "Top-up for this month"
+    },
     "topUpFailed": "Couldn't let it spend more. Try again.",
     "topUpChanged": "This budget changed since you saw it, so nothing was added. Check it as it is now before topping it up.",
     "waitFailed": "Couldn't save your choice. Try again.",
@@ -1006,9 +1066,18 @@
         "day": "Let it spend {{amount}} more today. Some of its work still waits.",
         "month": "Let it spend {{amount}} more this month. Some of its work still waits."
       },
-      "toppedUpHeld": { "day": "Let it spend {{amount}} more today. {{still}}", "month": "Let it spend {{amount}} more this month. {{still}}" },
-      "toppedUp": { "day": "Let it spend {{amount}} more today. Its work goes on.", "month": "Let it spend {{amount}} more this month. Its work goes on." },
-      "waited": { "day": "Its work waits until midnight.", "month": "Its work waits until {{date}}." }
+      "toppedUpHeld": {
+        "day": "Let it spend {{amount}} more today. {{still}}",
+        "month": "Let it spend {{amount}} more this month. {{still}}"
+      },
+      "toppedUp": {
+        "day": "Let it spend {{amount}} more today. Its work goes on.",
+        "month": "Let it spend {{amount}} more this month. Its work goes on."
+      },
+      "waited": {
+        "day": "Its work waits until midnight.",
+        "month": "Its work waits until {{date}}."
+      }
     },
     "mute": "Don't tell me again this month",
     "muted": "Not told again this month",
@@ -1027,8 +1096,14 @@
       "workspace": "This workspace",
       "trigger": "{{name}} (a trigger)",
       "under": "{{name}}: {{spent}} of {{limit}} {{period}} · resets {{reset}}",
-      "reached": { "day": "{{name}}: reached · pauses until midnight{{zone}}", "month": "{{name}}: reached · pauses until {{date}}" },
-      "period": { "day": "today", "month": "this month" }
+      "reached": {
+        "day": "{{name}}: reached · pauses until midnight{{zone}}",
+        "month": "{{name}}: reached · pauses until {{date}}"
+      },
+      "period": {
+        "day": "today",
+        "month": "this month"
+      }
     },
     "still": {
       "day_one": "Its work still waits: {{list}} is reached too, until midnight{{zone}}.",
@@ -1043,7 +1118,10 @@
     },
     "topTrigger": "Spending most: {{name}} ({{amount}})",
     "chose": {
-      "waited": { "day": "{{name}} chose to wait until midnight.", "month": "{{name}} chose to wait until {{date}}." },
+      "waited": {
+        "day": "{{name}} chose to wait until midnight.",
+        "month": "{{name}} chose to wait until {{date}}."
+      },
       "toppedUp": "{{name}} let it spend {{amount}} more."
     }
   },

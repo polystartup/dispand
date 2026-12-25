@@ -1229,7 +1229,7 @@ const BEFORE_KEYS = [
 ] as const;
 
 /** The fields of a trigger an update shows before and after. */
-const TRIGGER_BEFORE_KEYS = ["name", "instructions", "config", "enabled", "rateCap", "concurrency"] as const;
+const TRIGGER_BEFORE_KEYS = ["name", "instructions", "config", "enabled", "rateCap", "concurrency", "doneWhen"] as const;
 
 /** What each creating tool creates (its output's `id`): what `{ "$item": n }` may name, and how a reference reads: "the new table “Tasks” (item 3)". */
 export const CREATES: Record<string, (typeof CREATED_KINDS)[number]> = {
@@ -1591,6 +1591,12 @@ function pointsAt(item: ProposalItem, before: Record<string, unknown> | undefine
   if (kind) points.push([kind, strings(item.createdId)], ["field", strings(item.nameFieldId)]);
   // A trigger's config, as it becomes and as it is now: a table change's table, fields and conditions' fields, the tool a poll calls.
   if (tool.startsWith("triggers_")) for (const config of [input.config, before?.config as Config]) points.push(...configPointsAt(config));
+  // Its check, as it becomes and as it is now: the table it names, and the fields of its conditions on the row.
+  if (tool.startsWith("triggers_"))
+    for (const check of [input.doneWhen, before?.doneWhen] as ({ wroteIn?: unknown; rowMeets?: unknown } | null | undefined)[]) {
+      const rowMeets = Array.isArray(check?.rowMeets) ? check.rowMeets.map((c: { fieldId?: unknown }) => c?.fieldId) : [];
+      points.push(["table", strings(check?.wroteIn)], ["field", strings(rowMeets)]);
+    }
   // "all", every table, is no id.
   return points.map(([kind, ids]) => [kind, ids.filter((id) => id !== "all")]);
 }
