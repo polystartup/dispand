@@ -387,7 +387,9 @@ export class Scheduler {
       logError("engine.releaseBudgets failed", err),
     );
     // A rule step waiting on its candidates takes one a reset freed (a budget's period, a plan window), as no slot frees for it.
-    await eachScope(this.db, waitingScopes, () => this.engine.wakeWaiting()).catch((err: unknown) => logError("engine.wakeWaiting failed", err));
+    await eachScope(this.db, waitingScopes, async () => void (await this.engine.wakeWaiting())).catch((err: unknown) =>
+      logError("engine.wakeWaiting failed", err),
+    );
     // Jobs held at their limit per Job each sit on their source's Approval (`spending/job-items.ts`).
     await eachScope(this.db, heldScopes, async () => {
       for (const workspaceId of await reconcileHeldJobLimits(this.db, now)) this.engine.questionChanged(workspaceId);
