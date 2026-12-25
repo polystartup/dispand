@@ -143,6 +143,31 @@ test("agents allowed is a list under a visible heading; each Remove names its ag
   expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Agents allowed to use it" }));
 });
 
+test("of two agents of one name, Remove removes the one of its row", async () => {
+  fake.tools.removeAllowedAgent.mockResolvedValue(undefined);
+  const { user } = accounts([gmail(), mineConnected()], undefined, [
+    { id: "agent_1", name: "Mail desk" },
+    { id: "agent_2", name: "Mail desk" },
+  ]);
+  await user.click((await screen.findAllByRole("button", { name: "Remove Mail desk" }))[1]!);
+  expect(fake.tools.removeAllowedAgent.mock.calls[0]![0]).toEqual({ id: "tool_gmail_private", agentId: "agent_2" });
+});
+
+test("agents kept as the person signed in again, with nothing to say whether it is the same account, are told so", async () => {
+  const kept = /The server doesn't say which account this is, so these agents were kept for it/;
+  const mine = { status: "connected", error: null, unverified: true };
+  accounts([gmail(), mineConnected({ mine })], undefined, [{ id: "agent_1", name: "Mail desk" }]);
+  expect(await screen.findByText(kept)).toBeTruthy();
+  cleanup();
+  accounts([gmail(), mineConnected({ mine })]);
+  await screen.findByText("No agent has used it yet.");
+  expect(screen.queryByText(kept)).toBeNull();
+  cleanup();
+  accounts([gmail(), mineConnected()], undefined, [{ id: "agent_1", name: "Mail desk" }]);
+  await screen.findByText("Mail desk");
+  expect(screen.queryByText(kept)).toBeNull();
+});
+
 test("no agent allowed yet says so", async () => {
   accounts([gmail(), mineConnected()]);
   expect(await screen.findByText("No agent has used it yet.")).toBeTruthy();

@@ -312,20 +312,22 @@ const LISTED: Record<string, string[]> = {
     "update eventFires",
     "update pollItems",
   ],
-  // Other tables: a tool's row, and a person's sign-in on it, held as its sealed state changes.
-  "tools/oauth-store.ts": ["lock ? update", "lock ? update"],
+  // Other tables: a tool's row, and a person's sign-in on it, held as its sealed state changes. Then the agents removed from a sign-in, named
+  // by id on the next one before the triggers whose use ends (`triggers/private-use.ts`).
+  "tools/oauth-store.ts": ["insert toolSignInAgents", "lock ? update", "lock ? update"],
   // A question about a person's sign-in, naming no agent, under the sign-in's row alone.
   "tools/ask-later.ts": ["insert questions"],
-  // A person removes an agent from their sign-in: the agent, then the polls of its triggers through the helper.
-  "tools/procedures.ts": ["lockAgents", "lockTriggers", "update triggers"],
+  // A person removes an agent from their sign-in: the agent, their sign-in, what it names, then the polls of its triggers through the helper.
+  "tools/procedures.ts": ["insert toolSignInAgents", "lock ? no key update", "lockAgents", "lockTriggers", "update triggers"],
   // An answer about a person's own sign-in names its agent, held first: with no run, or as `QuestionFlow.lockAsker` holds it before the question's.
   "tools/sign-in-for.ts": ["insert toolSignInAgents", "lock agents key share"],
   // Another table: a tool's row, held by its save.
   "tools/store.ts": ["lock ? no key update"],
   // A trigger's creation names its agent, holding nothing. A trigger's edit: its row first, then its waiting items through `lockFires`, then the row's write.
   // A webhook URL's replacement, and its signature check's: its row, then its write.
-  // The triggers of who gives an agent its first private tool, by id, their agent held by its edit (`agents/procedures.ts`).
-  "triggers/private-use.ts": ["lockTriggers", "update triggers"],
+  // The triggers of who gives an agent its first private tool, by id, their agent held by its edit (`agents/procedures.ts`); and those
+  // whose use ends with a sign-in, by id, naming no agent after.
+  "triggers/private-use.ts": ["lockTriggers", "lockTriggers", "update triggers", "update triggers"],
   // A test helper: rows made a plugin's elements.
   "triggers/test-support-private.ts": ["update agents", "update triggers"],
   "triggers/procedures.ts": [

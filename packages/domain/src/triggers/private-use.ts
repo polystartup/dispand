@@ -2,7 +2,7 @@ import { ORPCError } from "@orpc/server";
 import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { skillsAndTools } from "../agents/skills-and-tools.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { skillPackageTools, tools, type TriggerAccess, triggers } from "../db/schema.ts";
+import { agentSkills, agentTools, skillPackageTools, tools, type TriggerAccess, triggers } from "../db/schema.ts";
 import { lockTriggers } from "../engine/step-rows.ts";
 import { type Message, message, say } from "../messages/index.ts";
 import type { TriggerConfig } from "./model.ts";
@@ -69,7 +69,7 @@ type Use = { access: TriggerAccess; privateOpenedBy: string | null };
  * A trigger's access and private use after a save, in the save's transaction (`previous`: as stored, null for a new one). It uses a
  * private account when it polls one or its agent has a tool of them. As it starts to, by its owner's own save (`person`: the caller, or
  * who approved a Job's item), the use is opened in their name and it is private, unless they ask for the workspace; asking for
- * `private` opens it too, after it ended. It ends as the owner changes, or as it polls another account: never as its agent changes, whose
+ * `private` opens it too, after it ended. It ends as the owner changes, as it polls another account, or with the sign-in it was opened for (`endUse`): never as its agent changes, whose
  * calls their owner allows apart (`tools/ask-later.ts`). Only its owner
  * changes its access, or points it at a private account: refused to anyone else, from every door.
  */
@@ -91,6 +91,32 @@ export async function privateUseAfter(
   if (owns && uses && (starts || asked === "private")) return { access, privateOpenedBy: person };
   const ended = previous && (ownerId !== previous.ownerId || moved);
   return { access, privateOpenedBy: ended ? null : (previous?.privateOpenedBy ?? null) };
+}
+
+/**
+ * These private sign-ins ended, or gave way to another account: the use their person opened on their triggers of that tool, a poll of it or
+ * any on an agent that has it, ends with them. Only they open it again, for the account they have then (`triggers.allowAccount`).
+ */
+export async function endUse(tx: Tx, signIns: { toolId: string; userId: string }[]): Promise<void> {
+  if (!signIns.length) return;
+  const ofTool = (toolId: string) =>
+    or(
+      and(eq(triggers.kind, "poll"), sql`${triggers.config} ->> 'toolId' = ${toolId}`),
+      inArray(triggers.agentId, tx.select({ id: agentTools.agentId }).from(agentTools).where(eq(agentTools.toolId, toolId))),
+      inArray(
+        triggers.agentId,
+        tx
+          .select({ id: agentSkills.agentId })
+          .from(agentSkills)
+          .innerJoin(skillPackageTools, eq(skillPackageTools.packageId, agentSkills.packageId))
+          .where(eq(skillPackageTools.toolId, toolId)),
+      ),
+    );
+  const opened = or(...signIns.map((s) => and(eq(triggers.privateOpenedBy, s.userId), ofTool(s.toolId))));
+  await tx
+    .update(triggers)
+    .set({ privateOpenedBy: null })
+    .where(inArray(triggers.id, lockTriggers(tx, opened, "no key update")));
 }
 
 /**

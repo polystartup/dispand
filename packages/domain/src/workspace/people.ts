@@ -10,7 +10,7 @@ import { inScope } from "../db/scope.ts";
 import { authorize, listMine } from "./authorize.ts";
 import { refuseOrganization } from "./gate.ts";
 import { endPersonSubscriptions } from "../runners/subscriptions.ts";
-import { endAskedApart } from "../tools/ask-later.ts";
+import { endOwn } from "../tools/oauth-store.ts";
 
 export const Scope = z.object({ organizationId: z.string().min(1), workspaceId: z.string().min(1) });
 const missing = () => new ORPCError("NOT_FOUND", message("workspace.membershipNotFound"));
@@ -116,13 +116,9 @@ export const people = signedInProcedure
     }),
   );
 
-/** Deletes the person's own tool sign-ins in workspaces they lost: being added back later restores none. */
+/** Ends the person's own tool sign-ins in workspaces they lost, with all they allowed on them (`endOwn`): being added back later restores none. */
 export async function endPersonSignIns(tx: Tx, workspaceIds: string[], userId: string): Promise<void> {
-  const ended = await tx
-    .delete(toolSignIns)
-    .where(and(inArray(toolSignIns.workspaceId, workspaceIds), eq(toolSignIns.userId, userId)))
-    .returning({ id: toolSignIns.id });
-  await endAskedApart(tx, { signIns: ended.map((s) => s.id) });
+  await endOwn(tx, and(inArray(toolSignIns.workspaceId, workspaceIds), eq(toolSignIns.userId, userId)));
 }
 
 /**

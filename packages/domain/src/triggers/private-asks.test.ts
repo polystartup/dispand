@@ -101,7 +101,7 @@ test("a session of a trigger's Job calls the tool without asking, whatever the a
   // Pat disconnected it: a call says so, and nobody waits either.
   await call(router.tools.disconnectMine, { id: s.toolIds.mail }, { context: s.pat });
   expect(await exposed()).toEqual([false]);
-  expect(await s.says(job.id)).toMatch(/needs .*own sign-in/);
+  expect(await s.says(job.id)).toMatch(/this work isn't one/);
 });
 
 test.each(["by itself", "with a skill package"])(
@@ -183,6 +183,7 @@ test("a question asked apart ends with its account or its agent, and only its pe
   await call(router.tools.disconnectMine, { id: s.toolIds.mail }, { context: s.pat });
   expect((await s.asked()).map((q) => q.status)).toEqual(["expired", "expired"]);
   await s.signIn("pat");
+  await call(router.triggers.allowAccount, { id: s.id }, { context: s.pat });
   await s.db.update(runs).set({ status: "succeeded" });
   await s.says((await s.fire()).id);
   await s.db.update(runs).set({ status: "succeeded" });

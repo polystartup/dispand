@@ -4,10 +4,10 @@ import { expect, test } from "vitest";
 import { toolSignIns, triggers } from "../db/schema.ts";
 import { stored, storedSentence } from "../messages/index.ts";
 import { router } from "../rpc/router.ts";
-import { MINUTE, privateMail } from "./test-support-private.ts";
+import { MINUTE, privateMail, type PrivateMail } from "./test-support-private.ts";
 
-// Polls of a private account: they read with their trigger's owner's while the use they opened holds, and start from the present
-// when whose account that is, or its sign-in, changes.
+// Polls of a private account: they only read, with their trigger's owner's while the use they opened holds, which ends with the sign-in it
+// was opened for; opened again, they start from the present.
 
 const NOBODY = "Mail uses each person's own account, only in their own conversations, and this work isn't one.";
 
@@ -57,23 +57,28 @@ test("a poll whose private use ended calls nothing, saying why, and starts from 
   expect((await s.jobsOf(s.id)).map((r) => r.ownerId).sort()).toEqual(["pat", "sam"]);
 });
 
-test("a new sign-in of its owner's starts a private account's poll from the present; tokens only refreshed, and anyone's save, don't", async () => {
+const allow = (s: Awaited<ReturnType<typeof polling>>) => call(router.triggers.allowAccount, { id: s.id }, { context: s.pat });
+
+test("a new sign-in of its owner's ends a private account's poll until they open it again, from the present; tokens only refreshed, and anyone's save, don't", async () => {
   const s = await polling("workspace");
   await s.db.update(toolSignIns).set({ oauthSealed: "refreshed", updatedAt: s.time.now() });
   await s.update(s.mia, s.id, { instructions: "By Mia." });
   await s.tick();
   expect(await s.itemsOf(s.id)).toEqual({ m1: "baseline", m2: "started", m3: "deferred" });
-  // The item that waited was the last account's: it starts nothing, though the next poll is far.
+  // The item that waited was the last account's: it starts nothing.
   await s.signIn("pat");
+  expect(await s.row(s.id)).toMatchObject({ access: "workspace", privateOpenedBy: null, enabled: true });
   s.mailbox.push({ id: "m4" });
-  const [due] = await s.db.select({ at: triggers.nextFireAt }).from(triggers).where(eq(triggers.id, s.id));
-  await s.db
-    .update(triggers)
-    .set({ nextFireAt: new Date(s.time.now().getTime() + 1000 * MINUTE) })
-    .where(eq(triggers.id, s.id));
+  const before = s.calls.length;
   await s.tick(61);
+  expect(s.calls).toHaveLength(before);
+  expect(said((await s.lastPoll(s.id))!.message)).toBe(NOBODY);
   expect(await s.itemsOf(s.id)).toEqual({ m1: "baseline", m2: "started", m3: "refused" });
-  await s.db.update(triggers).set({ nextFireAt: due!.at }).where(eq(triggers.id, s.id));
+  // Nobody else opens it, a colleague's save included.
+  await s.update(s.mia, s.id, { enabled: false });
+  await s.update(s.mia, s.id, { enabled: true });
+  expect((await s.row(s.id)).privateOpenedBy).toBeNull();
+  await allow(s);
   await s.tick();
   expect(await s.itemsOf(s.id)).toMatchObject({ m4: "baseline" });
   s.mailbox.push({ id: "m5" });
@@ -81,10 +86,7 @@ test("a new sign-in of its owner's starts a private account's poll from the pres
   expect(await s.itemsOf(s.id)).toMatchObject({ m5: "started" });
 });
 
-test.each([
-  ["disconnects", stored("tools.fail.ownMissingOf", { name: "Mail", person: "pat" })],
-  ["connects anew", stored("engine.poll.signIn")],
-])("a poll whose owner %s while its call is under way records nothing, and drops its waiting items", async (how, message) => {
+test.each(["disconnects", "connects anew"])("a poll whose owner %s while its call is under way records nothing, and drops its waiting items", async (how) => {
   const s = await polling();
   s.mailbox.push({ id: "m4" });
   s.during.call = async () => {
@@ -93,5 +95,68 @@ test.each([
   };
   await s.tick();
   expect(await s.itemsOf(s.id)).toEqual({ m1: "baseline", m2: "started", m3: "refused" });
-  expect(await s.lastPoll(s.id)).toMatchObject({ status: "skipped", found: 0, message });
+  const last = await s.lastPoll(s.id);
+  expect(last).toMatchObject({ status: "skipped", found: 0 });
+  expect(said(last!.message)).toBe(NOBODY);
+});
+
+const place = (s: PrivateMail) => ({ organizationId: s.owner.organizationId, workspaceId: s.owner.workspaceId });
+/** What ends Pat's sign-in on Mail, or puts another account in its place. */
+const ENDS: Record<string, (s: PrivateMail) => Promise<unknown>> = {
+  "disconnected by them": (s) => call(router.tools.disconnectMine, { id: s.toolIds.mail }, { context: s.pat }),
+  "shared by them": (s) => call(router.tools.shareMine, { id: s.toolIds.mail, name: "Team mail" }, { context: s.pat }),
+  "ended by another address": (s) => call(router.tools.update, { id: s.toolIds.mail, url: "https://elsewhere.example.com/mcp" }, { context: s.owner }),
+  // Its client is saved, whatever becomes of the sign-in it starts.
+  "ended by another client": (s) => call(router.tools.authorize, { id: s.toolIds.mail, client: { clientId: "other" } }, { context: s.owner }).catch(() => {}),
+  "ended as they leave the workspace": (s) => call(router.workspace.removePerson, { ...place(s), userId: "pat" }, { context: s.owner }),
+  "replaced by a new one": (s) => s.signIn("pat"),
+};
+
+test.each(Object.entries(ENDS))(
+  "a private account %s takes the use its person opened on their triggers of that tool with it, and no one else's",
+  async (_, end) => {
+    const s = await privateMail();
+    await s.signIn("sam");
+    const pats = [await s.make(s.pat, s.poll("mail"), { access: "workspace" }), await s.make(s.pat, s.CONFIGS.schedule), await s.make(s.pat, s.CONFIGS.button)];
+    const sams = await s.make(s.sam, s.CONFIGS.schedule);
+    await end(s);
+    for (const t of pats) expect(await s.row(t.id)).toMatchObject({ access: t.access, ownerId: "pat", privateOpenedBy: null, enabled: true });
+    const all = /address|client/.test(_);
+    expect(await s.row(sams.id)).toMatchObject({ access: "private", privateOpenedBy: all ? null : "sam" });
+  },
+);
+
+test("a private account's end leaves the triggers of other tools as they are", async () => {
+  const s = await privateMail(["shared"]);
+  const { id } = await s.make(s.pat, s.CONFIGS.schedule);
+  await s.db.update(triggers).set({ privateOpenedBy: "pat" }).where(eq(triggers.id, id));
+  await ENDS["disconnected by them"]!(s);
+  expect(await s.row(id)).toMatchObject({ privateOpenedBy: "pat" });
+});
+
+test("an agent its person removed stays removed across a disconnection and a new sign-in, its polls allowed again or not", async () => {
+  const s = await polling();
+  const allowed = async () => (await call(router.tools.allowedAgents, { id: s.toolIds.mail }, { context: s.pat })).map((a) => a.id);
+  // It only polls, and is listed for that.
+  expect(await allowed()).toEqual([s.agent.id]);
+  for (const context of [s.sam, s.mia, s.owner]) expect(await call(router.tools.allowedAgents, { id: s.toolIds.mail }, { context })).toEqual([]);
+  await call(router.tools.removeAllowedAgent, { id: s.toolIds.mail, agentId: s.agent.id }, { context: s.pat });
+  expect(await allowed()).toEqual([]);
+  const stopped = async () => {
+    const before = s.calls.length;
+    s.mailbox.push({ id: `n${s.mailbox.length}` });
+    await s.tick();
+    expect(s.calls).toHaveLength(before);
+    expect(said((await s.lastPoll(s.id))!.message)).toMatch(/^This trigger doesn't read Mail now/);
+  };
+  await stopped();
+  await call(router.tools.disconnectMine, { id: s.toolIds.mail }, { context: s.pat });
+  await s.signIn("pat");
+  await allow(s);
+  await stopped();
+  // As by a new sign-in in place of the one they have.
+  await s.signIn("pat");
+  await allow(s);
+  await stopped();
+  expect(await allowed()).toEqual([]);
 });

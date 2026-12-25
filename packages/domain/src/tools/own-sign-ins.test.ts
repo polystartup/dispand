@@ -10,6 +10,7 @@ import {
   tools,
   toolSignInAgents,
   toolSignIns,
+  triggers,
   user,
   workspaceMembers,
   workspaces,
@@ -161,6 +162,45 @@ test("connecting again is another sign-in: no agent has used it, and it goes by 
   // Another address clears them.
   await call(router.tools.update, { id, url: "https://elsewhere.example.com/mcp" }, { context: owner });
   expect(await owner.db.select().from(toolSignInAgents)).toEqual([]);
+});
+
+test("signing in again keeps the agents allowed and the triggers opened for the same account; for another, neither; where the server doesn't say, both, and their page says so", async () => {
+  let account: string | undefined = "ada";
+  const { mcp } = await server({ metadataDocuments: true, account: () => account });
+  const { owner, pat, sam } = await people();
+  const { id } = await make(owner, mcp.url);
+  const { harnessId } = await harnessIn(owner.db, owner.workspaceId, owner.ownerId);
+  const agentOf = (name: string) => call(router.agents.create, { name, harnessId, systemPrompt: "", toolIds: [id] }, { context: owner });
+  const [clerk, scout] = [await agentOf("Clerk"), await agentOf("Scout")];
+  await connect(pat, id);
+  const config = { kind: "schedule" as const, cron: "0 9 * * 1", timezone: "UTC" };
+  const trigger = await call(router.triggers.create, { agentId: clerk.id, name: "Morning", instructions: "Work.", config }, { context: pat });
+  const pairs = async () => (await owner.db.select().from(toolSignInAgents)).map((p) => [p.agentId === clerk.id ? "Clerk" : "Scout", p.removed]).sort();
+  const opened = async () => (await owner.db.select().from(triggers).where(eq(triggers.id, trigger.id)))[0]!.privateOpenedBy;
+  const { id: signInId } = await mine(pat, id);
+  await owner.db.insert(toolSignInAgents).values([
+    { signInId, agentId: clerk.id },
+    { signInId, agentId: scout.id, removed: true },
+  ]);
+  const again = async (as: string | undefined) => {
+    account = as;
+    await owner.db.update(toolSignIns).set({ oauthStatus: "reauthorize" });
+    await connect(pat, id);
+    const now = await mine(pat, id);
+    return [now.id === signInId, await pairs(), await opened(), (await get(pat, id)).mine];
+  };
+  const kept = [
+    ["Clerk", false],
+    ["Scout", true],
+  ];
+  expect(await again("ada")).toEqual([true, kept, "pat", { status: "connected", error: null }]);
+  expect(await again(undefined)).toEqual([true, kept, "pat", { status: "connected", error: null, unverified: true }]);
+  // Said to them alone.
+  expect(JSON.stringify([await get(owner, id), await get(sam, id)])).not.toContain("unverified");
+  // Nothing to compare it with yet; then the same.
+  expect(await again("ada")).toEqual([true, kept, "pat", { status: "connected", error: null, unverified: true }]);
+  expect(await again("ada")).toEqual([true, kept, "pat", { status: "connected", error: null }]);
+  expect(await again("eve")).toEqual([false, [["Scout", true]], null, { status: "connected", error: null }]);
 });
 
 test.each(["shared", "private"] as const)("the callback of a %s tool finishes a flow only for the person who started it", async (mode) => {

@@ -352,7 +352,7 @@ test.each([
   await call(router.tools.update, { id: tool.id, url: second.url }, { context: s.context });
   if (back) {
     const [current] = await s.context.db.select().from(toolsTable).where(eq(toolsTable.id, tool.id));
-    await retarget(s.context.db, current!, first.url, "streamable-http");
+    await retarget(s.context.db, s.context.secrets, current!, first.url, "streamable-http");
   }
   expect(await s.tool(toolName, input)).toMatchObject({ ok: false, error: expect.stringContaining("changed") });
   expect((await permissionsNow(s.context, existing.id, tool.id)).unasked).toEqual([]);

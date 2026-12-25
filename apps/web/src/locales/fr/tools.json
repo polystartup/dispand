@@ -213,6 +213,7 @@
       "title": "Agents autorisés à l’utiliser",
       "empty": "Aucun agent ne l’a encore utilisé.",
       "remove": "Retirer",
+      "kept": "La connexion a été refaite. Le serveur ne dit pas de quel compte il s’agit : ces agents ont été gardés pour celui-ci. Retirez ceux qui ne doivent pas l’utiliser.",
       "removeNamed": "Retirer {{agent}}",
       "removed": "{{agent}} retiré.",
       "failed": "Impossible de retirer {{agent}}. Réessayez.",

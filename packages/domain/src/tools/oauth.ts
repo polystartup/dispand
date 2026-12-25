@@ -4,8 +4,7 @@ import { recordSignedIn } from "../audit/tool-call.ts";
 import type { Auth } from "../auth.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { inScope, SYSTEM } from "../db/scope.ts";
-import { runs, tools as toolsTable, toolSignInAgents, toolSignIns, workspaces } from "../db/schema.ts";
-import { newId } from "../ids.ts";
+import { runs, tools as toolsTable, toolSignIns, workspaces } from "../db/schema.ts";
 import { asMember } from "../workspace/authorize.ts";
 import { answerRefusal } from "../workspace/gate.ts";
 import { logError } from "../log.ts";
@@ -13,10 +12,9 @@ import { stored } from "../messages/index.ts";
 import type { SecretBox } from "../secrets.ts";
 import { ToolError } from "./errors.ts";
 import { refusedListing, type ToolConnector } from "./mcp.ts";
-import { clientDocumentUrl, clientMetadata, fixedDiscovery } from "./oauth-provider.ts";
-import { oauthStep, oauthStore, openState, personStore, sealOwn, sealState, stateHash } from "./oauth-store.ts";
+import { clientDocumentUrl, clientMetadata, fixedDiscovery, type OAuthState } from "./oauth-provider.ts";
+import { oauthStep, oauthStore, openState, personStore, replaceOwn, sealOwn, sealState, stateHash } from "./oauth-store.ts";
 import { find, maySignIn, refreshActions, refreshOwn, toolTarget } from "./store.ts";
-import { endAskedApart } from "./ask-later.ts";
 import { renewChats } from "./sign-in-for.ts";
 import type { Engine } from "../engine/engine.ts";
 import { blocksSetup } from "../platform/readiness.ts";
@@ -111,21 +109,24 @@ async function finishFlow(
   // Back to the conversation it started from, whatever the outcome: its setup card shows it.
   const to = pending.runId ? await conversationPath(app.db, ownerId, pending.runId) : null;
   const back = { toolId: row.id, ...(to ? { to } : {}) };
-  const done: { connected?: typeof row; refused?: true } = {};
+  const done: { connected?: typeof row; refused?: true; replaced?: boolean } = {};
   // What its agents send goes to this person's account from the moment its tokens are saved: it is connected, and told, in that write.
   const by = { workspaceId: row.workspaceId, ownerId, actor: { type: "user" as const, userId: ownerId } };
-  const renews = mine?.oauthStatus === "reauthorize";
-  const connectMine = async (tx: Tx) => {
-    // Another sign-in, made now, under an id of its own: no agent has used it, and nothing remembered of the last one covers it. One made
-    // again because it had stopped working is the same: the agents its person allowed stay.
-    if (!renews) {
-      await tx.delete(toolSignInAgents).where(eq(toolSignInAgents.signInId, mine!.id));
-      await endAskedApart(tx, { signIns: [mine!.id] });
-    }
+  const connectMine = async (tx: Tx, state: OAuthState, before: string | undefined) => {
+    // One made again because it had stopped working is the same: what its person allowed on it stays, unless its server says that the account
+    // is another. Where it doesn't say, their page does (`unverified`). Any other is another sign-in: nothing allowed on the last one covers it.
+    const known = before !== undefined && state.account !== undefined;
+    const renews = mine!.oauthStatus === "reauthorize" && !(known && before !== state.account);
+    done.replaced = !renews && mine!.oauthStatus !== "authorize";
+    const id = renews ? mine!.id : await replaceOwn(tx, mine!);
     await tx
       .update(toolSignIns)
-      .set({ ...(renews ? {} : { id: newId("signin") }), oauthStatus: "connected", createdAt: (app.now ?? (() => new Date()))() })
-      .where(eq(toolSignIns.id, mine!.id));
+      .set({
+        ...(renews && !known ? sealOwn(app.secrets, row.id, ownerId, { ...state, unverified: true }) : {}),
+        oauthStatus: "connected",
+        createdAt: (app.now ?? (() => new Date()))(),
+      })
+      .where(eq(toolSignIns.id, id));
     await recordSignedIn(tx, by, row.id, { userId: ownerId });
     done.connected = row;
   };
@@ -175,7 +176,7 @@ async function finishFlow(
   const { connected } = done;
   if (!connected) return { ...back, ok: false };
   // In place of one they had: no agent has used this one.
-  if (mine?.oauthStatus === "connected") await renewChats(app.db, { toolId: row.id, userId: ownerId });
+  if (done.replaced) await renewChats(app.db, { toolId: row.id, userId: ownerId });
   // A fresh connection, with the tokens just saved. A person's own only checks their account; one that fails is logged by its kind alone, never the server's words.
   const listing = mine ? refreshOwn(app, connected, ownerId, false).then((own) => own.row) : refreshActions(app.db, app.secrets, app.tools, connected);
   const fresh = await listing.catch((error: unknown) => {

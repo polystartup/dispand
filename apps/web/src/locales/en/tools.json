@@ -213,6 +213,7 @@
       "title": "Agents allowed to use it",
       "empty": "No agent has used it yet.",
       "remove": "Remove",
+      "kept": "You signed in again. The server doesn't say which account this is, so these agents were kept for it. Remove any that shouldn't use it.",
       "removeNamed": "Remove {{agent}}",
       "removed": "{{agent}} removed.",
       "failed": "Could not remove {{agent}}. Try again.",

@@ -34,9 +34,26 @@ export type OAuthState = {
   /** `userId`: who started the flow; only they may finish it. `runId`: their conversation it started from (a setup card), which the callback returns to. */
   /** `provided`: the id of the install's provided client the flow was started with, which alone may finish it. */
   pending?: { state: string; verifier?: string; discovery?: OAuthDiscoveryState; expiresAt: number; userId?: string; runId?: string; provided?: string };
+  /** Whose account it is, where its server says so (`accountOf`): told apart from another as its person signs in again. */
+  account?: string;
+  /** A person's own sign-in only: made again with nothing to tell whether the account is the same, so the agents allowed were kept for whichever it is. */
+  unverified?: true;
   /** A person's own sign-in only: why their last sign-in or listing failed (`stored`), theirs to read, until one works. */
   failed?: string;
 };
+
+/**
+ * The account an ID token names, by its issuer and subject; undefined where the server gave none. Its signature isn't checked: it came from
+ * the token endpoint itself (OpenID Connect Core, 3.1.3.7), and is only compared with the one before.
+ */
+export function accountOf(idToken: string | undefined): string | undefined {
+  try {
+    const { iss, sub } = JSON.parse(Buffer.from(idToken!.split(".")[1]!, "base64url").toString()) as { iss?: unknown; sub?: unknown };
+    return typeof iss === "string" && typeof sub === "string" ? JSON.stringify([iss, sub]) : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 /** Reads and changes a tool's sealed state; `change` runs on the row locked, so two connections never lose a write. */
 export type OAuthStore = {
@@ -464,6 +481,7 @@ export function createOAuthProvider(store: OAuthStore, mode: OAuthMode, appUrl: 
         state.current = issuer;
         if (mode.kind !== "finish") return;
         newSignIn(state);
+        state.account = accountOf(tokens.id_token);
         // Which client obtained them: refreshes use that one, or the tool asks to sign in again.
         state.provided = handed ? provided!.client_id : undefined;
         if (mode.pending.discovery) state.discovery = mode.pending.discovery;

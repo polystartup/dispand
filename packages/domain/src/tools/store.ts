@@ -86,10 +86,10 @@ export function bad(key: MessageKey, values?: MessageValues): never {
 
 /**
  * What a tool of private accounts shows besides: the caller's own sign-in (null: none started), with why it or their
- * last listing failed, and, to a manager
+ * last listing failed and whether the agents they allowed were kept for an account nothing checked (`ownState`), and, to a manager
  * only, who is connected, by name: never an account.
  */
-type OwnView = { mine?: { status: OAuthStatus; error: string | null } | null; people?: { name: string; connected: boolean }[] };
+type OwnView = { mine?: { status: OAuthStatus; error: string | null; unverified?: true } | null; people?: { name: string; connected: boolean }[] };
 type OAuthStatus = (typeof toolSignIns.$inferSelect)["oauthStatus"];
 
 type PluginRef = { id: string; name: string };
@@ -185,13 +185,17 @@ export type ToolView = ReturnType<typeof toView>;
 
 type OwnReader = { secrets: SecretBox; job?: InitialContext["job"] } & Admitted;
 
-/** Why the person's own sign-in or listing last failed: for them only, so never in a Job's read, whose conversation others may read. */
-function ownError({ secrets, actorId, job }: OwnReader, toolId: string, sealed: string): string | null {
-  if (job) return null;
+/**
+ * Why the person's own sign-in or listing last failed, and whether the agents they allowed were kept as they signed in again with nothing to
+ * tell whether it is the same account: for them only, so never in a Job's read, whose conversation others may read.
+ */
+function ownState({ secrets, actorId, job }: OwnReader, toolId: string, sealed: string): { error: string | null; unverified?: true } {
+  if (job) return { error: null };
   try {
-    return openState(secrets, toolId, sealed, actorId).failed ?? null;
+    const { failed, unverified } = openState(secrets, toolId, sealed, actorId);
+    return { error: failed ?? null, ...(unverified ? { unverified } : {}) };
   } catch (error) {
-    if (error instanceof SecretError) return null;
+    if (error instanceof SecretError) return { error: null };
     throw error;
   }
 }
@@ -203,7 +207,7 @@ async function ownViews(db: Db, caller: OwnReader, rows: Row[]): Promise<Map<str
   if (ids.length === 0) return new Map();
   // Others read what a Job says, but in its person's own, private work: any other Job is told how the tool stands for the workspace.
   if (job && (await ownWork(db, job.runId)).person !== actorId) return new Map();
-  // Never in a Job's read, as `ownError`.
+  // Never in a Job's read, as `ownState`.
   const manages = !job && (access.role === "owner" || access.role === "manager");
   const found = await db
     .select({
@@ -224,7 +228,7 @@ async function ownViews(db: Db, caller: OwnReader, rows: Row[]): Promise<Map<str
       return [
         id,
         {
-          mine: mine ? { status: mine.status, error: ownError(caller, id, mine.sealed) } : null,
+          mine: mine ? { status: mine.status, ...ownState(caller, id, mine.sealed) } : null,
           ...(manages ? { people } : {}),
         },
       ];
@@ -706,7 +710,7 @@ export async function insertTool(db: Db | Tx, secrets: SecretBox, ownerId: strin
 export const toolColumn = (field: string) => (field === "url" ? toolsTable.url : field === "transport" ? toolsTable.transport : toolsTable.name);
 
 /** Points the tool at a new (plain) URL, under the same rules as `update`; its actions are listed again afterwards. */
-export async function retarget(db: Db | Tx, row: Row, url: string, transport: ToolTransport): Promise<Row> {
+export async function retarget(db: Db | Tx, secrets: SecretBox, row: Row, url: string, transport: ToolTransport): Promise<Row> {
   if (!Url.safeParse(url).success) bad("tools.notUrl");
   // As in `update`: another origin or transport starts without the headers.
   const headersSealed = originOf(url) !== originOf(row.url!) || transport !== row.transport ? {} : row.headersSealed;
@@ -728,7 +732,7 @@ export async function retarget(db: Db | Tx, row: Row, url: string, transport: To
     .where(eq(toolsTable.id, row.id))
     .returning();
   if (!updated) throw new ORPCError("NOT_FOUND", message("tools.notFound"));
-  await endSignIns(db, updated.id);
+  await db.transaction((tx) => endSignIns(tx, secrets, updated.id));
   await askAgain(db, updated.id);
   return updated;
 }

@@ -3,7 +3,7 @@ import type { Db } from "../db/client.ts";
 import { toolSignIns } from "../db/schema.ts";
 import { newId } from "../ids.ts";
 import type { SecretBox } from "../secrets.ts";
-import { sealOwn } from "./oauth-store.ts";
+import { replaceOwn, sealOwn } from "./oauth-store.ts";
 
 // A person's own sign-in on a tool, as the callback leaves it, without an authorization server.
 
@@ -17,10 +17,21 @@ export async function signInOwn(
   account = userId,
 ): Promise<string> {
   const id = newId("signin");
+  const current = { id };
   const tokens = { access_token: `at-${account}`, token_type: "Bearer", issuer: ISSUER };
   const state = { signIn: `${account}-${id}`, current: ISSUER, issuers: { [ISSUER]: { tokens } } };
   const row = { id, workspaceId, toolId, userId, ...sealOwn(secrets, toolId, userId, state), oauthStatus: "connected" as const };
-  await db.delete(toolSignIns).where(and(eq(toolSignIns.toolId, toolId), eq(toolSignIns.userId, userId)));
-  await db.insert(toolSignIns).values(row);
-  return id;
+  await db.transaction(async (tx) => {
+    const [was] = await tx
+      .select()
+      .from(toolSignIns)
+      .where(and(eq(toolSignIns.toolId, toolId), eq(toolSignIns.userId, userId)));
+    if (!was) return tx.insert(toolSignIns).values(row);
+    const { id: _id, ...signedIn } = row;
+    return tx
+      .update(toolSignIns)
+      .set({ ...signedIn, createdAt: new Date() })
+      .where(eq(toolSignIns.id, (current.id = await replaceOwn(tx, was))));
+  });
+  return current.id;
 }

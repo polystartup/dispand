@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { askAgain } from "../agents/tool-ask.ts";
 import { toolHolder } from "../agents/usage.ts";
@@ -35,6 +35,7 @@ import { IMAP_ENTRY, mailTool } from "./mail/address.ts";
 import { AUTHS, ToolError, TRANSPORTS } from "./mcp.ts";
 import {
   emptyState,
+  endOwn,
   endSignIns,
   enteredClient,
   newSignIn,
@@ -501,7 +502,7 @@ const update = managerProcedure
         let recorded = true;
         const own = moved && oauth && current.auth === "oauth" ? privateBeside(alike, current) : undefined;
         if (moved) {
-          await endSignIns(tx, row.id);
+          await endSignIns(tx, context.secrets, row.id);
           await repointed(tx, context, row.id);
         }
         if (own) await follow(tx, context, own, row);
@@ -535,8 +536,8 @@ const toolsOfServer = (tx: Tx, from: Row) =>
 const privateBeside = (alike: Row[], row: Row) => (row.signInMode === "shared" ? alike.find((t) => t.signInMode === "private") : undefined);
 
 /** The server's private tool calls the address its shared one was just given (`to`): everyone's sign-in on it ends. */
-async function follow(tx: Tx, context: Parameters<typeof calledBy>[0], own: Row, to: Row) {
-  await retarget(tx, own, to.url!, to.transport!);
+async function follow(tx: Tx, context: Parameters<typeof calledBy>[0] & Pick<InitialContext, "secrets">, own: Row, to: Row) {
+  await retarget(tx, context.secrets, own, to.url!, to.transport!);
   await tx.update(toolsTable).set({ catalogId: null }).where(eq(toolsTable.id, own.id));
   await recordToolUpdated(tx, context, own.id, { address: "changed" });
 }
@@ -571,7 +572,7 @@ async function setClient(tx: Tx, context: Pick<InitialContext, "secrets" | "job"
     else delete state.entered;
   });
   if (!saved) return undefined;
-  await signedOut(tx, context, row, await endSignIns(tx, row.id));
+  await signedOut(tx, context, row, await endSignIns(tx, context.secrets, row.id));
   const [ended] = await tx.update(toolsTable).set({ oauthStatus: "authorize", connectedBy: null }).where(sameTarget(row)).returning();
   return ended;
 }
@@ -843,12 +844,8 @@ const disconnectMine = memberProcedure.input(z.object({ id: z.string() })).handl
     const row = await context.db.transaction(async (tx) => {
       const row = await find(tx, context.access.workspaceId, input.id, true);
       if (row.signInMode === "shared") return disconnectShared(tx, context, row);
-      const [ended] = await tx
-        .delete(toolSignIns)
-        .where(and(eq(toolSignIns.toolId, row.id), eq(toolSignIns.userId, context.actorId)))
-        .returning({ id: toolSignIns.id, status: toolSignIns.oauthStatus });
-      if (ended) await endAskedApart(tx, { signIns: [ended.id] });
-      if (ended && ended.status !== "authorize") await recordToolUpdated(tx, context, row.id, { operation: "signed-out", userId: context.actorId });
+      const [ended] = await endOwn(tx, and(eq(toolSignIns.toolId, row.id), eq(toolSignIns.userId, context.actorId)), context.secrets);
+      if (ended && ended.oauthStatus !== "authorize") await recordToolUpdated(tx, context, row.id, { operation: "signed-out", userId: context.actorId });
       return row;
     });
     await renewChats(context.db, { toolId: row.id, userId: context.actorId });
@@ -856,19 +853,35 @@ const disconnectMine = memberProcedure.input(z.object({ id: z.string() })).handl
   }),
 );
 
-/** The agents the caller allowed to use their private account on a tool, by name: theirs alone to read, never a manager's nor a Job's. */
+/** The caller's polls of the tool that read their private account, while the use they opened holds (`ownTrigger`), on or off. */
+const ownPolls = (toolId: string, userId: string) =>
+  and(eq(triggers.kind, "poll"), sql`${triggers.config} ->> 'toolId' = ${toolId}`, eq(triggers.ownerId, userId), eq(triggers.privateOpenedBy, userId));
+
+/**
+ * The agents that use the caller's private account on a tool, by name: those they allowed, and those whose triggers' polls read it, which
+ * ask nothing. Never one they removed. Theirs alone to read, never a manager's nor a Job's.
+ */
 const allowedAgents = memberProcedure
   .use(notJob)
   .input(z.object({ id: z.string() }))
   .handler(async ({ input, context }) => {
     const row = await find(context.db, context.access.workspaceId, input.id);
+    const polling = context.db.select({ id: triggers.agentId }).from(triggers).where(ownPolls(row.id, context.actorId));
     return context.db
       .select({ id: agents.id, name: agents.name })
-      .from(toolSignInAgents)
-      .innerJoin(toolSignIns, eq(toolSignIns.id, toolSignInAgents.signInId))
-      .innerJoin(agents, eq(agents.id, toolSignInAgents.agentId))
+      .from(toolSignIns)
+      .innerJoin(agents, eq(agents.workspaceId, toolSignIns.workspaceId))
+      .leftJoin(toolSignInAgents, and(eq(toolSignInAgents.signInId, toolSignIns.id), eq(toolSignInAgents.agentId, agents.id)))
       .where(
-        and(eq(toolSignIns.toolId, row.id), eq(toolSignIns.userId, context.actorId), eq(toolSignInAgents.removed, false), eq(toolSignInAgents.declined, false)),
+        and(
+          eq(toolSignIns.toolId, row.id),
+          eq(toolSignIns.userId, context.actorId),
+          ne(toolSignIns.oauthStatus, "authorize"),
+          or(
+            and(eq(toolSignInAgents.removed, false), eq(toolSignInAgents.declined, false)),
+            and(sql`${toolSignInAgents.removed} is not true`, inArray(agents.id, polling)),
+          ),
+        ),
       )
       .orderBy(asc(agents.name), asc(agents.id));
   });
@@ -891,7 +904,9 @@ const removeAllowedAgent = memberProcedure
           .from(toolSignIns)
           .where(and(eq(toolSignIns.toolId, row.id), eq(toolSignIns.userId, context.actorId)));
         // What a trigger's Job asked and still waits goes, to be asked anew.
-        await endAskedApart(tx, { signIns: (await mine).map((s) => s.id), agents: [input.agentId] });
+        // The sign-in held: one that ends meanwhile keeps this removal (`endOwn`), or is ended before it.
+        const held = await mine.for("no key update");
+        await endAskedApart(tx, { signIns: held.map((s) => s.id), agents: [input.agentId] });
         // What was asked or approved before allows nothing after. First: an approval taken meanwhile (`takeApproval`) has kept its row by then.
         await tx
           .update(questions)
@@ -922,10 +937,28 @@ const removeAllowedAgent = memberProcedure
             ),
           )
           .returning({ agentId: toolSignInAgents.agentId });
+        // One that only polls: nobody was asked about it, or they said no to its Jobs, so its removal is kept here.
+        const [polls] = await tx
+          .select({ agentId: triggers.agentId })
+          .from(triggers)
+          .where(and(ownPolls(row.id, context.actorId), eq(triggers.agentId, input.agentId)))
+          .limit(1);
+        if (!gone.length && polls && held.length)
+          gone.push(
+            ...(await tx
+              .insert(toolSignInAgents)
+              .values(held.map(({ id }) => ({ signInId: id, agentId: input.agentId, removed: true })))
+              .onConflictDoUpdate({
+                target: [toolSignInAgents.signInId, toolSignInAgents.agentId],
+                set: { removed: true },
+                setWhere: eq(toolSignInAgents.removed, false),
+              })
+              .returning({ agentId: toolSignInAgents.agentId })),
+          );
         // Managers read the Audit: it says that one was removed, never which.
         if (gone.length) await recordToolUpdated(tx, context, row.id, { operation: "agent-removed", userId: context.actorId });
         // A poll of theirs that records meanwhile holds its trigger, and is let finish; any later one reads this.
-        const polls = and(
+        const theirs = and(
           eq(triggers.agentId, input.agentId),
           eq(triggers.ownerId, context.actorId),
           eq(triggers.kind, "poll"),
@@ -935,7 +968,7 @@ const removeAllowedAgent = memberProcedure
           await tx
             .update(triggers)
             .set({ pollCursor: null, lastCheckedAt: null })
-            .where(inArray(triggers.id, lockTriggers(tx, polls, "no key update")));
+            .where(inArray(triggers.id, lockTriggers(tx, theirs, "no key update")));
         return gone.length > 0;
       });
       // A CLI session under way can't ask for it (its calls are refused): that person's next message starts one that does.
@@ -960,15 +993,11 @@ const shareMine = memberProcedure.input(z.object({ id: z.string(), name: Name })
 async function shareSignIn(tx: Tx, context: Pick<InitialContext, "secrets" | "job"> & Admitted, { id, name }: { id: string; name: string }): Promise<Row> {
   const from = await find(tx, context.access.workspaceId, id, true);
   if (from.signInMode !== "private") bad("tools.notPrivate");
-  const [mine] = await tx
-    .delete(toolSignIns)
-    .where(and(eq(toolSignIns.toolId, from.id), eq(toolSignIns.userId, context.actorId)))
-    .returning();
+  const [mine] = await endOwn(tx, and(eq(toolSignIns.toolId, from.id), eq(toolSignIns.userId, context.actorId)), context.secrets);
   if (mine?.oauthStatus === "reauthorize") bad("tools.fail.reauthorize");
   if (mine?.oauthStatus !== "connected") bad("tools.fail.notConnected", { name: from.name });
-  await endAskedApart(tx, { signIns: [mine.id] });
   const made = await toolLike(tx, context, from, name, "shared");
-  const { failed: _failed, ...state } = openState(context.secrets, from.id, mine.oauthSealed, context.actorId);
+  const { failed: _failed, unverified: _unverified, ...state } = openState(context.secrets, from.id, mine.oauthSealed, context.actorId);
   newSignIn(state);
   const entered = enteredClient(context.secrets, made.id, made.oauthSealed);
   const [row] = await tx

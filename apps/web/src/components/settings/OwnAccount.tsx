@@ -449,7 +449,7 @@ function ShareDialog({
   );
 }
 
-/** The agents the person allowed on their account, each with a Remove that names it. Removing is announced. */
+/** The agents that use the person's account, allowed or by one of their polls, each with a Remove that names it. Removing is announced. */
 function AgentsAllowed({ row }: { row: Tool }) {
   const { t } = useTranslation("tools");
   const id = useId();
@@ -460,9 +460,9 @@ function AgentsAllowed({ row }: { row: Tool }) {
     orpc.tools.removeAllowedAgent.mutationOptions({ onSuccess: () => client.invalidateQueries({ queryKey: orpc.tools.allowedAgents.key() }) }),
   );
   const [said, setSaid] = useState("");
-  const gone = (name: string) =>
+  const gone = ({ id: agentId, name }: { id: string; name: string }) =>
     remove.mutate(
-      { id: row.id, agentId: agents.data!.find((a) => a.name === name)!.id },
+      { id: row.id, agentId },
       {
         onSuccess: () => {
           setSaid(t("own.agents.removed", { agent: name }));
@@ -481,6 +481,7 @@ function AgentsAllowed({ row }: { row: Tool }) {
         </p>
       )}
       {agents.data?.length === 0 && <p className="text-[13px] text-faint">{t("own.agents.empty")}</p>}
+      {row.mine?.unverified && !!agents.data?.length && <p className="text-[13px] text-muted">{t("own.agents.kept")}</p>}
       {agents.data && agents.data.length > 0 && (
         <ul aria-labelledby={`${id}-title`} className="space-y-0.5">
           {agents.data.map((a) => {
@@ -494,7 +495,7 @@ function AgentsAllowed({ row }: { row: Tool }) {
                   size="sm"
                   aria-label={t("own.agents.removeNamed", { agent: a.name })}
                   disabled={remove.isPending}
-                  onClick={() => gone(a.name)}
+                  onClick={() => gone(a)}
                 >
                   {t("own.agents.remove")}
                 </Button>

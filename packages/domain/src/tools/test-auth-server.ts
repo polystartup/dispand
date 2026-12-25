@@ -9,6 +9,8 @@ type Options = {
   registration?: boolean;
   /** A client it was given out of band, as an owner enters it. */
   client?: { id: string; secret: string };
+  /** Whose account it is that signs in, told in an ID token: its subject; none for undefined. */
+  account?: () => string | undefined;
   /** It gives no refresh token. */
   withoutRefreshToken?: boolean;
   /** A refresh is answered `invalid_grant` (a revoked grant). */
@@ -156,7 +158,9 @@ export async function startFakeAuthServer(options: Options = {}): Promise<FakeAu
             .digest("base64url");
           if (!grant || grant.clientId !== client || grant.challenge !== challenge || grant.redirectUri !== form.redirect_uri)
             return json(res, 400, { error: "invalid_grant" });
-          return json(res, 200, tokens(client));
+          const sub = options.account?.();
+          const idToken = ["{}", JSON.stringify({ iss: base, sub }), "signature"].map((part) => Buffer.from(part).toString("base64url")).join(".");
+          return json(res, 200, { ...tokens(client), ...(sub === undefined ? {} : { id_token: idToken }) });
         }
         if (form.grant_type === "refresh_token") {
           if (options.refreshDelayMs) await new Promise((resolve) => setTimeout(resolve, options.refreshDelayMs));
