@@ -26,6 +26,7 @@ import {
   oauthRefreshToken,
   pollItems,
   polls,
+  proposals,
   questions,
   roots,
   runs,
@@ -50,6 +51,7 @@ import { FakeAdapter } from "../engine/test-support.ts";
 import { ALL_TOOLS, callPlatformTool } from "../platform/call.ts";
 import { askedName, exposedName } from "../platform/exposed.ts";
 import { handleJobFiles } from "../platform/job-files.ts";
+import { closeInterruptedItems } from "../platform/proposals.ts";
 import { handleJobToolsMcp } from "../platform/tools-mcp.ts";
 import { jobTokenOf } from "../platform/token.ts";
 import { sweepContent } from "../retention/sweep.ts";
@@ -450,14 +452,27 @@ test("one held workspace never fails the others' batch: the sweeps and the purge
       .insert(toolsTable)
       .values({ id: `tool_${w.workspaceId}`, workspaceId: w.workspaceId, ownerId: id, name: "Theirs", kind: "http", url: "https://t.example.com" } as never);
   }
+  // A change its Job's approved proposal was cut short at, long ago.
+  const { runId } = await jobIdentity(a);
+  const item = { tool: "agents_create", input: {}, usedAt: ago(1).toISOString(), pending: true as const };
+  await db.insert(proposals).values({ id: "prop_cut", runId, ownerId: a.ownerId, agentId: "agent_gone", status: "approved", items: [item] });
+  const cut = async () => (await db.select({ items: proposals.items }).from(proposals))[0]!.items[0]!.pending;
   const left = async () => ({
     audit: (await db.select({ id: audit.id }).from(audit).where(like(audit.id, "old_%"))).map((r) => r.id).sort(),
-    events: (await db.select({ id: events.id }).from(events).where(isNull(events.contentRemovedAt))).map((r) => r.id).sort(),
+    events: (
+      await db
+        .select({ id: events.id })
+        .from(events)
+        .where(and(like(events.id, "ev\\_%"), isNull(events.contentRemovedAt)))
+    )
+      .map((r) => r.id)
+      .sort(),
     files: (await db.select({ id: attachments.id }).from(attachments)).map((r) => r.id).sort(),
     people: (await db.select({ id: user.id }).from(user).where(isNotNull(user.archivedAt))).map((r) => r.id).sort(),
   });
   const sweeps = () =>
     inScope(SYSTEM, async () => {
+      await closeInterruptedItems(db, now);
       await sweepAudit(db, now);
       await sweepContent(db, now);
       await sweepAttachments(db, a.files, now);
@@ -469,9 +484,11 @@ test("one held workspace never fails the others' batch: the sweeps and the purge
   const theirs = { audit: [`old_${id}`], events: [`ev_${id}`], files: [`att_${id}`] };
   // Deleting a person records it in each of the organization's workspaces, so with one held, theirs waits too.
   expect(await left()).toEqual({ ...theirs, people: [`user_${id}`, "user_ws_b"].sort() });
+  expect(await cut()).toBe(true);
   await setHeld(a, false);
   await sweeps();
   expect(await left()).toEqual({ audit: [], events: [], files: [], people: [] });
+  expect(await cut()).toBeUndefined();
 });
 
 test("only the organization's owner holds and releases a workspace, each once in its Audit", async () => {

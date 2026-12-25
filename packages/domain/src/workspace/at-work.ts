@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import { and, eq, exists, gt, inArray, isNull, or, type SQL, type SQLWrapper, sql } from "drizzle-orm";
+import { and, eq, exists, gt, inArray, isNotNull, isNull, or, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
 import type { Db, Tx } from "../db/client.ts";
 import {
@@ -9,7 +9,10 @@ import {
   messages,
   notePushDeliveries,
   notes,
+  pluginReadings,
+  plugins,
   polls,
+  proposals,
   pushDeliveries,
   pushFailureDeliveries,
   questions,
@@ -39,6 +42,9 @@ import { OPEN_CALL_MS } from "./open-calls.ts";
 export const POLL_OPEN_MS = 30 * 60_000;
 /** A push or an e-mail is given up after 15 seconds (`TIMEOUT_MS`, `EMAIL_TIMEOUT_MS`): four times that. */
 export const SENDING_MS = 60_000;
+
+/** Reading a plugin's newer version, before its Job, and making the fixes a person approved of it: each a few calls, of minutes at most. */
+export const NOTES_MS = 15 * 60_000;
 
 const since = (now: Date, ms: number) => new Date(now.getTime() - ms);
 
@@ -79,9 +85,9 @@ function stepAtWork(now: Date): SQL {
 
 /**
  * One thing at work: a Job, named by its agent or its workflow, never by what it is about,
- * a tool's call or refresh, a poll, by its trigger's name, or deliveries going out.
+ * a tool's call or refresh, a poll, by its trigger's name, a plugin whose newer version is being read, or deliveries going out.
  */
-export type AtWork = { kind: "job"; runId?: string; name: string } | { kind: "tool" | "poll"; name: string } | { kind: "delivery"; count: number };
+export type AtWork = { kind: "job"; runId?: string; name: string } | { kind: "tool" | "poll" | "plugin"; name: string } | { kind: "delivery"; count: number };
 
 /** What is at work as the organization's owner reads it: a conversation's Job without its id, which only who may open it is given. */
 export const shown = (working: Working[]): AtWork[] =>
@@ -101,6 +107,17 @@ export async function atWork(db: Db | Tx, workspaceId: string, now: Date): Promi
     .from(spendingReservations)
     .innerJoin(stepRuns, eq(stepRuns.id, spendingReservations.stepRunId))
     .where(and(eq(spendingReservations.workspaceId, workspaceId), gt(spendingReservations.createdAt, since(now, RESERVATION_TTL_MS))));
+  /** The Jobs that drafted a fix from a plugin's release notes, which Dispand makes once it is approved (`applyNotesFix`). */
+  const fixing = db
+    .select({ id: proposals.runId })
+    .from(proposals)
+    .innerJoin(runs, eq(runs.id, proposals.runId))
+    .where(
+      and(
+        ...[eq(runs.workspaceId, workspaceId), isNotNull(proposals.notes), eq(proposals.status, "approved"), gt(proposals.settledAt, since(now, NOTES_MS))],
+        sql`jsonb_path_exists(${proposals.items}, '$[*] ? (!exists(@.usedAt))')`,
+      ),
+    );
   const jobs = await db
     .selectDistinct({ runId: runs.id, conversationId: runs.conversationId, agentName: jobAgentNameSql, workflowName: workflows.name })
     .from(runs)
@@ -110,8 +127,12 @@ export async function atWork(db: Db | Tx, workspaceId: string, now: Date): Promi
       and(
         eq(runs.workspaceId, workspaceId),
         // From what is open, never from every Job there was: the hold's lock is held meanwhile. Of a run over too, a branch may go on.
-        inArray(runs.id, unionAll(db.select({ id: stepRuns.runId }).from(stepRuns).where(inArray(stepRuns.status, ACTIVE_STEP)), calling)),
-        or(exists(sql`(select 1 from ${stepRuns} where ${eq(stepRuns.runId, runs.id)} and ${stepAtWork(now)})`), inArray(runs.id, calling)),
+        inArray(runs.id, unionAll(db.select({ id: stepRuns.runId }).from(stepRuns).where(inArray(stepRuns.status, ACTIVE_STEP)), calling, fixing)),
+        or(
+          exists(sql`(select 1 from ${stepRuns} where ${eq(stepRuns.runId, runs.id)} and ${stepAtWork(now)})`),
+          inArray(runs.id, calling),
+          inArray(runs.id, fixing),
+        ),
       ),
     )
     .orderBy(runs.id);
@@ -131,6 +152,17 @@ export async function atWork(db: Db | Tx, workspaceId: string, now: Date): Promi
     .innerJoin(triggers, eq(triggers.id, polls.triggerId))
     .innerJoin(agents, eq(agents.id, triggers.agentId))
     .where(and(eq(agents.workspaceId, workspaceId), eq(polls.status, "calling"), gt(polls.at, since(now, POLL_OPEN_MS))));
+  // Its Job, once made, is told as any other.
+  const reading = await db
+    .select({ name: plugins.name })
+    .from(pluginReadings)
+    .innerJoin(plugins, eq(plugins.id, pluginReadings.pluginId))
+    .where(
+      and(
+        ...[eq(pluginReadings.workspaceId, workspaceId), eq(pluginReadings.status, "reading"), isNull(pluginReadings.runId)],
+        gt(pluginReadings.createdAt, since(now, NOTES_MS)),
+      ),
+    );
   const deliveries = await sendingNow(db, workspaceId, since(now, SENDING_MS));
   return [
     ...jobs.map(({ runId, conversationId, agentName, workflowName }) => ({
@@ -138,6 +170,7 @@ export async function atWork(db: Db | Tx, workspaceId: string, now: Date): Promi
     })),
     ...calls.map(({ name }) => ({ kind: "tool" as const, name })),
     ...polling.map(({ name }) => ({ kind: "poll" as const, name })),
+    ...reading.map(({ name }) => ({ kind: "plugin" as const, name })),
     ...(deliveries > 0 ? [{ kind: "delivery" as const, count: deliveries }] : []),
   ];
 }

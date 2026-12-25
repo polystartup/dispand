@@ -3,6 +3,7 @@ import { marketplaces, plugins, workspaces } from "../db/schema.ts";
 import { eachScope, inScope, SYSTEM } from "../db/scope.ts";
 import { errorKind, logError } from "../log.ts";
 import { inSpan, tracer } from "../telemetry/index.ts";
+import { notHeld } from "../workspace/gate.ts";
 import { type AutoOutcome, quietUpdate } from "./auto-update.ts";
 import { counts } from "./common.ts";
 import { readEntry, syncMarketplace } from "./marketplace-procedures.ts";
@@ -19,8 +20,14 @@ export const FOLLOW_EVERY_MS = 24 * 60 * 60 * 1000;
 
 const traces = tracer("plugins");
 
-/** Installed plugins from a marketplace not looked at since `before`; generated ones (no entry) left out. */
-const due = (before: Date) => and(isNotNull(plugins.marketplaceId), isNotNull(plugins.entryName), or(isNull(plugins.checkedAt), lt(plugins.checkedAt, before)));
+/** Installed plugins from a marketplace not looked at since `before`; generated ones (no entry) left out, and a held workspace's. */
+const due = (before: Date) =>
+  and(
+    notHeld(plugins.workspaceId),
+    isNotNull(plugins.marketplaceId),
+    isNotNull(plugins.entryName),
+    or(isNull(plugins.checkedAt), lt(plugins.checkedAt, before)),
+  );
 
 /** The workspaces with such a plugin, read under SYSTEM from ids and times only. */
 const dueScopes = (app: App, before: Date) => () =>
