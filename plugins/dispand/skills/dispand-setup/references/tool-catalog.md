@@ -705,6 +705,129 @@ gives its key, in Dispand once the setup is in: a draft holds no credentials.
   - `delete_zapier_skill`: Delete zapier skill
   - `write_code_action`: Write code action
   - `send_feedback`: Send feedback
+- `catalog:gitlab`, GitLab: Projects, issues, merge requests, pipelines and repository files on GitLab.com, through GitLab's hosted server. Signs in to your GitLab account, with no client to enter; an owner of your top-level group must first allow the MCP server.
+  - `list_projects`: List projects
+  - `get_project`: Get project
+  - `get_issue`: Get issue
+  - `list_merge_requests`: List merge requests
+  - `get_merge_request_diffs`: Get merge request diffs
+  - `list_pipelines`: List pipelines
+  - `get_repository_file`: Get repository file
+  - `save_merge_request`: Save merge request
+  - `save_note`: Save note
+  - `manage_pipeline`: Manage pipeline
+  - `delete_pipeline`: Delete pipeline
+- `catalog:sentry`, Sentry: Search and read issues, events, traces, releases and monitors, and update issues and alerts, through Sentry's hosted server. Signs in to your Sentry account, with no client to enter.
+  - `find_alert_rules` (reads): Find alert rules
+  - `find_dashboards` (reads): Find dashboards
+  - `find_dropped_events` (reads): Find dropped events
+  - `find_dsns` (reads): Find dsns
+  - `find_metric_monitors` (reads): Find metric monitors
+  - `find_monitors` (reads): Find monitors
+  - `find_organizations` (reads): Find organizations
+  - `find_project_members` (reads): Find project members
+  - `find_projects` (reads): Find projects
+  - `find_related_issues` (reads): Find related issues
+  - `find_releases` (reads): Find releases
+  - `find_teams` (reads): Find teams
+  - `find_uptime_monitors` (reads): Find uptime monitors
+  - `get_agent_conversation_details` (reads): Get agent conversation details
+  - `get_alert_options` (reads): Get alert options
+  - `get_alert_rule` (reads): Get alert rule
+  - `get_dashboard_details` (reads): Get dashboard details
+  - `get_doc` (reads): Get doc
+  - `get_event_attachment` (reads): Get event attachment
+  - `get_event_stacktrace` (reads): Get event stacktrace
+  - `get_explore_saved_query` (reads): Get explore saved query
+  - `get_issue_activity` (reads): Get issue activity
+  - `get_issue_breadcrumbs` (reads): Get issue breadcrumbs
+  - `get_issue_details` (reads): Get issue details
+  - `get_issue_tag_values` (reads): Get issue tag values
+  - `get_issue_user_reports` (reads): Get issue user reports
+  - `get_latest_base_snapshot` (reads): Get latest base snapshot
+  - `get_metric_monitor_details` (reads): Get metric monitor details
+  - `get_monitor_details` (reads): Get monitor details
+  - `get_profile` (reads): Get profile
+  - `get_profile_details` (reads): Get profile details
+  - `get_release_details` (reads): Get release details
+  - `get_replay_details` (reads): Get replay details
+  - `get_sentry_mcp_info` (reads): Get sentry mcp info
+  - `get_sentry_resource` (reads): Get sentry resource
+  - `get_snapshot` (reads): Get snapshot
+  - `get_snapshot_image` (reads): Get snapshot image
+  - `get_span_details` (reads): Get span details
+  - `get_trace_details` (reads): Get trace details
+  - `get_uptime_monitor_details` (reads): Get uptime monitor details
+  - `render_issue_chart` (reads): Render issue chart
+  - `render_sentry_chart` (reads): Render sentry chart
+  - `search_agent_conversations` (reads): Search agent conversations
+  - `search_agent_names` (reads): Search agent names
+  - `search_docs` (reads): Search docs
+  - `search_issue_events` (reads): Search issue events
+  - `search_issues` (reads): Search issues
+  - `whoami` (reads): Whoami
+  - `search_errors` (reads): Search errors
+  - `search_events` (reads): Search events
+  - `search_logs` (reads): Search logs
+  - `search_metrics` (reads): Search metrics
+  - `search_profiles` (reads): Search profiles
+  - `search_replays` (reads): Search replays
+  - `search_traces` (reads): Search traces
+  - `search_attributes` (reads): Search attributes
+  - `add_issue_note`: Add issue note
+  - `update_issue`: Update issue
+  - `link_issue`: Link issue
+  - `unlink_issue`: Unlink issue
+  - `analyze_issue_with_seer`: Analyze issue with seer
+  - `approve_snapshot`: Approve snapshot
+  - `submit_feedback_to_sentry_team`: Submit feedback to sentry team
+  - `onboarding_status_update`: Onboarding status update
+- `catalog:context7`, Context7: Up-to-date documentation and code examples of libraries, free at a limited rate and with no sign-in. Each call asks.
+  - `resolve-library-id` (reads): Resolve a library name to its Context7 id
+  - `query-docs` (reads): Query a library's documentation
+- `catalog:supabase`, Supabase: Tables, migrations, logs, advisors and edge functions of your Supabase projects, with SQL run as a read-only database user, through Supabase's hosted server. Signs in to your Supabase organization, with no client to enter.
+  - `list_tables` (reads): List tables
+  - `list_extensions` (reads): List extensions
+  - `list_migrations` (reads): List migrations
+  - `get_issues` (reads): Get issues
+  - `get_logs` (reads): Get logs
+  - `query_logs` (reads): Query logs
+  - `get_advisors` (reads): Get advisors
+  - `get_project_url` (reads): Get project url
+  - `get_publishable_keys` (reads): Get publishable keys
+  - `generate_typescript_types` (reads): Generate typescript types
+  - `list_edge_functions` (reads): List edge functions
+  - `get_edge_function` (reads): Get edge function
+  - `search_docs` (reads): Search docs
+  - `list_organizations` (reads): List organizations
+  - `get_organization` (reads): Get organization
+  - `list_projects` (reads): List projects
+  - `get_project` (reads): Get project
+  - `get_cost` (reads): Get cost
+  - `confirm_cost` (reads): Confirm cost
+  - `list_branches` (reads): List branches
+  - `list_storage_buckets` (reads): List storage buckets
+  - `get_storage_config` (reads): Get storage config
+  - `list_notebooks` (reads): List notebooks
+  - `get_notebook` (reads): Get notebook
+  - `execute_sql`: Execute sql
+  - `apply_migration`: Apply migration
+  - `deploy_edge_function`: Deploy edge function
+  - `create_edge_function_secret`: Create edge function secret
+  - `create_project`: Create project
+  - `pause_project`: Pause project
+  - `restore_project`: Restore project
+  - `create_branch`: Create branch
+  - `delete_branch`: Delete branch
+  - `merge_branch`: Merge branch
+  - `reset_branch`: Reset branch
+  - `rebase_branch`: Rebase branch
+  - `update_storage_config`: Update storage config
+  - `create_notebook`: Create notebook
+  - `delete_notebook`: Delete notebook
+  - `run_notebook`: Run notebook
+  - `submit_feedback`: Submit feedback
+  - `delete_feedback`: Delete feedback
 - `catalog:gmail`, Gmail: Search and read mail, and draft replies, through Google's hosted Gmail server, for Google Workspace accounts; if it doesn't take yours, use Gmail (on a runner). Signs in with the Google client your install provides, if any, or with your own Google Cloud OAuth client; its compose scope also allows sending, which asks by default.
   - `search_threads` (reads) (a poll trigger may read it): Search threads
   - `get_thread` (reads): Get a thread
