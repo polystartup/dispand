@@ -195,9 +195,10 @@ test("password guesses through a link are throttled per person", async () => {
 test.each([
   ["an unverified address", { email_verified: false }, "unable_to_link_account"],
   ["a different address", { email: "other@example.com" }, "email_does_not_match"],
+  ["no address", { email: undefined, email_verified: undefined }, "unable_to_link_account"],
 ])("%s at the provider refuses the link", async (_, claims, error) => {
   const { owner, stub } = await install();
-  stub.identity = { ...ADA, ...claims };
+  stub.identity = { ...ADA, ...claims } as typeof ADA;
   expect((await link(owner)).to).toBe(`/profile?link=oidc&error=${error}`);
   expect(await linksOf(owner)).toEqual([]);
   expect(await auditOf(owner)).toEqual([]);
@@ -212,6 +213,14 @@ test("a provider identity nobody linked makes no session and no row: neither an 
   stub.identity = { ...ADA, sub: "subject-2", email: "stranger@example.com" };
   // Asking for an account changes nothing.
   for (const body of [{}, { requestSignUp: true }]) expect(await signIn(owner, body)).toMatchObject({ to: "/login?error=signup_disabled", signedIn: false });
+  expect([await owner.db.$count(user), await owner.db.$count(account), await owner.db.$count(session)]).toEqual([1, 1, sessions]);
+});
+
+test("a provider identity without an address signs nobody in and makes no row, with the code the sign-in page words", async () => {
+  const { owner, stub } = await install();
+  const sessions = await owner.db.$count(session);
+  stub.identity = { sub: "subject-2", name: "No mailbox" } as typeof ADA;
+  for (const body of [{}, { requestSignUp: true }]) expect(await signIn(owner, body)).toMatchObject({ to: "/login?error=email_not_found", signedIn: false });
   expect([await owner.db.$count(user), await owner.db.$count(account), await owner.db.$count(session)]).toEqual([1, 1, sessions]);
 });
 
@@ -356,6 +365,13 @@ test("a Microsoft identity is its tenant and its object there: another tenant's 
   expect(await signInMicrosoft()).toBe("/");
   claims.tid = "tenant-2";
   expect(await signInMicrosoft()).toBe("/login?error=account_not_linked");
+  // A work account without a mailbox: Microsoft sends no address claim at all.
+  claims = { tid: "tenant-1", oid: "object-2", name: "No mailbox" };
+  const people = await owner.db.$count(user);
+  expect(await signInMicrosoft()).toBe("/login?error=email_not_found");
+  expect(await linkMicrosoft()).toBe("/?link=microsoft&error=unable_to_link_account");
+  expect(await links()).toEqual([{ accountId: "tenant-1 object-1" }]);
+  expect(await owner.db.$count(user)).toBe(people);
 });
 
 const NEW = { sub: "subject-new", email: "new@example.com", email_verified: true, name: "New at the provider" };
@@ -446,9 +462,10 @@ test("a provider's address in other letters is the invitation's, as with a passw
 test.each([
   ["an unverified address", { email_verified: false }, "unable_to_link_account"],
   ["another address", { email: "other@example.com" }, "email_does_not_match"],
+  ["no address", { email: undefined, email_verified: undefined }, "unable_to_link_account"],
 ])("%s at the provider makes no account and no link from an invitation", async (_, claims, error) => {
   const { owner, guest, token, stub } = await invited();
-  stub.identity = { ...NEW, ...claims };
+  stub.identity = { ...NEW, ...claims } as typeof NEW;
   const before = await people(owner);
   const step = await continueWith(guest, token);
   expect(step).toMatchObject({ to: `/invitation?provider=oidc&error=${error}`, signedIn: false });
