@@ -8,7 +8,7 @@ sidebar:
 
 Dispand seals the secrets it stores in its database with `DISPAND_SECRET_KEY` (AES-256-GCM): the
 API keys of harnesses, tool headers and tool address parameters you named as secrets, OAuth
-sign-ins, the install's push keys and the tokens of Jobs. Rotate the key when it leaked or when
+sign-ins, the signing secrets of webhook triggers, the install's push keys and the tokens of Jobs. Rotate the key when it leaked or when
 someone who knew it left.
 
 `DISPAND_AUTH_SECRET` is a different secret: it only signs session cookies. Changing it signs
@@ -51,7 +51,7 @@ wrong previous key (right format, wrong value) changes nothing: correct it and r
 
 A rotation revokes nothing. It protects what is sealed from then on. If the old key leaked together
 with a dump or a copy of the database, every secret in that copy is exposed: the providers' API
-keys, the tools' credentials and OAuth sign-ins, the tokens of Jobs still going and the push keys.
+keys, the tools' credentials and OAuth sign-ins, the webhooks' signing secrets, the tokens of Jobs still going and the push keys.
 Replace each of them where it was made. This page doesn't cover that response.
 
 ## If you lose the key

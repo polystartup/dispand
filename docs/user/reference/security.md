@@ -59,7 +59,7 @@ An agent's Job reaches your data only through the tools it was given, and only w
 - **Tool actions.** Each action is run, asked or off. An action set to **Ask before use** waits for a person, who sees the call in full. An approval holds for one exact call, unless you choose to remember it. See [Tool permissions](../inbox/permissions.md). By default Gmail asks before sending, and the Microsoft 365 mail connector can only create reply drafts: it has no send action.
 - **Memory.** It writes only where its **Learns** setting allows.
 - **Other agents and people.** It consults the agents under **May consult** and asks the people under **May escalate**.
-- **A runner.** A CLI agent works on the runner's machine, in a fresh folder the runner makes for it, with the permission mode of its harness. A shell command asks first, unless something lets it through: bypass permissions on the harness (which the runner's own configuration must allow), a saved allow rule, or, on Codex, an earlier "always allow" in the same session or Codex's own list of read-only commands.
+- **A runner.** A CLI agent works on the runner's machine, in a fresh folder the runner makes for it, with the permission mode of its harness. A shell command asks first, unless something lets it through: bypass permissions on the harness (which a bare install's own configuration must allow with `allowBypass`, and a container runner allows), a saved allow rule, or, on Codex, an earlier "always allow" in the same session, or a `cat` of the session's own skill files.
 
 ### Changes to the workspace are proposals
 
@@ -99,7 +99,7 @@ Secrets are sealed with `DISPAND_SECRET_KEY`. Keep it, back it up apart from the
 A runner is a machine you control. Dispand treats a paired runner as your own computer: its limits contain mistakes, not a hostile runner.
 
 - **It authenticates with a revocable token**, never a session. A pairing request works once, needs a manager's approval in Dispand and expires after 10 minutes. When a manager deletes a runner in Dispand, its token is revoked and it ends its sessions.
-- **It does not trust the server blindly.** Its own configuration, which the server can't change, decides where sessions run (only fresh folders under its root) and whether permission bypass is allowed at all (`allowBypass`, off by default). The commands it starts for a session's tools come only from its own configuration.
+- **It does not trust the server blindly.** Its own configuration, which the server can't change, decides where sessions run (only fresh folders under its root) and whether permission bypass is allowed on a bare install (`allowBypass`, off by default; a container runner allows it, its worker container being the sandbox). The commands it starts for a session's tools come only from its own configuration.
 - **The container runner isolates each conversation** in a worker of its own: not root, a read-only image, no capabilities, and a route out only through its supervisor. It uses gVisor when available.
 - **A bare install does not isolate.** The CLIs run as the machine's user, with that user's own settings and sign-in.
 - **A personal subscription** (your own Claude or ChatGPT sign-in) is spent only on its subscriber's own work, such as the Jobs and chats they start by hand, and it never enters a worker.

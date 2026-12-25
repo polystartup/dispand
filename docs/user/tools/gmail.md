@@ -22,7 +22,7 @@ If Google's hosted server doesn't accept your account, use the runner entry.
 
 ## What agents can do
 
-When you give the tool to an agent, these actions run without asking: search, read and create drafts. Everything else asks first, **including sending**. The `gmail.compose` scope does allow sending, so a person can still set a send action to run without asking on the agent's page. Keep it on ask unless you want an agent to send mail by itself. See [Tool permissions](../inbox/permissions.md).
+When you give the tool to an agent, these actions run without asking: search, read and create drafts. Everything else asks first, **including sending**. With Google's hosted server (the **Gmail** entry), a send set to run without asking fails: the server asks for a confirmation, and Dispand gives one only for a call a person approved, so it declines (see [Tools](tools.md)). Keep sending on ask there. See [Tool permissions](../inbox/permissions.md).
 
 ## Set up the Google Cloud project
 

@@ -23,7 +23,7 @@ You also need one of these:
 - A Linux machine you control, to run Claude Code or Codex through a runner, plus an Anthropic API key for Claude Code (or an OpenAI key for Codex) that the runner holds as its model key. See [Runners](../runners/index.md).
 
 :::note
-Scheduled Jobs on a container runner always use the runner's model key. A Claude or ChatGPT subscription enrolled on the runner serves only your own work, such as the Jobs and chats you start by hand: see [Use your Claude or ChatGPT subscription](../runners/subscriptions.md). To run scheduled work on your own CLI login, use a [bare install](../runners/bare-install.md), which has no sandbox.
+A Claude or ChatGPT subscription enrolled on a container runner serves your own work: the Jobs and chats you start by hand, and the Jobs of your own schedules, unless a schedule is kept on the workspace's model key. Other people's schedules and table changes and polls use the runner's model key: see [Use your Claude or ChatGPT subscription](../runners/subscriptions.md). To run scheduled work on the machine's own CLI login, use a [bare install](../runners/bare-install.md), which has no sandbox.
 :::
 
 ## 1. Open the workspace and meet Stem

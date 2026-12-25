@@ -81,6 +81,12 @@
   `spending/job-items.ts`) and its failure acknowledged (`mayAcknowledge`, `jobs/failures.ts`) by its starter alone, not by a manager
   either, but that a run whose starter may no longer open the workspace (`hasRole`: they left it, were archived or were deleted), a conversation's aside, is a manager's to stop, so a schedule they left can't be stuck for good; a conversation, and a Job it consulted, shared or not, is stopped by its person alone, from its page, at a budget and at a limit per Job alike; a Job's inbox gives it, outside conversations, only what its own person's Jobs ask (`ownInbox`).
   A manager's stop is recorded as any stop: the Job's own `job.failed`, its reason `stopped`, which doesn't name who stopped it.
+  A Job's failure (not a workflow run's) is acknowledged, or the Job run again, by its person or a person who manages the workspace
+  (`mayAcknowledge`; `jobs.rerun`, `jobs/rerun.ts`): the new Job is the failed one's person's, started from the input the failed one
+  was given, only while its trigger is on and of the same source (the same poll tool, action and source, or the same table) and its
+  agent may still read that input (what a Table change trigger watches and its conditions aren't read again), on the workspace's credential when someone else pressed, never
+  that person's subscription (`byOther`, `ownActor`); the failure is acknowledged in the same transaction, and one `job.rerun`
+  Audit row names both Jobs and who pressed.
   The same condition (`readableRun`) serves the transcript, the steps, the lists, the search, the consults between runs
   and the Jobs tools (`jobs_list`, `jobs_get`, `jobs_show`, `jobs_did`). A run created without its pointer would be the workspace's, so the
   database refuses a chat Job without one (`db/private-conversations-migration.test.ts`, `rpc/run-controls.test.ts`).
