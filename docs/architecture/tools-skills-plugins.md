@@ -131,7 +131,10 @@
   and brings them to the tool's page, where `mine.error` gives it to them alone (null to a Job, whose conversation others may read), until
   they start another sign-in or a listing of theirs works; a listing of theirs that fails leaves its reason there too. Another address, transport or client ends every person's
   sign-in with the tool's. A person's rows in a workspace go
-  as they lose it (`endPersonSignIns`), and all of them with the person.
+  as they lose it (`endPersonSignIns`), and all of them with the person. Whatever ends or replaces one goes through `endOwn` or `replaceOwn` (`tools/oauth-store.ts`), which end the use
+  its person opened on their triggers of that tool (`endUse`) and what was asked about it, and keep the agents they removed: on the new row, or on one without a sign-in (`authorize`) until there is one.
+  A sign-in that stopped working and is made again is the same one, its agents and opened triggers kept, unless the server gave an ID token both times and it names another account (`accountOf`);
+  where it gave none, they are kept and `mine.unverified` has the page say so.
   The action list stays the tool's, from its catalog entry or a manager's `tools.refresh`: what a server lists may depend on the
   account, and every member and agent reads the list. A listing (`refreshOwn`) takes the sign-in of whoever asks (`tools.refresh`, or the
   sign-in just made) and checks that it works: why it failed, a sign-in to make first included, is refused to them (`tools.refresh`),
@@ -142,8 +145,8 @@
   manages the workspace: ended or changed meanwhile, nothing is stored.
   Where the sign-in on a tool of private accounts stands has two levels (`oauthStatusOf` and `signInOf`, `tools/catalog.ts`). For the workspace (Stem's review), it is set up once
   its client is in place, whoever is connected: entered or the install's for Google and Microsoft, which register none; any other server is
-  taken to register one. For a person (`mine`: the `signIn` and `oauthStatus` of the tool's view, the setup card's and `setup_readiness`'s step for the
-  conversation's person), it is then their own sign-in: the step clears, and wakes the agent, as they connect, never as a manager enters the client.
+  taken to register one. For a person (`mine`: the `signIn` and `oauthStatus` of the tool's view, the setup card's step for the
+  conversation's person, and `setup_readiness`'s; in a conversation they shared, for them alone: anyone else, and the Job, are told how it stands for the workspace, and their sign-in wakes no one), it is then their own sign-in: the step clears, and wakes the agent, as they connect, never as a manager enters the client.
   A person picks the mode (`tools.create`, `installFromCatalog`): what an agent may propose names none.
   **Which sign-in a call uses** is one choice, `signInFor(db, tool, work)` (`tools/sign-in-for.ts`), read at each call: every
   `InstalledTools.call` says whose work it is (`Work`: a run and the agent calling, or a poll's trigger), and `connectionTarget`
@@ -161,11 +164,11 @@
   **An agent asks before its first call with a person's private account**, whatever its settings or remembered answers say: `tool_sign_in_agents` keeps
   the agents they allowed, one row per sign-in and agent (`keepApproved`, in the transaction that uses the approval up, before the call goes). While an agent has none, `signInFor` says `asks`: that tool alone then
   asks as a steered Job's tools do (nothing unasked, no "always"), in what a session lists and at the call, and the question's `about.note` says why. The row stands,
-  whatever changes of the agent, until its person removes it or their sign-in ends; one made again has none. Each action's Ask or Run applies on top.
+  whatever changes of the agent, until its person removes it or their sign-in ends; another one has none. Each action's Ask or Run applies on top.
   A CLI session under way when they allow it still prompts for the actions set to run, as for any permission loosened meanwhile: the next session doesn't.
   One begun before its person connected an account prompts too, so it can ask once they have. One begun with those actions running unasked never prompts: once its
   person removes the agent, ends the account or connects it anew, its calls are refused, saying so, and their next message there starts a new session, as a sharing does (`renewChats`).
-  `tools.allowedAgents` lists the caller's own on a tool and `tools.removeAllowedAgent` removes one, for that person alone, never a Job: the tool's view names none, and
+  `tools.allowedAgents` lists the caller's own on a tool, and the agents whose triggers' polls read their account though nobody was asked about them, and `tools.removeAllowedAgent` removes one, for that person alone, never a Job: the tool's view names none, and
   the Audit row of a removal, which managers read, says no agent (`operation` `agent-removed`).
   While it asks, only an unused answer to a question that carried that note allows a call (`takeApproval`, `approvedBy`): never an ordinary approval, nor one remembered for the
   run. A removal uses up every question of that sign-in and agent, answered or not, in its transaction, so nothing asked or approved before it allows anything after.
@@ -175,7 +178,8 @@
   (`questions.apart`), with the action's name and none of its arguments, in their Inbox and told to nobody else who reads the Job. It counts in no run's `waiting`, outlives its Job, never moves
   to someone else, and ends with the sign-in, the agent or a removal. An Allow keeps the pair; a Deny is kept too (`tool_sign_in_agents.declined`) and no trigger's Job asks again, while a chat still does.
   Nothing else of the agent is kept with the answer or compared: its instructions, skills, plugin versions and model change freely.
-  **A poll's pair is the trigger and the account** (`triggers.private_opened_by`), and it asks nothing. But a removal is kept (`tool_sign_in_agents.removed`): until its person allows the
+  **A poll's pair is the trigger and the account** (`triggers.private_opened_by`), and it asks nothing. It calls only actions the tool marks read-only, whatever the workspace lets polls
+  read (`onlyReads`, `tools/pollable.ts`), checked as it is saved and at each tick, since a colleague may change what a trigger open to them polls. But a removal is kept (`tool_sign_in_agents.removed`): until its person allows the
   agent again, that agent's polls on the account are `skipped`, one under way records nothing, and then start from the present.
   The tool's list may name an action the person's private account lacks: when a call with it fails, that account's list is read, and
   one that doesn't have it says so in place of the server's words (`tools.fail.ownLacksAction`).

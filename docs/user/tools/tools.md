@@ -141,11 +141,12 @@ Mail connected with a password (IMAP) stays one shared account for now.
 
 Under **Your account**, the state reads **Not connected**, **Connecting…**, **Connected** or **Sign-in stopped working**, with a warning icon for the last. The buttons are **Connect my account**, **Sign in again** and **Disconnect my account**. Nobody connects, renews or disconnects another person's private account.
 
-- When the sign-in stopped working, the agents you allowed are kept: **Sign in again** is enough.
+- When the sign-in stopped working, **Sign in again** is enough: the agents you allowed and the triggers you allowed to use the account are kept. If the tool's server says that you signed in with another account, they are cleared, as for a new account. If it doesn't say which account it is, they are kept for the account that signed in, and the page says so.
+- When you disconnect or share your account, or connect another one in its place, your triggers of that tool stop using it. Allow each one again with **Allow it to use my account** (see [Private triggers](../automate/triggers.md#private-triggers)). An agent you removed stays removed on your next account.
 - When the tool's address must be replaced, the page says "A manager must give this tool its new address first." and offers no **Sign in again**.
-- When a manager changes the address or the OAuth client of the tool, or of the shared tool of the same server, every private sign-in ends, and the agents allowed are cleared: each person is **Not connected** again and connects again. The client form says "Changing the client ends everyone's sign-in."
+- When a manager changes the address or the OAuth client of the tool, or of the shared tool of the same server, every private sign-in ends, and the agents allowed and the triggers allowed to use it are cleared: each person is **Not connected** again and connects again. The client form says "Changing the client ends everyone's sign-in."
 
-A person's private account serves only their own work: their conversations, the Jobs they started by hand, their own workflow runs, Stem from a connected AI app, and the consults those start, and their [private triggers](../automate/triggers.md#private-triggers). A shared conversation uses no one's account.
+A person's private account serves only their own work: their own chats, their triggers that they allowed to use it, open to the workspace or [private](../automate/triggers.md#private-triggers), and the agents those consult. A workflow never uses a private account, whoever starts it, and neither does a shared conversation. In a shared conversation, others aren't told whether your account is connected.
 
 A manager's **Refresh** on a tool of private accounts lists the actions with their own account, and everyone in the workspace sees their names and descriptions. It first asks "Refresh the actions with your account?": **Refresh with my account** goes ahead, **Keep the current list** (the default; Escape does the same) changes nothing. A member's **Refresh** asks nothing and only checks their own account: the page says "Your account works.", or says why it doesn't, and the list stays as it is.
 
@@ -155,9 +156,9 @@ A manager's **Refresh** on a tool of private accounts lists the actions with the
 
 ### Agents allowed to use it
 
-Under **Your account**, **Agents allowed to use it** lists the agents you allowed on your private account, each with **Remove** ("Remove Mail desk"). It says "No agent has used it yet." when there are none.
+Under **Your account**, **Agents allowed to use it** lists the agents you allowed on your private account, and those whose polls of yours read it, each with **Remove** ("Remove Mail desk"). It says "No agent has used it yet." when there are none.
 
-The first time an agent would use your account in your own chat, its Approval card reads "Gmail · read · with your account" and says you haven't allowed this agent on the account yet. Once you select **Allow**, it isn't asked again for that agent until you remove it. Removing an agent makes it ask again at its next use.
+The first time an agent would use your account in your own chat, its Approval card reads "Gmail · read · with your account" and says you haven't allowed this agent on the account yet. Once you select **Allow**, it isn't asked again for that agent until you remove it. Removing an agent makes it ask again at its next use, and stops your polls of that account on it. It stays removed when you disconnect and connect again, until you allow it.
 
 Colleagues can edit a shared agent you allowed on your private account. It then acts differently in your own chats, and each action's Ask or Run still applies. To prevent this, make your own private agent.
 
@@ -252,7 +253,7 @@ In a conversation's work and a Job's transcript, a call of an action reads as th
 
 - **Refresh** lists the actions again. Actions that are no longer listed lose any "run without asking" setting. New actions start enabled and ask.
 - The checkbox in front of each action's name switches it on or off for the whole workspace: an action that is off reads "Disabled workspace-wide" and stops for agents, polls and workflows. See [Tool permissions](../inbox/permissions.md#workspace-wide-switches).
-- **What polls may read** lists the actions a [Poll trigger](../automate/triggers.md) may call on this tool, outside any Job and without asking. By default these are the actions the server marks read-only ("read-only, says the server") and not as reaching the open internet, or for a catalog tool the ones its entry names. An action can't be polled when it is "Not polled: disabled workspace-wide." or "Not polled: `<agents>` must ask before using it."
+- **What polls may read** lists the actions a [Poll trigger](../automate/triggers.md) may call on this tool, outside any Job and without asking. By default these are the actions the server marks read-only ("read-only, says the server") and not as reaching the open internet, or for a catalog tool the ones its entry names. An action can't be polled when it is "Not polled: disabled workspace-wide." or "Not polled: `<agents>` must ask before using it." On a tool of private accounts, a poll calls only the actions the server marks read-only, whatever is ticked here: "Not polled: a poll of a private account only reads."
 
 ## Delete a tool
 
