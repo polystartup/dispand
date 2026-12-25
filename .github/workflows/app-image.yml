@@ -59,7 +59,7 @@ jobs:
   smoke:
     name: Smoke test
     needs: smoke-arch
-    if: always()
+    if: ${{ github.event_name != 'pull_request' && always() || !cancelled() }}
     runs-on: ubuntu-latest
     steps:
       - run: test "$RESULT" = success
