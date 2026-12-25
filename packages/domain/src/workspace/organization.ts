@@ -209,8 +209,8 @@ const transferOwnership = orgOwnerProcedure.input(UserId).handler(({ context, in
       .leftJoin(workspaceMembers, and(eq(workspaceMembers.workspaceId, workspaces.id), eq(workspaceMembers.userId, context.ownerId)))
       .where(and(eq(workspaces.organizationId, organizationId), isNull(workspaceMembers.userId)));
     const left = unassigned.map((w) => w.id);
-    await endPersonSubscriptions(tx, left, context.ownerId, context.ownerId);
     await endPersonSignIns(tx, left, context.ownerId);
+    await endPersonSubscriptions(tx, left, context.ownerId, context.ownerId);
     await auditedEverywhere(tx, context, "workspace.ownershipTransferred", { userId: input.userId });
     return { transferred: true };
   }),

@@ -4,7 +4,7 @@ import { expect, test, vi } from "vitest";
 import type { Db, Tx } from "../db/client.ts";
 import { forced, settled, waitingSessions } from "../db/test-support.ts";
 import { calledBy } from "../audit/record.ts";
-import { agents, toolSignInAgents, toolSignIns, tools, triggers, workspaceMembers } from "../db/schema.ts";
+import { agents, audit, pollItems, questions, toolSignInAgents, toolSignIns, tools, triggers, workspaceMembers } from "../db/schema.ts";
 import { storedSentence } from "../messages/index.ts";
 import { router } from "../rpc/router.ts";
 import { onPostgres } from "../runners/test-tags.ts";
@@ -295,6 +295,109 @@ test("giving an agent its first private tool opens each trigger of who gave it f
 
 const leave = async (s: PrivateMail, userId: string) => {
   const place = { organizationId: s.owner.organizationId, workspaceId: s.owner.workspaceId };
+  await call(router.workspace.removePerson, { ...place, userId }, { context: s.owner });
+  await s.db.insert(workspaceMembers).values({ workspaceId: place.workspaceId, userId, role: "member" });
+};
+
+test("someone who leaves ends what they opened there, though they never connected: back, the first account they connect isn't used until they allow it", async () => {
+  const s = await calling();
+  const { id } = await s.make(s.sam, s.CONFIGS.schedule);
+  const pats = await s.make(s.pat, s.CONFIGS.schedule);
+  await leave(s, "sam");
+  expect(await s.row(id)).toMatchObject({ ownerId: "sam", privateOpenedBy: null, privateOpenedFor: [] });
+  expect(await s.row(pats.id)).toMatchObject({ privateOpenedBy: "pat" });
+  await s.signIn("sam");
+  await s.allowAgent("sam");
+  expect([await s.says(id), await s.without(id, s.sam)]).toEqual([expect.stringMatching(NOBODY), true]);
+  await s.allow(id, s.sam);
+  expect(await s.says(id)).toBe("read");
+});
+
+test("someone who leaves takes the agents they removed with them: back and connected anew, their poll reads once they allow it", async () => {
+  const s = await waiting();
+  await call(router.tools.removeAllowedAgent, { id: s.toolIds.mail, agentId: s.agent.id }, { context: s.pat });
+  await leave(s, "pat");
+  expect(await s.db.select().from(toolSignInAgents)).toEqual([]);
+  await s.signIn("pat");
+  await call(router.triggers.allowAccount, { id: s.id }, { context: s.pat });
+  await s.tick();
+  expect(await s.lastPoll(s.id)).toMatchObject({ status: "baseline" });
+});
+
+test("an agent that only polls is removed though its person disconnected just before, and stays so on their next account", async () => {
+  const s = await waiting();
+  await call(router.tools.disconnectMine, { id: s.toolIds.mail }, { context: s.pat });
+  await call(router.tools.removeAllowedAgent, { id: s.toolIds.mail, agentId: s.agent.id }, { context: s.pat });
+  expect(await s.db.select().from(toolSignInAgents)).toMatchObject([{ agentId: s.agent.id, removed: true }]);
+  // Said once.
+  await call(router.tools.removeAllowedAgent, { id: s.toolIds.mail, agentId: s.agent.id }, { context: s.pat });
+  const rows = await s.db.select().from(audit).where(eq(audit.resourceId, s.toolIds.mail));
+  expect(rows.filter((r) => r.details.operation === "agent-removed")).toHaveLength(1);
+  await s.signIn("pat");
+  await call(router.triggers.allowAccount, { id: s.id }, { context: s.pat });
+  await s.tick();
+  expect(await s.lastPoll(s.id)).toMatchObject({ status: "skipped" });
+});
+
+test("the agents that use an account by a poll are those whose trigger was opened for that account", async () => {
+  const s = await waiting();
+  const listed = async () => (await call(router.tools.allowedAgents, { id: s.toolIds.mail }, { context: s.pat })).map((a) => a.id);
+  expect(await listed()).toEqual([s.agent.id]);
+  await s.signIn("pat");
+  expect(await listed()).toEqual([]);
+  await call(router.triggers.allowAccount, { id: s.id }, { context: s.pat });
+  expect(await listed()).toEqual([s.agent.id]);
+});
+
+test("an item found with an account that was replaced starts no Job with the next, even if the clock says both came at once", async () => {
+  const s = await waiting();
+  await s.db.update(pollItems).set({ status: "deferred", firstSeen: s.time.now() }).where(eq(pollItems.itemId, "m3"));
+  await s.signIn("pat");
+  expect((await s.jobsOf(s.id)).length).toBe(1);
+  s.time.add(61 * MINUTE);
+  // The poll itself isn't due: only what waits is decided.
+  await s.db
+    .update(triggers)
+    .set({ nextFireAt: new Date(s.time.now().getTime() + MINUTE) })
+    .where(eq(triggers.id, s.id));
+  await s.scheduler.tick();
+  expect([await s.itemsOf(s.id), (await s.jobsOf(s.id)).length]).toEqual([{ m2: "started", m3: "refused" }, 1]);
+});
+
+test("allowing a trigger another of its accounts leaves its poll of one it still uses as it was: what waits starts, and nothing is skipped", async () => {
+  const s = await waiting();
+  const diary = await withDiary(s);
+  await diary.connect();
+  await diary.give(s.toolIds.mail, diary.id);
+  const before = await s.row(s.id);
+  expect(before.lastCheckedAt).not.toBeNull();
+  expect((await call(router.triggers.get, { id: s.id }, { context: s.pat })).withoutAccount).toBe(true);
+  s.mailbox.push({ id: "m4" });
+  await call(router.triggers.allowAccount, { id: s.id }, { context: s.pat });
+  expect((await call(router.triggers.get, { id: s.id }, { context: s.pat })).withoutAccount).toBeUndefined();
+  expect((await s.row(s.id)).lastCheckedAt).toEqual(before.lastCheckedAt);
+  await s.update(s.pat, s.id, { rateCap: 60 });
+  await s.tick();
+  expect(await s.itemsOf(s.id)).toEqual({ m2: "started", m3: "started", m4: "started" });
+});
+
+test.each([false, true])(
+  "what its person answered no to ends with the account (the agent removed too: %s): on the next one they are asked again",
+  async (removed) => {
+    const s = await calling();
+    const { id } = await s.make(s.pat, s.CONFIGS.schedule);
+    const [mine] = await s.db.select().from(toolSignIns).where(eq(toolSignIns.userId, "pat"));
+    await s.db.insert(toolSignInAgents).values({ signInId: mine!.id, agentId: s.agent.id, declined: true, removed });
+    const asked = () => s.db.select().from(questions).where(eq(questions.addresseeId, "pat"));
+    await s.says(id);
+    expect(await asked()).toEqual([]);
+    const next = await s.signIn("pat");
+    expect(await s.db.select().from(toolSignInAgents)).toEqual(removed ? [{ signInId: next, agentId: s.agent.id, removed: true, declined: false }] : []);
+    await s.allow(id);
+    await s.says(id);
+    expect(await asked()).toMatchObject([{ status: "pending", apart: true }]);
+  },
+);
 
 /** Pat and Sam on Mail, each with a pair for each of three agents, removed or allowed; in an order of their own in the table. */
 async function pairs() {
@@ -355,3 +458,12 @@ test.each(Object.entries(ENDING))(
         }
   },
 );
+
+test.each(["leaving", "the removal"])("someone who removes an agent as they lose the workspace: both finish, %s first", async (first) => {
+  const s = await waiting();
+  const remove = () => call(router.tools.removeAllowedAgent, { id: s.toolIds.mail, agentId: s.agent.id }, { context: s.pat });
+  const both = [() => leave(s, "pat"), remove];
+  const [a, b] = first === "leaving" ? both : both.toReversed();
+  expect(await raced(s.db, (tx) => tx.select().from(triggers).where(eq(triggers.id, s.id)).for("update"), a!, b!)).toEqual([null, null]);
+  expect(await s.row(s.id)).toMatchObject({ privateOpenedBy: null });
+});

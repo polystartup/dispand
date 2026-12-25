@@ -3,7 +3,19 @@ import { and, asc, eq, inArray, isNotNull, or, type SQL, type SQLWrapper } from 
 import { z } from "zod";
 import { recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { organizationMembers, organizations, toolSignInAgents, toolSignIns, user, workspaceInvitations, workspaceMembers, workspaces } from "../db/schema.ts";
+import {
+  agents,
+  organizationMembers,
+  organizations,
+  toolSignInAgents,
+  toolSignIns,
+  triggers,
+  user,
+  workspaceInvitations,
+  workspaceMembers,
+  workspaces,
+} from "../db/schema.ts";
+import { lockTriggers } from "../engine/step-rows.ts";
 import { message } from "../messages/index.ts";
 import { signedInProcedure, notJob } from "../rpc/context.ts";
 import { inScope } from "../db/scope.ts";
@@ -116,8 +128,17 @@ export const people = signedInProcedure
     }),
   );
 
-/** Ends the person's own tool sign-ins in workspaces they lost, with all they allowed on them (`endOwn`) and the agents they removed: being added back later restores none. */
+/**
+ * Ends the person's own tool sign-ins in workspaces they lost, with all they allowed on them (`endOwn`), the agents they removed, and the use
+ * they opened on their triggers, whether they ever connected or not: being added back later restores none. Before what else ends with
+ * their access: it waits for their triggers first, as whatever holds those may wait for the rest.
+ */
 export async function endPersonSignIns(tx: Tx, workspaceIds: string[], userId: string): Promise<void> {
+  const there = tx.select({ id: agents.id }).from(agents).where(inArray(agents.workspaceId, workspaceIds));
+  await tx
+    .update(triggers)
+    .set({ privateOpenedBy: null, privateOpenedFor: [] })
+    .where(inArray(triggers.id, lockTriggers(tx, and(eq(triggers.privateOpenedBy, userId), inArray(triggers.agentId, there)), "no key update")));
   const theirs = and(inArray(toolSignIns.workspaceId, workspaceIds), eq(toolSignIns.userId, userId));
   await endOwn(tx, theirs);
   await tx.delete(toolSignInAgents).where(inArray(toolSignInAgents.signInId, tx.select({ id: toolSignIns.id }).from(toolSignIns).where(theirs)));
@@ -151,8 +172,8 @@ export async function removeAssignments(tx: Tx, organizationId: string, workspac
     .returning({ workspaceId: workspaceMembers.workspaceId });
   const left = removed.map((r) => r.workspaceId);
   // Their personal subscriptions there end with their access: being added back later restores none.
-  await endPersonSubscriptions(tx, left, userId, by);
   await endPersonSignIns(tx, left, userId);
+  await endPersonSubscriptions(tx, left, userId, by);
   return left;
 }
 

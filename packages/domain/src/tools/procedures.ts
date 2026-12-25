@@ -853,6 +853,10 @@ const disconnectMine = memberProcedure.input(z.object({ id: z.string() })).handl
   }),
 );
 
+/** The person's polls of the tool whose private use they opened, for the account they have there or one that ended, on or off. */
+const openedPolls = (toolId: string, userId: string) =>
+  and(eq(triggers.kind, "poll"), sql`${triggers.config} ->> 'toolId' = ${toolId}`, eq(triggers.ownerId, userId), eq(triggers.privateOpenedBy, userId));
+
 /** The caller's polls of the tool that read their private account, while the use they opened holds (`ownTrigger`), on or off. */
 const ownPolls = (db: InitialContext["db"] | Tx, toolId: string, userId: string) => {
   // As `covers`, in SQL.
@@ -861,13 +865,7 @@ const ownPolls = (db: InitialContext["db"] | Tx, toolId: string, userId: string)
     .select({ id: toolSignIns.id })
     .from(toolSignIns)
     .where(and(eq(toolSignIns.toolId, toolId), eq(toolSignIns.userId, userId), covered));
-  return and(
-    eq(triggers.kind, "poll"),
-    sql`${triggers.config} ->> 'toolId' = ${toolId}`,
-    eq(triggers.ownerId, userId),
-    eq(triggers.privateOpenedBy, userId),
-    exists(signIn),
-  );
+  return and(openedPolls(toolId, userId), exists(signIn));
 };
 
 /**
@@ -915,6 +913,10 @@ const removeAllowedAgent = memberProcedure
         const row = await find(tx, context.access.workspaceId, input.id);
         // The agent before what names it, as its deletion takes them.
         await lockAgents(tx, eq(agents.id, input.agentId), "share");
+        // Then its polls of theirs, before their sign-in, as they leave the workspace (`endPersonSignIns`). One that records meanwhile holds its
+        // trigger, and is let finish; any later one reads this.
+        const theirs = and(eq(triggers.agentId, input.agentId), openedPolls(row.id, context.actorId));
+        const polls = await lockTriggers(tx, theirs, "no key update");
         const mine = tx
           .select({ id: toolSignIns.id })
           .from(toolSignIns)
@@ -954,12 +956,8 @@ const removeAllowedAgent = memberProcedure
           )
           .returning({ agentId: toolSignInAgents.agentId });
         // One that only polls: nobody was asked about it, or they said no to its Jobs, so its removal is kept here.
-        const [polls] = await tx
-          .select({ agentId: triggers.agentId })
-          .from(triggers)
-          .where(and(ownPolls(tx, row.id, context.actorId), eq(triggers.agentId, input.agentId)))
-          .limit(1);
-        if (!gone.length && polls && held.length)
+        // Though the account they were opened for just ended: it stays removed on the next.
+        if (!gone.length && polls.length && held.length)
           gone.push(
             ...(await tx
               .insert(toolSignInAgents)
@@ -973,18 +971,16 @@ const removeAllowedAgent = memberProcedure
           );
         // Managers read the Audit: it says that one was removed, never which.
         if (gone.length) await recordToolUpdated(tx, context, row.id, { operation: "agent-removed", userId: context.actorId });
-        // A poll of theirs that records meanwhile holds its trigger, and is let finish; any later one reads this.
-        const theirs = and(
-          eq(triggers.agentId, input.agentId),
-          eq(triggers.ownerId, context.actorId),
-          eq(triggers.kind, "poll"),
-          sql`${triggers.config} ->> 'toolId' = ${row.id}`,
-        );
         if (gone.length)
           await tx
             .update(triggers)
             .set({ pollCursor: null, lastCheckedAt: null })
-            .where(inArray(triggers.id, lockTriggers(tx, theirs, "no key update")));
+            .where(
+              inArray(
+                triggers.id,
+                polls.map((t) => t.id),
+              ),
+            );
         return gone.length > 0;
       });
       // A CLI session under way can't ask for it (its calls are refused): that person's next message starts one that does.
