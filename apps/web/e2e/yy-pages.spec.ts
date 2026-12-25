@@ -104,3 +104,26 @@ test("search: Ctrl+K opens it from the moment the page says it is hydrated", asy
   await page.goto("/help");
   await expect(page.getByRole("dialog", { name: "Search workspace" }).getByRole("combobox")).toBeFocused();
 });
+
+test("pages: the settings' list is the one clicked, however late the navigation to it answers", async ({ page }) => {
+  // The page's own title menu has the same name as its row in the list, which the previous page shows until the navigation's server call answers.
+  const title = `Late list ${Date.now()}`;
+  const own = await rpc<{ id: string }>(page, "pages/create", { title });
+  await page.goto(`/p/${own.id}`);
+  await expect(page.getByRole("heading", { name: title })).toBeVisible();
+  await page.route(/\/_serverFn\//, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    await route.continue();
+  });
+  await openWorkspacePage(page, "Pages");
+  await page
+    .getByRole("main")
+    .getByRole("button", { name: `Options for ${title}` })
+    .click();
+  await page.getByRole("menuitem", { name: "Rename" }).click();
+  const field = page.getByRole("main").getByRole("listitem").getByLabel("Page title");
+  await expect(field).toBeFocused();
+  await field.press("Escape");
+  await page.unrouteAll({ behavior: "wait" });
+  await rpc(page, "pages/delete", { id: own.id });
+});
