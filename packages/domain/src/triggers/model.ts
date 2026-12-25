@@ -60,7 +60,7 @@ export type PollContinuation = z.infer<typeof PollContinuation>;
 /**
  * Fired by a poll: every `interval` seconds the scheduler calls `action` of the tool with
  * `arguments` (where `{{lastPoll}}` stands for the time the newest recorded item was found, and
- * `{{lastPollEpoch}}` for that time in seconds since 1970),
+ * `{{lastPollEpoch}}` for that time in seconds since 1970, `{{lastPollDay}}` for the day before it),
  * takes the list at `itemsPath` of its result (dots between keys; empty: the result itself) and
  * starts a Job for each item whose `idPath` it hasn't seen. With a `continuation`, it walks
  * the result's pages; without one, each poll reads one call's result ("newer than" alone).

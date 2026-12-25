@@ -76,10 +76,15 @@ export function pollCaller(installed: InstalledTools, hub: Pick<RunnerHub, "call
  * In each string of the arguments (keys left as they are), `{{lastPoll}}` becomes `lastPoll` (an
  * ISO time) and `{{lastPollEpoch}}` the same time in whole seconds since 1970, rounded down (Gmail's
  * `after:`): earlier, never later, so the items at the boundary are read again and dropped as seen.
+ * `{{lastPollDay}}` is the day before it (UTC, YYYY-MM-DD), for a search whose index lists items
+ * late (GitHub's `created:>=`): a day's overlap, its items dropped as seen.
  */
 export function fillLastPoll(value: unknown, lastPoll: string): unknown {
   if (typeof value === "string")
-    return value.replaceAll("{{lastPoll}}", lastPoll).replaceAll("{{lastPollEpoch}}", String(Math.floor(Date.parse(lastPoll) / 1000)));
+    return value
+      .replaceAll("{{lastPoll}}", lastPoll)
+      .replaceAll("{{lastPollEpoch}}", String(Math.floor(Date.parse(lastPoll) / 1000)))
+      .replaceAll("{{lastPollDay}}", new Date(Date.parse(lastPoll) - 86_400_000).toISOString().slice(0, 10));
   if (Array.isArray(value)) return value.map((v) => fillLastPoll(v, lastPoll));
   if (typeof value === "object" && value !== null) return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, fillLastPoll(v, lastPoll)]));
   return value;

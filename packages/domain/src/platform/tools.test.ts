@@ -49,7 +49,7 @@ test("tool names are unique, at most 64 characters, and their input is the proce
   }
 });
 
-test("the tools are exactly the data and configure ones, on tables, fields, rows, agents, harness limits, triggers, tools, plugins, Jobs, workflows, the checkpoint, spending, the review and Audit only", () => {
+test("the tools are exactly the data and configure ones, on tables, fields, rows, agents, harness limits, triggers, tools, plugins, Jobs, workflows, the checkpoint, spending, the review, Audit and the ready-made setups only", () => {
   const of = (bundle: string) =>
     PLATFORM_TOOLS.filter((t) => t.bundle === bundle)
       .map((t) => t.name)
@@ -85,6 +85,7 @@ test("the tools are exactly the data and configure ones, on tables, fields, rows
     "spending_job",
     "spending_month",
     "spending_trigger",
+    "starters_get",
     "tables_create",
     "tables_delete",
     "tables_rename",
@@ -107,7 +108,7 @@ test("the tools are exactly the data and configure ones, on tables, fields, rows
     "workspace_review",
     "workspace_set_checkpoint",
   ]);
-  expect(PLATFORM_TOOLS).toHaveLength(58);
+  expect(PLATFORM_TOOLS).toHaveLength(59);
   expect(
     PLATFORM_TOOLS.every((t) =>
       [
@@ -125,6 +126,7 @@ test("the tools are exactly the data and configure ones, on tables, fields, rows
         "plugins",
         "marketplaces",
         "spending",
+        "starters",
       ].includes(t.path.split(".")[0]!),
     ),
   ).toBe(true);
