@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { visibleWorkspaceDestinations } from "./workspace-destinations.ts";
 
-test("workspace members can find spending and resource sections; managers also get Audit, People and System", () => {
+test("workspace members can find spending and resource sections; People shows the teams to everyone; managers also get Audit and System", () => {
   const members = visibleWorkspaceDestinations(false).map((item) => item.to);
   expect(members).toEqual([
     "/work",
@@ -11,13 +11,14 @@ test("workspace members can find spending and resource sections; managers also g
     "/settings/pages",
     "/settings/plugins",
     "/settings/harnesses",
+    "/settings/people",
     "/settings/spending",
   ]);
   expect(
     visibleWorkspaceDestinations(true)
       .map((item) => item.to)
       .filter((to) => !members.includes(to)),
-  ).toEqual(["/audit", "/settings/people", "/settings/system"]);
+  ).toEqual(["/audit", "/settings/system"]);
 });
 
 test("Connected apps shows only to someone with a connection", () => {

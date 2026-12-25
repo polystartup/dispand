@@ -38,7 +38,7 @@ export const workspaceDestinations = [
     aliases: [{ to: "/settings/plugins", label: "nav.discover" }, { to: "/settings/plugins/installed", label: "nav.installed" }, ...pluginResourceTabs],
   },
   { to: "/settings/harnesses", label: "nav.harnesses", aliases: [{ to: "/settings/harnesses/runners", label: "nav.runners" }] },
-  { to: "/settings/people", label: "nav.people", managerOnly: true, aliases: [] },
+  { to: "/settings/people", label: "nav.people", aliases: [] },
   { to: "/settings/spending", label: "nav.spending", aliases: [] },
   { to: "/settings/connected-apps", label: "nav.connectedApps", connectedOnly: true, aliases: [] },
   { to: "/settings/system", label: "nav.system", managerOnly: true, aliases: [] },

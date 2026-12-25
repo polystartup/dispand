@@ -52,6 +52,7 @@ function open(workspaces: Workspace[] = [{ ...scope, name: "Engineering", role: 
   // The organization's data retention, shown to its owner below the directory.
   if (!organization.retention.getMockImplementation()) organization.retention.mockResolvedValue({ personDays: 90, auditDays: 730, contentDays: 90 });
   workspace.invitations.mockResolvedValue([]);
+  if (!workspace.teams.getMockImplementation()) workspace.teams.mockResolvedValue([]);
   // An owner's page also lists the people the organization deleted: none, unless a test says so.
   if (!organization.archived.getMockImplementation()) organization.archived.mockResolvedValue([]);
   if (!organization.directory.getMockImplementation()) organization.directory.mockResolvedValue({ workspaces: [], people: [] });
@@ -240,7 +241,7 @@ test("the owner sees who has two-factor on, and turns a member's off after a con
   expect((await row(member.email)).getByText("On")).toBeTruthy();
   // "Off" for a screen reader, a dash for the eye.
   expect((await row("eve@example.com")).getByText("Off").className).toContain("sr-only");
-  expect((await row("eve@example.com")).getByText("—").getAttribute("aria-hidden")).toBe("true");
+  expect((await row("eve@example.com")).getByText("Off").previousElementSibling?.getAttribute("aria-hidden")).toBe("true");
   expect(screen.queryByRole("button", { name: "Turn off two-factor sign-in for Ada" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Turn off two-factor sign-in for Eve" })).toBeNull();
 
@@ -556,4 +557,32 @@ test("a manager who isn't the owner can't change a role", async () => {
   open([{ ...scope, name: "Engineering", role: "manager" }]);
   await screen.findByText("Sam");
   expect(screen.queryByRole("combobox", { name: /^Role for/ })).toBeNull();
+});
+
+test("each person's teams are listed in the directory, with a text for none", async () => {
+  workspace.managed.mockResolvedValue([managedScope]);
+  workspace.people.mockResolvedValue([
+    {
+      ...owner,
+      teams: [
+        { id: "t1", name: "Finance" },
+        { id: "t2", name: "Support" },
+      ],
+    },
+    member,
+  ]);
+  open();
+  const rows = await screen.findAllByRole("listitem");
+  expect(within(rows[0]!).getByText("Finance, Support")).toBeTruthy();
+  expect(within(rows[1]!).getByText("No team")).toBeTruthy();
+});
+
+test("a member sees the teams alone, and the page calls nothing only a manager may", async () => {
+  workspace.teams.mockResolvedValue([{ id: "t1", name: "Finance", description: "", people: [{ userId: "member", name: "Sam" }] }]);
+  open([{ ...scope, name: "Engineering", role: "member" }]);
+  expect(await screen.findByRole("heading", { level: 2, name: "Teams" })).toBeTruthy();
+  expect(await screen.findByText("Sam")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "New team" })).toBeNull();
+  expect(screen.queryByText("Pending invitations")).toBeNull();
+  for (const manager of [workspace.managed, workspace.people, workspace.invitations, organization.retention]) expect(manager).not.toHaveBeenCalled();
 });

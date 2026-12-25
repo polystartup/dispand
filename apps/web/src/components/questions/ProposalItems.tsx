@@ -198,6 +198,9 @@ export const PlainRefs = createContext(false);
 /** Set on a release-notes fix's "On approval": a thing by its name alone, its id left to the full definition below. */
 export const NamesOnly = createContext(false);
 
+/** Inside a workspace team's item: its people are read by name alone, as the team is. */
+const PeopleByName = createContext(false);
+
 /**
  * A reference to an earlier item: before it is made, the new thing by the name its item gives it, its number beside it (by its
  * number alone when it gives none); once made, by its number and the name it has.
@@ -238,9 +241,9 @@ export function Id({ value, items, names }: { value: unknown; items: Items; name
   return isItemRef(value) ? <ItemRef value={value} items={items} names={names} /> : <Ref id={String(value)} names={names} />;
 }
 
-/** Data is read by name alone: a table, a field or a row by its id tells a person nothing. */
-const BY_NAME = new Set(["table", "field", "row"]);
-const DELETED = { tbl: "proposal.deleted.table", fld: "proposal.deleted.field", row: "proposal.deleted.row" } as const;
+/** Read by name alone: a table, a field, a row or a team by its id tells a person nothing. */
+const BY_NAME = new Set(["table", "field", "row", "team"]);
+const DELETED = { tbl: "proposal.deleted.table", fld: "proposal.deleted.field", row: "proposal.deleted.row", team: "proposal.deleted.team" } as const;
 
 /** A row by what it is called, opening it in its table: two rows may be called the same. */
 function RowName({ id, tableId, name }: { id: string; tableId?: string; name: string }) {
@@ -259,6 +262,7 @@ function Ref({ id, names }: { id: string; names: ProposalView["names"] }) {
   const { t } = useTranslation("questions");
   const found = names[id];
   const namesOnly = use(NamesOnly);
+  const byName = use(PeopleByName);
   const prefix = id.split("_")[0]!;
   if (!found && Object.hasOwn(DELETED, prefix)) return <span className="text-faint">{t(DELETED[prefix as keyof typeof DELETED])}</span>;
   if (!found) {
@@ -273,7 +277,7 @@ function Ref({ id, names }: { id: string; names: ProposalView["names"] }) {
       {found.kind === "row" ? <RowName id={id} tableId={found.tableId} name={found.name} /> : found.name}
       {found.now ? <NowCalled name={found.now} /> : null}
       {found.detail ? ` (${text(found.detail)})` : ""}
-      {!BY_NAME.has(found.kind) && !namesOnly && (
+      {!BY_NAME.has(found.kind) && !namesOnly && !(byName && found.kind === "person") && (
         <>
           {" "}
           <span className="font-mono text-[12px] text-faint">{id}</span>
@@ -950,106 +954,112 @@ export function ProposalItems({
           const unused = unusedOf(item, proposal.items);
           const runsOn = item.tool.startsWith("triggers_") || (item.tool === "workflows_save" && !unused.length) ? runsOnOf(item, t) : null;
           return only && !only.includes(i) ? null : (
-            <li key={i} className="rounded-2xl bg-row p-3 @md:p-4">
-              <p className="font-heading text-base font-semibold tracking-tight">
-                <span className="mr-1.5 text-accent">{i + 1}.</span>
-                {word(`proposal.titles.${item.tool}`, item.tool)}
-                {item.used && !item.pending && (
-                  <span className={`ml-2 text-[12px] font-normal ${item.failed ? "text-danger" : "text-faint"}`}>
-                    {item.interrupted ? t("proposal.interrupted") : item.failed ? t("proposal.refused") : t("proposal.done")}
-                  </span>
-                )}
-              </p>
-              {SPENDING.has(item.tool) ? <SpendingLine item={item} /> : <Sentence item={item} items={proposal.items} names={names} />}
-              {item.reason && <p className="mt-1 text-[13px] text-danger">{text(item.reason)}</p>}
-              <Losses item={item} />
-              <ItemDrops item={item} />
-              {item.tool === "agents_draft" && notKept(item).length > 0 && (
-                <p className="mt-1 text-[13px] text-muted">
-                  {t("proposal.notKept", { fields: format.list(notKept(item).map((key) => word(`proposal.labels.${key}`, key))) })}
+            <PeopleByName value={item.tool.endsWith("_team")} key={i}>
+              <li className="rounded-2xl bg-row p-3 @md:p-4">
+                <p className="font-heading text-base font-semibold tracking-tight">
+                  <span className="mr-1.5 text-accent">{i + 1}.</span>
+                  {word(`proposal.titles.${item.tool}`, item.tool)}
+                  {item.used && !item.pending && (
+                    <span className={`ml-2 text-[12px] font-normal ${item.failed ? "text-danger" : "text-faint"}`}>
+                      {item.interrupted ? t("proposal.interrupted") : item.failed ? t("proposal.refused") : t("proposal.done")}
+                    </span>
+                  )}
                 </p>
-              )}
-              {(byPerson ? (item.input as { enabled?: unknown } | undefined)?.enabled === false : madeOff(item)) && (
-                <p className="mt-1 text-[13px] font-medium">{t("proposal.offUntil")}</p>
-              )}
-              {IRREVERSIBLE.has(item.tool) && <p className="mt-1 text-[13px] font-medium text-danger">{t("proposal.undone")}</p>}
-              {/* A spending change's line, and a limit's on one's own subscription, say the whole item. */}
-              {SPENDING.has(item.tool) || item.tool === "spending_set_plan_limit" ? null : item.tool === "plugins_install" ? (
-                <PluginInstallItem input={asked.items[i]!.input as never} shown={asked.items[i]!.shown as never} />
-              ) : item.tool === "skills_write" ? (
-                <SkillProposal input={asked.items[i]!.input as never} shown={asked.items[i]!.shown as never} />
-              ) : item.tool === "pages_build" ? (
-                <div className="mt-2 flex flex-col gap-2">
-                  <PagePowers page={item} names={names} />
-                  {proposal.status === "asked" && <PagePreview page={item} />}
-                </div>
-              ) : (
-                <dl className="mt-2 grid grid-cols-1 gap-x-4 gap-y-1 text-sm @md:grid-cols-[fit-content(36%)_minmax(0,1fr)] @md:gap-y-2">
-                  {Object.entries((item.input ?? {}) as Record<string, unknown>)
-                    .filter(
-                      ([name]) =>
-                        !(item.tools && name === "toolPermissions") &&
-                        !(item.tool === "fields_retype" && name === "dryRun") &&
-                        // Shown as the checkpoint's before.
-                        !(item.tool === "workspace_set_checkpoint" && name === "before") &&
-                        !(runsOn && OWNERSHIP.has(name)) &&
-                        !unused.includes(name),
-                    )
-                    .map(([name, value]) => (
-                      <div key={name} className="contents">
-                        <dt className="mt-2 text-muted @md:mt-0">{word(`proposal.labelsOf.${item.tool}.${name}`, word(`proposal.labels.${name}`, name))}</dt>
-                        <dd className="min-w-0">
-                          {/* A checkpoint's before is the one proposed, so it stays true once approved. */}
-                          {(proposal.status === "draft" || proposal.status === "asked" || item.tool === "workspace_set_checkpoint") &&
-                          item.before &&
-                          name in item.before ? (
-                            <Change
-                              name={name}
-                              before={item.before[name]}
-                              after={value}
-                              diffOf={[asked.items[i]!.before?.[name], (asked.items[i]!.input as Record<string, unknown>)[name]]}
-                              items={proposal.items}
-                              names={names}
-                              isRef={item.refs.includes(name)}
-                            />
-                          ) : name === "toolIds" && item.tools && item.tools.length > 0 ? (
-                            <div className="space-y-2">
-                              {item.tools.map((tool, index) => (
-                                <div key={index} className="flex flex-col gap-1">
-                                  <Id value={tool.toolId} items={proposal.items} names={names} />
-                                  <span>{t("proposal.runsWithout", { runs: tool.runs.length ? format.list(tool.runs) : t("proposal.none") })}</span>
-                                  <span className="text-muted">{t("proposal.othersAsk")}</span>
-                                </div>
-                              ))}
-                            </div>
-                          ) : item.tool.startsWith("agents_") && name === "consults" ? (
-                            <Consults value={value} items={proposal.items} names={names} />
-                          ) : item.tool.startsWith("agents_") && (name === "consultMode" || name === "escalateMode") ? (
-                            <ConsultMode value={value} people={name === "escalateMode"} />
-                          ) : item.tool.startsWith("agents_") && name === "selfLearning" ? (
-                            <Targets value={value} />
-                          ) : item.tool.startsWith("fields_") && name === "type" && typeof value === "string" ? (
-                            <span>{fieldType(value as FieldType)}</span>
-                          ) : name === "values" && item.cells ? (
-                            <Cells cells={item.cells} items={proposal.items} names={names} />
-                          ) : (
-                            <Value
-                              name={name}
-                              // A marketplace's address as the server will read it (GitHub's owner/repo made whole).
-                              value={item.tool === "marketplaces_add" && name === "url" ? ((item.shown as { url?: string } | undefined)?.url ?? value) : value}
-                              items={proposal.items}
-                              names={names}
-                              isRef={item.refs.includes(name)}
-                              address={(item.tool === "tools_add" || item.tool === "plugins_add_server" || item.tool === "marketplaces_add") && name === "url"}
-                            />
-                          )}
-                        </dd>
-                      </div>
-                    ))}
-                  {runsOn && <RunsOnLine words={runsOn} />}
-                </dl>
-              )}
-            </li>
+                {SPENDING.has(item.tool) ? <SpendingLine item={item} /> : <Sentence item={item} items={proposal.items} names={names} />}
+                {item.reason && <p className="mt-1 text-[13px] text-danger">{text(item.reason)}</p>}
+                <Losses item={item} />
+                <ItemDrops item={item} />
+                {item.tool === "agents_draft" && notKept(item).length > 0 && (
+                  <p className="mt-1 text-[13px] text-muted">
+                    {t("proposal.notKept", { fields: format.list(notKept(item).map((key) => word(`proposal.labels.${key}`, key))) })}
+                  </p>
+                )}
+                {(byPerson ? (item.input as { enabled?: unknown } | undefined)?.enabled === false : madeOff(item)) && (
+                  <p className="mt-1 text-[13px] font-medium">{t("proposal.offUntil")}</p>
+                )}
+                {IRREVERSIBLE.has(item.tool) && <p className="mt-1 text-[13px] font-medium text-danger">{t("proposal.undone")}</p>}
+                {/* A spending change's line, and a limit's on one's own subscription, say the whole item. */}
+                {SPENDING.has(item.tool) || item.tool === "spending_set_plan_limit" ? null : item.tool === "plugins_install" ? (
+                  <PluginInstallItem input={asked.items[i]!.input as never} shown={asked.items[i]!.shown as never} />
+                ) : item.tool === "skills_write" ? (
+                  <SkillProposal input={asked.items[i]!.input as never} shown={asked.items[i]!.shown as never} />
+                ) : item.tool === "pages_build" ? (
+                  <div className="mt-2 flex flex-col gap-2">
+                    <PagePowers page={item} names={names} />
+                    {proposal.status === "asked" && <PagePreview page={item} />}
+                  </div>
+                ) : (
+                  <dl className="mt-2 grid grid-cols-1 gap-x-4 gap-y-1 text-sm @md:grid-cols-[fit-content(36%)_minmax(0,1fr)] @md:gap-y-2">
+                    {Object.entries((item.input ?? {}) as Record<string, unknown>)
+                      .filter(
+                        ([name]) =>
+                          !(item.tools && name === "toolPermissions") &&
+                          !(item.tool === "fields_retype" && name === "dryRun") &&
+                          // Shown as the checkpoint's before.
+                          !(item.tool === "workspace_set_checkpoint" && name === "before") &&
+                          !(runsOn && OWNERSHIP.has(name)) &&
+                          !unused.includes(name),
+                      )
+                      .map(([name, value]) => (
+                        <div key={name} className="contents">
+                          <dt className="mt-2 text-muted @md:mt-0">{word(`proposal.labelsOf.${item.tool}.${name}`, word(`proposal.labels.${name}`, name))}</dt>
+                          <dd className="min-w-0">
+                            {/* A checkpoint's before is the one proposed, so it stays true once approved. */}
+                            {(proposal.status === "draft" || proposal.status === "asked" || item.tool === "workspace_set_checkpoint") &&
+                            item.before &&
+                            name in item.before ? (
+                              <Change
+                                name={name}
+                                before={item.before[name]}
+                                after={value}
+                                diffOf={[asked.items[i]!.before?.[name], (asked.items[i]!.input as Record<string, unknown>)[name]]}
+                                items={proposal.items}
+                                names={names}
+                                isRef={item.refs.includes(name)}
+                              />
+                            ) : name === "toolIds" && item.tools && item.tools.length > 0 ? (
+                              <div className="space-y-2">
+                                {item.tools.map((tool, index) => (
+                                  <div key={index} className="flex flex-col gap-1">
+                                    <Id value={tool.toolId} items={proposal.items} names={names} />
+                                    <span>{t("proposal.runsWithout", { runs: tool.runs.length ? format.list(tool.runs) : t("proposal.none") })}</span>
+                                    <span className="text-muted">{t("proposal.othersAsk")}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            ) : item.tool.startsWith("agents_") && name === "consults" ? (
+                              <Consults value={value} items={proposal.items} names={names} />
+                            ) : item.tool.startsWith("agents_") && (name === "consultMode" || name === "escalateMode") ? (
+                              <ConsultMode value={value} people={name === "escalateMode"} />
+                            ) : item.tool.startsWith("agents_") && name === "selfLearning" ? (
+                              <Targets value={value} />
+                            ) : item.tool.startsWith("fields_") && name === "type" && typeof value === "string" ? (
+                              <span>{fieldType(value as FieldType)}</span>
+                            ) : name === "values" && item.cells ? (
+                              <Cells cells={item.cells} items={proposal.items} names={names} />
+                            ) : (
+                              <Value
+                                name={name}
+                                // A marketplace's address as the server will read it (GitHub's owner/repo made whole).
+                                value={
+                                  item.tool === "marketplaces_add" && name === "url" ? ((item.shown as { url?: string } | undefined)?.url ?? value) : value
+                                }
+                                items={proposal.items}
+                                names={names}
+                                isRef={item.refs.includes(name)}
+                                address={
+                                  (item.tool === "tools_add" || item.tool === "plugins_add_server" || item.tool === "marketplaces_add") && name === "url"
+                                }
+                              />
+                            )}
+                          </dd>
+                        </div>
+                      ))}
+                    {runsOn && <RunsOnLine words={runsOn} />}
+                  </dl>
+                )}
+              </li>
+            </PeopleByName>
           );
         })}
       </ol>

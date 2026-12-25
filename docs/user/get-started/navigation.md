@@ -80,7 +80,7 @@ Above the workspace entries, the menu shows the current workspace's name, marked
 | **Audit** | The record of changes to the workspace. See [Audit](../workspace/audit.md). | Managers |
 | **Plugins** | Four tabs: **Discover** and **Installed** for plugins, then **Tools** and **Skills**. See [Plugins](../tools/plugins.md), [Tools](../tools/tools.md) and [Skills](../tools/skills.md). | Everyone. Managers add tools and install plugins; members can add skills |
 | **Harnesses** | Two tabs, **Harnesses** and **Runners**. Under the harness list, the **Sessions at once**, **Files** and **Permissions** sections. See [Harnesses](../agents/harnesses.md), [Runners](../runners/index.md), [Files](../data/files.md) and [Tool permissions](../inbox/permissions.md). | Everyone sees it; managers configure; the owner sets the files quota |
-| **People** | People, their roles and invitations; for the owner, also data retention. See [People and roles](../workspace/people.md) and [Data retention](../workspace/retention.md). | Managers |
+| **People** | People, their roles and invitations; for the owner, also data retention. See [People and roles](../workspace/people.md) and [Data retention](../workspace/retention.md). | Everyone; members see only **Teams** |
 | **Spending** | Spend, budgets, limits and prices. See [Budgets and spending](../automate/budgets.md). | Everyone sees it; managers change it |
 | **Connected apps** | The AI apps you connected, such as Claude, and for managers other people's in the workspace. Shown once you have a connection, or for a manager once someone in the workspace has one. See [Connected apps](../workspace/connected-apps.md). | Everyone; managers also see other people's |
 | **System** | The scheduler, runners and failing polls. See [System](../workspace/system.md). | Managers |
@@ -95,7 +95,7 @@ The text in **Your profile** matters beyond you. An agent that may escalate a qu
 
 ## What you may not see
 
-- If **Audit**, **People** or **System** is missing, you are a member and not a manager. Ask a manager.
+- If **Audit** or **System** is missing, you are a member and not a manager. Ask a manager.
 - If you are signed in but have no workspace, the app says "No workspace yet" and tells you whom to ask to add you.
 
 :::hosted
