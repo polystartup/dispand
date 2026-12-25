@@ -406,6 +406,8 @@ const LISTED: Record<string, string[]> = {
   "workspace/deletion.ts": ["delete agents", "delete runs", "lockAgents", "lockFires", "lockRuns", "lockTriggers"],
   // Someone who loses a workspace: the use they opened on their triggers there, by id through the helper, before their sign-ins and all else that ends.
   "workspace/people.ts": ["lockTriggers", "update triggers"],
+  // Another table: the row of the workspace an export starts to read, held.
+  "exports/workspace.ts": ["lock ? update"],
   // A cancelled move: the runs it stopped, all over, locked through `lockRuns` first.
   "workspace/readying.ts": ["lockRuns", "update runs"],
 };

@@ -2,14 +2,14 @@ import { mkdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ORPCError } from "@orpc/server";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { sealArchive } from "../archive/envelope.ts";
 import type { EntryWriter } from "../archive/entries.ts";
 import { type Kind, PURPOSES } from "../archive/format.ts";
 import { planArchive } from "../archive/write.ts";
 import { recordAudit } from "../audit/record.ts";
-import { hasOneConnection, type Tx } from "../db/client.ts";
+import { type Db, hasOneConnection, type Tx } from "../db/client.ts";
 import { cloudSessions, messages, questions, runs, stepRuns, workflowVersions, workspaces } from "../db/schema.ts";
 import { inScope } from "../db/scope.ts";
 import { errorKind, logError } from "../log.ts";
@@ -18,9 +18,12 @@ import { type InitialContext, orgOwnerProcedure, saidError } from "../rpc/contex
 import { tellExported } from "../spending/items.ts";
 import { inSpan, meter, tracer } from "../telemetry/index.ts";
 import { ownedWorkspace } from "../workspace/authorize.ts";
+import { refuseHeld } from "../workspace/gate.ts";
+import { holding, lockHold, markHeld, pastHold } from "../workspace/hold.ts";
 import { requireConfirmed } from "./confirm.ts";
 import type { Names } from "./names.ts";
-import { type Exported, withWorkspace } from "./workspace.ts";
+import { isNode } from "./scope.ts";
+import { type Exported, released, withWorkspace } from "./workspace.ts";
 
 // An organization's owner downloads an encrypted copy of a workspace, to move it or to keep it
 // (`docs/architecture/workspace-archive.md`). Nothing is written in clear, and no copy stays: the bytes go to the browser as
@@ -91,8 +94,8 @@ export const exportPlan = orgOwnerProcedure.input(z.object({ workspaceId: z.stri
 });
 
 /**
- * Jobs of the workspace with a step running now: held, it starts none, and these end as they would. A step that waits isn't at
- * work, whatever for (an answer, a consent, a budget, a place): nothing moves it forward while the workspace is held.
+ * Jobs of the workspace with a step running now, which a hold would cut. A step that waits isn't at work, whatever for (an
+ * answer, a consent, a budget, a place), but while another tool of its session still runs than those it asks about.
  */
 export async function jobsAtWork(tx: Tx, workspaceId: string): Promise<number> {
   /** What its session was never sent: numbered, it may be there already. */
@@ -102,23 +105,56 @@ export async function jobsAtWork(tx: Tx, workspaceId: string): Promise<number> {
   // A cloud session says so itself: what it is given sets it running.
   const cloud = sql`exists (select 1 from ${cloudSessions} where ${eq(cloudSessions.id, stepRuns.sessionId)} and ${eq(cloudSessions.status, "running")})`;
   const waits = sql`(${answer} or (${stepRuns.turnStatus} = 'idle' and ${message})) and not ${cloud}`;
+  // Each question is a call of its own, which runs no further until it is answered.
+  const asked = sql`(select count(*) from ${questions} where ${eq(questions.sessionId, stepRuns.sessionId)} and ${eq(questions.status, "pending")})`;
   // A loop runs for as long as its steps do, which are counted themselves.
-  const loop = sql`jsonb_path_exists(coalesce(${runs.def}, (select ${workflowVersions.def} from ${workflowVersions}
-    where ${eq(workflowVersions.workflowId, runs.workflowId)} and ${eq(workflowVersions.version, runs.version)})),
-    '$.steps[*] ? (@.type == "loop" && @.id == $id)', jsonb_build_object('id', ${stepRuns.nodeId}))`;
+  const loop = isNode(
+    sql`coalesce(${runs.def}, (select ${workflowVersions.def} from ${workflowVersions}
+    where ${eq(workflowVersions.workflowId, runs.workflowId)} and ${eq(workflowVersions.version, runs.version)}))`,
+    "loop",
+    sql`${stepRuns.nodeId}`,
+  );
   const [row] = await tx
     .select({ jobs: sql<number>`count(distinct ${runs.id})`.mapWith(Number) })
     .from(stepRuns)
     .innerJoin(runs, eq(runs.id, stepRuns.runId))
-    // A session in its turn, or a step Dispand runs itself.
     .where(
       and(
         eq(runs.workspaceId, workspaceId),
-        eq(stepRuns.status, "running"),
-        sql`((${stepRuns.working} and not (${waits})) or (${stepRuns.harnessId} is null and ${stepRuns.sessionId} is null and not ${loop}))`,
+        or(
+          // A session in its turn, or a step Dispand runs itself.
+          and(
+            eq(stepRuns.status, "running"),
+            sql`((${stepRuns.working} and not (${waits})) or (${stepRuns.harnessId} is null and ${stepRuns.sessionId} is null and not ${loop}))`,
+          ),
+          and(eq(stepRuns.status, "waiting"), sql`${stepRuns.toolsRunning} > ${asked}`),
+        ),
       ),
     );
   return row?.jobs ?? 0;
+}
+
+/**
+ * Holds the workspace for the export that starts, and tells its members of it: since when it is held. While a Job is at work it
+ * is refused, and nothing is held. One held already is released and held again in the same transaction, its lock taken, so
+ * nothing goes on in between: a held workspace takes no notice, and each export tells of itself. What the first hold cut stays cut.
+ */
+async function holdToMove(
+  db: Db,
+  { workspaceId, organizationId, ownerId, name, now }: { name: string; now: Date } & Record<"workspaceId" | "organizationId" | "ownerId", string>,
+) {
+  return holding(() =>
+    db.transaction(async (tx) => {
+      await lockHold(tx, workspaceId);
+      if (!(await markHeld(tx, { workspaceId, ownerId, hold: false, now }))) {
+        const jobs = await jobsAtWork(tx, workspaceId);
+        if (jobs > 0) throw new ORPCError("CONFLICT", message("export.jobsRunning", { workspace: name, count: jobs }));
+      }
+      await tellExported(tx, { workspaceId, organizationId }, { by: ownerId, at: now, purpose: "move" });
+      await markHeld(tx, { workspaceId, ownerId, hold: true, now });
+      return now;
+    }),
+  );
 }
 
 const COUNTED = ["people", "tables", "rows", "files", "agents", "triggers", "workflows", "tools", "jobs", "messages"] as const satisfies Kind[];
@@ -131,8 +167,8 @@ export const ExportInput = z.object({
 
 /**
  * Starts an export: `body` is the encrypted file, made as it is read. Called by the download route alone, never over the
- * API (`apps/web/src/server/exports.ts`), and refused as any procedure of the organization's owner is. To move, the workspace is held first, and stays so: its Jobs at work end before
- * anything is read, so the file misses nothing they do. The whole workspace is checked as `body` begins, which says meanwhile that it
+ * API (`apps/web/src/server/exports.ts`), and refused as any procedure of the organization's owner is. To move, the workspace is held first, none of its Jobs being at work, and
+ * stays so: nothing is read before that hold committed, so the file is the workspace's last state. The whole workspace is checked as `body` begins, which says meanwhile that it
  * goes on; what can't be exported (`exportPlan` says it by its name), or fails later, ends `body` with an error, and the reader refuses a file cut short.
  */
 export const startExport = orgOwnerProcedure.input(ExportInput).handler(async ({ context, input }) => {
@@ -150,38 +186,29 @@ export const startExport = orgOwnerProcedure.input(ExportInput).handler(async ({
         actor: { type: "user" as const, userId: context.ownerId },
         resource: { type: "workspace" as const, id: workspaceId },
       };
-      let heldAt: Date | null = null;
-      if (purpose === "move") {
-        const jobs = await context.db.transaction(async (tx) => {
-          const [held] = await tx
-            .update(workspaces)
-            .set({ heldAt: now, releasedAt: null })
-            .where(and(eq(workspaces.id, workspaceId), isNull(workspaces.heldAt)))
-            .returning({ id: workspaces.id });
-          if (held) await recordAudit(tx, { ...by, action: "workspace.held", details: {} });
-          [{ heldAt }] = (await tx.select({ heldAt: workspaces.heldAt }).from(workspaces).where(eq(workspaces.id, workspaceId))) as [{ heldAt: Date }];
-          return jobsAtWork(tx, workspaceId);
-        });
-        if (jobs > 0) throw new ORPCError("CONFLICT", message("export.jobsRunning", { workspace: name, count: jobs }));
-      }
-      const from = sourceOf(context, workspaceId);
-      // Told and recorded once it can all go in, before a byte of it leaves: whoever takes the file, or only a part of it, did so in the open.
+      const move = purpose === "move";
+      // A backup tells its members too, which a held workspace doesn't take.
+      if (!move) await refuseHeld(context.db, eq(workspaces.id, workspaceId));
+      const heldAt = move ? await holdToMove(context.db, { workspaceId, organizationId, ownerId: context.ownerId, name, now }) : undefined;
+      if (move) context.engine.questionChanged(workspaceId);
+      const from = { ...sourceOf(context, workspaceId), heldAt };
+      // Recorded once it can all go in, before a byte of it leaves, and told by then: whoever takes the file, or only a part of it, did so in the open.
       const tell = async (names: Names) => {
         const counts = Object.fromEntries(COUNTED.map((kind) => [kind, names.count(kind)]));
         await context.db.transaction(async (tx) => {
           if (heldAt) {
+            await pastHold(tx, "mark", workspaceId);
             // By the same hold: released while it was checked, its Jobs went on, and the file would miss what they do.
             const [still] = await tx
               .update(workspaces)
               .set({ exportedAt: now })
               .where(and(eq(workspaces.id, workspaceId), eq(workspaces.heldAt, heldAt)))
               .returning({ id: workspaces.id });
-            if (!still) throw new Error("The workspace was released while it was checked");
-          }
+            if (!still) throw released();
+          } else await tellExported(tx, { workspaceId, organizationId }, { by: context.ownerId, at: now, purpose });
           await recordAudit(tx, { ...by, action: "workspace.exported", details: { purpose, ...counts } });
-          await tellExported(tx, { workspaceId, organizationId }, { by: context.ownerId, at: now, purpose });
         });
-        context.engine.questionChanged(workspaceId);
+        if (!heldAt) context.engine.questionChanged(workspaceId);
       };
       const dir = context.exportsDir ?? tmpdir();
       await mkdir(dir, { recursive: true, mode: 0o700 });

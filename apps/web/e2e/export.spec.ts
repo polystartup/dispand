@@ -53,9 +53,6 @@ test("the owner moves the workspace with an encrypted file: read-only here, told
   const notice = page.getByRole("article", { name: new RegExp(`exported ${name} on .+, including your private conversations`) });
   await expect(notice.getByRole("link", { name: "What an export holds" })).toBeVisible();
   expect(await axeViolations(page)).toEqual([]);
-  await notice.getByRole("button").click();
-  // Among the done ones, with nothing left to press.
-  await expect(notice.getByRole("button")).toHaveCount(0);
 
   await page.getByRole("button", { name: `Release ${name}` }).click();
   const release = page.getByRole("dialog", { name: `Release ${name}?` });
@@ -64,4 +61,8 @@ test("the owner moves the workspace with an encrypted file: read-only here, told
   // Asked again only when five minutes have gone since the download.
   await release.getByRole("button", { name: `Release ${name}` }).click();
   await expect(banner).toBeHidden();
+  // Closed once the workspace takes changes again.
+  await notice.getByRole("button").click();
+  // Among the done ones, with nothing left to press.
+  await expect(notice.getByRole("button")).toHaveCount(0);
 });

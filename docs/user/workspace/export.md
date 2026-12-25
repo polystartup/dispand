@@ -38,7 +38,7 @@ The file is named after the workspace and the day, such as `acme-2026-03-04.disp
 Nobody can open the file without its passphrase, us included. If you lose it, the copy is lost. Keep it in a password manager, apart from the file.
 :::
 
-If the download stops before its end, nothing is saved, and the dialog checks the workspace again. The copy is checked once more as it is made, before anyone is told of it. A large workspace takes minutes: the download goes on meanwhile. One copy is made at a time.
+If the download stops before its end, nothing is saved, and the dialog checks the workspace again. The copy is checked once more as it is made. A backup is told of once that check passes, a move as soon as the workspace is held. A large workspace takes minutes: the download goes on meanwhile. One copy is made at a time.
 
 ### If a skill is refused
 
@@ -46,7 +46,15 @@ An export refuses a skill whose `SKILL.md` frontmatter holds more than 50,000 va
 
 ## Move a workspace
 
-With **Move with this file**, the workspace is held before anything is read. New work waits and nobody changes anything, as [while a workspace is being moved](being-moved.md). Jobs that are running finish first: if there are some, the dialog says how many. Select **Download** again once they have finished, or stop them. A Job that waits, for an answer, a consent or a budget, isn't counted: it goes into the file as it waits. The workspace stays held meanwhile, whether a file was made or not: [release it](#release-it) if you change your mind.
+With **Move with this file**, the workspace is held before anything is read. New work waits and nobody changes anything, as [while a workspace is being moved](being-moved.md).
+
+If Jobs are at work, the workspace isn't held yet and the dialog says how many. Select **Download** again once they have ended, or stop them. A Job that waits, for an answer, a consent or a budget, isn't counted, unless another of its tools still runs: it goes into the file as it waits.
+
+Once held, the workspace stays so, whether a file was made or not: [release it](#release-it) if you change your mind. If a download was cut short, select **Download** again without releasing it. Each time, everyone gets a notice.
+
+A held workspace can't be kept as a backup, as its members couldn't be told: release it first.
+
+A copy may hold a workflow run whose Tool step was calling its tool: a backup's, or one of a workspace held while it was at work. There, the step has failed, with a message that says to check the tool, and never runs again by itself.
 
 Then every page says at its top: "Acme was exported to move on Mar 4, 2026. This copy is read-only.", with your workspace's name.
 

@@ -15,7 +15,6 @@ import { inScope, SYSTEM } from "../db/scope.ts";
 import { createEngine } from "../engine/cli-harness.ts";
 import { Engine } from "../engine/engine.ts";
 import { Scheduler } from "../engine/scheduler.ts";
-import { pollSource } from "../engine/kept-input.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
 import { writeMemory } from "../memory/store.ts";
 import { vapidKeys } from "../push/keys.ts";

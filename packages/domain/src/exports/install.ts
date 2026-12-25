@@ -123,37 +123,39 @@ export function installOf(at: Source, rows: Awaited<ReturnType<typeof numberInst
     emailDeliveries,
     emailFailureDeliveries,
   } = db;
-  const jobs = sql`(select id from ${db.runs} where ${eq(db.runs.workspaceId, at.workspaceId)})`;
-  type About = "questions" | "jobs" | "notes";
+  const inside = within(at);
+  /** What a delivery is about, by the column that names it: which kind, and those of the workspace. */
+  const about = {
+    questions: { kind: "questions" as const, ids: sql`(select id from ${db.questions} where ${inside.question})` },
+    jobs: { kind: "jobs" as const, ids: sql`(select id from ${db.runs} where ${eq(db.runs.workspaceId, at.workspaceId)})` },
+    notes: { kind: "notes" as const, ids: sql`(select id from ${db.notes} where ${inside.run(db.notes.runId)})` },
+  };
+  type About = (typeof about)[keyof typeof about];
   const devices = rows.pushSubscriptions.map((s) => s.id);
-  /** What of `inside` the browsers read above were told of, by `about`; its ids go on `from` those before it. */
-  const told = <T extends typeof pushDeliveries | typeof pushFailureDeliveries | typeof notePushDeliveries>(
-    table: T,
-    about: PgColumn,
-    inside: SQL,
-    kind: About,
-    of: (row: Raw<T>) => string,
-    from: number,
-  ) =>
-    recordsOf(
-      pagesOf(tx, table, { where: and(among(table.subscriptionId, devices), sql`${about} in ${inside}`), order: [about, table.subscriptionId] }),
-      (d, n) => ({ id: `pd${from + n}`, aboutId: named(kind, of(d)), subscriptionId: named("pushSubscriptions", d.subscriptionId), sentAt: d.sentAt }),
-    );
+  /** What the browsers read above were told of that `column` names; the ids go on `from` those before them. */
+  const told =
+    <T extends typeof pushDeliveries | typeof pushFailureDeliveries | typeof notePushDeliveries>(table: T, column: PgColumn, { kind, ids }: About) =>
+    (from: number) =>
+      recordsOf(
+        pagesOf(tx, table, {
+          where: and(among(table.subscriptionId, devices), sql`${column} in ${ids}`),
+          order: [column, table.subscriptionId],
+          more: { about: sql<string>`${column}` },
+        }),
+        (d, n) => ({ id: `pd${from + n}`, aboutId: named(kind, d.about), subscriptionId: named("pushSubscriptions", d.subscriptionId), sentAt: d.sentAt }),
+      );
   /** The same of what the people in the workspace were mailed. */
-  const mailed = <T extends typeof emailDeliveries | typeof emailFailureDeliveries>(
-    table: T,
-    about: PgColumn,
-    inside: SQL,
-    kind: About,
-    of: (row: Raw<T>) => string,
-    from: number,
-  ) =>
-    recordsOf(pagesOf(tx, table, { where: and(among(table.userId, rows.here), sql`${about} in ${inside}`), order: [about, table.userId] }), (d, n) => ({
-      id: `ed${from + n}`,
-      aboutId: named(kind, of(d)),
-      personId: person(d.userId),
-      sentAt: d.sentAt,
-    }));
+  const mailed =
+    <T extends typeof emailDeliveries | typeof emailFailureDeliveries>(table: T, column: PgColumn, { kind, ids }: About) =>
+    (from: number) =>
+      recordsOf(
+        pagesOf(tx, table, {
+          where: and(among(table.userId, rows.here), sql`${column} in ${ids}`),
+          order: [column, table.userId],
+          more: { about: sql<string>`${column}` },
+        }),
+        (d, n) => ({ id: `ed${from + n}`, aboutId: named(kind, d.about), personId: person(d.userId), sentAt: d.sentAt }),
+      );
   /** Those read whole above, few as the workspace's people and apps are. */
   const each = <R, T>(held: R[], to: (row: R, n: number) => T): AsyncIterable<T> =>
     again(() =>
@@ -240,42 +242,15 @@ export function installOf(at: Source, rows: Awaited<ReturnType<typeof numberInst
     })),
     pushDeliveries: again(() =>
       parts(
-        (from) =>
-          told(
-            pushDeliveries,
-            pushDeliveries.questionId,
-            sql`(select id from ${db.questions} where ${within(at).question})`,
-            "questions",
-            (d) => d.questionId,
-            from,
-          ),
-        (from) => told(pushFailureDeliveries, pushFailureDeliveries.runId, jobs, "jobs", (d) => d.runId, from),
-        (from) =>
-          told(
-            notePushDeliveries,
-            notePushDeliveries.noteId,
-            sql`(select id from ${db.notes} where ${within(at).run(db.notes.runId)})`,
-            "notes",
-            (d) => d.noteId,
-            from,
-          ),
+        told(pushDeliveries, pushDeliveries.questionId, about.questions),
+        told(pushFailureDeliveries, pushFailureDeliveries.runId, about.jobs),
+        told(notePushDeliveries, notePushDeliveries.noteId, about.notes),
       ),
     ),
     notificationSettings: each(rows.settings, (s, n) => ({ ...s, id: `ns${n}`, personId: person(s.userId) })),
     emailSends: each(rows.sends, (s, n) => ({ id: `es${n}`, personId: person(s.userId), sentAt: s.sentAt })),
     emailDeliveries: again(() =>
-      parts(
-        (from) =>
-          mailed(
-            emailDeliveries,
-            emailDeliveries.questionId,
-            sql`(select id from ${db.questions} where ${within(at).question})`,
-            "questions",
-            (d) => d.questionId,
-            from,
-          ),
-        (from) => mailed(emailFailureDeliveries, emailFailureDeliveries.runId, jobs, "jobs", (d) => d.runId, from),
-      ),
+      parts(mailed(emailDeliveries, emailDeliveries.questionId, about.questions), mailed(emailFailureDeliveries, emailFailureDeliveries.runId, about.jobs)),
     ),
   };
 }

@@ -9,6 +9,7 @@ import { openArchive } from "../archive/envelope.ts";
 import { readArchive } from "../archive/read.ts";
 import { all } from "../archive/test-support.ts";
 import { closeDb, openDb } from "../db/client.ts";
+import { TOOL_RESTARTED } from "../engine/errors.ts";
 import * as db from "../db/schema.ts";
 import { ALL_TOOLS } from "../platform/call.ts";
 import { setTenancy, shared } from "../db/scope.ts";
@@ -17,8 +18,10 @@ import { vapidKeys } from "../push/keys.ts";
 import { createSecretBox } from "../secrets.ts";
 import { router } from "../rpc/router.ts";
 import { ORGANIZATION_HEADER, WORKSPACE_HEADER } from "../workspace/authorize.ts";
-import { jobIdentity, ownerContext, personContext } from "../runners/test-support.ts";
+import { jobIdentity, launchedStep, ownerContext, personContext, setHeld } from "../runners/test-support.ts";
 import { onPostgres } from "../runners/test-tags.ts";
+import type { WorkflowDef } from "../workflows/model.ts";
+import { markHeld } from "../workspace/hold.ts";
 import { fileName, jobsAtWork, startExport } from "./start.ts";
 import { withWorkspace } from "./workspace.ts";
 
@@ -322,10 +325,20 @@ test("to move, the workspace is held first and stays so until its owner, confirm
   expect(await held()).toEqual({ held: true, exportedAt: expect.any(Date) as Date });
   await expect(call(router.tables.create, { name: "Late" }, { context })).rejects.toMatchObject({ data: { key: "workspace.held" } });
   expect((await auditOf(context, "workspace.held")).length).toBe(1);
-  // A member of a held workspace still closes what tells them.
-  const [notice] = await call(router.questions.notices, { status: "pending" }, { context: context.member });
+  // Told before it was held: the file has the notice too, and it is closed once the workspace takes changes again.
+  const notices = () => call(router.questions.notices, { status: "pending" }, { context: context.member });
+  const [notice] = await notices();
   expect(notice!.notice).toMatchObject({ notice: "exported", purpose: "move" });
-  await call(router.questions.acknowledge, { questionId: notice!.id }, { context: context.member });
+  if (!read.ok) throw new Error(JSON.stringify(read.problems));
+  expect(await all(read.model.questions)).toHaveLength(2);
+  const close = () => call(router.questions.acknowledge, { questionId: notice!.id }, { context: context.member });
+  await expect(close()).rejects.toMatchObject({ data: { key: "workspace.held" } });
+  // Moved again, as after a download cut short: each tells of itself, under a hold of its own. A backup waits for the release.
+  await expect(start(context)).rejects.toMatchObject({ data: { key: "workspace.held" } });
+  await bytesOf((await start(context, "move")).body);
+  expect(await notices()).toHaveLength(2);
+  expect(await auditOf(context, "workspace.exported")).toHaveLength(2);
+  expect((await auditOf(context, "workspace.held")).length).toBe(2);
 
   await context.db.delete(db.verification);
   await expect(call(router.organization.releaseWorkspace, { workspaceId }, { context })).rejects.toMatchObject({ data: { key: "export.notConfirmed" } });
@@ -333,16 +346,18 @@ test("to move, the workspace is held first and stays so until its owner, confirm
   await confirmed(context);
   await call(router.organization.releaseWorkspace, { workspaceId }, { context });
   expect(await held()).toEqual({ held: false, exportedAt: null });
-  expect((await auditOf(context, "workspace.released")).length).toBe(1);
+  expect((await auditOf(context, "workspace.released")).length).toBe(2);
+  await close();
   await call(router.tables.create, { name: "Late" }, { context });
 });
 
-test("to move while a Job is at work, the workspace is held and the file waits for it: nobody is told of a copy that wasn't made", async () => {
+test("to move while a Job is at work, nothing is held, and nobody is told of a copy that wasn't made", async () => {
   await confirmed(context);
   const { runId } = await jobIdentity(context);
   await vi.waitFor(async () => expect(await context.db.select().from(db.stepRuns).where(eq(db.stepRuns.working, true))).toHaveLength(1));
   await expect(start(context, "move")).rejects.toMatchObject({ code: "CONFLICT", data: { key: "export.jobsRunning", values: { count: 1 } } });
-  expect(await call(router.workspace.held, undefined, { context })).toEqual({ held: true, exportedAt: null });
+  expect(await call(router.workspace.held, undefined, { context })).toEqual({ held: false, exportedAt: null });
+  expect(await auditOf(context, "workspace.held")).toEqual([]);
   expect(await auditOf(context, "workspace.exported")).toEqual([]);
   expect(await call(router.questions.notices, { status: "pending" }, { context })).toEqual([]);
   await context.db.update(db.stepRuns).set({ working: false, status: "succeeded" }).where(eq(db.stepRuns.runId, runId));
@@ -440,6 +455,126 @@ test("while the workspace is checked the file goes on coming, and nobody is told
   expect(await auditOf(context, "workspace.exported")).toHaveLength(1);
 }, 60_000);
 
+test("a move waits for a session that asks while another of its tools still runs, and for one that only asks it doesn't", async () => {
+  const { runId } = await jobIdentity(context);
+  const step = await launchedStep(context.db, runId);
+  let seq = 0;
+  const says = (event: Parameters<Owner["engine"]["onHarnessEvent"]>[1]) =>
+    context.engine.onHarnessEvent(step.sessionId!, event, { runnerId: step.runnerId!, seq: ++seq });
+  const atWork = () => context.db.transaction((tx) => jobsAtWork(tx, context.workspaceId));
+  await says({ type: "tool", name: "Bash", status: "started" });
+  await says({ type: "tool", name: "Mail_send", status: "started" });
+  await says({ type: "question", questionId: "rq_1", payload: { kind: "permission", toolName: "Mail_send", input: {}, canAlwaysAllow: false } });
+  expect((await context.db.select().from(db.stepRuns).where(eq(db.stepRuns.id, step.id)))[0]).toMatchObject({ status: "waiting", toolsRunning: 2 });
+  expect(await atWork()).toBe(1);
+  await says({ type: "tool", name: "Bash", status: "done" });
+  expect(await atWork()).toBe(0);
+});
+
+test("a Tool step's call that hadn't ended is in the copy as one that may have run, its run failed with it: nothing runs it again there", async () => {
+  await confirmed(context);
+  const [table] = await call(router.tables.list, undefined, { context });
+  const workflow = await call(router.workflows.create, { name: "Ship" }, { context });
+  const [version] = await context.db.select().from(db.workflowVersions).where(eq(db.workflowVersions.workflowId, workflow.id));
+  await context.db.insert(db.tools).values({
+    ...{ id: "tool_gh", workspaceId: context.workspaceId, ownerId: context.ownerId, name: "GitHub", kind: "http", url: "https://t.example.com" },
+    ...{ transport: "streamable-http", actions: [{ name: "release", description: "", inputSchema: { type: "object" } }] },
+  });
+  const def: WorkflowDef = {
+    trigger: { type: "manual", field: { id: "n_go", key: "go", type: "button", label: "Go" } },
+    steps: [
+      { id: "n_tool", key: "tool", type: "tool", name: "Release", toolId: "tool_gh", action: "release", inputs: [] },
+      { id: "n_data", key: "data", type: "data", name: "Add", action: "create-row", tableId: table!.id, inputs: [] },
+    ],
+    edges: [
+      { from: "n_go", to: "n_tool" },
+      { from: "n_tool", to: "n_data" },
+    ],
+  };
+  await context.db.update(db.workflowVersions).set({ def }).where(eq(db.workflowVersions.workflowId, workflow.id));
+  const run = { workspaceId: context.workspaceId, ownerId: context.ownerId, workflowId: workflow.id, version: version!.version };
+  await context.db.insert(db.runs).values({ id: "run_cut", ...run, status: "running" });
+  const startedAt = new Date("2026-11-05T10:00:00Z");
+  const steps = [
+    { id: "sr_go", nodeId: "n_go", status: "succeeded" as const, startedAt, finishedAt: startedAt },
+    { id: "sr_tool", nodeId: "n_tool", status: "running" as const, startedAt },
+    { id: "sr_data", nodeId: "n_data", status: "pending" as const },
+  ];
+  await context.db.insert(db.stepRuns).values(steps.map((s) => ({ ...s, runId: "run_cut" })));
+  const atWork = await start(context, "move").catch((err: unknown) => err);
+  expect(atWork).toMatchObject({ data: { key: "export.jobsRunning" } });
+  // A hold for maintenance cuts it, and a backup is made while it runs: both say the same of it.
+  const copied = async (purpose: "move" | "backup") => {
+    const read = await opened(await bytesOf((await start(context, purpose)).body));
+    if (!read.ok) throw new Error(JSON.stringify(read.problems));
+    const failed = { status: "failed", error: TOOL_RESTARTED, finishedAt: "2026-11-05T10:00:00.000Z" };
+    const [job] = (await all(read.model.jobs)).filter((j) => j.source === "workflow");
+    expect(job).toMatchObject(failed);
+    const made = (await all(read.model.steps)).filter((s) => s.jobId === job!.id);
+    expect(made.find((s) => s.nodeId === "n_tool")).toMatchObject(failed);
+    expect(made.find((s) => s.nodeId === "n_data")).toMatchObject({ status: "pending", error: null });
+  };
+  await copied("backup");
+  await setHeld(context, true);
+  await copied("move");
+  expect((await context.db.select({ status: db.runs.status }).from(db.runs).where(eq(db.runs.id, "run_cut")))[0]).toEqual({ status: "running" });
+});
+
+test.runIf(onPostgres)(
+  "a release that lands as an export starts either waits until it read its moment, or stops it: never a file of a workspace at work",
+  async () => {
+    await confirmed(context);
+    const { db: at, workspaceId, ownerId } = context;
+    const heldAt = new Date();
+    await setHeld(context, true, heldAt);
+    const from = {
+      db: at,
+      authDb: at,
+      files: context.files,
+      secrets: context.secrets,
+      workspaceId,
+      organizationId: context.organizationId,
+      address: "https://dispand.test",
+      heldAt,
+    };
+    const late = () => at.insert(db.tables).values({ id: "tb_late", workspaceId, ownerId, name: "Late" });
+    // It read its moment: what comes after the release isn't in it, and it goes on.
+    const names = await withWorkspace(from, async (model) => {
+      await setHeld(context, false);
+      await late();
+      return model.tables.map((t) => t.name);
+    });
+    expect(names).toEqual(["Deals"]);
+    // Released, or held again since, before it starts: nothing is read.
+    const read = vi.fn(async () => {});
+    await expect(withWorkspace(from, read)).rejects.toThrow("released");
+    await setHeld(context, true, new Date(heldAt.getTime() + 1));
+    await expect(withWorkspace(from, read)).rejects.toThrow("released");
+    expect(read).not.toHaveBeenCalled();
+    // One under way, not committed yet, is waited for.
+    const now = new Date(heldAt.getTime() + 2);
+    await setHeld(context, false);
+    await setHeld(context, true, now);
+    let commit!: () => void;
+    const committing = new Promise<void>((resolve) => (commit = resolve));
+    let began!: () => void;
+    const begun = new Promise<void>((resolve) => (began = resolve));
+    const releasing = at.transaction(async (tx) => {
+      await markHeld(tx, { workspaceId, ownerId, hold: false, now });
+      began();
+      await committing;
+    });
+    await begun;
+    const starting = withWorkspace({ ...from, heldAt: now }, read).catch((err: unknown) => String(err));
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(read).not.toHaveBeenCalled();
+    commit();
+    await releasing;
+    expect(await starting).toContain("released");
+    expect(read).not.toHaveBeenCalled();
+  },
+);
+
 test("a move waits for no Job that waits itself: for an answer kept for it, or in a loop whose step doesn't start", async () => {
   await confirmed(context);
   const { runId } = await jobIdentity(context);
@@ -482,26 +617,29 @@ test("a move waits for no Job that waits itself: for an answer kept for it, or i
 });
 
 // PGlite's one connection is the export's meanwhile.
-test.skipIf(!onPostgres)("a workspace released while it is checked isn't marked as exported: the export stops, and nobody is told", async () => {
-  await call(router.files.upload, { tableId: context.tableId, file: new File(["contents"], "notes.txt") }, { context });
-  await confirmed(context);
-  const { workspaceId } = context;
-  const { stream } = context.files;
-  for (const heldAgain of [false, true]) {
-    const files = {
-      ...context.files,
-      stream: async (owner: string, id: string) => {
-        await call(router.organization.releaseWorkspace, { workspaceId }, { context });
-        if (heldAgain) await call(router.organization.holdWorkspace, { workspaceId }, { context });
-        return stream(owner, id);
-      },
-    };
-    await expect((async () => bytesOf((await start({ ...context, files }, "move")).body))()).rejects.toThrow();
-    expect(await call(router.workspace.held, undefined, { context })).toEqual({ held: heldAgain, exportedAt: null });
-    expect(await auditOf(context, "workspace.exported")).toEqual([]);
-    expect(await call(router.questions.notices, { status: "pending" }, { context })).toEqual([]);
-  }
-});
+test.skipIf(!onPostgres)(
+  "a workspace released while it is checked isn't marked as exported: the export stops, with no Audit row of a file; its members know it was begun",
+  async () => {
+    await call(router.files.upload, { tableId: context.tableId, file: new File(["contents"], "notes.txt") }, { context });
+    await confirmed(context);
+    const { workspaceId } = context;
+    const { stream } = context.files;
+    for (const heldAgain of [false, true]) {
+      const files = {
+        ...context.files,
+        stream: async (owner: string, id: string) => {
+          await call(router.organization.releaseWorkspace, { workspaceId }, { context });
+          if (heldAgain) await call(router.organization.holdWorkspace, { workspaceId }, { context });
+          return stream(owner, id);
+        },
+      };
+      await expect((async () => bytesOf((await start({ ...context, files }, "move")).body))()).rejects.toThrow();
+      expect(await call(router.workspace.held, undefined, { context })).toEqual({ held: heldAgain, exportedAt: null });
+      expect(await auditOf(context, "workspace.exported")).toEqual([]);
+      expect(await call(router.questions.notices, { status: "pending" }, { context })).toHaveLength(heldAgain ? 2 : 1);
+    }
+  },
+);
 
 // A login of PostgreSQL's: PGlite has one.
 test.skipIf(!onPostgres)("a database login without the right to create temporary tables exports a workspace", async () => {
