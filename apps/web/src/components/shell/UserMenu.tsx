@@ -199,7 +199,7 @@ export function UserMenu({
               // The next person to sign in on this page must not read this one's cached answers, (`signOut` told the other tabs).
               queryClient.clear();
               forgetHandover();
-              await navigate({ to: "/login" });
+              await navigate({ to: "/login", ignoreBlocker: true });
             }}
           >
             <LogOut aria-hidden /> {t("account.signOut")}

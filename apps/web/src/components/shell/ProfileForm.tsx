@@ -11,6 +11,37 @@ import { TwoFactorForm } from "./TwoFactorForm.tsx";
 
 const MAX = 1000;
 
+/** Asks before leaving the backup codes on screen: they are never shown again. */
+export function LeaveCodes({
+  open,
+  onStay,
+  onLeave,
+  onCloseAutoFocus,
+}: {
+  open: boolean;
+  onStay: () => void;
+  onLeave: () => void;
+  onCloseAutoFocus?: () => void;
+}) {
+  const { t } = useTranslation("shell");
+  return (
+    <Dialog open={open} onOpenChange={(next) => !next && onStay()}>
+      <DialogContent onCloseAutoFocus={onCloseAutoFocus}>
+        <DialogTitle>{t("twoFactor.leaveTitle")}</DialogTitle>
+        <DialogDescription>{t("twoFactor.leaveText")}</DialogDescription>
+        <div className="flex flex-wrap justify-end gap-2">
+          <DialogClose asChild>
+            <Button variant="outline">{t("twoFactor.stay")}</Button>
+          </DialogClose>
+          <Button variant="destructive" onClick={onLeave}>
+            {t("twoFactor.leave")}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 /**
  * Your profile where no page can show it (no workspace left, or the organization refused): the description and the
  * password, as the page holds them; Notifications needs a workspace.
@@ -39,26 +70,15 @@ export function ProfileDialog({ open, onOpenChange, returnFocus }: { open: boole
         <ProfileForm />
         <PasswordForm />
         <TwoFactorForm onCodes={setCodesShown} />
-        <Dialog open={leaving} onOpenChange={setLeaving}>
-          <DialogContent onCloseAutoFocus={() => (before.current as HTMLElement | null)?.focus()}>
-            <DialogTitle>{t("twoFactor.leaveTitle")}</DialogTitle>
-            <DialogDescription>{t("twoFactor.leaveText")}</DialogDescription>
-            <div className="flex flex-wrap justify-end gap-2">
-              <DialogClose asChild>
-                <Button variant="outline">{t("twoFactor.stay")}</Button>
-              </DialogClose>
-              <Button
-                variant="destructive"
-                onClick={() => {
-                  setLeaving(false);
-                  onOpenChange(false);
-                }}
-              >
-                {t("twoFactor.leave")}
-              </Button>
-            </div>
-          </DialogContent>
-        </Dialog>
+        <LeaveCodes
+          open={leaving}
+          onStay={() => setLeaving(false)}
+          onLeave={() => {
+            setLeaving(false);
+            onOpenChange(false);
+          }}
+          onCloseAutoFocus={() => (before.current as HTMLElement | null)?.focus()}
+        />
       </DialogContent>
     </Dialog>
   );

@@ -11,7 +11,7 @@ vi.mock("../../lib/auth-call.ts", async (original) => ({
   ...auth,
 }));
 const { fake } = await import("../../test/fake-api.ts");
-const { ProfileForm } = await import("./ProfileForm.tsx");
+const { ProfileDialog, ProfileForm } = await import("./ProfileForm.tsx");
 
 afterEach(() => {
   cleanup();
@@ -27,6 +27,16 @@ function open() {
   );
 }
 
+/** The window Your profile opens in without a workspace, which also holds the password and two-factor sign-in. */
+function openDialog(onOpenChange = vi.fn()) {
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <ProfileDialog open onOpenChange={onOpenChange} returnFocus={() => {}} />
+    </QueryClientProvider>,
+  );
+  return onOpenChange;
+}
+
 test("Your profile › shows the counter, saves, says so, and blocks above 1,000", async () => {
   fake.profile.get.mockResolvedValue({ description: "Billing" });
   fake.profile.update.mockResolvedValue({ description: "Refunds" });
@@ -34,8 +44,6 @@ test("Your profile › shows the counter, saves, says so, and blocks above 1,000
   const box = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Profile description" });
   await vi.waitFor(() => expect(box.value).toBe("Billing"));
   expect(screen.getByText("7 / 1,000")).toBeTruthy();
-  // After the password, two-factor sign-in.
-  expect(await screen.findByRole("button", { name: "Turn on" })).toBeTruthy();
 
   const user = userEvent.setup();
   await user.clear(box);
@@ -102,7 +110,7 @@ test("leaving while the backup codes show asks first, whichever way it is left",
   fake.profile.get.mockResolvedValue({ description: "Billing" });
   auth.twoFactorState.mockResolvedValue({ on: true, email: "ada@example.com" });
   auth.renewBackupCodes.mockResolvedValue(["aB3d0-fG7h0"]);
-  const onOpenChange = open();
+  const onOpenChange = openDialog();
   const user = userEvent.setup();
   await user.click(await screen.findByRole("button", { name: "New backup codes" }));
   await user.type(screen.getByLabelText("Current password"), "correct horse{Enter}");

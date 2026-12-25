@@ -33,7 +33,7 @@ test("a sign-out announced by another tab leaves for the sign-in page and forget
   expect(view.getByText("Sam")).toBeTruthy();
   announceSessionChange("signed-out");
   await vi.waitFor(() => expect(queryClient.getQueryCache().getAll()).toEqual([]));
-  expect(navigate).toHaveBeenCalledWith({ to: "/login", search: { w: undefined } });
+  expect(navigate).toHaveBeenCalledWith({ to: "/login", search: { w: undefined }, ignoreBlocker: true });
   expect(await view.findByText("no handover")).toBeTruthy();
 });
 
@@ -47,7 +47,7 @@ test("a sign-in announced by another tab hides the old viewer and verifies the n
     </QueryClientProvider>,
   );
   announceSessionChange("signed-in");
-  await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/login", reloadDocument: true, replace: true }));
+  await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/login", reloadDocument: true, replace: true, ignoreBlocker: true }));
   expect(client.getQueryCache().getAll()).toEqual([]);
   expect(view.queryByText("First viewer")).toBeNull();
 });
