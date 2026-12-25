@@ -459,6 +459,8 @@ const Shown = oneOf("kind", [
   z.strictObject({ kind: z.literal("switch"), from: Side, to: Side }),
   /** A call its limits let run unasked, or refused, by the rule that did. */
   z.strictObject({ kind: z.literal("limit"), outcome: z.enum(["allowed", "refused"]), rule: LimitRule.nullable() }),
+  /** An idle chat's session was ended as its workspace got ready to be moved. */
+  z.strictObject({ kind: z.literal("session-ended") }),
 ]);
 /** One of a conversation or a step, in their order. Its text is whole, with what was still streaming into it. */
 const MessageRecord = only({

@@ -20,7 +20,8 @@ Anything else you try to change, a new chat message, an answer or stopping a Job
 
 ## What happens to the work
 
-- **A Job at work ends first.** The move waits for it, for its tool calls and for the notices on their way. The organization's owner can also stop it, as a person does on the Job's page.
+- **A Job at work ends first.** The move waits for it, for its tool calls and for the notices on their way. The organization's owner can also stop it, as a person does on the Job's page. One on a runner that is offline ends once the runner is back.
+- **An idle chat's session ends.** The chat says so in its history. Anything it had running in the background ends too, and gives no result. The conversation stays: your next message goes on from there.
 - **A Job that waits**, for an answer, a consent or a budget, keeps waiting. Questions and Approvals can be read, and answered once the work starts again.
 - **New work waits.** Schedules, polls and table changes start nothing during the move.
 - **Webhook deliveries are kept**, up to 100 for each trigger, and start their Jobs afterwards, in the order they came. Past that, a sender gets `503` and has to send again.

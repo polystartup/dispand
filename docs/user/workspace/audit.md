@@ -19,7 +19,7 @@ The actions are grouped in families, which are also the options of the **What** 
 
 | Family | Examples |
 | --- | --- |
-| **Jobs** | Job created, queued, started, waiting for an answer, paused at a budget or its limit per Job, finished, failed, reopened; conversation settings changed. |
+| **Jobs** | Job created, queued, started, waiting for an answer, paused at a budget or its limit per Job, an idle chat's session ended to move the workspace, finished, failed, reopened; conversation settings changed. |
 | **Checkpoints** | Checkpoint reached and answered. |
 | **Questions and Approvals** | Question asked, answered, expired, moved to the next person. |
 | **Consults** | Agent consulted, consult ended. |

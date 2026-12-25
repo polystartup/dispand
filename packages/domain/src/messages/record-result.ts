@@ -67,8 +67,14 @@ export type SwitchSide = { harness: string; model: string | null };
  */
 export type SwitchRef = { kind: "switch"; from: SwitchSide; to: SwitchSide };
 
-/** What a message may show: a record card, an artifact, a Job, a setup, a setup's event, a file, a model switch, or that a call ran within its limits or was refused by one. */
-export type ToolMessageResult = RecordToolResult | ArtifactRef | JobRef | SetupRef | SetupEvent | FileRef | SwitchRef | LimitNote;
+/**
+ * An idle chat's session was ended, with what it had running in the background, as its workspace got ready to be moved
+ * (`Engine.endIdleChats`): a line of the transcript for its people, which its agent is never told. Only the engine writes one.
+ */
+export type SessionEnded = { kind: "event"; event: "session-ended"; name?: never };
+
+/** What a message may show: a record card, an artifact, a Job, a setup, a setup's event, a session's end, a file, a model switch, or that a call ran within its limits or was refused by one. */
+export type ToolMessageResult = RecordToolResult | ArtifactRef | JobRef | SetupRef | SetupEvent | SessionEnded | FileRef | SwitchRef | LimitNote;
 
 /** In-process cloud events only; never part of the runner's wire protocol. */
 export type CloudRecordEvent =

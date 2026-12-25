@@ -87,7 +87,7 @@ test("a workspace gets ready: no new Job starts, what runs goes on, and it is he
 
   // Stopped by its owner, whoever's Job it is; the one that waits isn't at work.
   expect(await call(router.organization.stopAtWork, at(context), { context })).toEqual({ stopped: 1 });
-  expect(await call(router.organization.workLeft, at(context), { context })).toEqual({ atWork: [] });
+  expect(await call(router.organization.workLeft, at(context), { context })).toEqual({ atWork: [], idle: { count: 0, background: [] } });
   expect(await hold(context)).toEqual({ held: true });
   await s.tick();
   expect(s.adapter.starts).toHaveLength(1);
@@ -154,6 +154,46 @@ test("a hold waits for a session that asks while another of its tools still runs
   expect(await jobs()).toBe(1);
   await says({ type: "tool", name: "Bash", status: "done" });
   expect(await jobs()).toBe(0);
+});
+
+/** A Job's session whose runner is away (this context's never connected): what it asks, and its answers, which don't reach it. */
+async function asking(...ids: string[]) {
+  const context = await ownerContext();
+  const { runId } = await jobIdentity(context);
+  const step = await launchedStep(context.db, runId);
+  let seq = 0;
+  type Said = Parameters<Owner["engine"]["onHarnessEvent"]>[1];
+  const says = (event: Said) => context.engine.onHarnessEvent(step.sessionId, event, { runnerId: step.runnerId!, seq: ++seq });
+  for (const questionId of ids) {
+    await says({ type: "tool", name: "Mail_send", status: "started" });
+    await says({ type: "question", questionId, payload: { kind: "permission", toolName: "Mail_send", input: {}, canAlwaysAllow: false } });
+  }
+  const answer = async (questionId: string) => {
+    const [q] = await context.db.select().from(schema.questions).where(eq(schema.questions.runnerQuestionId, questionId));
+    await context.engine.answer(q!.id, { kind: "permission", decision: "allow" });
+    await context.engine.idle();
+  };
+  const jobs = async () => (await atWork(context.db, context.workspaceId, new Date())).length;
+  return { says, answer, jobs };
+}
+
+test("a session one of whose two questions is answered waits for the other: it is no more at work than before", async () => {
+  const s = await asking("rq_1", "rq_2");
+  expect(await s.jobs()).toBe(0);
+  await s.answer("rq_1");
+  expect(await s.jobs()).toBe(0);
+  await s.answer("rq_2");
+  expect(await s.jobs()).toBe(0);
+});
+
+test("a Bash that runs beside an Approval is at work, the Approval answered while the runner is away or not", async () => {
+  const s = await asking("rq_1");
+  await s.says({ type: "tool", name: "Bash", status: "started" });
+  expect(await s.jobs()).toBe(1);
+  await s.answer("rq_1");
+  expect(await s.jobs()).toBe(1);
+  await s.says({ type: "tool", name: "Bash", status: "done" });
+  expect(await s.jobs()).toBe(0);
 });
 
 test("a hold waits for no Job that waits itself: for an answer kept for it, or in a loop whose step doesn't start", async () => {
@@ -331,6 +371,18 @@ test("a tool's call is open until it answers, however it is made, and a token re
   connection.release();
   await vi.waitFor(async () => expect(await atWork(db, workspaceId, new Date())).toEqual([]));
 
+  // A person's sign-in, whether its server answers or not.
+  const authorizing = vi.spyOn(context.tools, "authorize");
+  for (const answer of [() => Promise.reject(new Error("unreachable")), () => Promise.resolve(null)]) {
+    authorizing.mockImplementationOnce(answer as never);
+    await expect(call(router.tools.authorize, { id: "tool_mail" }, { context })).rejects.toThrow();
+    expect(await atWork(db, workspaceId, new Date())).toEqual([]);
+  }
+  authorizing.mockResolvedValueOnce({ url: new URL("https://auth.example.com/go"), pending: { state: "s", verifier: "v" } } as never);
+  await call(router.tools.authorize, { id: "tool_mail" }, { context });
+  expect(authorizing).toHaveBeenCalledTimes(3);
+  expect(await atWork(db, workspaceId, new Date())).toEqual([]);
+
   // Held, neither goes.
   expect(await hold(context)).toEqual({ held: true });
   const second = new InstalledTools(db, context.secrets, connector).call(tool!, "send", {}, new AbortController().signal);
@@ -405,6 +457,24 @@ test("webhooks that come while a workspace is held are kept apart from it, withi
   expect((await items()).map((i) => i.itemId)).toEqual(["key:before", ...Array.from({ length: MAX_WAITING_DELIVERIES - 1 }, (_, i) => `key:k${i + 1}`)]);
   expect(await db.select().from(schema.heldDeliveries)).toEqual([]);
   expect(await db.select().from(schema.audit).where(eq(schema.audit.action, "webhook.received"))).toHaveLength(MAX_WAITING_DELIVERIES);
+});
+
+test("between a release and its replay, a webhook counts the deliveries kept meanwhile: never more than its cap wait, and none twice", async () => {
+  const { context, db, agent } = await setup();
+  const { id, send } = await hook(context, agent.id);
+  const waiting = async () =>
+    (await db.select().from(schema.heldDeliveries)).length +
+    (await db.select().from(schema.pollItems).where(eq(schema.pollItems.triggerId, id))).filter((i) => i.status === "deferred").length;
+  await setHeld(context, true);
+  for (let i = 0; i < MAX_WAITING_DELIVERIES - 1; i++) expect(await send(`k${i}`)).toBe("stored");
+  await setHeld(context, false);
+  const after: string[] = [];
+  for (let i = 0; i < MAX_WAITING_DELIVERIES; i++) after.push(await send(i === 0 ? "k0" : `late${i}`));
+  expect(after).toEqual(["duplicate", "stored", ...Array.from({ length: MAX_WAITING_DELIVERIES - 2 }, () => "full")]);
+  expect(await waiting()).toBe(MAX_WAITING_DELIVERIES);
+  await replayDeliveries(db);
+  expect(await waiting()).toBe(MAX_WAITING_DELIVERIES);
+  expect(await send("one more")).toBe("full");
 });
 
 test("work nobody waits for that fails is logged, and never left for the process to end on", async () => {

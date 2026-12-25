@@ -16,6 +16,7 @@ import {
   pushDeliveries,
   pushFailureDeliveries,
   questions,
+  runners,
   runs,
   spending,
   spendingReservations,
@@ -31,10 +32,11 @@ import { jobAgentNameSql } from "../jobs/agent-name.ts";
 import { message } from "../messages/index.ts";
 import { RESERVATION_TTL_MS } from "../spending/reservations.ts";
 import { OPEN_CALL_MS } from "./open-calls.ts";
+import { OPEN_SESSION_MS } from "./open-sessions.ts";
 
 // What is at work in a workspace, which a hold never stops: it is placed only once nothing is (`refuseAtWork`, read under
 // the hold's own lock). Everything that leaves the database is a row committed before it goes and closed after it: a tool's
-// call or its token refresh (`tools.open_calls`), a poll (`polls.status`), a model call (`spending_reservations`) and a
+// call or its token refresh (`tools.open_calls`), a runner's session, until it ended there (`runners.open_sessions`), a poll (`polls.status`), a model call (`spending_reservations`) and a
 // delivery (`sending`). Each is a write a hold refuses or waits for, so nothing goes out once a workspace is held. A row
 // its process left as it died stops counting after a time longer than what it stands for can last.
 
@@ -54,7 +56,7 @@ export const isNode = (def: SQL, type: "loop" | "tool", id: SQLWrapper) =>
 
 /**
  * A step running now. A step that waits isn't at work, whatever for (an answer, a consent, a budget, a place), but while
- * another tool of its session still runs than those it asks about.
+ * another tool of its session still runs than those it asks about, or whose answers it was never sent.
  */
 function stepAtWork(now: Date): SQL {
   /** What its session was never sent: numbered, it may be there already. */
@@ -64,8 +66,9 @@ function stepAtWork(now: Date): SQL {
   // A cloud session says so itself: what it is given sets it running.
   const cloud = sql`exists (select 1 from ${cloudSessions} where ${eq(cloudSessions.id, stepRuns.sessionId)} and ${eq(cloudSessions.status, "running")})`;
   const waits = sql`(${answer} or (${stepRuns.turnStatus} = 'idle' and ${said})) and not ${cloud}`;
-  // Each question is a call of its own, which runs no further until it is answered.
-  const asked = sql`(select count(*) from ${questions} where ${eq(questions.sessionId, stepRuns.sessionId)} and ${eq(questions.status, "pending")})`;
+  // Each question is a call of its own, which runs no further until its session has the answer.
+  const asked = sql`(select count(*) from ${questions} where ${eq(questions.sessionId, stepRuns.sessionId)}
+    and (${eq(questions.status, "pending")} or (${eq(questions.status, "answered")} and ${unsent(questions)})))`;
   // A loop runs for as long as its steps do, which are counted themselves.
   const loop = isNode(
     sql`coalesce(${runs.def}, (select ${workflowVersions.def} from ${workflowVersions}
@@ -79,25 +82,73 @@ function stepAtWork(now: Date): SQL {
       eq(stepRuns.status, "running"),
       sql`((${stepRuns.working} and not (${waits})) or (${stepRuns.harnessId} is null and ${stepRuns.sessionId} is null and not ${loop} and ${stepRuns.startedAt} > ${since(now, OPEN_CALL_MS).toISOString()}::timestamptz))`,
     ),
-    and(eq(stepRuns.status, "waiting"), sql`${stepRuns.toolsRunning} > ${asked}`),
+    and(inArray(stepRuns.status, ACTIVE_STEP), sql`${stepRuns.toolsRunning} > ${asked}`),
   )!;
 }
 
 /**
- * One thing at work: a Job, named by its agent or its workflow, never by what it is about,
+ * One thing at work: a Job, named by its agent or its workflow, never by what it is about, a session still running on a runner,
  * a tool's call or refresh, a poll, by its trigger's name, a plugin whose newer version is being read, or deliveries going out.
  */
-export type AtWork = { kind: "job"; runId?: string; name: string } | { kind: "tool" | "poll" | "plugin"; name: string } | { kind: "delivery"; count: number };
+export type AtWork =
+  | { kind: "job"; runId?: string; name: string }
+  | { kind: "session"; runId?: string; name: string; runner: string }
+  | { kind: "tool" | "poll" | "plugin"; name: string }
+  | { kind: "delivery"; count: number };
 
 /** What is at work as the organization's owner reads it: a conversation's Job without its id, which only who may open it is given. */
 export const shown = (working: Working[]): AtWork[] =>
   working.map((w) => {
-    if (w.kind !== "job") return w;
-    const { runId, name } = w;
-    return { kind: "job", ...(w.conversation ? {} : { runId }), name };
+    if (w.kind !== "job" && w.kind !== "session") return w;
+    const said = { ...(w.conversation ? {} : { runId: w.runId }), name: w.name };
+    return w.kind === "job" ? { kind: "job", ...said } : { kind: "session", ...said, runner: w.runner };
   });
 
-type Working = Exclude<AtWork, { kind: "job" }> | { kind: "job"; runId: string; name: string; conversation: boolean };
+type Working =
+  | Exclude<AtWork, { kind: "job" | "session" }>
+  | { kind: "job"; runId: string; name: string; conversation: boolean }
+  | { kind: "session"; runId: string; name: string; conversation: boolean; runner: string; runnerId: string; sessionId: string };
+
+/** An idle chat's session on a runner: its agent, and that runner. */
+type IdleChat = { name: string; runner: string };
+
+/**
+ * The sessions runners have in the workspace (`open-sessions.ts`), but one a Job at work or waiting has: `stepAtWork` says which it is.
+ * What is left goes on by itself: its step is over, or took another session, it is being ended, or its chat is between turns (`idle`).
+ */
+async function openSessions(db: Db | Tx, workspaceId: string, now: Date) {
+  const idle = sql<boolean>`coalesce(${stepRuns.turnStatus} = 'idle' and ${inArray(stepRuns.status, ACTIVE_STEP)}, false)`;
+  const heard = sql`greatest((o.value->>'at')::timestamptz, ${runners.lastSeenAt}, ${stepRuns.lastActivityAt})`;
+  return db
+    .select({
+      ...{ sessionId: sql<string>`o.key`, runnerId: runners.id, runner: runners.name, runId: sql<string>`o.value->>'runId'` },
+      ...{ conversationId: runs.conversationId, agentName: jobAgentNameSql, workflowName: workflows.name },
+      ...{ idle, background: sql<boolean>`o.value ? 'background'` },
+    })
+    .from(runners)
+    .innerJoin(sql`lateral jsonb_each(${runners.openSessions}) o`, sql`true`)
+    .leftJoin(stepRuns, sql`${stepRuns.sessionId} = o.key`)
+    .leftJoin(runs, sql`${runs.id} = o.value->>'runId'`)
+    .leftJoin(agents, eq(agents.id, runs.agentId))
+    .leftJoin(workflows, eq(workflows.id, runs.workflowId))
+    .where(
+      and(
+        ...[eq(runners.workspaceId, workspaceId), isNull(runners.revokedAt)],
+        sql`${heard} > ${since(now, OPEN_SESSION_MS).toISOString()}::timestamptz`,
+        sql`(${idle} or ${stepRuns.resumeEnded} is false or ${inArray(stepRuns.status, ACTIVE_STEP)} is not true)`,
+      ),
+    )
+    .orderBy(sql`o.key`);
+}
+
+/** The chats between turns whose sessions getting ready ends (`Engine.endIdleChats`): how many, and those whose runner said they left something in the background. */
+export async function idleChats(db: Db | Tx, workspaceId: string, now: Date): Promise<{ count: number; background: IdleChat[] }> {
+  const idle = (await openSessions(db, workspaceId, now)).filter((s) => s.idle);
+  return {
+    count: idle.length,
+    background: idle.filter((s) => s.background).map((s) => ({ name: s.agentName ?? s.workflowName ?? "", runner: s.runner })),
+  };
+}
 
 /** Everything at work in the workspace now. */
 export async function atWork(db: Db | Tx, workspaceId: string, now: Date): Promise<Working[]> {
@@ -163,10 +214,16 @@ export async function atWork(db: Db | Tx, workspaceId: string, now: Date): Promi
         gt(pluginReadings.createdAt, since(now, NOTES_MS)),
       ),
     );
+  const listed = new Set(jobs.map((j) => j.runId));
+  const sessions = (await openSessions(db, workspaceId, now)).filter((s) => !listed.has(s.runId));
   const deliveries = await sendingNow(db, workspaceId, since(now, SENDING_MS));
   return [
     ...jobs.map(({ runId, conversationId, agentName, workflowName }) => ({
       ...{ kind: "job" as const, runId, name: agentName ?? workflowName ?? "", conversation: conversationId !== null },
+    })),
+    ...sessions.map(({ sessionId, runnerId, runner, runId, conversationId, agentName, workflowName }) => ({
+      ...{ kind: "session" as const, runId, name: agentName ?? workflowName ?? "", conversation: conversationId !== null },
+      ...{ runner, runnerId, sessionId },
     })),
     ...calls.map(({ name }) => ({ kind: "tool" as const, name })),
     ...polling.map(({ name }) => ({ kind: "poll" as const, name })),

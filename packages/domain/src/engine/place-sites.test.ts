@@ -68,6 +68,10 @@ const CLASSIFIED: Record<string, [Kind, string]> = {
   ],
   "engine.ts#Engine.sendHold": ["forwarded", "a hold goes out through the hub's send (the CLI adapter), wrapped as a stop is"],
   "engine.ts#Engine.holdCli": ["row", "a held step's rows: its session's stop goes through stopSession (forwarded), its resume through resume (gated)"],
+  "engine.ts#Engine.endIdleChat": [
+    "row",
+    "an idle chat's session waits for itself, as its workspace gets ready to be held: its stop goes through stopSession (forwarded), its resume through resume (gated)",
+  ],
   "engine.ts#Engine.steerSession": [
     "row",
     "a steered Job's unsteered session waits for itself: its stop goes through stopSession (forwarded), its resume through resume (gated)",

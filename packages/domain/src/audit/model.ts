@@ -315,7 +315,7 @@ export const AuditDetails = z
     confirmation: kind,
     /** Whether a person was asked about a tool's call (`tool.call`); absent on a refused call, and on rows from before it was kept. */
     personAsked: z.enum(["yes", "no"]),
-    /** `job.paused` at a budget: `budget`, `jobLimit` at its limit per Job, or `planLimit` at its person's own plan limit, or at a runner's login's (`scope` `runner`, `runnerId`); `token.ended`: `accessLost`. */
+    /** `job.paused` at a budget: `budget`, `jobLimit` at its limit per Job, or `planLimit` at its person's own plan limit, or at a runner's login's (`scope` `runner`, `runnerId`); `token.ended`: `accessLost`. `move`: an idle chat's session, ended as its workspace got ready to be held. */
     reason: kind.or(z.enum(["jobLimit", "planLimit", "accessLost"])),
     operation: kind,
     /** A budget's or a limit per Job's subject: `workspace`, `agent`, `trigger` or `job` (a memory's: `workspace`, `table`, `agent`, `person`; a trigger's: `agent`, when the chat its agent opens on has other instructions). */
