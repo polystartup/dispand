@@ -10,6 +10,7 @@ import { procedureOf } from "./tools.ts";
 const READS = [
   "agents_get",
   "agents_list",
+  "agents_record",
   "agents_tool_ask",
   "audit_list",
   "harnesses_limits",

@@ -21,9 +21,18 @@ A Job has a person: who wrote in the chat or pressed the button, or, for a sched
 ## Where to see Jobs
 
 - **Your work** (open the account menu, then **Your work**): every run of yours in this workspace, newest first, including the Jobs of the triggers you own. It lists workflow runs, Jobs and chats, each with its status, its spend, when it started and how long it took. Select **Load more** for older ones.
-- The agent's **Jobs** tab: each Job of the agent you may read, with the trigger that started it (**Manual**, **Scheduled for** a time, **Table change**, **Poll**, **Webhook**, **Consulted by another agent**, **Plugin changes** or **AI app**) and, when it isn't yours, whose it is. A Job waiting on a consult shows "waiting on {agent}". The tab says "No Job yet" until a trigger fires.
+- The agent's **Jobs** tab: each Job of the agent you may read, with the trigger that started it (**Manual**, **Scheduled for** a time, **Table change**, **Poll**, **Webhook**, **Consulted by another agent**, **Plugin changes** or **AI app**) and, when it isn't yours, whose it is. A Job waiting on a consult shows "waiting on {agent}". The tab says "No Job yet" until a trigger fires. Select **Load more** for older ones.
+- The agent's **Record** tab: see [The agent's Record tab](#the-agents-record-tab).
 - The account menu, then **Workflows**, then the **Runs** tab: the workspace's latest runs you may read, workflow runs and Jobs, whoever started them. See [Workflows](workflows.md).
 - A Job card inside a chat, with **Open**. Once the Job ends, the card says the rows it changed ("3 rows created, 12 changed"), or "Changed nothing".
+
+## The agent's Record tab
+
+The **Record** tab, right after **Jobs**, counts the agent's Jobs week by week, for the last twelve weeks, newest first, in your time zone. A switch at the top shows **All triggers** or one trigger. Each week shows how many Jobs started, how many finished, failed or were stopped, the Approvals asked and refused, the Questions left unanswered, the median time from start to finish and the cost. A week with no Job says "No Jobs". Between weeks, a line says when the agent changed, so you can set a change beside the weeks around it: a new model or harness with the names of the model before and after, any other change as **Changed**, without saying which skill, tool or setting it was. To managers and the organization's owner, it can also say **Instructions changed**, or **Tools changed** for a tool's permissions.
+
+Every member sees every Job it counts, whoever started it. Conversations aren't counted. It holds no score, no rate and no verdict: whether a Job did the right thing is on its page.
+
+Select a count of Jobs, finished, failed or stopped to open the **Jobs** tab on those Jobs: the line "Filtered: …" names the status, trigger and week, and **Clear** shows every Job again.
 
 ## The Job page
 

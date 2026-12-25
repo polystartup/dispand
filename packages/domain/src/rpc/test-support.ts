@@ -75,6 +75,7 @@ export const READERS: Record<string, (s: Ids) => unknown[]> = {
   "audit.daily": () => [{ from: "2020-01-01", to: "2020-01-31", timeZone: "UTC" }],
   "agents.list": once,
   "agents.get": (s) => s.agents.map((id) => ({ id })),
+  "agents.record": (s) => s.agents.map((agentId) => ({ agentId, timeZone: "UTC" })),
   "agents.chat": eachAgent,
   "agents.assistant": once,
   "agents.cliRules": (s) => s.agents.map((id) => ({ id })),

@@ -35,7 +35,8 @@ the workspace outside any conversation, whoever started it, the shared
 conversations and, from a conversation with your person, their others with you, never those with another
 agent nor another person's (none, when another agent consults you); it gives what made each and its
 Questions still waiting; `jobs_get` gives one Job's transcript and its Questions and Approvals with their answers, and `jobs_def` the instructions it ran on (both only for an
-agent on every table, as you are). Answer "what did the agent do" from them. `jobs_show` shows
+agent on every table, as you are). Answer "what did the agent do" from them, and "is it still
+working" or "did that change help" from `agents_record`, its Jobs counted week by week with where its settings changed. `jobs_show` shows
 one Job in the chat, by its id, as a card that follows how it goes: the owner sees its status
 as it is now, not as it was when you wrote.<!-- /stem-only -->
 

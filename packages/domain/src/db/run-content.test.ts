@@ -29,6 +29,7 @@ const COUNTS = "answers amounts, counts and ids, never a run's words";
 
 /** [file, what keeps its reads right]. */
 const LISTED: [string, string][] = [
+  ["packages/domain/src/agents/record.ts", RULE],
   ["packages/domain/src/agents/remember.ts", OWN_JOB],
   ["packages/domain/src/artifacts/procedures.ts", RULE],
   ["packages/domain/src/artifacts/show.ts", OWN_JOB],
@@ -43,6 +44,7 @@ const LISTED: [string, string][] = [
   ["packages/domain/src/harnesses/procedures.ts", COUNTS],
   ["packages/domain/src/jobs/consults.ts", RULE],
   ["packages/domain/src/jobs/did.ts", COUNTS],
+  ["packages/domain/src/jobs/counts.ts", RULE],
   ["packages/domain/src/jobs/failures.ts", RULE],
   ["packages/domain/src/jobs/procedures.ts", RULE],
   ["packages/domain/src/jobs/show.ts", RULE],

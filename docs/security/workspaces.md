@@ -240,6 +240,8 @@
   never lands across a budget change or a reset (`spending.topUp`). "Let them go on" reads each
   Job's limit under the same lock and never lowers one raised since it was shown. Agents with `configure` read the same figures through
   read-only tools (`spending_month`, `spending_agent`, `spending_trigger`, `spending_job`) as the person their Job runs for.
+  An agent's record (`agents.record`, `agents_record`) counts the Jobs its reader may read, never a conversation nor a consult. When its settings
+  changed, every reader is told; what the Audit says changed, only its kind and only to whoever may read the Audit (`manages`, `rpc/context.ts`).
 - **Workspace access to a job is checked against the current membership.** The job belongs to one workspace.
   Its organization owners can read it. Other organization members need an assignment to that workspace.
   Inside the workspace, one condition decides who reads a run (`readableRun`, `workspace/access.ts`, below). A job link allows inspection of an agent job the reader may read and the messages committed to its transcript,

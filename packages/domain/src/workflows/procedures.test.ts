@@ -1,4 +1,4 @@
-import { call } from "@orpc/server";
+import { call, type InferRouterInputs } from "@orpc/server";
 import { expect, test } from "vitest";
 import { eq, sql } from "drizzle-orm";
 import {
@@ -11,10 +11,12 @@ import {
   schedules,
   stepRuns,
   tools,
+  triggers,
   user,
   workflowVersions,
   workspaces,
 } from "../db/schema.ts";
+import { STOPPED } from "../engine/errors.ts";
 import { Scheduler } from "../engine/scheduler.ts";
 import { router } from "../rpc/router.ts";
 import { runnerWithClis, asCli, harnessIn, ownerContext, secondWorkspace } from "../runners/test-support.ts";
@@ -280,6 +282,44 @@ test("runs.list pages newest first: the last run of a full page carries the next
     forged("2026-11-29T10:00:00.000000Z", "run\u0000"),
   ])
     await expect(call(router.runs.list, { cursor }, { context })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+});
+
+test("runs.list keeps the runs of a trigger, that ended one way, or that started in a range, over its pages", async () => {
+  const context = await ownerContext();
+  const { harnessId } = await harnessIn(context.db, context.workspaceId, context.ownerId);
+  await context.db.insert(agents).values({ id: "agent_a", workspaceId: context.workspaceId, ownerId: context.ownerId, harnessId, name: "A", systemPrompt: "" });
+  await context.db.insert(triggers).values({ id: "trg_a", agentId: "agent_a", kind: "manual", name: "Go", config: { kind: "manual", placement: "button" } });
+  type Filter = NonNullable<InferRouterInputs<typeof router>["runs"]["list"]>;
+  const list = (input: Filter) => call(router.runs.list, input, { context });
+  // Each of `RUNS_PAGE + 1` failures has a stop and a finished run beside it.
+  const failed = Array.from({ length: RUNS_PAGE + 1 }, (_, i) => `run_${String(i).padStart(2, "0")}`);
+  for (const [i, id] of failed.entries()) {
+    const at = `2026-11-29 10:${String(i).padStart(2, "0")}:00+00`;
+    for (const suffix of ["", "_stop", "_ok"]) await storedRun(context, `${id}${suffix}`, at);
+    await context.db
+      .update(runs)
+      .set({ status: "failed", error: i % 2 ? "No model" : null, triggerId: "trg_a" })
+      .where(eq(runs.id, id));
+    await context.db
+      .update(runs)
+      .set({ status: "failed", error: STOPPED })
+      .where(eq(runs.id, `${id}_stop`));
+  }
+  const paged = async (input: Filter) => {
+    const first = await list(input);
+    const next = first.at(-1)?.next;
+    return [...first, ...(next ? await list({ ...input, cursor: next }) : [])].map((r) => r.id);
+  };
+  const newest = failed.toReversed();
+  expect(await paged({ status: "failed" })).toEqual(newest);
+  expect(await paged({ status: "stopped" })).toEqual(newest.map((id) => `${id}_stop`));
+  expect(await paged({ status: "finished" })).toEqual(newest.map((id) => `${id}_ok`));
+  expect(await paged({ triggerId: "trg_a" })).toEqual(newest);
+  // From its first instant, up to its last.
+  const range = { from: new Date("2026-11-29T10:05:00Z"), to: new Date("2026-11-29T10:08:00Z") };
+  expect(await paged({ ...range, status: "failed" })).toEqual(["run_07", "run_06", "run_05"]);
+  expect(await paged({ ...range, status: "stopped", triggerId: "trg_a" })).toEqual([]);
+  await expect(list({ status: "running" as never })).rejects.toMatchObject({ code: "BAD_REQUEST" });
 });
 
 test("an invalid definition is refused", async () => {
