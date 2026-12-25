@@ -307,12 +307,21 @@ const NO_FIELDS: Fields = new Map();
 const NO_HASH = "0".repeat(64);
 /** The fields of a list that are still there. */
 const present = <T extends { fieldId: string }>(list: T[], fields: Fields) => list.filter((item) => fields.has(item.fieldId));
-/** A field a step names, null once it is gone. */
+/** A field a step or a condition names, null once it is gone. */
 const named = <T extends { fieldId: string | null }>(list: T[], fields: Fields): T[] =>
   list.map((item) => (item.fieldId !== null && !fields.has(item.fieldId) ? { ...item, fieldId: null } : item));
-/** A trigger's config without the fields that are gone, down to none: it then starts for no field. */
+/** A trigger's config without the fields that are gone, down to none: it then starts for no field. A condition on one stays, met by no row. */
 const watching = <C extends SetupRecord<"triggers">["config"]>(config: C, fields: Fields): C =>
-  config.kind === "primitive" && config.fieldIds ? { ...config, fieldIds: config.fieldIds.filter((id) => fields.has(id)) } : config;
+  config.kind === "primitive"
+    ? {
+        ...config,
+        fieldIds: config.fieldIds && config.fieldIds.filter((id) => fields.has(id)),
+        conditions: config.conditions && named(config.conditions, fields),
+      }
+    : config;
+/** A trigger's check, its conditions as `watching` gives them. */
+const checking = <D extends SetupRecord<"triggers">["doneWhen"]>(check: D, fields: Fields): D =>
+  check?.rowMeets ? { ...check, rowMeets: named(check.rowMeets, fields) } : check;
 
 /**
  * The secrets with each plugin's address that its tool's record can only show as a template (`shownOf`): whole, so that a tool
@@ -359,7 +368,17 @@ const REPAIRS: { [K in SetupKind]?: (record: SetupRecord<K>, fields: Fields) => 
     return {
       ...trigger,
       config: watching(trigger.config, fields),
-      plugin: upstream?.config ? { ...trigger.plugin!, upstream: { ...upstream, config: watching(upstream.config, fields) } } : trigger.plugin,
+      doneWhen: checking(trigger.doneWhen, fields),
+      plugin: upstream
+        ? {
+            ...trigger.plugin!,
+            upstream: {
+              ...upstream,
+              ...(upstream.config ? { config: watching(upstream.config, fields) } : {}),
+              ...(upstream.doneWhen ? { doneWhen: checking(upstream.doneWhen, fields) } : {}),
+            },
+          }
+        : trigger.plugin,
     };
   },
   changes: (change, fields) => ({ ...change, changedFieldIds: change.changedFieldIds.filter((id) => fields.has(id)) }),

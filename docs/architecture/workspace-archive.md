@@ -107,7 +107,7 @@ These kinds may pass it, each character counted at six bytes:
 | `pluginTables` | 30 MB | A definition an update keeps, of 400 fields with 100 choices each |
 | `tools` | 160 MB | 200 actions, each with two schemas of 64 KiB |
 | `agents` | 6.1 MB | Two system prompts, and 800 rules |
-| `triggers` | 1.4 MB | Two texts of instructions |
+| `triggers` | 2.6 MB | Two texts of instructions, and twenty conditions' values |
 | `secrets` | 101 MB | An answer of 16 MiB of a sign-in's server |
 | `skills` | 1.6 MB | The paths of 500 files, twice |
 
@@ -129,7 +129,7 @@ Any other fits a line. They are split rather than moved to files, as what a page
 | `tools` | `tl1` | Its address without secrets, or its runner's server; its actions as last listed, and which are off or may be polled |
 | `skills` | `sk1` | A package: its files in effect, by file id, the tools it needs, and whether it came from the skill directory (`community`, as on its plugin), whose own list never travels. A plugin's has the plugin's own files too (`upstream`), so that its next update still merges what its owner changed. The built-in one has no files, as each install has its own |
 | `agents` | `ag1` | Its settings, and what it may use. Stem has `builtIn: "assistant"` |
-| `triggers` | `tr1` | What starts an agent, on or off, with its times |
+| `triggers` | `tr1` | What starts an agent, on or off, with its times, the conditions a row must meet and what each Job must leave behind (`doneWhen`) |
 | `items` | `it1` | An item a poll saw, or a webhook's delivery |
 | `changes` | `ch1` | A change of a row that triggers still have to see |
 | `workflows` | `w1` | Its current version, and its schedule's times |
@@ -147,7 +147,9 @@ Any other fits a line. They are split rather than moved to files, as what a page
   from there. The files a manager approved for agents' sessions (`native`) have a commit of their own, as a Job's update
   moves the plugin without them, to another repository or folder too: `native` says where they are read again, its `url` and
   `root`, while the plugin is at that commit, and holds the files the product keeps (`files`) once it isn't, as nothing says
-  any more where they were read. Either way an import takes them only if their content has the `digest` approved. `site` (a
+  any more where they were read. Either way an import takes them only if their content has the `digest` approved. The digests
+  of the two reads travel too (`contentDigest`, `scanDigest`), by which an install that scans plugins finds what it knows of
+  them, and who set it to update by itself (`autoUpdateById`); the newer version last found is looked for again. `site` (a
   skill site, which serves only its latest version): with its files. `generated` (what an approved setup made): with the
   agents it drafted, as it has no package. An element of a plugin keeps the plugin's values and which of them its owner
   changed (`plugin`); a table's are in `pluginTables`. A definition is as the product keeps it, its parent waiting for a field or a
@@ -158,7 +160,7 @@ Any other fits a line. They are split rather than moved to files, as what a page
 - **What was deleted but stays in the database** isn't in the setup: a workflow, kept for its runs (`archived_at`), which would
   run again, and a deleted trigger's budget, kept until its period ends (`ends_at`).
 - **What is gone** is `null` or left out of its list, whichever keeps a thing from doing more than it did: a trigger's empty
-  `fieldIds` watches no field, and `null` any.
+  `fieldIds` watches no field, and `null` any; a condition on a field that is gone is met by no row, as it was.
 - **A page's code** calls tables and fields by their ids. Each is written `{{dispand:t1}}` in it, and an import puts the new
   id there.
 - **A sign-in** is several secrets: what it is at (`oauth`), and each document its servers sent, a record each as long as the
@@ -399,10 +401,10 @@ neither the setup's entries nor their counts reads as a workspace with none.
 
 - **Format (tables, rows, files):** `tables`, `fields`, `rows`, `attachments`.
 - **Setup:** `user` (name, address, description; passwords never), `workspaces` (its name), `workspace_members` (roles), `workspace_invitations` (no token), `workspace_settings`, `harnesses`, `marketplaces`, `tools`, `plugins`, `plugin_files`, `plugin_native_files`, `skill_packages`, `skill_package_tools`, `skills`, `skill_files`, `skill_file_upstream`, what a plugin's keep of it in `tables` and `fields`, `agents`, `agent_skills`, `agent_tools`, `agent_tables`, `agent_consults`, `agent_escalations`, `agent_native_plugins`, `agent_tool_decisions`, `triggers`, `schedules`, `poll_items`, `events` (those not yet matched or still waiting for a Job), `workflows` not deleted and their current `workflow_versions`, the workspace's `pages` and `page_versions`, shared `memories`, `spending_limits` but those of deleted triggers, `model_prices`, `runners` (name only).
-- **History and private records (a later piece):** `events` already processed, deleted `workflows`, earlier `workflow_versions` and those of deleted workflows, `spending_limits` of deleted triggers, a person's own `pages`, `widgets` (on those pages only), `page_pins`, private `memories`, `memory_revisions`, `runs`, `step_runs`, `messages`, `message_parts`, `artifacts`, `artifact_consents`, `conversation_reads`, `chat_queue`, `cloud_sessions`, `questions`, `proposals`, `setup_steps`, `plugin_conflicts`, `roots`, `trigger_fires`, `schedule_fires`, `event_fires`, `polls`, `audit`, `spending`, `spending_calls`.
-- **Follow their runner or person (a later piece that moves runners):** `subscription_enrollments`, `subscription_limits`,
+- **History and private records (a later piece):** `events` already processed, deleted `workflows`, earlier `workflow_versions` and those of deleted workflows, `spending_limits` of deleted triggers, a person's own `pages`, `widgets` (on those pages only), `page_pins`, private `memories`, `memory_revisions`, `runs`, `step_runs`, `messages`, `message_parts`, `artifacts`, `artifact_consents`, `conversation_reads`, `chat_queue`, `cloud_sessions`, `questions`, `proposals`, `setup_steps`, `plugin_conflicts`, `roots`, `trigger_fires`, `schedule_fires`, `event_fires`, `polls`, `audit`, `spending`, `spending_calls`, `notes`.
+- **Follow their runner or person (a later piece that moves runners):** `notification_settings`, `email_sends`, `email_deliveries`, `email_failure_deliveries`, `subscription_enrollments`, `subscription_limits`,
   `personal_grants`.
-- **Stay in the install:** `directory_skills` (a cache, read again by the next search: the community mark travels on each plugin and skill); `organizations`, `organization_members` (they belong to the install); `session`, `account`, `verification` (signed per install, and passwords never leave it); `oauth_client`, `oauth_resource`, `oauth_client_resource`, `oauth_refresh_token`, `oauth_access_token`, `oauth_consent`, `oauth_client_assertion`, `connector_grants` (connected AI apps connect again: tokens are bound to the old address and stored as hashes); `push_keys`, `push_subscriptions`, `push_deliveries` (bound to the old install's notification key); `runner_pair_requests`, `subscription_challenges`, `spending_reservations` (they last minutes, and die with their request or process).
+- **Stay in the install:** `directory_skills` (a cache, read again by the next search: the community mark travels on each plugin and skill); `organizations`, `organization_members` (they belong to the install); `session`, `account`, `verification` (signed per install, and passwords never leave it); `oauth_client`, `oauth_resource`, `oauth_client_resource`, `oauth_refresh_token`, `oauth_access_token`, `oauth_consent`, `oauth_client_assertion`, `connector_grants` (connected AI apps connect again: tokens are bound to the old address and stored as hashes); `push_keys`, `push_subscriptions`, `push_deliveries`, `push_failure_deliveries`, `note_push_deliveries` (bound to the old install's notification key); `runner_pair_requests`, `subscription_challenges`, `spending_reservations` (they last minutes, and die with their request or process).
 
 ## What it never holds
 

@@ -11,13 +11,13 @@ import { MAX_AGENT_TABLES } from "../platform/bundles.ts";
 import { MAX_DEFINITIONS } from "../plugins/definitions.ts";
 import { MAX_RUNNER_BYTES, MAX_RUNNER_FILES } from "../plugins/fs.ts";
 import { MAX_SKILL_FOLDER, MAX_SKILL_FOLDERS } from "../plugins/marketplace.ts";
-import { MAX_DESCRIPTION, MAX_FILE_BYTES, MAX_FILES } from "../skills/package.ts";
+import { MAX_DESCRIPTION, MAX_FILE_BYTES, MAX_FILES, MAX_FRONTMATTER } from "../skills/package.ts";
 import { MAX_REQUIRED_TOOLS } from "../skills/procedures.ts";
 import { MAX_ACTIONS } from "../tools/inbound.ts";
 import { MAX_SCHEMA_BYTES } from "../tools/mcp.ts";
 import { MAX_ITEM_BYTES, MAX_ITEM_ID, MAX_TOKEN } from "../tools/poll.ts";
 import { MAX_HEADERS } from "../tools/store.ts";
-import { MAX_POLL_ARGUMENTS } from "../triggers/model.ts";
+import { MAX_CONDITIONS, MAX_POLL_ARGUMENTS } from "../triggers/model.ts";
 import { MAX_WAITING_DELIVERIES, MAX_WEBHOOK_BODY_BYTES } from "../triggers/webhooks.ts";
 import { MAX_ITERATIONS } from "../workflows/loop.ts";
 import { memoryArchive } from "./entries.ts";
@@ -25,6 +25,7 @@ import { SETUP_KINDS, type SetupKind } from "./format.ts";
 import { Ids } from "./held.ts";
 import { KEPT_KINDS, Known } from "./known.ts";
 import { PRODUCT, productProblem } from "./product.ts";
+import { readArchive } from "./read.ts";
 import type { SetupRecord } from "./setup.ts";
 import { DATA, FILES, forged, handmade, put, readBack, refusal, ROWS, type Setup, setup, T, written } from "./test-setup.ts";
 import { each, forge, problems } from "./test-support.ts";
@@ -137,6 +138,10 @@ const LIMITS: Record<string, Limit | Limit[]> = {
   "tools/poll.ts MAX_ITEM_ID": { max: MAX_ITEM_ID, of: one("items", "it2", "key", x) },
   "tools/poll.ts MAX_TOKEN": { max: MAX_TOKEN, of: one("triggers", "tr5", "pollCursor.nextPage", x) },
   "triggers/model.ts MAX_POLL_ARGUMENTS": { max: MAX_POLL_ARGUMENTS, of: one("triggers", "tr5", "config.arguments", (n) => JSON.stringify({ a: x(n - 8) })) },
+  "triggers/model.ts MAX_CONDITIONS": ["config.conditions", "doneWhen.rowMeets"].map((path) => ({
+    max: MAX_CONDITIONS,
+    of: one("triggers", "tr3", path, (n) => nth(n, () => ({ fieldId: "f1", op: "not-empty", value: null }))),
+  })),
   "triggers/webhooks.ts MAX_WAITING_DELIVERIES": { max: MAX_WAITING_DELIVERIES, of: deliveries },
   "triggers/webhooks.ts MAX_WEBHOOK_BODY_BYTES": {
     max: MAX_WEBHOOK_BODY_BYTES,
@@ -184,18 +189,21 @@ const ELSEWHERE: Record<string, string> = {
   "tools/mcp.ts MAX_DESCRIPTION": "The protocol's own schema of an action (`McpAction`)",
   "plugins/marketplace.ts MAX_MARKETPLACE_BYTES": "A file's size, whose numbers a manifest may write longer: `setup.test.ts`",
   "plugins/definitions.ts MAX_NAMES": "In the schema of a definition, which a record takes whole",
+  "skills/package.ts MAX_FRONTMATTER": "A new package's: one stored before it is read as it is (`SkillTexts`), below",
+  "skills/package.ts MAX_FRONTMATTERS": "One read's together, as each of a new package's",
+  "skills/proposed.ts MAX_AGENT_SKILLS": "What an approved proposal may add to an agent, whose own list is longer (`AgentFields`)",
   "plugins/read-plugin.ts MAX_AGENT_PROMPT": "An agent's prompt has the same (`AgentFields`)",
   ...Object.fromEntries(
     [
       [
         "The read of a repository or a site, kept nowhere",
         "plugins",
-        "file-parts.ts MAX_EDITS|well-known.ts MAX_INDEX_BYTES|well-known.ts MAX_SKILLS|well-known.ts MAX_TOTAL_BYTES|well-known.ts MAX_REDIRECTS|read-plugin.ts MAX_SERVERS|read-plugin.ts MAX_AGENTS|fs.ts MAX_JSON_BYTES|fs.ts MAX_ENTRIES|fs.ts MAX_READ_BYTES|fs.ts MAX_SKILLS|fs.ts MAX_NOT_IMPORTED|release-notes.ts MAX_CHANGELOG|release-notes.ts MAX_SECTION|git.ts MAX_STDOUT|git.ts MAX_CLONES|marketplace.ts MAX_ENTRIES|skills-directory.ts MAX_QUERIES|skills-directory.ts MAX_BYTES|native-code.ts MAX_SHOWN_TEXT|standard.ts MAX_SERVERS",
+        "file-parts.ts MAX_EDITS|well-known.ts MAX_INDEX_BYTES|well-known.ts MAX_SKILLS|well-known.ts MAX_TOTAL_BYTES|well-known.ts MAX_REDIRECTS|read-plugin.ts MAX_SERVERS|read-plugin.ts MAX_AGENTS|fs.ts MAX_JSON_BYTES|fs.ts MAX_ENTRIES|fs.ts MAX_READ_BYTES|fs.ts MAX_SKILLS|fs.ts MAX_NOT_IMPORTED|release-notes.ts MAX_CHANGELOG|release-notes.ts MAX_SECTION|release-notes.ts MAX_SINCE|git.ts MAX_STDOUT|git.ts MAX_CLONES|marketplace.ts MAX_ENTRIES|skills-directory.ts MAX_QUERIES|skills-directory.ts MAX_BYTES|native-code.ts MAX_SHOWN_TEXT|native-code.ts MAX_ENV_VALUE|standard.ts MAX_SERVERS",
       ],
       [
         "A call or a listing under way",
         "tools",
-        "mcp.ts MAX_RESULT_TEXT|mcp.ts MAX_PAGES|mcp.ts MAX_CONFIRMATIONS|mail/imap.ts MAX_ATTACHMENT_BYTES|graph-mail.ts MAX_ATTACHMENT_BYTES|arguments.ts MAX_TOOL_ERROR|inbound.ts MAX_MESSAGE_VALUES",
+        "mcp.ts MAX_RESULT_TEXT|mcp.ts MAX_SAID|mcp.ts MAX_SAID_SCANNED|mcp.ts MAX_PAGES|mcp.ts MAX_CONFIRMATIONS|mail/imap.ts MAX_ATTACHMENT_BYTES|graph-mail.ts MAX_ATTACHMENT_BYTES|arguments.ts MAX_TOOL_ERROR|inbound.ts MAX_MESSAGE_VALUES",
       ],
       ["A person's own page, not in the setup", "pages", "config.ts MAX_WIDGET_FIELDS"],
       ["A request or a run under way", "triggers", "webhooks.ts MAX_IN_LINE"],
@@ -315,6 +323,12 @@ test("a SKILL.md of more values than any has is refused before it is read as YAM
   const before = process.resourceUsage().maxRSS;
   expect(await problems(archive)).toContainEqual({ key: "archive.limit", values: { record: "sk1", at: "files", max: 50_000 } });
   expect((process.resourceUsage().maxRSS - before) / 1024).toBeLessThan(300);
+  // One of a length the product takes no more, which it stored before, is read as it is.
+  const long = new TextEncoder().encode(`---\nname: greet\ndescription: Greets\nmore: ${"x".repeat(2 * MAX_FRONTMATTER)}\n---\n`);
+  const stored = await written();
+  stored.bytes.set("files/a1", long);
+  forge(stored, "files/a1", (text) => text);
+  expect((await readArchive(stored)).ok).toBe(true);
   // An export names the skill, for its owner to shorten it, before it writes anything.
   const out = memoryArchive();
   const { items: _items, changes: _changes, ...held } = setup();

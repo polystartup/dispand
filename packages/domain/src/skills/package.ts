@@ -68,8 +68,8 @@ export function skillMd(name: string, description: string, instructions: string)
   return new TextEncoder().encode(`---\n${stringify({ name, description })}---\n\n${instructions.trimEnd()}\n`);
 }
 
-/** What a skill's `SKILL.md` says of it. Throws `PackageError` for one that isn't `folder`'s. */
-export function readSkill(folder: string, file: SkillFile): { name: string; description: string } {
+/** What a skill's `SKILL.md` says of it. Throws `PackageError` for one that isn't `folder`'s. `read`: how its frontmatter's YAML is, within the limits of a new one's by default. */
+export function readSkill(folder: string, file: SkillFile, read: (frontmatter: string) => unknown = parseFrontmatter): { name: string; description: string } {
   const fail = (key: MessageKey, values?: MessageValues): never => {
     throw new PackageError(key, file.path, values);
   };
@@ -82,7 +82,7 @@ export function readSkill(folder: string, file: SkillFile): { name: string; desc
   const parts = splitSkillMd(text) ?? fail("skills.package.noFrontmatter");
   let meta: unknown;
   try {
-    meta = parseFrontmatter(parts.frontmatter);
+    meta = read(parts.frontmatter);
   } catch (e) {
     if (e instanceof FrontmatterTooLarge) fail("skills.package.frontmatterLarge", { max: MAX_FRONTMATTER });
     fail("skills.package.badYaml");

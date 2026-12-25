@@ -83,6 +83,7 @@ const trigger = (id: string, over: Partial<SetupRecord<"triggers">>): SetupRecor
   pollCursor: null,
   webhookUrlAt: null,
   webhookSignature: null,
+  doneWhen: null,
   workspaceKey: false,
   changedById: "p2",
   createdAt: T(1),
@@ -117,7 +118,7 @@ const tool = {
   catalog: null,
   plugin: null,
 };
-const http = { ...tool, kind: "http" as const, transport: "streamable-http" as const, oauthStatus: null, signedInAt: null };
+const http = { ...tool, kind: "http" as const, transport: "streamable-http" as const, oauthStatus: null, signedInAt: null, signedInById: null };
 const cli = { ownerId: "p1", effort: null, maxWorking: 5, runnerId: "rn1", model: null };
 const cloud = {
   ownerId: null,
@@ -129,7 +130,17 @@ const cloud = {
   temperature: null,
   addressChangedAt: null,
 };
-const plugin = { ownerId: "p1", description: "Greets", marketplaceId: "mk1", url: "https://example.com/plugins.git", sha: SHA, community: false };
+const plugin = {
+  ownerId: "p1",
+  description: "Greets",
+  marketplaceId: "mk1",
+  url: "https://example.com/plugins.git",
+  sha: SHA,
+  community: false,
+  contentDigest: HASH,
+  autoUpdateById: null,
+  updatedAt: T(2),
+};
 const step = (id: string) => ({ id, key: id, name: id });
 const from = { type: "output" as const, nodeId: "start", name: "text" };
 
@@ -163,7 +174,8 @@ const RECORDS: Omit<SetupModel, "items" | "changes"> & { items: SetupRecord<"ite
       source: "git",
       root: "plugins/greeter",
       entry: { skills: ["./skills/greet"], manifest: JSON.stringify({ mcpServers: { crm: { type: "http", url: "https://crm.example.com/mcp" } } }) },
-      native: { sha: SHA, digest: `sha256:${HASH}`, url: null, root: null, files: [{ path: ".mcp.json", fileId: "a2" }] },
+      autoUpdateById: "p1",
+      native: { sha: SHA, digest: `sha256:${HASH}`, scanDigest: HASH, url: null, root: null, files: [{ path: ".mcp.json", fileId: "a2" }] },
       created: {
         tables: [{ tableId: "t1", from: "primitive:Companies" }],
         fields: [{ fieldId: "f2", from: "field:Companies.Parent" }],
@@ -213,7 +225,16 @@ const RECORDS: Omit<SetupModel, "items" | "changes"> & { items: SetupRecord<"ite
       runnerTool: null,
       plugin: { pluginId: "pl1", component: "files", upstream: { name: "files" }, overridden: [] },
     },
-    { ...http, id: "tl3", name: "Calendar", url: "https://calendar.example.com/mcp", auth: "oauth", oauthStatus: "connected", signedInAt: T(2) },
+    {
+      ...http,
+      id: "tl3",
+      name: "Calendar",
+      url: "https://calendar.example.com/mcp",
+      auth: "oauth",
+      oauthStatus: "connected",
+      signedInAt: T(2),
+      signedInById: "p2",
+    },
     { ...http, id: "tl4", name: "Search", url: "https://search.example.com/mcp?key=${key}", auth: "none" },
     {
       ...{ ...http, id: "tl7", name: "docs", url: "https://docs.example.com/mcp", auth: "none" },
@@ -258,11 +279,22 @@ const RECORDS: Omit<SetupModel, "items" | "changes"> & { items: SetupRecord<"ite
     trigger("tr1", {}),
     trigger("tr2", { config: { kind: "schedule", cron: "0 9 * * 1", timezone: "Europe/Paris" }, nextFireAt: T(9), lastCheckedAt: T(2) }),
     trigger("tr3", {
-      config: { kind: "primitive", tableId: "t1", operations: ["created", "updated"], fieldIds: ["f1"] },
+      config: {
+        ...{ kind: "primitive", tableId: "t1", operations: ["created", "updated"], fieldIds: ["f1"] },
+        conditions: [
+          { fieldId: "f1", op: "is", value: "Acme" },
+          { fieldId: null, op: "not-empty", value: null },
+        ],
+      },
+      doneWhen: { wroteIn: { tableId: "t2" }, rowMeets: [{ fieldId: "f1", op: "contains", value: "A" }] },
       plugin: {
         pluginId: "pl1",
         component: "watch",
-        upstream: { name: "tr3", config: { kind: "primitive", tableId: "t1", operations: ["created"], fieldIds: ["f1"] } },
+        upstream: {
+          name: "tr3",
+          config: { kind: "primitive", tableId: "t1", operations: ["created"], fieldIds: ["f1"], conditions: [{ fieldId: "f1", op: "empty", value: null }] },
+          doneWhen: { wroteIn: { tableId: "t1" }, rowMeets: [{ fieldId: "f1", op: "not-empty", value: null }] },
+        },
         overridden: ["config"],
       },
     }),
@@ -276,7 +308,11 @@ const RECORDS: Omit<SetupModel, "items" | "changes"> & { items: SetupRecord<"ite
     }),
     trigger("tr6", { config: { kind: "webhook" }, webhookUrlAt: T(4), webhookSignature: "hmac" }),
     // What it watched is gone.
-    trigger("tr7", { config: { kind: "primitive", tableId: null, operations: ["deleted"], fieldIds: [] }, enabled: false }),
+    trigger("tr7", {
+      config: { kind: "primitive", tableId: null, operations: ["deleted"], fieldIds: [], conditions: null },
+      doneWhen: { wroteIn: { tableId: null }, rowMeets: null },
+      enabled: false,
+    }),
   ],
   items: [
     { id: "it1", triggerId: "tr5", key: "m-1", content: "", firstSeen: T(3), status: "baseline", message: null, startedAt: null, contentRemovedAt: T(9) },

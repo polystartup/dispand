@@ -21,7 +21,7 @@ import { IMAP_ENTRY, parseMailUrl } from "../tools/mail/address.ts";
 import { MAX_ITEM_BYTES } from "../tools/poll.ts";
 import { OAuthClient } from "../tools/procedures.ts";
 import { Headers, MAX_HEADERS, Name as ToolName, Url } from "../tools/store.ts";
-import { JOB, takesItems, TriggerConfig, TriggerFields } from "../triggers/model.ts";
+import { DoneWhen, JOB, takesItems, TriggerConfig, TriggerFields } from "../triggers/model.ts";
 import { SigningSecret } from "../triggers/procedures.ts";
 import { MAX_WAITING_DELIVERIES, MAX_WEBHOOK_BODY_BYTES } from "../triggers/webhooks.ts";
 import { definitionProblem, SaveInput } from "../workflows/procedures.ts";
@@ -57,10 +57,21 @@ function said(schema: z.ZodType, value: unknown, at?: string): Problem {
 const GONE = "gone";
 
 type Config = SetupRecord<"triggers">["config"];
+type DoneWhenRecord = NonNullable<SetupRecord<"triggers">["doneWhen"]>;
+const conditionsOf = (conditions: DoneWhenRecord["rowMeets"]) =>
+  conditions?.map(({ fieldId, op, value }) => ({ fieldId: fieldId ?? GONE, op, value: value ?? undefined }));
+/** A trigger's check as its sheet saves it. */
+const checkOf = (check: DoneWhenRecord) => ({
+  ...(check.wroteIn ? { wroteIn: check.wroteIn.tableId ?? GONE } : {}),
+  ...(check.rowMeets ? { rowMeets: conditionsOf(check.rowMeets) } : {}),
+});
 function configOf(config: Config): unknown {
   // One whose fields are all gone watches none, and the product's own list keeps their ids.
   if (config.kind === "primitive")
-    return { ...config, tableId: config.tableId ?? GONE, ...(config.fieldIds ? { fields: config.fieldIds.length ? config.fieldIds : [GONE] } : {}) };
+    return {
+      ...{ ...config, tableId: config.tableId ?? GONE, conditions: conditionsOf(config.conditions) },
+      ...(config.fieldIds ? { fields: config.fieldIds.length ? config.fieldIds : [GONE] } : {}),
+    };
   if (config.kind === "job") return { kind: "primitive", tableId: JOB, operations: config.operations };
   if (config.kind === "poll")
     return { ...config, toolId: config.toolId ?? GONE, arguments: JSON.parse(config.arguments) as unknown, continuation: config.continuation ?? undefined };
@@ -204,11 +215,18 @@ export const PRODUCT: { [K in SetupKind]: Record<string, Check<K>> } = {
     },
   },
   triggers: {
-    fields: (trigger) => said(TriggerFields.omit({ config: true }), trigger),
+    fields: (trigger) => said(TriggerFields.omit({ config: true, doneWhen: true }), trigger),
+    doneWhen: ({ doneWhen }) => (doneWhen ? said(DoneWhen, checkOf(doneWhen), "doneWhen") : undefined),
     config: ({ config }) => said(TriggerConfig, configOf(config), "config"),
     schedule: ({ config }) => (config.kind === "schedule" && cronProblem(config.cron, config.timezone) ? { at: "config" } : undefined),
     // Kept underneath as the plugin gives it: its schedule is read only once it is in effect.
-    upstream: ({ plugin }) => (plugin?.upstream?.config ? said(TriggerConfig, configOf(plugin.upstream.config), "plugin.upstream.config") : undefined),
+    upstream({ plugin }) {
+      const { config, doneWhen } = plugin?.upstream ?? {};
+      return (
+        (config && said(TriggerConfig, configOf(config), "plugin.upstream.config")) ??
+        (doneWhen ? said(DoneWhen, checkOf(doneWhen), "plugin.upstream.doneWhen") : undefined)
+      );
+    },
   },
   items: {
     trigger: ({ triggerId }, known) => (takesItems(known.trigger(triggerId).kind) ? undefined : { at: "triggerId" }),
