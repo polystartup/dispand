@@ -231,5 +231,9 @@
       "body": "Each change it wants waits for your approval in the Inbox. What you approve happens for real; what you skip doesn't happen.",
       "off": "Its trigger is still off: nothing starts it on its own until you turn it on."
     }
+  },
+  "planLimitHold": {
+    "yours": "Waiting: your {{subscription}} subscription's {{window}} window is past the {{percent}} you set. It goes on at {{time}}, or when you raise the limit.",
+    "theirs": "Waiting: its owner's subscription limit. It goes on by {{time}}."
   }
 }

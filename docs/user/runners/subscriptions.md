@@ -97,13 +97,26 @@ If someone else answers a question in your personal step, the step goes on with 
 
 Open the account menu and choose **Your usage**. It shows only your own subscriptions in this workspace, one block per subscription, with its CLI and runner, so two subscriptions of one provider are told apart.
 
-- **Limits** comes first. For each usage window it shows what is left, when it resets, and, when its next reset is known, an even-pace mark: where you would be if you used it evenly. Select a window for its exact reset time, when a runner first reported that figure, and a reminder that your provider counts your use outside Dispand too. **Sign in again on its runner** and **No limits reported yet** have their own words.
+- **Limits** comes first. For each usage window it shows what is left, when it resets, and, when its next reset is known and you set no limit on it, an even-pace mark: where you would be if you used it evenly. On a window with a limit the bar shows one mark instead, taller than the pace mark: the limit, where your use would reach it. Select a window for its exact reset time, when a runner first reported that figure, and a reminder that your provider counts your use outside Dispand too. **Sign in again on its runner** and **No limits reported yet** have their own words.
 - If one ChatGPT account is enrolled on several runners, they share its figures: each window shows the latest report among them, with its own time. A Claude subscription's figures are kept per sign-in, so each runner shows its own.
 - A limit on your own subscription is yours per CLI, not per account: it holds on every runner where you enrolled that CLI, and still holds after a new sign-in. If you use two accounts with one CLI, they share one limit. It never applies to anyone else.
 - **Tokens** and **Costs** show what your work in Dispand used, over **This month** or the last 7, 30 or 90 days, as a chart by day and rows by subscription and model (tokens in, of which cached, and out) or by day. **Costs** is that work's value at list price: your subscription includes it, you aren't charged for it, and no budget counts it. A removed subscription keeps its rows here. Days no longer kept say **Not kept**.
 - The provider and subscription choices stay as you switch between the three.
 
 The Spending page shows the workspace's share of subscription use; see [Budgets](../automate/budgets.md).
+
+## Stop before you use it all
+
+Under each window on **Your usage**, **Dispand stops at** sets the share at which Dispand stops using that subscription: **Off**, or **50% used** up to **90% used**, in tens. It counts what is used, while the row above it says what is left. It is off until you set it, and it saves at once.
+
+- Your provider counts all your use of the subscription, here and elsewhere, so a window can fill without Dispand. Dispand stops at the share you pick and keeps the rest for you.
+- It checks before each turn. A turn already under way finishes first, so use can go a little past the limit.
+- A window at or past its limit says **Past your limit: Dispand waits until** its reset, on the **Dispand stops at** line, after the select (under it on a phone). A window with no reset time can't hold work, and says so; a limit you already set stays in its select, where you can change or remove it.
+- Past the limit, a Job's step waits. Its page says **Waiting: your Claude subscription's 5-hour window is past the 80% you set**, and when it goes on: at the reset, or as soon as you raise the limit or switch it off. Anyone else who opens the Job reads only that it waits for its owner's subscription limit, with no figure.
+- In a chat you started, the reply is replaced by a notice that names the window, your limit and your use. **Continue anyway** lets that conversation use your subscription until the window resets, past your limit; **Change the limit** takes you to **Your usage**. Your message stays where it is. The same notice appears when work that an agent consulted for this chat waits at your limit: it says that work in this chat waits, with the window and when it resets, and **Continue anyway** lets the chat and its consults go on. Only you see these buttons; anyone else who can open the chat sees a line saying it waits for its owner's subscription limit. In a chat that a workflow runs, the notice has no **Continue anyway**: it names the window and your limit, and **Change the limit** is there.
+- Nothing moves to a paid key because of your limit. Only an agent whose model is chosen by a **Match tags** rule that allows workspace keys goes on to the next match, a workspace key included. The workspace's budgets then apply to it as to any use of a key.
+
+The limit is yours per CLI: it holds on every runner and account where you enrolled that CLI, and no one else's work is affected by it.
 
 ## What stays private
 

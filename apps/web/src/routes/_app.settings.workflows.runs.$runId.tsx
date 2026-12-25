@@ -20,6 +20,7 @@ import { nodesOf } from "@dispand/domain/workflows/model";
 import { orpc } from "../lib/api.ts";
 import { conversationTarget } from "../lib/conversation-link.ts";
 import { qualifiedName } from "@dispand/domain/plugins/names";
+import { rangeOf } from "../components/spending/days.ts";
 import { useFormat } from "../lib/format.ts";
 import { usePageTitle } from "../lib/page-title.ts";
 import { POLL_MS, refused, useRun } from "../lib/run-watch.ts";
@@ -100,6 +101,10 @@ function RunPage() {
     retry: false,
     refetchInterval: (q) => (run?.finishedAt || q.state.error ? false : POLL_MS),
   });
+  // The reader's own limits, to say the share a plan-limit hold waits at: only when the Job runs on their subscription.
+  const onMine = !!spending.data?.subscription?.yours && !!state?.steps.some((s) => s.paused === "planLimit");
+  const mine = useQuery({ ...orpc.spending.mine.queryOptions({ input: rangeOf("7", spending.data?.timeZone ?? "UTC") }), enabled: onMine });
+  const own = onMine ? Object.fromEntries((mine.data?.enrollments ?? []).filter((e) => e.live).map((e) => [e.harness, e.caps])) : undefined;
   // Read once more when it finishes while open: the poll stops then, and its last calls are recorded before the run ends.
   const refetchSpending = spending.refetch;
   const watched = useRef(false);
@@ -214,6 +219,7 @@ function RunPage() {
           unpriced={new Map(spending.data?.held.map((s) => [s.stepRunId, s.unpriced]))}
           zone={spending.data?.timeZone}
           manages={manages}
+          own={own}
         />
       </ConversationPerson.Provider>
       {/* `canManage` is the run's starter, whatever their role: the Audit is the workspace's managers' (`audit.list`). */}
