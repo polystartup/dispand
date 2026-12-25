@@ -1,5 +1,6 @@
 import { visibleDeep } from "@dispand/domain/visible-text";
 import type { Text } from "@dispand/domain";
+import { type FilterOp, takesValue } from "@dispand/domain/data/query";
 import { Link } from "@tanstack/react-router";
 import { createContext, use } from "react";
 import type { TFunction } from "i18next";
@@ -264,17 +265,21 @@ export function ChangeConfig({
   items,
   names,
 }: {
-  config: { tableId?: unknown; operations?: unknown; fields?: unknown };
+  config: { tableId?: unknown; operations?: unknown; fields?: unknown; conditions?: unknown };
   items: Items;
   names: ProposalView["names"];
 }) {
   const { t } = useTranslation("questions");
+  const { t: td, i18n } = useTranslation("data");
   const word = useWord();
   const format = useFormat();
   const job = config.tableId === "job";
   const words = job ? "jobOperations" : "operations";
   const operations = Array.isArray(config.operations) ? config.operations.map((o) => word(`proposal.${words}.${String(o)}`, String(o))) : [];
   const fields = Array.isArray(config.fields) ? config.fields.filter((f) => typeof f === "string" || isItemRef(f)) : null;
+  const conditions = Array.isArray(config.conditions)
+    ? (config.conditions as { fieldId?: unknown; op?: unknown; value?: unknown }[]).filter((c) => typeof c?.op === "string")
+    : [];
   return (
     <span className="flex flex-col gap-1">
       <span>
@@ -295,6 +300,21 @@ export function ChangeConfig({
           {t("proposal.onlyWhen")}
           {fields.map((id, i) => (
             <Id key={i} value={id} items={items} names={names} />
+          ))}
+        </span>
+      )}
+      {conditions.length > 0 && (
+        <span className="flex flex-col">
+          {t("proposal.onlyIf")}
+          {conditions.map((c, i) => (
+            <span key={i}>
+              <Id value={c.fieldId} items={items} names={names} />{" "}
+              {i18n.exists(`data:view.op.${String(c.op)}`) ? td(`view.op.${String(c.op) as "is"}`) : String(c.op)}
+              {takesValue(c.op as FilterOp) && typeof c.value === "string" && (
+                // Quoted, its spaces kept: a trailing space changes what the condition matches.
+                <span className="whitespace-pre-wrap">{t("proposal.quoted", { value: c.value })}</span>
+              )}
+            </span>
           ))}
         </span>
       )}
@@ -357,8 +377,10 @@ export const namesForeign = (proposal: ProposalView, index: number) => {
   // Every place an id is read by name: the item's refs, consulted agents, a parent table, a trigger's table, fields and tool.
   const consulted = Array.isArray(input.consults) ? input.consults.map((e) => (e as { agentId?: unknown } | null)?.agentId) : [];
   const parent = (input.parent as { tableId?: unknown } | null | undefined)?.tableId;
-  const config = (input.config ?? {}) as { kind?: unknown; tableId?: unknown; fields?: unknown; toolId?: unknown };
-  const watched = config.kind === "primitive" && config.tableId !== "job" ? [config.tableId, config.fields] : config.kind === "poll" ? [config.toolId] : [];
+  const config = (input.config ?? {}) as { kind?: unknown; tableId?: unknown; fields?: unknown; conditions?: unknown; toolId?: unknown };
+  const conditioned = Array.isArray(config.conditions) ? config.conditions.map((c) => (c as { fieldId?: unknown } | null)?.fieldId) : [];
+  const watched =
+    config.kind === "primitive" && config.tableId !== "job" ? [config.tableId, config.fields, ...conditioned] : config.kind === "poll" ? [config.toolId] : [];
   return [...item.refs.map((key) => input[key]), ...consulted, parent, ...watched]
     .flat()
     .some((v) => typeof v === "string" && v !== "all" && !proposal.names[v]);

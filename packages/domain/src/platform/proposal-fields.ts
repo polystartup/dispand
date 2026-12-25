@@ -176,10 +176,16 @@ export class FieldWalk {
 
   /**
    * The fields an item names, as stored: a row's by its values' keys (in a table the proposal makes, its fields' names then),
-   * an order's and a trigger's by their lists, a field's change by its id.
+   * an order's and a trigger's by their lists (a trigger's conditions too), a field's change by its id.
    */
   namedBy(item: Pick<ProposalItem, "tool" | "input">): FieldRef[] {
-    const input = (item.input ?? {}) as { tableId?: unknown; values?: Input; fieldIds?: FieldRef[]; id?: FieldRef; config?: { fields?: FieldRef[] } };
+    const input = (item.input ?? {}) as {
+      tableId?: unknown;
+      values?: Input;
+      fieldIds?: FieldRef[];
+      id?: FieldRef;
+      config?: { fields?: FieldRef[]; conditions?: { fieldId: FieldRef }[] };
+    };
     if (item.tool === "rows_create" || item.tool === "rows_update") {
       const keys = Object.keys(input.values ?? {});
       if (item.tool === "rows_update" || typeof input.tableId === "string") return keys;
@@ -187,7 +193,7 @@ export class FieldWalk {
       return keys.flatMap((name) => fields.filter((f) => f.name === name).map((f) => f.ref));
     }
     if (item.tool === "fields_reorder") return input.fieldIds ?? [];
-    if (item.tool.startsWith("triggers_")) return input.config?.fields ?? [];
+    if (item.tool.startsWith("triggers_")) return [...(input.config?.fields ?? []), ...(input.config?.conditions ?? []).map((c) => c.fieldId)];
     if (item.tool === "fields_update" || item.tool === "fields_retype" || item.tool === "fields_delete") return input.id === undefined ? [] : [input.id];
     return [];
   }
