@@ -170,12 +170,14 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
 - **Workspace access to a job is checked against the current membership.**
   [`job-access.test.ts`](packages/domain/src/workspace/job-access.test.ts): "a signed-in person's job reads follow current workspace access, including an open stream".
 - **A held workspace doesn't change, and nothing outside is under way in it.** Only its organization's owner holds it, once nothing is at work there: no Job in its turn,
-  and no tool call, token refresh, model call or delivery, each a row written before it goes and closed after. The database then refuses every write into it. Webhooks
+  no session a runner hasn't said ended, and no tool call, token refresh, model call or delivery, each a row written before it goes and closed after. Getting ready ends idle chats' sessions, with their background tasks. The database then refuses every write into it. Webhooks
   that come meanwhile are kept apart, a connected app's token refresh is answered "try again later", and work of it that fails never ends the process.
   [`hold-write.test.ts`](packages/domain/src/workspace/hold-write.test.ts): "every table that belongs to a workspace refuses a held one's writes, or is listed here with whose it is";
   [`at-work.test.ts`](packages/domain/src/workspace/at-work.test.ts): "a workspace gets ready: no new Job starts, what runs goes on, and it is held once nothing is at work",
   "each kind of outside call keeps a hold away while its row is open, and one a dead process left stops counting after longer than it can last",
   "webhooks that come while a workspace is held are kept apart from it, within the trigger's own count, and handed to it once released";
+  [`open-sessions.test.ts`](packages/domain/src/workspace/open-sessions.test.ts): "a Job stopped while its runner is away is at work until its runner, back, says its session ended",
+  "getting ready ends an idle chat's session and says so in the chat, which goes on after a cancel";
   [`oauth.test.ts`](packages/domain/src/connector/oauth.test.ts): "a held workspace's app is told to try its refresh again later, never that its sign-in is over, and the same token refreshes once released";
   [`runner.test.ts`](packages/domain/src/cloud/runner.test.ts): "a hold that lands while an answer streams ends that call and says why, the server goes on with the others, and the call is made again once released".
 - **What spans workspaces reads ids, kinds, statuses, times and hashes, never content.**

@@ -147,15 +147,24 @@
     meanwhile waits, whatever made it, and a step queued for its first turn gets no place. What runs goes on, for 10 minutes (`READY_MS`); then the
     owner waits again, stops it (`organization.stopAtWork`) or cancels (`organization.cancelReadying`), and what waited starts within a tick. The
     mark isn't exact, and needn't be: the hold itself checks. Nobody coming back to it, it ends by itself after 30 minutes (`READYING_MS`).
+  - **Getting ready ends idle chats' sessions on runners** (`Engine.endIdleChats`, as it begins and on every tick): a chat between turns whose session is alive there
+    may have a background task at work, which nobody counts. The session is told to end, and its background tasks end with it. The chat says so in its history (`session-ended`), its Job writes `job.paused` with the reason `move`, and it
+    stays as it is: a message sent meanwhile waits for the end (`resume_after_session`), and the next one starts a session that resumes the transcript, here after a cancel or a release, or where the workspace goes on.
+    Before that, `workLeft` says how many there are, and which left something in the background as far as their runner said: a tool still running as the turn ended, or a call made with `run_in_background`.
   - **A hold never stops anything.** It is placed only when nothing is at work, checked in the transaction that places it, under the lock it takes alone
-    (`refuseAtWork`); otherwise it is refused with what is (`workspace.atWork`, `data.atWork`: Jobs, tools, polls, deliveries). A maintenance hold follows the same rule.
-    A step in its turn, or that Dispand runs itself, is at work; one that waits for an answer, a consent, a budget or a place isn't, but while another tool of its session runs (`step_runs.tools_running`).
+    (`refuseAtWork`); otherwise it is refused with what is (`workspace.atWork`, `data.atWork`: Jobs, sessions on a runner, tools, polls, deliveries). A maintenance hold follows the same rule.
+    A step in its turn, or that Dispand runs itself, is at work; one that waits for an answer, a consent, a budget or a place isn't, but while another tool of its session runs: more of them (`step_runs.tools_running`) than questions
+    that wait for an answer, or whose answer its session was never sent.
+  - **A runner's session is at work until its runner says it ended** (`workspace/open-sessions.ts`), whatever became of its step: one that handed back its outputs (`submit_outputs`) succeeds while its turn goes on, and a stop reaches a runner that is
+    away only once it is back. The session leaves its runner's list with its last event (`session-ended`, its result, an error that ends it; a session whose step was over is told to end and answers `session-ended`), or as its runner comes back without it. A session that
+    waits, as above, doesn't count. A runner that never comes back: revoke it, or wait for the time below.
   - **Every call that leaves the database is a row committed before it and closed after it**, and counts as at work while it is open. A hold refuses that write, or waits for it: none starts once a workspace is held, and none is under way as it is. A row
     a dead process left stops counting once it is older than the longest call:
 
     | What goes out | Its row | Stops counting after |
     | --- | --- | --- |
-    | A tool's call: an agent's on a cloud or a runner's session, a workflow's Tool step, a trigger's check; a refresh of its tokens, or a sign-in's code | `tools.open_calls`, an entry each (`openCall`, `closeCall`) | 10 minutes (`OPEN_CALL_MS`): a call has 5, a refresh 30 seconds |
+    | A tool's call: an agent's on a cloud or a runner's session, a workflow's Tool step, a trigger's check; a refresh of its tokens, a sign-in as it starts, or its code | `tools.open_calls`, an entry each (`openCall`, `closeCall`) | 10 minutes (`OPEN_CALL_MS`): a call has 5, a refresh 30 seconds |
+    | A session on a runner | `runners.open_sessions`, an entry each, from the number given to its start (`openSession`, `closeSession`) | 24 hours (`OPEN_SESSION_MS`) after its last sign: its start, its latest event or its runner's last connection. A turn has no limit, but one that goes on reports; at once when its runner is revoked |
     | A workflow's Tool step, besides its call | its `status` is `running`, since `started_at` | 10 minutes, the same |
     | A poll, all its pages | `polls.status` is `calling` | 30 minutes (`POLL_OPEN_MS`): 20 pages of a minute |
     | A cloud session's model call, a budget holding it or not | `spending_reservations`, with no `spending_id` when none does | 1 hour (`RESERVATION_TTL_MS`), as for its budget |
@@ -200,7 +209,7 @@
     and a rejection missed anywhere is logged by the server, which goes on (`keepServing`, `apps/web/src/server.ts`).
   - **A webhook's delivery** is checked, answered 202 and kept in `held_deliveries`, the one table of a workspace with no trigger of the hold: it
     is what waits outside it. Capped as ever, 256 KiB each and 100 waiting for each trigger, those from before the hold included; past that, 503, for its sender to send again.
-    Released, they become their triggers' items on the next tick, in their order, once each (`replayDeliveries`), with their Audit rows. In a move's file they are items their triggers still wait for, so their Jobs start where the workspace goes on.
+    Until they are handed over, a delivery that comes after the release counts them too, and knows their ids. Released, they become their triggers' items on the next tick, in their order, once each (`replayDeliveries`), with their Audit rows. In a move's file they are items their triggers still wait for, so their Jobs start where the workspace goes on.
   - **A connected app** whose token expires meanwhile gets 503 `temporarily_unavailable` with `Retry-After`, never `invalid_grant`, on which it would drop its sign-in: `oauth_access_token` and `oauth_refresh_token` have
     the triggers for an insert and an update, and the refresh token it holds still works after. Ending one always passes, a delete or an update that only revokes it or takes its browser session away: revoking an app and signing out work at once. Its grant's row follows after the release.
   - A tool's sign-in gets 403 and can be finished later.

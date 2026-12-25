@@ -21,6 +21,7 @@ import type { SessionStarts } from "./session-starts.ts";
 import { refusedOf, take, type Refused } from "./slots.ts";
 import { followHarness, followUnseen, movedRunner, startUnseen } from "./step-lifecycle.ts";
 import { lockRun, pushStep, release, undeliveredMessages } from "./step-rows.ts";
+import { closeSession, openOn } from "../workspace/open-sessions.ts";
 import { ACTIVE_STEP, endingHeld, heldAtLimit, holdsSlot, turnUnderWay } from "./step-status.ts";
 import { isRunBound, type MessageRow, type Out, type QuestionRow, questionView, type StepRow } from "./views.ts";
 
@@ -206,6 +207,11 @@ export class SessionResumes {
           }
           // Numbered by its adapter: decided from receipts and the runner's list alone (see above).
           const numbered = step.startInput !== null;
+          // Received once, and absent now: its runner lost it, and what it had running with it.
+          if (numbered && !live && step.startDeliveredAt) {
+            await closeSession(this.db, runnerId, sessionId);
+            await this.db.update(stepRuns).set({ toolsRunning: 0 }).where(eq(stepRuns.id, step.id));
+          }
           if (!numbered && !live && step.startDeliveredAt && connection !== undefined && step.startConnection === connection) return;
           // A session held at a limit, still live: told again (it may have missed it), it ends held again once nothing
           // of it runs (a subagent's last calls reported), and that end stops it (`heldTurnEnded`). Let go meanwhile
@@ -311,9 +317,16 @@ export class SessionResumes {
     for (const sessionId of liveSessions) {
       if (!going.has(sessionId) && !decided.has(sessionId)) this.host.stopSession(sessionId, runnerId);
     }
+    // One it had and doesn't list, which nothing starts again, is told to end too: it answers that it ended, whatever became of it.
+    if (runnerId !== CLOUD_SOURCE)
+      for (const sessionId of await openOn(this.db, runnerId))
+        if (!going.has(sessionId) && !liveSessions.includes(sessionId)) this.host.stopSession(sessionId, runnerId);
   }
 
-  /** A process-ended acknowledgement, or a hello without that process, releases its resume. */
+  /**
+   * A process-ended acknowledgement, or a hello without that process, releases its resume. An idle chat whose session was ended
+   * as its workspace gets ready to be held (`Engine.endIdleChats`) owes no turn: it stays idle, and its next message starts one.
+   */
   async retired(sessionId: string, runnerId: string) {
     const rows = await this.db.transaction(async (tx) => {
       const ended = await tx
@@ -331,7 +344,13 @@ export class SessionResumes {
       // A held CLI session waits for itself (`holdCli`): whatever ended it, what it may not have read goes in its
       // resume, given back with its end (a replay finds both or neither).
       for (const step of ended) if (step.sessionId === sessionId) await this.delivery.heldInputsBack(tx, step);
-      return ended;
+      const resuming: StepRow[] = [];
+      for (const step of ended) {
+        const quiet = step.sessionId === sessionId && !!step.start?.interactive && step.turnStatus === "idle" && !step.working && !step.pendingAction;
+        if (!quiet || (await undeliveredMessages(tx, step.id)).length || (await this.delivery.undeliveredAnswers(sessionId, tx)).length) resuming.push(step);
+        else await tx.update(stepRuns).set({ resumeAfterSession: null }).where(eq(stepRuns.id, step.id));
+      }
+      return resuming;
     });
     // Kept, as an event's resume is (`applyEvent`): a session's end comes as its event.
     for (const step of rows) this.keep(this.resume(step));

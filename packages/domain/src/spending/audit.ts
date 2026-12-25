@@ -38,7 +38,7 @@ export type HeldBy = { scope: "workspace" | "agent" | "trigger"; id?: string; pe
 export async function recordPaused(tx: Tx, stepId: string, reason: Hold, job?: JobSpend, scope: Subject["scope"] = "workspace"): Promise<void> {
   counts.counter("dispand.spending.pauses", { description: "Steps a budget held" }).add(1, { "dispand.pause.reason": reason });
   emitLog("spending", "info", "step held at a budget", { "dispand.step.id": stepId, "dispand.pause.reason": reason });
-  await pausedRow(tx, stepId, job ? { reason, scope: "job", limit: toCents(job.limitMicros), spent: toCents(job.spentMicros) } : { reason, scope });
+  await recordStepPaused(tx, stepId, job ? { reason, scope: "job", limit: toCents(job.limitMicros), spent: toCents(job.spentMicros) } : { reason, scope });
 }
 
 /** Whose plan limit a row is about, when it is a manager's on a runner's own login: that runner. A person's own says nothing. */
@@ -48,7 +48,7 @@ const ofLogin = (runnerId: string | undefined): AuditDetails => (runnerId ? { sc
 export async function recordPlanPaused(tx: Tx, stepId: string, plan: PlanHold): Promise<void> {
   countPlanHold(plan.harness, "held");
   emitLog("spending", "info", "step held at a plan limit", { "dispand.step.id": stepId, "dispand.harness.kind": plan.harness });
-  await pausedRow(tx, stepId, { reason: "planLimit", ...ofLogin(plan.runnerId), window: plan.window });
+  await recordStepPaused(tx, stepId, { reason: "planLimit", ...ofLogin(plan.runnerId), window: plan.window });
 }
 
 /** A step a plan limit held, let go (at a reset, or its limit raised or removed), or let past it by its person. */
@@ -57,7 +57,8 @@ export const countPlanHold = (harness: PlanHold["harness"], result: "held" | "re
     .counter("dispand.plan_limit.holds", { description: "Steps a plan limit held, and what let them go on" })
     .add(1, { "dispand.harness.kind": harness, "dispand.result": result });
 
-async function pausedRow(tx: Tx, stepId: string, details: AuditDetails): Promise<void> {
+/** A step paused, whatever for: its Job's `job.paused`. */
+export async function recordStepPaused(tx: Tx, stepId: string, details: AuditDetails): Promise<void> {
   const [run] = await tx
     .select({ id: runs.id, workspaceId: runs.workspaceId, ownerId: runs.ownerId, agentId: runs.agentId, source: runs.source })
     .from(stepRuns)

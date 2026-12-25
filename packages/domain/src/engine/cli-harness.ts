@@ -24,6 +24,7 @@ import { jobTokenOf } from "../platform/token.ts";
 import { jobMemoryFiles } from "../memory/read.ts";
 import { logError } from "../log.ts";
 import { emitLog, meter } from "../telemetry/index.ts";
+import { openSession } from "../workspace/open-sessions.ts";
 import type { NumberedInput, RunnerHub } from "../runners/hub.ts";
 import { Engine } from "./engine.ts";
 import { attributed, chatFiles } from "./answers.ts";
@@ -204,6 +205,7 @@ export class CliHarnessAdapter implements HarnessAdapter<CliHarness> {
       const [step] = await tx
         .select({
           id: stepRuns.id,
+          runId: stepRuns.runId,
           numbered: stepRuns.inputsNumbered,
           start: stepRuns.startInput,
           received: stepRuns.startDeliveredAt,
@@ -220,6 +222,8 @@ export class CliHarnessAdapter implements HarnessAdapter<CliHarness> {
       if (renumber && step.start !== renumber.expect) return null;
       // Read after the lock, in its own statements: one that waited for the lock would read from before it.
       const now = narrowServers(built, granted(startServers(await sessionTooling(tx, sessionId), runnerId, kind)));
+      // At work on its runner from before the start goes, until the runner says it ended.
+      await openSession(tx, { runnerId, sessionId, runId: step.runId });
       if (retry) {
         const carries = narrowServers(now, step.narrowed);
         await tx.update(stepRuns).set({ narrowed: carries }).where(eq(stepRuns.id, step.id));
@@ -238,7 +242,7 @@ export class CliHarnessAdapter implements HarnessAdapter<CliHarness> {
         .where(and(eq(questions.sessionId, sessionId), numbered(questions)));
       await tx
         .update(stepRuns)
-        .set({ inputsNumbered: n, startInput: n, startDeliveredAt: null, carryFrom: null, narrowed: now })
+        .set({ inputsNumbered: n, startInput: n, startDeliveredAt: null, carryFrom: null, narrowed: now, toolsRunning: 0 })
         .where(eq(stepRuns.id, step.id));
       await renumber?.carried(tx, n);
       return { n, carries: now };

@@ -88,6 +88,7 @@
     "failed": "{{name}} stopped",
     "sent": "Message sent",
     "event": "A setup step was done",
+    "sessionEnded": "Session ended to move the workspace",
     "replied": "The agent replied",
     "called": "Tool called: {{name}}",
     "calledRemoved": "Tool called",
@@ -318,7 +319,8 @@
     "settings-saved": "{{tool}}’s settings are saved",
     "model-connected": "{{tool}} is connected",
     "runner-connected": "{{tool}} is connected on its runner",
-    "agent-set-up": "{{tool}} is set up"
+    "agent-set-up": "{{tool}} is set up",
+    "session-ended": "This chat’s session was ended to get the workspace ready to move. Anything it had running in the background was ended too: no result of it will come. Send a message to go on from here."
   },
   "proposalStack": "{{count}} proposals for this request",
   "replyAnswersAll": "one reply answers them all",

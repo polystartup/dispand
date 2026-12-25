@@ -1,5 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { and, asc, count, eq, isNull, sql } from "drizzle-orm";
+import { asc, eq, isNull, sql } from "drizzle-orm";
 import { recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { eachScope, inScope, SYSTEM } from "../db/scope.ts";
@@ -130,10 +130,10 @@ export type Delivery = {
  * `not-found`, and nothing is stored. Only the sender's id says "the same event": a repeat of it stores nothing
  * (`duplicate`). Without one, each delivery is a new event under a random key, since a sender that always sends the
  * same body (a deploy hook, a ping) must start a Job each time. A trigger with a signature check (`signatures.ts`) refuses an
- * unsigned or wrongly signed delivery (`bad-signature`), answered as an unknown URL. Past `MAX_WAITING_DELIVERIES` waiting, `full`. Deliveries of one
+ * unsigned or wrongly signed delivery (`bad-signature`), answered as an unknown URL. Past `MAX_WAITING_DELIVERIES` waiting, those kept while its workspace was held included, `full`. Deliveries of one
  * trigger sent together wait their turn up to `DELIVERY_WAIT_MS`, then `busy`. While the install refuses the trigger's organization
  * (`workspace/gate.ts`), a delivery it would take is `refused` before anything is stored, for the sender to retry later. While its
- * workspace is held, it is kept apart and answered the same (`keepApart`), or `refused` past the same count. Every result but `not-found`
+ * workspace is held, it is kept apart and answered the same (`held_deliveries`), or `refused` past the same count. Every result but `not-found`
  * and `refused` has its Audit row, one kept apart once it is replayed (`replayDeliveries`).
  */
 export function receiveDelivery(db: Db, secrets: SecretBox, delivery: Delivery, now = new Date()): Promise<{ result: DeliveryResult; triggerId?: string }> {
@@ -198,13 +198,17 @@ async function store(db: Db, secrets: SecretBox, delivery: Delivery, now: Date):
         // Stripe's own event id, read only once its signature is checked, marks its repeats.
         const key = (trigger.webhookSignature === "stripe" ? stripeEventId(delivery.body) : null) ?? delivery.key;
         const itemId = key ? `key:${key}` : `new:${randomBytes(16).toString("base64url")}`;
-        const [waiting] = await tx
-          .select({ n: count() })
-          .from(pollItems)
-          .where(and(eq(pollItems.triggerId, trigger.id), eq(pollItems.status, "deferred")));
+        const { waiting, known, kept } = await alreadyThere(tx, trigger.id, itemId);
         const content = JSON.stringify({ contentType: delivery.contentType, body: delivery.body });
-        if (held) return await keepApart(tx, { triggerId: trigger.id, itemId, content, bytes: delivery.bytes, receivedAt: now }, waiting?.n ?? 0);
-        if ((waiting?.n ?? 0) >= MAX_WAITING_DELIVERIES) return record("full");
+        if (held) {
+          // Apart from the workspace, once by its key, as the trigger would have. Past the count, for its sender to send again.
+          if (known || kept) return "duplicate";
+          if (waiting >= MAX_WAITING_DELIVERIES) return "refused";
+          await tx.insert(heldDeliveries).values({ id: newId("item"), triggerId: trigger.id, itemId, content, bytes: delivery.bytes, receivedAt: now });
+          return "stored";
+        }
+        if (kept) return record("duplicate");
+        if (waiting >= MAX_WAITING_DELIVERIES) return record("full");
         const stored = await tx
           .insert(pollItems)
           .values({
@@ -233,20 +237,18 @@ async function store(db: Db, secrets: SecretBox, delivery: Delivery, now: Date):
 }
 
 /**
- * Keeps a delivery to a held workspace apart from it, once by its key, as the trigger would have: within the same count,
- * those that waited before the hold (`waiting`) included. Past it, `refused`, for its sender to send again.
+ * What the trigger has already, read in one statement, as `replayDeliveries` moves one from `held_deliveries` to its items
+ * meanwhile: how many deliveries wait, those kept while its workspace was held included until they are its items too, and whether
+ * `itemId` is one of its items (`known`) or of those kept.
  */
-async function keepApart(tx: Tx, delivery: Omit<typeof heldDeliveries.$inferInsert, "id">, waiting: number): Promise<DeliveryResult> {
-  const { triggerId, itemId } = delivery;
-  const [known] = await tx
-    .select({ id: pollItems.id })
-    .from(pollItems)
-    .where(and(eq(pollItems.triggerId, triggerId), eq(pollItems.itemId, itemId)));
-  const kept = await tx.select({ itemId: heldDeliveries.itemId }).from(heldDeliveries).where(eq(heldDeliveries.triggerId, triggerId));
-  if (known || kept.some((k) => k.itemId === itemId)) return "duplicate";
-  if (waiting + kept.length >= MAX_WAITING_DELIVERIES) return "refused";
-  await tx.insert(heldDeliveries).values({ id: newId("item"), ...delivery });
-  return "stored";
+async function alreadyThere(tx: Tx, triggerId: string, itemId: string): Promise<{ waiting: number; known: boolean; kept: boolean }> {
+  const items = sql`from ${pollItems} where ${eq(pollItems.triggerId, triggerId)}`;
+  const kept = sql`from ${heldDeliveries} where ${eq(heldDeliveries.triggerId, triggerId)}`;
+  const found = await tx.execute(sql`select
+    ((select count(*) ${items} and ${eq(pollItems.status, "deferred")}) + (select count(*) ${kept}))::int as "waiting",
+    exists (select 1 ${items} and ${eq(pollItems.itemId, itemId)}) as "known",
+    exists (select 1 ${kept} and ${eq(heldDeliveries.itemId, itemId)}) as "kept"`);
+  return (found as unknown as { rows: { waiting: number; known: boolean; kept: boolean }[] }).rows[0]!;
 }
 
 /**

@@ -55,8 +55,14 @@ export type SetupEvent =
  */
 export type FileRef = { kind: "file"; attachmentId: string; name: string; size: number };
 
-/** What a message may show: a record card, an artifact, a Job, a setup, a setup's event, or a file. */
-export type ToolMessageResult = RecordToolResult | ArtifactRef | JobRef | SetupRef | SetupEvent | FileRef;
+/**
+ * An idle chat's session was ended, with what it had running in the background, as its workspace got ready to be moved
+ * (`Engine.endIdleChats`): a line of the transcript for its people, which its agent is never told. Only the engine writes one.
+ */
+export type SessionEnded = { kind: "event"; event: "session-ended"; name?: never };
+
+/** What a message may show: a record card, an artifact, a Job, a setup, a setup's event, a session's end, or a file. */
+export type ToolMessageResult = RecordToolResult | ArtifactRef | JobRef | SetupRef | SetupEvent | SessionEnded | FileRef;
 
 /** In-process cloud events only; never part of the runner's wire protocol. */
 export type CloudRecordEvent =

@@ -442,6 +442,12 @@ test("a setup card stays whole in the thread, outside the turn's work line, and 
   expect(JSON.stringify(work)).not.toContain("c1");
 });
 
+test("the end of an idle chat's session is Dispand's line, never a tool's call", () => {
+  const ended = { kind: "event" as const, event: "session-ended" as const };
+  const thread = threadMessages(turn("idle", at(0), [message("a", "assistant", "Started.", 1), { ...message("e", "tool", "", 5), result: ended }]), "s_chat");
+  expect(thread.at(-1)!.content).toEqual([{ type: "tool-call", toolCallId: "e", toolName: EVENT_TOOL, args: {}, result: ended }]);
+});
+
 test("a setup's event that woke the agent is Dispand's line, never the owner's message, and its turn's work line runs from it", () => {
   const event = { kind: "event" as const, event: "signed-in" as const, toolId: "tool_1", name: "GitHub" };
   const thread = threadMessages(

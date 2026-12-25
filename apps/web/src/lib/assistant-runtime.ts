@@ -66,6 +66,9 @@ function ofMessage(m: Message): ThreadMessageLike {
 
 function converting(m: Message): ThreadMessageLike {
   const createdAt = new Date(m.createdAt);
+  // A line of Dispand's: an input that woke the agent (a setup's step done), which has no sender, or its idle session's end.
+  if (m.result && "kind" in m.result && m.result.kind === "event")
+    return { id: m.id, role: "assistant", createdAt, content: [{ type: "tool-call", toolCallId: m.id, toolName: EVENT_TOOL, args: {}, result: m.result }] };
   if (m.role === "tool") {
     if (m.result && "artifactId" in m.result)
       return {
@@ -99,9 +102,6 @@ function converting(m: Message): ThreadMessageLike {
       ],
     };
   }
-  // An input of Dispand's (a setup's step done), not the owner's: it has no sender.
-  if (m.role === "user" && m.result && "kind" in m.result && m.result.kind === "event")
-    return { id: m.id, role: "assistant", createdAt, content: [{ type: "tool-call", toolCallId: m.id, toolName: EVENT_TOOL, args: {}, result: m.result }] };
   // Only the stored server raster flag permits previews; older attachments remain downloads.
   const attachments =
     m.role === "user" && m.files?.length

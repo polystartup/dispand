@@ -12,6 +12,7 @@ import {
   pollItems,
   questions,
   roots,
+  runners,
   runs,
   schedules,
   stepRuns,
@@ -22,7 +23,7 @@ import {
 } from "../db/schema.ts";
 import { inScope, SYSTEM, type Scope } from "../db/scope.ts";
 import { hasRole } from "../workspace/authorize.ts";
-import { readyingLapsed } from "../workspace/readying.ts";
+import { readying, readyingLapsed } from "../workspace/readying.ts";
 import { notHeld } from "../workspace/gate.ts";
 import { ACTIVE_STEP, OPEN_STEP } from "./step-status.ts";
 
@@ -83,6 +84,15 @@ export const idleChatTurn = and(
     (${questions.status} = 'pending' or (${questions.status} = 'answered' and ${questions.sessionId} = ${stepRuns.sessionId} and ${questions.deliveredAt} is null)))`,
   sql`not exists (select 1 from ${stepRuns} other where other.run_id = ${stepRuns.runId} and other.id <> ${stepRuns.id} and other.status not in ('succeeded', 'skipped'))`,
 );
+/** A chat between turns whose session is still on its runner, with what it may have left running there (`Engine.endIdleChats`). */
+export const idleOnRunner = and(
+  inArray(stepRuns.status, ACTIVE_STEP),
+  eq(stepRuns.turnStatus, "idle"),
+  eq(stepRuns.working, false),
+  isNull(stepRuns.resumeAfterSession),
+  sql`${stepRuns.start} @> '{"interactive":true}'`,
+  sql`exists (select 1 from ${runners} where ${runners.id} = ${stepRuns.runnerId} and ${runners.openSessions} ? ${stepRuns.sessionId})`,
+)!;
 export const noQueuedChatInput = sql`not exists (select 1 from ${chatQueue} where ${chatQueue.stepRunId} = ${stepRuns.id} and
     (${chatQueue.state} in ('pending', 'steering') or (${chatQueue.state} = 'dispatched' and ${chatQueue.ackedAt} is null)))`;
 /** The engine settles a turn only once its private input queue is also clear. */
@@ -343,6 +353,16 @@ export function releasedScopes(db: Db, now: Date): Promise<Scope[]> {
       .selectDistinct(scope)
       .from(workspaces)
       .where(or(released, readyingLapsed(now))),
+  );
+}
+
+/** Workspaces that get ready to be held, whose idle chats' sessions end (`Engine.endIdleChats`): `only` that one, if given. */
+export function readyingScopes(db: Db, now: Date, only?: string): Promise<Scope[]> {
+  return listed(() =>
+    db
+      .selectDistinct(scope)
+      .from(workspaces)
+      .where(and(readying(workspaces.id, now), only ? eq(workspaces.id, only) : undefined)),
   );
 }
 

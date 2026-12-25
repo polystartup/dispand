@@ -141,7 +141,8 @@ function Activity({ run, name }: { run: RunSnapshot; name: (step: Step) => strin
   const { t } = useTranslation("chat");
   const format = useFormat();
   const message = (m: RunSnapshot["messages"][number]) => {
-    if (m.result && "kind" in m.result && m.result.kind === "event") return t("stoppedWork.event");
+    if (m.result && "kind" in m.result && m.result.kind === "event")
+      return t(m.result.event === "session-ended" ? "stoppedWork.sessionEnded" : "stoppedWork.event");
     if (m.role === "user") return t("stoppedWork.sent");
     if (m.role === "assistant") return t("stoppedWork.replied");
     if (m.result && "artifactId" in m.result) return t("stoppedWork.shown", { title: m.result.title });

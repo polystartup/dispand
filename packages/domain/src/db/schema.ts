@@ -397,6 +397,8 @@ export const runners = pgTable(
     // Highest event seq the hub has handled and acked.
     lastSeq: bigint("last_seq", { mode: "number" }).notNull().default(0),
     lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
+    // The sessions it has, by id: since when, for which run, and whether one started something in the background (`workspace/open-sessions.ts`).
+    openSessions: jsonb("open_sessions").$type<Record<string, { at: string; runId: string; background?: true }>>().notNull().default({}),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },

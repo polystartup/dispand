@@ -400,6 +400,8 @@ export class Scheduler {
     await this.engine.redrain().catch((err: unknown) => logError("engine.redrain failed", err));
     // And what a workspace's hold cut, once it is released.
     await this.engine.redrainReleased(now).catch((err: unknown) => logError("engine.redrainReleased failed", err));
+    // The chats that went idle in one that gets ready to be held.
+    await this.engine.endIdleChats(now).catch((err: unknown) => logError("engine.endIdleChats failed", err));
     // The webhook deliveries that came meanwhile are its triggers' again.
     await replayDeliveries(this.db).catch((err: unknown) => logError("webhook.replay failed", err));
     // Reservations whose process died before their call settled are given back, then what a budget

@@ -1,6 +1,6 @@
 {
-  "id": "6f489cae-9efd-4793-9fee-b85bcf009ad5",
-  "prevId": "27958c7f-18db-462a-a50a-dfb91ca7dda6",
+  "id": "2fd323b6-f52c-441d-91d9-b4231b36ab0c",
+  "prevId": "86025b13-5c95-43d3-8666-ff6c6a1802ac",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -8587,6 +8587,13 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "open_sessions": {
+          "name": "open_sessions",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
         },
         "revoked_at": {
           "name": "revoked_at",

@@ -13,8 +13,8 @@ import { authorizeOrganization } from "./authorize.ts";
 import { DisplayName } from "../text.ts";
 import { refuseHeld } from "./gate.ts";
 import { deleteWorkspaceIn } from "./deletion.ts";
-import { type AtWork, atWork, refuseAtWork, shown } from "./at-work.ts";
-import { getReady, READY_MS, stopReadying } from "./readying.ts";
+import { type AtWork, atWork, idleChats, refuseAtWork, shown } from "./at-work.ts";
+import { getReady, READY_MS, READYING_MS, stopReadying } from "./readying.ts";
 import { holding, isHeld, lockHold, markHeld, pastHold, shareHoldsOf } from "./hold.ts";
 import { emitLog, meter } from "../telemetry/index.ts";
 import { removeAssignments } from "./people.ts";
@@ -389,22 +389,26 @@ async function inOwned<T>(context: Caller & { db: Db }, workspaceId: string, wor
 }
 
 /**
- * Gets a workspace ready to be held (`workspace/readying.ts`), for its organization's owner: no new Job starts there, and what
- * runs has until `until` to end by itself. Asked again, it is given that time again. A held one stays as it is.
+ * Gets a workspace ready to be held (`workspace/readying.ts`), for its organization's owner: no new Job starts there, its idle
+ * chats' sessions are ended, and what runs has until `until` to end by itself; `endsAt`, getting ready ends. Asked again, it is
+ * given that time again. A held one stays as it is.
  */
-const readyWorkspace = orgOwnerProcedure.input(Held).handler(({ context, input: { workspaceId } }) => {
+const readyWorkspace = orgOwnerProcedure.input(Held).handler(async ({ context, input: { workspaceId } }) => {
   const now = context.now?.() ?? new Date();
-  return inOwned(context, workspaceId, async (tx) => {
-    await getReady(tx, { workspaceId, ownerId: context.ownerId, now });
-    return { until: new Date(now.getTime() + READY_MS), atWork: shown(await atWork(tx, workspaceId, now)) };
-  });
+  await inOwned(context, workspaceId, (tx) => getReady(tx, { workspaceId, ownerId: context.ownerId, now }));
+  await context.engine.endIdleChats(now, workspaceId);
+  const left = await inOwned(context, workspaceId, (tx) => atWork(tx, workspaceId, now));
+  return { until: new Date(now.getTime() + READY_MS), endsAt: new Date(now.getTime() + READYING_MS), atWork: shown(left) };
 });
 
-/** What is still at work in one of the organization's workspaces, for its owner: what a hold waits for. */
+/** What is still at work in one of the organization's workspaces, for its owner: what a hold waits for, and the idle chats getting ready would end. */
 const workLeft = orgOwnerProcedure
   .input(Held)
-  .handler(({ context, input: { workspaceId } }): Promise<{ atWork: AtWork[] }> =>
-    inOwned(context, workspaceId, async (tx) => ({ atWork: shown(await atWork(tx, workspaceId, context.now?.() ?? new Date())) })),
+  .handler(({ context, input: { workspaceId } }): Promise<{ atWork: AtWork[]; idle: Awaited<ReturnType<typeof idleChats>> }> =>
+    inOwned(context, workspaceId, async (tx) => {
+      const now = context.now?.() ?? new Date();
+      return { atWork: shown(await atWork(tx, workspaceId, now)), idle: await idleChats(tx, workspaceId, now) };
+    }),
   );
 
 /** Stops getting a workspace ready: its new Jobs start again within a tick. */
@@ -417,7 +421,7 @@ const cancelReadying = orgOwnerProcedure.input(Held).handler(({ context, input: 
 
 /**
  * Stops the Jobs at work in a workspace, whoever's they are, as a person stops one (`Engine.stopRun`), for its organization's
- * owner, who is told no more of them than their agents' names. A tool's call, a poll or a delivery ends by itself, within minutes.
+ * owner, who is told no more of them than their agents' names, and tells the sessions still on a runner to end. A tool's call, a poll or a delivery ends by itself, within minutes.
  */
 const stopAtWork = orgOwnerProcedure.input(Held).handler(async ({ context, input: { workspaceId } }) => {
   const working = await inOwned(context, workspaceId, (tx) => atWork(tx, workspaceId, context.now?.() ?? new Date()));
@@ -432,6 +436,9 @@ const stopAtWork = orgOwnerProcedure.input(Held).handler(async ({ context, input
             if (!(err instanceof EngineError)) throw err;
           },
         );
+    const sessions = working.filter((work) => work.kind === "session");
+    context.engine.endSessionsOn(sessions);
+    stopped += sessions.length;
   });
   return { stopped };
 });
