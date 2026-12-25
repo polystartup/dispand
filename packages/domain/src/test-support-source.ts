@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { setImmediate as nextTurn } from "node:timers/promises";
 import ts from "typescript";
 
 // How the guard tests read source code (where the engine calls an adapter, what launches a process,
@@ -11,6 +12,20 @@ import ts from "typescript";
 /** A file parsed, with its parents set. */
 export function parse(path: string, text = readFileSync(path, "utf8")): ts.SourceFile {
   return ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true);
+}
+
+/**
+ * What `take` finds in each file of `paths`, parsed one at a time with a turn of the event loop between them: a whole
+ * tree's parse in one go holds the worker's timers for seconds (the hosted test adapter's database lease stops when its
+ * renewal waits 15 s).
+ */
+export async function eachParsed<T>(paths: string[], take: (source: ts.SourceFile, path: string) => T[]): Promise<T[]> {
+  const found: T[] = [];
+  for (const path of paths) {
+    found.push(...take(parse(path), path));
+    await nextTurn();
+  }
+  return found;
 }
 
 /** The one statement `code` holds, parsed as in an async method (`await`, `return` and `this` read as there). */

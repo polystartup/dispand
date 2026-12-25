@@ -2,7 +2,7 @@ import { readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import ts from "typescript";
 import { expect, test } from "vitest";
-import { owner, parse, statementOf, tokens, where } from "../test-support-source.ts";
+import { eachParsed, owner, parse, statementOf, tokens, where } from "../test-support-source.ts";
 
 // Stem is an agent like the others: it can't be deleted or renamed, and it is the one `/assistant` opens. Nothing else
 // depends on its marker (`agents.built_in`), and nothing pairs it with a person. So every read of a `builtIn` is listed
@@ -70,7 +70,10 @@ function reads(source: ts.SourceFile): ts.Node[] {
 }
 const namesPerson = (read: ts.Node) => /\b(?:owner_?id|actor_?id|user_?id|creator)\b/i.test(statementOf(read).getText());
 
-const found = DIRS.flatMap((d) => sources(join(ROOT, d))).flatMap((path) => reads(parse(path)).map((read) => ({ file: relative(ROOT, path), read })));
+const found = await eachParsed(
+  DIRS.flatMap((d) => sources(join(ROOT, d))),
+  (source, path) => reads(source).map((read) => ({ file: relative(ROOT, path), read })),
+);
 
 test("every read of the built-in agent's marker is listed with why it is no rule of Stem's alone", () => {
   const counted = new Map<string, number>();
