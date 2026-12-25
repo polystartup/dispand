@@ -12,7 +12,7 @@ import { BUNDLES, type TableScope } from "../platform/bundles.ts";
  * calls (`spending/holds.ts`): `budget`, or `jobLimit`, its limit per Job; or a limit on the subscription it runs on,
  * its person's on their own or a manager's on the runner's login, holds its next turn: `planLimit` (`spending/plan-holds.ts`).
  */
-export const Paused = z.enum(["off", "actor", "enrollment", "access", "ended", "approver", "worker", "grant", "budget", "jobLimit", "planLimit"]);
+export const Paused = z.enum(["off", "actor", "enrollment", "access", "ended", "approver", "worker", "grant", "budget", "jobLimit", "planLimit", "signin"]);
 export type Paused = z.infer<typeof Paused>;
 
 /**

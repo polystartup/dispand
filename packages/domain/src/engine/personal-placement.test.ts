@@ -237,6 +237,46 @@ test("a personal chat's turn end retires its worker without failing it, and the 
   ).toEqual([]);
 });
 
+test("a personal chat whose subscription needs a new sign-in pauses at once, keeps her message, and goes on once she signs in again", async () => {
+  const { context, mia, runnerId, engine, adapter } = await setup();
+  await context.db.update(subscriptionEnrollments).set({ signInNeeded: true });
+  const { runId, chat } = await startTalk({ context, mia, engine });
+  // Nothing would serve it: no grant, no start, and why it waits.
+  await vi.waitFor(async () => expect(await chat()).toMatchObject({ working: false, pendingAction: { paused: "signin" } }));
+  expect(adapter.starts).toEqual([]);
+  expect(await context.db.select().from(personalGrants)).toEqual([]);
+  expect(
+    (
+      await context.db
+        .select({ details: audit.details })
+        .from(audit)
+        .where(and(eq(audit.jobId, runId), eq(audit.action, "job.paused")))
+    ).map((r) => r.details),
+  ).toEqual([{ reason: "signin" }]);
+  // Her runner says it serves again: it goes on by itself, every check run again.
+  await context.db.update(subscriptionEnrollments).set({ signInNeeded: false });
+  await engine.subscribed(runnerId);
+  await vi.waitFor(() => expect(adapter.starts).toHaveLength(1));
+  expect(adapter.starts[0]!.grant).toBeDefined();
+  expect(adapter.starts[0]!.start.prompt).toContain("Help.");
+});
+
+test("a personal turn cut because its subscription needs a new sign-in pauses for that, never failing with the CLI's words", async () => {
+  const { context, mia, runnerId, engine, adapter } = await setup();
+  const { chat } = await startTalk({ context, mia, engine });
+  await vi.waitFor(() => expect(adapter.starts).toHaveLength(1));
+  const sessionId = adapter.starts[0]!.start.sessionId;
+  let seq = 0;
+  const on = (event: Parameters<Engine["onHarnessEvent"]>[1]) => engine.onHarnessEvent(sessionId, event, { runnerId, seq: ++seq });
+  await on({ type: "turn-start", turnId: "t1", interruptible: true });
+  // The runner reports the sign-in needed, and its relay ends the grant: the session stops with `GRANT_ENDED`.
+  await context.db.update(subscriptionEnrollments).set({ signInNeeded: true });
+  await on({ type: "error", message: GRANT_ENDED });
+  await on({ type: "session-ended" });
+  await vi.waitFor(async () => expect(await chat()).toMatchObject({ status: "running", error: null, pendingAction: { paused: "signin" } }));
+  expect(adapter.starts).toHaveLength(1);
+});
+
 test("two paths deciding one personal start at once issue one grant, the one its written start carries", async () => {
   const { context, runnerId, adapter, engine, job, step } = await setup();
   const handOver = (engine as unknown as { handOver(stepId: string): Promise<void> }).handOver.bind(engine);

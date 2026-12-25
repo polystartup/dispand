@@ -280,7 +280,13 @@ export class GrantRelay {
     const live = () => !this.ended && !abort.signal.aborted && this.left() > 0 && remaining(own, this.clock()) > 0;
     if (!live()) return deny();
     const credential = await this.o.credential.read();
-    if (!credential || !live()) return deny();
+    // Nothing serves it (its sign-in must be done again, or another is signed in): its grant ends, so its session stops
+    // as on `grant.end` and Dispand pauses the action and says why, never the CLI's words on a refused request.
+    if (!credential) {
+      this.lapse();
+      return deny();
+    }
+    if (!live()) return deny();
     try {
       const headers: Record<string, string> = {};
       for (const [k, v] of Object.entries(req.headers)) if (typeof v === "string" && !DROPPED.has(k)) headers[k] = v;

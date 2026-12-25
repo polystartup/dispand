@@ -68,7 +68,7 @@ async function relayFor(o: {
   ttlMs?: number;
   clock?: () => { mono: number; wall: number };
   renew?: () => Promise<unknown>;
-  read?: () => Promise<Record<string, string>>;
+  read?: () => Promise<Record<string, string> | undefined>;
   onLapse?: () => void;
 }) {
   const renew = vi.fn(o.renew ?? (() => Promise.resolve(undefined)));
@@ -107,6 +107,19 @@ describe("relay ›", () => {
     // Its own grant goes through, checked with Dispand under that grant.
     expect((await post(a.url, { [GRANT_HEADER]: a.relay.token })).status).toBe(200);
     expect(sent).toEqual(["grant-a"]);
+  });
+
+  test("a request nothing serves (its sign-in must be done again) ends the grant: its session stops, and later requests are denied", async () => {
+    const up = await provider();
+    const { checks } = dispand();
+    const onLapse = vi.fn();
+    const { relay, url } = await relayFor({ checks, upstream: up.url, read: async () => undefined, onLapse });
+    // Its own request never reaches the provider, nor answers with words the CLI would show.
+    await post(url, { [GRANT_HEADER]: relay.token }).catch(() => undefined);
+    expect(onLapse).toHaveBeenCalledTimes(1);
+    expect(relay.revoked).toBe(true);
+    expect((await post(url, { [GRANT_HEADER]: relay.token })).status).toBe(403);
+    expect(up.seen).toEqual([]);
   });
 
   test("the credential replaces the worker's, the grant's token never reaches the provider, and only the model operation goes", async () => {

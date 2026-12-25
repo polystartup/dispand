@@ -402,5 +402,9 @@
     "change": "Change the limit",
     "continued": "This conversation uses your subscription until {{time}}, past your limit.",
     "failed": "Couldn't continue this conversation. Try again."
+  },
+  "paused": {
+    "signin": "Your {{subscription}} subscription on {{runner}} needs a new sign-in. Your message is kept, and the conversation goes on by itself once you sign in again.",
+    "signinHow": "How to sign in again"
   }
 }

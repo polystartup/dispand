@@ -80,14 +80,17 @@ The runners list shows **Sign-in needed** next to the runner. On your card, Disp
 - A Claude setup token has no renewal. When it expires or is revoked, make a new one with `claude setup-token`. A new token is a new sign-in, so it ends the enrollment: enroll again after it.
 - Codex renews its sign-in on its own, and stops trying after 3 failures in a row until you sign in again.
 
+A chat, Job or workflow step that needs your subscription while it waits for a new sign-in pauses at once and keeps your message. The chat says which subscription, on which runner, and links to **How to sign in again**. Once the runner reports that your subscription serves again, the step goes on by itself. Other people who read the chat see only that it waits for a sign-in.
+
 ## Pauses
 
-Before each model request Dispand checks that the grant, the person and the enrollment still hold. A grant lasts at most 5 minutes. If a check fails, the step pauses and the Job's page says why. For example:
+Before each model request Dispand checks that the grant, the person and the enrollment still hold. A grant lasts at most 5 minutes. If a check fails, the step pauses, and the chat and the Job's page say why. For example:
 
 | Message | Meaning |
 | --- | --- |
 | **Paused: its enrollment ended or was replaced** | The enrollment was stopped or another person enrolled. |
 | **Paused: its subscriber no longer has access** | The person left the workspace or lost access. |
+| **Paused: its subscription needs a new sign-in on its runner** | The provider refused the sign-in, or its renewal stopped. It goes on by itself once you sign in again. |
 | **Paused: its worker is gone** | The sandbox that ran it ended. |
 | **Paused: its grant ended mid-turn; it goes on once its worker is gone** | The grant ended during a turn. |
 
