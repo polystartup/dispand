@@ -18,10 +18,10 @@ The page has three buttons: **Browse catalog**, **Add MCP server** and **Add run
 
 A runner tool works only for agents on a CLI harness of that runner. A cloud harness can't use one.
 
-A tool belongs to the workspace, not to a person. Its headers, key or OAuth sign-in act as one account for every agent and workflow of the workspace that uses it. Connect a tool with an account you are happy to share that way.
+A tool belongs to the workspace, not to a person. Its headers, key or OAuth sign-in act as one account for every agent and workflow of the workspace that uses it. Connect a tool with an account you are happy to share that way. A tool that signs in with OAuth can also hold [private accounts](#private-and-shared-accounts), each person's own.
 
 :::note[Who can do what]
-Any member sees the tools and the catalog, connects an OAuth tool that has no account yet, refreshes a tool's actions, turns actions on or off and chooses what polls may read. Adding, editing and deleting tools, installing from the catalog, saving a catalog tool's settings and entering an OAuth client are for managers and the organization owner. The buttons stay visible to members, but the server refuses them, and the page then shows only a general failure such as "Could not save the tool. Check the details and try again."
+Any member sees the tools and the catalog, connects a private or a shared account on an OAuth tool a manager already added, refreshes a tool's actions, turns actions on or off and chooses what polls may read. Adding, editing and deleting tools, installing from the catalog, saving a catalog tool's settings and entering an OAuth client are for managers and the organization owner. The buttons stay visible to members, but the server refuses them, and the page then shows only a general failure such as "Could not save the tool. Check the details and try again."
 :::
 
 :::self-hosted
@@ -110,6 +110,64 @@ The server sends you back to `https://dispand.example.com/oauth/callback`, with 
 :::hosted
 The server sends you back to `https://app.dispand.com/oauth/callback`. Register this address with the server if it asks for a redirect URI.
 :::
+
+## Private and shared accounts
+
+A tool that signs in with OAuth can hold two kinds of account:
+
+- **Shared** accounts, each with a name such as "support@". Everyone in the workspace sees them, and an agent may be given one.
+- **Private** accounts: each person's own sign-in on the tool. Nobody else sees what an agent brings back from it.
+
+The tool's page lists **Accounts**: the shared ones by name, each with its state in words (**Not connected**, **Connected** or **Sign-in stopped working**), then **Your account**. Managers also see **Who connected** and the OAuth client form.
+
+### Connect an account
+
+Open the tool and click **Connect**, or **Connect an account** once it has accounts. Dispand asks **Private or shared?**
+
+- **Private: only for your own work**: "Agents use it only in your own chats and your private triggers. Nobody else sees what it brings back." It is selected for Gmail, Microsoft mail and Microsoft calendar.
+- **Shared with the workspace**: "Agents you allow use it for anyone's work, and everyone in the workspace reads what it brings back." Dispand asks **Name of this account**, then signs you in. The account appears under the tool, for everyone.
+
+Any member may add either kind, but only on a tool a manager already added: a new kind of tool stays a manager's to add. A shared account reaches no agent until someone gives it to one, on the agent's page under **Tools**.
+
+Whoever connected or shared an account can disconnect it. A manager can rename a shared account, from its own page, or remove it. Sharing, disconnecting and removing each write a row in the [Audit](../workspace/audit.md).
+
+Mail connected with a password (IMAP) stays one shared account for now.
+
+### Your account
+
+Under **Your account**, the state reads **Not connected**, **Connecting…**, **Connected** or **Sign-in stopped working**, with a warning icon for the last. The buttons are **Connect my account**, **Sign in again** and **Disconnect my account**. Nobody connects, renews or disconnects another person's private account.
+
+- When the sign-in stopped working, the agents you allowed are kept: **Sign in again** is enough.
+- When the tool's address must be replaced, the page says "A manager must give this tool its new address first." and offers no **Sign in again**.
+- When a manager changes the tool's address or its OAuth client, every private sign-in ends, and the agents allowed are cleared: each person is **Not connected** again and connects again. The client form says "Changing the client ends everyone's sign-in."
+
+A person's private account serves only their own work: their conversations, the Jobs they started by hand, their own workflow runs, Stem from a connected AI app, and the consults those start, and their [private triggers](../automate/triggers.md#private-triggers). A shared conversation uses no one's account.
+
+A manager's **Refresh** on a tool of private accounts lists the actions with their own account, and everyone in the workspace sees their names and descriptions. It first asks "Refresh the actions with your account?": **Refresh with my account** goes ahead, **Keep the current list** (the default; Escape does the same) changes nothing. A member's **Refresh** asks nothing and only checks their own account: the page says "Your account works.", or says why it doesn't, and the list stays as it is.
+
+### Share this account
+
+**Share this account** appears once your account is connected. It asks "Share your {tool} account with the workspace?" and says: "It becomes a shared account. Every agent given it reads it, whoever runs that agent, and everyone in the workspace reads what it brings back. You can't make it private again." Enter **Name of this account**, then click **Share this account**, or **Keep it private** (the default; Escape does the same). If it fails, the dialog says "Could not share this account. Try again." and stays open.
+
+### Agents allowed to use it
+
+Under **Your account**, **Agents allowed to use it** lists the agents you allowed on your private account, each with **Remove** ("Remove Mail desk"). It says "No agent has used it yet." when there are none.
+
+The first time an agent would use your account in your own chat, its Approval card reads "Gmail · read · with your account" and says you haven't allowed this agent on the account yet. Once you select **Allow**, it isn't asked again for that agent until you remove it. Removing an agent makes it ask again at its next use.
+
+Colleagues can edit a shared agent you allowed on your private account. It then acts differently in your own chats, and each action's Ask or Run still applies. To prevent this, make your own private agent.
+
+### Who connected
+
+Managers see **Who connected**: the names of the people who connected a private account and of those who haven't, and nothing more. A long list shows one row, with **Show all**. Other members don't see it.
+
+### A shared account that was disconnected
+
+A disconnected shared account keeps its row. Only the person who connected it, a manager or the organization owner can sign in to it again; anyone else reads "Ask `<name>` or a manager to reconnect it." Before it signs in, the page says what the **Share this account** dialog says: agents given it will read that account.
+
+### Accounts in an agent's settings
+
+An agent's page lists the accounts it may use under **Tools**: each shared account by its name, and **The private account of the person it works for**, which is whoever's chat or private trigger it runs in.
 
 ## Pick a tool from the catalog
 

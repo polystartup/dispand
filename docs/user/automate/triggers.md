@@ -51,7 +51,7 @@ A trigger is open to the workspace, or private to its owner.
 - **Open to the workspace**: every member sees it, edits it and starts it, and reads its Jobs.
 - **Private**: only its owner does. Its Jobs are private conversations: they are listed under the trigger, not among the owner's chats, and can't be shared. They ask their questions to the owner alone, use the owner's private memory with the agent, and never start a trigger set to **Another agent's Job**.
 
-A trigger that uses a private account is private when you create it, and becomes private when your own change makes it use one. It uses a private account when it polls one, or when its agent has a tool where each person connects their own account. A **Chat** trigger never becomes private this way: each person's chat uses their own account already.
+The trigger's form has **Who has access**, with **Private** and **Workspace**. It appears when the trigger uses a private account: when it polls one, or when its agent may use one (a tool's private account, see [Private and shared accounts](../tools/tools.md#private-and-shared-accounts)). Such a trigger is **Private** by default, and "Only you see this trigger and its Jobs." Only the person whose account it is, as the trigger's owner, can choose **Workspace**; the form then says "Everyone in the workspace will read what its Jobs bring back from your {tool} account." To anyone else the option is off, with "Only {person} can make this trigger visible to the workspace, because it uses their private account." The owner of a trigger open to the workspace reads "People in the workspace can change what it reads with your account." A trigger becomes private when you create it, and when your own change makes it use a private account. A **Chat** trigger never becomes private this way: each person's chat uses their own account already.
 
 Its Jobs then use the account of the trigger's owner, and only theirs:
 
@@ -62,7 +62,7 @@ Its Jobs then use the account of the trigger's owner, and only theirs:
 - What the owner allowed is this agent with this account. When someone changes the agent's instructions, skills or model, nothing is asked again and nothing pauses. When someone gives the agent another tool with private accounts, that account is asked for once too.
 - A poll doesn't ask: you chose what it reads. When you remove the agent from your account, its polls of that account record nothing until you allow the agent again, then start from the present.
 
-People who manage the workspace know that a private trigger exists, on which agent, whose it is and what it costs, under the name "Private trigger". They can't open it, and they can delete it. When its owner leaves the workspace, a private trigger stops and stays there until the owner is back or a manager deletes it. A private trigger that came with a plugin doesn't follow the plugin's updates.
+People who manage the workspace know that a private trigger exists, on which agent, whose it is and what it costs, under the name "Private trigger". On the agent's page the trigger shows as a row, "Private, {person}'s", with what it cost this month, and nothing else. They can't open it, and they can delete it. When its owner leaves the workspace, a private trigger stops and stays there until the owner is back or a manager deletes it. A private trigger that came with a plugin doesn't follow the plugin's updates.
 
 A private trigger goes with its agent: deleting the agent deletes its triggers, other people's private ones included.
 
