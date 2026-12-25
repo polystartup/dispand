@@ -268,6 +268,8 @@ const LISTED: Record<string, string[]> = {
   "plugins/common.ts": ["lock ? update"],
   // A plugin's setup: rows of the agents it has just made.
   "plugins/procedures.ts": ["insert agentSkills", "insert agentTools"],
+  // Another table: the Approval of a release-notes fix, a question naming no agent.
+  "plugins/readings.ts": ["insert questions"],
   // Another table: a skill package (`fileNow`); a plugin update's Approval, a question naming no agent.
   "plugins/resolve.ts": ["insert questions", "lock ? update"],
   // A removal's agents through `lockAgents` (`lockElements`: its own; a table it deletes takes no other agent, whose

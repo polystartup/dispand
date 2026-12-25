@@ -1,4 +1,6 @@
 import type { PluginContext } from "./common.ts";
+import { questionView } from "../engine/views.ts";
+import { askNotesFixes } from "./readings.ts";
 import { createHash } from "node:crypto";
 import { call, ORPCError } from "@orpc/server";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
@@ -696,13 +698,16 @@ export const update = managerProcedure
           if (now !== servers.get(toolId)) await recordToolUpdated(tx, context, toolId, { content: "changed" });
         await markCommunity(tx, row, url);
         if (scanned.unscanned) await recordUnscanned(tx, context, row.id, "update");
+        // The fixes Stem drafted for this version are asked now it is installed; others are dropped.
+        const asked = await askNotesFixes(tx, row.id);
         // One row for the update: counts, never names or content (what it removes writes its own rows); `plugin.autoUpdated` by itself.
         await recordPluginLife(tx, context, context.autoUpdate ? "plugin.autoUpdated" : "plugin.updated", row.id, {
           added: shown.additions.length,
           dropped: shown.removals.filter((e) => input.choices[e.key] !== "keep").length,
           kept: shown.removals.filter((e) => input.choices[e.key] === "keep").length,
+          ...(asked.length ? { asked: asked.length } : {}),
         });
-        return out;
+        return [...out, ...asked.map((q) => ({ type: "question" as const, question: questionView(q) }))];
       });
       context.engine.settled(out);
       // Tools first: an agent's new list may name one at its new address.
