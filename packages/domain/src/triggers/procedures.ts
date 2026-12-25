@@ -32,7 +32,7 @@ import { pages, user, widgets, workspaces } from "../db/schema.ts";
 import { authorize } from "../workspace/authorize.ts";
 import { closedTriggers, openTrigger, recordedName, triggerReader } from "./access.ts";
 import { canonicalJson, Concurrency, configChecked, JOB, needsPrimitive, RateCap, TriggerConfig, TriggerFields } from "./model.ts";
-import { privatePolled, privateUseAfter } from "./private-use.ts";
+import { privatePolled, privateUseAfter, sharedUse } from "./private-use.ts";
 import { replaceWebhookSecret } from "./webhooks.ts";
 import { signingSecretAad } from "./signatures.ts";
 import { ownershipAfter, ownershipChanges, personOfCall } from "../runners/grants.ts";
@@ -249,6 +249,7 @@ async function view(context: Caller, row: Row) {
       : [];
   const open = await opens(context, [...events, ...fires]);
   const { id, agentId, name, kind, enabled, instructions, concurrency, rateCap, config, nextFireAt, overridden } = row;
+  const shared = await sharedUse(db, { ownerId: context.actorId, job: context.job }, row);
   return {
     id,
     /** The plugin it is a trigger of, and the fields its owner changed. */
@@ -260,6 +261,8 @@ async function view(context: Caller, row: Row) {
     enabled,
     // Whose it is to see: its owner's alone, or everyone's here (`openTrigger`).
     ...({ access: row.access } as { access?: Row["access"] }),
+    // To its owner: that people here can change what it reads with their account.
+    ...(shared ? { information: shared } : {}),
     instructions,
     concurrency,
     rateCap,
@@ -331,7 +334,7 @@ export async function recordTrigger(
 }
 
 /** Whether the caller manages the workspace themselves: a Job never does. */
-const managing = ({ access, job }: Pick<Admitted, "access"> & { job?: unknown }) => !job && (access.role === "owner" || access.role === "manager");
+export const managing = ({ access, job }: Pick<Admitted, "access"> & { job?: unknown }) => !job && (access.role === "owner" || access.role === "manager");
 
 /** The trigger, open to the caller (`openTrigger`), or one a manager may delete (`toDelete`). */
 async function find(context: Pick<InitialContext, "db" | "job" | "approvedBy"> & Admitted, id: string, toDelete = false) {
