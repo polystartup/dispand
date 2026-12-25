@@ -22,6 +22,7 @@ import type { Server } from "@modelcontextprotocol/server";
 import { marksReadOnly, McpAction } from "@dispand/runner-protocol";
 import { z } from "zod";
 import { MAX_ACTIONS, redact, screenedFetch } from "./inbound.ts";
+import { providedClass } from "./catalog.ts";
 import { ToolError } from "./errors.ts";
 import { storedText } from "../messages/index.ts";
 import { BlockedAddressError } from "./network.ts";
@@ -29,9 +30,8 @@ import type { ToolTransport } from "../db/schema.ts";
 import {
   createOAuthProvider,
   fixedDiscovery,
+  GOOGLE_ISSUER,
   MICROSOFT_ISSUER,
-  providedIssuer,
-  providedKind,
   secureAddress,
   stateSecrets,
   type OAuthMode,
@@ -41,17 +41,15 @@ import {
   type ProvidedClient,
 } from "./oauth-provider.ts";
 
-export { ToolError } from "./errors.ts";
+export { refusedListing, ToolError } from "./errors.ts";
 
 export { inboundProblem, MAX_MESSAGE_VALUES, MAX_RESPONSE_BYTES } from "./inbound.ts";
 
-/** Whether a listing failed because (the words of `toolError` for 401 and 403) the server refused it without credentials (401 or 403). */
-export const refusedListing = (actionsError: string | null) => {
+/** Whether a listing was refused with a sign-in challenge that names the server's resource metadata (`tools.fail.signInAsked`). */
+export const signInAsked = (actionsError: string | null) => {
   if (actionsError === null) return false;
   const text = storedText(actionsError);
-  return "key" in text
-    ? text.key === "tools.fail.needsScope" || (text.key === "tools.fail.refusedHeaders" && [401, 403].includes(Number(text.values?.status)))
-    : /refused the request \((?:401|403)\)/.test(actionsError);
+  return "key" in text && text.key === "tools.fail.signInAsked";
 };
 
 export { AUTHS, TRANSPORTS, type ToolAuth, type ToolTransport } from "../db/schema.ts";
@@ -67,7 +65,7 @@ export type ToolTarget = {
   oauth?: OAuthStore;
   /** What its sign-in asks for, from its catalog entry; otherwise the SDK's choice from the server's metadata. */
   oauthRequest?: OAuthRequest;
-  /** The catalog entry it was added from: with its address, whether its sign-in is offered the install's provided client (`providesClient`). */
+  /** The catalog entry it was added from: with its address, whether its sign-in is offered the install's provided client (`providedClass`). */
   catalogId?: string | null;
 };
 
@@ -443,6 +441,16 @@ async function withClient<T>(
   const stopped = new Promise<never>((_, reject) => (stop = reject));
   stopped.catch(() => undefined);
   const screen = screenedFetch(net.fetch, (error) => stop(error));
+  // Without a sign-in, a 401 whose challenge names the server's resource metadata says it wants an OAuth sign-in:
+  // read from the answer the connection already got, through the same screened fetch, never a request of its own.
+  // Only while connecting: a sign-in started from Connect meets the same challenge there, not one a later request gets.
+  let challenged = false;
+  let connected = false;
+  const watched: typeof fetch = async (input, init) => {
+    const response = await screen.fetch(input, init);
+    if (!connected && response.status === 401 && extractWWWAuthenticateParams(response).resourceMetadataUrl) challenged = true;
+    return response;
+  };
   const onAbort = () => stop(both.reason);
   both.addEventListener("abort", onAbort, { once: true });
   let transport: Transport | undefined;
@@ -450,11 +458,19 @@ async function withClient<T>(
   const ended = new AbortController();
   try {
     if (both.aborted) throw both.reason;
-    transport = transportFor(target, screen.fetch, auth, net.inProcess, { signal: AbortSignal.any([both, ended.signal]), fail: stop }, confirming);
+    transport = transportFor(
+      target,
+      auth ? screen.fetch : watched,
+      auth,
+      net.inProcess,
+      { signal: AbortSignal.any([both, ended.signal]), fail: stop },
+      confirming,
+    );
     const opened = transport;
     return await Promise.race([
       (async () => {
         await client.connect(opened, options);
+        connected = true;
         return work(client, options);
       })(),
       stopped,
@@ -464,6 +480,7 @@ async function withClient<T>(
     const refused = screen.refused();
     if (refused) throw new ToolError(refused.key, { host, ...refused.values });
     if (signal?.aborted) throw new ToolError("tools.fail.cancelled");
+    if (challenged && causes(error).some((e) => e instanceof SdkHttpError && e.status === 401)) throw new ToolError("tools.fail.signInAsked", { host });
     throw reason(error, host, deadline.aborted, auth !== undefined, clean);
   } finally {
     ended.abort();
@@ -612,11 +629,11 @@ type ConnectorOptions = {
   inProcess?: readonly InProcessServer[];
 };
 
-/** The install's client a tool's sign-in is offered, bound to its entry's issuer; none for any other tool. */
+/** The provided client of the tool's class (`providedClass`), bound to its vendor's issuer: each class takes only its own vendor's client. */
 function boundClient(opts: ConnectorOptions, tool: { catalogId?: string | null; url: string | null }) {
-  const kind = providedKind(tool);
-  const client = kind === "gmail" ? opts.providedClient : kind && providedIssuer(kind) === MICROSOFT_ISSUER ? opts.microsoftClient : undefined;
-  return kind && client ? { ...client, issuer: providedIssuer(kind) } : undefined;
+  const kind = providedClass(tool);
+  const client = kind === "google" ? opts.providedClient : kind === "microsoft" ? opts.microsoftClient : undefined;
+  return kind && client ? { ...client, issuer: kind === "google" ? GOOGLE_ISSUER : MICROSOFT_ISSUER } : undefined;
 }
 
 /**
@@ -627,7 +644,7 @@ function boundClient(opts: ConnectorOptions, tool: { catalogId?: string | null; 
  * headers, codes, verifiers, client secrets and tokens never go to another host. A connection
  * reads at most 16 MiB. `appUrl` is the application's public URL, which OAuth tools need (the
  * callback and the client metadata document). `providedClient` is the install's OAuth client for
- * the catalog's Gmail server (`ProvidedClient`), offered to that server's sign-in only.
+ * the catalog's Google entries (`ProvidedClient`), offered to their sign-ins only.
  */
 export function createMcpConnector(opts: ConnectorOptions = {}): ToolConnector {
   const fetcher = opts.fetch ?? fetch;

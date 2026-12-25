@@ -35,7 +35,7 @@ the other secrets; it signs push requests (VAPID, ES256). Each payload is encryp
 browser's subscription keys (RFC 8291: ECDH on P-256, then AES-128-GCM). The Web Push standard
 fixes both and defines no post-quantum variant yet. A push carries no question text: only a
 sentence saying what kind of item waits (and for which agent or workflow, when there is one), a
-count and the newest item's id ([services.md](services.md)).
+count, the newest item's id and how many items wait, for the app's badge ([services.md](services.md)).
 
 ## Transport
 
@@ -80,4 +80,4 @@ count and the newest item's id ([services.md](services.md)).
   certificates, which depend on certificate authorities and browsers: the reverse proxy takes them
   up when they exist, and Dispand's code doesn't change.
 - Web Push stays on P-256 until its standard defines a post-quantum variant, which we'll adopt.
-  Until then, a recorded push gives away at most the sentence, count and id it carries.
+  Until then, a recorded push gives away at most the sentence, counts and id it carries.

@@ -1,19 +1,24 @@
 import { authorize } from "../workspace/authorize.ts";
 import { ORPCError } from "@orpc/server";
 import { and, asc, count, eq, inArray, type SQL, sql } from "drizzle-orm";
+import { monotonicFactory } from "ulid";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
-import { type EventActor, events, fields as fieldsTable, rows as rowsTable, runs, tables as tablesTable } from "../db/schema.ts";
+import { type EventActor, events, fields as fieldsTable, rows as rowsTable, runs, tables as tablesTable, triggers as triggersTable } from "../db/schema.ts";
 import { newId } from "../ids.ts";
-import { recordAudits } from "../audit/record.ts";
+import { calledBy, recordAudit, recordAudits } from "../audit/record.ts";
 import { isMessageKey, type Message, message, say } from "../messages/index.ts";
-import { inStreamScope, untilRefused, validationKey, memberProcedure } from "../rpc/context.ts";
+import { type InitialContext, inStreamScope, untilRefused, validationKey, memberProcedure, notJob } from "../rpc/context.ts";
+import { uniqueConstraint } from "../db/unique.ts";
+import { StorableText } from "../text.ts";
 import { type Cell, CELL_LIMITS, cellSchema, cellText, type FieldSchema, takes } from "./fields.ts";
-import { adoptAttachments, attachmentsById, lockAttachments, type AttachmentView } from "./files.ts";
+import { adoptAttachments, attachmentBytes, attachmentsById, lockAttachments, MAX_FILE_BYTES, type AttachmentView } from "./files.ts";
+import { ColumnMap, type CsvFile, fieldNames, guessMap, mapProblem, readCsv, rowsOf } from "./import.ts";
 import { type Filter, filterValue, queryProblem, RowQuery, type Sort } from "./query.ts";
-import { MAX_FIELDS } from "./tables.ts";
+import { MAX_FIELDS, publish } from "./tables.ts";
 import type { TableScope } from "../platform/bundles.ts";
-import { tablesOfCaller } from "../platform/rights.ts";
+import { readableFiles } from "../platform/files-read.ts";
+import { rightsOf, tablesOfCaller } from "../platform/rights.ts";
 import { meter } from "../telemetry/index.ts";
 
 // Rows of a table. Every write goes through `writeRow`, which takes the table's row `FOR SHARE`:
@@ -95,6 +100,22 @@ export function whereOf(fields: FieldSchema[], filters: Filter[]): SQL {
     return ops[filter.op as keyof typeof ops];
   });
   return conditions.length > 0 ? sql.join(conditions, sql` and `) : sql`true`;
+}
+
+/** A table's fields, as a query reads them. */
+export async function fieldSchemas(db: Db | Tx, tableId: string): Promise<FieldSchema[]> {
+  return (await db.select().from(fieldsTable).where(eq(fieldsTable.tableId, tableId))).map(schemaOf);
+}
+
+/**
+ * Whether `values`, a row's cells by field id, meet every filter, read by the same SQL as a view's (`whereOf`), on the values
+ * given as the one row of `rows`. The filters must have passed `queryProblem` on `fields`.
+ */
+export async function valuesMeet(db: Db | Tx, fields: FieldSchema[], filters: Filter[], values: Record<string, Cell>): Promise<boolean> {
+  const result = await db.execute(
+    sql`select 1 as "hit" from (select ${JSON.stringify(values)}::jsonb as "values") as ${rowsTable} where ${whereOf(fields, filters)}`,
+  );
+  return (result as unknown as { rows: unknown[] }).rows.length > 0;
 }
 
 /** The sort's keys, empty cells last, then creation order. The query must have passed `queryProblem`. */
@@ -651,7 +672,7 @@ const remove = memberProcedure.input(z.object({ ids: z.array(z.string()).min(1).
       deleted.map((r) => r.id),
       { actor, tables: await tablesOfCaller(tx, context), outside },
     );
-    await context.auditCall?.(tx);
+    await context.auditCall?.(tx, undefined, { items: deleted.length });
     return { deleted, cleared };
   });
   if (deleted.length > 0) context.dataEvents.publish({ type: "rows", tableId: tableId!, rowIds: deleted.map((r) => r.id) });
@@ -691,4 +712,179 @@ const stream = memberProcedure.input(z.object({ tableIds: z.array(z.string()).mi
   }
 });
 
-export const rows = { list, get, create, update, editFiles, delete: remove, stream };
+/** Rows inserted by one statement of an import. */
+const IMPORT_CHUNK = 500;
+
+/**
+ * A person's CSV file into a table: with `dryRun`, what it would add (the file's columns, the map
+ * used, how many rows, the cells that can't be read and the triggers a new row starts); without,
+ * every row at once or none. The rows record no event unless `startJobs`, so no trigger sees them.
+ * Without a `map`, columns go to the fields of the same name.
+ */
+const ImportOptions = z.object({ tableId: z.string().max(64), map: ColumnMap.optional(), dryRun: z.boolean(), startJobs: z.boolean().default(false) });
+type ImportContext = Pick<InitialContext, "db" | "job" | "dataEvents" | "auditCall"> & { actorId: string; access: { workspaceId: string } };
+
+/** A file's bytes as CSV, or the problem that stops it. */
+function parseCsv(bytes: Uint8Array): CsvFile {
+  const csv = readCsv(bytes);
+  if ("problem" in csv) throw new ORPCError("BAD_REQUEST", message(csv.problem.key, csv.problem.values));
+  return csv;
+}
+
+/** A person's file, read only once its size is known to be within the limit. */
+async function csvOf(file: File): Promise<CsvFile> {
+  if (file.size > MAX_FILE_BYTES) throw new ORPCError("BAD_REQUEST", message("data.import.tooLarge"));
+  return parseCsv(new Uint8Array(await file.arrayBuffer()));
+}
+
+/** Maps the file's columns onto the table's fields, says what it would add and, unless a dry run, adds every row, in `tx`. */
+async function importInto(tx: Tx, context: ImportContext, tableId: string, file: CsvFile, input: { map?: ColumnMap; dryRun: boolean; startJobs: boolean }) {
+  const workspaceId = context.access.workspaceId;
+  // Held like any row write: a schema change finishes first, and none starts meanwhile.
+  const [table] = await tx
+    .select()
+    .from(tablesTable)
+    .where(and(eq(tablesTable.id, tableId), eq(tablesTable.workspaceId, workspaceId)))
+    .for("share");
+  if (!table) throw new ORPCError("NOT_FOUND", message("data.table.notFound"));
+  const fields = (await tx.select().from(fieldsTable).where(eq(fieldsTable.tableId, table.id)).orderBy(asc(fieldsTable.position))).map(schemaOf);
+  // A link can't be filled from a file yet, so neither can a required parent.
+  if (table.parentRequired && table.parentFieldId) {
+    const parent = fields.find((f) => f.id === table.parentFieldId);
+    throw new ORPCError("BAD_REQUEST", message("data.import.parentRequired", { field: parent?.name ?? "" }));
+  }
+  const map = input.map ?? guessMap(file.header, fields);
+  const problem = mapProblem(map, file.header, fields);
+  if (problem) throw new ORPCError("BAD_REQUEST", message(problem.key, problem.values));
+  const { values, unreadable } = rowsOf(file, map, fields);
+  const triggers = table.primitive
+    ? (
+        await tx
+          .select({ name: triggersTable.name })
+          .from(triggersTable)
+          .where(
+            and(
+              eq(triggersTable.enabled, true),
+              sql`${triggersTable.config}->>'kind' = 'primitive' and ${triggersTable.config}->>'tableId' = ${table.id} and ${triggersTable.config}->'operations' ? 'created'`,
+            ),
+          )
+      ).map((t) => t.name)
+    : [];
+  const preview = { header: file.header, separator: file.separator, map, rows: values.length, unreadable, triggers };
+  if (input.dryRun) return { ...preview, rowIds: [] as string[] };
+  const actor = actorOf({ ownerId: context.actorId, job: context.job });
+  // Every row has the transaction's time: ids that grow keep the file's order (rows sort by time, then id).
+  const nextId = monotonicFactory();
+  const rowIds: string[] = [];
+  for (let i = 0; i < values.length; i += IMPORT_CHUNK) {
+    const inserted = await tx
+      .insert(rowsTable)
+      .values(values.slice(i, i + IMPORT_CHUNK).map((v) => ({ id: `row_${nextId()}`, ownerId: context.actorId, tableId: table.id, values: v })))
+      .returning({ id: rowsTable.id });
+    rowIds.push(...inserted.map((r) => r.id));
+  }
+  const startJobs = input.startJobs && table.primitive;
+  if (startJobs) {
+    await recordEvents(
+      tx,
+      { ownerId: context.actorId, workspaceId, tableId: table.id, tableName: table.name, operation: "created", actor },
+      rowIds.map((rowId, i) => {
+        const set = Object.entries(values[i]!);
+        return { rowId, changed: set.map(([id]) => id), before: {}, after: Object.fromEntries(set) };
+      }),
+    );
+  }
+  await recordAudit(tx, {
+    ...calledBy(context),
+    action: "table.imported",
+    resource: { type: "table", id: table.id },
+    details: {
+      tableId: table.id,
+      tableName: table.name,
+      items: rowIds.length,
+      fields: map.filter((m) => m.fieldId !== null).length,
+      events: startJobs ? rowIds.length : 0,
+    },
+  });
+  counts.counter("dispand.rows.imported").add(rowIds.length);
+  return { ...preview, rowIds };
+}
+
+/** A person's CSV file: it travels with the call, which an agent can't make (`rows.importFile` is theirs). */
+const importRows = memberProcedure
+  .use(notJob)
+  .input(ImportOptions.extend({ file: z.file() }))
+  .handler(async ({ input, context }) => importCsv(context, input, await csvOf(input.file)));
+
+/**
+ * A Job's import: a CSV file it may read (`readableFiles`, the right `files_read` has), named by its attachment id.
+ * Any other file, and a person's call, get the same answer as an id that names nothing. The size first, as stored.
+ */
+const importFile = memberProcedure.input(ImportOptions.extend({ attachmentId: z.string().min(1).max(64) })).handler(async ({ input, context }) => {
+  const job = context.job;
+  const rights = job ? await rightsOf(context.db, job) : null;
+  const [readable] = job && rights ? await readableFiles(context.db, job, rights, [input.attachmentId]) : [];
+  if (!job || !readable) throw new ORPCError("NOT_FOUND", message("data.import.noFile"));
+  if (readable.size > MAX_FILE_BYTES) throw new ORPCError("BAD_REQUEST", message("data.import.tooLarge"));
+  const bytes = (await attachmentBytes(context.db, context.files, job.workspaceId, [readable.id])).get(readable.id);
+  if (!bytes) throw new ORPCError("NOT_FOUND", message("data.import.noFile"));
+  return importCsv(context, input, parseCsv(bytes));
+});
+
+/** Into an existing table, every row or none, recorded as the platform call it is when a Job makes it. */
+async function importCsv(context: ImportContext, input: z.output<typeof ImportOptions>, file: CsvFile) {
+  const result = await context.db.transaction(async (tx) => {
+    const imported = await importInto(tx, context, input.tableId, file, input);
+    // How many rows it added, none for a dry run: what a Job did and its "Done when" count only those.
+    await context.auditCall?.(tx, input.tableId, { items: imported.rowIds.length });
+    return imported;
+  });
+  if (!input.dryRun) publish(context.dataEvents, input.tableId, result.rowIds);
+  const { rowIds, ...preview } = result;
+  return { ...preview, added: rowIds.length };
+}
+
+/**
+ * A person's CSV file as a new table, for a first table to start from: one text field per column of its header,
+ * named after it, then every row, or nothing at all. A table made so has no trigger yet: its rows start no Job.
+ */
+const importNew = memberProcedure
+  .use(notJob)
+  .input(z.object({ name: StorableText(100).trim().min(1), file: z.file() }))
+  .handler(async ({ input, context }) => {
+    const file = await csvOf(input.file);
+    const result = await context.db
+      .transaction(async (tx) => {
+        const [table] = await tx
+          .insert(tablesTable)
+          .values({ id: newId("tbl"), ownerId: context.actorId, workspaceId: context.access.workspaceId, name: input.name })
+          .returning({ id: tablesTable.id });
+        // Column n fills field n: a header's empty or repeated names don't match by name.
+        const fields = fieldNames(file.header).map((name, position) => ({
+          id: newId("fld"),
+          ownerId: context.actorId,
+          tableId: table!.id,
+          name,
+          type: "text" as const,
+          position,
+        }));
+        await tx.insert(fieldsTable).values(fields);
+        const map = fields.map((f) => ({ fieldId: f.id }));
+        // No preview here: a cell a text field can't hold refuses the whole file rather than being left out unseen.
+        const [first] = (await importInto(tx, context, table!.id, file, { map, dryRun: true, startJobs: false })).unreadable;
+        if (first)
+          throw new ORPCError(
+            "BAD_REQUEST",
+            message("data.import.unreadableNew", { column: fields[first.column]!.name, count: first.count, row: first.firstRow }),
+          );
+        return { tableId: table!.id, ...(await importInto(tx, context, table!.id, file, { map, dryRun: false, startJobs: false })) };
+      })
+      .catch((err: unknown) => {
+        if (uniqueConstraint(err) !== null) throw new ORPCError("CONFLICT", message("data.table.nameTaken", { name: input.name }));
+        throw err;
+      });
+    publish(context.dataEvents, result.tableId, result.rowIds);
+    return { tableId: result.tableId, added: result.rowIds.length };
+  });
+
+export const rows = { list, get, create, update, editFiles, delete: remove, stream, import: importRows, importFile, importNew };

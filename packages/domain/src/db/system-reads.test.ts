@@ -58,6 +58,11 @@ const ALSO = new Set([
   "step_runs.pending_kind", // a kind, `pending_action`'s
   "step_runs.pending_paused", // a kind: why `pending_action` is paused
   "step_runs.resume_ended", // a flag, `resume_after_session`'s
+  "notification_settings.waiting", // a flag
+  "notification_settings.job_failed", // a flag
+  "notification_settings.push", // a flag
+  "notification_settings.email", // a flag
+  "notification_settings.note", // a flag
 ]);
 /** Whether SYSTEM may read `table.column`. */
 const allowed = (table: string, column: string) => ALLOWED.test(column) || ALSO.has(`${table}.${column}`);
@@ -241,7 +246,7 @@ test("the check refuses content read through a fragment, a whole row and a write
 
 const NOW = new Date("2026-06-01T12:00:00Z");
 /** Every exported listing of scopes or organizations in the domain: a new one is replayed too. */
-const LISTING = /export (?:async )?function (\w+Scopes|claimOrganizations|pushTargets)\(/g;
+const LISTING = /export (?:async )?function (\w+Scopes|claimOrganizations|pushTargets|emailTargets)\(/g;
 
 const splitting: Tenancy = {
   async each(db, scopes, work) {

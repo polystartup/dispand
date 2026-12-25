@@ -14,6 +14,9 @@
   "table": {
     "tab": {
       "rows": "Rows",
+      "triggers": "Triggers",
+      "triggersCount_one": "Triggers ({{count}})",
+      "triggersCount_other": "Triggers ({{count}})",
       "memory": "Memory"
     },
     "failed": "Could not load this table.",
@@ -86,6 +89,7 @@
     "filterField": "Filter field",
     "filterCondition": "Filter condition",
     "filterValue": "Filter value",
+    "deletedField": "A deleted field",
     "removeFilter": "Remove filter",
     "addFilter": "Add filter",
     "choose": "Choose",
@@ -204,5 +208,47 @@
     "downloadFailed": "Could not download the rows: {{message}}",
     "downloadCut_one": "Only the first {{count}} row was downloaded.",
     "downloadCut_other": "Only the first {{count}} rows were downloaded."
+  },
+  "import": {
+    "open": "Import CSV",
+    "title": "Import rows into “{{name}}”",
+    "description": "Pick a CSV file and say which field each column fills. Nothing is added until you press Import.",
+    "file": "CSV file (comma, semicolon or tab; up to 5,000 rows and 10 MiB)",
+    "columns": "Columns of the file",
+    "untitled": "Column {{n}}",
+    "fieldFor": "Field for “{{column}}”",
+    "datesFor": "How “{{column}}” writes dates",
+    "leaveOut": "Leave out",
+    "dayFirst": "Day first (31/12/2026)",
+    "monthFirst": "Month first (12/31/2026)",
+    "numbersFor": "How “{{column}}” writes numbers",
+    "dotDecimal": "Dot for decimals (1,234.5)",
+    "commaDecimal": "Comma for decimals (1.234,5)",
+    "rows_one": "{{count}} row will be added.",
+    "rows_other": "{{count}} rows will be added.",
+    "unreadable_one": "{{column}}: {{count}} cell can't be read (row {{row}}): it will be left empty.",
+    "unreadable_other": "{{column}}: {{count}} cells can't be read (first on row {{row}}): they will be left empty.",
+    "triggers": "New rows of this table start these triggers: {{names}}.",
+    "noJobs": "Don't start Jobs for these rows",
+    "cancel": "Cancel",
+    "apply_one": "Import {{count}} row",
+    "apply_other": "Import {{count}} rows",
+    "newTitle": "Import a CSV file as a new table",
+    "newDescription": "Each column of the file's first row becomes a text field, and every other row a row. You can change the fields' types afterwards.",
+    "create": "Import as a new table"
+  },
+  "triggers": {
+    "emptyTitle": "No trigger on this table",
+    "emptyText": "A trigger starts an agent's Job when a row here is created, changed or deleted.",
+    "notEvents": "Changes to this table aren't events yet, so no trigger can start from them.",
+    "on": "On",
+    "off": "Off",
+    "lastJob": "Last Job: {{when}}",
+    "lastChange": "Last change: {{when}}, {{status}}",
+    "pickTitle": "New trigger",
+    "pickText": "Which agent does the work? Only agents that may read this table can watch it.",
+    "agent": "Agent",
+    "noAgent": "No agent may read this table yet: in an agent's settings, turn on Work on data for it.",
+    "continue": "Continue"
   }
 }

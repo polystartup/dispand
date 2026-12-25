@@ -120,12 +120,13 @@
       "ownAddress": "{{host}} is one of Dispand's own addresses.",
       "timeout": "{{host}} didn't answer in time.",
       "callTimeout": "{{host}} didn't answer in time: the action may have completed. Check before trying again.",
-      "refusedHeaders": "{{host}} refused the request ({{status}}): check the headers.",
+      "refusedHeaders": "{{host}} refused the request ({{status}}): check the headers, or choose OAuth sign-in.",
       "needsScope": "{{host}} refused the request ({{status}}): the sign-in lacks a permission it needs. Re-authorize the tool and allow it.",
       "redirected": "{{host}} redirected the request elsewhere: enter the address it points to.",
       "answered": "{{host}} answered {{status}}.",
       "answeredSaying": "{{host}} answered {{status}} and said: “{{said}}”",
       "signInFailed": "The sign-in to {{host}} failed.",
+      "signInAsked": "{{host}} asks you to sign in: choose OAuth sign-in, then Connect.",
       "unreachable": "Couldn't reach {{host}}.",
       "cancelled": "The call was cancelled.",
       "notHttps": "{{host}} isn't reached over https: its sign-in is refused.",
@@ -469,6 +470,19 @@
       "notFilterable": "“{{field}}” can't be filtered by “{{op}}”.",
       "valueNeeded": "“{{field}}”: a value is needed.",
       "notSortable": "“{{field}}” holds files and can't be sorted."
+    },
+    "import": {
+      "noFile": "No file to import has that id.",
+      "tooLarge": "The file is larger than 10 MiB.",
+      "empty": "The file has no rows under its header.",
+      "quotes": "Row {{row}} of the file opens a quote that never closes.",
+      "tooManyRows": "An import takes at most {{max}} rows: split the file.",
+      "tooManyColumns": "The file has more than {{max}} columns.",
+      "columns": "Say for each of the file's {{count}} columns which field it fills, or none.",
+      "badField": "Each column fills a different field of the table, one a file can fill.",
+      "parentRequired": "Each row of this table needs its “{{field}}”, which an import can't set yet.",
+      "unreadableNew": "“{{column}}” has {{count}} cells a text field can't hold (over 10,000 characters, or a character text can't store), first on row {{row}}: nothing was imported.",
+      "wider": "Row {{row}} of the file has more cells than its {{count}} columns: check its separator and quotes."
     }
   },
   "triggers": {
@@ -486,10 +500,24 @@
       "operations": "These changes aren't ones of what the trigger watches.",
       "interaction": "Questions and Approvals no longer start Jobs.",
       "noFields": "A Job has no fields.",
+      "noConditions": "A Job has no values to set conditions on.",
       "argumentsTooLarge": "The arguments are larger than 16 KiB.",
-      "pollSource": "A poll names one server or one catalog entry, not both."
+      "pollSource": "A poll names one server or one catalog entry, not both.",
+      "agentOrTable": "Give an agent or a table, not both.",
+      "doneWhenEmpty": "A check names a table, or conditions on the row, or both.",
+      "doneWhenChat": "A chat has no check on its result.",
+      "doneWhenRow": "Only a Table change trigger checks the row that started it, and not when a row is deleted.",
+      "doneWhenTable": "The agent can't change this table, so the check would fail every Job."
     },
-    "notWebhook": "Only a Webhook trigger has a URL."
+    "notWebhook": "Only a Webhook trigger has a URL.",
+    "checkThrottled": "Too many checks: try again in a few minutes.",
+    "try": {
+      "personalOnly": "This agent runs only on a personal subscription, and a trial runs on the workspace's credential: add a workspace key for its CLI on the runner to try it.",
+      "oldRunner": "This agent's runner is too old to run a trial: update the runner to try it."
+    },
+    "doneWhen": {
+      "tableGone": "Its table was deleted."
+    }
   },
   "workflows": {
     "notFound": "This workflow doesn't exist.",
@@ -599,7 +627,13 @@
     "question_one": "{{agent}} has a question for you.",
     "question_other": "{{agent}} has a question for you, and {{count}} items wait in all.",
     "approval_one": "{{agent}} needs your decision.",
-    "approval_other": "{{agent}} needs your decision, and {{count}} items wait in all."
+    "approval_other": "{{agent}} needs your decision, and {{count}} items wait in all.",
+    "trialApproval_one": "{{agent}}'s trial needs your decision. Nothing happens unless you approve, and what you approve happens for real.",
+    "trialApproval_other": "{{agent}}'s trial needs your decision, and {{count}} items wait in all. What you approve happens for real.",
+    "failed_one": "A Job of {{agent}} failed.",
+    "failed_other": "A Job of {{agent}} failed, and {{count}} Jobs failed in all.",
+    "note_one": "{{agent}} left you a note.",
+    "note_other": "{{agent}} left you a note, and {{count}} new notes in all."
   },
   "engine": {
     "selectionSteered": "This conversation received text from an agent that can't change the workspace: it goes on only on a cloud harness, or on a runner updated since.",
@@ -664,7 +698,12 @@
       "notNumber": "“{{text}}” is not a number.",
       "loopNotList": "“{{list}}” is not a list (a JSON array).",
       "loopTooLong": "The loop's results are over {{max}} characters.",
-      "loopTooMany": "The list has {{items}} items; this loop runs at most {{max}}."
+      "loopTooMany": "The list has {{items}} items; this loop runs at most {{max}}.",
+      "doneWhen": {
+        "noRow": "Finished, but its result isn't there: it added or changed no row in {{table}}.",
+        "rowUnmet": "Finished, but its result isn't there: the row that started it doesn't meet the trigger's check.",
+        "rowGone": "Finished, but its result isn't there: the row that started it was deleted."
+      }
     },
     "poll": {
       "failed": "The poll failed.",
@@ -747,10 +786,30 @@
   },
   "jobs": {
     "manualOnly": "Only a manual trigger can be started by hand.",
-    "disabled": "This trigger is disabled."
+    "tryKinds": "Only a Schedule, a Poll, or a Table change trigger on one of your tables can be tried.",
+    "tryNoItem": "The poll found no item to try it on: press Check to see what it finds.",
+    "tryNoChange": "This change isn't one the trigger starts a Job for now: pick another in the trigger's settings.",
+    "disabled": "This trigger is disabled.",
+    "rerunNotFailed": "Only a Job that failed can be run again.",
+    "rerunKinds": "Only a Job of a schedule, a button, a poll, a webhook or a table change can be run again.",
+    "rerunGone": "Its trigger, its agent or its person was deleted since: this Job can't run again.",
+    "rerunOff": "Its trigger is off: turn it on to run this Job again.",
+    "rerunChanged": "Its trigger changed since: this Job can't run again on the same input.",
+    "rerunRemoved": "What started this Job was removed after the retention period: it can't run again.",
+    "rerunAccess": "Its agent may no longer read what started this Job: it can't run again.",
+    "rerunDone": "This Job was already run again.",
+    "rerunRetrying": "Its item is tried again by itself: this Job can't also run again.",
+    "rerunTaken": "Its item was handled again by another Job since: this Job can't run again.",
+    "rerunCheckpoint": "Its chain waits for an Approval at a checkpoint, or was declined there: this Job can't run again.",
+    "rerunHeld": "A budget holds this trigger's new Jobs: this Job can't run again now.",
+    "rerunNoRoom": "This trigger can't start another Job now: it reached its Jobs per hour, or it runs one at a time and a Job is running. Try again later."
+  },
+  "notes": {
+    "notFound": "This note doesn't exist."
   },
   "skills": {
     "changed": "This skill changed since you opened it. Nothing was saved: copy your text, then close this and open the skill again.",
+    "agentFull": "Your agent holds {{max}} skills already: nothing was saved.",
     "toolsUnavailable": "This skill requires tools unavailable on this harness.",
     "tooMany": "A conversation can load at most {{max}} skill packages.",
     "nameTaken": "A skill is already called “{{name}}”.",
@@ -1029,5 +1088,24 @@
     "noStem": "This workspace has no Stem to talk to. Ask a manager of the workspace to set it up in Dispand.",
     "failed": "Dispand couldn't do this just now. Try again in a moment.",
     "slowDown": "Dispand is getting too many calls from this connection. Try again in {{seconds}} seconds."
+  },
+  "assistant": {
+    "starterNotFound": "There is no ready-made setup by that name: starters_get without an id lists them."
+  },
+  "help": {
+    "pageNotFound": "This page is not in the guide of this version."
+  },
+  "notifications": {
+    "noEmail": "E-mail can't reach you here: this install sends none, or your address isn't verified."
+  },
+  "email": {
+    "subject_one": "Dispand: something waits for you",
+    "subject_other": "Dispand: {{count}} items wait for you",
+    "waiting_one": "1 item waits for you in this workspace of Dispand:",
+    "waiting_other": "{{count}} items wait for you in this workspace of Dispand:",
+    "off": "You get this e-mail because e-mail notifications are on in Your profile. Turn them off there:",
+    "noReply": "Replies to this address aren't read.",
+    "noteSubject": "Dispand: an agent left you a note",
+    "noteOnly": "Read it in Dispand:"
   }
 }

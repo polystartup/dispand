@@ -1,5 +1,6 @@
 import type { PollContinuation } from "../triggers/model.ts";
-import { refusedListing, type ToolAction, type ToolTransport } from "./mcp.ts";
+import { refusedListing } from "./errors.ts";
+import type { ToolAction, ToolTransport } from "./mcp.ts";
 import { MAIL_SCHEME } from "./mail/address.ts";
 import { GMAIL_URL, GRAPH_URL, type OAuthRequest } from "./oauth-provider.ts";
 
@@ -24,9 +25,22 @@ export type PollPreset = {
  * What every entry may add to a tool. `unasked`: the actions that run without asking when a
  * person gives the tool to an agent; every other action asks, whatever the server
  * says of it. `disabled`: actions initially unavailable workspace-wide. `pollable`: the actions a poll may read, in place of the
- * read-only ones. `poll`: its poll preset. `docs`: the set-up steps, a file of Dispand's repository.
+ * read-only ones. `poll`: its poll preset, a trigger's config as it is. `creates`: the actions whose result is one new item
+ * of that poll (its id at the preset's `idPath`), such as Drive's create_file: one called by a Job the trigger started is
+ * recorded as the trigger's own, so it never starts another Job (`recordOwnItems`). `docs`: the set-up steps, a file of
+ * Dispand's repository.
  */
-type Shared = { id: string; name: string; description: string; unasked?: string[]; disabled?: string[]; pollable?: string[]; poll?: PollPreset; docs?: string };
+type Shared = {
+  id: string;
+  name: string;
+  description: string;
+  unasked?: string[];
+  disabled?: string[];
+  pollable?: string[];
+  poll?: PollPreset;
+  creates?: string[];
+  docs?: string;
+};
 
 /**
  * An action an HTTP entry's server offers, as its documentation describes it: whether it only
@@ -38,9 +52,19 @@ type Shared = { id: string; name: string; description: string; unasked?: string[
 export type CatalogAction = { name: string; description: string; readOnly?: true; pollable?: true; ask?: boolean; disabled?: true };
 
 /**
+ * Whose OAuth client an entry's sign-in uses. `registers`: Dispand's own, which the vendor's
+ * authorization server registers or reads from its metadata document, so there is nothing to
+ * enter. `own`: one the owner registers with the vendor and enters on the tool's page. `google`
+ * and `microsoft` (`ProvidedClass`): the client of that vendor the install provides
+ * (`ProvidedClient`), or else the owner's own.
+ */
+export type CatalogClient = "registers" | "own" | ProvidedClass;
+export type ProvidedClass = "google" | "microsoft";
+
+/**
  * A tool Dispand knows how to set up. `http` entries become HTTP tools, their headers filled
  * from the settings (and sealed), or signing in with OAuth (`oauth`: the scopes the sign-in asks
- * for, and the authorization request's extra parameters), connected afterwards on the tool's
+ * for, the authorization request's extra parameters, and whose client it uses), connected afterwards on the tool's
  * page. `runner` entries run on the owner's machine: Dispand only shows the snippet to add to the
  * runner's config, and their keys and sign-ins never leave that machine.
  */
@@ -51,12 +75,28 @@ export type CatalogEntry =
       transport: ToolTransport;
       headers: { name: string; template: string }[];
       settings: CatalogSetting[];
-      oauth?: OAuthRequest;
+      oauth?: OAuthRequest & { client: CatalogClient };
+      /** Dispand serves it itself (an in-process server): its actions are Dispand's own code, so its address needs no `https:` and its reads no `evidence`. */
+      inProcess?: true;
       actions: CatalogAction[];
+      /** Where its actions' names and read-only marks come from: the vendor's documentation (an https address) or its server's listing. Required once it declares a read. */
+      evidence?: string;
     })
   | (Shared & { kind: "runner"; server: { command: string; args: string[]; env: string[] } });
 
 const GMAIL_SCOPES = ["https://www.googleapis.com/auth/gmail.readonly", "https://www.googleapis.com/auth/gmail.compose"];
+
+const GOOGLE = "https://www.googleapis.com/auth/";
+/** The scopes each Google server's setup page gives, and offline access, so Google gives a refresh token (on consent). */
+const GOOGLE_OFFLINE = { access_type: "offline", prompt: "consent" };
+const GOOGLE_CALENDAR_SCOPES = ["calendar.calendarlist.readonly", "calendar.events.freebusy", "calendar.events.readonly", "calendar.events"].map(
+  (s) => GOOGLE + s,
+);
+const GOOGLE_DRIVE_SCOPES = [`${GOOGLE}drive.readonly`, `${GOOGLE}drive.file`];
+/** Names and read-only marks of the Google entries: their servers' listings, which answer without a sign-in. */
+export const GOOGLE_LISTING = "tools/list at the server's address, without a token";
+/** Names and read-only marks seen in the server's listing once signed in (2026-12-23): a reviewer with an account can list them again. */
+export const SIGNED_IN_LISTING = "tools/list at the server's address, signed in";
 
 /** Microsoft 365's mail actions: the server is started with these alone, so its sign-in asks for mail permissions only. */
 const MICROSOFT_MAIL_TOOLS = [
@@ -103,6 +143,7 @@ export const CATALOG: readonly CatalogEntry[] = [
         help: "A GitHub personal access token; the tool acts as its account, with its permissions.",
       },
     ],
+    evidence: "https://github.com/github/github-mcp-server/blob/main/README.md",
     // The reads of its README's default toolsets (context, repos, issues, pull_requests, users),
     // all marked read-only there; the server lists many more once signed in, and those ask.
     actions: [
@@ -144,6 +185,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     transport: "streamable-http",
     headers: [{ name: "authorization", template: "Bearer {apiKey}" }],
     settings: [{ key: "apiKey", label: "API key", help: "Your Firecrawl API key (fc-…), from firecrawl.dev." }],
+    evidence: "https://docs.firecrawl.dev/mcp-server",
     // Each call spends the account's credits, and what it fetches can carry what the Job read.
     actions: [
       write("firecrawl_scrape", "Scrape one page's content, as Markdown"),
@@ -151,6 +193,416 @@ export const CATALOG: readonly CatalogEntry[] = [
       write("firecrawl_search", "Search the web, with optional content of the results"),
       write("firecrawl_crawl", "Crawl the pages under a site"),
       read("firecrawl_check_crawl_status", "Check the status of a crawl"),
+    ],
+  }),
+  http({
+    id: "tavily",
+    name: "Tavily",
+    description:
+      "Search the web, and extract, crawl and map sites, for AI agents. Signs in to your Tavily account, with no client to enter; each call spends its credits and asks.",
+    url: "https://mcp.tavily.com/mcp/",
+    transport: "streamable-http",
+    headers: [],
+    settings: [],
+    // Tavily's authorization server registers Dispand; it has no narrower scope than these.
+    oauth: { scopes: ["openid", "offline_access"], params: {}, client: "registers" },
+    evidence: "https://docs.tavily.com/documentation/mcp",
+    // Names from its docs. Each call spends credits and can carry what the Job read: every action asks.
+    actions: [
+      write("tavily_search", "Search the web"),
+      write("tavily_extract", "Extract the content of pages"),
+      write("tavily_crawl", "Crawl a site"),
+      write("tavily_map", "Map a site's pages"),
+      write("tavily_research", "Research a question across the web"),
+    ],
+  }),
+  http({
+    id: "exa",
+    name: "Exa",
+    description: "Search the web and fetch pages, with Exa's search engine, free at a limited rate and with no sign-in. Each call asks.",
+    // Keyless at a free rate limit, from an IPv4 address that reaches Exa directly.
+    url: "https://mcp.exa.ai/mcp",
+    transport: "streamable-http",
+    headers: [],
+    settings: [],
+    evidence: "https://docs.exa.ai/reference/exa-mcp",
+    // Names from its keyless listing. What it fetches can carry what the Job read: every action asks, whatever the server marks read-only.
+    actions: [write("web_search_exa", "Search the web"), write("web_fetch_exa", "Fetch the content of pages")],
+  }),
+  http({
+    id: "google-calendar",
+    name: "Google Calendar",
+    description:
+      "List, search and read events and calendars, suggest meeting times, and create, update and answer events, through Google's hosted Calendar server. Signs in with the Google client your install provides, if any, or with your own Google Cloud OAuth client.",
+    url: "https://calendarmcp.googleapis.com/mcp/v1",
+    transport: "streamable-http",
+    headers: [],
+    settings: [],
+    oauth: { scopes: GOOGLE_CALENDAR_SCOPES, params: GOOGLE_OFFLINE, client: "google" },
+    evidence: GOOGLE_LISTING,
+    // No poll: its listing reads events by their time, never "created since".
+    actions: [
+      read("list_events", "Lists calendar events in a given calendar"),
+      read("get_event", "Returns a single event on the specified calendar"),
+      read("list_calendars", "Returns the calendars this user owns or has subscribed to"),
+      read("suggest_time", "Suggests time periods across one or more calendars"),
+      read("search_events", "Searches for events on the user's primary calendar"),
+      write("create_event", "Creates a calendar event"),
+      write("update_event", "Updates a calendar event"),
+      write("delete_event", "Deletes a calendar event"),
+      write("respond_to_event", "Responds to an event"),
+    ],
+    docs: "docs/services/google-workspace.md",
+  }),
+  http({
+    id: "google-drive",
+    name: "Google Drive",
+    description:
+      "Search, read and download files, and create, copy, update, share and trash them, through Google's hosted Drive server. Signs in with the Google client your install provides, if any, or with your own Google Cloud OAuth client.",
+    url: "https://drivemcp.googleapis.com/mcp/v1",
+    transport: "streamable-http",
+    headers: [],
+    settings: [],
+    oauth: { scopes: GOOGLE_DRIVE_SCOPES, params: GOOGLE_OFFLINE, client: "google" },
+    evidence: GOOGLE_LISTING,
+    actions: [
+      read("search_files", "Search files", { pollable: true }),
+      read("list_recent_files", "List recent files"),
+      read("read_file_content", "Read file content"),
+      read("download_file_content", "Download file content"),
+      read("get_file_metadata", "Get file metadata"),
+      read("get_file_permissions", "Get file permissions"),
+      read("list_file_revisions", "List file revisions"),
+      read("list_shared_drives", "List shared drives"),
+      read("get_shared_drive_metadata", "Get shared drive metadata"),
+      write("create_file", "Create file"),
+      write("copy_file", "Copy file"),
+      write("update_file", "Update file"),
+      write("upload_file_revision", "Upload file revision"),
+      write("trash_file", "Trash file"),
+      write("share_file", "Share file"),
+      write("request_access", "Request access"),
+      write("add_comment_reply", "Add comment reply"),
+      write("resolve_comment_thread", "Resolve comment thread"),
+    ],
+    // A file created since the last poll is an item; one shared with you later, with an older creation time, is not.
+    poll: {
+      action: "search_files",
+      arguments: { query: "createdTime > '{{lastPoll}}'", pageSize: 50, excludeContentSnippets: true },
+      itemsPath: "files",
+      idPath: "id",
+      continuation: { path: "nextPageToken", argument: "pageToken" },
+    },
+    // Both return the new file: a Job that writes its result to Drive doesn't start itself again.
+    creates: ["create_file", "copy_file"],
+    docs: "docs/services/google-workspace.md",
+  }),
+  http({
+    id: "google-docs",
+    name: "Google Docs",
+    description:
+      "Read and update documents, through Google's hosted Docs server. Signs in with the Google client your install provides, if any, or with your own Google Cloud OAuth client.",
+    url: "https://docsmcp.googleapis.com/mcp/v1",
+    transport: "streamable-http",
+    headers: [],
+    settings: [],
+    oauth: { scopes: [...GOOGLE_DRIVE_SCOPES, `${GOOGLE}documents.readonly`, `${GOOGLE}documents`], params: GOOGLE_OFFLINE, client: "google" },
+    evidence: GOOGLE_LISTING,
+    actions: [read("read_doc", "Reads a document"), write("update_doc", "Update document content")],
+    docs: "docs/services/google-workspace.md",
+  }),
+  http({
+    id: "google-sheets",
+    name: "Google Sheets",
+    description:
+      "Read spreadsheets and their values, and update, append, clear and insert, through Google's hosted Sheets server. Signs in with the Google client your install provides, if any, or with your own Google Cloud OAuth client.",
+    url: "https://sheetsmcp.googleapis.com/mcp/v1",
+    transport: "streamable-http",
+    headers: [],
+    settings: [],
+    oauth: { scopes: [...GOOGLE_DRIVE_SCOPES, `${GOOGLE}spreadsheets.readonly`, `${GOOGLE}spreadsheets`], params: GOOGLE_OFFLINE, client: "google" },
+    evidence: GOOGLE_LISTING,
+    actions: [
+      read("get_spreadsheet", "Retrieves spreadsheet metadata and structure"),
+      read("get_values", "Returns a range of values from a spreadsheet"),
+      write("update_values", "Update values in a range"),
+      write("update_formulas", "Update formulas in a range"),
+      write("append_values", "Append values to a spreadsheet"),
+      write("insert_dimension", "Insert rows or columns"),
+      write("batch_clear_values", "Clear values in one or more ranges"),
+      write("update_spreadsheet", "Update spreadsheet content"),
+      write("copy_sheet_to_another_spreadsheet", "Copy sheet to another spreadsheet"),
+    ],
+    docs: "docs/services/google-workspace.md",
+  }),
+  http({
+    id: "slack",
+    name: "Slack",
+    description:
+      "Search and read messages, channels and people, and post messages, through Slack's hosted server, as the person who signs in. Signs in with a Slack app you create, internal to your workspace.",
+    url: "https://mcp.slack.com/mcp",
+    transport: "streamable-http",
+    headers: [],
+    settings: [],
+    // User-token scopes of the reads Slack's docs list, `chat:write` to post and `files:write` for its upload actions, which ask.
+    oauth: {
+      scopes: [
+        "search:read.public",
+        "search:read.private",
+        "search:read.mpim",
+        "search:read.im",
+        "search:read.files",
+        "search:read.users",
+        "channels:history",
+        "groups:history",
+        "mpim:history",
+        "im:history",
+        "channels:read",
+        "groups:read",
+        "im:read",
+        "mpim:read",
+        "users:read",
+        "chat:write",
+        "files:write",
+      ],
+      params: {},
+      client: "own",
+    },
+    evidence: "https://docs.slack.dev/ai/slack-mcp-server",
+    // Slack's docs name capabilities and only these two actions, with no read-only mark: every action asks.
+    actions: [write("slack_get_file_upload_url", "Get file upload url"), write("slack_complete_file_upload", "Complete file upload")],
+    docs: "docs/services/slack.md",
+  }),
+  http({
+    id: "notion",
+    name: "Notion",
+    description:
+      "Search, read, create and update pages and databases, through Notion's hosted server. Signs in to your Notion workspace, with no client to enter.",
+    url: "https://mcp.notion.com/mcp",
+    transport: "streamable-http",
+    headers: [],
+    settings: [],
+    oauth: { scopes: ["default"], params: {}, client: "registers" },
+    evidence: SIGNED_IN_LISTING,
+    // The actions its signed-in listing marks `readOnlyHint: true`, then the others, which ask.
+    actions: [
+      read("notion-search", "Search"),
+      read("notion-memory-search", "Memory search"),
+      read("notion-get-tool-access", "Get tool access"),
+      read("notion-fetch", "Fetch"),
+      read("notion-download-attachment", "Download attachment"),
+      read("notion-get-file-download-urls", "Get file download urls"),
+      read("notion-download-skill", "Download skill"),
+      read("notion-get-enabled-skills", "Get enabled skills"),
+      read("notion-get-comments", "Get comments"),
+      read("notion-get-suggested-edit", "Get suggested edit"),
+      read("notion-get-async-task", "Get async task"),
+      read("notion-get-teams", "Get teams"),
+      read("notion-get-groups", "Get groups"),
+      read("notion-get-users", "Get users"),
+      read("notion-query-data-sources", "Query data sources"),
+      read("notion-query-meeting-notes", "Query meeting notes"),
+      read("notion-list-pages", "List pages"),
+      read("notion-get-version-changes", "Get version changes"),
+      read("notion-view-version", "View version"),
+      read("notion-list-page-backlinks", "List page backlinks"),
+      read("notion-get-sidebar-tabs", "Get sidebar tabs"),
+      read("notion-calendar-list-calendars", "Calendar list calendars"),
+      read("notion-calendar-list-events", "Calendar list events"),
+      read("notion-calendar-list-coworkers-events", "Calendar list coworkers events"),
+      read("notion-calendar-list-calendar-resources", "Calendar list calendar resources"),
+      read("notion-calendar-list-contacts", "Calendar list contacts"),
+      read("notion-get-self", "Get self"),
+      read("notion-get-context", "Get context"),
+      read("notion-get-data-source-property", "Get data source property"),
+      read("notion-get-file-content", "Get file content"),
+      read("notion-get-setup-guide", "Get setup guide"),
+      write("notion-create-attachment", "Create attachment"),
+      write("notion-create-file-upload", "Create file upload"),
+      write("notion-create-pages", "Create pages"),
+      write("notion-update-page", "Update page"),
+      write("notion-delete-pages", "Delete pages"),
+      write("notion-delete-databases", "Delete databases"),
+      write("notion-restore-pages", "Restore pages"),
+      write("notion-convert-page-to-skill", "Convert page to skill"),
+      write("notion-upload-skill", "Upload skill"),
+      write("notion-update-skill-settings", "Update skill settings"),
+      write("notion-complete-mcp-setup", "Complete mcp setup"),
+      write("notion-move-pages", "Move pages"),
+      write("notion-duplicate-page", "Duplicate page"),
+      write("notion-create-database", "Create database"),
+      write("notion-create-folder", "Create folder"),
+      write("notion-update-folder", "Update folder"),
+      write("notion-update-data-source", "Update data source"),
+      write("notion-create-comment", "Create comment"),
+      write("notion-update-comment", "Update comment"),
+      write("notion-delete-comment", "Delete comment"),
+      write("notion-set-discussion-resolved", "Set discussion resolved"),
+      write("notion-set-comment-reaction", "Set comment reaction"),
+      write("notion-create-suggested-edit", "Create suggested edit"),
+      write("notion-resolve-suggested-edit", "Resolve suggested edit"),
+      write("notion-create-view", "Create view"),
+      write("notion-update-view", "Update view"),
+      write("notion-restore-version", "Restore version"),
+      write("notion-update-sidebar-tabs", "Update sidebar tabs"),
+      write("notion-update-page-favorites", "Update page favorites"),
+      write("notion-calendar-create-events", "Calendar create events"),
+      write("notion-calendar-update-events", "Calendar update events"),
+      write("notion-calendar-cancel-events", "Calendar cancel events"),
+      write("notion-link-meeting-note-to-calendar-event", "Link meeting note to calendar event"),
+      write("notion-convert-to-meetings-database", "Convert to meetings database"),
+      write("notion-create-meeting-note", "Create meeting note"),
+    ],
+  }),
+  http({
+    id: "linear",
+    name: "Linear",
+    description:
+      "Read, create and update issues, projects and comments, through Linear's hosted server. Signs in to your Linear workspace, with no client to enter.",
+    url: "https://mcp.linear.app/mcp",
+    transport: "streamable-http",
+    headers: [],
+    settings: [],
+    oauth: { scopes: ["read", "write"], params: {}, client: "registers" },
+    evidence: SIGNED_IN_LISTING,
+    // The actions its signed-in listing marks `readOnlyHint: true`, then the others, which ask.
+    actions: [
+      read("ListIssueLabels", "List issue labels"),
+      read("ListProjectLabels", "List project labels"),
+      read("ListInitiativeLabels", "List initiative labels"),
+      read("ListEligibleTeamsForSkillSharing", "List eligible teams for skill sharing"),
+      read("ListUserSkills", "List user skills"),
+      read("ListTeams", "List teams"),
+      read("ListTeamMembers", "List team members"),
+      read("SuggestIssueProperties", "Suggest issue properties"),
+      read("QueryIssueActivity", "Query issue activity"),
+      read("ListIssueTemplates", "List issue templates"),
+      read("ListUsers", "List users"),
+      read("GetCurrentUser", "Get current user"),
+      read("SearchEntities", "Search entities"),
+      read("RetrieveEntities", "Retrieve entities"),
+      read("DescribeEntityTypes", "Describe entity types"),
+      read("CheckTriageResponsibility", "Check triage responsibility"),
+      read("SearchDocumentation", "Search documentation"),
+      read("ViewImage", "View image"),
+      read("ExtractImages", "Extract images"),
+      read("ListCycles", "List cycles"),
+      read("ListDocumentTemplates", "List document templates"),
+      read("ListProjectTemplates", "List project templates"),
+      read("ListInboxNotifications", "List inbox notifications"),
+      read("SuggestProjectProperties", "Suggest project properties"),
+      read("QueryProjectActivity", "Query project activity"),
+      read("ListProjects", "List projects"),
+      read("AggregateProjects", "Aggregate projects"),
+      read("ListProjectViews", "List project views"),
+      read("ListProjectUpdates", "List project updates"),
+      read("GetProjectUpdateDraft", "Get project update draft"),
+      read("ListReviewCriteria", "List review criteria"),
+      read("GetRiskAssessment", "Get risk assessment"),
+      read("ListAutomations", "List automations"),
+      read("ListAutomationRepositories", "List automation repositories"),
+      read("ListDocuments", "List documents"),
+      read("SuggestDocumentProperties", "Suggest document properties"),
+      read("ListTeamResources", "List team resources"),
+      read("ListWorkspaceResources", "List workspace resources"),
+      read("ListIssues", "List issues"),
+      read("ListIssueViews", "List issue views"),
+      read("SuggestIconProperties", "Suggest icon properties"),
+      read("ReadFile", "Read file"),
+      read("ReadSkillGuide", "Read skill guide"),
+      write("CreateIssueLabel", "Create issue label"),
+      write("UpdateIssueLabel", "Update issue label"),
+      write("DeleteIssueLabel", "Delete issue label"),
+      write("MergeIssueLabels", "Merge issue labels"),
+      write("RetireIssueLabel", "Retire issue label"),
+      write("RestoreIssueLabel", "Restore issue label"),
+      write("CreateProjectLabel", "Create project label"),
+      write("UpdateProjectLabel", "Update project label"),
+      write("DeleteProjectLabel", "Delete project label"),
+      write("MergeProjectLabels", "Merge project labels"),
+      write("RetireProjectLabel", "Retire project label"),
+      write("RestoreProjectLabel", "Restore project label"),
+      write("CreateInitiativeLabel", "Create initiative label"),
+      write("UpdateInitiativeLabel", "Update initiative label"),
+      write("DeleteInitiativeLabel", "Delete initiative label"),
+      write("MergeInitiativeLabels", "Merge initiative labels"),
+      write("RetireInitiativeLabel", "Retire initiative label"),
+      write("RestoreInitiativeLabel", "Restore initiative label"),
+      write("CreateUserSkill", "Create user skill"),
+      write("UpdateUserSkill", "Update user skill"),
+      write("DeleteUserSkill", "Delete user skill"),
+      write("CreateTeam", "Create team"),
+      write("UpdateTeam", "Update team"),
+      write("AddTeamMember", "Add team member"),
+      write("BulkAddTeamMember", "Bulk add team member"),
+      write("UpdateTeamMemberRole", "Update team member role"),
+      write("RemoveTeamMember", "Remove team member"),
+      write("UpdateIssue", "Update issue"),
+      write("BulkUpdateIssue", "Bulk update issue"),
+      write("UpdateAttachment", "Update attachment"),
+      write("DeleteAttachment", "Delete attachment"),
+      write("DeleteIssue", "Delete issue"),
+      write("RestoreIssue", "Restore issue"),
+      write("CreateAttachmentFromUpload", "Create attachment from upload"),
+      write("CreateIssue", "Create issue"),
+      write("CreateIssueTemplate", "Create issue template"),
+      write("UpdateIssueTemplate", "Update issue template"),
+      write("UpdateCycle", "Update cycle"),
+      write("UpdatePullRequestReviewFinding", "Update pull request review finding"),
+      write("RerunPullRequestReview", "Rerun pull request review"),
+      write("CreateDocumentTemplate", "Create document template"),
+      write("UpdateDocumentTemplate", "Update document template"),
+      write("DeleteDocumentTemplate", "Delete document template"),
+      write("CreateProjectTemplate", "Create project template"),
+      write("UpdateProjectTemplate", "Update project template"),
+      write("UpdateInboxNotification", "Update inbox notification"),
+      write("SetReminder", "Set reminder"),
+      write("CreateProject", "Create project"),
+      write("CreateProjectSlackChannel", "Create project slack channel"),
+      write("UpdateProject", "Update project"),
+      write("DeleteProject", "Delete project"),
+      write("RestoreProject", "Restore project"),
+      write("CreateProjectMilestone", "Create project milestone"),
+      write("UpdateProjectMilestone", "Update project milestone"),
+      write("DeleteProjectMilestone", "Delete project milestone"),
+      write("CreateProjectView", "Create project view"),
+      write("UpdateProjectView", "Update project view"),
+      write("DeleteProjectView", "Delete project view"),
+      write("CreateProjectUpdate", "Create project update"),
+      write("UpsertProjectUpdateDraft", "Upsert project update draft"),
+      write("DeleteProjectUpdateDraft", "Delete project update draft"),
+      write("UpdateProjectUpdate", "Update project update"),
+      write("DeleteProjectUpdate", "Delete project update"),
+      write("SaveReviewCriterion", "Save review criterion"),
+      write("DeleteReviewCriterion", "Delete review criterion"),
+      write("UpdateRiskAssessment", "Update risk assessment"),
+      write("CreateAutomation", "Create automation"),
+      write("UpdateAutomation", "Update automation"),
+      write("EditAutomation", "Edit automation"),
+      write("DeleteAutomation", "Delete automation"),
+      write("RunAutomation", "Run automation"),
+      write("PostComment", "Post comment"),
+      write("EditComment", "Edit comment"),
+      write("DeleteComment", "Delete comment"),
+      write("ResolveComment", "Resolve comment"),
+      write("CreateDocument", "Create document"),
+      write("UpdateDocument", "Update document"),
+      write("DeleteDocument", "Delete document"),
+      write("RestoreDocument", "Restore document"),
+      write("ShareDocument", "Share document"),
+      write("PinDocument", "Pin document"),
+      write("CreateTeamResource", "Create team resource"),
+      write("UpdateTeamResource", "Update team resource"),
+      write("DeleteTeamResource", "Delete team resource"),
+      write("CreateWorkspaceResource", "Create workspace resource"),
+      write("UpdateWorkspaceResource", "Update workspace resource"),
+      write("DeleteWorkspaceResource", "Delete workspace resource"),
+      write("CreateIssueView", "Create issue view"),
+      write("UpdateIssueView", "Update issue view"),
+      write("DeleteIssueView", "Delete issue view"),
+      write("PrepareFileUpload", "Prepare file upload"),
+      write("CreateFile", "Create file"),
+      write("SubmitToolFeedback", "Submit tool feedback"),
     ],
   }),
   {
@@ -173,12 +625,13 @@ export const CATALOG: readonly CatalogEntry[] = [
     description:
       "Search and read mail, and draft replies, through Google's hosted Gmail server, for Google Workspace accounts; if it doesn't take yours, use Gmail (on a runner). Signs in with the Google client your install provides, if any, or with your own Google Cloud OAuth client; its compose scope also allows sending, which asks by default.",
     url: GMAIL_URL,
+    evidence: GOOGLE_LISTING,
     transport: "streamable-http",
     headers: [],
     settings: [],
     // Google lists every Gmail scope as supported: the sign-in asks for reading and composing only,
     // and for a refresh token (`access_type=offline`, which Google gives on consent).
-    oauth: { scopes: GMAIL_SCOPES, params: { access_type: "offline", prompt: "consent" } },
+    oauth: { scopes: GMAIL_SCOPES, params: { access_type: "offline", prompt: "consent" }, client: "google" },
     // Search, read and draft run. `gmail.compose` allows sending too: send actions aren't declared
     // here, so they ask, as do labels and trash.
     actions: [
@@ -209,7 +662,8 @@ export const CATALOG: readonly CatalogEntry[] = [
     transport: "streamable-http",
     headers: [],
     settings: [],
-    oauth: { scopes: ["Mail.ReadWrite", "Mail.Send", "offline_access", "User.Read"], params: { prompt: "select_account" } },
+    oauth: { scopes: ["Mail.ReadWrite", "Mail.Send", "offline_access", "User.Read"], params: { prompt: "select_account" }, client: "microsoft" },
+    inProcess: true,
     actions: [
       read("search_messages", "Search messages, newest first", { pollable: true }),
       read("get_message", "Get a message"),
@@ -236,7 +690,8 @@ export const CATALOG: readonly CatalogEntry[] = [
     transport: "streamable-http",
     headers: [],
     settings: [],
-    oauth: { scopes: ["Calendars.ReadWrite", "offline_access"], params: { prompt: "select_account" } },
+    oauth: { scopes: ["Calendars.ReadWrite", "offline_access"], params: { prompt: "select_account" }, client: "microsoft" },
+    inProcess: true,
     actions: [
       read("list_calendars", "List calendars"),
       read("list_events", "List events in a time range"),
@@ -257,6 +712,7 @@ export const CATALOG: readonly CatalogEntry[] = [
       "Search, read and draft mail in a mailbox by IMAP, and send it unless the install turns sending off, signed in with an app password: iCloud, Yahoo, Fastmail, GMX, Orange, Free, your company's server and others. Dispand connects to it itself. Agents in this workspace can read the mailbox you connect and save drafts in it.",
     // Each tool's own address is built from its settings (`mail/address.ts`); this is only its scheme.
     url: MAIL_SCHEME,
+    inProcess: true,
     transport: "streamable-http",
     headers: [],
     settings: [
@@ -328,6 +784,18 @@ export const CATALOG: readonly CatalogEntry[] = [
 
 /** The catalog entry a tool was installed from, if it is still in the catalog. */
 export const catalogEntry = (catalogId: string | null | undefined) => (catalogId ? CATALOG.find((e) => e.id === catalogId) : undefined);
+
+/**
+ * Which of the install's provided clients a tool's sign-in is offered: its catalog entry's class,
+ * when that is `google` or `microsoft` and the tool is at the entry's address exactly; a custom
+ * tool, or one moved elsewhere, none.
+ */
+export function providedClass(tool: { catalogId?: string | null; url: string | null }): ProvidedClass | undefined {
+  const entry = catalogEntry(tool.catalogId);
+  if (entry?.kind !== "http" || tool.url !== entry.url) return undefined;
+  const client = entry.oauth?.client;
+  return client === "google" || client === "microsoft" ? client : undefined;
+}
 
 /** Workspace-wide defaults declared by a catalog entry, including its action flags. */
 export function defaultDisabled(entry: { disabled?: string[]; actions?: { name: string; disabled?: true }[] }): string[] {

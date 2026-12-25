@@ -41,7 +41,7 @@ export type ServerConfig = {
   /** The skill directory Stem searches (`DISPAND_SKILLS_DIRECTORY`): skills.sh when unset, `null` (off) when set empty. */
   skillsDirectory: string | null;
   /**
-   * The OAuth client the install provides for the catalog's Gmail tool (`GOOGLE_OAUTH_CLIENT_ID` and
+   * The OAuth client the install provides for the catalog's Google tools (`GOOGLE_OAUTH_CLIENT_ID` and
    * `GOOGLE_OAUTH_CLIENT_SECRET`, both or neither): used when a workspace entered none.
    */
   googleClient?: { client_id: string; client_secret: string };

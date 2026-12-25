@@ -102,6 +102,10 @@ function PluginFields({ tool, plugin, onTaken }: { tool: Tool; plugin: string; o
 }
 
 /** "Add MCP server", or the editor of a tool with its actions. Mount it only while open. */
+/** Waiting for its first sign-in (the server asked for one when it was added, or the owner chose it): what to do, and the way back. */
+const hintKey = (tool: Tool | undefined) =>
+  tool?.auth === "oauth" && tool.oauthStatus === "authorize" && !tool.catalogId ? "sheet.signInFound" : "sheet.oauthHint";
+
 export function ToolSheet({ tool, onClose, onSaved }: Props) {
   const { t } = useTranslation("tools");
   const [name, setName] = useState(tool?.name ?? "");
@@ -260,7 +264,7 @@ export function ToolSheet({ tool, onClose, onSaved }: Props) {
               </Select>
             </FormField>
 
-            <FormField label={t("sheet.signIn")} htmlFor="tool-sign-in-kind" hint={signIn === "oauth" ? t("sheet.oauthHint") : undefined}>
+            <FormField label={t("sheet.signIn")} htmlFor="tool-sign-in-kind" hint={signIn === "oauth" ? t(hintKey(current)) : undefined}>
               <Select value={signIn} onValueChange={(v) => setSignIn(v as (typeof SIGN_INS)[number])}>
                 <SelectTrigger id="tool-sign-in-kind" className="w-full">
                   <SelectValue />

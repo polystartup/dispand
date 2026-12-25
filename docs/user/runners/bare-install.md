@@ -43,7 +43,7 @@ Options:
 | --- | --- |
 | `--server <url>` | Your Dispand's address, `https://`. Required unless you use `--update`. |
 | `--root <dir>` | Where sessions may run. Default `~/dispand`. |
-| `--native-plugins` | Turns on native plugin management on this machine. See below. |
+| `--native-plugins` | Sets `pluginTargets` to `"managed"`. It installs nothing new. See [Native plugins](#native-plugins). |
 | `--update` | Updates an installed runner. See [Update a runner](update.md). |
 
 The installer does everything that can fail on the machine before it asks you to approve it. It then shows a link and a short code: open the link signed in as a manager, check that the page shows the same code and this machine, name the runner and approve it. Nothing is typed on the machine.
@@ -83,11 +83,13 @@ journalctl --user -u dispand-runner
 systemctl --user restart dispand-runner
 ```
 
-## Native plugins (optional)
+## Native plugins
 
-Native plugin installation lets a plugin's hooks, commands and servers run on this machine, with the runner user's access. It is a local opt-in, because the whole plugin runs, not only its skills. Turn it on with `--native-plugins` at install time, with `--update --native-plugins` on an existing runner, or by running `node ~/.local/share/dispand-runner/main.mjs native-plugins --config ~/.config/dispand-runner` and restarting the service. Ordinary updates keep your choice and never turn it on. To turn it off, remove `pluginTargets` from `config.json`, or set it to `{}`. Dispand and its agents cannot change it. See [Plugins](../tools/plugins.md).
+A bare install loads no plugin natively. Whole plugins, with their hooks, commands and servers, are granted to agents on the agent's page under **Native plugins**, and only container runners load them, inside their sandbox. See [Plugins](../tools/plugins.md) and [Native plugins and remembered CLI permissions](../agents/agents.md#native-plugins-and-remembered-cli-permissions).
 
-Container runners do not use this: they run each plugin an agent was granted inside the sandbox.
+Dispand no longer installs a plugin in the CLI account of a bare install, and it removes nothing there. A copy that an older version installed stays, and the CLI loads it with its hooks, commands and servers, until you remove it on the machine: in the CLI's own plugins, as the user who runs the runner.
+
+`--native-plugins` and the `native-plugins` command still set `pluginTargets` in `config.json`, but nothing new is installed through it. To turn it off, remove `pluginTargets` from `config.json`, or set it to `{}`, and restart the service.
 
 ## Uninstall
 

@@ -14,6 +14,7 @@ import { router } from "../rpc/router.ts";
 import { runnerWithClis, asCli, ownerContext, recordingHub, stemOf } from "../runners/test-support.ts";
 import { packageForRunner } from "../skills/runner-access.ts";
 import { PLATFORM_SKILL } from "../skills/package.ts";
+import { GUIDE_SKILL } from "./guide.ts";
 import { PLATFORM_SKILL_FILES, STEM_NAME, syncPlatformSkill, syncPlatformSkills } from "./skill.ts";
 
 const text = (content: Uint8Array) => new TextDecoder().decode(content);
@@ -42,13 +43,16 @@ async function withAssistant() {
   return { context, runnerId, harness, ...ids, agent, fields };
 }
 
-test("the build's files are a valid package of one skill, and name only tools Dispand has", () => {
+test("the build's files are the platform skill and the user guide, and the platform skill names only tools Dispand has", () => {
   expect(Object.keys(build)).toContain(`${PLATFORM_SKILL}/SKILL.md`);
-  expect(Object.keys(build).every((path) => path.startsWith(`${PLATFORM_SKILL}/`))).toBe(true);
+  expect(Object.keys(build)).toContain(`${GUIDE_SKILL}/SKILL.md`);
+  expect(Object.keys(build).every((path) => path.startsWith(`${PLATFORM_SKILL}/`) || path.startsWith(`${GUIDE_SKILL}/`))).toBe(true);
   // A tool the skill names in code (`rows_list`) is one an agent can be given; a page's own calls are named only where its code is taught.
   const names = new Set(ALL_TOOLS.map((t) => t.name).concat([ASK_USER, REQUEST_APPROVAL, READ_SKILL, SUBMIT_OUTPUTS]));
   const pageCalls = START_CALLS.map((c) => c.name);
-  const named = Object.entries(build).flatMap(([path, md]) => [...md.matchAll(/`([a-z]+(?:_[a-z]+)+|propose)`/g)].map((m) => ({ path, name: m[1]! })));
+  const named = Object.entries(build)
+    .filter(([path]) => path.startsWith(`${PLATFORM_SKILL}/`))
+    .flatMap(([path, md]) => [...md.matchAll(/`([a-z]+(?:_[a-z]+)+|propose)`/g)].map((m) => ({ path, name: m[1]! })));
   expect(named.length).toBeGreaterThan(10);
   expect(named.filter(({ path, name }) => !names.has(name) && !(path.endsWith("/references/pages.md") && pageCalls.includes(name)))).toEqual([]);
 });

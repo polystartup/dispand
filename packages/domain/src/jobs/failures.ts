@@ -1,4 +1,5 @@
 import { and, countDistinct, desc, eq, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import type { Db } from "../db/client.ts";
 import { agents, runs, user, workflows } from "../db/schema.ts";
 import { recordAudit } from "../audit/record.ts";
@@ -7,6 +8,7 @@ import { lockRuns } from "../engine/step-rows.ts";
 import { readableRun, type RunReader } from "../workspace/access.ts";
 import { type Access, hasRole } from "../workspace/authorize.ts";
 import { jobAgentNameSql } from "./agent-name.ts";
+import { keptOf } from "../engine/kept-input.ts";
 
 // Failures that need a person (the Inbox's Needs you): what counts, who may see to one, and how.
 
@@ -18,9 +20,11 @@ export const attentionKey = (workspaceId: string, userId: string) => `${workspac
  * `STOPPED`: by hand, at a declined checkpoint, a revoked consult, a deleted agent), not a
  * consult's Job (the Job that asked gets its failure), not acknowledged yet.
  */
-const failedByItself = () =>
-  and(eq(runs.status, "failed"), or(isNull(runs.error), ne(runs.error, STOPPED)), sql`coalesce(${runs.cause}->>'kind', '') <> 'consult'`);
-const unacknowledgedFailure = () => and(failedByItself(), isNull(runs.failureAcknowledgedAt));
+const failedByItself = (r: Runs = runs) =>
+  and(eq(r.status, "failed"), or(isNull(r.error), ne(r.error, STOPPED)), sql`coalesce(${r.cause}->>'kind', '') <> 'consult'`);
+/** `r`: the runs table, or an alias of it (`push/sender.ts`). */
+export const unacknowledgedFailure = (r: Runs = runs) => and(failedByItself(r), isNull(r.failureAcknowledgedAt));
+type Runs = Record<"status" | "error" | "cause" | "failureAcknowledgedAt" | "trigger" | "triggerId" | "workflowId" | "source" | "id", AnyPgColumn>;
 
 /** The failures that need the reader in `workspaceId`: their own, as the bell counts and the Inbox lists them. */
 export const failureNeedsYou = (reader: RunReader, workspaceId: string) =>
@@ -32,8 +36,11 @@ export const failureNeedsYou = (reader: RunReader, workspaceId: string) =>
  * (a chat, a Job's button, a workflow's Start), a Stem Job, or a Job whose trigger was deleted
  * since, is its own.
  */
-const failureSource = sql<string>`case when ${runs.trigger}->>'type' in ('schedule', 'event', 'poll') and coalesce(${runs.triggerId}, ${runs.workflowId}) is not null
-  then ${runs.source} || ':' || coalesce(${runs.triggerId}, ${runs.workflowId}) else 'run:' || ${runs.id} end`;
+export const sourceOf = (
+  r: Runs = runs,
+) => sql<string>`case when ${r.trigger}->>'type' in ('schedule', 'event', 'poll') and coalesce(${r.triggerId}, ${r.workflowId}) is not null
+  then ${r.source} || ':' || coalesce(${r.triggerId}, ${r.workflowId}) else 'run:' || ${r.id} end`;
+const failureSource = sourceOf();
 
 /** How many Inbox items the reader's failures in `workspaceId` make, one per source, as `failuresOf` lists them: what the bell counts. */
 export async function failureItemsOf(reader: RunReader, workspaceId: string) {
@@ -46,7 +53,7 @@ export async function failureItemsOf(reader: RunReader, workspaceId: string) {
 
 /**
  * The reader's failures in `workspaceId`, one item per source: its latest failure, named by its
- * workflow or agent, and how many failures it stands for. Newest first.
+ * workflow or agent, how many failures it stands for, and whether it can run again from there. Newest first.
  */
 export async function failuresOf(reader: RunReader, workspaceId: string) {
   const rows = await reader.db
@@ -61,6 +68,9 @@ export async function failuresOf(reader: RunReader, workspaceId: string) {
       workflowName: workflows.name,
       agentId: runs.agentId,
       agentName: jobAgentNameSql,
+      trigger: runs.trigger,
+      cause: runs.cause,
+      def: runs.def,
     })
     .from(runs)
     .leftJoin(workflows, eq(workflows.id, runs.workflowId))
@@ -69,8 +79,11 @@ export async function failuresOf(reader: RunReader, workspaceId: string) {
     .orderBy(failureSource, desc(runs.finishedAt), desc(runs.id));
   // Each source's latest, as `acknowledgeFailure` bounds an item; then the items newest first.
   rows.sort((a, b) => Number(b.finishedAt) - Number(a.finishedAt) || (a.id < b.id ? 1 : -1));
-  return rows.map(({ workflowId, workflowName, agentId, agentName, ...r }) => ({
+  return rows.map(({ workflowId, workflowName, agentId, agentName, trigger, cause, def, ...r }) => ({
     ...r,
+    // Run again from the Inbox: an item of one Job's failure whose kind has an input to start from (`jobs/rerun.ts`); not
+    // run again yet, as running it again acknowledges it. An item of several opens the latest instead.
+    canRerun: r.count === 1 && r.source === "agent" && keptOf({ trigger, cause, def }) !== null,
     workflow: workflowId ? { id: workflowId, name: workflowName! } : null,
     // A Job's agent; `id` null once it was deleted, and its name then says so (`jobs/agent-name.ts`).
     agent: agentName !== null ? { id: agentId, name: agentName } : null,

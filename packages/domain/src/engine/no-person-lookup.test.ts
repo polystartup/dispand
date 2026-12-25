@@ -70,7 +70,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "workflows/procedures.ts",
     "access",
-    "return { workspaceId: place.workspaceId, canManage: run.ownerId === context.ownerId, canStop: await mayStopRun(context.db, { id: context.ownerId, manages: manages(context, role) }, run.id), startedBy: starter?.name ?? null, acknowledged: may && failure?.at ? { at: failure.at, by: failure.by } : null, canAcknowledge: may && !!failure?.open, conversation: await sharingOf(context.db, run, context.ownerId), };",
+    "return { workspaceId: place.workspaceId, canManage: run.ownerId === context.ownerId, canStop: await mayStopRun(context.db, { id: context.ownerId, manages: manages(context, role) }, run.id), startedBy: starter?.name ?? null, acknowledged: may && failure?.at ? { at: failure.at, by: failure.by } : null, canAcknowledge: may && !!failure?.open, rerun: await rerunLinks(context, run, may), conversation: await sharingOf(context.db, run, context.ownerId), };",
     1,
     "caller",
   ],
@@ -103,6 +103,14 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "platform/rights.ts",
     "joinCreatedTable",
+    'const by = { workspaceId: job.workspaceId, ownerId: job.ownerId, actor: { type: "job" as const, runId: job.runId }, jobId: job.runId };',
+    1,
+    "identity",
+  ],
+  // Who the approved skill's audit rows name.
+  [
+    "skills/proposed.ts",
+    "writeSkill",
     'const by = { workspaceId: job.workspaceId, ownerId: job.ownerId, actor: { type: "job" as const, runId: job.runId }, jobId: job.runId };',
     1,
     "identity",
@@ -307,6 +315,9 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     1,
     "identity",
   ],
+  // A failed Job run again is its person's, and seeing to its failure tells their streams: the new Job copies its person.
+  ["jobs/rerun.ts", "rerunJob", "const ownerId = run.ownerId;", 1, "copy"],
+  ["jobs/procedures.ts", "rerun", "if (started?.acknowledged && run.ownerId) context.engine.attentionChanged(run.workspaceId, run.ownerId);", 1, "identity"],
   // An Inbox item is one person's failures from one source, in the run's own workspace: whose item it is, as Needs you is each person's.
   [
     "jobs/failures.ts",
@@ -314,6 +325,44 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     "const which = (run: NonNullable<Awaited<ReturnType<typeof read>>>) => and( eq(runs.workspaceId, run.workspaceId), readableRun(reader), unacknowledgedFailure(), earlier ? and( eq(failureSource, run.from), run.ownerId ? eq(runs.ownerId, run.ownerId) : isNull(runs.ownerId), run.finishedAt ? or(lt(runs.finishedAt, run.finishedAt), and(eq(runs.finishedAt, run.finishedAt), lte(runs.id, runId))) : eq(runs.id, runId), ) : eq(runs.id, runId), );",
     1,
     "identity",
+  ],
+  // A failed Job e-mailed to its person: whether another failure of the same source was mailed to them, never their rows (`notifications/email.ts`).
+  [
+    "notifications/email.ts",
+    "failedUnmailed",
+    "const failedUnmailed = not( exists( new QueryBuilder() .select({ one: sql`1` }) .from(emailFailureDeliveries) .innerJoin(mailedRun, eq(mailedRun.id, emailFailureDeliveries.runId)) .where( and( eq(emailFailureDeliveries.userId, notificationSettings.userId), or( and(eq(mailedRun.id, runs.id), gte(emailFailureDeliveries.sentAt, runs.finishedAt)), and( ne(mailedRun.id, runs.id), eq(mailedRun.ownerId, runs.ownerId), eq(mailedRun.workspaceId, runs.workspaceId), unacknowledgedFailure(mailedRun), eq(sourceOf(mailedRun), sourceOf()), ), ), ), ), ), );",
+    1,
+    "identity",
+  ],
+  // A failed Job pushed to its person: their devices are found by the run's person, who is told of it, never their rows (`push/sender.ts`).
+  [
+    "push/sender.ts",
+    "failing",
+    'const failing = and( unacknowledgedFailure(), gt(runs.finishedAt, pushSubscriptions.createdAt), pushes(pushSubscriptions.ownerId, "jobFailed"), not( exists( new QueryBuilder() .select({ one: sql`1` }) .from(pushFailureDeliveries) .innerJoin(pushedRun, eq(pushedRun.id, pushFailureDeliveries.runId)) .where( and( eq(pushFailureDeliveries.subscriptionId, pushSubscriptions.id), or( and(eq(pushedRun.id, runs.id), gte(pushFailureDeliveries.sentAt, runs.finishedAt)), and( ne(pushedRun.id, runs.id), eq(pushedRun.ownerId, runs.ownerId), eq(pushedRun.workspaceId, runs.workspaceId), unacknowledgedFailure(pushedRun), eq(sourceOf(pushedRun), sourceOf()), ), ), ), ), ), ), );',
+    1,
+    "identity",
+  ],
+  [
+    "push/sender.ts",
+    "pushTargets",
+    'const failedFor = await db .selectDistinct({ organizationId: workspaces.organizationId, workspaceId: workspaces.id, userId: pushSubscriptions.ownerId }) .from(runs) .innerJoin(workspaces, eq(workspaces.id, runs.workspaceId)) .innerJoin(pushSubscriptions, eq(pushSubscriptions.ownerId, runs.ownerId)) .leftJoin( pushFailureDeliveries, and( eq(pushFailureDeliveries.runId, runs.id), eq(pushFailureDeliveries.subscriptionId, pushSubscriptions.id), gte(pushFailureDeliveries.sentAt, runs.finishedAt), ), ) .where( and( eq(runs.status, "failed"), isNull(runs.failureAcknowledgedAt), gt(runs.finishedAt, pushSubscriptions.createdAt), isNull(pushFailureDeliveries.runId), pushes(pushSubscriptions.ownerId, "jobFailed"), ), );',
+    1,
+    "identity",
+  ],
+  [
+    "push/sender.ts",
+    "failedItems",
+    "return db .select({ organizationId: workspaces.organizationId, workspaceId: workspaces.id, itemId: runs.id, agentName: jobAgentNameSql, workflowName: workflows.name, subscriptionId: pushSubscriptions.id, ownerId: pushSubscriptions.ownerId, endpoint: pushSubscriptions.endpoint, keys: pushSubscriptions.keys, language: pushSubscriptions.language, chosen: user.language, }) .from(runs) .innerJoin(workspaces, eq(workspaces.id, runs.workspaceId)) .innerJoin(pushSubscriptions, eq(pushSubscriptions.ownerId, runs.ownerId)) .innerJoin(user, eq(user.id, pushSubscriptions.ownerId)) .leftJoin(agents, eq(agents.id, runs.agentId)) .leftJoin(workflows, eq(workflows.id, runs.workflowId)) .where(failing) .orderBy(desc(runs.finishedAt), desc(runs.id));",
+    1,
+    "identity",
+  ],
+  // `files_save`: the person written on the message that hands its file over.
+  [
+    "platform/files-save.ts",
+    "saveFile",
+    'const [row] = await tx.insert(messages).values({ id: newId("msg"), ownerId: job.ownerId, runId: job.runId, stepRunId: step?.id ?? null, role: "tool", text: "files_save", files: [{ id: file.id, name: file.name, ...(file.image ? { image: true } : {}) }], result: ref, }).returning();',
+    1,
+    "copy",
   ],
   [
     "artifacts/show.ts",
@@ -511,7 +560,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   ],
   [
     "data/files.ts",
-    "keepJobFiles",
+    "storeJobFiles",
     "return storeAttachments(tx, store, files.map((f) => ({ ownerId: job.ownerId, workspaceId, jobId: job.runId, name: f.name, bytes: f.bytes })));",
     1,
     "copy",

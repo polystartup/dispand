@@ -1,5 +1,7 @@
-import { and, asc, type Column, count, desc, eq, gt, inArray, isNull, max, notInArray, type SQL, sql } from "drizzle-orm";
+import { hourRoom, notTrial, pollSource } from "./kept-input.ts";
+import { and, asc, type Column, desc, eq, inArray, isNull, max, ne, notInArray, type SQL, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
+import { meetsConditions, watches } from "./watch.ts";
 import { detached, eachScope, inRunScope, inScope, refuses, type Scope, SYSTEM } from "../db/scope.ts";
 import {
   agents,
@@ -212,7 +214,6 @@ const UNREADABLE_RETRY_MS = 5 * 60_000;
 const EVENT_BATCH = 100;
 /** How long a tick goes on taking batches of events past each workspace's first; the rest wait for the next tick. */
 const EVENT_BUDGET_MS = 10_000;
-const HOUR_MS = 3_600_000;
 
 /** What a poll of a tool waiting for its owner's sign-in says on its trigger. */
 export const NEEDS_SIGN_IN_POLL = stored("tools.fail.pollNeedsSignIn");
@@ -253,13 +254,6 @@ async function agentNameOf(tx: Tx, agentId: unknown): Promise<string> {
   if (typeof agentId !== "string") return "";
   const [agent] = await tx.select({ name: agents.name }).from(agents).where(eq(agents.id, agentId));
   return agent?.name ?? "";
-}
-
-/** Whether a primitive trigger watches this event: its table, its operation and, for an update, one of its fields. */
-function watches(trigger: TriggerRow, event: Pick<EventRow, "tableId" | "operation" | "changedFieldIds">): boolean {
-  const config = trigger.config;
-  if (config.kind !== "primitive" || config.tableId !== event.tableId || !(config.operations as string[]).includes(event.operation)) return false;
-  return event.operation !== "updated" || !config.fields || config.fields.some((f) => event.changedFieldIds.includes(f));
 }
 
 /**
@@ -672,7 +666,8 @@ export class Scheduler {
       const [newest] = await tx
         .select({ at: max(pollItems.firstSeen) })
         .from(pollItems)
-        .where(eq(pollItems.triggerId, t.id));
+        // An item its own Jobs made was recorded at the call, not found by a poll.
+        .where(and(eq(pollItems.triggerId, t.id), ne(pollItems.status, "own")));
       claimed.push({
         pollId,
         workspaceId,
@@ -737,7 +732,7 @@ export class Scheduler {
             pages++;
             if (!called.ok && called.confirmation === "declined") confirmation = "declined";
             const next = called.ok && continuation ? nextToken(called.data, continuation) : { token: null };
-            const items = !called.ok ? { error: called.error } : "error" in next ? next : itemsOf(called.data, itemsPath, idPath);
+            const items = !called.ok ? { error: called.error } : "error" in next ? next : itemsOf(called.data, itemsPath, idPath, continuation);
             const more = called.ok && called.hasMore;
             const last = !("token" in next) || next.token === null || pages >= MAX_WALK_PAGES;
             const page = await this.db.transaction((tx) =>
@@ -999,7 +994,15 @@ export class Scheduler {
               }
             : {
                 cause: { kind: "poll", triggerId: trigger.id, itemId, depth: 0 },
-                firing: { type: "poll", triggerId: trigger.id, itemId, toolId: config.toolId, action: config.action, outputs: pollOutputs(item) },
+                firing: {
+                  type: "poll",
+                  triggerId: trigger.id,
+                  itemId,
+                  toolId: config.toolId,
+                  action: config.action,
+                  source: pollSource(config),
+                  outputs: pollOutputs(item),
+                },
               }),
         }),
       );
@@ -1178,6 +1181,8 @@ export class Scheduler {
       .for("update", { of: events, skipLocked: true });
     if (!due) return [];
     const { event } = due;
+    const row = {};
+    // Its conditions are read below, as saved once the trigger is locked: this batch's copy may hold an old one (a choice renamed since).
     const matching = watching.filter((t) => watches(t, event));
     const started: string[] = [];
     if (matching.length > 0) {
@@ -1208,6 +1213,9 @@ export class Scheduler {
         ).map(({ id }) => matching.find((t) => t.id === id)!);
         for (const trigger of locked) {
           const triggerId = trigger.id;
+          // Its conditions as saved now that it is locked: one saved since this batch read the triggers decides.
+          const [current] = await tx.select().from(triggers).where(eq(triggers.id, triggerId));
+          if (!current || !(await meetsConditions(tx, current, event, row))) continue;
           const [fire] = await tx
             .insert(eventFires)
             .values({ id: newId("fire"), ownerId: trigger.ownerId, triggerId, eventId: event.id, status: "deferred", createdAt: event.createdAt })
@@ -1269,24 +1277,7 @@ export class Scheduler {
     const hold = await triggerHold(tx, trigger, now);
     await markWaiting(tx, trigger, hold?.by[0]);
     if (hold) return 0;
-    const hourAgo = new Date(now.getTime() - HOUR_MS);
-    const [recent] = takesItems(trigger.kind)
-      ? await tx
-          .select({ jobs: count() })
-          .from(pollItems)
-          .where(and(eq(pollItems.triggerId, trigger.id), gt(pollItems.startedAt, hourAgo)))
-      : await tx
-          .select({ jobs: count() })
-          .from(eventFires)
-          .where(and(eq(eventFires.triggerId, trigger.id), gt(eventFires.startedAt, hourAgo)));
-    const left = Math.max(0, trigger.rateCap - recent!.jobs);
-    if (left === 0 || trigger.concurrency !== "one-at-a-time") return left;
-    const [active] = await tx
-      .select({ id: runs.id })
-      .from(runs)
-      .where(and(eq(runs.triggerId, trigger.id), inArray(runs.status, ["running", "waiting"])))
-      .limit(1);
-    return active ? 0 : 1;
+    return hourRoom(tx, trigger, now);
   }
 
   /** One event's fire for one trigger, in its own span and savepoint; a failure leaves it deferred, for the next tick. */
@@ -1405,7 +1396,7 @@ export class Scheduler {
       const [active] = await tx
         .select({ id: runs.id })
         .from(runs)
-        .where(and(eq(runs.triggerId, trigger.id), inArray(runs.status, ["running", "waiting"])))
+        .where(and(eq(runs.triggerId, trigger.id), inArray(runs.status, ["running", "waiting"]), notTrial))
         .limit(1);
       if (active) {
         await record("skipped-overlap", {});

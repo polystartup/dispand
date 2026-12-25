@@ -80,6 +80,23 @@ test("permission shows the tool and offers Always allow only when it can", async
   expect(screen.queryByRole("button", { name: "Always allow" })).toBeNull();
 });
 
+test("a trial's approval is tagged Trial, says a yes happens for real, and answers with Do it for real or Skip", async () => {
+  const onAnswer = vi.fn<(a: Answer) => void>();
+  const payload: QuestionPayload = { kind: "permission", toolName: "request_approval", input: { message: "Add the lead." }, canAlwaysAllow: false };
+  render(<QuestionForm question={{ payload, trial: true }} onAnswer={onAnswer} />);
+  expect(screen.getByText("Trial")).toBeTruthy();
+  const doIt = screen.getByRole("button", { name: "Do it for real" });
+  expect(document.getElementById(doIt.getAttribute("aria-describedby")!)!.textContent).toContain(
+    "Nothing happens unless you choose Do it for real, and then it really happens. If you skip it, the agent goes on without it.",
+  );
+  expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Skip" }));
+  expect(onAnswer).toHaveBeenCalledWith({ kind: "permission", decision: "deny" });
+  await user.click(doIt);
+  expect(onAnswer).toHaveBeenLastCalledWith({ kind: "permission", decision: "allow" });
+});
+
 test("an approval with no words of its own says who asks and never a tool's name, and Approve answers it", async () => {
   const payload: QuestionPayload = { kind: "permission", toolName: "request_approval", input: { proposal: "prop_1" }, canAlwaysAllow: false };
   const proposal: ProposalView = { id: "prop_1", status: "asked", from: "Lea", setup: "Mail desk", items: [], names: {} };
@@ -159,6 +176,31 @@ test("a checkpoint names its root, Jobs and agents, and answers go on, don't ask
   render(<QuestionForm question={{ payload }} onAnswer={onAnswer} />);
   expect(screen.queryByRole("button", { name: "Go on" })).toBeNull();
   expect(screen.getByRole("button", { name: "Allow" })).toBeTruthy();
+});
+
+test("the bound of model calls says the calls and the spend, and answers go on or stop: the Job's, or a chat's turn", async () => {
+  const payload: QuestionPayload = {
+    kind: "permission",
+    toolName: "turn_limit",
+    input: { calls: 50, spentMicros: 840_000, chat: false },
+    canAlwaysAllow: false,
+  };
+  const { onAnswer, user } = setup(payload);
+  expect(screen.getByText(/^The agent has made/).textContent).toBe(
+    "The agent has made 50 model calls in this turn and spent $0.84 so far. It waits until you say whether it goes on.",
+  );
+  await user.click(screen.getByRole("button", { name: "Go on" }));
+  await user.click(screen.getByRole("button", { name: "Stop this Job" }));
+  expect(onAnswer.mock.calls.map(([a]) => a)).toEqual([
+    { kind: "permission", decision: "allow" },
+    { kind: "permission", decision: "deny" },
+  ]);
+  cleanup();
+  // Nothing spent (an endpoint that doesn't charge): no amount; in a chat, Stop ends the turn.
+  setup({ ...payload, input: { calls: 50, spentMicros: 0, chat: true } });
+  expect(screen.getByText(/^The agent has made/).textContent).not.toContain("spent");
+  expect(screen.getByRole("button", { name: "Stop this turn" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Allow" })).toBeNull();
 });
 
 test.each(["allow", "deny"] as const)("a scoped %s sends the selected owner choice, and Just this call sends none", async (decision) => {

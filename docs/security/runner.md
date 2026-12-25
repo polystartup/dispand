@@ -44,7 +44,7 @@
   no stored token).
 - **Runners authenticate with a revocable token**, never a session. The token (32 random
   bytes) is shown once to the runner and stored as SHA-256. Every request body is capped at 1 MiB by the production server (11 MiB for
-  `files.upload`, `files.hold`, `skills.create` and `skills.update`, and up to 20 files of 10 MiB in base64 for `/mcp/job/files`; a chunked body without a length is refused with 411). A runner is bound to its workspace before pairing.
+  `files.upload`, `files.hold`, `rows.import`, `rows.importNew`, `skills.create` and `skills.update`, and up to 20 files of 10 MiB in base64 for `/mcp/job/files`; a chunked body without a length is refused with 411). A runner is bound to its workspace before pairing.
   CLI job placement and runner access to job attachments and agent skills check this binding.
   An upgrade with conflicting legacy runner placement waits for an explicit database administrator
   assignment. Existing bearer tokens keep their values.
@@ -106,9 +106,18 @@
   creates each file from inside its folder (a child process that `chdir`s there and checks its
   real working folder first), so a live session swapping a folder for a link meanwhile sends the
   write nowhere else; files are created `O_EXCL|O_NOFOLLOW` and made read-only by descriptor. It fetches the bytes at `GET /runner/attachments/<id>` with its
-  own token, which serves only a file a chat message carries, of a Job with a session on that
-  runner, and nothing while the install refuses the runner's organization. The child that writes
+  own token, which serves a file a chat message carries, of a Job with a session on that
+  runner, or, naming a session (`?session=`, `files.fetch`), a file that session's Job may read then
+  (`fileForRunner`: the session on that runner, in the same workspace, the Job holding `files_read`
+  and the file within its tables); and nothing while the install refuses the runner's organization.
+  A runner may fetch such a file unasked: never more than its Job reads through the tool, and the
+  download has no Audit row of its own (the `files_read` call has). The child that writes
   gets no environment.
+  The other way, the server may ask a runner for a file of a session's run folder that its agent hands over (`files.send`,
+  protocol 59, for `files_save` with a path: [agents.md](agents.md)): a `RunFilePath` of plain parts, never `..`, the
+  runner's `.dispand` nor a CLI's `.claude`, `.codex` or `.mcp.json`, read anchored (`readRunFile`: no link followed, a
+  regular file, at most 10 MiB) for a session the runner holds, and uploaded only to the request the server minted for
+  that session (`POST /runner/files/<requestId>`). It reads nothing outside that session's run folder.
 
 ## Runner updates
 

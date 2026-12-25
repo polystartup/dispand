@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { ensureAssistant } from "../agents/builtin.ts";
 import { inScope } from "../db/scope.ts";
-import { audit, connectorGrants, oauthAccessToken, oauthClient, oauthRefreshToken, proposals, questions, runs, tables } from "../db/schema.ts";
+import { audit, connectorGrants, oauthAccessToken, oauthClient, oauthRefreshToken, proposals, questions, runs, skillPackages, tables } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { harnessIn, ownerContext } from "../runners/test-support.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
@@ -231,4 +231,19 @@ test("approved after its connection ended, before the hourly pass expires it, no
   await s.db.update(connectorGrants).set({ endedAt: new Date(), endReason: "person" }).where(eq(connectorGrants.id, "g1"));
   await call(router.questions.answer, { questionId: approval, answer: { kind: "permission", decision: "allow" } }, { context: s });
   expect(await s.db.select().from(tables).where(eq(tables.name, "Leads"))).toEqual([]);
+});
+
+test("a skill a connected app writes is saved only once its person approved it", async () => {
+  const s = await connected();
+  const input = { kind: "create", name: "layout", description: "The quote layout", instructions: "Logo top left." };
+  const direct = await s.tool("skills_write", input);
+  expect(direct.isError).toBe(true);
+  expect(direct.content[0]!.text).toContain("approval");
+  const saved = await inScope({ workspaceId: s.workspaceId }, () =>
+    s.db
+      .select()
+      .from(skillPackages)
+      .where(and(eq(skillPackages.workspaceId, s.workspaceId), eq(skillPackages.name, "layout"))),
+  );
+  expect(saved).toEqual([]);
 });

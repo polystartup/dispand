@@ -48,7 +48,7 @@ The setup targets that use `cloud-init.sh` install gVisor for you. On a Docker C
 
 ## Credentials in one paragraph
 
-A container runner holds a model key per provider (`anthropic` for Claude Code, `openai` for Codex) that its supervisor adds to model requests. Workers never see it. A bare install uses whatever `claude` and `codex` are signed in with on the machine. A member can also enroll their own Claude or ChatGPT subscription on a container runner under gVisor, which then serves only the Jobs and chats they start by hand. Everything else on a container runner, scheduled Jobs included, runs on its model key and fails without one.
+A container runner holds a model key per provider (`anthropic` for Claude Code, `openai` for Codex) that its supervisor adds to model requests. Workers never see it. A bare install uses whatever `claude` and `codex` are signed in with on the machine. A member can also enroll their own Claude or ChatGPT subscription on a container runner under gVisor, which then serves their own work: the Jobs and chats they start by hand and the Jobs of their own schedules (see [Use your Claude or ChatGPT subscription](subscriptions.md)). Everything else on a container runner runs on its model key and fails without one.
 
 ## Where to go next
 

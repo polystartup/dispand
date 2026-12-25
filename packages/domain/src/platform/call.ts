@@ -42,7 +42,10 @@ import {
   allowed,
   APPLY,
   ARTIFACT_SHOW,
+  FILES_READ,
+  FILES_SAVE,
   INBOX_TOOLS,
+  NOTES_LEAVE,
   JOBS_SHOW,
   MEMORY_TOOLS,
   PAGES_BUILD,
@@ -57,6 +60,8 @@ import {
   SETUP_READINESS,
   SETUP_STEPS,
   SKILLS_SEARCH,
+  SKILLS_READ,
+  SKILLS_WRITE,
   DIRECTORY_OFF,
 } from "./tools.ts";
 
@@ -79,17 +84,25 @@ export const ALL_TOOLS = [
   ...MEMORY_TOOLS,
   PLUGIN_DECIDE,
   ARTIFACT_SHOW,
+  FILES_READ,
+  FILES_SAVE,
   PAGES_BUILD,
   ...PAGES_READS,
   JOBS_SHOW,
   SETUP_READINESS,
   SETUP_STEPS,
   SKILLS_SEARCH,
+  SKILLS_READ,
+  SKILLS_WRITE,
+  NOTES_LEAVE,
   ...SPENDING_PROPOSALS,
 ];
 const NEEDS_PROPOSAL =
   "This change needs the owner's approval: list it in a proposal (propose), ask for it (request_approval with the proposal's id), then have proposal_apply make it, or make the call exactly as listed, once.";
 const OVER = "This Job is over";
+/** What a Job that can't propose is told of a call stored for its person to approve (`PlatformTool.asksItself`). */
+const asksApproval = (proposalId: string) =>
+  `Nothing is saved yet: this waits for its person's approval. Ask for it: call request_approval (in Claude Code it is mcp__dispand__request_approval, not a tool of the job server) with a message saying why, and proposal: "${proposalId}"; the person sees this exact call. Once approved, make this same call again, exactly as you did: it runs once.`;
 const ITEM_USED = "This item was made already";
 const NOT_FOUND = "Not found";
 
@@ -263,12 +276,20 @@ async function attempt(app: PlatformApp, job: JobIdentity, tool: PlatformTool, i
     // A steered Job changes nothing without an approved item, whatever the tool (`platform/steered.ts`), read at each call: a
     // Job that proposes lists it; any other gets this exact call stored as one item, for its person to approve.
     if (!taken && !steeredFree(tool.name, parsed.data) && (await isSteered(app.db, job.runId))) {
-      if (allowed(PROPOSE, rights)) return refuse("steered", STEERED_NEEDS_PROPOSAL);
+      // Sent to ask first, unless no proposal can hold it: then refused (`jobs/did.ts` counts only those).
+      if (allowed(PROPOSE, rights)) return refuse(proposable(tool) ? "steered-propose" : "steered", STEERED_NEEDS_PROPOSAL);
       if (!proposable(tool)) return refuse("steered", STEERED_REFUSED);
       const asked = await proposeCall(app, job, { tools: ALL_TOOLS.filter((t) => allowed(t, rights)), scope }, tool.name, parsed.data);
       if ("error" in asked) return refuse("invalid", asked.error);
       seen.asked = asked.proposalId;
       return refuse("steered-asked", steeredAsks(asked.proposalId));
+    }
+    // A Job that can't propose has this exact call stored as one item, for its person to approve, as a steered Job's is.
+    if (!taken && tool.asksItself && !allowed(PROPOSE, rights)) {
+      const asked = await proposeCall(app, job, { tools: ALL_TOOLS.filter((t) => allowed(t, rights)), scope }, tool.name, parsed.data);
+      if ("error" in asked) return refuse("invalid", asked.error);
+      seen.asked = asked.proposalId;
+      return refuse("asked", asksApproval(asked.proposalId));
     }
     if (!taken && tool.grant && !(await tool.direct?.(app.db, job, parsed.data))) return refuse("needs-proposal", NEEDS_PROPOSAL);
     // Marked before the call runs: what it reads from outside never reaches an unmarked Job, and a failure to mark makes nothing.
@@ -288,8 +309,10 @@ async function attempt(app: PlatformApp, job: JobIdentity, tool: PlatformTool, i
     if (taken?.toolPermissions) approvedInput = { ...(parsed.data as object), toolPermissions: taken.toolPermissions };
     else if (taken?.named) approvedInput = await byFieldId(app.db, parsed.data as { tableId: string }, taken.named);
     // `id`: what the change made or changed, as its output would name it.
-    const auditCall = async (tx: Tx, id?: string) => {
-      await recordAudit(tx, auditEntry(job, tool, input, { ...seen, output: id === undefined ? undefined : { id } }));
+    // `counts`: how many it changed, when that isn't one (the rows a delete removed).
+    const auditCall = async (tx: Tx, id?: string, counts?: { items: number }) => {
+      const details = counts ? { ...seen.details, ...counts } : seen.details;
+      await recordAudit(tx, auditEntry(job, tool, input, { ...seen, details, output: id === undefined ? undefined : { id } }));
       seen.written = true;
     };
     const output: unknown = await call(procedureOf(router, tool.path) as never, approvedInput as never, {
@@ -350,8 +373,8 @@ async function steer(app: PlatformApp, job: JobIdentity, tool: PlatformTool): Pr
  * was made into a refusal.
  */
 async function setupCard(app: PlatformApp, job: JobIdentity, tool: PlatformTool): Promise<void> {
-  // A page works as soon as it is made.
-  if ((!tool.creates && !tool.grant) || tool.spending || tool === PAGES_BUILD) return;
+  // A page works as soon as it is made; a skill sets nothing up.
+  if ((!tool.creates && !tool.grant) || tool.spending || tool === PAGES_BUILD || tool === SKILLS_WRITE) return;
   await showSetup(app, job);
 }
 

@@ -1,3 +1,4 @@
+import { unchangedJobs } from "../jobs/did.ts";
 import { ChatSelection } from "../harnesses/model.ts";
 import { ORPCError } from "@orpc/server";
 import { and, asc, count, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
@@ -43,6 +44,7 @@ import { loadToolSchemas } from "../tools/executor.ts";
 import { newId } from "../ids.ts";
 import { message, type Message } from "../messages/index.ts";
 import { acknowledgeFailure, failureOf, failuresOf, mayAcknowledge } from "../jobs/failures.ts";
+import { rerunLinks } from "../jobs/rerun.ts";
 import { type InitialContext, inStreamScope, untilRefused, memberProcedure, signedInProcedure, notJob } from "../rpc/context.ts";
 import { prepared } from "../db/prepared.ts";
 import { inScope } from "../db/scope.ts";
@@ -684,7 +686,7 @@ const runInput = z.object({ runId: z.string() });
 /**
  * What the reader may do on the run: manage it (its person: its chat, its Audit), stop it (`canStop`, as `stop`
  * checks: its person, or a person who manages its workspace, `mayStopRun`), and see to its failure (`jobs/failures.ts`): when it was acknowledged and by whom, and
- * whether they may acknowledge it now (`mayAcknowledge`). `startedBy`: the name of its person to anyone else,
+ * whether they may acknowledge it now (`mayAcknowledge`), and its links to its run again (`rerunLinks`). `startedBy`: the name of its person to anyone else,
  * null once they may no longer open its workspace.
  * With who reads the conversation it is in (`sharingOf`). Polled by the run page and the chat page, so what changed
  * elsewhere shows there. `workspaceId`: the run's own, which the page that opened it may not be in.
@@ -710,6 +712,7 @@ const access = signedInProcedure.input(runInput).handler(async ({ input, context
       startedBy: starter?.name ?? null,
       acknowledged: may && failure?.at ? { at: failure.at, by: failure.by } : null,
       canAcknowledge: may && !!failure?.open,
+      rerun: await rerunLinks(context, run, may),
       conversation: await sharingOf(context.db, run, context.ownerId),
     };
   });
@@ -961,7 +964,7 @@ const listRuns = memberProcedure
     // waits for a slot of its harness (`engine/slots.ts`), and its owner's first message, cut in the database (a message
     // can be long), in one statement.
     // With its marks under one snapshot: a person who stops sharing meanwhile leaves nothing said since in it, and no page cut short.
-    const { found, marks, spent } = await inSnapshot(context.db, async (tx) => {
+    const { found, marks, spent, unchanged } = await inSnapshot(context.db, async (tx) => {
       const reader = { ...asReader(context), db: tx };
       const found = await tx
         .select({
@@ -1000,6 +1003,8 @@ const listRuns = memberProcedure
           tx,
           rows.map((r) => r.id),
         ),
+        // The Jobs that finished having changed nothing, as their pages say (`jobs/did.ts`).
+        unchanged: await unchangedJobs(tx, { id: context.actorId, job: context.job }, context.access.workspaceId, rows),
       };
     });
     const last = found.length > RUNS_PAGE ? found[RUNS_PAGE - 1]! : null;
@@ -1008,12 +1013,15 @@ const listRuns = memberProcedure
       ...runView(r),
       // What started it, without what that firing gave: an event's or a consult's may name a run its reader can't open.
       trigger: r.trigger.type === "schedule" ? r.trigger : { type: r.trigger.type },
+      // Started by a person's Try it (`jobs.try`): its lists tag it.
+      trial: "trial" in r.trigger && r.trigger.trial === true,
       workflowName: r.workflowId ? workflowName : null,
       startedBy,
       queued,
       ...spent.get(r.id)!,
       title: title?.replace(/\s+/g, " ").trim() || null,
       ...marks.get(r.id)!,
+      unchanged: unchanged.has(r.id),
       ...(next && r.id === last!.run.id ? { next } : {}),
     }));
   });

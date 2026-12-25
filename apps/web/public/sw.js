@@ -1,13 +1,27 @@
 // Dispand's service worker: shows the Web Push the server sends for new Inbox items
-// (`packages/domain/src/push/sender.ts`). The payload is `{ text, count, itemId }`: a sentence
-// naming the agent and the item's kind, already in the person's language, and the newest item's id.
+// (`packages/domain/src/push/sender.ts`). The payload is `{ text, count, itemId, waiting, tag? }`: a sentence
+// naming the agent and the item's kind, already in the person's language, the newest item's id, and how
+// many items wait, for the app icon's badge.
 
 self.addEventListener("push", (event) => {
-  const { text, itemId } = event.data ? event.data.json() : {};
+  const { text, itemId, waiting, tag } = event.data ? event.data.json() : {};
   if (!text) return;
+  // The badge, where the browser has one (a Home Screen or installed app), unless the app is on screen: its live Inbox count
+  // (`NotificationsBell.tsx`) counts failures and setups too, and is newer. A failure still shows the push.
+  if (typeof waiting === "number" && "setAppBadge" in self.navigator) {
+    event.waitUntil(
+      self.clients
+        .matchAll({ type: "window", includeUncontrolled: true })
+        .then(
+          (open) => open.some((c) => c.visibilityState === "visible") || (waiting > 0 ? self.navigator.setAppBadge(waiting) : self.navigator.clearAppBadge()),
+        )
+        .catch(() => {}),
+    );
+  }
   // Every push shows, a focused window or not: Safari revokes a subscription whose push showed
   // nothing. An open tab stays quiet while its browser gets pushes (`NotificationsBell.tsx`).
-  event.waitUntil(self.registration.showNotification("Dispand", { body: text, tag: "dispand-inbox", data: { itemId } }));
+  // A failure or a note has its own tag: it never replaces an Approval's alert still unread.
+  event.waitUntil(self.registration.showNotification("Dispand", { body: text, tag: tag || "dispand-inbox", data: { itemId } }));
 });
 
 self.addEventListener("notificationclick", (event) => {

@@ -11,6 +11,7 @@ import type { Choice } from "../data/fields.ts";
 import type { FileStore } from "../data/file-store.ts";
 import type { Db, Tx } from "../db/client.ts";
 import type { Engine } from "../engine/engine.ts";
+import type { NoticeEmail } from "../notifications/settings.ts";
 import { startedByHand } from "../engine/routing.ts";
 import type { Scheduler } from "../engine/scheduler.ts";
 import { refuseOrganization } from "../workspace/gate.ts";
@@ -40,6 +41,8 @@ export type InitialContext = {
   deleteWorkspaces?: boolean;
   /** What plugin content was found to do (`plugins/scans.ts`); absent, nothing is asked or checked. */
   pluginScans?: PluginScans;
+  /** How a notice goes by e-mail, where the install sends mail (`notifications/settings.ts`); absent, e-mail is not offered. */
+  noticeEmail?: NoticeEmail;
   engine: Engine;
   /** This process's scheduler, for how long ago it last ticked (`system.status`); absent where none is given. */
   scheduler?: Pick<Scheduler, "sinceTick">;
@@ -119,7 +122,7 @@ export type InitialContext = {
    * the row commits with the change or not at all. Each procedure a page or a Job may call to change a table, a field or a
    * row, and each start a page may make, calls it as its transaction's last statement. Server-owned.
    */
-  auditCall?: (tx: Tx, id?: string) => Promise<void>;
+  auditCall?: (tx: Tx, id?: string, counts?: { items: number }) => Promise<void>;
   headers: Headers;
   /** Headers the web server adds to the response (refreshed session cookies). */
   resHeaders: Headers;

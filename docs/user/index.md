@@ -66,4 +66,4 @@ Self-hosted Dispand has community support: open an issue in the [Dispand reposit
 For help with app.dispand.com, see [The hosted service](reference/hosted-service.md#support).
 :::
 
-The app's **Help** entry in the account menu is a placeholder that points you to Stem: ask Stem how something works.
+The app's **Help** entry in the account menu opens this guide, as it stands for the version your Dispand runs: no internet needed. Search it there, or ask Stem how something works: it answers from the same pages and names the page it used.

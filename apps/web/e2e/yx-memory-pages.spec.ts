@@ -59,7 +59,8 @@ test("a table's page keeps its memory: add, edit, remove and restore an entry", 
   // The rows come back with their tab.
   await page.getByRole("tab", { name: "Rows" }).click();
   await expect(page.getByRole("button", { name: "Add entry" })).toHaveCount(0);
-  await page.getByRole("tab", { name: "Rows" }).focus();
+  // The tab before Memory is Triggers.
+  await page.getByRole("tab", { name: /^Triggers/ }).focus();
   await page.keyboard.press("ArrowRight");
   await expect(page.getByRole("tab", { name: "Memory" })).toHaveAttribute("aria-selected", "true");
   await expect(entry).toBeVisible();

@@ -1,6 +1,6 @@
 import { useAuiState, type ToolCallMessagePartComponent } from "@assistant-ui/react";
 import type { SetupRef } from "@dispand/domain/messages/record-result.ts";
-import { useMutation, useMutationState, useQuery } from "@tanstack/react-query";
+import { useMutation, useMutationState, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Check, ChevronDown, Square } from "lucide-react";
 import { Collapsible } from "radix-ui";
@@ -19,7 +19,9 @@ import { CloudConnect } from "../settings/CloudConnect.tsx";
 import { HarnessSheet } from "../settings/HarnessSheet.tsx";
 import { PluginSetupSheet } from "../settings/PluginSetupSheet.tsx";
 import { ToolSignIn } from "../settings/ToolSignIn.tsx";
+import { NotifyPrompt } from "../shell/NotifyPrompt.tsx";
 import { errorMessage } from "../settings/ToolSheet.tsx";
+import { useStored } from "../../lib/message.ts";
 import { AgentMarkdown } from "./AgentText.tsx";
 import { useConversationPerson } from "./reader.ts";
 
@@ -122,6 +124,8 @@ function Steps({ data, runId, mine, onDone }: { data: Setup; runId: string; mine
         </div>
       </Collapsible.Content>
       {mine && data.waiting > 0 && <p className="mt-3 text-muted">{t("setup.waiting", { count: data.waiting })}</p>}
+      {/* Work that starts by itself needs its person while they are away: asked once whether this device should tell them. */}
+      {mine && data.startsAlone && <NotifyPrompt className="mt-3" />}
     </Collapsible.Root>
   );
 }
@@ -586,6 +590,11 @@ function ToolStep({ step, runId, where }: { step: Extract<Step, { toolId: string
   const manages = useManages();
   const { signIn, error, key, busy } = useSignIn(step.toolId, runId, where);
   const [askClient, setAskClient] = useState(false);
+  const catalog = useQuery(orpc.tools.catalog.queryOptions({ input: {} }));
+  const queryClient = useQueryClient();
+  const stored = useStored();
+  // Listed again (a key added on its page, a server that answers now): the setup reads what it still needs.
+  const retry = useMutation(orpc.tools.refresh.mutationOptions({ onSettled: () => queryClient.invalidateQueries({ queryKey: orpc.tools.key() }) }));
   // A server that wants a client id its owner was given: its fields open, for a manager only, and stay open.
   if (!askClient && manages && ["tools.fail.needsClient", "tools.fail.otherAuthServer"].includes(key ?? "")) setAskClient(true);
 
@@ -594,17 +603,31 @@ function ToolStep({ step, runId, where }: { step: Extract<Step, { toolId: string
   }
 
   const tool = read.data;
-  if (!tool) return null;
+  // Until the catalog is read, which form a tool gets isn't known.
+  if (!tool || catalog.isPending) return null;
   // Signed in or set, and turned down since: a sign-in left half done, a key copied wrong or ended.
   const refused = step.refused && t(step.kind === "tool-sign-in" ? "setup.signInRefused" : "setup.keyRefused", { tool: step.name });
   // A catalog tool's form says it in place of the state it shows.
-  const inForm = step.kind !== "tool-sign-in" && manages && !!tool.catalogId;
+  const entry = catalog.data?.find((e) => e.id === tool.catalogId);
+  const inForm = step.kind !== "tool-sign-in" && manages && entry?.kind === "http" && entry.settings.length > 0;
+  // Nothing to enter here (a keyless server that refused its listing, such as Exa from an IPv6 address): why, and a way to try again.
+  const listing = step.kind !== "tool-sign-in" && !inForm && tool.actionsError;
   return (
     <>
       {refused && !inForm && (
         <p role="status" className="mb-2 text-danger">
           {refused}
         </p>
+      )}
+      {listing && (
+        <div className="mb-2 flex flex-wrap items-center gap-2">
+          <p role="status" className="min-w-0 flex-1 basis-56 text-danger">
+            {stored(listing)}
+          </p>
+          <Button type="button" size="sm" variant="outline" disabled={retry.isPending} onClick={() => retry.mutate({ id: tool.id })}>
+            {t("setup.retry")}
+          </Button>
+        </div>
       )}
       {step.kind === "tool-sign-in" ? (
         <ToolSignIn

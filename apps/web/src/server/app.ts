@@ -46,6 +46,7 @@ import {
   SYSTEM,
   type Auth,
   type AuthOptions,
+  type NoticeEmail,
   type DatabaseLock,
   type Db,
   type Engine,
@@ -91,8 +92,10 @@ export type App = {
   appUrl: string;
   /** Fires schedules and polls (`engine/scheduler.ts`). */
   scheduler: Scheduler;
-  /** Sends Web Push for new Inbox items (`push/sender.ts`). */
+  /** Sends Web Push for new Inbox items (`push/sender.ts`), and notices by e-mail where `noticeEmail` is given. */
   push: PushSender;
+  /** How a notice goes by e-mail (`buildApp`'s `noticeEmail`); absent, Your profile offers no e-mail. */
+  noticeEmail?: NoticeEmail;
 };
 
 const SWEEP_EVERY_MS = 3600_000;
@@ -129,6 +132,8 @@ export type BuildOptions = {
   rateLimitStorage?: BetterAuthRateLimitStorage;
   /** Password reset by e-mail, for an edition that sends mail (`AuthOptions.resetEmail`); by default reset requests are refused. */
   resetEmail?: AuthOptions["resetEmail"];
+  /** Notices by e-mail (an Inbox item waits, a Job failed), for an edition that sends mail; by default none is sent nor offered. */
+  noticeEmail?: NoticeEmail;
   /** Asked before the engine works on a step's place, for processes that share one database; by default nothing is asked. */
   gate?: PlaceGate;
   /** Asked before a runner's connection is upgraded, for processes that share one database; by default every runner is admitted. */
@@ -231,7 +236,9 @@ export function buildApp(db: Db, config: ServerConfig, options: BuildOptions = {
     push: new PushSender(db, engine, secrets, {
       subject: config.baseURL.startsWith("https:") ? config.baseURL : "mailto:dispand@localhost",
       send: pushVia(config.mode === "production" ? guardedFetch(ownAddresses()) : fetch),
+      ...(options.noticeEmail ? { email: { send: options.noticeEmail, appUrl: config.baseURL } } : {}),
     }),
+    ...(options.noticeEmail ? { noticeEmail: options.noticeEmail } : {}),
   });
 }
 

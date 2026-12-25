@@ -70,6 +70,7 @@ test("each write that changes fields leaves them, for the items after it, as its
 
 /** Each function that writes the fields table, and the write a proposal lists for it, or why a proposal can't list it. */
 const WRITERS: Record<string, string> = {
+  "data/rows.ts#importNew": "a person's import into a new table, refused to a Job, which no item can name",
   "data/tables.ts#create": "tables_create",
   "data/tables.ts#createField": "fields_create",
   "data/tables.ts#removeFieldIn": "fields_delete",

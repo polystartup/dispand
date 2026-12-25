@@ -8,6 +8,7 @@ import { workspaceScopes } from "../engine/discovery.ts";
 import { organizationMembers, skillFiles, skillPackages, workspaces } from "../db/schema.ts";
 import { newId } from "../ids.ts";
 import { errorKind, logError } from "../log.ts";
+import { GUIDE, guideSkillFiles } from "./guide.ts";
 import messages from "../messages/en.json" with { type: "json" };
 import { PLATFORM_SKILL, type SkillFile, validatePackage } from "../skills/package.ts";
 import { store } from "../skills/procedures.ts";
@@ -40,11 +41,14 @@ const STEM_ONLY_MARK = /<!-- \/?stem-only -->/g;
 /** The text without what only Stem may read, as the plugin ships it. */
 export const withoutStemOnly = (text: string) => text.replace(/<!-- stem-only -->[\s\S]*?<!-- \/stem-only -->/g, "").replace(/\n{3,}/g, "\n\n");
 
-/** The build's files of the platform skill, as `<skill>/<path>`. */
-export const PLATFORM_SKILL_FILES: SkillFile[] = PLATFORM_SKILL_SOURCE.map((f) => ({
-  path: f.path,
-  content: new TextEncoder().encode(f.text.replace(STEM_ONLY_MARK, "")),
-}));
+/** The build's files of the platform skill, as `<skill>/<path>`, and the user guide's as its second skill (`guide.ts`). */
+export const PLATFORM_SKILL_FILES: SkillFile[] = [
+  ...PLATFORM_SKILL_SOURCE.map((f) => ({
+    path: f.path,
+    content: new TextEncoder().encode(f.text.replace(STEM_ONLY_MARK, "")),
+  })),
+  ...guideSkillFiles(GUIDE),
+];
 
 const { skills: SKILLS } = validatePackage(PLATFORM_SKILL_FILES);
 
@@ -58,7 +62,7 @@ const same = (a: Uint8Array, b: Uint8Array) => Buffer.from(a).equals(b);
 export async function syncPlatformSkill(db: Db | Tx, workspaceId: string, ownerId: string): Promise<string> {
   return inSpan(traces, "assistant.skill.sync", {}, errorKind, (span) =>
     db.transaction(async (tx) => {
-      const description = SKILLS[0]!.description;
+      const description = SKILLS.find((s) => s.name === PLATFORM_SKILL)!.description;
       await tx
         .insert(skillPackages)
         .values({ id: newId("skillpkg"), ownerId, workspaceId, name: PLATFORM_SKILL, description, builtIn: true })

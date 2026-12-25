@@ -153,7 +153,9 @@ test("every write a proposal may list has its consequences classified", () => {
       .filter((name) => !(name in CONSEQUENCES)),
   ).toEqual([]);
   const at = (tool: string, input: unknown) => consequencesOf([{ tool, input }]).map((c) => c.kind);
-  expect(at("triggers_create", { config: { kind: "schedule", cron: "0 9 * * 1", timezone: "Europe/Paris" } })).toEqual(["running"]);
+  // Made off unless the item turns it on.
+  expect(at("triggers_create", { config: { kind: "schedule", cron: "0 9 * * 1", timezone: "Europe/Paris" } })).toEqual([]);
+  expect(at("triggers_create", { enabled: true, config: { kind: "schedule", cron: "0 9 * * 1", timezone: "Europe/Paris" } })).toEqual(["running"]);
   expect(at("triggers_create", { config: { kind: "manual", placement: "chat" } })).toEqual([]);
   expect(at("triggers_update", { id: "t", enabled: false, config: { kind: "schedule", cron: "0 9 * * 1", timezone: "UTC" } })).toEqual([]);
   const schedule = { kind: "schedule", cron: "0 9 * * 1", timezone: "UTC" };
@@ -886,10 +888,14 @@ test("a trigger's table is primitive by the time it is made, as the items before
   const notes = await call(router.tables.create, { name: "Notes" }, as);
   const elsewhere = update({ config: { ...watch(notes.id).input.config } });
   expect(await s.propose([primitive(clients.id), elsewhere, update({ enabled: true })])).toMatchObject(refused(notes.id));
-  // One the proposal makes is on: its table is read from its item.
-  expect(await s.propose([watch("job"), { tool: "triggers_update", input: { id: { $item: 0 }, config: watch(clients.id).input.config } }])).toMatchObject(
+  // One the proposal makes on: its table is read from its item. Made off, as it is when its item doesn't say, it can point anywhere.
+  const watchOn = { ...watch("job"), input: { ...watch("job").input, enabled: true } };
+  expect(await s.propose([watchOn, { tool: "triggers_update", input: { id: { $item: 0 }, config: watch(clients.id).input.config } }])).toMatchObject(
     refused(clients.id),
   );
+  expect(await s.propose([watch("job"), { tool: "triggers_update", input: { id: { $item: 0 }, config: watch(clients.id).input.config } }])).toMatchObject({
+    ok: true,
+  });
   // The same rule as its call: what was proposed is made.
   const id = await approve(s, [primitive(clients.id), update({ enabled: true })]);
   expect(outcomes(await s.tool("proposal_apply", { proposalId: id }))).toEqual(["made", "made"]);
@@ -1087,7 +1093,8 @@ test("a trigger is created, changed and deleted only on approved items, and the 
   // Triggers are read without a proposal.
   expect(await s.tool("triggers_list", { agentId: other.id })).toMatchObject({ ok: true, output: [] });
   const [created] = await approved(s, [{ tool: "triggers_create", input: schedule }]);
-  expect(created).toMatchObject({ ok: true, output: { name: "Every morning", kind: "schedule", enabled: true, instructions: "Read the mail and file it." } });
+  // A schedule a Job makes starts off: the person turns it on.
+  expect(created).toMatchObject({ ok: true, output: { name: "Every morning", kind: "schedule", enabled: false, instructions: "Read the mail and file it." } });
   const id = (created as { output: { id: string } }).output.id;
   expect(await s.tool("triggers_get", { id })).toMatchObject({ ok: true, output: { id } });
   // Its instructions are in the item whole, and named for the owner with its agent.
@@ -1581,6 +1588,80 @@ test("a proposed row's value goes only to the field the proposal made, never to 
     expect(await s.tool("proposal_apply", { proposalId: id })).toMatchObject({ output: { next: expect.stringContaining(`no field “${name}”`) } });
     expect((await call(router.rows.list, { tableId }, { context: s.context })).rows).toEqual([]);
   }
+});
+
+test("a proposed table-change trigger names its conditions' fields by name: stored, shown and made by id", async () => {
+  const s = await setup(["configure", "data"]);
+  const as = { context: s.context };
+  const table = await call(router.tables.create, { name: "Invoices" }, as);
+  const status = await call(router.fields.create, { tableId: table.id, name: "Status", type: "text" }, as);
+  await call(router.tables.setPrimitive, { id: table.id, primitive: true }, as);
+  const config = {
+    kind: "primitive",
+    tableId: table.id,
+    operations: ["updated"],
+    fields: ["Status"],
+    conditions: [{ fieldId: "status", op: "is", value: "Approved" }],
+  };
+  const watch = { tool: "triggers_create", input: { agentId: s.agent.id, name: "Approved", instructions: "Pay it.", config } };
+  const id = await approve(s, [watch]);
+  const [stored] = await s.context.db.select().from(proposals).where(eq(proposals.id, id));
+  expect(stored!.items[0]!.input).toMatchObject({ config: { fields: [status.id], conditions: [{ fieldId: status.id, op: "is", value: "Approved" }] } });
+  // The card reads the condition's field by its name.
+  expect((await proposalView(s.context.db, s.context.ownerId, id))!.names[status.id]).toMatchObject({ name: "Status" });
+  expect(outcomes(await s.tool("proposal_apply", { proposalId: id }))).toEqual(["made"]);
+  const [made] = await call(router.triggers.list, { agentId: s.agent.id }, as).then((list) => list.filter((t) => t.name === "Approved"));
+  expect(made!.config).toMatchObject({ conditions: [{ fieldId: status.id }] });
+});
+
+test("a proposed trigger's check names its table and its row's fields: stored by id, shown by name, made as approved", async () => {
+  const s = await setup(["configure", "data"]);
+  const as = { context: s.context };
+  const invoices = await call(router.tables.create, { name: "Invoices" }, as);
+  const status = await call(router.fields.create, { tableId: invoices.id, name: "Status", type: "text" }, as);
+  await call(router.tables.setPrimitive, { id: invoices.id, primitive: true }, as);
+  const config = { kind: "primitive", tableId: invoices.id, operations: ["created"] };
+  // Reminders is made by the same proposal: the check names it by its item.
+  const items = [
+    { tool: "tables_create", input: { name: "Reminders" } },
+    {
+      tool: "triggers_create",
+      input: {
+        agentId: s.agent.id,
+        name: "Remind",
+        instructions: "Add a reminder.",
+        config,
+        doneWhen: { wroteIn: { $item: 0 }, rowMeets: [{ fieldId: "status", op: "is", value: "Sent" }] },
+      },
+    },
+  ];
+  const id = await approve(s, items);
+  const [stored] = await s.context.db.select().from(proposals).where(eq(proposals.id, id));
+  expect(stored!.items[1]!.input).toMatchObject({ doneWhen: { wroteIn: { $item: 0 }, rowMeets: [{ fieldId: status.id, op: "is", value: "Sent" }] } });
+  expect((await proposalView(s.context.db, s.context.ownerId, id))!.names[status.id]).toMatchObject({ name: "Status" });
+  expect(outcomes(await s.tool("proposal_apply", { proposalId: id }))).toEqual(["made", "made"]);
+  const reminders = (await call(router.tables.list, undefined, as)).find((t) => t.name === "Reminders")!;
+  const [made] = await call(router.triggers.list, { agentId: s.agent.id }, as).then((list) => list.filter((t) => t.name === "Remind"));
+  expect(made!.doneWhen).toEqual({ wroteIn: reminders.id, rowMeets: [{ fieldId: status.id, op: "is", value: "Sent" }] });
+});
+
+test("a check added to an existing table-change trigger, its config kept, names the fields of the table it watches", async () => {
+  const s = await setup(["configure", "data"]);
+  const as = { context: s.context };
+  const invoices = await call(router.tables.create, { name: "Invoices" }, as);
+  const status = await call(router.fields.create, { tableId: invoices.id, name: "Status", type: "text" }, as);
+  await call(router.tables.setPrimitive, { id: invoices.id, primitive: true }, as);
+  const trigger = await call(
+    router.triggers.create,
+    { agentId: s.agent.id, name: "Remind", instructions: "Add a reminder.", config: { kind: "primitive", tableId: invoices.id, operations: ["created"] } },
+    as,
+  );
+  const id = await approve(s, [
+    { tool: "triggers_update", input: { id: trigger.id, doneWhen: { rowMeets: [{ fieldId: "Status", op: "is", value: "Sent" }] } } },
+  ]);
+  expect(outcomes(await s.tool("proposal_apply", { proposalId: id }))).toEqual(["made"]);
+  const made = await call(router.triggers.get, { id: trigger.id }, as);
+  expect(made.doneWhen).toEqual({ rowMeets: [{ fieldId: status.id, op: "is", value: "Sent" }] });
 });
 
 test("an item names a field by the name the items before it give it, swapped names included, and is made so", async () => {

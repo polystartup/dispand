@@ -45,6 +45,14 @@ no password. To open a shell in it, run `tart exec -i dispand-runner bash`, with
 name. A VM made from Tart's plain Ubuntu image instead keeps that image's own settings,
 including its `admin` account's password (`admin`). A Multipass VM keeps Multipass's.
 
+The VM runs only while the `tart run` the command started does. After you restart your Mac, or if the VM stopped, start it again with its name:
+
+```sh
+tart run dispand-runner --no-graphics
+```
+
+Nothing starts the VM for you.
+
 To add a second runner, run the command again with `--name` and another VM name. If a
 VM of that name already exists, the command stops and tells you how to remove it.
 

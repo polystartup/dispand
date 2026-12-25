@@ -7,6 +7,7 @@ import { refused } from "../../lib/run-watch.ts";
 import { Empty, List } from "../settings/parts.tsx";
 import { useAmount } from "../spending/ThisMonth.tsx";
 import { RunPaused, Status, useTriggerText } from "../workflow/Runs.tsx";
+import { TrialTag } from "../runs/RunTrial.tsx";
 
 type Run = Awaited<ReturnType<typeof api.runs.list>>[number];
 
@@ -55,10 +56,12 @@ export function JobList({ agentId }: { agentId: string }) {
               <span className="truncate text-[15px] font-medium">
                 {r.consultedBy ? t("runs:consultedBy", { agent: r.consultedBy }) : (r.triggerId && names.get(r.triggerId)) || t("agents:jobs.deletedTrigger")}
               </span>
+              {r.trial && <TrialTag />}
               {/* A conversation is named by its first message, as Stem's list names it. */}
               <span className="min-w-0 truncate text-[13px] text-muted">
                 {r.waitingOn ? t("agents:jobs.waitingOn", { agent: r.waitingOn }) : (r.title ?? (r.consultedBy ? null : triggerText(r.trigger)))}
               </span>
+              {r.unchanged && <span className="shrink-0 text-[13px] text-muted">· {t("runs:list.unchanged")}</span>}
             </span>
             <span className="shrink-0 text-[13px] text-muted">
               {r.startedBy && `${r.startedBy} · `}

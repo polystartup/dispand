@@ -12,6 +12,7 @@ import {
   MIN_CLAUDE,
   MODEL_KEY_REFUSED,
   ReceivedInputs,
+  type RunnerToServer,
   type ServerToRunner,
   type PlanLimits,
   SESSION_ALREADY_RUNNING,
@@ -36,7 +37,7 @@ import type { NativePlugins } from "./plugins.ts";
 import { removeMemoryFiles, writeMemoryFiles } from "./memory.ts";
 import { usageStore } from "./usage.ts";
 import { withKeptWindows } from "./plan-limits.ts";
-import { copyAttachments } from "./attachments.ts";
+import { AttachmentsRefused, copyAttachments, readRunFile, uploadRunFile } from "./attachments.ts";
 import { dispandFetch, type Meter } from "./sandbox/egress.ts";
 import { NATIVE_PLUGINS, type Sandbox, TOOL_NEEDS_GVISOR, type Worker } from "./sandbox/worker.ts";
 import { connectTools, type SessionTools } from "./sandbox/tools.ts";
@@ -63,6 +64,8 @@ type SessionMessage = Exclude<
       | "clis.request"
       | "tool.discover"
       | "tool.call"
+      | "files.fetch"
+      | "files.send"
       | "plugin.request"
       | "models.request"
       | "commands.request"
@@ -584,6 +587,47 @@ export class Sessions {
       used: (report) => void (report && emit(report)),
       keyRefused: (provider) => this.live.get(sessionId)?.stop(MODEL_KEY_REFUSED[provider]),
     };
+  }
+
+  /**
+   * A file the session's agent read (`files.fetch`), copied into its run folder as a chat message's are, and the reply:
+   * with why not, for the agent, when it isn't there.
+   */
+  async fetchFiles(msg: Extract<ServerToRunner, { type: "files.fetch" }>): Promise<Extract<RunnerToServer, { type: "files.fetched" }>> {
+    const session = this.live.get(msg.sessionId);
+    const cwd = this.folders.get(msg.sessionId);
+    const gone = () => this.live.get(msg.sessionId) !== session || this.stopping.has(msg.sessionId);
+    const skills = this.options.skills;
+    const failed = !session || !cwd || (await copyAttachments(cwd, msg.files, skills && { ...skills, sessionId: msg.sessionId }, gone, this.closing.signal));
+    // A fixed reason, never `copyAttachments`' own words: they can name the runner's folders.
+    const error = !session || !cwd || gone() ? "This session isn't running on its runner any more." : failed ? "The runner couldn't copy the file." : undefined;
+    return { type: "files.fetched", requestId: msg.requestId, ...(error ? { error } : {}) };
+  }
+
+  /**
+   * Hands Dispand the file a session's agent made in its run folder (`files.send`, protocol 59): read anchored there
+   * (`readRunFile`: a regular file, reached without a link), then uploaded for this request. Refused in a fixed sentence
+   * with a fixed reason, never the error's own words.
+   */
+  async handBackFile(msg: Extract<ServerToRunner, { type: "files.send" }>): Promise<Extract<RunnerToServer, { type: "files.sent" }>> {
+    const session = this.live.get(msg.sessionId);
+    const gone = () => this.live.get(msg.sessionId) !== session || this.stopping.has(msg.sessionId);
+    const cwd = session && !gone() ? this.folders.get(msg.sessionId) : undefined;
+    const skills = this.options.skills;
+    const ended = "This session isn't running on its runner any more.";
+    let error: string | undefined;
+    if (!cwd) error = ended;
+    else if (!skills) error = "This runner has no way to send files to Dispand.";
+    else
+      try {
+        const bytes = await readRunFile(cwd, msg.path);
+        // Not for a session that ended while its file was read.
+        if (gone()) error = ended;
+        else await uploadRunFile(skills.server, skills.token, msg.requestId, bytes, this.closing.signal);
+      } catch (err) {
+        error = `The runner couldn't hand over the file: ${err instanceof AttachmentsRefused ? err.message : "it couldn't be read or sent"}.`;
+      }
+    return { type: "files.sent", requestId: msg.requestId, ...(error ? { error } : {}) };
   }
 
   /** Fetches a plugin's server, checked against this machine's record, ready to start. */

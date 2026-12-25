@@ -10,6 +10,11 @@ export const JOB_FILES_PATH = "/mcp/job/files";
  * its runner token): only a file of a Job that has a session on that runner.
  */
 export const RUNNER_ATTACHMENTS_PATH = "/runner/attachments";
+/**
+ * Where a runner uploads the file a `files.send` asked for (`POST <path>/<requestId>`, its bytes as the body, with its
+ * runner token): taken only while that request waits, from its runner.
+ */
+export const RUNNER_FILES_PATH = "/runner/files";
 /** The largest file a tool result keeps. */
 export const MAX_FILE_BYTES = 10 * 1024 * 1024;
 /** The most files one tool result holds. */

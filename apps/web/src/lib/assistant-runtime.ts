@@ -39,6 +39,7 @@ export const RECORD_TOOL = "rows_get";
 export const ARTIFACT_TOOL = "artifact_show";
 /** A Job shown in the chat (`jobs_show`): its id only; each reader reads the Job itself. */
 export const JOB_TOOL = "jobs_show";
+export const FILE_TOOL = "files_save";
 /** A conversation's setup card: its run's id only; its reader reads what the setup still needs. */
 export const SETUP_TOOL = "dispand_setup";
 /** A step of the setup done, which woke the agent: Dispand's line, never the owner's words. */
@@ -76,6 +77,8 @@ function converting(m: Message): ThreadMessageLike {
     // By the message's id: the same Job may be shown more than once.
     if (m.result && "kind" in m.result && m.result.kind === "job")
       return { id: m.id, role: "assistant", createdAt, content: [{ type: "tool-call", toolCallId: m.id, toolName: JOB_TOOL, args: {}, result: m.result }] };
+    if (m.result && "kind" in m.result && m.result.kind === "file")
+      return { id: m.id, role: "assistant", createdAt, content: [{ type: "tool-call", toolCallId: m.id, toolName: FILE_TOOL, args: {}, result: m.result }] };
     if (m.result && "kind" in m.result && m.result.kind === "setup")
       return { id: m.id, role: "assistant", createdAt, content: [{ type: "tool-call", toolCallId: m.id, toolName: SETUP_TOOL, args: {}, result: m.result }] };
     if (m.result && "record" in m.result)
@@ -155,6 +158,7 @@ const SHOW_TRACES = new Map(
     [
       [ARTIFACT_TOOL, "artifact"],
       [JOB_TOOL, "job"],
+      [FILE_TOOL, "file"],
     ] as const
   ).flatMap(([tool, kind]) => [
     [tool, kind],

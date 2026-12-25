@@ -1,0 +1,2 @@
+ALTER TABLE "tools" ADD COLUMN "signed_in_by" text;--> statement-breakpoint
+ALTER TABLE "tools" ADD CONSTRAINT "tools_signed_in_by_user_id_fk" FOREIGN KEY ("signed_in_by") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;

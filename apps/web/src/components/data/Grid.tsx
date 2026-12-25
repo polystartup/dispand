@@ -16,6 +16,7 @@ import { AttachmentCell } from "./AttachmentCell.tsx";
 import { CellEditor, type CommitMove } from "./CellEditor.tsx";
 import { CellView } from "./CellView.tsx";
 import { FieldMenu } from "./FieldMenu.tsx";
+import { ImportButton } from "./ImportDialog.tsx";
 import { FIELD_TYPE_UI, useFieldTypeLabel } from "./field-types.ts";
 import { focusOnMount } from "../settings/parts.tsx";
 import { NewFieldPopover } from "./NewFieldPopover.tsx";
@@ -469,6 +470,7 @@ export function Grid({ tableId, name, fields, selectedField, onSchemaChanged, qu
       <div className="flex min-h-9 flex-wrap items-center gap-3">
         <ViewBar fields={fields} query={query} onChange={onQueryChange} shown={total} total={filtered ? (all.data?.total ?? total) : total} />
         <DownloadButton tableId={tableId} name={name} fields={fields} query={query} onMessage={setError} />
+        <ImportButton tableId={tableId} name={name} fields={fields} />
         {selectedIds.length > 0 && (
           <Button
             variant="outline"

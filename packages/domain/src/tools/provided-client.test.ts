@@ -8,7 +8,8 @@ import { isOpenedSecret, stopTelemetry } from "../telemetry/index.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
 import { createMcpConnector } from "./mcp.ts";
 import { finishToolAuthorization } from "./oauth.ts";
-import { GMAIL_URL, GOOGLE_ISSUER, providesClient, type ProvidedClient } from "./oauth-provider.ts";
+import { CATALOG, providedClass } from "./catalog.ts";
+import { GMAIL_URL, GOOGLE_ISSUER, type ProvidedClient } from "./oauth-provider.ts";
 import { openState } from "./oauth-store.ts";
 import { storedText } from "../messages/index.ts";
 
@@ -152,10 +153,18 @@ afterEach(() => {
 });
 const watchConsole = () => (warned = (["log", "warn", "error", "info"] as const).map((m) => vi.spyOn(console, m).mockImplementation(() => undefined)));
 
+test("the binding: each Google entry at its own address, exactly, and nothing else", () => {
+  const google = CATALOG.filter((e) => e.kind === "http" && e.oauth?.client === "google");
+  expect(google.map((e) => e.id).sort()).toEqual(["gmail", "google-calendar", "google-docs", "google-drive", "google-sheets"]);
+  for (const e of google) if (e.kind === "http") expect(providedClass({ catalogId: e.id, url: e.url })).toBe("google");
+  expect(providedClass({ catalogId: "google-calendar", url: GMAIL_URL })).toBeUndefined();
+  for (const e of CATALOG) if (e.kind === "http" && e.oauth?.client !== "google") expect(providedClass({ catalogId: e.id, url: e.url })).not.toBe("google");
+});
+
 test("the binding: the catalog's Gmail entry at Google's address, exactly, and nothing else", () => {
   expect(GMAIL_URL).toBe("https://gmailmcp.googleapis.com/mcp/v1");
   expect(GOOGLE_ISSUER).toBe("https://accounts.google.com");
-  expect(providesClient({ catalogId: "gmail", url: GMAIL_URL })).toBe(true);
+  expect(providedClass({ catalogId: "gmail", url: GMAIL_URL })).toBe("google");
   for (const tool of [
     { catalogId: null, url: GMAIL_URL },
     { catalogId: "gmail-runner", url: GMAIL_URL },
@@ -164,7 +173,7 @@ test("the binding: the catalog's Gmail entry at Google's address, exactly, and n
     { catalogId: "gmail", url: "http://gmailmcp.googleapis.com/mcp/v1" },
     { catalogId: "gmail", url: null },
   ])
-    expect(providesClient(tool)).toBe(false);
+    expect(providedClass(tool)).toBeUndefined();
 });
 
 test("with the install's client, Gmail connects without one entered; its secret goes to Google's token endpoint alone, and nowhere a workspace reads", async () => {

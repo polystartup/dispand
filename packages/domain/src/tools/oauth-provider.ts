@@ -215,8 +215,8 @@ function authorizationUrl(url: URL): URL {
 
 /**
  * The OAuth client an install's operator provides (`GOOGLE_OAUTH_CLIENT_ID` and `_SECRET`): the
- * client of the catalog's Gmail server when the workspace entered none. The connector hands it only
- * to a connection to that server's address (`providesClient`), and the provider only to Google's
+ * client of the catalog's Google entries when the workspace entered none. The connector hands it only
+ * to a connection to such an entry's address (`providedClass`, `catalog.ts`), and the provider only to Google's
  * issuer, checked as the SDK asks for it; never saved in a tool's state.
  */
 export type ProvidedClient = { client_id: string; client_secret: string };
@@ -227,7 +227,7 @@ export type BoundClient = ProvidedClient & { issuer: string };
 /** Google's authorization server, the only one the provided client is ever sent to. */
 export const GOOGLE_ISSUER = "https://accounts.google.com";
 
-/** The address of the catalog's Gmail server (`catalog.ts`), the only server whose sign-in is offered the provided client. */
+/** The address of the catalog's Gmail server (`catalog.ts`). */
 export const GMAIL_URL = "https://gmailmcp.googleapis.com/mcp/v1";
 
 /** Microsoft's authorization server for every account (work, school and personal): its `common` endpoints. */
@@ -270,9 +270,6 @@ export function providedKind(tool: { catalogId?: string | null; url: string | nu
 
 /** The issuer an entry's provided client is bound to. */
 export const providedIssuer = (kind: keyof typeof PROVIDED_FOR) => PROVIDED_FOR[kind].issuer;
-
-/** Whether a tool's sign-in is offered Google's provided client: the catalog's Gmail entry at its address, exactly. */
-export const providesClient = (tool: { catalogId?: string | null; url: string | null }) => providedKind(tool) === "gmail";
 
 /** The catalog's Microsoft entries at their address sign in at Microsoft's fixed endpoints, whatever client they use; any other tool discovers. */
 export function fixedDiscovery(tool: { catalogId?: string | null; url: string | null }) {

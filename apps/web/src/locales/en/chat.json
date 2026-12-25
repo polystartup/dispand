@@ -377,5 +377,18 @@
     "useOnline": "Read with {{maker}}'s voice",
     "useOnline_unknown": "Read with the online voice",
     "notNow": "Not now"
+  },
+  "file": "File",
+  "fileFromAgent": "File from the agent: {{name}}",
+  "download": "Download",
+  "readyMadeHeading": "Or start from a ready-made setup",
+  "readyMadeMenu": "Ready-made setups",
+  "readyMadePrompt": "Set up the ready-made setup “{{title}}” ({{id}}).",
+  "readyMade": {
+    "inbox-triage": "Triage my inbox",
+    "invoice-chaser": "Chase unpaid invoices",
+    "weekly-summary": "Weekly business summary",
+    "client-follow-up": "Client follow-ups",
+    "github-issue-triage": "Triage GitHub issues"
   }
 }

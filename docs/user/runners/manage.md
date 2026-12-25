@@ -47,7 +47,7 @@ The move is refused when:
 
 After a move, check these on the target:
 
-- **Bypass permissions** harnesses need `allowBypass` set to `true` there. Dispand lists the harnesses: `Set allowBypass on <runner> for what runs in bypass mode: <names>.` See [Runner configuration](config.md).
+- **Bypass permissions** harnesses need `allowBypass` set to `true` on a bare-install target (a container runner allows them). Dispand lists the harnesses: `Set allowBypass on <runner> for what runs in bypass mode: <names>.` See [Runner configuration](config.md).
 - Ordinary Codex chats need gVisor on the target: `Ordinary Codex chats need gVisor on the other runner.`
 - The run folders' files stay on the first runner's machine: copy what you need.
 

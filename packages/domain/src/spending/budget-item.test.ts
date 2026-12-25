@@ -107,7 +107,8 @@ test("one item per budget and period, however many Jobs pause, pushed once with 
   await sender.flush();
   await sender.flush();
   // At $9.50 of $10: too little left for the next call, said as a spent budget's push says it.
-  expect(sent).toEqual([{ text: "This workspace's monthly budget is holding its work.", count: 1, itemId: items[0]!.id }]);
+  // Its badge counts the 80% warning too: it waits in the Inbox, though it sends no push.
+  expect(sent).toEqual([{ text: "This workspace's monthly budget is holding its work.", count: 1, itemId: items[0]!.id, waiting: 2 }]);
 });
 
 test("it is read by whoever manages the workspace, whoever set the budget, and a former manager can't answer it", async () => {

@@ -310,7 +310,8 @@
       "instructions": "Ce qu’on dit à l’agent",
       "config": "Quand il se déclenche",
       "concurrency": "Jobs simultanés",
-      "rateCap": "Jobs par heure"
+      "rateCap": "Jobs par heure",
+      "doneWhen": "Terminé quand"
     },
     "resetFailed": "Impossible de réinitialiser le champ : la valeur du plugin n’est peut-être plus autorisée. Modifiez-le à la main.",
     "name": "Nom",
@@ -323,8 +324,30 @@
     "enabled": "Activé",
     "save": "Enregistrer",
     "createButton": "Créer le déclencheur",
+    "createOff": "Créer, désactivé",
+    "createOffHint": "Désactivé, il ne lance rien tant que vous ne l’activez pas : essayez-le d’abord.",
     "delete": "Supprimer le déclencheur",
     "oneAtATimeWebhook": "Une livraison qui arrive pendant que le Job de ce déclencheur tourne encore attend qu’il se termine."
+  },
+  "try": {
+    "now": "Essayer maintenant",
+    "item": "Essayer sur cet élément",
+    "running": "Démarrage…",
+    "hint": "Lance un Job d’essai maintenant, à partir du déclencheur tel qu’enregistré. Rien ne change sans votre approbation, et ce que vous approuvez se fait pour de vrai. Le déclencheur reste tel quel.",
+    "change": {
+      "legend": "Essayer sur un changement enregistré",
+      "label": "Changement",
+      "loading": "Chargement des changements…",
+      "none": "Aucun changement enregistré de cette table ne correspond encore à ce déclencheur. Modifiez une ligne, puis revenez.",
+      "option": "{{when}} · {{operation}} · {{row}}",
+      "fields": " ({{fields}})",
+      "created": "Ajoutée",
+      "updated": "Modifiée",
+      "deleted": "Supprimée",
+      "noLabel": "une ligne supprimée depuis ou sans nom",
+      "note": "Seuls sont listés les changements que ce déclencheur surveille et dont la ligne remplit ses conditions maintenant.",
+      "button": "Essayer sur ce changement"
+    }
   },
   "poll": {
     "calling": "Appel de l’outil…",
@@ -360,7 +383,21 @@
     "every": "Toutes les (minutes)",
     "cap": "Au plus, Jobs par heure",
     "capHint": "Au-delà, les nouveaux éléments attendent leur tour : aucun n’est perdu.",
-    "latest": "Dernières interrogations"
+    "latest": "Dernières interrogations",
+    "check": {
+      "button": "Vérifier",
+      "running": "Vérification…",
+      "found_one": "{{found}} élément depuis le {{since}}, avec un identifiant.",
+      "found_other": "{{found}} éléments depuis le {{since}}, chacun avec un identifiant.",
+      "noId_one": "{{noId}} autre n’a pas d’identifiant et ne lancerait rien.",
+      "noId_other": "{{noId}} autres n’ont pas d’identifiant et ne lanceraient rien.",
+      "tooLarge_one": "{{tooLarge}} d’entre eux dépasse 256 Kio : il ne lancerait aucun Job.",
+      "tooLarge_other": "{{tooLarge}} d’entre eux dépassent 256 Kio : ils ne lanceraient aucun Job.",
+      "none": "Aucun élément depuis le {{since}}. S’il en est arrivé ce dernier jour, vérifiez les arguments et « Éléments à ».",
+      "more": "La vérification ne lit que la première page ; une interrogation les lit toutes.",
+      "item": "Un élément, tel que son Job le reçoit",
+      "result": "Résultat de la vérification"
+    }
   },
   "change": {
     "op": {
@@ -384,7 +421,30 @@
     "anyField": "N’importe quel champ",
     "cap": "Au plus, Jobs par heure",
     "capHint": "Au-delà, les changements attendent leur tour : aucun n’est perdu.",
+    "onlyWhen": "Seulement si",
+    "onlyWhenHint": "Toutes doivent être vraies, sur la ligne telle qu’elle est quand la modification est prise en compte (les dernières valeurs d’une ligne supprimée). Une modification qui ne correspond pas ne lance rien.",
+    "noCondition": "Aucune condition : chaque modification ci-dessus lance un Job.",
+    "addCondition": "Ajouter une condition",
+    "conditionBroken": "Une condition ne correspond plus à la table : ce déclencheur ne lance rien tant que vous ne la corrigez pas. {{reason}}",
+    "sentence": {
+      "starts": "Lance un Job quand une ligne de {{table}} est {{what}}{{touched}}{{only}}.",
+      "created": "créée",
+      "updated": "modifiée",
+      "deleted": "supprimée",
+      "fields": " (modification de {{fields}})",
+      "conditions": ", mais seulement si {{conditions}}"
+    },
     "recent": "Récents"
+  },
+  "doneWhen": {
+    "legend": "Terminé quand",
+    "hint": "Vérifié à la fin de chaque Job. Un Job qui se termine sans cela échoue : « Terminé, mais son résultat n’est pas là ».",
+    "wrote": "Il a ajouté ou modifié une ligne dans",
+    "anyTable": "Aucune table à vérifier",
+    "deletedTable": "Une table supprimée",
+    "row": "La ligne qui l’a lancé",
+    "addCondition": "Ajouter une vérification sur la ligne",
+    "broken": "Cette vérification est ignorée tant que vous ne la corrigez pas. {{reason}}"
   },
   "escalations": {
     "title": "Peut solliciter",

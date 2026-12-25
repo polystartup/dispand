@@ -238,6 +238,60 @@ test("sort, filter, row detail and files", async ({ page }) => {
   expect(csv).toBe("\uFEFFName,Score,Mission statement,Logo\r\n" + "Other,9,,\r\n" + 'Dispand,5,Let agents do the busywork.,"logo.png, evil.svg"\r\n');
 });
 
+test("import a CSV file as a new table: one text field per column, every row", async ({ page }) => {
+  await openApp(page);
+  await page.goto("/settings/data");
+  await hydrated(page);
+  await page.getByRole("button", { name: "Import CSV" }).click();
+  const dialog = page.getByRole("dialog");
+  const csv = "Company,Contact,,Company\nAcme,Ada,x,again\nNorthwind,Grace,,\n";
+  await dialog.getByLabel(/^CSV file \(/).setInputFiles({ name: "Leads import.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
+  await expect(dialog.getByLabel("Table name")).toHaveValue("Leads import");
+  expect(await axeViolations(page)).toEqual([]);
+  await shots(page, "import-new-table");
+  await dialog.getByRole("button", { name: "Import as a new table" }).click();
+  await expect(page).toHaveURL(/\/settings\/data\/tbl_/);
+  await expect.poll(() => headers(page)).toEqual(expect.arrayContaining(["Company", "Contact", "Column 3", "Company 2"]));
+  await expect(cell(page, "Company", 1)).toHaveText("Northwind");
+  await expect(cell(page, "Company 2", 0)).toHaveText("again");
+  await expect(page.getByText("2 rows", { exact: true })).toBeVisible();
+});
+
+test("import a CSV file: columns matched, a dry run, then every row at once", async ({ page }) => {
+  await openApp(page);
+  await page.goto("/settings/data");
+  await hydrated(page);
+  await page.getByRole("button", { name: "New table" }).click();
+  await page.getByRole("textbox", { name: "Table name" }).fill("Imported clients");
+  await page.getByRole("button", { name: "Create" }).click();
+  await expect(page).toHaveURL(/\/settings\/data\/tbl_/);
+  await addField(page, "Revenue", "Number");
+  await addField(page, "Since", "Date");
+
+  await page.getByRole("button", { name: "Import CSV" }).click();
+  const dialog = page.getByRole("dialog");
+  const csv = "name;revenue;since;city\nÉlodie Martin;1200,50;03/04/2025;Lyon\nAcme;lots;12/31/2024;Paris\n";
+  await dialog.getByLabel(/CSV file/).setInputFiles({ name: "clients.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
+  await expect(dialog.getByRole("status")).toContainText("2 rows will be added.");
+  // English reads a dot as the decimal mark; this file writes a comma, as a person tells it.
+  const numbers = dialog.getByLabel("How “revenue” writes numbers");
+  await expect(numbers).toHaveValue("dot-decimal");
+  await numbers.selectOption("comma-decimal");
+  await expect(dialog.getByRole("status")).toContainText("revenue: 1 cell can't be read (row 2): it will be left empty.");
+  await expect(dialog.getByLabel("Field for “city”")).toHaveValue("");
+  // English writes month first: both dates are read.
+  await expect(dialog.getByLabel("How “since” writes dates")).toHaveValue("month-first");
+  await expect(dialog.getByRole("status")).not.toContainText("since:");
+  expect(await axeViolations(page)).toEqual([]);
+  await shots(page, "import-dialog");
+  await dialog.getByRole("button", { name: "Import 2 rows" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(cell(page, "Name", 0)).toHaveText("Élodie Martin");
+  await expect(cell(page, "Revenue", 0)).toHaveText("1200.5");
+  await expect(cell(page, "Since", 1)).toHaveText(/2024/);
+  await expect(page.getByText("2 rows", { exact: true })).toBeVisible();
+});
+
 // A confirmed edit tints its cell once (Grid's `[data-confirmed]`): never on load, and not with reduced motion.
 test("a confirmed cell edit is tinted once, never on load, and not at all with reduced motion", async ({ page }) => {
   await openApp(page);

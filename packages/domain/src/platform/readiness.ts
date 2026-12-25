@@ -51,7 +51,7 @@ type Interrupted = { interrupted: true; proposalId: string; item: number };
 export type SetupStep =
   | { kind: "tool-sign-in" | "tool-settings"; toolId: string; name: string; refused?: true }
   | ({ kind: "item-refused" | "item-not-made"; tool: string; name: string | null } & Partial<Interrupted>)
-  | { kind: "harness" | "runner"; name: string; draft: boolean; pluginId?: string }
+  | { kind: "harness" | "runner"; name: string; draft: boolean; pluginId?: string; runnerId?: string }
   | { kind: "set-up"; name: string; pluginId: string };
 
 /** A step Dispand sees done: a tool signed in or set, or a draft set up, and when (null when it isn't recorded). */
@@ -134,6 +134,8 @@ export type Readiness = {
   /** The conversation's Questions and Approvals still waiting: each is a step too. */
   waiting: number;
   ready: boolean;
+  /** Whether a trigger it made or changed starts Jobs by itself (anything but a button) and is on: its person is offered notifications on the card. */
+  startsAlone: boolean;
 };
 
 const id = (value: unknown): string | null => (typeof value === "string" ? value : null);
@@ -297,12 +299,12 @@ export async function readinessOf({ db, hub }: ReadinessApp, workspaceId: string
   const triggerIds = setups.flatMap((s) => [...s.triggerIds]);
   const createdTriggers = triggerIds.length
     ? await db
-        .select({ id: triggers.id, agentId: triggers.agentId, config: triggers.config })
+        .select({ id: triggers.id, agentId: triggers.agentId, config: triggers.config, enabled: triggers.enabled })
         .from(triggers)
-        .where(and(inArray(triggers.id, triggerIds), eq(triggers.enabled, true)))
+        .where(inArray(triggers.id, triggerIds))
     : [];
   for (const s of setups)
-    for (const t of createdTriggers.filter((t) => s.triggerIds.has(t.id))) {
+    for (const t of createdTriggers.filter((t) => t.enabled && s.triggerIds.has(t.id))) {
       s.agentIds.add(t.agentId);
       const toolId = id((t.config as { toolId?: unknown } | null)?.toolId);
       if (toolId) s.toolIds.add(toolId);
@@ -387,7 +389,9 @@ export async function readinessOf({ db, hub }: ReadinessApp, workspaceId: string
         // An agent made on a harness that can't run now: its CLI's runner isn't connected.
         ...madeAgents.flatMap((a): SetupStep[] => {
           const harness = s.agentIds.has(a.id) && models.find((h) => h.id === a.harnessId);
-          return harness && !runsNow(harness) ? [{ kind: "runner", name: a.name, draft: false }] : [];
+          return harness && !runsNow(harness)
+            ? [{ kind: "runner", name: a.name, draft: false, ...(harness.runnerId ? { runnerId: harness.runnerId } : {}) }]
+            : [];
         }),
         ...waitingDrafts
           .get(runId)!
@@ -404,7 +408,9 @@ export async function readinessOf({ db, hub }: ReadinessApp, workspaceId: string
       const asked = askedRows.filter((a) => a.runId === runId).map(({ runId: _run, ...a }) => a);
       const waiting = open.filter((q) => q.runId === runId).length;
       const ready = (made || asked.length > 0) && steps.length === 0 && !asked.some(holdsBack) && waiting === 0;
-      return [runId, { made, title, steps, done, asked, waiting, ready }];
+      // Off too: an agent makes its self-starting trigger off, and it starts Jobs by itself once its person turns it on.
+      const startsAlone = createdTriggers.some((t) => s.triggerIds.has(t.id) && (t.config as { kind?: unknown } | null)?.kind !== "manual");
+      return [runId, { made, title, steps, done, asked, waiting, ready, startsAlone }];
     }),
   );
 }

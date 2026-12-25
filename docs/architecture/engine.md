@@ -330,7 +330,8 @@ interval }`, interval in seconds, 60 to a day, default 300; migration 0045) make
   there, `pollProblem`), as it may have waited for another (`tools/poll.ts`: an HTTP tool through `InstalledTools` and the connector, a runner tool
   through `hub.call`), with `{{lastPoll}}` in its arguments' strings filled with the newest
   `first_seen` of the trigger's items (the trigger's creation before any), never a call's time
-  (`{{lastPollEpoch}}`: the same time in seconds since 1970, rounded down, for Gmail's `after:`),
+  (`{{lastPollEpoch}}`: the same time in seconds since 1970, rounded down, for Gmail's `after:`; `{{lastPollDay}}`: the UTC day before it, for GitHub's
+  `created:>=`, whose search index lists issues late),
   so a poll that recorded nothing never moves it. Its data is the result's structured content,
   else its text as JSON; its items are the list at `itemsPath` (keys between dots, empty: the
   result), each identified by a string or a number at `idPath` (items without one are counted

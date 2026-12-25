@@ -41,7 +41,7 @@ Open the share control in the header (**Shared with the workspace**) and choose 
 
 ## Runs inherit what started them
 
-A Job started from a private conversation is private too. What an agent learns in a private conversation goes to your private memory with that agent, not to the workspace. An agent you consult from a private conversation can't save anything to memory, because what it saves would reveal your question.
+Only the Jobs a private conversation consults are private too. A Job started by a row the conversation's agent changes, through a **Table change** trigger, can be read by every member, row data included. What an agent learns in a private conversation goes to your private memory with that agent, not to the workspace. An agent you consult from a private conversation can't save anything to memory, because what it saves would reveal your question.
 
 A conversation also lives on a machine when its agent works through Claude Code or Codex. Before you share it, the dialog names that runner, for example "It runs on build-01: that machine keeps a copy." On a runner installed without its container (a bare install), it adds that anyone who chats with an agent on that runner can have it read that copy. See [Bare install](../runners/bare-install.md).
 

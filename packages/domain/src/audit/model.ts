@@ -24,6 +24,9 @@ export const AUDIT_ACTIONS = [
   "job.failed",
   "job.skipped",
   "job.failureAcknowledged",
+  // A person marked a note a Job left them read (`notes/notes.ts`): the note's id, never its words.
+  "note.read",
+  "job.rerun",
   "checkpoint.reached",
   "checkpoint.answered",
   "question.asked",
@@ -48,6 +51,7 @@ export const AUDIT_ACTIONS = [
   "poll.run",
   "poll.itemRetried",
   "event.recorded",
+  "table.imported",
   "memory.written",
   "agent.updated",
   "agent.deleted",
@@ -204,12 +208,18 @@ export const AuditDetails = z
     rootId: id,
     questionId: id,
     consultedJobId: id,
+    /** The failed Job a Job runs again (`job.rerun`). */
+    rerunOfJobId: id,
+    /** A note a Job left its person (`platform.call` of `notes_leave`, `note.read`). */
+    noteId: id,
     proposalId: id,
     toolId: id,
     tableId: id,
     rowId: id,
     eventId: id,
     memoryId: id,
+    /** A file a Job read (`files_read`). */
+    attachmentId: id,
     /** A personal action's grant and the enrollment it spends (`runners/grants.ts`); a connector conversation's grant (`connector/`). */
     grantId: id,
     enrollmentId: id,
@@ -300,6 +310,8 @@ export const AuditDetails = z
     privateMemories: n,
     /** How many searches a skill directory search sent (`skills_search`): never their words. */
     queries: n,
+    /** How many files a skill holds once saved (`skills_write`). */
+    files: n,
     /** A size in bytes. */
     bytes: n,
     /** A platform tool's name. */

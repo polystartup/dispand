@@ -70,6 +70,9 @@ export {
   OPEN_WORLD_PROTOCOL,
   PROTOCOL_VERSION,
   STEERED_START_PROTOCOL,
+  FILES_FETCH_PROTOCOL,
+  FILES_SEND_PROTOCOL,
+  RunFilePath,
   ProtocolError,
   RunnerToServer,
   ServerToRunner,
@@ -84,7 +87,7 @@ export { cutToolArgs, MAX_TOOL_ARG, MAX_TOOL_ARGS, ToolArg, toolArgs } from "./t
 export { Grant, MAX_GRANT_TTL_MS, SubscriptionHarness, SubscriptionStatus } from "./subscriptions.ts";
 export { MAX_PLAN_WINDOWS, PlanLimits, PlanWindow } from "./limits.ts";
 export { PluginHarness, PluginName, PluginSource, PluginOperation, PluginReport, nativeSourceKey, workspacePluginContent } from "./plugins.ts";
-export { JOB_FILES_PATH, RUNNER_ATTACHMENTS_PATH, MAX_FILE_BYTES, MAX_RESULT_BODY_BYTES, MAX_RESULT_FILES, resultRefusal } from "./files.ts";
+export { JOB_FILES_PATH, RUNNER_ATTACHMENTS_PATH, RUNNER_FILES_PATH, MAX_FILE_BYTES, MAX_RESULT_BODY_BYTES, MAX_RESULT_FILES, resultRefusal } from "./files.ts";
 export {
   approvalRequest,
   MAX_APPROVAL_MESSAGE,

@@ -1,22 +1,26 @@
-import { useQuery } from "@tanstack/react-query";
-import { createFileRoute } from "@tanstack/react-router";
+import { type UseQueryResult, useQuery, useQueryClient } from "@tanstack/react-query";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { z } from "zod";
-import { useTranslation } from "react-i18next";
-import { Button } from "@/components/ui/button";
-import { FailureItem } from "../components/questions/FailureItem.tsx";
+import { Trans, useTranslation } from "react-i18next";
+import { type FailureEntry, FailureItem } from "../components/questions/FailureItem.tsx";
+import type { FailingPoll, HeldRunner, LostSignIn } from "../components/questions/StuckItem.tsx";
 import { InboxItem } from "../components/questions/InboxItem.tsx";
 import { NoticeItem } from "../components/questions/NoticeItem.tsx";
+import { type NoteEntry, NoteItem } from "../components/questions/NoteItem.tsx";
 import { Empty } from "../components/settings/parts.tsx";
 import { PageHeader } from "../components/Placeholder.tsx";
-import { notificationPermission } from "../components/shell/NotificationsBell.tsx";
+import { NotifyPrompt } from "../components/shell/NotifyPrompt.tsx";
 import { orpc } from "../lib/api.ts";
 import { loadPart } from "../lib/chunk-reload.ts";
 import { moveFocus } from "../lib/move-focus.ts";
-import { currentSubscription, pushSupported, subscribeDevice } from "../lib/push.ts";
+import type { OnDone } from "../lib/refusal.ts";
 import { useWaitingSetups } from "../lib/waiting-setups.ts";
 
 // Its rows are the setup card's, which bring the chat stack: loaded once an entry needs them.
+const StuckSignIn = lazy(() => loadPart(() => import("../components/questions/StuckItem.tsx").then((m) => ({ default: m.StuckSignIn }))));
+const StuckPoll = lazy(() => loadPart(() => import("../components/questions/StuckItem.tsx").then((m) => ({ default: m.StuckPoll }))));
+const StuckRunner = lazy(() => loadPart(() => import("../components/questions/StuckItem.tsx").then((m) => ({ default: m.StuckRunner }))));
 const SetupItem = lazy(() => loadPart(() => import("../components/questions/SetupItem.tsx").then((m) => ({ default: m.SetupItem }))));
 
 // `item`: the one a push was about (`public/sw.js`), scrolled to once the list shows. `actor`: the agent whose inbox is shown, none for yours.
@@ -57,8 +61,13 @@ function Inbox() {
   // Your own failures and notices, not an agent's inbox's.
   const failures = useQuery({ ...orpc.runs.failures.queryOptions(), enabled: !actor });
   const failed = actor ? [] : (failures.data ?? []);
+  // Read again each minute too: a runner becomes stuck by time alone, which no Inbox change says.
+  const stuckList = useQuery({ ...orpc.questions.stuck.queryOptions(), enabled: !actor, refetchInterval: 60_000 });
+  const stuckCount = actor ? 0 : (stuckList.data?.signIns.length ?? 0) + (stuckList.data?.runners.length ?? 0) + (stuckList.data?.polls.length ?? 0);
   const toldList = useQuery({ ...orpc.questions.notices.queryOptions({ input: { status: "all" } }), enabled: !actor });
   const told = actor ? [] : (toldList.data ?? []);
+  // The notes agents left you: below what waits, as nothing waits on them.
+  const updates = useQuery({ ...orpc.notes.list.queryOptions(), enabled: !actor });
   const setupList = useWaitingSetups(!actor);
   const setups = actor ? [] : (setupList.data ?? []);
   const waitingNow = [
@@ -95,7 +104,7 @@ function Inbox() {
     if (!shown) return;
     shown.scrollIntoView({ block: "center" });
     scrolled.current = item ?? null;
-  }, [item, items.data, toldList.data]);
+  }, [item, items.data, toldList.data, failures.data, updates.data]);
   // After an action on an item: what it did, said as a polite status (shown when another person had
   // answered it `first`, as nothing the reader did says it), and focus on the next waiting
   // item's heading (its own while it `stays`), or on Done's once none is left (there once the lists are read again;
@@ -106,9 +115,9 @@ function Inbox() {
   const acted =
     (id: string, stays = false) =>
     (text: string, first = false) => {
-      const ids = [...waitingNow.map((e) => e.id), ...failed.map((f) => `failure-${f.id}`)];
+      const ids = [...waitingNow.map((e) => e.id), ...failed.map((f) => f.id)];
       const at = ids.indexOf(id);
-      const next = ids[at + 1] ?? ids[at - 1] ?? (id.startsWith("failure-") && doneNow.length === 0 ? "title" : "done");
+      const next = ids[at + 1] ?? ids[at - 1] ?? (failed.some((f) => f.id === id) && doneNow.length === 0 ? "title" : "done");
       focusTo.current = { from: id, to: stays ? id : next };
       setSaid((was) => ({ text, first, count: was.count + 1 }));
     };
@@ -138,14 +147,19 @@ function Inbox() {
           </select>
         </label>
       </div>
+      {!actor && waitingNow.length > 0 && <FirstWaitPrompt />}
       {items.error && !items.data && <NotLoaded>{t("inbox.failed")}</NotLoaded>}
-      {items.data && waitingNow.length === 0 && failed.length === 0 && (actor || (failures.data && toldList.data && setupList.data)) && (
-        <Empty
-          illustration={doneNow.length === 0 ? "inbox" : undefined}
-          title={t(actor ? "inbox.agentEmptyTitle" : "inbox.emptyTitle")}
-          text={t(actor ? "inbox.agentEmptyText" : "inbox.emptyText")}
-        />
-      )}
+      {items.data &&
+        waitingNow.length === 0 &&
+        failed.length === 0 &&
+        stuckCount === 0 &&
+        (actor || (failures.data && toldList.data && setupList.data && stuckList.data)) && (
+          <Empty
+            illustration={doneNow.length === 0 ? "inbox" : undefined}
+            title={t(actor ? "inbox.agentEmptyTitle" : "inbox.emptyTitle")}
+            text={t(actor ? "inbox.agentEmptyText" : "inbox.emptyText")}
+          />
+        )}
       {!actor && toldList.error && !toldList.data && <NotLoaded>{t("notice.loadFailed")}</NotLoaded>}
       {!actor && setupList.error && !setupList.data && <NotLoaded>{t("setup.loadFailed")}</NotLoaded>}
       {waitingNow.length > 0 && (
@@ -166,23 +180,9 @@ function Inbox() {
         {/* A new element each time: the same words twice are said twice. */}
         <span key={said.count}>{said.text}</span>
       </p>
-      {!actor && failures.error && !failures.data && (
-        <p role="alert" className="mt-6 text-[14px] text-danger">
-          {t("failure.loadFailed")}
-        </p>
-      )}
-      {failed.length > 0 && (
-        <section aria-label={t("failure.section")} className="mt-10">
-          <h2 className="mb-3 text-[13px] font-medium uppercase tracking-wide text-muted">{t("failure.section")}</h2>
-          <ul className="flex flex-col gap-4">
-            {failed.map((f) => (
-              <li key={f.id} id={`item-failure-${f.id}`}>
-                <FailureItem failure={f} onDone={acted(`failure-${f.id}`)} />
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+      {!actor && <StuckGroup list={stuckList} />}
+      {!actor && <FailedGroup list={failures} onDone={acted} />}
+      {!actor && <UpdatesGroup list={updates} onMarked={(text) => setSaid({ text, first: false })} />}
       {doneNow.length > 0 && (
         <section aria-label={t("inbox.done")} className="mt-10">
           <h2 ref={doneHeading} tabIndex={-1} className="mb-3 text-[13px] font-medium uppercase tracking-wide text-muted">
@@ -197,65 +197,114 @@ function Inbox() {
           </ul>
         </section>
       )}
-      <BrowserOptIn />
+      {!actor && (
+        <p className="mt-8 text-[13px] text-muted">
+          <Trans t={t} i18nKey="inbox.settingsLink" components={{ profile: <Link to="/profile" hash="notifications" className="text-accent underline" /> }} />
+        </p>
+      )}
     </>
   );
 }
 
-/** Where this browser is: not able, blocked, not on yet (`default`, `off`: allowed but not subscribed), or on. */
-type OptIn = ReturnType<typeof notificationPermission> | "off";
-
-/**
- * Opt-in: the browser asks only when the owner clicks, and nothing here is needed for the app.
- * Turned on, this browser is subscribed to Web Push, so what agents wait on reaches it with no tab open.
- */
-function BrowserOptIn() {
+/** The Stuck group (`questions.stuck`): what can't go on by itself, each item with its one way out. */
+function StuckGroup({ list }: { list: UseQueryResult<{ signIns: LostSignIn[]; runners: HeldRunner[]; polls: FailingPoll[] }> }) {
   const { t } = useTranslation("questions");
-  // Read after hydration: the server can't know the browser's permission.
-  const [state, setState] = useState<OptIn | null>(null);
-  const [failed, setFailed] = useState(false);
+  const queryClient = useQueryClient();
+  // A runner becomes stuck by time alone, which no Inbox change says: the bell is counted again when the list changes.
   useEffect(() => {
-    const permission = notificationPermission();
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (permission !== "granted" || !pushSupported()) return setState(permission);
-    // Subscribed: said again, so the server has its current language. Allowed but not subscribed (signed out since): off.
-    void currentSubscription()
-      .then(async (subscription) => {
-        if (subscription) await subscribeDevice();
-        setState(subscription ? "granted" : "off");
-      })
-      .catch(() => setState("off"));
-  }, []);
-  if (state === null) return null;
-  if (state === "unsupported") {
-    return <p className="mt-8 text-[13px] text-faint">{t("inbox.browser.unsupported")}</p>;
-  }
-  const turnOn = async () => {
-    setFailed(false);
-    try {
-      const permission = await Notification.requestPermission();
-      if (permission === "granted" && pushSupported()) await subscribeDevice();
-      setState(permission);
-    } catch {
-      setFailed(true);
-    }
-  };
+    if (list.data) void queryClient.invalidateQueries({ queryKey: orpc.questions.count.key() });
+  }, [list.data, queryClient]);
+  const lost = list.data?.signIns ?? [];
+  const held = list.data?.runners ?? [];
+  const failing = list.data?.polls ?? [];
+  if (list.error && !list.data) return <NotLoaded>{t("stuck.loadFailed")}</NotLoaded>;
+  if (lost.length + held.length + failing.length === 0) return null;
   return (
-    <div className="mt-8 flex flex-wrap items-center justify-between gap-4 rounded-3xl bg-paper px-5 py-4 shadow-card">
-      <div>
-        <p className="text-[15px] font-medium">{t("inbox.browser.title")}</p>
-        <p className="text-[13px] text-muted">{t(`inbox.browser.${state === "off" ? "default" : state}`)}</p>
-        {failed && (
-          <p role="alert" className="text-[13px] text-danger">
-            {t("inbox.browser.failed")}
-          </p>
-        )}
-      </div>
-      {(state === "default" || state === "off") && (
-        <Button variant="outline" onClick={() => void turnOn()}>
-          {t("inbox.browser.turnOn")}
-        </Button>
-      )}
-    </div>
+    <section aria-labelledby="inbox-stuck" className="mt-10">
+      <h2 id="inbox-stuck" className="mb-3 text-[13px] font-medium uppercase tracking-wide text-muted">
+        {t("stuck.section")}
+      </h2>
+      <ul className="flex flex-col gap-4">
+        {held.map((runner) => (
+          <li key={runner.id} id={`item-${runner.id}`}>
+            <Suspense fallback={null}>
+              <StuckRunner runner={runner} />
+            </Suspense>
+          </li>
+        ))}
+        {failing.map((poll) => (
+          <li key={poll.id} id={`item-${poll.id}`}>
+            <Suspense fallback={null}>
+              <StuckPoll poll={poll} />
+            </Suspense>
+          </li>
+        ))}
+        {lost.map((tool) => (
+          <li key={tool.id} id={`item-${tool.id}`}>
+            <Suspense fallback={null}>
+              <StuckSignIn tool={tool} />
+            </Suspense>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
+}
+
+/** Your runs that failed by themselves (`runs.failures`). */
+function FailedGroup({ list, onDone }: { list: UseQueryResult<FailureEntry[]>; onDone: (id: string) => OnDone }) {
+  const { t } = useTranslation("questions");
+  const failed = list.data ?? [];
+  if (list.error && !list.data)
+    return (
+      <p role="alert" className="mt-6 text-[14px] text-danger">
+        {t("failure.loadFailed")}
+      </p>
+    );
+  if (failed.length === 0) return null;
+  return (
+    <section aria-label={t("failure.section")} className="mt-10">
+      <h2 className="mb-3 text-[13px] font-medium uppercase tracking-wide text-muted">{t("failure.section")}</h2>
+      <ul className="flex flex-col gap-4">
+        {failed.map((f) => (
+          <li key={f.id} id={`item-${f.id}`}>
+            <FailureItem failure={f} onDone={onDone(f.id)} />
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** The notes agents left you (`notes.list`), unread first: what they did, nothing to decide. */
+function UpdatesGroup({ list, onMarked }: { list: UseQueryResult<NoteEntry[]>; onMarked: (text: string) => void }) {
+  const { t } = useTranslation("questions");
+  const notes = list.data ?? [];
+  if (list.error && !list.data)
+    return (
+      <p role="alert" className="mt-6 text-[14px] text-danger">
+        {t("note.loadFailed")}
+      </p>
+    );
+  if (notes.length === 0) return null;
+  return (
+    <section aria-labelledby="inbox-updates" className="mt-10">
+      <h2 id="inbox-updates" className="mb-3 text-[13px] font-medium uppercase tracking-wide text-muted">
+        {t("note.section")}
+      </h2>
+      <ul className="flex flex-col gap-4">
+        {notes.map((n) => (
+          <li key={n.id} id={`item-${n.id}`}>
+            <NoteItem note={n} onMarked={onMarked} />
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** The first time something waits for you and no device of yours gets notifications: asked once, at the top. */
+function FirstWaitPrompt() {
+  const devices = useQuery(orpc.push.list.queryOptions());
+  return devices.data?.devices.length === 0 ? <NotifyPrompt className="mb-6 text-[14px]" /> : null;
 }

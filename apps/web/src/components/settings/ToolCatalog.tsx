@@ -161,7 +161,11 @@ function InstallHttp({ entry, onInstalled }: { entry: Extract<Entry, { kind: "ht
           />
         </FormField>
       ))}
-      {entry.oauth && <p className="text-[14px]">{t("catalog.oauth", { scopes: list(entry.oauth.scopes.map((s) => s.split("/").at(-1)!)) })}</p>}
+      {entry.oauth && (
+        <p className="text-[14px]">
+          {t(`catalog.oauth.${entry.oauth.client}`)} {t("catalog.oauthScopes", { scopes: list(entry.oauth.scopes.map((s) => s.split("/").at(-1)!)) })}
+        </p>
+      )}
       <p className="break-all text-[12px] text-faint">{t("catalog.calls", { url: entry.url })}</p>
       {error && (
         <p role="alert" className="text-[13px] text-danger">

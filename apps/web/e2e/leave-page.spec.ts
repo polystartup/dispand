@@ -9,7 +9,9 @@ test("leaving a page while a route's module loads goes where it was asked, witho
   // The Skills page's module never arrives, so the navigation below cuts it short.
   const held = page.waitForRequest(/_app\.settings\.skills\.tsx\?tsr-split/);
   await page.route(/_app\.settings\.skills\.tsx\?tsr-split/, () => {});
-  await openWorkspacePage(page, "Skills");
+  await openWorkspacePage(page, "Plugins");
+  // Not `openWorkspacePage(page, "Skills")`: it would wait for the page this test keeps from showing.
+  await page.getByRole("navigation", { name: "Tabs" }).getByRole("link", { name: "Skills", exact: true }).click();
   await held;
 
   await page.goto("/help");

@@ -52,7 +52,7 @@ import { type ById, NEW_TABLE, tableOf, toFieldIds } from "./field-names.ts";
 import { FieldWalk, madeId, type Shape } from "./proposal-fields.ts";
 import { tableScope } from "./rights.ts";
 import { splitSecretUrl } from "../tools/store.ts";
-import { configChecked, needsPrimitive } from "../triggers/model.ts";
+import { configChecked, needsPrimitive, startsByItself } from "../triggers/model.ts";
 import { tableIdsOf } from "../workflows/data-steps.ts";
 import { agentIdsOf, type WorkflowDef, workflowEffects } from "../workflows/model.ts";
 import { toolIdsOf } from "../workflows/tool-steps.ts";
@@ -408,13 +408,19 @@ async function unwatchable(db: Db, workspaceId: string, items: ProposalItem[], i
   let then: Trigger = {};
   if (item.tool === "triggers_update") {
     const made = isRef(input.id) ? items[input.id.$item] : undefined;
-    then = made?.tool === "triggers_create" ? { ...(made.input as Trigger), enabled: true } : ((await beforesOf(db, workspaceId, [item]))(item) ?? {});
+    // A Job's trigger that starts by itself is made off when its item doesn't say (`triggers.create`).
+    const madeInput = made?.input as Trigger | undefined;
+    then =
+      made?.tool === "triggers_create"
+        ? { ...madeInput, enabled: madeInput?.enabled ?? !startsByItself(madeInput?.config?.kind ?? "") }
+        : ((await beforesOf(db, workspaceId, [item]))(item) ?? {});
     for (const earlier of items)
       if (earlier.tool === "triggers_update" && canonical((earlier.input as Trigger).id) === canonical(input.id))
         then = { ...then, ...(earlier.input as Trigger) };
   }
   const { enabled = then.enabled ?? true, config = then.config } = input;
-  if (!config || !configChecked(config, enabled)) return null;
+  // A trigger made is checked on or off (`triggers.create`).
+  if (!config || (item.tool !== "triggers_create" && !configChecked(config, enabled))) return null;
   const refused = await needsPrimitive(config, async (tableId) => {
     const set = items.findLast((i) => i.tool === "tables_set_primitive" && canonical((i.input as { id?: unknown }).id) === canonical(tableId));
     if (set) return (set.input as { primitive: boolean }).primitive;
@@ -504,6 +510,9 @@ export async function createProposal(
   // So its card opens on everything the page may do: among other writes, that would sit in a closed group.
   if (parsed.data.items.length > 1 && parsed.data.items.some((i) => i.tool.endsWith("pages_build")))
     return { error: "A page is a proposal of its own: one pages_build item, and nothing else. Make what it needs, such as its tables, first" };
+  // So its card shows the instructions agents will follow, and who: among other writes, they would sit in a closed group.
+  if (parsed.data.items.length > 1 && parsed.data.items.some((i) => i.tool.endsWith("skills_write")))
+    return { error: "A skill is a proposal of its own: one skills_write item, and nothing else" };
   // What a reference stands for while its item is parsed: no text an agent could write.
   const nonce = randomBytes(12).toString("hex");
   const [run] = await db.select({ workspaceId: runs.workspaceId }).from(runs).where(eq(runs.id, job.runId));
@@ -1203,6 +1212,7 @@ const REFS: Record<string, Record<string, ProposalName["kind"]>> = {
   rows_create: { tableId: "table" },
   rows_update: { id: "row" },
   rows_delete: { ids: "row" },
+  rows_import_file: { tableId: "table" },
   workflows_save: { id: "workflow" },
 };
 
@@ -1222,7 +1232,7 @@ const BEFORE_KEYS = [
 ] as const;
 
 /** The fields of a trigger an update shows before and after. */
-const TRIGGER_BEFORE_KEYS = ["name", "instructions", "config", "enabled", "rateCap", "concurrency"] as const;
+const TRIGGER_BEFORE_KEYS = ["name", "instructions", "config", "enabled", "rateCap", "concurrency", "doneWhen"] as const;
 
 /** What each creating tool creates (its output's `id`): what `{ "$item": n }` may name, and how a reference reads: "the new table “Tasks” (item 3)". */
 export const CREATES: Record<string, (typeof CREATED_KINDS)[number]> = {
@@ -1386,6 +1396,7 @@ export const CONSEQUENCES: Record<string, (input: Input, before: Input) => (Cons
   rows_create: () => [],
   rows_update: () => [],
   rows_delete: () => ["loss"],
+  rows_import_file: () => [],
   tables_create: () => [],
   tables_rename: () => [],
   tables_set_primitive: () => [],
@@ -1403,7 +1414,8 @@ export const CONSEQUENCES: Record<string, (input: Input, before: Input) => (Cons
   agents_draft: () => [],
   harnesses_set_limit: () => ["costs"],
   workspace_set_checkpoint: () => ["costs"],
-  triggers_create: (input) => (starts(input.config) && input.enabled !== false ? ["running"] : []),
+  // A Job's trigger that starts by itself is made off unless the item turns it on (`triggers.create`).
+  triggers_create: (input) => (starts(input.config) && input.enabled === true ? ["running"] : []),
   // As it will be: its enabled state and config, where the item doesn't give them, as they are now.
   // Turned on with values the person can't read here (another member's trigger): it may start, so it says so.
   triggers_update: (input, before) =>
@@ -1428,6 +1440,8 @@ export const CONSEQUENCES: Record<string, (input: Input, before: Input) => (Cons
     const running = powers.startAgents || powers.startWorkflows;
     return ["information", ...(running ? (["running"] as const) : []), ...(declared(powers).some(destroys) ? (["loss"] as const) : [])];
   },
+  // What the agents that hold the skill do: the card names them. Never third-party text (`instructions`): once approved it is the workspace's own.
+  skills_write: () => ["access"],
   spending_set_budget: () => ["costs"],
   spending_set_job_limit: () => ["costs"],
   spending_set_price: () => ["costs"],
@@ -1580,18 +1594,27 @@ function pointsAt(item: ProposalItem, before: Record<string, unknown> | undefine
   // What a used item created, named as it is now: a table's Name field too.
   const kind = createsOf(tool);
   if (kind) points.push([kind, strings(item.createdId)], ["field", strings(item.nameFieldId)]);
-  // A trigger's config, as it becomes and as it is now: a table change's table and fields, the tool a poll calls.
+  // A trigger's config, as it becomes and as it is now: a table change's table, fields and conditions' fields, the tool a poll calls.
   if (tool.startsWith("triggers_")) for (const config of [input.config, before?.config as Config]) points.push(...configPointsAt(config));
+  // Its check, as it becomes and as it is now: the table it names, and the fields of its conditions on the row.
+  if (tool.startsWith("triggers_"))
+    for (const check of [input.doneWhen, before?.doneWhen] as ({ wroteIn?: unknown; rowMeets?: unknown } | null | undefined)[]) {
+      const rowMeets = Array.isArray(check?.rowMeets) ? check.rowMeets.map((c: { fieldId?: unknown }) => c?.fieldId) : [];
+      points.push(["table", strings(check?.wroteIn)], ["field", strings(rowMeets)]);
+    }
   // "all", every table, is no id.
   return points.map(([kind, ids]) => [kind, ids.filter((id) => id !== "all")]);
 }
 
-function configPointsAt(config: { kind?: unknown; tableId?: unknown; fields?: unknown; toolId?: unknown } | undefined): [ProposalName["kind"], string[]][] {
+function configPointsAt(
+  config: { kind?: unknown; tableId?: unknown; fields?: unknown; conditions?: unknown; toolId?: unknown } | undefined,
+): [ProposalName["kind"], string[]][] {
   if (config?.kind === "poll") return [["tool", strings(config.toolId)]];
   if (config?.kind !== "primitive") return [];
+  const conditions = Array.isArray(config.conditions) ? config.conditions.map((c: { fieldId?: unknown }) => c?.fieldId) : [];
   return [
     ["table", strings(config.tableId)],
-    ["field", strings(config.fields)],
+    ["field", [...strings(config.fields), ...strings(conditions)]],
   ];
 }
 

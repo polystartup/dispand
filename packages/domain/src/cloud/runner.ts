@@ -1,13 +1,14 @@
 import { type Answer, ASK, cutToolArgs, ID, offersAsk, type QuestionPayload, SHORT, TEXT, toolArgs, TRUNCATED } from "@dispand/runner-protocol";
 import type { CloudEvent } from "../messages/record-result.ts";
-import { isRecordTool, recordResultOf } from "./record-result.ts";
+import { isRecordTool, recordResultOf, toolFilesOf } from "./record-result.ts";
 import { setTimeout as sleep } from "node:timers/promises";
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import type { Db } from "../db/client.ts";
 import { cloudSessions, messages, questions, runs, stepRuns, type MessageFile } from "../db/schema.ts";
 import type { FileStore } from "../data/file-store.ts";
 import { attachmentBytes } from "../data/files.ts";
+import { toolFileBytes } from "../platform/files-read.ts";
 import { answerText } from "../engine/answers.ts";
 import { liveCloudStep } from "../engine/discovery.ts";
 import type { AgentAnswerer, CloudHarness, HarnessAdapter, InputRow, InterruptOutcome, StartParams } from "../engine/harness.ts";
@@ -35,11 +36,13 @@ import {
   SUBMIT_OUTPUTS,
   submitOutputsSpec,
   TEXTS,
+  TURN_LIMIT,
 } from "./builtins.ts";
 import { contextTooLong, createModelClient, failureOf, retryDelay } from "./clients.ts";
 import {
   budgetContext,
   budgetFiles,
+  type ChatFile,
   type ChatItem,
   type ClientHarness,
   type ModelClient,
@@ -51,7 +54,8 @@ import {
 import { contextBudget, DEFAULT_BASE_URLS, outputCap } from "./models.ts";
 import { recordCall, tokensOfSize } from "../spending/ledger.ts";
 import { type Price, priceOf } from "../spending/prices.ts";
-import { type Gate, type HeldCall, releaseReservation, releaseStepReservations } from "../spending/reservations.ts";
+import { type Gate, type HeldCall, jobSpent, releaseReservation, releaseStepReservations } from "../spending/reservations.ts";
+import { STOPPED } from "../engine/errors.ts";
 import { readSkill, sessionSkills, skillsPrompt } from "../skills/cloud.ts";
 import { toolNames } from "./tool-names.ts";
 
@@ -67,7 +71,8 @@ export interface ToolCaller {
     sessionId: string,
   ): Promise<{ key: string; label: string; spec: ToolSpec; ask?: false; always?: true; trace?: (args: unknown) => string | undefined }[]>;
   /** `approved`: the owner allowed this very call when it asked (a plain confirmation its tool's server asks for is theirs). */
-  call(sessionId: string, key: string, args: unknown, signal: AbortSignal, approved?: boolean): Promise<{ text: string; isError: boolean }>;
+  /** `unanswered`: the tool gave no answer (timed out, its reply lost, never sent), so whether it acted is unknown. */
+  call(sessionId: string, key: string, args: unknown, signal: AbortSignal, approved?: boolean): Promise<{ text: string; isError: boolean; unanswered?: true }>;
   /** The owner answered "always allow" for this tool: the caller makes it `ask: false` from now on, where that is kept. */
   allowAlways?(sessionId: string, key: string): Promise<void>;
 }
@@ -185,7 +190,7 @@ async function cancellable<T>(signal: AbortSignal, work: () => Promise<T>): Prom
   }
 }
 
-/** Model calls in one turn (from a user message to the model's answer), as a bound on runaway tool loops. */
+/** Model calls in one turn (from a user message to the model's answer), as a bound on runaway tool loops: at it, the person is asked whether it goes on. */
 export const MAX_CALLS_PER_TURN = 50;
 
 /** Why a model call failed, in a few words: never the provider's body or the key. */
@@ -481,6 +486,8 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
       if (!row) return false;
       // An answer to a question the session no longer waits on finds nothing to resolve.
       if (row.status !== "waiting" || row.pending?.questionId !== questionId) return true;
+      // Absent, not empty: an OpenAI-compatible endpoint may send a tool call with an empty id.
+      if (row.pending.callId === undefined) return (await this.resolveTurnLimit(row, answer), true);
       const call = nextCall(row.items);
       if (!call) return true;
       await this.resolve(row, call, row.pending.payload, answer, by);
@@ -708,18 +715,32 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
     }
   }
 
-  /** The transcript with its attached files' bytes, read for this model call only: the stored items keep their ids, which no model reads. */
-  private async withFileBytes(workspaceId: string, kept: ChatItem[], kind: ClientHarness["kind"]): Promise<ChatItem[]> {
+  /**
+   * The transcript with its attached files' bytes, read for this model call only: the stored items keep their ids, which no model
+   * reads. A file a tool read (`files_read`) is sent only while its Job may still read it, checked again for each call.
+   */
+  private async withFileBytes(sessionId: string, workspaceId: string, kept: ChatItem[], kind: ClientHarness["kind"]): Promise<ChatItem[]> {
     const items = kept.map((x): ChatItem => (x.role === "user" && x.id ? { ...x, id: undefined } : x));
-    const ids = items.flatMap((x) => (x.role === "user" ? (x.files ?? []).map((f) => f.id) : []));
-    if (ids.length === 0) return items;
-    const bytes = this.files ? await attachmentBytes(this.db, this.files, workspaceId, ids) : new Map<string, Uint8Array>();
+    const idsOf = (role: "user" | "tool") => items.flatMap((x) => (x.role === role ? (x.files ?? []).map((f) => f.id) : []));
+    const userIds = idsOf("user");
+    // Newest first: the files read last are the ones a call carries when they can't all go.
+    const toolIds = idsOf("tool").reverse();
+    if (userIds.length === 0 && toolIds.length === 0) return items;
+    const none = new Map<string, Uint8Array>();
+    const userBytes = this.files ? await attachmentBytes(this.db, this.files, workspaceId, userIds) : none;
+    const tool = this.files ? await toolFileBytes(this.db, this.files, sessionId, toolIds) : { bytes: none, omitted: new Set<string>() };
+    const withBytes = (files: ChatFile[], bytes: Map<string, Uint8Array>, omitted = new Set<string>()): ChatFile[] =>
+      files.map((f) =>
+        omitted.has(f.id) ? { id: f.id, name: f.name, omitted: true } : { id: f.id, name: f.name, ...(bytes.has(f.id) ? { bytes: bytes.get(f.id) } : {}) },
+      );
     // OpenAI-compatible servers get no PDF (`openai-chat.ts`).
     return budgetFiles(
       items.map((x) =>
         x.role === "user" && x.files?.length
-          ? { ...x, files: x.files.map((f) => ({ id: f.id, name: f.name, ...(bytes.has(f.id) ? { bytes: bytes.get(f.id) } : {}) })) }
-          : x,
+          ? { ...x, files: withBytes(x.files, userBytes) }
+          : x.role === "tool" && x.files?.length
+            ? { ...x, files: withBytes(x.files, tool.bytes, tool.omitted) }
+            : x,
       ),
       { pdf: kind !== "openai-compatible" },
     );
@@ -791,10 +812,7 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
     });
     const sinceUser = items.length - 1 - items.findLastIndex((x) => x.role === "user");
     const calls = items.slice(-sinceUser || items.length).filter((x) => x.role === "assistant").length;
-    if (sinceUser > 0 && calls >= MAX_CALLS_PER_TURN) {
-      await this.active(id, execution, () => this.emit(id, { status: "done" }, { type: "error", message: stored("cloud.fail.tooManyCalls") }));
-      return;
-    }
+    if (sinceUser > 0 && calls >= MAX_CALLS_PER_TURN) return this.askToGoOn(row, execution, calls);
 
     let harness: ClientHarness & { systemPrompt: string };
     try {
@@ -836,7 +854,7 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
         ...specs.map((s) => ({ ...s.spec, name: names.toName(s.key) })),
       ];
       const system = [harness.systemPrompt, start.systemPrompt, skillsPrompt(skills)].filter(Boolean).join("\n\n");
-      const fit = budgetContext(await this.withFileBytes(workspaceId ?? "", items, harness.kind), {
+      const fit = budgetContext(await this.withFileBytes(id, workspaceId ?? "", items, harness.kind), {
         budget: Math.min(contextBudget(harness), execution.contextCap ?? Infinity),
         system,
         tools,
@@ -990,7 +1008,10 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
   /** One tool call of the model's last answer: answered at once, asked about, or run. */
   private async handleCall(row: Row, call: ToolCall, execution: Execution) {
     const id = row.id;
-    const items = (text: string, isError: boolean): ChatItem[] => [...row.items, { role: "tool", callId: call.id, name: call.name, result: text, isError }];
+    const items = (text: string, isError: boolean, files?: ChatFile[]): ChatItem[] => [
+      ...row.items,
+      { role: "tool", callId: call.id, name: call.name, result: text, isError, ...(files ? { files } : {}) },
+    ];
     const offered = offersAsk(row.start);
     // `read_skill` is reserved (`tool-names.ts`): no other tool can take its name.
     const builtin =
@@ -1098,14 +1119,18 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
       return key;
     });
     if (run == null) return;
-    let outcome: { text: string; isError: boolean };
+    let outcome: { text: string; isError: boolean; unanswered?: true };
     try {
       outcome = await cancellable(execution.controller.signal, () => this.tools.call(id, run, call.args, execution.controller.signal, approved));
     } catch (err) {
       if (execution.controller.signal.aborted) return;
       logError("cloud tool call failed", err, { ref: id });
-      outcome = { text: "The tool call failed.", isError: true };
+      outcome = { text: "The tool call failed.", isError: true, unanswered: true };
     }
+    // Kept apart from the call: a failed write never stops its result reaching the session. Nothing is said of a call the
+    // tool never answered: it may still have acted.
+    if (approved && !outcome.unanswered)
+      await this.recordOutcome(id, !outcome.isError).catch((err: unknown) => logError("approval outcome not recorded", err, { ref: id }));
     // A stopped session keeps its state as the stop left it.
     await this.active(id, execution, async () => {
       const record = !outcome.isError && recordCall ? recordResultOf(outcome) : undefined;
@@ -1115,8 +1140,69 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
           { items: items(outcome.text, false), inFlight: null },
           { type: "record-result", ...recordCall, args: { id: record.rowId }, record },
         );
+      const files = outcome.isError ? undefined : toolFilesOf(outcome);
+      if (files) return this.emit(id, { items: items(outcome.text, false, files), inFlight: null }, { type: "tool", name: label, status: "done" });
       await done(outcome.text, outcome.isError, { inFlight: null });
     });
+  }
+
+  /**
+   * What came of a call the owner allowed, on the Approval it answered (`questions.outcome`): the session waits on one
+   * question at a time, so its latest answered Approval with no outcome yet is this call's.
+   */
+  private async recordOutcome(sessionId: string, ok: boolean) {
+    const [asked] = await this.db
+      .select({ id: questions.id })
+      .from(questions)
+      .where(and(eq(questions.sessionId, sessionId), eq(questions.kind, "approval"), eq(questions.status, "answered"), isNull(questions.outcome)))
+      .orderBy(desc(questions.answeredAt))
+      .limit(1);
+    if (asked)
+      await this.db
+        .update(questions)
+        .set({ outcome: ok ? "done" : "failed" })
+        .where(eq(questions.id, asked.id));
+  }
+
+  /**
+   * At `MAX_CALLS_PER_TURN`: the session waits on an Approval for its Job's person (`resolveTurnLimit`), with no time
+   * limit; nothing is lost meanwhile. A consulted Job doesn't ask: its asker waits on it, so it ends, and the asker goes
+   * on knowing why.
+   */
+  private async askToGoOn(row: Row, execution: Execution, calls: number): Promise<undefined> {
+    const id = row.id;
+    const [run] = await this.db
+      .select({ runId: runs.id, source: runs.source, cause: runs.cause })
+      .from(stepRuns)
+      .innerJoin(runs, eq(runs.id, stepRuns.runId))
+      .where(eq(stepRuns.id, row.stepRunId));
+    counts.counter("dispand.model.turn_limits", { description: "Turns of a cloud session that reached the bound of model calls" }).add(1);
+    if (!run || run.cause?.kind === "consult") {
+      await this.active(id, execution, () => this.emit(id, { status: "done" }, { type: "error", message: stored("cloud.fail.tooManyCalls") }));
+      return;
+    }
+    const spentMicros = await jobSpent(this.db, run, row.stepRunId);
+    const questionId = newId("cq");
+    const payload: QuestionPayload = {
+      kind: "permission",
+      toolName: TURN_LIMIT,
+      input: { calls, spentMicros, chat: row.start.interactive },
+      canAlwaysAllow: false,
+    };
+    await this.active(id, execution, () => this.emit(id, { status: "waiting", pending: { questionId, payload } }, questionEvent(questionId, payload)!));
+  }
+
+  /**
+   * The person answered the Approval asked at `MAX_CALLS_PER_TURN`. Go on: one user item starts the count again and the
+   * turn goes on. Stop: a Job ends as stopped by hand (no failure to tell them of), a chat's turn ends. Call it locked.
+   */
+  private async resolveTurnLimit(row: Row, answer: Answer) {
+    if (answer.kind === "permission" && answer.decision !== "deny")
+      return this.write(row.id, { items: [...row.items, { role: "user", text: TEXTS.wentOn, goOn: true }], pending: null, status: "running" });
+    // A message sent meanwhile (also one that answered this) starts the chat's next turn; without one, the chat waits for it.
+    if (row.start.interactive && row.queued.length > 0) return this.write(row.id, { pending: null, status: "running" });
+    if (row.start.interactive) return this.emit(row.id, { pending: null, status: "idle", turnId: null }, { type: "turn-end", turnId: row.turnId ?? undefined });
+    return this.emit(row.id, { pending: null, status: "done" }, { type: "error", message: STOPPED });
   }
 
   /** The owner (or, `by`, an agent) answered the question the session waits on, for `call`. Call it locked. */

@@ -45,6 +45,8 @@ app.dispand.com can't reach addresses on private networks: reach them through a 
 
 Dispand saves the tool, then lists its actions. If the listing fails, the tool is still saved and shows the reason. Fix the cause, then click **Refresh** on the tool.
 
+If you added the server without headers and it answers that you must sign in (a sign-in challenge that says where to sign in), Dispand saves it as an OAuth tool instead: it shows **Connect** at once, with "This server asks you to sign in: select Connect below. If it takes a key instead, choose Headers." This happens only when the tool is added, at an `https` address or one on this machine, and also for a tool an agent added by its address. A server that accepts the connection and asks for a sign-in only later (to list its actions, or on calls) isn't detected: choose **OAuth sign-in** yourself.
+
 Rules:
 
 - At most 20 headers. A value is one line of at most 4,000 characters.
@@ -64,7 +66,7 @@ Rules:
 | Text of one result | 200,000 characters, then cut with `[truncated]` |
 | Data per connection | 16 MiB |
 
-When a listing or call fails to connect, Dispand writes a short reason, for example "`<host>` didn't answer in time.", "`<host>` refused the request (`<status>`): check the headers.", "`<host>` redirected the request elsewhere: enter the address it points to." or "Couldn't reach `<host>`." When the server refuses with another status and says why, the reason quotes its message on one line, cut at 300 characters: "`<host>` answered `<status>` and said: “`<message>`”". That message is the server's, not Dispand's. A call cut at its time limit says "`<host>` didn't answer in time: the action may have completed. Check before trying again.", so that an agent doesn't repeat an action that went through. Redirects are followed only within the tool's own origin. If a server echoes a header value back, Dispand hides it as `••••`, except the values of `X-MCP-Toolsets` and `X-MCP-Readonly`, which are settings.
+When a listing or call fails to connect, Dispand writes a short reason, for example "`<host>` didn't answer in time.", "`<host>` refused the request (`<status>`): check the headers, or choose OAuth sign-in.", "`<host>` redirected the request elsewhere: enter the address it points to." or "Couldn't reach `<host>`." When the server refuses with another status and says why, the reason quotes its message on one line, cut at 300 characters: "`<host>` answered `<status>` and said: “`<message>`”". That message is the server's, not Dispand's. A call cut at its time limit says "`<host>` didn't answer in time: the action may have completed. Check before trying again.", so that an agent doesn't repeat an action that went through. Redirects are followed only within the tool's own origin. If a server echoes a header value back, Dispand hides it as `••••`, except the values of `X-MCP-Toolsets` and `X-MCP-Readonly`, which are settings.
 
 ## Connect a tool with OAuth
 
@@ -89,7 +91,7 @@ To connect:
 
 Only the person who started the sign-in can finish it, once, within 10 minutes. After that, the page says "This sign-in isn't valid any more: connect the tool again from its page." If it is refused or cancelled, you see "The sign-in was refused or cancelled: connect the tool again." Click **Connect** again.
 
-Dispand renews the sign-in on its own. When the server refuses a renewal, the tool becomes **Re-authorize** and its calls fail with "The sign-in to this tool stopped working: re-authorize it on its page in Settings → Tools." In that message, Settings → Tools means the account menu, then **Plugins**, then the **Tools** tab. A call never starts a sign-in by itself. An action that needs more access than the sign-in has fails alone, with "`<host>` refused the request (403): the sign-in lacks a permission it needs. Re-authorize the tool and allow it.", and the tool stays connected. Tokens and the client secret stay encrypted on the server: the page shows only the client id.
+Dispand renews the sign-in on its own. When the server refuses a renewal, the tool becomes **Re-authorize** and its calls fail with "The sign-in to this tool stopped working: re-authorize it on its page in Settings → Tools." The tool also shows in the **Stuck** group of the Inbox of the person who signed it in and of the managers ([Inbox](../inbox/inbox.md)). In that message, Settings → Tools means the account menu, then **Plugins**, then the **Tools** tab. A call never starts a sign-in by itself. An action that needs more access than the sign-in has fails alone, with "`<host>` refused the request (403): the sign-in lacks a permission it needs. Re-authorize the tool and allow it.", and the tool stays connected. Tokens and the client secret stay encrypted on the server: the page shows only the client id.
 
 ### A client id and secret
 
@@ -113,24 +115,42 @@ The server sends you back to `https://app.dispand.com/oauth/callback`. Register 
 
 1. Click **Browse catalog**. The "Tool catalog" lists ready-made MCP servers, each tagged **Over HTTP** or **On a runner**. Type in the search box to filter.
 2. Click an entry.
-3. For an HTTP entry, enter its **Name** and the setting it asks for (a token or an API key, stored encrypted), then click **Install**. An entry that signs in with OAuth shows "It signs in with OAuth. Once it is installed, enter your OAuth client's id and secret on its page, then Connect."
+3. For an HTTP entry, enter its **Name** and the setting it asks for (a token or an API key, stored encrypted), then click **Install**. An entry that signs in with OAuth says what its sign-in needs:
+   - "with no client to enter": once it is installed, select **Connect** on its page.
+   - "with a client you register with its vendor": register an OAuth client with the vendor, with Dispand's callback address as its redirect URI (see [Connect a tool with OAuth](#connect-a-tool-with-oauth)), then enter its id and secret on the tool's page and select **Connect**.
+   - "with the Google client this install provides, if any": select **Connect**. Without one, enter your own Google Cloud OAuth client first. See [Gmail](gmail.md).
 4. For a runner entry, follow [Run a tool on a runner](#run-a-tool-on-a-runner).
 5. Give the tool to an agent: open the account menu, then **Agents**, then the agent, then the **Settings** tab. Under **Tools**, choose **Add a tool**, pick the tool, then choose **Save**. See [What an agent may do with a tool](#what-an-agent-may-do-with-a-tool).
 
-An HTTP catalog tool added without its key (for example one an agent proposed) shows "Needs sign-in: enter its settings" until a manager opens it, fills the setting and clicks **Save settings**. Nothing lists, calls or polls it before that.
+An HTTP catalog tool added without its key (for example one an agent proposed) shows "Needs sign-in: enter its settings" until a manager opens it, fills the setting and clicks **Save settings**. Nothing lists, calls or polls it before that. A catalog tool with nothing to enter whose server refuses its first listing, such as Exa from an IPv6 address, shows the reason in the conversation's setup card, with **Try again** and **Open its settings**. If it keeps refusing, take the tool off the agents that hold it, then remove it, and the setup no longer waits for it.
 
 | Entry | Kind | What it does | Needs |
 | --- | --- | --- | --- |
 | GitHub | HTTP | Repositories, issues, pull requests and code search, as the account of the token | A personal access token |
 | Firecrawl | HTTP | Scrape, crawl, map and search the web | An API key (`fc-…`) |
+| Tavily | HTTP, OAuth | Web search, extract, crawl and map | A Tavily account: sign in with **Connect** |
+| Exa | HTTP | Web search and page fetch, at a free rate limit | Nothing. From an IPv6 address or through a proxy, Exa refuses keyless calls |
+| Slack | HTTP, OAuth | Messages, channels and people, as the person who signs in | A Slack app you create, internal to your Slack workspace: see below |
+| Notion | HTTP, OAuth | Pages and databases | A Notion account: sign in with **Connect** |
+| Linear | HTTP, OAuth | Issues, projects and comments | A Linear account: sign in with **Connect**, once per Linear workspace |
 | Gmail | HTTP, OAuth | Mail through Google's hosted server, for Google Workspace accounts. Under **Mail**, **Google** | Your own Google client. See [Gmail](gmail.md) |
+| Google Calendar | HTTP, OAuth | Events and calendars | The install's Google client, or your own. See [Google Calendar, Drive, Docs and Sheets](google-workspace.md) |
+| Google Drive | HTTP, OAuth | Files: search, read, create, share | The install's Google client, or your own. See [Google Calendar, Drive, Docs and Sheets](google-workspace.md) |
+| Google Docs | HTTP, OAuth | Read and update documents | The install's Google client, or your own. See [Google Calendar, Drive, Docs and Sheets](google-workspace.md) |
+| Google Sheets | HTTP, OAuth | Read and update spreadsheets | The install's Google client, or your own. See [Google Calendar, Drive, Docs and Sheets](google-workspace.md) |
 | Gmail (on a runner) | Runner | Mail for any Google account | Your own Google client. See [Gmail](gmail.md) |
 | Microsoft mail | HTTP, OAuth | Outlook.com and Microsoft 365 mail through Microsoft Graph, called by Dispand; sending asks first. Under **Mail**, **Microsoft** | The install's Microsoft client, or your own Entra app. See [Microsoft mail](microsoft-mail.md) |
 | Microsoft calendar | HTTP, OAuth | Outlook.com and Microsoft 365 calendars through Microsoft Graph, called by Dispand; changes ask first | The install's Microsoft client, or your own Entra app. See [Microsoft calendar](microsoft-calendar.md) |
 | Mail (IMAP) | HTTP, run by Dispand | Search, read, draft and send mail in any mailbox that offers IMAP: iCloud, Yahoo, Fastmail, company servers and others. Under **Mail**, **Other provider** | The address and an app password. See [Mail by IMAP](imap.md) |
 | Microsoft 365 mail | Runner | Outlook mail, reply drafts only | A sign-in on the runner's machine. See [Microsoft 365](microsoft-365.md) |
-| Fetch | Runner | Fetches a web page as Markdown | A runner |
+| Fetch | Runner | Fetches a web page as Markdown | A bare-install runner with `uv` (it runs `uvx`, which the container runner's image doesn't have) |
 | Brave Search | Runner | Web, news, image and local search | A runner and a `BRAVE_API_KEY` |
+
+Firecrawl and Tavily spend the credits of your account with them at every call. What Firecrawl, Tavily and Exa fetch can carry what the Job read, so an agent asks before each of their calls.
+
+Slack doesn't publish which of its actions only read, so every Slack action asks until a person sets it to run without asking. Notion's and Linear's reads, the actions their servers mark read-only, run without asking; their other actions ask.
+
+For **Slack**, create an app at [api.slack.com/apps](https://api.slack.com/apps) in your Slack workspace, internal to it. Under **OAuth & Permissions**, add Dispand's callback as a redirect URL (see [Connect a tool with OAuth](#connect-a-tool-with-oauth)) and the user token scopes the install screen lists. Under **Agents**, switch on **Enable Slack MCP Server**: without it, the sign-in works but Slack refuses every call. Then enter the app's client ID and client secret on the tool's page and click **Connect**. Slack lets only apps internal to a workspace, or listed on its Marketplace, use its server.
 
 GitHub acts as the token's account, with the token's permissions, for every agent you give the tool to. Give the token access only to the repositories and with the permissions those agents need: read access for what they read, write access for what they change, such as labels or comments on issues. See GitHub's [documentation on personal access tokens](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens).
 
@@ -209,7 +229,8 @@ Remove the tool from those first. A tool that came with a [plugin](plugins.md) h
 | --- | --- |
 | "`<name>` needs sign-in: fill its settings on its page in Settings → Tools." | A manager opens the tool from the account menu, then **Plugins**, then the **Tools** tab, enters its settings and clicks **Save settings**. |
 | "The sign-in to this tool stopped working: re-authorize it on its page in Settings → Tools." | Open the tool from the account menu, then **Plugins**, then the **Tools** tab, and click **Re-authorize**. |
-| "`<host>` refused the request (`<status>`): check the headers." | Check the header name and value. |
+| "`<host>` refused the request (`<status>`): check the headers, or choose OAuth sign-in." | Check the header name and value. If the server signs you in rather than taking a key, set **Sign-in** to **OAuth sign-in**. |
+| "`<host>` asks you to sign in: choose OAuth sign-in, then Connect." | Set **Sign-in** to **OAuth sign-in**, save, then click **Connect**. An OAuth tool needs an `https` address. |
 | "`<host>` answered `<status>` and said: “`<message>`”" | The message comes from the server, not Dispand: check what it says in the vendor's own settings or documentation (for example, whether its MCP access is turned on), then refresh the actions. Never give it a password or a key it asks for in that message. |
 | "`<host>` refused the request (403): the sign-in lacks a permission it needs. Re-authorize the tool and allow it." | Open the tool from the account menu, then **Plugins**, then the **Tools** tab, click **Re-authorize**, and accept the permission. If the server doesn't offer it, ask the person who runs that service. |
 | "The server offers more than 200 actions." | Use a server that offers fewer; Dispand lists at most 200. |

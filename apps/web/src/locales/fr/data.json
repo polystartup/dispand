@@ -14,6 +14,9 @@
   "table": {
     "tab": {
       "rows": "Lignes",
+      "triggers": "Déclencheurs",
+      "triggersCount_one": "Déclencheurs ({{count}})",
+      "triggersCount_other": "Déclencheurs ({{count}})",
       "memory": "Mémoire"
     },
     "failed": "Impossible de charger cette table.",
@@ -86,6 +89,7 @@
     "filterField": "Champ du filtre",
     "filterCondition": "Condition du filtre",
     "filterValue": "Valeur du filtre",
+    "deletedField": "Un champ supprimé",
     "removeFilter": "Retirer le filtre",
     "addFilter": "Ajouter un filtre",
     "choose": "Choisir",
@@ -204,5 +208,47 @@
     "downloadFailed": "Impossible de télécharger les lignes : {{message}}",
     "downloadCut_one": "Seule la première ligne a été téléchargée.",
     "downloadCut_other": "Seules les {{count}} premières lignes ont été téléchargées."
+  },
+  "import": {
+    "open": "Importer un CSV",
+    "title": "Importer des lignes dans « {{name}} »",
+    "description": "Choisissez un fichier CSV et indiquez le champ que remplit chaque colonne. Rien n’est ajouté avant d’appuyer sur Importer.",
+    "file": "Fichier CSV (virgule, point-virgule ou tabulation ; jusqu’à 5 000 lignes et 10 Mio)",
+    "columns": "Colonnes du fichier",
+    "untitled": "Colonne {{n}}",
+    "fieldFor": "Champ pour « {{column}} »",
+    "datesFor": "Comment « {{column}} » écrit les dates",
+    "leaveOut": "Ne pas importer",
+    "dayFirst": "Jour d’abord (31/12/2026)",
+    "monthFirst": "Mois d’abord (12/31/2026)",
+    "numbersFor": "Comment « {{column}} » écrit les nombres",
+    "dotDecimal": "Point décimal (1,234.5)",
+    "commaDecimal": "Virgule décimale (1 234,5)",
+    "rows_one": "{{count}} ligne sera ajoutée.",
+    "rows_other": "{{count}} lignes seront ajoutées.",
+    "unreadable_one": "{{column}} : {{count}} cellule illisible (ligne {{row}}) : elle restera vide.",
+    "unreadable_other": "{{column}} : {{count}} cellules illisibles (la première ligne {{row}}) : elles resteront vides.",
+    "triggers": "Les nouvelles lignes de cette table lancent ces déclencheurs : {{names}}.",
+    "noJobs": "Ne pas lancer de Jobs pour ces lignes",
+    "cancel": "Annuler",
+    "apply_one": "Importer {{count}} ligne",
+    "apply_other": "Importer {{count}} lignes",
+    "newTitle": "Importer un fichier CSV comme nouvelle table",
+    "newDescription": "Chaque colonne de la première ligne du fichier devient un champ texte, et chaque autre ligne une ligne. Vous pourrez changer le type des champs ensuite.",
+    "create": "Importer comme nouvelle table"
+  },
+  "triggers": {
+    "emptyTitle": "Aucun déclencheur sur cette table",
+    "emptyText": "Un déclencheur lance un Job d’agent quand une ligne d’ici est créée, modifiée ou supprimée.",
+    "notEvents": "Les modifications de cette table ne sont pas encore des événements : aucun déclencheur ne peut en partir.",
+    "on": "Activé",
+    "off": "Désactivé",
+    "lastJob": "Dernier Job : {{when}}",
+    "lastChange": "Dernière modification : {{when}}, {{status}}",
+    "pickTitle": "Nouveau déclencheur",
+    "pickText": "Quel agent fait le travail ? Seuls les agents qui peuvent lire cette table peuvent la surveiller.",
+    "agent": "Agent",
+    "noAgent": "Aucun agent ne peut encore lire cette table : dans les réglages d’un agent, activez Travailler sur les données pour elle.",
+    "continue": "Continuer"
   }
 }

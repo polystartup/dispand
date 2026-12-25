@@ -36,8 +36,9 @@ export function canonicalHash(value: unknown): string {
  * was answered with an allowance, and wasn't used yet. An "always allow" answer counts once,
  * like an allowance. False when there is none: the call was not approved, or not with these
  * arguments, or the tool changed since it was asked about (`mark`: `toolMark` of the tool that will be called).
+ * The question's id when taken, for `recordOutcome` once the call is made.
  */
-export async function takeApproval(db: Db, job: JobIdentity, toolName: string, input: unknown, mark: string): Promise<boolean> {
+export async function takeApproval(db: Db, job: JobIdentity, toolName: string, input: unknown, mark: string): Promise<string | null> {
   const candidates = await db
     .select({ id: questions.id, payload: questions.payload, answer: questions.answer })
     .from(questions)
@@ -69,7 +70,15 @@ export async function takeApproval(db: Db, job: JobIdentity, toolName: string, i
       .set({ consumedAt: new Date() })
       .where(and(eq(questions.id, q.id), isNull(questions.consumedAt)))
       .returning({ id: questions.id });
-    if (taken) return true;
+    if (taken) return taken.id;
   }
-  return false;
+  return null;
+}
+
+/** What came of the call an approval allowed (`questions.outcome`), for the Inbox's Done: done, or the tool answered with an error. */
+export async function recordOutcome(db: Db, questionId: string, ok: boolean): Promise<void> {
+  await db
+    .update(questions)
+    .set({ outcome: ok ? "done" : "failed" })
+    .where(eq(questions.id, questionId));
 }

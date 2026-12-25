@@ -2,7 +2,7 @@ import { call } from "@orpc/server";
 import { and, asc, eq, isNotNull, sql } from "drizzle-orm";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import type { Db } from "../db/client.ts";
-import { agents, agentTools, audit, messages, plugins, proposals, runs, stepRuns, tools, workspaceMembers } from "../db/schema.ts";
+import { agents, agentTools, audit, messages, plugins, proposals, runners, runs, stepRuns, tools, workspaceMembers } from "../db/schema.ts";
 import type { SetupEvent } from "../messages/record-result.ts";
 import { stored } from "../messages/index.ts";
 import { router } from "../rpc/router.ts";
@@ -73,7 +73,7 @@ test("readiness lists the tools a setup needs signed in or set, and the engine a
   const w = await world();
   expect(await w.tool("setup_readiness", {})).toEqual({
     ok: true,
-    output: { made: false, title: null, steps: [], done: [], asked: [], waiting: 0, ready: false },
+    output: { made: false, title: null, steps: [], done: [], asked: [], waiting: 0, ready: false, startsAlone: false },
   });
 
   const applied = await w.apply([
@@ -93,6 +93,7 @@ test("readiness lists the tools a setup needs signed in or set, and the engine a
     asked: [],
     waiting: 0,
     ready: false,
+    startsAlone: false,
   };
   // The agent reads it with the apply's outcome, and again by its tool; its person, on the card.
   expect(applied.setup).toEqual(needed);
@@ -178,6 +179,7 @@ test("an item an apply left unmade is a step, until a later proposal makes it", 
     asked: [],
     waiting: 0,
     ready: false,
+    startsAlone: false,
   };
   expect(applied.setup).toEqual(partly);
   expect(await call(router.tools.setupReadiness, { runId: w.job.runId }, { context: w.context })).toEqual(partly);
@@ -249,6 +251,19 @@ test("a colleague who reads the conversation reads its whole setup, what Stem st
   expect(await read(w.context)).toEqual([signIn]);
   expect(await read(other)).toEqual([signIn]);
   expect(await w.tool("setup_readiness", {})).toMatchObject({ ok: true, output: { steps: [signIn], asked: [], waiting: 0, ready: false } });
+});
+
+test("a sign-in that stopped working is the Stuck group's item, not the setup's step too", async () => {
+  const w = await world();
+  const gmail = await call(router.tools.addFromCatalog, { catalogId: "gmail" }, { context: w.context });
+  await w.apply([{ tool: "agents_create", input: { name: "Clerk", harnessId: w.harness.id, systemPrompt: "Read mail.", toolIds: [gmail.id] } }]);
+  const setupRuns = async () => (await call(router.questions.setups, undefined, { context: w.context })).map((e) => e.runId);
+  expect(await setupRuns()).toEqual([w.job.runId]);
+  await w.context.db.update(tools).set({ oauthStatus: "reauthorize", signedInAt: new Date(), signedInBy: w.context.ownerId }).where(eq(tools.id, gmail.id));
+  expect(await setupRuns()).toEqual([]);
+  expect((await call(router.questions.stuck, undefined, { context: w.context })).signIns).toMatchObject([{ id: gmail.id }]);
+  // The card still shows it: only the Inbox lists it once.
+  expect((await call(router.tools.setupReadiness, { runId: w.job.runId }, { context: w.context })).steps).toMatchObject([{ toolId: gmail.id }]);
 });
 
 test("a sign-in started from the setup card comes back to the conversation, and the card then shows the tool connected", async () => {
@@ -356,6 +371,7 @@ test("an agent that needs a runner is drafted, not dropped: it waits on the card
       asked: [],
       waiting: 0,
       ready: false,
+      startsAlone: false,
     },
   });
 
@@ -414,6 +430,15 @@ test("an agent that needs a runner is drafted, not dropped: it waits on the card
       ready: false,
     },
   });
+  const setupRuns = async () => (await call(router.questions.setups, undefined, { context: w.context })).map((e) => e.runId);
+  expect(await setupRuns()).toEqual([w.job.runId]);
+  // Gone 15 minutes with this Job open on it: the runner is the Stuck group's item, and the setup asks nothing else.
+  await w.context.db
+    .update(runners)
+    .set({ lastSeenAt: new Date(Date.now() - 20 * 60_000) })
+    .where(eq(runners.id, w.harness.runnerId));
+  expect((await call(router.questions.stuck, undefined, { context: w.context })).runners).toMatchObject([{ id: w.harness.runnerId, jobs: 1 }]);
+  expect(await setupRuns()).toEqual([]);
 });
 
 test("a manager sets a code draft up on a CLI only, the agent stays theirs when the plugin goes, and it is a draft again once deleted", async () => {
@@ -689,4 +714,21 @@ test("what Dispand checks itself puts the setup in the Inbox as the card says, a
   expect(await inInbox(w.context, runId, { postponed: true })).toBe(false);
   await w.apply([{ tool: "tables_create", input: { name: "Issues" } }]);
   expect(await inInbox(w.context, runId)).toBe(true);
+});
+
+test("a setup whose trigger starts Jobs by itself says so, for its card to offer notifications; a button's doesn't", async () => {
+  const w = await world();
+  await w.apply([
+    { tool: "agents_create", input: { name: "Planner", harnessId: w.harness.id, systemPrompt: "Plan." } },
+    { tool: "triggers_create", input: { agentId: { $item: 0 }, name: "Go", instructions: "Go.", config: { kind: "manual", placement: "button" } } },
+  ]);
+  expect(await call(router.tools.setupReadiness, { runId: w.job.runId }, { context: w.context })).toMatchObject({ startsAlone: false });
+  await w.apply([
+    { tool: "agents_create", input: { name: "Weekly", harnessId: w.harness.id, systemPrompt: "Plan." } },
+    {
+      tool: "triggers_create",
+      input: { agentId: { $item: 0 }, name: "Mondays", instructions: "Go.", config: { kind: "schedule", cron: "0 9 * * 1", timezone: "Europe/Paris" } },
+    },
+  ]);
+  expect(await call(router.tools.setupReadiness, { runId: w.job.runId }, { context: w.context })).toMatchObject({ startsAlone: true });
 });

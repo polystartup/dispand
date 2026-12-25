@@ -1,4 +1,5 @@
 import { isProcedure, ORPCError } from "@orpc/server";
+import { LEAVE_NOTE_DESCRIPTION, LeaveNoteInput, leaveNote, leaveNoteDetails } from "../notes/notes.ts";
 import { definedConsultMode } from "../agents/consults.ts";
 import { definedEscalateMode } from "../agents/escalations.ts";
 import { and, countDistinct, eq, inArray, sql, type SQL } from "drizzle-orm";
@@ -36,10 +37,21 @@ import type { JobIdentity, PlatformApp, ToolResult } from "./call.ts";
 import { signalsWithin } from "../assistant/review.ts";
 import { AnswerInput, answerQuestion, getQuestion, GetInput, listQuestions, ListInput } from "../questions/inbox.ts";
 import { SHOW_DESCRIPTION, showArtifact, showDetails, ShowInput } from "../artifacts/show.ts";
+import { READ_FILE_DESCRIPTION, readFileDetails, readFileTool, ReadFileInput } from "./files-read.ts";
+import { SAVE_FILE_DESCRIPTION, saveFile, saveFileDetails, SaveFileInput } from "./files-save.ts";
+import {
+  READ_DESCRIPTION as READ_SKILL_DESCRIPTION,
+  ReadInput as ReadSkillInput,
+  readSkillTool,
+  WRITE_DESCRIPTION,
+  WriteInput as WriteSkillInput,
+  writeShown,
+  writeSkill,
+} from "../skills/proposed.ts";
 import { BUILD_DESCRIPTION, BuildInput, buildPageTool, listPagesTool, pageShown, ReadPageInput, readPageTool } from "../pages/build.ts";
 import { SHOW_DESCRIPTION as SHOW_JOB_DESCRIPTION, showJob, ShowInput as ShowJobInput } from "../jobs/show.ts";
 import { readMemory, ReadInput, refuseProposedWrite, RemoveInput, removeMemoryTool, tablesOf, WriteInput, writeMemoryTool } from "../memory/tools.ts";
-import type { Rights } from "./rights.ts";
+import { rightsOf, type Rights } from "./rights.ts";
 import { isMessageKey, type Message, sentence, storedSentence, type Text } from "../messages/index.ts";
 import { decide, type Refused } from "../plugins/resolve.ts";
 import { marketplaceUrl } from "../plugins/marketplace-procedures.ts";
@@ -123,7 +135,10 @@ export type PlatformTool = {
    */
   spending?: true;
   /** What its Audit row tells of a call that went through, beyond the tool's name: kinds and counts read from the parsed input and its output. */
-  details?(input: unknown, output: unknown): { format?: string; bytes?: number; queries?: number; found?: number; items?: number };
+  details?(
+    input: unknown,
+    output: unknown,
+  ): { format?: string; bytes?: number; queries?: number; found?: number; items?: number; attachmentId?: string; tableId?: string; noteId?: string };
   /**
    * Its result is text from outside the workspace (a directory's, a marketplace's): reading it
    * steers the Job (`engine/steering.ts`), and a Job whose session can't run steered is refused it.
@@ -131,6 +146,11 @@ export type PlatformTool = {
   steers?: SteerKind;
   /** The call's row in the conversation, from its parsed input, when the person must read more of it than the tool's name. */
   trace?(input: unknown): string;
+  /**
+   * A grant that a Job which can't propose still asks for: its call is stored as one item for its person to approve
+   * (`proposeCall`), as a steered Job's write is, rather than refused.
+   */
+  asksItself?: true;
 };
 
 /** Whether the Job's rights give the tool: its bundle, or its own rule when it has one. */
@@ -168,17 +188,27 @@ const watchedBy = (config: unknown): (string | null)[] => {
   if (c?.kind !== "primitive" || c.tableId === JOB) return [];
   return [typeof c.tableId === "string" ? c.tableId : null];
 };
-/** A trigger change's tables: what its new config watches, and what the trigger watched before. */
+/** The table a trigger's check (`doneWhen`) names, if it names one. */
+const checkedIn = (check: unknown): (string | null)[] => {
+  const wroteIn = (check as { wroteIn?: unknown } | null | undefined)?.wroteIn;
+  return wroteIn === undefined ? [] : [typeof wroteIn === "string" ? wroteIn : null];
+};
+/** A trigger change's tables: what its new config watches and its check names, and what the trigger had before. */
 async function triggerTables(db: Db, workspaceId: string, input: unknown): Promise<(string | null)[]> {
   const id = str(input, "id");
   const [current] = id
     ? await db
-        .select({ config: triggers.config })
+        .select({ config: triggers.config, doneWhen: triggers.doneWhen })
         .from(triggers)
         .innerJoin(agents, eq(agents.id, triggers.agentId))
         .where(and(eq(triggers.id, id), eq(agents.workspaceId, workspaceId)))
     : [];
-  return [...watchedBy((input as { config?: unknown })?.config), ...watchedBy(current?.config)];
+  const given = input as { config?: unknown; doneWhen?: unknown } | null;
+  // The check's table once deleted is no one's: it doesn't keep an agent from its own trigger.
+  const was = checkedIn(current?.doneWhen);
+  const ids = was.filter((t): t is string => t !== null);
+  const still = new Set(ids.length ? (await db.select({ id: tables.id }).from(tables).where(inArray(tables.id, ids))).map((t) => t.id) : []);
+  return [...watchedBy(given?.config), ...checkedIn(given?.doneWhen), ...watchedBy(current?.config), ...was.filter((t) => t === null || still.has(t))];
 }
 /**
  * Turning off a trigger of the Job's own agent, and nothing else, needs no proposal: it only
@@ -599,6 +629,12 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
     },
   }),
   tool(
+    "rows.importFile",
+    "data",
+    "Adds the rows of a CSV file to a table, all at once: give the file's attachment id (att_…, as a Files cell or a tool's result names it). Its header's columns match the table's fields by name, or by map (one entry per column, in order: a fieldId, or null to leave the column out; for a date field, dates: day-first or month-first, day-first when left out; for a number field, numbers: dot-decimal or comma-decimal, and without it a number such as 1,200 or 1.200 isn't read). Check the file's own order of day and month, and its decimal mark, before you map them. Call with dryRun true first: it says how many rows it would add, which values can't be read, and which triggers would start a Job for each row (only with startJobs true). Up to 5,000 rows and 10 MiB.",
+    { tables: named("tableId"), write: true },
+  ),
+  tool(
     "tables.create",
     "configure",
     "Creates a table: it joins the tables you may work on. It starts with one text field, Name: add the others next with fields_create.",
@@ -720,17 +756,29 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
           : undefined,
     },
   ),
-  tool("triggers.list", "configure", "Lists an agent's triggers: what starts its Jobs (a button, a chat, a schedule), with their instructions.", {
-    tables: none,
-    filter: englishStored,
-  }),
+  tool(
+    "triggers.list",
+    "configure",
+    "Lists an agent's triggers: what starts its Jobs (a button, a chat, a schedule), with their instructions. With tableId instead of agentId, every agent's Table change triggers watching that table.",
+    {
+      // A table's triggers: only a table the Job may read, so another one's existence isn't told.
+      tables: async (_db, _workspaceId, input) => {
+        const tableId = (input as { tableId?: unknown } | null)?.tableId;
+        return typeof tableId === "string" ? [tableId] : [];
+      },
+      filter: englishStored,
+    },
+  ),
   tool("triggers.get", "configure", "Gives one trigger by its id.", { tables: none, filter: englishStored }),
   tool(
     "triggers.create",
     "configure",
-    `Creates a trigger for an agent: what starts a Job and what the agent is told then. On a table's changes, fields takes the fields' names. ${NEEDS_PROPOSAL}`,
+    `Creates a trigger for an agent: what starts a Job and what the agent is told then. On a table's changes, fields takes the fields' names, and conditions (up to five, all of which must hold) the filters of rows_list by field name: Status is Approved with fields [Status] starts a Job when Status becomes Approved. doneWhen says what each Job must leave behind: wroteIn, a table it adds or changes a row in, and on a table change, rowMeets, conditions on the row that started it by field name; propose one only where every run should leave a row. A trigger that starts by itself (a schedule, a table change, a poll, a webhook) is made off unless enabled is true: leave it off, so the person tries it and turns it on. ${NEEDS_PROPOSAL}`,
     {
-      tables: async (_db, _workspaceId, input) => watchedBy((input as { config?: unknown })?.config),
+      tables: async (_db, _workspaceId, input) => {
+        const given = input as { config?: unknown; doneWhen?: unknown } | null;
+        return [...watchedBy(given?.config), ...checkedIn(given?.doneWhen)];
+      },
       grant: true,
     },
   ),
@@ -752,6 +800,12 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
     "configure",
     "Gives one Job with its transcript (a page of its messages, oldest first, and how many there are) and its Questions and Approvals with their answers. Only an agent on every table reads it.",
     { tables: wholeWorkspace, filter: englishStored },
+  ),
+  tool(
+    "jobs.did",
+    "configure",
+    "Says what one Job did, by its id (from jobs_list), counted from its Audit rows: rows created, changed and deleted per table (of your tables), each tool action with how often it ran and how it ended, the questions and approvals it asked and their answers, memory written, consults and refused calls, and whether it changed anything through Dispand (null when nothing shows within your tables: it may have changed another). What a tool did outside Dispand shows as a call, not its effect; ranOn cli means what the CLI did in its own shell isn't seen; kept false means its oldest rows are gone.",
+    { tables: none },
   ),
   tool(
     "jobs.def",
@@ -798,6 +852,12 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
     "tools.catalog",
     "configure",
     "Lists the catalog's ready-made tools: for each, how it is reached (over HTTP, or on the owner's runner), its settings' names, and the actions it declares with whether each only reads, may be polled, and asks before use by default.",
+    { tables: none },
+  ),
+  tool(
+    "starters.get",
+    "configure",
+    "Lists the ready-made setups (id, title, what it does, what it needs) or, with an id, gives one whole: the questions to ask the person first, how their answers change its draft, and the draft. Ask those questions, change the draft as its fit says, then propose it with setup_propose; its triggers that start by themselves arrive off.",
     { tables: none },
   ),
   tool(
@@ -1060,6 +1120,89 @@ export const ARTIFACT_SHOW: PlatformTool = {
   run: (app, job, input) => showArtifact(app, job, input as never),
 };
 
+/**
+ * Every Job hands over files in its chat (`platform/files-save.ts`). Not Stem's: a connected AI app holds exactly Stem's
+ * tools, and has no conversation of ours to carry the file.
+ */
+export const FILES_SAVE: PlatformTool = {
+  path: "",
+  name: "files_save",
+  bundle: null,
+  available: (rights) => !rights.stem,
+  description: SAVE_FILE_DESCRIPTION,
+  input: SaveFileInput,
+  // A table's file it hands over is checked by the tool itself, as `files_read` does.
+  tables: none,
+  details: saveFileDetails,
+  run: (app, job, input) => saveFile(app, job, input as never),
+};
+
+/**
+ * Every Job reads the files it may (`platform/files-read.ts`): a table's within its data, its own. Not Stem's: a
+ * connected AI app holds exactly Stem's tools, with no model call of ours to carry the file.
+ */
+export const FILES_READ: PlatformTool = {
+  path: "",
+  name: "files_read",
+  bundle: null,
+  available: (rights) => !rights.stem,
+  description: READ_FILE_DESCRIPTION,
+  input: ReadFileInput,
+  // Its file's table is checked by the tool itself, with the Job's files, so every file it can't read gets one answer.
+  tables: none,
+  details: readFileDetails,
+  run: (app, job, input, rights) => readFileTool(app, job, input as never, rights),
+};
+
+/**
+ * An agent writes skills (`skills/proposed.ts`), each saved only once a person approves it: every agent may, on a skill its
+ * agent holds or a new one for it; one that configures the workspace, on any of the workspace's own.
+ */
+export const SKILLS_WRITE: PlatformTool = {
+  path: "",
+  name: "skills_write",
+  bundle: null,
+  available: own,
+  description: WRITE_DESCRIPTION,
+  input: strictInput(WriteSkillInput),
+  tables: none,
+  grant: true,
+  asksItself: true,
+  shown: async (app, job, input) => {
+    const rights = await rightsOf(app.db, job);
+    return rights ? writeShown(app, job, input, rights) : "This Job is over";
+  },
+  run: (app, job, input, rights, approved) => writeSkill(app, job, input, rights, approved),
+};
+
+/** What an agent reads of a skill to change it. */
+export const SKILLS_READ: PlatformTool = {
+  path: "",
+  name: "skills_read",
+  bundle: null,
+  available: own,
+  description: READ_SKILL_DESCRIPTION,
+  input: ReadSkillInput,
+  tables: none,
+  run: (app, job, input, rights) => readSkillTool(app, job, input, rights),
+};
+
+/**
+ * Every agent leaves its person a note without stopping (`notes/notes.ts`), outside a chat: refused in one, where it says
+ * it in the chat. Stem's too: a connected AI app's calls are a conversation's, so they are refused the same way.
+ */
+export const NOTES_LEAVE: PlatformTool = {
+  path: "",
+  name: "notes_leave",
+  bundle: null,
+  available: () => true,
+  description: LEAVE_NOTE_DESCRIPTION,
+  input: strictInput(LeaveNoteInput),
+  tables: none,
+  details: leaveNoteDetails,
+  run: (app, job, input) => leaveNote(app, job, input as never),
+};
+
 /** An agent that configures the workspace makes pages (`pages/build.ts`), each approved by a person. */
 export const PAGES_BUILD: PlatformTool = {
   path: "",
@@ -1199,19 +1342,36 @@ export const NOT_TOOLS: string[] = [
   "assistantCommands",
   // Signing in and the owner's account, and the browsers it pushes to.
   "push.subscribe",
+  "push.refresh",
+  "push.remove",
   "push.unsubscribe",
   "push.list",
   "auth.setup",
   "auth.resetPassword",
   "auth.status",
   "auth.me",
+  // The user guide on the Help page: a person's to read; Stem reads it through its skill.
+  "help.pages",
+  "help.page",
   // A webhook trigger's URL: made and shown to a person only, so no agent ever holds one.
   "triggers.replaceUrl",
   // Its signature check: a person's only, so no agent turns it off.
   "triggers.setSignature",
+  // A poll check: it shows what a tool read to a person, never to a Job.
+  "triggers.checkPoll",
+  // Trying a trigger, and the recorded changes it may be tried on, running a failed Job again: a person's acts, never an agent's.
+  "jobs.try",
+  "jobs.tryChanges",
+  "jobs.rerun",
   // A person's own profile: written by them, never by an agent.
   "profile.get",
   "profile.update",
+  // What they hear about and how: theirs, as their profile.
+  "notifications.get",
+  "notifications.update",
+  // The notes Jobs left a person, and marking one read: theirs, never an agent's.
+  "notes.list",
+  "notes.markRead",
   // The AI apps a person connected, and ending one: theirs or a manager's to see and end, never an agent's.
   "connectedApps.list",
   "connectedApps.disconnect",
@@ -1255,6 +1415,8 @@ export const NOT_TOOLS: string[] = [
   // Their setups in their Inbox, and "Not now" on one: a person's, never a Job's.
   "tools.postponeSetup",
   "questions.setups",
+  // The Inbox's Stuck group: a person's, never a Job's.
+  "questions.stuck",
   "tools.installFromCatalog",
   "tools.fillSettings",
   // What polls may read: the owner's choice, never an agent's.
@@ -1304,6 +1466,9 @@ export const NOT_TOOLS: string[] = [
   // Files and streams.
   "files.upload",
   "files.hold",
+  // A person's CSV file: it travels with the call, which an agent can't make (`rows_import_file` is theirs).
+  "rows.import",
+  "rows.importNew",
   "rows.editFiles",
   "rows.stream",
   // The pages the person sees: their own, and the ones agents built for the workspace.

@@ -38,6 +38,264 @@ gives its key, in Dispand once the setup is in: a draft holds no credentials.
   - `firecrawl_search`: Search the web, with optional content of the results
   - `firecrawl_crawl`: Crawl the pages under a site
   - `firecrawl_check_crawl_status` (reads): Check the status of a crawl
+- `catalog:tavily`, Tavily: Search the web, and extract, crawl and map sites, for AI agents. Signs in to your Tavily account, with no client to enter; each call spends its credits and asks.
+  - `tavily_search`: Search the web
+  - `tavily_extract`: Extract the content of pages
+  - `tavily_crawl`: Crawl a site
+  - `tavily_map`: Map a site's pages
+  - `tavily_research`: Research a question across the web
+- `catalog:exa`, Exa: Search the web and fetch pages, with Exa's search engine, free at a limited rate and with no sign-in. Each call asks.
+  - `web_search_exa`: Search the web
+  - `web_fetch_exa`: Fetch the content of pages
+- `catalog:google-calendar`, Google Calendar: List, search and read events and calendars, suggest meeting times, and create, update and answer events, through Google's hosted Calendar server. Signs in with the Google client your install provides, if any, or with your own Google Cloud OAuth client.
+  - `list_events` (reads): Lists calendar events in a given calendar
+  - `get_event` (reads): Returns a single event on the specified calendar
+  - `list_calendars` (reads): Returns the calendars this user owns or has subscribed to
+  - `suggest_time` (reads): Suggests time periods across one or more calendars
+  - `search_events` (reads): Searches for events on the user's primary calendar
+  - `create_event`: Creates a calendar event
+  - `update_event`: Updates a calendar event
+  - `delete_event`: Deletes a calendar event
+  - `respond_to_event`: Responds to an event
+- `catalog:google-drive`, Google Drive: Search, read and download files, and create, copy, update, share and trash them, through Google's hosted Drive server. Signs in with the Google client your install provides, if any, or with your own Google Cloud OAuth client.
+  - `search_files` (reads) (a poll trigger may read it): Search files
+  - `list_recent_files` (reads): List recent files
+  - `read_file_content` (reads): Read file content
+  - `download_file_content` (reads): Download file content
+  - `get_file_metadata` (reads): Get file metadata
+  - `get_file_permissions` (reads): Get file permissions
+  - `list_file_revisions` (reads): List file revisions
+  - `list_shared_drives` (reads): List shared drives
+  - `get_shared_drive_metadata` (reads): Get shared drive metadata
+  - `create_file`: Create file
+  - `copy_file`: Copy file
+  - `update_file`: Update file
+  - `upload_file_revision`: Upload file revision
+  - `trash_file`: Trash file
+  - `share_file`: Share file
+  - `request_access`: Request access
+  - `add_comment_reply`: Add comment reply
+  - `resolve_comment_thread`: Resolve comment thread
+- `catalog:google-docs`, Google Docs: Read and update documents, through Google's hosted Docs server. Signs in with the Google client your install provides, if any, or with your own Google Cloud OAuth client.
+  - `read_doc` (reads): Reads a document
+  - `update_doc`: Update document content
+- `catalog:google-sheets`, Google Sheets: Read spreadsheets and their values, and update, append, clear and insert, through Google's hosted Sheets server. Signs in with the Google client your install provides, if any, or with your own Google Cloud OAuth client.
+  - `get_spreadsheet` (reads): Retrieves spreadsheet metadata and structure
+  - `get_values` (reads): Returns a range of values from a spreadsheet
+  - `update_values`: Update values in a range
+  - `update_formulas`: Update formulas in a range
+  - `append_values`: Append values to a spreadsheet
+  - `insert_dimension`: Insert rows or columns
+  - `batch_clear_values`: Clear values in one or more ranges
+  - `update_spreadsheet`: Update spreadsheet content
+  - `copy_sheet_to_another_spreadsheet`: Copy sheet to another spreadsheet
+- `catalog:slack`, Slack: Search and read messages, channels and people, and post messages, through Slack's hosted server, as the person who signs in. Signs in with a Slack app you create, internal to your workspace.
+  - `slack_get_file_upload_url`: Get file upload url
+  - `slack_complete_file_upload`: Complete file upload
+- `catalog:notion`, Notion: Search, read, create and update pages and databases, through Notion's hosted server. Signs in to your Notion workspace, with no client to enter.
+  - `notion-search` (reads): Search
+  - `notion-memory-search` (reads): Memory search
+  - `notion-get-tool-access` (reads): Get tool access
+  - `notion-fetch` (reads): Fetch
+  - `notion-download-attachment` (reads): Download attachment
+  - `notion-get-file-download-urls` (reads): Get file download urls
+  - `notion-download-skill` (reads): Download skill
+  - `notion-get-enabled-skills` (reads): Get enabled skills
+  - `notion-get-comments` (reads): Get comments
+  - `notion-get-suggested-edit` (reads): Get suggested edit
+  - `notion-get-async-task` (reads): Get async task
+  - `notion-get-teams` (reads): Get teams
+  - `notion-get-groups` (reads): Get groups
+  - `notion-get-users` (reads): Get users
+  - `notion-query-data-sources` (reads): Query data sources
+  - `notion-query-meeting-notes` (reads): Query meeting notes
+  - `notion-list-pages` (reads): List pages
+  - `notion-get-version-changes` (reads): Get version changes
+  - `notion-view-version` (reads): View version
+  - `notion-list-page-backlinks` (reads): List page backlinks
+  - `notion-get-sidebar-tabs` (reads): Get sidebar tabs
+  - `notion-calendar-list-calendars` (reads): Calendar list calendars
+  - `notion-calendar-list-events` (reads): Calendar list events
+  - `notion-calendar-list-coworkers-events` (reads): Calendar list coworkers events
+  - `notion-calendar-list-calendar-resources` (reads): Calendar list calendar resources
+  - `notion-calendar-list-contacts` (reads): Calendar list contacts
+  - `notion-get-self` (reads): Get self
+  - `notion-get-context` (reads): Get context
+  - `notion-get-data-source-property` (reads): Get data source property
+  - `notion-get-file-content` (reads): Get file content
+  - `notion-get-setup-guide` (reads): Get setup guide
+  - `notion-create-attachment`: Create attachment
+  - `notion-create-file-upload`: Create file upload
+  - `notion-create-pages`: Create pages
+  - `notion-update-page`: Update page
+  - `notion-delete-pages`: Delete pages
+  - `notion-delete-databases`: Delete databases
+  - `notion-restore-pages`: Restore pages
+  - `notion-convert-page-to-skill`: Convert page to skill
+  - `notion-upload-skill`: Upload skill
+  - `notion-update-skill-settings`: Update skill settings
+  - `notion-complete-mcp-setup`: Complete mcp setup
+  - `notion-move-pages`: Move pages
+  - `notion-duplicate-page`: Duplicate page
+  - `notion-create-database`: Create database
+  - `notion-create-folder`: Create folder
+  - `notion-update-folder`: Update folder
+  - `notion-update-data-source`: Update data source
+  - `notion-create-comment`: Create comment
+  - `notion-update-comment`: Update comment
+  - `notion-delete-comment`: Delete comment
+  - `notion-set-discussion-resolved`: Set discussion resolved
+  - `notion-set-comment-reaction`: Set comment reaction
+  - `notion-create-suggested-edit`: Create suggested edit
+  - `notion-resolve-suggested-edit`: Resolve suggested edit
+  - `notion-create-view`: Create view
+  - `notion-update-view`: Update view
+  - `notion-restore-version`: Restore version
+  - `notion-update-sidebar-tabs`: Update sidebar tabs
+  - `notion-update-page-favorites`: Update page favorites
+  - `notion-calendar-create-events`: Calendar create events
+  - `notion-calendar-update-events`: Calendar update events
+  - `notion-calendar-cancel-events`: Calendar cancel events
+  - `notion-link-meeting-note-to-calendar-event`: Link meeting note to calendar event
+  - `notion-convert-to-meetings-database`: Convert to meetings database
+  - `notion-create-meeting-note`: Create meeting note
+- `catalog:linear`, Linear: Read, create and update issues, projects and comments, through Linear's hosted server. Signs in to your Linear workspace, with no client to enter.
+  - `ListIssueLabels` (reads): List issue labels
+  - `ListProjectLabels` (reads): List project labels
+  - `ListInitiativeLabels` (reads): List initiative labels
+  - `ListEligibleTeamsForSkillSharing` (reads): List eligible teams for skill sharing
+  - `ListUserSkills` (reads): List user skills
+  - `ListTeams` (reads): List teams
+  - `ListTeamMembers` (reads): List team members
+  - `SuggestIssueProperties` (reads): Suggest issue properties
+  - `QueryIssueActivity` (reads): Query issue activity
+  - `ListIssueTemplates` (reads): List issue templates
+  - `ListUsers` (reads): List users
+  - `GetCurrentUser` (reads): Get current user
+  - `SearchEntities` (reads): Search entities
+  - `RetrieveEntities` (reads): Retrieve entities
+  - `DescribeEntityTypes` (reads): Describe entity types
+  - `CheckTriageResponsibility` (reads): Check triage responsibility
+  - `SearchDocumentation` (reads): Search documentation
+  - `ViewImage` (reads): View image
+  - `ExtractImages` (reads): Extract images
+  - `ListCycles` (reads): List cycles
+  - `ListDocumentTemplates` (reads): List document templates
+  - `ListProjectTemplates` (reads): List project templates
+  - `ListInboxNotifications` (reads): List inbox notifications
+  - `SuggestProjectProperties` (reads): Suggest project properties
+  - `QueryProjectActivity` (reads): Query project activity
+  - `ListProjects` (reads): List projects
+  - `AggregateProjects` (reads): Aggregate projects
+  - `ListProjectViews` (reads): List project views
+  - `ListProjectUpdates` (reads): List project updates
+  - `GetProjectUpdateDraft` (reads): Get project update draft
+  - `ListReviewCriteria` (reads): List review criteria
+  - `GetRiskAssessment` (reads): Get risk assessment
+  - `ListAutomations` (reads): List automations
+  - `ListAutomationRepositories` (reads): List automation repositories
+  - `ListDocuments` (reads): List documents
+  - `SuggestDocumentProperties` (reads): Suggest document properties
+  - `ListTeamResources` (reads): List team resources
+  - `ListWorkspaceResources` (reads): List workspace resources
+  - `ListIssues` (reads): List issues
+  - `ListIssueViews` (reads): List issue views
+  - `SuggestIconProperties` (reads): Suggest icon properties
+  - `ReadFile` (reads): Read file
+  - `ReadSkillGuide` (reads): Read skill guide
+  - `CreateIssueLabel`: Create issue label
+  - `UpdateIssueLabel`: Update issue label
+  - `DeleteIssueLabel`: Delete issue label
+  - `MergeIssueLabels`: Merge issue labels
+  - `RetireIssueLabel`: Retire issue label
+  - `RestoreIssueLabel`: Restore issue label
+  - `CreateProjectLabel`: Create project label
+  - `UpdateProjectLabel`: Update project label
+  - `DeleteProjectLabel`: Delete project label
+  - `MergeProjectLabels`: Merge project labels
+  - `RetireProjectLabel`: Retire project label
+  - `RestoreProjectLabel`: Restore project label
+  - `CreateInitiativeLabel`: Create initiative label
+  - `UpdateInitiativeLabel`: Update initiative label
+  - `DeleteInitiativeLabel`: Delete initiative label
+  - `MergeInitiativeLabels`: Merge initiative labels
+  - `RetireInitiativeLabel`: Retire initiative label
+  - `RestoreInitiativeLabel`: Restore initiative label
+  - `CreateUserSkill`: Create user skill
+  - `UpdateUserSkill`: Update user skill
+  - `DeleteUserSkill`: Delete user skill
+  - `CreateTeam`: Create team
+  - `UpdateTeam`: Update team
+  - `AddTeamMember`: Add team member
+  - `BulkAddTeamMember`: Bulk add team member
+  - `UpdateTeamMemberRole`: Update team member role
+  - `RemoveTeamMember`: Remove team member
+  - `UpdateIssue`: Update issue
+  - `BulkUpdateIssue`: Bulk update issue
+  - `UpdateAttachment`: Update attachment
+  - `DeleteAttachment`: Delete attachment
+  - `DeleteIssue`: Delete issue
+  - `RestoreIssue`: Restore issue
+  - `CreateAttachmentFromUpload`: Create attachment from upload
+  - `CreateIssue`: Create issue
+  - `CreateIssueTemplate`: Create issue template
+  - `UpdateIssueTemplate`: Update issue template
+  - `UpdateCycle`: Update cycle
+  - `UpdatePullRequestReviewFinding`: Update pull request review finding
+  - `RerunPullRequestReview`: Rerun pull request review
+  - `CreateDocumentTemplate`: Create document template
+  - `UpdateDocumentTemplate`: Update document template
+  - `DeleteDocumentTemplate`: Delete document template
+  - `CreateProjectTemplate`: Create project template
+  - `UpdateProjectTemplate`: Update project template
+  - `UpdateInboxNotification`: Update inbox notification
+  - `SetReminder`: Set reminder
+  - `CreateProject`: Create project
+  - `CreateProjectSlackChannel`: Create project slack channel
+  - `UpdateProject`: Update project
+  - `DeleteProject`: Delete project
+  - `RestoreProject`: Restore project
+  - `CreateProjectMilestone`: Create project milestone
+  - `UpdateProjectMilestone`: Update project milestone
+  - `DeleteProjectMilestone`: Delete project milestone
+  - `CreateProjectView`: Create project view
+  - `UpdateProjectView`: Update project view
+  - `DeleteProjectView`: Delete project view
+  - `CreateProjectUpdate`: Create project update
+  - `UpsertProjectUpdateDraft`: Upsert project update draft
+  - `DeleteProjectUpdateDraft`: Delete project update draft
+  - `UpdateProjectUpdate`: Update project update
+  - `DeleteProjectUpdate`: Delete project update
+  - `SaveReviewCriterion`: Save review criterion
+  - `DeleteReviewCriterion`: Delete review criterion
+  - `UpdateRiskAssessment`: Update risk assessment
+  - `CreateAutomation`: Create automation
+  - `UpdateAutomation`: Update automation
+  - `EditAutomation`: Edit automation
+  - `DeleteAutomation`: Delete automation
+  - `RunAutomation`: Run automation
+  - `PostComment`: Post comment
+  - `EditComment`: Edit comment
+  - `DeleteComment`: Delete comment
+  - `ResolveComment`: Resolve comment
+  - `CreateDocument`: Create document
+  - `UpdateDocument`: Update document
+  - `DeleteDocument`: Delete document
+  - `RestoreDocument`: Restore document
+  - `ShareDocument`: Share document
+  - `PinDocument`: Pin document
+  - `CreateTeamResource`: Create team resource
+  - `UpdateTeamResource`: Update team resource
+  - `DeleteTeamResource`: Delete team resource
+  - `CreateWorkspaceResource`: Create workspace resource
+  - `UpdateWorkspaceResource`: Update workspace resource
+  - `DeleteWorkspaceResource`: Delete workspace resource
+  - `CreateIssueView`: Create issue view
+  - `UpdateIssueView`: Update issue view
+  - `DeleteIssueView`: Delete issue view
+  - `PrepareFileUpload`: Prepare file upload
+  - `CreateFile`: Create file
+  - `SubmitToolFeedback`: Submit tool feedback
 - `catalog:gmail`, Gmail: Search and read mail, and draft replies, through Google's hosted Gmail server, for Google Workspace accounts; if it doesn't take yours, use Gmail (on a runner). Signs in with the Google client your install provides, if any, or with your own Google Cloud OAuth client; its compose scope also allows sending, which asks by default.
   - `search_threads` (reads) (a poll trigger may read it): Search threads
   - `get_thread` (reads): Get a thread

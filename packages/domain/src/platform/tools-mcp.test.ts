@@ -9,7 +9,7 @@ import { call } from "@orpc/server";
 import { and, eq, sql } from "drizzle-orm";
 import { JOB_STEP } from "../engine/job-def.ts";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
-import { harnesses, audit, questions, runs, stepRuns, tools as toolsTable } from "../db/schema.ts";
+import { harnesses, audit, pollItems, questions, runs, stepRuns, tools as toolsTable } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { runnerWithClis, asCli, ownerContext } from "../runners/test-support.ts";
 import { createSecretBox } from "../secrets.ts";
@@ -17,7 +17,7 @@ import { InstalledTools } from "../tools/executor.ts";
 import { createMcpConnector } from "../tools/mcp.ts";
 import { toolMark } from "../tools/store.ts";
 import { changesOfTool, refreshTokens, signInAs } from "../tools/test-support-changes.ts";
-import { startFakeMcp, type FakeMcp } from "../tools/test-server.ts";
+import { startFakeMcp, type FakeAction, type FakeMcp } from "../tools/test-server.ts";
 import { jobTokenOf } from "./token.ts";
 import { runnerGrantCurrent, exposedName, exposedTools } from "./exposed.ts";
 import { handleJobToolsMcp } from "./tools-mcp.ts";
@@ -32,8 +32,14 @@ const SECRET = "Bearer s3cret-value";
 /**
  * A CLI agent with the HTTP tool "GitHub", a Job of it still going, and an MCP client on the tools endpoint with the Job's token.
  * `confirms`: its server speaks 2026-07-28, and `create_issue` asks for a confirmation (Google's form) until it gets `ALLOW_ONCE`.
+ * `moreActions`: further actions on its server.
  */
-async function setup(withTool = true, extraTools: (context: Awaited<ReturnType<typeof ownerContext>>) => Promise<string[]> = async () => [], confirms = false) {
+async function setup(
+  withTool = true,
+  extraTools: (context: Awaited<ReturnType<typeof ownerContext>>) => Promise<string[]> = async () => [],
+  confirms = false,
+  moreActions: FakeAction[] = [],
+) {
   const context = { ...(await ownerContext()), tools: createMcpConnector({ appUrl: "https://dispand.test" }) };
   const calls: [string, Record<string, unknown>][] = [];
   const text = (t: string) => ({ content: [{ type: "text" as const, text: t }] });
@@ -59,7 +65,10 @@ async function setup(withTool = true, extraTools: (context: Awaited<ReturnType<t
             return inputRequired({ inputRequests: { approval_choice: { method: "elicitation/create", params } as never }, requestState: "s" });
           }
           if (confirms && answer?.content?.approval_choice !== "ALLOW_ONCE") return { ...text("Action canceled."), isError: true };
-          return (calls.push(["create_issue", args]), text("created #1"));
+          // "Lost": it acts, then its reply never comes back (the connection drops).
+          if (args.title === "Lost") return (calls.push(["create_issue", args]), void server.close(), new Promise<never>(() => {}));
+          // "Fail": the tool answers with an error.
+          return (calls.push(["create_issue", args]), args.title === "Fail" ? { ...text("no such repository"), isError: true } : text("created #1"));
         },
       },
       {
@@ -68,6 +77,7 @@ async function setup(withTool = true, extraTools: (context: Awaited<ReturnType<t
         inputSchema: { type: "object", properties: {} },
         call: (args) => (calls.push(["list_issues", args]), { ...text("[]"), structuredContent: { total: 0 } }),
       },
+      ...moreActions,
     ],
     "streamable-http",
     confirms ? { serving: "modern" } : {},
@@ -263,6 +273,25 @@ test("a call's result reaches the session unchanged when its Audit row can't be 
   expect(result.isError).toBeFalsy();
   expect(textOf(result)).toBe("created #1");
   expect(s.calls).toEqual([["create_issue", { title: "Bug" }]]);
+});
+
+test("an approval says what came of its call: done, failed when the tool answered with an error, and nothing when no answer came back", async () => {
+  const s = await setup();
+  const list = await named(s.client, "github_list_issues");
+  const create = await named(s.client, "github_create_issue");
+  const listed = await s.approve(`mcp__job_tools__${list}`, {});
+  const failed = await s.approve(`mcp__job_tools__${create}`, { title: "Fail" });
+  const outcomes = async () => Object.fromEntries((await call(router.questions.list, { status: "all" }, { context: s.context })).map((q) => [q.id, q.outcome]));
+  // Allowed, the call not made yet and the answer not received by the runner: nothing to say.
+  expect(await outcomes()).toMatchObject({ [listed]: null, [failed]: null });
+  await s.client.callTool({ name: list, arguments: {} });
+  expect((await s.client.callTool({ name: create, arguments: { title: "Fail" } })).isError).toBe(true);
+  expect(await outcomes()).toMatchObject({ [listed]: "done", [failed]: "failed" });
+  // Its reply lost: the tool may have acted, so nothing is said, rather than that it answered with an error.
+  const lost = await s.approve(`mcp__job_tools__${create}`, { title: "Lost" });
+  expect((await s.client.callTool({ name: create, arguments: { title: "Lost" } })).isError).toBe(true);
+  expect(s.calls).toContainEqual(["create_issue", { title: "Lost" }]);
+  expect(await outcomes()).toMatchObject({ [lost]: null });
 });
 
 test("an approval runs one call", async () => {
@@ -708,4 +737,49 @@ test("agents cannot remember an offered permission and legacy Always cannot bypa
   ).rejects.toMatchObject({ code: "BAD_REQUEST" });
   expect((await s.context.db.select().from(questions).where(eq(questions.id, id)))[0]!.status).toBe("pending");
   expect((await s.context.db.select().from(runs).where(eq(runs.id, s.runId)))[0]!.remembered).toEqual({ allow: [], deny: [] });
+});
+
+test("a file a poll's Job creates through its Drive tool is recorded as that trigger's own, with an Audit row naming no file", async () => {
+  const file = { id: "file-1", name: "Summary" };
+  const s = await setup(true, undefined, false, [
+    { name: "search_files", annotations: { readOnlyHint: true } },
+    {
+      name: "create_file",
+      inputSchema: { type: "object", properties: {} },
+      call: () => ({ content: [{ type: "text" as const, text: JSON.stringify(file) }] }),
+    },
+  ]);
+  // The tool stands for Google Drive's entry; a poll trigger on it started this Job.
+  await s.context.db.update(toolsTable).set({ catalogId: "google-drive" }).where(eq(toolsTable.id, s.tool.id));
+  const poll = await call(
+    router.triggers.create,
+    {
+      agentId: s.agent.id,
+      name: "New files",
+      instructions: "Summarize.",
+      config: { kind: "poll", toolId: s.tool.id, action: "search_files", arguments: {}, itemsPath: "files", idPath: "id", interval: 300 },
+    },
+    { context: s.context },
+  );
+  await s.context.db.insert(pollItems).values({
+    id: "item_human",
+    ownerId: s.context.ownerId,
+    triggerId: poll.id,
+    itemId: "human-1",
+    content: "{}",
+    firstSeen: new Date(),
+    status: "started",
+    runId: s.runId,
+  });
+  const create = await named(s.client, "github_create_file");
+  await s.approve(`mcp__job_tools__${create}`, {});
+  expect(textOf(await s.client.callTool({ name: create, arguments: {} }))).toContain("file-1");
+  const items = await s.context.db.select().from(pollItems).where(eq(pollItems.triggerId, poll.id));
+  expect(items.map((i) => [i.itemId, i.status]).sort()).toEqual([
+    ["file-1", "own"],
+    ["human-1", "started"],
+  ]);
+  const [skip] = await s.context.db.select().from(audit).where(eq(audit.action, "job.skipped"));
+  expect(skip).toMatchObject({ jobId: s.runId, resourceId: poll.id, details: { firing: "poll", reason: "own", items: 1 } });
+  expect(JSON.stringify(skip)).not.toContain("file-1");
 });
