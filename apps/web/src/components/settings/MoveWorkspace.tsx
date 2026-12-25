@@ -13,6 +13,11 @@ import { PassphraseFields, passphraseProblem } from "./Passphrase.tsx";
 import { List } from "./parts.tsx";
 
 const PURPOSES = ["move", "backup"] as const;
+type AtWork = Awaited<ReturnType<typeof api.organization.workLeft>>["atWork"];
+/** What the server says is at work when it refuses the hold: something that began since it was asked. */
+const busyWith = (error: unknown): AtWork | undefined => (error as { data?: { atWork?: AtWork } } | null)?.data?.atWork;
+/** How often what is still at work is asked again. */
+const ASK_AGAIN_MS = 5_000;
 type Space = { workspaceId: string; name: string };
 /** Each control full width on a phone, stacked, the main one first. */
 const control = "w-full sm:w-auto";
@@ -130,18 +135,44 @@ function ExportForm({ workspace, onCut }: { workspace: Space; onCut: () => void 
   const [asked, setAsked] = useState(false);
   const confirmation = useConfirmation();
   const leaving = useRef(new AbortController());
-  // Closed, the dialog leaves the download: the server ends the export.
+  const { workspaceId } = workspace;
+  /** Set while the workspace gets ready to move: until when what runs is given to end, and what does. */
+  const [waiting, setWaiting] = useState<{ until: Date; atWork: AtWork } | null>(null);
+  const readying = useRef(false);
+  const cancel = async () => {
+    setWaiting(null);
+    if (!readying.current) return;
+    readying.current = false;
+    await api.organization.cancelReadying({ workspaceId });
+  };
+  // Closed, the dialog leaves the download, and the server ends the export; or it stops getting ready, and new Jobs start again.
   useEffect(() => {
     const left = new AbortController();
     leaving.current = left;
-    return () => left.abort();
-  }, []);
+    return () => {
+      left.abort();
+      if (readying.current) void api.organization.cancelReadying({ workspaceId }).catch(() => {});
+    };
+  }, [workspaceId]);
+  const getReady = async () => {
+    readying.current = true;
+    const { until, atWork } = await api.organization.readyWorkspace({ workspaceId });
+    setWaiting(atWork.length > 0 ? { until, atWork } : null);
+    return atWork.length === 0;
+  };
   const download = useMutation({
+    /** Whether the file is saved: not while something is still at work. */
     mutationFn: async () => {
       await confirmation.confirm();
-      await downloadExport({ workspaceId: workspace.workspaceId, purpose, passphrase: passphrase.first }, leaving.current.signal);
+      if (purpose === "move" && !(await getReady())) return false;
+      await downloadExport({ workspaceId, purpose, passphrase: passphrase.first }, leaving.current.signal);
+      readying.current = false;
+      return true;
     },
-    onError: (error) => {
+    onError: async (error) => {
+      const atWork = busyWith(error);
+      if (atWork) return setWaiting({ until: new Date(), atWork });
+      await cancel().catch(() => {});
       if (!(error instanceof ORPCError) && !leaving.current.signal.aborted) onCut();
     },
     onSettled: () => {
@@ -152,7 +183,16 @@ function ExportForm({ workspace, onCut }: { workspace: Space; onCut: () => void 
   });
   const problem = passphraseProblem(passphrase);
   const busy = download.isPending;
-  if (download.isSuccess)
+  if (waiting)
+    return (
+      <StillAtWork
+        {...waiting}
+        {...{ workspace, getReady, cancel, moving: busy }}
+        onWork={(atWork) => setWaiting({ ...waiting, atWork })}
+        onOver={() => download.mutate()}
+      />
+    );
+  if (download.data === true)
     return (
       <>
         <p role="status" className="text-[14px]">
@@ -185,7 +225,7 @@ function ExportForm({ workspace, onCut }: { workspace: Space; onCut: () => void 
       </fieldset>
       <PassphraseFields value={passphrase} onChange={setPassphrase} problem={asked ? problem : null} disabled={busy} />
       <ConfirmationField confirmation={confirmation} disabled={busy} />
-      {download.isError && (
+      {download.isError && !busyWith(download.error) && (
         <p role="alert" className="text-[13px] text-danger">
           {refusal(download.error, t("exportCopy.failed"), ["BAD_REQUEST", "CONFLICT", "FORBIDDEN", "NOT_FOUND", "TOO_MANY_REQUESTS"])}
         </p>
@@ -204,5 +244,99 @@ function ExportForm({ workspace, onCut }: { workspace: Space; onCut: () => void 
         </DialogClose>
       </div>
     </form>
+  );
+}
+
+/**
+ * What keeps the workspace from being held, asked again until nothing does: then the move goes on by itself. The owner waits,
+ * stops it, or cancels; no new Job starts meanwhile.
+ */
+function StillAtWork({
+  workspace,
+  until,
+  atWork,
+  moving,
+  getReady,
+  cancel,
+  onWork,
+  onOver,
+}: {
+  workspace: Space;
+  until: Date;
+  atWork: AtWork;
+  moving: boolean;
+  getReady: () => Promise<boolean>;
+  cancel: () => Promise<void>;
+  onWork: (atWork: AtWork) => void;
+  onOver: () => void;
+}) {
+  const { t } = useTranslation(["settings", "common"]);
+  const { workspaceId } = workspace;
+  const [late, setLate] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => heading.current?.focus(), []);
+  const latest = useRef({ onWork, onOver });
+  useEffect(() => {
+    latest.current = { onWork, onOver };
+  });
+  useEffect(() => {
+    if (moving) return;
+    let left = false;
+    const ask = async () => {
+      setLate(Date.now() >= until.getTime());
+      // One that fails is asked again.
+      const now = await api.organization.workLeft({ workspaceId }).catch(() => null);
+      if (left || !now) return;
+      if (now.atWork.length > 0) latest.current.onWork(now.atWork);
+      else latest.current.onOver();
+    };
+    const timer = setInterval(() => void ask(), ASK_AGAIN_MS);
+    return () => {
+      left = true;
+      clearInterval(timer);
+    };
+  }, [workspaceId, until, moving]);
+  const stop = useMutation({ mutationFn: () => api.organization.stopAtWork({ workspaceId }) });
+  const wait = useMutation({ mutationFn: async () => (await getReady()) && onOver(), onSuccess: () => setLate(false) });
+  const jobs = atWork.filter((work) => work.kind === "job").length;
+  return (
+    <>
+      <section aria-labelledby="still-at-work" className="space-y-2 text-[14px]">
+        <h3 id="still-at-work" ref={heading} tabIndex={-1} className="font-medium outline-none">
+          {t(late ? "exportCopy.atWork.late" : "exportCopy.atWork.title", { workspace: workspace.name })}
+        </h3>
+        {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a long list scrolls, by keyboard too */}
+        <ul tabIndex={0} aria-labelledby="still-at-work" className="max-h-40 list-disc overflow-y-auto pl-5 text-muted wrap-anywhere">
+          {atWork.map((work, i) => (
+            <li key={i}>
+              {work.kind === "delivery" ? t("exportCopy.atWork.delivery", { count: work.count }) : t(`exportCopy.atWork.${work.kind}`, { name: work.name })}
+            </li>
+          ))}
+        </ul>
+        <p role="status" className="text-[13px] text-muted">
+          {t(late ? "exportCopy.atWork.choose" : "exportCopy.atWork.waiting")}
+        </p>
+      </section>
+      {(stop.isError || wait.isError) && (
+        <p role="alert" className="text-[13px] text-danger">
+          {refusal(stop.error ?? wait.error, t("exportCopy.atWork.failed"))}
+        </p>
+      )}
+      <div className={actions}>
+        {late && (
+          <Button className={control} disabled={wait.isPending || moving} onClick={() => wait.mutate()}>
+            {t("exportCopy.atWork.wait")}
+          </Button>
+        )}
+        {jobs > 0 && (
+          <Button variant={late ? "outline" : "default"} className={control} disabled={stop.isPending || moving} onClick={() => stop.mutate()}>
+            {t("exportCopy.atWork.stop", { count: jobs })}
+          </Button>
+        )}
+        <Button variant="outline" className={control} disabled={moving} onClick={() => void cancel()}>
+          {t("common:actions.cancel")}
+        </Button>
+      </div>
+    </>
   );
 }
