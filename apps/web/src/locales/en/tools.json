@@ -268,6 +268,8 @@
       "allow": "Allow it to use my account",
       "dropsWaiting_one": "{{count}} waiting item will be dropped.",
       "dropsWaiting_other": "{{count}} waiting items will be dropped.",
+      "changesStart_one": "{{count}} waiting table change will start a Job of the workspace.",
+      "changesStart_other": "{{count}} waiting table changes will start Jobs of the workspace.",
       "dropsPolls": "Its poll history will be cleared.",
       "auditKeeps": "The Audit keeps how many items it received and their size, never their content."
     },

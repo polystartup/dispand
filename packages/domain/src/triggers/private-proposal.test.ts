@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { proposals, questions } from "../db/schema.ts";
+import { eventFires, proposals, questions } from "../db/schema.ts";
 import { applyProposal, callPlatformTool, type JobIdentity } from "../platform/call.ts";
 import { proposalView } from "../platform/proposals.ts";
 import { router } from "../rpc/router.ts";
@@ -74,6 +74,37 @@ test("a proposal that opens a private trigger says to its owner what goes, never
   await p.answer("deny");
   expect(await p.card()).toEqual([undefined, undefined]);
   expect(await s.waiting()).toBe(1);
+});
+
+test("a private trigger's table changes that wait are told to its owner, on its form and on a proposal's card, as no loss; opened, they start Jobs of the workspace", async () => {
+  const s = await setup();
+  const { id } = await s.make(s.pat, s.CONFIGS.table);
+  await s.update(s.pat, id, { rateCap: 1 });
+  const change = () => call(router.rows.create, { tableId: s.table.id, values: {} }, { context: s.owner });
+  const told = async (context = s.pat) => (await call(router.triggers.get, { id }, { context })).drops;
+  await change();
+  await s.scheduler.tick();
+  expect(await told()).toBeUndefined();
+  await change();
+  await change();
+  await s.scheduler.tick();
+  const drops = { waiting: 0, polls: false, changes: 2 };
+  expect(await told()).toEqual(drops);
+  const p = await s.propose(s.pat, { id, access: "workspace" }, { id, name: "Rows" });
+  expect(await p.card()).toEqual([drops, undefined]);
+  expect((await proposalView(s.db, "pat", p.proposalId))!.consequences!.filter((c) => c.kind === "loss")).toEqual([]);
+  expect((await proposalView(s.db, p.job, p.proposalId))!.items.some((item) => "drops" in item)).toBe(false);
+  // One more by then refuses nothing: none goes.
+  await change();
+  await s.scheduler.tick();
+  await p.answer("allow", { item: 0, waiting: 0, polls: false });
+  expect(await p.apply()).toMatchObject({ ok: true, output: { items: [{ outcome: "made" }, { outcome: "made" }] } });
+  expect([(await s.row(id)).access, await told()]).toEqual(["workspace", undefined]);
+  await s.update(s.pat, id, { rateCap: 60 });
+  s.time.add(MINUTE);
+  await s.scheduler.tick();
+  expect((await s.db.select().from(eventFires).where(eq(eventFires.triggerId, id))).map((f) => f.status)).toEqual(Array(4).fill("started"));
+  expect((await s.jobsOf(id)).filter((r) => r.conversationId === null)).toHaveLength(3);
 });
 
 test("approved as its card said, it goes; when more would go by then, the approval is refused and the card says how much", async () => {

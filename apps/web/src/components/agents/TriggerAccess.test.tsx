@@ -138,6 +138,24 @@ test("opening a private trigger to the workspace says first what goes: the items
   }
 });
 
+test("opening a private trigger to the workspace says first how many table changes that wait will start its Jobs", async () => {
+  fake.tools.list.mockResolvedValue([gmail("private")]);
+  for (const [changes, said] of [
+    [1, "1 waiting table change will start a Job of the workspace."],
+    [2, "2 waiting table changes will start Jobs of the workspace."],
+  ] as const) {
+    const config = { kind: "primitive", tableId: "table_1", operations: ["created"] };
+    const drops = { waiting: 0, polls: false, changes };
+    const user = mount(triggerRow({ kind: "primitive", config, access: "private", owner: { name: "Ana", you: true }, drops } as never));
+    const group = await screen.findByRole("group", { name: "Who has access" });
+    expect(screen.queryByText(/waiting table change/)).toBeNull();
+    await user.click(within(group).getByRole("radio", { name: "Workspace" }));
+    expect(screen.getByText(said)).toBeTruthy();
+    expect(screen.queryByText(/will be (dropped|cleared)|The Audit keeps/)).toBeNull();
+    cleanup();
+  }
+});
+
 test("opening a private poll or webhook to the workspace says that the Audit keeps counts and sizes, whatever goes; opening a button, or taking a poll over, doesn't", async () => {
   fake.tools.list.mockResolvedValue([gmail("private")]);
   fake.tools.pollable.mockResolvedValue([{ name: "list", pollable: true }] as never);

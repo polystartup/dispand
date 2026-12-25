@@ -675,6 +675,27 @@ const LINES = [
   "The Audit keeps how many items it received and their size, never their content.",
 ];
 
+test("a proposal that opens a private trigger table changes wait on says how many will start Jobs, alone or before any group of several is opened", () => {
+  const item = (changes: number) => ({
+    ...opening({ waiting: 0, polls: false }),
+    before: { access: "private", enabled: true, config: { kind: "primitive", tableId: "table_1", operations: ["created"] } },
+    drops: { waiting: 0, polls: false, changes },
+  });
+  const other = { tool: "triggers_update", input: { id: "trigger_1", name: "Rows" }, refs: ["id"], used: false };
+  const names = { trigger_1: { kind: "trigger", name: "Morning" }, table_1: { kind: "table", name: "Clients" } };
+  const consequences = [{ item: 0, kind: "information" as const }];
+  for (const [items, line] of [
+    [[item(1)], "1 waiting table change will start a Job of the workspace."],
+    [[item(3), other], "3 waiting table changes will start Jobs of the workspace."],
+  ] as const) {
+    render(<ProposalSummary proposal={{ id: "prop_open", status: "asked", items: [...items], names, consequences }} />);
+    expect(screen.getAllByText(line)).toHaveLength(1);
+    expect(screen.getByText(line).closest("details")).toBeNull();
+    expect(screen.queryByText(/will be (dropped|cleared)|The Audit keeps/)).toBeNull();
+    cleanup();
+  }
+});
+
 test("a proposal that opens a private trigger says what goes as its form does, alone or before any group of several is opened", () => {
   const drops = { waiting: 2, polls: true };
   const other = { tool: "triggers_update", input: { id: "trigger_1", name: "Mail" }, refs: ["id"], used: false };

@@ -49,7 +49,7 @@ import { FieldWalk, madeId, type Shape } from "./proposal-fields.ts";
 import { tableScope } from "./rights.ts";
 import { splitSecretUrl } from "../tools/store.ts";
 import { jobReader, nameFor, openTrigger, recordedNameSql, type TriggerReader } from "../triggers/access.ts";
-import { type Drops, itemDrops } from "../triggers/drops.ts";
+import { type Drops, dropsAny, itemDrops, type ToldDrops } from "../triggers/drops.ts";
 import { configChecked, needsPrimitive, type TriggerConfig } from "../triggers/model.ts";
 import { heldPrivate, holdsPrivate, isChat } from "../triggers/private-use.ts";
 import { tableIdsOf } from "../workflows/data-steps.ts";
@@ -1170,7 +1170,7 @@ export async function proposalView(db: Db, reader: string | Pick<JobIdentity, "r
   const undecided = row.status === "draft" || row.status === "asked";
   const now = person && undecided ? await tablesOf(db, workspaceId, row.items) : null;
   // What it deletes of a trigger's private period, as the trigger's form says it: a person's to read, never a Job's.
-  const drops = typeof reader === "string" && undecided ? await itemDrops({ db, ownerId: reader }, workspaceId, row.items) : new Map<number, Drops>();
+  const drops = typeof reader === "string" && undecided ? await itemDrops({ db, ownerId: reader }, workspaceId, row.items) : new Map<number, ToldDrops>();
   // A manager's step is asked in the member's name: the card says whose, to a reader who isn't them.
   const [asker] =
     typeof reader === "string" && ownerId && ownerId !== readerId && (await heldByStep(db, proposalId))
@@ -1187,7 +1187,7 @@ export async function proposalView(db: Db, reader: string | Pick<JobIdentity, "r
     groups: row.groups,
     ...view,
     ...(now ? { tables: now.tables, names: { ...view.names, ...now.names } } : {}),
-    consequences: [...view.consequences, ...[...drops.keys()].map((item) => ({ item, kind: "loss" as const }))],
+    consequences: [...view.consequences, ...[...drops].filter(([, d]) => dropsAny(d)).map(([item]) => ({ item, kind: "loss" as const }))],
     items: view.items.map((item, index) => {
       const code = codes.get(pageOf(item)[0] ?? "");
       const dropped = drops.get(index);

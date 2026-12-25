@@ -38,7 +38,11 @@ export type ProposalView = {
     shown?: unknown;
     /** Retention removed the row values or the memory entry it held: its input is only where it wrote. */ contentRemoved?: boolean;
     /** A page to build: the code being approved, for the person deciding. */ code?: string;
-    /** What it deletes of a trigger's private period now, while it waits for an answer. */ drops?: { waiting: number; polls: boolean };
+    /** What it deletes of a trigger's private period now, and the table changes that wait on it, while it waits for an answer. */ drops?: {
+      waiting: number;
+      polls: boolean;
+      changes?: number;
+    };
     /** An agent update's fields as they are now. */ before?: Record<string, unknown>;
     /** The names the fields it names by id have once the items before it are made, where they aren't their names now. */ fieldNames?: Record<string, string>;
     /** A row's values by the names of their fields: `field` null for one deleted since, `text` what a choice, a row or a file is called (null once gone, or for a file the reader may not open). */
