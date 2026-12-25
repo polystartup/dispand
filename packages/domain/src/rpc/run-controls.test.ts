@@ -61,6 +61,7 @@ const READS = [
   "artifacts.setConsent",
   // A copy of its input, for its agent's cases: it changes nothing of the Job.
   "cases.keep",
+  "cases.forJob",
   "spending.job",
 ];
 /** The workspace's Audit, its managers' to read, narrowed to one Job. */

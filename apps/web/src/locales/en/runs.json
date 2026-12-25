@@ -237,5 +237,18 @@
     "yours": "Waiting: your {{subscription}} subscription's {{window}} window is past the {{percent}} you set. It goes on at {{time}}, or when you raise the limit.",
     "theirs": "Waiting: its owner's subscription limit. It goes on by {{time}}.",
     "login": "Waiting: the {{window}} window of this runner's {{subscription}} login is past the share a manager set. It goes on at {{time}}, or when a manager raises the limit."
+  },
+  "keepCase": {
+    "button": "Keep as a case",
+    "title": "Keep as a case",
+    "note": "What should a right result look like?",
+    "noteHint": "Optional. Up to 1000 characters.",
+    "hint": "A case keeps a copy of this Job's input until {{date}}, when the Job's own content goes.",
+    "submit": "Keep",
+    "cancel": "Cancel",
+    "removed": "This Job's input is no longer kept.",
+    "kept": "Kept as a case of its agent.",
+    "seeCases": "See the agent's cases",
+    "full": "An agent keeps at most 20 cases: delete one first."
   }
 }

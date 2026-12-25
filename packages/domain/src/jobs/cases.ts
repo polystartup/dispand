@@ -134,6 +134,31 @@ const list = memberProcedure
     return rows.map((r) => ({ ...r, job: r.job && readable.has(r.job.id) ? r.job : null }));
   });
 
+/** What the Job's page needs to offer keeping it: its case if it has one, whether its input may be kept, until when, and whether its agent holds the most. */
+const forJob = memberProcedure
+  .use(notJob)
+  .input(z.object({ runId: z.string().max(64) }))
+  .handler(async ({ input, context }) => {
+    const { workspaceId } = context.access;
+    const now = (context.now ?? (() => new Date()))();
+    const [job] = await context.db
+      .select({ run: runs, over: sql<boolean>`${runOver}`, due: sql<boolean>`${runContentDue(now)}`, contentUntil: runContentUntil })
+      .from(runs)
+      .where(and(eq(runs.id, input.runId), eq(runs.workspaceId, workspaceId), eq(runs.source, "agent"), readableRun(asReader(context))));
+    if (!job) throw runNotFound();
+    const { agentId } = job.run;
+    const [existing] = await context.db.select({ id: casesTable.id }).from(casesTable).where(eq(casesTable.sourceRunId, input.runId));
+    const [held] = agentId ? await context.db.select({ n: count() }).from(casesTable).where(eq(casesTable.agentId, agentId)) : [];
+    const removed = !!job.run.contentRemovedAt || job.due;
+    return {
+      caseId: existing?.id ?? null,
+      keepable: !!agentId && !!caseInput(job.run) && job.over,
+      removed,
+      contentUntil: removed ? null : job.contentUntil,
+      full: (held?.n ?? 0) >= MAX_CASES,
+    };
+  });
+
 /** Deletes a case, for good. Its runs not started yet stop with it, as a person's stop does: the next case starts in their place. */
 const remove = memberProcedure
   .use(notJob)
@@ -180,4 +205,4 @@ const remove = memberProcedure
     return { deleted: true as const };
   });
 
-export const cases = { keep, list, delete: remove };
+export const cases = { keep, list, forJob, delete: remove };

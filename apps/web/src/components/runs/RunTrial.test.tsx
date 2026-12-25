@@ -110,3 +110,9 @@ test("a trial's page opens with a banner: a trial, its changes wait and approved
   expect(screen.getByRole("region", { name: /This Job is a trial/ })).toBeTruthy();
   expect(screen.queryByRole("button")).toBeNull();
 });
+
+test("a trial of a saved case is told from a person's Try it", async () => {
+  const { isCaseRun } = await import("./RunTrial.tsx");
+  expect(isCaseRun({ type: "poll", trial: true, case: "case_1" })).toBe(true);
+  expect(isCaseRun({ type: "poll", trial: true })).toBe(false);
+});

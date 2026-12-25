@@ -237,5 +237,18 @@
     "yours": "En attente : la fenêtre {{window}} de votre abonnement {{subscription}} a dépassé les {{percent}} que vous avez fixés. Le travail reprend le {{time}}, ou dès que vous relevez la limite.",
     "theirs": "En attente : la limite d’abonnement de son propriétaire. Le travail reprend d’ici le {{time}}.",
     "login": "En attente : la fenêtre {{window}} de la connexion {{subscription}} de ce runner a dépassé la part fixée par un gestionnaire. Le travail reprend le {{time}}, ou dès qu’un gestionnaire relève la limite."
+  },
+  "keepCase": {
+    "button": "Garder comme cas",
+    "title": "Garder comme cas",
+    "note": "À quoi devrait ressembler un bon résultat ?",
+    "noteHint": "Facultatif. 1 000 caractères au plus.",
+    "hint": "Un cas garde une copie de l’entrée de ce Job jusqu’au {{date}}, quand le contenu propre du Job disparaît.",
+    "submit": "Garder",
+    "cancel": "Annuler",
+    "removed": "L’entrée de ce Job n’est plus gardée.",
+    "kept": "Gardé comme cas de son agent.",
+    "seeCases": "Voir les cas de l’agent",
+    "full": "Un agent garde au plus 20 cas : supprimez-en un d’abord."
   }
 }
