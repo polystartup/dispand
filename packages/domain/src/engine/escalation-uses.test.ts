@@ -58,6 +58,7 @@ const NOT_USES: Record<string, string> = {
   "platform/manager-steps.ts": "writes a manager's step's Approval to the manager its person picked, which is no escalation: it has no route",
   "connector/approvals.ts": "writes a connected app's Approval to the conversation's own person, which is no escalation: it has no route",
   "plugins/resolve.ts": "writes a plugin update's Approval, which is no escalation",
+  "plugins/readings.ts": "writes the Approvals of Stem's release-notes fixes, each to the owner of the use it edits, which is no escalation",
   "spending/items.ts":
     "whose an Inbox item is: the first condition of the listings, and a workflow run's limit per Job, which is no escalation: it has no route",
   "assistant/review.ts": "counts stale items for the Assistant's review: never shows, answers or notifies one",
