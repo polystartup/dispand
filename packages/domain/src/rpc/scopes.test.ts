@@ -316,6 +316,8 @@ test("every use of a reader variant and every direct read of workspace_members i
     "runners/test-support.ts#personContext workspaceMembers",
     // People are found for a manager alone.
     "search/resources.ts#searchResources workspacePeopleRows",
+    // Not a read: a ClickUp tool's name in the catalog.
+    "tools/catalog.ts#CATALOG[14].actions[21] workspace_members",
     // A reader's row is left out.
     "workspace/access.ts#accessibleWorkspaces workspaceMembers",
     // The role by name, for whoever asks for it: `asMember` takes it as an argument and defaults to `authorize`, which drops it.
@@ -340,6 +342,8 @@ test("every use of a reader variant and every direct read of workspace_members i
     // The owner's directory and the roles they give; a transfer counts a reader's role as none.
     "workspace/organization.ts#assign workspaceMembers",
     "workspace/organization.ts#directory workspaceMembers",
+    // An Audit row in each workspace the member opens, readers' included, as the password reset: it admits no one.
+    "workspace/organization.ts#disableTwoFactor mine",
     "workspace/organization.ts#transferOwnership workspaceMembers",
     // Managers only.
     "workspace/people.ts#managedWorkspaces workspaceMembers",
@@ -351,7 +355,7 @@ test("every use of a reader variant and every direct read of workspace_members i
     // The people directory, for the workspace's managers: its readers are in it, with their role.
     "workspace/people.ts#workspacePeopleRows workspaceMembers",
     // As the password reset.
-    "workspace/profile.ts#update mine",
+    "workspace/profile.ts#auditPerson mine",
   ]);
 });
 
