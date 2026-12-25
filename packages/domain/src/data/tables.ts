@@ -704,11 +704,15 @@ export async function retypeIn(tx: Tx, field: FieldRow, type: (typeof FIELD_TYPE
   return { ...counts, field: updated!, rowIds };
 }
 
-/** How many files changing the field's type deletes, as a dry run counts them. */
-export const filesLostBy = (db: Db, workspaceId: string, id: string, type: (typeof FIELD_TYPES)[number]) =>
+/** How many files changing the field's type deletes, as a dry run counts them. A field not there yet (one the same proposal makes) holds none. */
+export const filesLostBy = (db: Db, workspaceId: string, id: unknown, type: (typeof FIELD_TYPES)[number]) =>
   db.transaction(async (tx) => {
-    const field = await lockField(tx, workspaceId, id, "key share");
-    return field.type === "attachment" ? (await retypeIn(tx, field, type, true)).files : 0;
+    if (typeof id !== "string") return 0;
+    const field = await lockField(tx, workspaceId, id, "key share").catch((error: unknown) => {
+      if (error instanceof ORPCError && error.code === "NOT_FOUND") return null;
+      throw error;
+    });
+    return field?.type === "attachment" ? (await retypeIn(tx, field, type, true)).files : 0;
   });
 
 /** Deletes a field and its cells in every row. A table keeps at least one field. */

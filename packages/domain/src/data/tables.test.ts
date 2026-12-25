@@ -6,6 +6,7 @@ import { fields, rows, tables, user, workspaces, organizations } from "../db/sch
 import { router } from "../rpc/router.ts";
 import { ownerContext } from "../runners/test-support.ts";
 import type { Cell } from "./fields.ts";
+import { filesLostBy } from "./tables.ts";
 
 type Ctx = Awaited<ReturnType<typeof ownerContext>>;
 
@@ -290,4 +291,10 @@ test("a choice list started before a colleague's new choice is refused, and the 
   // Started from both, it removes the one left out.
   expect(await call(router.fields.update, { id: status.id, choices: renamed, choicesBefore: ["a", "b"] }, { context })).toMatchObject({ choices: renamed });
   expect((await valuesOf(context, table.id)).map((v) => v[status.id])).toEqual([null]);
+});
+
+test("a field that isn't there, or not yet named, loses no files", async () => {
+  const context = await ownerContext();
+  expect(await filesLostBy(context.db, context.workspaceId, "fld_nope", "text")).toBe(0);
+  expect(await filesLostBy(context.db, context.workspaceId, { $item: 0 }, "text")).toBe(0);
 });

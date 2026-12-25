@@ -158,7 +158,7 @@ function ConfirmedTint({ tint, cell }: Readonly<{ tint: ReturnType<typeof useCon
 
 /** Whether an open editor holds a value that doesn't fit: the focus goes back to it, so nothing else closes it and loses the text. */
 function heldByEditor(grid: HTMLElement | null) {
-  const editor = grid?.querySelector<HTMLElement>("[role=gridcell] [aria-invalid=true]");
+  const editor = grid?.querySelector<HTMLElement>("[role=gridcell] [aria-invalid=true], [role=rowheader] [aria-invalid=true]");
   editor?.focus();
   return !!editor;
 }

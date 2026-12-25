@@ -272,6 +272,18 @@ test("a click elsewhere keeps the editor open on a value that doesn't fit, until
   expect(screen.queryByRole("textbox", { name: "Amount" })).toBeNull();
 });
 
+test("a value that doesn't fit stays in the editor of the first column too", async () => {
+  const amount: FieldSchema = { id: "f_amount", name: "Amount", type: "number", choices: [] };
+  const user = setup([amount, text("f_name", "Name")], undefined, undefined, undefined, [{ ...saved, values: { f_amount: 5, f_name: "Row" } }]);
+  await user.dblClick(await screen.findByRole("rowheader", { name: "5" }));
+  const editor = () => screen.getByRole<HTMLInputElement>("textbox", { name: "Amount" });
+  await user.clear(editor());
+  await user.keyboard("1,234");
+  await user.click(await screen.findByRole("gridcell", { name: "Row" }));
+  expect(editor().value).toBe("1,234");
+  expect(fake.rows.update).not.toHaveBeenCalled();
+});
+
 // The rows, the sort and the fields can change under an open editor: what was typed never reaches another cell.
 describe("a value that doesn't fit, still in its editor", () => {
   const amount: FieldSchema = { id: "f_amount", name: "Amount", type: "number", choices: [] };
