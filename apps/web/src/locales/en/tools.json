@@ -260,6 +260,9 @@
       "theirs": "Only {{person}} can make this trigger visible to the workspace, because it uses their private account.",
       "someone": "someone",
       "managerRow": "Private, {{person}}'s",
+      "managerTrigger": "{{person}}'s private trigger",
+      "managerDelete": "Delete",
+      "managerDeleteNamed": "Delete {{person}}'s private trigger",
       "without": "This trigger runs without your {{tool}} account until you allow it.",
       "allow": "Allow it to use my account"
     },

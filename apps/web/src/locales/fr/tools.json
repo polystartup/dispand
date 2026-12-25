@@ -260,6 +260,9 @@
       "theirs": "Seule la personne concernée, {{person}}, peut rendre ce déclencheur visible à l’espace de travail, car il utilise son compte privé.",
       "someone": "quelqu’un",
       "managerRow": "Privé, de {{person}}",
+      "managerTrigger": "le déclencheur privé de {{person}}",
+      "managerDelete": "Supprimer",
+      "managerDeleteNamed": "Supprimer le déclencheur privé de {{person}}",
       "without": "Ce déclencheur fonctionne sans votre compte {{tool}} tant que vous ne l’autorisez pas.",
       "allow": "L’autoriser à utiliser mon compte"
     },

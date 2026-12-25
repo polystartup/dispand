@@ -148,7 +148,7 @@ test("a trigger open to the workspace that its owner allowed, or somebody else's
   expect(screen.queryByRole("button", { name: "Allow it to use my account" })).toBeNull();
 });
 
-test("a manager reads the agent's private triggers as a row with the owner's name and cost, nothing else", async () => {
+test("a manager reads the agent's private triggers as a row with the owner's name and cost, and deletes one once asked", async () => {
   fake.triggers.list.mockResolvedValue([]);
   fake.triggers.closed.mockResolvedValue([
     { id: "trigger_9", agentId: "agent_1", owner: { name: "Ana", you: false } },
@@ -168,8 +168,28 @@ test("a manager reads the agent's private triggers as a row with the owner's nam
     </QueryClientProvider>,
   );
   const row = (await screen.findByText("Private, Ana's")).closest("li")!;
-  await waitFor(() => expect(row.textContent).toBe("Private, Ana's$1.50"));
+  await waitFor(() => expect(row.textContent).toBe("Private, Ana's$1.50Delete"));
   expect(screen.queryByText(/Bo/)).toBeNull();
+
+  const user = userEvent.setup();
+  fake.triggers.forms.mockResolvedValue({ forms: 1, others: 1 });
+  const press = within(row).getByRole("button", { name: "Delete Ana's private trigger" });
+  await user.click(press);
+  const dialog = within(screen.getByRole("dialog", { name: "Delete Ana's private trigger?" }));
+  expect(await dialog.findByText(/1 form on a page starts it/)).toBeTruthy();
+  // It is theirs to turn off, not a manager's.
+  expect(dialog.queryByRole("button", { name: "Turn off instead" })).toBeNull();
+  await user.click(dialog.getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(document.activeElement).toBe(press));
+  expect(fake.triggers.delete).not.toHaveBeenCalled();
+  await user.click(press);
+  fake.triggers.closed.mockResolvedValue([]);
+  const confirm = within(screen.getByRole("dialog")).getByRole<HTMLButtonElement>("button", { name: "Delete trigger" });
+  await waitFor(() => expect(confirm.disabled).toBe(false));
+  await user.click(confirm);
+  expect(fake.triggers.delete.mock.calls[0]![0]).toEqual({ id: "trigger_9" });
+  await waitFor(() => expect(screen.queryByText("Private, Ana's")).toBeNull());
+  expect(screen.queryByRole("dialog")).toBeNull();
 });
 
 test("a member is never offered the managers' rows", async () => {

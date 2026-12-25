@@ -16,7 +16,8 @@ export function DeleteTrigger({
   onCancel,
   onDone,
 }: {
-  trigger: Trigger;
+  /** Someone's private one, to who manages the workspace: `name` says whose, and it is never offered to be turned off (`enabled` false). */
+  trigger: Pick<Trigger, "id" | "name" | "enabled">;
   /** The button that opened it, which gets the focus back once it closes. */
   opener: RefObject<HTMLButtonElement | null>;
   onCancel: () => void;
