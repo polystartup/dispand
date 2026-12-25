@@ -324,6 +324,9 @@ test("a chat waits, its person continues past the limit, its next turns go until
   ]);
   const listed = async (context: typeof s.max) => (await call(router.audit.list, { action: "budget" }, { context })).rows.map((r) => r.action);
   expect(await listed(s.max)).toEqual([]);
+  // Nor does a manager who can't open her chat read that it waited at her limit.
+  const paused = async (context: typeof s.max) => (await call(router.audit.list, { action: "job.paused" }, { context })).rows.map((r) => r.jobId);
+  expect(await paused(s.max)).toEqual([]);
   // The next message goes too, asking nothing.
   await s.turn(runId, "t2");
   await s.say(runId, "Two");

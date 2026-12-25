@@ -77,6 +77,8 @@ export const ownRows = (viewerId: string, isJob: boolean) =>
     and(
       or(ne(audit.action, "memory.written"), sql`${audit.details}->>'scope' is distinct from 'person'`),
       sql`(${audit.details}->>'setting' is distinct from 'plan-limit' or ${audit.details}->>'scope' = 'runner')`,
+      // A Job or chat paused at its person's own limit (`recordPlanPaused`); one at a runner's login is the workspace's.
+      sql`(${audit.details}->>'reason' is distinct from 'planLimit' or ${audit.details}->>'scope' = 'runner')`,
     ),
     isJob ? undefined : eq(audit.ownerId, viewerId),
   );
