@@ -5,7 +5,7 @@ import { GRANT_END_REASONS } from "../connector/model.ts";
 import { SubscribeInput } from "../push/procedures.ts";
 import { StorableText } from "../text.ts";
 import { Id, type InstallKind, MAX_INLINE, Named, only, Person, Time } from "./format.ts";
-import { Apart, JsonText, MAX_LISTED } from "./setup.ts";
+import { Apart, JsonText, MAX_LISTED, PlanCaps } from "./setup.ts";
 
 // The records an install ties to its people and its own address: how they sign in, the organization, subscriptions on runners,
 // connected AI apps and notifications. What of them an import writes depends on the install that receives them. Those that
@@ -71,6 +71,8 @@ const EnrollmentRecord = only({
           usedPercent: PlanWindow.shape.usedPercent,
           resetsAt: PlanWindow.shape.resetsAt.unwrap().nullable(),
           model: PlanWindow.shape.model.unwrap().nullable(),
+          /** For one an earlier report told of than the last. */
+          reportedAt: Time.nullable(),
         }),
       )
       .max(MAX_PLAN_WINDOWS),
@@ -88,6 +90,9 @@ const PersonalGrantRecord = only({
   expiresAt: Time,
   createdAt: Time,
 });
+
+/** The limits a person set on their own subscriptions of one CLI, whichever runner they are on. */
+const PlanCapsRecord = only({ id: Id("planCaps"), personId: Id("people"), harness: SubscriptionStatus.shape.harness, caps: PlanCaps, updatedAt: Time });
 
 /** An AI app, as its own document describes it. */
 const ClientRecord = only({
@@ -263,6 +268,7 @@ export const INSTALL = {
   organizations: OrganizationRecord,
   enrollments: EnrollmentRecord,
   personalGrants: PersonalGrantRecord,
+  planCaps: PlanCapsRecord,
   clients: ClientRecord,
   resources: ResourceRecord,
   clientResources: ClientResourceRecord,

@@ -136,6 +136,7 @@ const ENGINE: Partial<Record<LaterKind, string>> = {
   audit: "ids, names, counts and kinds, cut to their size as they are recorded",
   pins: "a person's choice of a page",
   accounts: "Better Auth's: a password's hash, or what a provider gave",
+  planCaps: "held by its schema to what a person may set",
   personalGrants: "made and renewed at each use",
   resources: "the provider's plugin's",
   clientResources: "the provider's plugin's",
