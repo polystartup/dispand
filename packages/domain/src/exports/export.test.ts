@@ -598,4 +598,9 @@ test("a file's name is one any system keeps", () => {
   expect(fileName("Élan & Co. / Ventes", at)).toBe("elan-co-ventes-2026-03-04.dispand");
   expect(fileName("../..", at)).toBe("workspace-2026-03-04.dispand");
   expect(fileName("営業", at)).toBe("営業-2026-03-04.dispand");
+  // Of characters that take two units of UTF-16, four bytes each: cut between them, it is still one an address can carry.
+  const long = fileName(`a${"𠮷".repeat(80)}`, at);
+  expect(long).toBe(`a${"𠮷".repeat(58)}-2026-03-04.dispand`);
+  expect(decodeURIComponent(encodeURIComponent(long))).toBe(long);
+  expect(Buffer.byteLength(fileName("𠮷".repeat(80), at))).toBe(255);
 });
