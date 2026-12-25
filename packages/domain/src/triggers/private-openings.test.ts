@@ -4,6 +4,7 @@ import { expect, test, vi } from "vitest";
 import type { Db, Tx } from "../db/client.ts";
 import { forced, settled, waitingSessions } from "../db/test-support.ts";
 import { calledBy } from "../audit/record.ts";
+import { givePermissions } from "../agents/test-support.ts";
 import { agents, audit, pollItems, questions, toolSignInAgents, toolSignIns, tools, triggers, workspaceMembers } from "../db/schema.ts";
 import { storedSentence } from "../messages/index.ts";
 import { router } from "../rpc/router.ts";
@@ -501,3 +502,74 @@ test.each(["leaving", "the removal"])("someone who removes an agent as they lose
   expect(await raced(s.db, (tx) => tx.select().from(triggers).where(eq(triggers.id, s.id)).for("update"), a!, b!)).toEqual([null, null]);
   expect(await s.row(s.id)).toMatchObject({ privateOpenedBy: null });
 });
+
+/** `pairs`, each of whose agents also asked Pat and Sam apart about their account; and Mail runs unasked on every agent. By sign-in then agent, `asked` gives the question's id. */
+async function askedApart() {
+  const s = await pairs();
+  await s.db.delete(toolSignInAgents);
+  const { id } = await s.make(s.pat, s.CONFIGS.schedule);
+  await s.says(id);
+  await s.db.delete(questions);
+  const [job] = await s.jobsOf(id);
+  const people = new Map((await s.db.select().from(toolSignIns)).map((r) => [r.id, r.userId]));
+  const asked: Record<string, string> = {};
+  // Ids in one order, rows in the other.
+  const all = s.signIns.flatMap((signIn) => s.agentIds.map((agentId) => ({ signIn, agentId })));
+  for (const [i, { signIn, agentId }] of all.entries()) asked[`${signIn} ${agentId}`] = `q_${i}`;
+  for (const { signIn, agentId } of all.toReversed()) {
+    const subject = { kind: "tool" as const, agentId, toolId: s.toolIds.mail, action: "list", target: "", signIn };
+    await s.db.insert(questions).values({
+      ...{ id: asked[`${signIn} ${agentId}`]!, ownerId: people.get(signIn), addresseeId: people.get(signIn), runId: job!.id },
+      ...{ placement: "notifications", kind: "approval", apart: true, status: "pending" },
+      payload: { kind: "permission", toolName: "Mail: list", input: {}, canAlwaysAllow: false },
+      remember: { scopes: [], subject },
+    });
+  }
+  for (const agentId of s.agentIds) await givePermissions(s.db, agentId, s.toolIds.mail, { unasked: ["list"], denied: [], chosen: true });
+  const pats = s.signIns.find((signIn) => people.get(signIn) === "pat")!;
+  return { ...s, asked, pats };
+}
+
+test.each(Object.entries(ENDING))(
+  "%s while agents that asked about the account are deleted finishes, and so do they, whichever began first",
+  { timeout: 180_000 },
+  async (_, end) => {
+    for (const first of ["the deletion", "the end"])
+      for (const at of onPostgres ? [0, 1, 2, 3, 4, 5] : [0]) {
+        const s = await askedApart();
+        const both = [() => s.deleting(...s.agentIds), () => end(s)];
+        const [a, b] = first === "the deletion" ? both : both.toReversed();
+        const hold = (tx: Tx) =>
+          tx
+            .select()
+            .from(questions)
+            .where(eq(questions.id, `q_${at}`))
+            .for("update");
+        expect(await raced(s.db, hold, a!, b!), `${first} first, at question ${at}`).toEqual([null, null]);
+        expect(await s.db.select().from(questions).where(eq(questions.status, "pending"))).toEqual([]);
+      }
+  },
+);
+
+test.each(Object.entries(ENDING).flatMap(([name, end]) => (["the answer", "the end"] as const).map((first) => [name, first, end] as const)))(
+  "%s as its person answers what was asked about the account finishes, and so does the answer, %s first",
+  async (_, first, end) => {
+    const s = await askedApart();
+    const questionId = s.asked[`${s.pats} ${s.agent.id}`]!;
+    const answer = () => call(router.questions.answer, { questionId, answer: { kind: "permission", decision: "allow" } }, { context: s.pat });
+    const both = [answer, () => end(s)];
+    const [a, b] = first === "the answer" ? both : both.toReversed();
+    const hold = (tx: Tx) => tx.select().from(questions).where(eq(questions.id, questionId)).for("update");
+    // PGlite's one connection holds nothing apart: one after the other there.
+    const [one, two] = onPostgres ? await raced(s.db, hold, a!, b!) : [await settled(a!()), await settled(b!())];
+    const [answered, ended] = first === "the answer" ? [one, two] : [two, one];
+    expect(ended).toBeNull();
+    // Too late, it is refused.
+    if (first === "the answer") expect(answered).toBeNull();
+    else expect(answered).toMatchObject({ code: expect.stringMatching(/^(NOT_FOUND|CONFLICT|BAD_REQUEST|FORBIDDEN)$/) });
+    const [q] = await s.db.select().from(questions).where(eq(questions.id, questionId));
+    expect(q!.status).toBe(first === "the answer" ? "answered" : "expired");
+    // Whatever was answered ends with the account.
+    expect(await s.db.select().from(toolSignInAgents)).toEqual([]);
+  },
+);

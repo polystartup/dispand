@@ -22,10 +22,12 @@ export async function signInOwn(
   const state = { signIn: `${account}-${id}`, current: ISSUER, issuers: { [ISSUER]: { tokens } } };
   const row = { id, workspaceId, toolId, userId, ...sealOwn(secrets, toolId, userId, state), oauthStatus: "connected" as const };
   await db.transaction(async (tx) => {
+    // Held, as the callback holds it (`personStore`).
     const [was] = await tx
       .select()
       .from(toolSignIns)
-      .where(and(eq(toolSignIns.toolId, toolId), eq(toolSignIns.userId, userId)));
+      .where(and(eq(toolSignIns.toolId, toolId), eq(toolSignIns.userId, userId)))
+      .for("update");
     if (!was) return tx.insert(toolSignIns).values(row);
     const { id: _id, ...signedIn } = row;
     return tx

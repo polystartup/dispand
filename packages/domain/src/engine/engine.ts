@@ -1182,8 +1182,9 @@ export class Engine {
         resource: { type: "agent", id },
         details: { agentName, memories: erased(id, "agent"), privateMemories: erased(id, "person") },
       });
-    await tx.delete(agents).where(inArray(agents.id, ids));
+    // Before their entries go with them: a tool's change of address ends what was asked, then writes those.
     await endAskedApart(tx, { agents: ids });
+    await tx.delete(agents).where(inArray(agents.id, ids));
     out.push(...(await this.consults.endConsults(tx, workspaceId, ids)));
     spanEvent("engine.agents.deleted", { "dispand.agents.count": ids.length, "dispand.jobs.count": going.length });
     return out;

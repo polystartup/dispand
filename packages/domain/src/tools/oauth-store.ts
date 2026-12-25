@@ -174,8 +174,8 @@ export function personStore(
 
 /**
  * The sign-in `was` ended, or gives way to another account: its row goes by an id of its own, which it gives. No agent has used it but those its
- * person removed, who stay so, and no trigger was opened for it (`covers`, `runners/grants.ts`); what was asked about the last one ends. One
- * begun and never made was no account: the next is still the first. `tx` holds its agents' rows (`lockSignInAgents`).
+ * person removed, who stay so, and no trigger was opened for it (`covers`, `runners/grants.ts`). One
+ * begun and never made was no account: the next is still the first. `tx` holds its agents' rows and ended what was asked about it (`ending`).
  */
 async function renamed(tx: Tx, was: typeof toolSignIns.$inferSelect): Promise<string> {
   const pairs = eq(toolSignInAgents.signInId, was.id);
@@ -186,15 +186,16 @@ async function renamed(tx: Tx, was: typeof toolSignIns.$inferSelect): Promise<st
   const replaces = was.replaces || was.oauthStatus !== "authorize";
   const row = tx.$with("renamed").as(tx.update(toolSignIns).set({ id, replaces }).where(eq(toolSignIns.id, was.id)).returning({ id: toolSignIns.id }));
   await tx.with(row).update(toolSignInAgents).set({ signInId: id, declined: false }).where(pairs);
-  await endAskedApart(tx, { signIns: [was.id] });
   return id;
 }
 
-const ofSignIns = (signIns: { id: string }[]) =>
-  inArray(
-    toolSignInAgents.signInId,
-    signIns.map((s) => s.id),
-  );
+/** Before the sign-ins `held`, locked, end (`renamed`): their agents' rows held, then what was asked about any of them ended, each in one order. */
+async function ending(tx: Tx, held: { id: string }[]): Promise<void> {
+  const signIns = held.map((s) => s.id);
+  if (!signIns.length) return;
+  await lockSignInAgents(tx, inArray(toolSignInAgents.signInId, signIns));
+  await endAskedApart(tx, { signIns });
+}
 
 /**
  * Ends the private sign-ins `of` matches, flows not finished included, with what their person allowed on them: their rows stay, emptied, under
@@ -202,7 +203,7 @@ const ofSignIns = (signIns: { id: string }[]) =>
  */
 export async function endOwn(tx: Tx, of: SQL | undefined): Promise<(typeof toolSignIns.$inferSelect)[]> {
   const held = await tx.select().from(toolSignIns).where(of).orderBy(toolSignIns.id).for("update");
-  if (held.length) await lockSignInAgents(tx, ofSignIns(held));
+  await ending(tx, held);
   for (const was of held)
     await tx
       .update(toolSignIns)
@@ -218,7 +219,7 @@ export const endSignIns = async (tx: Tx, toolId: string): Promise<boolean> =>
 /** The id of the sign-in made in place of the one `was` held: another one (`renamed`), but for a first one, which is in place of none. */
 export async function replaceOwn(tx: Tx, was: typeof toolSignIns.$inferSelect): Promise<string> {
   if (was.oauthStatus === "authorize") return was.id;
-  await lockSignInAgents(tx, ofSignIns([was]));
+  await ending(tx, [was]);
   return renamed(tx, was);
 }
 
