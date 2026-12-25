@@ -18,7 +18,7 @@ import { find, maySignIn, refreshActions, refreshOwn, toolTarget } from "./store
 import { renewChats } from "./sign-in-for.ts";
 import type { Engine } from "../engine/engine.ts";
 import { blocksSetup } from "../platform/readiness.ts";
-import { ofChat } from "../workspace/access.ts";
+import { ofChat, privatePerson } from "../workspace/access.ts";
 
 export type OAuthApp = { db: Db; auth: Auth; secrets: SecretBox; tools: ToolConnector; engine: Pick<Engine, "wakeChat">; now?: () => Date };
 
@@ -183,8 +183,10 @@ async function finishFlow(
     logError("tools.refresh failed", error, { ref: row.id });
     return connected;
   });
-  // A step of the conversation's setup just done: its agent carries on. A wake that fails never fails the sign-in.
-  if (pending.runId && to && blocksSetup(row, app.tools, mine) && !blocksSetup(fresh, app.tools, mine && { oauthStatus: "connected" }))
+  // A step of the conversation's setup just done: its agent carries on, but where others would read that it is this person's own account.
+  const shown = !mine || !pending.runId || (await privatePerson(app.db, pending.runId)).length > 0;
+  // A wake that fails never fails the sign-in.
+  if (pending.runId && to && shown && blocksSetup(row, app.tools, mine) && !blocksSetup(fresh, app.tools, mine && { oauthStatus: "connected" }))
     await app.engine
       .wakeChat(pending.runId, { kind: "event", event: "signed-in", toolId: row.id, name: row.name }, ownerId)
       .catch((error: unknown) => logError("setup wake failed", error, { ref: pending.runId }));

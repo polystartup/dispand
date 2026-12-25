@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import {
   agents,
   agentSkills,
@@ -264,18 +265,27 @@ function appliedItems(applied: Pick<typeof proposals.$inferSelect, "items" | "pl
   return { agentIds, toolIds, triggerIds, drafts, title: title ?? first, made, unmade, madeItems };
 }
 
-/** What `runId`'s applied proposals made or changed, and what of it can't run yet. */
-export function setupReadiness(app: ReadinessApp, workspaceId: string, runId: string): Promise<Readiness> {
+/** What `runId`'s applied proposals made or changed, and what of it can't run yet, as `readerId` is told it (`readinessOf`). */
+export function setupReadiness(app: ReadinessApp, workspaceId: string, runId: string, readerId?: string): Promise<Readiness> {
   return inSpan(traces, "platform.setup_readiness", { "dispand.job.id": runId }, errorKind, async (span) => {
-    const read = (await readinessOf(app, workspaceId, [runId])).get(runId)!;
+    const read = (await readinessOf(app, workspaceId, [runId], readerId)).get(runId)!;
     span.setAttributes({ "dispand.setup.steps": read.steps.length + read.asked.filter(holdsBack).length, "dispand.setup.waiting": read.waiting });
     counts.counter("dispand.setup.readiness").add(1, { "dispand.result": !read.made && !read.asked.length ? "none" : read.ready ? "ready" : "steps" });
     return read;
   });
 }
 
-/** `setupReadiness` of each of these conversations of the workspace, in as many reads as for one. */
-export async function readinessOf({ db, hub, tools: provides }: ReadinessApp, workspaceId: string, runIds: string[]): Promise<Map<string, Readiness>> {
+/**
+ * `setupReadiness` of each of these conversations of the workspace, in as many reads as for one. How their person's private account stands
+ * counts only where nobody else reads it: in a conversation they haven't shared, or for them, as `readerId`. Anyone else, a Job
+ * included (none given), is told how the tool stands for the workspace.
+ */
+export async function readinessOf(
+  { db, hub, tools: provides }: ReadinessApp,
+  workspaceId: string,
+  runIds: string[],
+  readerId?: string,
+): Promise<Map<string, Readiness>> {
   if (runIds.length === 0) return new Map();
   const applied = await db
     .select({ runId: proposals.runId, items: proposals.items, plugin: proposals.plugin })
@@ -352,8 +362,13 @@ export async function readinessOf({ db, hub, tools: provides }: ReadinessApp, wo
     askedSteps(db, runIds),
   ]);
   // On a tool of private accounts, the step is the conversation's person's: done once their own account is connected.
-  const people = await db.select({ runId: runs.id, ownerId: runs.ownerId }).from(runs).where(inArray(runs.id, runIds));
-  const personOf = (runId: string) => people.find((p) => p.runId === runId)?.ownerId;
+  const conversation = alias(runs, "conversation");
+  const people = await db
+    .select({ runId: runs.id, ownerId: runs.ownerId, unshared: sql<boolean>`${conversation.id} is not null and ${conversation.sharedAt} is null` })
+    .from(runs)
+    .leftJoin(conversation, eq(conversation.id, runs.conversationId))
+    .where(inArray(runs.id, runIds));
+  const personOf = (runId: string) => people.find((p) => p.runId === runId && (p.unshared || p.ownerId === readerId))?.ownerId;
   const mine = await signInsOf(
     db,
     toolRows,
@@ -379,7 +394,8 @@ export async function readinessOf({ db, hub, tools: provides }: ReadinessApp, wo
       );
       const left = unmade.filter((u) => !replaced.has(u));
       const rows = toolRows.filter((t) => s.toolIds.has(t.id));
-      const theirs = (t: (typeof rows)[number]) => mine(t.id, personOf(runId));
+      const person = personOf(runId);
+      const theirs = (t: (typeof rows)[number]) => (person ? mine(t.id, person) : undefined);
       const steps: SetupStep[] = [
         ...left.map((u): SetupStep => ({ kind: u.refused ? "item-refused" : "item-not-made", tool: u.tool, name: u.name })),
         // An agent made on a harness that can't run now: its CLI's runner isn't connected.

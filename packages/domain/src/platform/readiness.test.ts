@@ -13,7 +13,7 @@ import { startFakeAuthServer } from "../tools/test-auth-server.ts";
 import { startFakeMcp } from "../tools/test-server.ts";
 import { signInOwn } from "../tools/test-support-own.ts";
 import { callPlatformTool, type JobIdentity } from "./call.ts";
-import { wakeSetupsOnRunner } from "./readiness.ts";
+import { type Readiness, wakeSetupsOnRunner } from "./readiness.ts";
 import { inInbox } from "./setup-test-support.ts";
 
 const APP = "https://dispand.test";
@@ -161,6 +161,39 @@ test("a tool of private accounts is a step until the conversation's person conne
   await signInOwn(w.context, mail.id, w.context.ownerId);
   expect(await read()).toMatchObject({ steps: [], done: [{ kind: "tool", id: mail.id, name: "Mail" }], ready: true });
   expect((await call(router.tools.get, { id: mail.id }, { context: w.context })).signIn).toBe("connected");
+});
+
+test("in a shared conversation, how its person's private account stands is told to them alone: anyone else, and the Job, are told how the tool stands", async () => {
+  const w = await world();
+  const fields = {
+    url: "https://mail.example.com/mcp",
+    transport: "streamable-http" as const,
+    headers: {},
+    auth: "oauth" as const,
+    signInMode: "private" as const,
+  };
+  const mail = await call(router.tools.create, { name: "Mail", ...fields }, { context: w.context });
+  await w.apply([{ tool: "agents_create", input: { name: "Planner", harnessId: w.harness.id, systemPrompt: "Plan.", toolIds: [mail.id] } }]);
+  const pat = await personContext(w.context, "pat", "member");
+  const read = async (context: typeof pat) => {
+    const { steps, done, ready } = await call(router.tools.setupReadiness, { runId: w.job.runId }, { context });
+    return { steps: steps.length, done: done.length, ready };
+  };
+  const job = async () => {
+    const { output } = (await w.tool("setup_readiness", {})) as { output: Readiness };
+    return { steps: output.steps.length, done: output.done.length, ready: output.ready };
+  };
+  const [missing, connected] = [
+    { steps: 1, done: 0, ready: false },
+    { steps: 0, done: 1, ready: true },
+  ];
+  expect([await read(w.context), await job()]).toEqual([missing, missing]);
+  await w.context.db.update(runs).set({ sharedAt: new Date() }).where(eq(runs.id, w.job.runId));
+  const others = async () => [await read(pat), await job()];
+  const before = await others();
+  expect([await read(w.context), ...before]).toEqual([missing, connected, connected]);
+  await signInOwn(w.context, mail.id, w.context.ownerId);
+  expect([await read(w.context), ...(await others())]).toEqual([connected, ...before]);
 });
 
 test("a trigger the setup makes for an agent it didn't make counts that agent's tools", async () => {
@@ -326,6 +359,12 @@ test.each(["shared", "private"] as const)(
     await call(router.triggers.update, { id: w.go.id, enabled: false }, { context: w.context });
     expect(await signIn(w.job.runId)).toBe(chatPage(w.job.runId));
     // Signed in already: no step was cleared, so nothing wakes.
+    expect(wakeChat).toHaveBeenCalledTimes(1);
+    if (signInMode === "shared") return;
+    // In a conversation others read, that their account is connected now is not said.
+    await call(router.tools.disconnectMine, { id: mail.id }, { context: w.context });
+    await w.context.db.update(runs).set({ sharedAt: new Date() }).where(eq(runs.id, w.job.runId));
+    expect(await signIn(w.job.runId)).toBe(chatPage(w.job.runId));
     expect(wakeChat).toHaveBeenCalledTimes(1);
   },
 );

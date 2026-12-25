@@ -1047,7 +1047,7 @@ const setupReadinessOf = memberProcedure
         .from(runs)
         .where(and(eq(runs.id, input.runId), eq(runs.workspaceId, context.access.workspaceId), readableRun(reader)));
       if (!read) throw runNotFound();
-      return setupReadiness(context, context.access.workspaceId, input.runId);
+      return setupReadiness(context, context.access.workspaceId, input.runId, context.actorId);
     });
   });
 

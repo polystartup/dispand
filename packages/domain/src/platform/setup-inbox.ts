@@ -34,6 +34,7 @@ export function setupsWaiting(
       app,
       workspaceId,
       cards.map((c) => c.runId),
+      ownerId,
     );
     const manages = role === "owner" || role === "manager";
     const left = cards.map((c) => ({ ...c, setup: setups.get(c.runId)! })).filter((c) => nextStep(c.setup, manages));
