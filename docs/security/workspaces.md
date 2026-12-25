@@ -170,7 +170,7 @@
   (`spending.mine` reads the caller's own, never a Job's). So is the limit they set on them (`subscription_plan_caps`: per window, the
   share at which Dispand is to stop): only the subscriber of a live enrollment writes it (`spending.setPlanLimit`, never a Job; an agent's proposal of one is
   applied only as its subscriber approved it, [agents](agents.md)), anyone else gets
-  the error of an enrollment that doesn't exist, and the rows that name it (`setting` `plan-limit`: setting it, continuing a run past it) are in that person's own Audit list
+  the error of an enrollment that doesn't exist, and the rows that name it (`setting` `plan-limit`: setting it, continuing a run past it; the `job.paused` row of work held at it) are in that person's own Audit list
   alone, left out of every other manager's and of any Job's (`audit/list.ts`, `ownRows`). It is kept per person and CLI,
   not by account, so it holds on each of their runners and after a new sign-in, stays when an enrollment ends, and goes with the
   person or the workspace. Work held at that limit shows whoever may open it (its step, `workflows.access` for a consult under it) which
