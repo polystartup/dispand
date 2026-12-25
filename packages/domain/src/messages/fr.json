@@ -46,7 +46,8 @@
     "guard": {
       "delete": "Stem ne peut pas être supprimé.",
       "rename": "Stem ne peut pas être renommé."
-    }
+    },
+    "itemCutShort": "Cet élément a pris trop de temps et a été clos comme interrompu : cet appel n’a rien créé. Appelez proposal_apply pour voir où en est la proposition."
   },
   "tools": {
     "notFound": "Cet outil n’existe pas.",

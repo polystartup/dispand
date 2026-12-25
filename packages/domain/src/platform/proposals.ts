@@ -42,7 +42,7 @@ import { errorKind, logError } from "../log.ts";
 import { inSpan, tracer } from "../telemetry/index.ts";
 import { recordCreated } from "../plugins/created.ts";
 import { declared, destroys, type PageShown, type Powers } from "../pages/powers.ts";
-import { english, isMessageKey, type Message, type MessageValues, say, sentence, type Text } from "../messages/index.ts";
+import { english, isMessageKey, message, type Message, type MessageValues, say, sentence, type Text } from "../messages/index.ts";
 import { canonical } from "./approvals.ts";
 import { catalogEntry, defaultDisabled, defaultUnasked } from "../tools/catalog.ts";
 import { FROZEN_REVISION, savedPermissions, strictTargets, toolPermissionTarget } from "../agents/tool-ask.ts";
@@ -987,10 +987,8 @@ export async function closeJobCutItems(db: Db, runId: string, now = new Date()):
  */
 export async function checkStillMaking(tx: Tx, at: TakenItem): Promise<void> {
   const [row] = await tx.select({ items: proposals.items }).from(proposals).where(eq(proposals.id, at.proposalId)).for("share");
-  if (!stillMaking(row?.items[at.index], at)) throw new ORPCError("CONFLICT", { message: CUT_SHORT });
+  if (!stillMaking(row?.items[at.index], at)) throw new ORPCError("CONFLICT", message("agent.itemCutShort"));
 }
-
-const CUT_SHORT = "This item took too long and was closed as cut short: nothing was made by this call. Call proposal_apply to see where the proposal stands.";
 
 async function closedItem(tx: Tx, at: { proposalId: string; runId: string; index: number }, taken: ProposalItem): Promise<ProposalItem> {
   const item = { ...taken, pending: undefined };
