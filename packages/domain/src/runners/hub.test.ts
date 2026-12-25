@@ -28,7 +28,7 @@ import { type NumberedInput, RunnerHub } from "./hub.ts";
 import { handleRunnerFile } from "./attachments.ts";
 import { personalSwitch } from "./grants.ts";
 import { upgradeRunner } from "./upgrade.ts";
-import { jobIdentity, ownerContext, pairRunner, personContext, pgliteClient, recordScopes, refusing } from "./test-support.ts";
+import { jobIdentity, ownerContext, pairRunner, personContext, pgliteClient, recordScopes, refusing, setHeld } from "./test-support.ts";
 import { currentScope, inScope, SYSTEM } from "../db/scope.ts";
 import { ORGANIZATION_HEADER } from "../workspace/authorize.ts";
 
@@ -155,6 +155,29 @@ test("revoked runner token is refused at upgrade", async () => {
   expect(await upgradeStatus(url, { authorization: `Bearer ${token}`, "dispand-protocol": protocol })).toBe(401);
   expect(await upgradeStatus(url, { authorization: "Bearer not-a-token", "dispand-protocol": protocol })).toBe(401);
   expect(await upgradeStatus(url, { "dispand-protocol": protocol })).toBe(401);
+});
+
+test("a held workspace's runner is told nothing was kept, waits outside until the release, then says it again", async () => {
+  const { context, runnerId, token, url } = await pairedRunner();
+  const seen: number[] = [];
+  context.hub.onEvent(async (_runner, _session, _event, seq) => void seen.push(seq));
+  const first = fakeRunner(url, token);
+  await first.opened;
+  first.send(hello);
+  first.send(event(1));
+  expect(await first.next()).toEqual({ type: "ack", seq: 1 });
+  await setHeld(context, true);
+  first.send(event(2));
+  expect(await first.closed).toBe(1011);
+  expect(await upgradeStatus(url, { authorization: `Bearer ${token}`, "dispand-protocol": String(PROTOCOL_VERSION) })).toBe(423);
+  await setHeld(context, false);
+  const again = fakeRunner(url, token);
+  await again.opened;
+  again.send(hello);
+  again.send(event(2));
+  expect(await again.next()).toEqual({ type: "ack", seq: 2 });
+  expect((await context.db.select({ lastSeq: runners.lastSeq }).from(runners).where(eq(runners.id, runnerId)))[0]!.lastSeq).toBe(2);
+  expect(seen.at(-1)).toBe(2);
 });
 
 test("hello records the CLI versions and marks the runner online", async () => {

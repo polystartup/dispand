@@ -119,6 +119,8 @@ export const AUDIT_ACTIONS = [
   "workspace.retentionChanged",
   "workspace.organizationRenamed",
   "workspace.deleted",
+  "workspace.held",
+  "workspace.released",
   "workspace.strictPermissionsSwitched",
   "workspace.checkpointChanged",
   "workspace.filesLimitChanged",

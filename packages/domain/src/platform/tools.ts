@@ -1754,6 +1754,10 @@ export const NOT_TOOLS: string[] = [
   "organization.rename",
   "organization.workspaceDeletion",
   "organization.deleteWorkspace",
+  // Holding a workspace, and letting it go on; its members' banner asks whether it is.
+  "organization.holdWorkspace",
+  "organization.releaseWorkspace",
+  "workspace.held",
   "organization.assign",
   "organization.unassign",
   "organization.invite",

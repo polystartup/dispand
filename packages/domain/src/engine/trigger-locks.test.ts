@@ -406,6 +406,8 @@ const LISTED: Record<string, string[]> = {
   "workspace/deletion.ts": ["delete agents", "delete runs", "lockAgents", "lockFires", "lockRuns", "lockTriggers"],
   // Someone who loses a workspace: the use they opened on their triggers there, by id through the helper, before their sign-ins and all else that ends.
   "workspace/people.ts": ["lockTriggers", "update triggers"],
+  // A call's claim (`claimCall`): its run's row alone, in a transaction of its own.
+  "workspace/hold.ts": ["update runs"],
 };
 
 test("every lock and write of a trigger, its runs and its fires is the order's, or listed with its place in it", () => {

@@ -32,7 +32,7 @@ import { newId } from "../ids.ts";
 import { type AuditEntry, recordAudit, recordAuditAfter } from "../audit/record.ts";
 import { errorKind, logError } from "../log.ts";
 import { say, stored } from "../messages/index.ts";
-import { organizationRefusal } from "../workspace/gate.ts";
+import { heldRefusal, organizationRefusal } from "../workspace/gate.ts";
 import { inScope as tableInScope, markOf, mayOpenTable, tableMark } from "../data/table-access.ts";
 import { markManagersOnly } from "./managers-mark.ts";
 import { tableScope } from "../platform/rights.ts";
@@ -449,6 +449,8 @@ export class Scheduler {
     // What the organization gate held goes on once allowed again (nothing without a gate), before
     // new work takes the free places; its failure leaves the claims below to go on.
     await this.engine.redrain().catch((err: unknown) => logError("engine.redrain failed", err));
+    // And what a workspace's hold cut, once it is released.
+    await this.engine.redrainReleased(now).catch((err: unknown) => logError("engine.redrainReleased failed", err));
     // Reservations whose process died before their call settled are given back, then what a budget
     // held goes on once none holds it (a period reset), in each workspace with some.
     await eachScope(
@@ -537,6 +539,11 @@ export class Scheduler {
         this.stalled.delete(runId);
       } catch (err) {
         // Left as is, the run would stay `running` with nothing started, and every later fire skipped.
+        // A held workspace's goes on once it is released (`redrainReleased`).
+        if (heldRefusal(err)) {
+          this.stalled.delete(runId);
+          continue;
+        }
         this.stalled.add(runId);
         logError("scheduler.continueRun failed", err);
       }

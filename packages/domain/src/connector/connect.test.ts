@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
 import { createAuth } from "../auth.ts";
 import { audit, connectorGrants, oauthClient, oauthConsent, organizationMembers, organizations, workspaces } from "../db/schema.ts";
-import { harnessIn, ownerContext, personContext, refusing, secondWorkspace } from "../runners/test-support.ts";
+import { harnessIn, ownerContext, personContext, refusing, secondWorkspace, setHeld } from "../runners/test-support.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
 import { beginConnect, describeConnect, KEPT, MAX_FIELD, pressConnect, type ConnectView } from "./connect.ts";
 import { memoryRateLimits } from "./limits.ts";
@@ -188,6 +188,16 @@ test("Cancel sends the client access_denied with the issuer, and grants nothing"
   expect(back.searchParams.get("iss")).toBe(`${APP_URL}/api/auth`);
   expect(back.searchParams.get("state")).toBe("host-state");
   expect(await app.db.select().from(connectorGrants)).toEqual([]);
+});
+
+test("a press into a held workspace grants nothing, and goes through once it is released", async () => {
+  const app = await install();
+  const handle = begin(app)!;
+  await setHeld(app, true);
+  expect(await press(app, handle, { workspaceId: app.workspaceId })).toEqual({ refused: "held" });
+  expect(await app.db.select().from(connectorGrants)).toEqual([]);
+  await setHeld(app, false);
+  expect(await press(app, handle, { workspaceId: app.workspaceId })).toHaveProperty("url");
 });
 
 test("a press from another site, without a session, or for a request this browser doesn't hold grants nothing", async () => {

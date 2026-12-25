@@ -7,6 +7,7 @@ import {
   notes,
   notificationSettings,
   organizationMembers,
+  pushDeliveries,
   pushSubscriptions,
   questions,
   runs,
@@ -19,7 +20,17 @@ import { inScope, SYSTEM } from "../db/scope.ts";
 import { STOPPED } from "../engine/errors.ts";
 import { rendered } from "../messages/index.ts";
 import { router } from "../rpc/router.ts";
-import { launchedStep, personContext, runnerWithClis, asCli, ownerContext, recordScopes, secondWorkspace, harnessIn } from "../runners/test-support.ts";
+import {
+  launchedStep,
+  personContext,
+  runnerWithClis,
+  asCli,
+  ownerContext,
+  recordScopes,
+  secondWorkspace,
+  harnessIn,
+  setHeld,
+} from "../runners/test-support.ts";
 
 import { subscriptionKeysAad } from "./keys.ts";
 import { PushSender, pushTargets, type PushPayload, type Send } from "./sender.ts";
@@ -173,6 +184,35 @@ test("a pending approval stops generating pushes after the subscriber loses acce
   await context.db.delete(organizationMembers).where(eq(organizationMembers.userId, context.ownerId));
   await sender().flush();
   expect(send).not.toHaveBeenCalled();
+});
+
+test("an item of a held workspace goes to no device, a browser is still turned off there, and it goes once, claimed first, after the release", async () => {
+  const { context, ask, sent, send, subscribe, sender, failing, endpoint } = await setup();
+  await subscribe("phone");
+  await subscribe("tablet");
+  await ask();
+  const s = sender();
+  await s.flush();
+  expect(sent).toHaveLength(2);
+  const id = await ask();
+  await setHeld(context, true);
+  await s.flush();
+  expect(sent).toHaveLength(2);
+  await call(router.push.unsubscribe, { endpoint: endpoint("tablet") }, { context });
+  await setHeld(context, false);
+  // One that fails is claimed again.
+  failing.set(endpoint("phone"), 500);
+  await s.flush();
+  expect(await context.db.select().from(pushDeliveries).where(eq(pushDeliveries.questionId, id))).toEqual([]);
+  // Held as it goes: it went after its claim, and never again.
+  send.mockImplementationOnce(async (subscription, payload) => {
+    await setHeld(context, true);
+    sent.push({ endpoint: subscription.endpoint, payload: JSON.parse(payload) as PushPayload });
+  });
+  await s.flush();
+  await setHeld(context, false);
+  await s.flush();
+  expect(sent.slice(2).map((m) => [m.endpoint, m.payload.itemId])).toEqual([[endpoint("phone"), id]]);
 });
 
 test("an item pending at start is pushed once after a restart", async () => {

@@ -10,7 +10,7 @@ import { SecretError, type SecretBox } from "../secrets.ts";
 import { leavesOut, MAX_EVENTS } from "./model.ts";
 import { eventName, repeatKey, type SignatureHeaders, signingSecretAad, verifySignature } from "./signatures.ts";
 import { emitLog, inSpan, meter, tracer } from "../telemetry/index.ts";
-import { organizationRefusal } from "../workspace/gate.ts";
+import { heldRefusal, organizationRefusal } from "../workspace/gate.ts";
 import { recordedPrivate, stands } from "./access.ts";
 
 // Webhook triggers: another service calls `/hooks/<secret>`, and the trigger's agent gets a Job told
@@ -145,7 +145,7 @@ export type Delivery = {
  * same body (a deploy hook, a ping) must start a Job each time. A trigger with a signature check (`signatures.ts`) refuses an
  * unsigned or wrongly signed delivery (`bad-signature`), answered as an unknown URL. Past `MAX_WAITING_DELIVERIES` waiting, `full`. Deliveries of one
  * trigger sent together wait their turn up to `DELIVERY_WAIT_MS`, then `busy`. While the install refuses the trigger's organization
- * (`workspace/gate.ts`), a delivery it would take is `refused` before anything is stored, for the sender to retry later. One whose event the
+ * (`workspace/gate.ts`), or its workspace is held, a delivery it would take is `refused` before anything is stored, for the sender to retry later. One whose event the
  * trigger's list leaves out is `filtered`: counted by name (unless the wait ran out), never stored, apart from the deliveries that wait and their limits. Every result but `not-found`
  * and `refused` has its Audit row.
  */
@@ -165,7 +165,13 @@ async function store(db: Db, secrets: SecretBox, delivery: Delivery, now: Date):
   const hash = sha256(delivery.secret);
   const [found] = await inScope(SYSTEM, () =>
     db
-      .select({ id: triggers.id, hash: triggers.webhookSecretHash, workspaceId: agents.workspaceId, organizationId: workspaces.organizationId })
+      .select({
+        id: triggers.id,
+        hash: triggers.webhookSecretHash,
+        workspaceId: agents.workspaceId,
+        organizationId: workspaces.organizationId,
+        heldAt: workspaces.heldAt,
+      })
       .from(triggers)
       .innerJoin(agents, eq(agents.id, triggers.agentId))
       .innerJoin(workspaces, eq(workspaces.id, agents.workspaceId))
@@ -175,7 +181,8 @@ async function store(db: Db, secrets: SecretBox, delivery: Delivery, now: Date):
   if (!found?.hash || !timingSafeEqual(Buffer.from(found.hash), Buffer.from(hash))) return { result: "not-found" };
   const scope = { organizationId: found.organizationId, workspaceId: found.workspaceId };
   type Row = typeof triggers.$inferSelect;
-  const gated = () => !!organizationRefusal(db, found.organizationId, "request");
+  // The organization gate, or its workspace held.
+  const gated = () => !!found.heldAt || !!organizationRefusal(db, found.organizationId, "request");
   /** What the trigger does with the delivery, as it is now, before anything is counted or stored; null: it takes it. */
   const refusalOf = async (tx: Db | Tx, trigger: Row | undefined): Promise<"not-found" | "refused" | "bad-signature" | "filtered" | null> => {
     if (!trigger || !trigger.enabled || trigger.kind !== "webhook" || trigger.webhookSecretHash !== hash || !(await stands(tx, trigger))) return "not-found";
@@ -247,6 +254,10 @@ async function store(db: Db, secrets: SecretBox, delivery: Delivery, now: Date):
         return record(tx, trigger, stored.length ? "stored" : "duplicate");
       }),
     );
+  }).catch((err: unknown): DeliveryResult => {
+    // Held since it was found.
+    if (heldRefusal(err)) return "refused";
+    throw err;
   });
   countDelivery(result, delivery.bytes, found.id);
   return { result, triggerId: found.id };

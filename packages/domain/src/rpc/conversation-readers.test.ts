@@ -81,7 +81,7 @@ const OTHERS: Record<string, string[]> = {
       "workspace.contacts",
     ],
     ...["workspace.invitationProvider", "workspace.invitationReturn"],
-    ...["workspace.people", "workspace.teams", "workspace.checkpoint", "workspace.filesLimit", "workspace.strictPermissions"],
+    ...["workspace.people", "workspace.teams", "workspace.checkpoint", "workspace.filesLimit", "workspace.strictPermissions", "workspace.held"],
     ...["organization.directory", "organization.archived", "organization.retention", "organization.workspaceDeletion"],
   ],
   "what a page asked of the caller or for them, a click of its person that no run writes into: `pages/requests.ts`": ["questions.pageRequests"],
@@ -99,7 +99,7 @@ const CHANGES = new Set(
     "retype editFiles upload hold authorize installFromCatalog addFromCatalog fillSettings tickSetupStep postponeSetup sendSetupStep setPollable setActionEnabled connect disconnectMine removeAllowedAgent shareMine deleteMine invite acceptInvitation",
     "registerInvitation revokeInvitation removePerson createTeam updateTeam deleteTeam setCheckpoint setFilesLimit setStrictPermissions assign unassign removeMember archiveMember",
     "restoreMember disableTwoFactor transferOwnership setRetention deleteWorkspace stopJobs dropItems setBudget setJobLimit setTimeZone setPrice setPlanLimit continuePastPlanLimit continueOnSubscription topUp approvePairing refusePairing replaceUrl setSignature",
-    "disconnect import importFile importNew rerun markRead keep run release dropWaiting allowAccount setAccess privateCopy pass takeOver",
+    "disconnect import importFile importNew rerun markRead keep run release dropWaiting allowAccount setAccess privateCopy pass takeOver holdWorkspace releaseWorkspace",
   ].flatMap((line) => line.split(" ")),
 );
 

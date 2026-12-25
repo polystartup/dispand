@@ -24,6 +24,7 @@ const reasons = {
   400: "Bad Request",
   401: "Unauthorized",
   404: "Not Found",
+  423: "Locked",
   426: "Upgrade Required",
   500: "Internal Server Error",
   503: "Service Unavailable",

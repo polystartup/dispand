@@ -37,7 +37,7 @@ import { setupAsksAgain } from "./setup-inbox.ts";
 import { readSetup } from "./setup-steps.ts";
 import { rightsOf, type JobIdentity } from "./rights.ts";
 import { jobReader } from "../triggers/access.ts";
-import { workspaceRefusal } from "../workspace/gate.ts";
+import { heldRefusal, workspaceRefusal } from "../workspace/gate.ts";
 import { PLAN_LIMIT } from "./plan-limit.ts";
 import { SPENDING_PROPOSALS } from "./spending-proposals.ts";
 import { tellPageMade } from "../pages/build.ts";
@@ -379,7 +379,9 @@ async function attempt(app: PlatformApp, job: JobIdentity, tool: PlatformTool, i
     if (taken) await setupCard(app, job, tool);
     seen.output = output;
     return { ok: true, output: tool.filter ? tool.filter(output, scope) : output };
-  } catch (err) {
+  } catch (thrown) {
+    // A held workspace's refusal, whichever write met it, in the words a person reads.
+    const err = heldRefusal(thrown) ?? thrown;
     // A used item whose call failed: shown so, and the items naming it can't run.
     // One proposed before a person's hold says so on its card (`refuseDropOnPersonsHold`).
     const moved = err instanceof ORPCError && (err.data as { key?: string } | undefined)?.key === "triggers.moved";

@@ -5,6 +5,7 @@ import { eachScope, inScope, SYSTEM } from "../db/scope.ts";
 import { newId } from "../ids.ts";
 import { emitLog, meter } from "../telemetry/index.ts";
 import type { PendingAction } from "../db/jsonb.ts";
+import { notHeld } from "../workspace/gate.ts";
 import type { Hold } from "./holds.ts";
 import { lockedZone } from "./periods.ts";
 import { type Applying, limitsFor, noRoom, type PeriodState, periodState, stepOf, type StepSubject } from "./scopes.ts";
@@ -176,7 +177,10 @@ export async function releaseReservationsOf(db: Db, connection: string): Promise
           .where(eq(spendingReservations.connection, connection)),
       ),
     async () => {
-      const gone = await db.delete(spendingReservations).where(eq(spendingReservations.connection, connection)).returning({ id: spendingReservations.id });
+      const gone = await db
+        .delete(spendingReservations)
+        .where(and(eq(spendingReservations.connection, connection), notHeld(spendingReservations.workspaceId)))
+        .returning({ id: spendingReservations.id });
       released += gone.length;
     },
   );
@@ -188,7 +192,7 @@ export async function releaseReservationsOf(db: Db, connection: string): Promise
 export async function releaseStaleReservations(db: Db, now: Date): Promise<number> {
   const gone = await db
     .delete(spendingReservations)
-    .where(lt(spendingReservations.createdAt, new Date(now.getTime() - RESERVATION_TTL_MS)))
+    .where(and(lt(spendingReservations.createdAt, new Date(now.getTime() - RESERVATION_TTL_MS)), notHeld(spendingReservations.workspaceId)))
     .returning({ id: spendingReservations.id });
   if (gone.length) counts.counter("dispand.spending.stale_reservations", { description: "Reservations released after their process died" }).add(gone.length);
   return gone.length;

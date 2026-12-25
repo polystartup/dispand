@@ -17,7 +17,9 @@
     "deletionLast": "Une organisation garde au moins un espace de travail.",
     "selfHostedLimit": "La version auto-hébergée est limitée à un seul espace de travail",
     "otherOrganization": "Cette personne appartient aussi à une autre organisation.",
-    "twoFactorOtherOrganization": "Cette personne appartient aussi à une autre organisation : vous ne pouvez pas désactiver sa connexion en deux étapes."
+    "twoFactorOtherOrganization": "Cette personne appartient aussi à une autre organisation : vous ne pouvez pas désactiver sa connexion en deux étapes.",
+    "held": "{{workspace}} est en cours de déplacement. Le travail reprend dans quelques minutes. Vous pouvez tout lire, mais rien modifier.",
+    "holdBusy": "Une écriture est encore en cours dans cet espace de travail. Réessayez dans un instant."
   },
   "organization": {
     "refused": "Cette organisation ne peut pas être utilisée pour le moment.",
@@ -748,7 +750,7 @@
     "skillCodexTools": "Cette compétence apporte des outils que cette conversation Codex ne peut pas charger en cours de route : démarrez une nouvelle conversation pour l’utiliser.",
     "fail": {
       "stopped": "Arrêté.",
-      "toolRestarted": "Dispand a redémarré pendant cet appel d’outil : vérifiez l’outil avant de relancer.",
+      "toolRestarted": "Cet appel d’outil a été coupé, par un redémarrage de Dispand ou un déplacement de l’espace de travail, et a pu aboutir : vérifiez l’outil avant de relancer.",
       "runnerRevoked": "Le runner de l’agent a été révoqué.",
       "runEnded": "Son exécution s’est terminée avant que cette étape puisse continuer.",
       "stateUnreadable": "L’état enregistré de cette étape est illisible : elle ne peut pas continuer.",

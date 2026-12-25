@@ -4,6 +4,7 @@ import { runs, stepRuns } from "../db/schema.ts";
 import { logError } from "../log.ts";
 import { stored } from "../messages/index.ts";
 import type { ToolExecutor } from "../tools/executor.ts";
+import { heldRefusal } from "../workspace/gate.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
 import { TOOL_RESTARTED } from "./errors.ts";
 import { toolValues } from "./next-actions.ts";
@@ -108,7 +109,8 @@ export class ToolCalls {
       this.host.publish(settled);
       if (result.ok) await this.host.advance(run.id);
     })
-      .catch((err: unknown) => logError("tool step failed", err, { ref: claimed.id }))
+      // Its result met a hold: the step stays running, and fails as cut once the workspace is released (`failInterruptedTools`).
+      .catch((err: unknown) => void (heldRefusal(err) ?? logError("tool step failed", err, { ref: claimed.id })))
       .finally(() => this.toolCalls.delete(claimed.id));
     this.keep(call);
   }

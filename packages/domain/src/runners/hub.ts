@@ -29,6 +29,7 @@ const traces = tracer("runners");
 const counts = meter("runners");
 /** How a runner's connection attempt ended. */
 const connected = (result: string) => counts.counter("dispand.runner.connections").add(1, { "dispand.result": result });
+import { heldRefusal } from "../workspace/gate.ts";
 import { findRunnerByToken } from "./pairing.ts";
 import { confirmEnrollment, reportedSubscriptions } from "./subscriptions.ts";
 import { checkGrant, onGrantEnd, personalSwitch } from "./grants.ts";
@@ -592,6 +593,8 @@ export class RunnerHub {
     if (!runner) return (connected("unauthorized"), refuseUpgrade(socket, 401));
     const refused = this.refusal(runner.id);
     if (refused) return (connected("refused"), refuseUpgrade(socket, refused));
+    // While its workspace is held nothing of what it says can be kept: it keeps it, and tries again.
+    if (runner.held) return (connected("held"), refuseUpgrade(socket, 423));
     const protocol = req.headers["dispand-protocol"];
     const version = typeof protocol === "string" && /^[0-9]{1,9}$/.test(protocol) ? Number(protocol) : null;
     if (version !== null && !servedProtocol(version)) {
@@ -729,7 +732,7 @@ export class RunnerHub {
         // Its replies can't come any more.
         for (const w of [...this.waiting.values()]) if (w.runnerId === conn.runnerId) w.reject(new RunnerRequestFailed("runner offline"));
         const write = inScope(conn.scope, () => this.db.update(runners).set({ lastSeenAt: new Date() }).where(eq(runners.id, conn.runnerId)))
-          .catch((err: unknown) => logError("runner last seen update failed", err, { runnerId: conn.runnerId }))
+          .catch((err: unknown) => void (heldRefusal(err) ?? logError("runner last seen update failed", err, { runnerId: conn.runnerId })))
           .finally(() => this.lastSeenWrites.delete(write));
         this.lastSeenWrites.add(write);
       }
@@ -777,7 +780,8 @@ export class RunnerHub {
             }
           }));
     } catch (err) {
-      // Not acked: the runner resends it after reconnecting.
+      // Not acked: the runner resends it after reconnecting, a held workspace's once it is released (`accept`).
+      if (heldRefusal(err)) return this.retire(conn, 1011, "workspace held");
       logError("runner message failed", err, { runnerId: conn.runnerId });
       this.retire(conn, 1011, "server error");
     }
