@@ -147,6 +147,13 @@ An HTTP catalog tool added without its key (for example one an agent proposed) s
 | Sentry | HTTP, OAuth | Issues, events, traces, releases and monitors | A Sentry account: sign in with **Connect** |
 | Context7 | HTTP | Library documentation and code examples, at a free rate limit | Nothing |
 | Supabase | HTTP, OAuth | Tables, migrations, logs and edge functions, with read-only SQL | A Supabase account: sign in with **Connect** and pick the organization |
+| Salesforce | HTTP, OAuth | Records of your org, read only | An agent your Salesforce admin registers: see below |
+| Dropbox | HTTP, OAuth | Files, folders, shared links and file requests | A Dropbox app you create: see below |
+| Box | HTTP, OAuth | Files, folders, comments, tasks and hubs | Integration credentials a Box admin creates: see below |
+| Zoom | HTTP, OAuth | Meetings, recordings, notes and docs | A Zoom General app you build: see below |
+| Calendly | HTTP, OAuth | Event types, bookings, availability and contacts | A Calendly account: sign in with **Connect** |
+| Fireflies | HTTP, OAuth | Meeting transcripts, summaries and soundbites | A Fireflies account: sign in with **Connect** |
+| DocuSign | HTTP, OAuth | Envelopes, templates and workflows | An integration key DocuSign has allowed for its MCP server: see below |
 | Gmail | HTTP, OAuth | Mail through Google's hosted server, for Google Workspace accounts. Under **Mail**, **Google** | Your own Google client. See [Gmail](gmail.md) |
 | Google Calendar | HTTP, OAuth | Events and calendars | The install's Google client, or your own. See [Google Calendar, Drive, Docs and Sheets](google-workspace.md) |
 | Google Drive | HTTP, OAuth | Files: search, read, create, share | The install's Google client, or your own. See [Google Calendar, Drive, Docs and Sheets](google-workspace.md) |
@@ -179,6 +186,16 @@ For **Asana**, create an app of type **MCP app** in Asana's [developer console](
 **Zapier** offers the actions you enable in your Zapier account, so its tools depend on your Zapier setup. What only reads your Zapier setup (its actions, connections, workflows and runs) runs without asking. Running one of your actions asks, a read action against one of your apps included, and may use Zapier tasks.
 
 **GitLab** answers only once an owner of your top-level group on GitLab.com has allowed its MCP server. Its tools publish no read-only marks, so every GitLab action asks. **Supabase** runs SQL as a read-only database user (Supabase's `read_only` mode): to let an agent change a database, add Supabase's address without `?read_only=true` as your own MCP server. Sentry's and Supabase's reads run without asking, except their documentation searches, which send the agent's question; their changes ask. **Context7** sends the agent's question to Context7, so both its actions ask.
+
+These ask for a client of your own, created at the vendor with Dispand's callback as its redirect address (see [Connect a tool with OAuth](#connect-a-tool-with-oauth)); enter its client ID and secret on the tool's page, then click **Connect**:
+
+- **Salesforce**: a Salesforce admin turns on the `platform/sobject-reads` server (Setup, then **API Catalog**, then **MCP Servers**), then registers Dispand as an agent in the **Headless Toolkit** app (**Register an agent**, with Dispand's callback as its **Redirect URL**; a production org registers agents only with usage-based billing on): Salesforce no longer accepts the MCP scope on an External Client App made by hand. The consumer key and secret under **Agent Identity**, then the agent, then **View in Setup**, are the client ID and secret. The server only reads, yet each of its actions asks until you let it run without asking. An org that turned off sign-in through `login.salesforce.com` needs its My Domain address instead: add it as your own MCP server.
+- **Dropbox**: create an app in the Dropbox App Console (scoped access, full Dropbox) with the permissions the install screen lists. Its app key and app secret are the client ID and secret.
+- **Box**: a Box admin turns on the Box MCP server in the Admin Console, under **Integrations**, and adds integration credentials for Dispand.
+- **Zoom**: build a **General app** in the Zoom App Marketplace, with the scopes of the tools you want.
+- **DocuSign**: create an integration key with a secret key, then submit DocuSign's [MCP allowlisting form](https://docusign.co1.qualtrics.com/jfe/form/SV_7ZGKu320DhPkPrw) for it: until DocuSign approves it, every call fails. The entry uses DocuSign's production server, which also needs the key taken through DocuSign's Go-Live; with a free developer account, add `https://mcp-d.docusign.com/mcp` as your own MCP server instead. Dispand asks for the `signature`, `adm_store_unified_repo_read` and `aow_manage` scopes, so the integration key must allow them. Its agreement actions and `startClmWorkflow` need scopes Dispand doesn't ask for, so they start turned off workspace-wide.
+
+Dropbox, Zoom, Calendly and DocuSign publish no read-only marks for their actions, so every action of theirs asks.
 
 GitHub acts as the token's account, with the token's permissions, for every agent you give the tool to. Give the token access only to the repositories and with the permissions those agents need: read access for what they read, write access for what they change, such as labels or comments on issues. See GitHub's [documentation on personal access tokens](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens).
 

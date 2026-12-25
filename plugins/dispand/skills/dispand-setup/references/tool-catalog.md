@@ -828,6 +828,163 @@ gives its key, in Dispand once the setup is in: a draft holds no credentials.
   - `run_notebook`: Run notebook
   - `submit_feedback`: Submit feedback
   - `delete_feedback`: Delete feedback
+- `catalog:salesforce`, Salesforce: Query and read records of your Salesforce org, read only, through Salesforce's hosted sObject Reads server. Signs in with the client Salesforce creates when your admin registers Dispand as an agent.
+  - `getUserInfo`: Get user info
+  - `describeGlobal`: Describe global
+- `catalog:dropbox`, Dropbox: List, search, read and change files and folders, shared links and file requests, through Dropbox's hosted server. Signs in with a Dropbox app you create in its App Console.
+  - `ListFolder`: List folder
+  - `GetFileMetadata`: Get file metadata
+  - `GetFileContent`: Get file content
+  - `GetUsageAndQuota`: Get usage and quota
+  - `Search`: Search
+  - `WhoAmI`: Who am i
+  - `ListSharedLinks`: List shared links
+  - `GetSharedLinkMetadata`: Get shared link metadata
+  - `GetFileRequest`: Get file request
+  - `ListFileRequests`: List file requests
+  - `ListFileRevisions`: List file revisions
+  - `ListRestoreEvents`: List restore events
+  - `CheckJobStatus`: Check job status
+  - `DownloadLink`: Download link
+  - `GetTranscript`: Get transcript
+  - `GetMarkdown`: Get markdown
+  - `CreateFolder`: Create folder
+  - `CreateFile`: Create file
+  - `CreateSharedLink`: Create shared link
+  - `Copy`: Copy
+  - `Move`: Move
+  - `Delete`: Delete
+  - `CreateFileRequest`: Create file request
+  - `RestoreFileRevision`: Restore file revision
+  - `RestoreFolder`: Restore folder
+- `catalog:box`, Box: Read files, folders, comments, tasks and hubs, and change them, through Box's hosted server. Signs in with the integration credentials a Box admin creates for its MCP server.
+  - `get_download_url` (reads): Get download url
+  - `get_file_content` (reads): Get file content
+  - `get_file_details` (reads): Get file details
+  - `get_file_preview` (reads): Get file preview
+  - `get_folder_details` (reads): Get folder details
+  - `get_preview_page` (reads): Get preview page
+  - `list_folder_content_by_folder_id` (reads): List folder content by folder id
+  - `list_file_comments` (reads): List file comments
+  - `list_item_collaborations` (reads): List item collaborations
+  - `list_tasks` (reads): List tasks
+  - `get_hub_details` (reads): Get hub details
+  - `get_hub_items` (reads): Get hub items
+  - `list_hubs` (reads): List hubs
+  - `get_docgen_template_by_id` (reads): Get docgen template by id
+  - `list_docgen_templates` (reads): List docgen templates
+- `catalog:zoom`, Zoom: Search meetings, recordings, notes and docs, and create and change meetings, through Zoom's hosted server. Signs in with a General app you build in the Zoom App Marketplace.
+  - `ask`: Ask
+  - `search`: Search
+  - `search_describe_capabilities`: Search describe capabilities
+  - `search_meetings`: Search meetings
+  - `get_meeting_assets`: Get meeting assets
+  - `recordings_list`: Recordings list
+  - `get_recording_resource`: Get recording resource
+  - `my_notes_get_note_content`: My notes get note content
+  - `get_file_content`: Get file content
+  - `hub_get_file_content`: Hub get file content
+  - `canvas_list_file_collaborators`: Canvas list file collaborators
+  - `meeting_create`: Meeting create
+  - `meeting_update`: Meeting update
+  - `meeting_delete`: Meeting delete
+  - `in_meeting_control`: In meeting control
+  - `create_new_file_with_markdown`: Create new file with markdown
+  - `hub_create_file_from_content`: Hub create file from content
+  - `canvas_add_file_collaborators`: Canvas add file collaborators
+  - `canvas_modify_file_collaborator_role`: Canvas modify file collaborator role
+  - `canvas_remove_file_collaborator`: Canvas remove file collaborator
+  - `capabilities_discover`: Capabilities discover
+  - `capabilities_describe`: Capabilities describe
+  - `capabilities_invoke_read`: Capabilities invoke read
+  - `capabilities_invoke_write`: Capabilities invoke write
+- `catalog:calendly`, Calendly: Read event types, bookings, availability, routing forms, contacts and Notetaker recaps, and book, cancel or change them, through Calendly's hosted server. Signs in to your Calendly account, with no client to enter.
+  - `event_types-list_event_types`: Event types list event types
+  - `event_types-get_event_type`: Event types get event type
+  - `event_types-list_event_type_available_times`: Event types list event type available times
+  - `event_types-list_event_type_availability_schedule`: Event types list event type availability schedule
+  - `locations-list_user_meeting_locations`: Locations list user meeting locations
+  - `meetings-list_events`: Meetings list events
+  - `meetings-get_event`: Meetings get event
+  - `meetings-list_event_invitees`: Meetings list event invitees
+  - `meetings-get_event_invitee`: Meetings get event invitee
+  - `availability-list_user_availability_schedules`: Availability list user availability schedules
+  - `availability-get_user_availability_schedule`: Availability get user availability schedule
+  - `availability-list_user_busy_times`: Availability list user busy times
+  - `meetings-get_invitee_no_show`: Meetings get invitee no show
+  - `routing_forms-list_routing_forms`: Routing forms list routing forms
+  - `routing_forms-get_routing_form`: Routing forms get routing form
+  - `routing_forms-list_routing_form_submissions`: Routing forms list routing form submissions
+  - `routing_forms-get_routing_form_submission`: Routing forms get routing form submission
+  - `users-get_current_user`: Users get current user
+  - `users-get_user`: Users get user
+  - `organizations-get_organization`: Organizations get organization
+  - `organizations-list_organization_memberships`: Organizations list organization memberships
+  - `organizations-get_organization_membership`: Organizations get organization membership
+  - `organizations-list_organization_invitations`: Organizations list organization invitations
+  - `notetaker-list_recaps`: Notetaker list recaps
+  - `notetaker-get_recap`: Notetaker get recap
+  - `notetaker-get_recap_transcript`: Notetaker get recap transcript
+  - `contacts-list_contacts`: Contacts list contacts
+  - `contacts-get_contact`: Contacts get contact
+  - `contacts-list_custom_fields`: Contacts list custom fields
+  - `contact_lists-get_contact_lists`: Contact lists get contact lists
+  - `notes-get_notes`: Notes get notes
+- `catalog:fireflies`, Fireflies: Search and read meeting transcripts, summaries and soundbites, and share or change meetings, through Fireflies' hosted server. Signs in to your Fireflies account, with no client to enter.
+  - `fireflies_search` (reads): Search
+  - `fireflies_get_transcripts` (reads): Get transcripts
+  - `fireflies_get_transcript` (reads): Get transcript
+  - `fireflies_fetch` (reads): Fetch
+  - `fireflies_get_summary` (reads): Get summary
+  - `fireflies_get_active_meetings` (reads): Get active meetings
+  - `fireflies_get_analytics` (reads): Get analytics
+  - `fireflies_list_channels` (reads): List channels
+  - `fireflies_get_channel` (reads): Get channel
+  - `fireflies_get_soundbites` (reads): Get soundbites
+  - `fireflies_get_transcript_parts` (reads): Get transcript parts
+  - `fireflies_get_user` (reads): Get user
+  - `fireflies_get_usergroups` (reads): Get usergroups
+  - `fireflies_get_user_contacts` (reads): Get user contacts
+  - `fireflies_get_rule_executions` (reads): Get rule executions
+  - `fred_session_search` (reads): Fred session search
+  - `fred_session_events` (reads): Fred session events
+  - `fred_session_gather` (reads): Fred session gather
+  - `fred_session_attachments` (reads): Fred session attachments
+  - `fireflies_share_meeting`: Share meeting
+  - `fireflies_revoke_meeting_access`: Revoke meeting access
+  - `fireflies_update_meeting_title`: Update meeting title
+  - `fireflies_update_meeting_privacy`: Update meeting privacy
+  - `fireflies_move_meeting`: Move meeting
+  - `fireflies_create_soundbite`: Create soundbite
+  - `fireflies_create_upload_url`: Create upload url
+  - `fireflies_confirm_upload`: Confirm upload
+  - `fireflies_create_meeting_from_transcript`: Create meeting from transcript
+  - `fireflies_add_transcript_part`: Add transcript part
+  - `fred_session_create`: Fred session create
+  - `fred_session_nest`: Fred session nest
+  - `fred_session_interact`: Fred session interact
+- `catalog:docusign`, DocuSign: Read envelopes and templates, and create, send and change envelopes and workflows, through DocuSign's hosted server. Signs in with an integration key you create, which DocuSign must first allow through its MCP allowlisting form.
+  - `getEnvelope`: Get envelope
+  - `getEnvelopes`: Get envelopes
+  - `listRecipients`: List recipients
+  - `getTemplates`: Get templates
+  - `getUser`: Get user
+  - `getUserInfo`: Get user info
+  - `getAccount`: Get account
+  - `getBrands`: Get brands
+  - `getAllAgreements`: Get all agreements
+  - `getAgreementDetails`: Get agreement details
+  - `getAgreementsAggregationAnswers`: Get agreements aggregation answers
+  - `getWorkflowsList`: Get workflows list
+  - `getWorkflowInstance`: Get workflow instance
+  - `createEnvelope`: Create envelope
+  - `createEnvelopeWithDocuments`: Create envelope with documents
+  - `updateEnvelope`: Update envelope
+  - `updateEnvelopeRecipients`: Update envelope recipients
+  - `sendReminder`: Send reminder
+  - `triggerWorkflow`: Trigger workflow
+  - `cancelWorkflowInstance`: Cancel workflow instance
+  - `startClmWorkflow`: Start clm workflow
 - `catalog:gmail`, Gmail: Search and read mail, and draft replies, through Google's hosted Gmail server, for Google Workspace accounts; if it doesn't take yours, use Gmail (on a runner). Signs in with the Google client your install provides, if any, or with your own Google Cloud OAuth client; its compose scope also allows sending, which asks by default.
   - `search_threads` (reads) (a poll trigger may read it): Search threads
   - `get_thread` (reads): Get a thread
