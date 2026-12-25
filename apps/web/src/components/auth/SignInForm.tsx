@@ -27,9 +27,10 @@ type SignInFormProps = {
   failed?: { provider: string; error: string };
 };
 
-/** Better Auth's callback error codes that have words of their own: no link for this identity, a person who is archived, and one with two-factor on (ours). A Map: the code is read from the address, and an object has a `constructor`. */
-const providerErrors = new Map<string, "providerNotLinked" | "providerArchived" | "providerTwoFactor">([
+/** Better Auth's callback error codes that have words of their own: no link for this identity, no address from the provider, a person who is archived, and one with two-factor on (ours). A Map: the code is read from the address, and an object has a `constructor`. */
+const providerErrors = new Map<string, "providerNotLinked" | "providerNoAddress" | "providerArchived" | "providerTwoFactor">([
   ["account_not_linked", "providerNotLinked"],
+  ["email_not_found", "providerNoAddress"],
   ["signup_disabled", "providerNotLinked"],
   ["unable_to_create_session", "providerArchived"],
   ["two_factor_required", "providerTwoFactor"],
@@ -174,6 +175,8 @@ export function ProviderButtons({ providers, onContinue }: { providers: Provider
           onClick={() => onContinue(provider)}
         >
           {t("signIn.continueWith", { name: provider.name })}
+          {provider.id === "microsoft" && " "}
+          {provider.id === "microsoft" && <span className="block text-[13px] font-normal text-muted">{t("signIn.workOrSchool")}</span>}
         </button>
       ))}
     </div>
