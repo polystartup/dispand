@@ -58,6 +58,9 @@
       "other_one": "Checkpoint: Work of your agents had led to {{count}} Job",
       "other_other": "Checkpoint: Work of your agents had led to {{count}} Jobs"
     },
+    "turnLimit_one": "Asked to go on after {{count}} model call",
+    "turnLimit_other": "Asked to go on after {{count}} model calls",
+    "turnLimitEmptied": "Asked to go on",
     "words": "Asked: {{words}}",
     "useWith": "Wanted to use {{what}}: {{input}}",
     "use": "Wanted to use {{what}}",
@@ -68,6 +71,10 @@
     "checkpoint": {
       "allow": "Went on",
       "allow-always": "Went on, without asking again",
+      "deny": "Stopped"
+    },
+    "turnLimit": {
+      "allow": "Went on",
       "deny": "Stopped"
     },
     "approved": "Approved",
@@ -135,6 +142,15 @@
       "other_one": "Work of your agents has led to <0>{{count}} Job</0> since {{since}}. It is paused until you say whether it goes on.",
       "other_other": "Work of your agents has led to <0>{{count}} Jobs</0> since {{since}}. It is paused until you say whether it goes on."
     }
+  },
+  "turnLimit": {
+    "goOn": "Go on",
+    "stopJob": "Stop this Job",
+    "stopTurn": "Stop this turn",
+    "text_one": "The agent has made <0>{{count}} model call</0> in this turn. It waits until you say whether it goes on.",
+    "text_other": "The agent has made <0>{{count}} model calls</0> in this turn. It waits until you say whether it goes on.",
+    "textSpent_one": "The agent has made <0>{{count}} model call</0> in this turn and spent <0>{{amount}}</0> so far. It waits until you say whether it goes on.",
+    "textSpent_other": "The agent has made <0>{{count}} model calls</0> in this turn and spent <0>{{amount}}</0> so far. It waits until you say whether it goes on."
   },
   "other": "Other",
   "otherFor": "Other: {{question}}",

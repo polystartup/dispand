@@ -208,6 +208,8 @@ export const METRICS = {
   "dispand.model.trimmed_calls": ["dispand.harness.kind"],
   // A model call made again with less history after the provider found it too long (`contextTooLong`).
   "dispand.model.context_retries": ["dispand.harness.kind"],
+  // A turn of a cloud session that reached its bound of model calls (`MAX_CALLS_PER_TURN`): its person is asked, a consulted Job ends.
+  "dispand.model.turn_limits": [],
   // A model call recorded in the spending ledger (`spending/ledger.ts`): how it was priced (`priced`, `free`, `notSet`), whether its counts were estimated from its size, and its login (`key`, `plan`, `personal`).
   "dispand.spending.calls": ["dispand.harness.kind", "dispand.spending.price", "dispand.spending.estimated", "dispand.spending.login"],
   // What those calls cost, in millionths of a dollar.

@@ -11,6 +11,7 @@ import { logError } from "../log.ts";
 import { message } from "../messages/index.ts";
 import { settleProposal } from "../platform/proposals.ts";
 import { PLUGIN_UPDATE } from "../plugins/resolve.ts";
+import { TURN_LIMIT } from "../cloud/builtins.ts";
 import { answerWithoutWords } from "../retention/words.ts";
 import type { SecretBox } from "../secrets.ts";
 import { meter } from "../telemetry/index.ts";
@@ -44,6 +45,7 @@ type Host = {
   syncWaiting(tx: Tx, stepId: string, runId: string, out: Out[]): Promise<void>;
   hold(tx: Tx, stepId: string, action: PendingAction, out: Out[]): Promise<void>;
   settleRoot: Checkpoints["settleRoot"];
+  stopIn(tx: Tx, runId: string, out: Out[]): Promise<StepRow[]>;
 };
 
 /** What the engine shares with its questions: its database and its gate. */
@@ -274,6 +276,11 @@ export class QuestionFlow {
         if (last) await this.host.syncWaiting(tx, last.id, q.runId, out);
         return { q, step: null };
       }
+      // Stop on a Job's Approval at the bound of model calls stops the whole Job, as its page's Stop does: every branch,
+      // in this transaction, so neither the session's own end nor a restart leaves one going.
+      if (q.payload.kind === "permission" && q.payload.toolName === TURN_LIMIT && answer.kind === "permission" && answer.decision === "deny") {
+        if (!(q.payload.input as { chat?: boolean }).chat) return { q, step: null, stopped: await this.host.stopIn(tx, q.runId, out) };
+      }
       return { q, step: await this.toSession(tx, q, out) };
     });
     if (settled && "refused" in settled) {
@@ -286,6 +293,7 @@ export class QuestionFlow {
     await this.answered(q);
     this.host.publish(out);
     if (step && (!this.gate || (await this.admits("flush", step)))) this.host.ask(step.id);
+    if (settled && "stopped" in settled && settled.stopped) this.host.endSessions(settled.stopped);
     if (root?.stopped) {
       for (const events of root.stopped.outs.values()) this.host.publish(events);
       this.host.endSessions(root.stopped.sessions);

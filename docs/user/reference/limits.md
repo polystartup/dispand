@@ -37,6 +37,7 @@ See [Budgets and spending](../automate/budgets.md) and [Checkpoints and limits](
 | A Question asked in the chat itself | Waits with no time limit | Fixed |
 | A Question from an agent that a conversation consulted | 72 hours, then it settles unanswered | Fixed |
 | An Approval | Waits with no time limit | Fixed |
+| Model calls in one turn of an agent on a model API | 50, then the agent asks whether it goes on (a consulted agent stops instead); Claude Code and Codex have no such count | Fixed |
 | A proposal holds at most | 60 changes and 64 KiB | Fixed |
 | Count on the **Inbox** row | Up to "99+" | Fixed |
 | **Done** in the Inbox | The latest 100 Questions and Approvals, and the latest 100 notices | Fixed |

@@ -3,6 +3,7 @@ import type { Db, Tx } from "../db/client.ts";
 import { agents, agentTools, cloudSessions, questions, runs, stepRuns, tools, type AnsweredBy } from "../db/schema.ts";
 import { type QuestionRow, runBound } from "../engine/views.ts";
 import { ASK, mcpActionName, parseRule, type QuestionPayload, REQUEST_APPROVAL } from "@dispand/runner-protocol";
+import { TURN_LIMIT } from "../cloud/builtins.ts";
 import { exposedName } from "../platform/exposed.ts";
 import { runnerServerName, sessionTooling } from "../engine/tooling.ts";
 import type { SecretBox } from "../secrets.ts";
@@ -112,7 +113,7 @@ async function write(db: Db | Tx, input: Input): Promise<boolean> {
       q.proposalId ||
       q.rootId ||
       q.consultRunId ||
-      [REQUEST_APPROVAL, "checkpoint", ASK].includes(q.payload.toolName)
+      [REQUEST_APPROVAL, "checkpoint", ASK, TURN_LIMIT].includes(q.payload.toolName)
     )
       return false;
     const subject = q.remember.subject;
@@ -180,7 +181,7 @@ export async function offerForQuestion(
   db: Db | Tx,
   input: { sessionId: string; questionId: string; payload: QuestionPayload; harness?: string; secrets?: SecretBox },
 ): Promise<{ remember: RememberOffer; about: { tool: string; action: string; description: string; toolId: string } | null } | null> {
-  if (input.payload.kind !== "permission" || [REQUEST_APPROVAL, "checkpoint", ASK].includes(input.payload.toolName)) return null;
+  if (input.payload.kind !== "permission" || [REQUEST_APPROVAL, "checkpoint", ASK, TURN_LIMIT].includes(input.payload.toolName)) return null;
   const [run] = await db
     .select({
       source: runs.source,
