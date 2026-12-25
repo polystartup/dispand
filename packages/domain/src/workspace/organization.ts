@@ -4,12 +4,12 @@ import { z } from "zod";
 import { recordAudit } from "../audit/record.ts";
 import type { AuditAction, AuditDetails } from "../audit/model.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { organizationMembers, organizations, session, user, workspaceMembers, workspaces } from "../db/schema.ts";
+import { organizationMembers, organizations, session, twoFactor, user, workspaceMembers, workspaces } from "../db/schema.ts";
 import { withIdentity } from "../auth.ts";
 import { inScope, SYSTEM } from "../db/scope.ts";
 import { message } from "../messages/index.ts";
-import { orgOwnerProcedure } from "../rpc/context.ts";
-import { authorizeOrganization } from "./authorize.ts";
+import { notJob, orgOwnerProcedure } from "../rpc/context.ts";
+import { authorizeOrganization, mine } from "./authorize.ts";
 import { DisplayName } from "./lifecycle.ts";
 import { deleteWorkspaceIn } from "./deletion.ts";
 import { emitLog, meter } from "../telemetry/index.ts";
@@ -145,6 +145,19 @@ async function removeFromOrganization(tx: Tx, organizationId: string, userId: st
   if (!removed) throw missing();
 }
 
+/** Refuses a change to the account of a person who isn't a member here (its owner included), or who belongs to another organization too. */
+async function requireOnlyHere(db: Db, organizationId: string, userId: string) {
+  // Their memberships in every organization, read under SYSTEM: this scope sees only its own.
+  const memberships = await inScope(SYSTEM, () =>
+    db
+      .select({ organizationId: organizationMembers.organizationId, role: organizationMembers.role })
+      .from(organizationMembers)
+      .where(eq(organizationMembers.userId, userId)),
+  );
+  if (!memberships.some((m) => m.organizationId === organizationId && m.role === "member")) throw missing();
+  if (memberships.length > 1) throw new ORPCError("CONFLICT", message("workspace.otherOrganization"));
+}
+
 /**
  * Deletes a person of the organization: they are archived at once (they can't sign in, their
  * sessions end, every check counts them as gone) and removed from it as `removeMember` does; what
@@ -153,15 +166,7 @@ async function removeFromOrganization(tx: Tx, organizationId: string, userId: st
  */
 const archiveMember = orgOwnerProcedure.input(UserId).handler(async ({ context, input }) => {
   const { organizationId } = context.access;
-  // Their memberships in every organization, read under SYSTEM: this scope sees only its own.
-  const memberships = await inScope(SYSTEM, () =>
-    context.db
-      .select({ organizationId: organizationMembers.organizationId, role: organizationMembers.role })
-      .from(organizationMembers)
-      .where(eq(organizationMembers.userId, input.userId)),
-  );
-  if (!memberships.some((m) => m.organizationId === organizationId && m.role === "member")) throw missing();
-  if (memberships.length > 1) throw new ORPCError("CONFLICT", message("workspace.otherOrganization"));
+  await requireOnlyHere(context.db, organizationId, input.userId);
   return withIdentity(
     context,
     async (authTx) => {
@@ -180,6 +185,42 @@ const archiveMember = orgOwnerProcedure.input(UserId).handler(async ({ context, 
     "domainFirst",
   );
 });
+
+/**
+ * Turns off the two-factor of a person of the organization who lost their authenticator and backup codes: their
+ * password alone signs them in again. Never the owner's own, nor that of a person who belongs to another
+ * organization too, whose account it would weaken there. Each workspace the person can open gets its Audit row.
+ */
+const disableTwoFactor = orgOwnerProcedure
+  .use(notJob)
+  .input(UserId)
+  .handler(async ({ context, input: { userId } }) => {
+    const { organizationId } = context.access;
+    await requireOnlyHere(context.db, organizationId, userId);
+    return withIdentity(
+      context,
+      async (authTx) => {
+        await authTx.delete(twoFactor).where(eq(twoFactor.userId, userId));
+        await authTx.update(user).set({ twoFactorEnabled: false }).where(eq(user.id, userId));
+      },
+      async (tx) => {
+        if (!(await authorizeOrganization(tx, context.ownerId, organizationId))) throw missing();
+        const [person] = await tx.select({ on: user.twoFactorEnabled }).from(user).where(eq(user.id, userId));
+        if (person?.on)
+          for (const { workspaceId } of await mine(tx, userId))
+            await recordAudit(tx, {
+              workspaceId,
+              ownerId: context.ownerId,
+              actor: { type: "user", userId: context.ownerId },
+              action: "profile.twoFactorDisabled",
+              resource: { type: "user", id: userId },
+              details: { by: "owner" },
+            });
+        return { disabled: true };
+      },
+      "domainFirst",
+    );
+  });
 
 /**
  * Hands the organization to another of its people: the caller is demoted, then they are promoted,
@@ -364,6 +405,7 @@ export const organization = {
   invite: inviteToWorkspaces,
   removeMember,
   archiveMember,
+  disableTwoFactor,
   archived,
   restoreMember,
   transferOwnership,

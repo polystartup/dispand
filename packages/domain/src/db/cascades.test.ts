@@ -53,6 +53,7 @@ test("deleting a plugin cascades to none of the owner's data", async () => {
 const PERSONAL = [
   "account",
   "session",
+  "two_factor",
   "organization_members",
   "workspace_members",
   "workspace_invitations",

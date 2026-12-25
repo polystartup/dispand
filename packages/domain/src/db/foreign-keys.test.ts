@@ -125,6 +125,7 @@ const OUTSIDE = new Set([
   "account",
   "session",
   "verification",
+  "two_factor",
   "oauth_client",
   "oauth_resource",
   "oauth_client_resource",

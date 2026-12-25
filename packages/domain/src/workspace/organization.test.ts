@@ -2,10 +2,10 @@ import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { SYSTEM } from "../db/scope.ts";
-import { audit, organizationMembers, organizations, session, user, workspaceInvitations, workspaceMembers, workspaces } from "../db/schema.ts";
+import { audit, organizationMembers, organizations, session, twoFactor, user, workspaceInvitations, workspaceMembers, workspaces } from "../db/schema.ts";
 import { recordScopes } from "../db/test-support.ts";
 import { router } from "../rpc/router.ts";
-import { jobIdentity, ownerContext, personContext } from "../runners/test-support.ts";
+import { cookiesOf, enrollTwoFactor, jobIdentity, ownerContext, personContext } from "../runners/test-support.ts";
 import { authorize, ORGANIZATION_HEADER, WORKSPACE_HEADER } from "./authorize.ts";
 
 const missing = { code: "NOT_FOUND" };
@@ -21,6 +21,9 @@ async function organization() {
   const named = (context: typeof owner) => ({ ...context, headers: new Headers([...context.headers, [ORGANIZATION_HEADER, organizationId]]) });
   return { plain: owner, owner: named(owner), pat: named(pat), db, organizationId, workspaceId };
 }
+
+/** The header naming the organization, for a person signed in again. */
+const namedOnly = ({ organizationId }: { organizationId: string }): [string, string][] => [[ORGANIZATION_HEADER, organizationId]];
 
 const api = router.organization;
 const rolesOf = async (db: Awaited<ReturnType<typeof ownerContext>>["db"], userId: string) =>
@@ -246,4 +249,44 @@ test("only the archiving organization's owner restores; another organization's o
   await expect(call(api.restoreMember, { userId: "pat" }, { context: owner })).rejects.toMatchObject(missing);
   await db.delete(user).where(eq(user.id, "pat"));
   await expect(call(api.restoreMember, { userId: "pat" }, { context: owner })).rejects.toMatchObject(missing);
+});
+
+test("the owner turns a member's two-factor off, with an Audit row in each workspace the member can open; no manager, Job or other person does, nor the owner for themself", async () => {
+  const { owner, pat, db, workspaceId } = await organization();
+  await call(api.assign, { userId: "pat", workspaceId, role: "manager" }, { context: owner });
+  const signedIn = { ...pat, headers: new Headers([...(await enrollTwoFactor(pat, "pat's password")).headers, ...namedOnly(pat)]) };
+  const mine = { ...owner, headers: new Headers([...(await enrollTwoFactor(owner, "correct horse battery")).headers, ...namedOnly(owner)]) };
+  const on = async (id: string) => (await db.select({ on: user.twoFactorEnabled }).from(user).where(eq(user.id, id)))[0]!.on;
+  const off = (userId: string, context: typeof owner) => call(api.disableTwoFactor, { userId }, { context });
+
+  await expect(off("pat", signedIn)).rejects.toMatchObject(missing);
+  await expect(off(owner.ownerId, signedIn)).rejects.toMatchObject(missing);
+  const job = { ...mine, job: await jobIdentity({ ...mine, headers: new Headers([...mine.headers, [WORKSPACE_HEADER, workspaceId]]) }) };
+  await expect(off("pat", job)).rejects.toMatchObject(missing);
+  await expect(off(owner.ownerId, mine)).rejects.toMatchObject(missing);
+  await db.insert(user).values({ id: "outsider", name: "Outsider", email: "outsider@example.com" });
+  await expect(off("outsider", mine)).rejects.toMatchObject(missing);
+  expect([await on("pat"), await on(owner.ownerId)]).toEqual([true, true]);
+
+  expect(await off("pat", mine)).toEqual({ disabled: true });
+  expect([await on("pat"), await on(owner.ownerId)]).toEqual([false, true]);
+  expect(await db.select({ userId: twoFactor.userId }).from(twoFactor)).toEqual([{ userId: owner.ownerId }]);
+  const signIn = await owner.auth.api.signInEmail({ body: { email: "pat@example.com", password: "pat's password" }, returnHeaders: true });
+  expect(await owner.auth.api.getSession({ headers: new Headers({ cookie: cookiesOf(signIn.headers) }) })).toBeTruthy();
+  // Already off: nothing changes, so nothing is recorded.
+  expect(await off("pat", mine)).toEqual({ disabled: true });
+  expect(
+    await db
+      .select({ workspaceId: audit.workspaceId, actor: audit.actor, resourceId: audit.resourceId, details: audit.details })
+      .from(audit)
+      .where(eq(audit.action, "profile.twoFactorDisabled")),
+  ).toEqual([{ workspaceId, actor: { type: "user", userId: owner.ownerId }, resourceId: "pat", details: { by: "owner" } }]);
+});
+
+test("the owner doesn't turn off the two-factor of a person who belongs to another organization too", async () => {
+  const { owner, pat, db } = await organization();
+  await enrollTwoFactor(pat, "pat's password");
+  await db.insert(organizationMembers).values({ organizationId: "foreign-org", userId: "pat", role: "member" });
+  await expect(call(api.disableTwoFactor, { userId: "pat" }, { context: owner })).rejects.toMatchObject({ code: "CONFLICT" });
+  expect(await db.select().from(twoFactor)).toHaveLength(1);
 });

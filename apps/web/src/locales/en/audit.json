@@ -171,7 +171,9 @@
     },
     "profile": {
       "updated": "Profile updated",
-      "passwordReset": "Password reset with the setup code"
+      "passwordReset": "Password reset with the setup code",
+      "twoFactorEnabled": "Two-factor sign-in turned on",
+      "twoFactorDisabled": "Two-factor sign-in turned off"
     },
     "budget": {
       "set": "Spending setting changed",
@@ -330,6 +332,7 @@
     "period": "Period",
     "timeZone": "Time zone",
     "timeZoneBefore": "Time zone before",
+    "by": "By",
     "why": "Went on after",
     "answer": "Answer",
     "via": "Through"

@@ -1,5 +1,5 @@
 import { Engine, PushSender, Scheduler } from "@dispand/domain";
-import { ownerContext, recordingDb, recordScopes } from "@dispand/domain/test-support";
+import { cookiesOf, enrollTwoFactor, ownerContext, recordingDb, recordScopes } from "@dispand/domain/test-support";
 import { verifyPassword } from "better-auth/crypto";
 import { buildApp as buildThroughEntry } from "../server.ts";
 import { expect, onTestFinished, test, vi } from "vitest";
@@ -60,6 +60,26 @@ test("buildApp with authDb sends Better Auth's queries there", async () => {
   expect(identity.statements.some((s) => s.includes('"session"'))).toBe(true);
   // The guarded domain database saw nothing (a statement there would have thrown, unscoped).
   expect(domain.statements).toEqual([]);
+});
+
+test("turning two-factor on through a separate authDb writes its Audit row on the domain database, as the person", async () => {
+  const owner = await ownerContext();
+  const domain = await recordScopes(owner.db);
+  const identity = await recordingDb(owner.db);
+  const config = loadServerConfig({ DATABASE_URL: "pglite://memory" }, "development");
+  const app = buildApp(domain.db, { ...config, baseURL: "https://dispand.test" }, { authDb: identity.db });
+  onTestFinished(async () => {
+    await app.hub.close();
+    await app.engine.stop();
+  });
+  const { password, internalAdapter } = await app.auth.$context;
+  await internalAdapter.updatePassword(owner.ownerId, await password.hash("correct horse battery"));
+  const signIn = await app.auth.api.signInEmail({ body: { email: "ada@example.com", password: "correct horse battery" }, returnHeaders: true });
+  await enrollTwoFactor({ auth: app.auth, headers: new Headers({ cookie: cookiesOf(signIn.headers) }) }, "correct horse battery");
+  expect(identity.statements.some((s) => s.includes('update "two_factor"'))).toBe(true);
+  expect(identity.statements.filter((s) => s.includes('"audit"'))).toEqual([]);
+  // The guarded domain database refuses a statement with no scope: the row was written in the person's.
+  expect(domain.statements.filter((s) => JSON.stringify(s).includes("insert into")).length).toBe(1);
 });
 
 test("the app hashes passwords with Better Auth's scrypt, never the tests' fast hasher", async () => {

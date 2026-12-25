@@ -116,6 +116,8 @@ export const AUDIT_ACTIONS = [
   "workspace.invitationAccepted",
   "profile.updated",
   "profile.passwordReset",
+  "profile.twoFactorEnabled",
+  "profile.twoFactorDisabled",
   "budget.set",
   "budget.warned",
   "budget.reached",
@@ -364,6 +366,8 @@ export const AuditDetails = z
     /** The budget time zone, and a `budget.set`'s former one. */
     timeZone,
     timeZoneBefore: timeZone,
+    /** Who turned a person's two-factor on or off: themself, or their organization's owner. */
+    by: z.enum(["self", "owner"]),
     /** Why paused work went on (`budget.resumed`). */
     why: z.enum(["reset", "top-up", "raise", "removal", "continue"]),
     /** How a budget's or a limit per Job's item was answered. */

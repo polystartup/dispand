@@ -21,8 +21,8 @@ const { forgetHandover, useHandover } = await import("../lib/handover-notice.ts"
 const { Route } = await import("./_app.settings.people.tsx");
 const scope = { workspaceId: "w", organizationId: "o" };
 const managedScope = { ...scope, workspaceName: "Engineering", organizationName: "Northwind" };
-const owner = { userId: "owner", name: "Ada", email: "ada@example.com", role: "owner" as const };
-const member = { userId: "member", name: "Sam", email: "sam@example.com", role: "member" as const };
+const owner = { userId: "owner", name: "Ada", email: "ada@example.com", twoFactor: false, role: "owner" as const };
+const member = { userId: "member", name: "Sam", email: "sam@example.com", twoFactor: false, role: "member" as const };
 
 afterEach(() => {
   cleanup();

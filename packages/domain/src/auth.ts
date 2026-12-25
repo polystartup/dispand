@@ -1,8 +1,10 @@
 import { betterAuth, type BetterAuthOptions, type BetterAuthRateLimitStorage } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
-import { createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
+import { createAuthMiddleware, getSessionFromCtx, isAPIError } from "better-auth/api";
+import { twoFactor } from "better-auth/plugins/two-factor";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
+import type { AuditAction, AuditDetails } from "./audit/model.ts";
 import { connectorPlugins, type ProviderOptions } from "./connector/provider.ts";
 import type { Db, Tx } from "./db/client.ts";
 import * as schema from "./db/schema.ts";
@@ -30,6 +32,11 @@ export type AuthOptions = {
    * self-hosted install, the request is refused (Better Auth's `RESET_PASSWORD_DISABLED`).
    */
   resetEmail?: { send: NonNullable<ResetOptions["sendResetPassword"]>; done: NonNullable<ResetOptions["onPasswordReset"]> };
+  /**
+   * Records what a person did to their own account through Better Auth, in each workspace they can open: `createAuth`'s
+   * database may be a login with no right on `audit`. Told once the change is made; a failure is logged, and changes nothing.
+   */
+  audit?: (userId: string, action: AuditAction, details: AuditDetails) => Promise<void>;
   /**
    * Tests only: how passwords are hashed and checked instead of Better Auth's scrypt, which is slow
    * on purpose. The app never sets it (`app-build.test.ts` checks).
@@ -87,6 +94,9 @@ export function createAuth(db: Db, opts: AuthOptions) {
       // Signing out saves the workspace the person leaves from in the same request that ends the session, so a save from
       // another tab or device is written before it, bar one already in flight: the next sign-in opens that workspace. A failed save doesn't stop the sign-out.
       before: createAuthMiddleware(async (ctx) => {
+        // No device is trusted: whatever a code's request asks, the next sign-in asks for a code again.
+        if (ctx.path?.startsWith("/two-factor/") && (ctx.body as { trustDevice?: unknown } | undefined)?.trustDevice)
+          return { context: { body: { trustDevice: false } } };
         const named = ctx.path === "/sign-out" ? LastWorkspace.safeParse(ctx.headers?.get(LAST_WORKSPACE_HEADER)) : undefined;
         if (!named?.success) return;
         // Only a shortcut for the next sign-in: whatever fails, the session still ends.
@@ -101,10 +111,22 @@ export function createAuth(db: Db, opts: AuthOptions) {
       // bring the ended session's back and sign the person out. The app caches nothing in it: it isn't sent.
       after: createAuthMiddleware(async (ctx) => {
         if (ctx.path === "/update-user") ctx.context.responseHeaders?.delete("set-cookie");
+        // On once a code is confirmed (not at `/two-factor/enable`, which only makes the secret). `session` is the one the
+        // request came with, none at a sign-in: its person's two-factor was the other way before a change.
+        const turned = ({ "/two-factor/verify-totp": true, "/two-factor/disable": false } as Record<string, boolean>)[ctx.path];
+        const was = ctx.context.session?.user;
+        if (turned === undefined || !was || was.twoFactorEnabled === turned || isAPIError(ctx.context.returned)) return;
+        await opts
+          .audit?.(was.id, turned ? "profile.twoFactorEnabled" : "profile.twoFactorDisabled", { by: "self" })
+          .catch((err: unknown) => logError("audit write failed", err));
       }),
     },
     // The authorization server AI hosts sign in through; its HTTP routes are gated in `connector/oauth.ts`.
-    plugins: connectorPlugins({ appUrl: opts.baseURL, ...(opts.fetchClientDocument && { fetchClientDocument: opts.fetchClientDocument }) }),
+    plugins: [
+      ...connectorPlugins({ appUrl: opts.baseURL, ...(opts.fetchClientDocument && { fetchClientDocument: opts.fetchClientDocument }) }),
+      // An authenticator app's codes and ten backup codes; no code by e-mail or SMS (no `sendOTP`).
+      twoFactor({ issuer: "Dispand" }),
+    ],
     rateLimit: { enabled: opts.rateLimit, ...(opts.rateLimitStorage ? { customStorage: opts.rateLimitStorage } : {}) },
     trustedOrigins: [opts.baseURL],
     // Never Better Auth's own printing: a failed query's error holds its parameters (a session token, an e-mail, a

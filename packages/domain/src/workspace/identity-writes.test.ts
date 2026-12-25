@@ -15,7 +15,7 @@ const sources = (dir: string): string[] =>
     e.isDirectory() ? sources(join(dir, e.name)) : /\.ts$/.test(e.name) && !/\.test\.ts$/.test(e.name) ? [join(dir, e.name)] : [],
   );
 
-const IDENTITY = new Set(["user", "account", "session", "verification"]);
+const IDENTITY = new Set(["user", "account", "session", "verification", "twoFactor"]);
 const root = (node: ts.Expression): ts.Expression => {
   while (ts.isPropertyAccessExpression(node) || ts.isCallExpression(node)) node = node.expression;
   return node;
@@ -61,7 +61,7 @@ function identityWrites() {
   return found;
 }
 
-test("every write to user, account, session and verification goes through authDb", () => {
+test("every write to user, account, session, verification and two_factor goes through authDb", () => {
   const writes = identityWrites();
   // auth.setup and registerInvitation each create a user and its account.
   expect(writes.length).toBeGreaterThanOrEqual(4);

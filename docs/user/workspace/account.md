@@ -83,7 +83,7 @@ Browser notifications are switched on in **Your profile**. See [Notifications](.
 There is no screen to change your password, name or e-mail address, to set up two-factor authentication, to list your sessions, or to delete your own account.
 
 :::self-hosted
-Whoever runs the server sets a new password for any account, the owner's included: on the sign-in page, choose **Forgot password?**, then enter the account's **Email**, a **New password** and the **Setup code** (`DISPAND_SETUP_CODE` in the server's settings), and choose **Set new password**. The account's devices are signed out, and each workspace it can open records the change in its Audit. The answer is the same whether or not an account uses the address, and wrong codes are limited as at setup. A person who forgot their password asks whoever runs the server.
+Whoever runs the server sets a new password for any account, the owner's included: on the sign-in page, choose **Forgot password?**, then enter the account's **Email**, a **New password** and the **Setup code** (`DISPAND_SETUP_CODE` in the server's settings), and choose **Set new password**. The account's devices are signed out, its two-factor sign-in is turned off so the new password alone signs in, and each workspace it can open records the change in its Audit. The answer is the same whether or not an account uses the address, and wrong codes are limited as at setup. A person who forgot their password asks whoever runs the server.
 :::
 
 :::hosted

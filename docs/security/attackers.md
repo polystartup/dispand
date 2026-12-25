@@ -158,7 +158,8 @@ runner runs a plugin's code only on its own record, on its local native opt-in o
 ## The organization's owner
 
 **Reaches:** every workspace of the organization as its manager, its files limit and data
-retention, its members (assigning them to workspaces, removing, archiving and restoring them),
+retention, its members (assigning them to workspaces, removing, archiving and restoring them, and
+turning their two-factor sign-in off),
 handing over ownership, and invitations that let a new account set a password. Not another person's
 conversations through the app.
 
