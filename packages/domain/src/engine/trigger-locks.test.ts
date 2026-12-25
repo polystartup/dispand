@@ -206,7 +206,6 @@ const LISTED: Record<string, string[]> = {
     "lock pollItems update skip locked",
     "lock triggers no key update",
     "lock triggers no key update skip locked",
-    "lock triggers no key update skip locked",
     "lock triggers update skip locked",
     "lock triggers update skip locked",
     "lock triggers update skip locked",
@@ -333,14 +332,25 @@ const LISTED: Record<string, string[]> = {
   // Another table: a tool's row, held by its save.
   "tools/store.ts": ["lock ? no key update"],
   // A trigger's creation names its agent, holding nothing. A trigger's edit: its row first, then its waiting items through `lockFires`, then the row's write.
-  // A webhook URL's replacement, and its signature check's: its row, then its write.
+  // A webhook URL's replacement, and its signature check's: its row, then its write. A hold and a release: the same (`lockForHold`). A drop of what a hold
+  // keeps: the trigger's row, then its waiting items or changes through `lockFires`, then their write. A deletion: its row, read for a
+  // person's hold, then `deleteTriggers`. A tool pointed elsewhere by an agent: its polls, by id, after its agents (`askAgain`).
   "triggers/procedures.ts": [
     "insert triggers",
+    "lock triggers no key update",
+    "lock triggers no key update",
+    "lock triggers update",
     "lock triggers update",
     "lock triggers update",
     "lock triggers update",
     "lockFires",
+    "lockFires",
+    "lockFires",
+    "update ?",
+    "update ?",
+    "update eventFires",
     "update pollItems",
+    "update triggers",
     "update triggers",
     "update triggers",
   ],

@@ -182,7 +182,7 @@ test("TriggerSheet turns on a schedule made off, which has no next run yet", asy
   expect(review).not.toHaveProperty("nextFireAt");
   fake.triggers.update.mockResolvedValue(review);
   const { user } = mount(review);
-  await user.click(screen.getByRole("switch", { name: "Paused" }));
+  await user.click(screen.getByRole("switch", { name: "Off" }));
   await user.click(screen.getByRole("button", { name: "Save" }));
   expect(fake.triggers.update.mock.calls[0]![0]).toMatchObject({ id: "review", enabled: true, config: review.config });
 });
@@ -669,6 +669,139 @@ test("TriggerSheet shows Try it off, with the reason, where the agent can't run 
   expect(document.getElementById(tryNow.getAttribute("aria-describedby")!)!.textContent).toContain("personal subscription");
 });
 
+test("TriggerSheet › on hold, changing what a poll reads says that what waits is dropped; its other settings don't", async () => {
+  fake.agents.get.mockResolvedValue(agentDetail({ id: "agent_1", tools: [toolEntry()] }));
+  fake.tools.pollable.mockResolvedValue([pollAction({ name: "list_mail", readOnly: true, allowed: true, pollable: true })]);
+  const { user } = mount(
+    triggerRow({
+      kind: "poll",
+      config: { kind: "poll", toolId: "tool_mail", action: "list_mail", arguments: { top: 10 }, itemsPath: "value", idPath: "id", interval: 300 },
+      heldAt: new Date("2026-11-12T09:12:00Z"),
+      waiting: 2,
+      lastPolls: [{ at: new Date("2026-11-12T09:15:00Z"), status: "polled", found: 1, fresh: 1, items: [{ itemId: "m4", status: "deferred" }] }],
+    }),
+  );
+  expect(screen.getByRole("list", { name: "Latest polls" }).textContent).toContain("Waiting: the trigger is on hold");
+  await user.type(screen.getByLabelText("Name"), " again");
+  expect(screen.queryByText(/^Saving drops/)).toBeNull();
+  await user.type(screen.getByLabelText("Items at"), ".list");
+  expect(screen.getByText("Saving drops the 2 items that wait: they were found under the former settings, and start no Job.")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(fake.triggers.update.mock.lastCall![0]).toMatchObject({ config: { itemsPath: "value.list" }, expected: 2 });
+});
+
+test("TriggerSheet › on hold, a table change that watches less says what waits may be dropped and sends the number shown; one that watches more doesn't", async () => {
+  fake.tables.list.mockResolvedValue([clients]);
+  fake.tables.get.mockResolvedValue(clientFields);
+  fake.triggers.update.mockRejectedValue(new Error("More arrived"));
+  const { user } = mount(
+    triggerRow({ kind: "primitive", config: { kind: "primitive", tableId: "tbl_1", operations: ["created"] }, heldAt: new Date(), waiting: 3 }),
+  );
+  const [created, , deleted] = screen.getAllByRole("checkbox");
+  const save = screen.getByRole("button", { name: "Save" });
+  await user.click(deleted!);
+  expect(screen.queryByText(/saving drops/)).toBeNull();
+  await user.click(save);
+  expect(fake.triggers.update.mock.lastCall![0]).toMatchObject({ config: { operations: ["created", "deleted"] } });
+  expect(fake.triggers.update.mock.lastCall![0]).not.toHaveProperty("expected");
+  await user.click(created!);
+  expect(screen.getByText("3 changes wait: saving drops those the new settings no longer match, and they start no Job.")).toBeTruthy();
+  await user.click(save);
+  expect(fake.triggers.update.mock.lastCall![0]).toMatchObject({ config: { operations: ["deleted"] }, expected: 3 });
+});
+
+test.each([
+  { missed: true, expected: 1 },
+  { missed: false, expected: 0 },
+])("TriggerSheet › on hold, another schedule says it drops the run missed, if any, and sends that number (missed: $missed)", async ({ missed, expected }) => {
+  fake.triggers.update.mockRejectedValue(new Error("More arrived"));
+  const { user } = mount(
+    triggerRow({
+      kind: "schedule",
+      config: { kind: "schedule", cron: "0 9 * * *", timezone: "UTC" },
+      heldAt: new Date(),
+      waiting: 0,
+      nextFireAt: new Date(Date.now() + (missed ? -1 : 1) * 3_600_000),
+    }),
+  );
+  const save = screen.getByRole("button", { name: "Save" });
+  await user.type(screen.getByLabelText("Name"), " again");
+  expect(screen.queryByText(/saving drops/)).toBeNull();
+  await user.click(save);
+  expect(fake.triggers.update.mock.lastCall![0]).not.toHaveProperty("expected");
+  await user.click(screen.getByRole("radio", { name: "Weekdays" }));
+  expect(screen.queryAllByText("1 run waits, for the time this schedule missed: saving drops it, and it starts no Job.")).toHaveLength(expected);
+  await user.click(save);
+  expect(fake.triggers.update.mock.lastCall![0]).toMatchObject({ config: { cron: "0 9 * * 1-5" }, expected });
+});
+
+/** A plugin's poll on hold, its settings changed by its owner. */
+const heldPluginPoll = (waiting: number) =>
+  triggerRow({
+    id: "trigger_1",
+    kind: "poll",
+    config: { kind: "poll", toolId: "tool_mail", action: "list_mail", arguments: {}, itemsPath: "", idPath: "id", interval: 300 },
+    heldAt: new Date(),
+    waiting,
+    plugin: { id: "plugin_1", name: "law-firm" },
+    overridden: ["name", "config"],
+  } as never);
+
+test.each([
+  { button: "Reset When it fires to the plugin's", act: fake.plugins.resetOverride, sent: { kind: "trigger", id: "trigger_1", field: "config" } },
+  { button: "Take the plugin's", act: fake.plugins.resolveConflict, sent: { id: "c1", choice: "plugin", reviewed: "r1" } },
+])("TriggerSheet › on hold, $button asks before it drops what waits, and sends the number shown", async ({ button, act, sent }) => {
+  fake.agents.get.mockResolvedValue(agentDetail({ id: "agent_1", tools: [toolEntry()] }));
+  fake.tools.pollable.mockResolvedValue([]);
+  const mine = heldPluginPoll(3).config;
+  fake.plugins.conflicts.mockResolvedValue([
+    { id: "c1", field: "config", status: "open", mine, next: { ...mine, itemsPath: "value" }, merged: null, reviewed: "r1", approvalId: null },
+  ]);
+  act.mockRejectedValueOnce(Object.assign(new Error("More arrived"), { code: "CONFLICT" }));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const onClose = vi.fn();
+  const sheet = (waiting: number) => (
+    <QueryClientProvider client={client}>
+      <TriggerSheet agentId="agent_1" trigger={heldPluginPoll(waiting) as never} onClose={onClose} />
+    </QueryClientProvider>
+  );
+  const user = userEvent.setup();
+  const { rerender } = render(sheet(3));
+  await user.click(await screen.findByRole("button", { name: button }));
+  let dialog = await screen.findByRole("dialog", { name: "Drop 3 waiting?" });
+  expect(within(dialog).getByText("They start no Job and can't be brought back.")).toBeTruthy();
+  await user.click(within(dialog).getByRole("button", { name: "Keep them" }));
+  expect(screen.queryByRole("dialog", { name: "Drop 3 waiting?" })).toBeNull();
+  expect(act).not.toHaveBeenCalled();
+  // More arrived meanwhile: refused, said in the dialog, beside the new number once read again.
+  await user.click(screen.getByRole("button", { name: button }));
+  dialog = await screen.findByRole("dialog", { name: "Drop 3 waiting?" });
+  await user.click(within(dialog).getByRole("button", { name: "Drop 3" }));
+  expect((await within(dialog).findByRole("alert")).textContent).toBe("More arrived");
+  rerender(sheet(5));
+  act.mockResolvedValue({ ok: true, overridden: [] });
+  await user.click(within(dialog).getByRole("button", { name: "Drop 5" }));
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
+  expect(act.mock.calls.map(([input]) => input)).toEqual([
+    { ...sent, expected: 3 },
+    { ...sent, expected: 5 },
+  ]);
+});
+
+test("TriggerSheet › on hold, resetting another field, or the settings with nothing waiting, asks nothing", async () => {
+  fake.agents.get.mockResolvedValue(agentDetail({ id: "agent_1", tools: [toolEntry()] }));
+  fake.tools.pollable.mockResolvedValue([]);
+  fake.plugins.conflicts.mockResolvedValue([]);
+  fake.plugins.resetOverride.mockResolvedValue({ overridden: [] });
+  const { user } = mount(heldPluginPoll(3));
+  await user.click(screen.getByRole("button", { name: "Reset Name to the plugin's" }));
+  expect(fake.plugins.resetOverride.mock.lastCall![0]).toEqual({ kind: "trigger", id: "trigger_1", field: "name" });
+  cleanup();
+  const none = mount(heldPluginPoll(0));
+  await none.user.click(screen.getByRole("button", { name: "Reset When it fires to the plugin's" }));
+  expect(fake.plugins.resetOverride.mock.lastCall![0]).toEqual({ kind: "trigger", id: "trigger_1", field: "config", expected: 0 });
+});
+
 test("TriggerSheet fills a poll from the catalog preset of the tool picked, continuation included", async () => {
   fake.triggers.create.mockResolvedValue(triggerRow());
   fake.agents.get.mockResolvedValue(agentDetail({ id: "agent_1", tools: [toolEntry({ toolId: "tool_outlook", name: "Outlook", kind: "runner" })] }));
@@ -1103,4 +1236,85 @@ test("the arrow keys move through what starts a trigger and pick one", async () 
   // Held until the focus has moved, as a key press is.
   await waitFor(() => expect(document.activeElement).toBe(next));
   expect(next.getAttribute("aria-checked")).toBe("true");
+});
+
+const heldHook = triggerRow({ id: "trigger_1", name: "Calls", kind: "webhook", config: { kind: "webhook" }, heldAt: new Date(), heldBy: "Ada", waiting: 3 });
+
+test.each([
+  {
+    language: "en",
+    save: "Save",
+    off: "Enabled",
+    title: "Turn off and drop 3 waiting?",
+    text: "They start no Job and can't be brought back.",
+    keep: "Keep on hold",
+    confirm: (n: number) => `Turn off and drop ${n}`,
+    remove: "Delete trigger",
+    waiting: "3 waiting on its hold are dropped if you delete it or turn it off: they start no Job and can't be brought back.",
+    instead: "Turn off instead",
+  },
+  {
+    language: "fr",
+    save: "Enregistrer",
+    off: "Activé",
+    title: "Désactiver et abandonner 3 en attente ?",
+    text: "Aucun Job ne démarre pour eux, et ils ne peuvent pas être récupérés.",
+    keep: "Garder suspendu",
+    confirm: (n: number) => `Désactiver et abandonner (${n})`,
+    remove: "Supprimer le déclencheur",
+    waiting: "3 en attente sont abandonnés si vous le supprimez ou le désactivez : aucun Job ne démarre pour eux, et ils ne peuvent pas être récupérés.",
+    instead: "Désactiver plutôt",
+  },
+])("TriggerSheet › turning off a trigger on hold says how many waiting go, and sends the number shown ($language)", async (c) => {
+  const { I18nextProvider } = await import("react-i18next");
+  const { createI18n } = await import("../../lib/i18n.ts");
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const onClose = vi.fn();
+  const sheet = (waiting: number) => (
+    <I18nextProvider i18n={createI18n(c.language as "en" | "fr")}>
+      <QueryClientProvider client={client}>
+        <TriggerSheet agentId="agent_1" trigger={{ ...heldHook, waiting } as never} onClose={onClose} />
+      </QueryClientProvider>
+    </I18nextProvider>
+  );
+  fake.triggers.forms.mockResolvedValue({ forms: 0, others: 0, built: 0 });
+  const { rerender } = render(sheet(3));
+  const user = userEvent.setup();
+  const openDelete = async () => {
+    cleanup();
+    render(sheet(3));
+    await user.click(screen.getByRole("button", { name: c.remove }));
+    return screen.findByRole("dialog", { name: /Calls/ });
+  };
+  await user.click(screen.getByRole("switch", { name: c.off }));
+  const save = screen.getByRole("button", { name: c.save });
+  await user.click(save);
+  let dialog = await screen.findByRole("dialog", { name: c.title });
+  expect(dialog.textContent).toContain(c.text);
+  await user.click(within(dialog).getByRole("button", { name: c.keep }));
+  await waitFor(() => expect(document.activeElement).toBe(save));
+  expect(fake.triggers.update).not.toHaveBeenCalled();
+  // More arrived meanwhile: refused, and the list read again brings the new number.
+  await user.click(save);
+  dialog = await screen.findByRole("dialog", { name: c.title });
+  fake.triggers.update.mockRejectedValueOnce(new Error("More arrived"));
+  await user.click(within(dialog).getByRole("button", { name: c.confirm(3) }));
+  expect((await within(dialog).findByRole("alert")).textContent).toBe("More arrived");
+  rerender(sheet(5));
+  fake.triggers.update.mockResolvedValue(heldHook);
+  await user.click(within(dialog).getByRole("button", { name: c.confirm(5) }));
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
+  expect(fake.triggers.update.mock.calls.map(([input]) => input)).toEqual([
+    expect.objectContaining({ id: "trigger_1", enabled: false, expected: 3 }),
+    expect.objectContaining({ id: "trigger_1", enabled: false, expected: 5 }),
+  ]);
+  // The delete confirmation's "Turn off instead" says it too.
+  dialog = await openDelete();
+  expect(within(dialog).getByText(c.waiting)).toBeTruthy();
+  await user.click(within(dialog).getByRole("button", { name: c.instead }));
+  expect(fake.triggers.update.mock.lastCall![0]).toEqual({ id: "trigger_1", enabled: false, expected: 3 });
+  // So does the deletion.
+  dialog = await openDelete();
+  await user.click(within(dialog).getByRole("button", { name: c.remove }));
+  expect(fake.triggers.delete.mock.lastCall![0]).toEqual({ id: "trigger_1", expected: 3 });
 });

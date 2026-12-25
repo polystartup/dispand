@@ -65,6 +65,8 @@ export const FIELD_EFFECTS: Record<string, Effect | null> = {
   workspace_set_checkpoint: null,
   triggers_create: null,
   triggers_update: null,
+  triggers_hold: null,
+  triggers_release: null,
   triggers_delete: null,
   tools_add: null,
   tools_add_from_catalog: null,

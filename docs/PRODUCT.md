@@ -37,6 +37,13 @@ Status: Prototype
     fires once, on its first pass when that hour comes twice, at the end of the gap (03:00) when
     it never comes and the gap ends that day. An hourly or every-few-minutes schedule fires every
     real hour: twice in a repeated hour, never in a skipped one.
+  - An agent's trigger is on, **off** or **on hold**. Off, what arrives meanwhile is lost. On hold, a schedule, poll, webhook or
+    table-change trigger goes on listening and keeps what arrives (a webhook, up to 100 deliveries; a poll stops reading at 1,000 items), and starts nothing until
+    someone releases it: what waited then starts within its hourly cap and its budgets, and a schedule fires once, for its
+    latest missed time. Any member holds and releases, which never changes whose the trigger is, or drops what waits, after a
+    second question. An agent with `configure` holds its own agent's triggers, and releases
+    those it held itself, without asking; releasing one a person held, turning it off, deleting it or changing it so
+    that what waits is lost needs their approval. It never drops. A person who turns a held trigger off is told how many go.
   - A schedule that falls due while a run of the same workflow is still going is **skipped**,
     and the skip shows in the workflow's recent fires.
   - A trigger that starts by itself (a schedule, a table change, a poll, a webhook) that an agent proposes is made
@@ -376,7 +383,7 @@ Status: Prototype
   answered (approved, don't ask again, or declined, with how many held events and Jobs it
   stopped); a consult asked and how it ended; and every Dispand tool a Job called, reads and
   refusals included (with the tool, the table, and why it was refused); every action of an
-  agent's tools a Job called, and how it ended; and every poll, with how many new items it found; every trigger created (by hand, or the chat made when someone opens a chat with an agent that has none), changed or deleted, with its name and kind; a native plugin removed from a runner's CLI, or installed there again; and every change of a row of a primitive table, by a person or a Job, with the table, the operation and how many fields changed, when it was made (the Jobs it starts name the same event). Agents with `configure`
+  agent's tools a Job called, and how it ended; and every poll, with how many new items it found; every trigger created (by hand, or the chat made when someone opens a chat with an agent that has none), changed, put on hold, released (or what waited on it dropped, with how many) or deleted, with its name and kind; a native plugin removed from a runner's CLI, or installed there again; and every change of a row of a primitive table, by a person or a Job, with the table, the operation and how many fields changed, when it was made (the Jobs it starts name the same event). Agents with `configure`
   read it too (`audit_list`), except rows about tables outside theirs and people's sign-ins, sign-outs, password changes and resets, and two-factor sign-in turned on or off. A row names what was touched (ids, names, counts and
   kinds), never what an agent read or wrote, and carries the trace it was recorded in: with
   `DISPAND_TRACE_URL` set, the trace id links to the tracing tool. Workflow runs have no rows but the one retention leaves when it removes their content.

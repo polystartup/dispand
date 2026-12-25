@@ -188,8 +188,8 @@
   text: whatever that text says, the Job can only decide the fields handed to it. A decision
   applies only while the field still holds the owner's value and the plugin's value it was handed
   off against; a decision that is neither value, or that changes an agent's rights (they combine,
-  so two decisions within bounds could give together what neither version did), waits for the
-  owner's Approval: one Approval in the Inbox per update, each value answered on its own by the
+  so two decisions within bounds could give together what neither version did), or that would drop
+  what waits on a trigger a person holds, waits for the owner's Approval: one Approval in the Inbox per update, each value answered on its own by the
   owner (never by an agent, never whole), applied only while the field still holds the owner's
   value it was decided on, else that value is the owner's to decide again; a tool it gives an
   agent starts with every action on Ask. A plugin's table handed to it is decided as a list of
@@ -479,7 +479,15 @@
   exception, which we decided because it only takes away what the agent does: a call that
   only turns off (`enabled: false`, no other field) a trigger of the Job's own agent runs
   without an item, checked on its parsed input against the trigger's stored agent, and leaves
-  the same Audit row as any call; turning a trigger on stays a grant. A field's dry run
+  the same Audit row as any call; turning a trigger on stays a grant, and so is turning off one a person holds (below). Holding a trigger of the Job's own agent
+  (`triggers_hold`) runs without an item too, and so does releasing one that agent held itself (`triggers_release`): a release
+  starts only what the trigger, which a person approved, kept meanwhile, within its hourly cap and budgets. A hold a person set,
+  or approved, is theirs, and keeps everything that arrives: its release takes an item, and so does whatever would lose what waits
+  (turning the trigger off, deleting it, changing what it reads, watches or when it fires). `triggers.update`, `delete` and `release` check it again under the
+  trigger's lock (`refuseOnPersonsHold`), whatever path the Job came by. The proposal's card says how many waiting items such an item drops,
+  counted by the server at each reading (`wouldDrop`), never from the agent's words. One proposed before the hold that stands, whenever it is approved, is refused there too
+  (`refuseDropOnPersonsHold`): the item keeps since when a person held the trigger as it was proposed (`overHold`), and another hold is the later word. Its card says so, and the agent proposes again. A plugin decision that points
+  a tool elsewhere while a person holds a poll on it, whose waiting items would fail at its release, waits for the owner's Approval too (`refuseMoveOnPersonsHold`). Dropping what waits can't be undone, so no Job may (`notJob`). A field's dry run
   (`fields_retype` with `dryRun: true`) only counts and changes nothing, so it runs without an
   item too, and can't be proposed. A person's direct chat with an agent (`agents.chat`) may
   make its chat trigger, with the right that starts its Jobs (`requireAgent`, as `triggers.create`

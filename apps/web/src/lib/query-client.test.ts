@@ -229,7 +229,7 @@ test.each([
   ["tools", "update", ["tools.list"]],
   ["tools", "authorize", ["tools.list", "tools.get"]],
   ["tools", "fillSettings", ["tools.list", "tools.get"]],
-  ["plugins", "resetOverride", ["tools.list"]],
+  ["plugins", "resetOverride", ["tools.list", "triggers.list"]],
   ["questions", "stopJobLimit", ["questions", "runs"]],
 ])("a failed %s.%s reads %j again", async (namespace, procedure, lists) => {
   const { client } = setup();

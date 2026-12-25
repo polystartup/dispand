@@ -1765,6 +1765,13 @@
       "when": 1798220177173,
       "tag": "0251_saved_cases",
       "breakpoints": true
+    },
+    {
+      "idx": 252,
+      "version": "7",
+      "when": 1798220196301,
+      "tag": "0252_trigger_hold",
+      "breakpoints": true
     }
   ]
 }

@@ -56,7 +56,8 @@ import { type ById, NEW_TABLE, tableOf, toFieldIds } from "./field-names.ts";
 import { FieldWalk, madeId, type Shape } from "./proposal-fields.ts";
 import { tableScope } from "./rights.ts";
 import { splitSecretUrl } from "../tools/store.ts";
-import { configChecked, needsPrimitive, startsByItself } from "../triggers/model.ts";
+import { configChecked, needsPrimitive, startsByItself, type TriggerConfig } from "../triggers/model.ts";
+import { personsHoldOf, wouldDrop } from "../triggers/procedures.ts";
 import { tableIdsOf } from "../workflows/data-steps.ts";
 import { agentIdsOf, type WorkflowDef, workflowEffects } from "../workflows/model.ts";
 import { toolIdsOf } from "../workflows/tool-steps.ts";
@@ -502,7 +503,7 @@ export async function createProposal(
   job: JobIdentity,
   { tools, scope }: Reach,
   input: unknown,
-  as: "agent" | "server" | { to: string; over: ManagerStep["items"][number]["current"][] } = "agent",
+  as: "agent" | "server" | { to: string; over: ManagerStep["items"] } = "agent",
 ): Promise<{ proposalId: string | null; managerStep?: ManagerStepMade } | { error: string }> {
   const { db } = app;
   const words = as === "agent" ? "agent" : "server";
@@ -602,8 +603,13 @@ export async function createProposal(
     const shown = tool.shown ? await tool.shown(app, job, kept) : undefined;
     if (typeof shown === "string") return { error: `${at}: ${shown}` };
     const over = typeof as === "object" ? as.over[i] : undefined;
-    if (over && canonical(over) !== canonical((shown as { current?: unknown } | undefined)?.current)) return { error: `${at}: ${english("workflows.moved")}` };
-    items.push(shown === undefined ? prepared : { ...prepared, shown });
+    if (over?.current && canonical(over.current) !== canonical((shown as { current?: unknown } | undefined)?.current))
+      return { error: `${at}: ${english("workflows.moved")}` };
+    const id = (kept as { id?: unknown }).id;
+    const changesTrigger = (tool.name === "triggers_update" || tool.name === "triggers_delete" || tool.name === "triggers_release") && typeof id === "string";
+    // A manager's step keeps the hold its item was first proposed over.
+    const overHold = over ? over.overHold : changesTrigger ? await personsHoldOf(db, job.workspaceId, id) : undefined;
+    items.push({ ...prepared, ...(shown === undefined ? {} : { shown }), ...(overHold ? { overHold } : {}) });
     walk.apply(prepared, i);
   }
   let groups = parsed.data.groups;
@@ -769,6 +775,7 @@ export type ItemAt = {
   index: number;
   toolPermissions?: { toolId: string; unasked: string[]; target: string; strictTarget?: string }[];
   shown?: unknown;
+  overHold?: string;
   /** For a row whose values are keyed by field names: the fields they stand for (`rowNames`). */ named?: Map<string, string | undefined>;
 };
 
@@ -868,13 +875,14 @@ export async function takeItem(db: Db, job: JobIdentity, tool: string, input: un
           const usedAt = new Date().toISOString();
           const items = proposal.items.map((it, i) => (i === index ? { ...it, usedAt, pending: true as const } : it));
           await tx.update(proposals).set({ items }).where(eq(proposals.id, proposal.id));
-          const { toolPermissions: permissions, shown } = item;
+          const { toolPermissions: permissions, shown, overHold } = item;
           return {
             proposalId: proposal.id,
             index,
             usedAt,
             ...(permissions ? { toolPermissions: resolveRefs(proposal.items, permissions) as ItemAt["toolPermissions"] } : {}),
             ...(shown !== undefined ? { shown } : {}),
+            ...(overHold ? { overHold } : {}),
             ...(named ? { named } : {}),
           };
         }
@@ -900,11 +908,16 @@ export async function approverOf(db: Db, proposalId: string): Promise<string | u
 const stillMaking = (item: ProposalItem | undefined, at: TakenItem) => item?.pending === true && item.usedAt === at.usedAt;
 
 /**
- * Records how a used item's call ended: made (with what it created, for the items that name it), or failed. Once the item
- * was closed as cut short (`closeCut`): nothing, except for one closed as `interrupted` and neither settled nor taken again
- * since, whose call (one `checkStillMaking` can't refuse) came back after all: it is recorded as made, or failed.
+ * Records how a used item's call ended: made (with what it created, for the items that name it), or failed (with why, when
+ * its person is told). Once the item was closed as cut short (`closeCut`): nothing, except for one closed as `interrupted`
+ * and neither settled nor taken again since, whose call (one `checkStillMaking` can't refuse) came back after all: it is
+ * recorded as made, or failed.
  */
-export async function recordOutcome(db: Db, at: TakenItem, outcome: { createdId?: string; nameFieldId?: string } | { failed: true }): Promise<void> {
+export async function recordOutcome(
+  db: Db,
+  at: TakenItem,
+  outcome: { createdId?: string; nameFieldId?: string } | { failed: true; reason?: Message },
+): Promise<void> {
   await db.transaction(async (tx) => {
     const [row] = await tx.select({ items: proposals.items }).from(proposals).where(eq(proposals.id, at.proposalId)).for("update");
     const taken = row?.items[at.index];
@@ -1265,6 +1278,8 @@ const REFS: Record<string, Record<string, ProposalName["kind"]>> = {
   fields_retype: { id: "field" },
   triggers_create: { agentId: "agent" },
   triggers_update: { id: "trigger" },
+  triggers_hold: { id: "trigger" },
+  triggers_release: { id: "trigger" },
   triggers_delete: { id: "trigger" },
   tools_delete: { id: "tool" },
   tools_add_from_catalog: { catalogId: "catalog" },
@@ -1296,6 +1311,13 @@ const BEFORE_KEYS = [
 
 /** The fields of a trigger an update shows before and after. */
 const TRIGGER_BEFORE_KEYS = ["name", "instructions", "config", "enabled", "rateCap", "concurrency", "doneWhen"] as const;
+
+/** How many waiting items an item that turns off, changes or deletes a trigger on hold would drop now. */
+async function dropsOf(db: Db, workspaceId: string, { tool, input }: ProposalItem): Promise<number> {
+  const { id, ...change } = (input ?? {}) as { id?: unknown; enabled?: boolean; config?: TriggerConfig };
+  if ((tool !== "triggers_update" && tool !== "triggers_delete") || typeof id !== "string") return 0;
+  return wouldDrop(db, workspaceId, id, tool === "triggers_delete" ? null : change);
+}
 
 /** What each creating tool creates (its output's `id`): what `{ "$item": n }` may name, and how a reference reads: "the new table “Tasks” (item 3)". */
 export const CREATES: Record<string, (typeof CREATED_KINDS)[number]> = {
@@ -1380,7 +1402,10 @@ export async function proposalView(db: Db, reader: string | Pick<JobIdentity, "r
     ).map((a) => [a.id, a.code]),
   );
   // The tables it changes, as they are now, until it is decided: once made, they hold its changes already.
-  const now = person && (row.status === "draft" || row.status === "asked") ? await tablesOf(db, workspaceId, row.items) : null;
+  const undecided = person && (row.status === "draft" || row.status === "asked");
+  const now = undecided ? await tablesOf(db, workspaceId, row.items) : null;
+  // What waits on a trigger on hold and goes with a change of it, counted at each reading: more may arrive meanwhile.
+  const drops = undecided ? await Promise.all(row.items.map((item) => dropsOf(db, workspaceId, item))) : [];
   // A manager's step is asked in the member's name: the card says whose, to a reader who isn't them.
   const [asker] =
     typeof reader === "string" && ownerId && ownerId !== readerId && (await heldByStep(db, proposalId))
@@ -1398,10 +1423,15 @@ export async function proposalView(db: Db, reader: string | Pick<JobIdentity, "r
     notes: row.notes ? await notesCard(db, row.notes, row.items) : null,
     ...view,
     ...(now ? { tables: now.tables, names: { ...view.names, ...now.names } } : {}),
-    items: view.items.map((item) => {
+    items: view.items.map((item, i) => {
       const code = codes.get(pageOf(item)[0] ?? "");
-      return code === undefined ? item : { ...item, code };
+      return { ...item, ...(code === undefined ? {} : { code }), ...(drops[i] ? { drops: drops[i] } : {}) };
     }),
+    // A deletion is a loss already (`CONSEQUENCES`); a turn-off or a change is one while it drops something.
+    consequences: [
+      ...view.consequences,
+      ...view.items.flatMap((item, i) => (drops[i] && item.tool === "triggers_update" ? [{ item: i, kind: "loss" as const }] : [])),
+    ],
   };
 }
 
@@ -1507,6 +1537,9 @@ export const CONSEQUENCES: Record<string, (input: Input, before: Input) => (Cons
     ((input.enabled ?? before.enabled) !== false && starts(input.config ?? before.config) && (input.enabled === true || input.config !== undefined))
       ? ["running"]
       : [],
+  triggers_hold: () => [],
+  // What waited starts.
+  triggers_release: () => ["running"],
   triggers_delete: () => ["loss"],
   tools_add: () => ["information"],
   tools_add_from_catalog: () => ["information"],
@@ -1853,6 +1886,7 @@ function itemView(item: ProposalItem, before: Record<string, unknown> | undefine
     pending: item.pending === true,
     failed: failed === true,
     ...(item.interrupted ? { interrupted: true } : {}),
+    ...(item.reason ? { reason: item.reason } : {}),
     refs: Object.keys(REFS[tool] ?? {}),
     creates: createsOf(tool) ?? null,
     createdId: createdId ?? null,

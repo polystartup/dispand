@@ -64,7 +64,7 @@
     "timezone": "Timezone",
     "nextRuns": "Next runs ({{timezone}})",
     "nextRunsList": "Next runs",
-    "paused": "Paused",
+    "paused": "Off",
     "pausedHint": "Once the schedule is saved.",
     "recent": "Recent",
     "started": "Started",

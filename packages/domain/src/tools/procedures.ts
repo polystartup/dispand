@@ -25,6 +25,7 @@ import { pollableActions, pollableNames } from "./pollable.ts";
 import type { Admitted, InitialContext } from "../rpc/context.ts";
 import type { SecretBox } from "../secrets.ts";
 import { overriddenAfter, refuseOwnDelete } from "../plugins/overrides.ts";
+import { refuseMoveOnPersonsHold } from "../triggers/procedures.ts";
 import {
   Row,
   headerAad,
@@ -318,8 +319,9 @@ async function signedOut(tx: Tx, context: Parameters<typeof calledBy>[0], was: P
 }
 
 /** The tool calls another server from now on. */
-async function repointed(tx: Tx, context: Parameters<typeof calledBy>[0], toolId: string) {
+async function repointed(tx: Tx, context: Parameters<typeof calledBy>[0] & Pick<InitialContext, "job" | "approvedBy">, toolId: string) {
   await askAgain(tx, toolId);
+  await refuseMoveOnPersonsHold(tx, context, toolId);
   await recordToolUpdated(tx, context, toolId, { address: "changed" });
 }
 
@@ -329,7 +331,7 @@ async function repointed(tx: Tx, context: Parameters<typeof calledBy>[0], toolId
  */
 async function updateRunnerTool(
   tx: Tx,
-  context: Pick<InitialContext, "job" | "pluginUpstream"> & Admitted,
+  context: Pick<InitialContext, "job" | "pluginUpstream" | "approvedBy"> & Admitted,
   current: Row,
   input: { name?: string; runnerId?: string; runnerTool?: string },
 ) {

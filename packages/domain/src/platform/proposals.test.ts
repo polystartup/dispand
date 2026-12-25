@@ -580,6 +580,63 @@ test("an agent turns its own trigger off directly; turning it on, any other chan
   expect(await s.tool("triggers_update", { id: theirs.id, enabled: false })).toMatchObject({ ok: true, output: { enabled: false } });
 });
 
+test("an agent holds and releases its own trigger directly, never drops what waits, and another agent's needs a proposal", async () => {
+  const s = await setup();
+  const watch = (agentId: string) =>
+    call(router.triggers.create, { agentId, name: "Calls", instructions: "Work.", config: { kind: "webhook" } }, { context: s.context });
+  const own = await watch(s.agent.id);
+  expect(await s.tool("triggers_hold", { id: own.id })).toMatchObject({ ok: true, output: { heldAt: expect.any(Date) } });
+  expect(await s.tool("triggers_drop_waiting", { id: own.id })).toMatchObject({ ok: false });
+  expect(await s.tool("triggers_release", { id: own.id })).toMatchObject({ ok: true, output: { heldAt: null } });
+  const theirs = await watch((await call(router.agents.create, { ...s.base, name: "Other", bundles: [] }, { context: s.context })).id);
+  expect(((await s.tool("triggers_hold", { id: theirs.id })) as { error: string }).error).toMatch(NEEDS);
+  const hold = s.idOf(await s.propose([{ tool: "triggers_hold", input: { id: theirs.id } }]));
+  await s.settle(hold, "approved");
+  expect(await s.tool("triggers_hold", { id: theirs.id })).toMatchObject({ ok: true });
+  // Approved, it is the hold of the person who approved it: that trigger's own agent may not release it unasked either.
+  expect(await s.context.db.select().from(triggers).where(eq(triggers.id, theirs.id))).toMatchObject([{ heldBy: s.context.ownerId, heldByAgent: false }]);
+  expect(((await s.tool("triggers_release", { id: theirs.id })) as { error: string }).error).toMatch(NEEDS);
+});
+
+test("an agent releases a hold it set itself, never one a person set, over its own or not, without a proposal", async () => {
+  const s = await setup();
+  const own = await call(
+    router.triggers.create,
+    { agentId: s.agent.id, name: "Calls", instructions: "Work.", config: { kind: "webhook" } },
+    { context: s.context },
+  );
+  const held = async () => (await s.context.db.select().from(triggers).where(eq(triggers.id, own.id)))[0]!;
+  const personHolds = () => call(router.triggers.hold, { id: own.id }, { context: s.context });
+  expect(await s.tool("triggers_hold", { id: own.id })).toMatchObject({ ok: true });
+  expect(await held()).toMatchObject({ heldBy: null, heldByAgent: true });
+  expect(await s.tool("triggers_release", { id: own.id })).toMatchObject({ ok: true, output: { heldAt: null } });
+  // A person's hold; the agent's own, asked for again, takes nothing over.
+  await personHolds();
+  const { heldAt, heldBy } = await held();
+  expect(await s.tool("triggers_hold", { id: own.id })).toMatchObject({ ok: true });
+  expect(await held()).toMatchObject({ heldAt, heldBy: s.context.ownerId, heldByAgent: false });
+  expect(((await s.tool("triggers_release", { id: own.id })) as { error: string }).error).toMatch(NEEDS);
+  // Its person deleted: the hold stays a person's.
+  await s.context.db.update(triggers).set({ heldBy: null }).where(eq(triggers.id, own.id));
+  expect(((await s.tool("triggers_release", { id: own.id })) as { error: string }).error).toMatch(NEEDS);
+  await s.context.db.update(triggers).set({ heldBy }).where(eq(triggers.id, own.id));
+  const release = s.idOf(await s.propose([{ tool: "triggers_release", input: { id: own.id } }]));
+  expect(((await s.tool("triggers_release", { id: own.id })) as { error: string }).error).toMatch(NEEDS);
+  expect((await held()).heldAt).toEqual(heldAt);
+  await s.settle(release, "approved");
+  expect(await s.tool("triggers_release", { id: own.id })).toMatchObject({ ok: true, output: { heldAt: null } });
+  // Held by the agent, then by a person too: theirs from then on. A person releases either.
+  await s.tool("triggers_hold", { id: own.id });
+  await personHolds();
+  expect(((await s.tool("triggers_release", { id: own.id })) as { error: string }).error).toMatch(NEEDS);
+  // Even called past the check a person's hold may have slipped by.
+  await expect(call(router.triggers.release, { id: own.id }, { context: { ...s.context, job: s.job } as never })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  await call(router.triggers.release, { id: own.id }, { context: s.context });
+  expect(await held()).toMatchObject({ heldAt: null, heldBy: null, heldByAgent: false });
+  await s.tool("triggers_hold", { id: own.id });
+  expect(await call(router.triggers.release, { id: own.id }, { context: s.context })).toMatchObject({ heldAt: null });
+});
+
 test("every tool marked as a grant is refused without a proposal", async () => {
   const s = await setup(["data", "configure"]);
   await s.onCloud();
@@ -601,6 +658,8 @@ test("every tool marked as a grant is refused without a proposal", async () => {
     "tools_delete",
     "triggers_create",
     "triggers_delete",
+    "triggers_hold",
+    "triggers_release",
     "triggers_update",
     "workflows_save",
     "workspace_set_checkpoint",
@@ -618,6 +677,8 @@ test("every tool marked as a grant is refused without a proposal", async () => {
     agents_draft: { plugin: "Acme", name: "Developer", harness: "cli", systemPrompt: "Build and test." },
     triggers_create: { agentId: s.agent.id, name: "Daily", instructions: "Work.", config: { kind: "manual", placement: "button" } },
     triggers_update: { id: "trigger_x", enabled: false },
+    triggers_hold: { id: "trigger_x" },
+    triggers_release: { id: "trigger_x" },
     triggers_delete: { id: "trigger_x" },
     tools_add: { name: "Mail", url: "https://mail.example.com/mcp", transport: "streamable-http" },
     tools_add_from_catalog: { catalogId: "firecrawl" },

@@ -125,7 +125,10 @@
       "updated": "Trigger changed",
       "deleted": "Trigger deleted",
       "urlReplaced": "Webhook URL replaced",
-      "workflowSchedule": "Workflow schedule changed"
+      "workflowSchedule": "Workflow schedule changed",
+      "held": "Trigger put on hold",
+      "released": "Trigger released from its hold",
+      "dropped": "What waited on a trigger dropped"
     },
     "page": {
       "renamed": "Page renamed",

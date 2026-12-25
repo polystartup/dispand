@@ -125,7 +125,10 @@
       "updated": "Déclencheur modifié",
       "deleted": "Déclencheur supprimé",
       "urlReplaced": "URL de webhook remplacée",
-      "workflowSchedule": "Planification de workflow modifiée"
+      "workflowSchedule": "Planification de workflow modifiée",
+      "held": "Déclencheur suspendu",
+      "released": "Déclencheur repris",
+      "dropped": "Attente d’un déclencheur abandonnée"
     },
     "page": {
       "renamed": "Page renommée",

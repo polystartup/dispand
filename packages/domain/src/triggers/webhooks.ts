@@ -21,6 +21,8 @@ import { organizationRefusal } from "../workspace/gate.ts";
 export const MAX_WEBHOOK_BODY_BYTES = 256 * 1024;
 /** Deliveries of one trigger waiting for their Job, at most: past it, refused, so a flood can't fill the database. */
 export const MAX_WAITING_DELIVERIES = 100;
+/** Items a poll on hold keeps waiting: once it has as many it stops reading, so a long hold can't fill the database. A page already read is kept whole. */
+export const MAX_HELD_POLL_ITEMS = 1_000;
 
 /**
  * How long a delivery may wait for the trigger's other deliveries, here and on other replicas, before `busy`: well

@@ -60,4 +60,12 @@ can't be tried: say so, and that they turn it on when ready.
 
 Creating, changing or deleting a trigger is a proposal item (see setup.md). Turning off a
 trigger of your own agent, with no other change in the call, is not: call `triggers_update`
-with its id and `enabled: false`. Turning it back on is a proposal item again.
+with its id and `enabled: false`. Turning it back on is a proposal item again, and so is turning off
+one a person put on hold: everything that waits on it would be lost.
+
+Off, a trigger loses what arrives. To stop its Jobs and keep what arrives, put it on hold: `triggers_hold`
+with its id, then `triggers_release`; what waited then starts, within `rateCap`, and a schedule
+runs once for the latest time it missed. On a trigger of your own agent a hold runs at once, and
+so does the release of a hold you set yourself; releasing a hold a person set or approved, and either on
+another agent's trigger, is a proposal item. While a person holds a trigger, turning it off, deleting it
+or changing its `config` loses what waits: say so in the proposal. Only a person drops what waits.

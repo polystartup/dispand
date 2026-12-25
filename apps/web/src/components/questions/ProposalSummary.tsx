@@ -20,6 +20,7 @@ import {
   forManagers,
   Id,
   IRREVERSIBLE,
+  ItemDrops,
   Losses,
   madeOff,
   nameOf,
@@ -404,6 +405,7 @@ function Consequence({ kind, item, proposal, brief }: { kind: Kind; item: Item; 
       {kind === "loss" && !brief && (
         <>
           <Losses item={item} />
+          <ItemDrops item={item} />
           {IRREVERSIBLE.has(item.tool) && <p className="mt-1 font-medium text-danger">{t("proposal.undone")}</p>}
         </>
       )}

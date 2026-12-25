@@ -568,6 +568,23 @@ const polled = (harnessId: string, name: string, at = 0) => [
   },
 ];
 
+test("manager steps › a held trigger's change sent to a manager is still one proposed before the hold", async () => {
+  const w = await world();
+  const watch = { agentId: w.job.agentId, name: "Calls", instructions: "Work.", config: { kind: "webhook" as const } };
+  const [before, during] = [await call(router.triggers.create, watch, { context: w.owner }), await call(router.triggers.create, watch, { context: w.owner })];
+  const { heldAt } = (await call(router.triggers.hold, { id: during.id }, { context: w.owner })) as { heldAt: Date };
+  // Each names what the manager's item makes, so it goes with it in the step.
+  const moved = (id: string) => ({
+    tool: "triggers_update",
+    input: { id, config: { kind: "poll", toolId: { $item: 0 }, action: "list", arguments: {}, itemsPath: "", idPath: "id", interval: 60 } },
+  });
+  const made = await w.propose([GMAIL, moved(before.id), moved(during.id)]);
+  await call(router.triggers.hold, { id: before.id }, { context: w.owner });
+  expect(await w.tool("setup_steps", { send: { stepId: made.managerStep!.stepId, to: "mia" } })).toMatchObject({ ok: true });
+  const [sent] = await w.db.select({ items: proposals.items }).from(proposals).where(eq(proposals.status, "asked"));
+  expect(sent!.items.map((i) => i.overHold)).toEqual([undefined, undefined, heldAt.toISOString()]);
+});
+
 test("manager steps › the same setup proposed for another agent leaves the first agent's step, made or not", async () => {
   const w = await world();
   const mailer = await w.propose(polled(w.harness.id, "Mailer"));

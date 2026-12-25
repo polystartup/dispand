@@ -102,9 +102,9 @@ test("an unknown timezone is shown, not saved", async () => {
   expect((onChange.mock.lastCall![0] as ScheduleField).timezone).toBe("Asia/Tokyo");
 });
 
-test("the Paused switch pauses and resumes", async () => {
+test("the Off switch pauses and resumes", async () => {
   const { onPause, user } = setup();
-  await user.click(screen.getByRole("switch", { name: "Paused" }));
+  await user.click(screen.getByRole("switch", { name: "Off" }));
   expect(onPause).toHaveBeenCalledWith(false);
 });
 

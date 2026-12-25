@@ -13,24 +13,26 @@ import type { Filter } from "@dispand/domain/data/query";
 import type { FieldSchema } from "@dispand/domain/data/fields";
 import { FilterRows } from "../data/ViewBar.tsx";
 
-/** A table change dropped from what a budget held, rather than declined at a checkpoint: both are `stopped`. */
-const droppedAtBudget = (message: string | undefined) => {
+/** A table change dropped from what a budget or a hold kept, rather than declined at a checkpoint: both are `stopped`. */
+const dropped = (message: string | undefined) => {
   const said = message ? storedText(message) : null;
-  return !!said && "key" in said && said.key === "spending.stoppedAtBudget";
+  return !!said && "key" in said && (said.key === "spending.stoppedAtBudget" || said.key === "triggers.droppedOnHold");
 };
 
-/** What a table change did, in words, budgets included: the trigger's sheet and its table's Triggers tab say it alike. */
-export function useChangeWords() {
+/** What a table change did, in words, budgets and a hold (`held`) included: the trigger's sheet and its table's Triggers tab say it alike. */
+export function useChangeWords(held = false) {
   const { t, i18n } = useTranslation("agents");
   const stored = useStored();
   return (change: { status: string; message?: string | undefined }): string =>
-    change.status === "deferred" && waitsForBudget(change.message)
-      ? (stored(change.message) ?? "")
-      : change.status === "stopped" && droppedAtBudget(change.message)
-        ? t("poll.item.withMessage", { status: t("poll.item.stopped"), message: stored(change.message) })
-        : i18n.exists(`agents:change.status.${change.status}`)
-          ? t(`change.status.${change.status}` as never)
-          : t("change.refused", { message: stored(change.message) ?? "" });
+    change.status === "deferred" && held
+      ? t("poll.item.onHold")
+      : change.status === "deferred" && waitsForBudget(change.message)
+        ? (stored(change.message) ?? "")
+        : change.status === "stopped" && dropped(change.message)
+          ? t("poll.item.withMessage", { status: t("poll.item.stopped"), message: stored(change.message) })
+          : i18n.exists(`agents:change.status.${change.status}`)
+            ? t(`change.status.${change.status}` as never)
+            : t("change.refused", { message: stored(change.message) ?? "" });
 }
 
 export type Operation = "created" | "updated" | "deleted" | "finished" | "failed";
@@ -55,6 +57,7 @@ export function PrimitiveTriggerPanel({
   rateCap,
   events,
   conditionProblem,
+  held = false,
   onChange,
   onRateCap,
 }: {
@@ -63,12 +66,14 @@ export function PrimitiveTriggerPanel({
   events: EventFire[];
   /** Why the saved conditions no longer fit the table, as the server stored it; it starts nothing meanwhile. */
   conditionProblem?: string | null;
+  /** On hold: what waits says so. */
+  held?: boolean;
   onChange: (config: ChangeConfig) => void;
   onRateCap: (cap: number) => void;
 }) {
   const { t } = useTranslation("agents");
   const format = useFormat();
-  const changeWords = useChangeWords();
+  const changeWords = useChangeWords(held);
   const when = (date: Date) => format.dateTime(date, { dateStyle: "short", timeStyle: "short" });
   const tables = useQuery(orpc.tables.list.queryOptions());
   // Jobs are no table: no fields to read.

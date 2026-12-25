@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { DeleteTrigger } from "./DeleteTrigger.tsx";
+import { DropWaiting } from "./DropWaiting.tsx";
 import { SaveButton } from "@/components/ui/save";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -12,7 +13,8 @@ import { Overridden } from "../settings/Overridden.tsx";
 import { SpendingLimits } from "../settings/AgentSpending.tsx";
 import { StemMarks } from "../settings/StemMarks.tsx";
 import { Textarea } from "@/components/ui/textarea";
-import { orpc } from "../../lib/api.ts";
+import { type api, orpc } from "../../lib/api.ts";
+import { refusal } from "../../lib/refusal.ts";
 import { useScheduleTimezone } from "../../lib/timezone.ts";
 import { FormField } from "../settings/parts.tsx";
 import { ScheduleTriggerPanel } from "../workflow/panels/ScheduleTriggerPanel.tsx";
@@ -54,6 +56,158 @@ type Props = {
 const segment =
   "min-h-11 rounded-lg py-1.5 text-[13px] font-medium transition text-muted hover:text-fg data-[state=checked]:bg-surface data-[state=checked]:text-fg data-[state=checked]:shadow-card";
 
+type Source = { toolId: string; action: string; arguments?: unknown; itemsPath?: string | undefined; idPath: string };
+/** A trigger's settings as typed: a poll's arguments may still be text. */
+type Edited =
+  ({ kind: "poll" } & Source) | ({ kind: "primitive" } & ChangeConfig) | { kind: "schedule"; cron: string; timezone: string } | { kind: "webhook" | "manual" };
+
+/** What a poll reads, as text to compare: its tool, action, arguments and paths. Arguments that aren't JSON yet stay as typed. */
+function sourceOf({ toolId, action, arguments: args, itemsPath = "", idPath }: Source): string {
+  let given = args;
+  try {
+    if (typeof args === "string") given = JSON.parse(args || "{}");
+  } catch {
+    // As typed.
+  }
+  return JSON.stringify([toolId, action, given, itemsPath, idPath]);
+}
+
+/** Whether a table-change trigger may no longer watch a change it watched before. */
+const watchesLess = (from: ChangeConfig, to: ChangeConfig) =>
+  from.tableId !== to.tableId ||
+  from.operations.some((op) => !to.operations.includes(op)) ||
+  (from.operations.includes("updated") && !!to.fields && (!from.fields || from.fields.some((f) => !to.fields!.includes(f))));
+
+/** What waits on a trigger on hold, a schedule's missed run included; undefined when it isn't on hold. */
+function waitingOn(trigger: Trigger | undefined): number | undefined {
+  if (!trigger?.heldAt || !trigger.enabled) return undefined;
+  if (trigger.kind === "schedule") return trigger.nextFireAt && trigger.nextFireAt.getTime() <= Date.now() ? 1 : 0;
+  return trigger.waiting ?? 0;
+}
+
+/** How many wait when saving `config` on a trigger on hold may drop them; undefined when it drops none. */
+function dropsOf(trigger: Trigger | undefined, config: Edited | undefined): number | undefined {
+  const saved = trigger?.config;
+  const drops =
+    saved?.kind === "poll" && config?.kind === "poll"
+      ? sourceOf(saved) !== sourceOf(config)
+      : saved?.kind === "primitive" && config?.kind === "primitive"
+        ? watchesLess(saved, config)
+        : saved?.kind === "schedule" && config?.kind === "schedule" && (saved.cron !== config.cron || saved.timezone !== config.timezone);
+  return drops ? waitingOn(trigger) : undefined;
+}
+
+/** What waits on a trigger on hold and goes with its former settings, said before the save that drops it. */
+function DropsWaiting({ trigger, config }: { trigger?: Trigger; config: Edited }) {
+  const { t } = useTranslation("agents");
+  const count = dropsOf(trigger, config);
+  if (!count) return null;
+  return (
+    <p role="status" className="text-[13px] text-danger">
+      {config.kind === "schedule"
+        ? t("sheet.dropsMissedRun")
+        : config.kind === "primitive"
+          ? t("sheet.dropsChanges", { count })
+          : t("sheet.dropsWaiting", { count })}
+    </p>
+  );
+}
+
+type Change = Parameters<typeof api.triggers.update>[0];
+
+/** Saves an edited trigger. A save that drops what waits on one on hold sends how many it said wait; one that turns it off asks first when some do (`dialog`). */
+function useSave(trigger: Trigger | undefined, onSuccess: () => void) {
+  const update = useMutation(orpc.triggers.update.mutationOptions({ onSuccess }));
+  const [asking, setAsking] = useState<Change | null>(null);
+  const waiting = trigger?.waiting ?? 0;
+  const save = (change: Change) => {
+    const off = !!trigger?.heldAt && trigger.enabled && change.enabled === false;
+    const expected = off ? waiting : dropsOf(trigger, change.config);
+    if (off && waiting > 0) setAsking(change);
+    else update.mutate(expected === undefined ? change : { ...change, expected });
+  };
+  const keep = () => {
+    setAsking(null);
+    update.reset();
+  };
+  const dialog = asking && (
+    <DropWaiting
+      turnOff
+      count={waiting}
+      error={update.error?.message}
+      busy={update.isPending}
+      onKeep={keep}
+      onConfirm={() => update.mutate({ ...asking, expected: waiting })}
+    />
+  );
+  return { save, dialog, isPending: update.isPending, error: update.error };
+}
+
+/** On a plugin's trigger: whose it is, the way back to the plugin's values, and what an update changed that its owner had too. */
+function PluginPart({
+  trigger,
+  plugin,
+  labels,
+  onTaken,
+}: {
+  trigger: Trigger;
+  plugin: string;
+  labels: Record<string, string>;
+  /** `field` took the plugin's value, which the form shows from now on. */
+  onTaken: (field: string) => void;
+}) {
+  const { t } = useTranslation("agents");
+  const [askingReset, setAskingReset] = useState(false);
+  const reset = useMutation(
+    orpc.plugins.resetOverride.mutationOptions({
+      onSuccess: (_done, { field }) => {
+        setAskingReset(false);
+        onTaken(field);
+      },
+    }),
+  );
+  const waiting = waitingOn(trigger);
+  // The plugin's settings aren't known here, so any reset of them counts as dropping what waits.
+  const resetField = (field: string) =>
+    reset.mutate({ kind: "trigger", id: trigger.id, field, ...(field === "config" && waiting !== undefined ? { expected: waiting } : {}) });
+  const resetError = reset.error && refusal(reset.error, t("sheet.resetFailed"), ["CONFLICT"]);
+  return (
+    <div className="px-6">
+      <Overridden
+        plugin={plugin}
+        overridden={trigger.overridden}
+        labels={labels}
+        busy={reset.isPending}
+        onReset={(field) => (field === "config" && waiting ? setAskingReset(true) : resetField(field))}
+      />
+      <StemMarks
+        kind="trigger"
+        id={trigger.id}
+        labels={labels}
+        drops={(field, value) => (field === "config" ? dropsOf(trigger, value as Trigger["config"]) : undefined)}
+        onTaken={onTaken}
+      />
+      {resetError && !askingReset && (
+        <p role="alert" className="mt-2 text-[13px] text-danger">
+          {resetError}
+        </p>
+      )}
+      {askingReset && (
+        <DropWaiting
+          count={waiting ?? 0}
+          error={resetError ?? undefined}
+          busy={reset.isPending}
+          onKeep={() => {
+            setAskingReset(false);
+            reset.reset();
+          }}
+          onConfirm={() => resetField("config")}
+        />
+      )}
+    </div>
+  );
+}
+
 /** Creates or edits one of an agent's triggers. A trigger keeps its kind: manual (chat or button), schedule or table change. Mount it only while open. */
 export function TriggerSheet({ agentId, trigger: given, tableId, onClose }: Props) {
   const { t } = useTranslation("agents");
@@ -62,10 +216,9 @@ export function TriggerSheet({ agentId, trigger: given, tableId, onClose }: Prop
   const [created, setCreated] = useState<Trigger | undefined>(undefined);
   const trigger = given ?? created;
   const create = useMutation(orpc.triggers.create.mutationOptions({ onSuccess: (made) => (made.config.kind === "webhook" ? setCreated(made) : done()) }));
-  const update = useMutation(orpc.triggers.update.mutationOptions({ onSuccess: done }));
+  const update = useSave(trigger, done);
   const [deleting, setDeleting] = useState(false);
   const deleteButton = useRef<HTMLButtonElement>(null);
-  const reset = useMutation(orpc.plugins.resetOverride.mutationOptions({ onSuccess: (_done, { field }) => takePlugins(field) }));
   const [name, setName] = useState(trigger?.name ?? "");
   const [instructions, setInstructions] = useState(trigger?.instructions ?? "");
   const [starts, setStarts] = useState(startsOf(trigger?.config, tableId));
@@ -132,6 +285,7 @@ export function TriggerSheet({ agentId, trigger: given, tableId, onClose }: Prop
     rateCap: t("sheet.overridden.rateCap"),
     doneWhen: t("sheet.overridden.doneWhen"),
   };
+  const held = !!trigger?.heldAt && trigger.enabled;
   const choices = STARTS.filter((s) => !trigger || KINDS[trigger.kind]!.includes(s));
 
   function save(form: HTMLFormElement, off = false) {
@@ -182,7 +336,7 @@ export function TriggerSheet({ agentId, trigger: given, tableId, onClose }: Prop
     const check = starts === "chat" ? null : doneWhenOf(doneWhen, rowTableId);
     // Sent only when changed: a check a deletion broke since is kept as it is (and skipped) until it is changed.
     const changed = JSON.stringify(check) !== JSON.stringify(trigger?.doneWhen ?? null);
-    if (trigger) update.mutate({ id: trigger.id, ...fields, enabled, ...ask, ...(changed ? { doneWhen: check } : {}) });
+    if (trigger) update.save({ id: trigger.id, ...fields, enabled, ...ask, ...(changed ? { doneWhen: check } : {}) });
     else
       create.mutate({
         agentId,
@@ -200,23 +354,7 @@ export function TriggerSheet({ agentId, trigger: given, tableId, onClose }: Prop
           <SheetTitle className="text-[20px] tracking-tight">{trigger ? t("sheet.edit") : t("sheet.create")}</SheetTitle>
           <SheetDescription>{t("sheet.description")}</SheetDescription>
         </SheetHeader>
-        {trigger?.plugin && (
-          <div className="px-6">
-            <Overridden
-              plugin={trigger.plugin.name}
-              overridden={trigger.overridden}
-              labels={overriddenLabels}
-              busy={reset.isPending}
-              onReset={(field) => reset.mutate({ kind: "trigger", id: trigger.id, field })}
-            />
-            <StemMarks kind="trigger" id={trigger.id} labels={overriddenLabels} onTaken={takePlugins} />
-            {reset.error && (
-              <p role="alert" className="mt-2 text-[13px] text-danger">
-                {t("sheet.resetFailed")}
-              </p>
-            )}
-          </div>
-        )}
+        {trigger?.plugin && <PluginPart trigger={trigger} plugin={trigger.plugin.name} labels={overriddenLabels} onTaken={takePlugins} />}
         <form
           className="grid gap-5 px-6 pb-6"
           noValidate
@@ -266,15 +404,8 @@ export function TriggerSheet({ agentId, trigger: given, tableId, onClose }: Prop
             </>
           ) : starts === "poll" ? (
             <>
-              <PollTriggerPanel
-                agentId={agentId}
-                trigger={trigger}
-                config={poll}
-                rateCap={rateCap}
-                polls={trigger?.lastPolls ?? []}
-                onChange={setPoll}
-                onRateCap={setRateCap}
-              />
+              <PollTriggerPanel agentId={agentId} trigger={trigger} config={poll} rateCap={rateCap} onChange={setPoll} onRateCap={setRateCap} />
+              <DropsWaiting trigger={trigger} config={{ kind: "poll", ...poll }} />
               <OneAtATime checked={oneAtATime} onChange={setOneAtATime} hint="oneAtATimePoll" />
               {trigger && <Enabled enabled={enabled} onChange={setEnabled} />}
             </>
@@ -285,9 +416,11 @@ export function TriggerSheet({ agentId, trigger: given, tableId, onClose }: Prop
                 rateCap={rateCap}
                 events={trigger?.lastEvents ?? []}
                 conditionProblem={trigger && "conditionProblem" in trigger ? trigger.conditionProblem : null}
+                held={held}
                 onChange={setChange}
                 onRateCap={setRateCap}
               />
+              <DropsWaiting trigger={trigger} config={{ kind: "primitive", ...change }} />
               {trigger?.config.kind === "primitive" && trigger.config.tableId !== "job" && <TryChange trigger={trigger} />}
               <OneAtATime checked={oneAtATime} onChange={setOneAtATime} hint="oneAtATimeChange" />
               {trigger && <Enabled enabled={enabled} onChange={setEnabled} />}
@@ -307,6 +440,7 @@ export function TriggerSheet({ agentId, trigger: given, tableId, onClose }: Prop
                 onChange={({ cron, timezone }) => setSchedule({ cron, timezone })}
                 onPause={setEnabled}
               />
+              <DropsWaiting trigger={trigger} config={{ kind: "schedule", ...schedule }} />
               {trigger && <TryTrigger trigger={trigger} label={t("try.now")} />}
               <OneAtATime checked={oneAtATime} onChange={setOneAtATime} hint="oneAtATimeSchedule" />
               <RunsOn id="trigger-runs-on" current={current} choice={runsOn} onChoice={pick} />
@@ -344,6 +478,7 @@ export function TriggerSheet({ agentId, trigger: given, tableId, onClose }: Prop
             )}
           </div>
         </form>
+        {update.dialog}
         {deleting && trigger && <DeleteTrigger trigger={trigger} opener={deleteButton} onCancel={() => setDeleting(false)} onDone={done} />}
       </SheetContent>
     </Sheet>

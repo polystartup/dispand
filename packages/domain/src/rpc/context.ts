@@ -100,6 +100,8 @@ export type InitialContext = {
   approvedToolTargets?: { toolId: string; target: string; strictTarget?: string }[];
   /** The workflow as it was when the item that saves it was proposed (`workflows_save`): the save refuses one changed since. Server-owned. */
   approvedOver?: { version: number; name: string };
+  /** Since when a person held the trigger as the item that changes, deletes or releases it was proposed (`ProposalItem.overHold`). Server-owned. */
+  approvedOverHold?: string;
   /**
    * The person who approved the proposal item a Job's call makes (`platform/call.ts`), from the
    * approval's answer: `manager` re-checks their role. Server-owned; never built from request input.

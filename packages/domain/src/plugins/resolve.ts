@@ -153,10 +153,10 @@ async function fresh(db: Db | Tx, c: Conflict): Promise<{ plugin: unknown } | "g
  * Writes the decided value; a tool the agent gains by it starts with every action on Ask, as a
  * tool an update gives does. With `mine`, the write holds only while the field still has that
  * value, checked by the element's update under its row lock: false when the owner's change got
- * there first.
+ * there first. `expected`: how many items waiting on a trigger on hold the person was told it drops.
  */
-async function apply(context: Context, c: Conflict, value: unknown, mine?: unknown): Promise<boolean> {
-  let extra = {};
+async function apply(context: Context, c: Conflict, value: unknown, mine?: unknown, expected?: number): Promise<boolean> {
+  let extra: Record<string, unknown> = c.kind === "trigger" ? { expected } : {};
   if (c.kind === "agent" && c.field === "toolIds" && Array.isArray(value)) {
     const [agent] = await agentsWithTables(context.db).where(eq(agentsTable.id, c.elementId));
     const had = agent ? (await agentValues(context.db, agent)).toolIds : [];
@@ -186,7 +186,8 @@ async function reopen(context: Context, actor: AuditActor, c: Conflict): Promise
 
 /**
  * Applies Stem's decision on one conflict it holds: a reset takes the plugin's value; a merge
- * within the two values applies; any other merge waits for the owner's Approval (`merged`). A
+ * within the two values applies; any other merge waits for the owner's Approval (`merged`), and so does
+ * a value that would drop what waits on a trigger a person holds, a tool's new address under a held poll included (its update refuses a Job that). A
  * conflict that changed since it was handed off applies nothing and is the owner's again.
  */
 export async function decide(
@@ -236,16 +237,22 @@ export async function decide(
     return reopened ? "reopened" : "gone";
   }
   const value = decision.kind === "reset" ? state.plugin : decision.value;
-  if (!within(c.kind, c.field, value, c.mine, c.next)) {
+  const ask = async () => {
     const asked = await settle(
       (tx) => tx.update(pluginConflicts).set({ status: "approval", merged: value }).where(held).returning({ id: pluginConflicts.id }),
       "approval",
     );
     return asked ? "approval" : "gone";
-  }
+  };
+  if (!within(c.kind, c.field, value, c.mine, c.next)) return ask();
   // The check above read the field; the write holds only if it still has the owner's value, so a save landing in between wins.
   // The field's write leaves its own row, in its own transaction (`agent.updated`, `trigger.updated`, `tool.updated`).
-  if (!(await apply(context, c, value, c.mine))) return reopen(context, actor, c);
+  try {
+    if (!(await apply(context, c, value, c.mine))) return await reopen(context, actor, c);
+  } catch (err) {
+    if (err instanceof ORPCError && (err.data as { key?: string } | undefined)?.key === "triggers.heldByPerson") return ask();
+    throw err;
+  }
   await context.db.transaction(async (tx) => {
     await tx.delete(pluginConflicts).where(eq(pluginConflicts.id, c.id));
     await audit(tx, context, actor, c, decision.kind, c.runId);
@@ -309,8 +316,8 @@ async function answerOne(
   return approved ? "applied" : "kept";
 }
 
-/** The owner decides a conflict that is theirs again: keep their value, or take the plugin's. */
-export async function ownerChoice(context: Context, actor: AuditActor, conflictId: string, choice: "mine" | "plugin"): Promise<void> {
+/** The owner decides a conflict that is theirs again: keep their value, or take the plugin's (`expected`: as in `apply`). */
+export async function ownerChoice(context: Context, actor: AuditActor, conflictId: string, choice: "mine" | "plugin", expected?: number): Promise<void> {
   const [c] = await context.db
     .select()
     .from(pluginConflicts)
@@ -335,7 +342,7 @@ export async function ownerChoice(context: Context, actor: AuditActor, conflictI
     return;
   }
   const now = await fieldNow(context.db, c);
-  if (now && choice === "plugin") await apply(context, c, now.plugin);
+  if (now && choice === "plugin") await apply(context, c, now.plugin, undefined, expected);
   await context.db.transaction(async (tx) => {
     await tx.delete(pluginConflicts).where(eq(pluginConflicts.id, c.id));
     if (now) await audit(tx, context, actor, c, choice, c.runId);

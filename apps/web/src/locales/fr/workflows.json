@@ -64,7 +64,7 @@
     "timezone": "Fuseau horaire",
     "nextRuns": "Prochaines exécutions ({{timezone}})",
     "nextRunsList": "Prochaines exécutions",
-    "paused": "En pause",
+    "paused": "Désactivée",
     "pausedHint": "Une fois la planification enregistrée.",
     "recent": "Récentes",
     "started": "Lancée",
