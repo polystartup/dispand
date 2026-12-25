@@ -4,7 +4,17 @@ import { eq } from "drizzle-orm";
 import { runs } from "../db/schema.ts";
 import { inScope, refusalOf, refuses } from "../db/scope.ts";
 import { organizationRefusal } from "../workspace/gate.ts";
-import { type Access, authorize, authorizeOrganization, ORGANIZATION_HEADER, placeOfRun, resolveWorkspace } from "../workspace/authorize.ts";
+import {
+  type Access,
+  authorize,
+  authorizeOrganization,
+  authorizeReading,
+  type ReadingRole,
+  type Role,
+  ORGANIZATION_HEADER,
+  placeOfRun,
+  resolveWorkspace,
+} from "../workspace/authorize.ts";
 import type { Auth } from "../auth.ts";
 import type { DataEvents } from "../data/events.ts";
 import type { Choice } from "../data/fields.ts";
@@ -319,9 +329,10 @@ type Place = { organizationId: string; workspaceId: string };
 /** What `signedIn` adds: who calls, and for a Job, where its run is. */
 type SignedIn = Pick<Context, "ownerId"> & { actorId: string; jobPlace: Place | undefined };
 /** What `member` and `manager` give a procedure: who acts and where, never an owner to filter by. */
-export type Admitted = { actorId: string; jobPlace: Place | undefined; access: Access };
+export type Admitted<R extends ReadingRole = Role> = { actorId: string; jobPlace: Place | undefined; access: Access<R> };
 
 const noWorkspace = () => new ORPCError("NOT_FOUND", message("workspace.membershipNotFound"));
+const readOnly = () => new ORPCError("FORBIDDEN", message("workspace.readOnly"));
 
 /**
  * Who calls: a trusted Job (set by `platform/call.ts`), placed from its run row under SYSTEM, or the
@@ -364,28 +375,59 @@ export const signedIn = os.$context<InitialContext>().middleware(async ({ contex
 });
 
 /**
+ * The gate `member` and `reader` are, by whom `roleIn` gives a role.
  * Admits a person with a role in the workspace the request names (`resolveWorkspace`), read live
  * on every call. A Job is admitted in its run's workspace as a member, whatever the request says,
  * with no membership join: a removed starter's Job keeps going. What follows gets the access and
  * the actor, never an owner: data is the workspace's, whoever made it. Once admitted, an
- * organization the install refuses answers its refusal (`workspace/gate.ts`).
+ * organization the install refuses answers its refusal (`workspace/gate.ts`). Refused, a person who
+ * only reads the workspace is told so; anyone else, that it isn't found.
  */
-export const member = os.$context<InitialContext>().middleware(async ({ context, next }) => {
-  const { ownerId: actorId, jobPlace } = await identify(context);
-  if (jobPlace) {
-    refuseOrganization(context.db, jobPlace.organizationId);
-    const admitted: Admitted = { actorId, jobPlace, access: { ...jobPlace, userId: actorId, role: "member" } };
-    return inScope({ userId: actorId, ...jobPlace }, () => next({ context: admitted }));
-  }
-  const [named, role] = await inScope({ userId: actorId }, async () => {
-    const named = await resolveWorkspace(context.db, actorId, context.headers);
-    return [named, named && (await authorize(context.db, actorId, named.organizationId, named.workspaceId))] as const;
+const gate = <R extends ReadingRole>(roleIn: (...asked: Parameters<typeof authorizeReading>) => Promise<R | null>) =>
+  os.$context<InitialContext>().middleware(async ({ context, next }) => {
+    const { ownerId: actorId, jobPlace } = await identify(context);
+    if (jobPlace) {
+      refuseOrganization(context.db, jobPlace.organizationId);
+      const admitted: Admitted<R | "member"> = { actorId, jobPlace, access: { ...jobPlace, userId: actorId, role: "member" } };
+      return inScope({ userId: actorId, ...jobPlace }, () => next({ context: admitted }));
+    }
+    const [named, role, reads] = await inScope({ userId: actorId }, async () => {
+      const named = await resolveWorkspace(context.db, actorId, context.headers);
+      const role = named && (await roleIn(context.db, actorId, named.organizationId, named.workspaceId));
+      const reads = named && !role && (await authorizeReading(context.db, actorId, named.organizationId, named.workspaceId)) === "reader";
+      return [named, role, reads] as const;
+    });
+    if (reads) throw readOnly();
+    if (!named || !role) throw noWorkspace();
+    refuseOrganization(context.db, named.organizationId);
+    const admitted: Admitted<R | "member"> = { actorId, jobPlace, access: { ...named, userId: actorId, role } };
+    return inScope({ userId: actorId, ...named }, () => next({ context: admitted }));
   });
-  if (!named || !role) throw noWorkspace();
-  refuseOrganization(context.db, named.organizationId);
-  const admitted: Admitted = { actorId, jobPlace, access: { ...named, userId: actorId, role } };
-  return inScope({ userId: actorId, ...named }, () => next({ context: admitted }));
-});
+
+/** A person with a role there, a reader never, or a Job (`gate`). */
+export const member = gate(authorize);
+
+/** `member`, and a person who only reads the workspace: only for the procedures of `READER_PROCEDURES`. */
+export const reader = gate(authorizeReading);
+
+/**
+ * Every procedure on the `reader` gate, by its path (`rpc/scopes.test.ts` holds the two equal). Before one joins: what it
+ * returns names no agent, tool address, conversation, Job or person's contact to a reader, and it changes nothing.
+ */
+export const READER_PROCEDURES: string[] = [
+  "tables.list",
+  "tables.get",
+  "rows.list",
+  "rows.get",
+  "rows.stream",
+  // Only the pages agents built, without the agent's name or id.
+  "pages.list",
+  "pages.get",
+  // The call a page's code makes passes its own procedure's gate: a reader's write is refused there.
+  "pages.use",
+  // Only built pages and tables.
+  "search.resources",
+];
 
 /**
  * The person a Job acts for, read from how it started, whatever its agent: the one who started it
@@ -450,6 +492,8 @@ export const notJob = os.$context<InitialContext>().middleware(({ context, next 
 // Each procedure starts from the base named for whom it admits, so its gate reads where it is defined.
 /** Anyone signed in, a person or a Job (`signedIn`): the procedure checks its own resource. */
 export const signedInProcedure = base.use(signedIn);
+/** Someone who may read the workspace the request names, a reader included, or a Job in its run's (`reader`). */
+export const readerProcedure = base.use(reader);
 /** A member of the workspace the request names, or a Job in its run's (`member`). */
 export const memberProcedure = base.use(member);
 /** A member who manages the workspace, or a Job while the person behind it does (`manager`). */

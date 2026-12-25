@@ -1,7 +1,7 @@
 # The browser and the network, to the app
 
 - **Every API procedure checks authorization**: it admits its caller through a gate (`signedIn`,
-  `member`, `manager`, `orgOwner`), but the five meant to be public (`auth.setup`, `auth.resetPassword`, `auth.status`,
+  `reader`, `member`, `manager`, `orgOwner`), but the five meant to be public (`auth.setup`, `auth.resetPassword`, `auth.status`,
   `workspace.registerInvitation`, `workspace.registrationPreview`).
 - **A page loads from, and connects to, the app's own origin only.** Every HTML page is
   served with a Content-Security-Policy that keeps scripts and stylesheets (plus inline ones),

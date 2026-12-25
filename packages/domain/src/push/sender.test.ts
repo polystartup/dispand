@@ -434,6 +434,15 @@ test("a member gets pushes; once removed from the workspace, no push and no retr
   expect((sender as unknown as { timer?: unknown }).timer).toBeUndefined();
 });
 
+test("a member who becomes a reader gets no push for what still waits for them", async () => {
+  const s = await setup();
+  const m = await member(s);
+  await m.ask();
+  await s.context.db.update(workspaceMembers).set({ role: "reader" }).where(eq(workspaceMembers.userId, m.userId));
+  await s.sender().flush();
+  expect(s.send).not.toHaveBeenCalled();
+});
+
 test("a flush woken inside a workspace's scope runs under SYSTEM", { tags: ["pglite-only"] }, async () => {
   const s = await setup();
   await s.subscribe("phone");

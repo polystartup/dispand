@@ -1,15 +1,15 @@
 import { ORPCError } from "@orpc/server";
-import { and, asc, eq, inArray, isNotNull, isNull, ne } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, ne, or } from "drizzle-orm";
 import { z } from "zod";
 import { recordAudit } from "../audit/record.ts";
 import type { AuditAction, AuditDetails } from "../audit/model.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { organizationMembers, organizations, session, twoFactor, user, workspaceMembers, workspaces } from "../db/schema.ts";
+import { organizationMembers, organizations, session, twoFactor, user, WORKSPACE_ROLES, workspaceMembers, workspaces } from "../db/schema.ts";
 import { withIdentity } from "../auth.ts";
 import { inScope, SYSTEM } from "../db/scope.ts";
 import { message } from "../messages/index.ts";
 import { notJob, orgOwnerProcedure } from "../rpc/context.ts";
-import { authorizeOrganization, mine } from "./authorize.ts";
+import { authorize, authorizeOrganization, mine } from "./authorize.ts";
 import { DisplayName } from "./lifecycle.ts";
 import { deleteWorkspaceIn } from "./deletion.ts";
 import { emitLog, meter } from "../telemetry/index.ts";
@@ -103,7 +103,7 @@ const directory = orgOwnerProcedure.handler(async ({ context }) => {
  * Gives a person of the organization a role in one of its workspaces, or changes it. Both are
  * checked live in the transaction: the workspace is the organization's, the person is in it.
  */
-const assign = orgOwnerProcedure.input(Assignment.extend({ role: z.enum(["manager", "member"]) })).handler(({ context, input }) =>
+const assign = orgOwnerProcedure.input(Assignment.extend({ role: z.enum(WORKSPACE_ROLES) })).handler(({ context, input }) =>
   asOwner(context, async (tx) => {
     const { organizationId } = context.access;
     const [placed] = await tx
@@ -116,6 +116,9 @@ const assign = orgOwnerProcedure.input(Assignment.extend({ role: z.enum(["manage
       .insert(workspaceMembers)
       .values({ workspaceId: input.workspaceId, userId: input.userId, role: input.role })
       .onConflictDoUpdate({ target: [workspaceMembers.workspaceId, workspaceMembers.userId], set: { role: input.role } });
+    // Someone left to read only starts nothing: their personal subscriptions there end, as with a removal. The owner stays one.
+    if (!(await authorize(tx, input.userId, organizationId, input.workspaceId)))
+      await endPersonSubscriptions(tx, [input.workspaceId], input.userId, context.ownerId);
     await audited(tx, context, input.workspaceId, "workspace.memberAssigned", { userId: input.userId, role: input.role });
     return { assigned: true };
   }),
@@ -262,12 +265,12 @@ const transferOwnership = orgOwnerProcedure.input(UserId).handler(({ context, in
       .where(member(input.userId, "member"))
       .returning({ userId: organizationMembers.userId });
     if (demoted.length !== 1 || promoted.length !== 1) throw missing();
-    // The former owner keeps only the workspaces they are assigned to: their subscriptions elsewhere end.
+    // The former owner keeps only the workspaces they are assigned to, not only to read: their subscriptions elsewhere end.
     const unassigned = await tx
       .select({ id: workspaces.id })
       .from(workspaces)
       .leftJoin(workspaceMembers, and(eq(workspaceMembers.workspaceId, workspaces.id), eq(workspaceMembers.userId, context.ownerId)))
-      .where(and(eq(workspaces.organizationId, organizationId), isNull(workspaceMembers.userId)));
+      .where(and(eq(workspaces.organizationId, organizationId), or(isNull(workspaceMembers.userId), eq(workspaceMembers.role, "reader"))));
     await endPersonSubscriptions(
       tx,
       unassigned.map((w) => w.id),

@@ -7,7 +7,7 @@ import { saveLastWorkspace } from "./auth-call.ts";
 import { createQueryClient } from "./query-client.ts";
 
 /** A workspace the person can open, as `workspace.mine` lists it. */
-export type Workspace = { organizationId: string; workspaceId: string; name: string; role: "owner" | "manager" | "member" };
+export type Workspace = { organizationId: string; workspaceId: string; name: string; role: "owner" | "manager" | "member" | "reader" };
 
 /** The root route's `?w`, the tab's workspace, kept by every navigation that doesn't name another. */
 export const workspaceSearch = {

@@ -1,14 +1,14 @@
 import { and, asc, eq, isNull, ne, or, sql, type SQLWrapper } from "drizzle-orm";
 import { z } from "zod";
 import { agents, fields, harnesses, memories, pages, plugins, runners, skillPackages, tables, tools, user, workflows } from "../db/schema.ts";
-import { memberProcedure, notJob } from "../rpc/context.ts";
+import { readerProcedure, notJob } from "../rpc/context.ts";
 import { StorableText } from "../text.ts";
 import { workspacePeopleRows } from "../workspace/people.ts";
 
 const LIMIT = 10;
 
 /** Search display fields in the current workspace. Configuration, credentials, data rows and memory bodies never enter result payloads. */
-export const searchResources = memberProcedure
+export const searchResources = readerProcedure
   .use(notJob)
   .input(z.object({ query: StorableText(120).trim().min(1) }))
   .handler(({ context, input }) =>
@@ -27,13 +27,26 @@ export const searchResources = memberProcedure
             .where(and(eq(table.workspaceId, workspaceId), matches(table.name, ...extra)))
             .orderBy(asc(table.name), asc(table.id))
             .limit(LIMIT);
-        return {
+        // All a reader finds: the pages agents built, and the tables.
+        const reads = access.role === "reader";
+        const opened = {
           pages: await db
             .select({ id: pages.id, name: pages.title })
             .from(pages)
-            .where(and(eq(pages.workspaceId, workspaceId), or(eq(pages.ownerId, actorId), isNull(pages.ownerId)), matches(pages.title)))
+            .where(and(eq(pages.workspaceId, workspaceId), or(reads ? undefined : eq(pages.ownerId, actorId), isNull(pages.ownerId)), matches(pages.title)))
             .orderBy(asc(pages.title), asc(pages.id))
             .limit(LIMIT),
+          tables: await db
+            .select({ id: tables.id, name: tables.name })
+            .from(tables)
+            .where(and(eq(tables.workspaceId, workspaceId), matches(tables.name)))
+            .orderBy(asc(tables.name), asc(tables.id))
+            .limit(LIMIT),
+        };
+        if (reads)
+          return { ...opened, agents: [], workflows: [], memories: [], plugins: [], harnesses: [], runners: [], tools: [], skills: [], people: [], fields: [] };
+        return {
+          ...opened,
           agents: await db
             .select({ id: agents.id, name: agentLabel })
             .from(agents)
@@ -76,12 +89,6 @@ export const searchResources = memberProcedure
             access.role === "owner" || access.role === "manager"
               ? (await workspacePeopleRows(db, access, matches(user.name, user.email)).limit(LIMIT)).map(({ userId: id, name }) => ({ id, name }))
               : [],
-          tables: await db
-            .select({ id: tables.id, name: tables.name })
-            .from(tables)
-            .where(and(eq(tables.workspaceId, workspaceId), matches(tables.name)))
-            .orderBy(asc(tables.name), asc(tables.id))
-            .limit(LIMIT),
           fields: await db
             .select({ id: fields.id, name: fields.name, tableId: tables.id, tableName: tables.name })
             .from(fields)

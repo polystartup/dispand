@@ -7,7 +7,7 @@ import { connectorGrants, harnesses, oauthClient, oauthConsent, organizationMemb
 import { errorKind } from "../log.ts";
 import type { SecretBox } from "../secrets.ts";
 import { inSpan, meter, tracer } from "../telemetry/index.ts";
-import { authorize, listMine } from "../workspace/authorize.ts";
+import { authorize, listAuthorized } from "../workspace/authorize.ts";
 import type { GrantStores } from "./grants.ts";
 import { clientLabel, KNOWN_LABELS, labelKind } from "./model.ts";
 import { connecting } from "./provider.ts";
@@ -194,10 +194,10 @@ export type ConnectView =
 
 export type ConnectApp = GrantStores & { auth: Auth; secrets: SecretBox; appUrl: string };
 
-/** The workspaces the person may open, each with whether it has a model yet and, for a member, who manages it. */
+/** The workspaces the person has a role in, each with whether it has a model yet and, for a member, who manages it. */
 async function openable(app: ConnectApp, userId: string) {
   // An organization the install refuses offers nothing to connect.
-  const mine = (await inScope({ userId }, () => listMine(app.db, userId))).filter(({ organizationId }) => !refusalOf(app.db, organizationId));
+  const mine = (await inScope({ userId }, () => listAuthorized(app.db, userId))).filter(({ organizationId }) => !refusalOf(app.db, organizationId));
   return Promise.all(
     mine.map(({ organizationId, workspaceId, name, role }) =>
       inScope({ userId, organizationId, workspaceId }, async () => {
