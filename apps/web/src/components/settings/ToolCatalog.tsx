@@ -137,6 +137,7 @@ function InstallHttp({ entry, onInstalled }: { entry: Extract<Entry, { kind: "ht
     }
   }
 
+  const client = entry.oauth?.client;
   return (
     <form
       className="space-y-5"
@@ -163,7 +164,9 @@ function InstallHttp({ entry, onInstalled }: { entry: Extract<Entry, { kind: "ht
       ))}
       {entry.oauth && (
         <p className="text-[14px]">
-          {t(`catalog.oauth.${entry.oauth.client}`)}
+          {client === "registers" || client === "own" || client === "google" || client === "microsoft"
+            ? t(`catalog.oauth.${client}`)
+            : t("catalog.oauth.provided", { vendor: entry.name })}
           {entry.oauth.scopes.length > 0 && ` ${t("catalog.oauthScopes", { scopes: list(entry.oauth.scopes.map((s) => s.split("/").at(-1)!)) })}`}
         </p>
       )}

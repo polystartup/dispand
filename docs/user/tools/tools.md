@@ -119,6 +119,7 @@ The server sends you back to `https://app.dispand.com/oauth/callback`. Register 
    - "with no client to enter": once it is installed, select **Connect** on its page.
    - "with a client you register with its vendor": register an OAuth client with the vendor, with Dispand's callback address as its redirect URI (see [Connect a tool with OAuth](#connect-a-tool-with-oauth)), then enter its id and secret on the tool's page and select **Connect**.
    - "with the Google client this install provides, if any": select **Connect**. Without one, enter your own Google Cloud OAuth client first. See [Gmail](gmail.md).
+   - "with the Slack client this install provides, if any" (or HubSpot, Asana, Dropbox, Box, Zoom, DocuSign): select **Connect**. Without one, create your own client at the vendor as described below and enter its id and secret first. See [A client the install provides](#a-client-the-install-provides).
 4. For a runner entry, follow [Run a tool on a runner](#run-a-tool-on-a-runner).
 5. Give the tool to an agent: open the account menu, then **Agents**, then the agent, then the **Settings** tab. Under **Tools**, choose **Add a tool**, pick the tool, then choose **Save**. See [What an agent may do with a tool](#what-an-agent-may-do-with-a-tool).
 
@@ -173,9 +174,9 @@ Slack doesn't publish which of its actions only read, so every Slack action asks
 
 For **Slack**, create an app at [api.slack.com/apps](https://api.slack.com/apps) in your Slack workspace, internal to it. Under **OAuth & Permissions**, add Dispand's callback as a redirect URL (see [Connect a tool with OAuth](#connect-a-tool-with-oauth)) and the user token scopes the install screen lists. Under **Agents**, switch on **Enable Slack MCP Server**: without it, the sign-in works but Slack refuses every call. Then enter the app's client ID and client secret on the tool's page and click **Connect**. Slack lets only apps internal to a workspace, or listed on its Marketplace, use its server.
 
-For **HubSpot**, in your HubSpot account go to **Development**, then **MCP Connectors**, and click **Create MCP connector**, with Dispand's callback as its redirect URL. Enter its client ID and client secret on the tool's page and click **Connect**. HubSpot says its server isn't designed for integrations that run without a signed-in person, so HubSpot has no poll preset, and Jobs that run on a schedule use the sign-in of whoever connected it.
+For **HubSpot**, in your HubSpot account go to **Development**, then **MCP Connectors**, and click **Create MCP connector**, with Dispand's callback as its redirect URL. Enter its client ID and client secret on the tool's page and click **Connect**. Until HubSpot verifies the connector, it asks you to type "I accept the risk" before it connects. HubSpot says its server isn't designed for integrations that run without a signed-in person, so HubSpot has no poll preset, and Jobs that run on a schedule use the sign-in of whoever connected it.
 
-For **Asana**, create an app of type **MCP app** in Asana's [developer console](https://app.asana.com/0/my-apps), add Dispand's callback as its redirect URL, and under **Manage distribution** allow your workspace. Enter its client ID and client secret on the tool's page and click **Connect**.
+For **Asana**, create an app of type **MCP app** in Asana's [developer console](https://app.asana.com/0/my-apps), add Dispand's callback as its redirect URL, and under **Manage distribution** allow your workspace. Enter its client ID and client secret on the tool's page and click **Connect**. Asana always gives an MCP app full access to what the person who signs in can see and do: no narrower sign-in exists, so only the actions you turn off or set to ask limit what agents may do.
 
 **ClickUp** gives no refresh token: when its sign-in expires, the tool asks you to re-authorize, and you sign in again. ClickUp also caps the calls each person makes in a day, by plan. Its reads run without asking, except ClickUp Brain (`clickup_get_brain_response`), which asks: it hands ClickUp's AI a prompt. **monday.com** asks an admin of the account to approve Dispand the first time someone connects it: nothing connects while the request waits. Its reads run without asking, except the ones that start an AI planner, a workflow agent, a Vibe app or onboarding (`invoke_process_planner`, `invoke_workflow_reader`, `vibe_ask`, `onboard_to_monday`), which ask. HubSpot and Airtable publish no read-only marks: every action of theirs asks.
 
@@ -194,6 +195,14 @@ These ask for a client of your own, created at the vendor with Dispand's callbac
 - **Box**: a Box admin turns on the Box MCP server in the Admin Console, under **Integrations**, and adds integration credentials for Dispand.
 - **Zoom**: build a **General app** in the Zoom App Marketplace, with the scopes of the tools you want.
 - **DocuSign**: create an integration key with a secret key, then submit DocuSign's [MCP allowlisting form](https://docusign.co1.qualtrics.com/jfe/form/SV_7ZGKu320DhPkPrw) for it: until DocuSign approves it, every call fails. The entry uses DocuSign's production server, which also needs the key taken through DocuSign's Go-Live; with a free developer account, add `https://mcp-d.docusign.com/mcp` as your own MCP server instead. Dispand asks for the `signature`, `adm_store_unified_repo_read` and `aow_manage` scopes, so the integration key must allow them. Its agreement actions and `startClmWorkflow` need scopes Dispand doesn't ask for, so they start turned off workspace-wide.
+
+### A client the install provides
+
+The person who runs the install may provide one OAuth client per vendor for Slack, HubSpot, Asana, Dropbox, Box, Zoom and DocuSign, as for Google. The tool's page then says "Uses the client this install provides", and **Connect** works without entering a client. A client someone enters on the tool's page is used instead. The vendor decides who may sign in with the client: a Slack app internal to one Slack workspace serves only that workspace, and one for other workspaces needs Slack's Marketplace approval.
+
+:::self-hosted
+To provide one, create it at the vendor as described above, with Dispand's callback as its redirect address, then set its id and secret in `.env`, such as `SLACK_OAUTH_CLIENT_ID` and `SLACK_OAUTH_CLIENT_SECRET`. See [Environment variables](../self-hosting/configuration.md).
+:::
 
 Dropbox, Zoom, Calendly and DocuSign publish no read-only marks for their actions, so every action of theirs asks.
 

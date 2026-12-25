@@ -36,12 +36,25 @@ services:
       DISPAND_SKILLS_DIRECTORY: ${DISPAND_SKILLS_DIRECTORY-https://skills.sh}
       # off where the network blocks SMTP (465 and 587): IMAP mailboxes then read and draft only.
       DISPAND_MAIL_SMTP: ${DISPAND_MAIL_SMTP:-on}
-      # The Google OAuth client the catalog's Gmail tool signs in with when a workspace enters none; both or neither.
+      # The OAuth client per vendor the catalog's tools sign in with when a workspace enters none; each pair both or neither.
       GOOGLE_OAUTH_CLIENT_ID: ${GOOGLE_OAUTH_CLIENT_ID:-}
       GOOGLE_OAUTH_CLIENT_SECRET: ${GOOGLE_OAUTH_CLIENT_SECRET:-}
-      # The same for the catalog's Microsoft mail tool; both or neither.
       MICROSOFT_OAUTH_CLIENT_ID: ${MICROSOFT_OAUTH_CLIENT_ID:-}
       MICROSOFT_OAUTH_CLIENT_SECRET: ${MICROSOFT_OAUTH_CLIENT_SECRET:-}
+      SLACK_OAUTH_CLIENT_ID: ${SLACK_OAUTH_CLIENT_ID:-}
+      SLACK_OAUTH_CLIENT_SECRET: ${SLACK_OAUTH_CLIENT_SECRET:-}
+      HUBSPOT_OAUTH_CLIENT_ID: ${HUBSPOT_OAUTH_CLIENT_ID:-}
+      HUBSPOT_OAUTH_CLIENT_SECRET: ${HUBSPOT_OAUTH_CLIENT_SECRET:-}
+      ASANA_OAUTH_CLIENT_ID: ${ASANA_OAUTH_CLIENT_ID:-}
+      ASANA_OAUTH_CLIENT_SECRET: ${ASANA_OAUTH_CLIENT_SECRET:-}
+      DROPBOX_OAUTH_CLIENT_ID: ${DROPBOX_OAUTH_CLIENT_ID:-}
+      DROPBOX_OAUTH_CLIENT_SECRET: ${DROPBOX_OAUTH_CLIENT_SECRET:-}
+      BOX_OAUTH_CLIENT_ID: ${BOX_OAUTH_CLIENT_ID:-}
+      BOX_OAUTH_CLIENT_SECRET: ${BOX_OAUTH_CLIENT_SECRET:-}
+      ZOOM_OAUTH_CLIENT_ID: ${ZOOM_OAUTH_CLIENT_ID:-}
+      ZOOM_OAUTH_CLIENT_SECRET: ${ZOOM_OAUTH_CLIENT_SECRET:-}
+      DOCUSIGN_OAUTH_CLIENT_ID: ${DOCUSIGN_OAUTH_CLIENT_ID:-}
+      DOCUSIGN_OAUTH_CLIENT_SECRET: ${DOCUSIGN_OAUTH_CLIENT_SECRET:-}
     volumes:
       # Attachments, in /data/files. The volume is mounted on /data, which the image owns as the
       # app's user, so a new volume starts writable by it.

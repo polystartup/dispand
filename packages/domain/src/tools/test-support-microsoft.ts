@@ -269,7 +269,7 @@ const connector = (ms: Microsoft, client: ProvidedClient | null = OPERATOR) =>
     appUrl: APP,
     fetch: ms.fetch,
     inProcess: [graphMailServer(), graphCalendarServer()],
-    ...(client ? { microsoftClient: client } : {}),
+    ...(client ? { providedClients: { microsoft: client } } : {}),
   });
 
 /** A catalog entry of Microsoft's installed in a new workspace, against a new fake Microsoft. */

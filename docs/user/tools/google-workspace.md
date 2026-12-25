@@ -17,7 +17,7 @@ Google may ask for a confirmation during a sensitive call, such as changing an e
 
 ## Connect one
 
-1. Set up a Google Cloud project and a **Web application** client as for Gmail's hosted server: see [Set up the Google Cloud project](gmail.md#set-up-the-google-cloud-project) and [Connect through Google's hosted server](gmail.md#connect-through-googles-hosted-server). Tick **Use this client for an AI-powered agent**: without it, Google refuses the calls with "invalid token". Skip this step if the tool says it uses the Google client this install provides.
+1. Set up a Google Cloud project and a **Web application** client as for Gmail's hosted server: see [Set up the Google Cloud project](gmail.md#set-up-the-google-cloud-project) and [Connect through Google's hosted server](gmail.md#connect-through-googles-hosted-server). Tick **Use this client for an AI-powered agent**: without it, Google refuses the calls with "invalid token". Skip this step if the tool says it uses the client this install provides.
 2. In the project, enable the product's API and its MCP API, for example `gcloud services enable calendar-json.googleapis.com calendarmcp.googleapis.com --project=<project>`. Drive uses `drive.googleapis.com` and `drivemcp.googleapis.com`, Docs `docs.googleapis.com` and `docsmcp.googleapis.com`, Sheets `sheets.googleapis.com` and `sheetsmcp.googleapis.com`.
 3. Under **Data Access**, add the scopes the entry asks for. The install screen lists them, and so does the table below.
 4. Install the entry from the catalog, open the tool, then click **Connect**. With your own client, click **Enter a client id** first and enter its **Client id** and **Client secret**.

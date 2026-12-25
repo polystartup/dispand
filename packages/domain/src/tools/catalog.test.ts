@@ -195,3 +195,10 @@ test("DocuSign asks for the scopes its turned-on actions need, and the actions t
   expect(docusign.oauth?.scopes).toEqual(["signature", "adm_store_unified_repo_read", "aow_manage"]);
   expect(defaultDisabled(docusign).sort()).toEqual(["getAgreementDetails", "getAgreementsAggregationAnswers", "getAllAgreements", "startClmWorkflow"]);
 });
+
+test("Google Calendar's create, update and delete always ask: Google asks before each of them, guests or not", () => {
+  const entry = catalogEntry("google-calendar");
+  const names = ["create_event", "update_event", "delete_event"];
+  expect(entry?.kind === "http" ? entry.actions.map((a) => a.name) : []).toEqual(expect.arrayContaining(names));
+  for (const name of names) expect(entry?.unasked ?? []).not.toContain(name);
+});

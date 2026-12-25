@@ -89,7 +89,7 @@ gives its key, in Dispand once the setup is in: a draft holds no credentials.
   - `batch_clear_values`: Clear values in one or more ranges
   - `update_spreadsheet`: Update spreadsheet content
   - `copy_sheet_to_another_spreadsheet`: Copy sheet to another spreadsheet
-- `catalog:slack`, Slack: Search and read messages, channels and people, and post messages, through Slack's hosted server, as the person who signs in. Signs in with a Slack app you create, internal to your workspace.
+- `catalog:slack`, Slack: Search and read messages, channels and people, and post messages, through Slack's hosted server, as the person who signs in. Signs in with the Slack app this install provides, or else one you create, internal to your workspace.
   - `slack_get_file_upload_url`: Get file upload url
   - `slack_complete_file_upload`: Complete file upload
 - `catalog:notion`, Notion: Search, read, create and update pages and databases, through Notion's hosted server. Signs in to your Notion workspace, with no client to enter.
@@ -296,7 +296,7 @@ gives its key, in Dispand once the setup is in: a draft holds no credentials.
   - `PrepareFileUpload`: Prepare file upload
   - `CreateFile`: Create file
   - `SubmitToolFeedback`: Submit tool feedback
-- `catalog:hubspot`, HubSpot: Search, read and update CRM records, marketing and sales content, through HubSpot's hosted server, as the person who signs in. Signs in with an MCP connector you create in your HubSpot account. HubSpot built it for a signed-in person, not for unattended runs: no poll preset.
+- `catalog:hubspot`, HubSpot: Search, read and update CRM records, marketing and sales content, through HubSpot's hosted server, as the person who signs in. Signs in with the HubSpot client this install provides, or else an MCP connector you create in your HubSpot account. Until HubSpot verifies that client, connecting asks you to type “I accept the risk”. HubSpot built it for a signed-in person, not for unattended runs: no poll preset.
   - `get_user_details`: Get user details
   - `get_organization_details`: Get organization details
   - `discover_hubspot_schema`: Discover hubspot schema
@@ -371,7 +371,7 @@ gives its key, in Dispand once the setup is in: a draft holds no credentials.
   - `update_table`: Update table
   - `list_workspaces`: List workspaces
   - `list_external_accounts`: List external accounts
-- `catalog:asana`, Asana: Search and read tasks, projects, portfolios and people, and create and update them, through Asana's hosted server. Signs in with an MCP app you create in Asana's developer console.
+- `catalog:asana`, Asana: Search and read tasks, projects, portfolios and people, and create and update them, through Asana's hosted server. Signs in with the Asana client this install provides, or else an MCP app you create in Asana's developer console. Asana gives an MCP app full access to what the person who signs in can see and do: only the actions you turn off or set to ask limit it.
   - `search_objects` (reads): Search objects
   - `get_task` (reads): Get task
   - `get_task_stories` (reads): Get task stories
@@ -831,7 +831,7 @@ gives its key, in Dispand once the setup is in: a draft holds no credentials.
 - `catalog:salesforce`, Salesforce: Query and read records of your Salesforce org, read only, through Salesforce's hosted sObject Reads server. Signs in with the client Salesforce creates when your admin registers Dispand as an agent.
   - `getUserInfo`: Get user info
   - `describeGlobal`: Describe global
-- `catalog:dropbox`, Dropbox: List, search, read and change files and folders, shared links and file requests, through Dropbox's hosted server. Signs in with a Dropbox app you create in its App Console.
+- `catalog:dropbox`, Dropbox: List, search, read and change files and folders, shared links and file requests, through Dropbox's hosted server. Signs in with the Dropbox app this install provides, or else one you create in its App Console.
   - `ListFolder`: List folder
   - `GetFileMetadata`: Get file metadata
   - `GetFileContent`: Get file content
@@ -857,7 +857,7 @@ gives its key, in Dispand once the setup is in: a draft holds no credentials.
   - `CreateFileRequest`: Create file request
   - `RestoreFileRevision`: Restore file revision
   - `RestoreFolder`: Restore folder
-- `catalog:box`, Box: Read files, folders, comments, tasks and hubs, and change them, through Box's hosted server. Signs in with the integration credentials a Box admin creates for its MCP server.
+- `catalog:box`, Box: Read files, folders, comments, tasks and hubs, and change them, through Box's hosted server. Signs in with the Box client this install provides, or else the integration credentials a Box admin creates for its MCP server.
   - `get_download_url` (reads): Get download url
   - `get_file_content` (reads): Get file content
   - `get_file_details` (reads): Get file details
@@ -873,7 +873,7 @@ gives its key, in Dispand once the setup is in: a draft holds no credentials.
   - `list_hubs` (reads): List hubs
   - `get_docgen_template_by_id` (reads): Get docgen template by id
   - `list_docgen_templates` (reads): List docgen templates
-- `catalog:zoom`, Zoom: Search meetings, recordings, notes and docs, and create and change meetings, through Zoom's hosted server. Signs in with a General app you build in the Zoom App Marketplace.
+- `catalog:zoom`, Zoom: Search meetings, recordings, notes and docs, and create and change meetings, through Zoom's hosted server. Signs in with the Zoom app this install provides, or else a General app you build in the Zoom App Marketplace.
   - `ask`: Ask
   - `search`: Search
   - `search_describe_capabilities`: Search describe capabilities
@@ -963,7 +963,7 @@ gives its key, in Dispand once the setup is in: a draft holds no credentials.
   - `fred_session_create`: Fred session create
   - `fred_session_nest`: Fred session nest
   - `fred_session_interact`: Fred session interact
-- `catalog:docusign`, DocuSign: Read envelopes and templates, and create, send and change envelopes and workflows, through DocuSign's hosted server. Signs in with an integration key you create, which DocuSign must first allow through its MCP allowlisting form.
+- `catalog:docusign`, DocuSign: Read envelopes and templates, and create, send and change envelopes and workflows, through DocuSign's hosted server. Signs in with the DocuSign integration key this install provides, or else one you create, which DocuSign must first allow through its MCP allowlisting form.
   - `getEnvelope`: Get envelope
   - `getEnvelopes`: Get envelopes
   - `listRecipients`: List recipients

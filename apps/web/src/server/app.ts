@@ -179,8 +179,7 @@ export function buildApp(db: Db, config: ServerConfig, options: BuildOptions = {
   const tools = createMcpConnector({
     ...(config.mode === "production" ? { fetch: guardedFetch(ownAddresses()) } : {}),
     appUrl: config.baseURL,
-    ...(config.googleClient ? { providedClient: config.googleClient } : {}),
-    ...(config.microsoftClient ? { microsoftClient: config.microsoftClient } : {}),
+    providedClients: config.providedClients,
     // The catalog entries Dispand serves itself; IMAP's connections are held to the same addresses as `fetch`.
     inProcess: [
       graphMailServer(),

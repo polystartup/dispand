@@ -140,7 +140,7 @@ test("another provider: known servers, an Outlook address, a domain change that 
   expect(screen.getByText("Connect your mail")).toBeTruthy();
 });
 
-const oauthEntry = (name: string, client: "registers" | "own" | "google", scopes: string[]) =>
+const oauthEntry = (name: string, client: "registers" | "own" | "google" | "slack", scopes: string[]) =>
   ({
     id: name.toLowerCase(),
     name,
@@ -172,6 +172,7 @@ test.each([
   ["Vendor", "registers", "with no client to enter"],
   ["Crm", "own", "with a client you register with its vendor"],
   ["Calendar", "google", "with the Google client this install provides, if any"],
+  ["Slack", "slack", "with the Slack client this install provides, if any"],
 ] as const)("an OAuth entry's install text says whose client %s signs in with, and the scopes it asks for", async (name, client, says) => {
   const text = await open(oauthEntry(name, client, ["https://scopes.example/auth/read"]), says);
   expect(text).toContain("The sign-in asks for read only.");
