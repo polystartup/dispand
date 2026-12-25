@@ -237,7 +237,14 @@ test("the install sheet keeps the whole description and says how the tool runs",
 });
 
 const runner = (name: string, server: { env?: readonly string[]; sandbox?: { image: string } }) =>
-  ({ id: name.toLowerCase(), name, description: `${name} tool`, kind: "runner", server: { command: "x", args: [], env: [], ...server } }) as unknown as Entry;
+  ({
+    id: name.toLowerCase(),
+    name,
+    group: "web",
+    description: `${name} tool`,
+    kind: "runner",
+    server: { command: "x", args: [], env: [], ...server },
+  }) as unknown as Entry;
 
 test.each([
   ["Fetch", {}, "runs on your own machine."],
@@ -252,10 +259,15 @@ test("a runner tool with its own image shows its configuration only once a conta
   fake.tools.installFromCatalog.mockResolvedValue({ runnerSnippet: '{ "browser": {} }' } as never);
   fake.runners.list.mockResolvedValue([runnerRow({ sandboxImages: false })]);
   expect(await open(browser, "No runner here takes it yet")).toContain("Harnesses › Runners");
-  expect(screen.queryByLabelText(/configuration|snippet/i)).toBeNull();
+  // The note also shows while the runners load: held once they're in.
+  await waitFor(() => expect(fake.runners.list).toHaveBeenCalled());
+  await new Promise((r) => setTimeout(r, 0));
+  expect(screen.getByText(/No runner here takes it yet/)).toBeTruthy();
+  expect(screen.queryByLabelText("Runner config for Browser")).toBeNull();
   cleanup();
   fake.runners.list.mockResolvedValue([runnerRow({ sandboxImages: false }), runnerRow({ id: "runner_2", sandboxImages: true })]);
   await open(browser, "runs on your own container runner");
-  expect(await screen.findByText('{ "browser": {} }')).toBeTruthy();
+  expect(await screen.findByLabelText("Runner config for Browser")).toBeTruthy();
+  expect(screen.getByText('{ "browser": {} }')).toBeTruthy();
   expect(screen.queryByText(/No runner here takes it yet/)).toBeNull();
 });
