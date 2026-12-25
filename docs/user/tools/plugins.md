@@ -124,6 +124,24 @@ Pick **Let Stem deal with it** on a conflict and Stem decides after the update, 
 - A merged text, a rights change, or a table change that removes values waits in one Approval in your [Inbox](../inbox/inbox.md) for that update. It reads "Stem merged these values for the update of `<plugin>`. Answer each one: until you accept it, yours stays." Answer each item with **Accept Stem's** or **Keep mine**. Answering the whole Approval at once is refused ("Answer this Approval item by item, in the Inbox.").
 - On the element's page you see the state: "Plugin changed this: Stem is looking", "Stem suggests a value", or "Plugin changed this" with **Keep mine**, **Take the plugin's**, **Let Stem deal with it**.
 
+### Stem reads release notes
+
+At the top of the **Installed** tab, a manager can tick **Stem reads release notes**. It is off by default and takes effect at once. Under it: "Turned on by `<name>`." Members see "Stem reads release notes." when it is on.
+
+- Once a day Dispand looks for a newer version of each plugin. When the box is on, it works out what in the workspace uses what the version changes: agents, workflows, triggers, tables, skills and pages. If nothing is used, nothing else happens.
+- If something is used, Stem reads the version once: what changed in its files, what uses it, and its `CHANGELOG.md`. A version is read once per workspace, whatever happens.
+- Stem needs a cloud harness. On Claude Code or Codex the box can't be ticked: "Needs a cloud harness: Stem runs on `<harness>`. Change it in Stem settings." The reading counts against Stem's budget.
+- While Stem reads, the plugin's row says "Stem is reading `<version>`…". If it finds changes, the row says "`<version>` is available. Stem found changes for `<n>` people." The update screen then starts with **What Stem found**: each thing that uses what changed, with its owner, and who will be asked to approve a change. Only managers see these lines, and a widget page only when it is their own.
+- Stem only writes fixes of text: an agent's or a trigger's instructions, or a workflow step's prompt. It never changes a right, a page or a widget. It can't fix a text longer than 4,000 characters: it names it, and the owner edits it.
+- Nobody is asked anything before the version is installed. When a manager installs it, each owner gets one Approval in their Inbox. It says "Written by Stem after reading the plugin author's notes for `<plugin>` `<version>`.", then "`<plugin>` was updated to `<version>` on `<date>`. Until you approve, `<items>` may not work as before." Each change shows the item and what it edits (its instructions, or a workflow step by its name), the text before and after, and is marked **Changed in its files** or **Only in its notes**. **Full definition**, folded below, shows exactly what approving writes. If an item was edited since Stem wrote the fix, the card names what changed and the full definition opens: that item's change isn't made and the item stays as it is, while the other changes apply. If the owner left, the Approval goes to the manager who ticked the box.
+- Approving makes each edit as you, with your rights, only if the text is still the one Stem read. A text edited since stays as it is.
+- A fix for a version that isn't the one installed (a version skipped), or for a text edited since Stem read it, is dropped without asking anyone.
+- With **Update by itself** on, a version waits while Stem reads it, and waits for a manager when Stem found changes.
+
+If the manager who ticked the box stops managing the workspace, the box turns off and the managers get a Notice: "Stem no longer reads release notes".
+
+Managers see a **History** line on each plugin's row. Open it to see, newest first: each update ("Updated to `<version>` by `<name>`", or "by itself"), and for each version Stem read what it found ("Stem: nothing in this workspace uses what changed in `<version>`.", "Stem read `<version>`: nothing to change.", "Stem read `<version>`: changes for `<names>`.", or "Stem couldn't read `<version>`: `<reason>`."), "No release notes." when the version had none, who approved or declined their change, and any approved change that wasn't made because its item changed since Stem read it. Members don't see it: like Audit, it is for managers.
+
 ## Uninstall a plugin
 
 1. On the **Installed** tab, click **Remove** on the plugin.

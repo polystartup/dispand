@@ -248,6 +248,7 @@
     "triggerName": "Déclencheur",
     "skillName": "Compétence",
     "pluginName": "Plugin",
+    "version": "Version",
     "clientLabel": "Client",
     "skills": "Compétences",
     "tools": "Outils",

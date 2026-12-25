@@ -49,6 +49,8 @@ const base = {
   community: false,
   autoUpdate: { by: null, scanned: false },
   availableSha: null,
+  found: null,
+  history: null,
 };
 
 function mount(plugin: Parameters<typeof PluginRow>[0]["plugin"]) {
@@ -184,6 +186,27 @@ test("an update with nothing to look at applies at once", async () => {
   expect((await screen.findByText("Updated to bbbbbbb.")).textContent).toBeTruthy();
   expect(fake.plugins.update.mock.calls[0]![0]).toEqual({ id: "plugin_1", reviewed: "r".repeat(64) });
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("an update with nothing to look at still opens its sheet when Stem found fixes for that version", async () => {
+  fake.plugins.updatePreview.mockResolvedValue({
+    ...noChange,
+    runsNatively: { before: [], after: [], changed: false, code: false },
+    sha: "b".repeat(40),
+    conflicts: [],
+    additions: [],
+    removals: [],
+    changes: [],
+    names: {},
+    reviewed: "r".repeat(64),
+  });
+  const uses = [{ kind: "workflow", name: "Replies", owner: "Ana" }];
+  const plugin = { ...installed, found: { sha: "b".repeat(40), version: "1.1.0", reason: null, uses, status: "drafted", people: ["Ana"] } } as typeof installed;
+  fake.plugins.list.mockResolvedValue([plugin]);
+  mount(plugin);
+  await userEvent.click(screen.getByRole("button", { name: "Update law-firm" }));
+  expect(await screen.findByRole("heading", { name: "What Stem found" })).toBeTruthy();
+  expect(fake.plugins.update).not.toHaveBeenCalled();
 });
 
 test("an update that rewords an agent or meets the owner's own change stops on its screen, and applies what they confirm", async () => {
@@ -323,6 +346,8 @@ test("a plugin whose code moved past its native revision says so; a manager appr
     community: false,
     autoUpdate: { by: null, scanned: false },
     availableSha: null,
+    found: null,
+    history: null,
   };
   fake.plugins.approveNative.mockResolvedValue({ ok: true });
   const hook = (text: string) => ({ key: "hook:hooks/hooks.json:Stop:0:0", kind: "hook" as const, label: "Stop", text });
@@ -410,4 +435,75 @@ test("Set up is offered for a plugin whose only addable part is a local server",
     available: { skills: [], agents: [], mcpServers: [{ name: "notes", type: "stdio", settings: [], entry: { command: "./server.mjs", args: [] } }] },
   } as typeof installed);
   expect(screen.getByRole("button", { name: "Set up law-firm" })).toBeTruthy();
+});
+
+test("a manager's row says Stem reads the newer version, then for whom it found changes; nothing found says nothing", () => {
+  const plugin = {
+    ...base,
+    id: "plugin_r",
+    name: "law-firm",
+    source: "marketplace" as const,
+    marketplace: "acme",
+    url: "https://example.com/p.git",
+    sha: "0123456789abcdef",
+  };
+  const found = { sha: "f".repeat(40), version: "1.1.0", reason: null, uses: [{ kind: "workflow", name: "Replies", owner: "Ana" }] };
+  mount({ ...plugin, found: { ...found, status: "reading", people: [] } });
+  expect(screen.getByRole("listitem", { name: "law-firm" }).textContent).toContain("Stem is reading 1.1.0…");
+  cleanup();
+  mount({ ...plugin, found: { ...found, status: "drafted", people: ["Ana", "Bo"] } });
+  expect(screen.getByRole("listitem", { name: "law-firm" }).textContent).toContain("1.1.0 is available. Stem found changes for 2 people.");
+  cleanup();
+  mount({ ...plugin, found: { ...found, status: "nothingToChange", people: [] } });
+  expect(screen.getByRole("listitem", { name: "law-firm" }).textContent).not.toContain("Stem");
+});
+
+test("a plugin's history, folded under one line: its updates, what Stem read, who approved or declined, and what was dropped", () => {
+  const plugin = {
+    ...base,
+    id: "plugin_h",
+    name: "law-firm",
+    source: "marketplace" as const,
+    marketplace: "acme",
+    url: "https://example.com/p.git",
+    sha: "0123456789abcdef",
+  };
+  const at = new Date("2026-12-20T10:00:00Z");
+  const read = { kind: "read" as const, at, reason: null, noNotes: false, people: [], decided: [], dropped: [] };
+  mount({
+    ...plugin,
+    history: [
+      { kind: "updated", at, version: "1.2.0", by: null, auto: true },
+      { ...read, version: "1.2.0", status: "nothingUsed" },
+      { kind: "updated", at, version: "1.1.0", by: "Mia", auto: false },
+      {
+        ...read,
+        version: "1.1.0",
+        status: "drafted",
+        noNotes: true,
+        people: ["Ana", "Bo"],
+        decided: [
+          { name: "Ana", decision: "approved" },
+          { name: "Bo", decision: "declined" },
+        ],
+        dropped: [{ name: "Ana", item: "Replies" }],
+      },
+      { ...read, version: "1.0.2", status: "drafted" },
+      { ...read, version: "1.0.1", status: "failed", reason: "budget" },
+    ],
+  });
+  const history = screen.getByText("History").closest("details")!;
+  expect(history.open).toBe(false);
+  expect([...history.querySelectorAll("li")].map((li) => li.querySelector("span")!.textContent)).toEqual([
+    "Updated to 1.2.0 by itself",
+    "Stem: nothing in this workspace uses what changed in 1.2.0.",
+    "Updated to 1.1.0 by Mia",
+    "Stem read 1.1.0: changes for Ana and Bo.No release notes.Ana approved · Bo declinedA change for Ana was dropped: Replies changed since Stem read it.",
+    "Stem read 1.0.2: its changes were dropped before anyone was asked.",
+    "Stem couldn't read 1.0.1: budget.",
+  ]);
+  cleanup();
+  // No history (a member's list, or nothing yet): no disclosure.
+  mount({ ...plugin, history: null });
+  expect(screen.queryByText("History")).toBeNull();
 });

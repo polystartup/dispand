@@ -7,10 +7,11 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { api } from "../../lib/api.ts";
 import { type RemovalChoice, RemovalChoices, removalPlan } from "./PluginRemoval.tsx";
 import { RunsNatively, useRun } from "./PluginNative.tsx";
-import { ReleaseNotes, startingTicks, TableChanges, UpdatePlan } from "./PluginUpdate.tsx";
+import { startingTicks, TableChanges, UpdatePlan } from "./PluginUpdate.tsx";
 import { acceptedScan, asScan, asScanned, PluginScan, restartScanPolls, scanAllows, useLiveScan } from "./PluginScan.tsx";
 import { scanChanged } from "./PluginInstallSheet.tsx";
 import { useWorkspaces } from "../../lib/workspace.tsx";
+import { FoundAndNotes } from "./StemFound.tsx";
 
 export type UpdatePreview = Awaited<ReturnType<typeof api.plugins.updatePreview>>;
 
@@ -112,7 +113,7 @@ export function PluginUpdateSheet({
             </Button>
           ) : (
             <>
-              <ReleaseNotes notes={preview.releaseNotes} />
+              <FoundAndNotes id={id} preview={preview} />
               <UpdatePlan
                 conflicts={preview.conflicts}
                 changes={preview.changes}

@@ -52,6 +52,7 @@ import { tableChangesOf, applyTableChange, updatePreview, update, handToStem, ap
 import { nativeReview } from "./native-code.ts";
 import { fromDirectory } from "./community.ts";
 import { autoUpdateOf, setAutoUpdate } from "./auto-update.ts";
+import { notesFound, notesHistory } from "./readings.ts";
 import { releaseNotes, setReleaseNotes } from "./release-notes-job.ts";
 import { forJob, type PluginScans, type ScanState } from "./scans.ts";
 import { atCommit, checkScan, Commit, ScanChoice, scannedVersion, shownScan } from "./scan-check.ts";
@@ -470,6 +471,10 @@ export const list = memberProcedure.handler(async ({ context }) => {
   const scanned = new Map(scans ? await Promise.all(rows.map(async (r) => [r.id, r.contentDigest ? await scans.scanOf(r.contentDigest) : null] as const)) : []);
   const installedScan = (r: PluginRow): { scan?: ScanState | null; scannedBy?: PluginScans["by"] } =>
     scans ? { scan: scanned.get(r.id) ?? null, scannedBy: scans.by } : {};
+  // What Stem found in a newer version: managers' alone, as Audit is.
+  const manages = context.access.role === "owner" || context.access.role === "manager";
+  const found = manages ? await notesFound(context.db, ids, context.actorId) : new Map<string, never>();
+  const history = manages ? await notesHistory(context.db, ids) : new Map<string, never>();
   return rows.map((r) => {
     const named = created.get(r.id)!;
     if (r.source === "generated") {
@@ -494,6 +499,8 @@ export const list = memberProcedure.handler(async ({ context }) => {
         notImported: [],
         autoUpdate: auto.get(r.id)!,
         availableSha: null,
+        found: null,
+        history: null,
         nativeBehind: false,
         ...(context.pluginScans ? { nativeWithheld: false } : {}),
         community: false,
@@ -515,6 +522,8 @@ export const list = memberProcedure.handler(async ({ context }) => {
       url: r.url,
       sha: r.sha,
       autoUpdate: auto.get(r.id)!,
+      found: found.get(r.id) ?? null,
+      history: history.get(r.id) ?? null,
       nativeBehind,
       ...(context.pluginScans ? { nativeWithheld: withheld.has(r.id) } : {}),
       ...installedScan(r),

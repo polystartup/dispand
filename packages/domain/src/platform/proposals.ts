@@ -15,6 +15,7 @@ import {
   organizationMembers,
   pages,
   pageVersions,
+  pluginReadings,
   plugins,
   proposals,
   questions,
@@ -29,6 +30,7 @@ import {
   workflows,
   workspaceMembers,
   type ManagerStep,
+  type NotesDraft,
   type ProposalItem,
 } from "../db/schema.ts";
 import { assistantGuard } from "../agents/builtin.ts";
@@ -1329,6 +1331,26 @@ const heldByStep = async (db: Db, proposalId: string) =>
  * those it made itself alone, to revise and apply them: what its person is sent is that person's, not
  * a Job's in their name.
  */
+/**
+ * A fix Stem drafted from a plugin's newer version, as its card says it: the plugin and the version whose author's notes
+ * it read, when that version was installed, and per edit whether the change is in the plugin's files or only its notes.
+ */
+async function notesCard(db: Db, notes: NotesDraft, items: ProposalItem[]) {
+  // Dynamically: the plugins' module creates proposals with this one.
+  const { notesChanges } = await import("../plugins/release-notes-job.ts");
+  const [plugin] = await db
+    .select({ name: plugins.name, sha: plugins.sha, updatedAt: plugins.updatedAt, version: pluginReadings.version })
+    .from(plugins)
+    .innerJoin(pluginReadings, eq(pluginReadings.id, notes.readingId))
+    .where(eq(plugins.id, notes.pluginId));
+  return {
+    plugin: plugin?.name ?? null,
+    version: plugin?.version ?? null,
+    installedAt: plugin?.sha === notes.sha ? plugin.updatedAt : null,
+    ...(await notesChanges(db, notes, items)),
+  };
+}
+
 export async function proposalView(db: Db, reader: string | Pick<JobIdentity, "runId" | "ownerId">, proposalId: string) {
   const readerId = typeof reader === "string" ? reader : reader.ownerId;
   const reads =
@@ -1373,6 +1395,7 @@ export async function proposalView(db: Db, reader: string | Pick<JobIdentity, "r
     outcome: row.outcome,
     difference: row.difference,
     groups: row.groups,
+    notes: row.notes ? await notesCard(db, row.notes, row.items) : null,
     ...view,
     ...(now ? { tables: now.tables, names: { ...view.names, ...now.names } } : {}),
     items: view.items.map((item) => {

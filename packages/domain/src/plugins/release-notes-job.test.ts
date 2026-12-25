@@ -11,8 +11,9 @@ import { router } from "../rpc/router.ts";
 import { approveAs, ownerContext, personContext } from "../runners/test-support.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
 import { followPlugins } from "./follow.ts";
-import { notesWait } from "./readings.ts";
-import { applyNotesFix, readNotes } from "./release-notes-job.ts";
+import { proposalView } from "../platform/proposals.ts";
+import { notesHistory, notesWait } from "./readings.ts";
+import { applyNotesFix, readNotes, reordered } from "./release-notes-job.ts";
 import { lawFirm, lawFirmMarket } from "./test-support.ts";
 
 const DRAFTING = "com.dispand/agents/drafting.md";
@@ -280,6 +281,10 @@ test("a member can't set the box, nor can a Job; a manager who left turns it off
     .from(schema.audit)
     .where(and(eq(schema.audit.action, "workspace.releaseNotesOff"), eq(schema.audit.workspaceId, s.ctx.workspaceId)));
   expect(off.at(-1)).toMatchObject({ actor: { type: "scheduler" }, details: { userId: "mia", reason: "manager_left" } });
+  // The managers are told, in fixed words, once: a later reading finds the box off and opens nothing.
+  expect(await inScope(SYSTEM, () => readNotes(s.ctx, place, s.pluginId, "e".repeat(40)))).toBe("off");
+  const notices = await s.ctx.db.select({ payload: schema.questions.payload }).from(schema.questions).where(eq(schema.questions.pluginId, s.pluginId));
+  expect(notices.map((n) => n.payload)).toEqual([{ kind: "notice", notice: "pluginScan", scan: "notesOff", count: 0 }]);
 });
 
 test("Stem on a CLI harness can't be set to read: the box says it needs a cloud harness", async () => {
@@ -497,10 +502,26 @@ test("a widget page that uses what changed is kept in the reading's facts, never
     config: {} as never,
     layout: {} as never,
   });
+  // The manager has a page on it too.
+  await s.ctx.db.insert(schema.pages).values({ id: "page_mine", ownerId: s.ctx.ownerId, workspaceId: s.ctx.workspaceId, title: "My research" });
+  await s.ctx.db.insert(schema.widgets).values({
+    id: "widget_mine",
+    ownerId: s.ctx.ownerId,
+    pageId: "page_mine",
+    type: "grid",
+    title: "Research",
+    tableId: table!.id,
+    config: {} as never,
+    layout: {} as never,
+  });
   await s.follow();
   const done = await s.ended();
   expect(done.status).toBe("nothingToChange");
   expect(done.facts.uses).toContainEqual(expect.objectContaining({ use: expect.objectContaining({ kind: "page", id: "page_ana", ownerId: "ana" }) }));
+  // What Stem found names the manager's own page, never someone else's: another's widget page is out of a manager's reach.
+  const [row] = await call(router.plugins.list, undefined, { context: s.ctx });
+  const pages = row!.found!.uses.filter((u) => u.kind === "page").map((u) => u.name);
+  expect(pages).toEqual(["My research"]);
 });
 
 test("a fix holds to the workflow it was drafted against: a step moved to another agent since, same prompt, refuses it", async () => {
@@ -593,6 +614,12 @@ test("a fix waits as a draft until its version installs, then is asked of its pe
   // Not installed: nobody is asked, and an update by itself would wait on it.
   expect(await s.ctx.db.select().from(schema.questions).where(eq(schema.questions.runId, done.runId!))).toEqual([]);
   expect(await notesWait(s.ctx.db, s.ctx.workspaceId, s.pluginId, s.sha)).toBe("impact");
+  // The manager's row says for whom; a member's says nothing of it.
+  const [row] = await call(router.plugins.list, undefined, { context: s.ctx });
+  expect(row!.found).toMatchObject({ status: "drafted", version: "1.1.0", people: [expect.any(String)] });
+  expect(row!.found!.uses.map((u) => u.kind).sort()).toEqual(["agent", "workflow"]);
+  const [seen] = await call(router.plugins.list, undefined, { context: { ...s.ana, engine: s.ctx.engine } });
+  expect(seen!.found).toBeNull();
   await installNewer(s);
   const [draft] = await draftsOf(s.ctx.db, done.runId!);
   expect(draft).toMatchObject({ status: "asked", questionId: expect.any(String) });
@@ -601,6 +628,25 @@ test("a fix waits as a draft until its version installs, then is asked of its pe
   const [updated] = await s.ctx.db.select().from(schema.audit).where(eq(schema.audit.action, "plugin.updated"));
   expect(updated!.details).toMatchObject({ asked: 1 });
   expect(await notesWait(s.ctx.db, s.ctx.workspaceId, s.pluginId, s.sha)).toBeNull();
+  // Its card says it was written from the author's notes, for which version, installed when, and each change's source.
+  // Each change read in words: the step by its name, its text now and after; nothing else written.
+  expect(await proposalView(s.ctx.db, "ana", draft!.id)).toMatchObject({
+    notes: {
+      plugin: expect.any(String),
+      version: "1.1.0",
+      installedAt: expect.any(Date),
+      edits: [
+        {
+          field: "step:draft",
+          step: "Draft",
+          mark: "files",
+          before: "Ask Drafting for the reply.",
+          after: "Ask Drafting for the reply, in plain words.",
+        },
+      ],
+      changed: [],
+    },
+  });
   // Ana approves in her Inbox: the step's prompt is changed, as her own edit.
   await call(
     router.questions.answer,
@@ -608,6 +654,15 @@ test("a fix waits as a draft until its version installs, then is asked of its pe
     { context: { ...s.ana, engine: s.ctx.engine } },
   );
   await vi.waitFor(async () => expect(await stepPrompt(s)).toBe("Ask Drafting for the reply, in plain words."));
+  // The manager's row's history, newest first: the update, by whom and to which version, then what Stem read and who
+  // approved. A member's row has none, as Audit is managers' alone.
+  const [listed] = await call(router.plugins.list, undefined, { context: s.ctx });
+  expect(listed!.history).toMatchObject([
+    { kind: "updated", version: "1.1.0", auto: false, by: expect.any(String) },
+    { kind: "read", version: "1.1.0", status: "drafted", noNotes: false, people: ["ana"], decided: [{ name: "ana", decision: "approved" }], dropped: [] },
+  ]);
+  const [theirs] = await call(router.plugins.list, undefined, { context: { ...s.ana, engine: s.ctx.engine } });
+  expect(theirs!.history).toBeNull();
 });
 
 test("a draft of a version that isn't the one installed, or of a text edited since, is dropped unasked", async () => {
@@ -659,4 +714,87 @@ test("an update by itself waits while Stem reads its version; a version installe
   expect(made).toMatchObject({ status: "asked" });
   const [row] = await s.ctx.db.select().from(schema.audit).where(eq(schema.audit.action, "plugin.notesRead"));
   expect(row!.details).toMatchObject({ outcome: "drafted", asked: 1 });
+});
+
+test("a fix's card names every field changed since it was drafted, its own text included: approving refuses that item", async () => {
+  const holder: { s?: Awaited<ReturnType<typeof setUp>> } = {};
+  const s = await setUp(...anasFix(holder));
+  holder.s = s;
+  await s.follow();
+  const done = await s.ended();
+  const [draft] = await draftsOf(s.ctx.db, done.runId!);
+  const save = async (change: (def: WorkflowDef) => void, name = "Replies") => {
+    const [w] = await s.ctx.db.select().from(schema.workflows).where(eq(schema.workflows.id, s.workflow.id));
+    const [v] = await s.ctx.db
+      .select()
+      .from(schema.workflowVersions)
+      .where(and(eq(schema.workflowVersions.workflowId, s.workflow.id), eq(schema.workflowVersions.version, w!.currentVersion)));
+    const def = structuredClone(v!.def);
+    change(def);
+    await call(router.workflows.save, { id: s.workflow.id, name, def }, { context: { ...s.ana, engine: s.ctx.engine } });
+  };
+  const changed = async () => (await proposalView(s.ctx.db, "ana", draft!.id))!.notes!.changed;
+  // Ana edits the very prompt Stem's fix replaces: named, and the diff still reads against the text Stem read.
+  await save((def) => ((def.steps[0] as { prompt: string }).prompt = "Ask Drafting for a short reply."));
+  expect(await changed()).toEqual([{ id: s.workflow.id, field: "step:draft", step: "Draft" }]);
+  expect((await proposalView(s.ctx.db, "ana", draft!.id))!.notes!.edits[0]).toMatchObject({ before: "Ask Drafting for the reply." });
+  // She puts it back, then renames the workflow and adds a step: both named, the prompt no longer.
+  await save((def) => {
+    (def.steps[0] as { prompt: string }).prompt = "Ask Drafting for the reply.";
+    def.steps.push({ ...def.steps[0]!, id: "check", key: "check", name: "Check" } as never);
+  }, "Client replies");
+  expect(await changed()).toEqual(
+    expect.arrayContaining([
+      { id: s.workflow.id, field: "name" },
+      { id: s.workflow.id, field: "step:check", step: "Check" },
+    ]),
+  );
+  expect(await changed()).toHaveLength(2);
+  // Approved anyway, that item is refused and the workflow stays as she left it.
+  await approveAs(s.ctx.db, draft!.id, "ana");
+  await applyNotesFix(s.ctx, `q_${draft!.id}`);
+  expect((await draftsOf(s.ctx.db, done.runId!))[0]!.items[0]).toMatchObject({ failed: true });
+  // The history names the change dropped, for whom and which item.
+  expect((await notesHistory(s.ctx.db, [s.pluginId])).get(s.pluginId)).toMatchObject([
+    { kind: "read", status: "drafted", decided: [{ name: "ana", decision: "approved" }], dropped: [{ name: "ana", item: "Replies" }] },
+  ]);
+});
+
+test("a fix of an agent names its instructions once they changed since it was drafted, and the agent once it is gone", async () => {
+  const holder: { s?: Awaited<ReturnType<typeof setUp>> } = {};
+  const s = await setUp(...bosFix(holder));
+  holder.s = s;
+  await s.follow();
+  const done = await s.ended();
+  const [draft] = await draftsOf(s.ctx.db, done.runId!);
+  const changed = async () => (await proposalView(s.ctx.db, "bo", draft!.id))!.notes!.changed;
+  expect(await changed()).toEqual([]);
+  await s.ctx.db.update(schema.agents).set({ systemPrompt: "Take in mail, briefly." }).where(eq(schema.agents.id, s.intake.id));
+  expect(await changed()).toEqual([{ id: s.intake.id, field: "instructions" }]);
+  await s.ctx.db.delete(schema.agentConsults).where(eq(schema.agentConsults.agentId, s.intake.id));
+  await s.ctx.db.delete(schema.agents).where(eq(schema.agents.id, s.intake.id));
+  expect(await changed()).toEqual([{ id: s.intake.id, field: "gone" }]);
+});
+
+test("a workflow's steps count as reordered only when the steps both versions hold change order", () => {
+  const ids = (...x: string[]) => x.map((id) => ({ id }));
+  expect(reordered(ids("a", "b"), ids("b", "a"))).toBe(true);
+  expect(reordered(ids("a", "b"), ids("c", "a", "b"))).toBe(false);
+  expect(reordered(ids("a", "b", "c"), ids("a", "c"))).toBe(false);
+  expect(reordered(ids("a", "b", "c"), ids("c", "x", "a"))).toBe(true);
+});
+
+test("a version with no release notes is read from what changed alone, and the history says No release notes.", async () => {
+  const s = await setUp((input) => {
+    expect(given(input).notes).toBe("No release notes.");
+    return { text: "Nothing to change." };
+  }, say("Nothing to change."));
+  // 1.2.0, its changelog emptied, is the version on offer when the sweep first looks.
+  s.fx.plugin.commit({ "CHANGELOG.md": "", "plugin.json": lawFirm()["plugin.json"]!.replace('"1.0.0"', '"1.2.0"') });
+  await s.follow();
+  const done = await s.ended();
+  expect(done).toMatchObject({ version: "1.2.0", status: "nothingToChange", facts: { noNotes: true } });
+  expect((await notesHistory(s.ctx.db, [s.pluginId])).get(s.pluginId)).toMatchObject([
+    { kind: "read", version: "1.2.0", status: "nothingToChange", noNotes: true },
+  ]);
 });

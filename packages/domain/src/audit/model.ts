@@ -240,6 +240,8 @@ export const AuditDetails = z
     toolName: name,
     /** A plugin's name as it was then. */
     pluginName: name,
+    /** The version a plugin's update installed, as its manifest names it (`plugin.updated`, `plugin.autoUpdated`). */
+    version: name,
     /** A connector grant's client, by the label Dispand gave it (`connector/`): never its URL. */
     clientLabel: name,
     /** A skill package's name. */

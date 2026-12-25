@@ -2637,6 +2637,8 @@ export type ReadingFacts = {
   changed: string[];
   /** The digest of each text the reading Job was shown whole, by `<use>|<field>`: what a fix's edit must still find. */
   shown?: Record<string, string>;
+  /** The version had no release notes: Stem read only what changed in its files. */
+  noNotes?: true;
 };
 /**
  * Stem's reading of one newer version of a plugin (`plugins/release-notes-job.ts`): one per plugin and target commit, whatever

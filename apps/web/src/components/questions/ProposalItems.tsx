@@ -76,6 +76,19 @@ export type ProposalView = {
   /** The agent's words: the outcome of the request, and the difference approving makes (null on older proposals). */
   outcome?: string | null;
   difference?: string | null;
+  /**
+   * A fix Stem drafted from a plugin's newer version: whose author's notes it read, when that version was installed, and
+   * per edit whether the plugin's files changed what it answers or only its notes say so.
+   */
+  notes?: {
+    plugin: string | null;
+    version: string | null;
+    installedAt: Date | string | null;
+    /** Each edit: the text it was drafted against (what approval checks) and the new one; a workflow step by its name. */
+    edits: { id: string; kind: string; field: string; mark: "files" | "notes"; before: string; after: string; step?: string }[];
+    /** Each field of an item's element changed since the fix was drafted: that item is refused when approved, the others apply. */
+    changed: { id: string; field: string; step?: string }[];
+  } | null;
   /** The agent's reading aid: item indexes under names, each item in one group. */
   groups?: { name: string; items: number[] }[] | null;
   /** What approving does, by kind, read by the server from the items (never from the agent's words). */
@@ -178,6 +191,9 @@ export function nameOf(item: Items[number] | undefined, names: ProposalView["nam
 /** Set where a block summarises the proposal (the closed card's "On approval"): a new thing is named without its item's number. */
 export const PlainRefs = createContext(false);
 
+/** Set on a release-notes fix's "On approval": a thing by its name alone, its id left to the full definition below. */
+export const NamesOnly = createContext(false);
+
 /**
  * A reference to an earlier item: before it is made, the new thing by the name its item gives it, its number beside it (by its
  * number alone when it gives none); once made, by its number and the name it has.
@@ -238,6 +254,7 @@ function Ref({ id, names }: { id: string; names: ProposalView["names"] }) {
   const text = useText();
   const { t } = useTranslation("questions");
   const found = names[id];
+  const namesOnly = use(NamesOnly);
   const prefix = id.split("_")[0]!;
   if (!found && Object.hasOwn(DELETED, prefix)) return <span className="text-faint">{t(DELETED[prefix as keyof typeof DELETED])}</span>;
   if (!found) {
@@ -252,7 +269,7 @@ function Ref({ id, names }: { id: string; names: ProposalView["names"] }) {
       {found.kind === "row" ? <RowName id={id} tableId={found.tableId} name={found.name} /> : found.name}
       {found.now ? <NowCalled name={found.now} /> : null}
       {found.detail ? ` (${text(found.detail)})` : ""}
-      {!BY_NAME.has(found.kind) && (
+      {!BY_NAME.has(found.kind) && !namesOnly && (
         <>
           {" "}
           <span className="font-mono text-[12px] text-faint">{id}</span>

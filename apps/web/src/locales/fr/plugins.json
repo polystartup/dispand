@@ -200,7 +200,10 @@
       "works": "Ses compétences, agents et outils fonctionnent toujours ; les sessions déjà en cours gardent son code natif jusqu’à leur fin.",
       "approve": "Approuvez le code natif de la version installée maintenant, ou retirez le plugin.",
       "act": "Retirez le plugin, ou mettez-le à jour vers une version sans logiciel malveillant."
-    }
+    },
+    "found": "{{version}} est disponible. Stem a trouvé des changements pour {{count}} personnes.",
+    "foundOne": "{{version}} est disponible. Stem a trouvé un changement pour {{name}}.",
+    "reading": "Stem lit {{version}}…"
   },
   "removal": {
     "kind": {
@@ -555,5 +558,35 @@
     "stopped": "Arrêtée : un logiciel malveillant a été trouvé dans la version installée.",
     "by": "Activée par {{name}}.",
     "failed": "Impossible de modifier la mise à jour automatique. Réessayez."
+  },
+  "notes": {
+    "label": "Stem lit les notes de version",
+    "text": "Quand un plugin a une nouvelle version, Stem la compare à celle installée et lit ses notes de version. Si quelque chose qu’utilisent vos agents, workflows ou déclencheurs change, Stem écrit la correction pour que chaque propriétaire l’approuve une fois la version installée. Stem la lit une fois par nouvelle version, sur son propre modèle, et seulement quand la version change quelque chose qu’utilise cet espace de travail. Cela compte dans le budget de Stem.",
+    "by": "Activé par {{name}}.",
+    "cloudOnly": "Demande un harnais cloud : Stem tourne sur {{harness}}. Changez-le dans les réglages de Stem.",
+    "memberOn": "Stem lit les notes de version."
+  },
+  "found": {
+    "title": "Ce que Stem a trouvé",
+    "lead": "Stem a comparé {{version}} à la version installée. Une fois la mise à jour faite, {{people}} devra approuver un changement.",
+    "item": "{{item}} · {{owner}}",
+    "failed": "Stem n’a pas pu lire {{version}} : {{reason}}."
+  },
+  "history": {
+    "title": "Historique",
+    "updated": "Mis à jour en {{version}} par {{name}}",
+    "updatedAuto": "Mis à jour en {{version}} tout seul",
+    "updatedNoVersion": "Mis à jour par {{name}}",
+    "updatedAutoNoVersion": "Mis à jour tout seul",
+    "someone": "quelqu’un",
+    "nothingUsed": "Stem : rien dans cet espace de travail n’utilise ce qui a changé en {{version}}.",
+    "nothingToChange": "Stem a lu {{version}} : rien à changer.",
+    "proposed": "Stem a lu {{version}} : des modifications pour {{names}}.",
+    "proposedDropped": "Stem a lu {{version}} : ses modifications ont été abandonnées avant que quiconque soit sollicité.",
+    "failed": "Stem n’a pas pu lire {{version}} : {{reason}}.",
+    "approved": "{{name}} a approuvé",
+    "declined": "{{name}} a refusé",
+    "dropped": "Une modification pour {{name}} a été abandonnée : {{item}} a changé depuis que Stem l’a lu.",
+    "noNotes": "Pas de notes de version."
   }
 }

@@ -121,13 +121,13 @@ function usePluginScanWords() {
     const plugin = entry.plugin?.name ?? "";
     const by = entry.plugin?.by;
     const late = notice.scan === "lateWarnings";
-    const off = notice.scan === "autoOff";
-    const title = late ? t("notice.lateScan.title", { plugin, count: notice.count }) : t(off ? "notice.autoOff.title" : "notice.malware.title", { plugin });
+    const off = notice.scan === "autoOff" || notice.scan === "notesOff" ? notice.scan : null;
+    const title = late ? t("notice.lateScan.title", { plugin, count: notice.count }) : t(off ? `notice.${off}.title` : "notice.malware.title", { plugin });
     const text = late
       ? by
         ? t("notice.lateScan.text", { name: by.name })
         : t("notice.lateScan.textSomeone")
-      : t(off ? "notice.autoOff.text" : entry.plugin?.withheld ? "notice.malware.textNative" : "notice.malware.text");
+      : t(off ? `notice.${off}.text` : entry.plugin?.withheld ? "notice.malware.textNative" : "notice.malware.text");
     return {
       title,
       text: [text],

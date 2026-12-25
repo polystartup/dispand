@@ -451,7 +451,7 @@ test("an update leaves one row naming how many elements it dropped and kept, in 
     await call(router.plugins.update, input, { context: ctx });
     const rows = await ctx.db.select().from(schema.audit).where(eq(schema.audit.action, "plugin.updated"));
     expect(rows.map((r) => [r.resourceType, r.resourceId, r.details])).toEqual([
-      ["plugin", pluginId, { pluginName: expect.any(String), added: 0, dropped: 2, kept: 1 }],
+      ["plugin", pluginId, { pluginName: expect.any(String), added: 0, dropped: 2, kept: 1, version: expect.any(String) }],
     ]);
   } finally {
     remove();

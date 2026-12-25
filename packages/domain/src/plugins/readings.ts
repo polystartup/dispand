@@ -1,8 +1,21 @@
-import { and, count, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import { recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, pluginReadings, plugins, proposals, questions, triggers, workflows, workflowVersions, workspaceSettings, workspaces } from "../db/schema.ts";
-import type { NotesDraft } from "../db/schema.ts";
+import {
+  agents,
+  audit,
+  pluginReadings,
+  plugins,
+  proposals,
+  questions,
+  triggers,
+  user,
+  workflows,
+  workflowVersions,
+  workspaceSettings,
+  workspaces,
+} from "../db/schema.ts";
+import type { NotesDraft, ReadingStatus } from "../db/schema.ts";
 import { addresseeOf } from "../engine/addressee.ts";
 import { recordInteraction } from "../engine/interactions.ts";
 import { type QuestionRow, runBound } from "../engine/views.ts";
@@ -166,4 +179,152 @@ export async function notesWait(db: Db, workspaceId: string, pluginId: string, s
     .where(and(eq(proposals.status, "draft"), sql`${proposals.notes} ->> 'pluginId' = ${pluginId}`, sql`${proposals.notes} ->> 'sha' = ${sha}`))
     .limit(1);
   return draft ? "impact" : null;
+}
+
+/**
+ * What Stem found for each plugin's newer version on offer (`availableSha`), for a manager's row and update sheet: its
+ * reading, the uses of what changed, and whose fixes wait. A page is named only to its owner: someone else's widget page
+ * is out of a manager's reach. Names, kinds and counts.
+ */
+export async function notesFound(db: Db, pluginIds: string[], readerId: string) {
+  const found = new Map<
+    string,
+    {
+      sha: string;
+      version: string | null;
+      status: (typeof pluginReadings.$inferSelect)["status"];
+      reason: string | null;
+      uses: { kind: string; name: string; owner: string | null }[];
+      people: string[];
+    }
+  >();
+  if (!pluginIds.length) return found;
+  const rows = await db
+    .select({ reading: pluginReadings })
+    .from(pluginReadings)
+    .innerJoin(plugins, eq(plugins.id, pluginReadings.pluginId))
+    .where(and(inArray(pluginReadings.pluginId, pluginIds), eq(pluginReadings.sha, plugins.availableSha)));
+  const drafts = await db
+    .select({ notes: proposals.notes })
+    .from(proposals)
+    .where(and(eq(proposals.status, "draft"), sql`${proposals.notes} ->> 'pluginId' in ${pluginIds}`));
+  const ids = new Set([...rows.flatMap((r) => r.reading.facts.uses.map((u) => u.use.ownerId)), ...drafts.map((d) => d.notes!.to)]);
+  const names = new Map(
+    (ids.size
+      ? await db
+          .select({ id: user.id, name: user.name })
+          .from(user)
+          .where(
+            inArray(
+              user.id,
+              [...ids].filter((id): id is string => !!id),
+            ),
+          )
+      : []
+    ).map((u) => [u.id, u.name]),
+  );
+  for (const { reading } of rows) {
+    const seen = new Set<string>();
+    found.set(reading.pluginId, {
+      sha: reading.sha,
+      version: reading.version,
+      status: reading.status,
+      reason: reading.reason,
+      uses: reading.facts.uses
+        .filter((u) => u.use.kind !== "page" || u.use.ownerId === readerId)
+        .filter((u) => !seen.has(`${u.use.kind}:${u.use.id}`) && seen.add(`${u.use.kind}:${u.use.id}`))
+        .map((u) => ({ kind: u.use.kind, name: u.use.name, owner: u.use.ownerId ? (names.get(u.use.ownerId) ?? null) : null })),
+      people: drafts
+        .filter((d) => d.notes!.readingId === reading.id)
+        .map((d) => (d.notes!.to ? (names.get(d.notes!.to) ?? "") : ""))
+        .filter(Boolean),
+    });
+  }
+  return found;
+}
+
+/** One line of a plugin's history, for a manager: an update, or what a reading of a version found and what its people decided. */
+export type HistoryLine =
+  | { kind: "updated"; at: Date; version: string | null; by: string | null; auto: boolean }
+  | {
+      kind: "read";
+      at: Date;
+      version: string | null;
+      status: Exclude<ReadingStatus, "reading">;
+      reason: string | null;
+      noNotes: boolean;
+      people: string[];
+      decided: { name: string; decision: "approved" | "declined" }[];
+      dropped: { name: string; item: string }[];
+    };
+
+/** The lines a plugin's history shows, newest first: no more, as older ones are in Audit. */
+const HISTORY = 20;
+
+/**
+ * Each plugin's history (Settings › Plugins), managers' alone as Audit is: its updates, by whom or by itself, from Audit; and
+ * per version Stem read, what it found, for whom it drafted fixes, who approved or declined theirs, and which approved change
+ * was dropped as its item changed since. Names and kinds only, newest first.
+ */
+export async function notesHistory(db: Db, pluginIds: string[]) {
+  const history = new Map<string, HistoryLine[]>(pluginIds.map((id) => [id, []]));
+  if (!pluginIds.length) return history;
+  const updates = await db
+    .select({ pluginId: audit.resourceId, at: audit.at, action: audit.action, actor: audit.actor, details: audit.details })
+    .from(audit)
+    .where(and(inArray(audit.action, ["plugin.updated", "plugin.autoUpdated"]), inArray(audit.resourceId, pluginIds)))
+    .orderBy(desc(audit.at));
+  const readings = await db
+    .select()
+    .from(pluginReadings)
+    .where(and(inArray(pluginReadings.pluginId, pluginIds), ne(pluginReadings.status, "reading")))
+    .orderBy(desc(pluginReadings.createdAt));
+  const fixes = readings.length
+    ? await db
+        .select({ notes: proposals.notes, status: proposals.status, items: proposals.items, to: questions.addresseeId })
+        .from(proposals)
+        .leftJoin(questions, eq(questions.id, proposals.questionId))
+        .where(sql`${proposals.notes} ->> 'readingId' in ${readings.map((r) => r.id)}`)
+    : [];
+  const ids = [
+    ...new Set([
+      ...updates.flatMap((u) => (u.actor.type === "user" ? [u.actor.userId] : [])),
+      ...fixes.flatMap((f) => [f.to ?? f.notes!.to].filter((id): id is string => !!id)),
+    ]),
+  ];
+  const names = new Map(
+    (ids.length ? await db.select({ id: user.id, name: user.name }).from(user).where(inArray(user.id, ids)) : []).map((u) => [u.id, u.name]),
+  );
+  for (const u of updates) {
+    const auto = u.action === "plugin.autoUpdated";
+    history.get(u.pluginId!)?.push({
+      kind: "updated",
+      at: u.at,
+      version: u.details.version ?? null,
+      by: auto || u.actor.type !== "user" ? null : (names.get(u.actor.userId) ?? null),
+      auto,
+    });
+  }
+  for (const r of readings) {
+    const mine = fixes.filter((f) => f.notes!.readingId === r.id);
+    const nameOf = (f: (typeof mine)[number]) => names.get(f.to ?? f.notes!.to ?? "") ?? "";
+    const itemName = (id: string) => r.facts.uses.find((u) => u.use.id === id)?.use.name ?? "";
+    history.get(r.pluginId)?.push({
+      kind: "read",
+      at: r.createdAt,
+      version: r.version,
+      status: r.status as Exclude<ReadingStatus, "reading">,
+      reason: r.reason,
+      noNotes: r.facts.noNotes === true,
+      people: [...new Set(mine.map(nameOf).filter(Boolean))],
+      decided: mine.flatMap((f) => (f.status === "approved" || f.status === "declined" ? [{ name: nameOf(f), decision: f.status }] : [])),
+      dropped: mine.flatMap((f) =>
+        f.status !== "approved"
+          ? []
+          : f.items.filter((i) => i.failed).map((i) => ({ name: nameOf(f), item: itemName(String((i.input as { id?: unknown }).id)) })),
+      ),
+    });
+  }
+  for (const [id, lines] of history) history.set(id, lines.sort((a, b) => b.at.getTime() - a.at.getTime()).slice(0, HISTORY));
+  return history;
 }

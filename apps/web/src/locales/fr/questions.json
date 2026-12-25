@@ -814,6 +814,23 @@
         "notText": "Pas du texte : gardé tel quel",
         "replaced": "Remplace un fichier qui n’est pas du texte"
       }
+    },
+    "notes": {
+      "source": "Écrit par Stem après lecture des notes de l’auteur du plugin pour {{plugin}} {{version}}.",
+      "after": "{{plugin}} a été mis à jour en {{version}} le {{date}}. Tant que vous n’approuvez pas, {{items}} peut ne plus fonctionner comme avant.",
+      "files": "Modifié dans ses fichiers",
+      "onlyNotes": "Seulement dans ses notes",
+      "instructions": "Instructions",
+      "step": "L’étape « {{step}} »",
+      "unnamed": "Un élément",
+      "changes": "Ce qui change",
+      "gone": "supprimé depuis",
+      "full": "Définition complète",
+      "fullDetail": "Exactement ce qu’écrit l’approbation",
+      "changed": "{{item}} a changé depuis que Stem a écrit cette correction ({{fields}}) : son changement ne sera pas fait à l’approbation, et {{item}} reste tel quel.",
+      "coversOne": "Approuver permet à Dispand de faire exactement cette modification, une fois.",
+      "covers": "Approuver permet à Dispand de faire chaque modification listée, une fois chacune. Si l’une ne peut pas être faite, celles déjà faites restent faites.",
+      "order": "l’ordre de ses étapes"
     }
   },
   "inbox": {
@@ -972,6 +989,10 @@
     "autoOff": {
       "title": "La mise à jour automatique de {{plugin}} est désactivée",
       "text": "Le gestionnaire qui l’avait activée ne gère plus cet espace de travail : le plugin ne suit plus ses nouvelles versions. Ouvrez le plugin pour la réactiver."
+    },
+    "notesOff": {
+      "title": "Stem ne lit plus les notes de version",
+      "text": "Le gestionnaire qui l’avait activé ne gère plus cet espace de travail : Stem ne lit plus les nouvelles versions des plugins. Un gestionnaire peut le réactiver dans Plugins, onglet Installés."
     },
     "lateScan": {
       "title_one": "L’analyse de {{plugin}} a trouvé {{count}} avertissement",

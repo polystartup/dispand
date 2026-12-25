@@ -69,8 +69,15 @@ export async function recordPluginLife(
   pluginId: string,
   counts: AuditDetails,
 ) {
-  const [plugin] = await tx.select({ name: pluginsTable.name }).from(pluginsTable).where(eq(pluginsTable.id, pluginId));
-  await recordAudit(tx, { ...calledBy(context), action, resource: { type: "plugin", id: pluginId }, details: { pluginName: plugin!.name, ...counts } });
+  const [plugin] = await tx.select({ name: pluginsTable.name, version: pluginsTable.version }).from(pluginsTable).where(eq(pluginsTable.id, pluginId));
+  // An update names the version it installed: a plugin's history says it.
+  const version = (action === "plugin.updated" || action === "plugin.autoUpdated") && plugin!.version ? { version: plugin!.version } : {};
+  await recordAudit(tx, {
+    ...calledBy(context),
+    action,
+    resource: { type: "plugin", id: pluginId },
+    details: { pluginName: plugin!.name, ...counts, ...version },
+  });
 }
 
 export async function findPlugin(db: Db | Tx, workspaceId: string, id: string, lock = false): Promise<PluginRow> {

@@ -66,13 +66,14 @@ export type NoticePayload =
 /**
  * A scan that finished after a plugin was installed (`plugins/scan-notices.ts`): warnings in a version installed before its
  * scan finished (`lateWarnings`), or malware in the installed version (`malware`), with how many findings of that severity;
- * or its update by itself turned off because the manager who turned it on no longer manages the workspace (`autoOff`, count 0).
+ * or its update by itself turned off because the manager who turned it on no longer manages the workspace (`autoOff`, count 0);
+ * or the workspace's release-notes box turned off for the same reason, hung on the plugin whose reading found it (`notesOff`, count 0).
  * The plugin is the row's `pluginId`; its name, and the name of who installed it, are read at use.
  */
 export type PluginScanPayload = {
   kind: "notice";
   notice: "pluginScan";
-  scan: "lateWarnings" | "malware" | "autoOff";
+  scan: "lateWarnings" | "malware" | "autoOff" | "notesOff";
   count: number;
   /** For late warnings: who installed or updated it without a scan, by id, when it opened. */
   by?: string;

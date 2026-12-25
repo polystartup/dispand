@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Empty, List } from "../components/settings/parts.tsx";
 import { PluginRow } from "../components/settings/PluginRow.tsx";
 import { PluginTabs } from "../components/settings/ResourceTabs.tsx";
+import { ReleaseNotesBox } from "../components/settings/ReleaseNotesBox.tsx";
+import { useWorkspaces } from "../lib/workspace.tsx";
 import { PageHeader } from "../components/Placeholder.tsx";
 import { orpc } from "../lib/api.ts";
 
@@ -18,10 +20,12 @@ function Installed() {
   const { t } = useTranslation("plugins");
   const { plugin: selectedId } = Route.useSearch();
   const plugins = useQuery(orpc.plugins.list.queryOptions());
+  const role = useWorkspaces().current?.role;
   return (
     <>
       <PluginTabs />
       <PageHeader title={t("installedPage.title")} subtitle={t("installedPage.subtitle")} />
+      <ReleaseNotesBox manages={role === "owner" || role === "manager"} />
       {plugins.error && !plugins.data && (
         <p role="alert" className="text-[14px] text-danger">
           {t("installedPage.failed")}

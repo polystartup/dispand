@@ -248,6 +248,7 @@
     "triggerName": "Trigger",
     "skillName": "Skill",
     "pluginName": "Plugin",
+    "version": "Version",
     "clientLabel": "Client",
     "skills": "Skills",
     "tools": "Tools",
