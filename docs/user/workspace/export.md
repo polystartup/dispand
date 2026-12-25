@@ -46,7 +46,7 @@ An export refuses a skill whose `SKILL.md` frontmatter holds more than 50,000 va
 
 ## Move a workspace
 
-With **Move with this file**, the workspace is held before anything is read. New work waits and nobody changes anything, as [while a workspace is being moved](being-moved.md). Jobs that are running finish first: if there are some, the dialog says how many. Select **Download** again once they have finished, or stop them. The workspace stays held meanwhile, whether a file was made or not: [release it](#release-it) if you change your mind.
+With **Move with this file**, the workspace is held before anything is read. New work waits and nobody changes anything, as [while a workspace is being moved](being-moved.md). Jobs that are running finish first: if there are some, the dialog says how many. Select **Download** again once they have finished, or stop them. A Job that waits, for an answer, a consent or a budget, isn't counted: it goes into the file as it waits. The workspace stays held meanwhile, whether a file was made or not: [release it](#release-it) if you change your mind.
 
 Then every page says at its top: "Acme was exported to move on Mar 4, 2026. This copy is read-only.", with your workspace's name.
 
