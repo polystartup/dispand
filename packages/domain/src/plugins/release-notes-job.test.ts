@@ -760,6 +760,22 @@ test("a fix's card names every field changed since it was drafted, its own text 
   ]);
 });
 
+test("a fix of an agent names its instructions once they changed since it was drafted, and the agent once it is gone", async () => {
+  const holder: { s?: Awaited<ReturnType<typeof setUp>> } = {};
+  const s = await setUp(...bosFix(holder));
+  holder.s = s;
+  await s.follow();
+  const done = await s.ended();
+  const [draft] = await draftsOf(s.ctx.db, done.runId!);
+  const changed = async () => (await proposalView(s.ctx.db, "bo", draft!.id))!.notes!.changed;
+  expect(await changed()).toEqual([]);
+  await s.ctx.db.update(schema.agents).set({ systemPrompt: "Take in mail, briefly." }).where(eq(schema.agents.id, s.intake.id));
+  expect(await changed()).toEqual([{ id: s.intake.id, field: "instructions" }]);
+  await s.ctx.db.delete(schema.agentConsults).where(eq(schema.agentConsults.agentId, s.intake.id));
+  await s.ctx.db.delete(schema.agents).where(eq(schema.agents.id, s.intake.id));
+  expect(await changed()).toEqual([{ id: s.intake.id, field: "gone" }]);
+});
+
 test("a workflow's steps count as reordered only when the steps both versions hold change order", () => {
   const ids = (...x: string[]) => x.map((id) => ({ id }));
   expect(reordered(ids("a", "b"), ids("b", "a"))).toBe(true);
