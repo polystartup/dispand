@@ -30,6 +30,7 @@ import {
   harnesses,
   messages,
   pluginConflicts,
+  pluginReadings,
   POLL_STATUSES,
   proposals,
   QUESTION_KINDS,
@@ -197,6 +198,7 @@ const Cause = oneOf("kind", [
   z.strictObject({ kind: z.literal("webhook"), ...item, depth }),
   z.strictObject({ kind: z.literal("consult"), questionId: Named("questions"), jobId: Job, depth }),
   z.strictObject({ kind: z.literal("stem"), pluginId: Named("plugins"), depth }),
+  z.strictObject({ kind: z.literal("notes"), pluginId: Named("plugins"), depth }),
   z.strictObject({ kind: z.literal("page"), pageId: Named("pages", "ownPages"), depth }),
 ]);
 /** What started it, with what its first node gives. */
@@ -208,6 +210,8 @@ const Firing = oneOf("type", [
   z.strictObject({ type: z.literal("poll"), ...item, toolId: Named("tools"), action: McpAction.shape.name, current: z.boolean().nullable(), outputs: Values }),
   z.strictObject({ type: z.literal("webhook"), ...item, outputs: Values }),
   z.strictObject({ type: z.literal("consult"), questionId: Named("questions"), outputs: Values }),
+  /** A plugin's newer version, for Stem to read its release notes. */
+  z.strictObject({ type: z.literal("notes"), pluginId: Named("plugins"), readingId: Named("releaseNotes"), outputs: Values }),
   z.strictObject({ type: z.literal("stem"), pluginId: Named("plugins"), outputs: Values }),
   /** A person's conversation from an AI app: its connection stays in the install. */
   z.strictObject({ type: z.literal("connector"), grantId: Gone }),
@@ -269,6 +273,8 @@ const JobRecord = only({
   agentChanged: z.boolean().nullable(),
   setupWakeAt: Time.nullable(),
   setupPostponedAt: Time.nullable(),
+  /** Until when its person lets it go past the limit they set on their own subscription. */
+  planOverrideUntil: Time.nullable(),
 })
   .refine((j) => (j.source === "workflow") === (j.workflowId !== null), { path: ["workflowId"] })
   // The engine reads it before its version's (`defOf`), and has no other for an agent's.
@@ -299,6 +305,8 @@ const Start = only({
     .max(MAX_LISTED),
   escalate: z.boolean(),
   preferAgents: z.boolean(),
+  /** It reads a stranger's text: its session may ask nobody anything. */
+  asksNobody: z.boolean(),
   /** What it goes on with: a CLI's session by the CLI's name for it, or a cloud session. */
   resume: only({ cliSession: Name.nullable(), sessionId: Named("sessions").nullable() }).nullable(),
   files: z.array(only({ fileId: Named("files"), path: Name })).max(MAX_RESULT_FILES),
@@ -308,6 +316,7 @@ const Selection = { harnessId: Named("harnesses"), model: ChatSelection.shape.mo
 const Matched = { ...Selection, model: Name.nullable(), billing: rule.billing.unwrap().element };
 const held = PendingAction.shape;
 const heldCall = held.call.unwrap().shape;
+const heldPlan = held.plan.unwrap().shape;
 /** The budget that holds what waits. */
 const Holder = { scope: z.enum(BUDGET_SCOPES), agentId: Agent, triggerId: Trigger, period: z.enum(BUDGET_PERIODS) };
 /** One node of a Job or a run, with its session: enough for a cloud session to carry on, and for a CLI's to be resumed on its runner. */
@@ -374,6 +383,8 @@ const StepRecord = only({
     need: held.need.unwrap().nullable(),
     call: only({ tokens: heldCall.tokens, cap: heldCall.cap, model: StorableText(maxOf(heldCall.model)) }).nullable(),
     by: only({ ...Holder, name: Name.nullable(), never: z.boolean() }).nullable(),
+    /** The window of a plan's limit that holds it, and when that one ends: its person's own, or `runnerId`'s login's. */
+    plan: only({ harness: heldPlan.harness, window: heldPlan.window, until: Time, runnerId: Named("runners").nullable() }).nullable(),
   }).nullable(),
   /** On whose credential: the workspace's, or its person's own subscription, whose enrollment stays with its runner. */
   placement: oneOf("kind", [
@@ -577,7 +588,7 @@ const Payload = oneOf("kind", [
     z.strictObject({
       kind: z.literal("notice"),
       notice: z.literal("pluginScan"),
-      scan: z.enum(["lateWarnings", "malware", "autoOff"]),
+      scan: z.enum(["lateWarnings", "malware", "autoOff", "notesOff"]),
       count: Count,
       byId: Named("people").nullable(),
     }),
@@ -778,6 +789,7 @@ const QuestionRecord = only({
   .refine((q) => (q.kind === "notice" ? q.jobId === null : true) && (q.jobId !== null || q.spendingId !== null || q.pluginId !== null), { path: ["jobId"] })
   .refine((q) => (q.kind === "notice") === (q.payload.kind === "notice"), { path: ["payload"] });
 
+const Sha = Name.min(1);
 /** The writes of a proposal, each a tool's name and its input. */
 const ProposalRecord = only({
   id: Id("proposals"),
@@ -822,6 +834,29 @@ const ProposalRecord = only({
     .array(only({ name: StorableText(MAX_GROUP_NAME), items: z.array(Count32).max(MAX_ITEMS) }))
     .max(MAX_ITEMS)
     .nullable(),
+  /**
+   * A fix Stem drafted from a plugin's newer version: of which reading, for whom, and each edit of a use, with the text it was
+   * drafted against and the changed element it answers. Asked once that version is installed.
+   */
+  notes: only({
+    readingId: Named("releaseNotes"),
+    pluginId: Named("plugins"),
+    sha: Sha,
+    toId: Named("people").nullable(),
+    edits: z
+      .array(
+        only({
+          kind: z.enum(["agent", "trigger", "workflow"]),
+          useId: Named("agents", "triggers", "workflows", "deletedWorkflows"),
+          field: Name,
+          before: Long,
+          after: Long,
+          answers: Name,
+          mark: z.enum(["files", "notes"]),
+        }),
+      )
+      .max(MAX_LISTED),
+  }).nullable(),
   status: z.enum(proposals.status.enumValues),
   questionId: Named("questions").nullable(),
   createdAt: Time,
@@ -884,6 +919,31 @@ const ConflictRecord = oneOf("kind", [
   z.strictObject({ ...conflict, kind: z.literal("table"), tableId: Named("tables") }),
   z.strictObject({ ...conflict, kind: z.literal("skill_file"), skillId: Named("skills") }),
 ]);
+
+/**
+ * What Stem found in a newer version of a plugin, once per version. An element is `<kind>:<id>`, its id by `inCode` while that is
+ * there. `shown`: the digest of each text its Job read whole, which a fix must still find; null before a Job read any.
+ */
+const ReleaseNotesRecord = only({
+  id: Id("releaseNotes"),
+  pluginId: Id("plugins"),
+  sha: Sha,
+  version: Name.nullable(),
+  jobId: Id("jobs").nullable(),
+  status: z.enum(pluginReadings.status.enumValues),
+  /** Why it failed, a kind. */
+  reason: Name.nullable(),
+  uses: z
+    .array(only({ element: Name, kind: Name, user: Name, name: Short, ownerId: Named("people").nullable(), via: Name, edited: z.boolean() }))
+    .max(MAX_LISTED),
+  changed: z.array(Name).max(MAX_LISTED),
+  shown: z
+    .array(only({ text: Short, digest: Name }))
+    .max(MAX_LISTED)
+    .nullable(),
+  noNotes: z.boolean(),
+  createdAt: Time,
+});
 
 /** One due time of a schedule, a trigger's or a workflow's, once. */
 const FireRecord = only({
@@ -1122,6 +1182,7 @@ export const HISTORY = {
   proposals: ProposalRecord,
   setupSteps: SetupStepRecord,
   conflicts: ConflictRecord,
+  releaseNotes: ReleaseNotesRecord,
   fires: FireRecord,
   events: EventRecord,
   eventFires: EventFireRecord,

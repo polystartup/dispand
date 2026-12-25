@@ -81,6 +81,7 @@ workspace/settings.jsonl, budgets.jsonl, prices.jsonl, decisions.jsonl
 workspace/jobs.jsonl        the Jobs, the workflows' runs and the conversations: a private one is its owner's, its messages too
 workspace/steps.jsonl       their steps, and in messages.jsonl, artifacts.jsonl, queued.jsonl and reads.jsonl what was said
 workspace/sessions.jsonl, transcript.jsonl  the sessions Dispand runs itself, as their models see them
+workspace/releaseNotes.jsonl  what Stem found in plugins' newer versions
 workspace/questions.jsonl, proposals.jsonl, setupSteps.jsonl, conflicts.jsonl  what was asked of people, and what still waits
 workspace/deletedWorkflows.jsonl, versions.jsonl  the workflows deleted since, and the versions their runs started on
 workspace/roots.jsonl, fires.jsonl, events.jsonl, eventFires.jsonl, polls.jsonl  what started the Jobs

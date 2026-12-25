@@ -425,6 +425,8 @@ export const PRODUCT: { [K in SetupKind | HistoryKind]: Record<string, Check<K>>
   },
   // The values of a plugin's element and of its update, each checked where that was made.
   conflicts: engineWritten,
+  // Computed from the plugin's files.
+  releaseNotes: engineWritten,
   // The scheduler's log.
   fires: engineWritten,
   // The engine's log: the cells of a row are as the grid took them.
