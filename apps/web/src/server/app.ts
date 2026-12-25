@@ -43,11 +43,13 @@ import {
   purgeArchivedPeople,
   followPlugins,
   syncPlatformSkills,
+  setGuideEdition,
   SYSTEM,
   type Auth,
   type AuthOptions,
   type NoticeEmail,
   type DatabaseLock,
+  type Edition,
   type Db,
   type Engine,
   type FileStore,
@@ -132,6 +134,8 @@ export type BuildOptions = {
   rateLimitStorage?: BetterAuthRateLimitStorage;
   /** Password reset by e-mail, for an edition that sends mail (`AuthOptions.resetEmail`); by default reset requests are refused. */
   resetEmail?: AuthOptions["resetEmail"];
+  /** Which edition of the user guide the Help page and Stem read (`setGuideEdition`); by default the self-hosted one. */
+  guideEdition?: Edition;
   /** Notices by e-mail (an Inbox item waits, a Job failed), for an edition that sends mail; by default none is sent nor offered. */
   noticeEmail?: NoticeEmail;
   /** Asked before the engine works on a step's place, for processes that share one database; by default nothing is asked. */
@@ -157,6 +161,7 @@ const globalForApp = globalThis as { __dispandApp?: Promise<App>; __dispandBuilt
  * login (`authDb`); by default they are on `db`. Nothing here migrates, recovers or starts a timer.
  */
 export function buildApp(db: Db, config: ServerConfig, options: BuildOptions = {}): App {
+  if (options.guideEdition) setGuideEdition(options.guideEdition);
   const authDb = options.authDb ?? db;
   const auth = createAuth(authDb, {
     ...config,

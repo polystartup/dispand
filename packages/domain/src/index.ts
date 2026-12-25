@@ -27,6 +27,8 @@ export { openAttachment, sweepAttachments, type AttachmentView } from "./data/fi
 export { localFiles, type FileStore, type StoredFile } from "./data/file-store.ts";
 export { sweepAudit } from "./audit/sweep.ts";
 export { closeInterruptedItems } from "./platform/proposals.ts";
+export { setGuideEdition } from "./assistant/skill.ts";
+export type { Edition } from "./assistant/guide.ts";
 export { openUpgradeNotices } from "./spending/items.ts";
 export { releaseReservationsOf } from "./spending/reservations.ts";
 export { sweepContent } from "./retention/sweep.ts";
