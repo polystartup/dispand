@@ -113,4 +113,9 @@ test("a person stops Dispand at a share of their subscription: Your usage, a hel
   const sent = page.waitForRequest((r) => r.url().endsWith("/api/rpc/jobs/continuePastPlanLimit"));
   await consult.getByRole("button", { name: "Continue anyway" }).click();
   expect((await sent).postDataJSON().json.runId).toMatch(/^run_/);
+
+  // The limit is the person's on that CLI, kept after this test: the next specs read Your usage without it.
+  await page.goto("/usage");
+  await page.getByRole("combobox", { name: "Dispand stops at, 5-hour" }).selectOption("");
+  await expect(page.getByRole("status").filter({ hasText: "Limit removed." })).toBeVisible();
 });
