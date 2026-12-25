@@ -3,12 +3,16 @@ name: Release Please
 on:
   push:
     branches: [main]
+  # One-off: validates npm's new trusted publisher (validate-npm-trust), nothing else. Removed once it has run.
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
   release-please:
+    # Not on a manual run: every job below needs it, so none of them runs either.
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -94,3 +98,30 @@ jobs:
           DISPAND_TART_IMAGE: ${{ needs.runner-images.outputs.tart-image }}
       - run: npm publish --provenance --access public
         working-directory: apps/cli
+
+  # One-off, removed once it has run: npm validates a new trusted publisher only with a first publish
+  # through it. Publishes the 0.0.0 placeholder again, unchanged but for its version, as a prerelease
+  # under its own dist-tag, so `latest`, the release pull request and the next release stay as they are.
+  validate-npm-trust:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    # Only main can deploy to `release`, which npm's trusted publisher names.
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      # For .mise.toml only: the npm that publishes through OIDC.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+      - working-directory: ${{ runner.temp }}
+        run: |
+          npm pack dispand@0.0.0
+          tar xzf dispand-0.0.0.tgz
+          cd package
+          # Provenance needs the repository as a URL: the form the registry already shows for 0.0.0.
+          npm pkg delete repository
+          npm pkg set version=0.0.1-validate.0 repository.type=git repository.url=git+https://github.com/polystartup/dispand.git
+          npm publish --provenance --access public --tag validate
