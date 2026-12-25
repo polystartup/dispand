@@ -6,7 +6,7 @@ import { ALL_TOOLS, callPlatformTool, type JobIdentity } from "../platform/call.
 import type { Bundle, TableScope } from "../platform/bundles.ts";
 import { router } from "../rpc/router.ts";
 import { runnerWithClis, approveAs, asCli, ownerContext } from "../runners/test-support.ts";
-import { AUDIT_RESOURCES } from "./model.ts";
+import { AUDIT_ACTIONS, AUDIT_RESOURCES } from "./model.ts";
 import { recordAudit } from "./record.ts";
 import { auditResource, RESOURCE_OF, resourceKey } from "./resource.ts";
 
@@ -251,11 +251,13 @@ test("audit_list is a configure tool; a Job on a list of tables reads no row nam
   expect((seen as { output: { rows: { resourceType: string }[] } }).output.rows.map((r) => r.resourceType)).toEqual(["agent"]);
 });
 
-test("audit_list leaves out who signed in and out, whatever it filters by; a manager still sees them", async () => {
+test("audit_list leaves out what a person did to their account, whatever it filters by; a manager still sees it", async () => {
   const { context, tool } = await setup(["configure"]);
   const { ownerId, workspaceId } = context;
-  const signIns = ["profile.signedIn", "profile.signedOut"] as const;
-  for (const action of [...signIns, "profile.updated"] as const) {
+  // The whole family but `profile.updated`: an action added later is hidden too, or this fails.
+  const account = AUDIT_ACTIONS.filter((action) => action.startsWith("profile.") && action !== "profile.updated");
+  const written = [...account, "profile.updated"] as const;
+  for (const action of written) {
     await recordAudit(context.db, { workspaceId, ownerId, actor: { type: "user", userId: ownerId }, action, resource: { type: "user", id: ownerId } });
   }
   const seen = async (filter: object) => {
@@ -266,8 +268,8 @@ test("audit_list leaves out who signed in and out, whatever it filters by; a man
   for (const filter of [{}, { resourceId: ownerId }, { resourceType: "user" }, { actorType: "user" }, { action: "profile" }]) {
     expect(await seen(filter)).toEqual(["profile.updated"]);
   }
-  for (const action of signIns) expect(await seen({ action, resourceId: ownerId })).toEqual([]);
-  const all = ["profile.updated", "profile.signedOut", "profile.signedIn"];
+  for (const action of account) expect(await seen({ action, resourceId: ownerId })).toEqual([]);
+  const all = written.toReversed();
   expect((await call(router.audit.list, { resourceId: ownerId }, { context })).rows.map((r) => r.action)).toEqual(all);
   expect((await call(router.audit.download, { resourceId: ownerId }, { context })).rows.map((r) => r.action)).toEqual(all);
 });

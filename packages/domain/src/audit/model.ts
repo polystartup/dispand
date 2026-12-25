@@ -108,6 +108,8 @@ export const AUDIT_ACTIONS = [
   "workspace.organizationRenamed",
   "workspace.deleted",
   "workspace.strictPermissionsSwitched",
+  "workspace.checkpointChanged",
+  "workspace.filesLimitChanged",
   "workspace.releaseNotesOn",
   "workspace.releaseNotesOff",
   "workspace.contentRemoved",
@@ -134,6 +136,16 @@ export const AUDIT_ACTIONS = [
   "audit.downloaded",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
+
+/** What happened to a person's own account: for the managers who read the Audit themselves, never for an agent. */
+export const ACCOUNT_ACTIONS = [
+  "profile.passwordReset",
+  "profile.twoFactorEnabled",
+  "profile.twoFactorDisabled",
+  "profile.signedIn",
+  "profile.signedOut",
+  "profile.passwordChanged",
+] as const satisfies AuditAction[];
 
 /** An action's family: what comes before its dot (`job` for `job.created`). */
 export const AUDIT_FAMILIES = [...new Set(AUDIT_ACTIONS.map((a) => a.slice(0, a.indexOf("."))))] as [string, ...string[]];
@@ -310,6 +322,12 @@ export const AuditDetails = z
     /** What a plugin's update (`plugin.updated`) found: definitions the new version adds (offered, made from Set up), elements it drops and removed; `kept` is the dropped ones left as the owner's own. */
     added: n,
     dropped: n,
+    /** The workspace's checkpoint before and after (`workspace.checkpointChanged`), in Jobs. */
+    checkpointBefore: n,
+    checkpointAfter: n,
+    /** The organization's files limit before (absent for no limit) and after (`workspace.filesLimitChanged`), in MiB. */
+    filesLimitMibBefore: n,
+    filesLimitMibAfter: n,
     /** What Stem's reading of a plugin's version had to judge (`plugin.notesRead`): the uses of what changed. */
     uses: n,
     /** The fixes Stem drafted that were asked of their people as their version installed (`plugin.updated`, `plugin.notesRead`). */

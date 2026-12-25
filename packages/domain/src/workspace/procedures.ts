@@ -6,14 +6,16 @@ import { acceptInvitation, invitation, invitations, invite, registerInvitation, 
 import { lifecycle } from "./lifecycle.ts";
 import { contacts, managed, mine, people, removePerson } from "./people.ts";
 import { reviewSignals } from "../assistant/review.ts";
-import { recordAudit } from "../audit/record.ts";
+import { calledBy, recordAudit } from "../audit/record.ts";
 import { strictPermissionsOf } from "../agents/tool-ask.ts";
 import { organizations, workspaceSettings } from "../db/schema.ts";
+import { inScope } from "../db/scope.ts";
 import { checkpointOf, DEFAULT_CHECKPOINT } from "../engine/roots.ts";
-import { filesLimitOf } from "../data/files.ts";
+import { filesLimitOf, MIB } from "../data/files.ts";
 import { managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
 import { limitsOf } from "../spending/limits.ts";
 import { manages } from "./authorize.ts";
+import { auditedEverywhere } from "./organization.ts";
 
 /** How many Jobs of one root cause go before a person is asked to let them go on. */
 export const Checkpoint = z.number().int().min(1).max(100_000);
@@ -27,36 +29,30 @@ const checkpoint = memberProcedure.handler(async ({ context }) => ({ checkpoint:
  * A root already paused waits for its answer either way. A person sets it; a Job only as an item
  * whose approver (`approvedBy`) manages the workspace, read in the write's transaction, whoever else
  * stands behind the Job; with `before`, the checkpoint the item changes it from: it applies only
- * while the checkpoint still is that, compared in the write.
+ * while the checkpoint still is that, compared in the write's transaction. A change leaves its Audit
+ * row; the same checkpoint again, none.
  */
 const setCheckpoint = managerProcedure.input(z.object({ checkpoint: Checkpoint, before: Checkpoint.optional() })).handler(async ({ input, context }) => {
   const { workspaceId } = context.access;
   const { checkpoint, before } = input;
   if (context.job && before === undefined) throw new ORPCError("BAD_REQUEST", message("workspace.checkpointBefore"));
   await context.db.transaction(async (tx) => {
-    const returning = { checkpoint: workspaceSettings.checkpoint };
-    const [set] =
-      before === undefined
-        ? await tx
-            .insert(workspaceSettings)
-            .values({ workspaceId, checkpoint })
-            .onConflictDoUpdate({ target: workspaceSettings.workspaceId, set: { checkpoint } })
-            .returning(returning)
-        : before === DEFAULT_CHECKPOINT
-          ? // No row is the default: the row is made, or changed only while it still holds the default.
-            await tx
-              .insert(workspaceSettings)
-              .values({ workspaceId, checkpoint })
-              .onConflictDoUpdate({ target: workspaceSettings.workspaceId, set: { checkpoint }, setWhere: eq(workspaceSettings.checkpoint, before) })
-              .returning(returning)
-          : await tx
-              .update(workspaceSettings)
-              .set({ checkpoint })
-              .where(and(eq(workspaceSettings.workspaceId, workspaceId), eq(workspaceSettings.checkpoint, before)))
-              .returning(returning);
-    // Read once the write holds its row, so a role lost while it waited refuses it; the refusal undoes the write.
+    // No row is the default: the row is made first, so that its value is read, and held, before the write.
+    await tx.insert(workspaceSettings).values({ workspaceId, checkpoint: DEFAULT_CHECKPOINT }).onConflictDoNothing();
+    const own = eq(workspaceSettings.workspaceId, workspaceId);
+    const [row] = await tx.select({ now: workspaceSettings.checkpoint }).from(workspaceSettings).where(own).for("update");
+    const { now } = row!;
+    // Read once the row is held, so a role lost while it waited refuses it; the refusal undoes the row made.
     if (context.job && !(await manages(tx, workspaceId, context.approvedBy))) throw new ORPCError("FORBIDDEN", message("workspace.approverOnly"));
-    if (!set) throw new ORPCError("CONFLICT", message("workspace.checkpointMoved", { checkpoint: await checkpointOf(tx, workspaceId) }));
+    if (before !== undefined && now !== before) throw new ORPCError("CONFLICT", message("workspace.checkpointMoved", { checkpoint: now }));
+    if (now === checkpoint) return;
+    await tx.update(workspaceSettings).set({ checkpoint }).where(own);
+    await recordAudit(tx, {
+      ...calledBy(context),
+      action: "workspace.checkpointChanged",
+      resource: { type: "workspace", id: workspaceId },
+      details: { checkpointBefore: now, checkpointAfter: checkpoint },
+    });
   });
   return { checkpoint };
 });
@@ -70,7 +66,8 @@ const filesLimit = memberProcedure.handler(async ({ context }) => ({ mib: await 
 /**
  * Sets the organization's limit on its files, for all its workspaces. Files already kept stay: a
  * lower limit only refuses the next files that would pass it. The organization owner's only:
- * raising it lets agents fill the disk.
+ * raising it lets agents fill the disk. A change leaves its Audit row in each of its workspaces; the
+ * same limit again, none.
  */
 const setFilesLimit = managerProcedure
   .use(notJob)
@@ -79,10 +76,21 @@ const setFilesLimit = managerProcedure
     // The organization's: its owner's only, whatever their workspace role.
     if (context.access.role !== "owner") throw new ORPCError("FORBIDDEN", message("auth.ownerOnly"));
     const { organizationId } = context.access;
-    await context.db
-      .update(organizations)
-      .set({ filesQuotaBytes: input.mib * 1024 * 1024 })
-      .where(eq(organizations.id, organizationId));
+    const filesQuotaBytes = input.mib * MIB;
+    const own = eq(organizations.id, organizationId);
+    // In the organization's scope: its rows go to its other workspaces too.
+    await inScope({ userId: context.actorId, organizationId }, () =>
+      context.db.transaction(async (tx) => {
+        const [row] = await tx.select({ bytes: organizations.filesQuotaBytes }).from(organizations).where(own).for("update");
+        const bytes = row?.bytes ?? null;
+        if (bytes === filesQuotaBytes) return;
+        await tx.update(organizations).set({ filesQuotaBytes }).where(own);
+        await auditedEverywhere(tx, { ownerId: context.actorId, access: context.access }, "workspace.filesLimitChanged", {
+          filesLimitMibBefore: bytes === null ? undefined : Math.round(bytes / MIB),
+          filesLimitMibAfter: input.mib,
+        });
+      }),
+    );
     return { mib: input.mib };
   });
 

@@ -48,7 +48,7 @@ function audited(tx: Tx, context: Caller, workspaceId: string, action: AuditActi
 }
 
 /** A change to the organization as a whole: one row in each of its workspaces, whose owner it changes. */
-async function auditedEverywhere(tx: Tx, context: Caller, action: AuditAction, details: AuditDetails) {
+export async function auditedEverywhere(tx: Tx, context: Caller, action: AuditAction, details: AuditDetails) {
   for (const { id } of await tx.select({ id: workspaces.id }).from(workspaces).where(eq(workspaces.organizationId, context.access.organizationId))) {
     await audited(tx, context, id, action, details);
   }

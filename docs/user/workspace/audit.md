@@ -9,7 +9,7 @@ sidebar:
 
 ## Who sees it
 
-Managers and the organization owner. Open the account menu, then **Audit**. Members don't see the entry, and a member who opens the address sees "Only the workspace’s managers see this page." An agent whose Jobs may **Change tables and fields** can read it too through its tools, without the rows about tables it doesn't work on, and without people's sign-ins and sign-outs.
+Managers and the organization owner. Open the account menu, then **Audit**. Members don't see the entry, and a member who opens the address sees "Only the workspace’s managers see this page." An agent whose Jobs may **Change tables and fields** can read it too through its tools, without the rows about tables it doesn't work on, and without people's sign-ins, sign-outs, password changes and resets, and two-factor sign-in turned on or off.
 
 ## What it records
 
@@ -34,7 +34,7 @@ The actions are grouped in families, which are also the options of the **What** 
 | **Triggers** | Triggers created, changed or deleted. |
 | **Pages** | Pages renamed, deleted or put back to an earlier version; changes made from a page. |
 | **Plugin changes** | Plugin changes decided; native plugins granted, approved, requested or removed. |
-| **Workspace access** | Invitations issued, revoked and accepted; access given and removed; removal from the organization; ownership transfers; people deleted, purged and restored; runners registered and revoked; harnesses moved to another runner; personal subscriptions enrolled and ended; data retention changed; strict permissions switched on or off; content removed by retention. |
+| **Workspace access** | Invitations issued, revoked and accepted; access given and removed; removal from the organization; ownership transfers; people deleted, purged and restored; runners registered and revoked; harnesses moved to another runner; personal subscriptions enrolled and ended; data retention changed; strict permissions switched on or off; the checkpoint or the files limit changed, with the values before and after; content removed by retention. |
 | **Profile** | "Profile updated"; a password reset with the setup code; two-factor sign-in turned on or off, by the person (`self`) or the organization owner (`owner`). |
 | **Budgets** | Changes to budgets, limits per Job, prices and the time zone; a workspace budget 80% spent; a budget or a limit per Job reached and answered; paused work stopped, dropped or resumed. |
 

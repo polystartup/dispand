@@ -309,6 +309,24 @@ test.each([
   expect(within(first!).getByText("Ada")).toBeTruthy();
 });
 
+test("the checkpoint and the files limit show their values before and after as plain numbers, never money", async () => {
+  fake.audit.traceUrl.mockResolvedValue({ traceUrl: null });
+  const changed = { actor: { type: "user", userId: "user_1" }, actorName: "Ada", jobId: null, resourceType: "workspace", resourceId: "ws_1" } as const;
+  fake.audit.list.mockResolvedValue({
+    rows: [
+      row("aud_1", { ...changed, action: "workspace.checkpointChanged", details: { checkpointBefore: 100, checkpointAfter: 250 } }),
+      row("aud_2", { ...changed, action: "workspace.filesLimitChanged", details: { filesLimitMibBefore: 10_240, filesLimitMibAfter: 500 } }),
+    ],
+    next: null,
+  });
+  mount(<AuditList />);
+  const [checkpoint, files] = await screen.findAllByRole("listitem");
+  expect(within(checkpoint!).getByText("Checkpoint changed")).toBeTruthy();
+  for (const n of ["100", "250"]) expect(within(checkpoint!).getByText(n)).toBeTruthy();
+  expect(within(files!).getByText("Files limit changed")).toBeTruthy();
+  for (const n of ["10,240", "500"]) expect(within(files!).getByText(n)).toBeTruthy();
+});
+
 test("a budget's amounts in French", async () => {
   fake.audit.traceUrl.mockResolvedValue({ traceUrl: null });
   fake.audit.list.mockResolvedValue({

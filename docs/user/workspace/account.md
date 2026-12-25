@@ -42,7 +42,7 @@ You stay signed in for 7 days. Using Dispand extends that, at most once a day.
 
 To sign out, open the account menu at the bottom of the sidebar, then **Sign out**. Signing out also removes this browser's notification subscription. If it fails, the menu says "Could not sign out. Try again."
 
-Each sign-in, sign-out and password change is recorded in Audit in each workspace you can open, without your IP address or device. Agents that read the Audit don't see your sign-ins and sign-outs.
+Each sign-in, sign-out and password change is recorded in Audit in each workspace you can open, without your IP address or device. Agents that read the Audit see none of these, nor a password reset or two-factor sign-in turned on or off.
 
 When an organization owner deletes you, your sessions end at once and you can't sign in.
 

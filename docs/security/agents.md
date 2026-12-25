@@ -52,7 +52,7 @@
   Any other call's is written after it, and a failure to write that one never changes the call's result. A Job with `configure` whose person manages the workspace reads the Audit (`audit_list`) without the rows naming a table
   outside the Job's, nor those of a run it can't read or that is gone (`readableRun`: another conversation's, such as a
   colleague's private chat, erased or not; a Job a manager starts would otherwise repeat them in a transcript every
-  member reads), nor a person's sign-ins and sign-outs (`profile.signedIn`, `profile.signedOut`): all left out in the query, so a page and its cursor say nothing of them. The
+  member reads), nor what happened to a person's account (`ACCOUNT_ACTIONS`: sign-ins, sign-outs, password changes and resets, two-factor sign-in turned on or off): all left out in the query, so a page and its cursor say nothing of them. The
   trace link's address (`audit.traceUrl`) is no tool. How long Audit keeps its rows is the organization's owner's
   only: shortening it erases the trail of what agents did, so its procedures are no tool
   and no proposal can carry them.
