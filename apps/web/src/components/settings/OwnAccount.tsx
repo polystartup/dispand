@@ -460,6 +460,9 @@ function AgentsAllowed({ row }: { row: Tool }) {
     orpc.tools.removeAllowedAgent.mutationOptions({ onSuccess: () => client.invalidateQueries({ queryKey: orpc.tools.allowedAgents.key() }) }),
   );
   const [said, setSaid] = useState("");
+  // What their last sign-in again did, while it works; that it ended what they allowed, until they allow an agent again.
+  const renewed = row.mine?.status === "connected" ? row.mine.renewed : undefined;
+  const ended = renewed === "ended";
   const gone = ({ id: agentId, name }: { id: string; name: string }) =>
     remove.mutate(
       { id: row.id, agentId },
@@ -480,8 +483,10 @@ function AgentsAllowed({ row }: { row: Tool }) {
           {t("own.agents.loadFailed")}
         </p>
       )}
-      {agents.data?.length === 0 && <p className="text-[13px] text-faint">{t("own.agents.empty")}</p>}
-      {row.mine?.unverified && !!agents.data?.length && <p className="text-[13px] text-muted">{t("own.agents.kept")}</p>}
+      {renewed === "kept" && <p className="text-[13px] text-muted">{t("own.agents.kept")}</p>}
+      {agents.data?.length === 0 && (
+        <p className={`text-[13px] ${ended ? "text-muted" : "text-faint"}`}>{t(ended ? "own.agents.ended" : "own.agents.empty")}</p>
+      )}
       {agents.data && agents.data.length > 0 && (
         <ul aria-labelledby={`${id}-title`} className="space-y-0.5">
           {agents.data.map((a) => {

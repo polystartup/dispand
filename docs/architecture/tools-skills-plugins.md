@@ -133,8 +133,10 @@
   sign-in with the tool's. A person's rows in a workspace go
   as they lose it (`endPersonSignIns`), and all of them with the person. Whatever ends or replaces one goes through `endOwn` or `replaceOwn` (`tools/oauth-store.ts`), which end the use
   its person opened on their triggers of that tool (`endUse`) and what was asked about it, and keep the agents they removed: on the new row, or on one without a sign-in (`authorize`) until there is one.
-  A sign-in that stopped working and is made again is the same one, its agents and opened triggers kept, unless the server gave an ID token both times and it names another account (`accountOf`);
-  where it gave none, they are kept and `mine.unverified` has the page say so.
+  One made again in place (no disconnection) is the same one, its agents and opened triggers kept, only when the account is confirmed to be the same; to another account, or
+  where nothing tells, it is replaced (`replaceOwn`). `mine.renewed` (`kept` or `ended`) has the page say which. The account is what the server's ID token names (`accountOf`) or, for the catalog's Gmail and
+  Microsoft entries, whose sign-ins ask for no ID token, what their provider answers to the scopes they already have (`accountAt`): the mailbox's address, the Graph user's id, and for the
+  calendar, which can't read the user, its owner's address. It is asked once, as the callback has the tokens (`dispand.tool.oauth`, step `account`), and sealed with them; a refresh neither asks nor changes it, and a shared account's is never asked.
   The action list stays the tool's, from its catalog entry or a manager's `tools.refresh`: what a server lists may depend on the
   account, and every member and agent reads the list. A listing (`refreshOwn`) takes the sign-in of whoever asks (`tools.refresh`, or the
   sign-in just made) and checks that it works: why it failed, a sign-in to make first included, is refused to them (`tools.refresh`),

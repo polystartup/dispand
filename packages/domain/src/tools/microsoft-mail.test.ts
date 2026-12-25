@@ -1,5 +1,6 @@
 import { call } from "@orpc/server";
 import { afterEach, expect, test, vi } from "vitest";
+import { toolSignIns } from "../db/schema.ts";
 import { storedText } from "../messages/index.ts";
 import { router } from "../rpc/router.ts";
 import { defaultUnasked } from "./catalog.ts";
@@ -267,4 +268,30 @@ test("a new message needs an address, and a malformed one is refused before Grap
   });
   expect(s.ms.posted).toEqual([]);
   expect(s.ms.seen.slice(before).map((r) => new URL(r.url).pathname)).toEqual(["/v1.0/me/messages/gone/reply"]);
+});
+
+test.each([
+  ["microsoft-mail", "/v1.0/me?$select=id", "Mail.ReadWrite Mail.Send offline_access User.Read", { id: "user-eve" }],
+  ["microsoft-calendar", "/v1.0/me/calendar?$select=owner", "Calendars.ReadWrite offline_access", { address: "eve@example.com" }],
+])("a private %s account signed in to again is told apart by what Graph says of it, once per sign-in, with no scope more", async (entry, path, scope, eve) => {
+  const { ms, ctx, id } = await setup(undefined, entry);
+  const asked = () => ms.seen.filter((r) => r.url === `https://graph.microsoft.com${path}`).length;
+  const signIn = async () => {
+    const { url, toolId } = await call(router.tools.connect, { id, account: "private" }, { context: ctx });
+    expect(new URL(url).searchParams.get("scope")).toBe(scope);
+    expect(await finishToolAuthorization(ctx, ctx.ownerId, ms.signIn(url))).toMatchObject({ ok: true });
+    const [own] = await ctx.db.select().from(toolSignIns);
+    return [own!.id, (await call(router.tools.get, { id: toolId }, { context: ctx })).mine?.renewed];
+  };
+  const again = async () => {
+    await ctx.db.update(toolSignIns).set({ oauthStatus: "reauthorize" });
+    return signIn();
+  };
+  const [first] = await signIn();
+  expect(asked()).toBe(1);
+  expect(await again()).toEqual([first, "kept"]);
+  Object.assign(ms.person, eve);
+  const [other, said] = await again();
+  expect([other === first, said]).toEqual([false, "ended"]);
+  expect(asked()).toBe(3);
 });

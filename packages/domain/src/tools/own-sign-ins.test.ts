@@ -152,21 +152,12 @@ test("connecting again is another sign-in: no agent has used it, and it goes by 
   // The new one works.
   await call(router.tools.refresh, { id }, { context: pat });
   expect(mcp.requests.at(-1)!.authorization).toBe(`Bearer ${await tokenOf(pat, id)}`);
-
-  // One that stopped working is renewed: the same sign-in, with the agents its person allowed.
-  await owner.db.insert(toolSignInAgents).values({ signInId: second!.id, agentId });
-  await owner.db.update(toolSignIns).set({ oauthStatus: "reauthorize" });
-  await connect(pat, id);
-  expect(await signIns(owner, id)).toMatchObject([{ id: second!.id, oauthStatus: "connected" }]);
-  expect(await owner.db.select().from(toolSignInAgents)).toMatchObject([{ signInId: second!.id, agentId }]);
-  // Another address clears them.
-  await call(router.tools.update, { id, url: "https://elsewhere.example.com/mcp" }, { context: owner });
-  expect(await owner.db.select().from(toolSignInAgents)).toEqual([]);
 });
 
-test("signing in again keeps the agents allowed and the triggers opened for the same account; for another, neither; where the server doesn't say, both, and their page says so", async () => {
-  let account: string | undefined = "ada";
-  const { mcp } = await server({ metadataDocuments: true, account: () => account });
+/** Pat's private account with an agent allowed, one removed and a trigger opened to it, on a server that says whose account it is (`says`). */
+async function allowed() {
+  const says: { account: string | undefined } = { account: "ada" };
+  const { as, mcp } = await server({ metadataDocuments: true, account: () => says.account });
   const { owner, pat, sam } = await people();
   const { id } = await make(owner, mcp.url);
   const { harnessId } = await harnessIn(owner.db, owner.workspaceId, owner.ownerId);
@@ -175,32 +166,103 @@ test("signing in again keeps the agents allowed and the triggers opened for the 
   await connect(pat, id);
   const config = { kind: "schedule" as const, cron: "0 9 * * 1", timezone: "UTC" };
   const trigger = await call(router.triggers.create, { agentId: clerk.id, name: "Morning", instructions: "Work.", config }, { context: pat });
-  const pairs = async () => (await owner.db.select().from(toolSignInAgents)).map((p) => [p.agentId === clerk.id ? "Clerk" : "Scout", p.removed]).sort();
-  const opened = async () => (await owner.db.select().from(triggers).where(eq(triggers.id, trigger.id)))[0]!.privateOpenedBy;
   const { id: signInId } = await mine(pat, id);
   await owner.db.insert(toolSignInAgents).values([
     { signInId, agentId: clerk.id },
     { signInId, agentId: scout.id, removed: true },
   ]);
-  const again = async (as: string | undefined) => {
-    account = as;
+  /** The agents allowed, and whose use the trigger has. */
+  const opened = async () => [
+    (await owner.db.select().from(toolSignInAgents)).filter((p) => !p.removed).map((p) => p.agentId === clerk.id && p.signInId === signInId),
+    (await owner.db.select().from(triggers).where(eq(triggers.id, trigger.id)))[0]!.privateOpenedBy,
+  ];
+  const removed = async () => (await owner.db.select().from(toolSignInAgents)).filter((p) => p.removed).map((p) => p.agentId === scout.id);
+  /** Signs in again, as `account`, once the sign-in stopped working. */
+  const again = async (account: string | undefined) => {
+    says.account = account;
     await owner.db.update(toolSignIns).set({ oauthStatus: "reauthorize" });
     await connect(pat, id);
-    const now = await mine(pat, id);
-    return [now.id === signInId, await pairs(), await opened(), (await get(pat, id)).mine];
   };
-  const kept = [
-    ["Clerk", false],
-    ["Scout", true],
-  ];
-  expect(await again("ada")).toEqual([true, kept, "pat", { status: "connected", error: null }]);
-  expect(await again(undefined)).toEqual([true, kept, "pat", { status: "connected", error: null, unverified: true }]);
-  // Said to them alone.
-  expect(JSON.stringify([await get(owner, id), await get(sam, id)])).not.toContain("unverified");
-  // Nothing to compare it with yet; then the same.
-  expect(await again("ada")).toEqual([true, kept, "pat", { status: "connected", error: null, unverified: true }]);
-  expect(await again("ada")).toEqual([true, kept, "pat", { status: "connected", error: null }]);
-  expect(await again("eve")).toEqual([false, [["Scout", true]], null, { status: "connected", error: null }]);
+  expect(await opened()).toEqual(KEPT);
+  return { as, mcp, owner, pat, sam, id, says, opened, removed, again };
+}
+type Allowed = Awaited<ReturnType<typeof allowed>>;
+const KEPT = [[true], "pat"];
+const ENDED = [[], null];
+
+test.each<[string, typeof KEPT | typeof ENDED, "kept" | "ended" | undefined, (s: Allowed) => Promise<unknown>]>([
+  [
+    "a token refresh keeps",
+    KEPT,
+    undefined,
+    async ({ as, pat, id }) => {
+      const before = await tokenOf(pat, id);
+      as.expireAccessTokens();
+      expect(await call(router.tools.refresh, { id }, { context: pat })).toMatchObject({ mine: { error: null } });
+      expect(await tokenOf(pat, id)).not.toBe(before);
+    },
+  ],
+  ["signing in again to the same account keeps", KEPT, "kept", (s) => s.again("ada")],
+  [
+    "signing in again to the same account after its tokens were refreshed keeps",
+    KEPT,
+    "kept",
+    async (s) => {
+      s.as.expireAccessTokens();
+      await call(router.tools.refresh, { id: s.id }, { context: s.pat });
+      await s.again("ada");
+    },
+  ],
+  ["signing in again to the same account while it works keeps", KEPT, "kept", ({ pat, id }) => connect(pat, id)],
+  ["signing in again to another account ends", ENDED, "ended", (s) => s.again("eve")],
+  ["signing in again where the server doesn't say which account ends", ENDED, "ended", (s) => s.again(undefined)],
+  [
+    "a sign-in that fails, then one to the same account, keeps",
+    KEPT,
+    "kept",
+    async (s) => {
+      const refused = new URLSearchParams({ state: (await start(s.pat, s.id)).get("state")!, error: "access_denied" });
+      expect(await finishToolAuthorization(s.pat, "pat", refused)).toMatchObject({ ok: false });
+      await s.again("ada");
+    },
+  ],
+  [
+    "disconnecting ends, the same account connected next included,",
+    ENDED,
+    undefined,
+    async ({ pat, id }) => {
+      await call(router.tools.disconnectMine, { id }, { context: pat });
+      await connect(pat, id);
+    },
+  ],
+  [
+    "leaving the workspace ends",
+    ENDED,
+    undefined,
+    ({ owner }) =>
+      call(router.workspace.removePerson, { organizationId: owner.organizationId, workspaceId: owner.workspaceId, userId: "pat" }, { context: owner }),
+  ],
+  ["a new address ends", ENDED, undefined, ({ owner, id }) => call(router.tools.update, { id, url: "https://elsewhere.example.com/mcp" }, { context: owner })],
+])("%s what a person allowed on their private account", async (name, after, says, change) => {
+  const s = await allowed();
+  await change(s);
+  expect(await s.opened()).toEqual(after);
+  if (name.startsWith("leaving")) return;
+  // An agent they removed stays so, and what happened is said to them alone.
+  expect(await s.removed()).toEqual([true]);
+  expect((await get(s.pat, s.id)).mine?.renewed).toBe(says);
+  expect(JSON.stringify([await get(s.owner, s.id), await get(s.sam, s.id)])).not.toContain("renewed");
+});
+
+test("an account the server didn't name at the last sign-in can't be told to be the same: what was allowed ends, once", async () => {
+  const s = await allowed();
+  await s.again(undefined);
+  const { id: unnamed } = await mine(s.pat, s.id);
+  await s.again("ada");
+  const { id: named } = await mine(s.pat, s.id);
+  expect(named).not.toBe(unnamed);
+  await s.again("ada");
+  expect((await mine(s.pat, s.id)).id).toBe(named);
 });
 
 test.each(["shared", "private"] as const)("the callback of a %s tool finishes a flow only for the person who started it", async (mode) => {

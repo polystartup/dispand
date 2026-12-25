@@ -86,10 +86,10 @@ export function bad(key: MessageKey, values?: MessageValues): never {
 
 /**
  * What a tool of private accounts shows besides: the caller's own sign-in (null: none started), with why it or their
- * last listing failed and whether the agents they allowed were kept for an account nothing checked (`ownState`), and, to a manager
+ * last listing failed and whether what they allowed was kept as they signed in again (`ownState`), and, to a manager
  * only, who is connected, by name: never an account.
  */
-type OwnView = { mine?: { status: OAuthStatus; error: string | null; unverified?: true } | null; people?: { name: string; connected: boolean }[] };
+type OwnView = { mine?: { status: OAuthStatus; error: string | null; renewed?: "kept" | "ended" } | null; people?: { name: string; connected: boolean }[] };
 type OAuthStatus = (typeof toolSignIns.$inferSelect)["oauthStatus"];
 
 type PluginRef = { id: string; name: string };
@@ -186,14 +186,14 @@ export type ToolView = ReturnType<typeof toView>;
 type OwnReader = { secrets: SecretBox; job?: InitialContext["job"] } & Admitted;
 
 /**
- * Why the person's own sign-in or listing last failed, and whether the agents they allowed were kept as they signed in again with nothing to
- * tell whether it is the same account: for them only, so never in a Job's read, whose conversation others may read.
+ * Why the person's own sign-in or listing last failed, and whether what they allowed was kept or ended as they signed in again
+ * (`OAuthState.renewed`): for them only, so never in a Job's read, whose conversation others may read.
  */
-function ownState({ secrets, actorId, job }: OwnReader, toolId: string, sealed: string): { error: string | null; unverified?: true } {
+function ownState({ secrets, actorId, job }: OwnReader, toolId: string, sealed: string): { error: string | null; renewed?: "kept" | "ended" } {
   if (job) return { error: null };
   try {
-    const { failed, unverified } = openState(secrets, toolId, sealed, actorId);
-    return { error: failed ?? null, ...(unverified ? { unverified } : {}) };
+    const { failed, renewed } = openState(secrets, toolId, sealed, actorId);
+    return { error: failed ?? null, ...(renewed ? { renewed } : {}) };
   } catch (error) {
     if (error instanceof SecretError) return { error: null };
     throw error;

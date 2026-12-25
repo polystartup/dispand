@@ -113,16 +113,16 @@ async function finishFlow(
   // What its agents send goes to this person's account from the moment its tokens are saved: it is connected, and told, in that write.
   const by = { workspaceId: row.workspaceId, ownerId, actor: { type: "user" as const, userId: ownerId } };
   const connectMine = async (tx: Tx, state: OAuthState, before: string | undefined) => {
-    // One made again because it had stopped working is the same: what its person allowed on it stays, unless its server says that the account
-    // is another. Where it doesn't say, their page does (`unverified`). Any other is another sign-in: nothing allowed on the last one covers it.
-    const known = before !== undefined && state.account !== undefined;
-    const renews = mine!.oauthStatus === "reauthorize" && !(known && before !== state.account);
-    done.replaced = !renews && mine!.oauthStatus !== "authorize";
-    const id = renews ? mine!.id : await replaceOwn(tx, mine!);
+    // Made again to the account it was for, as its provider confirms, it is the same sign-in: what its person allowed on it stays. To another
+    // account, or where nothing tells, it is another: nothing allowed on the last one covers it. Their page says which (`renewed`).
+    const again = mine!.oauthStatus !== "authorize";
+    const same = again && before !== undefined && before === state.account;
+    done.replaced = again && !same;
+    const id = same ? mine!.id : await replaceOwn(tx, mine!);
     await tx
       .update(toolSignIns)
       .set({
-        ...(renews && !known ? sealOwn(app.secrets, row.id, ownerId, { ...state, unverified: true }) : {}),
+        ...(again ? sealOwn(app.secrets, row.id, ownerId, { ...state, renewed: same ? "kept" : "ended" }) : {}),
         oauthStatus: "connected",
         createdAt: (app.now ?? (() => new Date()))(),
       })

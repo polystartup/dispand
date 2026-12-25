@@ -34,10 +34,10 @@ export type OAuthState = {
   /** `userId`: who started the flow; only they may finish it. `runId`: their conversation it started from (a setup card), which the callback returns to. */
   /** `provided`: the id of the install's provided client the flow was started with, which alone may finish it. */
   pending?: { state: string; verifier?: string; discovery?: OAuthDiscoveryState; expiresAt: number; userId?: string; runId?: string; provided?: string };
-  /** Whose account it is, where its server says so (`accountOf`): told apart from another as its person signs in again. */
+  /** Whose account it is, where its server or provider says so (`accountOf`, `accountAt`): told apart from another as its person signs in again. */
   account?: string;
-  /** A person's own sign-in only: made again with nothing to tell whether the account is the same, so the agents allowed were kept for whichever it is. */
-  unverified?: true;
+  /** A person's own sign-in only, made again in place of one: whether what they allowed on that one was kept (the same account, confirmed) or ended. */
+  renewed?: "kept" | "ended";
   /** A person's own sign-in only: why their last sign-in or listing failed (`stored`), theirs to read, until one works. */
   failed?: string;
 };
@@ -59,6 +59,8 @@ export function accountOf(idToken: string | undefined): string | undefined {
 export type OAuthStore = {
   /** The tool's id: refreshes of one tool run one at a time. */
   key: string;
+  /** A person's own sign-in: whose account it is gets compared as they sign in again. */
+  person?: true;
   /** None once the sign-in it is bound to ended, or another was made, or its tool moved (`oauthStore`). */
   read(): Promise<OAuthState | undefined>;
   /** Whether it was changed: not for a tool that moved or was signed in otherwise since (`oauthStore`). */
@@ -275,17 +277,29 @@ export const MICROSOFT_DISCOVERY: OAuthDiscoveryState = {
   },
 };
 
-/** The catalog's sign-ins an install may provide a client for: each entry at its exact address, and the one issuer its client goes to. */
+/** Where a provider, which gives no ID token without another scope, says whose account a token is for, and where in its answer. */
+type AccountAt = { url: string; path: readonly string[] };
+
+/**
+ * The catalog's sign-ins an install may provide a client for: each entry at its exact address, the one issuer its client goes to, and
+ * what the scopes it asks for already let it read of the account (`AccountAt`): the calendar's can't read `/me`, only whose calendar it is.
+ */
 const PROVIDED_FOR = {
-  gmail: { url: GMAIL_URL, issuer: GOOGLE_ISSUER },
-  "microsoft-mail": { url: GRAPH_URL, issuer: MICROSOFT_ISSUER },
-  "microsoft-calendar": { url: GRAPH_URL, issuer: MICROSOFT_ISSUER },
+  gmail: { url: GMAIL_URL, issuer: GOOGLE_ISSUER, account: { url: "https://gmail.googleapis.com/gmail/v1/users/me/profile", path: ["emailAddress"] } },
+  "microsoft-mail": { url: GRAPH_URL, issuer: MICROSOFT_ISSUER, account: { url: `${GRAPH_URL}?$select=id`, path: ["id"] } },
+  "microsoft-calendar": { url: GRAPH_URL, issuer: MICROSOFT_ISSUER, account: { url: `${GRAPH_URL}/calendar?$select=owner`, path: ["owner", "address"] } },
 } as const;
 
 /** Which provided client a tool's sign-in is offered: the catalog's entry at its address, exactly; a custom tool, or one moved elsewhere, none. */
 export function providedKind(tool: { catalogId?: string | null; url: string | null }): keyof typeof PROVIDED_FOR | undefined {
   const id = tool.catalogId as keyof typeof PROVIDED_FOR | undefined;
   return id && Object.hasOwn(PROVIDED_FOR, id) && PROVIDED_FOR[id].url === tool.url ? id : undefined;
+}
+
+/** Where the provider of a catalog entry at its address says whose account it is; none for any other tool, whose server may give an ID token. */
+export function accountAt(tool: { catalogId?: string | null; url: string | null }): AccountAt | undefined {
+  const kind = providedKind(tool);
+  return kind && PROVIDED_FOR[kind].account;
 }
 
 /** The issuer an entry's provided client is bound to. */
@@ -375,9 +389,16 @@ async function providedFor(
  * it read or saved, so what the server sends back is redacted of them.
  */
 /** `provided`: the install's client, bound to its issuer. `fixed`: a sign-in whose authorization server is fixed (`fixedDiscovery`), never discovered, with no resource indicator. */
-export type ProviderOptions = { provided?: BoundClient; fixed?: OAuthDiscoveryState };
+/** `account`: asks whose account a sign-in's access token is for, in place of its ID token (`accountAt`); it never rejects. */
+export type ProviderOptions = { provided?: BoundClient; fixed?: OAuthDiscoveryState; account?: (accessToken: string) => Promise<string | undefined> };
 
-export function createOAuthProvider(store: OAuthStore, mode: OAuthMode, appUrl: string, secrets: Set<string>, { provided, fixed }: ProviderOptions = {}) {
+export function createOAuthProvider(
+  store: OAuthStore,
+  mode: OAuthMode,
+  appUrl: string,
+  secrets: Set<string>,
+  { provided, fixed, account: askAccount }: ProviderOptions = {},
+) {
   const request = mode.kind === "authorize" ? mode.request : undefined;
   const metadata = { ...clientMetadata(appUrl), ...(request ? { scope: request.scopes.join(" ") } : {}) };
   // The SDK refuses a metadata document's URL that isn't https: it registers instead (development).
@@ -473,6 +494,8 @@ export function createOAuthProvider(store: OAuthStore, mode: OAuthMode, appUrl: 
       keep(tokens);
       if (mode.kind === "use") countOAuth("refresh", "ok");
       used = tokens.refresh_token;
+      // Before the write, which holds the row; a refresh never asks: its account is the one signed in to.
+      const account = mode.kind === "finish" ? await (askAccount ? askAccount(tokens.access_token) : accountOf(tokens.id_token)) : undefined;
       const saved = store.change((state) => {
         const issuer = issuerOf(state, ctx) ?? tokens.issuer;
         // A callback whose deadline passed was told as failed: it connects nothing. A refresh always saves, as its token is used up.
@@ -481,7 +504,7 @@ export function createOAuthProvider(store: OAuthStore, mode: OAuthMode, appUrl: 
         state.current = issuer;
         if (mode.kind !== "finish") return;
         newSignIn(state);
-        state.account = accountOf(tokens.id_token);
+        state.account = account;
         // Which client obtained them: refreshes use that one, or the tool asks to sign in again.
         state.provided = handed ? provided!.client_id : undefined;
         if (mode.pending.discovery) state.discovery = mode.pending.discovery;

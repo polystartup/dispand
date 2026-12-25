@@ -153,19 +153,25 @@ test("of two agents of one name, Remove removes the one of its row", async () =>
   expect(fake.tools.removeAllowedAgent.mock.calls[0]![0]).toEqual({ id: "tool_gmail_private", agentId: "agent_2" });
 });
 
-test("agents kept as the person signed in again, with nothing to say whether it is the same account, are told so", async () => {
-  const kept = /The server doesn't say which account this is, so these agents were kept for it/;
-  const mine = { status: "connected", error: null, unverified: true };
-  accounts([gmail(), mineConnected({ mine })], undefined, [{ id: "agent_1", name: "Mail desk" }]);
-  expect(await screen.findByText(kept)).toBeTruthy();
-  cleanup();
-  accounts([gmail(), mineConnected({ mine })]);
-  await screen.findByText("No agent has used it yet.");
-  expect(screen.queryByText(kept)).toBeNull();
-  cleanup();
-  accounts([gmail(), mineConnected()], undefined, [{ id: "agent_1", name: "Mail desk" }]);
-  await screen.findByText("Mail desk");
-  expect(screen.queryByText(kept)).toBeNull();
+test("after Sign in again, the page says whether what the person allowed was kept or ended, until they allow an agent again", async () => {
+  const kept = "You signed in again to the same account: the agents and triggers you allowed to use it are kept.";
+  const ended = "Your agents and triggers need your permission again, because Dispand couldn't confirm it is the same account.";
+  const empty = "No agent has used it yet.";
+  const desk = [{ id: "agent_1", name: "Mail desk" }];
+  const shown = async (mine: object, agents: typeof desk) => {
+    accounts([gmail(), mineConnected({ mine: { status: "connected", error: null, ...mine } })], undefined, agents);
+    await (agents.length ? screen.findByText("Mail desk") : waitFor(() => expect(screen.queryByText(empty) ?? screen.queryByText(ended)).toBeTruthy()));
+    const lines = [kept, ended, empty].filter((line) => screen.queryByText(line));
+    cleanup();
+    return lines;
+  };
+  expect(await shown({ renewed: "kept" }, desk)).toEqual([kept]);
+  expect(await shown({ renewed: "kept" }, [])).toEqual([kept, empty]);
+  expect(await shown({ renewed: "ended" }, [])).toEqual([ended]);
+  expect(await shown({ renewed: "ended" }, desk)).toEqual([]);
+  expect(await shown({}, desk)).toEqual([]);
+  // It stopped working since.
+  expect(await shown({ renewed: "kept", status: "reauthorize" }, desk)).toEqual([]);
 });
 
 test("no agent allowed yet says so", async () => {

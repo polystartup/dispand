@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
-import { tools } from "../db/schema.ts";
+import { audit, tools, toolSignIns } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext } from "../runners/test-support.ts";
 import { isOpenedSecret, stopTelemetry } from "../telemetry/index.ts";
@@ -18,6 +18,7 @@ const OTHER: ProvidedClient = { client_id: "other-id.apps.example", client_secre
 const OWN = { clientId: "own-id.apps.example", clientSecret: "own-s3cret-value" };
 const CLIENTS = new Map([OPERATOR, OTHER, { client_id: OWN.clientId, client_secret: OWN.clientSecret }].map((c) => [c.client_id, c.client_secret]));
 const TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
+const PROFILE = "https://gmail.googleapis.com/gmail/v1/users/me/profile";
 const APP = "https://dispand.test";
 const LOOKALIKE = "https://gmailmcp.googleapis.com.evil.example/mcp/v1";
 
@@ -33,7 +34,8 @@ function fakeGoogle() {
   const codes = new Map<string, string>();
   const access = new Set<string>();
   const refresh = new Map<string, string>();
-  const state = { names: GOOGLE_ISSUER };
+  /** `mailbox`: whose Gmail's profile says it is, to the token it was asked with; none for a status it refuses with. */
+  const state: { names: string; mailbox: string | number } = { names: GOOGLE_ISSUER, mailbox: "ada@example.com" };
   let n = 0;
   const issue = (clientId: string) => {
     n++;
@@ -69,6 +71,11 @@ function fakeGoogle() {
       const grant = form.get("grant_type") === "authorization_code" ? codes.get(form.get("code") ?? "") : refresh.get(form.get("refresh_token") ?? "");
       if (grant !== id) return Response.json({ error: "invalid_grant" }, { status: 400 });
       return issue(id);
+    }
+    if (req.url === PROFILE) {
+      if (!access.has(req.headers.get("authorization")?.replace(/^Bearer /, "") ?? "")) return new Response(null, { status: 401 });
+      if (typeof state.mailbox === "number") return Response.json({ error: { message: "secret detail" } }, { status: state.mailbox });
+      return Response.json({ emailAddress: state.mailbox, messagesTotal: 1, threadsTotal: 1, historyId: "1" });
     }
     if (url.hostname.startsWith("gmailmcp.") && url.pathname === "/mcp/v1") {
       const token = req.headers.get("authorization")?.replace(/^Bearer /, "");
@@ -304,4 +311,47 @@ test("a sign-in Google refuses with the install's client says so, and how to use
   const refused = new URLSearchParams({ error: "access_denied", state: new URL(own.url).searchParams.get("state")! });
   await finishToolAuthorization(s.ctx, s.ctx.ownerId, refused);
   expect(storedText((await sealedState(s)).row.actionsError!)).toMatchObject({ key: "tools.fail.signInRefused" });
+});
+
+test("a private Gmail account signed in to again is told apart by its mailbox's address, asked of Gmail once per sign-in, with no scope more, and kept sealed", async () => {
+  const sent = await captureTelemetry();
+  const { google, ctx, id } = await setup();
+  const connectMine = async () => {
+    const { url, toolId } = await call(router.tools.connect, { id, account: "private" }, { context: ctx });
+    expect(new URL(url).searchParams.get("scope")).toBe("https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.compose");
+    expect(await finishToolAuthorization(ctx, ctx.ownerId, google.signIn(url))).toMatchObject({ ok: true });
+    const [own] = await ctx.db.select().from(toolSignIns).where(eq(toolSignIns.toolId, toolId));
+    return { toolId, own: own!, view: await call(router.tools.get, { id: toolId }, { context: ctx }) };
+  };
+  const asked = () => google.seen.filter((r) => r.url === PROFILE).length;
+  const again = async (mailbox: string | number) => {
+    google.state.mailbox = mailbox;
+    await ctx.db.update(toolSignIns).set({ oauthStatus: "reauthorize" });
+    const { own, view } = await connectMine();
+    return [own.id, view.mine?.renewed];
+  };
+  const first = await connectMine();
+  expect(asked()).toBe(1);
+  // A refresh asks nothing.
+  google.expire();
+  await call(router.tools.refresh, { id: first.toolId }, { context: ctx });
+  expect(asked()).toBe(1);
+  expect(await again("ada@example.com")).toEqual([first.own.id, "kept"]);
+  const [other, said] = await again("eve@example.com");
+  expect([other === first.own.id, said]).toEqual([false, "ended"]);
+  // Gmail's API turned off in the client's project: the sign-in works, and the account can't be told.
+  const [unknown, unsaid] = await again(403);
+  expect([unknown === other, unsaid]).toEqual([false, "ended"]);
+
+  const { own, view } = await connectMine();
+  const shown = JSON.stringify([own, view, await ctx.db.select().from(audit), await sent.all()]);
+  expect(shown).not.toMatch(/ada@example|eve@example|secret detail/);
+  const counted = (await sent.metrics()).filter((m) => m.name === "dispand.tool.oauth" && m.attributes["dispand.oauth.step"] === "account");
+  expect(new Set(counted.map((m) => m.attributes["dispand.result"]))).toEqual(new Set(["ok", "unknown"]));
+});
+
+test("a shared Gmail account's address is never asked for", async () => {
+  const s = await setup();
+  await connect(s);
+  expect(s.google.seen.filter((r) => r.url === PROFILE)).toEqual([]);
 });

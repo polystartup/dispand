@@ -23,10 +23,12 @@ import { marksReadOnly, McpAction } from "@dispand/runner-protocol";
 import { z } from "zod";
 import { MAX_ACTIONS, redact, screenedFetch } from "./inbound.ts";
 import { ToolError } from "./errors.ts";
+import { countOAuth } from "./oauth-store.ts";
 import { storedText } from "../messages/index.ts";
 import { BlockedAddressError } from "./network.ts";
 import type { ToolTransport } from "../db/schema.ts";
 import {
+  accountAt,
   createOAuthProvider,
   fixedDiscovery,
   MICROSOFT_ISSUER,
@@ -153,6 +155,8 @@ export type InProcessContext = { signal: AbortSignal; fail(error: ToolError): vo
 /** Each schema, as JSON. */
 export const MAX_SCHEMA_BYTES = 64 * 1024;
 export const LIST_TIMEOUT_MS = 30_000;
+/** For a provider to say whose account was just signed in to: well under the callback's own deadline, as the sign-in works without. */
+const ACCOUNT_TIMEOUT_MS = 10_000;
 export const CALL_TIMEOUT_MS = 5 * 60_000;
 /** Of a call's text, past which it is cut with "[truncated]". */
 export const MAX_RESULT_TEXT = 200_000;
@@ -589,6 +593,27 @@ export function httpsOnly(inner: typeof fetch): typeof fetch {
   };
 }
 
+/**
+ * Asks a catalog entry's provider whose account `accessToken` is for (`accountAt`), over the sign-in's fetch. Undefined when it gives no
+ * answer: the sign-in goes on, as one whose account can't be told. Only counted: neither the account nor the provider's words are logged.
+ */
+async function askAccount({ url, path }: NonNullable<ReturnType<typeof accountAt>>, accessToken: string, fetchFn: typeof fetch) {
+  let account: unknown;
+  try {
+    const response = await fetchFn(url, {
+      headers: { authorization: `Bearer ${accessToken}` },
+      redirect: "manual",
+      signal: AbortSignal.timeout(ACCOUNT_TIMEOUT_MS),
+    });
+    if (response.ok) account = path.reduce<unknown>((value, key) => (value as Record<string, unknown> | undefined)?.[key], await response.json());
+  } catch {
+    // Not told.
+  }
+  const told = typeof account === "string" && account !== "" ? account : undefined;
+  countOAuth("account", told === undefined ? "unknown" : "ok");
+  return told;
+}
+
 /** `microsoftClient`: the install's client for the catalog's Microsoft entries (mail, calendar), as `providedClient` is Google's. */
 type ConnectorOptions = {
   fetch?: typeof fetch;
@@ -627,9 +652,15 @@ export function createMcpConnector(opts: ConnectorOptions = {}): ToolConnector {
   };
 
   /** The address is the one this connection goes to: the provided client is bound to it here, and to Google's issuer in the provider. */
-  function provider(target: ToolTarget, store: OAuthStore, mode: OAuthMode, secrets: Set<string>) {
+  function provider(
+    target: ToolTarget,
+    store: OAuthStore,
+    mode: OAuthMode,
+    secrets: Set<string>,
+    account?: (accessToken: string) => Promise<string | undefined>,
+  ) {
     if (!opts.appUrl) throw new ToolError("tools.fail.needsAppUrl");
-    return createOAuthProvider(store, mode, opts.appUrl, secrets, { provided: boundClient(opts, target), fixed: fixedDiscovery(target) });
+    return createOAuthProvider(store, mode, opts.appUrl, secrets, { provided: boundClient(opts, target), fixed: fixedDiscovery(target), account });
   }
 
   /**
@@ -699,9 +730,11 @@ export function createMcpConnector(opts: ConnectorOptions = {}): ToolConnector {
     const host = new URL(target.url).host;
     const code = params.get("code");
     if (!code) throw new ToolError("tools.fail.signInUnfinished");
-    const oauth = provider(target, target.oauth, { kind: "finish", pending }, new Set());
     const screen = screenedFetch(fetcher, () => undefined);
     const fetchFn = httpsOnly(bareTokenErrors(screen.fetch));
+    // A shared account is never compared, so nothing asks whose it is.
+    const at = target.oauth.person && accountAt(target);
+    const oauth = provider(target, target.oauth, { kind: "finish", pending }, new Set(), at && ((token) => askAccount(at, token, fetchFn)));
     try {
       await Promise.race([
         startAuthorization(oauth.provider, { serverUrl: target.url, authorizationCode: code, iss: params.get("iss") ?? undefined, fetchFn }),

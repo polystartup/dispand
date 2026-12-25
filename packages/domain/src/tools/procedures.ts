@@ -997,7 +997,7 @@ async function shareSignIn(tx: Tx, context: Pick<InitialContext, "secrets" | "jo
   if (mine?.oauthStatus === "reauthorize") bad("tools.fail.reauthorize");
   if (mine?.oauthStatus !== "connected") bad("tools.fail.notConnected", { name: from.name });
   const made = await toolLike(tx, context, from, name, "shared");
-  const { failed: _failed, unverified: _unverified, ...state } = openState(context.secrets, from.id, mine.oauthSealed, context.actorId);
+  const { failed: _failed, renewed: _renewed, ...state } = openState(context.secrets, from.id, mine.oauthSealed, context.actorId);
   newSignIn(state);
   const entered = enteredClient(context.secrets, made.id, made.oauthSealed);
   const [row] = await tx

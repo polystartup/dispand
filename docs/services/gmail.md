@@ -100,6 +100,10 @@ install provides.
 - **Refreshes use the client that signed in.** The sealed state records the provided client's
   id the tokens were obtained with. If the operator changes or removes the client, the next
   refresh marks the tool "re-authorize" instead of failing.
+- **Whose account.** As a person signs in to a private account, Dispand asks the Gmail API once for its
+  address (`users/me/profile`, which both scopes allow), to tell whether they signed in again to the same
+  account. It is kept sealed with the sign-in and shown nowhere. With the Gmail API turned off in the
+  client's project, the sign-in works, but the agents and triggers allowed must be allowed again each time.
 - **Refusals.** Google may refuse an account the client's consent screen doesn't admit (an
   Internal app, test users). A refusal Google sends back says so and points to entering one's
   own client; one Google shows on its own page is covered by the hint on the tool's page.

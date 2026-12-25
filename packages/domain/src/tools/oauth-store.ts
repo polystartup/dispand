@@ -27,7 +27,7 @@ export const emptyState = (): OAuthState => ({ issuers: {} });
 export function newSignIn(state: OAuthState): void {
   state.signIn = randomUUID();
   delete state.pending;
-  delete state.unverified;
+  delete state.renewed;
 }
 
 /** Which sign-in the state holds: one made before they had ids goes by its issuer; null before the first. */
@@ -169,7 +169,7 @@ export function personStore(
     },
     reauthorize: (tx) => tx.update(toolSignIns).set({ oauthStatus: "reauthorize", updatedAt: new Date() }).where(own),
   };
-  return storeAt(db, place, openState(secrets, tool.id, mine.oauthSealed, mine.userId), signedIn);
+  return { ...storeAt(db, place, openState(secrets, tool.id, mine.oauthSealed, mine.userId), signedIn), person: true };
 }
 
 /** The agents removed from these sign-ins, by sign-in, held: a removal under way is waited for. */
@@ -272,7 +272,8 @@ export function sameTarget(row: OAuthTarget) {
 const traces = tracer("tools");
 const counts = meter("tools");
 
-export type OAuthStep = "authorize" | "callback" | "refresh" | SignInChange;
+/** `account`: asking a provider whose account was just signed in to (`accountAt`). */
+export type OAuthStep = "authorize" | "callback" | "refresh" | "account" | SignInChange;
 /** What a person changes of their sign-in besides making it: ends it, shares it, or removes an agent they allowed to use it. */
 type SignInChange = "disconnect" | "share" | "remove-agent";
 
