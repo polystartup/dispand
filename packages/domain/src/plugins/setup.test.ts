@@ -550,12 +550,14 @@ test("the fixture's triggers are set up on its agents as the plugin's: its table
     const upkeep = await agentNamed(ctx, "Matter upkeep");
     const matters = (await tableNamed(ctx, "Matters"))!;
     const changed = rows.find((t) => t.name === "Matter changed")!;
+    // Its condition names a field the setup made: by the field's id once made.
+    const conclusions = (await call(router.tables.get, { id: matters.id }, { context: ctx })).fields.find((f) => f.name === "Conclusions");
     expect(changed).toMatchObject({
       agentId: upkeep.id,
       kind: "primitive",
       enabled: true,
       instructions: "Update the conclusions.",
-      config: { kind: "primitive", tableId: matters.id, operations: ["updated"] },
+      config: { kind: "primitive", tableId: matters.id, operations: ["updated"], conditions: [{ fieldId: conclusions!.id, op: "not-empty" }] },
       pluginId,
       pluginComponent: "Matter changed",
       upstream: { name: "Matter changed", instructions: "Update the conclusions.", concurrency: "parallel", rateCap: 60 },
