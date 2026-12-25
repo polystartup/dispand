@@ -815,6 +815,14 @@
       "by": "Signed in by {{name}}, {{when}}.",
       "at": "Signed in on {{when}}.",
       "action": "Sign in again"
+    },
+    "runner": {
+      "line_one": "{{count}} Job waits for the runner {{runner}}.",
+      "line_other": "{{count}} Jobs wait for the runner {{runner}}.",
+      "private": "Work waits for the runner {{runner}}.",
+      "offline": "It has been offline since {{when}}.",
+      "refused": "Since {{when}}, it can't connect until it is updated.",
+      "action": "Open the runner"
     }
   },
   "failure": {

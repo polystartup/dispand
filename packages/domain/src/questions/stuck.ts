@@ -1,6 +1,11 @@
-import { and, count, eq, inArray, sql } from "drizzle-orm";
+import { servedProtocol } from "@dispand/runner-protocol";
+import { and, count, eq, inArray, isNull, lt, not, notInArray, or, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
-import { agentSkills, agentTools, skillPackageTools, tools, triggers, user } from "../db/schema.ts";
+import { agentSkills, agentTools, harnesses, questions, runners, runs, skillPackageTools, stepRuns, tools, triggers, user } from "../db/schema.ts";
+import { idleChat, queuedStep } from "../engine/discovery.ts";
+import { ACTIVE_STEP } from "../engine/step-status.ts";
+import { type RunReader, readableRun } from "../workspace/access.ts";
+import type { RunnerHub } from "../runners/hub.ts";
 import { errorKind } from "../log.ts";
 import { inSpan, tracer } from "../telemetry/index.ts";
 import { type Access, hasRole } from "../workspace/authorize.ts";
@@ -73,4 +78,56 @@ export async function lostAmong(db: Db, readerId: string, access: Pick<Access, "
       ),
     );
   return new Set(rows.map((r) => r.id));
+}
+
+/** How long a runner holds work back before it is stuck: a restart or a short network loss stays out of the Inbox. */
+export const HELD_FOR_MS = 15 * 60_000;
+
+/**
+ * For the workspace's managers, the runners that hold work back: not connected (offline, or refused for its protocol
+ * version) for `HELD_FOR_MS` or more while open Jobs have a step on them (a chat whose turn ended waits for nobody), each with
+ * how many of those Jobs the reader may read (only those: how much private work there is isn't said), and since when (its
+ * last disconnection, or its pairing if it never connected). None for anyone else.
+ */
+export function heldRunners(reader: RunReader, hub: Pick<RunnerHub, "isOnline">, { workspaceId, role }: Pick<Access, "workspaceId" | "role">) {
+  const { db } = reader;
+  return inSpan(traces, "questions.held_runners", {}, errorKind, async (span) => {
+    if (role !== "owner" && role !== "manager") return [];
+    const since = sql<Date>`coalesce(${runners.lastSeenAt}, ${runners.createdAt})`.mapWith(runners.createdAt);
+    // A step's runner is its session's, or its harness's while it waits to start (a session it had before isn't reopened there).
+    const runner = sql`case when ${stepRuns.status} = 'pending' then ${harnesses.runnerId} else coalesce(${stepRuns.runnerId}, ${harnesses.runnerId}) end`;
+    const rows = await db
+      .select({
+        id: runners.id,
+        name: runners.name,
+        since,
+        protocolVersion: runners.protocolVersion,
+        jobs: sql<number>`count(distinct case when ${readableRun(reader)} then ${runs.id} end)`.mapWith(Number),
+      })
+      .from(stepRuns)
+      .innerJoin(runs, eq(runs.id, stepRuns.runId))
+      .leftJoin(harnesses, eq(harnesses.id, stepRuns.harnessId))
+      .innerJoin(runners, eq(runners.id, runner))
+      .where(
+        and(
+          eq(runs.workspaceId, workspaceId),
+          eq(runners.workspaceId, workspaceId),
+          notInArray(runs.status, ["succeeded", "failed"]),
+          // Queued for one of its harness's slots too.
+          or(inArray(stepRuns.status, ACTIVE_STEP), queuedStep),
+          not(idleChat!),
+          // One that waits for a person's answer waits for them, not the runner (once answered, it does).
+          sql`not exists (select 1 from ${questions} where ${questions.stepRunId} = ${stepRuns.id} and ${questions.status} = 'pending')`,
+          isNull(runners.revokedAt),
+          lt(since, new Date(Date.now() - HELD_FOR_MS)),
+        ),
+      )
+      .groupBy(runners.id)
+      .orderBy(runners.name, runners.id);
+    const held = rows
+      .filter((r) => !hub.isOnline(r.id))
+      .map(({ protocolVersion, ...r }) => ({ ...r, refused: protocolVersion !== null && !servedProtocol(protocolVersion) }));
+    span.setAttribute("dispand.stuck.runners", held.length);
+    return held;
+  });
 }

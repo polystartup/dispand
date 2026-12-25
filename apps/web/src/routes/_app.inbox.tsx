@@ -1,11 +1,11 @@
-import { type UseQueryResult, useQuery } from "@tanstack/react-query";
+import { type UseQueryResult, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { type FailureEntry, FailureItem } from "../components/questions/FailureItem.tsx";
-import type { LostSignIn } from "../components/questions/StuckItem.tsx";
+import type { HeldRunner, LostSignIn } from "../components/questions/StuckItem.tsx";
 import { InboxItem } from "../components/questions/InboxItem.tsx";
 import { NoticeItem } from "../components/questions/NoticeItem.tsx";
 import { Empty } from "../components/settings/parts.tsx";
@@ -18,6 +18,7 @@ import { useWaitingSetups } from "../lib/waiting-setups.ts";
 
 // Its rows are the setup card's, which bring the chat stack: loaded once an entry needs them.
 const StuckSignIn = lazy(() => loadPart(() => import("../components/questions/StuckItem.tsx").then((m) => ({ default: m.StuckSignIn }))));
+const StuckRunner = lazy(() => loadPart(() => import("../components/questions/StuckItem.tsx").then((m) => ({ default: m.StuckRunner }))));
 const SetupItem = lazy(() => loadPart(() => import("../components/questions/SetupItem.tsx").then((m) => ({ default: m.SetupItem }))));
 
 // `item`: the one a push was about (`public/sw.js`), scrolled to once the list shows. `actor`: the agent whose inbox is shown, none for yours.
@@ -49,8 +50,9 @@ function Inbox() {
   // Your own failures and notices, not an agent's inbox's.
   const failures = useQuery({ ...orpc.runs.failures.queryOptions(), enabled: !actor });
   const failed = actor ? [] : (failures.data ?? []);
-  const stuckList = useQuery({ ...orpc.questions.stuck.queryOptions(), enabled: !actor });
-  const lost = actor ? [] : (stuckList.data?.signIns ?? []);
+  // Read again each minute too: a runner becomes stuck by time alone, which no Inbox change says.
+  const stuckList = useQuery({ ...orpc.questions.stuck.queryOptions(), enabled: !actor, refetchInterval: 60_000 });
+  const stuckCount = actor ? 0 : (stuckList.data?.signIns.length ?? 0) + (stuckList.data?.runners.length ?? 0);
   const toldList = useQuery({ ...orpc.questions.notices.queryOptions({ input: { status: "all" } }), enabled: !actor });
   const told = actor ? [] : (toldList.data ?? []);
   const setupList = useWaitingSetups(!actor);
@@ -136,7 +138,7 @@ function Inbox() {
       {items.data &&
         waitingNow.length === 0 &&
         failed.length === 0 &&
-        lost.length === 0 &&
+        stuckCount === 0 &&
         (actor || (failures.data && toldList.data && setupList.data && stuckList.data)) && (
           <Empty
             illustration={doneNow.length === 0 ? "inbox" : undefined}
@@ -185,17 +187,30 @@ function Inbox() {
 }
 
 /** The Stuck group (`questions.stuck`): what can't go on by itself, each item with its one way out. */
-function StuckGroup({ list }: { list: UseQueryResult<{ signIns: LostSignIn[] }> }) {
+function StuckGroup({ list }: { list: UseQueryResult<{ signIns: LostSignIn[]; runners: HeldRunner[] }> }) {
   const { t } = useTranslation("questions");
+  const queryClient = useQueryClient();
+  // A runner becomes stuck by time alone, which no Inbox change says: the bell is counted again when the list changes.
+  useEffect(() => {
+    if (list.data) void queryClient.invalidateQueries({ queryKey: orpc.questions.count.key() });
+  }, [list.data, queryClient]);
   const lost = list.data?.signIns ?? [];
+  const held = list.data?.runners ?? [];
   if (list.error && !list.data) return <NotLoaded>{t("stuck.loadFailed")}</NotLoaded>;
-  if (lost.length === 0) return null;
+  if (lost.length + held.length === 0) return null;
   return (
     <section aria-labelledby="inbox-stuck" className="mt-10">
       <h2 id="inbox-stuck" className="mb-3 text-[13px] font-medium uppercase tracking-wide text-muted">
         {t("stuck.section")}
       </h2>
       <ul className="flex flex-col gap-4">
+        {held.map((runner) => (
+          <li key={runner.id} id={`item-${runner.id}`}>
+            <Suspense fallback={null}>
+              <StuckRunner runner={runner} />
+            </Suspense>
+          </li>
+        ))}
         {lost.map((tool) => (
           <li key={tool.id} id={`item-${tool.id}`}>
             <Suspense fallback={null}>

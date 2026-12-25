@@ -20,7 +20,9 @@ Dispand never answers for you. An Approval waits until a person answers it. A Qu
 The page is titled **Inbox**, with the subtitle "What your agents ask you, and what was answered." It shows:
 
 - First, what waits for you: Questions, Approvals, spending items and other notices, and setup items, newest first. You answer each one in place.
-- **Stuck**: work that can't go on by itself and won't fail on its own. Each item leaves once its cause is fixed. For now, a tool whose sign-in stopped working: "Gmail's sign-in stopped working.", how many agents and triggers use it, and who signed it in and when. **Sign in again** starts the tool's sign-in and brings you back to its page. The person who signed the tool in and the workspace's managers see it. A setup item doesn't list that sign-in again.
+- **Stuck**: work that can't go on by itself and won't fail on its own. Each item leaves once its cause is fixed. A setup item doesn't list the same step again. The items:
+  - A tool whose sign-in stopped working: "Gmail's sign-in stopped working.", how many agents and triggers use it, and who signed it in and when. **Sign in again** starts the tool's sign-in and brings you back to its page. The person who signed the tool in and the workspace's managers see it.
+  - A runner gone for 15 minutes or more, offline or refused until it is updated, while open Jobs wait for it: "3 Jobs wait for the runner Office-mac." and since when. It counts only the Jobs you may open, and says "Work waits for the runner…" when only others' private conversations wait. A chat whose answer is finished doesn't count. **Open the runner** opens it in Settings. Managers see it.
 - **Failed**: runs of yours that failed by themselves. **Acknowledge** takes one out of your Inbox. The run stays failed.
 - **Done**: the latest answered or expired items: up to 100 Questions and Approvals, and up to 100 notices.
 
