@@ -54,7 +54,7 @@ test("the tools are exactly the data and configure ones, on tables, fields, rows
     PLATFORM_TOOLS.filter((t) => t.bundle === bundle)
       .map((t) => t.name)
       .sort();
-  expect(of("data")).toEqual(["rows_create", "rows_delete", "rows_get", "rows_list", "rows_update", "tables_get", "tables_list"]);
+  expect(of("data")).toEqual(["rows_create", "rows_delete", "rows_get", "rows_import_file", "rows_list", "rows_update", "tables_get", "tables_list"]);
   expect(of("configure")).toEqual([
     "agents_create",
     "agents_delete",
@@ -107,7 +107,7 @@ test("the tools are exactly the data and configure ones, on tables, fields, rows
     "workspace_review",
     "workspace_set_checkpoint",
   ]);
-  expect(PLATFORM_TOOLS).toHaveLength(57);
+  expect(PLATFORM_TOOLS).toHaveLength(58);
   expect(
     PLATFORM_TOOLS.every((t) =>
       [

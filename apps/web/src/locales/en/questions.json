@@ -332,6 +332,7 @@
       "rows_create": "Add a row to a table",
       "rows_update": "Change values of a row",
       "rows_delete": "Delete rows",
+      "rows_import_file": "Import a CSV file into a table",
       "memory_remove": "Remove an entry of a memory: later Jobs no longer start from it",
       "pages_build": "Make a page",
       "workflows_save": "Save a workflow: its steps run with nobody asked"
@@ -448,6 +449,7 @@
       "rows_create": { "tableId": "Table", "values": "Values" },
       "rows_update": { "id": "Row", "values": "New values" },
       "rows_delete": { "ids": "Rows" },
+      "rows_import_file": { "tableId": "Table", "attachmentId": "File", "map": "Columns", "dryRun": "Dry run", "startJobs": "Start Jobs" },
       "memory_remove": { "scope": "Memory", "tableId": "Table", "path": "Path" },
       "workflows_save": { "id": "Workflow", "name": "Name", "def": "Definition" }
     },
@@ -518,6 +520,7 @@
       "rows_create": "Add a row to <0/>.",
       "rows_update": "Change values of the row <0/>.",
       "rows_delete": "Delete these rows.",
+      "rows_import_file": "Import a CSV file into <0/>.",
       "memory_remove": "Remove the memory entry {{path}}.",
       "memory_remove_table": "Remove the memory entry {{path}} of <0/>.",
       "memory_remove_workspace": "Remove the memory entry {{path}} from the workspace's memory, which every agent reads.",

@@ -466,7 +466,9 @@
   (`fileForRunner`). The runner writes it through its anchored attachment path, so no symlink or `..` leads outside the
   run folder, where it stays with the run folder's other files: a Job that loses the right later reads no new copy, but
   its CLI can still read the one already there. Stem doesn't hold the tool: a connected AI app holds exactly Stem's tools and has no model call of ours
-  to carry a file. Its Audit row holds the file's id and size.
+  to carry a file. Its Audit row holds the file's id and size. `rows_import_file` reads a CSV file through the same
+  check (`readableFiles`), on any harness, and adds its rows to a table the Job may write: a file it can't read gets the
+  same answer as an id that names nothing, and its size is checked, as stored, before it is read.
 - **A Job hands over only a file of its own, and only in its own chat.** `files_save` (`platform/files-save.ts`)
   stores a name and text as a file of the Job, within the Job's limits and the organization's (`storeJobFiles`), or hands
   over a file of the Job's own it may read now (`readableFiles`, the same "Not found" as `files_read` for any other). The tool

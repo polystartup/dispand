@@ -604,6 +604,12 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
     },
   }),
   tool(
+    "rows.importFile",
+    "data",
+    "Adds the rows of a CSV file to a table, all at once: give the file's attachment id (att_…, as a Files cell or a tool's result names it). Its header's columns match the table's fields by name, or by map (one entry per column, in order: a fieldId, or null to leave the column out; for a date field, dates: day-first or month-first, day-first when left out; for a number field, numbers: dot-decimal or comma-decimal, and without it a number such as 1,200 or 1.200 isn't read). Check the file's own order of day and month, and its decimal mark, before you map them. Call with dryRun true first: it says how many rows it would add, which values can't be read, and which triggers would start a Job for each row (only with startJobs true). Up to 5,000 rows and 10 MiB.",
+    { tables: named("tableId"), write: true },
+  ),
+  tool(
     "tables.create",
     "configure",
     "Creates a table: it joins the tables you may work on. It starts with one text field, Name: add the others next with fields_create.",
@@ -1353,7 +1359,7 @@ export const NOT_TOOLS: string[] = [
   // Files and streams.
   "files.upload",
   "files.hold",
-  // A person's CSV file: it travels with the call, which an agent can't make.
+  // A person's CSV file: it travels with the call, which an agent can't make (`rows_import_file` is theirs).
   "rows.import",
   "rows.editFiles",
   "rows.stream",

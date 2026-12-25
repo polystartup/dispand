@@ -1203,6 +1203,7 @@ const REFS: Record<string, Record<string, ProposalName["kind"]>> = {
   rows_create: { tableId: "table" },
   rows_update: { id: "row" },
   rows_delete: { ids: "row" },
+  rows_import_file: { tableId: "table" },
   workflows_save: { id: "workflow" },
 };
 
@@ -1386,6 +1387,7 @@ export const CONSEQUENCES: Record<string, (input: Input, before: Input) => (Cons
   rows_create: () => [],
   rows_update: () => [],
   rows_delete: () => ["loss"],
+  rows_import_file: () => [],
   tables_create: () => [],
   tables_rename: () => [],
   tables_set_primitive: () => [],

@@ -99,13 +99,15 @@ const ADDRESSEES = [
 ];
 /** What a manager may do to a Job they read, never to another person's workflow run: see to its failure, stop it at a budget; and drop a trigger's waiting items. */
 const MANAGERS = ["runs.acknowledge", "spending.stopJobs", "spending.dropItems"];
+/** A file the calling Job may read (`readableFiles`, as `files_read`): its own, or of a table it works on; nobody else's. */
+const JOB_FILES = ["rows.importFile"];
 
 test("run controls › every procedure that takes a run, a step, a question, a queued message or a file of one says who may use it", () => {
   const taking = procedurePaths(router).filter((path) => {
     const input = procedureOf(router, path)["~orpc"].inputSchema;
     return BY_ID.includes(path) || (!!input && OF_A_RUN.test(JSON.stringify(z.toJSONSchema(input, { io: "input", unrepresentable: "any" }))));
   });
-  expect(taking.sort()).toEqual([...READS, ...AUDIT, ...STARTERS, ...ADDRESSEES, ...MANAGERS].sort());
+  expect(taking.sort()).toEqual([...READS, ...AUDIT, ...STARTERS, ...ADDRESSEES, ...MANAGERS, ...JOB_FILES].sort());
   // A Job reads runs, and no tool of its gives it a control of one: not even in its own person's conversation.
   const tools = PLATFORM_TOOLS.map((t) => t.path);
   expect(tools.filter((path) => [...STARTERS, ...ADDRESSEES, ...MANAGERS].includes(path))).toEqual([]);

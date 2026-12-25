@@ -472,6 +472,7 @@
       "notSortable": "“{{field}}” holds files and can't be sorted."
     },
     "import": {
+      "noFile": "No file to import has that id.",
       "tooLarge": "The file is larger than 10 MiB.",
       "empty": "The file has no rows under its header.",
       "quotes": "Row {{row}} of the file opens a quote that never closes.",

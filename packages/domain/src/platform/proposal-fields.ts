@@ -53,6 +53,7 @@ export const FIELD_EFFECTS: Record<string, Effect | null> = {
   rows_create: null,
   rows_update: null,
   rows_delete: null,
+  rows_import_file: null,
   // A plugin's tables are new ones of its own, which no later item can name.
   plugins_install: null,
   agents_create: null,
