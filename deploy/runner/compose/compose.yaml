@@ -15,6 +15,8 @@ services:
     group_add:
       - "${DOCKER_GID:?set DOCKER_GID to the group id of /var/run/docker.sock}"
     environment:
+      # This machine's name, which pairing shows the manager who approves it (else the container's id).
+      DISPAND_MACHINE_NAME: "${DISPAND_MACHINE_NAME:-}"
       # Only where Docker's network isn't the machine's (rootless Docker, Docker Desktop): the
       # machine's addresses, which workers must not reach. Elsewhere the supervisor reads them.
       DISPAND_HOST_ADDRESSES: "${DISPAND_HOST_ADDRESSES:-}"

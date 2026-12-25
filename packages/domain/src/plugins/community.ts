@@ -2,6 +2,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { directorySkills } from "../db/schema.ts";
 import { parseFrontmatter, splitSkillMd, withFrontmatterBudget } from "../skills/package.ts";
+import { visibleText } from "../visible-text.ts";
 import type { PluginContents } from "./read-plugin.ts";
 import { marketplaceUrl } from "./names.ts";
 import type { Audit, SearchResult } from "./skills-directory.ts";
@@ -109,14 +110,10 @@ export type CommunityCard = {
 
 const SCRIPT = /\.(sh|bash|zsh|fish|py|js|mjs|cjs|ts|mts|cts|rb|pl|php|ps1|psm1|bat|cmd|exe|bin)$/i;
 const SHEBANG = [0x23, 0x21];
-// A NUL too, which a proposal can't store.
-const HIDDEN = /[\0\p{Default_Ignorable_Code_Point}]/gu;
-
-/** UTF-8 text with every NUL, invisible or direction-changing character written out (`⟨U+202E⟩`), or null when it isn't text. */
-function visibleText(content: Uint8Array): string | null {
+/** UTF-8 text with every hidden character written out (`visibleText`), or null when it isn't text. */
+function decodedVisible(content: Uint8Array): string | null {
   try {
-    const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(content);
-    return text.replace(HIDDEN, (c) => `⟨U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}⟩`);
+    return visibleText(new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(content));
   } catch {
     return null;
   }
@@ -129,7 +126,7 @@ function licenseOf(files: { path: string; content: Uint8Array }[], skill: string
   if (!parts) return null;
   try {
     const license = (parseFrontmatter(parts.frontmatter) as { license?: unknown } | null)?.license;
-    return typeof license === "string" && license.trim() ? visibleText(new TextEncoder().encode(license.trim().slice(0, 200))) : null;
+    return typeof license === "string" && license.trim() ? visibleText(license.trim().slice(0, 200)) : null;
   } catch {
     return null;
   }
@@ -172,7 +169,7 @@ export function communityCard(
             name: s.name,
             license: licenseOf(s.files, s.name),
             scripts: s.files.some((f) => SCRIPT.test(f.path) || (f.content[0] === SHEBANG[0] && f.content[1] === SHEBANG[1])),
-            files: s.files.map((f) => ({ path: f.path, size: f.content.byteLength, text: visibleText(f.content) })),
+            files: s.files.map((f) => ({ path: f.path, size: f.content.byteLength, text: decodedVisible(f.content) })),
             directory: listed ? { page: listed.page, installs: listed.installs, audits: listed.audits, readAt: listed.readAt.toISOString() } : null,
           };
         }),

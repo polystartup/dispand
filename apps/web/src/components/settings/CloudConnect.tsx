@@ -20,8 +20,12 @@ function keyError(t: TFunction<["assistant", "harnesses"]>, key: CloudKey): stri
       return elsewhere ? t("otherProvider", { provider }) : t("keyRefused", { provider });
     case "harness.models.keyNoAccess":
       return t("keyNoAccess", { provider });
+    // Only a server of the person's own has an address to check: on Anthropic or OpenAI, an error is theirs, and passes.
     case "harness.models.unreachable":
-      return t("unreachable", { provider });
+    case "harness.models.answered":
+    case "harness.models.notFound":
+    case "harness.models.notList":
+      return key.kind === "openai-compatible" && key.failure ? key.failure : t("unreachable", { provider });
     default:
       return key.failure ?? t("connectFailed");
   }

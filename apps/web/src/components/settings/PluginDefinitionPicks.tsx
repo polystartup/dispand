@@ -1,3 +1,4 @@
+import { visibleDeep, visibleText } from "@dispand/domain/visible-text";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useFormat } from "../../lib/format.ts";
@@ -17,7 +18,9 @@ type Harness = Awaited<ReturnType<typeof api.harnesses.list>>[number];
 type Offered = { primitives: { name: string; setUp?: boolean }[]; agents: AgentDefinition[]; triggers: { name: string; agent: string; setUp?: boolean }[] };
 
 /** What an agent definition's Jobs may do, in words: shown before it is made when no proposal shows it. */
-export function AgentRights({ d }: { d: AgentDefinition }) {
+export function AgentRights({ d: askedD }: { d: AgentDefinition }) {
+  // Shown with its hidden characters written out (`visibleText`).
+  const d = visibleDeep(askedD);
   const { t, i18n } = useTranslation(["plugins", "agents"]);
   const { list } = useFormat();
   const { bundles = [], tools = [], consults = [], selfLearning = [] } = d;
@@ -60,14 +63,37 @@ export function AgentRights({ d }: { d: AgentDefinition }) {
  * every agent not made yet ticked, each agent on a harness, each trigger with its agent. `rights`
  * shows what each ticked agent may do, for a sheet that has no proposal to show it.
  */
-export function useDefinitionPicks(definitions: Offered, harnesses: Harness[] | undefined, rights = false) {
+/** A setup as a proposal names it: the tables, the agents on their harnesses and the triggers it picked. */
+export type DefinitionPick = { primitives?: string[]; agents?: { name: string; harnessId: string }[]; triggers?: string[] };
+
+/** `initial`: what starts ticked instead (a proposal's setup); a name matches whatever its case, as on the server. */
+export function useDefinitionPicks(definitions: Offered, harnesses: Harness[] | undefined, rights = false, initial?: DefinitionPick) {
   const { t } = useTranslation("plugins");
   const { list } = useFormat();
   const { primitives, agents, triggers } = definitions;
   // All ticked: a table made by a run that stopped may still lack its fields, and a run only adds what is missing.
-  const [picked, setPicked] = useState(() => new Set(primitives.map((d) => d.name)));
-  const [pickedAgents, setPickedAgents] = useState(() => new Set(agents.filter((d) => !d.setUp).map((d) => d.name)));
-  const [chosen, setChosen] = useState<Record<string, string>>({});
+  const named = (names: string[] | undefined, name: string) => !initial || (names ?? []).some((n) => n.toLowerCase() === name.toLowerCase());
+  const [picked, setPicked] = useState(() => new Set(primitives.map((d) => d.name).filter((n) => named(initial?.primitives, n))));
+  const [pickedAgents, setPickedAgents] = useState(
+    () =>
+      new Set(
+        agents
+          .filter(
+            (d) =>
+              !d.setUp &&
+              named(
+                initial?.agents?.map((a) => a.name),
+                d.name,
+              ),
+          )
+          .map((d) => d.name),
+      ),
+  );
+  const [chosen, setChosen] = useState<Record<string, string>>(() =>
+    Object.fromEntries(
+      agents.flatMap((d) => initial?.agents?.filter((a) => a.name.toLowerCase() === d.name.toLowerCase()).map((a) => [d.name, a.harnessId]) ?? []),
+    ),
+  );
   // The harness picked for an agent, else the first of the kind its definition is written for.
   const harnessOf = (d: AgentDefinition) => chosen[d.name] ?? (harnesses?.find((h) => h.type === d.harness) ?? harnesses?.[0])?.id;
   const agentPicks = agents.flatMap((d) => {
@@ -75,7 +101,7 @@ export function useDefinitionPicks(definitions: Offered, harnesses: Harness[] | 
     return pickedAgents.has(d.name) && harnessId ? [{ name: d.name, harnessId }] : [];
   });
   // A trigger goes with its agent: ticked while its agent is ticked or made, unless the owner unticks it.
-  const [unticked, setUnticked] = useState(() => new Set<string>());
+  const [unticked, setUnticked] = useState(() => new Set<string>(triggers.filter((tr) => !named(initial?.triggers, tr.name)).map((tr) => tr.name)));
   // Names match as the server matches them: whatever their case.
   const offered = triggers.filter(
     (tr) => !tr.setUp && agents.some((d) => d.name.toLowerCase() === tr.agent.toLowerCase() && (d.setUp || pickedAgents.has(d.name))),
@@ -98,7 +124,7 @@ export function useDefinitionPicks(definitions: Offered, harnesses: Harness[] | 
                 <Check
                   checked={picked.has(d.name)}
                   onChange={() => setPicked((prev) => toggled(prev, d.name))}
-                  label={d.name}
+                  label={visibleText(d.name)}
                   detail={d.setUp ? t("picks.tableMade") : t("picks.notSetUp")}
                 />
               </li>
@@ -114,17 +140,17 @@ export function useDefinitionPicks(definitions: Offered, harnesses: Harness[] | 
                 <Check
                   checked={pickedAgents.has(d.name)}
                   onChange={() => setPickedAgents((prev) => toggled(prev, d.name))}
-                  label={d.name}
+                  label={visibleText(d.name)}
                   detail={[
-                    d.setUp ? t("picks.agentMade") : d.description || t("picks.notSetUp"),
-                    !rights && d.selfLearning?.length ? t("picks.learnsInto", { list: list(d.selfLearning) }) : "",
+                    d.setUp ? t("picks.agentMade") : d.description ? visibleText(d.description) : t("picks.notSetUp"),
+                    !rights && d.selfLearning?.length ? t("picks.learnsInto", { list: visibleText(list(d.selfLearning)) }) : "",
                   ]
                     .filter(Boolean)
                     .join(" · ")}
                 />
                 {pickedAgents.has(d.name) && !d.setUp && harnesses && harnesses.length > 0 && (
                   <Select value={harnessOf(d) ?? ""} onValueChange={(id) => setChosen((prev) => ({ ...prev, [d.name]: id }))}>
-                    <SelectTrigger aria-label={t("picks.harnessOf", { name: d.name })} className="ml-7 w-[calc(100%-1.75rem)]">
+                    <SelectTrigger aria-label={t("picks.harnessOf", { name: visibleText(d.name) })} className="ml-7 w-[calc(100%-1.75rem)]">
                       <SelectValue placeholder={t("picks.pickHarness")} />
                     </SelectTrigger>
                     <SelectContent>
@@ -151,8 +177,8 @@ export function useDefinitionPicks(definitions: Offered, harnesses: Harness[] | 
                 <Check
                   checked={!unticked.has(tr.name)}
                   onChange={() => setUnticked((prev) => toggled(prev, tr.name))}
-                  label={tr.name}
-                  detail={t("picks.startsJobs", { agent: tr.agent })}
+                  label={visibleText(tr.name)}
+                  detail={t("picks.startsJobs", { agent: visibleText(tr.agent) })}
                 />
               </li>
             ))}

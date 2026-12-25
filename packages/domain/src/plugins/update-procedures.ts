@@ -629,10 +629,12 @@ export const update = managerProcedure
           checkChoices(removals, input.choices);
           out = await removeElements(tx, context, row, removals, input.choices);
         } else if (Object.keys(input.choices).length) throw new ORPCError("BAD_REQUEST", message("plugins.uninstall.notElement"));
-        // An element with nothing to write (its owner's values stay) only gets the plugin's new values underneath: its
-        // agents by id, then its triggers, as every path that locks several takes them (`lockAgents`, `lockTriggers`),
+        // An element with nothing to write (its owner's values stay) only gets the plugin's new values underneath. One with
+        // changes keeps the earlier ones, without what went, until its own write brings the new: refused, it names nothing gone.
+        // Agents by id, then its triggers, as every path that locks several takes them (`lockAgents`, `lockTriggers`),
         // before the skill package, as an agent's save takes its agent before its packages.
-        const underneath = elements.filter((e) => Object.keys(e.plan.set).length === 0);
+        const changes = (e: (typeof elements)[number]) => Object.keys(e.plan.set).length > 0;
+        const underneath = elements.filter((e) => !changes(e) || gone.size);
         const quiet = (kind: string) => underneath.filter((e) => e.kind === kind).map((e) => e.id);
         if (quiet("agent").length) await lockAgents(tx, inArray(agentsTable.id, quiet("agent")), "no key update");
         if (quiet("trigger").length) await lockTriggers(tx, inArray(triggersTable.id, quiet("trigger")), "no key update");
@@ -667,7 +669,7 @@ export const update = managerProcedure
         for (const e of underneath)
           await tx
             .update(tableOf(e.kind))
-            .set({ upstream: e.plan.upstream })
+            .set({ upstream: changes(e) ? e.previous : e.plan.upstream })
             .where(eq(tableOf(e.kind).id, e.id));
         const pin = movesNativePin(context) ? await nativePin(tx, row.id, nativeFiles, sha, scanned.digest) : undefined;
         if (pin && pin.nativeDigest !== locked.nativeDigest) await recordNativeVersion(tx, context, row.id, nativeFiles ?? [], true);
@@ -707,9 +709,6 @@ export const update = managerProcedure
       for (const kind of ["tool", "agent", "trigger"] as const) {
         for (const e of elements.filter((e) => e.kind === kind && Object.keys(e.plan.set).length)) {
           const procedure = kind === "tool" ? toolProcedures.update : kind === "agent" ? agentProcedures.update : triggerProcedures.update;
-          const table = tableOf(kind);
-          // The plugin's new values go underneath first: the element's own update then reads what differs from them as its owner's.
-          await context.db.update(table).set({ upstream: e.plan.upstream }).where(eq(table.id, e.id));
           try {
             // An agent is written whole: as it is now, not as it was when the plan was made, with the plugin's fields over it.
             const [agent] = kind === "agent" ? await agentsWithTables(context.db).where(eq(agentsTable.id, e.id)) : [];
@@ -719,11 +718,10 @@ export const update = managerProcedure
             const written = now
               ? { ...now, ...e.plan.set, id: e.id, ...(gained.length ? { toolPermissions: gained.map((toolId) => ({ toolId, unasked: [] })) } : {}) }
               : { ...e.plan.set, id: e.id };
-            await call(procedure as never, written as never, { context: context as never });
+            // The plugin's new values go underneath in the same write: refused or cut, the next update offers the change again.
+            await call(procedure as never, written as never, { context: { ...context, pluginUpstream: e.plan.upstream } as never });
           } catch (err) {
             if (!(err instanceof ORPCError)) throw err;
-            // Refused: what was underneath stays, so the next update offers the change again.
-            await context.db.update(table).set({ upstream: e.previous }).where(eq(table.id, e.id));
             failed.push({ name: e.name, reason: reasonOf(err) });
           }
         }
@@ -869,12 +867,16 @@ const approvalToken = (sha: string, digest: string | null) => canonicalHash({ sh
  * What approving the plugin's installed commit for native execution would run, against its pinned
  * revision: shown before `approveNative`, whose `reviewed` must match it.
  */
-export const nativePreview = memberProcedure.input(Id).handler(async ({ input, context }) => {
+export const nativePreview = memberProcedure.input(Id.extend({ scanAgain: z.boolean().default(false) })).handler(async ({ input, context }) => {
   const row = await findPlugin(context.db, context.access.workspaceId, input.id);
   const { read, where } = await installedRead(context, row);
   const runsNatively = nativeReview(await pinnedFiles(context.db, row.id), read.nativeFiles);
   return {
-    ...(await shownScan(context, read, { ...where, ...(row.contentDigest ? { installed: row.contentDigest } : {}) })),
+    ...(await shownScan(context, read, {
+      ...where,
+      ...(row.contentDigest ? { installed: row.contentDigest } : {}),
+      ...(input.scanAgain ? { again: true } : {}),
+    })),
     sha: read.sha,
     runsNatively: { before: runsNatively.before, after: runsNatively.after, changed: runsNatively.changed },
     reviewed: approvalToken(read.sha, runsNatively.digest),

@@ -38,7 +38,8 @@
     "expired": "expiré",
     "noAnswer": "sans réponse",
     "ended": "terminé",
-    "paused": "en pause"
+    "paused": "en pause",
+    "refused": "refusé"
   },
   "duration": {
     "hours": "{{hours}} h {{minutes}} min",

@@ -75,7 +75,8 @@
     "notImportedNote": "Dispand never brings in what would run code you haven't approved, nor files a skill can't hold.",
     "installing": "Installing…",
     "submit": "Install",
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "titleAt": "Install {{name}} · {{sha}}"
   },
   "discover": {
     "title": "Discover",
@@ -87,6 +88,7 @@
     "installed": "Installed",
     "installLabel": "Install {{name}}",
     "install": "Install",
+    "blocked": "Blocked: malware",
     "unsupported": "Unsupported source: {{reason}}",
     "showing": "Showing {{shown}} of {{count}}. Search to narrow them down."
   },
@@ -177,7 +179,28 @@
     "applyMayStop_other": "Applied, it may stop the workflows {{workflows}}: their data steps name this field.",
     "applied": "Applied to {{table}}.",
     "appliedExcept": "Not applied: {{failed}}.",
-    "applyFailed": "Could not apply the change. It may have changed since: look at it again."
+    "applyFailed": "Could not apply the change. It may have changed since: look at it again.",
+    "nativeAfterAuto": "Its code on your runners stays at the revision a manager approved until one approves the new one: updating by itself never moves it, since nobody checks those versions.",
+    "scanned": "Scanned {{date}} · {{summary}}",
+    "report": "See the report",
+    "unscanned": "Not scanned: it was installed before its scan finished.",
+    "unscannedFailed": "Not scanned: its scan didn't finish.",
+    "unscannedLimited": "Not scanned: past the scan limit for now.",
+    "beforeScans": "Not scanned yet: installed before plugins were scanned.",
+    "rescanMoved": "Its source moved: this version can't be scanned again.",
+    "newer": "A newer version is on offer: <0>{{sha}}</0>.",
+    "malware": {
+      "title": "Malware found in the installed version",
+      "text": "A scan of the version you installed found malware: {{kinds}}. It is still installed, and agents given it still use it. Remove it now, unless you know why this is wrong.",
+      "textNative": "A scan of the version you installed found malware: {{kinds}}. Its native version no longer loads in new sessions; sessions already running keep it until they end. Its skills stay with the agents given them. Remove it now, unless you know why this is wrong.",
+      "told": "Managers have been told.",
+      "update": "Update to <0>{{sha}}</0>"
+    },
+    "withheld": {
+      "works": "Its skills, agents and tools still work; sessions already running keep its native code until they end.",
+      "approve": "Approve the native code of the version installed now, or remove the plugin.",
+      "act": "Remove the plugin, or update it to a version with no malware."
+    }
   },
   "removal": {
     "kind": {
@@ -334,7 +357,8 @@
     "updating": "Updating…",
     "submit": "Update",
     "cancel": "Cancel",
-    "stemTable": "{{assistant}} picks which of these changes apply after the update. One that removes values waits for your approval; what it leaves out is declined, as an unticked box."
+    "stemTable": "{{assistant}} picks which of these changes apply after the update. One that removes values waits for your approval; what it leaves out is declined, as an unticked box.",
+    "titleAt": "Update {{name}} to {{sha}}"
   },
   "skillSheet": {
     "notText": "{{path}} isn't text: it can be removed, not edited here",
@@ -371,7 +395,8 @@
     "changed": "changed",
     "unreadable": "This declaration can't be read: the runner leaves it out.",
     "declarationChanged": "This declaration changed: what it starts is listed above; its values (environment, headers) aren't shown.",
-    "instructionsChanged": "Changed: its text is shown with the skills, commands and agents above."
+    "instructionsChanged": "Changed: its text is shown with the skills, commands and agents above.",
+    "withheld": "Its native code doesn't load in new sessions: malware was found in that version."
   },
   "approveNative": {
     "title": "Approve {{name}} for native execution",
@@ -380,5 +405,154 @@
     "approving": "Approving…",
     "cancel": "Cancel",
     "failed": "Could not approve this revision."
+  },
+  "scan": {
+    "partial_one": "Part of this version wasn't scanned: {{count}} file. It is listed under Not checked.",
+    "partial_other": "Part of this version wasn't scanned: {{count}} files. They are listed under Not checked.",
+    "notRead": "{{path}} (not read by the scan)",
+    "says": "What it says it does",
+    "saysNone": "It doesn't say what it does.",
+    "facts": {
+      "runs": "Runs on your runners: {{list}}",
+      "contacts": "Contacts: {{list}}",
+      "reads": "Reads: {{list}}",
+      "installs": "Installs packages: {{list}}",
+      "scripts": "Has scripts an agent can run: {{list}}",
+      "nothing": "Runs nothing by itself and contacts no address."
+    },
+    "hooks_one": "{{count}} hook",
+    "hooks_other": "{{count}} hooks",
+    "servers_one": "{{count}} server",
+    "servers_other": "{{count}} servers",
+    "by": "Scanned by {{name}} · {{date}} · scanner {{version}}",
+    "found": "What we found",
+    "moreNotes_one": "{{count}} more note",
+    "moreNotes_other": "{{count}} more notes",
+    "notFoundOther_one": "We looked for {{count}} other risk and didn't find it",
+    "notFoundOther_other": "We looked for {{count}} other risks and didn't find them",
+    "notFoundAll_one": "We looked for {{count}} risk and didn't find it",
+    "notFoundAll_other": "We looked for {{count}} risks and didn't find them",
+    "notChecked": "Not checked",
+    "binary_one": "{{count}} file that isn't text",
+    "binary_other": "{{count}} files that aren't text",
+    "remote": "Remote server {{host}}: its code isn't in the plugin",
+    "limit": "We read its files once, looking for the risks above. A scan can miss things: what we didn't find isn't proof it's safe. You decide.",
+    "line": "{{file}}, line {{line}}",
+    "summary": {
+      "nothing": "nothing found in what we looked for",
+      "warnings_one": "{{count}} warning",
+      "warnings_other": "{{count}} warnings",
+      "notes_one": "{{count}} note",
+      "notes_other": "{{count}} notes"
+    },
+    "severity": {
+      "warning": "Warning",
+      "note": "Note",
+      "malicious": "Malware"
+    },
+    "area": {
+      "runs": "What it runs",
+      "reads": "What it reads",
+      "sends": "Where it sends data",
+      "tells": "What it tells your agents",
+      "packages": "Packages it uses",
+      "changed": "Changed since your version"
+    },
+    "kind": {
+      "fetched": "Downloads code and runs it",
+      "obfuscated": "Hides what its code does",
+      "destructive": "Can delete or overwrite files",
+      "persists": "Stays after it is uninstalled",
+      "credentials": "Reads passwords, keys or tokens",
+      "otherTools": "Reads other tools' settings",
+      "conversation": "Reads more of the conversation than its job needs",
+      "unexplained": "Sends data to an address its description doesn't mention",
+      "tracker": "Includes a tracker",
+      "hide": "Tells agents to hide what they do",
+      "skipApproval": "Tells agents to skip approvals",
+      "leak": "Tells agents to send data out",
+      "offDescription": "Tells agents to do something its description doesn't say",
+      "aimedAtScan": "Has text aimed at the scan or at the person reviewing",
+      "invisible": "Has invisible characters",
+      "vulnerable": "Uses a package with a known security issue",
+      "maliciousPackage": "Uses a package known to be malicious",
+      "unpinned": "Installs packages when it runs, without a fixed version",
+      "newHost": "Contacts an address your version didn't",
+      "newRun": "Runs something your version didn't",
+      "newRead": "Reads something your version didn't",
+      "unconfirmedMalware": "Possible malware, not confirmed"
+    },
+    "pending": {
+      "title": "Being scanned",
+      "text": "This version is being scanned. It usually takes a few minutes: you can keep this open, or close it and come back.",
+      "slow": "Still scanning. Large plugins take longer: you can close this and come back."
+    },
+    "failed": {
+      "title": "The scan didn't finish.",
+      "again": "Scan again"
+    },
+    "limited": {
+      "title": "Not scanned yet",
+      "text": "We can't scan more right now. Try again later."
+    },
+    "unknown": "Couldn't check the scan. Trying again…",
+    "choice": {
+      "title": "How to go on",
+      "waitOnly": "Install turns on when the scan finishes.",
+      "waitUpdateOnly": "Update turns on when the scan finishes.",
+      "waitNative": "Approve turns on when the scan finishes.",
+      "unscanned": "Install without a scan…",
+      "unscannedUpdate": "Update without a scan…",
+      "scanned": "Install the scanned version",
+      "scannedUpdate": "Update to the scanned version",
+      "scannedDetail": "{{sha}} · scanned {{date}} · {{summary}}",
+      "scannedNote": "An earlier version, with a finished scan. Update will offer the newest once it is scanned.",
+      "wait": "Or wait: Install turns on when the scan finishes.",
+      "waitUpdate": "Or wait: Update turns on when the scan finishes.",
+      "relisted": "This version reads differently under the marketplace's listing today, so its scan doesn't apply."
+    },
+    "finishedMeanwhile": "Its scan finished while you were choosing. Read what it found, then go on.",
+    "unconfirmedMalware": "A first review found what looks like malware here; it couldn't be confirmed. Look closely before going on.",
+    "tooLarge": "{{path}} (too large to scan)",
+    "done": {
+      "summary": "Scan finished: {{summary}}.",
+      "blocked": "Scan finished: this version is blocked.",
+      "failed": "The scan didn't finish."
+    }
+  },
+  "unscanned": {
+    "title": "Install without a scan?",
+    "titleUpdate": "Update without a scan?",
+    "native": "{{name}} hasn't scanned this version yet. Its instructions reach your agents, and its code runs on your runners, as soon as an agent uses it. Its scan keeps running: if it finds a problem, managers are told, and you can remove it then.",
+    "skills": "{{name}} hasn't scanned this version yet. Its instructions reach your agents as soon as one uses it. Its scan keeps running: if it finds a problem, managers are told, and you can remove it then.",
+    "back": "Back",
+    "submit": "Install without a scan",
+    "submitUpdate": "Update without a scan"
+  },
+  "blocked": {
+    "title": "This version is blocked",
+    "found": "{{name}}'s scan and a second check both found malware:",
+    "nobody": "Nobody can install it, in any workspace.",
+    "whatTitle": "What you can do",
+    "elsewhere": "If you use this plugin on a computer of yours, remove it there too.",
+    "author": "If you know who made it, tell them: their plugin may have been tampered with.",
+    "mistake": "If you think we're wrong, write to <0>{{contact}}</0> with the plugin's name and this code: {{digest}}",
+    "whole": "See the whole report",
+    "close": "Close"
+  },
+  "member": {
+    "install": "Only a manager can install plugins. Ask a manager of {{workspace}}.",
+    "update": "Only a manager can update plugins. Ask a manager of {{workspace}}."
+  },
+  "auto": {
+    "label": "Update by itself",
+    "text": "When a newer version is scanned and its scan finds nothing new to warn about, Dispand installs it. Skill text and the code it runs on your runners then change without anyone reading them. Changes that give agents more, change what its agents are told, or touch text you edited, still wait for a manager.",
+    "textNoScan": "When its marketplace lists a newer version, Dispand installs it. Nobody checks those versions: skill text then changes without anyone reading it. Changes to the code it runs on your runners still wait for a manager to approve them, as do changes that give agents more, change what its agents are told, or touch text you edited.",
+    "on": "Updates by itself",
+    "needsScan": "Turns on once the installed version has a finished scan.",
+    "site": "A skill site has no versions to follow: update it by hand.",
+    "stopped": "Stopped: malware was found in the installed version.",
+    "by": "Turned on by {{name}}.",
+    "failed": "Could not change Update by itself. Try again."
   }
 }

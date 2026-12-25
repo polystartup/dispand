@@ -6,7 +6,7 @@ import { MEMORY, recordingReads } from "../workspace/private-reads.ts";
 import type { JobIdentity, PlatformApp, ToolResult } from "../platform/call.ts";
 import { type Rights, rightsOf } from "../platform/rights.ts";
 import { meter, recordError, tracer } from "../telemetry/index.ts";
-import { MEMORY_TYPES, type MemoryAuthor, MemoryEntryShape, type MemoryScope, type MemoryTarget } from "./model.ts";
+import { MEMORY_TYPES, type MemoryAuthor, MemoryEntryShape, memoryPlace, type MemoryScope, type MemoryTarget } from "./model.ts";
 import { fromElsewhere } from "./read.ts";
 import { listMemory, type MemoryEntry, memoryIndex, NOT_FOUND, refuseWrite, removeMemory, scopeExists, writeMemory } from "./store.ts";
 
@@ -164,9 +164,11 @@ async function writable(
   rights: Rights,
   proposed: boolean,
 ): Promise<MemoryScope | string> {
+  const place = memoryPlace(input);
+  if ("error" in place) return place.error;
   const privacy = await writePrivacyOf(db, job);
   if (privacy.kind === "consulted") return CONSULTED;
-  if (input.scope === "person") {
+  if (place.scope === "person") {
     if (privacy.kind !== "private") return NOT_PRIVATE;
     return rights.selfLearning.length ? { scope: "person", personId: privacy.personId, agentId: job.agentId } : "This agent may not write memory.";
   }
@@ -174,13 +176,12 @@ async function writable(
     const why = privacy.late ? LATE : PRIVATE;
     return rights.bundles.includes("configure") ? `${why} Or propose it, for them to approve.` : why;
   }
-  const target = TARGET_OF[input.scope];
-  if (!rights.selfLearning.includes(target)) return `This agent may not write ${MEMORY_OF[input.scope]}: its self-learning doesn't include ${target}.`;
-  if (input.scope === "workspace") return { scope: "workspace" };
-  if (input.scope === "agent") return { scope: "agent", agentId: job.agentId };
-  if (!input.tableId) return NO_TABLE;
+  const target = TARGET_OF[place.scope];
+  if (!rights.selfLearning.includes(target)) return `This agent may not write ${MEMORY_OF[place.scope]}: its self-learning doesn't include ${target}.`;
+  if (place.scope === "workspace") return { scope: "workspace" };
+  if (place.scope === "agent") return { scope: "agent", agentId: job.agentId };
   if (!rights.bundles.includes("data")) return "This agent may not write a table's memory: it doesn't work on data.";
-  return { scope: "table", tableId: input.tableId };
+  return { scope: "table", tableId: place.tableId };
 }
 
 /** The Job that writes: its agent, its run and whether it configures the workspace. */

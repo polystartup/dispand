@@ -2,8 +2,9 @@ import { Server, type CallToolResult, type Tool } from "@modelcontextprotocol/se
 import { ImapFlow } from "imapflow";
 import type { Readable, Writable } from "node:stream";
 import PostalMime from "postal-mime";
+import { z } from "zod";
 import { ToolError } from "../errors.ts";
-import type { InProcessContext, InProcessServer, ToolTarget } from "../mcp.ts";
+import { type InProcessContext, type InProcessServer, nullIsAbsent, type ToolTarget } from "../mcp.ts";
 import { IMAP_ENTRY, parseMailUrl, type Server as MailServerAddress } from "./address.ts";
 import { checkedAddress, MAIL_DEADLINE_MS, mailReason, type MailServerOptions } from "./net.ts";
 import { type Built, compose, sendSmtp } from "./smtp.ts";
@@ -163,7 +164,8 @@ const json = (value: Record<string, unknown>): CallToolResult => ({ content: [{ 
 
 const FOLDER = { type: "string", description: "The folder, INBOX by default." };
 const ID = { type: "string", description: "The message's id, as search_messages gives it." };
-const TOOLS: Tool[] = [
+// `additionalProperties: false` on the writes alone: a read ignores a field it doesn't have, as nothing was approved.
+export const TOOLS: Tool[] = [
   {
     name: "search_messages",
     description: `Search a folder's messages, newest first, ${PAGE_SIZE} a page. Give the page's \`next\` as \`cursor\` for the next one.`,
@@ -200,6 +202,7 @@ const TOOLS: Tool[] = [
       "Save a draft in the mailbox's Drafts folder, for the person to review and send from their mail app. With `replyToMessageId`, a reply: to its sender and with its subject unless given.",
     inputSchema: {
       type: "object",
+      additionalProperties: false,
       properties: {
         to: { type: "string", description: "Recipients, comma-separated." },
         cc: { type: "string", description: "Copy recipients, comma-separated." },
@@ -218,6 +221,7 @@ const TOOLS: Tool[] = [
       "Send a message now through the mailbox's SMTP server, and keep a copy in Sent. With `replyToMessageId`, a reply in that message's thread: give its recipients and subject all the same.",
     inputSchema: {
       type: "object",
+      additionalProperties: false,
       properties: {
         to: { type: "string", description: "Recipients, comma-separated." },
         cc: { type: "string", description: "Copy recipients, comma-separated." },
@@ -231,6 +235,16 @@ const TOOLS: Tool[] = [
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
   },
 ];
+
+const SCHEMAS = new Map(TOOLS.map((tool) => [tool.name, nullIsAbsent(z.fromJSONSchema(tool.inputSchema as z.core.JSONSchema.JSONSchema) as z.ZodObject)]));
+
+/** The arguments as the action takes them, or why it can't, naming each a write can't use: what a person approved is never dropped. */
+function checked(name: string, given: Record<string, unknown>): { args: Record<string, unknown> } | { refused: string } {
+  // An agent may give a page's `next`, a number as text, as a number.
+  const { data, error } = SCHEMAS.get(name)!.safeParse(typeof given.cursor === "number" ? { ...given, cursor: String(given.cursor) } : given);
+  // A write's `folder` without a reply is taken: it only says where the message replied to is, and nothing sent depends on it.
+  return error ? { refused: z.prettifyError(error) } : { args: data };
+}
 
 const text = (value: unknown, fallback = "") => (typeof value === "string" ? value : fallback);
 
@@ -361,6 +375,8 @@ type Mailbox = { from: string; signal: AbortSignal; send: (built: Built, signal:
 /** A new message, or a reply in its thread (to its sender, with its subject, unless given), built within the budget. */
 async function outgoing(client: ImapFlow, args: Record<string, unknown>, from: string) {
   const original = args.replyToMessageId === undefined ? undefined : (await read(client, { id: args.replyToMessageId, folder: args.folder })).parsed;
+  // Without a Message-ID to name, the reply would go out as a message of its own, and say "sent".
+  if (original && !original.messageId) throw new ToolError("tools.fail.mailNoMessageId");
   const subject = text(args.subject, original ? `Re: ${(original.subject ?? "").replace(/^re:\s*/i, "")}` : "");
   const to = text(args.to, original ? (original.replyTo?.[0] ?? original.from)?.address : "");
   const built = await compose({
@@ -435,8 +451,10 @@ export function imapServer(options: MailServerOptions): InProcessServer {
         const { name } = request.params;
         const action = Object.hasOwn(ACTIONS, name) && listed.some((tool) => tool.name === name) ? ACTIONS[name] : undefined;
         if (!action) return { content: [{ type: "text", text: `No action ${name}.` }], isError: true };
+        const call = checked(name, request.params.arguments ?? {});
+        if ("refused" in call) return { content: [{ type: "text", text: call.refused }], isError: true };
         return withImap(address.imap, target, context, options, (client, signal) =>
-          action(client, request.params.arguments ?? {}, {
+          action(client, call.args, {
             from: target.headers.address ?? target.headers.user ?? "",
             signal,
             send: (built: Built, deadline: AbortSignal) => sendSmtp(address.smtp, target, options, deadline, built),

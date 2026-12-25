@@ -188,7 +188,7 @@ function Link({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPo
                 type="button"
                 onClick={data.onRemove}
                 aria-label={t("canvas.removeLink", { from: data.fromName, to: data.toName })}
-                className="touch-area pointer-events-auto absolute left-full ml-1 pointer-coarse:ml-8 grid size-5 place-items-center rounded-full bg-surface text-danger shadow-card transition hover:bg-hover"
+                className="touch-area pointer-events-auto absolute left-full ml-1 pointer-coarse:ml-8 grid size-5 place-items-center rounded-full bg-surface text-danger shadow-card transition [--down:26px] [--left:26px] [--right:26px] [--up:26px] hover:bg-hover"
               >
                 <X size={12} aria-hidden />
               </button>

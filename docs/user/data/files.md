@@ -29,7 +29,7 @@ Files go into a row that exists: the **New row** dialog says "Files are added fr
 
 A cell holds at most 20 files. Remove a file with the cross beside it. In the grid, a **Files** cell shows image thumbnails and the names of other files.
 
-Deleting a row, a field or a table deletes its files. Dispand checks for unused files every hour and removes them from the disk once they are more than an hour old.
+Deleting a row, a field or a table deletes its files, except those a conversation still holds, such as a file you sent in a chat that an agent then put in the table: those still open there. Dispand checks for unused files every hour and removes them from the disk once they are more than an hour old.
 
 ## Files returned by tools
 
@@ -37,6 +37,28 @@ When a tool of an agent returns images, audio or other files, Dispand keeps them
 
 - A tool result keeps at most 20 files of 10 MiB each. Past that, none of the result's files are kept and the agent is told why.
 - Files of a Job that no table and no message took are removed one to two hours after the Job ends.
+
+## Files agents read
+
+An agent reads a file with its `files_read` tool. On a cloud harness it reads it as it reads a file you attach to a chat: images, PDFs and text files, within the same limits (see [Attach a file to a chat](#attach-a-file-to-a-chat)). On Claude Code or Codex, the runner copies the file into the conversation's run folder, under `.dispand/attachments/`, read-only, and the agent is told its path; the runner needs version 58 of the runner protocol or newer, and an older one tells the agent to ask for an update. It reads:
+
+- a file in a **Files** cell of a table it works on, when its agent has **Work on data** on that table;
+- a file one of its tools returned to the same Job, such as a mail's attachment.
+
+Any other file, of another Job, of a table outside its agent's or of a private conversation, is answered as a file that does not exist. On a cloud harness, Dispand checks again at each model call that the agent may still read the file: once its agent loses the table, or the file is removed, the agent is told the file is no longer available. On Claude Code or Codex, Dispand checks when the runner fetches the file; the copy then stays in the run folder for the rest of the conversation, as the files you attach do. The Audit records each read with the file's id and size, never its name or content.
+
+Stem doesn't have the tool, so neither has an AI app connected to the workspace.
+
+## Files agents hand over
+
+An agent hands you a file it made with its `files_save` tool: a file with a name and text it wrote (CSV, Markdown, HTML, JSON, plain text), or a file its Job already holds, such as a mail's attachment a tool returned to it. The file shows as a card in the conversation, with its name, its size and **Download**, and in the **Files** list on the Job's page. The browser always saves the file: Dispand never opens it, even an HTML file.
+
+- Whoever can read the conversation can download the file. A file made in your private conversation stays yours until you share the conversation.
+- The file counts in the Job's limits (100 files and 200 MiB a Job, 10 MiB a file) and in the organization's.
+- It stays as long as the conversation's content, unless a table takes it: the agent can also put its attachment id in a **Files** cell.
+- Agents on Claude Code or Codex hand over text files the same way. A file they made in their run folder, such as a PDF, can't be handed over yet.
+
+Stem doesn't have the tool, so neither has an AI app connected to the workspace.
 
 When a conversation's content passes the organization's content retention, its messages lose their files too, except the files a table took. See [Data retention](../workspace/retention.md).
 

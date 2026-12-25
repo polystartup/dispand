@@ -1,3 +1,4 @@
+import { visibleText } from "@dispand/domain/visible-text";
 import { ORPCError } from "@orpc/client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -73,8 +74,8 @@ export function PluginSkillSheet({ pkg, onClose }: { pkg: SkillPackage; onClose:
     <Sheet open onOpenChange={(open) => !open && onClose()}>
       <SheetContent className="w-full overflow-y-auto bg-surface sm:max-w-lg">
         <SheetHeader className="px-6 pt-6">
-          <SheetTitle className="text-[20px] tracking-tight">{pkg.name}</SheetTitle>
-          <SheetDescription>{t("skillSheet.description", { plugin: pkg.plugin?.name })}</SheetDescription>
+          <SheetTitle className="text-[20px] tracking-tight">{visibleText(pkg.name)}</SheetTitle>
+          <SheetDescription>{t("skillSheet.description", { plugin: pkg.plugin && visibleText(pkg.plugin.name) })}</SheetDescription>
         </SheetHeader>
         <div className="space-y-5 px-6 pb-6">
           {error && (

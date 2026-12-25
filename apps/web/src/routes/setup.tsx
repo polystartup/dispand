@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { AuthCard, Field, FormError, SubmitButton } from "../components/auth/AuthCard.tsx";
 import { api } from "../lib/api.ts";
 import { signIn } from "../lib/auth-call.ts";
+import { useHydratedMark } from "../lib/hydrated-mark.ts";
 
 export const Route = createFileRoute("/setup")({
   beforeLoad: ({ context }) => {
@@ -15,6 +16,7 @@ export const Route = createFileRoute("/setup")({
 });
 
 function Setup() {
+  useHydratedMark();
   const { t } = useTranslation("auth");
   const navigate = useNavigate();
   const [error, setError] = useState<string | null>(null);

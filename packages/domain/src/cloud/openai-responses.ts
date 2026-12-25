@@ -4,6 +4,7 @@ import {
   fileInput,
   generatedBytes,
   parseArgs,
+  replayedArgs,
   strictCompatible,
   type ChatFile,
   type ChatItem,
@@ -27,7 +28,7 @@ export function createResponsesClient(h: ClientHarness, deps: ClientDeps): Model
   // Every call is capped (`outputCap`), but on an endpoint that doesn't charge, which keeps the harness's own cap only.
   const cap = h.free && !h.maxTokens ? undefined : outputCap(h);
   return {
-    async turn({ system, items, tools, signal, onText, onUsage, onGenerated }) {
+    async turn({ system, items, tools, signal, onText, onUsage, onGenerated, onToolCall }) {
       const create = (withCap: boolean) =>
         client.responses.create(
           {
@@ -43,7 +44,7 @@ export function createResponsesClient(h: ClientHarness, deps: ClientDeps): Model
                     name: t.name,
                     description: t.description,
                     parameters: t.inputSchema,
-                    strict: strictCompatible(t.inputSchema),
+                    strict: t.strict !== false && strictCompatible(t.inputSchema),
                   })),
                 }
               : {}),
@@ -65,9 +66,10 @@ export function createResponsesClient(h: ClientHarness, deps: ClientDeps): Model
         return create(false);
       });
       let final: OpenAI.Responses.Response | undefined;
-      for await (const event of stream) {
+      for await (const event of received(stream)) {
         // Text, reasoning, refusals and tool arguments all stream as `delta`s.
         if ("delta" in event) onGenerated?.(generatedBytes(event.delta));
+        if (event.type === "response.output_item.added" && event.item.type === "function_call") onToolCall?.();
         if (event.type === "response.output_text.delta") onText(event.delta);
         else if (event.type === "response.completed" || event.type === "response.incomplete") {
           final = event.response;
@@ -80,10 +82,20 @@ export function createResponsesClient(h: ClientHarness, deps: ClientDeps): Model
         }
       }
       signal.throwIfAborted();
-      if (!final) throw new Error("The model's stream ended before the response did");
+      if (!final) throw new OpenAI.APIConnectionError({ message: "The model's stream ended before the response did" });
       return toTurn(final);
     },
   };
+}
+
+/** A stream's events, a connection lost while they come told as the SDK tells one lost before: `fetch` throws it as a `TypeError`. */
+export async function* received<T>(stream: AsyncIterable<T>): AsyncGenerator<T> {
+  try {
+    yield* stream;
+  } catch (err) {
+    if (err instanceof TypeError) throw new OpenAI.APIConnectionError({ message: "The connection was lost before the response ended", cause: err });
+    throw err;
+  }
 }
 
 // Only what the harness says: no key, organization, project or URL from the server's environment.
@@ -120,7 +132,20 @@ function toInput(items: ChatItem[]): ResponseInputItem[] {
     }
     // An empty answer is left out: an assistant message needs content.
     if (item.role === "assistant")
-      return item.raw !== undefined ? (item.raw as ResponseInputItem[]) : item.text.trim() ? [{ role: "assistant", content: item.text }] : [];
+      return item.raw !== undefined
+        ? (item.raw as ResponseInputItem[]).map((x) => (x.type === "function_call" ? { ...x, arguments: replayedArgs(x.arguments) } : x))
+        : item.text.trim()
+          ? [{ role: "assistant", content: item.text }]
+          : [];
+    // A file a tool read goes in its output, after the output's text.
+    if (item.files?.length)
+      return [
+        {
+          type: "function_call_output",
+          call_id: item.callId,
+          output: [{ type: "input_text", text: item.result }, ...(item.files.map(filePart) as OpenAI.Responses.ResponseFunctionCallOutputItemList)],
+        },
+      ];
     return [{ type: "function_call_output", call_id: item.callId, output: item.result }];
   });
 }
@@ -141,6 +166,9 @@ function toTurn(response: OpenAI.Responses.Response): ModelTurn {
     }
   }
   const reason = response.status === "incomplete" ? response.incomplete_details?.reason : undefined;
+  // Cut short for a reason it doesn't document: a provider's error, never an answer.
+  if (response.status === "incomplete" && reason !== "max_output_tokens" && reason !== "content_filter")
+    throw new OpenAI.APIError(undefined, undefined, "The model's answer was broken off", undefined);
   const stop: ModelTurn["stop"] =
     reason === "max_output_tokens" ? "max_tokens" : reason === "content_filter" || refused ? "refusal" : toolCalls.length > 0 ? "tool_use" : "end";
   return {

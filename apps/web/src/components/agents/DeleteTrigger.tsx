@@ -8,7 +8,7 @@ import type { Trigger } from "./TriggerList.tsx";
 
 /**
  * Asks before a trigger is deleted: its saved name, the forms on pages that go with it (counted across the workspace,
- * never whose pages), and turning it off instead while it is on. Cancel comes first and has the focus.
+ * never whose pages), the built pages that start it, and turning it off instead while it is on. Cancel comes first and has the focus.
  */
 export function DeleteTrigger({
   trigger,
@@ -48,12 +48,15 @@ export function DeleteTrigger({
         ) : forms.error ? (
           <p className="text-[14px] text-danger">{t("deleteTrigger.countFailed")}</p>
         ) : (
-          forms.data.forms > 0 && (
-            <p className="text-[14px] text-danger">
-              {t("deleteTrigger.forms", { count: forms.data.forms })}
-              {forms.data.others > 0 && <> {t("deleteTrigger.others", { count: forms.data.others })}</>}
-            </p>
-          )
+          <>
+            {forms.data.forms > 0 && (
+              <p className="text-[14px] text-danger">
+                {t("deleteTrigger.forms", { count: forms.data.forms })}
+                {forms.data.others > 0 && <> {t("deleteTrigger.others", { count: forms.data.others })}</>}
+              </p>
+            )}
+            {forms.data.built > 0 && <p className="text-[14px] text-danger">{t("deleteTrigger.built", { count: forms.data.built })}</p>}
+          </>
         )}
         {trigger.enabled && <p className="text-[14px] text-muted">{t("deleteTrigger.turnOffText")}</p>}
         {error && (

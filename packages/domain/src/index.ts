@@ -26,6 +26,7 @@ export { DataEvents, type DataEvent } from "./data/events.ts";
 export { openAttachment, sweepAttachments, type AttachmentView } from "./data/files.ts";
 export { localFiles, type FileStore, type StoredFile } from "./data/file-store.ts";
 export { sweepAudit } from "./audit/sweep.ts";
+export { closeInterruptedItems } from "./platform/proposals.ts";
 export { openUpgradeNotices } from "./spending/items.ts";
 export { releaseReservationsOf } from "./spending/reservations.ts";
 export { sweepContent } from "./retention/sweep.ts";

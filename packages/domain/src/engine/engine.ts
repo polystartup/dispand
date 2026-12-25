@@ -4,7 +4,7 @@ import { invokedSnapshot } from "../assistant/invoke.ts";
 import type { CloudEvent, SetupEvent } from "../messages/record-result.ts";
 import { offerForQuestion } from "../agents/remember.ts";
 import { EventPublisher } from "@orpc/server";
-import { type Answer, cutToolArgs, GRANT_ENDED, type HarnessEvent, type QuestionPayload, toolArgs } from "@dispand/runner-protocol";
+import { type Answer, cutToolArgs, GRANT_ENDED, type HarnessEvent, MODEL_KEY_REFUSED, type QuestionPayload, toolArgs } from "@dispand/runner-protocol";
 import { and, count, desc, eq, gte, inArray, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { prepared } from "../db/prepared.ts";
@@ -38,6 +38,7 @@ import {
   pollItems,
   questions,
   roots,
+  runners,
   runs,
   schedules,
   spendingLimits,
@@ -72,6 +73,8 @@ import { scopeOf } from "../platform/rights.ts";
 import { issueJobToken } from "../platform/token.ts";
 import type { SecretBox } from "../secrets.ts";
 import { jobDef } from "./job-def.ts";
+import { type KeptInput, startOf } from "./kept-input.ts";
+import { markSteered } from "./steering.ts";
 import { closeStemJob } from "../plugins/resolve.ts";
 import { consultProblem, lockConsults } from "./consults.ts";
 import { nextActions, outputsFor } from "./next-actions.ts";
@@ -155,10 +158,13 @@ async function conversationOf(tx: Tx, runId: string, def: WorkflowDef, cause: Jo
   return { id: def.trigger.field.type === "chat" ? runId : null, shareVersion: 0 };
 }
 
-/** Who made a Job, for its `job.created` row: the person who started it, from a page too, the asking Job of a consult, else its agent, fired unattended. */
-function creatorOf(ownerId: string | null, agentId: string, cause: JobCause): AuditActor {
+/**
+ * Who made a Job, for its `job.created` row: the person who started it, from a page or as a trial too, the asking Job of a
+ * consult, else its agent, fired unattended.
+ */
+function creatorOf(ownerId: string | null, agentId: string, cause: JobCause, firing: RunTrigger): AuditActor {
   if (cause.kind === "consult") return { type: "job", runId: cause.jobId };
-  if ((startedByHand(cause) || cause.kind === "page") && ownerId) return { type: "user", userId: ownerId };
+  if ((startedByHand(cause) || cause.kind === "page" || ("trial" in firing && firing.trial)) && ownerId) return { type: "user", userId: ownerId };
   return { type: "agent", agentId };
 }
 
@@ -587,6 +593,35 @@ export class Engine {
     return runId;
   }
 
+  /**
+   * Starts one Job of a trigger from `input` (`kept-input.ts`), for `ownerId`: no fire, item or event is recorded or
+   * changed, and neither the hour's cap nor "one at a time" counts it. A `trial` may start while its trigger is off; it is
+   * marked steered as it is made, so every change it wants waits for its person, and it runs on the workspace's credential
+   * (`ownActor`). Its caller checked who may start it. `inTx` runs in the transaction that makes it, the trigger held.
+   */
+  async startFromInput(
+    triggerId: string,
+    ownerId: string,
+    input: KeptInput,
+    { trial, inTx }: { trial: boolean; inTx?: (tx: Tx, runId: string) => Promise<void> },
+  ): Promise<string> {
+    const runId = await this.db.transaction(async (tx) => {
+      const [trigger] = await tx
+        .select({ id: triggers.id, agentId: triggers.agentId, config: triggers.config })
+        .from(triggers)
+        .where(eq(triggers.id, triggerId));
+      const start = trigger && startOf(trigger, input, trial);
+      if (!start) throw new EngineError("NOT_FOUND", message("triggers.notFound"));
+      const id = await this.createJob(tx, { ownerId, agentId: trigger.agentId, triggerId, ...start });
+      if (trial) await markSteered(tx, id, "trial");
+      await inTx?.(tx, id);
+      return id;
+    });
+    await this.announceCheckpoints();
+    await this.continueRun(runId);
+    return runId;
+  }
+
   /** Asks again about each checkpoint nobody is asked about (`Checkpoints.askAgain`). */
   askCheckpointsAgain(): Promise<void> {
     return this.checkpoints.askAgain();
@@ -637,7 +672,15 @@ export class Engine {
     if (!agent || (given && given.workspaceId !== agent.workspaceId)) throw new EngineError("NOT_FOUND", message("agent.notFound"));
     // A consult's and a Stem Job's firing is no trigger: the consult's root is the asking Job's; a Stem Job's, the owner's hand-off.
     // A connector conversation is Stem's chat, from its chat trigger.
-    if (firing.type === "consult" ? triggerId || !given : firing.type === "stem" ? !!triggerId : !trigger || (!trigger.enabled && firing.type !== "connector"))
+    // A trial of a trigger that is off is how a person tries it before turning it on.
+    const trial = "trial" in firing && firing.trial === true;
+    if (
+      firing.type === "consult"
+        ? triggerId || !given
+        : firing.type === "stem"
+          ? !!triggerId
+          : !trigger || (!trigger.enabled && firing.type !== "connector" && !trial)
+    )
       throw new EngineError("NOT_FOUND", message("triggers.notFound"));
     const root =
       given ??
@@ -707,7 +750,7 @@ export class Engine {
       { id: runId, workspaceId: agent.workspaceId, ownerId, agentId, triggerId: triggerId ?? null, cause, status: "running", rootId },
       "created",
     );
-    const creator = creatorOf(ownerId, agentId, cause);
+    const creator = creatorOf(ownerId, agentId, cause, firing);
     // In the Job's trace, which is a new one when nothing was traced around its creation (a recovery).
     await inJobTrace(span ?? {}, () =>
       recordAudit(tx, {
@@ -724,7 +767,8 @@ export class Engine {
           agentName: agent.name,
           ...(trigger ? { triggerId: trigger.id, triggerName: trigger.name } : {}),
           rootId,
-          causeKind: cause.kind,
+          // A trial is a person's start, though its cause is its trigger's (`startOf`).
+          causeKind: "trial" in firing && firing.trial ? "trial" : cause.kind,
           firing: firing.type,
           ...(cause.kind === "event" ? { eventId: cause.eventId } : {}),
           ...(firing.type === "connector" ? { grantId: firing.grantId } : {}),
@@ -1987,6 +2031,35 @@ export class Engine {
    * "limits": a CLI session's limits are asked once it commits (`enforceCli`); "stop": a held CLI
    * session's turn ended (`heldTurnEnded`).
    */
+  /**
+   * A call the session reports ended: its oldest open line of that name is done, and denied when an Approval for it was
+   * refused since it started (a CLI reports a refused call's end too). Calls carry no id: same-named calls end in turn.
+   */
+  private async toolDone(tx: Tx, step: StepRow, name: string): Promise<null> {
+    const text = step.sessionId ? await traceName(tx, step.sessionId, step.harness?.kind, name) : name;
+    const [open] = await tx
+      .select({ id: messages.id, createdAt: messages.createdAt })
+      .from(messages)
+      .where(and(eq(messages.stepRunId, step.id), eq(messages.role, "tool"), eq(messages.text, text), isNull(messages.doneAt), isNull(messages.result)))
+      .orderBy(messages.position)
+      .limit(1);
+    if (!open) return null;
+    const [refused] = await tx
+      .select({ id: questions.id })
+      .from(questions)
+      .where(
+        and(
+          eq(questions.stepRunId, step.id),
+          eq(questions.status, "answered"),
+          gte(questions.answeredAt, open.createdAt),
+          sql`${questions.payload}->>'toolName' = ${name} and ${questions.answer}->>'decision' = 'deny'`,
+        ),
+      )
+      .limit(1);
+    await tx.update(messages).set({ doneAt: new Date(), denied: !!refused }).where(eq(messages.id, open.id));
+    return null;
+  }
+
   /** `own`: the event is Dispand's own (the cloud runner's), so its error message may be a stored one; a runner's words are stored as they came. */
   private async apply(tx: Tx, step: StepRow, event: CloudEvent, out: Out[], own = false): Promise<"advance" | "resume" | "wake" | "limits" | "stop" | null> {
     // What a session's calls used counts whatever became of its step: its outputs may have completed it first.
@@ -2018,7 +2091,7 @@ export class Engine {
         const { toolCallId, turnId, args, record } = event;
         const [row] = await tx
           .update(messages)
-          .set({ result: { toolCallId, turnId, args, record } })
+          .set({ result: { toolCallId, turnId, args, record }, doneAt: new Date() })
           .where(
             and(
               eq(messages.stepRunId, step.id),
@@ -2092,7 +2165,7 @@ export class Engine {
         await this.text(tx, step, event, out);
         return null;
       case "tool": {
-        if (event.status !== "started") return null;
+        if (event.status === "done") return this.toolDone(tx, step, event.name);
         // What the call was given (protocol 48), kept storable whatever its runner sent.
         const args = event.args?.length ? cutToolArgs(event.args) : null;
         const [row] = await tx
@@ -2159,7 +2232,7 @@ export class Engine {
           await transcriptGone(tx, step);
           spanEvent("engine.transcript", { "dispand.transcript.action": "gone", "dispand.step.id": step.id });
         }
-        await this.fail(tx, step, own ? event.message : plainText(event.message), out);
+        await this.fail(tx, step, own ? event.message : ((await keyRefused(tx, step, event.message)) ?? plainText(event.message)), out);
         return null;
     }
   }
@@ -2668,6 +2741,14 @@ export class Engine {
       .catch((err: unknown) => logError("question change lost", err));
     this.keep(told);
   }
+}
+
+/** What a runner's `MODEL_KEY_REFUSED` says to people, with the runner's name; null for any other error. */
+async function keyRefused(tx: Tx, step: StepRow, said: string): Promise<string | null> {
+  const provider = (["anthropic", "openai"] as const).find((p) => MODEL_KEY_REFUSED[p] === said);
+  if (!provider || !step.runnerId) return null;
+  const [runner] = await tx.select({ name: runners.name }).from(runners).where(eq(runners.id, step.runnerId));
+  return runner ? stored("engine.fail.modelKeyRefused", { runner: runner.name, provider }) : null;
 }
 
 /**

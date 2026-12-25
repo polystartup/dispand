@@ -28,6 +28,8 @@ export function TriggerList({ agentId }: { agentId: string }) {
     if (c.kind === "manual") return t(c.placement === "chat" ? "triggers.summary.chat" : "triggers.summary.button");
     if (c.kind === "primitive") {
       if (c.tableId === "job") return t(tr.enabled ? "jobTrigger.summary" : "jobTrigger.summaryPaused");
+      // On, it still starts nothing while a condition no longer fits its table.
+      if (tr.enabled && tr.conditionProblem) return t("change.conditionBroken", { reason: stored(tr.conditionProblem) ?? "" });
       return t(tr.enabled ? "triggers.summary.tableChange" : "triggers.summary.tableChangePaused");
     }
     if (c.kind === "webhook") return t(tr.enabled ? "triggers.summary.webhook" : "triggers.summary.webhookPaused");

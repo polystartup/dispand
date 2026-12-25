@@ -32,6 +32,25 @@ test("choice renders options with descriptions and returns the label", async () 
   expect(onAnswer).toHaveBeenCalledWith({ kind: "choice", answers: { "Which tone?": "Formal" } });
 });
 
+test("invisible characters are written out and said, and the answer keeps the label as it came", async () => {
+  const hidden = "Formal\u200B\u{E0041}";
+  const { onAnswer, user } = setup({
+    kind: "choice",
+    questions: [{ question: "Which\u202E tone?", header: "Tone", options: [{ label: hidden }, { label: "Casual" }], multiSelect: false }],
+  });
+  expect(screen.getByText("Which⟨U+202E⟩ tone?")).toBeTruthy();
+  expect(screen.getByRole("note").textContent).toMatch(/characters that show as nothing/);
+  await user.click(screen.getByRole("radio", { name: /Formal⟨U\+200B⟩⟨U\+E0041⟩/ }));
+  await user.click(screen.getByRole("button", { name: "Send answer" }));
+  expect(onAnswer).toHaveBeenCalledWith({ kind: "choice", answers: { "Which\u202E tone?": hidden } });
+});
+
+test("permission input with invisible characters shows them written out", () => {
+  setup({ kind: "permission", toolName: "Bash", input: { command: "ls\u2066 -la" }, canAlwaysAllow: false });
+  expect(document.body.textContent).toContain("ls⟨U+2066⟩ -la");
+  expect(document.body.textContent).not.toContain("\u2066");
+});
+
 test("choice: free text is the Other answer, multi-select returns a list", async () => {
   const first = setup(choice);
   await first.user.type(screen.getByLabelText("Other: Which tone?"), "Playful");
@@ -226,7 +245,7 @@ test("a checkpoint is one whole French sentence per root kind, the generic one f
         <QuestionForm question={{ payload, rootId: "root_1" }} onAnswer={() => {}} />
       </I18nextProvider>,
     );
-    expect(screen.getByText(new RegExp(`^${start}`)).textContent).toMatch(/1 Job depuis 11 nov\. 2026/);
+    expect(screen.getByText(new RegExp(`^${start}`)).textContent).toMatch(/1 Job depuis le 11 nov\. 2026/);
     expect(screen.getByText("Agents : Clerk et Auditor")).toBeTruthy();
     cleanup();
   }

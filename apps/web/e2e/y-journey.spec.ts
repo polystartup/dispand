@@ -240,7 +240,7 @@ test("a chat widget on a page: inline question, confirmation, then the next step
   await expect(tabs.getByRole("link", { name: "Runs" })).toHaveAttribute("aria-current", "page");
   // The run by its status: the tab can be current while the page left is still shown, and the workflows' list links "Plan an idea" too.
   await page
-    .getByRole("link", { name: /succeeded.*Plan an idea/ })
+    .getByRole("link", { name: /Succeeded.*Plan an idea/ })
     .first()
     .click();
   // Names as the run's version had them.
@@ -259,7 +259,7 @@ test("a chat widget on a page: inline question, confirmation, then the next step
   await page.getByRole("link", { name: "Runs" }).first().click();
   const workflowTabs = page.getByRole("navigation", { name: "Tabs" });
   await expect(workflowTabs.getByRole("link", { name: "Runs" })).toHaveAttribute("aria-current", "page");
-  await expect(page.getByRole("link", { name: /succeeded/ })).toHaveCount(1);
+  await expect(page.getByRole("link", { name: /Succeeded/ })).toHaveCount(1);
   await workflowTabs.getByRole("link", { name: "Editor" }).click();
   await expect(page.getByLabel("Workflow name")).toHaveValue("Plan an idea");
 });

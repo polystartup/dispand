@@ -53,5 +53,5 @@ diary of a Job.
 An older workspace may hold the business in your own instructions while its workspace memory
 is empty. Leave it there until the owner asks you for a change of setup; only then propose the
 move, in the same proposal: a `memory_add` of the business to the workspace's memory, and an
-`agents_update` of yourself (`agents_get` gives your current input) with the business taken
-out of your instructions. Never propose it on your own.
+`agents_update` of yourself (`agents_get` gives the current value of each field it takes) with
+the business taken out of your instructions. Never propose it on your own.

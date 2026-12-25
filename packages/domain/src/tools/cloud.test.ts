@@ -54,7 +54,11 @@ async function setup(script: Script[], confirms = false) {
         name: "create_repository",
         description: "Create a repository",
         inputSchema: { type: "object", properties: { name: { type: "string" } }, required: ["name"] },
-        call: (args, context) => confirmed(context, () => (calls.push(["create_repository", args]), { ...text("created"), structuredContent: { id: 7 } })),
+        call: (args, context) => {
+          // "lost": it acts, then its reply never comes back (the connection drops).
+          if (args.name === "lost") return (calls.push(["create_repository", args]), void server.close(), new Promise<never>(() => {}));
+          return confirmed(context, () => (calls.push(["create_repository", args]), { ...text("created"), structuredContent: { id: 7 } }));
+        },
       },
       {
         name: "list_repos",
@@ -126,6 +130,18 @@ test("a cloud Job calls its agent's HTTP tool after the owner allows it; the hea
   expect(offered.find((t) => t.name === "GitHub_create_repository")).toMatchObject({ description: "Create a repository", inputSchema: { required: ["name"] } });
   expect(s.server.requests.some((h) => h.authorization === SECRET)).toBe(true);
   expect(JSON.stringify(s.model.inputs)).not.toContain("s3cret");
+});
+
+test("an allowed call whose reply never came back says nothing of what came of it: the tool may have acted", async () => {
+  const s = await setup([use("GitHub_create_repository", { name: "lost" }), say("Done.")]);
+  const runId = await s.start();
+  const q = await s.pending(runId);
+  await s.engine.answer(q.id, { kind: "permission", decision: "allow" });
+  await s.until(runId, "succeeded");
+  expect(s.calls).toEqual([["create_repository", { name: "lost" }]]);
+  expect(lastTool(s.model.inputs[1]!.items)).toMatchObject({ isError: true });
+  const [asked] = await s.context.db.select({ outcome: questions.outcome }).from(questions).where(eq(questions.id, q.id));
+  expect(asked!.outcome).toBeNull();
 });
 
 test("a cloud Job's tool call leaves one Audit row naming the tool and action, without its arguments or result; a denied one, none", async () => {

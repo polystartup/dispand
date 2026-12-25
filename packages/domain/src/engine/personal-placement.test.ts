@@ -1514,7 +1514,7 @@ test("a Job sets whose a schedule is, or its key, only as the person themselves 
   const make = (by: never, extra: object = {}) =>
     call(
       router.triggers.create,
-      { agentId: agent.id, name: "Weekly", instructions: "Sort.", config: { kind: "schedule", cron: "0 9 * * 1", timezone: "UTC" }, ...extra },
+      { agentId: agent.id, name: "Weekly", instructions: "Sort.", enabled: true, config: { kind: "schedule", cron: "0 9 * * 1", timezone: "UTC" }, ...extra },
       { context: by },
     );
   // Its own call: hers to run, but on the workspace key, and it may set neither.

@@ -77,6 +77,7 @@ test("SYSTEM may read no JSON column", () => {
 /** [file, the work it runs under SYSTEM, why the reads it hands on keep to ids]. */
 const HANDED_ON: [string, string, string][] = [
   ["apps/web/src/server/app.ts", "() => startBackground(app)", "startup: each background routine splits its work by workspace (`eachScope`)"],
+  ["apps/web/src/server/app.ts", "() => closeInterruptedItems(db)", "startup: it splits its work by workspace (`eachScope`)"],
   ["packages/domain/src/audit/sweep.ts", "listing", "the sweep's listings: replayed below with the other listings"],
   ["packages/domain/src/db/client.ts", "() => db.execute(sql`select 1`)", "the connection check reads no table"],
   ["packages/domain/src/db/client.ts", "async () => {", "migrations: they run before any workspace exists to split by"],

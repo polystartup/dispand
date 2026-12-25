@@ -35,7 +35,7 @@ import type { Bundle } from "./bundles.ts";
 import { callPlatformTool, toolsOf, type JobIdentity } from "./call.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
 import { PLATFORM_TOOLS } from "./tools.ts";
-import { CONSEQUENCES, consequencesOf, harnessDetail, itemsView, proposable, proposalView } from "./proposals.ts";
+import { closeInterruptedItems, CONSEQUENCES, consequencesOf, harnessDetail, itemsView, proposable, proposalView } from "./proposals.ts";
 import { ALL_TOOLS } from "./call.ts";
 import { sweepContent } from "../retention/sweep.ts";
 import { retarget } from "../tools/store.ts";
@@ -153,7 +153,9 @@ test("every write a proposal may list has its consequences classified", () => {
       .filter((name) => !(name in CONSEQUENCES)),
   ).toEqual([]);
   const at = (tool: string, input: unknown) => consequencesOf([{ tool, input }]).map((c) => c.kind);
-  expect(at("triggers_create", { config: { kind: "schedule", cron: "0 9 * * 1", timezone: "Europe/Paris" } })).toEqual(["running"]);
+  // Made off unless the item turns it on.
+  expect(at("triggers_create", { config: { kind: "schedule", cron: "0 9 * * 1", timezone: "Europe/Paris" } })).toEqual([]);
+  expect(at("triggers_create", { enabled: true, config: { kind: "schedule", cron: "0 9 * * 1", timezone: "Europe/Paris" } })).toEqual(["running"]);
   expect(at("triggers_create", { config: { kind: "manual", placement: "chat" } })).toEqual([]);
   expect(at("triggers_update", { id: "t", enabled: false, config: { kind: "schedule", cron: "0 9 * * 1", timezone: "UTC" } })).toEqual([]);
   const schedule = { kind: "schedule", cron: "0 9 * * 1", timezone: "UTC" };
@@ -870,7 +872,9 @@ test("a trigger's table is primitive by the time it is made, as the items before
     { agentId: s.agent.id, name: "Changed", instructions: "Look.", config: { kind: "primitive", tableId: clients.id, operations: ["created"] } },
     as,
   );
-  await call(router.tables.setPrimitive, { id: clients.id, primitive: false }, as);
+  // Refused while the trigger is on; a table changed before that refusal existed is as this leaves it.
+  await expect(call(router.tables.setPrimitive, { id: clients.id, primitive: false }, as)).rejects.toMatchObject({ code: "CONFLICT" });
+  await s.context.db.update(tablesTable).set({ primitive: false }).where(eq(tablesTable.id, clients.id));
   const update = (input: Record<string, unknown>) => ({ tool: "triggers_update", input: { id: trigger.id, ...input } });
   expect(await s.propose([update({ name: "Renamed" })])).toMatchObject(refused(clients.id));
   expect(await s.propose([update({ name: "Paused", enabled: false })])).toMatchObject({ ok: true });
@@ -884,10 +888,14 @@ test("a trigger's table is primitive by the time it is made, as the items before
   const notes = await call(router.tables.create, { name: "Notes" }, as);
   const elsewhere = update({ config: { ...watch(notes.id).input.config } });
   expect(await s.propose([primitive(clients.id), elsewhere, update({ enabled: true })])).toMatchObject(refused(notes.id));
-  // One the proposal makes is on: its table is read from its item.
-  expect(await s.propose([watch("job"), { tool: "triggers_update", input: { id: { $item: 0 }, config: watch(clients.id).input.config } }])).toMatchObject(
+  // One the proposal makes on: its table is read from its item. Made off, as it is when its item doesn't say, it can point anywhere.
+  const watchOn = { ...watch("job"), input: { ...watch("job").input, enabled: true } };
+  expect(await s.propose([watchOn, { tool: "triggers_update", input: { id: { $item: 0 }, config: watch(clients.id).input.config } }])).toMatchObject(
     refused(clients.id),
   );
+  expect(await s.propose([watch("job"), { tool: "triggers_update", input: { id: { $item: 0 }, config: watch(clients.id).input.config } }])).toMatchObject({
+    ok: true,
+  });
   // The same rule as its call: what was proposed is made.
   const id = await approve(s, [primitive(clients.id), update({ enabled: true })]);
   expect(outcomes(await s.tool("proposal_apply", { proposalId: id }))).toEqual(["made", "made"]);
@@ -1085,7 +1093,8 @@ test("a trigger is created, changed and deleted only on approved items, and the 
   // Triggers are read without a proposal.
   expect(await s.tool("triggers_list", { agentId: other.id })).toMatchObject({ ok: true, output: [] });
   const [created] = await approved(s, [{ tool: "triggers_create", input: schedule }]);
-  expect(created).toMatchObject({ ok: true, output: { name: "Every morning", kind: "schedule", enabled: true, instructions: "Read the mail and file it." } });
+  // A schedule a Job makes starts off: the person turns it on.
+  expect(created).toMatchObject({ ok: true, output: { name: "Every morning", kind: "schedule", enabled: false, instructions: "Read the mail and file it." } });
   const id = (created as { output: { id: string } }).output.id;
   expect(await s.tool("triggers_get", { id })).toMatchObject({ ok: true, output: { id } });
   // Its instructions are in the item whole, and named for the owner with its agent.
@@ -1581,6 +1590,30 @@ test("a proposed row's value goes only to the field the proposal made, never to 
   }
 });
 
+test("a proposed table-change trigger names its conditions' fields by name: stored, shown and made by id", async () => {
+  const s = await setup(["configure", "data"]);
+  const as = { context: s.context };
+  const table = await call(router.tables.create, { name: "Invoices" }, as);
+  const status = await call(router.fields.create, { tableId: table.id, name: "Status", type: "text" }, as);
+  await call(router.tables.setPrimitive, { id: table.id, primitive: true }, as);
+  const config = {
+    kind: "primitive",
+    tableId: table.id,
+    operations: ["updated"],
+    fields: ["Status"],
+    conditions: [{ fieldId: "status", op: "is", value: "Approved" }],
+  };
+  const watch = { tool: "triggers_create", input: { agentId: s.agent.id, name: "Approved", instructions: "Pay it.", config } };
+  const id = await approve(s, [watch]);
+  const [stored] = await s.context.db.select().from(proposals).where(eq(proposals.id, id));
+  expect(stored!.items[0]!.input).toMatchObject({ config: { fields: [status.id], conditions: [{ fieldId: status.id, op: "is", value: "Approved" }] } });
+  // The card reads the condition's field by its name.
+  expect((await proposalView(s.context.db, s.context.ownerId, id))!.names[status.id]).toMatchObject({ name: "Status" });
+  expect(outcomes(await s.tool("proposal_apply", { proposalId: id }))).toEqual(["made"]);
+  const [made] = await call(router.triggers.list, { agentId: s.agent.id }, as).then((list) => list.filter((t) => t.name === "Approved"));
+  expect(made!.config).toMatchObject({ conditions: [{ fieldId: status.id }] });
+});
+
 test("an item names a field by the name the items before it give it, swapped names included, and is made so", async () => {
   const s = await setup(["configure", "data"]);
   const as = { context: s.context };
@@ -1930,6 +1963,310 @@ test("apply waits for an item another call is still making: what comes after it 
   expect(applied.output.items.map((i) => i.outcome)).toEqual(["being made", "not made"]);
   expect(applied.output.next).toMatch(/^Item 1 \(tables_create\) is being made by another call/);
   expect(await s.context.db.select().from(tablesTable)).toHaveLength(0);
+});
+
+/** Item `index` as a process that ended during its call leaves it: taken, its outcome never recorded. */
+async function cut(s: Awaited<ReturnType<typeof setup>>, id: string, index: number) {
+  const [row] = await s.context.db.select().from(proposals).where(eq(proposals.id, id));
+  const items = row!.items.map((item, i) => (i === index ? { ...item, usedAt: new Date().toISOString(), pending: true as const } : item));
+  delete items[index]!.createdId;
+  delete items[index]!.nameFieldId;
+  await s.context.db.update(proposals).set({ items }).where(eq(proposals.id, id));
+}
+
+test("an item a restart cut before it made anything is made by the next apply, with those after it", async () => {
+  const s = await setup();
+  const id = await approve(s, [
+    { tool: "tables_create", input: { name: "Clients" } },
+    { tool: "fields_create", input: { tableId: { $item: 0 }, name: "Email", type: "text" } },
+    { tool: "tables_create", input: { name: "Orders" } },
+  ]);
+  await cut(s, id, 0);
+  await closeInterruptedItems(s.context.db);
+  expect(outcomes(await s.tool("proposal_apply", { proposalId: id }))).toEqual(["made", "made", "made"]);
+  expect((await s.context.db.select({ name: tablesTable.name }).from(tablesTable)).map((t) => t.name).sort()).toEqual(["Clients", "Orders"]);
+});
+
+test("an item a restart cut once it was made, its outcome unrecorded, reads as made: what names it is made, and its plugin lists it", async () => {
+  const s = await setup(["configure", "data"]);
+  const { db } = s.context;
+  const id = await approveFor(s, "Shop", [
+    { tool: "tables_create", input: { name: "Clients" } },
+    { tool: "fields_create", input: { tableId: { $item: 0 }, name: "Email", type: "text" } },
+    { tool: "rows_create", input: { tableId: { $item: 0 }, values: { Name: "Acme" } } },
+  ]);
+  // The table is made by a call of its own, then the process ends.
+  expect(await s.tool("tables_create", { name: "Clients" })).toMatchObject({ ok: true });
+  const [table] = await db.select().from(tablesTable);
+  await cut(s, id, 0);
+  await db.delete(pluginsTable);
+  await closeInterruptedItems(db);
+  expect((await proposalView(db, s.context.ownerId, id))!.items[0]).toMatchObject({ used: true, pending: false, failed: false, createdId: table!.id });
+  expect((await db.select().from(pluginsTable))[0]!.created).toMatchObject({ table: [table!.id] });
+  expect(outcomes(await s.tool("proposal_apply", { proposalId: id }))).toEqual(["made before", "made", "made"]);
+  expect(await db.select().from(tablesTable)).toHaveLength(1);
+});
+
+test("an item a restart cut that may have been made is never made again by itself: the agent is told to check, and the items after it are made", async () => {
+  const s = await setup();
+  const id = await approve(s, [
+    { tool: "agents_create", input: s.newAgent },
+    { tool: "tables_create", input: { name: "Orders" } },
+  ]);
+  await cut(s, id, 0);
+  await closeInterruptedItems(s.context.db);
+  const applied = (await s.tool("proposal_apply", { proposalId: id })) as Applied;
+  expect(applied.output.items.map((i) => i.outcome)).toEqual(["interrupted", "made"]);
+  expect(applied.output.next).toMatch(/item 1 was cut short by a restart of Dispand and may have been made: check/);
+  expect((await proposalView(s.context.db, s.context.ownerId, id))!.items[0]).toMatchObject({ pending: false, failed: true, interrupted: true });
+  expect(
+    await s.context.db
+      .select()
+      .from(agents)
+      .where(eq(agents.name, (s.newAgent as { name: string }).name)),
+  ).toHaveLength(0);
+});
+
+test("a deleted element of one proposal never stops the items a restart cut in the others from being closed", async () => {
+  const s = await setup(["configure", "data"]);
+  const { db } = s.context;
+  const first = await approveFor(s, "Shop", [
+    { tool: "tables_create", input: { name: "Clients" } },
+    { tool: "tables_create", input: { name: "Orders" } },
+    { tool: "tables_create", input: { name: "Refunds" } },
+  ]);
+  const second = await approve(s, [{ tool: "tables_create", input: { name: "Suppliers" } }]);
+  for (const name of ["Clients", "Orders"]) expect(await s.tool("tables_create", { name })).toMatchObject({ ok: true });
+  const [clients] = await db.select().from(tablesTable).where(eq(tablesTable.name, "Clients"));
+  await call(router.tables.delete, { id: clients!.id }, { context: s.context });
+  await cut(s, first, 2);
+  await cut(s, second, 0);
+  await closeInterruptedItems(db);
+  expect(outcomes(await s.tool("proposal_apply", { proposalId: second }))).toEqual(["made"]);
+  expect(outcomes(await s.tool("proposal_apply", { proposalId: first }))).toEqual(["made before", "made before", "made"]);
+});
+
+test("an item a restart cut that was in fact made is settled as made, by the element the agent found: what names it is made, and nothing is left", async () => {
+  const s = await setup();
+  const { db } = s.context;
+  const id = await approveFor(s, "Shop", [
+    { tool: "agents_create", input: s.newAgent },
+    { tool: "triggers_create", input: { agentId: { $item: 0 }, name: "Daily", instructions: "Go.", config: { kind: "manual", placement: "button" } } },
+  ]);
+  const older = await call(router.agents.create, { ...s.newAgent, name: "Older" } as never, { context: s.context });
+  await db
+    .update(agents)
+    .set({ createdAt: new Date(0) })
+    .where(eq(agents.id, older.id));
+  expect(await s.tool("agents_create", s.newAgent)).toMatchObject({ ok: true });
+  const [clerk] = await db.select().from(agents).where(eq(agents.name, "Clerk"));
+  await cut(s, id, 0);
+  await closeInterruptedItems(db);
+  // Told which item it is, to settle it once checked.
+  expect(await s.tool("setup_readiness")).toMatchObject({ output: { ready: false, steps: [{ interrupted: true, proposalId: id, item: 0 }, {}] } });
+  const settle = (more: object) => s.tool("setup_steps", { settle: { proposalId: id, item: 0, made: true, ...more } });
+  // Never as another agent, which the items after it would then change.
+  for (const wrong of [{}, { id: s.agent.id }, { id: older.id }, { id: "agent_none" }]) expect(await settle(wrong)).toMatchObject({ ok: false });
+  await db.update(agents).set({ name: "Clerk" }).where(eq(agents.id, older.id));
+  expect(await settle({ id: older.id })).toMatchObject({ ok: false });
+  expect(await settle({ id: clerk!.id })).toMatchObject({ ok: true, output: { made: true } });
+  expect((await db.select().from(pluginsTable))[0]!.created).toMatchObject({ agent: [clerk!.id] });
+  expect(outcomes(await s.tool("proposal_apply", { proposalId: id }))).toEqual(["made before", "made"]);
+  expect(await db.select().from(triggers).where(eq(triggers.agentId, clerk!.id))).toHaveLength(1);
+  expect(await s.tool("setup_readiness")).toMatchObject({
+    // Its CLI's runner isn't connected here: the agent it made is what the setup reads now.
+    output: { made: true, steps: [{ kind: "runner", name: "Clerk" }] },
+  });
+  const [row] = await db
+    .select()
+    .from(audit)
+    .where(and(eq(audit.action, "platform.call"), eq(audit.result, "ok"), sql`${audit.details} ->> 'outcome' = 'made'`));
+  expect(row!.details).toEqual({ tool: "setup_steps", items: 0, proposalId: id, item: 0, outcome: "made" });
+});
+
+test("an item a restart cut that wasn't made is settled as not made: the next apply makes it, under the same approval", async () => {
+  const s = await setup();
+  const id = await approve(s, [
+    { tool: "agents_create", input: s.newAgent },
+    { tool: "tables_create", input: { name: "Orders" } },
+  ]);
+  await cut(s, id, 0);
+  await closeInterruptedItems(s.context.db);
+  expect(await s.tool("setup_steps", { settle: { proposalId: id, item: 0, made: false } })).toMatchObject({ ok: true });
+  expect(outcomes(await s.tool("proposal_apply", { proposalId: id }))).toEqual(["made", "made"]);
+  expect(await s.context.db.select().from(agents).where(eq(agents.name, "Clerk"))).toHaveLength(1);
+});
+
+test("only an item a restart cut, of the Job's own proposal, is settled by its agent", async () => {
+  const s = await setup();
+  const id = await approve(s, [
+    { tool: "agents_create", input: s.newAgent },
+    { tool: "agents_create", input: { ...s.newAgent, name: "Other", harnessId: "harness_none" } },
+    { tool: "tables_create", input: { name: "Orders" } },
+  ]);
+  // Made, refused, and not made yet.
+  await s.tool("proposal_apply", { proposalId: id });
+  const before = await s.context.db.select().from(proposals).where(eq(proposals.id, id));
+  expect(before[0]!.items.map((i) => [!!i.usedAt, !!i.failed])).toEqual([
+    [true, false],
+    [true, true],
+    [false, false],
+  ]);
+  for (const item of [0, 1, 2, 3])
+    for (const made of [true, false]) expect(await s.tool("setup_steps", { settle: { proposalId: id, item, made } }), `${item}`).toMatchObject({ ok: false });
+  expect(await s.context.db.select().from(proposals).where(eq(proposals.id, id))).toEqual(before);
+  const mine = await approve(s, [{ tool: "agents_create", input: { ...s.newAgent, name: "Third" } }]);
+  await cut(s, mine, 0);
+  await closeInterruptedItems(s.context.db);
+  expect(await s.tool("setup_steps", { settle: { proposalId: mine, item: 0, made: false } }, await s.start())).toMatchObject({ ok: false });
+});
+
+test("a tool, a trigger and a change with no element of its own, each cut once made, are settled as made", async () => {
+  const s = await setup();
+  const { db } = s.context;
+  const id = await approve(s, [
+    { tool: "tools_add_from_catalog", input: { catalogId: "gmail" } },
+    { tool: "triggers_create", input: { agentId: s.agent.id, name: "Daily", instructions: "Go.", config: { kind: "manual", placement: "button" } } },
+    { tool: "agents_update", input: { id: s.agent.id, name: "Builder", harnessId: s.harness.id, systemPrompt: "Build well." } },
+  ]);
+  const applied = (await s.tool("proposal_apply", { proposalId: id })) as Applied;
+  expect(applied.output.items.map((i) => i.outcome)).toEqual(["made", "made", "made"]);
+  const [gmail, daily] = applied.output.items.map((i) => i.id!);
+  // Made by its person, not by this Job.
+  const theirs = await call(router.tools.addFromCatalog, { catalogId: "github" }, { context: s.context });
+  for (const i of [0, 1, 2]) await cut(s, id, i);
+  await closeInterruptedItems(db);
+  const settle = (item: number, element?: string) =>
+    s.tool("setup_steps", { settle: { proposalId: id, item, made: true, ...(element ? { id: element } : {}) } });
+  expect(await settle(0, theirs.id)).toMatchObject({ ok: false });
+  expect(await settle(0, daily)).toMatchObject({ ok: false });
+  expect(await settle(0, gmail)).toMatchObject({ ok: true });
+  expect(await settle(1, daily)).toMatchObject({ ok: true });
+  // It makes nothing an id could name.
+  expect(await settle(2, s.agent.id)).toMatchObject({ ok: false });
+  expect(await settle(2)).toMatchObject({ ok: true });
+  expect(outcomes(await s.tool("proposal_apply", { proposalId: id }))).toEqual(["made before", "made before", "made before"]);
+});
+
+test("an item a restart cut is never settled as an agent another person made, or another conversation's proposal did", async () => {
+  const s = await setup();
+  const { db } = s.context;
+  const items = [{ tool: "agents_create", input: s.newAgent }];
+  const cutBefore = async (job = s.job) => {
+    const id = s.idOf(await s.propose(items, job));
+    await s.settle(id, "approved");
+    await cut(s, id, 0);
+    return id;
+  };
+  const id = await cutBefore();
+  const [second, third] = [await s.start(), await s.start()];
+  const elsewhere = await cutBefore(third);
+  await closeInterruptedItems(db);
+  const settle = (agent: string, proposalId = id, job = s.job) => s.tool("setup_steps", { settle: { proposalId, item: 0, made: true, id: agent } }, job);
+
+  const mia = await personContext(s.context, "mia", "member");
+  const hers = await call(router.agents.create, s.newAgent as never, { context: mia });
+  expect(await settle(hers.id)).toMatchObject({ ok: false });
+
+  const theirs = s.idOf(await s.propose(items, second));
+  await s.settle(theirs, "approved");
+  const applied = (await s.tool("proposal_apply", { proposalId: theirs }, second)) as Applied;
+  expect(await settle(applied.output.items[0]!.id!)).toMatchObject({ ok: false });
+
+  // Of two conversations that find the same agent at once, one takes it.
+  const mine = await call(router.agents.create, s.newAgent as never, { context: s.context });
+  const both = await Promise.all([settle(mine.id), settle(mine.id, elsewhere, third)]);
+  expect(both.map((r) => r.ok).sort()).toEqual([false, true]);
+});
+
+test("an item a restart cut stays a step when another proposal makes one of its kind, until it is settled", async () => {
+  const s = await setup();
+  const { db } = s.context;
+  const propose = async (code: string) => {
+    const shown = await s.tool("artifact_show", { title: "Stock", format: "html", code });
+    const { artifactId } = (shown as unknown as { output: { artifactId: string } }).output;
+    return approve(s, [{ tool: "pages_build", input: { artifactId, title: "Stock" } }]);
+  };
+  const apply = async (id: string) => ((await s.tool("proposal_apply", { proposalId: id })) as Applied).output.items[0]!;
+  const first = await propose("<p>One</p>");
+  await apply(first);
+  await cut(s, first, 0);
+  await closeInterruptedItems(db);
+  const stays = { output: { ready: false, steps: [{ kind: "item-refused", interrupted: true, proposalId: first, item: 0 }] } };
+  expect(await s.tool("setup_readiness")).toMatchObject(stays);
+  // Another page made after it doesn't say whether the cut one was made.
+  await apply(await propose("<p>Two</p>"));
+  expect(await s.tool("setup_readiness")).toMatchObject(stays);
+});
+
+test("a page and a change to it, each cut once made, are settled as made, and never as a page or a change the item didn't make", async () => {
+  const s = await setup();
+  const { db } = s.context;
+  const propose = async (code: string, changes?: { pageId: string; version: number }) => {
+    const shown = await s.tool("artifact_show", { title: "Stock", format: "html", code });
+    const { artifactId } = (shown as unknown as { output: { artifactId: string } }).output;
+    return approve(s, [{ tool: "pages_build", input: { artifactId, title: "Stock", ...(changes ? { changes } : {}) } }]);
+  };
+  const apply = async (id: string) => ((await s.tool("proposal_apply", { proposalId: id })) as Applied).output.items[0]!;
+  const settle = (id: string, page: string) => s.tool("setup_steps", { settle: { proposalId: id, item: 0, made: true, id: page } });
+  const cutIt = async (id: string) => {
+    await cut(s, id, 0);
+    await closeInterruptedItems(db);
+  };
+  const other = (await apply(await propose("<p>Other</p>"))).id!;
+  const first = await propose("<p>One</p>");
+  const page = (await apply(first)).id!;
+  await cutIt(first);
+  expect(await settle(first, other)).toMatchObject({ ok: false });
+  expect(await settle(first, page)).toMatchObject({ ok: true });
+
+  const change = await propose("<p>Two</p>", { pageId: page, version: 1 });
+  expect(await apply(change)).toMatchObject({ outcome: "made", id: page });
+  await cutIt(change);
+  expect(await s.tool("setup_readiness")).toMatchObject({ output: { ready: false, steps: [{ kind: "item-refused", interrupted: true }] } });
+  expect(await settle(change, other)).toMatchObject({ ok: false });
+  expect(await settle(change, page)).toMatchObject({ ok: true });
+  expect(await s.tool("setup_readiness")).toMatchObject({ output: { ready: true, steps: [] } });
+
+  // Cut before it made anything, then this agent made another change to the page: that one isn't it.
+  const never = await propose("<p>Never</p>", { pageId: page, version: 2 });
+  await cutIt(never);
+  expect(await apply(await propose("<p>Three</p>", { pageId: page, version: 2 }))).toMatchObject({ outcome: "made" });
+  expect(await settle(never, page)).toMatchObject({ ok: false });
+});
+
+test("a page a restart cut once made is settled as made after a change to it was applied, from its conversation or another", async () => {
+  const s = await setup();
+  const propose = async (code: string, job = s.job, changes?: { pageId: string; version: number }) => {
+    const shown = await s.tool("artifact_show", { title: "Stock", format: "html", code }, job);
+    const { artifactId } = (shown as unknown as { output: { artifactId: string } }).output;
+    return approve(s, [{ tool: "pages_build", input: { artifactId, title: "Stock", ...(changes ? { changes } : {}) } }], job);
+  };
+  const apply = async (id: string, job = s.job) => ((await s.tool("proposal_apply", { proposalId: id }, job)) as Applied).output.items[0]!;
+  const settle = (id: string, page: string) => s.tool("setup_steps", { settle: { proposalId: id, item: 0, made: true, id: page } });
+  const cutIt = async (id: string) => {
+    await cut(s, id, 0);
+    await closeInterruptedItems(s.context.db);
+  };
+  for (const job of [s.job, await s.start()]) {
+    const first = await propose("<p>One</p>");
+    const never = await propose("<p>Two</p>");
+    const page = (await apply(first)).id!;
+    await cutIt(first);
+    await cutIt(never);
+    expect(await apply(await propose("<p>Two</p>", job, { pageId: page, version: 1 }), job)).toMatchObject({ outcome: "made", id: page });
+    // The change's code is not what the page was made with.
+    expect(await settle(never, page)).toMatchObject({ ok: false });
+    expect(await settle(first, page)).toMatchObject({ ok: true });
+
+    // A page another item made stays that item's, changed or not.
+    const twin = await propose("<p>One</p>");
+    await cutIt(twin);
+    const theirs = (await apply(await propose("<p>One</p>", job), job)).id!;
+    expect(await settle(twin, theirs)).toMatchObject({ ok: false });
+    await apply(await propose("<p>Three</p>", job, { pageId: theirs, version: 1 }), job);
+    expect(await settle(twin, theirs)).toMatchObject({ ok: false });
+  }
 });
 
 test("applying again after a refusal never says every item is made", async () => {

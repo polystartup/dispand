@@ -3,24 +3,27 @@ import { detectImage, type ImageType } from "../data/files.ts";
 import type { CloudHarnessConfig } from "../harnesses/cloud.ts";
 import { oneLine } from "../text.ts";
 
-export type ToolSpec = { name: string; description: string; inputSchema: Record<string, unknown> };
+/** `strict: false`: sent without strict mode, even when its schema fits it. */
+export type ToolSpec = { name: string; description: string; inputSchema: Record<string, unknown>; strict?: false };
 /** `cut`: its answer stopped before every call in it was finished, so it is answered as cut and never run (`runner.ts`). */
 export type ToolCall = { id: string; name: string; args: unknown; cut?: true };
 
 /**
- * A file attached to a user message: its attachment and name, with its bytes read for each model
+ * A file attached to a user message, or read by a tool (`files_read`): its attachment and name, with its bytes read for each model
  * call (never stored in the transcript). `omitted`: left out of this call by `budgetFiles`.
  */
 export type ChatFile = { id: string; name: string; bytes?: Uint8Array; omitted?: true; pages?: number };
 
 export type ChatItem =
   // `omission`: the line `budgetContext` puts where it left messages out of a call (never stored).
-  | { role: "user"; text: string; files?: ChatFile[]; omission?: true }
+  // `id`: the chat message or answer it is, which a session takes once (`CloudRunner.queue`).
+  | { role: "user"; text: string; files?: ChatFile[]; omission?: true; id?: string }
   // Completed provider-native output is replayed unchanged.
   | { role: "assistant"; text: string; toolCalls: ToolCall[]; raw: unknown }
   // An interrupted stream has text, but no completed provider output or executable tool calls.
   | { role: "assistant"; text: string; toolCalls: []; raw?: never }
-  | { role: "tool"; callId: string; name: string; result: string; isError: boolean };
+  // `files`: what `files_read` read, sent with its result.
+  | { role: "tool"; callId: string; name: string; result: string; isError: boolean; files?: ChatFile[] };
 
 export type ModelTurn = {
   text: string;
@@ -47,6 +50,8 @@ export type TurnInput = {
   onUsage?: (usage: Usage) => void;
   /** The bytes of each streamed delta (`generatedBytes`): a call cut before its counts is sized from them. */
   onGenerated?: (bytes: number) => void;
+  /** A tool call began to stream: like text, a call that fails after it is never made again. */
+  onToolCall?: () => void;
 };
 
 /**
@@ -68,22 +73,37 @@ export interface ModelClient {
 export type ClientHarness = CloudHarnessConfig & { apiKey?: string; free?: true };
 export type ClientDeps = { fetch?: typeof fetch };
 
+// The keywords every provider takes in strict mode. A list of those taken, not of those refused: providers
+// differ on the others (`minLength`, `maximum`, `maxItems`, `format`, `oneOf`…), and refuse ones they don't know.
+const STRICT_KEYWORDS = new Set([
+  "$schema",
+  "title",
+  "description",
+  "type",
+  "enum",
+  "const",
+  "properties",
+  "required",
+  "additionalProperties",
+  "items",
+  "anyOf",
+]);
+
 // Whether providers accept this schema with `strict: true`: every object lists all its properties
-// as required and allows no others, and no string has a format (OpenAI's strict-mode rules, which
-// Anthropic's also accept).
+// as required and allows no others, and no part of it has a keyword outside `STRICT_KEYWORDS`.
 // Other schemas are sent without `strict`, rather than having the whole request refused.
 export function strictCompatible(schema: unknown): boolean {
   if (Array.isArray(schema)) return schema.every(strictCompatible);
   if (typeof schema !== "object" || schema === null) return true;
   const node = schema as Record<string, unknown>;
-  // A string format a provider doesn't know (`uri`) gets the whole request refused in strict mode.
-  if (typeof node.format === "string") return false;
-  if (node.type === "object" || "properties" in node) {
-    const keys = Object.keys((node.properties as Record<string, unknown> | undefined) ?? {});
+  if (!Object.keys(node).every((k) => STRICT_KEYWORDS.has(k))) return false;
+  const properties = (node.properties as Record<string, unknown> | undefined) ?? {};
+  if ([node.type].flat().includes("object") || "properties" in node || "additionalProperties" in node) {
     const required = Array.isArray(node.required) ? node.required : [];
-    if (node.additionalProperties !== false || !keys.every((k) => required.includes(k))) return false;
+    if (node.additionalProperties !== false || !Object.keys(properties).every((k) => required.includes(k))) return false;
   }
-  return Object.values(node).every(strictCompatible);
+  // Only what holds schemas: a field may be named like a keyword.
+  return [...Object.values(properties), node.items, node.anyOf].every(strictCompatible);
 }
 
 // Tool arguments the model sent as text that isn't JSON: the loop answers them with an error.
@@ -92,6 +112,16 @@ export function parseArgs(text: string): unknown {
     return JSON.parse(text === "" ? "{}" : text);
   } catch {
     return { __invalid: text };
+  }
+}
+
+/** A call's arguments as its history sends them back: none when they aren't JSON, as a server that reads them would refuse every later call. */
+export function replayedArgs(text: string): string {
+  try {
+    JSON.parse(text);
+    return text;
+  } catch {
+    return "{}";
   }
 }
 
@@ -180,7 +210,7 @@ export async function budgetFiles(items: ChatItem[], options: { pdf: boolean } =
   const out = [...items];
   for (let i = out.length - 1; i >= 0; i--) {
     const item = out[i]!;
-    if (item.role !== "user" || !item.files?.length) continue;
+    if ((item.role !== "user" && item.role !== "tool") || !item.files?.length) continue;
     const files = [...item.files];
     for (let j = files.length - 1; j >= 0; j--) {
       const f = files[j]!;
@@ -233,7 +263,7 @@ function itemTokens(item: ChatItem, pdf: boolean): number {
   if (item.role === "user") return ITEM_TOKENS + textTokens(item.text) + (item.files ?? []).reduce((n, f) => n + fileTokens(f, pdf), 0);
   // Its raw content is what is sent: thinking and tool calls included.
   if (item.role === "assistant") return ITEM_TOKENS + textTokens(item.raw === undefined ? item.text : JSON.stringify(item.raw));
-  return ITEM_TOKENS + textTokens(item.result);
+  return ITEM_TOKENS + textTokens(item.result) + (item.files ?? []).reduce((n, f) => n + fileTokens(f, pdf), 0);
 }
 
 export const OMITTED_TEXT = "[Earlier messages of this conversation are left out here: with them, it would no longer fit what the model takes in one call.]";

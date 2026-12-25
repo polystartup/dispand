@@ -7,6 +7,12 @@ import { cn } from "@/lib/utils";
 /** The CLIs a CLI harness runs, by kind, as their makers name them. */
 export const cliLabels = { "claude-code": "Claude Code", codex: "Codex" } as const;
 
+/** The provider whose key a container runner lacks for this CLI: its workers use that key, never a sign-in made in the container. */
+export function missingKey(kind: keyof typeof cliLabels, clis: { sandboxed?: boolean; modelKeys?: string[] }) {
+  const provider = kind === "codex" ? "openai" : "anthropic";
+  return clis.sandboxed && !clis.modelKeys?.includes(provider) ? provider : undefined;
+}
+
 /** A stable callback ref so a linked row receives focus once, when it appears. */
 export const focusOnMount = (element: HTMLElement | null) => element?.focus();
 

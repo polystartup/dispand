@@ -248,8 +248,10 @@
     "forms_other": "{{count}} forms on pages start it, and are deleted with it.",
     "others_one": "{{count}} of them is on someone else's page.",
     "others_other": "{{count}} of them are on other people's pages.",
+    "built_one": "{{count}} page built by an agent starts it: its button stops working.",
+    "built_other": "{{count}} pages built by agents start it: their buttons stop working.",
     "counting": "Checking which pages use it…",
-    "countFailed": "Dispand couldn't check which pages use it. Its forms on pages, anyone's, are deleted with it.",
+    "countFailed": "Dispand couldn't check which pages use it. Its forms on pages, anyone's, are deleted with it, and a button on a page an agent built stops working.",
     "turnOffText": "To stop it for now, turn it off instead: it starts nothing until it is turned back on, and its forms stay.",
     "turnOff": "Turn off instead",
     "cancel": "Cancel",
@@ -321,8 +323,16 @@
     "enabled": "Enabled",
     "save": "Save",
     "createButton": "Create trigger",
+    "createOff": "Create, off",
+    "createOffHint": "Off, it starts nothing until you turn it on: try it first.",
     "delete": "Delete trigger",
     "oneAtATimeWebhook": "A delivery that comes while this trigger's Job is still going waits for it to end."
+  },
+  "try": {
+    "now": "Try it now",
+    "item": "Try it on this item",
+    "running": "Starting…",
+    "hint": "Starts one Job now, from the trigger as saved. The trigger stays as it is, and every change the Job wants waits for your approval."
   },
   "poll": {
     "calling": "Calling the tool…",
@@ -358,7 +368,21 @@
     "every": "Every (minutes)",
     "cap": "At most, Jobs an hour",
     "capHint": "Past it, new items wait their turn: none is lost.",
-    "latest": "Latest polls"
+    "latest": "Latest polls",
+    "check": {
+      "button": "Check",
+      "running": "Checking…",
+      "found_one": "{{found}} item since {{since}}, with an id.",
+      "found_other": "{{found}} items since {{since}}, each with an id.",
+      "noId_one": "{{noId}} more has no id and would start nothing.",
+      "noId_other": "{{noId}} more have no id and would start nothing.",
+      "tooLarge_one": "{{tooLarge}} of them is over 256 KiB: it would start no Job.",
+      "tooLarge_other": "{{tooLarge}} of them are over 256 KiB: they would start no Job.",
+      "none": "No item since {{since}}. If some arrived in the last day, check the arguments and “Items at”.",
+      "more": "The check reads the first page only; a poll reads them all.",
+      "item": "One item, as its Job is told it",
+      "result": "Check result"
+    }
   },
   "change": {
     "op": {
@@ -382,6 +406,19 @@
     "anyField": "Any field",
     "cap": "At most, Jobs an hour",
     "capHint": "Past it, changes wait their turn: none is lost.",
+    "onlyWhen": "Only when",
+    "onlyWhenHint": "All must hold, on the row as it is when the change is matched (a deleted row's last values). A change that doesn't match starts nothing.",
+    "noCondition": "No condition: every change above starts a Job.",
+    "addCondition": "Add condition",
+    "conditionBroken": "A condition no longer fits the table: this trigger starts nothing until you fix it. {{reason}}",
+    "sentence": {
+      "starts": "A Job starts when {{what}}{{touched}}{{only}}.",
+      "created": "a row is created",
+      "updated": "a row is changed",
+      "deleted": "a row is deleted",
+      "fields": " (a change to {{fields}})",
+      "conditions": ", and only if {{conditions}}"
+    },
     "recent": "Recent"
   },
   "escalations": {
@@ -446,6 +483,7 @@
     "shortAt_day": "{{name}}'s daily budget has too little left for the next call, since {{time}}",
     "shortAt_month": "{{name}}'s monthly budget has too little left for the next call, since {{time}}",
     "alsoLimited": "Also limited by:",
+    "otherLine": "{{name}}: {{state}}",
     "other_workspace_month": "This workspace's monthly budget",
     "other_agent_day": "{{name}}'s daily budget",
     "other_agent_month": "{{name}}'s monthly budget",

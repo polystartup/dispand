@@ -2,7 +2,21 @@ import { ORPCError } from "@orpc/server";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, eventFires, fields, plugins, pollItems, polls, tables, triggerFires, triggers as triggersTable, WEBHOOK_SIGNATURES } from "../db/schema.ts";
+import {
+  agents,
+  eventFires,
+  fields,
+  harnesses,
+  runners,
+  plugins,
+  pollItems,
+  polls,
+  tables,
+  tools,
+  triggerFires,
+  triggers as triggersTable,
+  WEBHOOK_SIGNATURES,
+} from "../db/schema.ts";
 import { triggerHold } from "../spending/trigger-hold.ts";
 import { deleteTriggers } from "../spending/kept.ts";
 import { lockFires } from "../engine/step-rows.ts";
@@ -12,16 +26,24 @@ import { memberProcedure, notJob, type Admitted, type InitialContext } from "../
 import { readableIds } from "../workspace/access.ts";
 import { tableScope } from "../platform/rights.ts";
 import { pollProblem } from "../tools/pollable.ts";
+import { InstalledTools } from "../tools/executor.ts";
+import { signInOf } from "../tools/catalog.ts";
+import { fillLastPoll, itemsOf, nextToken, pollCaller } from "../tools/poll.ts";
 import { cronProblem, nextFireAfter } from "../workflows/schedule.ts";
+import { builtPowers } from "../pages/built.ts";
+import { holdPlugin, recordCreated } from "../plugins/created.ts";
 import { overriddenAfter, refuseOwnDelete, sameValue } from "../plugins/overrides.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
 import type { AuditAction } from "../audit/model.ts";
 import { pages, user, widgets, workspaces } from "../db/schema.ts";
 import { authorize } from "../workspace/authorize.ts";
-import { canonicalJson, Concurrency, configChecked, JOB, needsPrimitive, RateCap, TriggerConfig, TriggerFields } from "./model.ts";
+import { canonicalJson, Concurrency, configChecked, JOB, needsPrimitive, PollConfig, RateCap, startsByItself, TriggerConfig, TriggerFields } from "./model.ts";
 import { replaceWebhookSecret } from "./webhooks.ts";
+import { queryProblem } from "../data/query.ts";
+import { fieldSchemas } from "../data/rows.ts";
 import { signingSecretAad } from "./signatures.ts";
-import { ownershipAfter, ownershipChanges, personOfCall } from "../runners/grants.ts";
+import { ownershipAfter, ownershipChanges, personOfCall, personalOnly } from "../runners/grants.ts";
+import { runnerTakesSteering } from "../engine/steering.ts";
 
 /** The workspace's triggers: a trigger is its agent's. */
 const inWorkspace = (db: Db | Tx, workspaceId: string) =>
@@ -72,12 +94,16 @@ export async function checkConfig(db: Db | Tx, agent: Awaited<ReturnType<typeof 
   if (refused) throw new ORPCError("BAD_REQUEST", message(refused));
   // Jobs (the built-in `job`): their events are ids and a status, so any agent may be started by them.
   if (config.kind !== "primitive" || config.tableId === JOB) return;
-  if (config.fields) {
+  if (config.fields && config.operations.includes("updated")) {
     const found = await db
       .select({ id: fields.id })
       .from(fields)
       .where(and(eq(fields.tableId, config.tableId), inArray(fields.id, config.fields)));
     if (found.length !== new Set(config.fields).size) throw new ORPCError("BAD_REQUEST", message("triggers.fieldNotInTable"));
+  }
+  if (config.conditions) {
+    const problem = queryProblem({ filters: config.conditions, sort: [] }, await fieldSchemas(db, config.tableId));
+    if (problem) throw new ORPCError("BAD_REQUEST", message(problem.key, problem.values));
   }
   if (!agent.bundles.includes("data") || (agent.dataTables !== "all" && !agent.dataTables.includes(config.tableId))) {
     throw new ORPCError("BAD_REQUEST", message("triggers.cantReadTable"));
@@ -264,6 +290,16 @@ async function view(context: Caller, row: Row) {
       ...(f.runId && open.has(f.runId) ? { runId: f.runId } : {}),
       ...(f.message ? { message: f.message } : {}),
     })),
+    // Why it can't be tried now (`trialProblem`): a schedule or a poll, the kinds a person may try.
+    ...(kind === "schedule" || kind === "poll" ? { tryRefused: await trialProblem(db, agentId).then((key) => key && stored(key)) } : {}),
+    // Why its conditions no longer fit its table (a field deleted or retyped since): it starts nothing until fixed.
+    ...(config.kind === "primitive" && config.conditions
+      ? {
+          conditionProblem: await fieldSchemas(db, config.tableId)
+            .then((f) => queryProblem({ filters: config.conditions!, sort: [] }, f))
+            .then((m) => m && JSON.stringify(m)),
+        }
+      : {}),
     // A poll trigger's latest polls: what each found, and what each new item did.
     lastPolls: row.kind === "poll" ? await pollView(context, row.id) : [],
     // A webhook trigger's URL: when it was made (never the URL: it is shown once), and its latest deliveries.
@@ -341,9 +377,11 @@ const create = memberProcedure
     checkInstructions(input.config, input.instructions);
     const now = (context.now ?? (() => new Date()))();
     const { agentId, name, instructions, concurrency, rateCap, config } = input;
+    // A Job's trigger that starts by itself waits for a person to turn it on, unless the approved call said otherwise.
+    const enabled = input.enabled ?? !(context.job && startsByItself(config.kind));
     const row = await context.db.transaction(async (tx) => {
       // A plugin's trigger names its plugin: held before the agent, as the plugin's update and removal take them.
-      if (context.pluginElement) await tx.select({ id: plugins.id }).from(plugins).where(eq(plugins.id, context.pluginElement.pluginId)).for("key share");
+      if (context.pluginRecord) await holdPlugin(tx, context.pluginRecord.pluginId);
       // Its maker's (a Job's: its item's approver), on the workspace's key when no person approved it.
       const { ownerId, workspaceKey } = await ownershipAfter(tx, context, null, { workspaceKey: input.workspaceKey });
       const [created] = await tx
@@ -360,7 +398,8 @@ const create = memberProcedure
           concurrency,
           rateCap,
           config,
-          ...scheduleColumns(config, null, true, now),
+          enabled,
+          ...scheduleColumns(config, null, enabled, now),
           // Made as a plugin's element: these are the plugin's values, and a later change of one is an override.
           ...(context.pluginElement
             ? {
@@ -371,6 +410,7 @@ const create = memberProcedure
             : {}),
         })
         .returning();
+      if (context.pluginRecord) await recordCreated(tx, context.pluginRecord.pluginId, "trigger", created!.id, context.pluginRecord.from);
       await recordTrigger(tx, context, "trigger.created", created!, { instructions: config.kind === "manual" && instructions !== "" });
       return created!;
     });
@@ -422,6 +462,7 @@ const update = memberProcedure
       }
       // Whoever saves it, it stays its owner's, but for the explicit acts (`ownershipAfter`).
       const owned = await ownershipAfter(tx, context, previous, { takeOver: input.takeOver, workspaceKey: input.workspaceKey });
+      const upstream = context.pluginUpstream ?? previous.upstream;
       const [updated] = await tx
         .update(triggersTable)
         .set({
@@ -432,13 +473,18 @@ const update = memberProcedure
           enabled,
           config,
           // A plugin's trigger: what now differs from the plugin's values is the owner's override; on or off is their setting.
-          overridden: overriddenAfter("trigger", previous, {
-            name: input.name,
-            instructions: input.instructions,
-            concurrency: input.concurrency,
-            rateCap: input.rateCap,
-            config: input.config,
-          }),
+          upstream,
+          overridden: overriddenAfter(
+            "trigger",
+            { ...previous, upstream },
+            {
+              name: input.name,
+              instructions: input.instructions,
+              concurrency: input.concurrency,
+              rateCap: input.rateCap,
+              config: input.config,
+            },
+          ),
           ...scheduleColumns(config, previous, enabled, now),
           ...owned,
           changedBy: personOfCall(context) ?? context.actorId,
@@ -542,7 +588,8 @@ const setSignature = memberProcedure
 
 /**
  * The forms on pages that start the trigger, which are deleted with it: how many in the workspace, and how many of them
- * are on other people's pages than `personId`'s. Never which pages: a person's page is theirs alone.
+ * are on other people's pages than `personId`'s. Never which pages: a person's page is theirs alone. `built`: how many
+ * built pages start it, which stay and no longer can.
  */
 export async function triggerForms(db: Db | Tx, workspaceId: string, triggerId: string, personId: string | null) {
   const owners = await db
@@ -550,7 +597,8 @@ export async function triggerForms(db: Db | Tx, workspaceId: string, triggerId: 
     .from(widgets)
     .innerJoin(pages, eq(pages.id, widgets.pageId))
     .where(and(eq(widgets.triggerId, triggerId), eq(pages.workspaceId, workspaceId)));
-  return { forms: owners.length, others: owners.filter((o) => o.ownerId !== personId).length };
+  const built = (await builtPowers(db, workspaceId)).filter((p) => p.startAgents?.includes(triggerId)).length;
+  return { forms: owners.length, others: owners.filter((o) => o.ownerId !== personId).length, built };
 }
 
 /** What deleting the trigger takes with it, for its confirmation. */
@@ -559,4 +607,129 @@ const forms = memberProcedure.input(z.object({ id: z.string() })).handler(async 
   return triggerForms(context.db, context.access.workspaceId, input.id, context.actorId);
 });
 
-export const triggers = { create, update, delete: remove, list, get, replaceUrl, setSignature, forms };
+/**
+ * One read of a poll's first page, as a real poll reads it (`pollProblem`, a tool waiting for its sign-in calls nothing,
+ * `pollCaller`, `itemsOf`), for items since `since`: what a check shows and what a trial starts from. Stores nothing.
+ */
+export async function readPoll(
+  context: Pick<InitialContext, "db" | "secrets" | "tools" | "hub">,
+  agent: { id: string; workspaceId: string },
+  config: PollConfig,
+  since: Date,
+) {
+  const { db } = context;
+  const { toolId, action, arguments: args, itemsPath, idPath, continuation } = config;
+  const [tool] = await db
+    .select()
+    .from(tools)
+    .where(and(eq(tools.id, toolId), eq(tools.workspaceId, agent.workspaceId)));
+  const problem = await pollProblem(db, agent.id, toolId, action);
+  const refused = problem
+    ? stored(problem.key, problem.values)
+    : !tool
+      ? stored("tools.poll.gone")
+      : signInOf(tool) === "needed"
+        ? stored("tools.fail.pollNeedsSignIn")
+        : null;
+  if (refused || !tool) return { ok: false as const, tool, refused: true, message: refused ?? stored("tools.poll.gone") };
+  const called = await pollCaller(new InstalledTools(db, context.secrets, context.tools), context.hub).call(
+    tool,
+    action,
+    fillLastPoll(args, since.toISOString()) as Record<string, unknown>,
+  );
+  const polled = called.ok ? itemsOf(called.data, itemsPath, idPath) : { error: called.error };
+  if ("error" in polled) return { ok: false as const, tool, refused: false, message: polled.error };
+  const next = called.ok && continuation ? nextToken(called.data, continuation) : { token: null };
+  // A continuation the result doesn't fit fails every real poll that reaches it: a check or a trial fails too.
+  if ("error" in next) return { ok: false as const, tool, refused: false, message: next.error };
+  return { ok: true as const, tool, refused: false, ...polled, more: (called.ok && called.hasMore) || ("token" in next && next.token !== null) };
+}
+
+/**
+ * Why a trial of the agent's trigger can't run now, as a stored message, or null when it can. A trial runs steered on the
+ * workspace's credential: never on a personal subscription (a runner whose CLI only its subscriber's own work may use,
+ * `personalOnly`), nor on a runner too old for a steered start.
+ */
+export async function trialProblem(db: Db | Tx, agentId: string): Promise<"triggers.try.personalOnly" | "triggers.try.oldRunner" | null> {
+  // shortcut: reads the agent's own harness; an agent on "Match tags" may be placed elsewhere at its start, which then decides.
+  const [row] = await db
+    .select({ kind: harnesses.kind, runner: { id: runners.id, clis: runners.clis } })
+    .from(agents)
+    .innerJoin(harnesses, eq(harnesses.id, agents.harnessId))
+    .leftJoin(runners, eq(runners.id, harnesses.runnerId))
+    .where(eq(agents.id, agentId));
+  if (!row?.runner) return null;
+  if (await personalOnly(db, { id: row.runner.id, clis: row.runner.clis ?? {} }, row.kind)) return "triggers.try.personalOnly";
+  return (await runnerTakesSteering(db, row.runner.id)) ? null : "triggers.try.oldRunner";
+}
+
+/** How far back a check asks for items: "since now" finds nothing on the mail presets. */
+export const CHECK_SINCE_MS = 24 * 60 * 60_000;
+const CHECK_WINDOW_MS = 10 * 60_000;
+const CHECKS_PER_WINDOW = 10;
+// shortcut: counted in this process only, per person; move to the database if several servers answer one workspace.
+const checksBy = new Map<string, number[]>();
+
+/** One more read of a poll by `actorId` outside its schedule, a check's or a trial's; refused past the limit they share. */
+export function countCheck(actorId: string, now: Date): void {
+  const recent = (checksBy.get(actorId) ?? []).filter((t) => now.getTime() - t < CHECK_WINDOW_MS);
+  if (recent.length >= CHECKS_PER_WINDOW) throw new ORPCError("TOO_MANY_REQUESTS", message("triggers.checkThrottled"));
+  checksBy.set(actorId, [...recent, now.getTime()]);
+}
+
+/**
+ * A poll's settings tried once, as the sheet holds them (saved or not): the action called under a
+ * real poll's rules (`pollProblem`, a tool waiting for its sign-in calls nothing), for items since
+ * a day ago, its first page only. It stores nothing, starts no Job and leaves the trigger's
+ * baseline alone. It says how many items it found, how many had no id, and one item as a Job
+ * would be told it, or what is wrong. A person's only: a Job is never told a poll's items here.
+ * Recorded as `poll.run` with `status: checked` and counts.
+ */
+const checkPoll = memberProcedure
+  .use(notJob)
+  .input(z.object({ agentId: z.string(), triggerId: z.string().optional(), config: PollConfig }))
+  .handler(async ({ input, context }) => {
+    const { db, actorId } = context;
+    const now = (context.now ?? (() => new Date()))();
+    countCheck(actorId, now);
+    const agent = await requireAgent(db, context.access.workspaceId, input.agentId);
+    // The check is recorded on the trigger only when it is this agent's poll trigger.
+    if (input.triggerId) {
+      const trigger = await find(db, context.access.workspaceId, input.triggerId);
+      if (trigger.agentId !== agent.id || trigger.kind !== "poll") throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
+    }
+    const { toolId, action } = input.config;
+    const since = new Date(now.getTime() - CHECK_SINCE_MS);
+    const read = await readPoll(context, agent, input.config, since);
+    const { tool, refused } = read;
+    const first = read.ok ? read.items.find((i) => !i.tooLarge) : undefined;
+    const outcome = read.ok
+      ? {
+          ok: true as const,
+          found: read.items.length,
+          noId: read.noId,
+          tooLarge: read.items.filter((i) => i.tooLarge).length,
+          more: read.more,
+          item: first ? first.content : null,
+          itemId: first ? first.id : null,
+        }
+      : { ok: false as const, message: read.message };
+    await recordAudit(db, {
+      ...calledBy(context),
+      action: "poll.run",
+      resource: input.triggerId ? { type: "trigger", id: input.triggerId } : { type: "agent", id: agent.id },
+      result: outcome.ok ? "ok" : refused ? "refused" : "failed",
+      details: {
+        agentId: agent.id,
+        ...(input.triggerId ? { triggerId: input.triggerId } : {}),
+        // Only a tool and an action the workspace has: the input's could be any text.
+        ...(tool ? { toolId } : {}),
+        ...(tool?.actions.some((a) => a.name === action) ? { action } : {}),
+        status: "checked",
+        found: outcome.ok ? outcome.found : 0,
+      },
+    });
+    return { since, ...outcome };
+  });
+
+export const triggers = { checkPoll, create, update, delete: remove, list, get, replaceUrl, setSignature, forms };

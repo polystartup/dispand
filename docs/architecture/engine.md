@@ -504,7 +504,8 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   harness's, else Anthropic's 64,000 or the answer room `contextBudget` keeps, sent with every call)
   at the output rate; nothing on an endpoint that doesn't charge. Reservations are rows on the month's
   spending row, summed at use under its lock, so calls of several processes reserve in turn; each
-  settles to the call's real cost as it is recorded, or is given back as its call ends. A call that
+  settles to the call's real cost as it is recorded, or is given back as its call ends (before the
+  wait of a call to be made again, which reserves anew). A call that
   only other calls' reservations keep out waits a second, or until a call of its process ends, and is
   made again from the session's loop (its harness read again). One whose worst case doesn't fit after
   the settled spend is held: its turn stops before it, gives its slot back and keeps its transcript.

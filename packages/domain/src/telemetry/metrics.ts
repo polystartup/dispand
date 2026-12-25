@@ -27,6 +27,12 @@ export const METRICS = {
   "dispand.personal.workers_held": [],
   // A runner's fetch of a plugin runner tool's files (`plugins/runner-servers.ts`): sent, or not-found.
   "dispand.runner.plugin_files": ["dispand.result"],
+  // A Job's read of a file (`platform/files-read.ts`): ok (a model call carries it), cli (its runner copied it), not-found, no-session, old-runner, refused or unreached.
+  "dispand.files.read": ["dispand.result"],
+  // A Job's file handed over in its chat (`platform/files-save.ts`): ok, invalid, not-found, refused (a limit) or failed.
+  "dispand.files.saved": ["dispand.result"],
+  // A runner's copy of a file a session's agent read into its run folder (`files.fetch`): ok, refused or failed.
+  "dispand.runner.file_fetches": ["dispand.result"],
   "dispand.rpc.duration": ["rpc.method", "dispand.result"],
   // A use of an organization its install refuses (`workspace/gate.ts`), by where it was met: a request, a stream, a Job's call, background work.
   "dispand.organization.refusals": ["dispand.refusal.path"],
@@ -39,6 +45,8 @@ export const METRICS = {
   "dispand.scheduler.lag": ["dispand.fire.kind"],
   // An outbox row appended: a table's row write (`table`) or a Question's or an Approval's (`interaction`).
   "dispand.events.recorded": ["dispand.event.kind", "dispand.event.operation"],
+  // Rows a person's CSV import added (`rows.import`).
+  "dispand.rows.imported": [],
   // A Job event not recorded: its run is in a conversation that isn't shared (`engine/jobs-events.ts`).
   "dispand.events.skipped": ["dispand.event.operation"],
   // What a private conversation read for the first time of its person's others with the same agent (`workspace/private-reads.ts`), by kind, never which.

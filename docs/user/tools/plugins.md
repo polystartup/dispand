@@ -104,6 +104,18 @@ The result reads "Updated to `<sha>`.", "Updated to `<sha>`, except `<failed>`."
 
 Tools a plugin update gives an agent you already have ask before every action until you say otherwise.
 
+### Update by itself
+
+A manager can turn on **Update by itself** on a plugin's row in the **Installed** tab. It is off on every install. Turning it on takes effect at once; the sentence under the switch says what you accept, and turning it off is as easy. Once on, the row says who turned it on ("Turned on by `<name>`."). Members only read "Updates by itself". A skill site has no versions to follow, so its switch stays off ("A skill site has no versions to follow: update it by hand.").
+
+Dispand looks for a newer version of each plugin about once a day. The row shows it when there is one ("A newer version is on offer: `<sha>`."). A plugin set to update by itself moves to it only when nothing in it needs a decision. Changes that give agents more, change what its agents are told, or touch text you edited wait for a manager, who updates by hand with **Update**.
+
+Where your install doesn't scan plugins, nobody checks the versions it follows, and the switch says so. Skill text moves without anyone reading it. It also moves only to a version built on the installed one. Changes to the code the plugin runs on your runners never move by themselves: the row then says its code "stays at the revision a manager approved until one approves the new one". Conversations keep running the approved code until a manager clicks **Approve this revision for native execution**, reads what the new code runs, and approves it.
+
+Where your install scans plugins, it follows the latest scanned version instead. It moves only when that version's scan finds nothing new to warn about, and then the code it runs on your runners moves too. The switch can be turned on only once the installed version has a finished scan with no malware.
+
+While the installed version can't be followed (its scan isn't finished, or found malware), the switch says why; a manager can still turn it off. If the manager who turned it on no longer manages the workspace, it turns itself off and the workspace's managers get a Notice. Each move and each change of the switch is in [Audit](../workspace/audit.md).
+
 ### Let Stem deal with it
 
 Pick **Let Stem deal with it** on a conflict and Stem decides after the update, with no tool but its decision. Until it does, the value stays yours. Stem must be set up first ("Set Stem up first.").
@@ -115,16 +127,54 @@ Pick **Let Stem deal with it** on a conflict and Stem decides after the update, 
 ## Uninstall a plugin
 
 1. On the **Installed** tab, click **Remove** on the plugin.
-2. The sheet "Remove `<name>`" says what the plugin brought goes with it, and you are asked only about what is **In use**: something you changed, a table with rows, an agent with a Job running or waiting, or anything of yours that uses it. For each element choose **Keep as yours** (it stays, as yours) or **Delete**. Everything starts on **Keep as yours**.
+2. The sheet "Remove `<name>`" says what the plugin brought goes with it, and you are asked only about what is **In use**: something you changed, a table with rows, an agent with a Job running or waiting, or anything of yours that uses it, such as a [page](../data/pages.md) that shows a table or starts an agent, including one built by an agent. For each element choose **Keep as yours** (it stays, as yours) or **Delete**. Everything starts on **Keep as yours**.
 3. Read the consequences for each kind, for example for a tool: "Deleting it removes its saved headers and sign-in, and takes it off the agents and skills that use it."
 4. Click **Remove plugin**.
 
-Nothing is removed until you confirm, and Job history is always kept. A tool, agent or table that a workflow uses can only be kept. Related items must be decided together ("`<name>` names the rows of `<other>`: keep both, or delete both."). If nothing is in use, the sheet reads "Nothing of it is in use: its `<n>` elements go with it." If something changed meanwhile you see "`<plugin>` changed since you looked: look at what would be removed again."
+Nothing is removed until you confirm, and Job history is always kept. A tool, agent or table that a workflow uses can only be kept, and so can a table that a trigger watches while it is on, yours or another plugin's: change what the trigger watches or turn it off to delete the table. Related items must be decided together ("`<name>` names the rows of `<other>`: keep both, or delete both."). If nothing is in use, the sheet reads "Nothing of it is in use: its `<n>` elements go with it." If something changed meanwhile you see "`<plugin>` changed since you looked: look at what would be removed again."
 
 If you installed natively, the sheet also has a **Native installations** section that removes the native copy first. A plugin that was generated in this workspace lists what approved proposals created; removing it keeps them.
 
 An agent is deleted only through a Stem proposal or by removing a plugin that brought it. Removing a plugin and choosing **Delete** for its agent stops the agent's active Jobs and keeps their history.
 
+## Plugin scans
+
+Some Dispand installs scan a plugin before it is installed or updated. Where yours does, the install, update and approve-native sheets open with the scan of exactly the version you are about to install:
+
+- **What it says it does**: the plugin's own description, then what the scan read of it (what runs on your runners, the addresses it contacts, what it reads).
+- **What we found**: each finding as a **Warning** or a **Note**, with its kind ("Sends data to an address its description doesn't mention"…), the file and line, and the line itself.
+- **Possible malware, not confirmed**: a warning, listed first, when the scan saw signs of malware that a second check couldn't confirm. Look closely before going on: the version isn't blocked, so the decision is yours.
+- "We looked for `<n>` risks and didn't find them": open it to see which. This isn't proof that the plugin is safe: you decide.
+- **Not checked**: files that aren't text, files too large to scan, and remote servers, whose code isn't in the plugin.
+
+While the scan runs, the sheet says "Being scanned" and **Install** stays off until it finishes. You can keep the sheet open or come back later. A manager can also choose **Install without a scan…**, read the warning, then confirm with **Install without a scan**. The scan keeps running after you install. If the scan didn't finish, or can't run right now, a manager can press **Scan again**, on any of the three sheets.
+
+While the newest version's scan isn't finished, the sheet may offer **Install the scanned version** (**Update to the scanned version** on the update sheet): an earlier version of the same marketplace entry whose scan is finished and found no malware, with its commit, scan date and summary. Pressing it reads that version: the sheet's title names its commit, and installing or updating takes exactly that version. If it reads differently under the marketplace's listing today, the sheet says its scan doesn't apply and shows it as not scanned. An update only offers a version newer than the installed one, and no earlier version is offered when the newest was found to be malware. When **Scan again** on an update reads a newer version, the choices you made on the sheet are cleared: make them again.
+
+A version found to be malware reads "This version is blocked" and can't be installed in any workspace. If you think the scan is wrong, write to the address the sheet gives, with the code it shows. In Discover, such a plugin reads "Blocked: malware" where **Install** was; its name still opens the sheet, so you can read why.
+
+An update applies at once only when its scan is finished with no warning. Approving a native revision always waits for a finished scan. An agent's proposal never installs a plugin without a scan: its card shows the scan, and **Approve** turns on when the scan finishes. To install it before then, choose **Install it myself…**: the install sheet opens with the proposal's skills and setup ticked, and the warning is there. A proposal to install a blocked version leaves only **Deny**. If scans are turned off after a proposal is made, its **Approve** no longer waits. Members see the scan, but only managers and the organization owner can install.
+
+### On the installed row
+
+Where your install scans plugins, each row of the **Installed** tab says what the scan of the installed version found ("Scanned `<date>` · `<summary>`", with **See the report**). A row may also say "Not scanned: it was installed before its scan finished.", "Not scanned: its scan didn't finish.", "Not scanned: past the scan limit for now." or "Not scanned yet: installed before plugins were scanned." When a version's source moved, the row adds that it can't be scanned again.
+
+When a scan finds malware in the version you installed, the row starts with "Malware found in the installed version", what was found, and what still works. The plugin stays installed, and agents given it keep its skills. Its native code no longer loads in new sessions, though sessions already running keep it until they end. A manager can remove it, or, when a newer version's scan found no malware, click **Update to `<sha>`** to open the update sheet on that version. Members read "Managers have been told." Update by itself stops for that plugin.
+
+The native code can also be held back while the installed version itself is clean: the native revision your runners load is the one found to be malware. The row then says "Its native code doesn't load in new sessions…", that its skills, agents and tools still work, and what to do: approve the native code of the version installed now, or remove the plugin.
+
+### Notices to managers
+
+A plugin's managers get a Notice in their [Inbox](../inbox/inbox.md), with **Open the plugin**, when:
+
+- a scan that finished after the plugin was installed found warnings, in a version installed before its scan finished: read what it found and decide whether to keep it;
+- a scan found malware in the installed version: remove or update it;
+- Update by itself turned off because the manager who turned it on no longer manages the workspace: turn it back on if you want it.
+
+There is one Notice at a time per plugin and kind. Members get none.
+
 ## Safety
 
 Plugins and marketplaces are text from other people. A Job that adds a marketplace, reads a marketplace's list, a plugin preview or a skill search becomes steered: from then on it asks before every change and every tool action ([Steered Jobs](../inbox/permissions.md#steered-jobs)). Agents make these reads only from a conversation on a cloud harness. See [Security model](../reference/security.md).
+
+A plugin's files must not carry secrets (an API key in a server's environment, a password in a script): everyone in the workspace can read them in the plugin's preview.

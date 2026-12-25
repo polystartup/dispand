@@ -1,21 +1,27 @@
-import { useQuery } from "@tanstack/react-query";
+import { type UseQueryResult, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
-import { FailureItem } from "../components/questions/FailureItem.tsx";
+import { type FailureEntry, FailureItem } from "../components/questions/FailureItem.tsx";
+import type { FailingPoll, HeldRunner, LostSignIn } from "../components/questions/StuckItem.tsx";
 import { InboxItem } from "../components/questions/InboxItem.tsx";
 import { NoticeItem } from "../components/questions/NoticeItem.tsx";
 import { Empty } from "../components/settings/parts.tsx";
 import { PageHeader } from "../components/Placeholder.tsx";
 import { notificationPermission } from "../components/shell/NotificationsBell.tsx";
-import { orpc } from "../lib/api.ts";
+import { NotifyPrompt, PUSH_ON } from "../components/shell/NotifyPrompt.tsx";
+import { api, orpc } from "../lib/api.ts";
+import { useFormat } from "../lib/format.ts";
 import { loadPart } from "../lib/chunk-reload.ts";
-import { currentSubscription, pushSupported, subscribeDevice } from "../lib/push.ts";
+import { currentSubscription, iosOutsideHomeScreen, pushSupported, refreshDevice, turnOffDevice, turnOnDevice } from "../lib/push.ts";
 import { useWaitingSetups } from "../lib/waiting-setups.ts";
 
 // Its rows are the setup card's, which bring the chat stack: loaded once an entry needs them.
+const StuckSignIn = lazy(() => loadPart(() => import("../components/questions/StuckItem.tsx").then((m) => ({ default: m.StuckSignIn }))));
+const StuckPoll = lazy(() => loadPart(() => import("../components/questions/StuckItem.tsx").then((m) => ({ default: m.StuckPoll }))));
+const StuckRunner = lazy(() => loadPart(() => import("../components/questions/StuckItem.tsx").then((m) => ({ default: m.StuckRunner }))));
 const SetupItem = lazy(() => loadPart(() => import("../components/questions/SetupItem.tsx").then((m) => ({ default: m.SetupItem }))));
 
 // `item`: the one a push was about (`public/sw.js`), scrolled to once the list shows. `actor`: the agent whose inbox is shown, none for yours.
@@ -47,6 +53,9 @@ function Inbox() {
   // Your own failures and notices, not an agent's inbox's.
   const failures = useQuery({ ...orpc.runs.failures.queryOptions(), enabled: !actor });
   const failed = actor ? [] : (failures.data ?? []);
+  // Read again each minute too: a runner becomes stuck by time alone, which no Inbox change says.
+  const stuckList = useQuery({ ...orpc.questions.stuck.queryOptions(), enabled: !actor, refetchInterval: 60_000 });
+  const stuckCount = actor ? 0 : (stuckList.data?.signIns.length ?? 0) + (stuckList.data?.runners.length ?? 0) + (stuckList.data?.polls.length ?? 0);
   const toldList = useQuery({ ...orpc.questions.notices.queryOptions({ input: { status: "all" } }), enabled: !actor });
   const told = actor ? [] : (toldList.data ?? []);
   const setupList = useWaitingSetups(!actor);
@@ -128,14 +137,19 @@ function Inbox() {
           </select>
         </label>
       </div>
+      {!actor && waitingNow.length > 0 && <FirstWaitPrompt />}
       {items.error && !items.data && <NotLoaded>{t("inbox.failed")}</NotLoaded>}
-      {items.data && waitingNow.length === 0 && failed.length === 0 && (actor || (failures.data && toldList.data && setupList.data)) && (
-        <Empty
-          illustration={doneNow.length === 0 ? "inbox" : undefined}
-          title={t(actor ? "inbox.agentEmptyTitle" : "inbox.emptyTitle")}
-          text={t(actor ? "inbox.agentEmptyText" : "inbox.emptyText")}
-        />
-      )}
+      {items.data &&
+        waitingNow.length === 0 &&
+        failed.length === 0 &&
+        stuckCount === 0 &&
+        (actor || (failures.data && toldList.data && setupList.data && stuckList.data)) && (
+          <Empty
+            illustration={doneNow.length === 0 ? "inbox" : undefined}
+            title={t(actor ? "inbox.agentEmptyTitle" : "inbox.emptyTitle")}
+            text={t(actor ? "inbox.agentEmptyText" : "inbox.emptyText")}
+          />
+        )}
       {!actor && toldList.error && !toldList.data && <NotLoaded>{t("notice.loadFailed")}</NotLoaded>}
       {!actor && setupList.error && !setupList.data && <NotLoaded>{t("setup.loadFailed")}</NotLoaded>}
       {waitingNow.length > 0 && (
@@ -155,23 +169,8 @@ function Inbox() {
       <p role="status" className={said.first ? "mt-4 text-[14px] text-muted" : "sr-only"}>
         {said.text}
       </p>
-      {!actor && failures.error && !failures.data && (
-        <p role="alert" className="mt-6 text-[14px] text-danger">
-          {t("failure.loadFailed")}
-        </p>
-      )}
-      {failed.length > 0 && (
-        <section aria-label={t("failure.section")} className="mt-10">
-          <h2 className="mb-3 text-[13px] font-medium uppercase tracking-wide text-muted">{t("failure.section")}</h2>
-          <ul className="flex flex-col gap-4">
-            {failed.map((f) => (
-              <li key={f.id}>
-                <FailureItem failure={f} />
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+      {!actor && <StuckGroup list={stuckList} />}
+      {!actor && <FailedGroup list={failures} />}
       {doneNow.length > 0 && (
         <section aria-label={t("inbox.done")} className="mt-10">
           <h2 ref={doneHeading} tabIndex={-1} className="mb-3 text-[13px] font-medium uppercase tracking-wide text-muted">
@@ -191,60 +190,199 @@ function Inbox() {
   );
 }
 
-/** Where this browser is: not able, blocked, not on yet (`default`, `off`: allowed but not subscribed), or on. */
-type OptIn = ReturnType<typeof notificationPermission> | "off";
+/** The Stuck group (`questions.stuck`): what can't go on by itself, each item with its one way out. */
+function StuckGroup({ list }: { list: UseQueryResult<{ signIns: LostSignIn[]; runners: HeldRunner[]; polls: FailingPoll[] }> }) {
+  const { t } = useTranslation("questions");
+  const queryClient = useQueryClient();
+  // A runner becomes stuck by time alone, which no Inbox change says: the bell is counted again when the list changes.
+  useEffect(() => {
+    if (list.data) void queryClient.invalidateQueries({ queryKey: orpc.questions.count.key() });
+  }, [list.data, queryClient]);
+  const lost = list.data?.signIns ?? [];
+  const held = list.data?.runners ?? [];
+  const failing = list.data?.polls ?? [];
+  if (list.error && !list.data) return <NotLoaded>{t("stuck.loadFailed")}</NotLoaded>;
+  if (lost.length + held.length + failing.length === 0) return null;
+  return (
+    <section aria-labelledby="inbox-stuck" className="mt-10">
+      <h2 id="inbox-stuck" className="mb-3 text-[13px] font-medium uppercase tracking-wide text-muted">
+        {t("stuck.section")}
+      </h2>
+      <ul className="flex flex-col gap-4">
+        {held.map((runner) => (
+          <li key={runner.id} id={`item-${runner.id}`}>
+            <Suspense fallback={null}>
+              <StuckRunner runner={runner} />
+            </Suspense>
+          </li>
+        ))}
+        {failing.map((poll) => (
+          <li key={poll.id} id={`item-${poll.id}`}>
+            <Suspense fallback={null}>
+              <StuckPoll poll={poll} />
+            </Suspense>
+          </li>
+        ))}
+        {lost.map((tool) => (
+          <li key={tool.id} id={`item-${tool.id}`}>
+            <Suspense fallback={null}>
+              <StuckSignIn tool={tool} />
+            </Suspense>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** Your runs that failed by themselves (`runs.failures`). */
+function FailedGroup({ list }: { list: UseQueryResult<FailureEntry[]> }) {
+  const { t } = useTranslation("questions");
+  const failed = list.data ?? [];
+  if (list.error && !list.data)
+    return (
+      <p role="alert" className="mt-6 text-[14px] text-danger">
+        {t("failure.loadFailed")}
+      </p>
+    );
+  if (failed.length === 0) return null;
+  return (
+    <section aria-label={t("failure.section")} className="mt-10">
+      <h2 className="mb-3 text-[13px] font-medium uppercase tracking-wide text-muted">{t("failure.section")}</h2>
+      <ul className="flex flex-col gap-4">
+        {failed.map((f) => (
+          <li key={f.id}>
+            <FailureItem failure={f} />
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** The first time something waits for you and no device of yours gets notifications: asked once, at the top. */
+function FirstWaitPrompt() {
+  const devices = useQuery(orpc.push.list.queryOptions());
+  return devices.data?.devices.length === 0 ? <NotifyPrompt className="mb-6 text-[14px]" /> : null;
+}
+
+/** Where this browser is: not able, an iPhone outside its Home Screen app, blocked, not on yet (`default`, `off`: allowed but not subscribed), or on. */
+type OptIn = ReturnType<typeof notificationPermission> | "off" | "ios";
 
 /**
  * Opt-in: the browser asks only when the owner clicks, and nothing here is needed for the app.
  * Turned on, this browser is subscribed to Web Push, so what agents wait on reaches it with no tab open.
+ * Below, each device that gets them, to remove one (a lost phone) from any browser.
  */
 function BrowserOptIn() {
   const { t } = useTranslation("questions");
+  const format = useFormat();
+  const devices = useQuery(orpc.push.list.queryOptions());
   // Read after hydration: the server can't know the browser's permission.
   const [state, setState] = useState<OptIn | null>(null);
-  const [failed, setFailed] = useState(false);
+  // This browser's device in the list, once it said so.
+  const [mine, setMine] = useState<string | null>(null);
+  const [failed, setFailed] = useState<"on" | "action" | null>(null);
   useEffect(() => {
     const permission = notificationPermission();
     // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (permission === "unsupported" && iosOutsideHomeScreen()) return setState("ios");
     if (permission !== "granted" || !pushSupported()) return setState(permission);
-    // Subscribed: said again, so the server has its current language. Allowed but not subscribed (signed out since): off.
+    // Subscribed: said again, so the server has its current language. Removed from the list, or signed out since: off.
     void currentSubscription()
       .then(async (subscription) => {
-        if (subscription) await subscribeDevice();
-        setState(subscription ? "granted" : "off");
+        const id = subscription ? await refreshDevice(subscription) : null;
+        setMine(id);
+        setState(id ? "granted" : "off");
       })
       .catch(() => setState("off"));
   }, []);
+  // Turned on from the prompt at the top of this page (`NotifyPrompt`): on here too, with this browser in the list.
+  const { refetch } = devices;
+  useEffect(() => {
+    const on = (e: Event) => {
+      setMine((e as CustomEvent<string>).detail);
+      setState("granted");
+      void refetch();
+    };
+    window.addEventListener(PUSH_ON, on);
+    return () => window.removeEventListener(PUSH_ON, on);
+  }, [refetch]);
   if (state === null) return null;
-  if (state === "unsupported") {
-    return <p className="mt-8 text-[13px] text-faint">{t("inbox.browser.unsupported")}</p>;
-  }
   const turnOn = async () => {
-    setFailed(false);
+    setFailed(null);
     try {
-      const permission = await Notification.requestPermission();
-      if (permission === "granted" && pushSupported()) await subscribeDevice();
+      const { permission, id } = await turnOnDevice();
+      if (id) setMine(id);
       setState(permission);
+      void devices.refetch();
     } catch {
-      setFailed(true);
+      setFailed("on");
     }
   };
+  // Removing this browser's own row is turning it off: its subscription goes too.
+  const remove = async (id: string | null) => {
+    setFailed(null);
+    try {
+      if (id === null || id === mine) {
+        await turnOffDevice();
+        setMine(null);
+        setState("off");
+      } else {
+        await api.push.remove({ id });
+      }
+      void devices.refetch();
+    } catch {
+      setFailed("action");
+    }
+  };
+  const list = devices.data?.devices ?? [];
+  if ((state === "unsupported" || state === "ios") && list.length === 0) {
+    return <p className="mt-8 text-[13px] text-faint">{t(`inbox.browser.${state}`)}</p>;
+  }
   return (
-    <div className="mt-8 flex flex-wrap items-center justify-between gap-4 rounded-3xl bg-paper px-5 py-4 shadow-card">
-      <div>
-        <p className="text-[15px] font-medium">{t("inbox.browser.title")}</p>
-        <p className="text-[13px] text-muted">{t(`inbox.browser.${state === "off" ? "default" : state}`)}</p>
-        {failed && (
-          <p role="alert" className="text-[13px] text-danger">
-            {t("inbox.browser.failed")}
-          </p>
+    <section aria-labelledby="inbox-browser" className="mt-8 rounded-3xl bg-paper px-5 py-4 shadow-card">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h2 id="inbox-browser" className="text-[15px] font-medium">
+            {t("inbox.browser.title")}
+          </h2>
+          <p className="text-[13px] text-muted">{t(`inbox.browser.${state === "off" ? "default" : state}`)}</p>
+        </div>
+        {(state === "default" || state === "off") && (
+          <Button variant="outline" onClick={() => void turnOn()}>
+            {t("inbox.browser.turnOn")}
+          </Button>
+        )}
+        {state === "granted" && mine && (
+          <Button variant="outline" onClick={() => void remove(null)}>
+            {t("inbox.browser.turnOff")}
+          </Button>
         )}
       </div>
-      {(state === "default" || state === "off") && (
-        <Button variant="outline" onClick={() => void turnOn()}>
-          {t("inbox.browser.turnOn")}
-        </Button>
+      {failed && (
+        <p role="alert" className="mt-2 text-[13px] text-danger">
+          {t(failed === "on" ? "inbox.browser.failed" : "inbox.browser.actionFailed")}
+        </p>
       )}
-    </div>
+      {list.length > 0 && (
+        <>
+          <h3 className="mt-4 mb-2 text-[13px] font-medium text-muted">{t("inbox.browser.devices")}</h3>
+          <ul className="flex flex-col gap-2">
+            {list.map((d) => (
+              <li key={d.id} className="flex items-center justify-between gap-2 text-[14px]">
+                <span className="min-w-0">
+                  {t("inbox.browser.device", { device: d.label, date: format.date(d.createdAt) })}
+                  {d.id === mine && <span className="ml-2 rounded-full bg-soft px-2 py-0.5 text-[12px] text-muted">{t("inbox.browser.thisBrowser")}</span>}
+                </span>
+                <Button variant="ghost" aria-label={t("inbox.browser.removeLabel", { device: d.label })} onClick={() => void remove(d.id)}>
+                  {t("inbox.browser.remove")}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </section>
   );
 }

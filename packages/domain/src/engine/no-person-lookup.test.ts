@@ -58,6 +58,14 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     1,
     "caller",
   ],
+  // Which agent an item a restart cut made: one its Job's person owns, never another's of the same name.
+  [
+    "platform/proposals.ts",
+    "couldHaveMade",
+    "const at = and( eq(agents.id, id), eq(agents.workspaceId, job.workspaceId), eq(agents.ownerId, job.ownerId), eq(agents.name, name), gt(agents.createdAt, proposedAt), );",
+    1,
+    "identity",
+  ],
   // A run's own person, told apart from a manager who reads it.
   [
     "workflows/procedures.ts",
@@ -250,7 +258,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   ["engine/engine.ts", "Engine.tellPerson", "if (row?.ownerId) this.attentionChanged(row.workspaceId, row.ownerId);", 1, "identity"],
   // So does a change of their conversation's setup (`platform/setup-inbox.ts`).
   ["platform/call.ts", "showSetup", "app.engine.attentionChanged(job.workspaceId, job.ownerId);", 1, "identity"],
-  ["platform/setup-steps.ts", "askSteps", "app.engine.attentionChanged(job.workspaceId, job.ownerId);", 1, "identity"],
+  ["platform/setup-steps.ts", "askSteps", "app.engine.attentionChanged(job.workspaceId, job.ownerId);", 2, "identity"],
   // A manager's step of a conversation (`platform/manager-steps.ts`): its Job's identity, whose person sends it and is woken once it is made.
   [
     "platform/manager-steps.ts",
@@ -306,6 +314,14 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     "const which = (run: NonNullable<Awaited<ReturnType<typeof read>>>) => and( eq(runs.workspaceId, run.workspaceId), readableRun(reader), unacknowledgedFailure(), earlier ? and( eq(failureSource, run.from), run.ownerId ? eq(runs.ownerId, run.ownerId) : isNull(runs.ownerId), run.finishedAt ? or(lt(runs.finishedAt, run.finishedAt), and(eq(runs.finishedAt, run.finishedAt), lte(runs.id, runId))) : eq(runs.id, runId), ) : eq(runs.id, runId), );",
     1,
     "identity",
+  ],
+  // `files_save`: the person written on the message that hands its file over.
+  [
+    "platform/files-save.ts",
+    "saveFile",
+    'const [row] = await tx.insert(messages).values({ id: newId("msg"), ownerId: job.ownerId, runId: job.runId, stepRunId: step?.id ?? null, role: "tool", text: "files_save", files: [{ id: file.id, name: file.name, ...(file.image ? { image: true } : {}) }], result: ref, }).returning();',
+    1,
+    "copy",
   ],
   [
     "artifacts/show.ts",
@@ -503,7 +519,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   ],
   [
     "data/files.ts",
-    "keepJobFiles",
+    "storeJobFiles",
     "return storeAttachments(tx, store, files.map((f) => ({ ownerId: job.ownerId, workspaceId, jobId: job.runId, name: f.name, bytes: f.bytes })));",
     1,
     "copy",

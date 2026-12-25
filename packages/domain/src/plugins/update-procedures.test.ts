@@ -1,8 +1,8 @@
-import { call } from "@orpc/server";
-import { say } from "../messages/index.ts";
+import { call, ORPCError } from "@orpc/server";
+import { message, say } from "../messages/index.ts";
 import { eq, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
-import { expect, onTestFinished, test } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 import { stopTelemetry } from "../telemetry/index.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
 import * as schema from "../db/schema.ts";
@@ -10,7 +10,7 @@ import { router } from "../rpc/router.ts";
 import { permissionsOf } from "../agents/test-support.ts";
 import { failingAudit, ownerContext } from "../runners/test-support.ts";
 import { startFakeMcp } from "../tools/test-server.ts";
-import { fixtureRepo, installReviewed, lawFirm, lawFirmMarket, removePlugin, skillMd, updatePlugin } from "./test-support.ts";
+import { dyingAfter, fixtureRepo, installReviewed, lawFirm, lawFirmMarket, removePlugin, skillMd, updatePlugin } from "./test-support.ts";
 
 const AGENTS = ["Intake and research", "Drafting", "Matter upkeep"];
 const DRAFTING = "com.dispand/agents/drafting.md";
@@ -194,7 +194,7 @@ test("a change an element's own checks refuse is reported and offered again by t
   const { ctx, pluginId, files, agent, preview, publish, remove } = await setUp();
   try {
     // The trigger would watch a table its agent may not work on.
-    publish({ [CHANGED]: edited(files[CHANGED]!, '"table": "Matters"', '"table": "Clients"') });
+    publish({ [CHANGED]: edited(edited(files[CHANGED]!, '"table": "Matters"', '"table": "Clients"'), '"Conclusions"', '"Email"') });
     const shown = await preview();
     expect(shown.changes).toMatchObject([{ kind: "trigger", name: "Matter changed", field: "config", class: "widening" }]);
     const result = await call(router.plugins.update, { id: pluginId, reviewed: shown.reviewed }, { context: ctx });
@@ -247,6 +247,40 @@ const NEW_TRIGGER = JSON.stringify({
   name: "Invoice due",
   instructions: "Prepare it.",
   config: { kind: "schedule", cron: "0 9 * * 1", timezone: "UTC" },
+});
+
+test("an update cut after any of its writes offers what it left when the plugin is updated again, and never takes it for applied", async () => {
+  const { ctx, pluginId, files, agent, preview, publish, remove } = await setUp();
+  try {
+    publish({
+      [DRAFTING]: edited(files[DRAFTING]!, "as a draft in the mailbox.", "as a draft."),
+      [UPKEEP]: files[UPKEEP]!.trimEnd() + "\n\nBe brief.\n",
+      [CHANGED]: edited(files[CHANGED]!, "Update the conclusions.", "Update the conclusions now."),
+    });
+    // One more write committed in each process, until one ends by itself.
+    for (let left = 1; ; left++) {
+      expect(left).toBeLessThan(20);
+      const { reviewed } = await preview();
+      const cut = await call(router.plugins.update, { id: pluginId, reviewed }, { context: { ...ctx, db: dyingAfter(ctx.db, left) } }).then(
+        () => false,
+        (error: Error) => {
+          expect(error.message).toBe("the process ended");
+          return true;
+        },
+      );
+      if (!cut) break;
+      const drafting = await ctx.db.select().from(schema.agents).where(eq(schema.agents.pluginComponent, "Drafting"));
+      // What the plugin says and what the agent has move together.
+      expect(drafting[0]!.upstream!.systemPrompt).toBe(drafting[0]!.systemPrompt);
+      if (!(await preview()).changes.length) break;
+    }
+    expect((await agent("Drafting")).systemPrompt).toContain("as a draft.");
+    expect(await agent("Matter upkeep")).toMatchObject({ systemPrompt: expect.stringContaining("Be brief."), overridden: [] });
+    const [trigger] = await ctx.db.select().from(schema.triggers).where(eq(schema.triggers.pluginComponent, "Matter changed"));
+    expect(trigger).toMatchObject({ instructions: "Update the conclusions now.", overridden: [] });
+  } finally {
+    remove();
+  }
 });
 
 test("what a new version adds is named on the update's screen, made by none of it, and set up afterwards with its grants shown", async () => {
@@ -317,6 +351,47 @@ test("what a new version drops goes with the update when nothing uses it, and is
     expect((await ctx.db.select({ name: schema.triggers.name }).from(schema.triggers)).map((t) => t.name)).toEqual([]);
     expect((await preview()).removals).toEqual([]);
     void harness;
+  } finally {
+    remove();
+  }
+});
+
+test("an update that drops a table with the trigger watching it deletes both, and one whose trigger stays on is refused", async () => {
+  const { ctx, pluginId, preview, publish, remove } = await setUp();
+  try {
+    const research = () => ctx.db.select().from(schema.tables).where(eq(schema.tables.pluginComponent, "Research"));
+    const [table] = await research();
+    const mine = await call(
+      router.agents.create,
+      { name: "Mine", harnessId: (await ctx.db.select().from(schema.harnesses))[0]!.id, systemPrompt: "", bundles: ["data"] },
+      { context: ctx },
+    );
+    const trigger = await call(
+      router.triggers.create,
+      { agentId: mine.id, name: "Recorded", instructions: "Look.", config: { kind: "primitive", tableId: table!.id, operations: ["created"] } },
+      { context: ctx },
+    );
+    publish(
+      {
+        [DRAFTING]: edited(lawFirm()[DRAFTING]!, "tables: [Matters, Research]", "tables: [Matters]"),
+        [INTAKE]: edited(lawFirm()[INTAKE]!, "tables: [Clients, Matters, Research]", "tables: [Clients, Matters]"),
+      },
+      [RESEARCH_TABLE, "com.dispand/triggers/research-recorded.json"],
+    );
+    const apply = async () => {
+      const shown = await preview();
+      const choices = { [`table:${table!.id}`]: "delete" as const };
+      return call(router.plugins.update, { id: pluginId, reviewed: shown.reviewed, choices }, { context: ctx });
+    };
+    await expect(apply()).rejects.toMatchObject({
+      message: "“Research” is watched by the trigger Recorded (Mine). Change what it watches or turn it off first.",
+    });
+    expect(await research()).toHaveLength(1);
+    await call(router.triggers.delete, { id: trigger.id }, { context: ctx });
+    // The plugin's own trigger on it is on, and leaves with it.
+    await apply();
+    expect(await research()).toEqual([]);
+    expect((await ctx.db.select({ name: schema.triggers.name }).from(schema.triggers)).map((t) => t.name)).toEqual(["Matter changed"]);
   } finally {
     remove();
   }
@@ -1061,7 +1136,11 @@ test("a dropped skill's owner may take the plugin's side: it goes, with the file
 test("an agent that still names a table the new version drops gets its other tables, and keeps no trace of the one that went", async () => {
   const { ctx, pluginId, files, agent, preview, publish, remove } = await setUp();
   try {
-    publish({ [DRAFTING]: edited(files[DRAFTING]!, "tables: [Matters, Research]", "tables: [Matters, Research, Clients]") }, [RESEARCH_TABLE]);
+    // Its trigger on the table goes with it: one that stayed on would hold the table back.
+    publish({ [DRAFTING]: edited(files[DRAFTING]!, "tables: [Matters, Research]", "tables: [Matters, Research, Clients]") }, [
+      RESEARCH_TABLE,
+      "com.dispand/triggers/research-recorded.json",
+    ]);
     const shown = await preview();
     const choices = Object.fromEntries(shown.removals.map((r) => [r.key, "delete" as const]));
     const result = await call(router.plugins.update, { id: pluginId, reviewed: shown.reviewed, choices }, { context: ctx });
@@ -1075,6 +1154,40 @@ test("an agent that still names a table the new version drops gets its other tab
       const [row] = await ctx.db.select().from(schema.agents).where(eq(schema.agents.id, id));
       expect([...(row!.upstream!.dataTables as string[])].sort()).toEqual(both);
     }
+  } finally {
+    remove();
+  }
+});
+
+test("an agent whose update is refused keeps no trace of the table that went either, and saving its tables unchanged isn't its owner's change", async () => {
+  const { ctx, pluginId, files, agent, preview, publish, remove } = await setUp();
+  try {
+    // Its trigger on the table goes with it: one that stayed on would hold the table back.
+    publish({ [DRAFTING]: edited(files[DRAFTING]!, "tables: [Matters, Research]", "tables: [Matters, Research, Clients]") }, [
+      RESEARCH_TABLE,
+      "com.dispand/triggers/research-recorded.json",
+    ]);
+    const shown = await preview();
+    const choices = Object.fromEntries(shown.removals.map((r) => [r.key, "delete" as const]));
+    const { id } = await agent("Drafting");
+    // Refused at the end of its own save, which rolls back.
+    const endConsults = ctx.engine.endConsults.bind(ctx.engine);
+    const refusing = vi.spyOn(ctx.engine, "endConsults").mockImplementation(async (...args) => {
+      if (args[2]?.includes(id)) throw new ORPCError("CONFLICT", message("agent.changedSinceRead"));
+      return endConsults(...args);
+    });
+    const result = await call(router.plugins.update, { id: pluginId, reviewed: shown.reviewed, choices }, { context: ctx });
+    refusing.mockRestore();
+    expect(result.failed).toMatchObject([{ name: "Drafting" }]);
+    const [matters] = await ctx.db.select().from(schema.tables).where(eq(schema.tables.pluginComponent, "Matters"));
+    const [row] = await ctx.db.select().from(schema.agents).where(eq(schema.agents.id, id));
+    expect(row!.upstream!.dataTables).toEqual([matters!.id]);
+    const { name, harnessId, systemPrompt, dataTables } = await agent("Drafting");
+    const { toolIds } = row!.upstream as { toolIds: string[] };
+    await call(router.agents.update, { id, name, harnessId, systemPrompt, skillPackageIds: [], toolIds, dataTables }, { context: ctx });
+    expect((await agent("Drafting")).overridden).toEqual([]);
+    // What was refused is offered again.
+    expect((await preview()).changes).toMatchObject([{ name: "Drafting", field: "dataTables" }]);
   } finally {
     remove();
   }
@@ -1109,9 +1222,11 @@ test("a table a new version adds is never the owner's own of that name: what nam
     const { id: own } = await call(router.tables.create, { name: "Invoices" }, { context: ctx });
     await call(router.tables.setPrimitive, { id: own, primitive: true }, { context: ctx });
     const matters = JSON.parse(files[MATTERS]!) as { fields: object[] };
+    const changed = JSON.parse(files[CHANGED]!) as { config: object };
     publish({
       "com.dispand/primitives/invoices.json": NEW_TABLE,
-      [CHANGED]: edited(files[CHANGED]!, '"table": "Matters"', '"table": "Invoices"'),
+      // Its condition is on a field of Matters, which Invoices lacks.
+      [CHANGED]: JSON.stringify({ ...changed, config: { ...changed.config, table: "Invoices", conditions: undefined } }),
       [UPKEEP]: edited(files[UPKEEP]!, "tables: [Matters]", "tables: [Matters, Invoices]"),
       [MATTERS]: JSON.stringify({ ...matters, fields: [...matters.fields, { name: "Invoice", type: "reference", references: "Invoices" }] }),
     });

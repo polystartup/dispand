@@ -318,6 +318,29 @@ test("codex › a cut response is reported as an estimate, also on a thread cut 
   ]);
 });
 
+test("codex › a turn that fails mid-answer counts what had streamed; one refused before it, nothing", () => {
+  const reports: Usage[] = [];
+  const meter = codexUsage(
+    (e) => reports.push(e),
+    () => "key",
+  );
+  meter.opened("thr_main", "gpt-5-nano-failing", true);
+  meter.sent("x".repeat(3000));
+  meter.ended("thr_main", "failed");
+  expect(reports).toEqual([]);
+  meter.streamed("thr_main", "y".repeat(90_000));
+  meter.ended("thr_main", "failed");
+  meter.ended("thr_main", "failed");
+  expect(reports).toEqual([
+    {
+      type: "usage",
+      login: "key",
+      estimated: true,
+      models: [{ model: "gpt-5-nano-failing", input: 1000, cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, output: 30_000 }],
+    },
+  ]);
+});
+
 test("codex › a thread cut before its first update counts at least the first input this runner saw for its model (Codex's own instructions and tools)", () => {
   const seen = codexUsage(
     () => {},

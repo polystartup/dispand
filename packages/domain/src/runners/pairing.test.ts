@@ -29,6 +29,15 @@ test("runners.setup › gives a manager the pair command for this server and the
   expect(await context.db.select().from(runners)).toEqual([]);
 });
 
+test.each(["http://127.0.0.1:3000", "http://localhost:3000", "https://localhost", "http://192.0.2.10:3000"])(
+  "runners.setup › no pair command at %s, which a runner in a container can't pair with",
+  async (baseURL) => {
+    const context = await ownerContext();
+    const auth = { ...context.auth, options: { ...context.auth.options, baseURL } } as typeof context.auth;
+    expect((await call(router.runners.setup, undefined, { context: { ...context, auth } })).pairCommand).toBeNull();
+  },
+);
+
 test("a machine's request waits for a manager, then its secret alone collects the token, once", async () => {
   const context = await ownerContext();
   const { code, expiresAt } = await requestPairing(context.db, secretOf(1), MACHINE, "192.0.2.7");

@@ -2,7 +2,20 @@ import { call } from "@orpc/server";
 import { and, eq, sql } from "drizzle-orm";
 import { expect, test } from "vitest";
 import type { Db } from "../db/client.ts";
-import { attachments, audit, events, memories, organizations, pages, runs, spending, spendingLimits, workspaceMembers, workspaces } from "../db/schema.ts";
+import {
+  attachments,
+  audit,
+  events,
+  memories,
+  organizations,
+  pages,
+  runs,
+  spending,
+  spendingLimits,
+  tables,
+  workspaceMembers,
+  workspaces,
+} from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext, runnerWithClis, secondWorkspace } from "../runners/test-support.ts";
 
@@ -196,4 +209,25 @@ test("the organization's owner deletes a workspace and everything in it, its Job
     code: "BAD_REQUEST",
     data: { key: "workspace.deletionLast" },
   });
+});
+
+test("a workspace is deleted with a table a trigger that is on watches: only the table's own deletion is refused", async () => {
+  const owner = await ownerContext();
+  const { db } = owner;
+  const { b } = await secondWorkspace(owner);
+  const context = { ...b, deleteWorkspaces: true };
+  const { runnerId } = await runnerWithClis(context);
+  const harness = await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context });
+  const agent = await call(router.agents.create, { name: "Clerk", harnessId: harness.id, systemPrompt: "", bundles: ["data"] }, { context });
+  const table = await call(router.tables.create, { name: "Clients" }, { context });
+  await call(router.tables.setPrimitive, { id: table.id, primitive: true }, { context });
+  await call(
+    router.triggers.create,
+    { agentId: agent.id, name: "New client", instructions: "Welcome them.", config: { kind: "primitive", tableId: table.id, operations: ["created"] } },
+    { context },
+  );
+  await expect(call(router.tables.delete, { id: table.id }, { context })).rejects.toMatchObject({ data: { key: "data.table.watched" } });
+  const [{ name }] = (await db.select({ name: workspaces.name }).from(workspaces).where(eq(workspaces.id, "ws_b"))) as [{ name: string }];
+  expect(await call(router.organization.deleteWorkspace, { workspaceId: "ws_b", name }, { context })).toEqual({ deleted: true });
+  expect(await db.select({ id: tables.id }).from(tables).where(eq(tables.id, table.id))).toEqual([]);
 });

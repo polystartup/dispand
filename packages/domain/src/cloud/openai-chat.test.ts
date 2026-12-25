@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { collect, fakeFetch, fixture } from "./fake-fetch.ts";
-import { createModelClient } from "./clients.ts";
+import { stored } from "../messages/index.ts";
+import { createModelClient, retryDelay } from "./clients.ts";
 import type { ChatItem, ToolSpec } from "./model-client.ts";
 import { outputCap } from "./models.ts";
+import { providerError } from "./runner.ts";
 
 const uncapped = {
   kind: "openai-compatible" as const,
@@ -21,7 +23,65 @@ const tools: ToolSpec[] = [
 ];
 const user: ChatItem = { role: "user", text: "Find dispand" };
 
+/** A `fetch` that answers with one streamed choice per item: its delta and finish reason. */
+const streams = (...choices: { delta: object; finish_reason: string | null }[]) =>
+  (async () =>
+    new Response(choices.map((choice) => `data: ${JSON.stringify({ choices: [{ index: 0, ...choice }] })}\n\n`).join(""), {
+      status: 200,
+      headers: { "content-type": "text/event-stream" },
+    })) as typeof globalThis.fetch;
+
 describe("openai-compatible chat client", () => {
+  it.each(["error", "network_error", "abort"])("fails an answer the provider broke off (%s), as the provider's error", async (finish) => {
+    const fetch = streams({ delta: { content: "The three risks are: 1." }, finish_reason: finish });
+    const err = await createModelClient(harness, { fetch })
+      .turn({ system: "", items: [user], tools, ...collect() })
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect(providerError(err, harness)).toBe(stored("cloud.fail.providerFailed"));
+    expect(retryDelay(err, 0)).toBeUndefined();
+  });
+
+  it.each([
+    ["stop", "end"],
+    ["eos", "end"],
+    ["eos_token", "end"],
+    ["length", "max_tokens"],
+    ["model_length", "max_tokens"],
+    ["content_filter", "refusal"],
+  ])("ends an answer finished by %s as %s", async (finish, stop) => {
+    const fetch = streams({ delta: { content: "One." }, finish_reason: finish });
+    expect((await createModelClient(harness, { fetch }).turn({ system: "", items: [user], tools, ...collect() })).stop).toBe(stop);
+  });
+
+  it.each(["stop", "eos", "eos_token"])("runs the tool call of an answer finished by %s", async (finish) => {
+    const call = { index: 0, id: "a", function: { name: "web_search", arguments: '{"query":"one"}' } };
+    const fetch = streams({ delta: { tool_calls: [call] }, finish_reason: finish });
+    const turn = await createModelClient(harness, { fetch }).turn({ system: "", items: [user], tools, ...collect() });
+    expect(turn.stop).toBe("tool_use");
+    expect(turn.toolCalls).toEqual([{ id: "a", name: "web_search", args: { query: "one" } }]);
+  });
+
+  it.each(["tool_calls", "function_call"])("fails an answer finished by %s that holds no call", async (finish) => {
+    const fetch = streams({ delta: { content: "" }, finish_reason: finish });
+    await expect(createModelClient(harness, { fetch }).turn({ system: "", items: [user], tools, ...collect() })).rejects.toThrow();
+  });
+
+  it("keeps each tool call a server sends without an index, its arguments whole", async () => {
+    const fetch = streams(
+      { delta: { tool_calls: [{ id: "a", function: { name: "web_search", arguments: '{"query":' } }] }, finish_reason: null },
+      { delta: { tool_calls: [{ function: { arguments: '"one"}' } }] }, finish_reason: null },
+      { delta: { tool_calls: [{ id: "b", function: { name: "web_search", arguments: '{"query":"two"}' } }] }, finish_reason: null },
+      { delta: {}, finish_reason: "tool_calls" },
+    );
+    const turn = await createModelClient(harness, { fetch }).turn({ system: "", items: [user], tools, ...collect() });
+    expect(turn.stop).toBe("tool_use");
+    expect(turn.toolCalls).toEqual([
+      { id: "a", name: "web_search", args: { query: "one" } },
+      { id: "b", name: "web_search", args: { query: "two" } },
+    ]);
+  });
+
   it("asks again without stream_options when a strict gateway refuses it, and no more for that gateway", async () => {
     const sent: Record<string, unknown>[] = [];
     const fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
@@ -214,6 +274,20 @@ describe("openai-compatible chat client", () => {
       first.raw,
       { role: "tool", tool_call_id: "call_01", content: "3 results" },
     ]);
+  });
+
+  it.each(['{"query":"unfinish', ""])("replays a call whose arguments aren't JSON (%j) with none, for servers that read them", async (args) => {
+    const { fetch, sent } = fakeFetch("chat-end.sse");
+    const call = (id: string, given: string) => ({ id, type: "function", function: { name: "web_search", arguments: given } });
+    const raw = { role: "assistant", content: "", tool_calls: [call("a", args), call("b", '{"query": "dispand"}')] };
+    const items: ChatItem[] = [
+      user,
+      { role: "assistant", text: "", toolCalls: [], raw },
+      { role: "tool", callId: "a", name: "web_search", result: "Not JSON", isError: true },
+      { role: "tool", callId: "b", name: "web_search", result: "3 results", isError: false },
+    ];
+    await createModelClient(harness, { fetch }).turn({ system: "", items, tools, ...collect() });
+    expect((sent[0]!.body.messages as object[])[1]).toEqual({ ...raw, tool_calls: [call("a", "{}"), raw.tool_calls[1]] });
   });
 
   it("maps a refusal to stop refusal", async () => {

@@ -1,6 +1,6 @@
 import { createPgConfig } from "@electric-sql/pglite/node-postgres";
 import { call } from "@orpc/server";
-import { eq, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { mkdir, readdir, readFile, stat, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import pg from "pg";
@@ -208,6 +208,38 @@ test("deleting a table leaves its files to the sweep", async () => {
   expect(await readdir(join(context.filesDir, context.ownerId))).toEqual([]);
 });
 
+test("deleting a table keeps the files a conversation carries, as a deleted row or field does", async () => {
+  const context = await ownerContext();
+  const { db, ownerId, workspaceId, files } = context;
+  await db.insert(runs).values({ id: "chat", workspaceId, ownerId, version: 0, status: "succeeded", source: "agent", finishedAt: new Date() });
+  await db.insert(stepRuns).values({ id: "step", runId: "chat", nodeId: "chat", status: "succeeded" });
+  for (const deleted of ["row", "field", "table"] as const) {
+    const { table, logo } = await projects(context);
+    const sent = await call(router.files.hold, { file: new File([PNG], `${deleted}.png`) }, { context });
+    const unsent = await call(router.files.hold, { file: new File([PNG], "raw.png") }, { context });
+    await db
+      .update(attachments)
+      .set({ jobId: "chat", tableId: table.id })
+      .where(inArray(attachments.id, [sent.id, unsent.id]));
+    await db
+      .insert(messages)
+      .values({ id: `m_${deleted}`, ownerId, runId: "chat", stepRunId: "step", role: "user", text: "", files: [{ id: sent.id, name: sent.name }] });
+    const row = await call(router.rows.create, { tableId: table.id, values: { [logo.id]: [sent.id, unsent.id] } }, { context });
+
+    if (deleted === "row") await call(router.rows.delete, { ids: [row.id] }, { context });
+    else if (deleted === "field") await call(router.fields.delete, { id: logo.id }, { context });
+    else await call(router.tables.delete, { id: table.id }, { context });
+    await sweepAttachments(db, files, new Date(Date.now() + 2 * 3600_000));
+
+    const opened = await openAttachment(db, files, ownerId, sent.id);
+    expect(opened, deleted).not.toBeNull();
+    expect(new Uint8Array(await new Response(opened!.body).arrayBuffer())).toEqual(PNG);
+    // No message carries it: gone with the row, the field or the table.
+    expect(await openAttachment(db, files, ownerId, unsent.id), deleted).toBeNull();
+    if (deleted !== "table") await call(router.tables.delete, { id: table.id }, { context });
+  }
+});
+
 test("another workspace's table can't receive an upload, and their files can't be opened", async () => {
   const context = await ownerContext();
   await context.db.insert(user).values({ id: "user_other", name: "Eve", email: "eve@example.com" });
@@ -295,6 +327,11 @@ test("workspace readers can download human-published chat files and the workspac
     .insert(messages)
     .values({ id: "output", ownerId, runId: "job", stepRunId: "step", role: "tool", text: file.id, files: [{ id: file.id, name: file.name }] });
   expect(await get("reader")).toBeNull();
+  // Handed over by the Job (`files_save`), the run's readers download it.
+  const handed = { kind: "file" as const, attachmentId: file.id, name: file.name, size: file.size };
+  await db.update(messages).set({ result: handed }).where(eq(messages.id, "output"));
+  expect(await get("reader")).not.toBeNull();
+  await db.update(messages).set({ result: null }).where(eq(messages.id, "output"));
   await db
     .insert(messages)
     .values({ id: "published", ownerId, runId: "job", stepRunId: "step", role: "user", text: "Result", files: [{ id: file.id, name: file.name }] });

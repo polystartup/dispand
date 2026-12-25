@@ -203,7 +203,7 @@ test("a paused Job's page says so, with each limit holding it and its cost", asy
   );
   expect(await screen.findByText("Paused: this Job reached its $5 limit per Job.")).toBeTruthy();
   expect(screen.getByText("Estimated cost: $0.19 of a $5 limit")).toBeTruthy();
-  expect(screen.getByText("paused")).toBeTruthy();
+  expect(screen.getByText("Paused")).toBeTruthy();
 });
 
 test("a Job that finishes while its page is open reads its spend once more: the poll stops then, after its last calls", async () => {
@@ -411,6 +411,7 @@ test.each([
     ],
     waiting: 1,
     ready: false,
+    startsAlone: false,
   });
   const Page = Route.options.component as () => React.JSX.Element;
   render(
@@ -441,6 +442,7 @@ test.each([
     asked: [],
     waiting: 0,
     ready: false,
+    startsAlone: false,
   });
   fake.tools.get.mockResolvedValue(toolRow({ id: "tool_gmail", name: "Gmail", auth: "oauth", oauthStatus: "authorize", signIn: "needed" }));
   fake.tools.catalog.mockResolvedValue([]);

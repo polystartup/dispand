@@ -20,12 +20,22 @@ Dispand never answers for you. An Approval waits until a person answers it. A Qu
 The page is titled **Inbox**, with the subtitle "What your agents ask you, and what was answered." It shows:
 
 - First, what waits for you: Questions, Approvals, spending items and other notices, and setup items, newest first. You answer each one in place.
+- **Stuck**: work that can't go on by itself and won't fail on its own. Each item leaves once its cause is fixed. A setup item doesn't list the same step again. The items:
+  - A tool whose sign-in stopped working: "Gmail's sign-in stopped working.", how many agents and triggers use it, and who signed it in and when. **Sign in again** starts the tool's sign-in and brings you back to its page. The person who signed the tool in and the workspace's managers see it.
+  - A runner gone for 15 minutes or more, offline or refused until it is updated, while open Jobs wait for it: "3 Jobs wait for the runner Office-mac." and since when. It counts only the Jobs you may open, and says "Work waits for the runner…" when only others' private conversations wait. A chat whose answer is finished doesn't count. **Open the runner** opens it in Settings. Managers see it.
+  - A poll whose last 3 polls failed or were skipped: "The last 3 polls of New orders failed." and when it last tried. **Open the trigger** opens its agent's triggers. The trigger's person, who last saved it, and the managers see it. It leaves once a poll goes through or the trigger is turned off.
 - **Failed**: runs of yours that failed by themselves. **Acknowledge** takes one out of your Inbox. The run stays failed.
 - **Done**: the latest answered or expired items: up to 100 Questions and Approvals, and up to 100 notices.
 
 When nothing waits, the page says "Nothing waits for you". At the bottom of the page, **Browser notifications** lets this browser alert you ([Notifications](notifications.md)).
 
-Each item shows a tag (**Approval** or **Question**), the name of the agent or workflow and, when there is one, the trigger that started it, and **Open the run** to see the Job that asked. An item asked in a chat also carries **Asked in a chat**. A Done item says "Answered by you" or "Answered by the agent *name*", with the time.
+Each item shows a tag (**Approval** or **Question**), the name of the agent or workflow and, when there is one, the trigger that started it, and **Open the run** to see the Job that asked. An item asked in a chat also carries **Asked in a chat**. When a schedule, a poll, a webhook, a change to a table or another Job’s start or end started the Job, and you may open its run, a line below says what started it and when, for example "Started by a new item its poll found, Dec 23, 2026, 2:02 PM" or "Started by a row changed in Clients, …". A trial of a trigger is your own start, so it gets no such line. It never shows the item or the row itself: **Open the run** does. While an Approval outside a chat waits, another line says what the Job did before asking, as the tools whose calls ended before it asked and how often (not the call it asks about, one still going beside it, nor one you denied), the most used first, for example "So far the Job used Read 3 times and Bash once." It names five tools at most and counts the others. A Done item says "Answered by you" or "Answered by the agent *name*", with the time.
+
+An allowed Approval in Done also says what came of it:
+
+- For an action of an installed tool, which Dispand calls itself: "Done." or "The tool answered with an error."
+- For anything else, such as a command of Claude Code or Codex, Dispand never learns what the agent did with your answer: it says "The answer reached the agent." or "The Job ended before the answer reached it." It says the same for a tool call whose result Dispand didn't record, such as one your remembered answer let run, and for one the tool never answered (it timed out or its reply was lost): that tool may still have acted, so check before you ask again.
+- For a set of proposed changes: how many were made, for example "2 of 3 changes made.", and how many were refused.
 
 ### See what an agent waits for
 
@@ -55,8 +65,9 @@ An agent can ask for approval in its own words. The card shows the agent's text 
 
 An agent that changes how the workspace is set up, such as Stem, proposes changes instead of making them. The card opens on what the changes achieve, in the agent's words, or on "The agent asks you to approve these changes. Approving lets it make exactly these, once each." It shows each change: a table as its fields will be, with what changes marked, triggers on a schedule under **Schedules**, and the rest one by one. In the Inbox you answer with **Approve** or **Deny**; in the chat, with **Approve** or **Decline**.
 
-- Approving grants nothing beyond the listed changes. If one change is refused when the agent makes it, the changes already made stay made.
+- Approving grants nothing beyond the listed changes. If one change is refused when the agent makes it, the changes already made stay made. If the server stops while the agent makes a change, the agent goes on from there once it runs again; a change that may already have been made is marked “cut short, may be done” and isn't made again by itself. Ask the agent to check: if the change was made, the agent records it and goes on; if not, the agent makes it under the approval you gave.
 - If someone changes a workflow while a proposal to change it waits, approving doesn't undo their version: the agent's change is refused, and it proposes again from the workflow as it is.
+- A trigger or a workflow shows only the settings that do something for what starts it. For example, a button shows neither **Jobs at once** nor **Jobs an hour**, since each press starts a Job.
 - A change that can't be undone says "This can't be undone."
 - A proposal can carry an **On approval** block. With more than one change, it opens with a short overview, such as "3 new agents can work on data in Ventures and Work". It is the last thing above the buttons. Under the overview, sections list who follows third-party instructions, what costs change and what will be lost. **Access and other details** opens who gains access, who receives information and what else starts running. Read them before you approve.
 - A proposal holds at most 60 changes and 64 KiB.

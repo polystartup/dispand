@@ -104,3 +104,16 @@ test("a member's setup leaves the catalog tool for a manager's step, and drafts 
   const made = output(await s.tool(ask(draft())));
   expect(made.managerStep?.drafted).toEqual(["Intake"]);
 });
+
+test("a draft an AI app wrote with a field its workflow's step doesn't have is still proposed, without it", async () => {
+  const s = await stem();
+  const def = {
+    trigger: { type: "manual", field: { id: "n_start", key: "start", type: "button", label: "Start" } },
+    steps: [{ id: "n_agent", key: "intake", type: "agent", name: "Intake", agentId: "Intake", prompt: "Go.", madeUp: 1 }],
+    edges: [{ from: "n_start", to: "n_agent" }],
+  };
+  const made = output(await s.tool(ask(draft({ workflows: [{ name: "Open a client", def }] }))));
+  const [row] = await s.owner.db.select({ items: proposals.items }).from(proposals).where(eq(proposals.id, made.proposalId));
+  expect(row!.items.map((i) => i.tool)).toContain("workflows_save");
+  expect(JSON.stringify(row!.items)).not.toContain("madeUp");
+});

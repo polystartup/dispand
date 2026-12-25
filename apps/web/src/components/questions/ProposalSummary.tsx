@@ -10,7 +10,7 @@ import { useDescribeSchedule } from "../workflow/panels/ScheduleTriggerPanel.tsx
 import { pageOf, PageProposal } from "./PageProposal.tsx";
 import { PluginInstallItem } from "./PluginInstallItem.tsx";
 import { WorkflowEffects } from "./WorkflowEffects.tsx";
-import { accessGroups, grantOf, labelOf, List, Permissions, TableName } from "./ProposalPermissions.tsx";
+import { accessGroups, grantOf, labelOf, List, Permissions, TableName, tellsAccess } from "./ProposalPermissions.tsx";
 import {
   ChangeConfig,
   ConsultMode,
@@ -19,11 +19,14 @@ import {
   forManagers,
   Id,
   IRREVERSIBLE,
+  madeOff,
   nameOf,
   namesAt,
   namesForeign,
   PlainRefs,
   ProposalItems,
+  originalOf,
+  shownProposal,
   type ProposalView,
   Sentence,
   SPENDING,
@@ -45,7 +48,8 @@ const FOLDED = new Set<Kind>(["access", "information", "running"]);
  * makes (the agent's words), the items (one change whole, more in groups that only help reading,
  * its schedules apart), then what approving does (the server's, from the items).
  */
-export function ProposalSummary({ proposal }: { proposal: ProposalView }) {
+export function ProposalSummary({ proposal: askedProposal }: { proposal: ProposalView }) {
+  const proposal = shownProposal(askedProposal);
   const { t } = useTranslation("questions");
   const single = proposal.items.length === 1;
   const role = useWorkspaces().current?.role;
@@ -174,13 +178,25 @@ function TableList({ tables, items, names }: { tables: unknown[]; items: Proposa
  * What approving does in a few sentences, each with its icon: the agents given access by what they may do, then a count for
  * every other kind. What an agent chose to call things is set in elements of their own (`<bdi>`), apart from the card's words.
  */
+/** What an agent update sets that is about its rights; anything else changes the agent itself. */
+const RIGHTS = new Set(["id", "bundles", "dataTables", "selfLearning"]);
+
 function Overview({ proposal, grants }: { proposal: ProposalView; grants: NonNullable<ReturnType<typeof grantOf>>[] }) {
   const { t } = useTranslation("questions");
   const word = useWord();
   const list = proposal.consequences ?? [];
   const access = accessGroups(grants);
   // An access an agent's rights don't tell (a plugin's whole setup) is counted as any other kind is.
-  const granted = (c: { item: number; kind: Kind }) => c.kind === "access" && proposal.items[c.item]!.tool.startsWith("agents_");
+  const grantFor = (c: { item: number; kind: Kind }) => (c.kind === "access" ? grantOf(proposal.items[c.item]!, c.item) : null);
+  const granted = (c: { item: number; kind: Kind }) => grantFor(c) !== null;
+  // An agent changed without new rights (its instructions, its harness, alongside rights taken away) still gets its own line.
+  const retuned = list.filter((c) => {
+    const item = proposal.items[c.item]!;
+    if (c.kind !== "access" || !item.tool.startsWith("agents_")) return false;
+    const grant = grantFor(c);
+    return grant === null || (item.tool === "agents_update" && !tellsAccess(grant) && Object.keys(item.input as object).some((k) => !RIGHTS.has(k)));
+  });
+  const plain = (c: { item: number; kind: Kind }) => granted(c) || retuned.includes(c);
   const named = (labels: string[]) => (
     <List
       nodes={labels.map((label) => (
@@ -228,8 +244,26 @@ function Overview({ proposal, grants }: { proposal: ProposalView; grants: NonNul
       };
     }),
     ...(access.others ? [{ kind: "access" as const, node: t("proposal.overview.accessOther", { count: access.others }) }] : []),
-    ...KINDS.filter((kind) => list.some((c) => c.kind === kind && !granted(c))).map((kind) => {
-      const items = list.filter((c) => c.kind === kind && !granted(c)).map((c) => proposal.items[c.item]!);
+    ...(retuned.length
+      ? [
+          {
+            kind: "access" as const,
+            node: (() => {
+              // One line per agent, however many of its items change it.
+              const agents = [...new Map(retuned.map((c) => [(proposal.items[c.item]!.input as { id?: string }).id ?? c.item, c])).values()];
+              const subjects = agents.map((c) => subjectOf(proposal.items[c.item]!, proposal));
+              const what = t("proposal.overview.agentChanged", { count: agents.length });
+              return subjects.every((s) => s !== undefined) ? (
+                <Trans t={t} i18nKey="proposal.overview.named" values={{ what }} components={[<span>{named(subjects)}</span>]} />
+              ) : (
+                t("proposal.overview.bare", { what })
+              );
+            })(),
+          },
+        ]
+      : []),
+    ...KINDS.filter((kind) => list.some((c) => c.kind === kind && !plain(c))).map((kind) => {
+      const items = list.filter((c) => c.kind === kind && !plain(c)).map((c) => proposal.items[c.item]!);
       const what = t(`proposal.overview.${kind}`, { count: items.length });
       // Said with what it is about, when every change names it.
       const subjects = items.map((item) => subjectOf(item, proposal));
@@ -259,6 +293,12 @@ function Overview({ proposal, grants }: { proposal: ProposalView; grants: NonNul
 }
 
 /** One change's consequence: what it does in a sentence, and what of it matters for this kind. */
+/** A plugin install's input and what the server read, as they came: `PluginInstallItem` matches its agents by name, then writes them out. */
+const asCame = (item: Item, proposal: ProposalView) => {
+  const { input, shown } = originalOf(proposal).items[proposal.items.indexOf(item)] ?? item;
+  return { input: input as never, shown: shown as never };
+};
+
 function Consequence({ kind, item, proposal, brief }: { kind: Kind; item: Item; proposal: ProposalView; brief: boolean }) {
   const { t } = useTranslation("questions");
   const input = (item.input ?? {}) as Record<string, unknown>;
@@ -283,7 +323,7 @@ function Consequence({ kind, item, proposal, brief }: { kind: Kind; item: Item; 
         </>
       )}
       {/* The rights its agents get, as the server reviewed them. */}
-      {kind === "access" && item.tool === "plugins_install" && !brief && <PluginInstallItem input={item.input as never} shown={item.shown as never} />}
+      {kind === "access" && item.tool === "plugins_install" && !brief && <PluginInstallItem {...asCame(item, proposal)} />}
       {kind === "information" && item.tool.startsWith("agents_") && (
         <>
           {(asks(input.consultMode) || listed(input.consults)) && (
@@ -437,7 +477,7 @@ function Schedules({ proposal }: { proposal: ProposalView }) {
       {schedules.map(({ item, i }) => {
         const input = (item.input ?? {}) as Record<string, unknown>;
         const { cron, timezone } = (input.config ?? item.before?.config ?? {}) as { cron?: string; timezone?: string };
-        const off = (input.enabled ?? item.before?.enabled) === false;
+        const off = item.tool === "triggers_create" ? madeOff(item) : (input.enabled ?? item.before?.enabled) === false;
         const name = nameOf(item, proposal.names);
         return (
           <Fold

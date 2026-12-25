@@ -120,6 +120,18 @@ describe("openai responses client", () => {
     expect(sent[1]!.text).toContain('{"type":"reasoning","id":"rs_01","summary":[],"encrypted_content":"gAAAAABencrypted=="}');
   });
 
+  it("replays a call whose arguments aren't JSON with none, for servers that read them", async () => {
+    const { fetch, sent } = fakeFetch("responses-end.sse");
+    const call = { type: "function_call", id: "fc_1", call_id: "a", name: "web_search", arguments: '{"query":"unfinish' };
+    const items: ChatItem[] = [
+      user,
+      { role: "assistant", text: "", toolCalls: [], raw: [call] },
+      { role: "tool", callId: "a", name: "web_search", result: "Not JSON", isError: true },
+    ];
+    await createModelClient(harness, { fetch }).turn({ system: "", items, tools, ...collect() });
+    expect((sent[0]!.body.input as object[])[1]).toEqual({ ...call, arguments: "{}" });
+  });
+
   it("maps a refusal to stop refusal", async () => {
     const { fetch } = fakeFetch("responses-refusal.sse");
     const turn = await createModelClient(harness, { fetch }).turn({ system: "", items: [user], tools, ...collect() });

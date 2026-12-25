@@ -142,8 +142,9 @@ const LISTED: Record<string, string[]> = {
   "agents/tool-ask.ts": ["insert agentToolDecisions", "insert agentTools", "lockAgents"],
   // Another table: an Audit row's batch.
   "audit/sweep.ts": ["delete ?"],
-  // Another table: a field's rows, a batch at a time, while its type changes.
-  "data/tables.ts": ["lock ? update"],
+  // Another table: a field's rows, a batch at a time, while its type changes. A choice renamed: the Table change triggers on
+  // its field, by id, then their writes; nothing else of the order is locked in that transaction (the field's table lock is outside it).
+  "data/tables.ts": ["lock ? update", "lock triggers update", "update triggers"],
   // A conversation's hash of its agent: its run alone, in a statement of its own, once its message went.
   "engine/agent-print.ts": ["update runs"],
   // A budget's change: the schedules it releases, by id through the helper, then their write in that statement.
@@ -271,9 +272,9 @@ const LISTED: Record<string, string[]> = {
   // `deleteTriggers`, re-take them), then the plugin's own row.
   "plugins/uninstall-procedures.ts": ["delete plugins", "lockAgents", "lockTriggers", "update agents", "update triggers", "update triggers"],
   // The quiet agent and trigger elements through `lockAgents` and `lockTriggers`, then a skill package
-  // (`skillPlan`), before their upstream writes; the other elements are written one at a time, each in a
-  // transaction of its own.
-  "plugins/update-procedures.ts": ["lock ? update", "lockAgents", "lockTriggers", "update ?", "update ?", "update ?"],
+  // (`skillPlan`), before their upstream writes; the other elements are written one at a time, each by its
+  // own update, in a transaction of its own.
+  "plugins/update-procedures.ts": ["lock ? update", "lockAgents", "lockTriggers", "update ?"],
   // Let go on: its runs through `lockRuns` first.
   "questions/procedures.ts": ["lockRuns", "update runs"],
   // Retention: runs it never waited on (`skipLocked`); their delete then clears the fires and items

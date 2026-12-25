@@ -200,7 +200,7 @@ test("each kind says what matters for it: recipients, what is lost for good, cos
           { tool: "workspace_set_checkpoint", input: { checkpoint: 50, before: 20 }, refs: [], used: false },
           {
             tool: "triggers_create",
-            input: { agentId: "agent_1", name: "New row", config: { kind: "primitive", tableId: "table_1", operations: ["created"] } },
+            input: { agentId: "agent_1", name: "New row", enabled: true, config: { kind: "primitive", tableId: "table_1", operations: ["created"] } },
             refs: ["agentId"],
             used: false,
           },
@@ -458,6 +458,47 @@ test("an agent named by several items counts once, and one left with nothing is 
   );
   const overview = within(document.querySelector("[data-overview]") as HTMLElement).getAllByRole("listitem");
   expect(overview.map((line) => line.textContent)).toEqual(["1 existing agent can now work on data in every table."]);
+});
+
+test("an agent whose instructions or harness change without new rights has its own line in the overview", () => {
+  render(
+    <ProposalSummary
+      proposal={{
+        ...factory,
+        consequences: [{ item: 1, kind: "access" }],
+        items: [
+          { tool: "tables_create", input: { name: "Requests" }, refs: [], used: false, creates: "table" },
+          { tool: "agents_update", input: { id: "agent_2", systemPrompt: "Answer briefly.", harnessId: "harness_2" }, refs: ["id"], used: false },
+        ],
+        names: { ...factory.names, agent_2: { kind: "agent", name: "Bookkeeper" } },
+      }}
+    />,
+  );
+  const overview = within(document.querySelector("[data-overview]") as HTMLElement).getAllByRole("listitem");
+  expect(overview.map((line) => line.textContent)).toEqual(["1 existing agent's instructions or settings change: Bookkeeper."]);
+});
+
+test("an agent changed while its rights are emptied has its own line, not one of new access", () => {
+  render(
+    <ProposalSummary
+      proposal={{
+        ...factory,
+        consequences: [{ item: 1, kind: "access" }],
+        items: [
+          { tool: "tables_create", input: { name: "Requests" }, refs: [], used: false, creates: "table" },
+          {
+            tool: "agents_update",
+            input: { id: "agent_2", systemPrompt: "Answer briefly.", bundles: [], dataTables: [] },
+            refs: ["id"],
+            used: false,
+          },
+        ],
+        names: { ...factory.names, agent_2: { kind: "agent", name: "Bookkeeper" } },
+      }}
+    />,
+  );
+  const overview = within(document.querySelector("[data-overview]") as HTMLElement).getAllByRole("listitem");
+  expect(overview.map((line) => line.textContent)).toEqual(["1 existing agent's instructions or settings change: Bookkeeper."]);
 });
 
 test("names in the overview are set apart from the card's words", () => {

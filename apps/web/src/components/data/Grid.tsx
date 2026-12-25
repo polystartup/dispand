@@ -1,20 +1,22 @@
-import type { Cell, FieldSchema } from "@dispand/domain/data/fields";
+import { type Cell, cellText, type FieldSchema } from "@dispand/domain/data/fields";
 import type { RowQuery } from "@dispand/domain/data/query";
 import { matchQuery, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ColumnDef, flexRender, type RowSelectionState, rowSelectionFeature, tableFeatures, useTable } from "@tanstack/react-table";
-import { Maximize2, Plus, Trash2 } from "lucide-react";
+import { Download, Maximize2, Plus, Trash2 } from "lucide-react";
 import { type KeyboardEvent, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { api, orpc } from "../../lib/api.ts";
+import { toCsv } from "../../lib/csv.ts";
 import { type GridKey, type GridPos, nextCell } from "../../lib/grid-keys.ts";
 import { useTableWatch } from "../../lib/table-watch.ts";
 import { AttachmentCell } from "./AttachmentCell.tsx";
 import { CellEditor, type CommitMove } from "./CellEditor.tsx";
 import { CellView } from "./CellView.tsx";
 import { FieldMenu } from "./FieldMenu.tsx";
+import { ImportButton } from "./ImportDialog.tsx";
 import { FIELD_TYPE_UI, useFieldTypeLabel } from "./field-types.ts";
 import { focusOnMount } from "../settings/parts.tsx";
 import { NewFieldPopover } from "./NewFieldPopover.tsx";
@@ -25,15 +27,21 @@ import { ViewBar } from "./ViewBar.tsx";
 const PAGE = 100;
 /** `rows.delete` takes this many ids. */
 const MAX_DELETE = 500;
+/** The most rows the list reads past (its offset stops at 100,000), in its largest pages. */
+const CSV_PAGE = 500;
+const CSV_MAX = 100_500;
 
 type Page = Awaited<ReturnType<typeof api.rows.list>>;
 type Row = Page["rows"][number];
 
-const MOVES: ReadonlySet<string> = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Tab"]);
+const MOVES: ReadonlySet<string> = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Tab", "Home", "End", "PageUp", "PageDown"]);
 /** Types whose editor is a text box, so typing a character starts editing with it. */
 const TYPED: ReadonlySet<FieldSchema["type"]> = new Set(["text", "long-text", "number", "url", "date"]);
 /** The only table feature the grid uses: the server sorts, filters and pages the rows. */
 const features = tableFeatures({ rowSelectionFeature });
+
+/** The cell's element, for the grid's `aria-activedescendant`. */
+const cellId = (rowId: string, fieldId: string) => `cell-${rowId}-${fieldId}`;
 
 const same = (a: Cell | undefined, b: Cell) => JSON.stringify(a ?? null) === JSON.stringify(b);
 
@@ -44,6 +52,8 @@ const same = (a: Cell | undefined, b: Cell) => JSON.stringify(a ?? null) === JSO
  */
 type Props = {
   tableId: string;
+  /** The table's name, for the downloaded file. */
+  name: string;
   fields: FieldSchema[];
   selectedField?: string;
   onSchemaChanged: () => void;
@@ -61,6 +71,41 @@ function SelectBox({ label, checked, onChange }: { label: string; checked: boole
     <label className="grid size-11 place-items-center">
       <input type="checkbox" aria-label={label} checked={checked} onChange={onChange} className="size-4 accent-[var(--accent)]" />
     </label>
+  );
+}
+
+/** What names a row in its controls: its first field's value, as the grid shows it (`CellView`). `unknownFile` names a file that is gone. */
+function rowName(row: Row, field: FieldSchema | undefined, files: Page["attachments"], references: Page["references"], unknownFile: string) {
+  const value = (field && row.values[field.id]) ?? null;
+  // A checkbox shows a tick or nothing: no words to name a row with.
+  if (!field || value === null || field.type === "checkbox") return "";
+  if (Array.isArray(value)) return value.map((id) => files[id]?.name ?? unknownFile).join(", ");
+  if (field.type === "long-text") return String(value).split("\n")[0];
+  // The label is the whole first field of the row it points to, a long text included.
+  if (field.type === "reference") return references[String(value)]?.label.trim().split("\n")[0] || String(value);
+  return cellText(field, value);
+}
+
+/** A row's checkbox and the button that opens it, both named after the row. */
+function RowControls({
+  name,
+  selected,
+  onSelect,
+  onOpen,
+}: Readonly<{ name: string; selected: boolean; onSelect: (event: unknown) => void; onOpen: () => void }>) {
+  const { t } = useTranslation("data");
+  return (
+    <span className="flex items-center gap-1">
+      <SelectBox label={t("grid.select", { name })} checked={selected} onChange={onSelect} />
+      <button
+        type="button"
+        aria-label={t("grid.open", { name })}
+        onClick={onOpen}
+        className="grid size-11 place-items-center rounded-md text-muted hover:bg-hover hover:text-fg"
+      >
+        <Maximize2 size={13} aria-hidden />
+      </button>
+    </span>
   );
 }
 
@@ -109,6 +154,52 @@ function useConfirmedTint(tableId: string) {
 function ConfirmedTint({ tint, cell }: Readonly<{ tint: ReturnType<typeof useConfirmedTint>; cell: string }>) {
   if (tint.shown?.cell !== cell) return null;
   return <span key={tint.shown.edit} aria-hidden data-confirmed="" className="pointer-events-none absolute inset-0.5" onAnimationEnd={tint.ended} />;
+}
+
+/** Every row the filter and sort show, read again from the server so rows not loaded yet count too, saved as a CSV file. */
+async function downloadCsv(tableId: string, name: string, fields: FieldSchema[], query: RowQuery) {
+  const rows: Row[] = [];
+  const files: Record<string, string> = {};
+  const labels: Record<string, string> = {};
+  let total = Infinity;
+  while (rows.length < Math.min(total, CSV_MAX)) {
+    const page = await api.rows.list({ tableId, query, offset: rows.length, limit: CSV_PAGE });
+    total = page.total;
+    if (page.rows.length === 0) break;
+    rows.push(...page.rows);
+    for (const [id, file] of Object.entries(page.attachments)) files[id] = file.name;
+    for (const [id, ref] of Object.entries(page.references)) labels[id] = ref.label;
+  }
+  const url = URL.createObjectURL(new Blob([toCsv(fields, rows, { files, rows: labels })], { type: "text/csv;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `${name || tableId}.csv`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+  return { written: rows.length, total };
+}
+
+function DownloadButton({
+  onMessage,
+  ...table
+}: {
+  tableId: string;
+  name: string;
+  fields: FieldSchema[];
+  query: RowQuery;
+  onMessage: (message: string | null) => void;
+}) {
+  const { t } = useTranslation("data");
+  const download = useMutation({
+    mutationFn: () => downloadCsv(table.tableId, table.name, table.fields, table.query),
+    onSuccess: ({ written, total }) => onMessage(written < total ? t("grid.downloadCut", { count: written }) : null),
+    onError: (err) => onMessage(t("grid.downloadFailed", { message: err.message })),
+  });
+  return (
+    <Button variant="ghost" size="sm" disabled={download.isPending} onClick={() => download.mutate()}>
+      <Download /> {download.isPending ? t("grid.downloading") : t("grid.download")}
+    </Button>
+  );
 }
 
 /** The rows loaded so far, page by page, with the files and references their cells name. `busy`: the owner is on a cell. */
@@ -166,7 +257,7 @@ function DeleteRowsDialog({
   );
 }
 
-export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, onQueryChange, onOpenRow, requiredParent }: Props) {
+export function Grid({ tableId, name, fields, selectedField, onSchemaChanged, query, onQueryChange, onOpenRow, requiredParent }: Props) {
   const { t } = useTranslation(["data", "common"]);
   const typeLabel = useFieldTypeLabel();
   const [adding, setAdding] = useState(false);
@@ -288,26 +379,13 @@ export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, o
         header: ({ table }) => (
           <SelectBox label={t("grid.selectAll")} checked={table.getIsAllRowsSelected()} onChange={table.getToggleAllRowsSelectedHandler()} />
         ),
-        cell: ({ row }) => (
-          <span className="flex items-center gap-1">
-            <SelectBox label={t("grid.select")} checked={row.getIsSelected()} onChange={row.getToggleSelectedHandler()} />
-            <button
-              type="button"
-              aria-label={t("grid.open")}
-              onClick={() => onOpenRow(row.original.id)}
-              className="grid size-11 place-items-center rounded-md text-muted hover:bg-hover hover:text-fg"
-            >
-              <Maximize2 size={13} aria-hidden />
-            </button>
-          </span>
-        ),
       },
       ...fields.map((field): ColumnDef<typeof features, Row> => ({
         id: field.id,
         accessorFn: (r) => r.values[field.id] ?? null,
       })),
     ],
-    [fields, onOpenRow, t],
+    [fields, t],
   );
 
   const table = useTable({
@@ -349,12 +427,20 @@ export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, o
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLTableElement>) => {
-    if (editing || !active || e.target !== e.currentTarget) return;
-    const key = e.key === "Tab" && e.shiftKey ? "ShiftTab" : e.key;
+    if (editing || e.target !== e.currentTarget) return;
+    if (!active) {
+      // The first key only shows where the grid starts. Tab still leaves it, and Alt or Cmd with an arrow stays the browser's.
+      const starts = (MOVES.has(e.key) && e.key !== "Tab" && !e.altKey && !e.metaKey) || e.key === "Enter" || e.key === "F2";
+      if (!starts || rows.length === 0) return;
+      e.preventDefault();
+      setActive({ row: 0, col: 0 });
+      return;
+    }
+    const key = e.key === "Tab" && e.shiftKey ? "ShiftTab" : e.ctrlKey && (e.key === "Home" || e.key === "End") ? `Ctrl${e.key}` : e.key;
     if (MOVES.has(e.key)) {
       e.preventDefault();
       setActive(nextCell(active, key as GridKey, { rows: rows.length, cols: fields.length }));
-    } else if (e.key === "Enter" || (e.key === " " && fields[active.col]?.type === "checkbox")) {
+    } else if (e.key === "Enter" || e.key === "F2" || (e.key === " " && fields[active.col]?.type === "checkbox")) {
       e.preventDefault();
       startEdit(active);
     } else if (e.key === "Backspace" || e.key === "Delete") {
@@ -371,7 +457,7 @@ export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, o
   // Keeps the active cell in view as the keyboard moves it.
   useEffect(() => {
     if (!activeCell) return;
-    gridRef.current?.querySelector("[role=gridcell][aria-selected=true]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    gridRef.current?.querySelector("[data-field][aria-selected=true]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [activeCell]);
 
   return (
@@ -383,6 +469,8 @@ export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, o
       )}
       <div className="flex min-h-9 flex-wrap items-center gap-3">
         <ViewBar fields={fields} query={query} onChange={onQueryChange} shown={total} total={filtered ? (all.data?.total ?? total) : total} />
+        <DownloadButton tableId={tableId} name={name} fields={fields} query={query} onMessage={setError} />
+        <ImportButton tableId={tableId} name={name} fields={fields} />
         {selectedIds.length > 0 && (
           <Button
             variant="outline"
@@ -402,6 +490,7 @@ export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, o
           role="grid"
           aria-label={t("grid.rows")}
           aria-rowcount={total + 1}
+          aria-activedescendant={activeCell && active ? cellId(activeCell.rowId, activeCell.fieldId) : undefined}
           tabIndex={0}
           onKeyDown={onKeyDown}
           // The scrolling box around it shows the focus: it would clip the table's own outline.
@@ -455,7 +544,13 @@ export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, o
                   if (i === 0) {
                     return (
                       <td key={cell.id} className="h-12 w-[6.5rem] bg-inherit px-2 @xl:sticky @xl:left-0 @xl:z-[5]">
-                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                        {/* Not a column's `cell`: a new function there would remount the controls and drop the focus. */}
+                        <RowControls
+                          name={rowName(row.original, fields[0], files, references, t("files.file"))?.trim() || t("row.untitled")}
+                          selected={row.getIsSelected()}
+                          onSelect={row.getToggleSelectedHandler()}
+                          onOpen={() => onOpenRow(row.id)}
+                        />
                       </td>
                     );
                   }
@@ -466,7 +561,8 @@ export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, o
                   return (
                     <td
                       key={cell.id}
-                      role="gridcell"
+                      id={cellId(row.id, field.id)}
+                      role={c === 0 ? "rowheader" : "gridcell"}
                       data-field={field.name}
                       aria-selected={isActive}
                       onClick={(e) => {

@@ -1,19 +1,34 @@
 import { ORPCError } from "@orpc/server";
 import { Answer } from "@dispand/runner-protocol";
-import { and, count, desc, eq, inArray, isNotNull, isNull, ne, or, sql, type SQL } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNotNull, isNull, lte, ne, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, questions as questionsTable, runs, stepRuns, triggers, user, workflows, workflowVersions } from "../db/schema.ts";
+import {
+  agents,
+  events,
+  type JobCause,
+  messages,
+  pollItems,
+  questions as questionsTable,
+  runs,
+  type RunStatus,
+  stepRuns,
+  tables,
+  triggers,
+  user,
+  workflows,
+  workflowVersions,
+} from "../db/schema.ts";
 import { recordAudit } from "../audit/record.ts";
 import { attentionKey, failureItemsOf } from "../jobs/failures.ts";
-import { awaitsConsentOf, isRunBound, questionView } from "../engine/views.ts";
+import { awaitsConsentOf, isRunBound, type QuestionRow, questionView } from "../engine/views.ts";
 import { jobAgentNameSql } from "../jobs/agent-name.ts";
 import { consultsAbove } from "../jobs/consults.ts";
 import { proposalView } from "../platform/proposals.ts";
 import { setupsWaiting } from "../platform/setup-inbox.ts";
 import { acknowledgeNotice, alreadyAnswered, answererOf, closeRelieved, hiddenSource, isNotice, muteNotice, noticeView } from "../spending/items.ts";
 import { itemReads } from "../spending/item-reads.ts";
-import { activeRun } from "../engine/discovery.ts";
+import { ACTIVE_RUN, activeRun } from "../engine/discovery.ts";
 import { qualifies } from "../engine/routing.ts";
 import { lockRuns } from "../engine/step-rows.ts";
 import { answerable, closeAnswered, itemJobs, reconcileJobLimits } from "../spending/job-items.ts";
@@ -27,8 +42,10 @@ import { readableIds, readableRun, type RunReader } from "../workspace/access.ts
 import { type Access, authorize, hasRole } from "../workspace/authorize.ts";
 import { awaitingPersonalConsent } from "./consent.ts";
 import { pluginScanWords } from "../plugins/scan-notices.ts";
+import { failingPolls, heldRunners, lostSignIns } from "./stuck.ts";
 import { answerItem, inbox, ofWorkspace } from "./answer.ts";
 import { nodesOf, type WorkflowDef } from "../workflows/model.ts";
+import { JOB } from "../triggers/model.ts";
 
 /**
  * Another person's answers to the caller's own personal actions, waiting for their consent
@@ -86,6 +103,16 @@ const waiting = (db: Db, userId: string, workspaceId: string) => and(inbox(db, u
 /** What waits for the person, as the Inbox lists it and the bell counts it: their pending items, and the answers awaiting their consent. */
 const waitingFor = (db: Db, userId: string, workspaceId: string) => or(waiting(db, userId, workspaceId), awaitingConsentOf(db, userId, workspaceId));
 
+/** How many items wait for the person in the workspace, the Inbox's own items only (no failures, no setups): a push's badge. */
+export async function waitingTotal(db: Db, userId: string, workspaceId: string): Promise<number> {
+  const [row] = await db
+    .select({ n: count() })
+    .from(questionsTable)
+    .leftJoin(stepRuns, eq(stepRuns.id, questionsTable.stepRunId))
+    .where(waitingFor(db, userId, workspaceId));
+  return row!.n;
+}
+
 /**
  * How many items need the person: after the Inbox's own check at use, what waits for them, the
  * items their failures make (`jobs/failures.ts`, one per source), and their setups (`platform/setup-inbox.ts`, one per
@@ -94,18 +121,88 @@ const waitingFor = (db: Db, userId: string, workspaceId: string) => or(waiting(d
  */
 async function pendingCount(context: Parameters<typeof checkListed>[0] & Pick<RunReader, "job">) {
   await checkListed(context);
-  const [row] = await context.db
-    .select({ n: count() })
-    .from(questionsTable)
-    .leftJoin(stepRuns, eq(stepRuns.id, questionsTable.stepRunId))
-    .where(waitingFor(context.db, context.actorId, context.access.workspaceId));
+  const waitingNow = await waitingTotal(context.db, context.actorId, context.access.workspaceId);
   const failed = await failureItemsOf({ db: context.db, job: context.job, ownerId: context.actorId }, context.access.workspaceId);
   const setups = await setupsWaiting(context, context.actorId, context.access);
-  return { count: row!.n + failed + setups.length };
+  const stuck =
+    (await lostSignIns(context.db, context.actorId, context.access)).length +
+    (await failingPolls(context.db, context.actorId, context.access)).length +
+    (await heldRunners({ db: context.db, job: context.job, ownerId: context.actorId }, context.hub, context.access)).length;
+  return { count: waitingNow + failed + setups.length + stuck };
 }
 
 /** The most done items the Inbox lists (every open one is listed). */
 export const MAX_DONE = 100;
+
+/**
+ * What started an unattended Job, for an Approval's card: when, and for a table change which table and how. Never the
+ * item, the delivery or the row itself (those are behind the run's link). Null for a start by a person (a trial too), a chat or a consult.
+ */
+function causeView(
+  cause: JobCause | null,
+  facts: { runAt: Date; itemAt: Date | null; eventAt: Date | null; tableId: string | null; table: string | null; operation: string | null },
+) {
+  // Another Job's start or end: the built-in primitive of Jobs, which has no table.
+  if (cause?.kind === "event" && facts.tableId === JOB) return { kind: "job" as const, at: facts.eventAt ?? facts.runAt, operation: facts.operation };
+  if (cause?.kind === "schedule") return { kind: "schedule" as const, at: new Date(cause.scheduledFor) };
+  if (cause?.kind === "poll" || cause?.kind === "webhook") return { kind: cause.kind, at: facts.itemAt ?? facts.runAt };
+  if (cause?.kind === "event") return { kind: "event" as const, at: facts.eventAt ?? facts.runAt, table: facts.table, operation: facts.operation };
+  return null;
+}
+
+/**
+ * What came of an allowed Approval, for Done. A call Dispand made itself (an installed tool's action, from a CLI
+ * session or a cloud agent) says whether it was done or failed (`questions.outcome`). Any other, and one whose result
+ * Dispand didn't record (a runner's own tool, a call a remembered answer let run, one cut by a restart), says only
+ * whether the answer reached the agent: never that the call didn't run. Null for what waits, a denial, a checkpoint,
+ * a proposal (its items say) and a plugin update.
+ */
+function outcomeOf(q: QuestionRow, runStatus: RunStatus): "done" | "failed" | "reached" | "ended" | null {
+  if (q.kind !== "approval" || q.status !== "answered" || q.rootId || q.proposalId) return null;
+  if (q.answer?.kind !== "permission" || q.answer.decision === "deny" || (q.answeredBy?.type === "user" && q.answeredBy.replied)) return null;
+  if (q.payload.kind === "permission" && q.payload.toolName === PLUGIN_UPDATE) return null;
+  if (q.outcome) return q.outcome;
+  return q.deliveredAt ? "reached" : ACTIVE_RUN.includes(runStatus) ? null : "ended";
+}
+
+/** The most tools an Approval's "so far" line names; the others are counted. */
+const SO_FAR_SHOWN = 5;
+
+/**
+ * What each Approval's Job did before asking: its tool calls by name, most used first, `SO_FAR_SHOWN` of them and
+ * how many other tools. Only calls its session reported ended before it asked (`messages.done_at`), and not refused. Retention empties a
+ * call's name: not counted.
+ */
+async function soFarOf(db: Db, questionIds: string[]) {
+  const soFar = new Map<string, { tools: { name: string; count: number }[]; others: number }>();
+  if (!questionIds.length) return soFar;
+  // Only calls that ended before it asked, and ran: not one still going (the call it asks about, one made beside it), nor one an Approval refused.
+  const ran = and(
+    eq(messages.runId, questionsTable.runId),
+    eq(messages.role, "tool"),
+    lte(messages.doneAt, questionsTable.createdAt),
+    eq(messages.denied, false),
+    ne(messages.text, ""),
+  );
+  // Dispand's own tools as a cloud session names them: a CLI calls them on the Job's server, `mcp__job__<name>`.
+  const name = sql<string>`regexp_replace(${messages.text}, '^mcp__job__', '')`;
+  const counted = await db
+    .select({ id: questionsTable.id, name, count: count() })
+    .from(questionsTable)
+    .innerJoin(messages, ran)
+    .where(inArray(questionsTable.id, questionIds))
+    .groupBy(questionsTable.id, name);
+  const byQuestion = new Map<string, { name: string; count: number }[]>();
+  for (const c of counted) {
+    if (!byQuestion.has(c.id)) byQuestion.set(c.id, []);
+    byQuestion.get(c.id)!.push({ name: c.name, count: c.count });
+  }
+  for (const [id, calls] of byQuestion) {
+    const tools = calls.sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+    soFar.set(id, { tools: tools.slice(0, SO_FAR_SHOWN), others: Math.max(0, tools.length - SO_FAR_SHOWN) });
+  }
+  return soFar;
+}
 
 /** An agent's inbox: the consults addressed to it, which a Job of it answers. */
 const agentInbox = (db: Db, workspaceId: string, agentId: string) =>
@@ -144,6 +241,14 @@ const list = memberProcedure.input(z.object({ status: z.enum(["pending", "all"])
         triggerId: triggers.id,
         triggerName: triggers.name,
         cause: runs.cause,
+        trial: sql<boolean>`(${runs.trigger}->>'trial') is not null`,
+        runStatus: runs.status,
+        runAt: runs.createdAt,
+        itemAt: pollItems.firstSeen,
+        eventAt: events.createdAt,
+        eventTableId: events.tableId,
+        eventTable: tables.name,
+        eventOperation: events.operation,
         version: runs.version,
         def: runs.def,
         nodeId: stepRuns.nodeId,
@@ -160,6 +265,11 @@ const list = memberProcedure.input(z.object({ status: z.enum(["pending", "all"])
       .leftJoin(workflows, eq(workflows.id, runs.workflowId))
       .leftJoin(agents, eq(agents.id, runs.agentId))
       .leftJoin(triggers, eq(triggers.id, runs.triggerId))
+      // What started it (`causeView`): a poll's or a webhook's item, or a table change, each gone once retention removed it.
+      // An item found again after its poll restarted (a tool moved) is a later one: not this Job's.
+      .leftJoin(pollItems, and(eq(pollItems.triggerId, runs.triggerId), eq(pollItems.itemId, runs.causeItemId), lte(pollItems.firstSeen, runs.createdAt)))
+      .leftJoin(events, eq(events.id, sql`${runs.cause}->>'eventId'`))
+      .leftJoin(tables, eq(tables.id, events.tableId))
       // A checkpoint's Approval may have no step.
       .leftJoin(stepRuns, eq(stepRuns.id, questionsTable.stepRunId));
   // The caller's own: answers awaiting their consent wait with what is pending, as the bell counts them.
@@ -222,6 +332,9 @@ const list = memberProcedure.input(z.object({ status: z.enum(["pending", "all"])
     context.access.workspaceId,
     open.flatMap(({ q, cause }) => (q.runId && openable(q.runId) ? [{ id: q.runId, cause }] : [])),
   );
+  // What each open Approval's Job did before asking, outside a chat (a chat shows it): its tool calls by name, for a reader who may open the run.
+  const asked = open.filter(({ q }) => q.kind === "approval" && !q.rootId && q.placement !== "chat" && openable(q.runId)).map(({ q }) => q.id);
+  const soFar = await soFarOf(context.db, asked);
   const out = [];
   for (const r of rows) {
     out.push({
@@ -236,7 +349,22 @@ const list = memberProcedure.input(z.object({ status: z.enum(["pending", "all"])
       // A Job's agent; `id` null once it was deleted, and its name then says so (`jobs/agent-name.ts`), or in a run the caller can't open (another person's conversation).
       agent: r.agentName !== null ? { id: openable(r.q.runId) && r.agentId, name: r.agentName } : null,
       trigger: r.triggerId && openable(r.q.runId) ? { id: r.triggerId, name: r.triggerName! } : null,
+      // What started the Job, for whoever may open its run only.
+      // A trial is a person's start, though its cause is its trigger's (`startOf`).
+      cause:
+        openable(r.q.runId) && !r.trial
+          ? causeView(r.cause, {
+              runAt: r.runAt,
+              itemAt: r.itemAt,
+              eventAt: r.eventAt,
+              tableId: r.eventTableId,
+              table: r.eventTable,
+              operation: r.eventOperation,
+            })
+          : null,
       kind: r.q.kind,
+      outcome: outcomeOf(r.q, r.runStatus),
+      soFar: soFar.get(r.q.id) ?? { tools: [], others: 0 },
       answeredAt: r.q.answeredAt,
       answeredBy: r.q.answeredBy?.type === "agent" ? { ...r.q.answeredBy, runId: openable(r.q.answeredBy.runId) } : r.q.answeredBy,
       // A consult's: the Job started to answer it, once made.
@@ -317,6 +445,13 @@ const notices = memberProcedure.input(z.object({ status: z.enum(["pending", "all
 
 /** The caller's setups that wait for them, one per conversation: no Question, so none is listed as one or sent as a push. */
 const setups = memberProcedure.use(notJob).handler(({ context }) => setupsWaiting(context, context.actorId, context.access));
+
+/** The Inbox's Stuck group (`questions/stuck.ts`): the tools whose sign-in stopped working, for whoever signed each in and managers, the runners that hold work back, for managers, and the polls that keep failing, for their person and managers. */
+const stuck = memberProcedure.use(notJob).handler(async ({ context }) => ({
+  signIns: await lostSignIns(context.db, context.actorId, context.access),
+  runners: await heldRunners({ db: context.db, job: context.job, ownerId: context.actorId }, context.hub, context.access),
+  polls: await failingPolls(context.db, context.actorId, context.access),
+}));
 
 const countPending = memberProcedure.handler(({ context }) => pendingCount(context));
 
@@ -540,4 +675,4 @@ const stopJobLimit = memberProcedure
     return { jobs: stopped.length };
   });
 
-export const questions = { list, notices, setups, count: countPending, stream, answer, consent, acknowledge, mute, letGoOn, stopJobLimit };
+export const questions = { list, notices, setups, stuck, count: countPending, stream, answer, consent, acknowledge, mute, letGoOn, stopJobLimit };

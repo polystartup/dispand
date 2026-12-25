@@ -31,7 +31,7 @@
     "menu": "Workflow menu",
     "delete": "Delete workflow",
     "confirm": "Delete “{{name}}”?",
-    "confirmText": "Its schedule and its widgets on every page are deleted with it. Its past runs stay in Runs. A workflow can't be deleted while one of its runs is going.",
+    "confirmText": "Its schedule and its widgets on every page are deleted with it. On a page built by an agent, a button that starts it stops working. Its past runs stay in Runs. A workflow can't be deleted while one of its runs is going.",
     "cancel": "Cancel"
   },
   "schedule": {

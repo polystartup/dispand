@@ -89,10 +89,6 @@ function RootComponent() {
     buildWatch.own(served);
     return buildWatch.listen();
   }, [served]);
-  // Set once React has taken the server's page over, for the end-to-end tests to wait on (`e2e/hydrated.ts`).
-  useEffect(() => {
-    document.documentElement.dataset.hydrated = "";
-  }, []);
   const viewerId = Route.useRouteContext({ select: (context) => context.auth.user?.id });
   const workspaces = Route.useRouteContext({ select: (context) => context.auth.workspaces });
   const lastWorkspaceId = Route.useRouteContext({ select: (context) => context.auth.lastWorkspaceId });

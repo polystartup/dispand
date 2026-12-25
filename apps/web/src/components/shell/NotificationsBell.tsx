@@ -8,7 +8,7 @@ import { api, orpc } from "../../lib/api.ts";
 import { useChangedFrom } from "../../lib/changed-from.ts";
 import { cn } from "@/lib/utils";
 import { takeNew } from "../../lib/new-questions.ts";
-import { currentSubscription } from "../../lib/push.ts";
+import { currentSubscription, showBadge, turnedOff } from "../../lib/push.ts";
 
 /** Browser notifications: only on a secure context (HTTPS or localhost), and never required. */
 export function notificationsSupported(): boolean {
@@ -32,11 +32,11 @@ type Fresh = { kind: string; agent: { name: string } | null; workflow: { name: s
 /**
  * The sentence a push says too (`messages:push.*`, `packages/domain/src/push/sender.ts`): the newest
  * item's agent and kind, and how many came. Only while this browser gets no pushes: they tell it then
- * (`public/sw.js`), and one alert per item is enough.
+ * (`public/sw.js`), and one alert per item is enough. Never once the person turned them off here.
  */
 async function notify(i18n: I18n, fresh: Fresh[]) {
   try {
-    if (notificationPermission() !== "granted" || (await currentSubscription().catch(() => null))) return;
+    if (notificationPermission() !== "granted" || turnedOff() || (await currentSubscription().catch(() => null))) return;
     const newest = fresh[0]!;
     const agent = (newest.workflow ?? newest.agent)?.name ?? "";
     const body = i18n.t(newest.kind === "approval" ? "messages:push.approval" : "messages:push.question", { agent, count: fresh.length });
@@ -67,11 +67,13 @@ export function usePendingQuestionsStream() {
             // A count request still in flight read the database earlier: it must not land after this.
             await queryClient.cancelQueries({ queryKey: orpc.questions.count.queryKey() });
             queryClient.setQueryData(orpc.questions.count.queryKey(), { count });
+            showBadge(count);
             void queryClient.invalidateQueries({ queryKey: orpc.questions.list.key() });
             // And their notices (`questions.notices`), which no browser notification tells: they send no push.
             void queryClient.invalidateQueries({ queryKey: orpc.questions.notices.key() });
             // And their setups (`questions.setups`), which send none either.
             void queryClient.invalidateQueries({ queryKey: orpc.questions.setups.key() });
+            void queryClient.invalidateQueries({ queryKey: orpc.questions.stuck.key() });
             // And the setup cards on screen: a manager's step sent reads again once its manager answered (`platform/manager-steps.ts`).
             void queryClient.invalidateQueries({ queryKey: orpc.tools.setupReadiness.key() });
             // What needs the person counts their failures too (`runs.failures`).

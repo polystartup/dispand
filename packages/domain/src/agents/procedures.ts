@@ -22,6 +22,7 @@ import { message } from "../messages/index.ts";
 import { MEMORY_TARGETS } from "../memory/model.ts";
 import { BUNDLES, MAX_AGENT_TABLES, type TableScope } from "../platform/bundles.ts";
 import { type AgentRow, agentsWithTables } from "../platform/rights.ts";
+import { widensWhenAbsent } from "../platform/strict-input.ts";
 import { EFFORTS, type Effort } from "../harnesses/model.ts";
 import { ModelName } from "../harnesses/procedures.ts";
 import { newId } from "../ids.ts";
@@ -42,6 +43,7 @@ import { leftOut } from "../engine/tooling.ts";
 import { requiredToolIds, skillsAndTools } from "./skills-and-tools.ts";
 import { Permission, saveChosenTools, savedPermissions, setPermission, storedPermissions, toolPermissionTarget } from "./tool-ask.ts";
 import { effectiveTools } from "./tools.ts";
+import { holdPlugin, recordCreated } from "../plugins/created.ts";
 import { overriddenAfter, refuseOwnDelete, sameValue } from "../plugins/overrides.ts";
 import { agentValues } from "../plugins/update.ts";
 
@@ -83,18 +85,20 @@ export const AgentFields = z.object({
   /** Tools chosen for the agent itself, besides the ones its packages require. */
   toolIds: Ids,
   /** Exact actions that run without asking; omitted tools keep their permission or start with their defaults. */
-  toolPermissions: z
-    .array(
-      z.object({
-        toolId: z.string().max(64),
-        unasked: z
-          .array(McpAction.shape.name.min(1))
-          .max(2000)
-          .transform((names) => [...new Set(names)]),
-      }),
-    )
-    .max(50)
-    .optional(),
+  toolPermissions: widensWhenAbsent(
+    z
+      .array(
+        z.object({
+          toolId: z.string().max(64),
+          unasked: z
+            .array(McpAction.shape.name.min(1))
+            .max(2000)
+            .transform((names) => [...new Set(names)]),
+        }),
+      )
+      .max(50)
+      .optional(),
+  ),
   /** What its Jobs may do through Dispand's own tools; left out of an update, they stay as they are. */
   bundles: z
     .array(z.enum(BUNDLES))
@@ -108,7 +112,7 @@ export const AgentFields = z.object({
     .transform((t) => [...new Set(t)])
     .optional(),
   /** The tables its Jobs may work on: all, or these. */
-  dataTables: z.union([z.literal("all"), z.array(z.string().max(64)).max(MAX_AGENT_TABLES)]).optional(),
+  dataTables: widensWhenAbsent(z.union([z.literal("all"), z.array(z.string().max(64)).max(MAX_AGENT_TABLES)]).optional()),
   /** Which agents its Jobs may consult (`consultRights`): new agents start disabled; left out of an update, it stays as it is. */
   consultMode: z.enum(ROUTING_MODES).optional(),
   /** The agents it picked, read in whitelist mode and kept in the others; left out of an update, they stay as they are. */
@@ -363,7 +367,7 @@ const create = memberProcedure.input(AgentFields).handler(async ({ input, contex
   const harness = await requireHarness(context.db, context.access.workspaceId, fields.harnessId, fields.effort);
   const row = await context.db.transaction(async (tx) => {
     // A plugin's agent names its plugin: held before the tables, as the plugin's removal takes them.
-    if (context.pluginElement) await tx.select({ id: plugins.id }).from(plugins).where(eq(plugins.id, context.pluginElement.pluginId)).for("key share");
+    if (context.pluginRecord) await holdPlugin(tx, context.pluginRecord.pluginId);
     // Its tables first, as every agent's save takes them.
     const dataTables = await ownTables(tx, context.access.workspaceId, input.dataTables);
     const [row] = await tx
@@ -427,6 +431,7 @@ const create = memberProcedure.input(AgentFields).handler(async ({ input, contex
     await escalations(tx, row!.workspaceId, row!.id, people);
     // A rule it is made with says who chose it, as a later change of it does.
     if (row!.modelRule) await recordAgentUpdated(tx, calledBy(context), row!.id, ruleChange(row!.modelRule));
+    if (context.pluginRecord) await recordCreated(tx, context.pluginRecord.pluginId, "agent", row!.id, context.pluginRecord.from);
     // As saved: its row and its tables, read together.
     const [saved] = await agentsWithTables(tx).where(eq(agentsTable.id, row!.id));
     return saved!;
@@ -511,7 +516,7 @@ const update = memberProcedure
     AgentFields.extend({
       id: z.string(),
       /** The values the caller read, of the fields it sends: a save from values another write moved since is refused, never written over them. */
-      read: z.partialRecord(z.enum(READ_FIELDS), z.unknown()).optional(),
+      read: widensWhenAbsent(z.partialRecord(z.enum(READ_FIELDS), z.unknown()).optional()),
     }),
   )
   .handler(async ({ input, context }) => {
@@ -547,7 +552,12 @@ const update = memberProcedure
           throw new ORPCError("CONFLICT", message("agent.changedSinceRead"));
       }
       // A plugin's agent: what now differs from the plugin's values is the owner's override.
-      const overridden = overriddenAfter("agent", held!, { ...fields, bundles, selfLearning, dataTables, skillPackageIds, toolIds, consults: entries });
+      const upstream = context.pluginUpstream ?? held!.upstream;
+      const overridden = overriddenAfter(
+        "agent",
+        { ...held!, upstream },
+        { ...fields, bundles, selfLearning, dataTables, skillPackageIds, toolIds, consults: entries },
+      );
       const [row] = await tx
         .update(agentsTable)
         .set({
@@ -558,6 +568,7 @@ const update = memberProcedure
           ...(bundles ? { bundles } : {}),
           ...(selfLearning ? { selfLearning } : {}),
           ...(dataTables ? { allTables: dataTables === "all" } : {}),
+          upstream,
           overridden,
           revision: sql`${agentsTable.revision} + 1`,
         })

@@ -95,6 +95,12 @@
   server's own text (banner, `NO`, `BAD`) reaches no person, agent or Audit row: the reasons are
   Dispand's. Mail it reads is content attackers write ([attackers.md](attackers.md)); Dispand keeps
   none of it beyond the Job's transcript and tool results.
+- **A server's address is untrusted when it asks for a sign-in.** A tool added by its address alone, with no
+  header and no secret URL, at an https address or this machine, becomes an OAuth tool waiting for Connect when
+  its first listing is refused with a 401 whose challenge names resource metadata. The challenge is read from
+  that listing's own answer, through the same screened, guarded fetch: nothing else is requested, and the
+  metadata it names is fetched only once a person presses Connect, under the rules below. A plugin's or a catalog
+  entry's tool is never changed this way.
 - **An OAuth tool's tokens, client secret and code verifier never leave the server.** They are
   sealed per tool, keyed by authorization server, and go only where the MCP SDK's flow sends
   them: the access token to the tool's URL, the rest to its authorization server's token
@@ -128,9 +134,11 @@
   (`tools.tickSetupStep`, their own conversation only) approves nothing and grants nothing. A tool whose refresh is refused is marked "re-authorize": its calls fail before
   any request until someone in the workspace signs in again; a call never starts a flow. The client metadata
   document (`/oauth/metadata`) is public on purpose: it holds the app's name and callback only.
-- **A Web Push carries the item's kind, the name of its agent or workflow when there is one, a count and the newest item's id, nothing else.** What
+- **A Web Push carries the item's kind, the name of its agent or workflow when there is one, a count, the newest item's id and the number of items waiting, nothing else.** What
   agents wait on reaches the browsers the item's addressee allowed (`push_subscriptions`, from the Inbox) through
-  the browser vendor's push service: the payload is exactly `{ text, count, itemId }`, `text` a
+  the browser vendor's push service: the payload is exactly `{ text, count, itemId, waiting }`, `waiting` how many Inbox items wait for the addressee in that
+  workspace (a number, which the service worker shows as the app icon's badge; we decided this number may pass through that
+  service), `text` a
   sentence saying the kind and, when there is one, the agent or workflow ("Drafting needs your decision.",
   "Stem's budget is holding its work.", the same whether the budget is spent or only has too little left for
   the next call: no amount, nor whether one was spent), `itemId` the newest item's opaque id (a ULID: its
@@ -143,7 +151,7 @@
   fetch), reads only the answer's status and gives up after 15 seconds. Signing out deletes that browser's subscription (`push.unsubscribe` needs only a session, never a workspace, and deletes only the person's own rows),
   another person subscribing the same browser (the same endpoint) replaces it, and one the push
   service answers 404 or 410 for is deleted. The page's only worker is its own service worker
-  (`worker-src 'self'`, `/sw.js`), which shows every push and opens `/inbox?item=<id>` on a
+  (`worker-src 'self'`, `/sw.js`), which shows every push, sets the badge to its number, and opens `/inbox?item=<id>` on a
   click. The push procedures are no tool.
 - A cloud harness's key is sent only to its base URL, which must be `https://` when a key is
   set (plain http only to loopback); listing its models follows no redirect, and a provider's

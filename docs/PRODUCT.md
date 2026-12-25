@@ -38,6 +38,15 @@ Status: Prototype
     real hour: twice in a repeated hour, never in a skipped one.
   - A schedule that falls due while a run of the same workflow is still going is **skipped**,
     and the skip shows in the workflow's recent fires.
+  - A trigger that starts by itself (a schedule, a table change, a poll, a webhook) that an agent proposes is made
+    **off**, unless its item says otherwise, and its approval card says so: a person turns it on. On the sheet a person
+    chooses: **Create trigger** makes it on, **Create, off** makes it off.
+  - A Table change trigger may hold up to five **conditions** on the row's values, a table view's filters, all of which
+    must hold: read on the row when the change is matched, so "Status is Approved" with a change to Status starts a Job
+    when Status becomes Approved. A change that doesn't meet them starts nothing and leaves no trace.
+  - A person can **try** a saved schedule or poll, on or off: one Job starts now for them, as the trigger would start it
+    (a poll's on an item a read finds now). It is a trial: steered from its start, so every change it wants waits for
+    their approval, run on the workspace's credential and never on a personal subscription. The trigger is unchanged.
   - Any agent may have a trigger on **other agents' Jobs** (created, finished, or failed or
     stopped): its Job is told the other Job's id, agent and status, never its result or error,
     which it reads only through `jobs_get` if it may. It reacts to the workspace's Jobs and to shared conversations,
@@ -323,6 +332,13 @@ Status: Prototype
     does a budget hold a model marked as not charging. Agents with `configure` read the limits and the spend, and may
     propose a change of them; it is made only once a person who manages the workspace approves
     it. A proposal's spending changes come first, each with its before and after.
+- **What it did** (on every Job's page, for everyone who may read the Job): counted from the Job's own Audit rows, never
+  written for it: rows created, changed and deleted per table, each tool action with how often and how it ended, its
+  Questions and Approvals and their answers, memory written, consults and refused calls. A write to a person's private
+  memory counts for that person alone. A Job that finished having changed nothing says so, neutrally, and Your work, an
+  agent's Jobs tab and Runs mark it; not a conversation, nor a Job on Claude Code or Codex, whose own shell Dispand doesn't
+  see (its page says "No row changed and no tool action through Dispand"). A Job card in a chat says the rows it changed.
+  Agents with `configure` read it too (`jobs_did`), of their own tables.
 - **Audit** (sidebar, and a section of the page of a Job you started; only for the workspace's managers): what the agents' work did and met,
   newest first, 50 at a time. Today a Job's life: created (who or what made it), queued for its
   harness, started (on which harness and runner, or resumed), waiting for an answer, finished or
@@ -355,12 +371,14 @@ Status: Prototype
     single select, files, and links to a row of another table) with inline editing; a table
     can be made primitive, so changes to its rows can start agents' Jobs, and given a parent
     table its rows belong to, field management (add, rename, reorder, retype,
-    delete), sort and filter, a row detail and image upload. A retype shows how many cells
+    delete), sort and filter, a row detail and image upload, a CSV download of the rows
+    the filter and sort show, and a CSV import that matches columns to fields and says, before
+    anything is added, how many rows come in and which cells can't be read, or makes a new table from the file's header. A retype shows how many cells
     would be cleared before anything changes. Data steps in a workflow create, update and find
     rows, and what they take from upstream is added to the agents' expected outputs. Grid and
     Table widgets show a table's rows on any page and update live; pages are made, renamed, pinned
     to the sidebar and deleted in Settings › Pages.
-  - **What it leaves out:** charts, import and export, formulas and rollups, relations between
+  - **What it leaves out:** charts, import and export other than CSV, formulas and rollups, relations between
     tables, saved views, and files from workflows (a Data step can't set a file field; files are
     uploaded by hand). Agents never read or write tables themselves: data reaches an agent only
     as values a workflow wires into its prompt.

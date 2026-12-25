@@ -146,7 +146,9 @@ test("the summary's classes are consequencesOf on the items", () => {
   const preview = ok(previewDraft(draft, harnessOf));
   const kinds = new Set(consequencesOf(preview.items).map((c) => c.kind));
   expect(new Set(preview.consequences)).toEqual(kinds);
-  expect(preview.consequences).toEqual(expect.arrayContaining(["access", "information", "running"]));
+  // Its triggers are made off: nothing starts running until a person turns them on.
+  expect(preview.consequences).toEqual(expect.arrayContaining(["access", "information"]));
+  expect(kinds.has("running")).toBe(false);
   expect(kinds.has("unclassified")).toBe(false);
 });
 
@@ -235,12 +237,30 @@ test("names are matched as setupItems matches them: case aside, and a dot is no 
           { name: "A", primitive: true, fields: [{ name: "B.C", type: "text" }] },
         ],
         agents: [{ name: "Clerk", systemPrompt: "" }],
-        triggers: [{ name: "Changed", agent: "Clerk", config: { kind: "primitive", table: "A.B", operations: ["updated"], fields: ["C"] } }],
+        triggers: [
+          {
+            name: "Changed",
+            agent: "Clerk",
+            config: { kind: "primitive", table: "A.B", operations: ["updated"], fields: ["C"], conditions: [{ fieldId: "c", op: "is", value: "x" }] },
+          },
+        ],
       },
       harnessOf,
     ),
   );
-  expect(dotted.items.at(-1)!.input).toMatchObject({ config: { tableId: { $item: 0 }, fields: [{ $item: 2 }] } });
+  expect(dotted.items.at(-1)!.input).toMatchObject({
+    config: { tableId: { $item: 0 }, fields: [{ $item: 2 }], conditions: [{ fieldId: { $item: 2 }, op: "is", value: "x" }] },
+  });
+});
+
+test("a trigger's condition on a field its table doesn't have is a problem", () => {
+  const draft = withDraft((d) => {
+    (d.triggers[1]!.config as { conditions?: unknown }).conditions = [
+      { fieldId: "Stage", op: "not-empty" },
+      { fieldId: "Phone", op: "not-empty" },
+    ];
+  });
+  expect(problemsOf(draft)).toEqual([{ path: "triggers.1.config.conditions.1.fieldId", problem: "“Phone” isn't a field of “Matters”" }]);
 });
 
 test("a parent the setup can't make is a problem, never a throw", () => {

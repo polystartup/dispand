@@ -26,7 +26,7 @@ Anyone in the workspace whose agents are given the tool can read the calendar it
 
 A recurring event ends on a date (`until`), after a number of times (`count`), or never when neither is given; not both. The text of an online meeting (a Teams meeting) can't be changed through `update_event`, as that could remove its link: change it in Outlook.
 
-Every action that changes the calendar asks first, because each may tell other people. See [Tool permissions](../inbox/permissions.md) to change what asks first.
+Every action that changes the calendar asks first, because each may tell other people. Such an action given something it can't use (reminders, or a comment with an answer that isn't sent) is refused, and the agent is told which: nothing is changed without it. See [Tool permissions](../inbox/permissions.md) to change what asks first.
 
 ### Times and time zones
 

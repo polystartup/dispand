@@ -1,4 +1,5 @@
 import type { Answer, QuestionPayload } from "@dispand/runner-protocol";
+import { visibleDeep } from "@dispand/domain/visible-text";
 import { useId, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -8,6 +9,7 @@ import { useFormat } from "../../lib/format.ts";
 import { pageOf } from "./PageProposal.tsx";
 import type { ProposalView } from "./ProposalItems.tsx";
 import { ProposalSummary } from "./ProposalSummary.tsx";
+import { NO_GATE, ProposalScanGate, type ScanGate, scannedInstalls } from "./ProposalScan.tsx";
 
 /** For a call of one of an agent's tools: the tool and the action it is for, in full (the name it is asked under is cut short). */
 export type About = { tool: string; action: string; description: string };
@@ -38,17 +40,25 @@ export type QuestionFormProps = {
 /** Renders what an agent asks and hands back the owner's answer. Presentational: sending is the caller's. */
 export function QuestionForm({ question, onAnswer, busy, error, inChat }: QuestionFormProps) {
   const { t } = useTranslation("questions");
-  const { payload } = question;
+  // Shown with every hidden character written out; answered with what was asked, as it is.
+  const shown = visibleDeep(question);
+  const { payload } = shown;
+  const hidden = JSON.stringify(shown) !== JSON.stringify(question);
   return (
     <div className="flex flex-col gap-4">
       {question.orphaned && <p className="rounded-lg bg-hover px-3 py-2 text-[13px] text-muted">{t("orphaned")}</p>}
-      {payload.kind === "choice" && <Choice payload={payload} onAnswer={onAnswer} busy={busy} />}
+      {hidden && (
+        <p role="note" className="rounded-lg bg-hover px-3 py-2 text-[13px] text-danger">
+          {t("hiddenText")}
+        </p>
+      )}
+      {question.payload.kind === "choice" && <Choice payload={question.payload} onAnswer={onAnswer} busy={busy} />}
       {payload.kind === "permission" && question.rootId && <Checkpoint payload={payload} onAnswer={onAnswer} busy={busy} />}
       {payload.kind === "permission" && !question.rootId && (
         <Permission
           payload={payload}
-          offer={question.remember}
-          about={question.about ?? null}
+          offer={shown.remember}
+          about={shown.about ?? null}
           proposalId={question.proposalId ?? null}
           proposal={question.proposal ?? null}
           onAnswer={onAnswer}
@@ -143,14 +153,16 @@ function Choice({ payload, onAnswer, busy }: Part<Extract<QuestionPayload, { kin
     return [...p.labels, ...(p.other && p.text.trim() ? [p.text.trim()] : [])];
   };
   const ready = payload.questions.every((_, i) => given(i).length > 0);
+  // What is shown of each question and option; what is answered stays the asked text.
+  const seen = visibleDeep(payload).questions;
 
   if (!onAnswer)
-    return payload.questions.map((q, i) => (
+    return seen.map((q, i) => (
       <div key={i} className="flex flex-col gap-2">
         <p className="text-[15px] font-medium">{q.question}</p>
         <ul className="list-disc space-y-1 pl-5 text-[14px]">
-          {q.options.map((o) => (
-            <li key={o.label}>
+          {q.options.map((o, j) => (
+            <li key={j}>
               {o.label}
               {o.description && <span className="block text-[13px] text-muted">{o.description}</span>}
             </li>
@@ -183,9 +195,9 @@ function Choice({ payload, onAnswer, busy }: Part<Extract<QuestionPayload, { kin
           );
         return (
           <fieldset key={i} className="flex flex-col gap-2">
-            <legend className="mb-1 text-[15px] font-medium">{q.question}</legend>
-            {q.options.map((o) => (
-              <label key={o.label} className="flex cursor-pointer items-start gap-2.5 rounded-lg px-2 py-3 transition hover:bg-hover">
+            <legend className="mb-1 text-[15px] font-medium">{seen[i]!.question}</legend>
+            {q.options.map((o, j) => (
+              <label key={j} className="flex cursor-pointer items-start gap-2.5 rounded-lg px-2 py-3 transition hover:bg-hover">
                 <input
                   type={type}
                   name={name}
@@ -194,8 +206,8 @@ function Choice({ payload, onAnswer, busy }: Part<Extract<QuestionPayload, { kin
                   className="mt-0.5 size-4 accent-[var(--color-accent)]"
                 />
                 <span>
-                  <span className="block text-[14px]">{o.label}</span>
-                  {o.description && <span className="block text-[13px] text-muted">{o.description}</span>}
+                  <span className="block text-[14px]">{seen[i]!.options[j]!.label}</span>
+                  {o.description && <span className="block text-[13px] text-muted">{seen[i]!.options[j]!.description}</span>}
                 </span>
               </label>
             ))}
@@ -212,7 +224,7 @@ function Choice({ payload, onAnswer, busy }: Part<Extract<QuestionPayload, { kin
                 />
               </label>
               <Input
-                aria-label={t("otherFor", { question: q.question })}
+                aria-label={t("otherFor", { question: seen[i]!.question })}
                 placeholder={t("otherPlaceholder")}
                 value={p.text}
                 onChange={(e) => update(i, { text: e.target.value, other: true, ...(q.multiSelect ? {} : { labels: [] }) })}
@@ -281,6 +293,24 @@ function Permission({
   const page = proposal && pageOf(proposal);
   // The agent named a proposal, but none is attached to this request (not its own, already asked, or no such one).
   const unattached = asked !== null && !proposalId && (payload.input as { proposal?: unknown } | null)?.proposal !== undefined;
+  // A plugin it installs: Approve waits for its scan, and malware leaves only Decline (`ProposalScanGate`).
+  const actions = (gate: ScanGate = NO_GATE) => (
+    <div className="flex flex-wrap gap-2">
+      {!gate.blocked && (
+        <Button disabled={busy || gate.waiting} onClick={() => send("allow")}>
+          {approval ? t("approve") : t("allow")}
+        </Button>
+      )}
+      {payload.canAlwaysAllow && !offer && !gate.blocked && (
+        <Button variant="outline" disabled={busy || gate.waiting} onClick={() => send("allow-always")}>
+          {t("alwaysAllow")}
+        </Button>
+      )}
+      <Button variant="secondary" disabled={busy} onClick={() => send("deny")}>
+        {t("deny")}
+      </Button>
+    </div>
+  );
   return (
     <div className="@container flex flex-col gap-3 [overflow-wrap:anywhere]">
       {proposal && <ProposalSummary proposal={proposal} />}
@@ -361,19 +391,7 @@ function Permission({
           {!inChat && (
             <Textarea aria-label={t("messageLabel")} placeholder={t("messagePlaceholder")} value={message} onChange={(e) => setMessage(e.target.value)} />
           )}
-          <div className="flex flex-wrap gap-2">
-            <Button disabled={busy} onClick={() => send("allow")}>
-              {approval ? t("approve") : t("allow")}
-            </Button>
-            {payload.canAlwaysAllow && !offer && (
-              <Button variant="outline" disabled={busy} onClick={() => send("allow-always")}>
-                {t("alwaysAllow")}
-              </Button>
-            )}
-            <Button variant="secondary" disabled={busy} onClick={() => send("deny")}>
-              {t("deny")}
-            </Button>
-          </div>
+          {proposal && scannedInstalls(proposal) ? <ProposalScanGate proposal={proposal}>{actions}</ProposalScanGate> : actions()}
         </>
       )}
     </div>

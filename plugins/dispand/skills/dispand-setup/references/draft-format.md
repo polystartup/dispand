@@ -336,6 +336,9 @@ Its JSON Schema:
             "minimum": 1,
             "maximum": 1000
           },
+          "enabled": {
+            "type": "boolean"
+          },
           "agent": {
             "type": "string",
             "minLength": 1,
@@ -422,6 +425,52 @@ Its JSON Schema:
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 100
+                    }
+                  },
+                  "conditions": {
+                    "minItems": 1,
+                    "maxItems": 5,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "fieldId": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 100,
+                          "description": "The name of a field of the watched table."
+                        },
+                        "op": {
+                          "type": "string",
+                          "enum": [
+                            "contains",
+                            "not-contains",
+                            "is",
+                            "is-not",
+                            "empty",
+                            "not-empty",
+                            "=",
+                            "!=",
+                            "<",
+                            "<=",
+                            ">",
+                            ">=",
+                            "checked",
+                            "unchecked",
+                            "before",
+                            "after"
+                          ]
+                        },
+                        "value": {
+                          "type": "string",
+                          "maxLength": 10000
+                        }
+                      },
+                      "required": [
+                        "fieldId",
+                        "op"
+                      ],
+                      "additionalProperties": false
                     }
                   }
                 },

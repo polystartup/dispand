@@ -118,3 +118,33 @@ test("a community install shows its source, the commit it installs at, its licen
   fireEvent.click(screen.getByRole("button", { name: /review-code\/logo\.png/ }));
   expect(section.textContent).toContain("Not text: shown by its size only.");
 });
+
+test("two agents whose names read the same once written out each show their own rights", () => {
+  fake.harnesses.list.mockResolvedValue([]);
+  const names = ["Clerk\u200B", "Clerk⟨U+200B⟩"];
+  const shown: object = {
+    agents: [
+      { ...upkeep, name: names[0], tables: ["Matters"] },
+      { ...upkeep, name: names[1], tables: ["Clients"] },
+    ],
+  };
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <PluginInstallItem input={{ ...input, setup: { primitives: [], agents: names.map((name) => ({ name, harnessId: "h_1" })) } }} shown={shown} />
+    </QueryClientProvider>,
+  );
+  const lists = screen.getAllByRole("list", { name: "What Clerk⟨U+200B⟩ may do" }).map((l) => l.textContent);
+  expect(lists).toHaveLength(2);
+  expect(lists[0]).toContain("Tables: Matters");
+  expect(lists[1]).toContain("Tables: Clients");
+});
+
+test("where the install scans plugins, the proposed install shows its scan, live, with no choice of its own", async () => {
+  fake.harnesses.list.mockResolvedValue([]);
+  fake.plugins.scanOf.mockResolvedValue({ scan: { status: "pending" }, by: { name: "Scanner", contact: "scans@example.com" } });
+  mount({ digest: "d".repeat(64) });
+  expect(await screen.findByRole("heading", { name: "Being scanned" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /without a scan/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Scan again" })).toBeNull();
+  expect(fake.plugins.scanOf.mock.calls[0]![0]).toEqual({ digest: "d".repeat(64) });
+});

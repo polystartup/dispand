@@ -646,11 +646,12 @@ export type RunStatus = (typeof RUN_STATUSES)[number];
  */
 export type RunTrigger =
   | { type: "manual"; timezone?: string; own?: true }
-  | { type: "schedule"; scheduledFor: string }
+  /** `trial`: a person tried the trigger (`Engine.startFromInput`); it runs steered, on the workspace's credential. */
+  | { type: "schedule"; scheduledFor: string; trial?: true }
   /** A primitive trigger's event, with what the trigger node gives the Job: the change. */
   | { type: "event"; eventId: string; outputs: Record<string, string> }
   /** A poll trigger's new item, with the action that found it and what the trigger node gives the Job: the item. */
-  | { type: "poll"; triggerId: string; itemId: string; toolId: string; action: string; outputs: Record<string, string> }
+  | { type: "poll"; triggerId: string; itemId: string; toolId: string; action: string; outputs: Record<string, string>; trial?: true }
   /** A webhook trigger's delivery (`triggers/webhooks.ts`), with what the trigger node gives the Job: what was sent. */
   | { type: "webhook"; triggerId: string; itemId: string; outputs: Record<string, string> }
   /** Another Job's consult (`engine/consults.ts`): its question row, and what the trigger node gives the Job (the question, who asks). */
@@ -1366,6 +1367,9 @@ export const messages = pgTable(
     files: jsonb("files").$type<MessageFile[]>(),
     /** Internal correlation for a trusted cloud tool's started message. */
     toolCall: jsonb("tool_call").$type<Pick<RecordToolResult, "toolCallId" | "turnId" | "args">>(),
+    // A tool call's end, as its session reported it: what an Approval's "so far" counts. `denied`: an Approval refused it, so it never ran.
+    doneAt: timestamp("done_at", { withTimezone: true }),
+    denied: boolean("denied").notNull().default(false),
     /** Authorized display snapshot, or an artifact's reference; legacy and unsuccessful tool messages have none. */
     result: jsonb("result").$type<ToolMessageResult>(),
     /** A tool message's call as it was given (protocol 48, a cloud call), in order: content, never Audit or telemetry. */
@@ -1524,8 +1528,8 @@ export const cloudSessions = pgTable(
     items: jsonb("items").$type<ChatItem[]>().notNull().default([]),
     status: text("status", { enum: CLOUD_SESSION_STATUSES }).notNull(),
     turnId: text("turn_id"),
-    // Chat messages that arrived during a turn: they join the history before the next model call.
-    queued: jsonb("queued").$type<(string | { text: string; files: MessageFile[] })[]>().notNull().default([]),
+    // Chat messages that arrived during a turn: they join the history before the next model call. `id`: the message's or answer's.
+    queued: jsonb("queued").$type<(string | { text: string; files?: MessageFile[]; id?: string })[]>().notNull().default([]),
     // The question the session waits on, for the tool call `callId` of the last assistant item.
     // `key`: the tool a permission question is about, so its answer stays with that tool.
     pending: jsonb("pending").$type<{ questionId: string; callId: string; payload: QuestionPayload; key?: string } | null>(),
@@ -1550,6 +1554,8 @@ export const cloudSessions = pgTable(
 );
 
 export const QUESTION_STATUSES = ["pending", "answered", "expired"] as const;
+/** What came of an allowed call that Dispand makes itself (`questions.outcome`). */
+export const QUESTION_OUTCOMES = ["done", "failed"] as const;
 export type QuestionStatus = (typeof QUESTION_STATUSES)[number];
 
 /**
@@ -1578,6 +1584,8 @@ export type ProposalItem = {
   /** The Name field a table starts with, once `tables_create` made it: what a later row's “Name” stands for. */
   nameFieldId?: string;
   failed?: true;
+  /** With `failed`: a restart cut its call, which may have made it all the same (`closeInterruptedItems`). */
+  interrupted?: true;
   /** Its row values or memory entry went with its run's content (`retention/runs.ts`): `input` holds only ids and a memory's scope. */
   contentRemoved?: true;
   toolPermissions?: { toolId: string | { $item: number }; unasked: string[]; target: string; strictTarget?: string }[];
@@ -1734,6 +1742,8 @@ export const questions = pgTable(
     // When the answer reached the session (a runner's receipt, protocol 43; the cloud runner's write).
     // Null while answered: resent when the runner is back.
     deliveredAt: timestamp("delivered_at", { withTimezone: true }),
+    // An allowed call that Dispand makes itself (an installed tool, a cloud agent's tool): done, or the tool answered with an error.
+    outcome: text("outcome", { enum: QUESTION_OUTCOMES }),
     // As a message's (`messages.input`, `carried_in`), in its session.
     input: integer("input"),
     carriedIn: integer("carried_in"),
@@ -1788,6 +1798,7 @@ export const questions = pgTable(
     oneOf(t.placement, QUESTION_PLACEMENTS),
     oneOf(t.kind, QUESTION_KINDS),
     oneOf(t.status, QUESTION_STATUSES),
+    oneOf(t.outcome, QUESTION_OUTCOMES),
   ],
 );
 
@@ -2339,6 +2350,8 @@ export const tools = pgTable(
     oauthClientId: text("oauth_client_id"),
     // When someone last signed it in through OAuth: what its agents send goes to that account since.
     signedInAt: timestamp("signed_in_at", { withTimezone: true }),
+    // Who signed it in last: theirs and the managers' to sign in again once it stops working (the Inbox's Stuck group).
+    signedInBy: text("signed_in_by").references((): AnyPgColumn => user.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [

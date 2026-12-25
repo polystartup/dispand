@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { BlockList } from "node:net";
 import {
   closeDb,
+  closeInterruptedItems,
   createAuth,
   createDb,
   createEngine,
@@ -304,7 +305,10 @@ async function start(): Promise<App> {
     .then(async (db) => {
       // Development only (`DISPAND_UNLIMITED_WORKSPACES`): e2e tests of several workspaces.
       if (config.unlimitedWorkspaces) await db.execute("alter table workspaces disable trigger workspaces_limit");
-      return buildApp(db, config);
+      // Development only (`DISPAND_DEV_PLUGIN_SCANS`): a stand-in scanner, never loaded otherwise.
+      // Once per process, never on a retried start: Jobs that one took up may be making items by then.
+      if (!lock.refusal) await inScope(SYSTEM, () => closeInterruptedItems(db)).catch((err: unknown) => logError("proposals.closeInterrupted failed", err));
+      return buildApp(db, config, config.devPluginScans ? { pluginScans: (await import("./dev-plugin-scans.ts")).devPluginScans() } : {});
     })
     .catch((error: unknown) => {
       delete globalForApp.__dispandBuilt;

@@ -42,6 +42,8 @@ export const SCAN_KINDS = [
   "newHost",
   "newRun",
   "newRead",
+  // Signs of malware that no second check could confirm: always a warning, never malicious, shown first.
+  "unconfirmedMalware",
 ] as const;
 export type ScanKind = (typeof SCAN_KINDS)[number];
 export type ScanArea = "runs" | "reads" | "sends" | "tells" | "packages" | "changed";
@@ -54,9 +56,11 @@ export type ScanFacts = { hooks: number; servers: number; contacts: string[]; re
 /** `sha256`: the file's bytes, so a later version's scan can tell a file not scanned that changed from one that didn't. */
 export type NotChecked = { path: string; sha256: string; reason: "binary" | "tooLarge" | "notRead" } | { host: string; reason: "remote" };
 export type ScanReport = { facts: ScanFacts; findings: ScanFinding[]; lookedFor: ScanKind[]; notChecked: NotChecked[]; partial: boolean };
-export type ScanState =
+/** `rescan: "moved"`, set by the host: this content can't be scanned again, its source moved (the managers' row says so). */
+export type ScanState = (
   | { status: "scanned"; scanId: string; verdict: ScanVerdict; scanner: number; scannedAt: string; report: ScanReport }
-  | { status: "pending" | "failed" | "limited" };
+  | { status: "pending" | "failed" | "limited" }
+) & { rescan?: "moved" };
 
 /** What a write says was accepted on the screen: the scan shown, or the manager's choice to go on without one. */
 export type ScanAccepted = { scanId: string } | "unscanned";
@@ -81,6 +85,8 @@ export type ScanAsk = {
 };
 
 export interface PluginScans {
+  /** Who scans, as the card names them, and where a person reports a scan they think is wrong. */
+  readonly by: { name: string; contact: string };
   /** The scan of this read's content; asks for one when there is none (or with `again`). */
   stateOf(digest: string, read: EntryRead, ask: ScanAsk): Promise<ScanState>;
   /** The scan of a digest, asking nothing: what a write checks. Null when none was ever asked for. */
@@ -97,6 +103,8 @@ export interface PluginScans {
    * session start needs; read at each start, so a hand clearing delivers the native revision again with nothing to undo.
    */
   malicious(digests: string[]): Promise<Set<string>>;
+  /** Whether the entry's newest content seen in this marketplace has a malicious scan: Discover says "Blocked" in place of Install. */
+  blocked(marketplaceUrl: string, entryName: string): Promise<boolean>;
 }
 
 const hashed = (files: { path: string; content: Uint8Array | string }[] | undefined) =>

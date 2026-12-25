@@ -17,6 +17,7 @@ import { FormField } from "../settings/parts.tsx";
 import { ScheduleTriggerPanel } from "../workflow/panels/ScheduleTriggerPanel.tsx";
 import { type PollForm, PollTriggerPanel } from "./PollTriggerPanel.tsx";
 import { type ChangeConfig, PrimitiveTriggerPanel } from "./PrimitiveTriggerPanel.tsx";
+import { TryTrigger } from "./TryTrigger.tsx";
 import { WebhookTriggerPanel } from "./WebhookTriggerPanel.tsx";
 import { firstChoice, type Ownership, ownershipAsk, RunsOn, type RunsOnChoice, useEnrolled } from "./RunsOn.tsx";
 import type { Trigger } from "./TriggerList.tsx";
@@ -109,7 +110,8 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
     setPicked(choice);
     if (choice === "owner") setTakeOver(false);
   };
-  const [enabled, setEnabled] = useState(trigger?.enabled ?? true);
+  const [switched, setEnabled] = useState<boolean | null>(null); // until switched, as the trigger is: one made off stays off
+  const enabled = switched ?? trigger?.enabled ?? true;
   const [problem, setProblem] = useState<string | null>(null);
   const busy = create.isPending || update.isPending;
   const error = problem ?? create.error?.message ?? update.error?.message;
@@ -122,7 +124,7 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
   };
   const choices = STARTS.filter((s) => !trigger || KINDS[trigger.kind]!.includes(s));
 
-  function save(form: HTMLFormElement) {
+  function save(form: HTMLFormElement, off = false) {
     if (!name.trim()) return setProblem(t("sheet.problem.name"));
     // The schedule panel keeps what is typed while it can't be saved: never save another schedule than the one shown.
     if (form.querySelector('[aria-invalid="true"]')) return setProblem(t("sheet.problem.schedule"));
@@ -168,7 +170,7 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
     };
     const ask = starts === "schedule" ? ownershipAsk(current, runsOn, takeOver, enrolled) : takeOver ? { takeOver: true as const } : {};
     if (trigger) update.mutate({ id: trigger.id, ...fields, enabled, ...ask });
-    else create.mutate({ agentId, ...fields, ...("workspaceKey" in ask ? { workspaceKey: ask.workspaceKey } : {}) });
+    else create.mutate({ agentId, ...fields, ...("workspaceKey" in ask ? { workspaceKey: ask.workspaceKey } : {}), ...(off ? { enabled: false } : {}) });
   }
 
   return (
@@ -200,7 +202,8 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
           noValidate
           onSubmit={(e) => {
             e.preventDefault();
-            save(e.currentTarget);
+            // "Create, off": the trigger is made off, to try it before it starts by itself.
+            save(e.currentTarget, e.nativeEvent.submitter?.dataset.off === "true");
           }}
         >
           <FormField label={t("sheet.name")} htmlFor="trigger-name">
@@ -250,13 +253,28 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
             </>
           ) : starts === "poll" ? (
             <>
-              <PollTriggerPanel agentId={agentId} config={poll} rateCap={rateCap} polls={trigger?.lastPolls ?? []} onChange={setPoll} onRateCap={setRateCap} />
+              <PollTriggerPanel
+                agentId={agentId}
+                trigger={trigger}
+                config={poll}
+                rateCap={rateCap}
+                polls={trigger?.lastPolls ?? []}
+                onChange={setPoll}
+                onRateCap={setRateCap}
+              />
               <OneAtATime checked={oneAtATime} onChange={setOneAtATime} hint="oneAtATimePoll" />
               {trigger && <Enabled enabled={enabled} onChange={setEnabled} />}
             </>
           ) : starts === "change" ? (
             <>
-              <PrimitiveTriggerPanel config={change} rateCap={rateCap} events={trigger?.lastEvents ?? []} onChange={setChange} onRateCap={setRateCap} />
+              <PrimitiveTriggerPanel
+                config={change}
+                rateCap={rateCap}
+                events={trigger?.lastEvents ?? []}
+                conditionProblem={trigger && "conditionProblem" in trigger ? trigger.conditionProblem : null}
+                onChange={setChange}
+                onRateCap={setRateCap}
+              />
               <OneAtATime checked={oneAtATime} onChange={setOneAtATime} hint="oneAtATimeChange" />
               {trigger && <Enabled enabled={enabled} onChange={setEnabled} />}
             </>
@@ -275,6 +293,7 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
                 onChange={({ cron, timezone }) => setSchedule({ cron, timezone })}
                 onPause={setEnabled}
               />
+              {trigger && <TryTrigger trigger={trigger} label={t("try.now")} />}
               <OneAtATime checked={oneAtATime} onChange={setOneAtATime} hint="oneAtATimeSchedule" />
               <RunsOn id="trigger-runs-on" current={current} choice={runsOn} onChoice={pick} />
             </>
@@ -289,12 +308,22 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
           {starts !== "chat" && starts !== "button" && (
             <Recipient trigger={trigger} takeOver={takeOver || (runsOn === "mine" && theirs)} onTakeOver={takeItOver} />
           )}
-          <div className="flex items-center justify-between gap-3">
+          {!trigger && starts !== "chat" && starts !== "button" && (
+            <p id="trigger-create-off-hint" className="text-[13px] text-muted">
+              {t("sheet.createOffHint")}
+            </p>
+          )}
+          <div className="flex flex-wrap items-center gap-3">
             <SaveButton pending={busy} disabled={busy}>
               {trigger ? t("sheet.save") : t("sheet.createButton")}
             </SaveButton>
+            {!trigger && starts !== "chat" && starts !== "button" && (
+              <SaveButton variant="outline" data-off="true" disabled={busy} aria-describedby="trigger-create-off-hint">
+                {t("sheet.createOff")}
+              </SaveButton>
+            )}
             {trigger && !trigger.plugin && (
-              <Button ref={deleteButton} type="button" variant="ghost" className="text-danger" disabled={busy} onClick={() => setDeleting(true)}>
+              <Button ref={deleteButton} type="button" variant="ghost" className="ml-auto text-danger" disabled={busy} onClick={() => setDeleting(true)}>
                 {t("sheet.delete")}
               </Button>
             )}

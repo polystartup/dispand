@@ -9,7 +9,7 @@ import { FilesLimitSetting } from "../components/settings/FilesLimitSetting.tsx"
 import { StrictPermissions } from "../components/settings/StrictPermissions.tsx";
 import { HarnessLimits } from "../components/settings/HarnessLimits.tsx";
 import { PlanLimitsLine } from "../components/settings/PlanLimits.tsx";
-import { cliVersion, HarnessSheet, harnessTabs, type Harness } from "../components/settings/HarnessSheet.tsx";
+import { cliFault, cliVersion, HarnessSheet, harnessTabs, type Harness } from "../components/settings/HarnessSheet.tsx";
 import { Empty, List, NextStep, OutdatedRunners, StatusDot } from "../components/settings/parts.tsx";
 import { Tabs } from "../components/settings/Tabs.tsx";
 import { PageHeader } from "../components/Placeholder.tsx";
@@ -41,6 +41,9 @@ function Harnesses() {
   const loaded = harnesses.data && runners.data;
   const byRunner = new Map(runners.data?.map((r) => [r.id, r]));
 
+  const createdOn = created?.type === "cli" ? byRunner.get(created.runnerId) : undefined;
+  const fault = created?.type === "cli" && createdOn ? cliFault(t, created.kind, createdOn) : undefined;
+
   return (
     <>
       <Tabs tabs={harnessTabs.map((tab) => ({ ...tab, label: t(tab.label) }))} />
@@ -54,7 +57,8 @@ function Harnesses() {
       </div>
 
       {created && (
-        <NextStep title={t("list.ready", { name: created.name })}>
+        <NextStep title={t(fault ? "list.saved" : "list.ready", { name: created.name })}>
+          {fault && <p className="basis-full text-[14px] text-muted [overflow-wrap:anywhere]">{fault}</p>}
           <Button asChild>
             <Link to="/settings/agents/new" search={{ harness: created.id }}>
               {t("list.createAgent")}

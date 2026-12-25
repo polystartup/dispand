@@ -11,7 +11,7 @@ import type { JobIdentity, PlatformApp, ToolResult } from "./call.ts";
 import { addSetupCard, type AskedStep, holdsBack, type Readiness, setupReadiness } from "./readiness.ts";
 import { setupAsksAgain } from "./setup-inbox.ts";
 import { isConversation } from "./manager-items.ts";
-import { managerNames, managersOf } from "./proposals.ts";
+import { managerNames, managersOf, settleInterrupted } from "./proposals.ts";
 import { english } from "../messages/index.ts";
 
 // What a conversation's agent needs its person to do themselves, outside Dispand (turn a setting on in
@@ -55,14 +55,26 @@ export const AskStepsInput = z.object({
     })
     .optional()
     .describe("Sends a manager's step to a manager your person picked: it reaches their Inbox as an Approval of its items"),
+  settle: z
+    .object({
+      proposalId: z.string().min(1).max(100).describe("The interrupted item's proposalId, as setup_readiness gives it"),
+      item: z.number().int().min(0).describe("Its item, as setup_readiness gives it"),
+      made: z.boolean().describe("Whether you found it made. false lets it be made again, so only once you looked and it isn't there"),
+      id: z.string().min(1).max(100).optional().describe("The id of the agent, trigger, tool or page you found, when it was made and makes one"),
+    })
+    .optional()
+    .describe("Says whether an item a restart of Dispand cut short (interrupted) was made, once you checked the workspace"),
 });
 type AskSteps = z.infer<typeof AskStepsInput>;
 
 export const SETUP_STEPS_DESCRIPTION =
-  "Lists on the chat's setup card what only the person can do, outside Dispand, before the setup works: each step with a title, a short line and instructions they can open. List them all in one call, once the proposal is approved and applied (with no proposal, at once): while one waits for approval the call is refused, as its person would see the list before the setup exists. Only what Dispand can't see: a tool's sign-in or settings, a model, a runner and a draft are on the card by themselves. Never ask for a key, a token or a password in a step, nor to send one in the chat. The person ticks each step: that is their word, you can't check it. A manager's step holds what your person's proposal left out because only a manager may approve it: they send it to a manager they pick, from the card, or you send it (send) once they named one; the manager's approval makes its items and wakes you. Once the last required step is done, you are woken to carry on; an optional one (required false) holds nothing back. They may say they can't do one (cant): with an otherwise, you go on that way, as if it were done; without one, you are woken to find another way, and the setup waits until you remove it. To change a step that isn't done, remove it and add it again in the same call. Answers the steps with their ids and what the setup still needs.";
+  "Lists on the chat's setup card what only the person can do, outside Dispand, before the setup works: each step with a title, a short line and instructions they can open. List them all in one call, once the proposal is approved and applied (with no proposal, at once): while one waits for approval the call is refused, as its person would see the list before the setup exists. Only what Dispand can't see: a tool's sign-in or settings, a model, a runner and a draft are on the card by themselves. Never ask for a key, a token or a password in a step, nor to send one in the chat. The person ticks each step: that is their word, you can't check it. A manager's step holds what your person's proposal left out because only a manager may approve it: they send it to a manager they pick, from the card, or you send it (send) once they named one; the manager's approval makes its items and wakes you. Once the last required step is done, you are woken to carry on; an optional one (required false) holds nothing back. They may say they can't do one (cant): with an otherwise, you go on that way, as if it were done; without one, you are woken to find another way, and the setup waits until you remove it. To change a step that isn't done, remove it and add it again in the same call. An item of a proposal that a restart of Dispand cut short (interrupted) may have been made: look for what it would have made, then settle it, as made (with its id) or as not made, before you propose it or send its step again; as not made, proposal_apply makes it under the same approval, and Dispand makes a manager's step's item itself. Answers the steps with their ids and what the setup still needs.";
 
-/** Its Audit row's details: how many steps it added, never their words. */
-export const askStepsDetails = (input: unknown) => ({ items: (input as AskSteps).add.length });
+/** Its Audit row's details: how many steps it added, never their words, or the item it settled. */
+export const askStepsDetails = (input: unknown) => {
+  const { add, settle } = input as AskSteps;
+  return { items: add.length, ...(settle ? { proposalId: settle.proposalId, item: settle.item, outcome: settle.made ? "made" : "not-made" } : {}) };
+};
 
 /** The setup as its agent reads it: what was done until now is told, so no turn is owed for it any more. */
 export function readSetup(app: PlatformApp, job: JobIdentity): Promise<Readiness> {
@@ -75,7 +87,7 @@ export function readSetup(app: PlatformApp, job: JobIdentity): Promise<Readiness
 
 /** `setup_steps`: adds steps to the conversation's list, and takes back those not done. */
 /** The proposals of the run's manager's steps sent: a manager decides them in their Inbox, and the conversation goes on. */
-const sentToManagers = (tx: Tx, runId: string) =>
+const sentToManagers = (tx: Tx | PlatformApp["db"], runId: string) =>
   tx
     .select({ id: sql<string>`${setupSteps.manager} ->> 'proposalId'` })
     .from(setupSteps)
@@ -84,7 +96,23 @@ const sentToManagers = (tx: Tx, runId: string) =>
 export function askSteps(app: PlatformApp, job: JobIdentity, input: AskSteps): Promise<ToolResult> {
   return inSpan(traces, "platform.setup_steps", { "dispand.job.id": job.runId }, errorKind, async (span): Promise<ToolResult> => {
     const remove = [...new Set(input.remove)];
-    if (!input.add.length && !remove.length && !input.send) return { ok: false, error: "Give steps to add, ids of open steps to remove, or a step to send" };
+    if (input.settle) {
+      if (input.add.length || remove.length || input.send) return { ok: false, error: "Settle an item in a call of its own" };
+      const refused = await settleInterrupted(app.db, job, input.settle);
+      if (refused) return { ok: false, error: refused };
+      span.setAttribute("dispand.result", input.settle.made ? "made" : "not-made");
+      // A manager's step's: what its approval still leaves to make is made, and the step completed.
+      const [held] = await app.db
+        .select({ questionId: proposals.questionId })
+        .from(proposals)
+        .where(and(eq(proposals.id, input.settle.proposalId), inArray(proposals.id, sentToManagers(app.db, job.runId))));
+      if (held?.questionId) await (await import("./manager-steps.ts")).applyManagerStep(app, held.questionId);
+      await addSetupCard(app, job);
+      app.engine.attentionChanged(job.workspaceId, job.ownerId);
+      return { ok: true, output: await readSetup(app, job) };
+    }
+    if (!input.add.length && !remove.length && !input.send)
+      return { ok: false, error: "Give steps to add, ids of open steps to remove, a step to send, or an item to settle" };
     if (input.send && (input.add.length || remove.length))
       return { ok: false, error: "Send a manager's step in a call of its own, without steps to add or remove" };
     if (input.send) {

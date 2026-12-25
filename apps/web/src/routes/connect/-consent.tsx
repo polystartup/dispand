@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AuthCard, FormError } from "../../components/auth/AuthCard.tsx";
 import { SignInForm } from "../../components/auth/SignInForm.tsx";
+import { useHydratedMark } from "../../lib/hydrated-mark.ts";
 
 // The consent page an AI host's authorize leads to (`/connect/authorize`). What it shows and the
 // press are the pending request's own calls (`/connect/request/<handle>`): the handle names a
@@ -13,6 +14,7 @@ import { SignInForm } from "../../components/auth/SignInForm.tsx";
 const request = (handle: string) => `/connect/request/${encodeURIComponent(handle)}`;
 
 export function ConnectPage({ handle }: Readonly<{ handle: string }>) {
+  useHydratedMark();
   const { t } = useTranslation("auth");
   const view = useQuery({
     queryKey: ["connect", handle],

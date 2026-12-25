@@ -21,13 +21,14 @@ export {
 } from "./plugin-parts.ts";
 export { type CliRule, type CliRuleCall, MAX_CLI_RULE_LENGTH, matchesRule, parseRule } from "./rules.ts";
 export { atLeast, cliTooOld, MIN_CLAUDE, MIN_CODEX } from "./cli-versions.ts";
-export { ID, PERMISSION_INPUT, SHORT, storable, TEXT } from "./bounds.ts";
+export { ID, PERMISSION_INPUT, SHORT, storable, TEXT, TRUNCATED } from "./bounds.ts";
 export { asData, consultAnswer, consultFailure, DATA_OVERHEAD, dataBlock, dataRule, dataTag } from "./data-block.ts";
 export {
   mcpActionName,
   Answer,
   FailureKind,
   GRANT_ENDED,
+  MODEL_KEY_REFUSED,
   HarnessEvent,
   HoldReason,
   InputNumber,
@@ -69,6 +70,7 @@ export {
   OPEN_WORLD_PROTOCOL,
   PROTOCOL_VERSION,
   STEERED_START_PROTOCOL,
+  FILES_FETCH_PROTOCOL,
   ProtocolError,
   RunnerToServer,
   ServerToRunner,

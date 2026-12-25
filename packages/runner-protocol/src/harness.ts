@@ -102,6 +102,14 @@ export const SESSION_ALREADY_RUNNING = { type: "error", kind: "already-running",
  * with: the engine pauses its action rather than failing it.
  */
 export const GRANT_ENDED = "this action's personal grant ended";
+/**
+ * The words of the `error` a session ends with when a provider refused (401) the runner's own model
+ * key, by provider: the engine says it with the runner's name and what to run there.
+ */
+export const MODEL_KEY_REFUSED = {
+  anthropic: "anthropic refused this runner's model key: set it again with `dispand-runner model-key anthropic`, then restart the runner",
+  openai: "openai refused this runner's model key: set it again with `dispand-runner model-key openai`, then restart the runner",
+} as const;
 
 /** The most tokens one count of a usage report holds. */
 export const MAX_USAGE_TOKENS = 1_000_000_000_000;

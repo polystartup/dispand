@@ -1,3 +1,4 @@
+import { notTrial } from "./kept-input.ts";
 import { and, asc, type Column, count, desc, eq, gt, inArray, isNull, max, notInArray, type SQL, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { detached, eachScope, inRunScope, inScope, refuses, type Scope, SYSTEM } from "../db/scope.ts";
@@ -22,7 +23,11 @@ import {
   type PollCursor,
   type PollStatus,
   type ScheduleFireStatus,
+  rows as rowsTable,
 } from "../db/schema.ts";
+import type { Cell, FieldSchema } from "../data/fields.ts";
+import { queryProblem } from "../data/query.ts";
+import { fieldSchemas, valuesMeet } from "../data/rows.ts";
 import { newId } from "../ids.ts";
 import { type AuditEntry, recordAudit, recordAuditAfter } from "../audit/record.ts";
 import { errorKind, logError } from "../log.ts";
@@ -265,6 +270,30 @@ function watches(trigger: TriggerRow, event: Pick<EventRow, "tableId" | "operati
   const config = trigger.config;
   if (config.kind !== "primitive" || config.tableId !== event.tableId || !(config.operations as string[]).includes(event.operation)) return false;
   return event.operation !== "updated" || !config.fields || config.fields.some((f) => event.changedFieldIds.includes(f));
+}
+
+/**
+ * Whether the changed row's values say what a primitive trigger's conditions ask (none: any change does), as the change
+ * left them, whenever it is matched: a created row's first values, a deleted row's last ones, and for a change, the row as
+ * it is now with the change's own values over it (two changes in one tick are each read as they were). A row gone since,
+ * or conditions its table no longer fits (a field deleted or retyped), start nothing. `row` keeps what one event's
+ * triggers read once.
+ */
+async function meetsConditions(
+  tx: Tx,
+  trigger: TriggerRow,
+  event: EventRow,
+  row: { fields?: FieldSchema[]; values?: Record<string, Cell> | null },
+): Promise<boolean> {
+  const config = trigger.config;
+  if (config.kind !== "primitive" || !config.conditions) return true;
+  row.fields ??= await fieldSchemas(tx, event.tableId);
+  if (queryProblem({ filters: config.conditions, sort: [] }, row.fields)) return false;
+  if (row.values === undefined) {
+    const [live] = event.operation === "updated" ? await tx.select({ values: rowsTable.values }).from(rowsTable).where(eq(rowsTable.id, event.rowId)) : [];
+    row.values = event.operation === "deleted" ? event.before : event.operation === "created" ? event.after : live ? { ...live.values, ...event.after } : null;
+  }
+  return row.values !== null && valuesMeet(tx, row.fields, config.conditions, row.values);
 }
 
 /**
@@ -1233,6 +1262,8 @@ export class Scheduler {
       .for("update", { of: events, skipLocked: true });
     if (!due) return [];
     const { event } = due;
+    const row = {};
+    // Its conditions are read below, as saved once the trigger is locked: this batch's copy may hold an old one (a choice renamed since).
     const matching = watching.filter((t) => watches(t, event));
     const started: string[] = [];
     if (matching.length > 0) {
@@ -1263,6 +1294,9 @@ export class Scheduler {
         ).map(({ id }) => matching.find((t) => t.id === id)!);
         for (const trigger of locked) {
           const triggerId = trigger.id;
+          // Its conditions as saved now that it is locked: one saved since this batch read the triggers decides.
+          const [current] = await tx.select().from(triggers).where(eq(triggers.id, triggerId));
+          if (!current || !(await meetsConditions(tx, current, event, row))) continue;
           const [fire] = await tx
             .insert(eventFires)
             .values({ id: newId("fire"), ownerId: trigger.ownerId, triggerId, eventId: event.id, status: "deferred", createdAt: event.createdAt })
@@ -1339,7 +1373,7 @@ export class Scheduler {
     const [active] = await tx
       .select({ id: runs.id })
       .from(runs)
-      .where(and(eq(runs.triggerId, trigger.id), inArray(runs.status, ["running", "waiting"])))
+      .where(and(eq(runs.triggerId, trigger.id), inArray(runs.status, ["running", "waiting"]), notTrial))
       .limit(1);
     return active ? 0 : 1;
   }
@@ -1460,7 +1494,7 @@ export class Scheduler {
       const [active] = await tx
         .select({ id: runs.id })
         .from(runs)
-        .where(and(eq(runs.triggerId, trigger.id), inArray(runs.status, ["running", "waiting"])))
+        .where(and(eq(runs.triggerId, trigger.id), inArray(runs.status, ["running", "waiting"]), notTrial))
         .limit(1);
       if (active) {
         await record("skipped-overlap", {});

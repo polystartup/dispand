@@ -5,6 +5,34 @@
   "approvalFrom": "Approval from {{from}}",
   "questionFrom": "Question from {{from}}",
   "askedInChat": "Asked in a chat",
+  "cause": {
+    "schedule": "Started by its schedule, due {{at}}.",
+    "poll": "Started by a new item its poll found, {{at}}.",
+    "webhook": "Started by a delivery to its webhook, {{at}}.",
+    "created": "Started by a row added to {{table}}, {{at}}.",
+    "updated": "Started by a row changed in {{table}}, {{at}}.",
+    "deleted": "Started by a row deleted from {{table}}, {{at}}.",
+    "event": "Started by a change in {{table}}, {{at}}.",
+    "job": {
+      "created": "Started when another Job started, {{at}}.",
+      "finished": "Started when another Job finished, {{at}}.",
+      "failed": "Started when another Job failed, {{at}}."
+    },
+    "deletedTable": "a deleted table"
+  },
+  "outcome": {
+    "done": "Done.",
+    "failed": "The tool answered with an error.",
+    "reached": "The answer reached the agent.",
+    "ended": "The Job ended before the answer reached it."
+  },
+  "soFar": {
+    "line": "So far the Job used {{tools}}.",
+    "tool_one": "{{name}} once",
+    "tool_other": "{{name}} {{count}} times",
+    "more_one": "{{count}} other tool",
+    "more_other": "{{count}} other tools"
+  },
   "openRun": "Open the run",
   "openJob": "Open its Job",
   "openAnsweringJob": "Open the Job answering it",
@@ -165,8 +193,12 @@
     }
   },
   "proposal": {
+    "yourself": "To install it before its scan finishes, install it yourself: you will see the warning there.",
+    "installMyself": "Install it myself…",
     "changeCount_one": "{{count}} proposed change",
     "changeCount_other": "{{count}} proposed changes",
+    "madeCount_one": "{{made}} of {{count}} change made.",
+    "madeCount_other": "{{made}} of {{count}} changes made.",
     "refusedCount_one": "{{count}} change was refused.",
     "refusedCount_other": "{{count}} changes were refused.",
     "contentRemoved": "Retention removed this change’s content.",
@@ -233,6 +265,8 @@
     "changeRef": "A change to <0/>",
     "when": "When {{what}}",
     "whenNothing": "When nothing",
+    "onlyIf": "Only if every one of these holds:",
+    "quoted": " “{{value}}”",
     "onlyWhen": "A changed row only when one of these changed:",
     "polls": "Polls <0/>",
     "parentRequired": "<0/>, which every row must name",
@@ -259,6 +293,7 @@
     "unreadable": "an address that can't be read",
     "recorded": "What these items create is recorded in the plugin <0>{{plugin}}</0>.",
     "refused": "refused",
+    "interrupted": "cut short, may be done",
     "done": "done",
     "undone": "This can't be undone.",
     "notKept": "The draft doesn't keep: {{fields}}. Add them once the agent is made.",
@@ -277,7 +312,7 @@
       "agents_update": "Change an agent",
       "agents_set_tool_permission": "Set an action to Run, Ask, or Off",
       "harnesses_set_limit": "Change how many sessions of a harness work at once",
-      "tables_delete": "Delete a table, with its rows",
+      "tables_delete": "Delete a table, with its rows and its memory",
       "fields_delete": "Delete a field, with its values",
       "tools_add": "Add a tool: a server Dispand will call",
       "tools_add_from_catalog": "Add a tool from the catalog: a server Dispand will call",
@@ -299,6 +334,7 @@
       "rows_create": "Add a row to a table",
       "rows_update": "Change values of a row",
       "rows_delete": "Delete rows",
+      "rows_import_file": "Import a CSV file into a table",
       "memory_remove": "Remove an entry of a memory: later Jobs no longer start from it",
       "pages_build": "Make a page",
       "workflows_save": "Save a workflow: its steps run with nobody asked"
@@ -415,6 +451,7 @@
       "rows_create": { "tableId": "Table", "values": "Values" },
       "rows_update": { "id": "Row", "values": "New values" },
       "rows_delete": { "ids": "Rows" },
+      "rows_import_file": { "tableId": "Table", "attachmentId": "File", "map": "Columns", "dryRun": "Dry run", "startJobs": "Start Jobs" },
       "memory_remove": { "scope": "Memory", "tableId": "Table", "path": "Path" },
       "workflows_save": { "id": "Workflow", "name": "Name", "def": "Definition" }
     },
@@ -446,7 +483,7 @@
       "tables_rename": "Rename <0/> to {{name}}.",
       "tables_set_primitive_on": "Make <0/> a primitive table.",
       "tables_set_primitive_off": "Stop <0/> being a primitive table.",
-      "tables_delete": "Delete the table <0/> and its rows.",
+      "tables_delete": "Delete the table <0/>, its rows and its memory.",
       "fields_create": "Add the field {{name}}, of type {{type}}, to <0/>.",
       "fields_create_names": "Add the field {{name}}, of type {{type}}, to <0/>, naming rows of <1/>.",
       "fields_update": "Change the field <0/>.",
@@ -471,16 +508,26 @@
       "marketplaces_add": "Add the marketplace at {{url}}, where plugins and skills are read from.",
       "memory_add": "Add the memory entry {{path}}.",
       "memory_add_table": "Add the memory entry {{path}} of <0/>.",
+      "memory_add_workspace": "Add the memory entry {{path}} in the workspace's memory, which every agent reads.",
+      "memory_add_agent": "Add the memory entry {{path}} in the proposing agent's own memory.",
+      "memory_add_person": "Add the memory entry {{path}} in your private memory with this agent.",
       "memory_update": "Rewrite the memory entry {{path}}.",
       "memory_update_table": "Rewrite the memory entry {{path}} of <0/>.",
+      "memory_update_workspace": "Rewrite the memory entry {{path}} in the workspace's memory, which every agent reads.",
+      "memory_update_agent": "Rewrite the memory entry {{path}} in the proposing agent's own memory.",
+      "memory_update_person": "Rewrite the memory entry {{path}} in your private memory with this agent.",
       "plugins_add_server_runner": "Add the server {{server}} of <0/> as a tool that runs on a runner.",
       "harnesses_set_limit_one": "Let <0/> work on {{count}} session at once.",
       "harnesses_set_limit_other": "Let <0/> work on {{count}} sessions at once.",
       "rows_create": "Add a row to <0/>.",
       "rows_update": "Change values of the row <0/>.",
       "rows_delete": "Delete these rows.",
+      "rows_import_file": "Import a CSV file into <0/>.",
       "memory_remove": "Remove the memory entry {{path}}.",
       "memory_remove_table": "Remove the memory entry {{path}} of <0/>.",
+      "memory_remove_workspace": "Remove the memory entry {{path}} from the workspace's memory, which every agent reads.",
+      "memory_remove_agent": "Remove the memory entry {{path}} from the proposing agent's own memory.",
+      "memory_remove_person": "Remove the memory entry {{path}} from your private memory with this agent.",
       "pages_build": "Make the page {{title}}. Anyone in this workspace can open it.",
       "workflows_save": "Create the workflow {{name}}.",
       "workflows_save_version": "Save a new version of the workflow <0/>, named {{name}}."
@@ -538,6 +585,8 @@
       "pausesBudget": "It has spent {{spent}} this period: at {{after}}, its work pauses at once until {{date}}.",
       "deletedForms_one": "{{count}} form on a page starts it, and is deleted with it.",
       "deletedForms_other": "{{count}} forms on pages start it, and are deleted with it.",
+      "deletedBuilt_one": "{{count}} page built by an agent starts it: its button stops working.",
+      "deletedBuilt_other": "{{count}} pages built by agents start it: their buttons stop working.",
       "deletedBudget": "Its Jobs keep its {{budget}} budget until it resets, {{date}}.",
       "deletedReached_one": "Its {{budget}} budget is reached: its {{count}} paused Job stays paused until {{date}}.",
       "deletedReached_other": "Its {{budget}} budget is reached: its {{count}} paused Jobs stay paused until {{date}}.",
@@ -576,6 +625,8 @@
       "named": "{{what}}: <0/>.",
       "bare": "{{what}}.",
       "inTables": "in <0/>",
+      "agentChanged_one": "{{count}} existing agent's instructions or settings change",
+      "agentChanged_other": "{{count}} existing agents' instructions or settings change",
       "accessOther_one": "{{count}} other agent also gets access, listed below.",
       "accessOther_other": "{{count}} other agents also get access, listed below.",
       "accessNew_one": "{{count}} new agent can <0/>.",
@@ -611,6 +662,7 @@
     },
     "pollsEvery": "Polls <0/> every {{minutes}} minutes",
     "turnsOn": "It turns on.",
+    "offUntil": "Off until you turn it on.",
     "pollSends": "Each poll calls {{action}} with:",
     "reviewAll_one": "Review {{count}} change",
     "reviewAll_other": "Review {{count}} changes",
@@ -657,7 +709,7 @@
       "noPowers": "It can't read, change, delete or start anything.",
       "can": "This page can:",
       "powers": {
-        "deleteTables": "Delete {{tables}}, with all their rows",
+        "deleteTables": "Delete {{tables}}, with all their rows and their memory",
         "deleteRows": "Delete rows in {{tables}}",
         "changeTables": "Change {{tables}}: their names, their fields and what those hold",
         "createTables": "Create tables",
@@ -705,8 +757,22 @@
       "denied": "Blocked in this browser's settings.",
       "default": "Get told when an agent asks, even with no Dispand tab open.",
       "turnOn": "Turn on",
-      "failed": "Notifications could not be turned on in this browser. Try again."
+      "failed": "Notifications could not be turned on in this browser. Try again.",
+      "ios": "On iPhone or iPad: tap Share, then Add to Home Screen, open Dispand from your Home Screen, and turn notifications on there.",
+      "turnOff": "Turn off",
+      "actionFailed": "That didn't go through. Try again.",
+      "devices": "Devices that get notifications",
+      "device": "{{device}} · since {{date}}",
+      "thisBrowser": "This browser",
+      "remove": "Remove",
+      "removeLabel": "Remove {{device}}"
     }
+  },
+  "prompt": {
+    "label": "Notifications on this device",
+    "text": "Get told on this device when an agent needs you, even with Dispand closed.",
+    "later": "Not now",
+    "on": "On: this device tells you when an agent asks."
   },
   "update": {
     "intro": "{{assistant}} merged these values for the update of {{plugin}}. Answer each one: until you accept it, yours stays.",
@@ -753,6 +819,37 @@
     "postponed": "Taken out of the Inbox.",
     "finished": "Nothing is left for you to do in this setup.",
     "loadFailed": "Could not load your setups."
+  },
+  "stuck": {
+    "section": "Stuck",
+    "tag": "Stuck",
+    "loadFailed": "Could not load what is stuck.",
+    "signIn": {
+      "line": "{{tool}}'s sign-in stopped working.",
+      "agents_one": "{{count}} agent",
+      "agents_other": "{{count}} agents",
+      "triggers_one": "{{count}} trigger",
+      "triggers_other": "{{count}} triggers",
+      "uses_one": "{{what}} uses it.",
+      "uses_other": "{{what}} use it.",
+      "by": "Signed in by {{name}}, {{when}}.",
+      "at": "Signed in on {{when}}.",
+      "action": "Sign in again"
+    },
+    "runner": {
+      "line_one": "{{count}} Job waits for the runner {{runner}}.",
+      "line_other": "{{count}} Jobs wait for the runner {{runner}}.",
+      "private": "Work waits for the runner {{runner}}.",
+      "offline": "It has been offline since {{when}}.",
+      "refused": "Since {{when}}, it can't connect until it is updated.",
+      "action": "Open the runner"
+    },
+    "poll": {
+      "failed": "The last {{count}} polls of {{trigger}} failed.",
+      "missed": "The last {{count}} polls of {{trigger}} didn't go through.",
+      "at": "Last tried on {{when}}.",
+      "action": "Open the trigger"
+    }
   },
   "failure": {
     "section": "Failed",
@@ -949,5 +1046,6 @@
       "waited": { "day": "{{name}} chose to wait until midnight.", "month": "{{name}} chose to wait until {{date}}." },
       "toppedUp": "{{name}} let it spend {{amount}} more."
     }
-  }
+  },
+  "hiddenText": "This holds characters that show as nothing; each is written out as ⟨U+…⟩. Approving sends it exactly as it is."
 }

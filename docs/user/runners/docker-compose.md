@@ -43,11 +43,12 @@ In a new folder on the host, run the commands the sheet shows under **Commands t
 
 ```sh
 curl -fsSLO https://raw.githubusercontent.com/polystartup/dispand/<commit>/deploy/runner/compose/compose.yaml
-printf 'DOCKER_GID=%s\n' "$(stat -c %g /var/run/docker.sock)" > .env
+printf 'DOCKER_GID=%s\nDISPAND_MACHINE_NAME=%s\n' "$(stat -c %g /var/run/docker.sock)" "$(hostname)" > .env
 docker compose up -d
 ```
 
 - `DOCKER_GID` is the group that owns the Docker socket. It is required: Compose stops with `set DOCKER_GID to the group id of /var/run/docker.sock` without it.
+- `DISPAND_MACHINE_NAME` is the name the approval page shows for this machine, and the runner's default name in Dispand. Without it, the page shows the container's id.
 - Compose runs `ghcr.io/polystartup/dispand-runner:latest`, which follows `main`. After pairing, Dispand names the image built from its own commit: if the runner shows as outdated, its card in **Harnesses**, then **Runners**, gives the command that moves it (see [Update a runner](update.md)). To pin an image from the start, add `DISPAND_RUNNER_IMAGE=<image>` to `.env`.
 - The container is named `dispand-runner`, so the same `docker exec -it dispand-runner ...` commands work on every target. It restarts always.
 

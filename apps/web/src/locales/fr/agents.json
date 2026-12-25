@@ -248,8 +248,10 @@
     "forms_other": "{{count}} formulaires sur des pages le lancent : ils sont supprimés avec lui.",
     "others_one": "{{count}} d’entre eux est sur la page de quelqu’un d’autre.",
     "others_other": "{{count}} d’entre eux sont sur les pages d’autres personnes.",
+    "built_one": "{{count}} page créée par un agent le lance : son bouton ne marchera plus.",
+    "built_other": "{{count}} pages créées par des agents le lancent : leurs boutons ne marcheront plus.",
     "counting": "Recherche des pages qui l’utilisent…",
-    "countFailed": "Dispand n’a pas pu vérifier quelles pages l’utilisent. Ses formulaires sur les pages, de tout le monde, sont supprimés avec lui.",
+    "countFailed": "Dispand n’a pas pu vérifier quelles pages l’utilisent. Ses formulaires sur les pages, de tout le monde, sont supprimés avec lui, et un bouton d’une page construite par un agent cesse de fonctionner.",
     "turnOffText": "Pour l’arrêter un moment, désactivez-le plutôt : il ne lance plus rien jusqu’à ce qu’on le réactive, et ses formulaires restent.",
     "turnOff": "Désactiver plutôt",
     "cancel": "Annuler",
@@ -321,8 +323,16 @@
     "enabled": "Activé",
     "save": "Enregistrer",
     "createButton": "Créer le déclencheur",
+    "createOff": "Créer, désactivé",
+    "createOffHint": "Désactivé, il ne lance rien tant que vous ne l’activez pas : essayez-le d’abord.",
     "delete": "Supprimer le déclencheur",
     "oneAtATimeWebhook": "Une livraison qui arrive pendant que le Job de ce déclencheur tourne encore attend qu’il se termine."
+  },
+  "try": {
+    "now": "Essayer maintenant",
+    "item": "Essayer sur cet élément",
+    "running": "Démarrage…",
+    "hint": "Démarre un Job maintenant, à partir du déclencheur tel qu’enregistré. Le déclencheur reste tel quel, et chaque modification que le Job veut faire attend votre approbation."
   },
   "poll": {
     "calling": "Appel de l’outil…",
@@ -346,7 +356,7 @@
     "action": "Action",
     "pickAction": "Choisir une action",
     "actionNone": "Aucune action de cet outil ne peut être lue par une interrogation : autorisez-en une sur la page de l’outil.",
-    "actionHint": "Seulement les actions que les interrogations peuvent lire : en lecture seule, et qu’aucun agent n’utilise après demande.",
+    "actionHint": "Seulement les actions que les interrogations peuvent lire : en lecture seule, et qu’aucun agent ne doit demander avant d’utiliser.",
     "preset": "Rempli d’après la fiche de l’outil dans le catalogue : modifiez ce qu’il vous faut.",
     "arguments": "Arguments (JSON)",
     "argumentsHint": "{{lastPoll}} dans une valeur désigne le moment où l’élément le plus récent a été trouvé ; {{lastPollEpoch}} ce moment en secondes depuis 1970.",
@@ -358,7 +368,21 @@
     "every": "Toutes les (minutes)",
     "cap": "Au plus, Jobs par heure",
     "capHint": "Au-delà, les nouveaux éléments attendent leur tour : aucun n’est perdu.",
-    "latest": "Dernières interrogations"
+    "latest": "Dernières interrogations",
+    "check": {
+      "button": "Vérifier",
+      "running": "Vérification…",
+      "found_one": "{{found}} élément depuis le {{since}}, avec un identifiant.",
+      "found_other": "{{found}} éléments depuis le {{since}}, chacun avec un identifiant.",
+      "noId_one": "{{noId}} autre n’a pas d’identifiant et ne lancerait rien.",
+      "noId_other": "{{noId}} autres n’ont pas d’identifiant et ne lanceraient rien.",
+      "tooLarge_one": "{{tooLarge}} d’entre eux dépasse 256 Kio : il ne lancerait aucun Job.",
+      "tooLarge_other": "{{tooLarge}} d’entre eux dépassent 256 Kio : ils ne lanceraient aucun Job.",
+      "none": "Aucun élément depuis le {{since}}. S’il en est arrivé ce dernier jour, vérifiez les arguments et « Éléments à ».",
+      "more": "La vérification ne lit que la première page ; une interrogation les lit toutes.",
+      "item": "Un élément, tel que son Job le reçoit",
+      "result": "Résultat de la vérification"
+    }
   },
   "change": {
     "op": {
@@ -382,6 +406,19 @@
     "anyField": "N’importe quel champ",
     "cap": "Au plus, Jobs par heure",
     "capHint": "Au-delà, les changements attendent leur tour : aucun n’est perdu.",
+    "onlyWhen": "Seulement si",
+    "onlyWhenHint": "Toutes doivent être vraies, sur la ligne telle qu’elle est quand la modification est prise en compte (les dernières valeurs d’une ligne supprimée). Une modification qui ne correspond pas ne lance rien.",
+    "noCondition": "Aucune condition : chaque modification ci-dessus lance un Job.",
+    "addCondition": "Ajouter une condition",
+    "conditionBroken": "Une condition ne correspond plus à la table : ce déclencheur ne lance rien tant que vous ne la corrigez pas. {{reason}}",
+    "sentence": {
+      "starts": "Un Job démarre quand {{what}}{{touched}}{{only}}.",
+      "created": "une ligne est créée",
+      "updated": "une ligne est modifiée",
+      "deleted": "une ligne est supprimée",
+      "fields": " (modification de {{fields}})",
+      "conditions": ", et seulement si {{conditions}}"
+    },
     "recent": "Récents"
   },
   "escalations": {
@@ -446,6 +483,7 @@
     "shortAt_day": "Il reste trop peu du budget quotidien de {{name}} pour le prochain appel, depuis {{time}}",
     "shortAt_month": "Il reste trop peu du budget mensuel de {{name}} pour le prochain appel, depuis {{time}}",
     "alsoLimited": "Aussi limité par :",
+    "otherLine": "{{name}} : {{state}}",
     "other_workspace_month": "Le budget mensuel de cet espace de travail",
     "other_agent_day": "Le budget quotidien de {{name}}",
     "other_agent_month": "Le budget mensuel de {{name}}",
@@ -487,13 +525,13 @@
     "manual": "Sélectionnez l’URL et copiez-la.",
     "once": "Copiez-la maintenant : Dispand ne l’affiche qu’une fois. Quiconque a cette URL peut démarrer les Jobs de cet agent avec le texte de son choix : gardez-la comme un mot de passe.",
     "try": "Essayez :",
-    "madeAt": "Créée {{when}}.",
+    "madeAt": "Créée le {{when}}.",
     "none": "Pas encore d’URL.",
     "make": "Créer l’URL",
     "replace": "Remplacer l’URL",
     "keep": "La garder",
     "replaceConfirm": "Remplacer l’URL ? L’URL actuelle cesse de fonctionner aussitôt. Mettez à jour chaque service qui l’appelle.",
-    "notPublic": "Cette adresse n’est joignable que depuis votre réseau : un service sur internet ne peut pas l’appeler. Donnez une adresse publique à Dispand, ou utilisez une Interrogation.",
+    "notPublic": "Cette adresse n’est joignable que depuis votre réseau : un service sur internet ne peut pas l’appeler. Donnez une adresse publique à Dispand, ou utilisez une interrogation.",
     "latest": "Dernières livraisons",
     "noDelivery": "Aucune livraison pour l’instant. Envoyez-en une depuis le service, ou avec la commande ci-dessus.",
     "signature": {

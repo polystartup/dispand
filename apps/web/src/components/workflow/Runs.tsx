@@ -62,10 +62,11 @@ export function jobAgent(run: Pick<Run, "agentId" | "deletedAgentName">, names: 
 /** A run, step or question status, coloured. */
 export function Status({ status }: { status: string }) {
   const { t, i18n } = useTranslation();
-  const word = i18n.exists(`common:status.${status}`) ? t(`status.${status}` as never) : status;
+  const text = i18n.exists(`common:status.${status}`) ? t(`status.${status}` as never) : status;
+  const word = text.charAt(0).toUpperCase() + text.slice(1);
   const Icon = icons[status];
   return (
-    <span className={cn("inline-flex items-center gap-1.5 text-[0.8125rem] font-semibold capitalize", tones[status] ?? "text-muted")}>
+    <span className={cn("inline-flex items-center gap-1.5 text-[0.8125rem] font-semibold", tones[status] ?? "text-muted")}>
       {Icon && <Icon aria-hidden size={15} className="shrink-0" />}
       {word}
     </span>
@@ -151,6 +152,7 @@ export function RunList({ workflowId, mine, empty }: { workflowId?: string; mine
               {/* A conversation is named by its first message, as Stem's list names it. */}
               <span className="min-w-0 flex-1 basis-32 truncate text-sm">{r.title ?? triggerText(r.trigger)}</span>
               {r.contentRemovedAt && <span className="text-[0.8125rem] text-muted tabular-nums wrap-anywhere">· {t("list.contentRemoved")}</span>}
+              {r.unchanged && <span className="text-[0.8125rem] text-muted wrap-anywhere">· {t("list.unchanged")}</span>}
             </span>
             <span className="text-[0.8125rem] text-muted tabular-nums wrap-anywhere">
               {r.startedBy && `${r.startedBy} · `}

@@ -1,8 +1,11 @@
+import { visibleDeep } from "@dispand/domain/visible-text";
 import { useTranslation } from "react-i18next";
 import type { DiffLine } from "../../lib/line-diff.ts";
 
 /** A change to an agent's text: every line, only the lines that changed marked. */
-export function LineDiff({ lines }: { lines: DiffLine[] }) {
+export function LineDiff({ lines: askedLines }: { lines: DiffLine[] }) {
+  // Shown with its hidden characters written out (`visibleText`).
+  const lines = visibleDeep(askedLines);
   const { t } = useTranslation("questions");
   return (
     <div className="rounded-lg bg-hover p-2 font-sans text-[13px]">

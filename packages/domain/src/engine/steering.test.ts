@@ -186,7 +186,7 @@ test("steered › Stem consults an agent without configure, and its conversation
     .select({ details: audit.details })
     .from(audit)
     .where(and(eq(audit.action, "platform.call"), eq(audit.result, "refused")));
-  expect(refused.map((r) => r.details)).toContainEqual({ tool: "rows_create", tableId: s.table.id, reason: "steered" });
+  expect(refused.map((r) => r.details)).toContainEqual({ tool: "rows_create", tableId: s.table.id, reason: "steered-propose" });
   // It consults nobody, and reads stay free.
   expect(await consultProblem(s.context.db, runId, s.expert.id)).toBe(STEERED);
   expect(await consultProblem(s.context.db, runId, s.builder.id)).toBe(STEERED);
@@ -195,6 +195,10 @@ test("steered › Stem consults an agent without configure, and its conversation
   const field = { id: name.id, type: "number" };
   expect(await callPlatformTool(s.context, job, "fields_retype", { ...field, dryRun: true })).toMatchObject({ ok: true });
   expect(await callPlatformTool(s.context, job, "fields_retype", { ...field, dryRun: false })).toEqual({ ok: false, error: STEERED_NEEDS_PROPOSAL });
+  // So does an import's dry run, which adds nothing: only the import itself waits for a proposal.
+  const file = { tableId: s.table.id, attachmentId: "att_none" };
+  expect(await callPlatformTool(s.context, job, "rows_import_file", { ...file, dryRun: true })).not.toEqual({ ok: false, error: STEERED_NEEDS_PROPOSAL });
+  expect(await callPlatformTool(s.context, job, "rows_import_file", { ...file, dryRun: false })).toEqual({ ok: false, error: STEERED_NEEDS_PROPOSAL });
   // Its tool's action asks, and an approval offers nothing to remember, for this Job or for good.
   const session = (await sessionStep(s.context.db, runId))!.sessionId!;
   expect((await sessionTooling(s.context.db, session)).httpTools.map((t) => [t.id, t.unasked, t.chosen])).toEqual([["tool_mail", [], false]]);

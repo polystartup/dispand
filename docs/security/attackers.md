@@ -114,7 +114,7 @@ they were removed gets nothing more, and an organization's refusal tells them no
 an OAuth tool's entered client id and secret included (changing or removing them ends the tool's
 connection for everyone);
 registering, renaming, revoking or updating runners; plugins, marketplaces and native plugin grants;
-the workspace's settings, its Audit and its memberships; another person's widget pages and
+the workspace's settings, its Audit (what one Job did is counted from its rows for anyone who may read that Job, `jobs.did` and `jobs_did`: ids, names and counts, another person's private memory left out, and for an agent only its own tables) and its memberships; another person's widget pages and
 Inbox; any stored secret's value; other workspaces.
 A Job held at a budget tells whoever may read the Job whom the budget's Inbox item went to and
 whether they chose to wait (`spending.job`): so a member knows whom to ask. That is the item's
@@ -223,7 +223,7 @@ change. [agents.md](agents.md), [plugins.md](plugins.md), [sessions.md](sessions
   bounded, redacted line of what it said.
 - **A model provider** sees every prompt, tool result and attachment of the sessions sent to it.
 - **A push service** carries each notification, encrypted to the browser: a sentence saying the
-  item's kind and, when there is one, the agent or workflow it is for, a count and an item's id.
+  item's kind and, when there is one, the agent or workflow it is for, a count, an item's id and how many items wait.
 - **A plugin, marketplace or skill source** serves files, fetched over https within bounds; a plugin's
   code runs only as [plugins.md](plugins.md) says.
 - **The skill directory** (skills.sh unless the server names another) sees each search's keywords,

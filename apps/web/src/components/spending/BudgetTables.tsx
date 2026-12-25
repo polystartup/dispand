@@ -40,7 +40,7 @@ function useReset(timeZone: string) {
   const resetDate = useResetDate();
   return (row: { period: "day" | "month"; resetsAt: Date }) =>
     row.period === "month"
-      ? resetDate(row.resetsAt, timeZone)
+      ? t("budgets.on", { date: resetDate(row.resetsAt, timeZone) })
       : timeZone === Intl.DateTimeFormat().resolvedOptions().timeZone
         ? t("budgets.midnight")
         : t("budgets.midnightZoned", { zone: timeZone });

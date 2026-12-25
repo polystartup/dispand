@@ -65,6 +65,7 @@ const pluginParts = {
   nativeBehind: false,
   community: false,
   autoUpdate: { by: null, scanned: false },
+  availableSha: null,
 };
 
 export const marketplacePlugin = (given: Partial<PluginRow<"marketplace">> = {}): PluginRow<"marketplace"> => ({
@@ -132,6 +133,7 @@ export const runRow = (given: Partial<Outputs["runs"]["list"][number]> = {}): Ou
   createdAt: new Date("2026-11-12T10:00:00Z"),
   finishedAt: null,
   queued: false,
+  unchanged: false,
   title: null,
   waitingOn: null,
   consultedBy: null,
@@ -186,6 +188,9 @@ export const questionRow = (given: Partial<Outputs["questions"]["list"][number]>
   workflow: null,
   agent: null,
   trigger: null,
+  cause: null,
+  outcome: null,
+  soFar: { tools: [], others: 0 },
   run: { id: "run_1" },
   step: { name: "Draft" },
   proposal: null,

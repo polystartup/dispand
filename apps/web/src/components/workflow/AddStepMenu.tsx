@@ -1,4 +1,5 @@
 import type { StepType } from "@dispand/domain/workflows/model";
+import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Bot, Database, GitBranch, Plus, Repeat, type LucideIcon } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -26,10 +27,13 @@ export function AddStepMenu({
   inLoop?: boolean;
 }) {
   const { t } = useTranslation("workflows");
+  const trigger = useRef<HTMLButtonElement>(null);
+  const picked = useRef(false);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <button
+          ref={trigger}
           type="button"
           aria-label={label}
           title={label}
@@ -43,11 +47,29 @@ export function AddStepMenu({
           <Plus size={14} aria-hidden />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="center" className="w-44 rounded-xl border-0 p-2 shadow-pop" onClick={(e) => e.stopPropagation()}>
+      <DropdownMenuContent
+        align="center"
+        className="w-44 rounded-xl border-0 p-2 shadow-pop"
+        onClick={(e) => e.stopPropagation()}
+        onCloseAutoFocus={(e) => {
+          if (!picked.current) return;
+          picked.current = false;
+          // The page has moved to the new step's settings: the focus goes back to the "+" without taking it along.
+          e.preventDefault();
+          trigger.current?.focus({ preventScroll: true });
+        }}
+      >
         {choices
           .filter((c) => !inLoop || c.type !== "loop")
           .map(({ type, label, icon: Icon }) => (
-            <DropdownMenuItem key={type} onSelect={() => onPick(type)} className="text-[13px]">
+            <DropdownMenuItem
+              key={type}
+              onSelect={() => {
+                picked.current = true;
+                onPick(type);
+              }}
+              className="text-[13px]"
+            >
               <Icon aria-hidden /> {t(`addStep.${label}`)}
             </DropdownMenuItem>
           ))}

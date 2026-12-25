@@ -56,58 +56,7 @@ export function ViewBar({
         <PopoverContent className="w-[34rem]">
           <div className="grid gap-2" role="group" aria-label={t("view.filters")}>
             {drafts.length === 0 && <p className="text-[13px] text-muted">{t("view.noFilter")}</p>}
-            {drafts.map((filter, i) => {
-              const field = fields.find((f) => f.id === filter.fieldId) ?? fields[0]!;
-              const update = (change: Partial<Filter>) => setFilters(drafts.map((f, j) => (j === i ? { ...f, ...change } : f)));
-              return (
-                <div key={i} className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
-                  <select
-                    aria-label={t("view.filterField")}
-                    value={field.id}
-                    onChange={(e) => {
-                      const next = fields.find((f) => f.id === e.target.value)!;
-                      update({ fieldId: next.id, op: opsOf(next)[0]!, value: "" });
-                    }}
-                    className={selectClass}
-                  >
-                    {fields.map((f) => (
-                      <option key={f.id} value={f.id}>
-                        {f.name}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    aria-label={t("view.filterCondition")}
-                    value={filter.op}
-                    onChange={(e) => update({ op: e.target.value as FilterOp })}
-                    className={selectClass}
-                  >
-                    {opsOf(field).map((op) => (
-                      <option key={op} value={op}>
-                        {t(`view.op.${op}`)}
-                      </option>
-                    ))}
-                  </select>
-                  {takesValue(filter.op) ? (
-                    <ValueInput field={field} value={filter.value ?? ""} onChange={(value) => update({ value })} />
-                  ) : (
-                    <span className="w-full" />
-                  )}
-                  <Button variant="ghost" size="icon-sm" aria-label={t("view.removeFilter")} onClick={() => setFilters(drafts.filter((_, j) => j !== i))}>
-                    <X />
-                  </Button>
-                </div>
-              );
-            })}
-            <Button
-              variant="ghost"
-              size="sm"
-              className="justify-self-start"
-              disabled={drafts.length >= MAX_FILTERS || fields.length === 0}
-              onClick={() => setFilters([...drafts, { fieldId: fields[0]!.id, op: opsOf(fields[0]!)[0]!, value: "" }])}
-            >
-              <Plus /> {t("view.addFilter")}
-            </Button>
+            <FilterRows fields={fields} filters={drafts} max={MAX_FILTERS} onChange={setFilters} />
           </div>
         </PopoverContent>
       </Popover>
@@ -168,6 +117,107 @@ export function ViewBar({
         {filtered ? t("view.countFiltered", { shown, count: total }) : t("view.count", { count: total })}
       </span>
     </div>
+  );
+}
+
+/**
+ * Conditions on a table's fields, all of which must hold: a field, a condition and a value each, and a button to add one
+ * (up to `max`). A view's filters, and a Table change trigger's conditions.
+ */
+export function FilterRows({
+  fields,
+  filters,
+  max,
+  onChange,
+  addLabel,
+}: {
+  fields: FieldSchema[];
+  filters: Filter[];
+  max: number;
+  onChange: (filters: Filter[]) => void;
+  addLabel?: string;
+}) {
+  const { t } = useTranslation("data");
+  const drafts = filters;
+  const setFilters = onChange;
+  return (
+    <>
+      {drafts.map((filter, i) => {
+        const field = fields.find((f) => f.id === filter.fieldId);
+        // A field deleted since (a link, a trigger's saved condition): said, to remove, never shown as another field.
+        if (!field)
+          return (
+            <div key={i} className="flex items-center gap-2">
+              <span className="w-full text-[14px] text-danger">{t("view.deletedField")}</span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label={t("view.removeFilter")}
+                onClick={() => setFilters(drafts.filter((_, j) => j !== i))}
+              >
+                <X />
+              </Button>
+            </div>
+          );
+        const update = (change: Partial<Filter>) => setFilters(drafts.map((f, j) => (j === i ? { ...f, ...change } : f)));
+        return (
+          <div key={i} className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
+            <select
+              aria-label={t("view.filterField")}
+              value={field.id}
+              onChange={(e) => {
+                const next = fields.find((f) => f.id === e.target.value)!;
+                update({ fieldId: next.id, op: opsOf(next)[0]!, value: "" });
+              }}
+              className={selectClass}
+            >
+              {fields.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.name}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label={t("view.filterCondition")}
+              value={filter.op}
+              onChange={(e) => update({ op: e.target.value as FilterOp })}
+              className={selectClass}
+            >
+              {opsOf(field).map((op) => (
+                <option key={op} value={op}>
+                  {t(`view.op.${op}`)}
+                </option>
+              ))}
+            </select>
+            {takesValue(filter.op) ? (
+              <ValueInput field={field} value={filter.value ?? ""} onChange={(value) => update({ value })} />
+            ) : (
+              <span className="w-full" />
+            )}
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label={t("view.removeFilter")}
+              onClick={() => setFilters(drafts.filter((_, j) => j !== i))}
+            >
+              <X />
+            </Button>
+          </div>
+        );
+      })}
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className="justify-self-start"
+        disabled={drafts.length >= max || fields.length === 0}
+        onClick={() => setFilters([...drafts, { fieldId: fields[0]!.id, op: opsOf(fields[0]!)[0]!, value: "" }])}
+      >
+        <Plus /> {addLabel ?? t("view.addFilter")}
+      </Button>
+    </>
   );
 }
 

@@ -15,7 +15,7 @@ type Small = { name: string; w: number; h: number };
 export function smallTargets(page: Page): Promise<Small[]> {
   return page.evaluate((min) => {
     const sel =
-      "a[href], button, summary, select, textarea, input:not([type=hidden]), [role=button], [role=link], [role=menuitem], [role=menuitemcheckbox], [role=menuitemradio], [role=tab], [role=checkbox], [role=radio], [role=switch], [role=option], [role=combobox], [role=gridcell]";
+      "a[href], button, summary, select, textarea, input:not([type=hidden]), [role=button], [role=link], [role=menuitem], [role=menuitemcheckbox], [role=menuitemradio], [role=tab], [role=checkbox], [role=radio], [role=switch], [role=option], [role=combobox], [role=gridcell], [role=rowheader]";
     const out: { name: string; w: number; h: number }[] = [];
     const seen = new Set<string>();
     const hits = (el: Element, x: number, y: number) => {

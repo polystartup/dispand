@@ -85,6 +85,9 @@
     "event": {
       "recorded": "Modification de ligne enregistrée"
     },
+    "table": {
+      "imported": "Lignes importées"
+    },
     "memory": {
       "written": "Mémoire écrite"
     },
@@ -137,7 +140,7 @@
       "runnerRevoked": "Runner révoqué",
       "runnerPairingRefused": "Appairage de runner refusé",
       "harnessMoved": "Harnais déplacé vers un autre runner",
-      "subscriptionEnrolled": "Abonnement personnel enrôlé",
+      "subscriptionEnrolled": "Abonnement personnel inscrit",
       "subscriptionEnded": "Abonnement personnel terminé",
       "invited": "Invitation à l’espace de travail créée",
       "invitationRevoked": "Invitation à l’espace de travail révoquée",
@@ -159,7 +162,7 @@
     },
     "profile": {
       "updated": "Profil mis à jour",
-      "passwordReset": "Mot de passe réinitialisé avec le code de configuration"
+      "passwordReset": "Mot de passe réinitialisé avec le code d’installation"
     },
     "budget": {
       "set": "Réglage des dépenses modifié",
@@ -219,6 +222,7 @@
     "rowId": "Ligne",
     "eventId": "Événement",
     "memoryId": "Mémoire",
+    "attachmentId": "Fichier",
     "setupStepId": "Étape de mise en place",
     "grantId": "Autorisation",
     "enrollmentId": "Inscription de l’abonnement",
@@ -342,6 +346,7 @@
     "poll": "Interrogations",
     "webhook": "Livraisons de webhook",
     "event": "Changements de lignes",
+    "table": "Importations de tables",
     "memory": "Écritures en mémoire",
     "agent": "Agents",
     "harness": "Harnais",

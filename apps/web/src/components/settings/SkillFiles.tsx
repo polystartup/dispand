@@ -1,3 +1,4 @@
+import { visibleText } from "@dispand/domain/visible-text";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 
@@ -24,7 +25,14 @@ export function SkillFiles({
 }) {
   const { t } = useTranslation("skills");
   const reset = (path: string) => (
-    <Button type="button" variant="ghost" size="sm" disabled={busy} aria-label={t("files.resetLabel", { path })} onClick={() => onReset(path)}>
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      disabled={busy}
+      aria-label={t("files.resetLabel", { path: visibleText(path) })}
+      onClick={() => onReset(path)}
+    >
       {t("files.reset")}
     </Button>
   );
@@ -34,11 +42,18 @@ export function SkillFiles({
         <li key={f.path} className="flex items-center gap-2 py-2">
           <span className="min-w-0 flex-1">
             <span data-path className="block truncate font-mono">
-              {f.path}
+              {visibleText(f.path)}
             </span>
             {f.overridden && <span className="block text-muted">{t(`files.yours.${f.overridden}`)}</span>}
           </span>
-          <Button type="button" variant="ghost" size="sm" disabled={busy} aria-label={t("files.editLabel", { path: f.path })} onClick={() => onEdit(f.path)}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={busy}
+            aria-label={t("files.editLabel", { path: visibleText(f.path) })}
+            onClick={() => onEdit(f.path)}
+          >
             {t("files.edit")}
           </Button>
           <Button
@@ -46,7 +61,7 @@ export function SkillFiles({
             variant="ghost"
             size="sm"
             disabled={busy}
-            aria-label={t("files.removeLabel", { path: f.path })}
+            aria-label={t("files.removeLabel", { path: visibleText(f.path) })}
             onClick={() => onRemove(f.path)}
           >
             {t("files.remove")}
@@ -58,7 +73,7 @@ export function SkillFiles({
         <li key={path} className="flex items-center gap-2 py-2">
           <span className="min-w-0 flex-1">
             <span data-path className="block truncate font-mono text-faint line-through">
-              {path}
+              {visibleText(path)}
             </span>
             <span className="block text-muted">{t("files.removed")}</span>
           </span>

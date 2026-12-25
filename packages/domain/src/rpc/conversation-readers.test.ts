@@ -41,7 +41,7 @@ const OTHERS: Record<string, string[]> = {
       "pages.versions",
     ],
     ...["plugins.list", "plugins.uninstallPreview", "plugins.updatePreview", "plugins.setupPreview", "plugins.conflicts", "plugins.tableChanges"],
-    ...["plugins.nativePreview", "marketplaces.list", "tools.catalog"],
+    ...["plugins.nativePreview", "plugins.scanOf", "marketplaces.list", "tools.catalog"],
   ],
   "a table's rows, which an agent writes there for the workspace, or for its person once they approved it": ["rows.list", "rows.get", "rows.stream"],
   "people and settings": [
@@ -63,19 +63,19 @@ const OTHERS: Record<string, string[]> = {
     ...["workspace.people", "workspace.checkpoint", "workspace.filesLimit", "workspace.strictPermissions"],
     ...["organization.directory", "organization.archived", "organization.retention", "organization.workspaceDeletion"],
   ],
-  "what a provider or a source outside answers": ["harnesses.models", "harnesses.detect", "plugins.discover", "plugins.preview"],
+  "what a provider or a source outside answers": ["harnesses.models", "harnesses.detect", "plugins.discover", "plugins.preview", "triggers.checkPoll"],
 };
 /** The last words of those that change something: who may use one on a run is in `run-controls.test.ts`. */
 const CHANGES = new Set(
   [
-    "create update save delete add remove set rename restore revert accept move write start stop share unshare install uninstall sync refresh sendChat",
+    "create update save delete add remove set rename restore revert accept move write start try stop share unshare install uninstall sync refresh sendChat",
     "setChatSelection steerQueued editQueued removeQueued interruptChat acknowledge answer setConsent mute letGoOn stopJobLimit subscribe unsubscribe",
     "revoke refreshClis installUpdate startEnrollment endSubscription setPinned setLimit setToolPermission setNativePlugins removeCliRule ensureAssistant draft",
     "setFile removeFile setUp resetOverride addServer resolveConflict applyTableChange approveNative setAutoUpdate setScheduleEnabled saveLayout setPrimitive reorder",
     "retype editFiles upload hold authorize installFromCatalog addFromCatalog fillSettings tickSetupStep postponeSetup sendSetupStep setPollable setActionEnabled invite acceptInvitation",
     "registerInvitation revokeInvitation removePerson setCheckpoint setFilesLimit setStrictPermissions assign unassign removeMember archiveMember",
     "restoreMember transferOwnership setRetention deleteWorkspace stopJobs dropItems setBudget setJobLimit setTimeZone setPrice topUp approvePairing refusePairing replaceUrl setSignature",
-    "disconnect",
+    "disconnect import importFile importNew",
   ].flatMap((line) => line.split(" ")),
 );
 

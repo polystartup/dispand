@@ -28,6 +28,8 @@ function fakeScans(states: Record<string, ScanState> = {}) {
     scanOf: async (digest) => states[digest] ?? null,
     latestScanned: async () => null,
     malicious: async (digests) => new Set(digests.filter((d) => states[d]?.status === "scanned" && states[d].verdict === "malicious")),
+    blocked: async () => false,
+    by: { name: "Scanner", contact: "scans@example.com" },
   };
   return { scans, states, asked };
 }
@@ -268,9 +270,79 @@ test("an unscanned write is judged on the state its own ask returns, a scan that
     scanOf: async () => null,
     latestScanned: async () => null,
     malicious: async () => new Set(),
+    blocked: async () => false,
+    by: { name: "S", contact: "s@example.com" },
   };
   await expect(checkScan({ pluginScans: scans, access: { organizationId: "org" } }, r, where, "unscanned", "a")).rejects.toMatchObject({
     code: "FORBIDDEN",
     data: { key: "plugins.scan.blocked" },
   });
+});
+
+test("scanOf reads a digest's scan without asking: quotes for people, none for a Job, nothing without plugin scans", async () => {
+  const { scans, states, asked } = fakeScans();
+  const m = await market(scans);
+  try {
+    const { digest, by } = await m.preview();
+    expect(by).toEqual({ name: "Scanner", contact: "scans@example.com" });
+    const before = asked.length;
+    expect(await call(router.plugins.scanOf, { digest: digest! }, { context: m.ctx })).toEqual({ scan: null, by });
+    states[digest!] = scanned("warnings");
+    expect(JSON.stringify(await call(router.plugins.scanOf, { digest: digest! }, { context: m.ctx }))).toContain("secret-quote");
+    const job = { ...m.ctx, job: await jobIdentity(m.ctx) };
+    expect(JSON.stringify(await call(router.plugins.scanOf, { digest: digest! }, { context: job }))).not.toContain("secret-quote");
+    expect(asked.length).toBe(before);
+    expect(await call(router.plugins.scanOf, { digest: digest! }, { context: { ...m.ctx, pluginScans: undefined } })).toEqual({ scan: null, by: null });
+  } finally {
+    m.remove();
+  }
+});
+
+test("forJob carries possible malware no second check confirmed, without its line", () => {
+  const state = scanned("warnings");
+  if (state.status !== "scanned") throw new Error("scanned");
+  const unconfirmed = { kind: "unconfirmedMalware" as const, severity: "warning" as const, file: "lib/x.js", line: 1, quote: "secret-quote" };
+  const job = forJob({ ...state, report: { ...state.report, findings: [unconfirmed] } });
+  expect(JSON.stringify(job)).not.toContain("secret-quote");
+  expect(job).toMatchObject({ findings: [{ kind: "unconfirmedMalware", severity: "warning", file: "lib/x.js", line: 1 }] });
+});
+
+test("Discover says which entries are blocked, only where the install scans plugins", async () => {
+  const { scans } = fakeScans();
+  const asked: string[] = [];
+  const m = await market({ ...scans, blocked: async (url, entryName) => (asked.push(url), entryName === "law-firm") });
+  try {
+    const rows = await call(router.plugins.discover, {}, { context: m.ctx });
+    expect(rows.map((r) => [r.entry.name, r.blocked])).toEqual([["law-firm", true]]);
+    expect(asked).toEqual([m.repo.url]);
+    const today = await call(router.plugins.discover, {}, { context: { ...m.ctx, pluginScans: undefined } });
+    expect(today.every((r) => !("blocked" in r))).toBe(true);
+  } finally {
+    m.remove();
+  }
+});
+
+test("the installed row carries its version's scan for a person, asking nothing; none for a Job, nothing without plugin scans", async () => {
+  const { scans, states, asked } = fakeScans();
+  const m = await market(scans);
+  try {
+    const shown = await m.preview();
+    states[shown.digest!] = scanned("notes", "scan-1");
+    const { pluginId } = await m.install({ scanId: "scan-1" });
+    const before = asked.length;
+    const rowOf = async (ctx: object) => (await call(router.plugins.list, undefined, { context: ctx as typeof m.ctx })).find((p) => p.id === pluginId)!;
+    const row = await rowOf(m.ctx);
+    expect(row).toMatchObject({ scan: { status: "scanned", scanId: "scan-1" }, scannedBy: { name: "Scanner" }, availableSha: null });
+    expect(JSON.stringify(row)).toContain("secret-quote");
+    const forJob = await rowOf({ ...m.ctx, job: await jobIdentity(m.ctx) });
+    expect(forJob).not.toHaveProperty("scan");
+    expect(JSON.stringify(forJob)).not.toContain("secret-quote");
+    expect(asked.length).toBe(before);
+    // Installed before scans: no digest kept, none read.
+    await m.ctx.db.update(pluginsTable).set({ contentDigest: null }).where(eq(pluginsTable.id, pluginId));
+    expect(await rowOf(m.ctx)).toHaveProperty("scan", null);
+    expect(await rowOf({ ...m.ctx, pluginScans: undefined })).not.toHaveProperty("scan");
+  } finally {
+    m.remove();
+  }
 });

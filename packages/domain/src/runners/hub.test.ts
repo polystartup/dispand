@@ -1422,6 +1422,35 @@ test("call sends tool.call and resolves only with a tool.called reply to it", as
   expect(JSON.stringify(spans.map((sp) => sp.attributes))).not.toContain("is:unread");
 });
 
+test("fetchFiles sends files.fetch and resolves with its reply, a refusal included; an offline runner fails it, each outcome traced", async () => {
+  const t = await captureTelemetry();
+  onTestFinished(() => t.stop());
+  const { context, runnerId, token, url } = await pairedRunner();
+  const fetch = (requestId: string) => ({
+    type: "files.fetch" as const,
+    requestId,
+    sessionId: "ses_1",
+    files: [{ attachmentId: "att_1", path: ".dispand/attachments/att_1/file.pdf" }],
+  });
+  await expect(context.hub.fetchFiles(runnerId, fetch("f0"))).rejects.toThrow("runner offline");
+  const runner = fakeRunner(url, token);
+  await runner.opened;
+  runner.send(hello);
+  await vi.waitFor(() => expect(context.hub.isOnline(runnerId)).toBe(true));
+  const copied = context.hub.fetchFiles(runnerId, fetch("f1"));
+  expect(await runner.next()).toEqual(fetch("f1"));
+  // Another request's reply resolves nothing.
+  runner.send({ type: "tool.called", requestId: "f1", content: [], isError: false });
+  runner.send({ type: "files.fetched", requestId: "f1" });
+  expect(await copied).toEqual({ type: "files.fetched", requestId: "f1" });
+  const refused = context.hub.fetchFiles(runnerId, fetch("f2"));
+  await runner.next();
+  runner.send({ type: "files.fetched", requestId: "f2", error: "The runner couldn't copy the file." });
+  expect(await refused).toEqual({ type: "files.fetched", requestId: "f2", error: "The runner couldn't copy the file." });
+  const spans = t.spans().filter((sp) => sp.name === "runner.files_fetch");
+  expect(spans.map((sp) => sp.attributes["dispand.result"])).toEqual(["failed", "ok", "refused"]);
+});
+
 test("request fails at once for an offline runner, after its timeout, and when the runner disconnects", async () => {
   const { context, runnerId, token, url } = await pairedRunner();
   const discover = (requestId: string) => ({ type: "tool.discover" as const, requestId, tool: "fetch" });

@@ -161,3 +161,18 @@ test("signed out, the link goes through sign-in and lands on the filled form", a
 });
 
 const returnedTo = (search: unknown) => (search as { redirect?: string }).redirect;
+
+test("Discover reads Blocked: malware where Install was, and the entry's name still opens its sheet", async () => {
+  const entry = (name: string) => ({ name, description: "Deploys.", source: { supported: true } });
+  fake.plugins.discover.mockResolvedValue([
+    { marketplaceId: "mkt_1", marketplace: "acme", entry: entry("acme-malware"), installed: false, blocked: true },
+    { marketplaceId: "mkt_1", marketplace: "acme", entry: entry("acme-clean"), installed: false, blocked: false },
+  ] as never);
+  fake.plugins.preview.mockReturnValue(new Promise(() => undefined));
+  await open("/settings/plugins");
+  expect(await screen.findByText("Blocked: malware")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Install acme-malware" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Install acme-clean" })).toBeTruthy();
+  await userEvent.setup().click(screen.getByRole("button", { name: "acme-malware" }));
+  await vi.waitFor(() => expect(fake.plugins.preview).toHaveBeenCalledWith({ marketplaceId: "mkt_1", entryName: "acme-malware" }, expect.anything()));
+});

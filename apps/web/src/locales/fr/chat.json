@@ -198,8 +198,8 @@
   "contentRemoved": "La conservation des données a effacé le contenu de cette conversation le {{when}}. Commencez une nouvelle conversation pour continuer.",
   "budgetPaused": {
     "kept": "Votre message est gardé.",
-    "manager": "La réponse arrive {{reset}}, ou dès qu’un responsable laisse le budget dépenser davantage.",
-    "member": "La réponse arrive {{reset}}, ou plus tôt si un responsable laisse le budget dépenser davantage."
+    "manager": "La réponse arrive {{reset}}, ou dès qu’un gestionnaire laisse le budget dépenser davantage.",
+    "member": "La réponse arrive {{reset}}, ou plus tôt si un gestionnaire laisse le budget dépenser davantage."
   },
   "estimate": {
     "estimated": "Cette conversation : environ {{amount}}",
@@ -236,7 +236,7 @@
       "runnerAway": "Voir comment",
       "set-up": "Configurer",
       "asked": "Marquer comme fait",
-      "manager": "Envoyer à un responsable"
+      "manager": "Envoyer à un gestionnaire"
     },
     "bar": "Prochaine étape",
     "next": "À faire : {{step}}",
@@ -288,7 +288,7 @@
     "failed": "Impossible de lire ce qu’il reste à faire.",
     "retry": "Réessayer",
     "settings": "{{tool}} a besoin de ses réglages",
-    "manager": "{{tool}} a besoin de ses réglages. Un responsable de l’espace de travail s’en charge.",
+    "manager": "{{tool}} a besoin de ses réglages. Un gestionnaire de l’espace de travail s’en charge.",
     "secret": "Envoyé directement à l’outil : l’agent ne le voit jamais.",
     "waiting_one": "{{count}} question attend votre réponse dans cette conversation.",
     "waiting_other": "{{count}} questions attendent votre réponse dans cette conversation.",
@@ -304,10 +304,11 @@
     "managerFinishes": "Un gestionnaire de l’espace de travail s’en charge.",
     "itemNamed": "{{what}} : {{name}}",
     "itemRefused": "Refusé au moment de le créer. Demandez dans cette conversation de le proposer à nouveau.",
+    "itemInterrupted": "Interrompu par l’arrêt du serveur : cela a peut-être été créé. Demandez dans cette conversation de vérifier.",
     "itemNotMade": "Pas encore créé. Demandez dans cette conversation de poursuivre.",
-    "aManager": "un responsable",
+    "aManager": "un gestionnaire",
     "sentTo": "Envoyée à {{name}} : elle attend son approbation dans sa boîte de réception.",
-    "pickManager": "Choisir un responsable",
+    "pickManager": "Choisir un gestionnaire",
     "sendToManager": "Envoyer",
     "sendFailed": "Impossible de l’envoyer. Réessayez."
   },
@@ -376,5 +377,8 @@
     "useOnline": "Lire avec la voix de {{maker}}",
     "useOnline_unknown": "Lire avec la voix en ligne",
     "notNow": "Pas maintenant"
-  }
+  },
+  "file": "Fichier",
+  "fileFromAgent": "Fichier de l'agent : {{name}}",
+  "download": "Télécharger"
 }

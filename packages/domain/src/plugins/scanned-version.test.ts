@@ -27,10 +27,12 @@ function fakeScans() {
   const after: ({ sha: string; at: Date } | undefined)[] = [];
   const offer: { latest: { sha: string; digest: string } | null } = { latest: null };
   const scans: PluginScans = {
+    by: { name: "Scanner", contact: "scans@example.com" },
     stateOf: async (digest, _read, ask) => (asked.push(ask), states[digest] ?? { status: "pending" }),
     scanOf: async (digest) => states[digest] ?? null,
     latestScanned: async (_url, _entry, since) => (after.push(since), offer.latest),
     malicious: async () => new Set(),
+    blocked: async () => false,
   };
   return { scans, states, asked, after, offer };
 }

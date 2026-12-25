@@ -1,3 +1,4 @@
+import { visibleText } from "@dispand/domain/visible-text";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -28,7 +29,7 @@ export function PluginRemoveSheet({ id, name, onClose }: { id: string; name: str
     >
       <SheetContent className="w-full overflow-y-auto bg-surface sm:max-w-lg">
         <SheetHeader className="px-6 pt-6">
-          <SheetTitle className="text-[20px] tracking-tight">{t("remove.title", { name })}</SheetTitle>
+          <SheetTitle className="text-[20px] tracking-tight">{t("remove.title", { name: visibleText(name) })}</SheetTitle>
           <SheetDescription>{t("remove.description")}</SheetDescription>
         </SheetHeader>
         <div className="px-6 pb-6">

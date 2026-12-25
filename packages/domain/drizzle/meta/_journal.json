@@ -1639,6 +1639,34 @@
       "when": 1798101126758,
       "tag": "0233_plugin_native_scan_digest",
       "breakpoints": true
+    },
+    {
+      "idx": 234,
+      "version": "7",
+      "when": 1798111411462,
+      "tag": "0234_approval_outcome",
+      "breakpoints": true
+    },
+    {
+      "idx": 235,
+      "version": "7",
+      "when": 1798111413103,
+      "tag": "0235_message_done",
+      "breakpoints": true
+    },
+    {
+      "idx": 236,
+      "version": "7",
+      "when": 1798111413807,
+      "tag": "0236_tool_signed_in_by",
+      "breakpoints": true
+    },
+    {
+      "idx": 237,
+      "version": "7",
+      "when": 1798111419299,
+      "tag": "0237_table_imported",
+      "breakpoints": true
     }
   ]
 }

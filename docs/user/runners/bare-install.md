@@ -29,6 +29,10 @@ curl -fsSL https://dispand.example.com/runner/install.sh | sh -s -- --server htt
 
 Use your Dispand's address in both places.
 
+:::self-hosted
+On the machine that runs Dispand, you can use `http://127.0.0.1:3000` in both places, with your port if it isn't 3000.
+:::
+
 :::hosted
 On app.dispand.com, use `https://app.dispand.com` in both places.
 :::

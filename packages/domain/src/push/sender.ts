@@ -8,9 +8,11 @@ import { jobAgentNameSql } from "../jobs/agent-name.ts";
 import { errorKind, logError } from "../log.ts";
 import { type Language, rendered } from "../messages/index.ts";
 import type { SecretBox } from "../secrets.ts";
+import { waitingTotal } from "../questions/procedures.ts";
 import { hiddenSource, isFor, mayBeFor } from "../spending/items.ts";
 import { inSpan, meter, recordError, tracer } from "../telemetry/index.ts";
 import { authorize } from "../workspace/authorize.ts";
+import { visibleText } from "../visible-text.ts";
 import { subscriptionKeysAad, vapidKeys } from "./keys.ts";
 
 const traces = tracer("push");
@@ -30,7 +32,8 @@ export const retryDelay = (failures: number, base = RETRY_MS) => Math.min(base *
  * the item's kind, how many items it stands for, and the newest one's random id. Never a
  * question's text or a proposal's items.
  */
-export type PushPayload = { text: string; count: number; itemId: string };
+/** `waiting`: how many items wait for the recipient in that workspace, for the app icon's badge: a number, nothing else. */
+export type PushPayload = { text: string; count: number; itemId: string; waiting: number };
 
 /** How long a push service has to answer. */
 export const TIMEOUT_MS = 15_000;
@@ -236,7 +239,12 @@ export class PushSender {
   }
 
   /** What a push for `count` items says, by the newest: whose budget holds work or whose limit per Job is reached, never an amount nor whether a budget was spent, nor a Job hidden from its recipient. */
-  private async textOf({ kind, payload, ownerId, agentName, workflowName }: Waiting, language: Language, count: number): Promise<string> {
+  private async textOf(waiting: Waiting, language: Language, count: number): Promise<string> {
+    // Names an agent or a workflow chose: their hidden characters written out, as on every screen.
+    return visibleText(await this.wordsOf(waiting, language, count));
+  }
+
+  private async wordsOf({ kind, payload, ownerId, agentName, workflowName }: Waiting, language: Language, count: number): Promise<string> {
     if (payload.kind === "notice" && payload.notice === "reached")
       return rendered(language, `inbox.budget.push.${payload.scope}`, {
         // By its agent's name then.
@@ -286,7 +294,8 @@ export class PushSender {
           // The language the user chose in Settings, else the one that browser shows.
           const language = (newest.chosen ?? newest.language) as Language;
           const text = await this.textOf(newest, language, items.length);
-          const payload: PushPayload = { text, count: items.length, itemId: newest.itemId };
+          const waiting = await waitingTotal(this.db, to.ownerId, to.workspaceId);
+          const payload: PushPayload = { text, count: items.length, itemId: newest.itemId, waiting };
           const keys = JSON.parse(this.secrets.open(newest.keys, subscriptionKeysAad(newest.endpoint))) as PushSubscription["keys"];
           await (this.options.send ?? pushVia(globalThis.fetch))({ endpoint: newest.endpoint, keys }, JSON.stringify(payload), {
             vapidDetails: { subject: this.options.subject, ...vapid },

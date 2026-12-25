@@ -229,7 +229,8 @@
     runner never sees), or what the runner sent into it (3 bytes a token) when that is more; and its
     output from the bytes it had streamed. A turn cut while only its tools ran counts one such
     response too: we accept that over-count (mostly cache reads), so that cutting turns over and
-    over never spends unseen. `account/read` gives the login: `plan` for a personal subscription's session or a ChatGPT account on OpenAI's own provider.
+    over never spends unseen. A turn that ends `failed` reports the same estimate when something had streamed, and nothing
+    for a response refused before it. `account/read` gives the login: `plan` for a personal subscription's session or a ChatGPT account on OpenAI's own provider.
   - **A hold** cuts the running turn (Claude Code: `interrupt()`, a turn the CLI started by itself
     included, then each turn it had already taken is cut as it starts, and its background tasks (agents, teammates, shells), which may outlive their turn, are
     stopped (`stopTask`), not waited for: what they used comes with the CLI's next result, or with
@@ -262,14 +263,14 @@
   question) and, in a chat or a step that expects outputs, `submit_outputs` (`builtins.ts`, the
   runner's rules and texts: `confirm-outputs` in a chat only when later steps expect values,
   one reminder elsewhere; any other step,
-  such as a consulted Job, ends with its last message as `result`), and the agent's tools through a `ToolCaller` (none until
+  such as a consulted Job, ends with its last message as `result`, cut as a runner's is at 200,000 characters with "[truncated]"), and the agent's tools through a `ToolCaller` (none until
   agents get tools); every other tool call asks a `permission` question, unless its spec says
   `ask: false` (read at every call). Tool questions carry a server-resolved memory offer.
   `Engine.answer` writes run-only decisions or per-agent permissions in the same transaction
   as the answer. The installed tool caller reads those permissions; it never grants them
   independently. Tool calls of a turn run one after another, and a
   turn makes at most 50 model calls. Each session is a `cloud_sessions` row: its history
-  (append-only, the provider's raw assistant content replayed), what it waits on, the tool call
+  (append-only, the provider's raw assistant content kept as it came; a tool call's arguments that aren't JSON are replayed as `{}`), what it waits on, the tool call
   in flight, its event seq and last event. Every state change is written with the seq of the
   event it causes before that event goes to the engine, one at a time, so on boot
   (`Engine.recover`, then `reconcile("cloud", …)`) only the last event is handed over again, and
@@ -282,13 +283,15 @@
   captured at session start. A provider error ends the step with a short reason
   (`providerError`), never the provider's body. One sent inside the stream, after a 200, reads as
   the same one sent as the response, by its documented type or code (`failureOf`); only a connection
-  that failed or was cut says the host couldn't be reached. A transient one (408, 409, 429, a 5xx, a
-  connection lost or timed out, unless the provider's `x-should-retry` says otherwise; never an
+  that failed or was cut says the host couldn't be reached. An answer that ended for any reason but
+  those its API documents as a normal end, its output limit or a refusal is a provider's error too, never a result. A transient one (408, 409, 429, a 5xx, a
+  connection lost or timed out, a stream that closes before its answer ends among them, unless the provider's `x-should-retry` says otherwise; never an
   account out of credit or at its spend limit) first makes the call again (a message queued
   meanwhile joins it, as at any model call), up to 5 times, after what the provider asks (`retry-after-ms`, `retry-after`, at most 5
   minutes) or else 5 s doubling (`retryDelay`, `cloud/clients.ts`; the SDKs' own retries are
-  off, as each bounds its waits its own way). Not once the answer's text began to stream, and in
-  this process only: the wait is kept nowhere, so a restart makes the call at once.
+  off, as each bounds its waits its own way). Not once the answer's text or a tool call began to stream (thinking alone may be asked again, and what it streamed is counted), and in
+  this process only: the wait is kept nowhere, so a restart makes the call at once. An answer cut
+  midway, by an error, a stop or an interrupt, leaves its text in the history: a chat continued after it reads what the person can.
   Each model call sends that history within a context budget (`budgetContext`,
   `cloud/model-client.ts`): the model's input limit (`contextBudget`, `cloud/models.ts`, a table
   by model id; 128k tokens for a model it doesn't know) less the answer's room (the harness's max

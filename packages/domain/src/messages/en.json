@@ -120,12 +120,13 @@
       "ownAddress": "{{host}} is one of Dispand's own addresses.",
       "timeout": "{{host}} didn't answer in time.",
       "callTimeout": "{{host}} didn't answer in time: the action may have completed. Check before trying again.",
-      "refusedHeaders": "{{host}} refused the request ({{status}}): check the headers.",
+      "refusedHeaders": "{{host}} refused the request ({{status}}): check the headers, or choose OAuth sign-in.",
       "needsScope": "{{host}} refused the request ({{status}}): the sign-in lacks a permission it needs. Re-authorize the tool and allow it.",
       "redirected": "{{host}} redirected the request elsewhere: enter the address it points to.",
       "answered": "{{host}} answered {{status}}.",
       "answeredSaying": "{{host}} answered {{status}} and said: “{{said}}”",
       "signInFailed": "The sign-in to {{host}} failed.",
+      "signInAsked": "{{host}} asks you to sign in: choose OAuth sign-in, then Connect.",
       "unreachable": "Couldn't reach {{host}}.",
       "cancelled": "The call was cancelled.",
       "notHttps": "{{host}} isn't reached over https: its sign-in is refused.",
@@ -166,7 +167,9 @@
       "mailTooLarge": "This is larger than {{max}}, the most a mail call reads.",
       "mailTooMuch": "The mail server sent more than {{max}} for one call: narrow the search with a query or a date, or ask for one message at a time.",
       "mailBadDate": "The date isn't a valid ISO 8601 time.",
-      "mailNoRecipient": "The message has no recipient the server accepts."
+      "mailNoRecipient": "The message has no recipient the server accepts.",
+      "mailBadAddress": "Not an email address: {{addresses}}. Nothing was sent or saved.",
+      "mailNoMessageId": "The message it replies to has no Message-ID, so a reply can't join its conversation. Nothing was sent or saved: write a new message instead, without `replyToMessageId`."
     },
     "call": {
       "gone": "The tool no longer exists.",
@@ -330,7 +333,7 @@
       "changed": "You changed it.",
       "changedTrigger": "You changed its trigger “{{name}}”.",
       "ownTrigger": "It has a trigger of yours, “{{name}}”.",
-      "dashboardTrigger": "A dashboard starts its trigger “{{name}}”.",
+      "pageTrigger": "A page starts its trigger “{{name}}”.",
       "job": "It has a Job running or waiting.",
       "memory": "It has memory entries.",
       "consulted": "The agent “{{agent}}” may consult it.",
@@ -348,12 +351,12 @@
       "fieldNamesFirst": "The field “{{field}}” of your table “{{table}}” names its rows: delete that field first to delete this table.",
       "agentWorks": "The agent “{{agent}}” works on it.",
       "triggerWatches": "The trigger “{{trigger}}” watches it.",
-      "dashboardShows": "A dashboard shows it.",
+      "pageUses": "A page uses it.",
       "workflowTable": "A workflow uses this table.",
       "triggerJob": "A Job it started is running or waiting.",
       "held_one": "It has {{count}} change held back for its turn.",
       "held_other": "It has {{count}} changes held back for its turn.",
-      "dashboardStarts": "A dashboard starts it."
+      "pageStarts": "A page starts it."
     },
     "auto": {
       "moved": "{{plugin}} changed while it was updating by itself: it will try again.",
@@ -396,6 +399,8 @@
       "notFound": "This table doesn't exist.",
       "nameTaken": "A table is already called “{{name}}”.",
       "usedByWorkflow": "A workflow uses this table.",
+      "watched_one": "“{{table}}” is watched by the trigger {{triggers}}. Change what it watches or turn it off first.",
+      "watched_other": "“{{table}}” is watched by these triggers: {{triggers}}. Change what they watch or turn them off first.",
       "referredBy": "The field “{{field}}” of the table “{{table}}” refers to this table: delete it first.",
       "referredByOther": "A field of another table refers to this table: that field must be deleted first.",
       "parentNeedsPrimitive": "Only a primitive table has a parent.",
@@ -415,6 +420,8 @@
       "choiceRemoval": "Removing a choice clears the rows that use it: only the owner does that.",
       "retypeToReference": "Create a reference field instead: it names the table it refers to.",
       "isParent": "“{{field}}” is the table's parent: change the parent first.",
+      "watched_one": "“{{field}}” is watched by the trigger {{triggers}}. Change what it watches or turn it off first.",
+      "watched_other": "“{{field}}” is watched by these triggers: {{triggers}}. Change what they watch or turn them off first.",
       "ofTable": "of the table {{table}}"
     },
     "row": {
@@ -463,6 +470,19 @@
       "notFilterable": "“{{field}}” can't be filtered by “{{op}}”.",
       "valueNeeded": "“{{field}}”: a value is needed.",
       "notSortable": "“{{field}}” holds files and can't be sorted."
+    },
+    "import": {
+      "noFile": "No file to import has that id.",
+      "tooLarge": "The file is larger than 10 MiB.",
+      "empty": "The file has no rows under its header.",
+      "quotes": "Row {{row}} of the file opens a quote that never closes.",
+      "tooManyRows": "An import takes at most {{max}} rows: split the file.",
+      "tooManyColumns": "The file has more than {{max}} columns.",
+      "columns": "Say for each of the file's {{count}} columns which field it fills, or none.",
+      "badField": "Each column fills a different field of the table, one a file can fill.",
+      "parentRequired": "Each row of this table needs its “{{field}}”, which an import can't set yet.",
+      "unreadableNew": "“{{column}}” has {{count}} cells a text field can't hold (over 10,000 characters, or a character text can't store), first on row {{row}}: nothing was imported.",
+      "wider": "Row {{row}} of the file has more cells than its {{count}} columns: check its separator and quotes."
     }
   },
   "triggers": {
@@ -480,10 +500,16 @@
       "operations": "These changes aren't ones of what the trigger watches.",
       "interaction": "Questions and Approvals no longer start Jobs.",
       "noFields": "A Job has no fields.",
+      "noConditions": "A Job has no values to set conditions on.",
       "argumentsTooLarge": "The arguments are larger than 16 KiB.",
       "pollSource": "A poll names one server or one catalog entry, not both."
     },
-    "notWebhook": "Only a Webhook trigger has a URL."
+    "notWebhook": "Only a Webhook trigger has a URL.",
+    "checkThrottled": "Too many checks: try again in a few minutes.",
+    "try": {
+      "personalOnly": "This agent runs only on a personal subscription, and a trial runs on the workspace's credential: add a workspace key for its CLI on the runner to try it.",
+      "oldRunner": "This agent's runner is too old to run a trial: update the runner to try it."
+    }
   },
   "workflows": {
     "notFound": "This workflow doesn't exist.",
@@ -639,6 +665,7 @@
       "cliTooOld": "{{cli}} on {{runner}} is too old: update it to {{min}} or later there, then refresh the CLIs in Harnesses › Runners.",
       "personalOnly": "The CLI on {{runner}} runs only its subscriber's own work: for the rest, set the runner's model key there, with `dispand-runner model-key anthropic` for Claude Code or `dispand-runner model-key openai` for Codex.",
       "codexSignIn": "Sign in to Codex on {{runner}}: run `codex login` there, then refresh the CLIs in Harnesses › Runners.",
+      "modelKeyRefused": "The {{provider}} API refused the model key of {{runner}}: on its machine, set it again with `sudo docker exec -it dispand-runner dispand-runner model-key {{provider}}`, then run `sudo docker restart dispand-runner`. If `npx dispand runner` made this runner in a VM, run both inside that VM: the docs page “Add a runner on a Mac” gives the commands.",
       "modelKeyMissing": "{{runner}} has no {{provider}} model key, which every run there needs except a subscriber's own work, run on their subscription: set it with `dispand-runner model-key {{provider}}` on that runner.",
       "scope": {
         "poll": "The agent may no longer read the tool's action that found this item.",
@@ -700,6 +727,9 @@
     },
     "models": {
       "unreachable": "Couldn't reach {{host}}.",
+      "notFound": "{{host}} answered 404: check the path of the base URL, often /v1.",
+      "answered": "{{host}} answered {{status}} instead of its list of models.",
+      "notList": "{{host}} didn't answer with a list of models: check the path of the base URL, often /v1.",
       "keyRefused": "The provider refused the key.",
       "keyNoAccess": "The provider accepted the key but refuses its calls."
     }
@@ -741,6 +771,8 @@
   },
   "jobs": {
     "manualOnly": "Only a manual trigger can be started by hand.",
+    "tryKinds": "Only a Schedule or a Poll trigger can be tried.",
+    "tryNoItem": "The poll found no item to try it on: press Check to see what it finds.",
     "disabled": "This trigger is disabled."
   },
   "skills": {

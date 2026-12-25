@@ -678,6 +678,63 @@ test("first run: each refusal reads in the page's words, and a save the server r
   expect(fake.agents.ensureAssistant).not.toHaveBeenCalled();
 });
 
+test.each([
+  ["Anthropic", "sk-ant-api03-secret", "api.anthropic.com"],
+  ["OpenAI", "sk-proj-secret", "api.openai.com"],
+])("first run: %s answering with an error says to try again, not what its server said", async (provider, apiKey, host) => {
+  fake.agents.assistant.mockResolvedValue(null);
+  fake.harnesses.list.mockResolvedValue([]);
+  const { user } = mount(undefined, "owner");
+  await user.type(await screen.findByLabelText("API key"), apiKey);
+  if (provider === "OpenAI") {
+    await user.click(await screen.findByRole("combobox", { name: "Provider" }));
+    await user.click(await screen.findByRole("option", { name: "OpenAI" }));
+  }
+  for (const [key, message] of [
+    ["answered", `${host} answered 529 instead of its list of models.`],
+    ["notFound", `${host} answered 404: check the path of the base URL, often /v1.`],
+    ["notList", `${host} didn't answer with a list of models: check the path of the base URL, often /v1.`],
+  ] as const) {
+    fake.harnesses.detect.mockRejectedValueOnce(
+      new ORPCError("BAD_REQUEST", { message, data: { key: `harness.models.${key}`, values: { host, status: 529 } } }),
+    );
+    await user.click(await screen.findByRole("button", { name: "Connect" }));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe(`Could not reach ${provider}. Try again in a moment.`));
+  }
+});
+
+test("first run: a model server's own answer is shown as it is", async () => {
+  fake.agents.assistant.mockResolvedValue(null);
+  fake.harnesses.list.mockResolvedValue([]);
+  const message = "llm.test answered 529 instead of its list of models.";
+  fake.harnesses.detect.mockRejectedValue(
+    new ORPCError("BAD_REQUEST", { message, data: { key: "harness.models.answered", values: { host: "llm.test", status: 529 } } }),
+  );
+  const { user } = mount(undefined, "owner");
+  await user.click(await screen.findByRole("combobox", { name: "Provider" }));
+  await user.click(await screen.findByRole("option", { name: "OpenAI-compatible" }));
+  await user.type(screen.getByLabelText("Base URL"), "https://llm.test/v1");
+  await user.click(screen.getByRole("button", { name: "Connect" }));
+  expect((await screen.findByRole("alert")).textContent).toBe(message);
+});
+
+test("first run: a model server that can't be reached is named by its address, with no advice to wait", async () => {
+  fake.agents.assistant.mockResolvedValue(null);
+  fake.harnesses.list.mockResolvedValue([]);
+  fake.harnesses.detect.mockRejectedValue(
+    new ORPCError("BAD_REQUEST", {
+      message: "Couldn't reach localhost:11434.",
+      data: { key: "harness.models.unreachable", values: { host: "localhost:11434" } },
+    }),
+  );
+  const { user } = mount(undefined, "owner");
+  await user.click(await screen.findByRole("combobox", { name: "Provider" }));
+  await user.click(await screen.findByRole("option", { name: "OpenAI-compatible" }));
+  await user.type(screen.getByLabelText("Base URL"), "http://localhost:11434/v1");
+  await user.click(screen.getByRole("button", { name: "Connect" }));
+  expect((await screen.findByRole("alert")).textContent).toBe("Couldn't reach localhost:11434.");
+});
+
 test("first run: the models that fail to load can be asked for again, and the runner link opens the CLI harness sheet", async () => {
   fake.agents.assistant.mockResolvedValue(null);
   fake.harnesses.list.mockRejectedValueOnce(new Error("down")).mockResolvedValue([]);

@@ -46,7 +46,7 @@ test("JobList shows the agent's Jobs newest first with their trigger name, and w
   mount();
   const rows = await screen.findAllByRole("listitem");
   expect(rows.map((r) => r.textContent)).toEqual([expect.stringContaining("Morning mail"), expect.stringContaining("Deleted trigger")]);
-  expect(rows[0]!.textContent).toContain("running");
+  expect(rows[0]!.textContent).toContain("Running");
   expect(rows.map((r) => r.textContent.includes("Ana · "))).toEqual([false, true]);
   expect(fake.runs.list.mock.calls[0]![0]).toEqual({ agentId: "agent_1" });
 });
@@ -58,6 +58,18 @@ test("JobList names a chat Job by its first message", async () => {
   const [row] = await screen.findAllByRole("listitem");
   expect(row!.textContent).toContain("Chat");
   expect(row!.textContent).toContain("Which agents touch Matters?");
+});
+
+test("JobList marks a Job that finished having changed nothing", async () => {
+  fake.runs.list.mockResolvedValue([
+    { ...job("run_1", "trigger_1", "succeeded", "2026-11-05T10:00:00Z"), unchanged: true },
+    job("run_2", "trigger_1", "succeeded", "2026-11-05T09:00:00Z"),
+  ]);
+  fake.triggers.list.mockResolvedValue([triggerRow({ id: "trigger_1", name: "Morning mail" })]);
+  mount();
+  const [first, second] = await screen.findAllByRole("listitem");
+  expect(first!.textContent).toContain("Changed nothing");
+  expect(second!.textContent).not.toContain("Changed nothing");
 });
 
 test("JobList says when the agent has no Job yet", async () => {
@@ -92,10 +104,10 @@ test("JobList shows each Job's spend, and paused, at a step or at a checkpoint",
   mount();
   const rows = await screen.findAllByRole("listitem");
   expect(rows[0]!.textContent).toContain("Paused at a checkpoint");
-  expect(rows[1]!.textContent).toContain("paused");
+  expect(rows[1]!.textContent).toContain("Paused");
   expect(rows[1]!.textContent).toContain("Estimated cost: $0.19 · ");
   expect(rows[2]!.textContent).toContain("Subscription use: $0.02 · ");
-  expect(rows[2]!.textContent).toContain("succeeded");
+  expect(rows[2]!.textContent).toContain("Succeeded");
 });
 
 test("a later read that fails keeps the Jobs already shown", async () => {

@@ -20,7 +20,7 @@ import { agents } from "../agents/procedures.ts";
 import { fields, tables } from "../data/tables.ts";
 import { logError } from "../log.ts";
 import { message, type MessageKey, type MessageValues, reasonOf, say, type Text } from "../messages/index.ts";
-import { CREATES, parseWithRefs, recordCreated, resolveRefs, snapshotToolPermissions } from "../platform/proposals.ts";
+import { CREATES, parseWithRefs, resolveRefs, snapshotToolPermissions } from "../platform/proposals.ts";
 import { emitLog, meter, recordError, tracer } from "../telemetry/index.ts";
 import { catalogEntry } from "../tools/catalog.ts";
 import { tools } from "../tools/procedures.ts";
@@ -33,6 +33,7 @@ import { definedConsultMode } from "../agents/consults.ts";
 import { definedEscalateMode } from "../agents/escalations.ts";
 import type { PluginComponents } from "./read-plugin.ts";
 import { addServer } from "./servers.ts";
+import { byFieldIds, fieldNames } from "./trigger-fields.ts";
 
 // Setting a workspace up from a plugin's definitions: `setupItems` turns the definitions picked
 // into the items a proposal lists (`{ "$item": n }` where an id goes), and `runItemsAsOwner` makes
@@ -521,15 +522,15 @@ async function agentSetup(
     }
     let config: Record<string, unknown>;
     if (t.config.kind === "primitive") {
-      const { table, fields, ...rest } = t.config;
-      const tableId = tableNamed(table);
+      const tableId = tableNamed(t.config.table);
+      const named = fieldNames(t.config);
       if (tableId === undefined) {
-        wait(noTable(table));
+        wait(noTable(t.config.table));
         continue;
       }
       const fieldIds: Ref[] = [];
       const missing = await (async () => {
-        if (!fields) return null;
+        if (named.length === 0) return null;
         const rows =
           typeof tableId === "string"
             ? await db
@@ -542,7 +543,7 @@ async function agentSetup(
                   ),
                 )
             : [];
-        for (const name of fields) {
+        for (const name of named) {
           const row = fieldNamed(rows, name);
           // A field this setup makes is named by its item.
           const item = prior.findIndex(
@@ -561,7 +562,7 @@ async function agentSetup(
         wait(say("plugins.setup.waiting.noField", { field: missing }));
         continue;
       }
-      config = { ...rest, tableId, ...(fields ? { fields: fieldIds } : {}) };
+      config = byFieldIds(t.config, tableId, fieldIds);
     } else if (t.config.kind === "poll") {
       const { server, catalog, ...rest } = t.config;
       const name = server ?? `catalog:${catalog}`;
@@ -594,8 +595,8 @@ async function agentSetup(
       }
       config = { ...rest, toolId };
     } else config = t.config;
-    const { name, instructions, concurrency, rateCap } = t;
-    items.push({ tool: "triggers_create", input: { agentId, name, instructions, concurrency, rateCap, config }, from: key });
+    const { agent: _agent, config: _config, ...fields } = t;
+    items.push({ tool: "triggers_create", input: { agentId, ...fields, config }, from: key });
   }
   return { items, waiting };
 }
@@ -650,7 +651,12 @@ export function runItemsAsOwner(context: PluginContext, pluginId: string, items:
               : undefined;
             const pluginElement = elementOf(item);
             output = await call(procedure as never, input as never, {
-              context: { ...context, approvedToolTargets: permissions, ...(pluginElement ? { pluginElement } : {}) } as never,
+              context: {
+                ...context,
+                approvedToolTargets: permissions,
+                ...(pluginElement ? { pluginElement } : {}),
+                ...(item.from ? { pluginRecord: { pluginId, from: item.from } } : {}),
+              } as never,
               path: [...path],
             });
           } catch (err) {
@@ -669,7 +675,6 @@ export function runItemsAsOwner(context: PluginContext, pluginId: string, items:
         }
         const kind = CREATES[item.tool];
         const id = kind ? idOf(output) : null;
-        if (kind && id) await recordCreated(context.db, pluginId, kind, id, item.from);
         made.push(id ? { ...item, createdId: id } : item);
         outcomes.push({ ...at, outcome: "made", ...(id ? { id } : {}) });
       }

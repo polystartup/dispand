@@ -4,6 +4,7 @@ import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "re
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { useStored } from "@/lib/message";
+import { touchOnly } from "@/lib/touch";
 import type { RunSnapshot } from "../../lib/run-state.ts";
 
 type Queued = RunSnapshot["queue"][number];
@@ -119,7 +120,7 @@ function QueuedMessage({
             onChange={(e) => change(id, { text: e.target.value })}
             onKeyDown={(e) => {
               if (e.key === "Escape" && !saving) change(id, null);
-              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !touchOnly()) {
                 e.preventDefault();
                 void save();
               }

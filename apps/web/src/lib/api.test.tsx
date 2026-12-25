@@ -167,7 +167,7 @@ test("an auth refusal and a runners refusal show in French", async () => {
   expect(await refusal((await client("fr")).fails.runnerUsed())).toBe("Un harnais utilise ce runner.");
   // Through the real router: a Job is a member at most, and can't ask a runner to update.
   expect(await refusal((await client("fr", await jobContext())).runners.installUpdate({ runnerId: "r" }))).toBe(
-    "Seul un responsable de cet espace de travail peut faire cela.",
+    "Seul un gestionnaire de cet espace de travail peut faire cela.",
   );
   expect(await refusal((await client("en", await jobContext())).runners.installUpdate({ runnerId: "r" }))).toBe(
     "Only a manager of this workspace can do this.",

@@ -6,9 +6,11 @@ import { FieldInput } from "../data/tables.ts";
 import { FrontmatterTooLarge, MAX_FILE_BYTES, parseFrontmatter, SKILL_NAME, splitSkillMd } from "../skills/package.ts";
 import { StorableText } from "../text.ts";
 import { catalogEntry } from "../tools/catalog.ts";
-import { INTERACTION, ROW_OPERATIONS, TriggerConfig, TriggerFields } from "../triggers/model.ts";
+import { INTERACTION, MAX_CONDITIONS, ROW_OPERATIONS, TriggerConfig, TriggerFields } from "../triggers/model.ts";
 import { FOLDER, kindAt, list, Notes, PluginError, readRegular } from "./fs.ts";
+import { Filter } from "../data/query.ts";
 import { allStorable } from "./marketplace.ts";
+import { widensWhenAbsent } from "../platform/strict-input.ts";
 
 /**
  * The `com.dispand` extension of an Agent Plugins plugin: definitions of primitives (tables),
@@ -55,7 +57,7 @@ export const AgentFrontmatter = AgentFields.pick({ name: true, bundles: true, se
     /** Names of servers of the plugin's `mcp.json`, or `catalog:<id>` for an entry of Dispand's catalog. */
     tools: Names.default([]),
     /** The tables its Jobs may work on: all, or these, by name (the plugin's or the workspace's). */
-    tables: z.union([z.literal("all"), Names]).optional(),
+    tables: widensWhenAbsent(z.union([z.literal("all"), Names]).optional()),
     /** The plugin's other agents it may consult, by definition name. `ask` is read and ignored: marketplaces still publish it. */
     consults: z
       .array(z.object({ agent: Name, ask: z.boolean().optional() }).strict())
@@ -74,6 +76,12 @@ const PrimitiveConfig = z
       .min(1)
       .max(3),
     fields: Names.min(1).optional(),
+    /** Its conditions on the row's values (`triggers/model.ts`), each field by name. */
+    conditions: z
+      .array(Filter.extend({ fieldId: Name.describe("The name of a field of the watched table.") }).strict())
+      .min(1)
+      .max(MAX_CONDITIONS)
+      .optional(),
   })
   .strict()
   .refine((c) => retiredTable(c.table) || c.operations.every((o) => ROW_OPERATIONS.includes(o as never)), {
@@ -284,7 +292,8 @@ function triggerProblem(
     if (skipped.some((name) => same(name, config.table))) return say("notImported.tableSkipped", { table: config.table });
     const table = primitives.find((p) => same(p.value.name, config.table))?.value;
     if (table && !table.primitive) return say("notImported.tableNotPrimitive", { table: table.name });
-    const field = table && config.fields?.find((f) => !table.fields.some((tf) => same(tf.name, f)));
+    const field =
+      table && [...(config.fields ?? []), ...(config.conditions ?? []).map((c) => c.fieldId)].find((f) => !table.fields.some((tf) => same(tf.name, f)));
     if (field) return say("notImported.notTableField", { field, table: table.name });
   }
   if (config.kind === "poll") return toolProblem(config.server ?? `catalog:${config.catalog}`, names);

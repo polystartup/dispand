@@ -12,6 +12,7 @@ import {
   type QuestionPayload,
   SHORT,
   TEXT,
+  TRUNCATED,
 } from "@dispand/runner-protocol";
 
 /** The hub refuses frames over 1 MiB: an event leaves room for its envelope (seq, session id). */
@@ -30,6 +31,12 @@ export function protocolString(s: string, max: number, maxBytes = Infinity): str
     out = out.slice(0, Math.floor((out.length * maxBytes) / bytes) - 1).toWellFormed();
   }
   return out;
+}
+
+/** A result's text, cut ones marked: a later step never takes them for whole. */
+function resultText(s: string, maxBytes: number): string {
+  const out = protocolString(s, TEXT, maxBytes);
+  return out.length < s.length ? protocolString(s, TEXT - TRUNCATED.length, maxBytes) + TRUNCATED : out;
 }
 
 const jsonBytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value) ?? "");
@@ -130,7 +137,7 @@ function clean(e: HarnessEvent, maxBytes: number): HarnessEvent {
     case "outputs-accepted":
       return { type: e.type, values: values(e.values, maxBytes) };
     case "result":
-      return { type: e.type, text: protocolString(e.text, TEXT, maxBytes) };
+      return { type: e.type, text: resultText(e.text, maxBytes) };
     case "error":
       return { type: e.type, message: protocolString(e.message, SHORT, maxBytes), ...(e.kind ? { kind: e.kind } : {}) };
   }

@@ -22,7 +22,7 @@ For Gmail, use [Gmail](gmail.md). Outlook.com, Hotmail and Live addresses don't 
 | Create a draft (`create_draft`) | Saves a new message, or a reply in its thread, in your Drafts folder: you review and send it from your mail app | No |
 | Send a message (`send_message`) | Sends a new message, or a reply in its thread (its recipients and subject always given, so the question shows them), through your provider's outgoing mail server, and keeps a copy in your Sent folder (Gmail keeps its own) | Yes |
 
-The question before a message goes out shows the whole message: its recipients, subject and text, as the agent will send it.
+The question before a message goes out shows the whole message: its recipients, subject and text, as the agent will send it. A draft or a message given something it can't use (a blind copy, an attachment, an address that isn't one) is refused, and the agent is told which: nothing is sent without it.
 
 :::self-hosted
 An install whose network blocks the outgoing mail ports turns sending off (`DISPAND_MAIL_SMTP=off`, see [Configuration](../self-hosting/configuration.md)): mail tools then don't offer **Send a message**, and you send drafts from your mail app.
@@ -71,6 +71,8 @@ On an agent, add a **Poll** trigger and pick the mailbox. The preset searches th
 - "The server's certificate isn't valid for `<server>`.": the server name is wrong, or the server's certificate is. Ask your IT team.
 - "`<server>` doesn't offer an encrypted connection on this port, so Dispand didn't send the password.": use port 993, or ask your IT team to turn on STARTTLS.
 - "`<server>` is one of Dispand's own addresses.": the server name leads to the Dispand server or its network. Dispand never connects there.
+- "Not an email address: `<address>`. Nothing was sent or saved.": one of the recipients isn't an address. The agent corrects it and tries again.
+- "The message it replies to has no Message-ID, so a reply can't join its conversation. Nothing was sent or saved: write a new message instead, without `replyToMessageId`.": the original lacks the identifier mail apps use to group a conversation. The agent can send a new message instead.
 - "Couldn't reach `<server>`.": the server name or the port is wrong, or the server is down.
 
 ## Remove access

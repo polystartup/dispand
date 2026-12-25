@@ -49,6 +49,7 @@ export const READERS: Record<string, (s: Ids) => unknown[]> = {
   "jobs.get": (s) => s.runs.map((id) => ({ id })),
   "jobs.def": eachRun,
   "jobs.consults": eachRun,
+  "jobs.did": eachRun,
   "jobs.list": (s) => [{}, ...eachAgent(s), ...s.triggers.map((triggerId) => ({ triggerId }))],
   "artifacts.get": (s) => s.artifacts.map((id) => ({ id })),
   "artifacts.consent": (s) => s.artifacts.map((id) => ({ id })),
@@ -58,6 +59,7 @@ export const READERS: Record<string, (s: Ids) => unknown[]> = {
   "questions.list": (s) => [{ status: "all" }, ...s.agents.map((agentId) => ({ status: "all", agentId }))],
   "questions.notices": () => [{ status: "all" }],
   "questions.setups": once,
+  "questions.stuck": once,
   "questions.count": once,
   "questions.stream": once,
   "memories.list": (s) => [{ scope: "workspace" }, ...s.agents.flatMap((agentId) => ["agent", "person"].map((scope) => ({ scope, agentId })))],
@@ -114,6 +116,10 @@ export const TOOL_READERS: Record<string, (s: Ids) => unknown[]> = {
       w === "workspace" ? { scope: w } : (w as object),
     ),
   setup_readiness: () => [{}],
+  // These conversations hold no file: another Job's and a private conversation's are refused in `platform/files-read.test.ts`.
+  files_read: () => [{ attachmentId: "att_missing" }],
+  // The same read as `files_read`'s, refused for another Job's or a private conversation's in `platform/files-save.test.ts`.
+  files_save: () => [{ attachmentId: "att_missing" }],
   pages_list: () => [{}],
   pages_get: () => [{ id: "page_missing" }],
 };
