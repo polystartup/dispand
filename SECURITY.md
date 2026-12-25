@@ -199,7 +199,7 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`sharing.test.ts`](packages/domain/src/workflows/sharing.test.ts) (who may, a late request, the open pages that close);
   [`shared-chat.test.ts`](packages/domain/src/engine/shared-chat.test.ts) (its sessions and their memory).
 - **A notice about spending, open or closed, is the workspace's: whoever manages it now reads it, and no one else.** It is addressed to nobody; the role is
-  asked at each read, answer and push (`isFor`, `spending/items.ts`), so whoever lost it reads none any more. A workflow run's limit per Job is its starter's too, who alone stops the run.
+  asked at each read, answer and push (`isFor`, `spending/items.ts`), so whoever lost it reads none any more. A workflow run's limit per Job is its starter's too, who alone stops the run while they may open the workspace.
   [`items.test.ts`](packages/domain/src/spending/items.test.ts): "a notice is the workspace's: each of those who manage it reads, counts and may answer it, no member does, and the first answer settles it for all",
   "a notice of any kind, closed or open, is read by whoever manages the workspace: not once they lost the role, and again once it is back";
   [`budget-item.test.ts`](packages/domain/src/spending/budget-item.test.ts): "an item opened again for a manager's own private chat says so to them, and to the others only that a private conversation paused, as each may read it now";
@@ -207,9 +207,10 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`job-items.test.ts`](packages/domain/src/spending/job-items.test.ts): "job limit item › a colleague's scheduled Job of Stem tells its manager only what every member reads on the Job",
   "job limit item › a Job a private conversation consulted says to a manager only that one paused: they let it spend more, and only its person stops it, shared or not".
 - **Reading a run gives no control of it.** What answers, stops, continues or acknowledges a run says itself who may, whoever reads it: a colleague's
-  workflow run is stopped, and its failure seen to, by its starter alone, and a Job answers in its inbox only what its own person's Jobs ask, outside conversations.
+  workflow run is stopped, and its failure seen to, by its starter alone (once they may no longer open the workspace, a person who manages it stops the run), and a Job answers in its inbox only what its own person's Jobs ask, outside conversations.
   [`run-controls.test.ts`](packages/domain/src/rpc/run-controls.test.ts): "everyone in the workspace reads a colleague's workflow run, and no one but them changes it: not a member, a manager or the owner";
   [`waits.test.ts`](packages/domain/src/spending/waits.test.ts): "waits › a member can't stop another person's Job through a group, and no one stops another person's chat or workflow run";
+  [`procedures.test.ts`](packages/domain/src/jobs/procedures.test.ts): "runs.stop: a manager stops the workflow run of someone who left the workspace or was deleted, never one of their conversations";
   [`failures.test.ts`](packages/domain/src/jobs/failures.test.ts): "a workflow run's failure is its person's alone to see to: a manager and the owner, who read the run, neither acknowledge it nor are told who did";
   [`inbox.test.ts`](packages/domain/src/questions/inbox.test.ts): "a colleague's Job of the same agent reads the workspace's Jobs, but neither finds nor answers in its inbox what another person's ask".
 - **A conversation's questions go to its person alone, then end unanswered.** The agent's creator and the organization's owner are never asked,
@@ -371,8 +372,10 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
 - **An OAuth tool's tokens, client secret and code verifier never leave the server.**
   [`oauth.test.ts`](packages/domain/src/tools/oauth.test.ts): "a redirect to another origin during the token exchange is refused: no code, verifier or secret reaches it",
   "what the server sends back is redacted of the tool's client secret and tokens".
-- **The install's Google OAuth client goes only to Google, for the catalog's Gmail tool, and refreshes use the client that signed in.**
-  [`provided-client.test.ts`](packages/domain/src/tools/provided-client.test.ts): "a Gmail server naming another authorization server never gets the install's client",
+- **Each OAuth client the install provides goes only to its vendor, for that vendor's catalog tools, and refreshes use the client that signed in.**
+  [`provided-client.test.ts`](packages/domain/src/tools/provided-client.test.ts): "every vendor's client is offered to that vendor's entries alone, and each goes to an https issuer",
+  "a Gmail server naming another authorization server never gets the install's client",
+  "the binding: each Google entry at its own address, exactly, and nothing else",
   "a look-alike address, or a custom tool at Google's address, signs in without the install's client",
   "the install's client %s between sign-in and refresh: the tool asks to re-authorize, and no secret is sent".
 - **The install's Microsoft client goes only to Microsoft's sign-in, for the catalog's Microsoft mail and calendar tools, and their tokens only to Graph.**
@@ -553,6 +556,50 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "subscription shares: a manager reads everyone by name, a member only themselves with the rest unnamed";
   "workspace usage: by day, harness, model and credential, its parts adding up, and no person in it";
   "every read is refused to someone outside the workspace".
+- **A person's limit on their own subscription is written and read by them alone, one per CLI, and never applies to anyone else.**
+  It holds on every enrollment of theirs for that CLI, whichever the runner, the sign-in or the account.
+  Anyone else, a manager included, gets the error of an enrollment that doesn't exist; an agent only proposes one, set as the Job's
+  own person once they approved it, in a conversation private to them, their enrollment and its privacy read in the write (a manager's approval sets nothing); and its Audit rows are its person's alone.
+  [`plan-holds.test.ts`](packages/domain/src/spending/plan-holds.test.ts): "a limit is refused with one same error to anyone but the live enrollment's subscriber, and changes nothing";
+  "a limit's Audit row is its person's alone to read: no other manager, and no Job of theirs";
+  "two accounts of one person share the limit, never their windows, and another person's limit never applies";
+  "a limit set before a new sign-in still holds after it, for that CLI alone";
+  [`usage.test.ts`](packages/domain/src/spending/usage.test.ts): "my usage: an account's windows are the latest of its runners' reports, with my limits on them, and mine alone";
+  [`plan-limit.test.ts`](packages/domain/src/platform/plan-limit.test.ts): "plan limit › anyone else's approval sets nothing, a manager with a subscription of their own included";
+  "plan limit › the subscriber's enrollment is read as it is applied: ended or without access since, it sets nothing";
+  "plan limit › proposed anywhere but in a chat private to the subscriber, or what it consults, it is refused and names no window";
+  "plan limit › shared between its approval and its apply, the chat's proposal sets nothing and names no window";
+  "plan limit › a window none of the person's accounts reported is refused with the names of those they did; removing one goes through";
+  "plan limit › nothing the agent gets holds a figure of the person's windows".
+- **That limit only makes a new turn wait: it never cuts one, never fails or drops work, and never moves it to another credential.**
+  It is asked before each turn Dispand starts on the subscription, never at a model request of one under way. A Match tags rule
+  that allows the workspace's keys chooses one before its step has a credential, and waits on it while it is only busy or held
+  by a budget; a subscription-only rule waits.
+  Whoever may open the Job reads which window it waits for and until when, never how much is used nor the share. A Job or chat paused at its person's own plan limit (`job.paused`, reason planLimit) is in that person's own Audit alone; one held at a runner's login is the workspace's.
+  [`plan-limit.test.ts`](packages/domain/src/engine/plan-limit.test.ts): "a turn under way is never cut when a report crosses the line: its requests, its questions and its end go; the next message waits";
+  "a schedule's Job waits at its start while a window is past its owner's share, says so, and goes on at the reset";
+  "a session lost mid-turn resumes in a new turn: it waits, whatever is left of its grant";
+  "work on the workspace's credentials never waits for a person's plan limit";
+  "a chat waits, its person continues past the limit, its next turns go until the reset it waited for, then it holds again";
+  [`runner-plan-limit.test.ts`](packages/domain/src/engine/runner-plan-limit.test.ts): "a schedule's Job on the runner's login waits at its start while a window is past the manager's share, and goes on at the reset";
+  [`resolve.test.ts`](packages/domain/src/models/resolve.test.ts): "a subscription at its person's own limit is passed over for the key, and a subscription-only rule waits for it, never on a key";
+  "a rule that allows keys queues on a busy key rather than wait for a subscription at its person's own limit";
+  "a step held on its subscription's limit and on the key's budget takes the key as soon as the budget is raised".
+- **A limit on a runner's own login is written only by a manager, or as an agent's item a person who manages the workspace approved,
+  and holds only work nobody waits for.** Their role is read in the transaction that writes; every member reads it. It never holds a
+  chat, a Job started by hand or what they consult, a turn under way, or a step on a model key.
+  [`runner-plan-limit.test.ts`](packages/domain/src/engine/runner-plan-limit.test.ts): "only a manager sets a runner's limit, on a runner of their workspace, never a Job; every member reads it, and its Audit rows are the workspace's";
+  "a chat, a Job started by hand and what they consult are never held; a scheduled Job's consult is";
+  "a turn under way on the runner's login is never cut: only its lost session's resume, a new turn, waits";
+  "a runner's model key serves its CLI, so its login's limit holds nothing there";
+  [`spending-proposals.test.ts`](packages/domain/src/platform/spending-proposals.test.ts): "spending proposals › a runner's plan limit applies as its approver's change, and a member's approval sets nothing".
+- **Only a run's person continues it past their plan limit, and only a run they started by hand.** Never a manager, another member or a
+  Job; it lasts until the latest reset waited for there, and covers that run and what it consults. A consult held under a run that
+  isn't held itself is continued on that run, never on the consult.
+  [`plan-limit.test.ts`](packages/domain/src/engine/plan-limit.test.ts): "only the run's person continues past the limit, on a run they started by hand, while it is held for it";
+  "a chat waits, its person continues past the limit, its next turns go until the reset it waited for, then it holds again";
+  "a consult held under a chat mid-turn shows on the chat, and goes on once its person continues there, whoever else asks";
+  "a consult under a chat that continued goes, one under a Job that didn't waits; one under a schedule never was on the subscription".
 - **A call is attributed to whoever paid for it when it is recorded, never later.** A personal call keeps the subscriber
   and enrollment its step was placed on; an older one, or a deleted person's, stays unknown; nothing is read from today's logins.
   [`cli.test.ts`](packages/domain/src/spending/cli.test.ts): "an enrollment replaced halfway keeps its calls: a report that comes late still names the one that served it";
