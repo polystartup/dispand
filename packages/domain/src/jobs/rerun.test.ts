@@ -5,10 +5,9 @@ import { agents, audit, roots, runs, triggers } from "../db/schema.ts";
 import { CliHarnessAdapter } from "../engine/cli-harness.ts";
 import { Engine } from "../engine/engine.ts";
 import { STOPPED } from "../engine/errors.ts";
-import { hourRoom, startOf } from "../engine/kept-input.ts";
+import { hourRoom, keptOf, startOf } from "../engine/kept-input.ts";
 import { router } from "../rpc/router.ts";
 import { ownActor } from "../runners/grants.ts";
-import { keptOf } from "./rerun.ts";
 import { harnessIn, ownerContext, personContext, recordingHub } from "../runners/test-support.ts";
 
 /** Clerk, an agent with a button and a poll trigger, and the people around it: Ana and Bo members, Mia a manager. */
@@ -170,6 +169,36 @@ test("a table change's Job doesn't run again once its agent may no longer read t
   expect(await s.runOf(runId)).toMatchObject({ cause: { kind: "event", eventId: "event_e", depth: 0 }, trigger: { type: "event", outputs: input.outputs } });
 });
 
+test("each Job's page links to the other for whoever may open it, and offers Run again only while it can", async () => {
+  const s = await setup();
+  const { runId: failed } = await call(router.jobs.start, { triggerId: s.button.id }, { context: s.ana });
+  await s.fail(failed);
+  const access = (runId: string, as: typeof s.ana) => call(router.runs.access, { runId }, { context: as });
+  expect((await access(failed, s.ana)).rerun).toEqual({ of: null, by: null, can: true });
+  expect((await access(failed, s.mia)).rerun).toEqual({ of: null, by: null, can: true });
+  expect((await access(failed, s.bo)).rerun).toEqual({ of: null, by: null, can: false });
+  const { runId } = await s.rerun(failed, s.ana);
+  expect((await access(failed, s.ana)).rerun).toEqual({ of: null, by: runId, can: false });
+  expect((await access(runId, s.bo)).rerun).toEqual({ of: failed, by: null, can: false });
+});
+
+test("the Inbox offers Run again on an item of one failure that can run again, and it leaves the Inbox once run", async () => {
+  const s = await setup();
+  const chat = await call(
+    router.triggers.create,
+    { agentId: s.clerk.id, name: "Ask", instructions: "Help.", config: { kind: "manual", placement: "chat" } },
+    { context: s.owner },
+  );
+  const { runId: talk } = await call(router.jobs.start, { triggerId: chat.id }, { context: s.ana });
+  await s.fail(talk);
+  const { runId: failed } = await call(router.jobs.start, { triggerId: s.button.id }, { context: s.ana });
+  await s.fail(failed);
+  const items = async () => Object.fromEntries((await call(router.runs.failures, {}, { context: s.ana })).map((f) => [f.id, f.canRerun]));
+  expect(await items()).toEqual({ [talk]: false, [failed]: true });
+  await s.rerun(failed, s.ana);
+  expect(await items()).toEqual({ [talk]: false });
+});
+
 test("a Job keeps the input its trigger's firing gave it: none for a trial, a chat, a consult or a Job started another way", () => {
   const run = (trigger: object, cause: object | null = null, chat = false) =>
     ({ trigger, cause, def: chat ? { trigger: { field: { type: "chat" } } } : null }) as unknown as Parameters<typeof keptOf>[0];
@@ -200,17 +229,4 @@ test("a schedule's Job runs again on the time it was due, but not while another 
   await s.fail(open);
   const { runId } = await s.rerun(failed, s.owner);
   expect(await s.runOf(runId)).toMatchObject({ rerunOf: failed, trigger: { type: "schedule", scheduledFor: "2026-12-21T07:00:00.000Z" } });
-});
-
-test("each Job's page links to the other for whoever may open it, and offers Run again only while it can", async () => {
-  const s = await setup();
-  const { runId: failed } = await call(router.jobs.start, { triggerId: s.button.id }, { context: s.ana });
-  await s.fail(failed);
-  const access = (runId: string, as: typeof s.ana) => call(router.runs.access, { runId }, { context: as });
-  expect((await access(failed, s.ana)).rerun).toEqual({ of: null, by: null, can: true });
-  expect((await access(failed, s.mia)).rerun).toEqual({ of: null, by: null, can: true });
-  expect((await access(failed, s.bo)).rerun).toEqual({ of: null, by: null, can: false });
-  const { runId } = await s.rerun(failed, s.ana);
-  expect((await access(failed, s.ana)).rerun).toEqual({ of: null, by: runId, can: false });
-  expect((await access(runId, s.bo)).rerun).toEqual({ of: failed, by: null, can: false });
 });

@@ -139,6 +139,7 @@ test("your runs that failed by themselves wait with what you are asked, until yo
         finishedAt: new Date("2026-11-16T09:01:00Z"),
         workflow: null,
         agent: { id: "agent_clerk", name: "Clerk" },
+        canRerun: false,
       },
     ])
     .mockResolvedValue([]);
@@ -175,6 +176,7 @@ test("repeated failures from one source are one item that says how many, and its
       finishedAt: new Date("2026-11-16T09:01:00Z"),
       workflow: { id: "wf_nightly", name: "Nightly report" },
       agent: null,
+      canRerun: false,
     },
   ]);
   fake.runs.acknowledge.mockResolvedValue({ acknowledged: true });
@@ -189,6 +191,98 @@ test("repeated failures from one source are one item that says how many, and its
   expect(within(item).getByText("They leave the Inbox; the runs stay failed.")).toBeTruthy();
   await userEvent.click(within(item).getByRole("button", { name: "Acknowledge" }));
   expect(fake.runs.acknowledge.mock.calls[0]![0]).toEqual({ runId: "run_latest", earlier: true });
+});
+
+test("a Job's failure that can run again offers Run again in the Inbox, which opens the new Job", async () => {
+  fake.questions.list.mockResolvedValue([]);
+  fake.agents.list.mockResolvedValue([]);
+  fake.questions.notices.mockResolvedValue([]);
+  fake.runs.failures.mockResolvedValue([
+    {
+      id: "run_f",
+      count: 1,
+      source: "agent",
+      error: "The mail tool timed out.",
+      createdAt: new Date("2026-11-16T09:00:00Z"),
+      finishedAt: new Date("2026-11-16T09:01:00Z"),
+      workflow: null,
+      agent: { id: "agent_clerk", name: "Clerk" },
+      canRerun: true,
+    },
+  ]);
+  fake.jobs.did.mockResolvedValue({
+    kept: true,
+    conversation: false,
+    ranOn: "api",
+    tables: [],
+    actions: [],
+    questions: { asked: 0, answered: 0 },
+    approvals: { asked: 0, allowed: 0, denied: 0 },
+    memoryWrites: 0,
+    handed: 0,
+    consults: 0,
+    refused: 0,
+    changed: false,
+  });
+  fake.jobs.rerun.mockResolvedValue({ runId: "run_g" });
+  const Page = (Route as unknown as { options: { component: () => React.JSX.Element } }).options.component;
+  render(
+    <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <Page />
+    </QueryClientProvider>,
+  );
+  const item = await screen.findByRole("article", { name: "Failure of Clerk" });
+  const again = within(item).getByRole<HTMLButtonElement>("button", { name: "Run again" });
+  await waitFor(() => expect(again.disabled).toBe(false));
+  await userEvent.click(again);
+  expect(fake.jobs.rerun.mock.calls[0]![0]).toEqual({ runId: "run_f" });
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/settings/workflows/runs/$runId", params: { runId: "run_g" } }));
+});
+
+test("Run again in the Inbox says why the server refused it, such as a poll's item tried again by itself", async () => {
+  fake.questions.list.mockResolvedValue([]);
+  fake.agents.list.mockResolvedValue([]);
+  fake.questions.notices.mockResolvedValue([]);
+  fake.runs.failures.mockResolvedValue([
+    {
+      id: "run_f",
+      count: 1,
+      source: "agent",
+      error: "Rate limited.",
+      createdAt: new Date("2026-11-16T09:00:00Z"),
+      finishedAt: new Date("2026-11-16T09:01:00Z"),
+      workflow: null,
+      agent: { id: "agent_clerk", name: "Clerk" },
+      canRerun: true,
+    },
+  ]);
+  fake.jobs.did.mockResolvedValue({
+    kept: true,
+    conversation: false,
+    ranOn: "api",
+    tables: [],
+    actions: [],
+    questions: { asked: 0, answered: 0 },
+    approvals: { asked: 0, allowed: 0, denied: 0 },
+    memoryWrites: 0,
+    handed: 0,
+    consults: 0,
+    refused: 0,
+    changed: false,
+  });
+  fake.jobs.rerun.mockRejectedValue(new Error("Its item is tried again by itself: this Job can't also run again."));
+  const Page = (Route as unknown as { options: { component: () => React.JSX.Element } }).options.component;
+  render(
+    <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <Page />
+    </QueryClientProvider>,
+  );
+  const item = await screen.findByRole("article", { name: "Failure of Clerk" });
+  const again = within(item).getByRole<HTMLButtonElement>("button", { name: "Run again" });
+  await waitFor(() => expect(again.disabled).toBe(false));
+  await userEvent.click(again);
+  expect((await within(item).findByRole("alert")).textContent).toBe("Its item is tried again by itself: this Job can't also run again.");
+  expect(navigate).not.toHaveBeenCalled();
 });
 
 test("when your failures can't be read, the Inbox says so instead of saying nothing waits", async () => {
