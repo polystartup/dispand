@@ -85,7 +85,8 @@
   `configure` can't propose: its call is stored as a one-item proposal (`asksItself`, `proposeCall`), as a steered Job's
   write is. Without `configure` it reaches only a skill its agent holds, or a new one for its agent; with it, any of the
   workspace's own. A built-in, plugin or community package is refused at the proposal and again at the write, read in
-  that transaction. Text files only. The approval is the consent, so the card is the safety: a skill is a proposal of its
+  that transaction. Text files only: a file of the package that isn't text is named on the card without its content, and
+  no proposal writes one (the item keeps the package's other files as they are, or replaces them all). The approval is the consent, so the card is the safety: a skill is a proposal of its
   own (`createProposal` refuses it among other items, whose card groups them closed), and the server stores with the
   item (`shown`) the skill's files as they were (every file whole; the proposal's 64 KiB cap refuses one too large to show),
   the agents that hold it, which all follow it, and whether the Job was steered then, which the card says plainly. The
@@ -94,6 +95,10 @@
   without `configure` reaches a skill only while both its agent and its snapshot hold it, as its session does. Saved, it is the workspace's own (owned by the approver, never `community`): a skill
   written after reading outside text is as trusted as the person who approved it made it, which is why the card shows
   the steered mark and every line. Its Audit row holds the package's id, name and file count, never its text.
+- **A trial is its presser's Job, steered.** `jobs.try` (a member's, never a Job's) starts one Job of a Schedule, Poll
+  or Table change trigger now, for the person who pressed, marked a trial: steered from its start, so every change it
+  wants waits for that person's approval, and on the workspace's credential, never their subscription (`ownActor`). It
+  reads what its agent reads, and changes nothing of the trigger.
 - **A session gets its agent's skills and tools, and no more.** For a Job, what its snapshot
   holds and the agent still has (on a runner, a skill taken away stays until the session ends, a tool is refused as soon as the runner is told); for a workflow run, the agent's as they are. A tool reached by
   URL is called on the server only, for cloud sessions, with its sealed headers opened for that
@@ -281,7 +286,8 @@
   reads the mark at use, and nothing copies it. Dispand's own calls (`callPlatformTool`): a
   steered Job calls without an approved proposal item only the reads and asking tools of
   `platform/steered.ts`, `skills_search` among the reads: its keywords reach the skill directory
-  unasked, steered or not, as we decided ([plugins](plugins.md)); every other call, a row, table, field or memory write among them, needs
+  unasked, steered or not, as we decided ([plugins](plugins.md)); `skills_read`, `memory_read` and `files_read` are reads
+  too, of no more than the Job may read anyway; every other call, a row, table, field or memory write among them, needs
   that item, and `questions_answer` and `plugin_decide` are refused. One of those asking tools writes
   rows, `setup_steps`: only the conversation's own list of what its person is asked to do, shown as
   the agent's words, which grants nothing and which only that person ticks. Its `settle` records what became of an
