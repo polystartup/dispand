@@ -24,7 +24,8 @@ import { secretAad, type SecretBox } from "../secrets.ts";
 import { canonicalHash } from "../platform/approvals.ts";
 import { workspaceRefusal } from "../workspace/gate.ts";
 import { catalogEntry, signInOf } from "./catalog.ts";
-import { ToolError, type ToolAction, type ToolAuth, type ToolConnector, type ToolTarget, type ToolTransport } from "./mcp.ts";
+import { signInAsked, ToolError, type ToolAction, type ToolAuth, type ToolConnector, type ToolTarget, type ToolTransport } from "./mcp.ts";
+import { secureAddress } from "./oauth-provider.ts";
 import { oauthStore, signInMark, UNOPENED } from "./oauth-store.ts";
 import type { Admitted, InitialContext } from "../rpc/context.ts";
 import { uniqueConstraint } from "../db/unique.ts";
@@ -548,5 +549,44 @@ export async function createTool(context: Pick<InitialContext, "db" | "secrets" 
     return made;
   });
   // A tool waiting for its sign-in (an OAuth tool, a catalog tool without its key) lists its actions once signed in.
-  return view(context, row.auth === "oauth" || signInOf(row) === "needed" ? row : await refreshActions(context.db, context.secrets, context.tools, row));
+  if (row.auth === "oauth" || signInOf(row) === "needed") return view(context, row);
+  return view(context, await offerSignIn(context, await refreshActions(context.db, context.secrets, context.tools, row)));
+}
+
+/**
+ * A new tool given by its address alone, whose first listing the server refused with a sign-in challenge naming its
+ * resource metadata (`signInAsked`): saved as an OAuth tool waiting for its sign-in, so it shows Connect at once. Only
+ * at an https or loopback address (where an OAuth tool may be), and never a plugin's or a catalog entry's tool.
+ */
+async function offerSignIn(context: Pick<InitialContext, "db" | "job"> & Admitted, row: Row): Promise<Row> {
+  const eligible =
+    signInAsked(row.actionsError) &&
+    row.auth === "none" &&
+    row.urlSealed === null &&
+    row.pluginId === null &&
+    row.catalogId === null &&
+    row.url !== null &&
+    secureAddress(new URL(row.url));
+  if (!eligible) return row;
+  // Only the tool that was challenged, as it was: one edited since (another address or transport, a key) stays as it is now.
+  const updated = await context.db.transaction(async (tx) => {
+    const [changed] = await tx
+      .update(toolsTable)
+      .set({ auth: "oauth", oauthStatus: "authorize", actionsError: null })
+      .where(
+        and(
+          eq(toolsTable.id, row.id),
+          eq(toolsTable.auth, "none"),
+          eq(toolsTable.url, row.url!),
+          eq(toolsTable.transport, row.transport!),
+          isNull(toolsTable.urlSealed),
+          eq(toolsTable.actionsError, row.actionsError!),
+        ),
+      )
+      .returning();
+    if (changed)
+      await recordAudit(tx, { ...calledBy(context), action: "tool.updated", resource: { type: "tool", id: row.id }, details: { operation: "sign-in-asked" } });
+    return changed;
+  });
+  return updated ?? row;
 }

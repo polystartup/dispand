@@ -110,6 +110,7 @@
     "transport": "Transport",
     "signIn": "Sign-in",
     "oauthHint": "You sign in to the server; Dispand keeps the sign-in encrypted and renews it.",
+    "signInFound": "This server asks you to sign in: select Connect below. If it takes a key instead, choose Headers.",
     "headers": "Headers",
     "elsewhere": "This is another address: the saved headers are not sent there. Enter again the ones this server needs.",
     "headerName": "Header name",

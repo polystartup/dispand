@@ -95,6 +95,12 @@
   server's own text (banner, `NO`, `BAD`) reaches no person, agent or Audit row: the reasons are
   Dispand's. Mail it reads is content attackers write ([attackers.md](attackers.md)); Dispand keeps
   none of it beyond the Job's transcript and tool results.
+- **A server's address is untrusted when it asks for a sign-in.** A tool added by its address alone, with no
+  header and no secret URL, at an https address or this machine, becomes an OAuth tool waiting for Connect when
+  its first listing is refused with a 401 whose challenge names resource metadata. The challenge is read from
+  that listing's own answer, through the same screened, guarded fetch: nothing else is requested, and the
+  metadata it names is fetched only once a person presses Connect, under the rules below. A plugin's or a catalog
+  entry's tool is never changed this way.
 - **An OAuth tool's tokens, client secret and code verifier never leave the server.** They are
   sealed per tool, keyed by authorization server, and go only where the MCP SDK's flow sends
   them: the access token to the tool's URL, the rest to its authorization server's token

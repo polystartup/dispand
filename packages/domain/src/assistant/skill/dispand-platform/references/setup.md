@@ -185,7 +185,9 @@ item naming what earlier ones create.
   `itemsPath`, `idPath` and `continuation`, to copy into its config as they are. An entry that runs on a runner can't be added this way: tell the owner
   to add it on their machine (the refusal gives the snippet). Add a tool by URL (`tools_add`)
   only for a server the catalog doesn't have: it has no actions until it is signed in and lists
-  them, so propose its asking flags and poll triggers in a second proposal, once it lists.
+  them, so propose its asking flags and poll triggers in a second proposal, once it lists. A server
+  that asks for a sign-in when it is added becomes an OAuth tool by itself: its setup step is then a
+  sign-in its owner does with **Connect**, with no settings to enter.
 - **Action permissions**: `agents_tool_ask` lists each chosen tool's actions with permission
   `run`, `ask`, or `off`. Propose `agents_set_tool_permission` with a literal `action` name and
   `permission` to change one. Off actions cannot run; re-enable with `ask`, and use `run` only
