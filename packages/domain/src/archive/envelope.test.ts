@@ -11,7 +11,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { FIELD_TYPES } from "../data/fields.ts";
 import { english, type Message, rendered } from "../messages/index.ts";
 import { type ArchiveKey, type ArchiveLock, moveKey, openArchive, SCRYPT_LOG_N, sealArchive } from "./envelope.ts";
-import { type ArchiveField, type ArchiveModel, type ArchiveRow, KINDS, MAX_MANIFEST_BYTES } from "./format.ts";
+import { type ArchiveField, type ArchiveFile, type ArchiveModel, type ArchiveRow, KINDS, MAX_MANIFEST_BYTES } from "./format.ts";
 import { readArchive } from "./read.ts";
 import { each as again } from "./test-support.ts";
 import { writeArchive } from "./write.ts";
@@ -200,7 +200,7 @@ test("a writer or a source that fails gives its own error, and a reader that sto
 
 test("a file that changes while it is exported ends the export with its name; what was given by then is refused as cut short, and another export works", async () => {
   const { identity, recipient } = await moveKey();
-  const files = model().files.map((f) => (f.id === "a1" ? { ...f, bytes: again([FILES[0]!.bytes, new Uint8Array(1)]) } : f));
+  const files = (model().files as ArchiveFile[]).map((f) => (f.id === "a1" ? { ...f, bytes: again([FILES[0]!.bytes, new Uint8Array(1)]) } : f));
   const given: Uint8Array[] = [];
   const exporting = async (changed: ArchiveModel["files"]) => {
     given.length = 0;

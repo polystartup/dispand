@@ -14,6 +14,8 @@ export type Source = {
   secrets: SecretBox;
   workspaceId: string;
   organizationId: string;
+  /** Whether the notification keys go too: they are the install's, so never from one shared by several organizations. */
+  givesPushKeys: boolean;
 };
 
 /** The rows of each table that are the workspace's: many hang on another's (a run, a trigger, a table) and name no workspace. */

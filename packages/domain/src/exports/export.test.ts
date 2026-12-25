@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from "node:crypto";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,12 +10,16 @@ import { readArchive } from "../archive/read.ts";
 import { all } from "../archive/test-support.ts";
 import * as db from "../db/schema.ts";
 import { ALL_TOOLS } from "../platform/call.ts";
+import { setTenancy, shared } from "../db/scope.ts";
 import { newId } from "../ids.ts";
+import { vapidKeys } from "../push/keys.ts";
+import { createSecretBox } from "../secrets.ts";
 import { router } from "../rpc/router.ts";
 import { ORGANIZATION_HEADER, WORKSPACE_HEADER } from "../workspace/authorize.ts";
 import { jobIdentity, ownerContext, personContext } from "../runners/test-support.ts";
 import { onPostgres } from "../runners/test-tags.ts";
 import { fileName, startExport } from "./start.ts";
+import { withWorkspace } from "./workspace.ts";
 
 const PASSPHRASE = "a passphrase of the owner's";
 const MARK = "MARKER-do-not-tell";
@@ -452,6 +457,96 @@ test("a Job answered before the hold is at work until it ends, though it waits f
     answer: { kind: "permission", decision: "allow" },
   });
   await expect(start(context, "move")).rejects.toMatchObject({ code: "CONFLICT", data: { key: "export.jobsRunning", values: { count: 1 } } });
+});
+
+test("the notification keys go with a workspace whose install holds its organization alone, never from one several share", async () => {
+  await call(
+    router.push.subscribe,
+    { endpoint: "https://push.example.com/1", keys: { p256dh: "p256dh-key", auth: "auth-key" }, language: "en" },
+    { context: context.member as never },
+  );
+  const { publicKey, privateKey } = await vapidKeys(context.db, context.secrets);
+  onTestFinished(() => setTenancy(context.db, shared));
+  await confirmed(context);
+  for (const severalOrganizations of [false, true]) {
+    setTenancy(context.db, { ...shared, severalOrganizations });
+    const bytes = await bytesOf((await start(context)).body);
+    const read = await opened(bytes);
+    if (!read.ok) throw new Error(JSON.stringify(read.problems));
+    expect(await all(read.model.pushKeys)).toMatchObject(severalOrganizations ? [] : [{ publicKey, privateKey }]);
+    // A browser that then gets nothing is said.
+    expect(await all(read.model.pushSubscriptions)).toMatchObject([{ endpoint: "https://push.example.com/1" }]);
+    expect((await all(read.repairs)).map((r) => r.say.key)).toEqual(severalOrganizations ? ["archive.repair.notifications"] : []);
+  }
+});
+
+test("a secret that no key of the install opens any more is left out and listed, and the rest goes", async () => {
+  const NOWHERE = "http://127.0.0.1:9/mcp";
+  await call(router.tools.create, { name: "Mail", url: `${NOWHERE}?token=${MARK}`, transport: "streamable-http", headers: { "x-key": MARK } }, { context });
+  const signed = await call(router.tools.create, { name: "Calendar", url: NOWHERE, transport: "streamable-http", headers: {}, auth: "oauth" }, { context });
+  await context.db
+    .update(db.tools)
+    .set({ oauthSealed: context.secrets.seal("{}", "any") })
+    .where(eq(db.tools.id, signed.id));
+  const hook = await call(router.triggers.create, { agentId: context.agentId, name: "Hook", instructions: "Go.", config: { kind: "webhook" } }, { context });
+  await call(router.triggers.setSignature, { id: hook.id, preset: "github", secret: "a signing secret" }, { context });
+  await call(router.push.subscribe, { endpoint: "https://push.example.com/1", keys: { p256dh: "k", auth: "a" }, language: "en" }, { context });
+  await vapidKeys(context.db, context.secrets);
+  // Its key was lost, and the install goes on with another: what is entered since opens.
+  const context2 = { ...context, secrets: createSecretBox(randomBytes(32)) };
+  await call(
+    router.harnesses.create,
+    { type: "cloud", name: "New", kind: "anthropic", model: "m", systemPrompt: "", apiKey: "new-key" },
+    { context: context2 },
+  );
+  await call(router.push.subscribe, { endpoint: "https://push.example.com/2", keys: { p256dh: "k2", auth: "a2" }, language: "en" }, { context: context2 });
+
+  const plan = await planOf(context2);
+  const listed = plan.changes.map(({ key, values }) => [key, ...Object.values(values ?? {})]).toSorted();
+  expect(listed).toEqual(
+    [
+      ["archive.repair.unopened", "Calendar", "oauth"],
+      ["archive.repair.unopened", "Claude", "apiKey"],
+      ["archive.repair.unopened", "Hook", "webhookSignature"],
+      ["archive.repair.unopened", "Mail", "headers.x-key"],
+      ["archive.repair.unopened", "Mail", "url"],
+      ["export.unnamed.unopened", "keys"],
+      ["export.unnamed.unopened", "privateKey"],
+    ].toSorted(),
+  );
+  await confirmed(context2);
+  const read = await opened(await bytesOf((await start(context2)).body));
+  if (!read.ok) throw new Error(JSON.stringify(read.problems));
+  expect(await all(read.model.secrets)).toMatchObject([{ field: "apiKey", value: "new-key" }]);
+  expect((await all(read.model.tools)).map((t) => t.name).toSorted()).toEqual(["Calendar", "Mail"]);
+  expect((await all(read.model.pushSubscriptions)).map((s) => s.endpoint)).toEqual(["https://push.example.com/2"]);
+});
+
+test("what an export keeps of each thing it numbers, and of each that is gone, isn't in memory", { timeout: 120_000 }, async () => {
+  const many = 100_000;
+  // Each names a Job deleted since, of its own.
+  await context.db.execute(sql`insert into ${db.audit} (id, workspace_id, owner_id, actor, action, resource_type, resource_id, result, details)
+    select 'aud_' || upper(lpad(to_hex(i), 26, '0')), ${context.workspaceId}, ${context.ownerId}, '{"type":"scheduler"}', 'job.created', 'job',
+      'run_' || upper(lpad(to_hex(i), 26, '0')), 'ok', '{}' from generate_series(1, ${many}::int) i`);
+  const held = () => {
+    globalThis.gc!();
+    return process.memoryUsage().heapUsed;
+  };
+  const from = { ...context, address: context.auth.options.baseURL };
+  const before = held();
+  await withWorkspace(from, async (model, names) => {
+    /** The name each pass gives the Job a row names, as one. */
+    const pass = async () => {
+      const hash = createHash("sha256");
+      for await (const { resourceId } of model.audit!) hash.update(`${resourceId} `);
+      return hash.digest("hex");
+    };
+    // The writer goes through each stream again, and refuses one that says otherwise.
+    expect(await pass()).toBe(await pass());
+    expect(names.count("audit")).toBeGreaterThan(many);
+    // In maps of the process, they took over 30 MB.
+    expect((held() - before) / 2 ** 20).toBeLessThan(8);
+  });
 });
 
 // PGlite has one connection: nothing else writes while the export reads.

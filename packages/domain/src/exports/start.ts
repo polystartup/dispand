@@ -66,9 +66,6 @@ const SHARED = new Set<Kind>([
   "harnesses",
 ]);
 
-/** How many of the changes an export would make are listed, the first of them: the rest is a count. */
-const MAX_LISTED = 1000;
-
 /**
  * What an export would change to fit the format, each by its item and never by a value; what can't be exported is refused by
  * its name. Nothing is written, held or told. A stream of one answer: a large workspace takes minutes, while the stream's own
@@ -83,15 +80,13 @@ export const exportPlan = orgOwnerProcedure.input(z.object({ workspaceId: z.stri
   ).finally(done);
   planned.catch(() => {});
   return (async function* () {
-    const { repairs } = await planned.catch((err: unknown) => {
+    const { repairs, more } = await planned.catch((err: unknown) => {
       throw saidError(err);
     });
-    const changes = repairs
-      .slice(0, MAX_LISTED)
-      .map(({ kind, at, change, name }) =>
-        SHARED.has(kind) && name !== null ? say(`archive.repair.${change}`, { item: name, at }) : say(`export.unnamed.${change}`, { at }),
-      );
-    yield { changes, more: repairs.length - changes.length };
+    const changes = repairs.map(({ kind, at, change, name }) =>
+      SHARED.has(kind) && name !== null ? say(`archive.repair.${change}`, { item: name, at }) : say(`export.unnamed.${change}`, { at }),
+    );
+    yield { changes, more };
   })();
 });
 

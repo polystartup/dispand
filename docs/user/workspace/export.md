@@ -24,7 +24,7 @@ Everyone in the workspace gets a notice in their [Inbox](../inbox/inbox.md): who
 ## Download the file
 
 1. Open the account menu at the bottom of the sidebar, then **People**. Under **Move this workspace**, select **Download an encrypted copy**.
-2. Dispand first checks that everything can go in. If something has to change to fit the file, such as a widget that names a field deleted since, the dialog lists it. It changes in the file, not in your workspace. If something can't go in, the dialog names it: fix it, then select **Check again**.
+2. Dispand first checks that everything can go in. If something has to change to fit the file, such as a widget that names a field deleted since, the dialog lists it. It changes in the file, not in your workspace. A key or password that this install can no longer open, after a lost secret key, is left out and listed too: enter it again where the copy is loaded. If something can't go in, the dialog names it: fix it, then select **Check again**.
 3. Choose what the copy is for:
    - **Move with this file**: the workspace stops working here and stays read-only until you release it.
    - **Keep a backup**: the workspace keeps working here.
@@ -38,7 +38,7 @@ The file is named after the workspace and the day, such as `acme-2026-03-04.disp
 Nobody can open the file without its passphrase, us included. If you lose it, the copy is lost. Keep it in a password manager, apart from the file.
 :::
 
-If the download stops before its end, nothing is saved: start again. One copy is made at a time.
+If the download stops before its end, nothing is saved, and the dialog checks the workspace again. The copy is checked once more as it is made, before anyone is told of it. A large workspace takes minutes: the download goes on meanwhile. One copy is made at a time.
 
 ### If a skill is refused
 
@@ -46,13 +46,13 @@ An export refuses a skill whose `SKILL.md` frontmatter holds more than 50,000 va
 
 ## Move a workspace
 
-With **Move with this file**, the workspace is held before anything is read. New work waits and nobody changes anything, as [while a workspace is being moved](being-moved.md). Jobs that are running finish first: if there are some, the dialog says how many. Select **Download** again once they have finished, or stop them.
+With **Move with this file**, the workspace is held before anything is read. New work waits and nobody changes anything, as [while a workspace is being moved](being-moved.md). Jobs that are running finish first: if there are some, the dialog says how many. Select **Download** again once they have finished, or stop them. The workspace stays held meanwhile, whether a file was made or not: [release it](#release-it) if you change your mind.
 
 Then every page says at its top: "Acme was exported to move on Mar 4, 2026. This copy is read-only.", with your workspace's name.
 
 ### Release it
 
-To use the workspace here again, the owner selects **Release Acme** at the top of any page, and confirms with their password. What waited starts again.
+To use the workspace here again, the owner selects **Release Acme** at the top of any page, before or after the file is made, and confirms with their password. What waited starts again.
 
 :::caution[Two copies at work]
 If the copy was already loaded elsewhere, both will run the same triggers and schedules.
