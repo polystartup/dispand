@@ -1,8 +1,11 @@
 import type { PlanWindow } from "@dispand/runner-protocol";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { subscriptionEnrollments, subscriptionLimits, subscriptionPlanCaps, workspaces } from "../db/schema.ts";
+import type { PendingAction } from "../db/jsonb.ts";
+import { type JobCause, runs, stepRuns, subscriptionEnrollments, subscriptionLimits, subscriptionPlanCaps, workspaces } from "../db/schema.ts";
+import { limitHeldStep } from "../engine/discovery.ts";
 import { liveEnrollments } from "../runners/enrollments.ts";
+import { spanEvent } from "../telemetry/index.ts";
 
 // A person's own limit on their own subscription: per window its provider reports, the share at which Dispand starts no
 // new turn on it. The provider's figure counts all their use, in Dispand or not. The limit is its subscriber's alone,
@@ -99,4 +102,65 @@ export async function enrollmentHolds(db: Db | Tx, enrollmentId: string, now: Da
   );
   const { limits, caps } = (await planAccounts(db, e.workspaceId, e.userId, live))(e);
   return planHolds(limits?.windows ?? [], caps, now);
+}
+
+/** What a step held at its person's plan limit says of it (`PendingAction.plan`). */
+export type PlanHold = NonNullable<PendingAction["plan"]>;
+
+/**
+ * What holds the next turn of `runId` on enrollment `enrollmentId`: of the windows at its subscriber's limit, the one
+ * that resets last. Null while none is, or while its person let the run, or one that asked for it up its chain of
+ * consults, go on past the limit (`runs.plan_override_until`).
+ */
+export async function planHold(db: Db | Tx, runId: string, enrollmentId: string, now = new Date()): Promise<PlanHold | null> {
+  const { windows, until } = await enrollmentHolds(db, enrollmentId, now);
+  const last = windows.find((w) => w.resetsAt === until);
+  const past = !!last && (await continuedPast(db, runId, now));
+  spanEvent("spending.plan_limit", { "dispand.run.id": runId, "dispand.result": !last ? "passed" : past ? "overridden" : "held" });
+  if (!last || past) return null;
+  const [e] = await db.select({ harness: subscriptionEnrollments.harness }).from(subscriptionEnrollments).where(eq(subscriptionEnrollments.id, enrollmentId));
+  return e ? { harness: e.harness, window: last.key, until: new Date(last.resetsAt).toISOString() } : null;
+}
+
+/** The run, then each Job that asked for it up its chain of consults, with until when its person let it go on past plan limits. */
+async function* chainOf(db: Db | Tx, runId: string): AsyncGenerator<{ id: string; until: Date | null }> {
+  // Each consult's asker was made before it: the walk ends.
+  for (let id: string | undefined = runId; id;) {
+    const [run]: { cause: JobCause | null; until: Date | null }[] = await db
+      .select({ cause: runs.cause, until: runs.planOverrideUntil })
+      .from(runs)
+      .where(eq(runs.id, id));
+    yield { id, until: run?.until ?? null };
+    id = run?.cause?.kind === "consult" ? run.cause.jobId : undefined;
+  }
+}
+
+async function continuedPast(db: Db | Tx, runId: string, now: Date): Promise<boolean> {
+  for await (const { until } of chainOf(db, runId)) if (until && until > now) return true;
+  return false;
+}
+
+/** Whether `runId` is `top`, or a consult whose chain goes up to it. */
+export async function inChainOf(db: Db | Tx, runId: string, top: string): Promise<boolean> {
+  for await (const { id } of chainOf(db, runId)) if (id === top) return true;
+  return false;
+}
+
+/** The steps marked held at their person's plan limit in `run` and in the consults whose chain goes up to it, each with its mark. */
+export async function planHeldIn(db: Db | Tx, run: Pick<typeof runs.$inferSelect, "id" | "workspaceId">) {
+  const held = await db
+    .select({ stepId: stepRuns.id, runId: stepRuns.runId, plan: sql<PlanHold>`${stepRuns.pendingAction}->'plan'` })
+    .from(stepRuns)
+    .innerJoin(runs, eq(runs.id, stepRuns.runId))
+    .where(and(eq(runs.workspaceId, run.workspaceId), eq(stepRuns.pendingPaused, "planLimit"), limitHeldStep));
+  const under: typeof held = [];
+  for (const h of held) if (await inChainOf(db, h.runId, run.id)) under.push(h);
+  return under;
+}
+
+/** What a consult under `run` waits for at its person's plan limit, as its own page says it: of several, the one that resets last. */
+export async function consultPlanHold(db: Db | Tx, run: Parameters<typeof planHeldIn>[1]): Promise<PlanHold | undefined> {
+  const plans = (await planHeldIn(db, run)).filter((h) => h.runId !== run.id).map((h) => h.plan);
+  const last = plans.reduce<PlanHold | undefined>((a, b) => (!a || b.until > a.until ? b : a), undefined);
+  return last && { harness: last.harness, window: last.window, until: last.until };
 }

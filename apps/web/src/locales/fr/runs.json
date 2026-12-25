@@ -85,7 +85,8 @@
     "worker": "En pause : son worker a disparu",
     "grant": "En pause : son autorisation a pris fin en cours de tour ; elle reprend une fois son worker arrêté",
     "budget": "En pause : l’espace de travail a atteint son budget mensuel",
-    "jobLimit": "En pause : il a atteint sa limite par Job"
+    "jobLimit": "En pause : il a atteint sa limite par Job",
+    "planLimit": "En pause : la limite que sa personne a fixée à son propre abonnement est atteinte"
   },
   "pausedBy": {
     "agent_day": "En pause : le budget quotidien de {{agent}} est atteint ; il reprend à minuit",

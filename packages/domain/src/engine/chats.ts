@@ -13,7 +13,7 @@ import { errorKind, logError } from "../log.ts";
 import { message } from "../messages/index.ts";
 import { stepGrant } from "../runners/grants.ts";
 import type { SecretBox } from "../secrets.ts";
-import { budgetHolds, type Hold } from "../spending/holds.ts";
+import { budgetHolds, type StepHold } from "../spending/holds.ts";
 import type { SetupEvent } from "../messages/record-result.ts";
 import { hasRole } from "../workspace/authorize.ts";
 import { inJobTrace, inSpan, markSpan, meter, spanEvent, tracer } from "../telemetry/index.ts";
@@ -45,7 +45,7 @@ type Host = {
   resume(listed: StepRow): Promise<void>;
   stopSession(sessionId: string, source: string): void;
   advance(runId: string): Promise<void>;
-  hold(tx: Tx, stepId: string, action: PendingAction, out: Out[], options?: { decided?: Hold | null }): Promise<void>;
+  hold(tx: Tx, stepId: string, action: PendingAction, out: Out[], options?: { decided?: StepHold | null }): Promise<void>;
   complete(tx: Tx, step: StepRow, outputs: Record<string, string>, out: Out[]): Promise<boolean>;
   finishRun(tx: Tx, runId: string, status: "succeeded" | "failed", error: string | null, out: Out[]): Promise<void>;
   endSessions(sessions: StepRow[]): void;

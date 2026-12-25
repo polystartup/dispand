@@ -64,9 +64,10 @@ export type RunFacts = {
 };
 
 /** A failed Job someone other than its person ran again: never their own work, nor any consult it asks. */
-const byOther = (run: RunFacts) => "byOther" in run.trigger && run.trigger.byOther === true;
+const byOther = (run: Pick<RunFacts, "trigger">) => "byOther" in run.trigger && run.trigger.byOther === true;
 /** A Job its person started by hand (a chat's included): never a schedule, a trigger, an event, a poll, a consult or a page's code. */
-const byHand = (run: RunFacts) => run.source === "agent" && run.cause?.kind === "user" && run.trigger.type === "manual" && !byOther(run);
+export const byHand = (run: Pick<RunFacts, "source" | "cause" | "trigger">) =>
+  run.source === "agent" && run.cause?.kind === "user" && run.trigger.type === "manual" && !byOther(run);
 
 /**
  * The person whose own work this run's action on CLI `kind` (one of `OPEN`) is, read now; null for anyone else's and

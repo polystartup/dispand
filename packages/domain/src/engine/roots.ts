@@ -45,12 +45,12 @@ export async function newRoot(db: Db | Tx, ownerId: string | null, workspaceId: 
 
 /**
  * Whether the run may work: its root cause is going (a workflow run has none, and goes), and its
- * install doesn't refuse its organization; and, asked for one of its steps, no budget holds that
- * step (`spending/holds.ts`), a workflow run's agent step included.
+ * install doesn't refuse its organization; and, asked for one of its steps, no limit holds that
+ * step (`spending/holds.ts`), a workflow run's agent step included. `starting`: it would start a new turn (`heldBy`).
  */
-export async function rootGoing(db: Db | Tx, runId: string, refused: Refused, stepId?: string): Promise<boolean> {
+export async function rootGoing(db: Db | Tx, runId: string, refused: Refused, stepId?: string, starting = false): Promise<boolean> {
   const [row] = await db.select({ state: roots.state }).from(runs).innerJoin(roots, eq(roots.id, runs.rootId)).where(eq(runs.id, runId));
-  return (!row || row.state === "going") && !(await refusedRun(db, runId, refused)) && !(stepId && (await budgetHolds(db, stepId)));
+  return (!row || row.state === "going") && !(await refusedRun(db, runId, refused)) && !(stepId && (await budgetHolds(db, stepId, undefined, starting)));
 }
 
 /** Whether the install refuses the run's organization now; read only when it may refuse one. */

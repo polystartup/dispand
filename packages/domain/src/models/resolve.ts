@@ -8,6 +8,7 @@ import { stored } from "../messages/index.ts";
 import { ownActor, placementFor, type RunFacts } from "../runners/grants.ts";
 import { budgetHolds } from "../spending/holds.ts";
 import { chargesNothing } from "../spending/prices.ts";
+import { planHold } from "../spending/plan-holds.ts";
 import { emitLog, meter, spanEvent } from "../telemetry/index.ts";
 import { classOf } from "./catalog.ts";
 import { matches, type Candidate, type HarnessFacts, type ModelRule } from "./match.ts";
@@ -26,7 +27,8 @@ const WORKSPACE: Placement = { kind: "workspace" };
 
 /**
  * The connection `rule` gives this step now: the first available candidate. When none is, every candidate, for the
- * step to wait on them all (`engine/slots.ts`); but when a budget holds every one, the first, for today's budget pause.
+ * step to wait on them all (`engine/slots.ts`); but when budgets hold every one, or the requester's own plan limit does, the
+ * first, for its pause until the budget's day or the window's reset (a subscription-only rule never uses a metered key).
  * A problem when nothing matches. `online`: whether a runner is connected, as the hub sees it.
  */
 export async function resolveRule(
@@ -36,9 +38,16 @@ export async function resolveRule(
   rule: ModelRule,
   { toolIds, online }: { toolIds: string[]; online?: (runnerId: string) => boolean },
 ): Promise<{ matched: Matched } | { waiting: Waiting[]; wake: string[] } | { problem: string }> {
-  const facts = await factsOf(db, run, rule, { toolIds, online, held: (await budgetHolds(db, step.id)) !== null });
+  // Of metered work: a plan limit is its subscription's alone (`enrollmentOf`).
+  const hold = await budgetHolds(db, step.id);
+  const facts = await factsOf(db, run, rule, { toolIds, online, held: hold !== null && hold !== "planLimit", runId: run.id });
   const candidates = matches(rule, facts);
-  const chosen = candidates.find((c) => !c.blocked) ?? (candidates.every((c) => c.blocked === "budget") ? candidates[0] : undefined);
+  // Held all for one reason, the first pauses until it ends; held for two, a budget raised or a window reset each frees
+  // some, so the step waits on them all.
+  const held = candidates[0]?.blocked;
+  const chosen =
+    candidates.find((c) => !c.blocked) ??
+    ((held === "budget" || held === "planLimit") && candidates.every((c) => c.blocked === held) ? candidates[0] : undefined);
   const pinned = (c: Candidate): Matched => ({ harnessId: c.harnessId, model: c.model, effort: rule.effort, billing: c.billing });
   if (!chosen && candidates.length) {
     resolved.add(1, { "dispand.result": "waiting" });
@@ -88,7 +97,7 @@ export async function ruleHeld(db: Db | Tx, run: RunFacts, rule: ModelRule, tool
   return all.length > 0 && (usable.length ? usable : all).every((c) => c.blocked === "budget");
 }
 
-/** How the choice went, for its counter: taken now, or held by a budget. */
+/** How the choice went, for its counter: taken now, or held by a budget or a plan limit. */
 function outcome(chosen: Candidate): "chosen" | "held" {
   return chosen.blocked ? "held" : "chosen";
 }
@@ -114,7 +123,7 @@ export async function availableNow(db: Db | Tx, run: RunRow, stepId: string, c: 
   if (runner.revokedAt || runner.workspaceId !== run.workspaceId || !h.permissionMode) return null;
   if (c.billing === "user") {
     const placement = await placementFor(db, run, { kind: h.kind, runnerId: runner.id });
-    return placement.kind === "personal" && (await signInState(db, placement.enrollmentId)) === "ok" ? placement : null;
+    return placement.kind === "personal" && (await signInState(db, placement.enrollmentId, run.id)) === "ok" ? placement : null;
   }
   if (await held()) return null;
   return (await credentialProblem(db, h.kind, runner, WORKSPACE)) ? null : WORKSPACE;
@@ -133,7 +142,7 @@ async function factsOf(
   db: Db | Tx,
   run: RunFacts,
   rule: ModelRule,
-  { toolIds, online, held }: { toolIds: string[]; online?: (runnerId: string) => boolean; held: boolean },
+  { toolIds, online, held, runId }: { toolIds: string[]; online?: (runnerId: string) => boolean; held: boolean; runId?: string },
 ): Promise<HarnessFacts[]> {
   const rows = await db
     .select({ h: harnesses, runner: runners })
@@ -169,7 +178,8 @@ async function factsOf(
       // A cloud harness is the workspace's own credential; a CLI's needs its runner's model key for its provider.
       key: !runner || !(await credentialProblem(db, h.kind, runner, { kind: "workspace" })),
       held: held && !(await chargesNothing(db, h.id, h.model)),
-      enrollment: runner ? await enrollmentOf(db, run, h.kind, runner.id) : null,
+      // With a Job's id only (`resolveRule`): neither a preview nor a trigger's gate (`ruleHeld`) reads a plan limit.
+      enrollment: runner ? await enrollmentOf(db, run, h.kind, runner.id, runId ?? null) : null,
     });
   }
   return facts;
@@ -183,19 +193,23 @@ async function workingOn(db: Db | Tx, harnessId: string): Promise<number> {
   return row?.n ?? 0;
 }
 
-/** The requester's live enrollment on this runner's CLI (`placementFor`, so only their own work's): usable, to sign in again, or none. */
-async function enrollmentOf(db: Db | Tx, run: RunFacts, kind: string, runnerId: string): Promise<HarnessFacts["enrollment"]> {
+/**
+ * The requester's live enrollment on this runner's CLI (`placementFor`, so only their own work's): usable, to sign in
+ * again, held at their own limit for Job `runId`, or none. No Job: a plan limit is not read, as a budget isn't.
+ */
+async function enrollmentOf(db: Db | Tx, run: RunFacts, kind: string, runnerId: string, runId: string | null): Promise<HarnessFacts["enrollment"]> {
   const placement = await placementFor(db, run, { kind, runnerId });
-  return placement.kind === "personal" ? signInState(db, placement.enrollmentId) : null;
+  return placement.kind === "personal" ? signInState(db, placement.enrollmentId, runId) : null;
 }
 
-async function signInState(db: Db | Tx, enrollmentId: string): Promise<HarnessFacts["enrollment"]> {
+async function signInState(db: Db | Tx, enrollmentId: string, runId: string | null): Promise<HarnessFacts["enrollment"]> {
   const [enrolled] = await db
     .select({ signInNeeded: subscriptionEnrollments.signInNeeded })
     .from(subscriptionEnrollments)
     .where(eq(subscriptionEnrollments.id, enrollmentId));
   if (!enrolled) return null;
-  return enrolled.signInNeeded ? "signIn" : "ok";
+  if (enrolled.signInNeeded) return "signIn";
+  return runId && (await planHold(db, runId, enrollmentId)) ? "planLimit" : "ok";
 }
 
 /** One connection the rule matches for the viewer, in the rule's order: available now, or why not. */

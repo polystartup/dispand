@@ -14,7 +14,7 @@ import { CHECK_SINCE_MS, countCheck, readPoll, rebaselines, trialProblem } from 
 import type { KeptInput } from "../engine/kept-input.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
 import { knownTimezone } from "../workflows/schedule.ts";
-import { engineError, runQuestion } from "../workflows/procedures.ts";
+import { engineError, requireOwnedRun, runQuestion } from "../workflows/procedures.ts";
 import { jobAgentNameSql } from "./agent-name.ts";
 import { consultsOfJob } from "./consults.ts";
 import { jobDid } from "./did.ts";
@@ -350,4 +350,16 @@ const did = signedInProcedure.input(z.object({ runId: z.string() })).handler(({ 
   }),
 );
 
-export const jobs = { start, try: tryTrigger, tryChanges, rerun, def, consults, list, get, did };
+/**
+ * The person lets a Job or a conversation they started by hand, with what it consults, go on past the limit they set on
+ * their own subscription, when it holds one of them, until the reset they wait for (`Engine.continuePastPlanLimit`): theirs alone, never a Job's nor a manager's.
+ */
+const continuePastPlanLimit = memberProcedure
+  .use(notJob)
+  .input(z.object({ runId: z.string() }))
+  .handler(async ({ input, context }) => {
+    await requireOwnedRun(asReader(context), input.runId);
+    if (!(await context.engine.continuePastPlanLimit(input.runId, context.actorId))) throw new ORPCError("CONFLICT", message("jobs.notAtPlanLimit"));
+  });
+
+export const jobs = { start, try: tryTrigger, tryChanges, rerun, def, consults, list, get, did, continuePastPlanLimit };

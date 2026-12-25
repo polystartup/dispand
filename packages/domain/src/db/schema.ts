@@ -1057,7 +1057,7 @@ export const runs = pgTable(
     setupPostponedAt: timestamp("setup_postponed_at", { withTimezone: true }),
     // The failed Job this one runs again (`jobs/rerun.ts`): one Job at most per failed Job, kept when that one goes.
     rerunOf: text("rerun_of").references((): AnyPgColumn => runs.id, { onDelete: "set null" }),
-    // Until when its person lets it go past their own plan limits (`subscription_plan_caps`). Nothing writes or reads it yet.
+    // Until when its person lets it go past their own plan limits (`Engine.continuePastPlanLimit`): the reset it waited for.
     planOverrideUntil: timestamp("plan_override_until", { withTimezone: true }),
   },
   (t) => [

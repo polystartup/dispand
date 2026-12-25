@@ -148,7 +148,9 @@
   `budget.warned` (80% of the workspace budget), `budget.reached`, `budget.answered`,
   `budget.stopped` (Jobs stopped, items dropped), `budget.resumed` (`why`: a reset, a top-up, a raise
   or a removal), `budget.jobLimitReached` and `budget.jobLimitAnswered`; and `job.paused` takes the
-  reasons `budget` and `jobLimit`. We decided amounts go in the Audit, since spending more is a grant
+  reasons `budget` and `jobLimit`. At a person's own plan limit it takes `planLimit`, with the `window` that holds the Job; their going on
+  past it is a `budget.answered` (`answer` `continue`) and the work let go a `budget.resumed` (`why` `continue` then), both with
+  `setting` `plan-limit`, so in their own list alone. We decided amounts go in the Audit, since spending more is a grant
   that must be traceable: they are a person's own settings, never content, so details hold amounts in
   cents (`limit`, `spent`, of which `subscriptionUse`, `before`, `after`, `topUp`, `reserve`), a model's
   four rates in millionths of a dollar (after, and `…Before`), the budget time zone (an IANA name

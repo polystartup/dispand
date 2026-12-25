@@ -28,6 +28,7 @@
       "paused": "Job paused: its subscription can't be used",
       "paused_budget": "Job paused at a budget",
       "paused_jobLimit": "Job paused at its limit per Job",
+      "paused_planLimit": "Job paused at its person's plan limit",
       "started": "Job started",
       "turn": "Job turn activity changed",
       "turnInterrupt": "Stop requested for a Job response",

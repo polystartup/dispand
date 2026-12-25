@@ -89,6 +89,7 @@ const LISTED: [string, string][] = [
   ["packages/domain/src/spending/job.ts", RULE],
   ["packages/domain/src/spending/ledger.ts", COUNTS],
   ["packages/domain/src/spending/past.ts", COUNTS],
+  ["packages/domain/src/spending/plan-holds.ts", COUNTS],
   ["packages/domain/src/spending/procedures.ts", RULE],
   ["packages/domain/src/spending/reservations.ts", COUNTS],
   ["packages/domain/src/spending/rows.ts", COUNTS],

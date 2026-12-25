@@ -222,6 +222,13 @@ test("spending proposals › a trigger deletion names its budget, held work and 
     { tool: "triggers_delete", shown: { forms: 1, built: 1, budget: { period: "day", cents: 1000, reached: true, jobs: 1, items: 0 } } },
     { tool: "agents_delete", shown: { pausedJobs: 1 } },
   ]);
+  // One waiting for its person's own plan limit stops with its agent too.
+  await s.owner.db
+    .update(stepRuns)
+    .set({ pendingAction: { kind: "start", paused: "planLimit", plan: { harness: "codex", window: "300", until: new Date().toISOString() } } })
+    .where(eq(stepRuns.runId, s.builder.runId));
+  const again = await s.approved(s.stem, [{ tool: "agents_delete", input: { id: s.agentId } }]);
+  expect((await proposalView(s.owner.db, "mia", again))!.items).toMatchObject([{ tool: "agents_delete", shown: { pausedJobs: 1 } }]);
 });
 
 test("spending proposals › a price applies only to the endpoint it was approved for", async () => {

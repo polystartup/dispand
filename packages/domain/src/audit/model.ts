@@ -252,8 +252,8 @@ export const AuditDetails = z
     outcome: kind,
     /** How Dispand answered a tool server's confirmation request during a call (`tool.call`, and `poll.run`, which only declines): `accepted` or `declined`. */
     confirmation: kind,
-    /** `job.paused` at a budget: `budget`, or `jobLimit` at its limit per Job. */
-    reason: kind.or(z.literal("jobLimit")),
+    /** `job.paused` at a budget: `budget`, `jobLimit` at its limit per Job, or `planLimit` at its person's own plan limit. */
+    reason: kind.or(z.enum(["jobLimit", "planLimit"])),
     operation: kind,
     /** A budget's or a limit per Job's subject: `workspace`, `agent`, `trigger` or `job` (a memory's: `workspace`, `table`, `agent`, `person`; a trigger's: `agent`, when the chat its agent opens on has other instructions). */
     scope: kind,
@@ -346,9 +346,9 @@ export const AuditDetails = z
     cacheWritePriceBefore: price,
     /** A model's id as its harness names it. */
     model: name,
-    /** What a `budget.set` changed. */
+    /** What a `budget.set` changed; `plan-limit` too when a person continued past theirs (`budget.answered`) or it let work go on (`budget.resumed`). */
     setting: z.enum(["budget", "job-limit", "time-zone", "price", "plan-limit"]),
-    /** A `plan-limit`'s window (its minutes, and its model's name), and its share in percent, absent once removed: its person's alone to read (`ownRows`). */
+    /** A `plan-limit`'s window (its minutes, and its model's name), and its share in percent, absent once removed: its person's alone to read (`ownRows`). The window alone in a `job.paused` at one. */
     window: name,
     percent: n,
     period: z.enum(["day", "month"]),
@@ -356,9 +356,9 @@ export const AuditDetails = z
     timeZone,
     timeZoneBefore: timeZone,
     /** Why paused work went on (`budget.resumed`). */
-    why: z.enum(["reset", "top-up", "raise", "removal"]),
+    why: z.enum(["reset", "top-up", "raise", "removal", "continue"]),
     /** How a budget's or a limit per Job's item was answered. */
-    answer: z.enum(["topped-up", "waited", "muted", "let-go-on", "stopped", "reset", "raised", "removed"]),
+    answer: z.enum(["topped-up", "waited", "muted", "let-go-on", "stopped", "reset", "raised", "removed", "continue"]),
   })
   .partial();
 export type AuditDetails = z.infer<typeof AuditDetails>;

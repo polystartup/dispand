@@ -152,7 +152,12 @@
   and workflow runs that aren't the person's own use the workspace's credential, and an action that can't use its subscription any more pauses, mid-turn too (its
   grant ended: it goes on only on a fresh grant, every check passing again), never moving to
   another credential. Each call its action makes is recorded with that subscriber and enrollment, and the plan
-  windows its sessions see go to Dispand under that enrollment, for its subscriber alone ([Workspaces](workspaces.md)). Each personal action
+  windows its sessions see go to Dispand under that enrollment, for its subscriber alone ([Workspaces](workspaces.md)). At the limit that subscriber set on a window, new turns
+  of their own work wait (`planLimit`, checked before each start, resume and message, never at a model request, so a
+  turn under way isn't cut), on no other credential, until the window resets or the limit is raised or removed. Only
+  they may let a Job or chat they started by hand go on past it (`jobs.continuePastPlanLimit`), when it or a consult whose
+  chain goes up to it is held there, until the latest reset they wait for. The mark names the window and its reset, never
+  the figures: a Job's other readers see it, a held consult's on the Job that asked too (`runs.access`). Each personal action
   gets a short grant and a fresh worker whose only model route is its grant's relay on the
   supervisor (no proxy, none of the runner's keys); a Claude Code worker holds only its grant's
   token as its OAuth bearer and the relay as its base URL. The relay sends only each CLI's model

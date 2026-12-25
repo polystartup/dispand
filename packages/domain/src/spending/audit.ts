@@ -1,4 +1,5 @@
 import { and, countDistinct, eq, gte, inArray, isNull, lt, max, type SQLWrapper, sql } from "drizzle-orm";
+import type { AuditDetails } from "../audit/model.ts";
 import { recordAudit, recordAuditAfter } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { audit, runs, spending, spendingCalls, stepRuns } from "../db/schema.ts";
@@ -9,6 +10,7 @@ import type { BudgetPeriod } from "../db/schema.ts";
 import type { Hold } from "./holds.ts";
 import { budgetOf, openReached, reopenFor } from "./items.ts";
 import { lockedZone } from "./periods.ts";
+import type { PlanHold } from "./plan-holds.ts";
 import { type Applying, noRoom, periodState, type Subject } from "./scopes.ts";
 
 // What a budget's holds tell: a Job paused at it, once per pause (the step's mark, never the
@@ -20,8 +22,8 @@ const counts = meter("spending");
 /** Millionths of a dollar as whole cents, rounded up: a spend is never told below what it was. */
 const toCents = (micros: number) => Math.ceil(micros / 10_000);
 
-/** Why held work went on: its period reset, or its budget was raised, removed or topped up. */
-export type ResumedWhy = "reset" | "raise" | "removal" | "top-up";
+/** Why held work went on: its period reset, its budget was raised, removed or topped up, or its person continued past their plan limit. */
+export type ResumedWhy = "reset" | "raise" | "removal" | "top-up" | "continue";
 
 /** A Job's limit per Job and what it spent, in millionths of a dollar (`spending/reservations.ts`). */
 export type JobSpend = { limitMicros: number; spentMicros: number };
@@ -34,16 +36,31 @@ export type HeldBy = { scope: "workspace" | "agent" | "trigger"; id?: string; pe
  * Job (`job`): its Job's `job.paused`. A workflow run's step writes none, as no workflow step does.
  */
 export async function recordPaused(tx: Tx, stepId: string, reason: Hold, job?: JobSpend, scope: Subject["scope"] = "workspace"): Promise<void> {
+  counts.counter("dispand.spending.pauses", { description: "Steps a budget held" }).add(1, { "dispand.pause.reason": reason });
+  emitLog("spending", "info", "step held at a budget", { "dispand.step.id": stepId, "dispand.pause.reason": reason });
+  await pausedRow(tx, stepId, job ? { reason, scope: "job", limit: toCents(job.limitMicros), spent: toCents(job.spentMicros) } : { reason, scope });
+}
+
+/** A step newly held at its person's own plan limit: its Job's `job.paused`, with the window that holds it and none of its figures. */
+export async function recordPlanPaused(tx: Tx, stepId: string, plan: PlanHold): Promise<void> {
+  countPlanHold(plan.harness, "held");
+  emitLog("spending", "info", "step held at a plan limit", { "dispand.step.id": stepId, "dispand.harness.kind": plan.harness });
+  await pausedRow(tx, stepId, { reason: "planLimit", window: plan.window });
+}
+
+/** A step a plan limit held, let go (at a reset, or its limit raised or removed), or let past it by its person. */
+export const countPlanHold = (harness: PlanHold["harness"], result: "held" | "released" | "overridden") =>
+  counts
+    .counter("dispand.plan_limit.holds", { description: "Steps a person's own plan limit held, and what let them go on" })
+    .add(1, { "dispand.harness.kind": harness, "dispand.result": result });
+
+async function pausedRow(tx: Tx, stepId: string, details: AuditDetails): Promise<void> {
   const [run] = await tx
     .select({ id: runs.id, workspaceId: runs.workspaceId, ownerId: runs.ownerId, agentId: runs.agentId, source: runs.source })
     .from(stepRuns)
     .innerJoin(runs, eq(runs.id, stepRuns.runId))
     .where(eq(stepRuns.id, stepId));
-  if (!run) return;
-  counts.counter("dispand.spending.pauses", { description: "Steps a budget held" }).add(1, { "dispand.pause.reason": reason });
-  emitLog("spending", "info", "step held at a budget", { "dispand.step.id": stepId, "dispand.pause.reason": reason });
-  if (run.source !== "agent") return;
-  const details = job ? ({ reason, scope: "job", limit: toCents(job.limitMicros), spent: toCents(job.spentMicros) } as const) : ({ reason, scope } as const);
+  if (run?.source !== "agent") return;
   await recordAudit(tx, {
     workspaceId: run.workspaceId,
     ownerId: run.ownerId,
@@ -242,4 +259,23 @@ export async function recordResumed(db: Db, workspaceId: string, by: HeldBy, job
   });
   counts.counter("dispand.spending.resumed", { description: "Steps a budget released" }).add(jobs, { "dispand.spending.why": why });
   emitLog("spending", "info", "budget released work", { "dispand.spending.why": why, "dispand.spending.resumed": jobs });
+}
+
+/** Work a person's own plan limit held going on again, as `recordResumed` tells a budget's: in that person's own list alone (`audit/list.ts`). */
+export async function recordPlanResumed(
+  db: Db,
+  workspaceId: string,
+  { userId, harness }: { userId: string | null; harness: PlanHold["harness"] },
+  jobs: number,
+  why: ResumedWhy,
+): Promise<void> {
+  await recordAuditAfter(db, {
+    workspaceId,
+    ownerId: userId,
+    actor: { type: "scheduler" },
+    action: "budget.resumed",
+    resource: { type: "budget" },
+    details: { setting: "plan-limit", harnessKind: harness, why, jobs },
+  });
+  emitLog("spending", "info", "plan limit released work", { "dispand.harness.kind": harness, "dispand.spending.why": why, "dispand.spending.resumed": jobs });
 }
