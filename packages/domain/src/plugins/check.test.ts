@@ -157,7 +157,8 @@ test.each(Object.entries(CASES))("the check says what an install keeps and leave
   expect(lines(checked)).toEqual(expected);
   const { components, notImported } = await installed(files());
   expect(checked!.components).toEqual(components);
-  expect(checked!.notImported.map(({ component, name, reason }) => ({ component, name, reason }))).toEqual(notImported);
+  const shown = ({ component, name, reason }: (typeof notImported)[number]) => ({ component, name, reason });
+  expect(checked!.notImported.map(shown)).toEqual(notImported.map(shown));
 });
 
 const cloudHarness = async (ctx: Awaited<ReturnType<typeof installed>>["ctx"]) =>

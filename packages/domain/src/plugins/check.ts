@@ -5,8 +5,8 @@ import { instructionsProblem, tableProblem } from "../triggers/procedures.ts";
 import { PackageError, validatePackage } from "../skills/package.ts";
 import { holdsProblem } from "../tools/pollable.ts";
 import { cronProblem } from "../workflows/schedule.ts";
-import { type AgentDefinition, FOLDER, TriggerDefinition } from "./definitions.ts";
-import { kindAt, type NotImported, pluginPath, readJson } from "./fs.ts";
+import { type AgentDefinition, TriggerDefinition } from "./definitions.ts";
+import { FOLDER, kindAt, type NotImported, pluginPath, readJson } from "./fs.ts";
 import { readForInstall } from "./read-for-install.ts";
 import { componentsOf, type PluginComponents, type PluginContents, serverMap } from "./read-plugin.ts";
 
