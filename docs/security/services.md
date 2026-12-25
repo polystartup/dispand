@@ -155,8 +155,10 @@
   for the sign-in they were given with, and only its person may approve a call with it. "Always" isn't offered, as it would be the agent's for everyone.
 - **An agent asks a person once before it uses their private account, and each action's Ask or Run applies on top.** The first call asks in their own
   conversation, whatever the agent's settings or remembered answers say. The answer is kept per sign-in and agent (`tool_sign_in_agents`), until the
-  person removes the agent or the sign-in ends; another one starts with none, and an agent they removed stays removed on it. One that stopped working and is signed in to again keeps them, unless the
-  server's ID tokens name two accounts. An accepted limit: where the server gives none, another account may take its place with the agents allowed on the last; the page tells its person so. Only an answer to a question that said it was the first use counts: never an ordinary
+  person removes the agent or the sign-in ends; another one starts with none, and an agent they removed stays removed on it. One signed in to again in place keeps them, and the use opened on triggers, only when
+  it is confirmed to be the same account: by the server's ID token or, for the catalog's Gmail and Microsoft entries, by what Google or Microsoft Graph answers with the token just given (the mailbox's address, the
+  user's id, the calendar's owner), asked at a fixed address of that provider, with no scope more. Another account, or one that can't be told, starts with none. What names the account is sealed with
+  the sign-in, and is never in a view, a log, a metric or the Audit. An accepted limit: an address its provider gave to someone else since names the same account. Only an answer to a question that said it was the first use counts: never an ordinary
   approval, nor one remembered for the run. A removal uses up, in its transaction, all that was asked or approved for that account and agent, answered or not. A CLI session that
   began while the agent was allowed can't ask: its calls are refused from the removal, or another account, on, and its person's next message there starts one that asks. They alone list the agents they allowed (`tools.allowedAgents`) and remove one
   (`tools.removeAllowedAgent`), never a manager nor a Job: no view names them, and the Audit row of a removal doesn't say which. The Audit does name the agent of each tool

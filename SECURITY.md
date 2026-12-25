@@ -372,7 +372,10 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
 - **That use ends with the sign-in it was opened for: an account connected later is used by no trigger until its owner allows it again, and no agent they removed comes back with it.**
   [`private-polls.test.ts`](packages/domain/src/triggers/private-polls.test.ts): "a private account %s takes the use its person opened on their triggers of that tool with it, and no one else's",
   "an agent its person removed stays removed across a disconnection and a new sign-in, its polls allowed again or not";
-  [`own-sign-ins.test.ts`](packages/domain/src/tools/own-sign-ins.test.ts): "signing in again keeps the agents allowed and the triggers opened for the same account; for another, neither; where the server doesn't say, both, and their page says so".
+  [`own-sign-ins.test.ts`](packages/domain/src/tools/own-sign-ins.test.ts): "%s what a person allowed on their private account" (kept by a token refresh and by signing in again to the same confirmed account; ended by another account, one the server doesn't name, a disconnection, leaving and a new address),
+  "an account the server didn't name at the last sign-in can't be told to be the same: what was allowed ends, once";
+  [`provided-client.test.ts`](packages/domain/src/tools/provided-client.test.ts): "a private Gmail account signed in to again is told apart by its mailbox's address, asked of Gmail once per sign-in, with no scope more, and kept sealed";
+  [`microsoft-mail.test.ts`](packages/domain/src/tools/microsoft-mail.test.ts): "a private %s account signed in to again is told apart by what Graph says of it, once per sign-in, with no scope more".
 - **A poll of a private account only reads, whoever set it; what a trigger took while private stays its owner's to see.**
   [`private-polls.test.ts`](packages/domain/src/triggers/private-polls.test.ts): "a poll of a private account only reads: an action not marked read-only is refused as anyone saves it, and called at no tick",
   "a poll or a webhook opened to the workspace shows what it took before to its owner alone, whoever owns it next".
