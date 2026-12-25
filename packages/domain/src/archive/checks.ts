@@ -1,3 +1,4 @@
+import { parse } from "yaml";
 import { type Cell, parseCellText, databaseLower } from "../data/fields.ts";
 import { withoutCredentials } from "../harnesses/model.ts";
 import { inputRefusal } from "../rpc/context.ts";
@@ -215,7 +216,8 @@ export class SkillTexts {
     const marks = splitSkillMd(Buffer.from(content).toString())?.frontmatter.match(/[-,:?[\]{}#&*!|>\n]/g)?.length ?? 0;
     if (marks > MAX_FRONTMATTER_MARKS) refuse("archive.limit", { record, at, max: MAX_FRONTMATTER_MARKS });
     try {
-      readSkill(folder, { path: `${folder}/SKILL.md`, content });
+      // One stored before the product bounded a frontmatter's length is as long as it was.
+      readSkill(folder, { path: `${folder}/SKILL.md`, content }, (frontmatter) => parse(frontmatter, { logLevel: "error" }));
     } catch (err) {
       if (!(err instanceof PackageError)) throw err;
       refuse("archive.record", { record, at });

@@ -18,6 +18,7 @@ import { MAX_REMEMBERED } from "../agents/remember.ts";
 import { Permission } from "../agents/tool-ask.ts";
 import { ShowInput } from "../artifacts/show.ts";
 import { MAX_FIELDS } from "../data/fields.ts";
+import { Filter } from "../data/query.ts";
 import { AUTHS, BUDGET_PERIODS, MARKETPLACE_KINDS, OAUTH_STATUSES, POLL_ITEM_STATUSES, TRANSPORTS, WEBHOOK_SIGNATURES, WORKSPACE_ROLES } from "../db/schema.ts";
 import { MAX_SESSION_NATIVE_PLUGINS } from "../engine/tooling.ts";
 import { CloudFields, EFFORTS, Name as HarnessName } from "../harnesses/model.ts";
@@ -43,7 +44,7 @@ import { MAX_SCHEMA_BYTES } from "../tools/mcp.ts";
 import { MAX_ITEM_ID, MAX_TOKEN } from "../tools/poll.ts";
 import { HEADER_NAME, HeaderValue, Name as ToolName, splitSecretUrl, Url } from "../tools/store.ts";
 import { SigningSecret } from "../triggers/procedures.ts";
-import { JOB_OPERATIONS, MAX_POLL_ARGUMENTS, PollContinuation, ROW_OPERATIONS, TriggerConfig, TriggerFields } from "../triggers/model.ts";
+import { JOB_OPERATIONS, MAX_CONDITIONS, MAX_POLL_ARGUMENTS, PollContinuation, ROW_OPERATIONS, TriggerConfig, TriggerFields } from "../triggers/model.ts";
 import {
   AgentStep,
   ConditionStep,
@@ -202,6 +203,11 @@ const plugin = {
     tools: created("toolId", "tools"),
   }),
 };
+/** The digest of what a read of a plugin held (`readDigest`), by which its scan is found. Null before it was kept. */
+const ReadDigest = z
+  .string()
+  .regex(/^[0-9a-f]{64}$/)
+  .nullable();
 const installed = {
   ...plugin,
   marketplaceId: Id("marketplaces"),
@@ -210,6 +216,12 @@ const installed = {
   sha: z.string().regex(/^[0-9a-f]{40}$/),
   /** Its skills come from the public skill directory: whoever carries one asks before every change. */
   community: z.boolean(),
+  /** Of the read it was installed or last updated from. The newer version found for it is looked for again. */
+  contentDigest: ReadDigest,
+  /** The manager who set it to update by itself; null: it doesn't. */
+  autoUpdateById: Person,
+  /** When it was installed or last updated: the versions scanned since are offered. */
+  updatedAt: Time,
 };
 const PluginRecord = oneOf("source", [
   /** Read again from the repository at `sha`: what it offers, its definitions and its files all follow from it. */
@@ -234,6 +246,8 @@ const PluginRecord = oneOf("source", [
     native: only({
       sha: z.string().regex(/^[0-9a-f]{40}$/),
       digest: z.string().regex(/^sha256:[0-9a-f]{64}$/),
+      /** Of the read they were approved from: a scan that finds it malicious withholds them from sessions. */
+      scanDigest: ReadDigest,
       url: SourceUrl.nullable(),
       root: StorableText(SHORT).nullable(),
       files: z.array(only({ path: z.string().refine(isNativePluginPath), fileId: Id("files") })).max(MAX_RUNNER_FILES),
@@ -316,6 +330,8 @@ const ToolRecord = oneOf("kind", [
     auth: z.enum(AUTHS),
     oauthStatus: z.enum(OAUTH_STATUSES).nullable(),
     signedInAt: Time.nullable(),
+    /** Who signed it in last. */
+    signedInById: Person,
   }),
   /** `runnerTool`: the server's name in the runner's own config; null for its plugin's. */
   z.strictObject({ ...tool, kind: z.literal("runner"), runnerId: Id("runners").nullable(), runnerTool: McpServerName.nullable() }),
@@ -382,6 +398,22 @@ const AgentRecord = only({
   plugin: fromPlugin(z.strictObject(configured).partial().shape, ELEMENT_FIELDS.agent.overridable),
 });
 
+/** Null once the field is gone. */
+const Field = Id("fields").nullable();
+/** What a row's values must say, all of them. One on a field that is gone holds for no row. */
+const Conditions = z
+  .array(only({ fieldId: Field, op: Filter.shape.op, value: Filter.shape.value.unwrap().nullable() }))
+  .min(1)
+  .max(MAX_CONDITIONS)
+  .nullable();
+/** What each Job must leave behind: a write in a table, its row's values, or both. */
+const Check = only({
+  /** Null in it once the table is gone, which no Job writes in. */
+  wroteIn: only({ tableId: Id("tables").nullable() }).nullable(),
+  rowMeets: Conditions,
+})
+  .refine((d) => d.wroteIn !== null || d.rowMeets !== null, { path: ["wroteIn"] })
+  .nullable();
 const [Manual, Schedule, Primitive, Poll] = TriggerConfig.options;
 const Config = oneOf("kind", [
   z.strictObject({ kind: z.literal("manual"), placement: Manual.shape.placement }),
@@ -392,6 +424,7 @@ const Config = oneOf("kind", [
     tableId: Id("tables").nullable(),
     operations: z.array(z.enum(ROW_OPERATIONS)).min(1).max(ROW_OPERATIONS.length),
     fieldIds: z.array(Id("fields")).max(maxOf(Primitive.shape.fields)).nullable(),
+    conditions: Conditions,
   }),
   /** Other agents' Jobs. */
   z.strictObject({ kind: z.literal("job"), operations: z.array(z.enum(JOB_OPERATIONS)).min(1).max(JOB_OPERATIONS.length) }),
@@ -413,6 +446,7 @@ const fires = {
   concurrency: TriggerFields.shape.concurrency.unwrap(),
   rateCap: TriggerFields.shape.rateCap.unwrap(),
   config: Config,
+  doneWhen: Check,
 };
 /** With its times as they are: an import turns on what was on, and a poll goes on from where it was. */
 const TriggerRecord = only({
@@ -474,8 +508,6 @@ const ChangeRecord = only({
 const output = z.strictObject({ type: Ref.shape.type, nodeId: Ref.shape.nodeId, name: Ref.shape.name });
 const From = oneOf("type", [z.strictObject({ type: z.literal("value"), value: Source.options[0].shape.value }), output]);
 const Output = only(output.shape).nullable();
-/** Null once the field is gone: the step then fails, as it does today. */
-const Field = Id("fields").nullable();
 const step = { id: AgentStep.shape.id, key: AgentStep.shape.key, name: AgentStep.shape.name, loopId: AgentStep.shape.loopId };
 const [CreateRow, , FindRows] = DataStep.options;
 const inputs = z.array(only({ fieldId: Field, source: From })).max(maxOf(CreateRow.shape.inputs));

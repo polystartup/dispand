@@ -122,6 +122,12 @@ export const TABLES: Record<string, Place[]> = {
   spending: HISTORY,
   spending_calls: HISTORY,
 
+  notes: HISTORY,
+
+  notification_settings: RUNNER,
+  email_sends: RUNNER,
+  email_deliveries: RUNNER,
+  email_failure_deliveries: RUNNER,
   subscription_enrollments: RUNNER,
   subscription_limits: RUNNER,
   personal_grants: RUNNER,
@@ -143,6 +149,8 @@ export const TABLES: Record<string, Place[]> = {
   push_keys: stays(PUSH),
   push_subscriptions: stays(PUSH),
   push_deliveries: stays(PUSH),
+  push_failure_deliveries: stays(PUSH),
+  note_push_deliveries: stays(PUSH),
   runner_pair_requests: stays(BRIEF),
   subscription_challenges: stays(BRIEF),
   spending_reservations: stays(BRIEF),

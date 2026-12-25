@@ -27,7 +27,19 @@ import { inMessage, returnAttachments } from "./files.ts";
 import { holdPlugin, recordCreated } from "../plugins/created.ts";
 import { refuseOwnDelete } from "../plugins/overrides.ts";
 import { joinCreatedTable, tablesOfCaller } from "../platform/rights.ts";
-import { type Cell, type Choice, Choices, convertCells, databaseLower, FIELD_TYPES, type FieldSchema, type FieldType, MAX_FIELDS, Name } from "./fields.ts";
+import {
+  type Cell,
+  Choice,
+  Choices,
+  convertCells,
+  databaseLower,
+  FIELD_TYPES,
+  type FieldSchema,
+  type FieldType,
+  MAX_CHOICES,
+  MAX_FIELDS,
+  Name,
+} from "./fields.ts";
 import { uniqueConstraint } from "../db/unique.ts";
 
 // Tables and their fields. Every schema change locks the table's row `FOR UPDATE` first, so

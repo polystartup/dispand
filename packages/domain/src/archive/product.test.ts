@@ -19,7 +19,7 @@ import { jobIdentity, ownerContext, runnerWithClis } from "../runners/test-suppo
 import { onPostgres } from "../runners/test-tags.ts";
 import { contentDigest } from "@dispand/runner-protocol/digest";
 import { headerAad, originOf, splitSecretUrl, urlAad } from "../tools/store.ts";
-import { JOB, type TriggerConfig } from "../triggers/model.ts";
+import { type DoneWhen, JOB, type TriggerConfig } from "../triggers/model.ts";
 import { memoryArchive } from "./entries.ts";
 import { type ArchiveModel, ID, type Kind, KINDS, SETUP_KINDS, type SetupKind } from "./format.ts";
 import { inCode } from "./ids.ts";
@@ -98,14 +98,19 @@ async function modelOf(context: Context) {
         return [to("fields", id) ?? id, value];
       }),
     ) as ArchiveModel["rows"] extends AsyncIterable<{ cells: infer C }> ? C : never;
+  const conditionsOf = (conditions: DoneWhen["rowMeets"]) =>
+    conditions?.map(({ fieldId, op, value }) => ({ fieldId: to("fields", fieldId), op, value: value ?? null })) ?? null;
   const configOf = (config: TriggerConfig): SetupRecord<"triggers">["config"] => {
     if (config.kind === "poll")
       return { ...config, toolId: to("tools", config.toolId), arguments: JSON.stringify(config.arguments), continuation: config.continuation ?? null };
     if (config.kind !== "primitive") return config;
     if (config.tableId === JOB) return { kind: "job", operations: config.operations as never };
     const watched = config.fields?.map((id) => to("fields", id) ?? `f${numbered.fields.size + 1}`) ?? null;
-    return { kind: "primitive", tableId: to("tables", config.tableId), operations: config.operations as never, fieldIds: watched };
+    const conditions = conditionsOf(config.conditions);
+    return { kind: "primitive", tableId: to("tables", config.tableId), operations: config.operations as never, fieldIds: watched, conditions };
   };
+  const checkOf = (check: DoneWhen | null) =>
+    check && { wroteIn: check.wroteIn === undefined ? null : { tableId: to("tables", check.wroteIn) }, rowMeets: conditionsOf(check.rowMeets) };
   /** What an element of a plugin keeps of it, its values as `read` gives them. */
   const kept = (
     row: { pluginId: string | null; pluginComponent: string | null; upstream: Record<string, unknown> | null; overridden: string[] },
@@ -153,9 +158,13 @@ async function modelOf(context: Context) {
         const { skills, manifest } = entry ?? {};
         return {
           ...{ ...common, source: "git" as const, marketplaceId: its("marketplaces", p.marketplaceId!), entryName: p.entryName!, url: p.url!, sha: p.sha! },
-          ...{ community: p.community, root: p.nativeRoot },
+          ...{ community: p.community, root: p.nativeRoot, contentDigest: p.contentDigest, autoUpdateById: to("people", p.autoUpdateBy) },
+          updatedAt: p.updatedAt.toISOString(),
           entry: skills || manifest ? { ...(skills ? { skills } : {}), ...(manifest ? { manifest: JSON.stringify(manifest) } : {}) } : null,
-          native: p.nativeSha && p.nativeDigest ? { sha: p.nativeSha, digest: p.nativeDigest, ...(await nativeOf(p, p.nativeSha)) } : null,
+          native:
+            p.nativeSha && p.nativeDigest
+              ? { sha: p.nativeSha, digest: p.nativeDigest, scanDigest: p.nativeScanDigest, ...(await nativeOf(p, p.nativeSha)) }
+              : null,
         };
       }),
     ),
@@ -170,7 +179,7 @@ async function modelOf(context: Context) {
         ({
           ...{ ...t, id: its("tools", t.id), ownerId: to("people", t.ownerId), runnerId: to("runners", t.runnerId), catalog: t.catalogId },
           actions: t.actions.map(({ inputSchema, ...action }) => ({ ...action, inputSchema: JSON.stringify(inputSchema) })),
-          ...{ refreshedAt: iso(t.refreshedAt), signedInAt: iso(t.signedInAt), plugin: kept(t) },
+          ...{ refreshedAt: iso(t.refreshedAt), signedInAt: iso(t.signedInAt), signedInById: to("people", t.signedInBy), plugin: kept(t) },
         }) as never,
     ),
     skills: await Promise.all(
@@ -222,7 +231,7 @@ async function modelOf(context: Context) {
     ),
     triggers: triggers.map((t) => ({
       ...{ ...t, id: its("triggers", t.id), ownerId: to("people", t.ownerId), agentId: its("agents", t.agentId), changedById: to("people", t.changedBy) },
-      ...{ config: configOf(t.config), plugin: kept(t, { config: configOf }) },
+      ...{ config: configOf(t.config), doneWhen: checkOf(t.doneWhen), plugin: kept(t, { config: configOf, doneWhen: checkOf }) },
       ...{ nextFireAt: iso(t.nextFireAt), lastCheckedAt: iso(t.lastCheckedAt), webhookUrlAt: iso(t.webhookUrlAt), pollCursor: null },
       ...{ createdAt: t.createdAt.toISOString(), updatedAt: t.updatedAt.toISOString() },
     })),
@@ -393,7 +402,14 @@ test("a field edited, a row deleted and a file swept while changes of rows still
       agentId: agent.id,
       name: "On change",
       instructions: "Look at the change.",
-      config: { kind: "primitive", tableId: table.id, operations: ["created", "updated"], fields: [stage.id, gone.id] },
+      config: {
+        ...{ kind: "primitive", tableId: table.id, operations: ["created", "updated"], fields: [stage.id, gone.id] },
+        conditions: [
+          { fieldId: stage.id, op: "is", value: "won" },
+          { fieldId: gone.id, op: "not-empty" },
+        ],
+      },
+      doneWhen: { wroteIn: table.id, rowMeets: [{ fieldId: gone.id, op: "is", value: "x" }] },
     },
     { context },
   );
@@ -436,7 +452,11 @@ test("a field edited, a row deleted and a file swept while changes of rows still
   await call(router.fields.retype, { id: amount.id, type: "number", dryRun: false }, { context });
   await call(router.fields.retype, { id: note.id, type: "number", dryRun: false }, { context });
   await call(router.fields.retype, { id: size.id, type: "text", dryRun: false }, { context });
+  // As one was deleted before the product refused it while a trigger that is on watches it.
+  const on = (enabled: boolean) => context.db.update(db.triggers).set({ enabled }).where(eq(db.triggers.id, watch.id));
+  await on(false);
   await call(router.fields.delete, { id: gone.id }, { context });
+  await on(true);
   for (const row of [deal, late]) await call(router.rows.update, { id: row.id, values: { [logo.id]: null } }, { context });
   await call(router.rows.delete, { ids: [top.id] }, { context });
   await sweepAttachments(context.db, context.files, new Date(Date.now() + 48 * 3600_000));
@@ -456,7 +476,17 @@ test("a field edited, a row deleted and a file swept while changes of rows still
     [true, [its("triggers", watch.id)]],
     [false, []],
   ]);
-  expect(triggers.find((t) => t.id === its("triggers", watch.id))!.config).toMatchObject({ fieldIds: [of(stage.id)] });
+  expect(triggers.find((t) => t.id === its("triggers", watch.id))!.config).toMatchObject({
+    fieldIds: [of(stage.id)],
+    conditions: [
+      { fieldId: of(stage.id), op: "is", value: "won" },
+      { fieldId: null, op: "not-empty", value: null },
+    ],
+  });
+  expect(triggers.find((t) => t.id === its("triggers", watch.id))!.doneWhen).toEqual({
+    wroteIn: { tableId: its("tables", table.id) },
+    rowMeets: [{ fieldId: null, op: "is", value: "x" }],
+  });
   expect(workflows[0]!.def.steps).toMatchObject([{ inputs: [{ fieldId: null }] }, { filters: [{ fieldId: null }] }]);
   expect(pages[0]!.approvals[0]!.code).toBe(
     `<script>show("${inCode(its("tables", table.id))}", "${inCode(of(stage.id))}", "${gone.id}", "dispand:f999 dispand:r999")</script>`,
@@ -819,7 +849,9 @@ test("a plugin's table whose new parent waits for a table the update adds, updat
   const { pluginTables, repairs, its } = await exported(context);
   expect(pluginTables.find((t) => t.tableId === its("tables", made.Deals!))!.definition).toEqual(await kept());
   expect(repairs).toEqual([]);
-  await call(router.tables.create, { name: "Accounts" }, { context });
+  // As its setup makes it: one of a person's own by that name isn't the plugin's.
+  const accounts = { ...context, pluginElement: { pluginId, component: "Accounts" } } as never;
+  await call(router.tables.create, { name: "Accounts" }, { context: accounts });
   const again = await call(router.plugins.updatePreview, { id: pluginId }, { context });
   expect(again.tables.find((t) => t.tableId === made.Deals)!.changes.map((c) => [c.key, c.waiting, c.stale])).toEqual([
     ["add:Account", undefined, undefined],
@@ -943,13 +975,14 @@ const REFUSED: Record<string, string | ((context: Context, agentId: string) => P
   "agents.remembered": "`writeNative` remembers none past the most, in the transaction that counts them",
   "triggers.fields": AS_MADE,
   "triggers.config": AS_MADE,
+  "triggers.doneWhen": AS_MADE,
   "triggers.schedule": async (context, agentId) =>
     call(
       router.triggers.create,
       { agentId, name: "Never", instructions: "Go.", config: { kind: "schedule", cron: "0 9 31 2 *", timezone: "UTC" } },
       { context },
     ),
-  "triggers.upstream": "It is made of a plugin's definition, whose config is parsed by the same options",
+  "triggers.upstream": "It is made of a plugin's definition, whose config and check are parsed by the same schemas",
   // An item is of a poll or a webhook, whose trigger can't become another kind.
   "items.trigger": async (context, agentId) => {
     const webhook = await call(router.triggers.create, { agentId, name: "Hook", instructions: "Go.", config: { kind: "webhook" } }, { context });

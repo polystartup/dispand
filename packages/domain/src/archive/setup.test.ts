@@ -1045,7 +1045,10 @@ test("every value the writer changes is said, by its record, its place and what 
   const read = await readBack(
     await written(
       {
-        triggers: triggers.with(2, { ...triggers[2]!, config: { kind: "primitive", tableId: "t1", operations: ["created"], fieldIds: ["f1", "f9"] } }),
+        triggers: triggers.with(2, {
+          ...triggers[2]!,
+          config: { kind: "primitive", tableId: "t1", operations: ["created"], fieldIds: ["f1", "f9"], conditions: null },
+        }),
         secrets: secrets.map((s) => (s.field === "url" ? { ...s, value: { ...s.value, secrets: [MARK, `${MARK}\0`] } } : s)) as Setup["secrets"],
         pages: pages.with(0, { ...pages[0]!, approvals: pages[0]!.approvals.with(1, { ...pages[0]!.approvals[1]!, code: "{{dispand:t9}}" }) }),
         tools: [...tools, { ...tools[0]!, id: "tl9", name: "MAIL" }],
@@ -1198,6 +1201,10 @@ const REPEATABLE = new Set([
   "plugins native.files[].fileId",
   "skills files[].fileId",
   "skills upstream[].fileId",
+  "triggers config.conditions[].fieldId",
+  "triggers doneWhen.rowMeets[].fieldId",
+  "triggers plugin.upstream.config.conditions[].fieldId",
+  "triggers plugin.upstream.doneWhen.rowMeets[].fieldId",
   "workflows def.steps[].agentId",
   "workflows def.steps[].toolId",
   "workflows def.steps[].tableId",
