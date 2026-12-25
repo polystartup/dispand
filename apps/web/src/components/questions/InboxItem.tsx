@@ -13,6 +13,21 @@ import { type About, approvalWords, checkpointInput, checkpointKind, QuestionFor
 
 export type InboxEntry = Awaited<ReturnType<typeof api.questions.list>>[number];
 
+/** Above an Approval: what started its Job, then, while it waits, what the Job did so far (its tool calls by name, most used first). */
+function Started({ item }: { item: InboxEntry }) {
+  const { t } = useTranslation("questions");
+  const format = useFormat();
+  const { tools: shown, others } = item.status === "pending" ? item.soFar : { tools: [], others: 0 };
+  const tools = [...shown.map((s) => t("soFar.tool", { name: s.name, count: s.count })), ...(others > 0 ? [t("soFar.more", { count: others })] : [])];
+  if (!item.cause && tools.length === 0) return null;
+  return (
+    <div className="mb-3 space-y-1">
+      {item.cause && <CauseLine cause={item.cause} />}
+      {tools.length > 0 && <p className="text-[13px] text-muted wrap-anywhere">{t("soFar.line", { tools: format.list(tools) })}</p>}
+    </div>
+  );
+}
+
 /** What came of an allowed Approval (`outcomeOf`): done or failed for a call Dispand made, else whether the answer reached the agent. */
 function OutcomeLine({ outcome }: { outcome: NonNullable<InboxEntry["outcome"]> }) {
   const { t } = useTranslation("questions");
@@ -26,11 +41,11 @@ function CauseLine({ cause }: { cause: NonNullable<InboxEntry["cause"]> }) {
   const at = format.dateTime(cause.at);
   if (cause.kind === "job") {
     const op = cause.operation === "created" || cause.operation === "failed" ? cause.operation : "finished";
-    return <p className="mb-3 text-[13px] text-muted">{t(`cause.job.${op}`, { at })}</p>;
+    return <p className="text-[13px] text-muted">{t(`cause.job.${op}`, { at })}</p>;
   }
-  if (cause.kind !== "event") return <p className="mb-3 text-[13px] text-muted">{t(`cause.${cause.kind}`, { at })}</p>;
+  if (cause.kind !== "event") return <p className="text-[13px] text-muted">{t(`cause.${cause.kind}`, { at })}</p>;
   const op = cause.operation === "created" || cause.operation === "updated" || cause.operation === "deleted" ? cause.operation : "event";
-  return <p className="mb-3 text-[13px] text-muted wrap-anywhere">{t(`cause.${op}`, { at, table: cause.table ?? t("cause.deletedTable") })}</p>;
+  return <p className="text-[13px] text-muted wrap-anywhere">{t(`cause.${op}`, { at, table: cause.table ?? t("cause.deletedTable") })}</p>;
 }
 
 /** An approval an agent asked for with `request_approval`, also once retention removed its words (`approvalWords` gives null then). */
@@ -180,7 +195,7 @@ export function InboxItem({
           </Link>
         )}
       </p>
-      {item.cause && <CauseLine cause={item.cause} />}
+      <Started item={item} />
       {item.escalation && open && (
         <div className="mb-3 space-y-1 text-[13px]">
           <p className="font-medium">{t("escalation.asksYou", { agent: from })}</p>

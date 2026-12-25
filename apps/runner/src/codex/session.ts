@@ -167,7 +167,8 @@ export const SUBAGENT_CALLS: Record<CollabAgentTool | SubAgentActivityKind, stri
 
 function toolName(item: ThreadItem): string | null {
   if (item.type === "mcpToolCall") return `mcp__${item.server}__${item.tool}`;
-  if (item.type === "dynamicToolCall") return item.tool;
+  // A sandboxed session's tool, under the name it is asked about (`item/tool/call`): its Approval and its line are one call.
+  if (item.type === "dynamicToolCall") return item.namespace ? `mcp__${item.namespace}__${item.tool}` : item.tool;
   if (item.type === "collabAgentToolCall") return SUBAGENT_CALLS[item.tool];
   if (item.type === "subAgentActivity") return SUBAGENT_CALLS[item.kind];
   return ITEM_TOOLS[item.type];

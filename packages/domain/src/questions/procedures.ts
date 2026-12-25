@@ -7,6 +7,7 @@ import {
   agents,
   events,
   type JobCause,
+  messages,
   pollItems,
   questions as questionsTable,
   runs,
@@ -153,6 +154,45 @@ function outcomeOf(q: QuestionRow, runStatus: RunStatus): "done" | "failed" | "r
   return q.deliveredAt ? "reached" : ACTIVE_RUN.includes(runStatus) ? null : "ended";
 }
 
+/** The most tools an Approval's "so far" line names; the others are counted. */
+const SO_FAR_SHOWN = 5;
+
+/**
+ * What each Approval's Job did before asking: its tool calls by name, most used first, `SO_FAR_SHOWN` of them and
+ * how many other tools. Only calls its session reported ended before it asked (`messages.done_at`), and not refused. Retention empties a
+ * call's name: not counted.
+ */
+async function soFarOf(db: Db, questionIds: string[]) {
+  const soFar = new Map<string, { tools: { name: string; count: number }[]; others: number }>();
+  if (!questionIds.length) return soFar;
+  // Only calls that ended before it asked, and ran: not one still going (the call it asks about, one made beside it), nor one an Approval refused.
+  const ran = and(
+    eq(messages.runId, questionsTable.runId),
+    eq(messages.role, "tool"),
+    lte(messages.doneAt, questionsTable.createdAt),
+    eq(messages.denied, false),
+    ne(messages.text, ""),
+  );
+  // Dispand's own tools as a cloud session names them: a CLI calls them on the Job's server, `mcp__job__<name>`.
+  const name = sql<string>`regexp_replace(${messages.text}, '^mcp__job__', '')`;
+  const counted = await db
+    .select({ id: questionsTable.id, name, count: count() })
+    .from(questionsTable)
+    .innerJoin(messages, ran)
+    .where(inArray(questionsTable.id, questionIds))
+    .groupBy(questionsTable.id, name);
+  const byQuestion = new Map<string, { name: string; count: number }[]>();
+  for (const c of counted) {
+    if (!byQuestion.has(c.id)) byQuestion.set(c.id, []);
+    byQuestion.get(c.id)!.push({ name: c.name, count: c.count });
+  }
+  for (const [id, calls] of byQuestion) {
+    const tools = calls.sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+    soFar.set(id, { tools: tools.slice(0, SO_FAR_SHOWN), others: Math.max(0, tools.length - SO_FAR_SHOWN) });
+  }
+  return soFar;
+}
+
 /** An agent's inbox: the consults addressed to it, which a Job of it answers. */
 const agentInbox = (db: Db, workspaceId: string, agentId: string) =>
   and(eq(questionsTable.kind, "consult"), eq(questionsTable.addresseeAgentId, agentId), ofWorkspace(db, workspaceId));
@@ -280,6 +320,9 @@ const list = memberProcedure.input(z.object({ status: z.enum(["pending", "all"])
     context.access.workspaceId,
     open.flatMap(({ q, cause }) => (q.runId && openable(q.runId) ? [{ id: q.runId, cause }] : [])),
   );
+  // What each open Approval's Job did before asking, outside a chat (a chat shows it): its tool calls by name, for a reader who may open the run.
+  const asked = open.filter(({ q }) => q.kind === "approval" && !q.rootId && q.placement !== "chat" && openable(q.runId)).map(({ q }) => q.id);
+  const soFar = await soFarOf(context.db, asked);
   const out = [];
   for (const r of rows) {
     out.push({
@@ -307,6 +350,7 @@ const list = memberProcedure.input(z.object({ status: z.enum(["pending", "all"])
         : null,
       kind: r.q.kind,
       outcome: outcomeOf(r.q, r.runStatus),
+      soFar: soFar.get(r.q.id) ?? { tools: [], others: 0 },
       answeredAt: r.q.answeredAt,
       answeredBy: r.q.answeredBy?.type === "agent" ? { ...r.q.answeredBy, runId: openable(r.q.answeredBy.runId) } : r.q.answeredBy,
       // A consult's: the Job started to answer it, once made.

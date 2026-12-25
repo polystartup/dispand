@@ -1363,6 +1363,9 @@ export const messages = pgTable(
     files: jsonb("files").$type<MessageFile[]>(),
     /** Internal correlation for a trusted cloud tool's started message. */
     toolCall: jsonb("tool_call").$type<Pick<RecordToolResult, "toolCallId" | "turnId" | "args">>(),
+    // A tool call's end, as its session reported it: what an Approval's "so far" counts. `denied`: an Approval refused it, so it never ran.
+    doneAt: timestamp("done_at", { withTimezone: true }),
+    denied: boolean("denied").notNull().default(false),
     /** Authorized display snapshot, or an artifact's reference; legacy and unsuccessful tool messages have none. */
     result: jsonb("result").$type<ToolMessageResult>(),
     /** A tool message's call as it was given (protocol 48, a cloud call), in order: content, never Audit or telemetry. */
