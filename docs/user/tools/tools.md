@@ -113,8 +113,8 @@ The server sends you back to `https://app.dispand.com/oauth/callback`. Register 
 
 ## Pick a tool from the catalog
 
-1. Click **Browse catalog**. The "Tool catalog" lists ready-made MCP servers, each tagged **Over HTTP** or **On a runner**. Type in the search box to filter.
-2. Click an entry.
+1. Click **Browse catalog**. The "Tool catalog" lists ready-made MCP servers by kind (**Mail and calendar**, **Chat and meetings**, **Files and documents**, **Projects and tasks**, **Customers and sales**, **Code**, **Web search**, **Automation**), each with a line on what it does. Type in the search box to filter: it searches names, those lines and the kinds.
+2. Click an entry. Its page says how it signs in, what it costs, what asks first, and whether it runs on the vendor's server or on your machine through a runner.
 3. For an HTTP entry, enter its **Name** and the setting it asks for (a token or an API key, stored encrypted), then click **Install**. An entry that signs in with OAuth says what its sign-in needs:
    - "with no client to enter": once it is installed, select **Connect** on its page.
    - "with a client you register with its vendor": register an OAuth client with the vendor, with Dispand's callback address as its redirect URI (see [Connect a tool with OAuth](#connect-a-tool-with-oauth)), then enter its id and secret on the tool's page and select **Connect**.
@@ -134,7 +134,7 @@ An HTTP catalog tool added without its key (for example one an agent proposed) s
 | Slack | HTTP, OAuth | Messages, channels and people, as the person who signs in | A Slack app you create, internal to your Slack workspace: see below |
 | Notion | HTTP, OAuth | Pages and databases | A Notion account: sign in with **Connect** |
 | Linear | HTTP, OAuth | Issues, projects and comments | A Linear account: sign in with **Connect**, once per Linear workspace |
-| HubSpot | HTTP, OAuth | CRM records, marketing and sales content, as the person who signs in | An MCP connector you create in HubSpot: see below |
+| HubSpot | HTTP, OAuth | CRM records, customer conversations, marketing and sales content, as the person who signs in | An MCP connector you create in HubSpot: see below |
 | Airtable | HTTP, OAuth | Bases, tables, records and automations | An Airtable account: sign in with **Connect** |
 | Asana | HTTP, OAuth | Tasks, projects and portfolios | An MCP app you create in Asana: see below |
 | ClickUp | HTTP, OAuth | Tasks, docs, chat and time entries | A ClickUp account: sign in with **Connect**, and again when the tool asks |
@@ -178,7 +178,7 @@ For **HubSpot**, in your HubSpot account go to **Development**, then **MCP Conne
 
 For **Asana**, create an app of type **MCP app** in Asana's [developer console](https://app.asana.com/0/my-apps), add Dispand's callback as its redirect URL, and under **Manage distribution** allow your workspace. Enter its client ID and client secret on the tool's page and click **Connect**. Asana always gives an MCP app full access to what the person who signs in can see and do: no narrower sign-in exists, so only the actions you turn off or set to ask limit what agents may do.
 
-**ClickUp** gives no refresh token: when its sign-in expires, the tool asks you to re-authorize, and you sign in again. ClickUp also caps the calls each person makes in a day, by plan. Its reads run without asking, except ClickUp Brain (`clickup_get_brain_response`), which asks: it hands ClickUp's AI a prompt. **monday.com** asks an admin of the account to approve Dispand the first time someone connects it: nothing connects while the request waits. Its reads run without asking, except the ones that start an AI planner, a workflow agent, a Vibe app or onboarding (`invoke_process_planner`, `invoke_workflow_reader`, `vibe_ask`, `onboard_to_monday`), which ask. HubSpot and Airtable publish no read-only marks: every action of theirs asks.
+**ClickUp** gives no refresh token: when its sign-in expires, the tool asks you to re-authorize, and you sign in again. ClickUp also caps the calls each person makes in a day, by plan. Its reads run without asking, except ClickUp Brain (`clickup_get_brain_response`), which asks: it hands ClickUp's AI a prompt. **monday.com** asks an admin of the account to approve Dispand the first time someone connects it: nothing connects while the request waits. Its reads run without asking, except the ones that start an AI planner, a workflow agent, a Vibe app or onboarding (`invoke_process_planner`, `invoke_workflow_reader`, `vibe_ask`, `onboard_to_monday`), which ask. Airtable publishes no read-only marks: every Airtable action asks. HubSpot's reads, the actions its server marks read-only (customer conversations included), run without asking; its other actions ask.
 
 **Stripe** ends its sign-in 14 days after you connect, even when it renews it: the tool then asks you to re-authorize. A Stripe admin may have to allow MCP access first, in the Stripe Dashboard, separately for live mode and sandboxes. Its reads (data, API methods, documentation, account) run without asking; writing to the API, refunds, transfers and every other action ask.
 
@@ -206,7 +206,7 @@ To provide one, create it at the vendor as described above, with Dispand's callb
 
 Dropbox, Zoom, Calendly and DocuSign publish no read-only marks for their actions, so every action of theirs asks.
 
-GitHub acts as the token's account, with the token's permissions, for every agent you give the tool to. Give the token access only to the repositories and with the permissions those agents need: read access for what they read, write access for what they change, such as labels or comments on issues. See GitHub's [documentation on personal access tokens](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens).
+GitHub acts as the token's account, with the token's permissions, for every agent you give the tool to. Give the token access only to the repositories and with the permissions those agents need: read access for what they read, write access for what they change, such as labels or comments on issues. See GitHub's [documentation on personal access tokens](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens). Besides GitHub's default tools, the entry turns on its label tools, so agents can list a repository's labels without asking; creating, changing or deleting a label asks. A GitHub tool installed before this gets the label tools once a manager opens it, enters the token again and clicks **Save settings**.
 
 A tool you later point at another URL, transport or runner server stops being a catalog tool, and the catalog's defaults no longer apply to it.
 
@@ -239,7 +239,7 @@ In a Codex session, and in any session on a container runner, one call of a runn
 Give a tool to an agent on the agent's page under **Tools**, with **Add a tool**. See [Create and edit agents](../agents/agents.md). Each action then has its own permission: off, ask before use, or run without asking. The defaults depend on how the tool was added:
 
 - A tool added by URL: actions the server marks read-only run without asking; the others ask. An action the server also marks as reaching the open internet (`openWorldHint`), such as a web fetch, asks: what it sends out can carry what the agent read. A tool listed by an earlier version of Dispand keeps its earlier marks until you click **Refresh** on it; a runner tool counts no marks until its runner is updated.
-- A catalog tool: only the actions its entry lists run without asking. Gmail, for example, runs search, read and draft without asking, and asks before sending. GitHub runs its reads (issues, pull requests, repositories, code search) without asking, and asks before every write, such as creating or updating an issue, or adding a label or a comment.
+- A catalog tool: only the actions its entry lists run without asking. Gmail, for example, runs search, read and draft without asking, and asks before sending. GitHub runs its reads (issues, pull requests, repositories, code search, labels) without asking, and asks before every write, such as creating or updating an issue, or adding a label or a comment.
 - An action that appears later asks.
 
 An agent that works on a schedule stops at an Approval for each action that asks, such as each write of a GitHub triage agent. On the first Approval of each action you accept, choose **Remember this for this and all future runs**, or turn **Ask before use** off for those actions on the agent's **Settings** tab, under **Tools**. Keep it on for an action whose server asks for its own confirmation, such as sending mail with Gmail (below).

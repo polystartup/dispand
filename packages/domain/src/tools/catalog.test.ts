@@ -7,7 +7,7 @@ import { expect, test } from "vitest";
 import { tools } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { runnerWithClis, ownerContext } from "../runners/test-support.ts";
-import { CATALOG, catalogEntry, defaultDisabled, defaultUnasked, OPEN_LISTING, searchCatalog, SIGNED_IN_LISTING } from "./catalog.ts";
+import { CATALOG, CATALOG_GROUPS, catalogEntry, defaultDisabled, defaultUnasked, OPEN_LISTING, searchCatalog, SIGNED_IN_LISTING } from "./catalog.ts";
 import type { ToolConnector, ToolTarget } from "./mcp.ts";
 import { toolTarget } from "./store.ts";
 
@@ -36,15 +36,35 @@ test('installing github seals "Bearer x" in Authorization', async () => {
   const { context, targets } = await setup();
   const result = await call(router.tools.installFromCatalog, { catalogId: "github", settings: { token: "ghp_x123" } }, { context });
   if (!("tool" in result)) throw new Error("expected a tool");
-  expect(result.tool).toMatchObject({ name: "GitHub", url: "https://api.githubcopilot.com/mcp/", headerNames: ["authorization"], catalogId: "github" });
+  expect(result.tool).toMatchObject({
+    name: "GitHub",
+    url: "https://api.githubcopilot.com/mcp/",
+    headerNames: ["authorization", "x-mcp-toolsets"],
+    catalogId: "github",
+  });
   expect(result.tool.actions.map((a) => a.name)).toEqual(["create_repository"]);
   expect(targets).toEqual([
-    { url: "https://api.githubcopilot.com/mcp/", transport: "streamable-http", headers: { authorization: "Bearer ghp_x123" }, catalogId: "github" },
+    {
+      url: "https://api.githubcopilot.com/mcp/",
+      transport: "streamable-http",
+      headers: { authorization: "Bearer ghp_x123", "x-mcp-toolsets": "default,labels" },
+      catalogId: "github",
+    },
   ]);
   expect(JSON.stringify(result)).not.toContain("ghp_x123");
   const [row] = await context.db.select().from(tools).where(eq(tools.id, result.tool.id));
   expect(JSON.stringify(row)).not.toContain("ghp_x123");
-  expect(toolTarget(row!, context.secrets).headers).toEqual({ authorization: "Bearer ghp_x123" });
+  expect(toolTarget(row!, context.secrets).headers).toEqual({ authorization: "Bearer ghp_x123", "x-mcp-toolsets": "default,labels" });
+});
+
+test("a GitHub tool whose token was removed needs its sign-in again, though its fixed toolsets header stays", async () => {
+  const { context } = await setup();
+  const result = await call(router.tools.installFromCatalog, { catalogId: "github", settings: { token: "ghp_x123" } }, { context });
+  if (!("tool" in result)) throw new Error("expected a tool");
+  expect(result.tool.signIn).toBe("connected");
+  const updated = await call(router.tools.update, { id: result.tool.id, headers: { authorization: "" } }, { context });
+  expect(updated.headerNames).toEqual(["x-mcp-toolsets"]);
+  expect(updated.signIn).toBe("needed");
 });
 
 test("a missing setting is BAD_REQUEST naming it", async () => {
@@ -201,4 +221,18 @@ test("Google Calendar's create, update and delete always ask: Google asks before
   const names = ["create_event", "update_event", "delete_event"];
   expect(entry?.kind === "http" ? entry.actions.map((a) => a.name) : []).toEqual(expect.arrayContaining(names));
   for (const name of names) expect(entry?.unasked ?? []).not.toContain(name);
+});
+
+test("every entry has a group, and a one-line summary in each of the app's languages", () => {
+  for (const lang of ["en", "fr"]) {
+    const { catalog } = JSON.parse(readFileSync(new URL(`../../../../apps/web/src/locales/${lang}/tools.json`, import.meta.url), "utf8")) as {
+      catalog: { groups: Record<string, string>; summaries: Record<string, string> };
+    };
+    expect(Object.keys(catalog.groups).sort(), lang).toEqual([...CATALOG_GROUPS].sort());
+    expect(Object.keys(catalog.summaries).sort(), lang).toEqual(CATALOG.map((e) => e.id).sort());
+    for (const e of CATALOG) {
+      expect(CATALOG_GROUPS, e.id).toContain(e.group);
+      expect(catalog.summaries[e.id]!.length, `${lang} ${e.id}`).toBeLessThanOrEqual(100);
+    }
+  }
 });
