@@ -9,6 +9,7 @@ import { runnerWithClis, ownerContext, recordScopes, secondWorkspace } from "../
 import { Engine } from "./engine.ts";
 import { FakeAdapter } from "./test-support.ts";
 import { Scheduler } from "./scheduler.ts";
+import { captureTelemetry } from "../telemetry/testing.ts";
 import { contentSweepScopes } from "../retention/sweep.ts";
 import { eventScopes, heldScopes, leftScopes, pollScopes, recoverScopes, redrainScopes, scheduledScopes, unaskedScopes, waitingScopes } from "./discovery.ts";
 
@@ -280,6 +281,18 @@ test("a tick claims in the workspaces with due work, then polls in those with po
   // the budgets', the rule steps waiting on candidates' and the limits per Job's (nothing reserved, queued or held
   // anywhere), then the claims and the polls.
   expect(listed).toEqual([[], [], [], [], [], [], [], [], [f.b], [f.b]]);
+});
+
+test("a failed wake of the rule steps waiting on candidates is logged, and the tick goes on", async () => {
+  const f = await twoWorkspaces();
+  await f.run("running", { status: "pending", queuedAt: new Date(), queueClass: "new", pendingAction: { kind: "start" } });
+  const telemetry = await captureTelemetry();
+  onTestFinished(() => telemetry.stop());
+  const engine = new Engine(f.db, new FakeAdapter());
+  onTestFinished(() => engine.stop());
+  engine.wakeWaiting = () => Promise.reject(new Error("connection lost"));
+  await new Scheduler(f.db, engine, { now: () => NOW }).tick();
+  expect(telemetry.logs().map((r) => r.body)).toContain("engine.wakeWaiting failed");
 });
 
 test("recover goes on in the workspaces with work to recover", async () => {
