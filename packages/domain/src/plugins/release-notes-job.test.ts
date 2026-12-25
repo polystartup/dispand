@@ -618,7 +618,7 @@ test("a draft of a version that isn't the one installed, or of a text edited sin
   const done = await s.ended();
   // Ana edits her step herself: the draft no longer stands.
   const def = s.workflow.def ?? (await s.ctx.db.select().from(schema.workflowVersions).where(eq(schema.workflowVersions.workflowId, s.workflow.id)))[0]!.def;
-  const edited = structuredClone(def) as WorkflowDef;
+  const edited = structuredClone<WorkflowDef>(def);
   (edited.steps[0] as { prompt: string }).prompt = "Ask Drafting for a short reply.";
   await call(router.workflows.save, { id: s.workflow.id, name: "Replies", def: edited }, { context: { ...s.ana, engine: s.ctx.engine } });
   await installNewer(s);
