@@ -959,15 +959,21 @@ async function closeCut(db: Db, id: string, runId: string, now: Date): Promise<v
 export async function closeInterruptedItems(db: Db, now = new Date()): Promise<void> {
   await inSpan(traces, "platform.proposals_close_cut", {}, errorKind, async (span) => {
     let looked = 0;
+    let failed = 0;
     await eachScope(db, workspaceScopes, async () => {
       const cut = await db.select({ id: proposals.id, runId: proposals.runId }).from(proposals).where(beingMade);
       looked += cut.length;
       for (const { id, runId } of cut) {
         // One that fails is logged: the others are closed all the same.
-        await closeCut(db, id, runId, now).catch((e: unknown) => logError("interrupted items not closed", e, { ref: id }));
+        await closeCut(db, id, runId, now).catch((e: unknown) => {
+          failed++;
+          logError("interrupted items not closed", e, { ref: id });
+        });
       }
     });
     span.setAttribute("dispand.proposals.pending", looked);
+    // The Audit sweep, which waits for this one, then keeps the rows a later closing reads.
+    if (failed) throw new Error(`${failed} proposals' items cut short not closed`);
   });
 }
 

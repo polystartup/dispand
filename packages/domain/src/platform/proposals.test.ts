@@ -2058,6 +2058,19 @@ test("the sweep leaves an item being made to its call, and closes it past the lo
   expect(await db.select().from(tablesTable)).toHaveLength(1);
 });
 
+test("the sweep closes the other proposals when one fails, then fails itself, so the Audit sweep keeps the rows it reads", async () => {
+  const s = await setup();
+  const { db } = s.context;
+  const id = await approve(s, [{ tool: "tables_create", input: { name: "Clients" } }]);
+  const taken = await takeItem(db, s.job, "tables_create", { name: "Clients" });
+  if (!taken || "error" in taken) throw new Error("not taken");
+  const close = vi.spyOn(db, "transaction").mockRejectedValueOnce(new Error("connection lost"));
+  onTestFinished(() => close.mockRestore());
+  await expect(closeInterruptedItems(db, pastMaking())).rejects.toThrow("1 proposals' items cut short not closed");
+  await closeInterruptedItems(db, pastMaking());
+  expect((await proposalView(db, s.context.ownerId, id))!.items[0]).toMatchObject({ used: false, pending: false });
+});
+
 test("an item closed as interrupted, its call back late after all, is recorded as that call ended, unless taken again since", async () => {
   const s = await setup();
   const { db } = s.context;
