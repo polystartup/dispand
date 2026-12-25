@@ -32,6 +32,8 @@ jobs:
   publish:
     if: github.event_name == 'push' || inputs.tag != ''
     runs-on: ubuntu-latest
+    # Publishes: only main can deploy to `release`.
+    environment: release
     outputs:
       # What the Tart image is built from.
       supervisor: ${{ steps.supervisor.outputs.digest }}
@@ -169,6 +171,7 @@ jobs:
   tart:
     needs: tart-build
     runs-on: ubuntu-latest
+    environment: release
     concurrency:
       group: publish-runner-vm-${{ github.ref }}-${{ inputs.tag }}
       cancel-in-progress: false

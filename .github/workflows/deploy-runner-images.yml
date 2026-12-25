@@ -70,6 +70,8 @@ jobs:
   release:
     if: inputs.tag != ''
     runs-on: ubuntu-latest
+    # Publishes: only main can deploy to `release`.
+    environment: release
     permissions:
       contents: write
     steps:

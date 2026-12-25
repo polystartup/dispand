@@ -76,6 +76,8 @@ jobs:
     # Without the Tart image (its job failed), the installer installs on Ubuntu on Macs too.
     if: ${{ !cancelled() && needs.release-please.outputs.release_created == 'true' }}
     runs-on: ubuntu-latest
+    # npm's trusted publisher names this environment, which only main can deploy to.
+    environment: release
     permissions:
       contents: read
       id-token: write

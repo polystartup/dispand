@@ -38,6 +38,8 @@ jobs:
           - { platform: linux/amd64, arch: amd64, runs-on: ubuntu-latest, cache: type=gha, previous: true }
           - { platform: linux/arm64, arch: arm64, runs-on: ubuntu-24.04-arm, cache: "type=gha,scope=arm64", previous: false }
     runs-on: ${{ matrix.runs-on }}
+    # Publishes: only main can deploy to `release`.
+    environment: release
     permissions:
       contents: read
       packages: write
@@ -94,6 +96,7 @@ jobs:
   merge:
     needs: build
     runs-on: ubuntu-latest
+    environment: release
     permissions:
       contents: read
       packages: write
