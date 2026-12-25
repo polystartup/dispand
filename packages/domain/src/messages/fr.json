@@ -1083,5 +1083,8 @@
   },
   "assistant": {
     "starterNotFound": "Aucune configuration prête à l’emploi ne porte ce nom : starters_get sans id les liste."
+  },
+  "help": {
+    "pageNotFound": "Cette page n'est pas dans le guide de cette version."
   }
 }

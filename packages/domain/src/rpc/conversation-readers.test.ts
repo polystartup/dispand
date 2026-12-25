@@ -69,6 +69,7 @@ const OTHERS: Record<string, string[]> = {
     ...["organization.directory", "organization.archived", "organization.retention", "organization.workspaceDeletion"],
   ],
   "the setups Dispand ships, the same for everyone": ["starters.get"],
+  "the user guide this build ships, the same for everyone": ["help.pages", "help.page"],
   "what a provider or a source outside answers": ["harnesses.models", "harnesses.detect", "plugins.discover", "plugins.preview", "triggers.checkPoll"],
 };
 /** The last words of those that change something: who may use one on a run is in `run-controls.test.ts`. */
