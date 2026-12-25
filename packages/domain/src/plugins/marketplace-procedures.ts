@@ -8,15 +8,16 @@ import { z } from "zod";
 import { type Db } from "../db/client.ts";
 import { marketplaces as marketplacesTable, plugins as pluginsTable } from "../db/schema.ts";
 import { newId } from "../ids.ts";
-import { external, message, reasonOf, say, type Text } from "../messages/index.ts";
+import { external, message, reasonOf, type Text } from "../messages/index.ts";
 import { SKILL_NAME } from "../skills/package.ts";
 import { type Tx } from "../skills/procedures.ts";
 import { readChangelog } from "./release-notes.ts";
 import { fetchGit, GitError } from "./git.ts";
 import { BUILT_IN_MARKETPLACES, MarketplaceError, type MarketplaceEntry, type MarketplaceKind, onePlugin, parseMarketplace } from "./marketplace.ts";
 import { readWellKnownIndex, readWellKnownSkills, WellKnownError, wellKnownIndexUrl } from "./well-known.ts";
-import { type PluginContents, readPlugin, resolvePluginRoot } from "./read-plugin.ts";
-import { MAX_RUNNER_FILES, Notes, PluginError, readRunnerFiles, withBudget, isDir, kindAt } from "./fs.ts";
+import { type PluginContents, resolvePluginRoot } from "./read-plugin.ts";
+import { readForInstall } from "./read-for-install.ts";
+import { Notes, PluginError, readRunnerFiles, withBudget, isDir, kindAt } from "./fs.ts";
 import { type PluginFile } from "./runner-servers.ts";
 import { Id } from "./common.ts";
 import { marketplaceUrl } from "./names.ts";
@@ -165,20 +166,12 @@ export async function readEntry(
     // The repository's links under the plugin, as paths from its root.
     const prefix = relative(await realpath(checkout.dir), root);
     const links = checkout.links.flatMap((l) => (prefix === "" ? [l] : l.startsWith(`${prefix}/`) ? [l.slice(prefix.length + 1)] : []));
-    const contents = await readPlugin(root, entry, links);
-    // A standard plugin's stdio servers run its own files on a runner: Dispand keeps them to send.
-    const stdio = contents.layout === "standard" ? contents.mcpServers.filter((s) => s.type === "stdio") : [];
-    const notes = new Notes();
-    const files = stdio.length ? await withBudget(() => readRunnerFiles(root, notes)) : undefined;
-    // Too large for a runner: the plugin installs all the same, keeping none (adding such a server is refused, `noFiles`).
-    if (files === null)
-      for (const s of stdio) notes.push({ component: "mcp-server", name: s.name, reason: say("notImported.runnerTooLarge", { max: MAX_RUNNER_FILES }) });
-    const read = { ...contents, notImported: [...contents.notImported, ...notes.list()] };
+    const { contents, files } = await readForInstall(root, entry, links);
     // The whole plugin, as a container runner mounts it natively, read apart from the stdio files
     // (what it leaves out isn't the import's). Too large: none.
     const nativeFiles = market.kind === "skill-repo" ? undefined : await nativeRead(root);
     return {
-      contents: read,
+      contents,
       ...(files ? { files } : {}),
       ...(nativeFiles ? { nativeFiles } : {}),
       url,

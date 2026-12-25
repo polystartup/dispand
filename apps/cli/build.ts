@@ -1,5 +1,6 @@
 // Bundles the CLI into `dist/dispand.mjs`, the package's `bin`, which checks the Node version and loads
-// `dist/main.mjs`, the commands; both use Node's own modules only. And `npx dispand try`'s server into `dist/try/` (loaded only by that command):
+// `dist/main.mjs`, the commands; both use Node's own modules only. `dist/plugin/check.mjs` is the check of
+// `npx dispand plugin check`: the domain's plugin reader without the server (`plugin-check-bundle.ts`), loaded only by that command. And `npx dispand try`'s server into `dist/try/` (loaded only by that command):
 //   dist/try/server/server.mjs  the app's server built with the demo shell, the domain, PGlite and the demo
 //   dist/try/server/*.wasm|data PGlite's files, which it loads next to its code
 //   dist/try/server/skill/      Stem's platform skill, which the domain reads next to its code
@@ -11,6 +12,7 @@ import { copyFileSync, cpSync, readFileSync, rmSync, writeFileSync } from "node:
 import { createRequire } from "node:module";
 import { dirname } from "node:path";
 import { build } from "esbuild";
+import { pluginCheckBundle, requireBanner } from "./plugin-check-bundle.ts";
 
 const web = "../web";
 /** The demo's web build, apart from the app's own `dist/client` and `dist/server`: those never hold the demo shell. */
@@ -47,6 +49,7 @@ await build({
   },
   logLevel: "warning",
 });
+const pluginCheck = await build({ ...pluginCheckBundle, outfile: "dist/plugin/check.mjs" });
 for (const file of ["LICENSE", "NOTICE"]) copyFileSync(`../../${file}`, `dist/${file}`);
 
 // The web app with the demo shell (`apps/web/src/shell/try.tsx`), production mode compiled in.
@@ -73,8 +76,7 @@ const bundled = await build({
   alias: { "@dispand/web": `${webOut}/server/server.js` },
   nodePaths: [`${web}/node_modules`],
   external: ["pg-native", "kerberos"],
-  // Packages bundled from CommonJS still call `require`.
-  banner: { js: "import { createRequire as __createRequire } from 'node:module'; const require = __createRequire(import.meta.url);" },
+  banner: requireBanner,
   logLevel: "warning",
   metafile: true,
 });
@@ -85,9 +87,13 @@ cpSync("../../packages/domain/drizzle", "dist/try/drizzle", { recursive: true })
 cpSync(`${webOut}/client`, "dist/try/client", { recursive: true, filter: (path) => !/[\\/]client[\\/](runner|\.vite)([\\/]|$)/.test(path) });
 
 // The third-party notices of what the demo ships, as the image writes them (see the Dockerfile): the
-// packages the server bundle holds (esbuild's inputs), those the web build's bundles hold (Vite's
+// packages the server and check bundles hold (esbuild's inputs), those the web build's bundles hold (Vite's
 // lists), and those its stylesheet holds.
-const packages = new Set(Object.keys(bundled.metafile.inputs).flatMap((input) => /^(.*node_modules\/(?:@[^/]+\/)?[^/]+)\//.exec(input)?.[1] ?? []));
+const packages = new Set(
+  Object.keys({ ...bundled.metafile.inputs, ...pluginCheck.metafile.inputs }).flatMap(
+    (input) => /^(.*node_modules\/(?:@[^/]+\/)?[^/]+)\//.exec(input)?.[1] ?? [],
+  ),
+);
 const styles = ["tailwindcss", "tw-animate-css", "@fontsource-variable/hanken-grotesk", "@fontsource-variable/sora"].map(
   (name) => `${web}/node_modules/${name}`,
 );

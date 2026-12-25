@@ -3,6 +3,7 @@ import { lstat, readdir, readFile, realpath } from "node:fs/promises";
 import { basename, isAbsolute, join, normalize, posix, relative, sep } from "node:path";
 import { isSafeRelativePath, storable } from "@dispand/runner-protocol";
 import { type Message, say, SayError } from "../messages/index.ts";
+import { isLeftOut } from "./left-out.ts";
 import {
   MAX_FILE_BYTES,
   MAX_FILES,
@@ -134,7 +135,7 @@ export class Notes {
 export async function list(dir: string) {
   const entries = await readdir(dir, { withFileTypes: true });
   spend(entries.length);
-  return entries;
+  return entries.filter((d) => !isLeftOut(join(dir, d.name)));
 }
 
 /** Whether `child` (a real path) is `parent` or inside it. */
@@ -165,6 +166,7 @@ export async function resolvePluginRoot(checkout: string, path = "."): Promise<s
 
 /** What is at `<root>/<rel>`, without following a link: nothing, a regular file, a folder, or something else. */
 export async function kindAt(root: string, rel: string): Promise<"absent" | "file" | "dir" | "other"> {
+  if (isLeftOut(join(root, rel))) return "absent";
   try {
     const stat = await lstat(join(root, rel));
     return stat.isFile() ? "file" : stat.isDirectory() ? "dir" : "other";
@@ -176,6 +178,7 @@ export async function kindAt(root: string, rel: string): Promise<"absent" | "fil
 /** A regular file under `root` at `rel`, read whole (at most `max` bytes), or null when it isn't one. */
 export async function readRegular(root: string, rel: string, max: number): Promise<Buffer | null> {
   const path = join(root, rel);
+  if (isLeftOut(path)) return null;
   try {
     const stat = await lstat(path);
     if (!stat.isFile() || stat.size > max) return null;

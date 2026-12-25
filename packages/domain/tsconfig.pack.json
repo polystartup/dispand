@@ -19,6 +19,7 @@
     "./src/pages/*.ts",
     "./src/audit/model.ts",
     "./src/messages/*",
+    "./src/plugins/check.ts",
     "./src/plugins/names.ts"
   ],
   "exclude": ["src/**/*.test.ts"]

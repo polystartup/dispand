@@ -7,6 +7,7 @@ Each command first checks what it needs and lists the results, one line each: `o
 this system. It runs every check before it changes anything, so all the problems show at once; with
 any, it stops with exit code 1. It needs Node.js 26 or later: an older Node.js is told so, with how
 to update, before anything else loads. Colour shows only on a terminal, without `NO_COLOR`.
+`plugin check` changes nothing, so it needs Node.js only and lists nothing first.
 
 ```sh
 npx dispand try
@@ -16,6 +17,15 @@ opens a disposable demo in your browser, signed in: a made-up business, scripted
 waiting in the Inbox. It listens on `127.0.0.1` only, makes no network call, ignores your own
 Dispand settings and provider keys, and deletes its data when you press Ctrl-C. `--no-open` prints the
 sign-in link instead of opening the browser. It checks Node.js, and that Node's proxy support is off. See [Try Dispand on your computer](../../docs/user/get-started/try-it.md).
+
+```sh
+npx dispand plugin check <folder>
+```
+
+reads a plugin folder on this computer the way an install does, and prints what Set up would make
+and each file that wouldn't be imported, with the reason. It reads only that folder and uses no
+network. Exit status: 0 when everything would be imported, 1 when not or when the folder isn't a
+plugin, 2 when misused. See [Write a plugin](../../docs/user/tools/write-a-plugin.md#check-it).
 
 ```sh
 npx dispand runner

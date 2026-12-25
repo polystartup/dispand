@@ -79,6 +79,9 @@ export async function pollProblemText(db: Db | Tx, agentId: string, toolId: stri
   return problem && stored(problem.key, problem.values);
 }
 
+/** A poll calls a tool its agent has: why it can't when the agent doesn't (`holds`), or null. */
+export const holdsProblem = (holds: boolean): Message | null => (holds ? null : say("tools.poll.agentLacks"));
+
 /** `pollProblem` for an agent that isn't made yet: `holds` says whether it will have the tool. */
 export async function toolPollProblem(
   db: Db | Tx,
@@ -94,7 +97,8 @@ export async function toolPollProblem(
     .where(and(eq(tools.id, toolId), eq(tools.workspaceId, workspaceId), placed && or(ne(tools.kind, "runner"), placed)));
   if (!tool) return say("tools.poll.gone");
   if (tool.disabled.includes(action)) return say("tools.poll.disabled");
-  if (!(await holds())) return say("tools.poll.agentLacks");
+  const lacks = holdsProblem(await holds());
+  if (lacks) return lacks;
   if (!(await isPollable(db, workspaceId, toolId, action))) return say("tools.poll.notReadable");
   return null;
 }

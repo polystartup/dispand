@@ -278,6 +278,13 @@
   every tool on Ask and adds no plugin server the install left unticked (it waits for Set up,
   which shows its address), and a poll of an agent it makes waits (a poll runs its action
   unasked); the sheet lists what was refused or left waiting.
+  `npx dispand plugin check` (`apps/cli/src/plugin.ts`) reads a local folder with that same read:
+  `checkFolder` (`plugins/check.ts`) calls `readForInstall`, as `readEntry` does on a checkout, and
+  sums it up with `componentsOf`, as the preview does. A trigger that `triggers.create` would refuse
+  whatever the workspace (`cronProblem`, `tableProblem`, `holdsProblem`, `instructionsProblem`) counts as not imported, and so do
+  the skills when they are over a package's caps together (`validatePackage`). It is a
+  bundle of its own in the CLI, without the server or the database: the build drops them
+  (`apps/cli/plugin-check-bundle.ts`).
   Stem proposes the same install: `plugins_discover`, `plugins_preview` and
   `plugins_list` are `configure` reads, and `plugins_install` is a grant (a proposal item) whose
   input carries `plugins_preview`'s `reviewed` and the `setup` pick. Every install requires

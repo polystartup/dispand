@@ -7,6 +7,7 @@ const COMMANDS: Record<string, [menu: string, usage: string, load: () => Promise
   try: ["A demo, on this computer", "try [--no-open]  Open a disposable demo workspace in the browser: a made-up business, scripted agents, nothing to set up.", () => import("./try.ts")],
   runner: ["A runner on this machine", "runner [--server <your Dispand's address>] [--name <VM name>]  Add a runner that runs Dispand's agents: a VM on this Mac (Tart or Multipass), or on Linux this machine (Docker with gVisor) or a Multipass VM.", () => import("./runner.ts")],
   "self-host": ["A Dispand server on this machine", "self-host [--dir <folder>] [--port <port>] [--project <name>]  Install a Dispand server here with Docker Compose, at http://127.0.0.1:<port> (default ~/.dispand/server, 3000, dispand).", () => import("./self-host.ts")],
+  plugin: ["A check of a plugin folder", "plugin check <folder>  Check a plugin folder the way Dispand reads it: what Set up would make, and what it wouldn't import.", () => import("./plugin.ts")],
 };
 
 const USAGE = `Usage: npx dispand <command>\n\n${Object.values(COMMANDS)
