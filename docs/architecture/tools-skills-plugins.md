@@ -169,6 +169,14 @@
   the Audit row of a removal, which managers read, says no agent (`operation` `agent-removed`).
   While it asks, only an unused answer to a question that carried that note allows a call (`takeApproval`, `approvedBy`): never an ordinary approval, nor one remembered for the
   run. A removal uses up every question of that sign-in and agent, answered or not, in its transaction, so nothing asked or approved before it allows anything after.
+  **In a trigger's Job the question is asked apart** (`tools/ask-later.ts`; `ownWork` says `fired`, `SignIn` `later`), a button's its owner pressed and what the Job consults included: the
+  Job waits for nobody. Its session is given the tool's actions to run unasked, so every call reaches the server, steered Jobs too, and `InstalledTools.call`, where every call
+  goes, refuses it, telling the agent to go on without the tool, and asks its person once for the pair (sign-in, agent): a question of the Job with no step or session
+  (`questions.apart`), with the action's name and none of its arguments, in their Inbox and told to nobody else who reads the Job. It counts in no run's `waiting`, outlives its Job, never moves
+  to someone else, and ends with the sign-in, the agent or a removal. An Allow keeps the pair; a Deny is kept too (`tool_sign_in_agents.declined`) and no trigger's Job asks again, while a chat still does.
+  Nothing else of the agent is kept with the answer or compared: its instructions, skills, plugin versions and model change freely.
+  **A poll's pair is the trigger and the account** (`triggers.private_opened_by`), and it asks nothing. But a removal is kept (`tool_sign_in_agents.removed`): until its person allows the
+  agent again, that agent's polls on the account are `skipped`, one under way records nothing, and then start from the present.
   The tool's list may name an action the person's private account lacks: when a call with it fails, that account's list is read, and
   one that doesn't have it says so in place of the server's words (`tools.fail.ownLacksAction`).
   The catalog (`tools/catalog.ts`) is a code constant: `github`

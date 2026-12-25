@@ -56,11 +56,15 @@ A trigger that uses a private account is private when you create it, and becomes
 Its Jobs then use the account of the trigger's owner, and only theirs:
 
 - Only the owner can open the trigger to the workspace, or point it at a private account. Once it is open, everyone reads its Jobs, with what those read in the owner's account.
-- When someone else edits a trigger open to the workspace, it goes on using the owner's account.
-- When someone takes the trigger over, or someone other than its owner has it poll another tool, its Jobs use no private account until its owner makes it private again.
-- The agent asks its owner once before it first uses the account, as in a chat. A poll doesn't ask: you chose what it reads.
+- When someone else edits a trigger open to the workspace, it goes on using the owner's account. People in the workspace can change what it reads with your account, a poll's arguments included.
+- When someone takes the trigger over, or someone has it poll another account, its Jobs use no private account until its owner makes it private again.
+- The first time the agent tries to use the account in one of these Jobs, its owner is asked once, in their [Inbox](../inbox/inbox.md#a-tool-approval). The Job doesn't wait: it goes on without the tool, and the trigger keeps running. Once the owner selects **Allow**, later Jobs use the account. If they select **Deny**, the trigger's Jobs don't ask again, and the agent can still ask in a chat.
+- What the owner allowed is this agent with this account. When someone changes the agent's instructions, skills or model, nothing is asked again and nothing pauses. When someone gives the agent another tool with private accounts, that account is asked for once too.
+- A poll doesn't ask: you chose what it reads. When you remove the agent from your account, its polls of that account record nothing until you allow the agent again, then start from the present.
 
 People who manage the workspace know that a private trigger exists, on which agent, whose it is and what it costs, under the name "Private trigger". They can't open it, and they can delete it. When its owner leaves the workspace, a private trigger stops and stays there until the owner is back or a manager deletes it. A private trigger that came with a plugin doesn't follow the plugin's updates.
+
+A private trigger goes with its agent: deleting the agent deletes its triggers, other people's private ones included.
 
 Jobs a trigger started before it became private stay readable by the workspace.
 

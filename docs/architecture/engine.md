@@ -196,16 +196,20 @@ scheduled_for)`, so a time never fires twice: `skipped-overlap` while a run of t
   boot start when their runner says hello.
 - **Who a trigger is open to** (`triggers.access`): `workspace`, everyone who may open the workspace, or `private`, its owner alone. One condition
   decides, `openTrigger` (`triggers/access.ts`), and every procedure, list and tool that tells of a trigger goes through it; any other value would be
-  open to nobody. A Job reads its person's private ones only as their own unshared conversation, and an item it applies there counts as whoever approved it.
+  open to nobody, and one the check doesn't hold for is closed (`closedTriggers`), one whose owner was deleted included. A Job reads its person's private ones only as their own unshared conversation, and an item it applies there counts as whoever approved it.
   A person who manages the workspace is told that others exist, on which agent and whose (`triggers.closed`), and what each costs (`spending.month`, by its id), and
   may delete them. Wherever others read a name, a private trigger is "Private trigger" (`recordedName`): the Audit, the name its Jobs and its budget keep,
-  the spending views, a plugin's removal. The spending views give its owner the name back, and leave it out for a member, its spend in the rest of its agent's work.
-  It follows no update of its plugin. The chat a person opens on an agent is never a private trigger (`firstChatTrigger`).
+  the spending views. The spending views give its owner the name back, and leave it out for a member, its spend in the rest of its agent's work; once it is deleted,
+  for everyone but whose it was. The Audit's list leaves out the rows about it (`listAudit`), a page's versions and Approval say only that one may start (`privateStarts`),
+  and a plugin's removal says, to who manages the workspace, that its agent has one or that one uses something it removes, never which tool or table (`plugins/closure.ts`).
+  Its conflicts with its plugin are its owner's to see. It follows no update of its plugin, one that drops it included. The chat a person opens on an agent is never a private trigger (`firstChatTrigger`).
 - **A trigger that uses a private account** (`triggers/private-use.ts`): it polls a tool of private accounts, or its agent has one; a chat never does, as each
   person's chat uses their own. It is made `private`, and becomes so as its owner's save has it use one, unless they ask for `workspace`. That save opens the use in their name
   (`triggers.private_opened_by`), and so does an agent's first private tool for the triggers of who gave it; asking for `private` opens it again. Only its owner changes its
-  access or points it at a private account (`FORBIDDEN` for anyone else); any other edit of a workspace one is accepted and changes neither. The use ends as the owner changes, or as someone else has it
-  poll another tool, and is read at each use (`ownTrigger`, `runners/grants.ts`): who opened it is its owner still.
+  access or points it at a private account (`FORBIDDEN` for anyone else); any other edit of a workspace one is accepted and changes neither, and its owner alone is told
+  so (`information`, `triggers.sharedUse`). The use ends as the owner changes, or as it polls another account, never as its agent changes, and is read at each use
+  (`ownTrigger`, `runners/grants.ts`): who opened it is its owner still. Its agent's own calls with the account need its owner's answer for that agent too, asked apart
+  from the Job ([tools-skills-plugins.md](tools-skills-plugins.md)).
 - **A private trigger's Job is its owner's private conversation** (`runs.conversation_id` is its own id, written as it is made), so `readableRun` and all that rests on it
   keep it theirs: it asks them alone, reads and writes their private memory with the agent, fires no trigger on Jobs, and goes with them if they are deleted. It is no
   chat (`ofChat`): it is listed under its trigger, not among the chats, and can't be shared. Jobs made before the trigger was private stay the

@@ -47,6 +47,8 @@ When it is offered, a group named **Remember this decision** lets you choose how
 
 The first time an agent would use your own account on a tool, the card also says so. Selecting **Allow** then lets the agent use that account from now on, in your own conversations and in the Jobs of [your triggers that use it](../automate/triggers.md#private-triggers).
 
+When a trigger's Job is the one that tried, the card shows no input, because the Job already went on without the tool. Your answer is for its later Jobs, and you are asked once.
+
 One Approval allows exactly the call shown, once. If the agent asks again with other arguments, it asks again.
 
 ### An agent's own request
