@@ -55,7 +55,7 @@ Kept:
 
 A run whose content was removed still appears in its page, **Your work** and Audit, with a note that retention removed its content. You can't continue its chat or send it a message. A row change or polled item whose Job hasn't started yet keeps its values until the Job starts.
 
-Retention doesn't reach a runner's machine, where its CLI keeps its own transcript files, or a backup, which keeps what it held when it was taken.
+Retention doesn't reach a backup, which keeps what it held when it was taken, or a runner's machine, where each conversation's files and its CLI's transcripts are kept. A runner has a cleanup of its own, set on the machine: it removes the run folders nobody used for a number of days. It is off until [`keepRunsDays`](../runners/config.md#keeprunsdays) is set in the runner's `config.json`.
 
 :::hosted
 app.dispand.com is backed up every night, and each backup is scheduled for automatic deletion 31 days after it is made, so data removed here can stay in a backup until then. See [The hosted service](../reference/hosted-service.md).

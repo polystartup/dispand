@@ -36,6 +36,8 @@ import { serveInWorker, startLocal } from "./sandbox/plugins.ts";
 import { selfContainer } from "./sandbox/egress.ts";
 import { randomUUID } from "node:crypto";
 import { mkdir, rm } from "node:fs/promises";
+import { setTimeout as sleep } from "node:timers/promises";
+import { DAY_MS, LastUse } from "./cleanup.ts";
 import {
   CODEX_STORE_CONFIG,
   markCodexSignIn,
@@ -298,6 +300,14 @@ async function stoppable<T>(wait: () => Promise<T>): Promise<T> {
   }
 }
 
+/** Removes the run folders nobody used for `keepRunsDays` days, once a day; the sweep now only dates them. */
+async function cleanUpDaily(sessions: Sessions): Promise<never> {
+  for (;;) {
+    await sessions.cleanUpRuns();
+    await sleep(DAY_MS, undefined, { ref: false });
+  }
+}
+
 async function run(args: string[]) {
   const { values } = parseArgs({ args, options: { config: { type: "string" } } });
   const dir = values.config ? resolve(values.config) : configDir();
@@ -322,6 +332,8 @@ async function run(args: string[]) {
   const token = loadToken(dir);
   // This pairing's own state (seq, backlog, resume map): a new pairing never sees another's.
   const state = stateDir(dir);
+  // Read before the connection rewrites the backlog there: with no time on record, the state files' dates tell whether the clock is behind.
+  const lastUse = new LastUse(join(state, "last-use.json"));
   // The image's workers use the runner's keys (its CLIs aren't signed in there); the bare install, its CLIs' own logins.
   const keyNames = image ? (Object.keys(config.modelKeys ?? {}) as ("anthropic" | "openai")[]) : [];
   let detected = await detectClis(env, keyNames, !!image);
@@ -551,6 +563,7 @@ async function run(args: string[]) {
     },
     forbidden: machineConfigPaths(dir, env),
     resumeMap: join(state, "sessions.json"),
+    lastUse,
     accepting: () => !conn.backlogFull,
     onGap: () => conn.reconnect(INPUT_GAP, "input gap"),
     skills: { server: config.server, token, stateDir: ownState, pluginServersDir: sharedState },
@@ -596,6 +609,7 @@ async function run(args: string[]) {
   ).catch((err: unknown) => console.error(`dispand-runner: \`dispand-runner enroll\` can't reach this runner: ${(err as Error).message}`));
   // Connected once the check has settled: Dispand resumes lost sessions as soon as the runner says hello.
   await checked;
+  void cleanUpDaily(sessions);
   conn.start();
   console.log(`dispand-runner ${pkg.version}: connecting to ${config.server}`);
 }

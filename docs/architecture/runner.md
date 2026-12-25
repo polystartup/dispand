@@ -39,7 +39,8 @@
   (`<roots[0]>/runs/<runKey>`; `SessionStart.cwd` has no other mode) through `startClaudeSession`: the Claude Agent SDK's `query` in streaming-input mode,
   running the machine's `claude` with the user's settings only (`settingSources: ["user"]`,
   never the run folder's), resuming only a CLI session the runner recorded for that run key
-  (`sessions.json`). It logs one line when a session's CLI starts and one when it ends: the
+  (`sessions.json`). A daily sweep removes the run folders nobody used for the config's `keepRunsDays` days; the one at start only dates them
+  (`cleanup.ts`, by the times in `last-use.json`; [sessions.md](../security/sessions.md)). It logs one line when a session's CLI starts and one when it ends: the
   session id, the run key, the harness and the outcome, never a prompt, result or error text.
   A session that fails (`failure.ts`) reaches Dispand as a sentence for the kind of failure
   (its start, Claude Code, Codex, a message Codex didn't take, its run folder, a resume with no

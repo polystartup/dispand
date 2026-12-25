@@ -60,10 +60,10 @@ describe.skipIf(!RUNTIME)(`resuming on ${RUNTIME}`, () => {
   /** As the supervisor does at start: every worker waits for this sweep. */
   const swept = (s: Sandbox) => (void s.sweep(), s);
   /** A supervisor: its own Sessions over the same root and resume map, as after a restart. */
-  const supervisor = (harness: string) => {
+  const supervisor = (harness: string, keepRunsDays = 0) => {
     const events: [string, HarnessEvent][] = [];
     const sessions = new Sessions(
-      { server: "https://dispand.test", roots: [join(state.base, harness, "root")], allowBypass: false },
+      { server: "https://dispand.test", roots: [join(state.base, harness, "root")], allowBypass: false, keepRunsDays },
       (sessionId, event) => events.push([sessionId, event]),
       {
         sandbox: swept(sandbox()),
@@ -158,6 +158,20 @@ describe.skipIf(!RUNTIME)(`resuming on ${RUNTIME}`, () => {
     },
     300_000,
   );
+
+  test("cleanup removes what a worker left of a conversation, transcripts included, and its resume then fails with cannot-resume", async () => {
+    const cli = await firstTurn("claude-code", "swept", "REMEMBER alpha");
+    const root = join(state.base, "claude-code", "root");
+    const folders = [join(root, "runs", "swept"), join(root, "cli", "swept")];
+    const { sessions, events } = supervisor("claude-code", 1);
+    await sessions.cleanUpRuns();
+    // Both are there: the session's end was its last use.
+    expect(await readdir(join(folders[1]!, "claude-projects"))).not.toEqual([]);
+    await sessions.cleanUpRuns(Date.now() + 2 * 24 * 60 * 60 * 1000);
+    for (const folder of folders) await expect(stat(folder)).rejects.toThrow();
+    await sessions.handle({ type: "session.start", start: start("claude-code", "second", "swept", "RECALL", cli) });
+    expect(events).toEqual([["second", expect.objectContaining({ type: "error", kind: "cannot-resume" })]]);
+  }, 300_000);
 
   test("a hook or settings an action wrote, in the workspace or the CLI's home, doesn't run on resume", async () => {
     const cli = await firstTurn("claude-code", "planted", "PLANT", async (sessions, events) => {

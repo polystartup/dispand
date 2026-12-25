@@ -116,6 +116,30 @@
   A conversation that moves to another runner is sent there whole, and its copy on the former one stays.
   Its sharing dialog names every runner it ran on, one removed since too, and the next one when that is another (`workflows/conversation-runners.ts`). Nobody shares before
   they were told. A workflow's chat that had already moved before this was kept misses the runners it left then.
+- **The runner's cleanup removes only run folders nobody used for `keepRunsDays` days** (`apps/runner/src/cleanup.ts`), a key of the
+  machine's `config.json`, which the server can't change. Absent or 0, nothing is removed. Pairing never
+  writes it, and pairing again keeps it (`pair.test.ts`, `main.test.ts`).
+  A daily sweep may remove `<roots[0]>/runs/<runKey>`, that key's transcripts (`<roots[0]>/cli/<runKey>`) and its records in
+  the runner's state (`sessions.json`, `usage/`, `last-use.json`), nothing else: not the transcripts a bare install's CLIs keep in their homes.
+  A sweep that can't read `sessions.json` (which CLI sessions ran in each folder) removes nothing and logs why.
+  What keeps it there: a name must be a run key (one segment), a file in `runs/` stays, and the first root, as it
+  resolved when the runner started, `runs` and `cli` must be at their own real path, checked again before each removal; a link in them, or inside a run folder, is removed, never what it points to.
+  Age counts from the last use the runner recorded, never from the dates of files in the folder, which an agent can write. A date counts
+  only if it was written once a session, or a start that failed, had left the folder, with a clock not behind the newest time the runner has
+  on record (with none, the newest modification time of its own state files, `usage/` too, read before the runner's first start rewrites one; a later start reads what the one before wrote). Any other last use is unknown, and a folder whose last use is unknown
+  stays. A session's start saves a mark (in use, date unknown) that only such a date replaces, so a runner killed meanwhile, or an end that
+  couldn't be saved, leaves the mark. A sweep dates a folder that is marked with no session in it, or has no date, as used now; with the clock
+  behind, it leaves it unknown. The sweep at the runner's start removes nothing, and one that can't save `last-use.json` doesn't either.
+  Three limits: a clock wrong but later than the newest time on record passes for right (far ahead, it makes folders look old, and once
+  corrected nothing is dated until that time has passed); a resume refused because its use couldn't be saved is only known in
+  memory: a runner restarted before another try counts from the use before it; and a runner killed during its first start, with no time
+  on record and its clock behind, can on a later corrected start remove a folder used recently. A live or starting session's folder stays, and none
+  starts, new or resumed, on a run key being removed, nor resumes in what a runner stopped partway left of it: its CLI sessions are forgotten, and that saved,
+  before its files go. If that can't be saved, the folder stays. A session whose mark can't be saved doesn't start, new or resumed. A
+  folder that fails is counted and the sweep goes on. Its log lines hold counts and bytes only, and nothing of it goes to Dispand
+  (`cleanup.test.ts`). It can't see that a Job waits on a person: past the
+  period, that Job's next step fails with `cannot-resume`. Nor does it see another runner's sessions: two of one user need a first root
+  each.
 - **A personal subscription is spent only on its subscriber's own work, checked at each use, and
   never enters a worker** (`apps/runner/src/subscriptions/`,
   `packages/domain/src/runners/grants.ts`). It must never happen that a subscription credential

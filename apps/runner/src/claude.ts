@@ -111,7 +111,7 @@ export type ClaudeDeps = {
    */
   subscriptionRelay?: { url: string; grant: string };
   /** Where what each CLI session reported is kept: a resume subtracts it from the CLI's totals, which hold it again. */
-  usage?: ReturnType<typeof usageStore>;
+  usage?: Pick<ReturnType<typeof usageStore>, "load" | "save">;
   /** Takes the CLI's plan limits after each turn (`plan-limits.ts`), null on a key login; a personal session's, its subscription's. */
   planLimits?: (limits: PlanLimits | null) => void;
 };

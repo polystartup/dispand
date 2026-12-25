@@ -14,7 +14,7 @@ A runner's `config.json` belongs to the machine. Dispand's server can never chan
 | Container runner | `/var/lib/dispand-runner/.config/dispand-runner/config.json`, inside the `dispand-runner` container (on its `dispand-runner` volume) |
 | Bare install | `~/.config/dispand-runner/config.json`, or under `$XDG_CONFIG_HOME/dispand-runner` when that is set |
 
-The runner also keeps its state (the last event number, events Dispand has not acknowledged yet, the CLI sessions it can resume) in `state/<runner id>/` next to it, and skill packages and plugin files under `~/.local/state/dispand-runner` (or `$XDG_STATE_HOME/dispand-runner`). That state folder must not be inside `/tmp` or `TMPDIR`, or the runner does not start.
+The runner also keeps its state (the last event number, events Dispand has not acknowledged yet, the CLI sessions it can resume, when each run folder was last used) in `state/<runner id>/` next to it, and skill packages and plugin files under `~/.local/state/dispand-runner` (or `$XDG_STATE_HOME/dispand-runner`). That state folder must not be inside `/tmp` or `TMPDIR`, or the runner does not start.
 
 ## Keys
 
@@ -32,6 +32,7 @@ The runner also keeps its state (the last event number, events Dispand has not a
 | `roots` | List of absolute paths, at least one | Where sessions run. Each new session gets a fresh folder `<first root>/runs/<run key>`; resuming a CLI session reuses the folder it ran in. Only the first root is used for runs. |
 | `allowBypass` | `true` or `false`, default `false` | Lets harnesses with **Bypass permissions** run on a bare install. Without it, such a session is refused there with `bypassPermissions is not allowed by this runner's config (allowBypass)`. A container runner ignores it and allows bypass mode, since its worker container is the sandbox. |
 | `modelKeys` | `{ "anthropic": "…", "openai": "…" }` | The container runner's model keys. Set them with `dispand-runner model-key`, not by hand. |
+| `keepRunsDays` | Whole number of days. Absent or `0` means off, the default | Removes the run folders nobody used for that many days. See below. |
 | `mcpServers` | Object of up to 100 named servers | The MCP servers this machine runs for Dispand's runner tools. See below. |
 | `allowedPlugins` | List of up to 100 records | The plugin servers this machine allows. Written by `allow-plugin`. |
 | `pluginTargets` | `"managed"` or an object | Bare installs only: turns on native plugin management. Absent or `{}` means off. |
@@ -39,6 +40,40 @@ The runner also keeps its state (the last event number, events Dispand has not a
 | `token`, `runnerId` | Strings | Written by `pair`. Do not edit. |
 
 The runner refuses to start when a root contains, or sits inside, its own configuration folder, the CLIs' configuration (`~/.claude` or `$CLAUDE_CONFIG_DIR`, `~/.claude.json`, `~/.codex` or `$CODEX_HOME`), or the state folder. Do not use your home folder (`~`) as a root. The message reads `root <path> must not contain or be inside <path>`. `CLAUDE_CONFIG_DIR` and `CODEX_HOME`, when set, must exist.
+
+### `keepRunsDays`
+
+Every new session gets a run folder of its own, and a finished conversation's folder stays until cleanup removes it. Cleanup is off until you set `keepRunsDays`; 90 is a sensible value. With it set, the runner removes what nobody used for that many days, once a day. The first removal comes a day after it starts, so a runner restarted every day removes nothing:
+
+```json
+"keepRunsDays": 90
+```
+
+- **What goes.** The run folder `<first root>/runs/<run key>` with everything in it, the transcripts a container runner keeps beside it (`<first root>/cli/<run key>`), and the runner's own records of its CLI sessions. On a bare install, the transcripts Claude Code and Codex keep in their own folders (`~/.claude`, `~/.codex`) stay.
+- **How age is counted.** From the end of the last session that used the folder, never from the dates of its files. A folder a session is using is never removed. When the runner does not know that time, because the folder is from before this version, the runner was killed during a session, the time could not be saved or the machine's clock was behind, the folder counts as used when the runner next checks it with a right clock, so it stays for a whole period from then.
+- **When it is on.** Only when you add the key: pairing a machine never writes it. Pairing again over an existing `config.json`, and updates, keep the key as it is.
+
+Dispand cannot change it. Restart the runner after you set it.
+
+When it removes something, the log says how much:
+
+```text
+Cleanup: removed 4 run folders unused for 90 days (2.3 GB).
+```
+
+While it is off, nothing is removed, and the log says at most once a day what is older than 90 days:
+
+```text
+Cleanup is off: 12 run folders (6.1 GB) were last used more than 90 days ago. Set keepRunsDays in config.json to remove them (0 keeps everything).
+```
+
+Any other value stops the runner at start with `keepRunsDays must be a whole number of days (0 turns cleanup off)`.
+
+:::caution[Copy what you want to keep]
+A removed folder cannot be restored. A conversation whose folder is gone [cannot resume](troubleshooting.md#a-run-folder-was-removed-by-cleanup), and that includes a Job that waited for an answer or an Approval longer than the period.
+:::
+
+If you run two runners as one user, give each its own first root. Each removes folders only under its own, but it cannot see that the other runner uses a folder there.
 
 ### `mcpServers`
 

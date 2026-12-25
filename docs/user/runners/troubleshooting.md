@@ -103,6 +103,24 @@ On a bare install, `Sign in to Codex on <runner>: run codex login there, then re
 
 `the run's folder can't be used on this runner: the runner's log says why`: the folder failed the runner's checks. The log names the cause.
 
+## A run folder was removed by cleanup
+
+The log says `Cleanup: removed 4 run folders unused for 90 days (2.3 GB).` Someone turned cleanup on by setting [`keepRunsDays`](config.md#keeprunsdays) in the runner's `config.json`: it is off by default. The runner then removes the folders nobody used for that many days, and they cannot be restored. Continuing such a conversation says `can't resume: this runner didn't run that CLI session in that folder`. In a chat, your next message starts a fresh session, which is told the conversation so far.
+
+A Job that waits longer than that for an answer to a Question or for an Approval loses its folder too, because the runner cannot see that a Job waits. Its next step then fails with the same message. If your Jobs wait that long, set a higher `keepRunsDays`, or `0` to keep every folder, then restart the runner.
+
+`Cleanup: couldn't remove everything of 1 run folder, trying again at the next sweep.` means the runner's user may not delete some of its files. Delete that folder on the machine yourself.
+
+`this run's folder is being removed: try again` means a session was about to start while cleanup was removing that run's old folder. Try again: the removal is usually over in a few seconds.
+
+## A session is refused because its use cannot be saved
+
+`can't start: this runner can't save when its run folders were last used (its log says why). Free some space, then try again before you restart the runner.` The runner starts or resumes a session only once it has saved that the run folder is in use, so cleanup never removes a folder used since. Its log gives the cause, such as `ENOSPC` for a full disk. Free some space, or let the runner's user write its state folder, then try again before you restart the runner: the conversation is still there. After a restart, the runner no longer knows you tried, and if the folder was already unused for longer than [`keepRunsDays`](config.md#keeprunsdays), cleanup can remove it a day later.
+
+## The runner stops at start on `keepRunsDays`
+
+The log says `keepRunsDays must be a whole number of days (0 turns cleanup off)`. Correct that value in the runner's `config.json`: see [Runner configuration](config.md#keeprunsdays).
+
 ## Dispand is unreachable for a long time
 
 The runner keeps events it could not send. Past 20,000 events or 32 MiB, every running session ends with `Dispand unreachable: the runner's backlog is full`, and none starts until the backlog drains below half. Restore the connection and the runner catches up.

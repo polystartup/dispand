@@ -123,9 +123,33 @@ test("pair: the command pairs into the config dir, keeping what the owner set by
     every: 1,
   });
   const config = JSON.parse(readFileSync(join(dir, "config.json"), "utf8"));
-  expect(config).toMatchObject({ server: url, token: "tok", runnerId: "runner_1", roots: [root], allowBypass: false });
+  // No `keepRunsDays`: the cleanup of run folders is off until the owner sets it.
+  expect(config).toEqual({ server: url, token: "tok", runnerId: "runner_1", roots: [root], allowBypass: false });
   expect((bodies["/runner/pair"] as { machine: { version: string } }[])[0]!.machine.version).toMatch(/^\d+\.\d+\.\d+/);
   expect(lines.at(-1)).toContain("Paired as runner runner_1");
+});
+
+test.each([
+  ["no keepRunsDays", {}],
+  ["keepRunsDays 0", { keepRunsDays: 0 }],
+  ["keepRunsDays 30", { keepRunsDays: 30 }],
+])("pair again on a machine whose config has %s: its keys stay as they are", async (_, own) => {
+  const dir = mkdtempSync(join(tmpdir(), "pair-"));
+  const root = mkdtempSync(join(tmpdir(), "root-"));
+  const { url } = await dispand({ status: 200, body: { code: "ABCD-EFGH" } }, [{ status: 200, body: { runnerId: "runner_2", token: "new", image: "" } }]);
+  const before = { server: url, roots: [root], allowBypass: true, ...own };
+  writeFileSync(join(dir, "config.json"), JSON.stringify({ ...before, token: "old", runnerId: "runner_1" }));
+  await pairCommand(["--config", dir, "--server", url, "--root", root], { usage: "", ownImage: async () => undefined, log: () => {}, every: 1 });
+  expect(JSON.parse(readFileSync(join(dir, "config.json"), "utf8"))).toEqual({ ...before, token: "new", runnerId: "runner_2" });
+});
+
+test("pair again over a config the runner can't use doesn't turn cleanup on", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pair-"));
+  const root = mkdtempSync(join(tmpdir(), "root-"));
+  const { url } = await dispand({ status: 200, body: { code: "ABCD-EFGH" } }, [{ status: 200, body: { runnerId: "runner_2", token: "new", image: "" } }]);
+  writeFileSync(join(dir, "config.json"), "{");
+  await pairCommand(["--config", dir, "--server", url, "--root", root], { usage: "", ownImage: async () => undefined, log: () => {}, every: 1 });
+  expect(JSON.parse(readFileSync(join(dir, "config.json"), "utf8"))).not.toHaveProperty("keepRunsDays");
 });
 
 test("pair: missing arguments or a bad server stop before asking anything", async () => {
