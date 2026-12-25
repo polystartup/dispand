@@ -189,6 +189,7 @@ test.each([
   ["account_not_linked", "This Google account isn't linked to Dispand. Sign in with your password, then link Google in Your profile."],
   ["signup_disabled", "This Google account isn't linked to Dispand. Sign in with your password, then link Google in Your profile."],
   ["unable_to_create_session", "You can't sign in to Dispand with this account."],
+  ["email_not_found", "Google didn't give Dispand an e-mail address for this account. Sign in with your e-mail address and password instead."],
   ["access_denied", "Signing in with Google didn't finish. Try again, or sign in with your password."],
   ["constructor", "Signing in with Google didn't finish. Try again, or sign in with your password."],
   ["__proto__", "Signing in with Google didn't finish. Try again, or sign in with your password."],
@@ -200,6 +201,12 @@ test.each([
   expect(document.activeElement).toBe(email);
   // The alert is there as the page loads, when a screen reader may not read it: the focused field says it too.
   expect(described(email)).toBe(text);
+});
+
+test("the Microsoft button says it takes a work or school account", () => {
+  render(<SignInForm onSuccess={vi.fn()} providers={[{ id: "microsoft", name: "Microsoft" }, ...PROVIDERS]} />);
+  expect(screen.getByRole("button", { name: "Continue with Microsoft Work or school account" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Continue with Google" })).toBeTruthy();
 });
 
 test("the e-mail field describes nothing without a provider's error", () => {

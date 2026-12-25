@@ -138,9 +138,9 @@
     "tooOld": "Reconnectez-vous pour retirer ce fournisseur.",
     "signOut": "Se déconnecter",
     "linkedNow": "{{provider}} est lié. La prochaine fois, vous pourrez appuyer sur Continuer avec {{provider}} sur la page de connexion.",
-    "unconfirmed": "{{provider}} n’a pas confirmé {{email}} comme adresse de ce compte, donc il n’a pas été lié.",
+    "unconfirmed": "{{provider}} n’a pas confirmé {{email}} comme adresse de ce compte, donc il n’a pas été lié. Continuez à vous connecter avec votre adresse e-mail et votre mot de passe.",
     "taken": "Ce compte {{provider}} est déjà lié à un autre compte Dispand.",
-    "notLinkedNow": "{{provider}} n’a pas été lié. Réessayez.",
+    "notLinkedNow": "{{provider}} n’a pas été lié. Réessayez, ou continuez à vous connecter avec votre adresse e-mail et votre mot de passe.",
     "loadFailed": "Les méthodes de connexion n’ont pas pu être chargées. Rechargez la page."
   },
   "twoFactor": {

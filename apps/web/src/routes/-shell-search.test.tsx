@@ -124,12 +124,12 @@ test("back from a refused provider link, Your profile says so once: closed and o
   fake.auth.status.mockResolvedValue({ needsSetup: false, enrollsAccounts: true, providers: [{ id: "google", name: "Google" }] });
   fake.profile.get.mockResolvedValue({ description: null });
   const { user } = await open(true, undefined, undefined, "&link=google&error=access_denied");
-  expect(await screen.findByText("Google wasn't linked. Try again.")).toBeTruthy();
+  expect(await screen.findByText("Google wasn't linked. Try again, or keep signing in with your e-mail address and password.")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Cancel" }));
   await user.click(await screen.findByRole("button", { name: /Account menu/ }));
   await user.click(await screen.findByRole("menuitem", { name: "Your profile" }));
   expect(await screen.findByText("Google: not linked")).toBeTruthy();
-  expect(screen.queryByText("Google wasn't linked. Try again.")).toBeNull();
+  expect(screen.queryByText("Google wasn't linked. Try again, or keep signing in with your e-mail address and password.")).toBeNull();
 });
 
 test("back from a provider link with no workspace, Your profile says what came of it, once", async () => {

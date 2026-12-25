@@ -138,9 +138,9 @@
     "tooOld": "Sign in again to remove this provider.",
     "signOut": "Sign out",
     "linkedNow": "{{provider}} is linked. Next time, you can press Continue with {{provider}} on the sign-in page.",
-    "unconfirmed": "{{provider}} didn't confirm {{email}} as this account's address, so it wasn't linked.",
+    "unconfirmed": "{{provider}} didn't confirm {{email}} as this account's address, so it wasn't linked. Keep signing in with your e-mail address and password.",
     "taken": "This {{provider}} account is already linked to another Dispand account.",
-    "notLinkedNow": "{{provider}} wasn't linked. Try again.",
+    "notLinkedNow": "{{provider}} wasn't linked. Try again, or keep signing in with your e-mail address and password.",
     "loadFailed": "Sign-in methods couldn't load. Reload the page."
   },
   "twoFactor": {
