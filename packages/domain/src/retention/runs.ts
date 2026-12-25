@@ -150,6 +150,7 @@ export const RUN_ROWS = [
       "proposalId",
       "consumedAt",
       "deliveredAt",
+      "outcome",
       "input",
       "carriedIn",
       "orphaned",

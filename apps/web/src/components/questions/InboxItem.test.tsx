@@ -82,6 +82,28 @@ test("an approval says what started its Job and when, and nothing for a start by
   expect(screen.queryByText(/^Started by/)).toBeNull();
 });
 
+test("a done Approval says what came of the answer", () => {
+  const allowed = {
+    ...approval,
+    status: "answered",
+    answer: { kind: "permission", decision: "allow" },
+    answeredAt: at,
+    answeredBy: { type: "user", userId: "u" },
+  };
+  for (const [outcome, words] of [
+    ["done", "Done."],
+    ["failed", "The tool answered with an error."],
+    ["reached", "The answer reached the agent."],
+    ["ended", "The Job ended before the answer reached it."],
+  ]) {
+    mount({ ...allowed, outcome });
+    expect(screen.getByText(words!)).toBeTruthy();
+    cleanup();
+  }
+  mount({ ...allowed, outcome: null });
+  expect(screen.queryByText(/^Done\.|reached/)).toBeNull();
+});
+
 test("an open question is tagged a question", () => {
   mount({ ...base, kind: "question", status: "pending", payload: choice });
   expect(screen.getByText("Question")).toBeTruthy();

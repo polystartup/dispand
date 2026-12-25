@@ -510,6 +510,26 @@ test("an unattended Job's item says what started it and when, never the item or 
   expect(await cause()).toEqual({ kind: "job", at: changedAt, operation: "failed" });
 });
 
+test("an allowed CLI command says only whether the answer reached the agent, or that the Job ended first", async () => {
+  const { context, question, runId } = await asked(permission);
+  const outcome = async () => (await all(context)).find((q) => q.id === question.id)!.outcome;
+  // Waiting: nothing came of it yet.
+  expect(await outcome()).toBeNull();
+  await call(router.questions.answer, { questionId: question.id, answer: { kind: "permission", decision: "allow" } }, { context });
+  const at = (deliveredAt: Date | null) => context.db.update(questions).set({ deliveredAt }).where(eq(questions.id, question.id));
+  await at(new Date());
+  expect(await outcome()).toBe("reached");
+  await at(null);
+  await context.db.update(runs).set({ status: "failed" }).where(eq(runs.id, runId));
+  expect(await outcome()).toBe("ended");
+  // A denial says nothing of the sort.
+  await context.db
+    .update(questions)
+    .set({ answer: { kind: "permission", decision: "deny" } })
+    .where(eq(questions.id, question.id));
+  expect(await outcome()).toBeNull();
+});
+
 test("an approval asked in words is told back in words to a session that was restarted", () => {
   const payload: QuestionPayload = { kind: "permission", toolName: "request_approval", input: { message: "Send this draft?" }, canAlwaysAllow: false };
   expect(answerText({ payload, answer: { kind: "permission", decision: "allow" } })).toBe("The owner approved your request (“Send this draft?”).");

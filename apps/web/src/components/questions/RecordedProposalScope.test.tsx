@@ -16,6 +16,8 @@ test("recorded failures stay visible and only count settled refusals", async () 
   render(<RecordedProposalScope proposal={mixed} />);
   const trigger = screen.getByRole("button", { name: "4 proposed changes" });
   expect(screen.getByText("1 change was refused.")).toBeTruthy();
+  // Made: used, settled and not refused.
+  expect(screen.getByText("1 of 4 changes made.")).toBeTruthy();
   expect(trigger.getAttribute("aria-expanded")).toBe("false");
   expect(screen.queryByRole("list")).toBeNull();
   const user = userEvent.setup();
@@ -37,4 +39,9 @@ test("a previously visible scope stays open until closed and later updates prese
   view.rerender(<RecordedProposalScope proposal={{ ...proposal, items: [{ ...item, used: true, failed: true }] }} defaultOpen />);
   expect(trigger.getAttribute("aria-expanded")).toBe("false");
   expect(screen.getByText("1 change was refused.")).toBeTruthy();
+});
+
+test("a proposal none of whose changes was made yet says nothing of what was made", () => {
+  render(<RecordedProposalScope proposal={proposal} />);
+  expect(screen.queryByText(/changes? made/)).toBeNull();
 });

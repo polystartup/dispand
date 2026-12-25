@@ -10,6 +10,8 @@ export function RecordedProposalScope({ proposal, defaultOpen = false }: { propo
   const [open, setOpen] = useState(defaultOpen);
   const trigger = useRef<HTMLButtonElement>(null);
   const refused = proposal.items.filter((item) => item.used && !item.pending && item.failed && !item.interrupted).length;
+  const made = proposal.items.filter((item) => item.used && !item.pending && !item.failed).length;
+  const used = proposal.items.some((item) => item.used);
   return (
     <Collapsible.Root
       open={open}
@@ -24,6 +26,7 @@ export function RecordedProposalScope({ proposal, defaultOpen = false }: { propo
         }
       }}
     >
+      {used && <p className="mb-1 text-[13px] text-muted">{t("proposal.madeCount", { made, count: proposal.items.length })}</p>}
       {refused > 0 && <p className="mb-1 text-[13px] text-danger">{t("proposal.refusedCount", { count: refused })}</p>}
       <Collapsible.Trigger asChild>
         <Button ref={trigger} type="button" variant="secondary" className="group">

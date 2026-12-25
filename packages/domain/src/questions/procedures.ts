@@ -10,6 +10,7 @@ import {
   pollItems,
   questions as questionsTable,
   runs,
+  type RunStatus,
   stepRuns,
   tables,
   triggers,
@@ -19,14 +20,14 @@ import {
 } from "../db/schema.ts";
 import { recordAudit } from "../audit/record.ts";
 import { attentionKey, failureItemsOf } from "../jobs/failures.ts";
-import { awaitsConsentOf, isRunBound, questionView } from "../engine/views.ts";
+import { awaitsConsentOf, isRunBound, type QuestionRow, questionView } from "../engine/views.ts";
 import { jobAgentNameSql } from "../jobs/agent-name.ts";
 import { consultsAbove } from "../jobs/consults.ts";
 import { proposalView } from "../platform/proposals.ts";
 import { setupsWaiting } from "../platform/setup-inbox.ts";
 import { acknowledgeNotice, alreadyAnswered, answererOf, closeRelieved, hiddenSource, isNotice, muteNotice, noticeView } from "../spending/items.ts";
 import { itemReads } from "../spending/item-reads.ts";
-import { activeRun } from "../engine/discovery.ts";
+import { ACTIVE_RUN, activeRun } from "../engine/discovery.ts";
 import { qualifies } from "../engine/routing.ts";
 import { lockRuns } from "../engine/step-rows.ts";
 import { answerable, closeAnswered, itemJobs, reconcileJobLimits } from "../spending/job-items.ts";
@@ -137,6 +138,21 @@ function causeView(
   return null;
 }
 
+/**
+ * What came of an allowed Approval, for Done. A call Dispand made itself (an installed tool's action, from a CLI
+ * session or a cloud agent) says whether it was done or failed (`questions.outcome`). Any other, and one whose result
+ * Dispand didn't record (a runner's own tool, a call a remembered answer let run, one cut by a restart), says only
+ * whether the answer reached the agent: never that the call didn't run. Null for what waits, a denial, a checkpoint,
+ * a proposal (its items say) and a plugin update.
+ */
+function outcomeOf(q: QuestionRow, runStatus: RunStatus): "done" | "failed" | "reached" | "ended" | null {
+  if (q.kind !== "approval" || q.status !== "answered" || q.rootId || q.proposalId) return null;
+  if (q.answer?.kind !== "permission" || q.answer.decision === "deny" || (q.answeredBy?.type === "user" && q.answeredBy.replied)) return null;
+  if (q.payload.kind === "permission" && q.payload.toolName === PLUGIN_UPDATE) return null;
+  if (q.outcome) return q.outcome;
+  return q.deliveredAt ? "reached" : ACTIVE_RUN.includes(runStatus) ? null : "ended";
+}
+
 /** An agent's inbox: the consults addressed to it, which a Job of it answers. */
 const agentInbox = (db: Db, workspaceId: string, agentId: string) =>
   and(eq(questionsTable.kind, "consult"), eq(questionsTable.addresseeAgentId, agentId), ofWorkspace(db, workspaceId));
@@ -174,6 +190,7 @@ const list = memberProcedure.input(z.object({ status: z.enum(["pending", "all"])
         triggerId: triggers.id,
         triggerName: triggers.name,
         cause: runs.cause,
+        runStatus: runs.status,
         runAt: runs.createdAt,
         itemAt: pollItems.firstSeen,
         eventAt: events.createdAt,
@@ -289,6 +306,7 @@ const list = memberProcedure.input(z.object({ status: z.enum(["pending", "all"])
           })
         : null,
       kind: r.q.kind,
+      outcome: outcomeOf(r.q, r.runStatus),
       answeredAt: r.q.answeredAt,
       answeredBy: r.q.answeredBy?.type === "agent" ? { ...r.q.answeredBy, runId: openable(r.q.answeredBy.runId) } : r.q.answeredBy,
       // A consult's: the Job started to answer it, once made.
