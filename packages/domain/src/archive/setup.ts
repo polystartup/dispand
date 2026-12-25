@@ -48,7 +48,7 @@ import { ELEMENT_FIELDS } from "../plugins/overrides.ts";
 import { Name as RunnerName } from "../runners/procedures.ts";
 import { MAX_DESCRIPTION, MAX_FILES, SKILL_NAME } from "../skills/package.ts";
 import { MAX_REQUIRED_TOOLS } from "../skills/procedures.ts";
-import { Cents, PriceOf, TimeZoneInput } from "../spending/procedures.ts";
+import { Cents, PlanLimitInput, PriceOf, TimeZoneInput } from "../spending/procedures.ts";
 import { StorableText } from "../text.ts";
 import { MAX_ACTIONS, MAX_RESPONSE_BYTES } from "../tools/inbound.ts";
 import { MAX_SCHEMA_BYTES } from "../tools/mcp.ts";
@@ -167,6 +167,11 @@ const PersonRecord = only({
 /** An invitation nobody accepted yet. Its link never travels: whoever loads the archive sends another. */
 const InvitationRecord = only({ id: Id("invitations"), email: Email, role: Role, inviterId: Id("people"), expiresAt: Time });
 
+/** The share of each of a plan's windows, by its key (its minutes, and its model's name), at which Dispand starts no new turn on it. */
+export const PlanCaps = z
+  .array(only({ window: PlanLimitInput.shape.window, percent: PlanLimitInput.shape.percent.unwrap() }))
+  .max(MAX_LISTED)
+  .refine((caps) => new Set(caps.map((c) => c.window)).size === caps.length);
 /**
  * A machine. The hash of its token is among the secrets (`runnerTokenHash`): with it, the machine reconnects with the token it has.
  * What its CLIs and servers are, it says again as it does.
@@ -179,6 +184,8 @@ const RunnerRecord = only({
   lastSeq: z.int().min(0),
   createdAt: Time,
   revokedAt: Time.nullable(),
+  /** The limits a manager set on its own login of each CLI, for the work nobody waits for. */
+  planCaps: only({ "claude-code": PlanCaps, codex: PlanCaps }),
 });
 
 const harness = { id: Id("harnesses"), ownerId: Person, name: HarnessName, effort: z.enum(EFFORTS).nullable(), maxWorking: MaxWorking };

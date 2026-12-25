@@ -461,6 +461,7 @@ const PLACES: Record<Kind, Record<string, Kind | readonly Kind[]>> = {
   organizations: {},
   enrollments: { runnerId: "runners", personId: "people" },
   personalGrants: { stepId: "steps", runnerId: "runners", enrollmentId: "enrollments", personId: "people" },
+  planCaps: { personId: "people" },
   clients: { personId: "people" },
   resources: {},
   clientResources: { clientId: "clients", resourceId: "resources" },

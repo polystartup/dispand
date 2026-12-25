@@ -126,6 +126,7 @@ export const TABLES: Record<string, Place[]> = {
   organization_members: install("people"),
   subscription_enrollments: install("enrollments"),
   subscription_limits: install("enrollments"),
+  subscription_plan_caps: install("planCaps"),
   personal_grants: install("personalGrants"),
   oauth_client: install("clients"),
   oauth_resource: install("resources"),

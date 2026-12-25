@@ -860,6 +860,7 @@ async function numberInstall(at: Db, { number }: Numbered) {
     organizations: number("organizations", await at.select().from(db.organizations)),
     enrollments: number("enrollments", await at.select().from(db.subscriptionEnrollments)),
     personalGrants: number("personalGrants", await at.select().from(db.personalGrants)),
+    planCaps: await at.select().from(db.subscriptionPlanCaps),
     clients: number("clients", await at.select().from(db.oauthClient)),
     resources: number("resources", await at.select().from(db.oauthResource)),
     clientResources: number("clientResources", await at.select().from(db.oauthClientResource)),
@@ -872,6 +873,8 @@ async function numberInstall(at: Db, { number }: Numbered) {
     pushSubscriptions: number("pushSubscriptions", await at.select().from(db.pushSubscriptions)),
   };
 }
+
+const capsOf = (held: Record<string, number> = {}) => Object.entries(held).map(([window, percent]) => ({ window, percent }));
 
 async function installOf(
   { db: at, secrets }: Context,
@@ -896,7 +899,7 @@ async function installOf(
     organizations: rows.organizations.map((o) => ({ ...o, id: named("organizations", o.id) })),
     enrollments: rows.enrollments.map((e) => {
       const held = limits.find((l) => l.enrollmentId === e.id);
-      const windows = held?.limits.windows.map((w) => ({ ...w, resetsAt: w.resetsAt ?? null, model: w.model ?? null })) ?? [];
+      const windows = held?.limits.windows.map((w) => ({ ...w, resetsAt: w.resetsAt ?? null, model: w.model ?? null, reportedAt: w.reportedAt ?? null })) ?? [];
       return {
         ...{
           ...e,
@@ -912,6 +915,9 @@ async function installOf(
     personalGrants: rows.personalGrants.map((g) => ({
       ...{ id: named("personalGrants", g.id), stepId: named("steps", g.stepRunId), runnerId: named("runners", g.runnerId) },
       ...{ enrollmentId: named("enrollments", g.enrollmentId), personId: person(g.actorId), expiresAt: iso(g.expiresAt), createdAt: iso(g.createdAt) },
+    })),
+    planCaps: rows.planCaps.map((c, i) => ({
+      ...{ id: `pc${i + 1}`, personId: person(c.userId), harness: c.harness, caps: capsOf(c.caps), updatedAt: iso(c.updatedAt) },
     })),
     clients: rows.clients.map(({ clientId, clientSecret, clientDiscoveryId, ...c }) => ({
       ...{ ...c, id: named("clients", c.id), identifier: clientId, secret: clientSecret, discoveryId: clientDiscoveryId, personId: its("people", c.userId) },
@@ -1106,6 +1112,7 @@ async function modelOf(context: Context) {
     runners: runners.map((r) => ({
       ...{ id: its("runners", r.id), ownerId: to("people", r.ownerId), name: r.name, lastSeq: r.lastSeq },
       ...{ createdAt: r.createdAt.toISOString(), revokedAt: iso(r.revokedAt) },
+      planCaps: { "claude-code": capsOf(r.planCaps["claude-code"]), codex: capsOf(r.planCaps.codex) },
     })),
     harnesses: harnesses.map(
       (h) =>
@@ -2517,6 +2524,8 @@ test("how people sign in, a runner's token, a subscription, a connected app and 
   const second = await tokens({ grant_type: "refresh_token", refresh_token: first.refresh_token });
 
   await engine.stop();
+  await call(router.spending.setPlanLimit, { enrollmentId: enrolled!, window: "300", percent: 80 }, { context });
+  await call(router.runners.setPlanLimit, { runnerId, harness: "codex", window: "10080:Opus", percent: 60 }, { context });
   const { address, people, runners, secrets, install, history, archive, its, repairs } = await exported(context);
   expect(repairs).toEqual([]);
   expect(address).toBe("https://dispand.example.com");
@@ -2538,6 +2547,8 @@ test("how people sign in, a runner's token, a subscription, a connected app and 
   // The subscription, everywhere the history names it, and what lets the Job's step spend it.
   const [enrollment] = install.enrollments;
   expect(install.enrollments).toMatchObject([{ runnerId: machine, personId: ada, harness: "codex", limits: { windows: [{ minutes: 300, resetsAt: null }] } }]);
+  expect(install.planCaps).toMatchObject([{ personId: ada, harness: "codex", caps: [{ window: "300", percent: 80 }] }]);
+  expect(runners[0]!.planCaps).toEqual({ "claude-code": [], codex: [{ window: "10080:Opus", percent: 60 }] });
   // Her runner keeps it by its id there, and takes no other.
   expect(enrollment!.enrolledAs).toBe(enrolled);
   const step = history.steps.find((s) => s.jobId === its("jobs", runId) && s.placement !== null)!;

@@ -179,7 +179,17 @@ const SETUP: Omit<SetupModel, "items" | "changes"> & { items: SetupRecord<"items
     },
   ],
   invitations: [{ id: "in1", email: "eve@example.com", role: "member", inviterId: "p1", expiresAt: T(9) }],
-  runners: [{ id: "rn1", ownerId: "p1", name: "Office machine", lastSeq: 42, createdAt: T(1), revokedAt: null }],
+  runners: [
+    {
+      id: "rn1",
+      ownerId: "p1",
+      name: "Office machine",
+      lastSeq: 42,
+      createdAt: T(1),
+      revokedAt: null,
+      planCaps: { "claude-code": [], codex: [{ window: "10080", percent: 80 }] },
+    },
+  ],
   harnesses: [
     { ...cli, id: "h1", name: "Claude Code", kind: "claude-code", permissionMode: "acceptEdits" },
     { ...cli, id: "h2", name: "Codex", kind: "codex", permissionMode: "default" },
@@ -1520,7 +1530,7 @@ const INSTALL: Install = {
         signInNeeded: true,
         createdAt: T(2),
       },
-      limits: { windows: [{ minutes: 300, usedPercent: 12.5, resetsAt: 1_800_000_000_000, model: null }], reached: false, reportedAt: T(3) },
+      limits: { windows: [{ minutes: 300, usedPercent: 12.5, resetsAt: 1_800_000_000_000, model: null, reportedAt: T(2) }], reached: false, reportedAt: T(3) },
     },
     {
       ...{
@@ -1540,6 +1550,15 @@ const INSTALL: Install = {
     { id: "ps1", stepId: "sr2", runnerId: "rn1", enrollmentId: "en1", personId: "p1", expiresAt: T(4), createdAt: T(3) },
     // Its enrollment was replaced since.
     { id: "ps2", stepId: "sr1", runnerId: "rn1", enrollmentId: "x20", personId: "x21", expiresAt: T(4), createdAt: T(3) },
+  ],
+  planCaps: [
+    {
+      ...{ id: "pc1", personId: "p2", harness: "claude-code", updatedAt: T(3) },
+      caps: [
+        { window: "300", percent: 90 },
+        { window: "10080:Opus", percent: 50 },
+      ],
+    },
   ],
   clients: [
     {

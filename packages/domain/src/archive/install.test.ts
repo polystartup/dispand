@@ -56,6 +56,7 @@ const HOSTILE: Record<InstallKind, { id: string; named?: [at: string, id: string
   organizations: { id: "or1", over: ["contentRetentionDays", 3651, 3650] },
   enrollments: { id: "en1", named: ["runnerId", "rn9"], over: ["limits.windows", Array(11).fill({}), 10] },
   personalGrants: { id: "ps1", named: ["enrollmentId", "en9"] },
+  planCaps: { id: "pc1", named: ["personId", "p9"], over: ["caps.0.percent", 100, 99] },
   clients: { id: "cl1", named: ["personId", "p9"], over: ["identifier", `https://a.example.com/${"x".repeat(500)}`, 512] },
   resources: { id: "rs1", over: ["name", "x".repeat(6145), 6144] },
   clientResources: { id: "cr1", named: ["resourceId", "rs9"] },
@@ -99,6 +100,7 @@ test("what no install stores is refused: a token that isn't a hash, a key that i
     ["clients", "cl1", "metadata", "{"],
     ["enrollments", "en1", "identity", "ada@example.com"],
     ["organizations", "or1", "personRetentionDays", 0],
+    ["planCaps", "pc1", "caps", Array(2).fill({ window: "300", percent: 50 })],
   ] as const) {
     const found = await forged(kind, id, (r) => put(r, path, value));
     expect(found, `${kind} ${path}`).toEqual(at(id, kind === "pushKeys" ? "privateKey" : path));
@@ -113,6 +115,7 @@ test("what the database has one of is refused twice, a token's hash and an insta
   const held = history();
   const cases: [InstallKind, { id: string }, string][] = [
     ["enrollments", { ...held.enrollments[0]!, id: "en9", enrolledAs: "enr_9" } as { id: string }, "harness"],
+    ["planCaps", { ...held.planCaps[0]!, id: "pc9" }, "harness"],
     ["clients", { ...held.clients[0]!, id: "cl9" }, "identifier"],
     ["resources", { ...held.resources[0]!, id: "rs9" }, "identifier"],
     ["refreshTokens", { ...held.refreshTokens[0]!, id: "rt9" }, "hash"],

@@ -95,7 +95,7 @@ workspace/spending.jsonl, calls.jsonl, endedBudgets.jsonl  what was spent, call 
 workspace/privateMemories.jsonl  each person's own memory with an agent; every memory's earlier versions are in revisions.jsonl
 workspace/ownPages.jsonl, widgets.jsonl, pins.jsonl  each person's own pages, and the pages in their sidebar
 workspace/organizations.jsonl  the organization: how long it keeps things
-workspace/enrollments.jsonl, personalGrants.jsonl  people's own subscriptions on the machines
+workspace/enrollments.jsonl, personalGrants.jsonl, planCaps.jsonl  people's own subscriptions on the machines
 workspace/connections.jsonl, consents.jsonl, resources.jsonl, clientResources.jsonl, assertions.jsonl  the connected AI apps
 workspace/pushDeliveries.jsonl  the questions, failed Jobs and notes each browser was told of
 workspace/notificationSettings.jsonl, emailSends.jsonl, emailDeliveries.jsonl  what each person hears about, and what they were mailed

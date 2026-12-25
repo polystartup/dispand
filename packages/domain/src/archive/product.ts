@@ -481,12 +481,14 @@ export const PRODUCT: { [K in SetupKind | LaterKind]: Record<string, Check<K>> }
   enrollments: {
     limits({ limits }) {
       if (limits === null) return undefined;
-      const windows = limits.windows.map((w) => ({ ...w, resetsAt: w.resetsAt ?? undefined, model: w.model ?? undefined }));
+      const windows = limits.windows.map(({ reportedAt: _at, ...w }) => ({ ...w, resetsAt: w.resetsAt ?? undefined, model: w.model ?? undefined }));
       return said(PlanLimits, { windows, reached: limits.reached }, "limits");
     },
   },
   // Made and renewed at each use.
   personalGrants: engineWritten,
+  // Its schema is the one a person's limit is set with.
+  planCaps: engineWritten,
   // The rest is what its document says, which the provider's plugin checked as it read it.
   clients: { identifier: ({ identifier }) => (httpsAddress(identifier) ? undefined : { at: "identifier" }) },
   // The provider's plugin alone writes these.
