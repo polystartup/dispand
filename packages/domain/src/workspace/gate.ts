@@ -2,7 +2,7 @@ import { ORPCError } from "@orpc/server";
 import { and, eq, isNotNull, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { workspaces } from "../db/schema.ts";
-import { inScope, refusalOf, refuses, SYSTEM, type OrganizationRefusal } from "../db/scope.ts";
+import { HELD, inScope, refusalOf, refuses, SYSTEM, type OrganizationRefusal } from "../db/scope.ts";
 import { english, isMessageKey, message, type MessageKey } from "../messages/index.ts";
 import { meter, spanEvent } from "../telemetry/index.ts";
 
@@ -51,11 +51,11 @@ export function refuseOrganization(db: Db, organizationId: string): void {
   if (refused) throw refused;
 }
 
-/** Why a held workspace's database refused a write (SQLSTATE P0D03, `dispand_refuse_held()`), as the error to answer with; undefined for any other error. */
+/** Why a held workspace's database refused a write (`HELD`), as the error to answer with; undefined for any other error. */
 export function heldRefusal(err: unknown): ORPCError<"FORBIDDEN", unknown> | undefined {
   for (let at = err; at instanceof Error; at = at.cause) {
     const { code, detail } = at as { code?: unknown; detail?: unknown };
-    if (code === "P0D03") return heldError(typeof detail === "string" ? detail : "");
+    if (code === HELD) return heldError(typeof detail === "string" ? detail : "");
   }
   return undefined;
 }

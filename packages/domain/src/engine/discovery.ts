@@ -23,6 +23,7 @@ import {
 import { inScope, SYSTEM, type Scope } from "../db/scope.ts";
 import { MAX_HELD_POLL_ITEMS } from "../triggers/webhooks.ts";
 import { hasRole, isManager } from "../workspace/authorize.ts";
+import { readyingLapsed } from "../workspace/readying.ts";
 import { notHeld } from "../workspace/gate.ts";
 import { ACTIVE_STEP, OPEN_STEP } from "./step-status.ts";
 import { standing } from "../triggers/access.ts";
@@ -356,9 +357,14 @@ export function consultScopes(db: Db): Promise<Scope[]> {
 /** A workspace whose hold ended, what waited in it not yet all gone on. */
 export const released = and(isNotNull(workspaces.releasedAt), isNull(workspaces.heldAt));
 
-/** Workspaces released since their work last went on (`Engine.redrainReleased`). */
-export function releasedScopes(db: Db): Promise<Scope[]> {
-  return listed(() => db.selectDistinct(scope).from(workspaces).where(released));
+/** Workspaces released since their work last went on, or whose time to get ready for a hold ran out (`Engine.redrainReleased`). */
+export function releasedScopes(db: Db, now: Date): Promise<Scope[]> {
+  return listed(() =>
+    db
+      .selectDistinct(scope)
+      .from(workspaces)
+      .where(or(released, readyingLapsed(now))),
+  );
 }
 
 /** Every workspace: for the startup routines, which bring each one up to this build. */

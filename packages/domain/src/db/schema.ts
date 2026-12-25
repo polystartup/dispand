@@ -147,6 +147,8 @@ export const workspaces = pgTable("workspaces", {
   heldAt: timestamp("held_at", { withTimezone: true }),
   // When its last hold ended, until the scheduler has handed on what waited (`Engine.redrainReleased`); null after.
   releasedAt: timestamp("released_at", { withTimezone: true }),
+  // Since when it gets ready to be held (`workspace/readying.ts`): no new Job starts, what runs goes on; null while it doesn't.
+  readyingAt: timestamp("readying_at", { withTimezone: true }),
 });
 
 /** The roles a person is given in a workspace; `reader` ("Read-only") opens tables and built pages and does nothing else (`workspace/authorize.ts`). */
@@ -980,9 +982,8 @@ export const spendingReservations = pgTable(
     workspaceId: text("workspace_id")
       .notNull()
       .references(() => workspaces.id, { onDelete: "cascade" }),
-    spendingId: text("spending_id")
-      .notNull()
-      .references(() => spending.id, { onDelete: "cascade" }),
+    // Null for a call no budget holds: the row only says that it is under way (`workspace/at-work.ts`).
+    spendingId: text("spending_id").references(() => spending.id, { onDelete: "cascade" }),
     stepRunId: text("step_run_id").notNull(),
     connection: text("connection").notNull(),
     micros: bigint("micros", { mode: "number" }).notNull(),
@@ -1489,6 +1490,8 @@ export const stepRuns = pgTable(
     turnStatus: text("turn_status", { enum: TURN_STATUSES }).notNull().default("unknown"),
     turnId: text("turn_id"),
     interruptible: boolean("interruptible").notNull().default(false),
+    // Its CLI session's own tool calls begun and not reported done, in the turn: more than the questions it waits for, it is at work (`workspace/at-work.ts`).
+    toolsRunning: integer("tools_running").notNull().default(0),
     // Input accepted after this boundary keeps its slot when the interrupted turn ends.
     interruptAfterPosition: integer("interrupt_after_position"),
     codexInputId: text("codex_input_id"),
@@ -2394,6 +2397,25 @@ export const pollItems = pgTable(
   ],
 );
 
+/**
+ * A webhook delivery that came while its workspace was held (`triggers/webhooks.ts`), kept apart from it so that the
+ * workspace itself doesn't change: an item of its trigger, by the same key, once the workspace is released.
+ */
+export const heldDeliveries = pgTable(
+  "held_deliveries",
+  {
+    id: text("id").primaryKey(),
+    triggerId: text("trigger_id")
+      .notNull()
+      .references(() => triggers.id, { onDelete: "cascade" }),
+    itemId: text("item_id").notNull(),
+    content: text("content").notNull(),
+    bytes: integer("bytes").notNull(),
+    receivedAt: timestamp("received_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [unique().on(t.triggerId, t.itemId)],
+);
+
 export const fields = pgTable(
   "fields",
   {
@@ -2673,6 +2695,8 @@ export const tools = pgTable(
     // Who connected the shared account it holds, or shared theirs: they may disconnect it, and connect it again once they did. Null for none,
     // on one connected before this was kept, and once they are deleted.
     connectedBy: text("connected_by").references(() => user.id, { onDelete: "set null" }),
+    // Its calls and token refreshes under way, each by an id of its own, and since when: written before one goes, removed after it (`workspace/open-calls.ts`).
+    openCalls: jsonb("open_calls").$type<Record<string, string>>().notNull().default({}),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -3332,6 +3356,9 @@ export const pushSubscriptions = pgTable(
   (t) => [oneOf(t.language, LANGUAGES)],
 );
 
+/** Whether a delivery is on its way: set as it is claimed (`sent_at`), before it goes, and cleared once it went or failed (`workspace/at-work.ts`). */
+const sending = () => boolean("sending").notNull().default(false);
+
 /** An Inbox item pushed to a subscription (`push/sender.ts`): never sent to it again. */
 export const pushDeliveries = pgTable(
   "push_deliveries",
@@ -3343,8 +3370,15 @@ export const pushDeliveries = pgTable(
       .notNull()
       .references(() => pushSubscriptions.id, { onDelete: "cascade" }),
     sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
+    sending: sending(),
   },
-  (t) => [primaryKey({ columns: [t.questionId, t.subscriptionId] }), index("push_deliveries_subscription_idx").on(t.subscriptionId)],
+  (t) => [
+    primaryKey({ columns: [t.questionId, t.subscriptionId] }),
+    index("push_deliveries_subscription_idx").on(t.subscriptionId),
+    index("push_deliveries_sending_idx")
+      .on(t.sentAt)
+      .where(sql`${t.sending}`),
+  ],
 );
 
 /**
@@ -3361,8 +3395,15 @@ export const pushFailureDeliveries = pgTable(
       .notNull()
       .references(() => pushSubscriptions.id, { onDelete: "cascade" }),
     sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
+    sending: sending(),
   },
-  (t) => [primaryKey({ columns: [t.runId, t.subscriptionId] }), index("push_failure_deliveries_subscription_idx").on(t.subscriptionId)],
+  (t) => [
+    primaryKey({ columns: [t.runId, t.subscriptionId] }),
+    index("push_failure_deliveries_subscription_idx").on(t.subscriptionId),
+    index("push_failure_deliveries_sending_idx")
+      .on(t.sentAt)
+      .where(sql`${t.sending}`),
+  ],
 );
 
 /**
@@ -3428,8 +3469,15 @@ export const emailSends = pgTable(
       .notNull()
       .references(() => workspaces.id, { onDelete: "cascade" }),
     sentAt: timestamp("sent_at", { withTimezone: true }).notNull(),
+    sending: sending(),
   },
-  (t) => [primaryKey({ columns: [t.userId, t.workspaceId] }), index("email_sends_workspace_idx").on(t.workspaceId)],
+  (t) => [
+    primaryKey({ columns: [t.userId, t.workspaceId] }),
+    index("email_sends_workspace_idx").on(t.workspaceId),
+    index("email_sends_sending_idx")
+      .on(t.sentAt)
+      .where(sql`${t.sending}`),
+  ],
 );
 
 /** A waiting item a person was told of by e-mail (`notifications/email.ts`): it isn't mailed again. */
@@ -3498,6 +3546,13 @@ export const notePushDeliveries = pgTable(
       .notNull()
       .references(() => pushSubscriptions.id, { onDelete: "cascade" }),
     sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
+    sending: sending(),
   },
-  (t) => [primaryKey({ columns: [t.noteId, t.subscriptionId] }), index("note_push_deliveries_subscription_idx").on(t.subscriptionId)],
+  (t) => [
+    primaryKey({ columns: [t.noteId, t.subscriptionId] }),
+    index("note_push_deliveries_subscription_idx").on(t.subscriptionId),
+    index("note_push_deliveries_sending_idx")
+      .on(t.sentAt)
+      .where(sql`${t.sending}`),
+  ],
 );

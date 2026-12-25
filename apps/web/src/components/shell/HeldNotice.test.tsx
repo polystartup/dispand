@@ -16,7 +16,7 @@ afterEach(() => {
 });
 
 test("a held workspace's page says so at its top, in the page's language; any other's says nothing", async () => {
-  fake.workspace.held.mockResolvedValue({ held: true });
+  fake.workspace.held.mockResolvedValue({ held: true, readying: false });
   await renderWorkspaceRouter([workspaceA], "/", HeldNotice);
   expect((await screen.findByRole("status")).textContent).toBe(
     `${workspaceA.name} is being moved. Work starts again in a few minutes. You can read everything, but not change anything.`,
@@ -31,7 +31,11 @@ test("a held workspace's page says so at its top, in the page's language; any ot
     `${workspaceA.name} est en cours de déplacement. Le travail reprend dans quelques minutes. Vous pouvez tout lire, mais rien modifier.`,
   );
   cleanup();
-  fake.workspace.held.mockClear().mockResolvedValue({ held: false });
+  fake.workspace.held.mockResolvedValue({ held: false, readying: true });
+  await renderWorkspaceRouter([workspaceA], "/", HeldNotice);
+  expect((await screen.findByRole("status")).textContent).toBe(`${workspaceA.name} is getting ready to be moved. New Jobs wait, and those at work go on.`);
+  cleanup();
+  fake.workspace.held.mockClear().mockResolvedValue({ held: false, readying: false });
   await renderWorkspaceRouter([workspaceA], "/", HeldNotice);
   await waitFor(() => expect(fake.workspace.held).toHaveBeenCalled());
   expect(screen.queryByRole("status")).toBeNull();

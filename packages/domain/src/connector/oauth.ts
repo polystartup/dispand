@@ -1,8 +1,9 @@
 import { oauthProviderAuthServerMetadata } from "@better-auth/oauth-provider";
 import type { BetterAuthRateLimitStorage } from "better-auth";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNotNull, isNull } from "drizzle-orm";
+import { heldRefusal } from "../workspace/gate.ts";
 import { inScope, SYSTEM } from "../db/scope.ts";
-import { connectorGrants, oauthClient, oauthRefreshToken } from "../db/schema.ts";
+import { connectorGrants, oauthClient, oauthRefreshToken, workspaces } from "../db/schema.ts";
 import { errorKind } from "../log.ts";
 import { inSpan, meter, tracer } from "../telemetry/index.ts";
 import { endGrant, storedToken, type GrantStores } from "./grants.ts";
@@ -69,7 +70,25 @@ async function grantOpen(stores: GrantStores, grantId: string) {
   return !!open;
 }
 
+/** Whether the grant's workspace is held. */
+async function grantHeld(stores: GrantStores, grantId: string) {
+  const [held] = await inScope(SYSTEM, () =>
+    stores.db
+      .select({ id: connectorGrants.id })
+      .from(connectorGrants)
+      .innerJoin(workspaces, eq(workspaces.id, connectorGrants.workspaceId))
+      .where(and(eq(connectorGrants.id, grantId), isNotNull(workspaces.heldAt))),
+  );
+  return !!held;
+}
+
 const refused = () => new Response(null, { status: 404 });
+
+/** How long an app is told to wait for a token refused for now: a hold lasts minutes. */
+const RETRY_AFTER_S = 60;
+/** Never `invalid_grant`, on which an app drops its sign-in: its refresh token stays as it was, and works again later. */
+const notNow = () =>
+  Response.json({ error: "temporarily_unavailable" }, { status: 503, headers: { "retry-after": String(RETRY_AFTER_S), "cache-control": "no-store" } });
 
 /**
  * Better Auth's handler for `/api/auth/*`, with the plugin's paths gated and its token changes
@@ -109,10 +128,15 @@ export function connectorAuthHandler(handler: (request: Request) => Promise<Resp
         return answer(Response.json({ error: "invalid_client" }, { status: 401 }));
       }
       const before = await presented(stores, endpoint === "token" ? form.get("refresh_token") : form.get("token"));
+      // Its workspace held, a refresh is refused before the plugin has it. One held since is refused by the database, as the plugin writes.
+      if (endpoint === "token" && before?.referenceId && (await grantHeld(stores, before.referenceId))) return answer(notNow());
       const headers = new Headers(request.headers);
       headers.delete("authorization");
       headers.delete("content-length");
-      const response = await handler(new Request(request.url, { method: "POST", headers, body: form.toString() }));
+      const response = await handler(new Request(request.url, { method: "POST", headers, body: form.toString() })).catch((err: unknown) => {
+        if (endpoint === "token" && heldRefusal(err)) return notNow();
+        throw err;
+      });
       if (before?.userId) {
         const [after] = await stores.authDb.select({ revoked: oauthRefreshToken.revoked }).from(oauthRefreshToken).where(eq(oauthRefreshToken.id, before.id));
         // A row gone was deleted by the plugin with its whole family when it was a revoked token presented again,

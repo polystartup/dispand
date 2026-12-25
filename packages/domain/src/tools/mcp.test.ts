@@ -345,7 +345,7 @@ test("a refusal that echoes an OAuth tool's access token doesn't carry it", asyn
     key: "tool-echo",
     read: async () => structuredClone(state),
     change: async () => true,
-    claim: async () => {},
+    claim: async () => async () => {},
     reauthorize: async () => {},
   };
   const withApp = createMcpConnector({ appUrl: "https://dispand.test" });

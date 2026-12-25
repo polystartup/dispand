@@ -29,7 +29,7 @@ const INPUT_MARGIN = 1.25;
 /** Millionths of a dollar in a cent. */
 const MICROS_PER_CENT = 10_000;
 
-/** How long a reservation may stand: a call that old has no process left to settle it. */
+/** How long a reservation may stand: a call that old has no process left to settle it. Its workspace isn't held until then (`workspace/at-work.ts`). */
 export const RESERVATION_TTL_MS = 60 * 60_000;
 
 /**
@@ -48,8 +48,8 @@ export function worstCase(price: Price, inputTokens: number, outputCap: number):
 export type HeldCall = NonNullable<PendingAction["call"]>;
 
 /**
- * What a call may do now: go, its worst case reserved on each budget's row (`ids`, none with no
- * budget to reserve on, or a model that doesn't charge), admitted at `at` and at `price` (none when it costs nothing): the call counts
+ * What a call may do now: go, its worst case reserved on each budget's row (`ids`; with no budget to reserve on, or a model
+ * that doesn't charge, one row of nothing, which says it is under way), admitted at `at` and at `price` (none when it costs nothing): the call counts
  * in the periods of `at` and costs what `price` makes it, whatever the clock or the price says by the
  * time it settles; wait for other calls to settle; or be held, by its limit per Job or by a budget
  * (`by`: the first, in lock order, with no room for it).
@@ -100,8 +100,15 @@ export async function jobLimitOf(db: Db | Tx, stepId: string): Promise<{ limitMi
  */
 export async function decide(tx: Tx, stepId: string, call: HeldCall, connection?: string, at?: Date): Promise<Gate> {
   const s = await stepOf(tx, stepId);
+  // Every call has its row, whether a budget holds it or not: it is under way until that goes (`workspace/at-work.ts`).
+  const reserve = async (spendingIds: (string | null)[], micros: number) => {
+    if (!s || !connection) return [];
+    const made = spendingIds.map((spendingId) => ({ id: newId("resv"), workspaceId: s.workspaceId, spendingId, stepRunId: stepId, connection, micros }));
+    await tx.insert(spendingReservations).values(made);
+    return made.map((r) => r.id);
+  };
   // A step on its person's own subscription costs nothing and is never held.
-  if (!s?.harnessId || s.placement?.kind === "personal") return { kind: "go", ids: [], at: at ?? new Date() };
+  if (!s?.harnessId || s.placement?.kind === "personal") return { kind: "go", ids: await reserve([null], 0), at: at ?? new Date() };
   // The budget time zone's lock before the limits are read: a spending setting's change takes it exclusively, so a call that
   // waited on one reads the limits it set, never the ones it replaced.
   const zone = await lockedZone(tx, s.workspaceId);
@@ -114,7 +121,7 @@ export async function decide(tx: Tx, stepId: string, call: HeldCall, connection?
   if (limits.jobLimitCents !== null && (await jobSpent(tx, s, stepId)) + worst > limits.jobLimitCents * MICROS_PER_CENT)
     return { kind: "held", hold: "jobLimit", need: worst };
   // No budget holds a call to an endpoint that doesn't charge, however spent.
-  if (limits.budgets.length === 0 || cost?.price.free) return { kind: "go", ids: [], at: now, ...price };
+  if (limits.budgets.length === 0 || cost?.price.free) return { kind: "go", ids: await reserve([null], 0), at: now, ...price };
   // Each row locked in turn: the first with no room holds the call, before the later ones are locked.
   const rows: PeriodState[] = [];
   for (const b of limits.budgets) {
@@ -133,10 +140,7 @@ export async function decide(tx: Tx, stepId: string, call: HeldCall, connection?
     counts.counter("dispand.spending.waits", { description: "Model calls that waited for other calls' reservations to settle" }).add(1);
     return { kind: "wait" };
   }
-  if (!connection) return { kind: "go", ids: [], at: now, ...price };
-  const made = ids.map((spendingId) => ({ id: newId("resv"), workspaceId: s.workspaceId, spendingId, stepRunId: stepId, connection, micros: worst }));
-  await tx.insert(spendingReservations).values(made);
-  return { kind: "go", ids: made.map((r) => r.id), at: now, ...price };
+  return { kind: "go", ids: await reserve(ids, worst), at: now, ...price };
 }
 
 /** Gives back a call's reservations: settled with it (`ledger.ts`), or ended with nothing to settle. Nothing when they are gone already. */

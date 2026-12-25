@@ -75,6 +75,7 @@ export const ELEMENT_FIELDS = {
       "actionsError",
       "actionsLeftOut",
       "refreshedAt",
+      "openCalls",
       "signedInAt",
       "signedInBy",
       "catalogId",

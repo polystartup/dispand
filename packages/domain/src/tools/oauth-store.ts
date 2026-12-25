@@ -1,12 +1,13 @@
 import { createHash, randomUUID } from "node:crypto";
 import { ORPCError } from "@orpc/server";
-import { and, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, type SQL } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { tools as toolsTable, toolSignInAgents, toolSignIns } from "../db/schema.ts";
 import { lockSignInAgents } from "../engine/step-rows.ts";
 import { newId } from "../ids.ts";
 import { secretAad, type SecretBox, SecretError } from "../secrets.ts";
 import { emitLog, meter, recordError, tracer } from "../telemetry/index.ts";
+import { closeCall, openCall } from "../workspace/open-calls.ts";
 import { endAskedApart } from "./ask-later.ts";
 import { ToolError } from "./errors.ts";
 import type { OAuthState, OAuthStore } from "./oauth-provider.ts";
@@ -94,7 +95,8 @@ type SignedIn = (tx: Tx, state: OAuthState, account: string | undefined) => Prom
 /** Where a store's sealed state lives: the tool's own row, or a person's (`tool_sign_ins`). */
 type Place = {
   key: string;
-  /** The tool's row as the store found it, which a call's claim writes. */
+  /** The tool's row as the store found it, which a call's claim writes (`openCall`). */
+  toolId: string;
   tool: SQL | undefined;
   /** The state, while the tool still is where the store found it; `lock`: its rows held until the transaction ends. */
   read(db: Db | Tx, lock: boolean): Promise<OAuthState | undefined>;
@@ -115,6 +117,7 @@ export function oauthStore(db: Db | Tx, secrets: SecretBox, row: OAuthTarget & {
   const mine = sameTarget(row);
   const place: Place = {
     key: toolId,
+    toolId,
     tool: mine,
     async read(db, lock) {
       const query = db.select({ sealed: toolsTable.oauthSealed }).from(toolsTable).where(mine);
@@ -145,6 +148,7 @@ export function personStore(
   const own = eq(toolSignIns.id, mine.id);
   const place: Place = {
     key: ownKey(tool.id, mine.userId),
+    toolId: tool.id,
     tool: sameTarget(tool),
     async read(db, lock) {
       // The tool's row first, as everything that locks both.
@@ -247,11 +251,10 @@ function storeAt(db: Db | Tx, place: Place, was: OAuthState, signedIn?: SignedIn
         await place.write(tx, state);
         if (tokens() && tokens() !== had) await signedIn?.(tx, state, account);
       }),
-    claim: () =>
-      db
-        .update(toolsTable)
-        .set({ oauthStatus: sql`${toolsTable.oauthStatus}` })
-        .where(place.tool),
+    claim: async () => {
+      const id = await openCall(db, place.tool);
+      return () => closeCall(db, place.toolId, id);
+    },
     reauthorize: () =>
       locked(async (tx) => {
         await place.reauthorize(tx);

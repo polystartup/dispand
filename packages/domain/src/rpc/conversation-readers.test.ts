@@ -85,6 +85,7 @@ const OTHERS: Record<string, string[]> = {
     ...["organization.directory", "organization.archived", "organization.retention", "organization.workspaceDeletion"],
   ],
   "what a page asked of the caller or for them, a click of its person that no run writes into: `pages/requests.ts`": ["questions.pageRequests"],
+  "what is at work, by an agent's or a tool's name: of a conversation's Job, not even its id": ["organization.workLeft"],
   "the setups Dispand ships, the same for everyone": ["starters.get"],
   "the user guide this build ships, the same for everyone": ["help.pages", "help.page"],
   "what a provider or a source outside answers": ["harnesses.models", "harnesses.detect", "plugins.discover", "plugins.preview", "triggers.checkPoll"],
@@ -99,7 +100,7 @@ const CHANGES = new Set(
     "retype editFiles upload hold authorize installFromCatalog addFromCatalog fillSettings tickSetupStep postponeSetup sendSetupStep setPollable setActionEnabled connect disconnectMine removeAllowedAgent shareMine deleteMine invite acceptInvitation",
     "registerInvitation revokeInvitation removePerson createTeam updateTeam deleteTeam setCheckpoint setFilesLimit setStrictPermissions assign unassign removeMember archiveMember",
     "restoreMember disableTwoFactor transferOwnership setRetention deleteWorkspace stopJobs dropItems setBudget setJobLimit setTimeZone setPrice setPlanLimit continuePastPlanLimit continueOnSubscription topUp approvePairing refusePairing replaceUrl setSignature",
-    "disconnect import importFile importNew rerun markRead keep run release dropWaiting allowAccount setAccess privateCopy pass takeOver holdWorkspace releaseWorkspace",
+    "disconnect import importFile importNew rerun markRead keep run release dropWaiting allowAccount setAccess privateCopy pass takeOver holdWorkspace releaseWorkspace readyWorkspace stopAtWork cancelReadying",
   ].flatMap((line) => line.split(" ")),
 );
 

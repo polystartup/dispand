@@ -1,4 +1,4 @@
-import { eq, sql } from "drizzle-orm";
+import { eq, like, sql } from "drizzle-orm";
 import { call } from "@orpc/server";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -12,7 +12,10 @@ import { harnessIn, jobIdentity, launchedStep, ownerContext, secondWorkspace, se
 import { onPostgres } from "../runners/test-tags.ts";
 import { ORGANIZATION_HEADER, WORKSPACE_HEADER } from "./authorize.ts";
 import { heldRefusal } from "./gate.ts";
-import { claimCall, pastHold } from "./hold.ts";
+import { closeCall, openCall } from "./open-calls.ts";
+import { lockHold, markHeld, pastHold } from "./hold.ts";
+import { sweepAudit } from "../audit/sweep.ts";
+import { inScope, SYSTEM } from "../db/scope.ts";
 
 // The database refuses every write into a held workspace (migration `hold_triggers`): on every table of a
 // workspace, whatever path writes, and with nothing between a write that was let through and the hold.
@@ -32,12 +35,13 @@ const EXEMPT: Record<string, string> = {
   oauth_client_resource: "the install's",
   oauth_resource: "the install's",
   oauth_consent: "a person's",
-  oauth_access_token: "a person's: a token must end at once, held or not",
-  oauth_refresh_token: "a person's: a token must end at once, held or not",
   push_keys: "the install's",
   push_subscriptions: "a person's browser",
   notification_settings: "a person's, for every workspace they are in",
+  held_deliveries: "what a webhook sent a held workspace, kept apart from it until its release (`triggers/webhooks.ts`)",
 };
+/** A connected app's tokens: a delete always passes, so that revoking one or signing out works at once, held or not. */
+const TOKENS = ["oauth_access_token", "oauth_refresh_token"];
 
 async function triggersOf(db: Db): Promise<Map<string, string[]>> {
   const found = await db.execute(sql`
@@ -48,7 +52,12 @@ async function triggersOf(db: Db): Promise<Map<string, string[]>> {
 const ALL = ["dispand_held_delete", "dispand_held_insert", "dispand_held_update"];
 /** The tables without every trigger of the hold that aren't exempt, and the exempt ones that have some or are gone. */
 const uncovered = (found: Map<string, string[]>) => [
-  ...[...found].filter(([table, triggers]) => (table in EXEMPT ? triggers.length > 0 : triggers.join() !== ALL.join())).map(([table]) => table),
+  ...[...found]
+    .filter(([table, triggers]) => {
+      if (table in EXEMPT) return triggers.length > 0;
+      return triggers.join() !== (TOKENS.includes(table) ? ["dispand_held_insert", "dispand_held_update"] : ALL).join();
+    })
+    .map(([table]) => table),
   ...Object.keys(EXEMPT).filter((table) => !found.has(table)),
 ];
 
@@ -122,6 +131,13 @@ async function furnished(owner: Awaited<ReturnType<typeof ownerContext>>) {
   await db.insert(schema.pluginFiles).values({ pluginId: "pl1", path: "a.txt", content: Buffer.from("") } as never);
   await db.insert(schema.skillPackages).values({ id: "sk1", ...of, name: "notes", description: "" } as never);
   await db.insert(schema.skillFiles).values({ packageId: "sk1", path: "a.txt", content: Buffer.from("") } as never);
+  const app = "https://app.example.com/client.json";
+  await db.insert(schema.oauthClient).values({ id: "cl1", clientId: app, redirectUris: ["https://app.example.com/cb"] } as never);
+  await db
+    .insert(schema.connectorGrants)
+    .values({ id: "cg1", userId: ownerId, organizationId: owner.organizationId, workspaceId, clientId: app, label: "App" });
+  await db.insert(schema.oauthRefreshToken).values({ id: "rt1", token: "h1", clientId: app, userId: ownerId, referenceId: "cg1", scopes: [] });
+  await db.insert(schema.oauthAccessToken).values({ id: "at1", token: "h2", clientId: app, userId: ownerId, referenceId: "cg1", refreshId: "rt1", scopes: [] });
   await db.insert(schema.modelPrices).values({ harnessId: (await harnessIn(db, workspaceId, ownerId)).harnessId, model: "m", free: true });
   await db.insert(schema.memories).values({ id: "me1", ...of, scope: "workspace", ...NOTE });
   await db.insert(schema.memoryRevisions).values({ id: "mr1", memoryId: "me1", ...NOTE });
@@ -159,7 +175,7 @@ test("while a workspace is held, an insert, an update and a delete are refused o
   };
   const attempts = async () => {
     const said: string[] = [];
-    for (const table of filled) {
+    for (const table of filled.filter((t) => !TOKENS.includes(t))) {
       const column = await columnOf(table);
       for (const statement of [`update "${table}" set "${column}" = "${column}"`, `delete from "${table}"`]) {
         const answer = await refused(undone(statement));
@@ -186,6 +202,44 @@ test("while a workspace is held, an insert, an update and a delete are refused o
   await setHeld(owner, false);
   expect((await attempts()).filter((a) => a.endsWith("undone")).length).toBeGreaterThan(filled.length);
   for (const insert of inserts) await insert();
+});
+
+test("a connected app's tokens are issued and rotated in no held workspace, and end there at once", async () => {
+  const owner = await ownerContext();
+  const { db, ownerId } = owner;
+  await furnished(owner);
+  const { oauthAccessToken: access, oauthRefreshToken: refresh, session } = schema;
+  await db.insert(session).values({ id: "s1", userId: ownerId, token: "t1", expiresAt: new Date(Date.now() + 60_000) });
+  await db.update(refresh).set({ sessionId: "s1" });
+  await setHeld(owner, true);
+  const row = { clientId: "https://app.example.com/client.json", userId: ownerId, scopes: [] };
+  const issues = [
+    () =>
+      db
+        .insert(refresh)
+        .values({ ...row, id: "rt2", token: "h3", referenceId: "cg1" })
+        .then(),
+    () =>
+      db
+        .insert(access)
+        .values({ ...row, id: "at2", token: "h4", referenceId: "cg1" })
+        .then(),
+    // What the plugin writes on the token a refresh uses up.
+    () => db.update(refresh).set({ revoked: new Date(), rotatedAt: new Date() }).then(),
+  ];
+  for (const issue of issues) expect(await refused(issue())).toMatchObject(HELD);
+  // One of no grant is no workspace's.
+  await db.insert(refresh).values({ ...row, id: "rt3", token: "h5" });
+  // Signed out, revoked, deleted.
+  await db.delete(session).where(eq(session.id, "s1"));
+  await db.update(refresh).set({ revoked: new Date() });
+  await db.delete(access);
+  expect(await db.select({ id: refresh.id, sessionId: refresh.sessionId }).from(refresh).where(eq(refresh.id, "rt1"))).toEqual([
+    { id: "rt1", sessionId: null },
+  ]);
+  await db.delete(refresh);
+  await setHeld(owner, false);
+  await issues[0]!();
 });
 
 test("only the hold's own mark and its Audit, or the whole workspace's deletion, pass it, for that workspace and that transaction", async () => {
@@ -220,7 +274,8 @@ test("only the hold's own mark and its Audit, or the whole workspace's deletion,
   const naming = readdirSync(src, { recursive: true, encoding: "utf8" }).filter(
     (f) => /\.tsx?$/.test(f) && !f.endsWith(".test.ts") && readFileSync(join(src, f), "utf8").includes("dispand.past_hold"),
   );
-  expect(naming).toEqual([join("workspace", "hold.ts")]);
+  // And in the migrations' own transaction.
+  expect(naming.sort()).toEqual([join("db", "client.ts"), join("workspace", "hold.ts")]);
 
   // The owner deletes it held, as a move leaves it.
   const context = { ...named(owner), deleteWorkspaces: true };
@@ -310,6 +365,33 @@ test.runIf(onPostgres)("a hold waits for a write under way, and one snapshot aft
   await add(db, "after");
 });
 
+test.runIf(onPostgres)("a sweep that waits for a hold placed meanwhile leaves its workspace's rows, and takes the others'", async () => {
+  const { a, b } = await secondWorkspace(await ownerContext());
+  const { db } = a;
+  const other = await another(db);
+  const now = new Date();
+  for (const { workspaceId } of [a, b])
+    await db.insert(audit).values({
+      ...{ id: `old_${workspaceId}`, workspaceId, ownerId: a.ownerId, at: new Date(now.getTime() - 800 * 86_400_000) },
+      ...{ actor: { type: "scheduler" }, action: "job.started", resourceType: "job", result: "ok", details: {} },
+    } as never);
+  const [marked, commit] = [gate(), gate()];
+  const holding = other.transaction(async (tx) => {
+    await lockHold(tx, a.workspaceId);
+    await markHeld(tx, { workspaceId: a.workspaceId, ownerId: a.ownerId, hold: true, now });
+    marked.open();
+    await commit.opened;
+  });
+  await marked.opened;
+  // It read both rows as due, the hold not committed yet.
+  const sweeping = inScope(SYSTEM, () => sweepAudit(db, now));
+  await vi.waitFor(async () => expect(await waitingLocks(db)).toBe(1));
+  commit.open();
+  await holding;
+  await sweeping;
+  expect((await db.select({ id: audit.id }).from(audit).where(like(audit.id, "old_%"))).map((r) => r.id)).toEqual([`old_${a.workspaceId}`]);
+});
+
 test.runIf(onPostgres)("a write that began before the hold, with nothing written yet, is refused as it writes", async () => {
   const owner = await ownerContext();
   const { db, workspaceId, ownerId } = owner;
@@ -349,14 +431,21 @@ test.runIf(onPostgres)("a hold that waits too long for the workspace's writes sa
   expect(await call(router.organization.holdWorkspace, { workspaceId }, { context: owner })).toEqual({ held: true });
 });
 
-test("a call outside the database is claimed on its Job's row, which a hold refuses", async () => {
+test("a tool's call is written before it goes, which a hold refuses", async () => {
   const owner = await ownerContext();
-  const { runId } = await jobIdentity(owner);
-  const [before] = await owner.db.select().from(runs).where(eq(runs.id, runId));
-  await claimCall(owner.db, runId);
-  expect((await owner.db.select().from(runs).where(eq(runs.id, runId)))[0]).toEqual(before);
+  const { db, workspaceId } = owner;
+  await db.insert(schema.tools).values({ id: "tool_mail", workspaceId, name: "Mail", kind: "http", url: "https://mail.example.com" } as never);
+  const open = async () => Object.keys((await db.select({ calls: schema.tools.openCalls }).from(schema.tools))[0]!.calls);
+  const mail = eq(schema.tools.id, "tool_mail");
+  const [first, second] = [await openCall(db, mail, new Date(Date.now() - 3600_000)), await openCall(db, mail)];
+  // What a dead process left an hour ago went with the next one's write.
+  expect(first).not.toBe(second);
+  expect(await open()).toEqual([second]);
+  const third = await openCall(db, mail);
+  await closeCall(db, "tool_mail", second);
+  expect(await open()).toEqual([third]);
   await setHeld(owner, true);
-  expect(await refused(claimCall(owner.db, runId))).toMatchObject(HELD);
+  expect(await refused(openCall(db, mail))).toMatchObject(HELD);
 });
 
 test("an organization's change leaves a held workspace's Audit as it is, and the others take their row", async () => {

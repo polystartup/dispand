@@ -339,8 +339,10 @@ type Kind<T extends Item> = {
   settle?: (items: T[]) => Promise<T[]>;
   theirs: (items: T[], to: T) => Promise<T[]>;
   text: (newest: T, language: Language, count: number) => Promise<string>;
-  /** Its record of each item, by id: those not claimed meanwhile. */
+  /** Its record of each item, by id, marked as going (`sending`): those not claimed meanwhile. */
   claim: (items: T[]) => Promise<{ id: string }[]>;
+  /** It went: the mark goes, the record stays. */
+  went: (items: T[]) => Promise<unknown>;
   /** It didn't go: the next flush claims it again. */
   giveBack: (items: T[]) => Promise<unknown>;
   tag?: string;
@@ -645,9 +647,14 @@ export class PushSender {
     claim: (items) =>
       this.db
         .insert(pushDeliveries)
-        .values(items.map((i) => ({ questionId: i.itemId, subscriptionId: i.subscriptionId })))
-        .onConflictDoUpdate({ target: [pushDeliveries.questionId, pushDeliveries.subscriptionId], set: { sentAt: sql`now()` } })
+        .values(items.map((i) => ({ questionId: i.itemId, subscriptionId: i.subscriptionId, sending: true })))
+        .onConflictDoUpdate({ target: [pushDeliveries.questionId, pushDeliveries.subscriptionId], set: { sentAt: sql`now()`, sending: true } })
         .returning({ id: pushDeliveries.questionId }),
+    went: (items) =>
+      this.db
+        .update(pushDeliveries)
+        .set({ sending: false })
+        .where(sentTo(pushDeliveries.subscriptionId, pushDeliveries.questionId, items)),
     giveBack: (items) => this.db.delete(pushDeliveries).where(sentTo(pushDeliveries.subscriptionId, pushDeliveries.questionId, items)),
   };
 
@@ -676,13 +683,18 @@ export class PushSender {
     claim: (items) =>
       this.db
         .insert(pushFailureDeliveries)
-        .values(items.map((i) => ({ runId: i.itemId, subscriptionId: i.subscriptionId })))
+        .values(items.map((i) => ({ runId: i.itemId, subscriptionId: i.subscriptionId, sending: true })))
         .onConflictDoUpdate({
           target: [pushFailureDeliveries.runId, pushFailureDeliveries.subscriptionId],
-          set: { sentAt: sql`now()` },
+          set: { sentAt: sql`now()`, sending: true },
           setWhere: sql`${pushFailureDeliveries.sentAt} < (select r.finished_at from ${runs} r where r.id = ${pushFailureDeliveries.runId})`,
         })
         .returning({ id: pushFailureDeliveries.runId }),
+    went: (items) =>
+      this.db
+        .update(pushFailureDeliveries)
+        .set({ sending: false })
+        .where(sentTo(pushFailureDeliveries.subscriptionId, pushFailureDeliveries.runId, items)),
     giveBack: (items) => this.db.delete(pushFailureDeliveries).where(sentTo(pushFailureDeliveries.subscriptionId, pushFailureDeliveries.runId, items)),
   };
 
@@ -714,9 +726,14 @@ export class PushSender {
     claim: (items) =>
       this.db
         .insert(notePushDeliveries)
-        .values(items.map((i) => ({ noteId: i.itemId, subscriptionId: i.subscriptionId })))
+        .values(items.map((i) => ({ noteId: i.itemId, subscriptionId: i.subscriptionId, sending: true })))
         .onConflictDoNothing()
         .returning({ id: notePushDeliveries.noteId }),
+    went: (items) =>
+      this.db
+        .update(notePushDeliveries)
+        .set({ sending: false })
+        .where(sentTo(notePushDeliveries.subscriptionId, notePushDeliveries.noteId, items)),
     giveBack: (items) => this.db.delete(notePushDeliveries).where(sentTo(notePushDeliveries.subscriptionId, notePushDeliveries.noteId, items)),
   };
 
@@ -729,7 +746,8 @@ export class PushSender {
     if (!(await authorize(this.db, to.ownerId, to.organizationId, to.workspaceId))) return "skipped";
     const theirs = await kind.theirs(settled, to);
     if (theirs.length === 0) return "skipped";
-    // Claimed before it goes: a hold refuses the claim, or waits for it, and an item goes to a device once.
+    // Claimed before it goes, and going until its mark is cleared (`workspace/at-work.ts`): a hold refuses the claim, or
+    // waits for it, and an item goes to a device once.
     const claimed = await unlessHeld(() => kind.claim(theirs));
     const items = theirs.filter((i) => claimed?.some((c) => c.id === i.itemId));
     const newest = items[0];
@@ -776,6 +794,8 @@ export class PushSender {
             vapidDetails: { subject: this.options.subject, ...vapid },
             urgency: "high",
           });
+          // It went: a mark left by a write that fails stops counting by itself (`SENDING_MS`).
+          await kind.went(items).catch((err: unknown) => logError("push.send not closed", err, { ref: newest.subscriptionId }));
         } catch (err) {
           if (err instanceof WebPushError && (err.statusCode === 404 || err.statusCode === 410)) {
             outcome = "gone";

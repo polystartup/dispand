@@ -15,7 +15,8 @@ BEGIN
   IF pg_catalog.current_setting('transaction_isolation') IN ('repeatable read', 'serializable') THEN
     RAISE EXCEPTION 'a workspace is written in a READ COMMITTED transaction only' USING ERRCODE = 'invalid_transaction_state';
   END IF;
-  FOREACH v_id IN ARRAY p_ids LOOP
+  -- Always in one order: two transactions that write in the same workspaces never wait for each other through a hold's lock.
+  FOREACH v_id IN ARRAY ARRAY(SELECT DISTINCT i FROM pg_catalog.unnest(p_ids) i ORDER BY i) LOOP
     PERFORM pg_catalog.pg_advisory_xact_lock_shared(pg_catalog.hashtext('dispand.hold'), pg_catalog.hashtext(v_id));
   END LOOP;
   -- A statement of its own, after the lock: it sees what committed while the lock was waited for.
@@ -26,11 +27,12 @@ BEGIN
   END IF;
 END $$;--> statement-breakpoint
 -- The one exception, for the transaction that sets it (`pastHold`, `workspace/hold.ts`): the hold's own mark on the
--- workspace's row, with its Audit row, or the deletion of that whole workspace.
+-- workspace's row, with its Audit row, or the deletion of that whole workspace. And `migrate`, for the migrations'
+-- transaction (`migrateDb`): a later one that rewrites rows must never keep the app from starting over a held workspace.
 CREATE FUNCTION dispand_past_hold(p_id text, p_table text) RETURNS boolean
 LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
   SELECT coalesce(
-    pg_catalog.current_setting('dispand.past_hold', true) = 'delete:' || p_id
+    pg_catalog.current_setting('dispand.past_hold', true) IN ('migrate', 'delete:' || p_id)
       OR (pg_catalog.current_setting('dispand.past_hold', true) = 'mark:' || p_id AND p_table IN ('workspaces', 'audit')),
     false)
 $$;--> statement-breakpoint
@@ -115,4 +117,26 @@ BEGIN
 END $do$;--> statement-breakpoint
 CREATE TRIGGER dispand_held_insert AFTER INSERT ON "workspaces" REFERENCING NEW TABLE AS changed FOR EACH STATEMENT EXECUTE FUNCTION dispand_held_workspace();--> statement-breakpoint
 CREATE TRIGGER dispand_held_update AFTER UPDATE ON "workspaces" REFERENCING OLD TABLE AS former NEW TABLE AS changed FOR EACH STATEMENT EXECUTE FUNCTION dispand_held_workspace();--> statement-breakpoint
-CREATE TRIGGER dispand_held_delete AFTER DELETE ON "workspaces" REFERENCING OLD TABLE AS changed FOR EACH STATEMENT EXECUTE FUNCTION dispand_held_workspace();
+CREATE TRIGGER dispand_held_delete AFTER DELETE ON "workspaces" REFERENCING OLD TABLE AS changed FOR EACH STATEMENT EXECUTE FUNCTION dispand_held_workspace();--> statement-breakpoint
+-- A connected app's tokens, whose `reference_id` is their grant: issued or rotated, they are a workspace's; ended, a
+-- person's, which nothing may hold back. So a delete always passes, and so does an update that only ends one (`revoked`,
+-- or its browser session gone). These tables may be written by a login of their own, which needs no new right: one that
+-- can't read the grants or the workspaces isn't refused here, but by the token endpoint, which asks first (`connector/oauth.ts`).
+CREATE FUNCTION dispand_held_by_grant() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+  IF NOT (pg_catalog.has_table_privilege('public.connector_grants', 'SELECT') AND pg_catalog.has_table_privilege('public.workspaces', 'SELECT')) THEN
+    RETURN NULL;
+  END IF;
+  IF TG_OP = 'UPDATE' THEN
+    PERFORM public.dispand_refuse_held(ARRAY(SELECT DISTINCT g.workspace_id FROM changed c JOIN public.connector_grants g ON g.id = c.reference_id
+      WHERE NOT EXISTS (SELECT 1 FROM former f WHERE f.id = c.id
+        AND pg_catalog.to_jsonb(f) - ARRAY['revoked', 'session_id'] = pg_catalog.to_jsonb(c) - ARRAY['revoked', 'session_id'])), TG_TABLE_NAME);
+  ELSE
+    PERFORM public.dispand_refuse_held(ARRAY(SELECT DISTINCT g.workspace_id FROM changed c JOIN public.connector_grants g ON g.id = c.reference_id), TG_TABLE_NAME);
+  END IF;
+  RETURN NULL;
+END $$;--> statement-breakpoint
+CREATE TRIGGER dispand_held_insert AFTER INSERT ON "oauth_access_token" REFERENCING NEW TABLE AS changed FOR EACH STATEMENT EXECUTE FUNCTION dispand_held_by_grant();--> statement-breakpoint
+CREATE TRIGGER dispand_held_update AFTER UPDATE ON "oauth_access_token" REFERENCING OLD TABLE AS former NEW TABLE AS changed FOR EACH STATEMENT EXECUTE FUNCTION dispand_held_by_grant();--> statement-breakpoint
+CREATE TRIGGER dispand_held_insert AFTER INSERT ON "oauth_refresh_token" REFERENCING NEW TABLE AS changed FOR EACH STATEMENT EXECUTE FUNCTION dispand_held_by_grant();--> statement-breakpoint
+CREATE TRIGGER dispand_held_update AFTER UPDATE ON "oauth_refresh_token" REFERENCING OLD TABLE AS former NEW TABLE AS changed FOR EACH STATEMENT EXECUTE FUNCTION dispand_held_by_grant();

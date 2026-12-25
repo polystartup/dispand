@@ -51,6 +51,7 @@ const NEW_SESSION = {
   workerStartedFor: null,
   // So do its permissions: its start sets them again.
   narrowed: null,
+  toolsRunning: 0,
   working: false,
   queuedAt: null,
   queueClass: null,
