@@ -33,7 +33,7 @@ export function WebhookTriggerPanel({
   onRateCap,
   makeNow = false,
 }: {
-  trigger?: { id: string; webhookUrlAt?: Date | null; webhookSignature?: SignaturePreset | null; lastDeliveries?: Delivery[] };
+  trigger?: { id: string; heldAt?: Date | null; webhookUrlAt?: Date | null; webhookSignature?: SignaturePreset | null; lastDeliveries?: Delivery[] };
   rateCap: number;
   onRateCap: (cap: number) => void;
   makeNow?: boolean;
@@ -69,6 +69,7 @@ export function WebhookTriggerPanel({
   }, [url]);
   const when = (date: Date) => format.dateTime(date, { dateStyle: "short", timeStyle: "short" });
   const deliveryText = (d: Delivery): string => {
+    if (d.status === "deferred" && trigger?.heldAt) return t("poll.item.onHold");
     if (d.status === "deferred" && waitsForBudget(d.message)) return stored(d.message) ?? t("poll.item.deferred");
     const status = t(`poll.item.${d.status}` as never, { defaultValue: d.status });
     return d.message && d.status !== "deferred" ? t("poll.item.withMessage", { status, message: stored(d.message) }) : status;

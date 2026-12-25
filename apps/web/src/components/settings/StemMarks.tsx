@@ -1,9 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { orpc } from "../../lib/api.ts";
 import { refusal } from "../../lib/refusal.ts";
+import { DropWaiting } from "../agents/DropWaiting.tsx";
 import { refreshPluginWork } from "./plugin-work.ts";
 
 /** A value as plain text: a text as it is, anything else as JSON. */
@@ -18,11 +20,14 @@ export function StemMarks({
   kind,
   id,
   labels,
+  drops,
   onTaken,
 }: {
   kind: "agent" | "tool" | "trigger" | "skill_file";
   id: string;
   labels: Record<string, string>;
+  /** How many items wait on a trigger on hold when the field taking this value may drop them; undefined when it drops none. */
+  drops?: (field: string, value: unknown) => number | undefined;
   /** `field` took the plugin's value, which its form shows from now on. */ onTaken: (field: string) => void;
 }) {
   const { t } = useTranslation("agents");
@@ -39,13 +44,25 @@ export function StemMarks({
       onError: () => refreshPluginWork(queryClient),
     }),
   );
+  // The conflict whose plugin's value drops what waits, asked about first.
+  const [asking, setAsking] = useState<string | null>(null);
   if (!conflicts.data?.length) return null;
   const busy = resolve.isPending;
-  const choose = (conflictId: string, choice: "mine" | "plugin" | "stem") => {
-    const { field, reviewed } = conflicts.data.find((c) => c.id === conflictId)!;
+  type Conflict = (typeof conflicts.data)[number];
+  const choose = (c: Conflict, choice: "mine" | "plugin" | "stem") => {
+    const expected = choice === "plugin" ? drops?.(c.field, c.next) : undefined;
     // The saved element first (the mutation read it again), then its form takes the field from it. The other choices leave the field as it is.
-    resolve.mutate({ id: conflictId, choice, reviewed }, { onSuccess: () => choice === "plugin" && onTaken(field) });
+    resolve.mutate(
+      { id: c.id, choice, reviewed: c.reviewed, ...(expected === undefined ? {} : { expected }) },
+      {
+        onSuccess: () => {
+          setAsking(null);
+          if (choice === "plugin") onTaken(c.field);
+        },
+      },
+    );
   };
+  const asked = conflicts.data.find((c) => c.id === asking && c.status === "open");
   return (
     <ul aria-label={t("stem.label")} className="space-y-2 text-[13px]">
       {conflicts.data.map((c) => {
@@ -77,13 +94,19 @@ export function StemMarks({
                   <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-hover p-2 text-[12px]">{shown(c.next)}</pre>
                 </details>
                 <div className="flex flex-wrap gap-2">
-                  <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => choose(c.id, "mine")}>
+                  <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => choose(c, "mine")}>
                     {t("stem.keepMine")}
                   </Button>
-                  <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => choose(c.id, "plugin")}>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    disabled={busy}
+                    onClick={() => (drops?.(c.field, c.next) ? setAsking(c.id) : choose(c, "plugin"))}
+                  >
                     {t("stem.takePlugin")}
                   </Button>
-                  <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => choose(c.id, "stem")}>
+                  <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => choose(c, "stem")}>
                     {t("stem.delegate", { assistant })}
                   </Button>
                 </div>
@@ -92,10 +115,22 @@ export function StemMarks({
           </li>
         );
       })}
-      {resolve.error && (
+      {resolve.error && !asked && (
         <li role="alert" className="text-danger">
           {refusal(resolve.error, t("stem.failed"))}
         </li>
+      )}
+      {asked && (
+        <DropWaiting
+          count={drops?.(asked.field, asked.next) ?? 0}
+          error={resolve.error ? refusal(resolve.error, t("stem.failed")) : undefined}
+          busy={busy}
+          onKeep={() => {
+            setAsking(null);
+            resolve.reset();
+          }}
+          onConfirm={() => choose(asked, "plugin")}
+        />
       )}
     </ul>
   );

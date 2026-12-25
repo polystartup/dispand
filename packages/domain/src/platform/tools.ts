@@ -216,13 +216,28 @@ async function triggerTables(db: Db, workspaceId: string, input: unknown): Promi
 }
 /**
  * Turning off a trigger of the Job's own agent, and nothing else, needs no proposal: it only
- * takes away what that agent does. Turning one on, any other field, another agent's: a grant.
+ * takes away what that agent does. Turning one on, any other field, another agent's: a grant. So is
+ * turning off one a person holds, which would lose what their hold keeps (`ownHold`).
  */
 async function ownTriggerOff(db: Db, job: JobIdentity, input: unknown): Promise<boolean> {
-  const { id, enabled, ...rest } = input as { id: string; enabled?: boolean };
-  if (enabled !== false || Object.values(rest).some((v) => v !== undefined)) return false;
+  const { enabled, ...rest } = input as { id: string; enabled?: boolean };
+  if (enabled !== false || Object.entries(rest).some(([key, v]) => key !== "id" && v !== undefined)) return false;
+  return ownHold(db, job, input);
+}
+/** A trigger of the Job's own agent: holding it needs no proposal. */
+async function ownTrigger(db: Db, job: JobIdentity, input: unknown): Promise<boolean> {
+  const { id } = input as { id: string };
   const [row] = await db.select({ agentId: triggers.agentId }).from(triggers).where(eq(triggers.id, id));
   return row?.agentId === job.agentId;
+}
+/** One it put on hold itself, or that isn't on hold: releasing it or turning it off needs no proposal. On a hold a person set or approved, either does (checked again under its lock, `refuseOnPersonsHold`). */
+async function ownHold(db: Db, job: JobIdentity, input: unknown): Promise<boolean> {
+  const { id } = input as { id: string };
+  const [row] = await db
+    .select({ agentId: triggers.agentId, heldAt: triggers.heldAt, heldByAgent: triggers.heldByAgent })
+    .from(triggers)
+    .where(eq(triggers.id, id));
+  return row?.agentId === job.agentId && (!row.heldAt || row.heldByAgent);
 }
 const named = (key: string) => async (_db: Db, _workspaceId: string, input: unknown) => [str(input, key)];
 /** A checkpoint change is proposed from the checkpoint as it is: the person approves the before they read. */
@@ -798,8 +813,20 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
   tool(
     "triggers.update",
     "configure",
-    `Changes a trigger: its name, instructions, schedule, or whether it is on. ${NEEDS_PROPOSAL} Except: a call with only its id and enabled: false, on a trigger of your own agent, runs at once.`,
+    `Changes a trigger: its name, instructions, schedule, or whether it is on. ${NEEDS_PROPOSAL} Except: a call with only its id and enabled: false, on a trigger of your own agent that no person put on hold, runs at once.`,
     { tables: triggerTables, grant: true, direct: ownTriggerOff, shown: (app, job, input) => runsOnShown(app, job, input, "trigger") },
+  ),
+  tool(
+    "triggers.hold",
+    "configure",
+    `Puts a schedule, poll, webhook or table-change trigger on hold: it goes on listening and what arrives waits, starting no Job until it is released. ${NEEDS_PROPOSAL} Except: a trigger of your own agent is held at once.`,
+    { tables: triggerTables, grant: true, direct: ownTrigger },
+  ),
+  tool(
+    "triggers.release",
+    "configure",
+    `Releases a trigger on hold: what waited starts its Jobs, within the trigger's hourly cap, and a schedule runs once for the latest time it missed. ${NEEDS_PROPOSAL} Except: a trigger of your own agent that you put on hold yourself is released at once.`,
+    { tables: triggerTables, grant: true, direct: ownHold },
   ),
   tool("triggers.delete", "configure", `Deletes a trigger. ${NEEDS_PROPOSAL}`, { tables: triggerTables, grant: true, shown: deletedTriggerBudget }),
   tool(
@@ -1410,6 +1437,8 @@ export const NOT_TOOLS: string[] = [
   // Running them, and what they gave: a person checks an agent's changes.
   "cases.run",
   "cases.results",
+  // Dropping what waits on a trigger on hold can't be undone: a person's only.
+  "triggers.dropWaiting",
   // A person's own profile: written by them, never by an agent.
   "profile.get",
   "profile.update",

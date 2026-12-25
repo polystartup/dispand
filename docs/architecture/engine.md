@@ -624,6 +624,16 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   (`spending/trigger-hold.ts` asks `placementFor`, the model's price, or a "Match tags" agent's rule, as the
   Job's start will). A button's or a person's start
   still makes its Job, held at its start, and so does a consult, whose asker waits.
+  A trigger on hold (`triggers.held_at`, beside `enabled`; `triggers.hold`, `release`, `dropWaiting`) keeps what arrives the same
+  way: `Scheduler.room` gives none before it asks the budgets, and the hold clears the holder its items named, so no budget counts or drops
+  them. A tick doesn't visit it (`notHeld`), so however many are held, none takes a live trigger's place among the 100 it visits. Deliveries are stored up to their limit. A held poll goes
+  on reading until `MAX_HELD_POLL_ITEMS` wait: past it, its walk stops after the page it recorded, its cursor kept, and it isn't due
+  (`dueTrigger`), so it takes no claim until its release or a drop, and reads on from there (from the walk's first page when that
+  first call fails: a page token may expire meanwhile). A held schedule isn't due (`dueTrigger`), so it takes no
+  claim; its missed time stays, and it fires once, for the latest, on the tick after its release. Neither act is an edit:
+  `updated_at`, `changed_by` and the owner stay, so a Job that fails in passing still hands its item back. A drop, under the
+  trigger's lock, closes what waits as `stopped`. Turned off, a held trigger's items are refused at the next tick: a person's call
+  gives how many they were shown (`expected`), refused when more wait, and an agent's needs an approved item on a person's hold.
   `spending/waits.ts` counts what a reached budget holds (held Jobs, chats, consults and workflow
   runs, by their steps' marks; waiting items and changes, by their `held_by`), naming none. A
   person's stop or drop of what a budget holds acts only on what it still holds when it commits:

@@ -524,6 +524,13 @@
       "personalOnly": "Cet agent ne fonctionne que sur un abonnement personnel, et un essai utilise l’identifiant de l’espace de travail : ajoutez une clé de l’espace de travail pour sa CLI sur le runner pour l’essayer.",
       "oldRunner": "Le runner de cet agent est trop ancien pour un essai : mettez le runner à jour pour l’essayer."
     },
+    "cantHold": "Un chat ou un bouton ne démarre que si quelqu’un le demande : il n’y a rien à suspendre.",
+    "offNotHeld": "Ce déclencheur est désactivé : activez-le d’abord, puis suspendez-le.",
+    "notHeld": "Ce déclencheur n’est plus suspendu : rien n’a été abandonné.",
+    "heldByPerson": "Une personne a suspendu ce déclencheur : proposez ce changement, qu’une personne approuvera.",
+    "moved": "Ce déclencheur a changé depuis que cette modification a été proposée : relisez-le, puis proposez-la à nouveau.",
+    "moreWaiting": "D’autres sont arrivés entre-temps, donc rien n’a changé : vérifiez combien attendent maintenant, puis choisissez à nouveau.",
+    "droppedOnHold": "il a été abandonné pendant que son déclencheur était suspendu",
     "doneWhen": {
       "tableGone": "Sa table a été supprimée."
     }

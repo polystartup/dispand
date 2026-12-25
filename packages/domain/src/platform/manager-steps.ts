@@ -80,7 +80,7 @@ export function sendManagerStep(
       job,
       { tools: ALL_TOOLS.filter((t) => allowed(t, rights)), scope: rights.tables },
       { items, ...(held.plugin ? { plugin: held.plugin } : {}) },
-      { to, over: items.map((i) => i.current) },
+      { to, over: items },
     );
     if ("error" in made) return { text: made.error };
     const proposalId = made.proposalId!;

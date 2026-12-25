@@ -81,7 +81,7 @@ If you don't manage the workspace, a setup that needs a manager goes ahead witho
 
 Stem has a trigger named **Review the workspace**. It runs every Monday at 09:00, one at a time, in the workspace's budget time zone at the time Stem was made. It is **off** by default.
 
-To turn it on, open the account menu, then **Agents**, then Stem, then the **Triggers** tab. Open **Review the workspace**, turn off **Paused** and choose **Save**. Its proposals go to the trigger's owner: whoever opened Stem first, until someone takes the trigger over. See [Triggers](../automate/triggers.md#schedule).
+To turn it on, open the account menu, then **Agents**, then Stem, then the **Triggers** tab. Open **Review the workspace**, turn off the **Off** switch and choose **Save**. Its proposals go to the trigger's owner: whoever opened Stem first, until someone takes the trigger over. See [Triggers](../automate/triggers.md#schedule).
 
 The review looks for signals, such as an agent with no trigger, a table no agent works on, a tool that needs a sign-in, a Question or Approval open for more than three days, or a button pressed at the same hour often. It makes one proposal for each signal it can answer with a change. A tool that needs a sign-in or an open Question gets no proposal: Stem tells you about it instead. Once you decline a suggestion, the review leaves that signal out for 30 days.
 

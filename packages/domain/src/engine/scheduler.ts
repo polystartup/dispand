@@ -1,5 +1,5 @@
 import { hourRoom, notTrial, pollSource } from "./kept-input.ts";
-import { and, asc, type Column, desc, eq, inArray, isNull, max, ne, notInArray, type SQL, sql } from "drizzle-orm";
+import { and, asc, type Column, count, desc, eq, inArray, isNull, max, ne, notInArray, type SQL, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { meetsConditions, watches } from "./watch.ts";
 import { detached, eachScope, inRunScope, inScope, refuses, type Scope, SYSTEM } from "../db/scope.ts";
@@ -36,6 +36,7 @@ import { fillLastPoll, itemsOf, MAX_ITEM_BYTES, nextToken, noPolls, type PollCal
 import { pollProblemText } from "../tools/pollable.ts";
 import { signInOf } from "../tools/catalog.ts";
 import { canonicalJson, JOB, takesItems, type TriggerConfig } from "../triggers/model.ts";
+import { MAX_HELD_POLL_ITEMS } from "../triggers/webhooks.ts";
 import { latestFireBetween, nextFireAfter } from "../workflows/schedule.ts";
 import {
   type Allowed,
@@ -52,6 +53,7 @@ import {
   heldScopes,
   waitingScopes,
   leftScopes,
+  notHeld,
   notPaused,
   pollItemWithin,
   pollScopes,
@@ -253,7 +255,7 @@ type Claimed = {
   cutShort: number;
 };
 /** One page of a poll recorded: what it found, and where the walk is. */
-type Page = { status: Exclude<PollStatus, "calling">; found: number; fresh: number; runIds: string[]; token: string | null };
+type Page = { status: Exclude<PollStatus, "calling">; found: number; fresh: number; runIds: string[]; token: string | null; full: boolean };
 
 /** An agent's name now, for a Job event's outputs; empty when it is gone. */
 async function agentNameOf(tx: Tx, agentId: unknown): Promise<string> {
@@ -550,7 +552,7 @@ export class Scheduler {
     return started;
   }
 
-  /** A schedule trigger, still due and held by no other scheduler: its fire for its latest time, and its next. */
+  /** A schedule trigger, still due (not on hold, `dueTrigger`) and held by no other scheduler: its fire for its latest time, and its next. */
   private async claimScheduleTrigger(tx: Tx, id: string, now: Date, allowed: Allowed): Promise<string[]> {
     if (!(await claimAgentOf(tx, id))) return [];
     const [t] = await tx
@@ -756,6 +758,8 @@ export class Scheduler {
             result = page.status;
             runIds.push(...page.runIds);
             token = page.token;
+            // On hold with as many as it keeps: its walk goes on from there once released (`dueTrigger`).
+            if (page.full) break;
           } while (token !== null && pages < MAX_WALK_PAGES && result !== "failed" && result !== "skipped");
           span.setAttributes({ "dispand.poll.found": totals.found, "dispand.poll.fresh": totals.fresh, "dispand.poll.pages": pages });
           counts.counter("dispand.poll.items").add(totals.fresh, { "dispand.tool.kind": kind });
@@ -825,12 +829,13 @@ export class Scheduler {
       set: { found?: number; fresh?: number; message?: string | null } = {},
       runIds: string[] = [],
       next: string | null = null,
+      full = false,
     ) => {
       await tx
         .update(polls)
         .set({ status, ...set })
         .where(eq(polls.id, c.pollId));
-      return { status, found: set.found ?? 0, fresh: set.fresh ?? 0, runIds, token: next };
+      return { status, found: set.found ?? 0, fresh: set.fresh ?? 0, runIds, token: next, full };
     };
     // Its agent first (`lockAgents`), as an agent's edit or deletion takes it before its triggers.
     await lockAgents(tx, eq(agents.id, c.trigger.agentId), "share");
@@ -932,7 +937,13 @@ export class Scheduler {
     if (baseline) return finish("baseline", set, [], token);
     const deferred = fresh.filter((i) => i.status === "deferred");
     const runIds = deferred.length ? await this.fireItems(tx, trigger, deferred, now, await this.room(tx, trigger, now)) : [];
-    return finish("polled", set, runIds, token);
+    const [waiting] = trigger.heldAt
+      ? await tx
+          .select({ n: count() })
+          .from(pollItems)
+          .where(and(eq(pollItems.triggerId, trigger.id), deferredPollItem))
+      : [];
+    return finish("polled", set, runIds, token, (waiting?.n ?? 0) >= MAX_HELD_POLL_ITEMS);
   }
 
   /**
@@ -944,7 +955,8 @@ export class Scheduler {
     const waiting = await this.db
       .selectDistinct({ triggerId: pollItems.triggerId })
       .from(pollItems)
-      .where(and(deferredPollItem, pollItemWithin(allowed)))
+      .innerJoin(triggers, eq(triggers.id, pollItems.triggerId))
+      .where(and(deferredPollItem, notHeld, pollItemWithin(allowed)))
       .limit(EVENT_BATCH);
     for (const { triggerId } of waiting)
       await this.unit(claims, async (tx) => {
@@ -1089,7 +1101,8 @@ export class Scheduler {
     const waiting = await this.db
       .selectDistinct({ triggerId: eventFires.triggerId })
       .from(eventFires)
-      .where(and(deferredEventFire, eventFireWithin(allowed)))
+      .innerJoin(triggers, eq(triggers.id, eventFires.triggerId))
+      .where(and(deferredEventFire, notHeld, eventFireWithin(allowed)))
       .limit(EVENT_BATCH);
     for (const { triggerId } of waiting)
       await this.unit(claims, async (tx) => {
@@ -1333,9 +1346,12 @@ export class Scheduler {
 
   /** How many Jobs a primitive or poll trigger may start now: what its rate cap leaves of the last hour, and one at a time, none while one is going. */
   private async room(tx: Tx, trigger: TriggerRow, now: Date): Promise<number> {
+    // On hold: what arrives waits for its release, whatever the budgets, and names none (cleared as it was held). Off, it is refused as any off trigger's.
+    if (trigger.heldAt && trigger.enabled) return 0;
     // A budget holds its new Jobs: its items and changes wait, as past the rate cap, and name it.
     const hold = await triggerHold(tx, trigger, now);
-    await markWaiting(tx, trigger, hold?.by[0]);
+    // Held and off, it names none either: turned on again before a tick refuses them, no tick would clear it.
+    await markWaiting(tx, trigger, trigger.heldAt ? undefined : hold?.by[0]);
     if (hold) return 0;
     return hourRoom(tx, trigger, now);
   }

@@ -31,6 +31,7 @@ import type { MemoryTarget } from "../memory/model.ts";
 import type { Bundle } from "../platform/bundles.ts";
 import type { DoneWhen, TriggerConfig } from "../triggers/model.ts";
 import type { KeptInput } from "../engine/kept-input.ts";
+import type { Message } from "../messages/index.ts";
 import type { WidgetConfig } from "../pages/config.ts";
 import type { WidgetLayout } from "../pages/layout.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
@@ -1208,8 +1209,8 @@ export type TriggerConcurrency = (typeof TRIGGER_CONCURRENCIES)[number];
 /**
  * A poll's walk under way: `{{lastPoll}}` as it was when the walk began (every page runs that one
  * query), when it began (its items' `first_seen`), and the server's token for the next page (null:
- * the walk starts over from its first page: its continuation changed, a page failed or the server
- * cut its result short). `cutShort`: its polls in a row that were cut short and found nothing new
+ * the walk starts over from its first page: its continuation changed, a page failed, the server
+ * cut its result short or its token was refused). `cutShort`: its polls in a row that were cut short and found nothing new
  * (in a first walk, whatever they found: at 3, it fails until one is whole). `tokenLost`: a token kept from one poll
  * to the next failed, so the walk's next polls don't wait for the interval: how many have not so far.
  */
@@ -1258,6 +1259,12 @@ export const triggers = pgTable(
     workspaceKey: boolean("workspace_key").notNull().default(false),
     // Who changed it last (a Job's change: its approver, else its person), for its owner to see; null once they are deleted.
     changedBy: text("changed_by").references(() => user.id, { onDelete: "set null" }),
+    // On hold since (null: not held), beside `enabled`: it goes on listening, and what arrives waits (`Scheduler.room`).
+    heldAt: timestamp("held_at", { withTimezone: true }),
+    // The person who held it, or approved an agent's proposal to; null when its own agent held it, or once they are deleted.
+    heldBy: text("held_by").references(() => user.id, { onDelete: "set null" }),
+    // Its own agent held it, unasked: only then may that agent release it unasked. Apart from `heldBy`, which a person's deletion clears.
+    heldByAgent: boolean("held_by_agent").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -1713,6 +1720,10 @@ export type ProposalItem = {
   failed?: true;
   /** With `failed`: its call was cut short (a restart, `MAKING_MS`), and may have made it all the same (`closeInterruptedItems`). */
   interrupted?: true;
+  /** Why its call was refused, for the person who approved it: what it changes was put on hold since it was proposed. */
+  reason?: Message;
+  /** A trigger's change, deletion or release: since when a person held it as it was proposed, none if none did. Another hold came later, and wins. */
+  overHold?: string;
   /** Its row values or memory entry went with its run's content (`retention/runs.ts`): `input` holds only ids and a memory's scope. */
   contentRemoved?: true;
   toolPermissions?: { toolId: string | { $item: number }; unasked: string[]; target: string; strictTarget?: string }[];
@@ -1785,10 +1796,10 @@ export const proposals = pgTable(
  */
 /**
  * `stopped`: its approved items were not all made (one refused): it may be sent again. `current`: the workflow a
- * `workflows_save` was proposed over, which must still be the one saved when it is sent and when it is made.
+ * `workflows_save` was proposed over, which must still be the one saved when it is sent and when it is made. `overHold`: as its item's.
  */
 export type ManagerStep = {
-  items: { tool: string; input: unknown; current?: { version: number; name: string } }[];
+  items: { tool: string; input: unknown; current?: { version: number; name: string }; overHold?: string }[];
   from: string | null;
   plugin: string | null;
   proposalId?: string;

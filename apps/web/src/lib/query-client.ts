@@ -131,7 +131,15 @@ const staleOnFailure: Partial<Record<OrpcPath, OrpcPath[]>> = {
   "tools.tickSetupStep": ["tools.setupReadiness", "questions.setups"],
   // A manager's step sent from another window, or done meanwhile.
   "tools.sendSetupStep": ["tools.setupReadiness", "questions.setups"],
-  "plugins.resetOverride": ["tools.list"],
+  // A tool's, or a trigger's on hold with more waiting than the dialog said.
+  "plugins.resetOverride": ["tools.list", "triggers.list"],
+  // Turned off, released or deleted meanwhile by someone else, or more wait on it.
+  "triggers.hold": ["triggers.list"],
+  "triggers.release": ["triggers.list"],
+  "triggers.dropWaiting": ["triggers.list"],
+  // Turned off, changed or deleted on hold: more wait on it than was said.
+  "triggers.update": ["triggers.list"],
+  "triggers.delete": ["triggers.list"],
   // An entry an agent rewrote since it was opened: opened again, it shows the words Accept would take.
   "memories.accept": ["memories.list"],
   "workspace.revokeInvitation": ["workspace.invitations"],

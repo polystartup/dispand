@@ -196,7 +196,7 @@
     },
     "scope": "Seulement les Jobs de l’espace de travail et des conversations partagées. Les Jobs d’une conversation privée ne le déclenchent jamais.",
     "summary": "Job d’un autre agent (espace de travail et conversations partagées)",
-    "summaryPaused": "Job d’un autre agent (espace de travail et conversations partagées) · En pause"
+    "summaryPaused": "Job d’un autre agent (espace de travail et conversations partagées) · Désactivé"
   },
   "jobs": {
     "failed": "Impossible de charger les Jobs.",
@@ -219,15 +219,15 @@
       "chat": "Chat",
       "button": "Bouton",
       "tableChange": "Changement de table",
-      "tableChangePaused": "Changement de table · En pause",
+      "tableChangePaused": "Changement de table · Désactivé",
       "poll": "Interrogation · {{action}}",
-      "pollPaused": "Interrogation · En pause",
+      "pollPaused": "Interrogation · Désactivée",
       "schedule": "Planification",
-      "schedulePaused": "Planification · En pause",
+      "schedulePaused": "Planification · Désactivée",
       "scheduleNext": "Planification · Prochaine : {{when}} ({{timezone}})",
       "waitingForBudget": "En attente d’un budget",
       "webhook": "Webhook",
-      "webhookPaused": "Webhook · En pause"
+      "webhookPaused": "Webhook · Désactivé"
     },
     "fire": {
       "started": "lancé",
@@ -235,7 +235,50 @@
       "refused": "refusé"
     },
     "last": "Dernier : {{when}}, {{status}}",
-    "lastMessage": "Dernier : {{when}}, {{status}} : {{message}}"
+    "lastMessage": "Dernier : {{when}}, {{status}} : {{message}}",
+    "hold": {
+      "menu": "Options de {{name}}",
+      "hold": "Suspendre",
+      "release": "Reprendre",
+      "since": {
+        "poll": "Interrogation · Suspendue depuis {{since}}",
+        "webhook": "Webhook · Suspendu depuis {{since}}",
+        "primitive": "Changement de table · Suspendu depuis {{since}}",
+        "job": "Job d’un autre agent · Suspendu depuis {{since}}",
+        "schedule": "Planification · Suspendue depuis {{since}}"
+      },
+      "days_one": "le {{date}} ({{count}} jour)",
+      "days_other": "le {{date}} ({{count}} jours)",
+      "waiting_one": "{{count}} en attente",
+      "waiting_other": "{{count}} en attente",
+      "budget": "Suspendu · attend aussi son budget",
+      "scheduleOnce": "S’exécute une fois à la reprise, pour la dernière heure manquée.",
+      "webhookFull_one": "{{count}} livraison attend : les nouvelles sont refusées jusqu’à la reprise. Certains expéditeurs ne réessaient pas.",
+      "webhookFull_other": "{{count}} livraisons attendent : les nouvelles sont refusées jusqu’à la reprise. Certains expéditeurs ne réessaient pas.",
+      "pollFull": "Lecture arrêtée à {{max}} en attente : reprenez pour continuer.",
+      "title_one": "Reprendre avec {{count}} en attente ?",
+      "title_other": "Reprendre avec {{count}} en attente ?",
+      "titleNone": "Reprendre {{name}} ?",
+      "text_one": "Il démarre dans l’ordre habituel, au plus {{cap}} Jobs par heure pour ce déclencheur, et coûte ce que coûte d’habitude un de ses Jobs.",
+      "text_other": "Ils démarrent dans l’ordre habituel, au plus {{cap}} Jobs par heure pour ce déclencheur, et chacun coûte ce que coûte d’habitude un de ses Jobs.",
+      "textNone": "Rien n’attend. Ce qui arrive ensuite démarre comme d’habitude, au plus {{cap}} Jobs par heure pour ce déclencheur, et chacun coûte ce que coûte d’habitude un de ses Jobs.",
+      "oldest": "Le plus ancien attend depuis le {{date}}.",
+      "releaseCount_one": "Reprendre ({{count}})",
+      "releaseCount_other": "Reprendre ({{count}})",
+      "drop": "Abandonner ce qui attend",
+      "keep": "Garder suspendu",
+      "dropTitle_one": "Abandonner {{count}} en attente ?",
+      "dropTitle_other": "Abandonner {{count}} en attente ?",
+      "dropText_one": "Aucun Job ne démarre pour lui, et il ne peut pas être récupéré.",
+      "dropText_other": "Aucun Job ne démarre pour eux, et ils ne peuvent pas être récupérés.",
+      "dropConfirm_one": "Abandonner ({{count}})",
+      "dropConfirm_other": "Abandonner ({{count}})",
+      "keepThem": "Les garder",
+      "turnOffTitle_one": "Désactiver et abandonner {{count}} en attente ?",
+      "turnOffTitle_other": "Désactiver et abandonner {{count}} en attente ?",
+      "turnOffConfirm_one": "Désactiver et abandonner ({{count}})",
+      "turnOffConfirm_other": "Désactiver et abandonner ({{count}})"
+    }
   },
   "recipient": {
     "new": "Ses Jobs seront les vôtres : vous recevez leurs demandes d’approbation en premier.",
@@ -259,6 +302,8 @@
     "countFailed": "Dispand n’a pas pu vérifier quelles pages l’utilisent. Ses formulaires sur les pages, de tout le monde, sont supprimés avec lui, et un bouton d’une page construite par un agent cesse de fonctionner.",
     "turnOffText": "Pour l’arrêter un moment, désactivez-le plutôt : il ne lance plus rien jusqu’à ce qu’on le réactive, et ses formulaires restent.",
     "turnOff": "Désactiver plutôt",
+    "waiting_one": "{{count}} en attente est abandonné si vous le supprimez ou le désactivez : aucun Job ne démarre pour lui, et il ne peut pas être récupéré.",
+    "waiting_other": "{{count}} en attente sont abandonnés si vous le supprimez ou le désactivez : aucun Job ne démarre pour eux, et ils ne peuvent pas être récupérés.",
     "cancel": "Annuler",
     "confirm": "Supprimer le déclencheur"
   },
@@ -332,7 +377,12 @@
     "createOff": "Créer, désactivé",
     "createOffHint": "Désactivé, il ne lance rien tant que vous ne l’activez pas : essayez-le d’abord.",
     "delete": "Supprimer le déclencheur",
-    "oneAtATimeWebhook": "Une livraison qui arrive pendant que le Job de ce déclencheur tourne encore attend qu’il se termine."
+    "oneAtATimeWebhook": "Une livraison qui arrive pendant que le Job de ce déclencheur tourne encore attend qu’il se termine.",
+    "dropsWaiting_one": "Enregistrer abandonne l’élément en attente ({{count}}) : il a été trouvé avec les anciens réglages, et ne lance aucun Job.",
+    "dropsWaiting_other": "Enregistrer abandonne les {{count}} éléments en attente : ils ont été trouvés avec les anciens réglages, et ne lancent aucun Job.",
+    "dropsChanges_one": "{{count}} changement attend : enregistrer l’abandonne si les nouveaux réglages ne lui correspondent plus, et il ne lance aucun Job.",
+    "dropsChanges_other": "{{count}} changements attendent : enregistrer abandonne ceux auxquels les nouveaux réglages ne correspondent plus, et ils ne lancent aucun Job.",
+    "dropsMissedRun": "1 exécution attend, pour l’heure que cette planification a manquée : enregistrer l’abandonne, et elle ne lance aucun Job."
   },
   "try": {
     "now": "Essayer maintenant",
@@ -368,7 +418,8 @@
       "out-of-scope": "Ignoré : l’agent ne peut plus lire cette action",
       "refused": "Refusé",
       "stopped": "Arrêté",
-      "withMessage": "{{status}} : {{message}}"
+      "withMessage": "{{status}} : {{message}}",
+      "onHold": "En attente : le déclencheur est suspendu"
     },
     "tool": "Outil",
     "toolHint": "L’un des outils de l’agent : le déclencheur l’appelle de lui-même, en dehors de tout Job.",
