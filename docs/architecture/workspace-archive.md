@@ -564,16 +564,22 @@ anyone can encrypt to a public key or choose a passphrase. Each is a problem `re
   may be private: the history, and what is bound to the install. It takes minutes for a large workspace, so its answer is a stream of
   one item, which the heartbeat of every stream keeps open. The download's own check (`planArchive`) runs once its response has begun, whose
   headers and first bytes don't wait for it.
-- **Held first, to move.** `held_at` is set in a transaction of its own. While a Job is at work the export is refused, the workspace
-  staying held: read then, the file would miss what it does next (`jobsAtWork`). At work is a step that runs: a session in its turn, or a call of
-  Dispand's own. One that waits isn't, for an answer, a consent, a budget or a place, as nothing moves it forward while the workspace is held: it travels as it is. `exported_at` says why the workspace is held; a release clears both.
-  It is set only where the same hold still stands as the file is told of: released while it was checked, the export stops, and nobody is told.
-- **Told once it can go in, before a byte of it leaves.** The Audit row (`workspace.exported`: what for, and counts) and a notice for each member
-  are committed after the check and before the archive's first entry: whoever takes the file, or a part of it, did so in the open. One the check
-  refuses has neither. One that fails later has both.
+- **Held first, to move.** The export places its own hold (`holdToMove`, over `workspace/hold.ts`), which commits before anything is read, so the file is the
+  workspace's last state. While a Job is at work it is refused, and nothing is held: a hold would cut it (`jobsAtWork`). At work is a step that runs, a
+  session in its turn or a call of Dispand's own, and a session that waits while more of its tools run (`step_runs.tools_running`) than it asks about. Any other that
+  waits isn't, for an answer, a consent, a budget or a place: it travels as it is. A workspace held already, for maintenance or by a move cut short, is released and held again in the same
+  transaction, its lock taken, so nothing goes on in between.
+- **Of the same hold.** To take its snapshot, the export locks the workspace's row `for update` and checks that its own hold stands, by its time; a release waits for that,
+  or stops it (`underHold`). On PGlite, with one connection, the snapshot's own read of the hold says it. It is checked again as `exported_at` is set, which says why the workspace is held: released
+  while it was checked, the export stops. A release clears both.
+- **What a hold cut, or a backup catches at work, never runs again by itself.** A Tool step whose call hasn't ended is written failed, with its run, as one that may have run
+  (`engine.fail.toolRestarted`, `cutAt`), and a session's call under way as `running`.
+- **Told before a byte of it leaves.** The Audit row (`workspace.exported`: what for, and counts) is committed after the check and before the archive's first entry, so one the check
+  refuses has none. The notice for each member goes with it for a backup. A move's goes in the transaction of its hold, before it is held, as a held workspace takes no other row: the file has it, and members may be told of a move whose
+  check then failed. A held workspace isn't exported as a backup.
 - **Of one moment.** `withWorkspace` reads all of it in one `REPEATABLE READ` transaction, read-only, open until the last byte. Better Auth's tables are
   read in a transaction of their login where they have one. On PGlite, which has one connection, everything else waits meanwhile,
-  so the workspace is checked in one transaction, told, then read in another. It makes no temporary table, so the database's login needs no right the app hasn't.
+  so the workspace is checked in one transaction, recorded, then read in another. It makes no temporary table, so the database's login needs no right the app hasn't.
 - **As little in memory as the workspace is large.** Each stream is a cursor (`cursor.ts`): 500 rows or 4 MiB a page, whichever
   comes first, a larger row alone. What grows with the workspace is in typed arrays, outside the heap. What each thing is called in the
   archive (`names.ts`) is its id's 16 bytes and 5 more to find it by; one deleted since that is still named takes 16 and up to 7.5. The writer's own are 8 bytes for each

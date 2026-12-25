@@ -1180,8 +1180,8 @@
     "wrongPassword": "That isn't your password. Try again.",
     "signInAgain": "You sign in without a password here. Sign out and in again, then come back within five minutes.",
     "tooManyTries": "Too many tries. Wait a minute, then try again.",
-    "jobsRunning_one": "{{workspace}} is held, and {{count}} Job is still finishing. Download once it has, or stop it.",
-    "jobsRunning_other": "{{workspace}} is held, and {{count}} Jobs are still finishing. Download once they have, or stop them.",
+    "jobsRunning_one": "{{workspace}} has {{count}} Job at work, so it isn't held yet. Download once it has ended, or stop it.",
+    "jobsRunning_other": "{{workspace}} has {{count}} Jobs at work, so it isn't held yet. Download once they have ended, or stop them.",
     "underWay": "Another copy is being made or checked. Wait until it ends, then try again.",
     "unnamed": {
       "removed": "In the history, or something private: “{{at}}” is left out, or part of it, as it no longer names what is there.",

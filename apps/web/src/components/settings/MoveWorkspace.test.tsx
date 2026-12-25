@@ -145,9 +145,9 @@ test("a wrong password, a refusal and a download cut short are each said, and it
   expect((await dialog.findByRole("alert")).textContent).toBe("That isn't your password. Try again.");
   expect(downloadExport).not.toHaveBeenCalled();
   fake.organization.confirmation.mockResolvedValue({ by: "password", confirmed: true });
-  downloadExport.mockRejectedValueOnce(refused("Engineering is held, and 1 Job is still finishing.", "CONFLICT"));
+  downloadExport.mockRejectedValueOnce(refused("Engineering has 1 Job at work, so it isn't held yet.", "CONFLICT"));
   await press();
-  await waitFor(() => expect(dialog.getByRole("alert").textContent).toBe("Engineering is held, and 1 Job is still finishing."));
+  await waitFor(() => expect(dialog.getByRole("alert").textContent).toBe("Engineering has 1 Job at work, so it isn't held yet."));
   downloadExport.mockRejectedValueOnce(new TypeError("network error"));
   await press();
   await waitFor(() => expect(dialog.getByRole("alert").textContent).toBe("The download stopped before its end, and nothing was saved. Try again."));

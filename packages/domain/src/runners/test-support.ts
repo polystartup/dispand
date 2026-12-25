@@ -254,10 +254,14 @@ export async function secondWorkspace(owner: Awaited<ReturnType<typeof ownerCont
 }
 
 /** Holds (`hold`), or releases, the owner's workspace, as its procedure does. */
-export const setHeld = ({ db, workspaceId, ownerId }: Pick<Awaited<ReturnType<typeof ownerContext>>, "db" | "workspaceId" | "ownerId">, hold: boolean) =>
+export const setHeld = (
+  { db, workspaceId, ownerId }: Pick<Awaited<ReturnType<typeof ownerContext>>, "db" | "workspaceId" | "ownerId">,
+  hold: boolean,
+  now = new Date(),
+) =>
   db.transaction(async (tx) => {
     await lockHold(tx, workspaceId);
-    await markHeld(tx, { workspaceId, ownerId, hold, now: new Date() });
+    await markHeld(tx, { workspaceId, ownerId, hold, now });
   });
 
 /** Has the runner report containers, or none: without, what its sessions started may go on, and it keeps every hold away. */

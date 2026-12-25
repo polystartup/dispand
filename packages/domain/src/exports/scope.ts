@@ -4,6 +4,7 @@ import type { Tx } from "../db/client.ts";
 import * as db from "../db/schema.ts";
 import type { FileStore } from "../data/file-store.ts";
 import type { SecretBox } from "../secrets.ts";
+import { utc } from "./cursor.ts";
 
 /** What an export reads: one workspace, at one moment. */
 export type Source = {
@@ -59,6 +60,20 @@ export function within({ workspaceId: w }: Pick<Source, "workspaceId">) {
     )!,
   };
 }
+
+/** Whether node `id` of definition `def` is of `type`. */
+export const isNode = (def: SQL, type: "loop" | "tool", id: SQL) =>
+  sql`jsonb_path_exists(${def}, '$.steps[*] ? (@.type == $type && @.id == $id)', jsonb_build_object('type', ${type}::text, 'id', ${id}))`;
+
+/**
+ * When run `runId`, still going, began a Tool step's call that hasn't ended; null for any other. It may have run, there or not, so
+ * neither install runs it again: the archive has the run failed then, as `Engine.recover` fails one a restart cut.
+ */
+export const cutAt = (runId: PgColumn) =>
+  sql<string | null>`(select ${utc(sql`max(cut.started_at)`)} from ${db.stepRuns} cut join ${db.runs} going on going.id = cut.run_id
+    left join ${db.workflowVersions} version on version.workflow_id = going.workflow_id and version.version = going.version
+    where cut.run_id = ${runId} and going.status in ('running', 'waiting') and cut.status = 'running' and cut.harness_id is null and cut.session_id is null
+    and ${isNode(sql`coalesce(going.def, version.def)`, "tool", sql`cut.node_id`)})`;
 
 /** Whoever is in the workspace now: its members, and its organization's owner. */
 export const present = ({ workspaceId, organizationId }: Pick<Source, "workspaceId" | "organizationId">) =>

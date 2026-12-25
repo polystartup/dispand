@@ -341,6 +341,8 @@ const LISTED: Record<string, string[]> = {
   "workflows/sharing.ts": ["update runs"],
   // A workspace's deletion: its agents, their triggers, its runs and their fires, through the order's helpers, then its rows.
   "workspace/deletion.ts": ["delete agents", "delete runs", "lockAgents", "lockFires", "lockRuns", "lockTriggers"],
+  // Another table: the row of the workspace an export starts to read, held.
+  "exports/workspace.ts": ["lock ? update"],
   // A cancelled move: the runs it stopped, all over, locked through `lockRuns` first.
   "workspace/readying.ts": ["lockRuns", "update runs"],
 };

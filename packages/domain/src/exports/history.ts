@@ -7,6 +7,7 @@ import type { HistoryModel, HistoryRecord } from "../archive/history.ts";
 import type { Cell } from "../data/fields.ts";
 import * as db from "../db/schema.ts";
 import { agentUpdated } from "../engine/agent-print.ts";
+import { TOOL_RESTARTED } from "../engine/errors.ts";
 import { type Harness, isCloud, type StartParams } from "../engine/harness.ts";
 import { pollSource } from "../engine/kept-input.ts";
 import { ofToolKey } from "../tools/cloud.ts";
@@ -16,7 +17,7 @@ import type { WorkflowDef } from "../workflows/model.ts";
 import { MEMORY, RAN_ON } from "../workspace/private-reads.ts";
 import { again, pagesOf, type Raw, recordsOf } from "./cursor.ts";
 import type { Names } from "./names.ts";
-import { type Source, within } from "./scope.ts";
+import { cutAt, type Source, within } from "./scope.ts";
 import { definitionOf, numberedIn, type SetupRows } from "./setup.ts";
 
 // A workspace's history, and each person's own things, as the archive's writer takes them (`archive/history.ts`): each kind a
@@ -322,7 +323,7 @@ function jobKinds(h: Ground): Pick<HistoryModel, "roots" | "jobs"> {
     })),
     jobs: each(
       db.runs,
-      { where: eq(db.runs.workspaceId, w), order: [db.runs.createdAt, db.runs.id] },
+      { where: eq(db.runs.workspaceId, w), order: [db.runs.createdAt, db.runs.id], more: { cut: cutAt(db.runs.id) } },
       (r) => ({
         ...{
           id: job(r.id),
@@ -336,13 +337,13 @@ function jobKinds(h: Ground): Pick<HistoryModel, "roots" | "jobs"> {
         def: r.def && defOf(r.def),
         agent: r.snapshot && snapshot(r.snapshot, revisions.get(r.snapshot.id)),
         remembered: { allow: r.remembered.allow.map(subject), deny: r.remembered.deny.map(subject) },
-        ...{ cause: r.cause && cause(r.cause), trigger: firing(r.trigger) },
+        ...{ cause: r.cause && cause(r.cause), trigger: firing(r.trigger), rootId: its("roots", r.rootId) },
         ...{ trial: "trial" in r.trigger && !!r.trigger.trial, byOther: "byOther" in r.trigger && !!r.trigger.byOther },
         ...{ doneWhen: check(r.trigger.doneWhen), rerunOfId: its("jobs", r.rerunOf) },
-        ...{ rootId: its("roots", r.rootId), status: r.status, error: r.error },
+        ...(r.cut ? CUT : { status: r.status, error: r.error }),
         ...{
           createdAt: r.createdAt,
-          finishedAt: r.finishedAt,
+          finishedAt: r.cut ?? r.finishedAt,
           failureSeenAt: r.failureAcknowledgedAt,
           failureSeenById: its("people", r.failureAcknowledgedBy),
         },
@@ -361,20 +362,26 @@ function jobKinds(h: Ground): Pick<HistoryModel, "roots" | "jobs"> {
   };
 }
 
+/** What a Tool step's call that hasn't ended is written as, and its run: it may have run, for a person to see to. */
+const CUT = { status: "failed" as const, error: TOOL_RESTARTED };
+
 function stepKinds(h: Ground): Pick<HistoryModel, "steps"> {
   const { in_, each, named, nameOrNull, its, values, job, resume, harness, holder, start } = h;
   const { messages, stepRuns } = db;
   /** A step's last message of its person as its turn was interrupted. */
   const lastBefore = sql<string | null>`(select ${messages.id} from ${messages} where ${messages.stepRunId} = ${stepRuns.id} and ${messages.role} = 'user'
     and ${messages.position} <= ${stepRuns.interruptAfterPosition} order by ${messages.position} desc limit 1)`;
+  /** The step whose call it is, and the loop it is in, which nothing else would close. */
+  const cut = sql<string | null>`case when ${stepRuns.status} = 'running' and ${stepRuns.harnessId} is null and ${stepRuns.sessionId} is null
+    then ${cutAt(stepRuns.runId)} end`;
   return {
-    steps: each(stepRuns, { where: in_.run(stepRuns.runId), order: [stepRuns.id], more: { lastBefore } }, (s) => ({
+    steps: each(stepRuns, { where: in_.run(stepRuns.runId), order: [stepRuns.id], more: { lastBefore, cut } }, (s) => ({
       ...{
         id: named("steps", s.id),
         jobId: job(s.runId),
         nodeId: s.nodeId,
         iteration: s.iteration,
-        status: s.status,
+        status: s.cut ? CUT.status : s.status,
         sessionId: nameOrNull("sessions", s.sessionId),
       },
       chatSelection: s.chatSelection && {
@@ -392,9 +399,9 @@ function stepKinds(h: Ground): Pick<HistoryModel, "steps"> {
       ...{ eventSeq: s.eventSeq, inputsNumbered: s.inputsNumbered, inputsReceived: s.inputsReceived, startInput: s.startInput, carryFrom: s.carryFrom },
       ...{
         outputs: s.outputs && values(s.outputs),
-        error: s.error,
+        error: s.cut ? CUT.error : s.error,
         startedAt: s.startedAt,
-        finishedAt: s.finishedAt,
+        finishedAt: s.cut ?? s.finishedAt,
         harnessId: its("harnesses", s.harnessId),
       },
       matched: s.matched && { ...s.matched, harnessId: named("harnesses", s.matched.harnessId) },
