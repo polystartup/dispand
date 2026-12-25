@@ -43,8 +43,8 @@ export function RoutePending() {
   );
 }
 
-/** What a Read-only person opens: Data, a table, Pages and a page. */
-export const readerMay = (pathname: string) => /^\/(settings\/(data|pages)|p)(\/|$)/.test(pathname);
+/** What a Read-only person opens: Data, a table, Pages, a page and Your profile. */
+export const readerMay = (pathname: string) => /^\/(settings\/(data|pages)|p|profile)(\/|$)/.test(pathname);
 
 /** A link to anything a Read-only person can't open: no crash, and the way back to where they can read. */
 export function ReaderCantOpen() {

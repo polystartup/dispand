@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { rpc } from "./fixtures.ts";
 import { hydrated } from "./hydrated.ts";
+import { accountMenu } from "./session.ts";
 
 // The main project shares the owner its setup created, whom the page is signed in as.
 test("a Read-only person invited by the owner opens on Data, reads a table and has no way to change it", async ({ page, browser, baseURL }) => {
@@ -59,6 +60,14 @@ test("a Read-only person invited by the owner opens on Data, reads a table and h
     await expect(reader.getByText("Read-only access opens Data and Pages only.")).toBeVisible();
     await reader.getByRole("link", { name: "Go to Data" }).click();
     await expect(reader).toHaveURL(/\/settings\/data/);
+
+    // Your profile opens, with what applies to them: their password and two-factor sign-in, nothing to say they know or to hear about.
+    await (await accountMenu(reader)).getByRole("menuitem", { name: "Your profile" }).click();
+    await expect(reader).toHaveURL(/\/profile$/);
+    await expect(reader.getByRole("region", { name: "Two-factor sign-in" })).toBeVisible();
+    await expect(reader.getByRole("button", { name: "Change password" })).toBeVisible();
+    await expect(reader.getByRole("textbox", { name: "Profile description" })).toHaveCount(0);
+    await expect(reader.getByRole("heading", { name: "Notifications" })).toHaveCount(0);
 
     // The owner makes them a member from their row in People: the open page stays, says so on the next navigation, and Reload shows the new role.
     await page.goto("/settings/people");

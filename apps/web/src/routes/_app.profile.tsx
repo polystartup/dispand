@@ -14,7 +14,7 @@ export const Route = createFileRoute("/_app/profile")({ component: YourProfile }
 /** User › Your profile: what agents read about the person, what they hear about and how, their password and two-factor sign-in. */
 function YourProfile() {
   const { t } = useTranslation("shell");
-  // A Read-only person is never asked, so there is nothing for them to say they know.
+  // A Read-only person is never asked or told anything, so there is nothing for them to say they know, nor to hear about.
   const reader = isReader(useWorkspaces().current?.role);
   // Leaving loses the backup codes on the page, so it asks first, inside the app and when the tab closes.
   const [codesShown, setCodesShown] = useState(false);
@@ -24,7 +24,7 @@ function YourProfile() {
       <PageHeader title={t("profile.title")} subtitle={reader ? undefined : t("profile.hint")} />
       <div className="max-w-2xl space-y-10">
         {!reader && <ProfileForm />}
-        <NotificationSettings />
+        {!reader && <NotificationSettings />}
         <PasswordForm />
         <TwoFactorForm onCodes={setCodesShown} />
       </div>
