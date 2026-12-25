@@ -1,9 +1,12 @@
 import { type FieldSchema, IMPORTABLE_TYPES } from "@dispand/domain/data/fields";
 import { useMutation } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 import { Upload } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { SaveButton } from "@/components/ui/save";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { orpc } from "../../lib/api.ts";
 import { selectClass } from "./NewFieldPopover.tsx";
@@ -199,6 +202,74 @@ export function ImportButton(props: { tableId: string; name: string; fields: Fie
         <Upload /> {t("import.open")}
       </Button>
       {open && <ImportDialog {...props} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
+/** "Import CSV" where tables are made: a new table from a file, one text field per column of its header, then every row. */
+export function ImportTableButton() {
+  const { t } = useTranslation("data");
+  const navigate = useNavigate();
+  const [open, setOpen] = useState(false);
+  const [file, setFile] = useState<File | null>(null);
+  const [name, setName] = useState("");
+  const make = useMutation(
+    orpc.rows.importNew.mutationOptions({ onSuccess: (made) => void navigate({ to: "/settings/data/$tableId", params: { tableId: made.tableId } }) }),
+  );
+  const close = () => {
+    if (make.isPending) return;
+    setOpen(false);
+    setFile(null);
+    setName("");
+    make.reset();
+  };
+  const choose = (next: File | null) => {
+    setFile(next);
+    // Named after the file, unless a name was typed.
+    if (next && (!name || name === file?.name.replace(/\.[^.]+$/, ""))) setName(next.name.replace(/\.[^.]+$/, "").slice(0, 100));
+    make.reset();
+  };
+  return (
+    <>
+      <Button variant="secondary" onClick={() => setOpen(true)}>
+        <Upload /> {t("import.open")}
+      </Button>
+      <Dialog open={open} onOpenChange={(next) => !next && close()}>
+        <DialogContent>
+          <DialogTitle>{t("import.newTitle")}</DialogTitle>
+          <DialogDescription>{t("import.newDescription")}</DialogDescription>
+          <form
+            className="grid gap-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (file) make.mutate({ name: name.trim(), file });
+            }}
+          >
+            <label className="grid gap-1 text-[13px] font-medium text-muted">
+              {t("import.file")}
+              <input
+                type="file"
+                accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values"
+                disabled={make.isPending}
+                onChange={(e) => choose(e.target.files?.[0] ?? null)}
+                className="text-[14px] text-fg file:mr-3 file:min-h-9 file:rounded-lg file:border-0 file:bg-soft file:px-3 file:text-fg"
+              />
+            </label>
+            <label className="grid gap-1 text-[13px] font-medium text-muted">
+              {t("tables.name")}
+              <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={100} disabled={make.isPending} />
+            </label>
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button type="button" variant="ghost" onClick={close} disabled={make.isPending}>
+                {t("import.cancel")}
+              </Button>
+              <SaveButton mutation={make} disabled={!file || !name.trim()}>
+                {t("import.create")}
+              </SaveButton>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

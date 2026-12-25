@@ -7,8 +7,10 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
+const navigate = vi.fn();
+vi.mock("@tanstack/react-router", async (actual) => ({ ...(await actual<object>()), useNavigate: () => navigate }));
 const { fake } = await import("../../test/fake-api.ts");
-const { ImportDialog } = await import("./ImportDialog.tsx");
+const { ImportDialog, ImportTableButton } = await import("./ImportDialog.tsx");
 
 configure({ asyncUtilTimeout: 20_000 });
 afterEach(() => {
@@ -47,7 +49,7 @@ test("a file is checked first, its columns matched, then imported with Jobs left
   fake.rows.import.mockResolvedValue(preview(3, guessed, ["Welcome"]));
   const file = new File(["Name,Due,Notes\n"], "clients.csv", { type: "text/csv" });
 
-  await user.upload(screen.getByLabelText(/CSV file/), file);
+  await user.upload(screen.getByLabelText(/^CSV file \(/), file);
 
   expect(await screen.findByText("3 rows will be added.")).toBeTruthy();
   expect(fake.rows.import).toHaveBeenCalledWith({ tableId: "tbl_1", file, map: undefined, dryRun: true }, expect.anything());
@@ -102,4 +104,63 @@ test("a file the server refuses says why, and nothing can be imported", async ()
   await user.upload(screen.getByLabelText(/CSV file/), new File(["x"], "big.csv"));
   expect((await screen.findByRole("alert")).textContent).toBe("An import takes at most 5000 rows: split the file.");
   expect(screen.getByRole<HTMLButtonElement>("button", { name: /^Import/ }).disabled).toBe(true);
+});
+
+test("a CSV file as a new table: named after the file, sent with its name, the table opened", async () => {
+  fake.rows.importNew.mockResolvedValue({ tableId: "tbl_new", added: 2 });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ImportTableButton />
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Import CSV" }));
+  const file = new File(["Name\nAcme\n"], "leads.csv", { type: "text/csv" });
+  await user.upload(screen.getByLabelText(/^CSV file \(/), file);
+  expect(screen.getByLabelText<HTMLInputElement>("Table name").value).toBe("leads");
+  await user.click(screen.getByRole("button", { name: "Import as a new table" }));
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/settings/data/$tableId", params: { tableId: "tbl_new" } }));
+  expect(fake.rows.importNew.mock.calls[0]![0]).toEqual({ name: "leads", file });
+});
+
+test("a new table's name already taken says so; another name can be typed, and Cancel forgets it all", async () => {
+  fake.rows.importNew.mockRejectedValue(Object.assign(new Error("A table is already called “leads”."), { code: "CONFLICT" }));
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ImportTableButton />
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Import CSV" }));
+  await user.upload(screen.getByLabelText(/^CSV file \(/), new File(["Name\nAcme\n"], "leads.csv", { type: "text/csv" }));
+  await user.click(screen.getByRole("button", { name: "Import as a new table" }));
+  expect((await screen.findByRole("alert")).textContent).toBe("A table is already called “leads”.");
+  const name = screen.getByLabelText<HTMLInputElement>("Table name");
+  await user.clear(name);
+  await user.type(name, "Leads 2025");
+  expect(name.value).toBe("Leads 2025");
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  await user.click(screen.getByRole("button", { name: "Import CSV" }));
+  expect(screen.getByLabelText<HTMLInputElement>("Table name").value).toBe("");
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("a new table follows the file chosen, until a name is typed; Escape closes the dialog", async () => {
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ImportTableButton />
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Import CSV" }));
+  const input = screen.getByLabelText(/^CSV file \(/);
+  const name = screen.getByLabelText<HTMLInputElement>("Table name");
+  await user.upload(input, new File(["A\n"], "leads.csv"));
+  await user.upload(input, new File(["A\n"], "clients.tsv"));
+  expect(name.value).toBe("clients");
+  await user.type(name, " 2025");
+  await user.upload(input, new File(["A\n"], "other.csv"));
+  expect(name.value).toBe("clients 2025");
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 });
