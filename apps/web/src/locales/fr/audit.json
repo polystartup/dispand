@@ -29,6 +29,7 @@
       "paused_budget": "Job en pause : un budget est atteint",
       "paused_jobLimit": "Job en pause : sa limite par Job est atteinte",
       "paused_planLimit": "Job en pause : la limite d’abonnement de sa personne est atteinte",
+      "paused_runnerPlanLimit": "Job en pause : la limite de forfait de la connexion de son runner est atteinte",
       "started": "Job démarré",
       "turn": "Activité du tour du Job modifiée",
       "turnInterrupt": "Arrêt demandé pour une réponse du Job",

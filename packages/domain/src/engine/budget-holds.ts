@@ -42,10 +42,10 @@ type Host = {
 };
 
 /**
- * What budgets, limits per Job and people's own plan limits hold: a cloud session's model call reserved or held at its gate
+ * What budgets, limits per Job and plan limits hold: a cloud session's model call reserved or held at its gate
  * (`reserveCall`), a step held where a limit has no room (`hold`), and what they held going on once
  * none holds it (`releaseBudgets`, at once after a budget's change: `budgetChanged`). A plan limit holds a step only
- * before a turn on its person's subscription (`spending/plan-holds.ts`), and its person may let a run they started by
+ * before a turn on its person's subscription, or on the runner's own login (`spending/plan-holds.ts`), and its person may let a run they started by
  * hand go on past it (`continuePastPlanLimit`).
  */
 export class BudgetHolds {
@@ -120,8 +120,11 @@ export class BudgetHolds {
     const advanced = new Set<string>();
     // The runs that go on, by workspace and by the budget whose mark they bore: each budget tells it once.
     const going = new Map<string, { ws: string; by: HeldBy; runIds: Set<string> }>();
-    // And by the person whose plan limit held them.
-    const past = new Map<string, { ws: string; userId: string | null; harness: PlanHarness; why: ResumedWhy; runIds: Set<string> }>();
+    // And by the person whose plan limit held them, or the runner whose login's did.
+    const past = new Map<
+      string,
+      { ws: string; userId: string | null; harness: PlanHarness; runnerId: string | undefined; why: ResumedWhy; runIds: Set<string> }
+    >();
     for (const { id, runId, sessionId, workspaceId: ws, ownerId, mark } of held) {
       const holds = await heldBy(this.db, id);
       if (holds) {
@@ -130,11 +133,12 @@ export class BudgetHolds {
       }
       resumed++;
       if (mark?.paused === "planLimit" && mark.plan) {
-        const { harness } = mark.plan;
+        const { harness, runnerId } = mark.plan;
+        const userId = runnerId ? null : ownerId;
         const of = continued && (await inChainOf(this.db, runId, continued)) ? "continue" : why;
         countPlanHold(harness, of === "continue" ? "overridden" : "released");
-        const key = JSON.stringify([ws, ownerId, harness, of]);
-        if (!past.has(key)) past.set(key, { ws, userId: ownerId, harness, why: of, runIds: new Set() });
+        const key = JSON.stringify([ws, userId, harness, runnerId, of]);
+        if (!past.has(key)) past.set(key, { ws, userId, harness, runnerId, why: of, runIds: new Set() });
         past.get(key)!.runIds.add(runId);
       } else {
         // A Job's agent; a workflow run's step names none, as its run is its person's.
@@ -157,7 +161,8 @@ export class BudgetHolds {
       });
     }
     for (const { ws, by, runIds } of going.values()) await recordResumed(this.db, ws, by, runIds.size, why);
-    for (const { ws, userId, harness, why: of, runIds } of past.values()) await recordPlanResumed(this.db, ws, { userId, harness }, runIds.size, of);
+    for (const { ws, userId, harness, runnerId, why: of, runIds } of past.values())
+      await recordPlanResumed(this.db, ws, { userId, harness, runnerId }, runIds.size, of);
     return resumed;
   }
 
@@ -216,7 +221,7 @@ export class BudgetHolds {
         }
       : undefined;
     const plan = holds.hold === "planLimit" ? holds.plan : undefined;
-    const samePlan = (["harness", "window", "until"] as const).every((k) => mark?.plan?.[k] === plan?.[k]);
+    const samePlan = (["harness", "window", "until", "runnerId"] as const).every((k) => mark?.plan?.[k] === plan?.[k]);
     if (mark?.paused === holds.hold && sameBy(mark.by, by) && samePlan) {
       // Its mark is right; a period that holds it but was never told reached (it began since) is told now.
       if (holds.hold === "budget" && first && !holds.by[0]!.state.reachedAt)

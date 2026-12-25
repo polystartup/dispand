@@ -58,6 +58,8 @@ A bare install holds no key. Claude Code and Codex run as the user who installed
 - **Claude Code**: whatever `claude` is signed in with on the machine (a subscription or an API key).
 - **Codex**: run `codex login` as that user. Until it is signed in, the runner shows `Codex <version> (not signed in)` and a step fails with `Sign in to Codex on <runner>: run codex login there, then refresh the CLIs in runner settings.`
 
+When that login is a subscription, chats and automatic work share its usage windows. A manager can have the work nobody waits for stop at a share of each window, so the rest is kept for chats: see [Keep part of a shared plan for people](../automate/budgets.md#keep-part-of-a-shared-plan-for-people).
+
 Both CLIs must meet the [minimum CLI versions](update.md#minimum-cli-versions). After you install or sign in to a CLI, open the account menu, then **Harnesses**, then the **Runners** tab, open the runner and choose **Refresh CLIs**. See [Manage runners](manage.md) and [Bare install](bare-install.md).
 
 :::note

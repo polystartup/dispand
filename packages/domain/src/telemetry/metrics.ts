@@ -234,11 +234,11 @@ export const METRICS = {
   // Workspaces their organization's owner deleted (`workspace/organization.ts`).
   "dispand.workspace.deleted": [],
   "dispand.spending.dropped": [],
-  // A spending setting a person changed (`spending/settings.ts`): `budget`, `jobLimit`, `agentBudget`, `agentJobLimit`, `triggerBudget`, `triggerJobLimit`, `timeZone` or `price`.
+  // A spending setting a person changed (`spending/settings.ts`): `budget`, `jobLimit`, `agentBudget`, `agentJobLimit`, `triggerBudget`, `triggerJobLimit`, `timeZone`, `price` or `runnerPlanLimit`.
   "dispand.spending.set": ["dispand.spending.setting"],
   // A person's limit on a window of their own subscription (`spending.setPlanLimit`): set or removed (ok), or not their live enrollment (refused).
   "dispand.plan_limit.set": ["dispand.result"],
-  // Steps such a limit held before a turn (`held`), and those that went on: at a reset, a raise or a removal (`released`), or as their person continued past it (`overridden`).
+  // Steps such a limit, or a manager's on a runner's login, held before a turn (`held`), and those that went on: at a reset, a raise or a removal (`released`), or as their person continued past it (`overridden`).
   "dispand.plan_limit.holds": ["dispand.harness.kind", "dispand.result"],
   // An idle pool connection the database ended (`db/client.ts`): the error's class and SQLSTATE, never its message.
   "dispand.db.connections.lost": ["error.type", "db.response.status_code"],

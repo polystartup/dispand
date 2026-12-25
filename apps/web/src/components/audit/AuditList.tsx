@@ -21,7 +21,7 @@ const PRICES = new Set<string>(AUDIT_PRICES);
 
 /** Which words a row's action takes: a pause says what paused it, strict permissions what they were switched to. */
 function wordsFor({ action, details }: Row) {
-  if (action === "job.paused") return details.reason;
+  if (action === "job.paused") return details.reason === "planLimit" && details.scope === "runner" ? "runnerPlanLimit" : details.reason;
   return action === "workspace.strictPermissionsSwitched" ? details.status : undefined;
 }
 

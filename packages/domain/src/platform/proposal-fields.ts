@@ -80,6 +80,7 @@ export const FIELD_EFFECTS: Record<string, Effect | null> = {
   spending_set_job_limit: null,
   spending_set_price: null,
   spending_set_time_zone: null,
+  spending_set_runner_plan_limit: null,
   spending_set_plan_limit: null,
 };
 

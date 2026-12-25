@@ -6,7 +6,11 @@ import { rpc } from "./fixtures.ts";
 import { openApp } from "./session.ts";
 
 let runner: FakeRunner | undefined;
-test.afterAll(() => runner?.close());
+let shared: FakeRunner | undefined;
+test.afterAll(() => {
+  runner?.close();
+  shared?.close();
+});
 
 const identity = `sha256:${"c".repeat(64)}`;
 const clis = { codex: { version: "0.169.0", signedIn: true }, subscriptions: [{ harness: "codex" as const, identity, signInNeeded: false }] };
@@ -118,4 +122,37 @@ test("a person stops Dispand at a share of their subscription: Your usage, a hel
   await page.goto("/usage");
   await page.getByRole("combobox", { name: "Dispand stops at, 5-hour" }).selectOption("");
   await expect(page.getByRole("status").filter({ hasText: "Limit removed." })).toBeVisible();
+});
+
+test("a manager stops the work nobody waits for at a share of a runner's own login, on Spending", async ({ page }) => {
+  await openApp(page);
+  shared = await FakeRunner.pair(page, "Shared box", { codex: { version: "0.169.0", signedIn: true } });
+  shared.reply({
+    type: "plan.limits",
+    harness: "codex",
+    limits: {
+      windows: [
+        { minutes: 300, usedPercent: 86, resetsAt: Date.now() + 82 * 60_000 },
+        { minutes: 10_080, usedPercent: 40, resetsAt: Date.now() + 3 * 86_400_000 },
+      ],
+      reached: false,
+    },
+  });
+  await expect
+    .poll(async () => {
+      const list = await rpc<{ id: string; planLimits: object }[]>(page, "runners/list");
+      return Object.keys(list.find((r) => r.id === shared!.runnerId)!.planLimits);
+    })
+    .toEqual(["codex"]);
+  await page.goto("/settings/spending#spending-subscriptions");
+  const table = page.getByRole("table", { name: "Codex on Shared box" });
+  const select = table.getByRole("combobox", { name: "Dispand stops at, 5-hour" });
+  await select.focus();
+  await select.selectOption("80");
+  await expect(page.getByRole("status").filter({ hasText: "Limit saved." })).toBeVisible();
+  await expect(select).toBeFocused();
+  await expect(table.getByText(/^Past this limit: work nobody waits for is held until/)).toBeVisible();
+  expect((await select.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  expect(await axeViolations(page)).toEqual([]);
+  await shots(page, "shared-login", table);
 });

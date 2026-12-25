@@ -29,9 +29,10 @@ These calls run only as an item of a proposal a person approved, in the same Job
 - `harnesses_set_limit`; `workspace_set_checkpoint`, with `before`, the checkpoint now
   (`workspace_checkpoint`): it applies only while the checkpoint still is that;
 - what the workspace may spend: `spending_set_budget`, `spending_set_job_limit`,
-  `spending_set_price`, `spending_set_time_zone`, each with `change` and `before`, the setting
-  now (`spending_month`, `spending_agent`, `spending_trigger`; a wrong `before` is refused with
-  the value now). They come first in a proposal, before any other write. Only a person
+  `spending_set_price`, `spending_set_time_zone`, `spending_set_runner_plan_limit` (the share of a
+  usage window at which work nobody waits for stops using a runner's own Claude or ChatGPT login),
+  each with `change` and `before`, the setting now (`spending_month`, `spending_agent`,
+  `spending_trigger`; a wrong `before` is refused with the value now). They come first in a proposal, before any other write. Only a person
   who manages the workspace can approve them, and the checkpoint: `propose` refuses them, and
   says who can, when the person you would ask doesn't;
 - `spending_set_plan_limit`, the share of a usage window at which Dispand stops using the person's

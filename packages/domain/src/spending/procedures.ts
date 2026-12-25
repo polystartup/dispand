@@ -29,6 +29,7 @@ import {
   setJobLimit as putJobLimit,
   setPlanLimit as putPlanLimit,
   setPrice as putPrice,
+  setRunnerPlanLimit,
   setTimeZone as putTimeZone,
   setTriggerBudget,
   setTriggerJobLimit,
@@ -93,8 +94,10 @@ async function changing(w: Writer, write: (tx: Tx, at: Setter) => Promise<Change
     if (change.setting === "agentBudget" && change.after) await claimDecided(tx, at.workspaceId, { scope: "agent", agentId: change.agentId }, change.after);
     if (change.setting === "triggerBudget" && change.after)
       await claimDecided(tx, at.workspaceId, { scope: "trigger", triggerId: change.triggerId, name: change.triggerName }, change.after);
-    // Why held work goes on, for its `budget.resumed`: a budget removed, else raised (or another limit changed).
-    const removed = (change.setting === "budget" || change.setting === "agentBudget" || change.setting === "triggerBudget") && change.after === null;
+    // Why held work goes on, for its `budget.resumed`: a budget or a runner's plan limit removed, else raised (or another limit changed).
+    const removed =
+      (change.setting === "budget" || change.setting === "agentBudget" || change.setting === "triggerBudget" || change.setting === "runnerPlanLimit") &&
+      change.after === null;
     return w.engine.budgetChanged(tx, w.at.workspaceId, removed ? "removal" : "raise");
   });
   // Its items close first in the release, letting what they still hold be told reached again (`Engine.budgetChanged`).
@@ -302,6 +305,20 @@ export const PlanLimitInput = z.object({
   window: z.string().regex(/^[1-9]\d{0,5}(:[^\p{Cc}\p{Cs}]{1,100})?$/u),
   percent: z.int().min(1).max(99).nullable(),
 });
+
+/** A manager's limit on a window of a runner's own login for a CLI (`runners.setPlanLimit`): a share, or null to remove it. */
+export const RunnerPlanLimitInput = z.object({
+  runnerId: z.string(),
+  harness: z.enum(["claude-code", "codex"]),
+  // A refine, not the pattern: a model's provider may refuse a tool's schema with Unicode properties.
+  window: z
+    .string()
+    .refine((window) => PlanLimitInput.shape.window.safeParse(window).success, "a window's length in minutes, with a model's name for one model's own"),
+  percent: PlanLimitInput.shape.percent,
+});
+
+export const changeRunnerPlanLimit = (w: Writer, input: z.infer<typeof RunnerPlanLimitInput>): Promise<Change> =>
+  changing(w, (tx, at) => setRunnerPlanLimit(tx, at, input));
 
 /** Sets it as `at.by`, the subscriber: one same refusal for any other enrollment, so nobody learns whose it is. */
 export async function changePlanLimit(db: Db | Tx, at: Setter, input: z.infer<typeof PlanLimitInput>): Promise<void> {

@@ -163,7 +163,11 @@
     "reached": "Limite atteinte : la CLI refuse le travail sur ce forfait jusqu'à la remise à zéro d'une fenêtre.",
     "window": "Fenêtre",
     "used": "Utilisé",
-    "resets": "Remise à zéro"
+    "resets": "Remise à zéro",
+    "stopsAt": "Dispand s’arrête à : {{share}}",
+    "past": "Cette limite est dépassée : le travail que personne n’attend est suspendu jusqu’à {{reset}}.",
+    "pastRead": "Limite dépassée : le travail que personne n’attend est suspendu jusqu’à {{reset}}.",
+    "note": "Le travail que personne n’attend s’arrête à cette part. Les conversations continuent."
   },
   "summary": {
     "title": "Budget de l'espace de travail",

@@ -557,6 +557,15 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   released then as `reset`. A Match tags rule passes a subscription held so over for its next candidate (`models/match.ts`,
   `planLimit`), as one waiting on a sign-in; with none free, it waits on them all and takes the first a slot, a raised budget or a reset
   frees, and pauses on the first only when plan limits hold every one. Counted by `dispand.plan_limit.holds`.
+- **A manager's limit on a runner's own login** (`spending/plan-holds.ts`): the same shares per window, per runner and CLI
+  (`runners.plan_caps`), on the windows the runner reports for that login (`runners.plan_limits`). `runners.setPlanLimit`, or an agent's
+  `spending_set_runner_plan_limit` that a manager approved, writes it as any other spending setting (`changing`), and what it no longer
+  holds goes on at once. `runnerHold` asks it for a step on the workspace's credential whose runner has no model key for the CLI's
+  provider, after the budgets, and only before a turn: such a step has no grant to say that a turn is under way, so it is asked of a
+  start not sent yet, of a caller about to start a turn (`starting`) and of a step it already holds. It keeps the rest for people, so it
+  holds only work nobody waits for (`nobodyWaits`): neither the run nor a Job up its chain of consults is in a conversation or was
+  started by hand. The mark is the personal limit's, with `runnerId`; nobody continues past it. A Match tags rule passes such a login over
+  for that work (`loginHeld`), as a subscription at its person's limit.
 - **Usage reads** (`spending/usage.ts`): over a range of days in the budget time zone (both ends included, at
   most 400), grouped by the day each call started on in that zone, daylight saving changes included. Days
   before the first whole day the retention keeps (`keptFrom`; the day it cuts into is partial) are
@@ -736,7 +745,7 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   `spending/holds.test.ts`) read that folder's files, not its subfolders. `Checkpoints` (`checkpoints.ts`) keeps the checkpoint Approvals
   `createJob` asks until their transaction is known to have committed (`announceCheckpoints`), and
   settles a person's answer to one (`settleRoot`, from `QuestionFlow.answer`). `BudgetHolds`
-  (`budget-holds.ts`) holds a step where a budget or a limit per Job has no room, or at its person's own plan limit (`hold`),
+  (`budget-holds.ts`) holds a step where a budget or a limit per Job has no room, or at a plan limit (`hold`),
   reserves a cloud session's model call at its gate or holds its step (`reserveCall`), and lets
   what they held go on once none holds it (`releaseBudgets`, at once after a budget's change:
   `budgetChanged`) or their person lets them past a plan limit (`continuePastPlanLimit`). `PersonalGrants` (`personal-grants.ts`) pauses a personal action that can't

@@ -144,13 +144,14 @@
   (a limit per Job's rows on its Job): `budget.set` (a person sets, changes or removes a budget, a
   limit per Job, the budget time zone or a model's prices; when an agent applied a proposal, the
   person who approved it is the actor and the trace is that of the Job that applied it; a person's limit on their own
-  subscription, `setting` `plan-limit`, with its CLI, `window` and `percent`, absent once removed, is in that person's own list alone),
+  subscription, `setting` `plan-limit`, with its CLI, `window` and `percent`, absent once removed, is in that person's own list alone; a manager's on a runner's own login, with `scope` `runner` and
+  `runnerId`, is in the workspace's),
   `budget.warned` (80% of the workspace budget), `budget.reached`, `budget.answered`,
   `budget.stopped` (Jobs stopped, items dropped), `budget.resumed` (`why`: a reset, a top-up, a raise
   or a removal), `budget.jobLimitReached` and `budget.jobLimitAnswered`; and `job.paused` takes the
   reasons `budget` and `jobLimit`. At a person's own plan limit it takes `planLimit`, with the `window` that holds the Job; their going on
   past it is a `budget.answered` (`answer` `continue`) and the work let go a `budget.resumed` (`why` `continue` then), both with
-  `setting` `plan-limit`, so in their own list alone. We decided amounts go in the Audit, since spending more is a grant
+  `setting` `plan-limit`, so in their own list alone. A hold at a runner's login's limit and what lets it go carry `scope` `runner` and `runnerId`. We decided amounts go in the Audit, since spending more is a grant
   that must be traceable: they are a person's own settings, never content, so details hold amounts in
   cents (`limit`, `spent`, of which `subscriptionUse`, `before`, `after`, `topUp`, `reserve`), a model's
   four rates in millionths of a dollar (after, and `…Before`), the budget time zone (an IANA name

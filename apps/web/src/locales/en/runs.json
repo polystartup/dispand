@@ -234,6 +234,7 @@
   },
   "planLimitHold": {
     "yours": "Waiting: your {{subscription}} subscription's {{window}} window is past the {{percent}} you set. It goes on at {{time}}, or when you raise the limit.",
-    "theirs": "Waiting: its owner's subscription limit. It goes on by {{time}}."
+    "theirs": "Waiting: its owner's subscription limit. It goes on by {{time}}.",
+    "login": "Waiting: the {{window}} window of this runner's {{subscription}} login is past the share a manager set. It goes on at {{time}}, or when a manager raises the limit."
   }
 }

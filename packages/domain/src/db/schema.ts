@@ -384,6 +384,8 @@ export const runners = pgTable(
     tools: jsonb("tools").$type<string[]>().notNull().default([]),
     // Each CLI's plan limits as the runner last reported them (`plan.limits`), with when they came: the machine's own login's.
     planLimits: jsonb("plan_limits").$type<Partial<Record<"claude-code" | "codex", PlanLimits & { reportedAt: string }>>>().notNull().default({}),
+    // The share of each of those windows at which a manager has Dispand stop the work nobody waits for, by CLI then window key (`spending/plan-holds.ts`).
+    planCaps: jsonb("plan_caps").$type<Partial<Record<"claude-code" | "codex", Record<string, number>>>>().notNull().default({}),
     // The runner protocol it last connected with (or was refused for); null if it never connected.
     protocolVersion: integer("protocol_version"),
     // Highest event seq the hub has handled and acked.

@@ -139,11 +139,14 @@ function Iterations({ loop, step, body, state, card }: { loop: LoopStep; step: S
 function useMarkText(own: OwnCaps | undefined) {
   const { t } = useTranslation("runs");
   const plan = usePlanLimitText();
-  return ({ paused, pausedBy: by, plan: held }: Step, agent: string | null) => {
+  return ({ paused, pausedBy: by, plan: held, credential }: Step, agent: string | null) => {
     if (paused === "planLimit" && held) {
       // The percent is the reader's own, never the Job's: only its subscriber has one, and no one else reads a figure.
       const cap = own?.[held.harness]?.[held.window];
       const time = plan.time(held.until);
+      // On the workspace's credential, it is a manager's limit on the runner's login, whose windows every member reads.
+      if (credential === "workspace")
+        return t("planLimitHold.login", { subscription: plan.subscription(held.harness), window: plan.window(held.window), time });
       return cap === undefined
         ? t("planLimitHold.theirs", { time })
         : t("planLimitHold.yours", { subscription: plan.subscription(held.harness), window: plan.window(held.window), percent: plan.percent(cap), time });

@@ -170,7 +170,7 @@
   (`spending.mine` reads the caller's own, never a Job's). So is the limit they set on them (`subscription_plan_caps`: per window, the
   share at which Dispand is to stop): only the subscriber of a live enrollment writes it (`spending.setPlanLimit`, never a Job; an agent's proposal of one is
   applied only as its subscriber approved it, [agents](agents.md)), anyone else gets
-  the error of an enrollment that doesn't exist, and the rows that name it (`setting` `plan-limit`: setting it, continuing a run past it) are in that person's own Audit list
+  the error of an enrollment that doesn't exist, and the rows that name it (`setting` `plan-limit`: setting it, continuing a run past it; the `job.paused` row of work held at it) are in that person's own Audit list
   alone, left out of every other manager's and of any Job's (`audit/list.ts`, `ownRows`). It is kept per person and CLI,
   not by account, so it holds on each of their runners and after a new sign-in, stays when an enrollment ends, and goes with the
   person or the workspace. Work held at that limit shows whoever may open it (its step, `workflows.access` for a consult under it) which
@@ -184,6 +184,8 @@
   subscriber, a member can tell that person's amount from the unnamed part.
   A runner's plan limits (`runners.list`, every member) are its subscription's own totals, as the workspace's spending
   totals are: they name no person, agent or conversation, count any use of that login, in Dispand or not, and are as old as the runner's last report.
+  The share at which work nobody waits for stops using that login (`runners.plan_caps`) is the workspace's setting, read by every member there: only a
+  manager writes it (`runners.setPlanLimit`, never a Job), or an agent's item such a person approved, and its `budget.set` rows (`scope` `runner`) are the workspace's.
   A call on a person's own subscription records that person and enrollment when it is made (`spending_calls.user_id`,
   `enrollment_id`), with its value at list prices: never inferred later from today's logins, so a removed or replaced
   enrollment keeps its calls and older calls stay unknown. A purged person's calls keep their amounts and lose their person.

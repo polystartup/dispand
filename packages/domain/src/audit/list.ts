@@ -70,12 +70,15 @@ export function readableRows(readable: SQL): SQL {
 /**
  * A person's private rows show in that person's own list alone, a manager's and their Jobs' left out: a write to their
  * private memory would tell who keeps what with which agent, and a limit on their own subscription what they use it for.
+ * A manager's limit on a runner's login (`scope` `runner`) is the workspace's.
  */
 export const ownRows = (viewerId: string, isJob: boolean) =>
   or(
     and(
       or(ne(audit.action, "memory.written"), sql`${audit.details}->>'scope' is distinct from 'person'`),
-      sql`${audit.details}->>'setting' is distinct from 'plan-limit'`,
+      sql`(${audit.details}->>'setting' is distinct from 'plan-limit' or ${audit.details}->>'scope' = 'runner')`,
+      // A Job or chat paused at its person's own limit (`recordPlanPaused`); one at a runner's login is the workspace's.
+      sql`(${audit.details}->>'reason' is distinct from 'planLimit' or ${audit.details}->>'scope' = 'runner')`,
     ),
     isJob ? undefined : eq(audit.ownerId, viewerId),
   );

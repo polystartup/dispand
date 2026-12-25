@@ -439,7 +439,7 @@ const CELL_VALUES =
   'Each value as its field\'s type takes it: text, long-text and url a string; number a number; checkbox true or false; date "YYYY-MM-DD"; single-select the id of one of its choices (tables_get lists them), not its label; reference the id of one row of the table it refers to, as a string such as "row_01JFZ3K8Q9V5X2N7M4B6C8D0EF" (rows_list gives the ids): one row, never a list, an object or the row\'s name; attachment the whole list of attachment ids, such as ["att_01JFZ3K8Q9V5X2N7M4B6C8D0EF"]; null empties a field.';
 /** What spending_month says of the figures every spending read gives: once, as each tool's text goes with every call. */
 const SPENDING =
-  "Amounts ending in Micros are millionths of a dollar, cents are cents. estimatedMicros is estimated from the models' prices (list prices, or a manager's; a model with no price counts at fallback rates, the dearest its provider lists, and spending_month marks it notSet); subscriptionMicros is what calls through a subscription would cost at those prices, never charged. Counts of paused Jobs cover only the Jobs you may read. Only reads: a person who manages the workspace changes these, in Spending or by approving a proposal (spending_set_budget, spending_set_job_limit, spending_set_price, spending_set_time_zone).";
+  "Amounts ending in Micros are millionths of a dollar, cents are cents. estimatedMicros is estimated from the models' prices (list prices, or a manager's; a model with no price counts at fallback rates, the dearest its provider lists, and spending_month marks it notSet); subscriptionMicros is what calls through a subscription would cost at those prices, never charged. Counts of paused Jobs cover only the Jobs you may read. Only reads: a person who manages the workspace changes these, in Spending or by approving a proposal (spending_set_budget, spending_set_job_limit, spending_set_price, spending_set_time_zone, spending_set_runner_plan_limit).";
 const SPENDING_SAME = "Figures as spending_month says. Only reads.";
 
 /** The id of what a create returned: its view's `id`. */
@@ -1394,6 +1394,7 @@ export const NOT_TOOLS: string[] = [
   "runners.move",
   "runners.work",
   "runners.installUpdate",
+  "runners.setPlanLimit",
   // A person's own subscription enrollment: theirs alone, never a Job's.
   "runners.startEnrollment",
   "runners.subscriptions",
