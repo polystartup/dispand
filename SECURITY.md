@@ -376,11 +376,21 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "an agent that has the tool through a skill package only: the opening ends with its sign-in too",
   "a trigger allowed before its owner connects uses the account they connect first, and no later one",
   "someone back in the workspace, connected anew: a trigger they opened before leaving doesn't use the account",
+  "someone who leaves ends what they opened there, though they never connected: back, the first account they connect isn't used until they allow it",
+  "allowing a trigger covers the accounts of the tools it uses then, not those of a tool its agent is given later",
+  "an agent that only polls is removed though its person disconnected just before, and stays so on their next account",
   "a Job of a trigger its ended opening no longer covers isn't told how its owner's account stands";
   [`own-sign-ins.test.ts`](packages/domain/src/tools/own-sign-ins.test.ts): "%s what a person allowed on their private account" (kept by a token refresh and by signing in again to the same confirmed account; ended by another account, one the server doesn't name, a disconnection, leaving and a new address),
-  "an account the server didn't name at the last sign-in can't be told to be the same: what was allowed ends, once";
+  "an account the server didn't name at the last sign-in can't be told to be the same: what was allowed ends, once",
+  "a sign-in begun and never finished, then disconnected, ended no account: a trigger allowed before uses the first one made";
   [`provided-client.test.ts`](packages/domain/src/tools/provided-client.test.ts): "a private Gmail account signed in to again is told apart by its mailbox's address, asked of Gmail once per sign-in, with no scope more, and kept sealed";
   [`microsoft-mail.test.ts`](packages/domain/src/tools/microsoft-mail.test.ts): "a private %s account signed in to again is told apart by what Graph says of it, once per sign-in, with no scope more".
+- **What a trigger took in while it was private reaches only whose it was then, and starts no Job, whoever owns it later and whatever its access becomes.**
+  [`private-period.test.ts`](packages/domain/src/triggers/private-period.test.ts): "what a trigger took in while private is told by no procedure or tool to anyone but whose it was, and starts no Job, %s",
+  "made private again, a trigger's own Jobs start only from what came since it was last opened",
+  "a poll under way counts as the trigger is opened, whatever its server's clock said: what it finds starts no Job, and nobody else is told of it",
+  "a delivery that came before a trigger changed hands, stored after, is nobody's to see",
+  "what waits from the private period is refused though a budget holds the trigger, and is counted by none".
 - **A poll of a private account only reads, whoever set it; what a trigger took while private stays its owner's to see, and starts no Job of the workspace.**
   [`private-polls.test.ts`](packages/domain/src/triggers/private-polls.test.ts): "a poll of a private account only reads: an action not marked read-only is refused as anyone saves it, and called at no tick",
   "a poll or a webhook opened to the workspace shows what it took before to its owner alone, whoever owns it next";
