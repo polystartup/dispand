@@ -11,6 +11,7 @@ import {
   plugins,
   pollItems,
   polls,
+  runs,
   tables,
   tools,
   triggerFires,
@@ -21,7 +22,7 @@ import { triggerHold } from "../spending/trigger-hold.ts";
 import { deleteTriggers } from "../spending/kept.ts";
 import { lockFires } from "../engine/step-rows.ts";
 import { newId } from "../ids.ts";
-import { message, stored } from "../messages/index.ts";
+import { message, type MessageKey, stored } from "../messages/index.ts";
 import { memberProcedure, notJob, type Admitted, type InitialContext } from "../rpc/context.ts";
 import { readableIds } from "../workspace/access.ts";
 import { tableScope } from "../platform/rights.ts";
@@ -37,7 +38,20 @@ import { calledBy, recordAudit } from "../audit/record.ts";
 import type { AuditAction } from "../audit/model.ts";
 import { pages, user, widgets, workspaces } from "../db/schema.ts";
 import { authorize } from "../workspace/authorize.ts";
-import { canonicalJson, Concurrency, configChecked, JOB, needsPrimitive, PollConfig, RateCap, startsByItself, TriggerConfig, TriggerFields } from "./model.ts";
+import {
+  canonicalJson,
+  Concurrency,
+  configChecked,
+  DoneWhen,
+  JOB,
+  needsPrimitive,
+  PollConfig,
+  RateCap,
+  startsByItself,
+  TriggerConfig,
+  TriggerFields,
+} from "./model.ts";
+import { doneWhenProblem } from "../engine/done-when.ts";
 import { replaceWebhookSecret } from "./webhooks.ts";
 import { queryProblem } from "../data/query.ts";
 import { fieldSchemas } from "../data/rows.ts";
@@ -65,6 +79,36 @@ export async function requireAgent(db: Db | Tx, workspaceId: string, agentId: st
 function checkInstructions(config: TriggerConfig, instructions: string) {
   if (config.kind === "manual" && config.placement === "chat") return;
   if (!instructions.trim()) throw new ORPCError("BAD_REQUEST", message("triggers.instructionsNeeded"));
+}
+
+/**
+ * A trigger's check (`engine/done-when.ts`) fits its kind and its workspace: never a chat's; the row that started the
+ * Job only on a Table change of rows that aren't deleted, its conditions fitting their fields; a table of the
+ * workspace the agent may change, or every Job would fail it.
+ */
+async function checkDoneWhen(db: Db | Tx, agent: Awaited<ReturnType<typeof requireAgent>>, config: TriggerConfig, check: DoneWhen) {
+  if (config.kind === "manual" && config.placement === "chat") throw new ORPCError("BAD_REQUEST", message("triggers.invalid.doneWhenChat"));
+  if (check.rowMeets) {
+    if (config.kind !== "primitive" || config.tableId === JOB || config.operations.includes("deleted"))
+      throw new ORPCError("BAD_REQUEST", message("triggers.invalid.doneWhenRow"));
+    // Its fields are read only on a table of the workspace: a trigger that is off skips `checkConfig`.
+    const [watched] = await db
+      .select({ id: tables.id })
+      .from(tables)
+      .where(and(eq(tables.id, config.tableId), eq(tables.workspaceId, agent.workspaceId)));
+    if (!watched) throw new ORPCError("NOT_FOUND", message("triggers.tableNotFound"));
+    const problem = queryProblem({ filters: check.rowMeets, sort: [] }, await fieldSchemas(db, config.tableId));
+    if (problem) throw new ORPCError("BAD_REQUEST", message(problem.key, problem.values));
+  }
+  if (check.wroteIn !== undefined) {
+    const [table] = await db
+      .select({ id: tables.id })
+      .from(tables)
+      .where(and(eq(tables.id, check.wroteIn), eq(tables.workspaceId, agent.workspaceId)));
+    if (!table) throw new ORPCError("NOT_FOUND", message("triggers.tableNotFound"));
+    if (!agent.bundles.includes("data") || (agent.dataTables !== "all" && !agent.dataTables.includes(check.wroteIn)))
+      throw new ORPCError("BAD_REQUEST", message("triggers.invalid.doneWhenTable"));
+  }
 }
 
 /**
@@ -253,7 +297,15 @@ async function view(context: Caller, row: Row) {
   const { db } = context;
   const events =
     row.kind === "primitive"
-      ? await db.select().from(eventFires).where(eq(eventFires.triggerId, row.id)).orderBy(desc(eventFires.createdAt), desc(eventFires.id)).limit(5)
+      ? await db
+          // The Job each started, how it is now: read in the same statement.
+          .select({ fire: eventFires, runStatus: runs.status })
+          .from(eventFires)
+          .leftJoin(runs, eq(runs.id, eventFires.runId))
+          .where(eq(eventFires.triggerId, row.id))
+          .orderBy(desc(eventFires.createdAt), desc(eventFires.id))
+          .limit(5)
+          .then((found) => found.map(({ fire, runStatus }) => ({ ...fire, runStatus })))
       : [];
   const fires =
     row.kind === "schedule"
@@ -275,6 +327,8 @@ async function view(context: Caller, row: Row) {
     rateCap,
     config,
     ...(nextFireAt ? { nextFireAt } : {}),
+    // When a person last saved it: a trial's page offers to turn it on only while it is as it was tried.
+    updatedAt: row.updatedAt,
     // Who its Jobs are, so who gets their approval requests first: its owner, whoever edits it (`ownershipAfter`). A chat's or
     // a button's are whoever starts them, so none is named.
     ...(kind === "manual" ? {} : { owner: await ownerOf(context, row) }),
@@ -290,14 +344,23 @@ async function view(context: Caller, row: Row) {
       ...(f.runId && open.has(f.runId) ? { runId: f.runId } : {}),
       ...(f.message ? { message: f.message } : {}),
     })),
-    // Why it can't be tried now (`trialProblem`): a schedule or a poll, the kinds a person may try.
-    ...(kind === "schedule" || kind === "poll" ? { tryRefused: await trialProblem(db, agentId).then((key) => key && stored(key)) } : {}),
+    // Why it can't be tried now (`trialProblem`): a schedule, a poll or a change of a table, the kinds a person may try.
+    ...(kind === "schedule" || kind === "poll" || (config.kind === "primitive" && config.tableId !== JOB)
+      ? { tryRefused: await trialProblem(db, agentId).then((key) => key && stored(key)) }
+      : {}),
     // Why its conditions no longer fit its table (a field deleted or retyped since): it starts nothing until fixed.
     ...(config.kind === "primitive" && config.conditions
       ? {
           conditionProblem: await fieldSchemas(db, config.tableId)
             .then((f) => queryProblem({ filters: config.conditions!, sort: [] }, f))
             .then((m) => m && JSON.stringify(m)),
+        }
+      : {}),
+    doneWhen: row.doneWhen,
+    // Why its check can't be read now (its table or a field deleted since): Jobs aren't checked until it is fixed.
+    ...(row.doneWhen
+      ? {
+          doneWhenProblem: await doneWhenProblem(context.db, row.doneWhen, config.kind === "primitive" ? config.tableId : null),
         }
       : {}),
     // A poll trigger's latest polls: what each found, and what each new item did.
@@ -312,7 +375,8 @@ async function view(context: Caller, row: Row) {
       eventId: f.eventId,
       at: f.createdAt,
       status: f.status,
-      ...(f.runId && open.has(f.runId) ? { runId: f.runId } : {}),
+      // When its Job started: a deferred change starts it later than it was recorded.
+      ...(f.runId && open.has(f.runId) ? { runId: f.runId, runStatus: f.runStatus, startedAt: f.startedAt ?? f.createdAt } : {}),
       ...(f.message ? { message: f.message } : {}),
     })),
   };
@@ -374,6 +438,7 @@ const create = memberProcedure
   .handler(async ({ input, context }) => {
     const agent = await requireAgent(context.db, context.access.workspaceId, input.agentId);
     await checkConfig(context.db, agent, input.config);
+    if (input.doneWhen) await checkDoneWhen(context.db, agent, input.config, input.doneWhen);
     checkInstructions(input.config, input.instructions);
     const now = (context.now ?? (() => new Date()))();
     const { agentId, name, instructions, concurrency, rateCap, config } = input;
@@ -399,13 +464,14 @@ const create = memberProcedure
           rateCap,
           config,
           enabled,
+          doneWhen: input.doneWhen ?? null,
           ...scheduleColumns(config, null, enabled, now),
           // Made as a plugin's element: these are the plugin's values, and a later change of one is an override.
           ...(context.pluginElement
             ? {
                 pluginId: context.pluginElement.pluginId,
                 pluginComponent: context.pluginElement.component,
-                upstream: { name, instructions, concurrency, rateCap, config },
+                upstream: { name, instructions, concurrency, rateCap, config, doneWhen: input.doneWhen ?? null },
               }
             : {}),
         })
@@ -428,6 +494,8 @@ const update = memberProcedure
       rateCap: RateCap.optional(),
       config: TriggerConfig.optional(),
       ...Ownership,
+      /** Its check; null removes it. */
+      doneWhen: DoneWhen.nullable().optional(),
     }),
   )
   .handler(async ({ input, context }) => {
@@ -449,6 +517,17 @@ const update = memberProcedure
       if (configChecked(config, input.enabled ?? previous.enabled))
         await checkConfig(tx, await requireAgent(tx, context.access.workspaceId, previous.agentId), config);
       checkInstructions(config, input.instructions ?? previous.instructions);
+      const doneWhen = input.doneWhen === undefined ? previous.doneWhen : input.doneWhen;
+      const kept = input.doneWhen === undefined || canonicalJson(input.doneWhen) === canonicalJson(previous.doneWhen);
+      // Checked when it or the config it applies to changes: one a deletion broke since is kept, and skipped (`done-when.ts`).
+      // Kept as it was, only what the config bears on is checked again: a table deleted since doesn't refuse a new schedule.
+      if (doneWhen && (!kept || canonicalJson(config) !== canonicalJson(previous.config)))
+        await checkDoneWhen(
+          tx,
+          await requireAgent(tx, context.access.workspaceId, previous.agentId),
+          config,
+          kept ? { rowMeets: doneWhen.rowMeets } : doneWhen,
+        );
       const enabled = input.enabled ?? previous.enabled;
       // Items a poll found waiting under the trigger's old source are never told under the new one.
       if (rebaselines(previous, config, enabled)) {
@@ -472,6 +551,7 @@ const update = memberProcedure
           rateCap: input.rateCap ?? previous.rateCap,
           enabled,
           config,
+          doneWhen,
           // A plugin's trigger: what now differs from the plugin's values is the owner's override; on or off is their setting.
           upstream,
           overridden: overriddenAfter(
@@ -483,6 +563,7 @@ const update = memberProcedure
               concurrency: input.concurrency,
               rateCap: input.rateCap,
               config: input.config,
+              doneWhen: input.doneWhen,
             },
           ),
           ...scheduleColumns(config, previous, enabled, now),
@@ -514,15 +595,39 @@ const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async
   });
 });
 
-const list = memberProcedure.input(z.object({ agentId: z.string() })).handler(async ({ input, context }) => {
-  await requireAgent(context.db, context.access.workspaceId, input.agentId);
-  const rows = await context.db
-    .select()
-    .from(triggersTable)
-    .where(eq(triggersTable.agentId, input.agentId))
-    .orderBy(asc(triggersTable.createdAt), asc(triggersTable.id));
-  return Promise.all(rows.map((row) => view(context, row)));
-});
+/**
+ * An agent's triggers, or a table's: the Table change triggers of every agent of the workspace that watch it. A poll
+ * that writes into the table, or an agent that merely has it, doesn't start on its changes: not listed.
+ */
+const list = memberProcedure
+  // One object, never a union: an agent's tool takes it as its input schema.
+  .input(
+    z
+      .object({ agentId: z.string().optional(), tableId: z.string().optional() })
+      .refine((i) => (i.agentId === undefined) !== (i.tableId === undefined), { error: "triggers.invalid.agentOrTable" satisfies MessageKey }),
+  )
+  .handler(async ({ input, context }) => {
+    const { db } = context;
+    const { workspaceId } = context.access;
+    if (input.agentId !== undefined) await requireAgent(db, workspaceId, input.agentId);
+    else {
+      const [table] = await db
+        .select({ id: tables.id })
+        .from(tables)
+        .where(and(eq(tables.id, input.tableId!), eq(tables.workspaceId, workspaceId)));
+      if (!table) throw new ORPCError("NOT_FOUND", message("triggers.tableNotFound"));
+    }
+    const rows = await db
+      .select()
+      .from(triggersTable)
+      .where(
+        input.agentId !== undefined
+          ? eq(triggersTable.agentId, input.agentId)
+          : and(inWorkspace(db, workspaceId), eq(triggersTable.kind, "primitive"), sql`${triggersTable.config}->>'tableId' = ${input.tableId}`),
+      )
+      .orderBy(asc(triggersTable.createdAt), asc(triggersTable.id));
+    return Promise.all(rows.map((row) => view(context, row)));
+  });
 
 const get = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
   return view(context, await find(context.db, context.access.workspaceId, input.id));

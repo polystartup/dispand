@@ -17,7 +17,8 @@ import { FormField } from "../settings/parts.tsx";
 import { ScheduleTriggerPanel } from "../workflow/panels/ScheduleTriggerPanel.tsx";
 import { type PollForm, PollTriggerPanel } from "./PollTriggerPanel.tsx";
 import { type ChangeConfig, PrimitiveTriggerPanel } from "./PrimitiveTriggerPanel.tsx";
-import { TryTrigger } from "./TryTrigger.tsx";
+import { TryChange, TryTrigger } from "./TryTrigger.tsx";
+import { type DoneWhen, doneWhenOf, DoneWhenPanel } from "./DoneWhenPanel.tsx";
 import { WebhookTriggerPanel } from "./WebhookTriggerPanel.tsx";
 import { firstChoice, type Ownership, ownershipAsk, RunsOn, type RunsOnChoice, useEnrolled } from "./RunsOn.tsx";
 import type { Trigger } from "./TriggerList.tsx";
@@ -30,26 +31,29 @@ const STARTS: Starts[] = ["chat", "button", "schedule", "change", "poll", "webho
 const KINDS: Record<string, Starts[]> = { manual: ["chat", "button"], schedule: ["schedule"], primitive: ["change"], poll: ["poll"], webhook: ["webhook"] };
 
 type Config = Trigger["config"];
-const startsOf = (config?: Config): Starts =>
-  !config ? "chat" : config.kind === "manual" ? config.placement : config.kind === "primitive" ? "change" : config.kind;
+const startsOf = (config?: Config, tableId?: string): Starts =>
+  !config ? (tableId ? "change" : "chat") : config.kind === "manual" ? config.placement : config.kind === "primitive" ? "change" : config.kind;
 const pollOf = (config?: Config): PollForm =>
   config?.kind === "poll"
     ? { ...config, arguments: JSON.stringify(config.arguments, null, 2) }
     : { toolId: "", action: "", arguments: "{}", itemsPath: "", idPath: "id", interval: 300 };
-const changeOf = (config?: Config): ChangeConfig => (config?.kind === "primitive" ? config : { tableId: "", operations: ["updated"] });
+const changeOf = (config?: Config, tableId?: string): ChangeConfig =>
+  config?.kind === "primitive" ? config : { tableId: tableId ?? "", operations: ["updated"] };
 const scheduleOf = (config?: Config) => (config?.kind === "schedule" ? { cron: config.cron, timezone: config.timezone } : { cron: "0 9 * * *", timezone: "" });
 
 type Props = {
   agentId: string;
   /** The trigger being edited; absent when creating. */
   trigger?: Trigger;
+  /** A new trigger's table: it starts on Table change, this table chosen (from the table's Triggers tab). */
+  tableId?: string;
   onClose: () => void;
 };
 
 const segment = "min-h-11 rounded-lg py-1.5 text-[13px] font-medium transition";
 
 /** Creates or edits one of an agent's triggers. A trigger keeps its kind: manual (chat or button), schedule or table change. Mount it only while open. */
-export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
+export function TriggerSheet({ agentId, trigger: given, tableId, onClose }: Props) {
   const { t } = useTranslation("agents");
   const done = () => onClose();
   // A webhook trigger just created stays open, on its URL: it is shown once.
@@ -62,9 +66,9 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
   const reset = useMutation(orpc.plugins.resetOverride.mutationOptions({ onSuccess: (_done, { field }) => takePlugins(field) }));
   const [name, setName] = useState(trigger?.name ?? "");
   const [instructions, setInstructions] = useState(trigger?.instructions ?? "");
-  const [starts, setStarts] = useState(startsOf(trigger?.config));
+  const [starts, setStarts] = useState(startsOf(trigger?.config, tableId));
   const [poll, setPoll] = useState(pollOf(trigger?.config));
-  const [change, setChange] = useState(changeOf(trigger?.config));
+  const [change, setChange] = useState(changeOf(trigger?.config, tableId));
   const [rateCap, setRateCap] = useState(trigger?.rateCap ?? 60);
   const zone = useScheduleTimezone();
   // A new one's zone is taken when Schedule is picked, and kept from then on.
@@ -112,6 +116,9 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
   };
   const [switched, setEnabled] = useState<boolean | null>(null); // until switched, as the trigger is: one made off stays off
   const enabled = switched ?? trigger?.enabled ?? true;
+  const [doneWhen, setDoneWhen] = useState<DoneWhen | null>(trigger?.doneWhen ?? null);
+  // The table whose row starts a Job: a Table change's, of rows that aren't deleted.
+  const rowTableId = starts === "change" && change.tableId && change.tableId !== "job" && !change.operations.includes("deleted") ? change.tableId : null;
   const [problem, setProblem] = useState<string | null>(null);
   const busy = create.isPending || update.isPending;
   const error = problem ?? create.error?.message ?? update.error?.message;
@@ -121,6 +128,7 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
     config: t("sheet.overridden.config"),
     concurrency: t("sheet.overridden.concurrency"),
     rateCap: t("sheet.overridden.rateCap"),
+    doneWhen: t("sheet.overridden.doneWhen"),
   };
   const choices = STARTS.filter((s) => !trigger || KINDS[trigger.kind]!.includes(s));
 
@@ -169,8 +177,18 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
                 : { kind: "manual" as const, placement: starts },
     };
     const ask = starts === "schedule" ? ownershipAsk(current, runsOn, takeOver, enrolled) : takeOver ? { takeOver: true as const } : {};
-    if (trigger) update.mutate({ id: trigger.id, ...fields, enabled, ...ask });
-    else create.mutate({ agentId, ...fields, ...("workspaceKey" in ask ? { workspaceKey: ask.workspaceKey } : {}), ...(off ? { enabled: false } : {}) });
+    const check = starts === "chat" ? null : doneWhenOf(doneWhen, rowTableId);
+    // Sent only when changed: a check a deletion broke since is kept as it is (and skipped) until it is changed.
+    const changed = JSON.stringify(check) !== JSON.stringify(trigger?.doneWhen ?? null);
+    if (trigger) update.mutate({ id: trigger.id, ...fields, enabled, ...ask, ...(changed ? { doneWhen: check } : {}) });
+    else
+      create.mutate({
+        agentId,
+        ...fields,
+        ...("workspaceKey" in ask ? { workspaceKey: ask.workspaceKey } : {}),
+        ...(off ? { enabled: false } : {}),
+        ...(check ? { doneWhen: check } : {}),
+      });
   }
 
   return (
@@ -275,6 +293,7 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
                 onChange={setChange}
                 onRateCap={setRateCap}
               />
+              {trigger?.config.kind === "primitive" && trigger.config.tableId !== "job" && <TryChange trigger={trigger} />}
               <OneAtATime checked={oneAtATime} onChange={setOneAtATime} hint="oneAtATimeChange" />
               {trigger && <Enabled enabled={enabled} onChange={setEnabled} />}
             </>
@@ -300,6 +319,7 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
           ) : (
             trigger && <Enabled enabled={enabled} onChange={setEnabled} />
           )}
+          {starts !== "chat" && <DoneWhenPanel value={doneWhen} rowTableId={rowTableId} problem={trigger?.doneWhenProblem} onChange={setDoneWhen} />}
           {error && (
             <p role="alert" className="text-[13px] text-danger">
               {error}

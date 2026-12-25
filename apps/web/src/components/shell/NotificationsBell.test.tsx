@@ -161,6 +161,15 @@ test("the open tab's notification names the newest item's agent and kind, under 
   });
   fake.questions.count.mockResolvedValue({ count: 0 });
   fake.questions.list.mockResolvedValue([]);
+  fake.notifications.get.mockResolvedValue({
+    waiting: true,
+    jobFailed: true,
+    note: false,
+    push: true,
+    email: false,
+    mail: "noMail",
+    address: "ada@example.com",
+  });
   const push = streamed();
   renderBell();
   push(0); // learns what already waits
@@ -168,6 +177,30 @@ test("the open tab's notification names the newest item's agent and kind, under 
   fake.questions.list.mockResolvedValue([questionRow({ id: "q2", kind: "approval", agent: { id: "a1", name: "Drafting" } })]);
   push(1);
   await waitFor(() => expect(shown).toEqual([["Dispand", { body: "Drafting needs your decision.", tag: "dispand-inbox" }]]));
+  // A trial's says that what is approved happens for real.
+  fake.questions.list.mockResolvedValue([questionRow({ id: "q3", kind: "approval", trial: true, agent: { id: "a1", name: "Drafting" } })]);
+  push(2);
+  await waitFor(() =>
+    expect(shown[1]).toEqual([
+      "Dispand",
+      { body: "Drafting's trial needs your decision. Nothing happens unless you approve, and what you approve happens for real.", tag: "dispand-inbox" },
+    ]),
+  );
+  // Your profile's switch off: no more alerts from the open tab.
+  fake.notifications.get.mockResolvedValue({
+    waiting: false,
+    jobFailed: true,
+    note: false,
+    push: true,
+    email: false,
+    mail: "noMail",
+    address: "ada@example.com",
+  });
+  fake.questions.list.mockResolvedValue([questionRow({ id: "q3", kind: "question", agent: { id: "a1", name: "Drafting" } })]);
+  push(2);
+  await waitFor(() => expect(fake.notifications.get).toHaveBeenCalledTimes(2));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(shown).toHaveLength(2);
 });
 
 test("a browser that gets pushes shows no second notification from the open tab", async () => {

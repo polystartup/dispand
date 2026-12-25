@@ -48,6 +48,10 @@ const OUTSIDE: Record<string, string> = {
   personal_grants: "ids and times of a personal action's grant",
   plugin_conflicts: "a plugin update's conflicts still to decide: what the owner compares, kept until the plugin or its element goes",
   push_deliveries: "ids and times of a push",
+  push_failure_deliveries: "ids and times of a failed Job's push",
+  email_deliveries: "ids and times of a notice e-mail",
+  email_failure_deliveries: "ids and times of a failed Job's notice e-mail",
+  note_push_deliveries: "ids and times of a note's push",
 };
 
 test("every column of a run's rows is either its record or its content, and every table pointing at them is listed", () => {
@@ -239,8 +243,9 @@ const SWEPT_ITEMS = [
 ];
 
 test("every write a proposal may list is placed: content a sweep removes, or what stays", () => {
-  // Stays: the workspace's configuration, rows named by id alone, and an import, which names its file and fields by id. A page outlives the chat that made it.
-  const stays = /^(tables|fields|agents|triggers|tools|plugins|marketplaces|harnesses|workspace|spending|pages|workflows)_|^rows_delete$|^rows_import_file$/;
+  // Stays: the workspace's configuration (its skills too), rows named by id alone, and an import, which names its file and fields by id. A page outlives the chat that made it.
+  const stays =
+    /^(tables|fields|agents|triggers|tools|plugins|marketplaces|harnesses|workspace|spending|pages|workflows|skills)_|^rows_delete$|^rows_import_file$/;
   const names = ALL_TOOLS.filter(proposable).map((t) => t.name);
   expect(names.filter((name) => !stays.test(name)).sort()).toEqual([...CONTENT_ITEMS].sort());
 });

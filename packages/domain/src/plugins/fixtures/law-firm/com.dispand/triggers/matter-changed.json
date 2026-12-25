@@ -7,5 +7,6 @@
     "table": "Matters",
     "operations": ["updated"],
     "conditions": [{ "fieldId": "Conclusions", "op": "not-empty" }]
-  }
+  },
+  "doneWhen": { "wroteIn": "Matters", "rowMeets": [{ "fieldId": "Conclusions", "op": "not-empty" }] }
 }

@@ -58,6 +58,9 @@
       "other_one": "Point de contrôle : le travail de vos agents avait mené à {{count}} Job",
       "other_other": "Point de contrôle : le travail de vos agents avait mené à {{count}} Jobs"
     },
+    "turnLimit_one": "A demandé à continuer après {{count}} appel au modèle",
+    "turnLimit_other": "A demandé à continuer après {{count}} appels au modèle",
+    "turnLimitEmptied": "A demandé à continuer",
     "words": "A demandé : {{words}}",
     "useWith": "Voulait utiliser {{what}} : {{input}}",
     "use": "Voulait utiliser {{what}}",
@@ -68,6 +71,10 @@
     "checkpoint": {
       "allow": "Poursuivi",
       "allow-always": "Poursuivi, sans redemander",
+      "deny": "Arrêté"
+    },
+    "turnLimit": {
+      "allow": "A continué",
       "deny": "Arrêté"
     },
     "approved": "Approuvé",
@@ -135,6 +142,15 @@
       "other_one": "Le travail de vos agents a mené à <0>{{count}} Job</0> depuis le {{since}}. Ce travail est en pause jusqu’à ce que vous disiez s’il continue.",
       "other_other": "Le travail de vos agents a mené à <0>{{count}} Jobs</0> depuis le {{since}}. Ce travail est en pause jusqu’à ce que vous disiez s’il continue."
     }
+  },
+  "turnLimit": {
+    "goOn": "Continuer",
+    "stopJob": "Arrêter ce Job",
+    "stopTurn": "Arrêter ce tour",
+    "text_one": "L’agent a fait <0>{{count}} appel au modèle</0> pendant ce tour. Il attend que vous disiez s’il continue.",
+    "text_other": "L’agent a fait <0>{{count}} appels au modèle</0> pendant ce tour. Il attend que vous disiez s’il continue.",
+    "textSpent_one": "L’agent a fait <0>{{count}} appel au modèle</0> pendant ce tour et dépensé <0>{{amount}}</0> jusqu’ici. Il attend que vous disiez s’il continue.",
+    "textSpent_other": "L’agent a fait <0>{{count}} appels au modèle</0> pendant ce tour et dépensé <0>{{amount}}</0> jusqu’ici. Il attend que vous disiez s’il continue."
   },
   "other": "Autre",
   "otherFor": "Autre : {{question}}",
@@ -247,7 +263,12 @@
     },
     "itemRefMade": "{{what}} : <0/>",
     "notYours": "{{id}} : ne vous appartient pas",
-    "deleted": { "table": "Table supprimée", "field": "Champ supprimé", "row": "Ligne supprimée", "value": "Indisponible" },
+    "deleted": {
+      "table": "Table supprimée",
+      "field": "Champ supprimé",
+      "row": "Ligne supprimée",
+      "value": "Indisponible"
+    },
     "untitledRow": "Ligne sans titre",
     "fieldNow": "actuellement « {{name}} »",
     "operations": {
@@ -337,7 +358,8 @@
       "rows_import_file": "Importer un fichier CSV dans une table",
       "memory_remove": "Retirer une entrée d’une mémoire : les Jobs suivants n’en partent plus",
       "pages_build": "Créer une page",
-      "workflows_save": "Enregistrer un workflow : ses étapes s’exécutent sans rien demander"
+      "workflows_save": "Enregistrer un workflow : ses étapes s’exécutent sans rien demander",
+      "skills_write": "Enregistrer une compétence"
     },
     "labelsOf": {
       "tables_create": {
@@ -381,7 +403,8 @@
         "config": "Quand il se déclenche",
         "concurrency": "Jobs en même temps",
         "rateCap": "Jobs par heure",
-        "enabled": "Activé"
+        "enabled": "Activé",
+        "doneWhen": "Terminé quand"
       },
       "triggers_update": {
         "id": "Déclencheur",
@@ -390,7 +413,8 @@
         "config": "Quand il se déclenche",
         "concurrency": "Jobs en même temps",
         "rateCap": "Jobs par heure",
-        "enabled": "Activé"
+        "enabled": "Activé",
+        "doneWhen": "Terminé quand"
       },
       "triggers_delete": {
         "id": "Déclencheur"
@@ -448,12 +472,34 @@
       "agents_delete": {
         "id": "Agent"
       },
-      "rows_create": { "tableId": "Table", "values": "Valeurs" },
-      "rows_update": { "id": "Ligne", "values": "Nouvelles valeurs" },
-      "rows_delete": { "ids": "Lignes" },
-      "rows_import_file": { "tableId": "Table", "attachmentId": "Fichier", "map": "Colonnes", "dryRun": "Essai à blanc", "startJobs": "Lancer des Jobs" },
-      "memory_remove": { "scope": "Mémoire", "tableId": "Table", "path": "Chemin" },
-      "workflows_save": { "id": "Workflow", "name": "Nom", "def": "Définition" }
+      "rows_create": {
+        "tableId": "Table",
+        "values": "Valeurs"
+      },
+      "rows_update": {
+        "id": "Ligne",
+        "values": "Nouvelles valeurs"
+      },
+      "rows_delete": {
+        "ids": "Lignes"
+      },
+      "rows_import_file": {
+        "tableId": "Table",
+        "attachmentId": "Fichier",
+        "map": "Colonnes",
+        "dryRun": "Essai à blanc",
+        "startJobs": "Lancer des Jobs"
+      },
+      "memory_remove": {
+        "scope": "Mémoire",
+        "tableId": "Table",
+        "path": "Chemin"
+      },
+      "workflows_save": {
+        "id": "Workflow",
+        "name": "Nom",
+        "def": "Définition"
+      }
     },
     "labels": {
       "id": "Agent",
@@ -530,7 +576,9 @@
       "memory_remove_person": "Retirer l’entrée de mémoire {{path}} de votre mémoire privée avec cet agent.",
       "pages_build": "Créer la page {{title}}. Toute personne de cet espace de travail peut l’ouvrir.",
       "workflows_save": "Créer le workflow {{name}}.",
-      "workflows_save_version": "Enregistrer une nouvelle version du workflow <0/>, nommée {{name}}."
+      "workflows_save_version": "Enregistrer une nouvelle version du workflow <0/>, nommée {{name}}.",
+      "skills_write_create": "Enregistrer la nouvelle compétence {{name}}.",
+      "skills_write_change": "Modifier la compétence {{name}}."
     },
     "was": "Avant :",
     "becomes": "Après :",
@@ -617,7 +665,10 @@
       "thing": "« <0/> », nouveau",
       "nameField": "le champ Name de la nouvelle table « <0/> »"
     },
-    "bundleWords": { "data": "travailler sur les données", "configure": "modifier les tables et les champs et faire des propositions" },
+    "bundleWords": {
+      "data": "travailler sur les données",
+      "configure": "modifier les tables et les champs et faire des propositions"
+    },
     "newAgent": "nouveau",
     "newAgentNumbered": "nouveau, élément {{n}}",
     "noTable": "aucune table",
@@ -736,6 +787,27 @@
       "ready": "La page « {{title}} » est prête",
       "pinned": "Épinglée dans votre barre latérale.",
       "open": "Ouvrir la page"
+    },
+    "doneWhen": {
+      "none": "Aucune vérification",
+      "wrote": "Il a ajouté ou modifié une ligne dans <0/>",
+      "row": "La ligne qui l’a lancé, à la fin du Job :"
+    },
+    "skill": {
+      "steered": "Cette conversation avait lu du texte venu de l’extérieur de l’espace de travail avant d’écrire cette compétence. Lisez chaque ligne : une fois approuvée, ce sont des instructions que des agents suivent.",
+      "holders": "Agents qui la suivront :",
+      "noHolder": "Aucun agent pour l’instant",
+      "files": "Fichiers de {{skill}}",
+      "before": "Avant",
+      "after": "Après",
+      "state": {
+        "added": "Nouveau fichier",
+        "removed": "Supprimé",
+        "changed": "Modifié",
+        "same": "Inchangé",
+        "notText": "Pas du texte : gardé tel quel",
+        "replaced": "Remplace un fichier qui n’est pas du texte"
+      }
     }
   },
   "inbox": {
@@ -753,9 +825,9 @@
     "browser": {
       "unsupported": "Les notifications du navigateur demandent HTTPS ou localhost. La cloche compte toujours ce qui attend.",
       "title": "Notifications du navigateur",
-      "granted": "Activées : ce navigateur vous prévient quand un agent pose une question, même sans onglet Dispand ouvert.",
+      "granted": "Activées : ce navigateur vous prévient de ce que vous avez choisi ci-dessus, même sans onglet Dispand ouvert.",
       "denied": "Bloquées dans les réglages de ce navigateur.",
-      "default": "Soyez prévenu quand un agent pose une question, même sans onglet Dispand ouvert.",
+      "default": "Désactivées dans ce navigateur.",
       "turnOn": "Activer",
       "failed": "Les notifications n’ont pas pu être activées dans ce navigateur. Réessayez.",
       "ios": "Sur iPhone ou iPad : touchez Partager, puis Sur l’écran d’accueil, ouvrez Dispand depuis votre écran d’accueil et activez-y les notifications.",
@@ -766,7 +838,8 @@
       "thisBrowser": "Ce navigateur",
       "remove": "Retirer",
       "removeLabel": "Retirer {{device}}"
-    }
+    },
+    "settingsLink": "Choisissez de quoi et comment être prévenu dans <profile>Votre profil</profile>."
   },
   "prompt": {
     "label": "Notifications sur cet appareil",
@@ -851,6 +924,16 @@
       "action": "Ouvrir le déclencheur"
     }
   },
+  "note": {
+    "section": "Nouvelles",
+    "tag": "Note",
+    "label": "Note de {{from}}",
+    "read": "Lu",
+    "markRead": "Marquer comme lu",
+    "marked": "Note marquée comme lue.",
+    "markFailed": "Ça n’a pas marché. Réessayez.",
+    "loadFailed": "Vos nouvelles n’ont pas pu être chargées."
+  },
   "failure": {
     "section": "En échec",
     "tag": "Échec",
@@ -910,7 +993,11 @@
     "privateText": "Un agent qu’elle a consulté attend avant son prochain appel au modèle, jusqu’à ce que quelqu’un réponde : une limite par Job ne se réinitialise jamais.",
     "privateNext": "Un agent qu’elle a consulté attend à son prochain appel au modèle, si ce n’est pas déjà le cas, jusqu’à ce que quelqu’un réponde : une limite par Job ne se réinitialise jamais.",
     "notYours": "Seule la personne pour qui il travaille peut l’arrêter.",
-    "done": { "letGoOn": "Autorisés à continuer, jusqu’à {{amount}} chacun", "stopped": "Arrêtés", "released": "Plus aucune limite par Job ne les retient" },
+    "done": {
+      "letGoOn": "Autorisés à continuer, jusqu’à {{amount}} chacun",
+      "stopped": "Arrêtés",
+      "released": "Plus aucune limite par Job ne les retient"
+    },
     "jobs": "Ses Jobs",
     "job": "Job lancé le {{time}}",
     "spent": "{{amount}} dépensés sur {{limit}}",
@@ -949,7 +1036,10 @@
   "budget": {
     "title": {
       "workspace": "Cet espace de travail a atteint son budget mensuel",
-      "agent": { "day": "{{agent}} a atteint son budget quotidien", "month": "{{agent}} a atteint son budget mensuel" },
+      "agent": {
+        "day": "{{agent}} a atteint son budget quotidien",
+        "month": "{{agent}} a atteint son budget mensuel"
+      },
       "trigger": {
         "day": "{{trigger}}, un déclencheur de {{agent}}, a atteint son budget quotidien",
         "month": "{{trigger}}, un déclencheur de {{agent}}, a atteint son budget mensuel"
@@ -966,12 +1056,28 @@
         "month": "Il reste trop peu du budget mensuel de {{trigger}}, un déclencheur de {{agent}}, pour le prochain appel"
       }
     },
-    "reset": { "day": "à minuit", "dayZoned": "à minuit ({{zone}})", "month": "le {{date}}" },
+    "reset": {
+      "day": "à minuit",
+      "dayZoned": "à minuit ({{zone}})",
+      "month": "le {{date}}"
+    },
     "goesOn": "Son travail reprend {{reset}} avec le même budget, que quelqu’un réponde ou non.",
-    "wait": { "day": "Attendre jusqu’à minuit", "month": "Attendre jusqu’au {{date}}" },
-    "waited": { "day": "Attendu jusqu’à minuit", "month": "Attendu jusqu’au {{date}}" },
-    "toppedUp": { "day": "Autorisé à dépenser {{amount}} de plus aujourd’hui", "month": "Autorisé à dépenser {{amount}} de plus ce mois-ci" },
-    "raised": { "day": "Relevé à {{amount}} par jour", "month": "Relevé à {{amount}} par mois" },
+    "wait": {
+      "day": "Attendre jusqu’à minuit",
+      "month": "Attendre jusqu’au {{date}}"
+    },
+    "waited": {
+      "day": "Attendu jusqu’à minuit",
+      "month": "Attendu jusqu’au {{date}}"
+    },
+    "toppedUp": {
+      "day": "Autorisé à dépenser {{amount}} de plus aujourd’hui",
+      "month": "Autorisé à dépenser {{amount}} de plus ce mois-ci"
+    },
+    "raised": {
+      "day": "Relevé à {{amount}} par jour",
+      "month": "Relevé à {{amount}} par mois"
+    },
     "removed": "Son budget a été retiré",
     "wentOn": "A repris {{reset}} avec le même budget",
     "body": {
@@ -996,8 +1102,14 @@
       "tableChanges_one": "{{count}} modification de table",
       "tableChanges_other": "{{count}} modifications de table"
     },
-    "topUp": { "day": "Lui laisser dépenser {{amount}} de plus aujourd’hui", "month": "Lui laisser dépenser {{amount}} de plus ce mois-ci" },
-    "topUpLabel": { "day": "Complément pour aujourd’hui", "month": "Complément pour ce mois-ci" },
+    "topUp": {
+      "day": "Lui laisser dépenser {{amount}} de plus aujourd’hui",
+      "month": "Lui laisser dépenser {{amount}} de plus ce mois-ci"
+    },
+    "topUpLabel": {
+      "day": "Complément pour aujourd’hui",
+      "month": "Complément pour ce mois-ci"
+    },
     "topUpFailed": "Impossible de lui laisser dépenser plus. Réessayez.",
     "topUpChanged": "Ce budget a changé depuis que vous l’avez vu : rien n’a été ajouté. Vérifiez-le tel qu’il est maintenant avant de le compléter.",
     "waitFailed": "Impossible d’enregistrer votre choix. Réessayez.",
@@ -1014,7 +1126,10 @@
         "day": "Autorisé à dépenser {{amount}} de plus aujourd’hui. Son travail reprend.",
         "month": "Autorisé à dépenser {{amount}} de plus ce mois-ci. Son travail reprend."
       },
-      "waited": { "day": "Son travail attend jusqu’à minuit.", "month": "Son travail attend jusqu’au {{date}}." }
+      "waited": {
+        "day": "Son travail attend jusqu’à minuit.",
+        "month": "Son travail attend jusqu’au {{date}}."
+      }
     },
     "mute": "Ne plus me prévenir ce mois-ci",
     "muted": "Plus d’avis ce mois-ci",
@@ -1033,8 +1148,14 @@
       "workspace": "Cet espace de travail",
       "trigger": "{{name}} (un déclencheur)",
       "under": "{{name}} : {{spent}} sur {{limit}} {{period}} · se réinitialise {{reset}}",
-      "reached": { "day": "{{name}} : atteint · en pause jusqu’à minuit{{zone}}", "month": "{{name}} : atteint · en pause jusqu’au {{date}}" },
-      "period": { "day": "aujourd’hui", "month": "ce mois-ci" }
+      "reached": {
+        "day": "{{name}} : atteint · en pause jusqu’à minuit{{zone}}",
+        "month": "{{name}} : atteint · en pause jusqu’au {{date}}"
+      },
+      "period": {
+        "day": "aujourd’hui",
+        "month": "ce mois-ci"
+      }
     },
     "still": {
       "day_one": "Son travail attend encore : {{list}} est atteint aussi, jusqu’à minuit{{zone}}.",
@@ -1049,9 +1170,18 @@
     },
     "topTrigger": "Dépense le plus : {{name}} ({{amount}})",
     "chose": {
-      "waited": { "day": "{{name}} a choisi d’attendre jusqu’à minuit.", "month": "{{name}} a choisi d’attendre jusqu’au {{date}}." },
+      "waited": {
+        "day": "{{name}} a choisi d’attendre jusqu’à minuit.",
+        "month": "{{name}} a choisi d’attendre jusqu’au {{date}}."
+      },
       "toppedUp": "{{name}} lui a laissé dépenser {{amount}} de plus."
     }
   },
-  "hiddenText": "Ce texte contient des caractères invisibles ; chacun est écrit ⟨U+…⟩. Approuver l'envoie tel quel."
+  "hiddenText": "Ce texte contient des caractères invisibles ; chacun est écrit ⟨U+…⟩. Approuver l'envoie tel quel.",
+  "trial": {
+    "tag": "Essai",
+    "note": "Rien ne se passe si vous ne choisissez pas Le faire pour de vrai, et alors cela se fait réellement. Si vous passez, l’agent continue sans.",
+    "doIt": "Le faire pour de vrai",
+    "skip": "Passer"
+  }
 }

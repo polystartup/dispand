@@ -27,6 +27,8 @@ export type QuestionFormProps = {
     proposalId?: string | null;
     proposal?: ProposalView | null;
     rootId?: string | null;
+    /** Its Job is a trial of a trigger (`jobs.try`): what is approved happens for real all the same. */
+    trial?: boolean;
   };
   /** Absent: the question is someone else's to answer, so it shows what is asked and no control. */
   onAnswer: ((answer: Answer) => void) | undefined;
@@ -54,7 +56,8 @@ export function QuestionForm({ question, onAnswer, busy, error, inChat }: Questi
       )}
       {question.payload.kind === "choice" && <Choice payload={question.payload} onAnswer={onAnswer} busy={busy} />}
       {payload.kind === "permission" && question.rootId && <Checkpoint payload={payload} onAnswer={onAnswer} busy={busy} />}
-      {payload.kind === "permission" && !question.rootId && (
+      {payload.kind === "permission" && turnLimitInput(payload) && <TurnLimit limit={turnLimitInput(payload)!} onAnswer={onAnswer} busy={busy} />}
+      {payload.kind === "permission" && !question.rootId && !turnLimitInput(payload) && (
         <Permission
           payload={payload}
           offer={shown.remember}
@@ -64,6 +67,7 @@ export function QuestionForm({ question, onAnswer, busy, error, inChat }: Questi
           onAnswer={onAnswer}
           busy={busy}
           inChat={inChat}
+          trial={!!question.trial}
         />
       )}
       {payload.kind === "confirm-outputs" && <Confirm payload={payload} onAnswer={onAnswer} busy={busy} />}
@@ -123,6 +127,49 @@ function Checkpoint({ payload, onAnswer, busy }: Part<Extract<QuestionPayload, {
           </Button>
           <Button variant="secondary" disabled={busy} onClick={() => send("deny")}>
             {t("checkpoint.stop")}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** What the Approval a cloud Job asks at its bound of model calls in one turn says (`cloud/runner.ts`); null for any other question. */
+export type TurnLimitInput = { calls: number; spentMicros: number; chat: boolean };
+
+export function turnLimitInput(payload: QuestionPayload): TurnLimitInput | null {
+  if (payload.kind !== "permission" || payload.toolName !== "turn_limit") return null;
+  const input = payload.input as Partial<TurnLimitInput> | null;
+  return {
+    calls: typeof input?.calls === "number" ? input.calls : 0,
+    spentMicros: typeof input?.spentMicros === "number" ? input.spentMicros : 0,
+    chat: input?.chat === true,
+  };
+}
+
+/** The agent made this many model calls since the last message: go on (the count starts again), or stop. */
+function TurnLimit({ limit, onAnswer, busy }: { limit: TurnLimitInput; onAnswer: ((answer: Answer) => void) | undefined; busy?: boolean }) {
+  const { t } = useTranslation("questions");
+  const format = useFormat();
+  const send = (decision: "allow" | "deny") => onAnswer?.({ kind: "permission", decision });
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="text-[15px]">
+        <Trans
+          t={t}
+          i18nKey={limit.spentMicros > 0 ? "turnLimit.textSpent" : "turnLimit.text"}
+          count={limit.calls}
+          values={{ amount: format.money.spend(limit.spentMicros) }}
+          components={[<span className="font-medium" />]}
+        />
+      </p>
+      {onAnswer && (
+        <div className="flex flex-wrap gap-2">
+          <Button disabled={busy} onClick={() => send("allow")}>
+            {t("turnLimit.goOn")}
+          </Button>
+          <Button variant="secondary" disabled={busy} onClick={() => send("deny")}>
+            {t(limit.chat ? "turnLimit.stopTurn" : "turnLimit.stopJob")}
           </Button>
         </div>
       )}
@@ -257,16 +304,19 @@ function Permission({
   onAnswer,
   busy,
   inChat,
+  trial,
 }: Part<Extract<QuestionPayload, { kind: "permission" }>> & {
   about: About | null;
   proposalId: string | null;
   proposal: ProposalView | null;
   inChat?: boolean;
+  trial?: boolean;
   offer?: { scopes: ("run" | "always")[]; label: string; decisions?: ("allow" | "deny")[] };
 }) {
   const { t } = useTranslation("questions");
   const [scope, setScope] = useState<"run" | "always" | "">("");
   const radio = useId();
+  const trialNote = useId();
   const [message, setMessage] = useState("");
   const send = (decision: "allow" | "allow-always" | "deny") =>
     onAnswer?.({
@@ -297,8 +347,8 @@ function Permission({
   const actions = (gate: ScanGate = NO_GATE) => (
     <div className="flex flex-wrap gap-2">
       {!gate.blocked && (
-        <Button disabled={busy || gate.waiting} onClick={() => send("allow")}>
-          {approval ? t("approve") : t("allow")}
+        <Button disabled={busy || gate.waiting} aria-describedby={trial ? trialNote : undefined} onClick={() => send("allow")}>
+          {trial ? t("trial.doIt") : approval ? t("approve") : t("allow")}
         </Button>
       )}
       {payload.canAlwaysAllow && !offer && !gate.blocked && (
@@ -306,8 +356,8 @@ function Permission({
           {t("alwaysAllow")}
         </Button>
       )}
-      <Button variant="secondary" disabled={busy} onClick={() => send("deny")}>
-        {t("deny")}
+      <Button variant="secondary" disabled={busy} aria-describedby={trial ? trialNote : undefined} onClick={() => send("deny")}>
+        {trial ? t("trial.skip") : t("deny")}
       </Button>
     </div>
   );
@@ -391,6 +441,7 @@ function Permission({
           {!inChat && (
             <Textarea aria-label={t("messageLabel")} placeholder={t("messagePlaceholder")} value={message} onChange={(e) => setMessage(e.target.value)} />
           )}
+          {trial && <TrialNote id={trialNote} />}
           {proposal && scannedInstalls(proposal) ? <ProposalScanGate proposal={proposal}>{actions}</ProposalScanGate> : actions()}
         </>
       )}
@@ -433,5 +484,16 @@ function Confirm({ payload, onAnswer, busy }: Part<Extract<QuestionPayload, { ki
         </>
       )}
     </div>
+  );
+}
+
+/** A trial is no rehearsal for what it asks: a yes makes the change. */
+function TrialNote({ id }: { id: string }) {
+  const { t } = useTranslation("questions");
+  return (
+    <p id={id} className="flex flex-wrap items-baseline gap-x-2 gap-y-1 rounded-lg bg-hover px-3 py-2 text-[14px]">
+      <span className="rounded-full bg-surface px-2 py-0.5 text-[12px] font-medium">{t("trial.tag")}</span>
+      <span>{t("trial.note")}</span>
+    </p>
   );
 }

@@ -40,6 +40,7 @@ const groupOrder = [
   "runners",
   "people",
   "tables",
+  "help",
   "personalConversations",
   "workspaceConversations",
 ] as const;
@@ -88,6 +89,7 @@ function useSearchResults({ workspace, person }: SearchContext, normalized: stri
   }, [normalized]);
   const enabled = !!term && term === normalized;
   const resources = useQuery(orpc.search.resources.queryOptions({ input: { query: term }, enabled, gcTime: 0 }));
+  const guide = useQuery(orpc.help.pages.queryOptions({ input: { query: term }, enabled, staleTime: Infinity }));
   const states = conversationStates.filter((state) => term && t(`shell:history.state.${state}`).toLocaleLowerCase().includes(term.toLocaleLowerCase()));
   const conversations = useQuery(orpc.runs.conversations.queryOptions({ input: { query: term, ...(states.length > 0 && { states }) }, enabled, gcTime: 0 }));
   const manages = workspace.role !== "member";
@@ -105,6 +107,7 @@ function useSearchResults({ workspace, person }: SearchContext, normalized: stri
     runners: [],
     people: [],
     tables: [],
+    help: [],
     personalConversations: [],
     workspaceConversations: [],
   };
@@ -164,6 +167,16 @@ function useSearchResults({ workspace, person }: SearchContext, normalized: stri
     }
     add("tables", found.tables, (tableId) => void navigate({ to: "/settings/data/$tableId", params: { tableId } }));
   }
+  // The guide's pages that hold the words, those naming them in their title or description first.
+  for (const page of (enabled && guide.data) || []) {
+    if (groups.help.length === 5) break;
+    groups.help.push({
+      key: `help-${page.path}`,
+      label: page.title,
+      detail: page.group || undefined,
+      select: () => void navigate({ to: "/help", search: { page: page.path } }),
+    });
+  }
   if (enabled && !conversations.isError) {
     for (const row of conversations.data ?? []) {
       groups[row.scope === "personal" ? "personalConversations" : "workspaceConversations"].push({
@@ -178,11 +191,12 @@ function useSearchResults({ workspace, person }: SearchContext, normalized: stri
       });
     }
   }
-  const loading = !!query && (!enabled || resources.isFetching || conversations.isFetching);
-  const paused = enabled && (resources.isPaused || conversations.isPaused);
-  const failed = enabled && (resources.isError || conversations.isError);
+  const loading = !!query && (!enabled || resources.isFetching || conversations.isFetching || guide.isFetching);
+  const paused = enabled && (resources.isPaused || conversations.isPaused || guide.isPaused);
+  const failed = enabled && (resources.isError || conversations.isError || guide.isError);
   function retry() {
     if (resources.isError) void resources.refetch();
+    if (guide.isError) void guide.refetch();
     if (conversations.isError) void conversations.refetch();
   }
   return { groups, loading, paused, failed, retry };

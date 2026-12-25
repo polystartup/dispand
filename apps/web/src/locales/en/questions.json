@@ -58,6 +58,9 @@
       "other_one": "Checkpoint: Work of your agents had led to {{count}} Job",
       "other_other": "Checkpoint: Work of your agents had led to {{count}} Jobs"
     },
+    "turnLimit_one": "Asked to go on after {{count}} model call",
+    "turnLimit_other": "Asked to go on after {{count}} model calls",
+    "turnLimitEmptied": "Asked to go on",
     "words": "Asked: {{words}}",
     "useWith": "Wanted to use {{what}}: {{input}}",
     "use": "Wanted to use {{what}}",
@@ -68,6 +71,10 @@
     "checkpoint": {
       "allow": "Went on",
       "allow-always": "Went on, without asking again",
+      "deny": "Stopped"
+    },
+    "turnLimit": {
+      "allow": "Went on",
       "deny": "Stopped"
     },
     "approved": "Approved",
@@ -135,6 +142,15 @@
       "other_one": "Work of your agents has led to <0>{{count}} Job</0> since {{since}}. It is paused until you say whether it goes on.",
       "other_other": "Work of your agents has led to <0>{{count}} Jobs</0> since {{since}}. It is paused until you say whether it goes on."
     }
+  },
+  "turnLimit": {
+    "goOn": "Go on",
+    "stopJob": "Stop this Job",
+    "stopTurn": "Stop this turn",
+    "text_one": "The agent has made <0>{{count}} model call</0> in this turn. It waits until you say whether it goes on.",
+    "text_other": "The agent has made <0>{{count}} model calls</0> in this turn. It waits until you say whether it goes on.",
+    "textSpent_one": "The agent has made <0>{{count}} model call</0> in this turn and spent <0>{{amount}}</0> so far. It waits until you say whether it goes on.",
+    "textSpent_other": "The agent has made <0>{{count}} model calls</0> in this turn and spent <0>{{amount}}</0> so far. It waits until you say whether it goes on."
   },
   "other": "Other",
   "otherFor": "Other: {{question}}",
@@ -247,7 +263,12 @@
     },
     "itemRefMade": "{{what}}: <0/>",
     "notYours": "{{id}}: not one of yours",
-    "deleted": { "table": "Deleted table", "field": "Deleted field", "row": "Deleted row", "value": "Not available" },
+    "deleted": {
+      "table": "Deleted table",
+      "field": "Deleted field",
+      "row": "Deleted row",
+      "value": "Not available"
+    },
     "untitledRow": "Untitled row",
     "fieldNow": "now “{{name}}”",
     "operations": {
@@ -337,7 +358,8 @@
       "rows_import_file": "Import a CSV file into a table",
       "memory_remove": "Remove an entry of a memory: later Jobs no longer start from it",
       "pages_build": "Make a page",
-      "workflows_save": "Save a workflow: its steps run with nobody asked"
+      "workflows_save": "Save a workflow: its steps run with nobody asked",
+      "skills_write": "Save a skill"
     },
     "labelsOf": {
       "tables_create": {
@@ -381,7 +403,8 @@
         "config": "When it fires",
         "concurrency": "Jobs at once",
         "rateCap": "Jobs an hour",
-        "enabled": "On"
+        "enabled": "On",
+        "doneWhen": "Done when"
       },
       "triggers_update": {
         "id": "Trigger",
@@ -390,7 +413,8 @@
         "config": "When it fires",
         "concurrency": "Jobs at once",
         "rateCap": "Jobs an hour",
-        "enabled": "On"
+        "enabled": "On",
+        "doneWhen": "Done when"
       },
       "triggers_delete": {
         "id": "Trigger"
@@ -448,12 +472,34 @@
       "agents_delete": {
         "id": "Agent"
       },
-      "rows_create": { "tableId": "Table", "values": "Values" },
-      "rows_update": { "id": "Row", "values": "New values" },
-      "rows_delete": { "ids": "Rows" },
-      "rows_import_file": { "tableId": "Table", "attachmentId": "File", "map": "Columns", "dryRun": "Dry run", "startJobs": "Start Jobs" },
-      "memory_remove": { "scope": "Memory", "tableId": "Table", "path": "Path" },
-      "workflows_save": { "id": "Workflow", "name": "Name", "def": "Definition" }
+      "rows_create": {
+        "tableId": "Table",
+        "values": "Values"
+      },
+      "rows_update": {
+        "id": "Row",
+        "values": "New values"
+      },
+      "rows_delete": {
+        "ids": "Rows"
+      },
+      "rows_import_file": {
+        "tableId": "Table",
+        "attachmentId": "File",
+        "map": "Columns",
+        "dryRun": "Dry run",
+        "startJobs": "Start Jobs"
+      },
+      "memory_remove": {
+        "scope": "Memory",
+        "tableId": "Table",
+        "path": "Path"
+      },
+      "workflows_save": {
+        "id": "Workflow",
+        "name": "Name",
+        "def": "Definition"
+      }
     },
     "labels": {
       "id": "Agent",
@@ -530,7 +576,9 @@
       "memory_remove_person": "Remove the memory entry {{path}} from your private memory with this agent.",
       "pages_build": "Make the page {{title}}. Anyone in this workspace can open it.",
       "workflows_save": "Create the workflow {{name}}.",
-      "workflows_save_version": "Save a new version of the workflow <0/>, named {{name}}."
+      "workflows_save_version": "Save a new version of the workflow <0/>, named {{name}}.",
+      "skills_write_create": "Save the new skill {{name}}.",
+      "skills_write_change": "Change the skill {{name}}."
     },
     "was": "Was:",
     "becomes": "Becomes:",
@@ -617,7 +665,10 @@
       "thing": "the new “<0/>”",
       "nameField": "the Name field of the new table “<0/>”"
     },
-    "bundleWords": { "data": "work on data", "configure": "change tables and fields and make proposals" },
+    "bundleWords": {
+      "data": "work on data",
+      "configure": "change tables and fields and make proposals"
+    },
     "newAgent": "new",
     "newAgentNumbered": "new, item {{n}}",
     "noTable": "no table",
@@ -736,6 +787,27 @@
       "ready": "{{title}} is ready",
       "pinned": "Pinned to your sidebar.",
       "open": "Open page"
+    },
+    "doneWhen": {
+      "none": "No check",
+      "wrote": "It added or changed a row in <0/>",
+      "row": "The row that started it, when the Job ends:"
+    },
+    "skill": {
+      "steered": "This conversation had read text from outside the workspace before writing this skill. Read every line: once approved, it is instructions agents follow.",
+      "holders": "Agents that will follow it:",
+      "noHolder": "No agent yet",
+      "files": "Files of {{skill}}",
+      "before": "Before",
+      "after": "After",
+      "state": {
+        "added": "New file",
+        "removed": "Removed",
+        "changed": "Changed",
+        "same": "Unchanged",
+        "notText": "Not text: kept as it is",
+        "replaced": "Replaces a file that isn't text"
+      }
     }
   },
   "inbox": {
@@ -753,9 +825,9 @@
     "browser": {
       "unsupported": "Browser notifications need HTTPS or localhost. The bell still counts what waits.",
       "title": "Browser notifications",
-      "granted": "On: this browser tells you when an agent asks, even with no Dispand tab open.",
+      "granted": "On: this browser tells you what you chose above, even with no Dispand tab open.",
       "denied": "Blocked in this browser's settings.",
-      "default": "Get told when an agent asks, even with no Dispand tab open.",
+      "default": "Off in this browser.",
       "turnOn": "Turn on",
       "failed": "Notifications could not be turned on in this browser. Try again.",
       "ios": "On iPhone or iPad: tap Share, then Add to Home Screen, open Dispand from your Home Screen, and turn notifications on there.",
@@ -766,7 +838,8 @@
       "thisBrowser": "This browser",
       "remove": "Remove",
       "removeLabel": "Remove {{device}}"
-    }
+    },
+    "settingsLink": "Choose what you hear about and how in <profile>Your profile</profile>."
   },
   "prompt": {
     "label": "Notifications on this device",
@@ -851,6 +924,16 @@
       "action": "Open the trigger"
     }
   },
+  "note": {
+    "section": "Updates",
+    "tag": "Note",
+    "label": "Note from {{from}}",
+    "read": "Read",
+    "markRead": "Mark as read",
+    "marked": "Note marked as read.",
+    "markFailed": "That didn't work. Try again.",
+    "loadFailed": "Your updates couldn't be loaded."
+  },
   "failure": {
     "section": "Failed",
     "tag": "Failed",
@@ -910,7 +993,11 @@
     "privateText": "An agent it asked waits before its next model call, until someone answers: a limit per Job never resets.",
     "privateNext": "An agent it asked waits at its next model call, if it doesn't already, until someone answers: a limit per Job never resets.",
     "notYours": "Only the person it works for can stop it.",
-    "done": { "letGoOn": "Let go on, up to {{amount}} each", "stopped": "Stopped", "released": "No limit per Job holds them any more" },
+    "done": {
+      "letGoOn": "Let go on, up to {{amount}} each",
+      "stopped": "Stopped",
+      "released": "No limit per Job holds them any more"
+    },
     "jobs": "Its Jobs",
     "job": "Job started {{time}}",
     "spent": "{{amount}} of {{limit}} spent",
@@ -949,7 +1036,10 @@
   "budget": {
     "title": {
       "workspace": "This workspace reached its monthly budget",
-      "agent": { "day": "{{agent}} reached its daily budget", "month": "{{agent}} reached its monthly budget" },
+      "agent": {
+        "day": "{{agent}} reached its daily budget",
+        "month": "{{agent}} reached its monthly budget"
+      },
       "trigger": {
         "day": "{{trigger}}, a trigger of {{agent}}, reached its daily budget",
         "month": "{{trigger}}, a trigger of {{agent}}, reached its monthly budget"
@@ -966,12 +1056,28 @@
         "month": "The monthly budget of {{trigger}}, a trigger of {{agent}}, has too little left for the next call"
       }
     },
-    "reset": { "day": "at midnight", "dayZoned": "at midnight ({{zone}})", "month": "on {{date}}" },
+    "reset": {
+      "day": "at midnight",
+      "dayZoned": "at midnight ({{zone}})",
+      "month": "on {{date}}"
+    },
     "goesOn": "Its work goes on {{reset}} under the same budget, whether or not anyone answers.",
-    "wait": { "day": "Wait until midnight", "month": "Wait until {{date}}" },
-    "waited": { "day": "Waited until midnight", "month": "Waited until {{date}}" },
-    "toppedUp": { "day": "Let it spend {{amount}} more today", "month": "Let it spend {{amount}} more this month" },
-    "raised": { "day": "Raised to {{amount}} a day", "month": "Raised to {{amount}} a month" },
+    "wait": {
+      "day": "Wait until midnight",
+      "month": "Wait until {{date}}"
+    },
+    "waited": {
+      "day": "Waited until midnight",
+      "month": "Waited until {{date}}"
+    },
+    "toppedUp": {
+      "day": "Let it spend {{amount}} more today",
+      "month": "Let it spend {{amount}} more this month"
+    },
+    "raised": {
+      "day": "Raised to {{amount}} a day",
+      "month": "Raised to {{amount}} a month"
+    },
     "removed": "Its budget was removed",
     "wentOn": "Went on {{reset}} under the same budget",
     "body": {
@@ -996,8 +1102,14 @@
       "tableChanges_one": "{{count}} table change",
       "tableChanges_other": "{{count}} table changes"
     },
-    "topUp": { "day": "Let it spend {{amount}} more today", "month": "Let it spend {{amount}} more this month" },
-    "topUpLabel": { "day": "Top-up for today", "month": "Top-up for this month" },
+    "topUp": {
+      "day": "Let it spend {{amount}} more today",
+      "month": "Let it spend {{amount}} more this month"
+    },
+    "topUpLabel": {
+      "day": "Top-up for today",
+      "month": "Top-up for this month"
+    },
     "topUpFailed": "Couldn't let it spend more. Try again.",
     "topUpChanged": "This budget changed since you saw it, so nothing was added. Check it as it is now before topping it up.",
     "waitFailed": "Couldn't save your choice. Try again.",
@@ -1006,9 +1118,18 @@
         "day": "Let it spend {{amount}} more today. Some of its work still waits.",
         "month": "Let it spend {{amount}} more this month. Some of its work still waits."
       },
-      "toppedUpHeld": { "day": "Let it spend {{amount}} more today. {{still}}", "month": "Let it spend {{amount}} more this month. {{still}}" },
-      "toppedUp": { "day": "Let it spend {{amount}} more today. Its work goes on.", "month": "Let it spend {{amount}} more this month. Its work goes on." },
-      "waited": { "day": "Its work waits until midnight.", "month": "Its work waits until {{date}}." }
+      "toppedUpHeld": {
+        "day": "Let it spend {{amount}} more today. {{still}}",
+        "month": "Let it spend {{amount}} more this month. {{still}}"
+      },
+      "toppedUp": {
+        "day": "Let it spend {{amount}} more today. Its work goes on.",
+        "month": "Let it spend {{amount}} more this month. Its work goes on."
+      },
+      "waited": {
+        "day": "Its work waits until midnight.",
+        "month": "Its work waits until {{date}}."
+      }
     },
     "mute": "Don't tell me again this month",
     "muted": "Not told again this month",
@@ -1027,8 +1148,14 @@
       "workspace": "This workspace",
       "trigger": "{{name}} (a trigger)",
       "under": "{{name}}: {{spent}} of {{limit}} {{period}} · resets {{reset}}",
-      "reached": { "day": "{{name}}: reached · pauses until midnight{{zone}}", "month": "{{name}}: reached · pauses until {{date}}" },
-      "period": { "day": "today", "month": "this month" }
+      "reached": {
+        "day": "{{name}}: reached · pauses until midnight{{zone}}",
+        "month": "{{name}}: reached · pauses until {{date}}"
+      },
+      "period": {
+        "day": "today",
+        "month": "this month"
+      }
     },
     "still": {
       "day_one": "Its work still waits: {{list}} is reached too, until midnight{{zone}}.",
@@ -1043,9 +1170,18 @@
     },
     "topTrigger": "Spending most: {{name}} ({{amount}})",
     "chose": {
-      "waited": { "day": "{{name}} chose to wait until midnight.", "month": "{{name}} chose to wait until {{date}}." },
+      "waited": {
+        "day": "{{name}} chose to wait until midnight.",
+        "month": "{{name}} chose to wait until {{date}}."
+      },
       "toppedUp": "{{name}} let it spend {{amount}} more."
     }
   },
-  "hiddenText": "This holds characters that show as nothing; each is written out as ⟨U+…⟩. Approving sends it exactly as it is."
+  "hiddenText": "This holds characters that show as nothing; each is written out as ⟨U+…⟩. Approving sends it exactly as it is.",
+  "trial": {
+    "tag": "Trial",
+    "note": "Nothing happens unless you choose Do it for real, and then it really happens. If you skip it, the agent goes on without it.",
+    "doIt": "Do it for real",
+    "skip": "Skip"
+  }
 }

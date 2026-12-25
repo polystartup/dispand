@@ -21,6 +21,7 @@ import { Route as AppHelpRouteImport } from './routes/_app.help'
 import { Route as AppInboxRouteImport } from './routes/_app.inbox'
 import { Route as AppNotificationsRouteImport } from './routes/_app.notifications'
 import { Route as AppPairRouteImport } from './routes/_app.pair'
+import { Route as AppProfileRouteImport } from './routes/_app.profile'
 import { Route as AppUsageRouteImport } from './routes/_app.usage'
 import { Route as AppWorkRouteImport } from './routes/_app.work'
 import { Route as ApiHealthRouteImport } from './routes/api/health'
@@ -51,6 +52,7 @@ import { Route as ConnectRequestHandleRouteImport } from './routes/connect/reque
 import { Route as McpJobFilesRouteImport } from './routes/mcp/job_.files'
 import { Route as McpJobToolsRouteImport } from './routes/mcp/job_.tools'
 import { Route as RunnerAttachmentsIdRouteImport } from './routes/runner/attachments.$id'
+import { Route as RunnerFilesIdRouteImport } from './routes/runner/files.$id'
 import { Route as RunnerNativePluginsPluginIdRouteImport } from './routes/runner/native-plugins.$pluginId'
 import { Route as RunnerPackagesIdRouteImport } from './routes/runner/packages.$id'
 import { Route as RunnerPluginsToolIdRouteImport } from './routes/runner/plugins.$toolId'
@@ -127,6 +129,11 @@ const AppNotificationsRoute = AppNotificationsRouteImport.update({
 const AppPairRoute = AppPairRouteImport.update({
   id: '/pair',
   path: '/pair',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppProfileRoute = AppProfileRouteImport.update({
+  id: '/profile',
+  path: '/profile',
   getParentRoute: () => AppRoute,
 } as any)
 const AppUsageRoute = AppUsageRouteImport.update({
@@ -281,6 +288,11 @@ const RunnerAttachmentsIdRoute = RunnerAttachmentsIdRouteImport.update({
   path: '/runner/attachments/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
+const RunnerFilesIdRoute = RunnerFilesIdRouteImport.update({
+  id: '/runner/files/$id',
+  path: '/runner/files/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const RunnerNativePluginsPluginIdRoute =
   RunnerNativePluginsPluginIdRouteImport.update({
     id: '/runner/native-plugins/$pluginId',
@@ -393,6 +405,7 @@ export interface FileRoutesByFullPath {
   '/inbox': typeof AppInboxRoute
   '/notifications': typeof AppNotificationsRoute
   '/pair': typeof AppPairRoute
+  '/profile': typeof AppProfileRoute
   '/usage': typeof AppUsageRoute
   '/work': typeof AppWorkRoute
   '/api/health': typeof ApiHealthRoute
@@ -423,6 +436,7 @@ export interface FileRoutesByFullPath {
   '/mcp/job/files': typeof McpJobFilesRoute
   '/mcp/job/tools': typeof McpJobToolsRoute
   '/runner/attachments/$id': typeof RunnerAttachmentsIdRoute
+  '/runner/files/$id': typeof RunnerFilesIdRoute
   '/runner/native-plugins/$pluginId': typeof RunnerNativePluginsPluginIdRoute
   '/runner/packages/$id': typeof RunnerPackagesIdRoute
   '/runner/plugins/$toolId': typeof RunnerPluginsToolIdRoute
@@ -453,6 +467,7 @@ export interface FileRoutesByTo {
   '/inbox': typeof AppInboxRoute
   '/notifications': typeof AppNotificationsRoute
   '/pair': typeof AppPairRoute
+  '/profile': typeof AppProfileRoute
   '/usage': typeof AppUsageRoute
   '/work': typeof AppWorkRoute
   '/api/health': typeof ApiHealthRoute
@@ -484,6 +499,7 @@ export interface FileRoutesByTo {
   '/mcp/job/files': typeof McpJobFilesRoute
   '/mcp/job/tools': typeof McpJobToolsRoute
   '/runner/attachments/$id': typeof RunnerAttachmentsIdRoute
+  '/runner/files/$id': typeof RunnerFilesIdRoute
   '/runner/native-plugins/$pluginId': typeof RunnerNativePluginsPluginIdRoute
   '/runner/packages/$id': typeof RunnerPackagesIdRoute
   '/runner/plugins/$toolId': typeof RunnerPluginsToolIdRoute
@@ -516,6 +532,7 @@ export interface FileRoutesById {
   '/_app/inbox': typeof AppInboxRoute
   '/_app/notifications': typeof AppNotificationsRoute
   '/_app/pair': typeof AppPairRoute
+  '/_app/profile': typeof AppProfileRoute
   '/_app/usage': typeof AppUsageRoute
   '/_app/work': typeof AppWorkRoute
   '/api/health': typeof ApiHealthRoute
@@ -547,6 +564,7 @@ export interface FileRoutesById {
   '/mcp/job_/files': typeof McpJobFilesRoute
   '/mcp/job_/tools': typeof McpJobToolsRoute
   '/runner/attachments/$id': typeof RunnerAttachmentsIdRoute
+  '/runner/files/$id': typeof RunnerFilesIdRoute
   '/runner/native-plugins/$pluginId': typeof RunnerNativePluginsPluginIdRoute
   '/runner/packages/$id': typeof RunnerPackagesIdRoute
   '/runner/plugins/$toolId': typeof RunnerPluginsToolIdRoute
@@ -580,6 +598,7 @@ export interface FileRouteTypes {
     | '/inbox'
     | '/notifications'
     | '/pair'
+    | '/profile'
     | '/usage'
     | '/work'
     | '/api/health'
@@ -610,6 +629,7 @@ export interface FileRouteTypes {
     | '/mcp/job/files'
     | '/mcp/job/tools'
     | '/runner/attachments/$id'
+    | '/runner/files/$id'
     | '/runner/native-plugins/$pluginId'
     | '/runner/packages/$id'
     | '/runner/plugins/$toolId'
@@ -640,6 +660,7 @@ export interface FileRouteTypes {
     | '/inbox'
     | '/notifications'
     | '/pair'
+    | '/profile'
     | '/usage'
     | '/work'
     | '/api/health'
@@ -671,6 +692,7 @@ export interface FileRouteTypes {
     | '/mcp/job/files'
     | '/mcp/job/tools'
     | '/runner/attachments/$id'
+    | '/runner/files/$id'
     | '/runner/native-plugins/$pluginId'
     | '/runner/packages/$id'
     | '/runner/plugins/$toolId'
@@ -702,6 +724,7 @@ export interface FileRouteTypes {
     | '/_app/inbox'
     | '/_app/notifications'
     | '/_app/pair'
+    | '/_app/profile'
     | '/_app/usage'
     | '/_app/work'
     | '/api/health'
@@ -733,6 +756,7 @@ export interface FileRouteTypes {
     | '/mcp/job_/files'
     | '/mcp/job_/tools'
     | '/runner/attachments/$id'
+    | '/runner/files/$id'
     | '/runner/native-plugins/$pluginId'
     | '/runner/packages/$id'
     | '/runner/plugins/$toolId'
@@ -778,6 +802,7 @@ export interface RootRouteChildren {
   McpJobFilesRoute: typeof McpJobFilesRoute
   McpJobToolsRoute: typeof McpJobToolsRoute
   RunnerAttachmentsIdRoute: typeof RunnerAttachmentsIdRoute
+  RunnerFilesIdRoute: typeof RunnerFilesIdRoute
   RunnerNativePluginsPluginIdRoute: typeof RunnerNativePluginsPluginIdRoute
   RunnerPackagesIdRoute: typeof RunnerPackagesIdRoute
   RunnerPluginsToolIdRoute: typeof RunnerPluginsToolIdRoute
@@ -868,6 +893,13 @@ declare module '@tanstack/react-router' {
       path: '/pair'
       fullPath: '/pair'
       preLoaderRoute: typeof AppPairRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/profile': {
+      id: '/_app/profile'
+      path: '/profile'
+      fullPath: '/profile'
+      preLoaderRoute: typeof AppProfileRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/usage': {
@@ -1080,6 +1112,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof RunnerAttachmentsIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/runner/files/$id': {
+      id: '/runner/files/$id'
+      path: '/runner/files/$id'
+      fullPath: '/runner/files/$id'
+      preLoaderRoute: typeof RunnerFilesIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/runner/native-plugins/$pluginId': {
       id: '/runner/native-plugins/$pluginId'
       path: '/runner/native-plugins/$pluginId'
@@ -1216,6 +1255,7 @@ interface AppRouteChildren {
   AppInboxRoute: typeof AppInboxRoute
   AppNotificationsRoute: typeof AppNotificationsRoute
   AppPairRoute: typeof AppPairRoute
+  AppProfileRoute: typeof AppProfileRoute
   AppUsageRoute: typeof AppUsageRoute
   AppWorkRoute: typeof AppWorkRoute
   AppIndexRoute: typeof AppIndexRoute
@@ -1251,6 +1291,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppInboxRoute: AppInboxRoute,
   AppNotificationsRoute: AppNotificationsRoute,
   AppPairRoute: AppPairRoute,
+  AppProfileRoute: AppProfileRoute,
   AppUsageRoute: AppUsageRoute,
   AppWorkRoute: AppWorkRoute,
   AppIndexRoute: AppIndexRoute,
@@ -1307,6 +1348,7 @@ const rootRouteChildren: RootRouteChildren = {
   McpJobFilesRoute: McpJobFilesRoute,
   McpJobToolsRoute: McpJobToolsRoute,
   RunnerAttachmentsIdRoute: RunnerAttachmentsIdRoute,
+  RunnerFilesIdRoute: RunnerFilesIdRoute,
   RunnerNativePluginsPluginIdRoute: RunnerNativePluginsPluginIdRoute,
   RunnerPackagesIdRoute: RunnerPackagesIdRoute,
   RunnerPluginsToolIdRoute: RunnerPluginsToolIdRoute,

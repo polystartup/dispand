@@ -1,6 +1,6 @@
 ---
 title: Your account
-description: Sign in and out, write the profile agents read to route questions to you, choose language and theme, and know what an account can't do.
+description: Sign in and out, write the profile agents read to route questions to you, choose your notifications, language and theme, and what an account can't do.
 sidebar:
   order: 2
 ---
@@ -46,7 +46,9 @@ When an organization owner deletes you, your sessions end at once and you can't 
 
 ## Your profile
 
-Open the account menu, then **Your profile**. Write what you know and can answer, then **Save**.
+Open the account menu, then **Your profile**. The page holds, in order, your **Profile description**, **Notifications** (what you hear about and how, see [Notifications](../inbox/notifications.md#choose-what-you-hear-about)) and **Change password**.
+
+Under **Profile description**, write what you know and can answer, then **Save**. The page says "Saved.". When you belong to no workspace, or your organization is refused, **Your profile** opens in a window with the description and **Change password** only.
 
 - The text is limited to 1,000 characters (the counter shows `used / max`). Leave it empty and save to clear it.
 - It is stored on your account, so every workspace you belong to sees the same text. Saving it is recorded in Audit as "Profile updated" in each workspace you can open.
@@ -74,7 +76,7 @@ In the account menu, the theme button beside the globe (its tooltip starts with 
 
 ## Notifications
 
-Browser notifications are switched on from the Inbox. See [Notifications](../inbox/notifications.md).
+Browser notifications are switched on in **Your profile**. See [Notifications](../inbox/notifications.md).
 
 ## What an account can't do
 

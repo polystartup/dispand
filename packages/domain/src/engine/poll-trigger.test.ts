@@ -247,6 +247,41 @@ test("a poll's Job that failed on a provider's error that may pass, before doing
   ]);
 });
 
+test("a poll's failed Job whose item was handed back isn't run again by hand too: the item is tried by itself, or was", async () => {
+  const s = await setup();
+  const { engine, scheduler } = await cloudWatch(s, busy, say("Done."), say("never"));
+  const rerun = (runId: string) => call(router.jobs.rerun, { runId }, { context: { ...s.context, engine } });
+  const [failed] = await scheduler.tick();
+  expect(await runEnded(engine, failed!)).toMatchObject({ status: "failed", error: stored("cloud.fail.rateLimited") });
+  // Pressed before its automatic try: the item waits for it.
+  await expect(rerun(failed!)).rejects.toMatchObject({ data: { key: "jobs.rerunRetrying" } });
+  s.time.add(MINUTE);
+  const [retried] = await scheduler.tick();
+  expect(await runEnded(engine, retried!)).toMatchObject({ status: "succeeded" });
+  // Pressed after it: the item was handled.
+  await expect(rerun(failed!)).rejects.toMatchObject({ data: { key: "jobs.rerunTaken" } });
+});
+
+test("a poll's failed Job isn't run again once its trigger reads another source: the item came from the call it made", async () => {
+  const s = await setup();
+  const { engine, trigger, scheduler } = await cloudWatch(s, use("not_a_tool", {}), busy, say("never"));
+  const [failed] = await scheduler.tick();
+  expect(await runEnded(engine, failed!)).toMatchObject({ status: "failed" });
+  const config = {
+    kind: "poll" as const,
+    toolId: s.tool.id,
+    action: "list_mail",
+    arguments: { folder: "archive" },
+    itemsPath: "value",
+    idPath: "id",
+    interval: 300,
+  };
+  await s.context.db.update(triggers).set({ config }).where(eq(triggers.id, trigger.id));
+  await expect(call(router.jobs.rerun, { runId: failed! }, { context: { ...s.context, engine } })).rejects.toMatchObject({
+    data: { key: "jobs.rerunChanged" },
+  });
+});
+
 test("a poll's Job that called a tool before the provider's error keeps its item: another Job would call it again", async () => {
   const s = await setup();
   const { engine, trigger, scheduler } = await cloudWatch(s, use("not_a_tool", {}), busy, say("never"));

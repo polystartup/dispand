@@ -72,11 +72,11 @@ export async function retryPollItem(tx: Tx, run: typeof runs.$inferSelect): Prom
     .where(and(eq(messages.runId, run.id), eq(messages.role, "tool")));
   const [asked] = await tx.select({ n: count() }).from(questions).where(eq(questions.runId, run.id));
   if (acted!.n > 0 || asked!.n > 0) return;
-  // Its Jobs so far: its trigger's agent's with it as their cause (an item is seen once by its trigger).
+  // Its Jobs so far: its trigger's agent's with it as their cause (an item is seen once by its trigger); a person's run again isn't one of its tries.
   const [jobs] = await tx
     .select({ n: count() })
     .from(runs)
-    .where(and(eq(runs.agentId, run.agentId), eq(runs.triggerId, triggerId), sql`${runs.cause}->>'itemId' = ${itemId}`, notTrial));
+    .where(and(eq(runs.agentId, run.agentId), eq(runs.triggerId, triggerId), sql`${runs.cause}->>'itemId' = ${itemId}`, notTrial, isNull(runs.rerunOf)));
   if (jobs!.n >= POLL_ITEM_JOBS) return;
   await tx
     .update(pollItems)

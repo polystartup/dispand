@@ -1667,6 +1667,41 @@
       "when": 1798111419299,
       "tag": "0237_table_imported",
       "breakpoints": true
+    },
+    {
+      "idx": 238,
+      "version": "7",
+      "when": 1798111422575,
+      "tag": "0238_trigger_done_when",
+      "breakpoints": true
+    },
+    {
+      "idx": 239,
+      "version": "7",
+      "when": 1798111424758,
+      "tag": "0239_job_rerun",
+      "breakpoints": true
+    },
+    {
+      "idx": 240,
+      "version": "7",
+      "when": 1798111429137,
+      "tag": "0240_notification_settings",
+      "breakpoints": true
+    },
+    {
+      "idx": 241,
+      "version": "7",
+      "when": 1798111430901,
+      "tag": "0241_notification_email",
+      "breakpoints": true
+    },
+    {
+      "idx": 242,
+      "version": "7",
+      "when": 1798111431645,
+      "tag": "0242_agent_notes",
+      "breakpoints": true
     }
   ]
 }

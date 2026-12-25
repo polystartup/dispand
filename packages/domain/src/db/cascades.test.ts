@@ -57,6 +57,12 @@ const PERSONAL = [
   "workspace_members",
   "workspace_invitations",
   "push_subscriptions",
+  "notification_settings",
+  "email_deliveries",
+  "email_failure_deliveries",
+  "email_sends",
+  // The notes Jobs left them: theirs alone.
+  "notes",
   "agent_escalations",
   "artifact_consents",
   // Their private memory with each agent (`person_id`); what they wrote in the shared ones stays (`owner_id`).

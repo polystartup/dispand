@@ -269,7 +269,11 @@
   `Engine.answer` writes run-only decisions or per-agent permissions in the same transaction
   as the answer. The installed tool caller reads those permissions; it never grants them
   independently. Tool calls of a turn run one after another, and a
-  turn makes at most 50 model calls. Each session is a `cloud_sessions` row: its history
+  turn makes at most 50 model calls (`MAX_CALLS_PER_TURN`): at the bound the session waits on a
+  `permission` question with no tool call (`turn_limit`, its calls and its Job's spend) for the Job's
+  person, in the chat for a chat. Allowed, one user item starts the count again; denied, a Job ends as
+  stopped by hand and a chat's turn ends. A consulted Job asks nobody (its asker waits on it): it fails
+  as before. Each session is a `cloud_sessions` row: its history
   (append-only, the provider's raw assistant content kept as it came; a tool call's arguments that aren't JSON are replayed as `{}`), what it waits on, the tool call
   in flight, its event seq and last event. Every state change is written with the seq of the
   event it causes before that event goes to the engine, one at a time, so on boot

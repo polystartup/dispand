@@ -37,10 +37,12 @@ See [Budgets and spending](../automate/budgets.md) and [Checkpoints and limits](
 | A Question asked in the chat itself | Waits with no time limit | Fixed |
 | A Question from an agent that a conversation consulted | 72 hours, then it settles unanswered | Fixed |
 | An Approval | Waits with no time limit | Fixed |
+| Model calls in one turn of an agent on a model API | 50, then the agent asks whether it goes on (a consulted agent stops instead); Claude Code and Codex have no such count | Fixed |
 | A proposal holds at most | 60 changes and 64 KiB | Fixed |
 | Count on the **Inbox** row | Up to "99+" | Fixed |
 | **Done** in the Inbox | The latest 100 Questions and Approvals, and the latest 100 notices | Fixed |
 | Browser notifications | Items asked within 10 seconds of the first go out as one; a device that can't be reached is tried again after 1 minute, then twice as long each time, up to 1 hour | Fixed |
+| Notices by e-mail | At most one an hour per workspace; a mail service that doesn't accept one within 15 seconds is tried again later | Fixed |
 
 See [Chat with agents](../agents/chats.md), [Jobs](../automate/jobs.md), [Harnesses](../agents/harnesses.md), [When agents ask agents or people](../agents/asking.md), [The Inbox](../inbox/inbox.md) and [Notifications](../inbox/notifications.md).
 
@@ -74,7 +76,7 @@ See [Create and edit agents](../agents/agents.md), [When agents ask agents or pe
 | **Day of the month** of a schedule | Up to the 28th | Fixed |
 | Scheduler check | Every 15 seconds; the **System** page shows schedules and polls as stopped after 5 minutes without one | Fixed |
 | Poll interval (**Every (minutes)**) | 5 minutes, from 1 to 1,440 | The trigger, on its agent's **Triggers** tab |
-| Jobs a Table change or Poll trigger starts in an hour (**At most, Jobs an hour**) | 60, from 1 to 1,000; the rest wait their turn | The trigger, on its agent's **Triggers** tab |
+| Jobs a Table change, Poll or Webhook trigger starts in an hour (**At most, Jobs an hour**) | 60, from 1 to 1,000; the rest wait their turn | The trigger, on its agent's **Triggers** tab |
 | Poll **Arguments (JSON)** | 16 KiB | Fixed |
 | One item a poll finds | 256 KiB as JSON; a larger one is recorded and starts no Job | Fixed |
 | Pages one poll reads | 20; the rest comes at the next poll | Fixed |

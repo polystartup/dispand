@@ -124,6 +124,24 @@ test("a waiting Approval says what its Job did so far, by tool, and counts the o
   expect(screen.queryByText(/^So far/)).toBeNull();
 });
 
+test("a done Approval at the bound of model calls says how many, and no number once retention emptied it", () => {
+  const done = (input: object) => ({
+    ...approval,
+    status: "answered",
+    payload: { kind: "permission", toolName: "turn_limit", input, canAlwaysAllow: false },
+    answer: { kind: "permission", decision: "allow" },
+    answeredAt: at,
+    answeredBy: { type: "user", userId: "u" },
+  });
+  mount(done({ calls: 50, spentMicros: 0, chat: false }));
+  expect(screen.getByText("Asked to go on after 50 model calls")).toBeTruthy();
+  expect(screen.getByText("Went on")).toBeTruthy();
+  cleanup();
+  mount(done({}));
+  expect(screen.getByText("Asked to go on")).toBeTruthy();
+  expect(screen.queryByText(/0 model calls/)).toBeNull();
+});
+
 test("an open question is tagged a question", () => {
   mount({ ...base, kind: "question", status: "pending", payload: choice });
   expect(screen.getByText("Question")).toBeTruthy();

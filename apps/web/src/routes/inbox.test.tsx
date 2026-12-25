@@ -26,6 +26,7 @@ const { Route } = await import("./_app.inbox.tsx");
 beforeEach(() => {
   fake.questions.setups.mockResolvedValue([]);
   fake.questions.stuck.mockResolvedValue({ signIns: [], runners: [], polls: [] });
+  fake.notes.list.mockResolvedValue([]);
 });
 afterEach(() => {
   cleanup();
@@ -56,6 +57,7 @@ const approval = (status: Question["status"], items: NonNullable<Question["updat
   agent: { id: "agent_stem", name: "Stem" },
   trigger: null,
   cause: null,
+  trial: false,
   outcome: null,
   soFar: { tools: [], others: 0 },
   run: { id: "run_1" },
@@ -139,6 +141,7 @@ test("your runs that failed by themselves wait with what you are asked, until yo
         finishedAt: new Date("2026-11-16T09:01:00Z"),
         workflow: null,
         agent: { id: "agent_clerk", name: "Clerk" },
+        canRerun: false,
       },
     ])
     .mockResolvedValue([]);
@@ -162,6 +165,46 @@ test("your runs that failed by themselves wait with what you are asked, until yo
   expect(screen.queryByRole("region", { name: "Failed" })).toBeNull();
 });
 
+test("a note an agent left sits under Updates as plain text, below what waits, and Mark as read keeps it, muted", async () => {
+  fake.questions.list.mockResolvedValue([]);
+  fake.agents.list.mockResolvedValue([]);
+  fake.runs.failures.mockResolvedValue([]);
+  fake.questions.notices.mockResolvedValue([]);
+  const note = {
+    id: "note_1",
+    text: "3 reply drafts wait in your Gmail Drafts.\nSee https://example.com/x",
+    createdAt: new Date("2026-11-16T07:00:00Z"),
+    readAt: null as Date | null,
+    runId: "run_n",
+    agentName: "Mail desk",
+    triggerName: "Nightly",
+  };
+  fake.notes.list.mockResolvedValueOnce([note]).mockResolvedValue([{ ...note, readAt: new Date("2026-11-16T08:00:00Z") }]);
+  fake.notes.markRead.mockResolvedValue({ id: "note_1" });
+  const Page = (Route as unknown as { options: { component: () => React.JSX.Element } }).options.component;
+  render(
+    <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <Page />
+    </QueryClientProvider>,
+  );
+  const updates = await screen.findByRole("region", { name: "Updates" });
+  const item = within(updates).getByRole("article", { name: "Note from Mail desk" });
+  expect(within(item).getByText("Nightly")).toBeTruthy();
+  // Its words as they are: the address is text, not a link (the only link opens the run).
+  expect(within(item).getByText(/See https:\/\/example\.com\/x/)).toBeTruthy();
+  expect(
+    within(item)
+      .getAllByRole("link")
+      .map((a) => a.textContent),
+  ).toEqual(["Open the run"]);
+  // Nothing waits on a note.
+  expect(await screen.findByText("Nothing waits for you")).toBeTruthy();
+  await userEvent.click(within(item).getByRole("button", { name: "Mark as read" }));
+  expect(fake.notes.markRead.mock.calls[0]![0]).toEqual({ noteId: "note_1" });
+  expect(await within(updates).findByText("Read")).toBeTruthy();
+  expect(screen.getByText("Note marked as read.")).toBeTruthy();
+});
+
 test("repeated failures from one source are one item that says how many, and its Acknowledge sees to all it shows", async () => {
   fake.questions.list.mockResolvedValue([]);
   fake.agents.list.mockResolvedValue([]);
@@ -175,6 +218,7 @@ test("repeated failures from one source are one item that says how many, and its
       finishedAt: new Date("2026-11-16T09:01:00Z"),
       workflow: { id: "wf_nightly", name: "Nightly report" },
       agent: null,
+      canRerun: false,
     },
   ]);
   fake.runs.acknowledge.mockResolvedValue({ acknowledged: true });
@@ -189,6 +233,98 @@ test("repeated failures from one source are one item that says how many, and its
   expect(within(item).getByText("They leave the Inbox; the runs stay failed.")).toBeTruthy();
   await userEvent.click(within(item).getByRole("button", { name: "Acknowledge" }));
   expect(fake.runs.acknowledge.mock.calls[0]![0]).toEqual({ runId: "run_latest", earlier: true });
+});
+
+test("a Job's failure that can run again offers Run again in the Inbox, which opens the new Job", async () => {
+  fake.questions.list.mockResolvedValue([]);
+  fake.agents.list.mockResolvedValue([]);
+  fake.questions.notices.mockResolvedValue([]);
+  fake.runs.failures.mockResolvedValue([
+    {
+      id: "run_f",
+      count: 1,
+      source: "agent",
+      error: "The mail tool timed out.",
+      createdAt: new Date("2026-11-16T09:00:00Z"),
+      finishedAt: new Date("2026-11-16T09:01:00Z"),
+      workflow: null,
+      agent: { id: "agent_clerk", name: "Clerk" },
+      canRerun: true,
+    },
+  ]);
+  fake.jobs.did.mockResolvedValue({
+    kept: true,
+    conversation: false,
+    ranOn: "api",
+    tables: [],
+    actions: [],
+    questions: { asked: 0, answered: 0 },
+    approvals: { asked: 0, allowed: 0, denied: 0 },
+    memoryWrites: 0,
+    handed: 0,
+    consults: 0,
+    refused: 0,
+    changed: false,
+  });
+  fake.jobs.rerun.mockResolvedValue({ runId: "run_g" });
+  const Page = (Route as unknown as { options: { component: () => React.JSX.Element } }).options.component;
+  render(
+    <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <Page />
+    </QueryClientProvider>,
+  );
+  const item = await screen.findByRole("article", { name: "Failure of Clerk" });
+  const again = within(item).getByRole<HTMLButtonElement>("button", { name: "Run again" });
+  await waitFor(() => expect(again.disabled).toBe(false));
+  await userEvent.click(again);
+  expect(fake.jobs.rerun.mock.calls[0]![0]).toEqual({ runId: "run_f" });
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/settings/workflows/runs/$runId", params: { runId: "run_g" } }));
+});
+
+test("Run again in the Inbox says why the server refused it, such as a poll's item tried again by itself", async () => {
+  fake.questions.list.mockResolvedValue([]);
+  fake.agents.list.mockResolvedValue([]);
+  fake.questions.notices.mockResolvedValue([]);
+  fake.runs.failures.mockResolvedValue([
+    {
+      id: "run_f",
+      count: 1,
+      source: "agent",
+      error: "Rate limited.",
+      createdAt: new Date("2026-11-16T09:00:00Z"),
+      finishedAt: new Date("2026-11-16T09:01:00Z"),
+      workflow: null,
+      agent: { id: "agent_clerk", name: "Clerk" },
+      canRerun: true,
+    },
+  ]);
+  fake.jobs.did.mockResolvedValue({
+    kept: true,
+    conversation: false,
+    ranOn: "api",
+    tables: [],
+    actions: [],
+    questions: { asked: 0, answered: 0 },
+    approvals: { asked: 0, allowed: 0, denied: 0 },
+    memoryWrites: 0,
+    handed: 0,
+    consults: 0,
+    refused: 0,
+    changed: false,
+  });
+  fake.jobs.rerun.mockRejectedValue(new Error("Its item is tried again by itself: this Job can't also run again."));
+  const Page = (Route as unknown as { options: { component: () => React.JSX.Element } }).options.component;
+  render(
+    <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <Page />
+    </QueryClientProvider>,
+  );
+  const item = await screen.findByRole("article", { name: "Failure of Clerk" });
+  const again = within(item).getByRole<HTMLButtonElement>("button", { name: "Run again" });
+  await waitFor(() => expect(again.disabled).toBe(false));
+  await userEvent.click(again);
+  expect((await within(item).findByRole("alert")).textContent).toBe("Its item is tried again by itself: this Job can't also run again.");
+  expect(navigate).not.toHaveBeenCalled();
 });
 
 test("when your failures can't be read, the Inbox says so instead of saying nothing waits", async () => {
@@ -480,124 +616,6 @@ test("an agent's inbox shows none of the reader's setups", async () => {
   expect(fake.questions.stuck).not.toHaveBeenCalled();
 });
 
-/** This browser allowed notifications and holds a subscription (or none); the server lists two devices. */
-function pushBrowser(subscribed: boolean, permission: NotificationPermission = "granted") {
-  const subscription = {
-    endpoint: "https://push.example.com/laptop",
-    toJSON: () => ({ endpoint: "https://push.example.com/laptop", keys: { p256dh: "p", auth: "a" } }),
-    unsubscribe: vi.fn(async () => true),
-  };
-  vi.stubGlobal("isSecureContext", true);
-  vi.stubGlobal("PushManager", class {});
-  vi.stubGlobal("Notification", { permission, requestPermission: vi.fn(async () => "granted") });
-  // Turn on subscribes: from then on, this browser has a subscription.
-  const pushManager = { getSubscription: async () => (subscribed ? subscription : null), subscribe: async () => ((subscribed = true), subscription) };
-  Object.defineProperty(navigator, "serviceWorker", {
-    configurable: true,
-    value: { getRegistration: async () => ({ pushManager }), register: async () => ({ pushManager }), ready: Promise.resolve() },
-  });
-  onTestFinished(() => {
-    vi.unstubAllGlobals();
-    delete (navigator as { serviceWorker?: unknown }).serviceWorker;
-    localStorage.clear();
-  });
-  fake.questions.list.mockResolvedValue([]);
-  fake.push.list.mockResolvedValue({
-    publicKey: "AAAA",
-    devices: [
-      { id: "push_phone", label: "Chrome on Android", language: "en", createdAt: new Date("2026-12-12T09:00:00Z") },
-      { id: "push_laptop", label: "Firefox on Linux", language: "en", createdAt: new Date("2026-12-01T09:00:00Z") },
-    ],
-  });
-  const Page = (Route as unknown as { options: { component: () => React.JSX.Element } }).options.component;
-  render(
-    <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <Page />
-    </QueryClientProvider>,
-  );
-  return subscription;
-}
-
-test("each device that gets notifications is listed, this browser marked; Remove takes another one off, Turn off this one", async () => {
-  fake.push.refresh.mockResolvedValue({ id: "push_laptop" });
-  const subscription = pushBrowser(true);
-  const card = await screen.findByRole("region", { name: "Browser notifications" });
-  expect(await within(card).findByText("Chrome on Android · since Dec 12, 2026")).toBeTruthy();
-  expect(within(card).getByText("This browser")).toBeTruthy();
-  await userEvent.click(within(card).getByRole("button", { name: "Remove Chrome on Android" }));
-  expect(fake.push.remove).toHaveBeenCalledWith({ id: "push_phone" });
-  await userEvent.click(within(card).getByRole("button", { name: "Turn off" }));
-  expect(fake.push.unsubscribe).toHaveBeenCalledWith({ endpoint: "https://push.example.com/laptop" });
-  expect(subscription.unsubscribe).toHaveBeenCalledOnce();
-  expect(await within(card).findByRole("button", { name: "Turn on" })).toBeTruthy();
-  // The open tab stops alerting by itself too (`NotificationsBell.tsx`).
-  expect(localStorage.getItem("dispand-push-off")).toBe("1");
-});
-
-test("a browser removed from the list on another device drops its subscription and reads off, never adding itself back", async () => {
-  fake.push.refresh.mockResolvedValue({ id: null });
-  const subscription = pushBrowser(true);
-  const card = await screen.findByRole("region", { name: "Browser notifications" });
-  expect(await within(card).findByRole("button", { name: "Turn on" })).toBeTruthy();
-  expect(subscription.unsubscribe).toHaveBeenCalledOnce();
-  expect(fake.push.subscribe).not.toHaveBeenCalled();
-  expect(localStorage.getItem("dispand-push-off")).toBe("1");
-});
-
-test("a Turn off the server didn't take leaves this browser on and says so", async () => {
-  fake.push.refresh.mockResolvedValue({ id: "push_laptop" });
-  fake.push.unsubscribe.mockRejectedValue(new Error("offline"));
-  const subscription = pushBrowser(true);
-  const card = await screen.findByRole("region", { name: "Browser notifications" });
-  await userEvent.click(await within(card).findByRole("button", { name: "Turn off" }));
-  expect((await within(card).findByRole("alert")).textContent).toBe("That didn't go through. Try again.");
-  expect(subscription.unsubscribe).not.toHaveBeenCalled();
-  expect(within(card).getByRole("button", { name: "Turn off" })).toBeTruthy();
-});
-
-test("Turn on in a browser turned off before: once the server takes it, it is on, offers Turn off, and the open tab stays quiet", async () => {
-  localStorage.setItem("dispand-push-off", "1");
-  fake.push.subscribe.mockResolvedValue({ id: "push_laptop" });
-  pushBrowser(false, "default");
-  const card = await screen.findByRole("region", { name: "Browser notifications" });
-  await userEvent.click(await within(card).findByRole("button", { name: "Turn on" }));
-  expect(await within(card).findByRole("button", { name: "Turn off" })).toBeTruthy();
-  expect(fake.push.subscribe).toHaveBeenCalledWith(expect.objectContaining({ endpoint: "https://push.example.com/laptop" }));
-  expect(localStorage.getItem("dispand-push-off")).toBeNull();
-  expect(within(card).queryByRole("alert")).toBeNull();
-});
-
-test("a Turn on the server gives to another person's browser stays off and says so", async () => {
-  localStorage.setItem("dispand-push-off", "1");
-  fake.push.subscribe.mockResolvedValue({ id: null });
-  pushBrowser(false, "default");
-  const card = await screen.findByRole("region", { name: "Browser notifications" });
-  await userEvent.click(await within(card).findByRole("button", { name: "Turn on" }));
-  expect((await within(card).findByRole("alert")).textContent).toBe("Notifications could not be turned on in this browser. Try again.");
-  expect(within(card).queryByRole("button", { name: "Turn off" })).toBeNull();
-  expect(localStorage.getItem("dispand-push-off")).toBe("1");
-});
-
-test.each([true, false])(
-  "Safari on an iPhone outside the Home Screen app says how to get notifications there, unless it needs HTTPS first (secure: %s)",
-  async (secure) => {
-    Object.defineProperty(navigator, "standalone", { configurable: true, value: false });
-    onTestFinished(() => void delete (navigator as { standalone?: unknown }).standalone);
-    vi.stubGlobal("isSecureContext", secure);
-    onTestFinished(() => void vi.unstubAllGlobals());
-    fake.questions.list.mockResolvedValue([]);
-    fake.push.list.mockResolvedValue({ publicKey: "AAAA", devices: [] });
-    const Page = (Route as unknown as { options: { component: () => React.JSX.Element } }).options.component;
-    render(
-      <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <Page />
-      </QueryClientProvider>,
-    );
-    expect(await screen.findByText(secure ? /^On iPhone or iPad: tap Share, then Add to Home Screen/ : /need HTTPS/)).toBeTruthy();
-    expect(screen.queryByText(secure ? /need HTTPS/ : /^On iPhone or iPad: tap Share/)).toBeNull();
-  },
-);
-
 test("the first time something waits and no device gets notifications, the Inbox asks at its top whether this one should", async () => {
   vi.stubGlobal("isSecureContext", true);
   vi.stubGlobal("PushManager", class {});
@@ -624,7 +642,8 @@ test("the first time something waits and no device gets notifications, the Inbox
   );
   const prompt = await screen.findByRole("group", { name: "Notifications on this device" });
   await userEvent.click(within(prompt).getByRole("button", { name: "Turn on" }));
-  // The section at the bottom follows: on, with Turn off.
-  const card = screen.getByRole("region", { name: "Browser notifications" });
-  expect(await within(card).findByRole("button", { name: "Turn off" })).toBeTruthy();
+  expect(fake.push.subscribe).toHaveBeenCalledOnce();
+  // The device card is in Your profile now: the Inbox only links there.
+  expect(screen.queryByRole("region", { name: "Browser notifications" })).toBeNull();
+  expect(screen.getByText(/Choose what you hear about and how in/).textContent).toBe("Choose what you hear about and how in Your profile.");
 });

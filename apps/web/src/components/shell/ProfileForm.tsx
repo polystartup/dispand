@@ -1,57 +1,67 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Button } from "@/components/ui/button";
 import { SaveButton } from "@/components/ui/save";
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { orpc } from "../../lib/api.ts";
 import { PasswordForm } from "./PasswordForm.tsx";
 
 const MAX = 1000;
 
-/** What the person knows and can answer: one text, shown to agents in every workspace they belong to. */
-export function ProfileDialog({ open, onOpenChange, returnFocus }: { open: boolean; onOpenChange: (open: boolean) => void; returnFocus?: () => void }) {
+/**
+ * Your profile where no page can show it (no workspace left, or the organization refused): the description and the
+ * password, as the page holds them; Notifications needs a workspace.
+ */
+export function ProfileDialog({ open, onOpenChange, returnFocus }: { open: boolean; onOpenChange: (open: boolean) => void; returnFocus: () => void }) {
   const { t } = useTranslation("shell");
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         onCloseAutoFocus={(event) => {
-          if (returnFocus) {
-            event.preventDefault();
-            returnFocus();
-          }
+          event.preventDefault();
+          returnFocus();
         }}
       >
         <DialogTitle>{t("profile.title")}</DialogTitle>
         <DialogDescription>{t("profile.hint")}</DialogDescription>
-        <ProfileForm onDone={() => onOpenChange(false)} />
+        <ProfileForm />
         <PasswordForm />
       </DialogContent>
     </Dialog>
   );
 }
 
-/** Mounted only while the dialog is open, and shows only what this opening read successfully: the profile of whoever is signed in now, never a cached one. */
-function ProfileForm({ onDone }: { onDone: () => void }) {
+/**
+ * What the person knows and can answer: one text, shown to agents in every workspace they belong to. Shows only what
+ * this page read once it opened: the profile of whoever is signed in now, never a cached one.
+ */
+export function ProfileForm() {
   const { t, i18n } = useTranslation(["shell", "common"]);
+  const id = useId();
   const query = useQuery(orpc.profile.get.queryOptions());
   const current = { ...query, data: query.isFetchedAfterMount && query.isSuccess ? query.data : undefined };
   // What is typed, once editing; until then the field shows the saved text.
   const [typed, setTyped] = useState<string | null>(null);
-  const save = useMutation(orpc.profile.update.mutationOptions({ onSuccess: onDone }));
+  const save = useMutation(orpc.profile.update.mutationOptions());
   const value = typed ?? current.data?.description ?? "";
   // The server trims before it counts.
   const count = value.trim().length;
   const tooLong = count > MAX;
   const number = new Intl.NumberFormat(i18n.language);
   return (
-    <>
+    <section className="space-y-2">
+      <label htmlFor={id} className="block text-[15px] font-medium">
+        {t("profile.description")}
+      </label>
       <Textarea
-        aria-label={t("profile.title")}
+        id={id}
         value={value}
         disabled={!current.data}
-        onChange={(e) => setTyped(e.target.value)}
+        onChange={(e) => {
+          setTyped(e.target.value);
+          save.reset();
+        }}
         aria-invalid={tooLong}
         rows={6}
       />
@@ -63,14 +73,14 @@ function ProfileForm({ onDone }: { onDone: () => void }) {
           {(current.error ?? save.error)!.message}
         </p>
       )}
-      <div className="flex justify-end gap-2">
-        <DialogClose asChild>
-          <Button variant="outline">{t("common:actions.cancel")}</Button>
-        </DialogClose>
+      <div className="flex items-center justify-end gap-3">
+        <p role="status" className="text-[13px] text-muted">
+          {save.isSuccess ? t("profile.saved") : ""}
+        </p>
         <SaveButton type="button" pending={save.isPending} disabled={!current.data || tooLong} onClick={() => save.mutate({ description: value })}>
           {t("common:actions.save")}
         </SaveButton>
       </div>
-    </>
+    </section>
   );
 }

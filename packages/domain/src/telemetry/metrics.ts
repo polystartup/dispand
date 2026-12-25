@@ -33,6 +33,8 @@ export const METRICS = {
   "dispand.files.saved": ["dispand.result"],
   // A runner's copy of a file a session's agent read into its run folder (`files.fetch`): ok, refused or failed.
   "dispand.runner.file_fetches": ["dispand.result"],
+  // A file a runner handed back from a session's run folder (`files.send`): ok, refused or failed.
+  "dispand.runner.file_sends": ["dispand.result"],
   "dispand.rpc.duration": ["rpc.method", "dispand.result"],
   // A use of an organization its install refuses (`workspace/gate.ts`), by where it was met: a request, a stream, a Job's call, background work.
   "dispand.organization.refusals": ["dispand.refusal.path"],
@@ -86,6 +88,10 @@ export const METRICS = {
   "dispand.skills.searches": ["dispand.result"],
   // A Web Push to one device (`push/sender.ts`): sent, gone (404 or 410: its subscription deleted) or failed (tried again).
   "dispand.push.sent": ["dispand.result"],
+  // A notice e-mail to one person (`notifications/email.ts`): sent, or failed (tried again).
+  "dispand.push.emailed": ["dispand.result"],
+  // A note a Job left its person (`notes/notes.ts`): left, or refused (in a conversation, past the cap).
+  "dispand.notes.left": ["dispand.result"],
   // The `inbox` bundle's tools (`questions/inbox.ts`).
   "dispand.inbox.calls": ["dispand.inbox.tool", "dispand.result"],
   // A request to `/mcp` (`connector/mcp.ts`): connected, sign_in (the 401) or limited (the 429).
@@ -206,6 +212,8 @@ export const METRICS = {
   "dispand.model.trimmed_calls": ["dispand.harness.kind"],
   // A model call made again with less history after the provider found it too long (`contextTooLong`).
   "dispand.model.context_retries": ["dispand.harness.kind"],
+  // A turn of a cloud session that reached its bound of model calls (`MAX_CALLS_PER_TURN`): its person is asked, a consulted Job ends.
+  "dispand.model.turn_limits": [],
   // A model call recorded in the spending ledger (`spending/ledger.ts`): how it was priced (`priced`, `free`, `notSet`), whether its counts were estimated from its size, and its login (`key`, `plan`, `personal`).
   "dispand.spending.calls": ["dispand.harness.kind", "dispand.spending.price", "dispand.spending.estimated", "dispand.spending.login"],
   // What those calls cost, in millionths of a dollar.

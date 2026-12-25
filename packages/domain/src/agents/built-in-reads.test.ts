@@ -42,6 +42,7 @@ const LISTED: [string, string, number, string][] = [
   ["packages/domain/src/skills/procedures.ts", "pluginPackage", 1, "a skill's"],
   ["packages/domain/src/skills/procedures.ts", "refuseReadOnly", 1, "a skill's"],
   ["packages/domain/src/skills/procedures.ts", "views", 1, "a skill's"],
+  ["packages/domain/src/skills/proposed.ts", "ownSkill", 1, "a skill's"],
 ];
 /** Where a read stands beside the row's person and decides nothing by it: the table's definition, and the row as it is shown. */
 const WHOLE_ROW = ["packages/domain/src/db/schema.ts", "packages/domain/src/agents/procedures.ts"];

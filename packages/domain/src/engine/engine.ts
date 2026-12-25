@@ -1,4 +1,5 @@
 import type { ChatSelection } from "../harnesses/model.ts";
+import { missedCheck } from "./done-when.ts";
 import { checkChatSelection } from "./chat-selection.ts";
 import { invokedSnapshot } from "../assistant/invoke.ts";
 import type { CloudEvent, SetupEvent } from "../messages/record-result.ts";
@@ -243,7 +244,7 @@ export class Engine {
    * Pings whenever a question is asked, answered or moves on, published only by `questionChanged`:
    * under its workspace's id for that workspace's `questions.stream`, and under `ANY_WORKSPACE` for
    * the push sender, whose flush spans every workspace. `attentionChanged` pings one person's
-   * streams alone, under `attentionKey`, when a failure of theirs comes or is acknowledged.
+   * streams alone, under `attentionKey`, when a failure of theirs comes or is acknowledged, and the push sender.
    */
   readonly questionChanges = new EventPublisher<Record<string | typeof ANY_WORKSPACE, true>>({ maxBufferedEvents: 1 });
   /** Starts and deliveries running without being awaited, until they settle: `stop()` waits for them. */
@@ -355,6 +356,7 @@ export class Engine {
         syncWaiting: (tx, stepId, runId, out) => this.syncWaiting(tx, stepId, runId, out),
         hold: (tx, stepId, action, out) => this.budgets.hold(tx, stepId, action, out),
         settleRoot: (tx, q, answer, actor) => this.checkpoints.settleRoot(tx, q, answer, actor),
+        stopIn: (tx, runId, out) => this.stopIn(tx, runId, out),
       },
     );
     this.consults = new Consulting(db, {
@@ -595,7 +597,8 @@ export class Engine {
 
   /**
    * Starts one Job of a trigger from `input` (`kept-input.ts`), for `ownerId`: no fire, item or event is recorded or
-   * changed, and neither the hour's cap nor "one at a time" counts it. A `trial` may start while its trigger is off; it is
+   * changed, and neither the hour's cap nor "one at a time" holds it (a failed Job run again counts toward the cap
+   * after, `rerunsSince`; its caller checks both). A `trial` may start while its trigger is off; it is
    * marked steered as it is made, so every change it wants waits for its person, and it runs on the workspace's credential
    * (`ownActor`). Its caller checked who may start it. `inTx` runs in the transaction that makes it, the trigger held.
    */
@@ -603,17 +606,25 @@ export class Engine {
     triggerId: string,
     ownerId: string,
     input: KeptInput,
-    { trial, inTx }: { trial: boolean; inTx?: (tx: Tx, runId: string) => Promise<void> },
+    {
+      trial,
+      byOther = false,
+      before,
+      inTx,
+    }: { trial: boolean; byOther?: boolean; before?: (tx: Tx) => Promise<void>; inTx?: (tx: Tx, runId: string) => Promise<void> },
   ): Promise<string> {
     const runId = await this.db.transaction(async (tx) => {
+      // What its caller checks first, in its transaction (`jobs/rerun.ts`).
+      await before?.(tx);
       const [trigger] = await tx
         .select({ id: triggers.id, agentId: triggers.agentId, config: triggers.config })
         .from(triggers)
         .where(eq(triggers.id, triggerId));
-      const start = trigger && startOf(trigger, input, trial);
+      const start = trigger && startOf(trigger, input, trial, byOther);
       if (!start) throw new EngineError("NOT_FOUND", message("triggers.notFound"));
       const id = await this.createJob(tx, { ownerId, agentId: trigger.agentId, triggerId, ...start });
       if (trial) await markSteered(tx, id, "trial");
+      // What its caller writes with the Job, in its transaction (`jobs/rerun.ts`).
       await inTx?.(tx, id);
       return id;
     });
@@ -740,7 +751,8 @@ export class Engine {
       cause,
       rootId,
       status: "running",
-      trigger: firing,
+      // A Job keeps the check its trigger had when it started (`done-when.ts`).
+      trigger: trigger?.doneWhen ? { ...firing, doneWhen: trigger.doneWhen } : firing,
       traceId: span?.traceId ?? null,
       spanId: span?.spanId ?? null,
     });
@@ -1224,10 +1236,16 @@ export class Engine {
   /**
    * Tells `userId`'s streams of `workspaceId`, and theirs only, that what needs them changed with no
    * question changing (a run of theirs failed, or its failure was acknowledged, or a setup of theirs changed): another member
-   * learns nothing of it, and no push goes (`jobs/failures.ts`).
+   * learns nothing of it (`jobs/failures.ts`). The push sender, which only ever hears that something changed, flushes: a failure is pushed.
    */
   attentionChanged(workspaceId: string, userId: string): void {
     this.questionChanges.publish(attentionKey(workspaceId, userId), true);
+    this.pushChanged();
+  }
+
+  /** Wakes the push sender alone (`push/sender.ts`): it only ever hears that something may be sent, never what nor to whom. */
+  pushChanged(): void {
+    this.questionChanges.publish(ANY_WORKSPACE, true);
   }
 
   /**
@@ -2605,6 +2623,16 @@ export class Engine {
    */
   private async finishRun(tx: Tx, runId: string, status: "succeeded" | "failed", error: string | null, out: Out[], stop?: StopReason) {
     expectRunLocked(tx, runId);
+    // A Job that ended well without leaving what its trigger's check asks for is failed, with why.
+    if (status === "succeeded") {
+      const [run] = await tx.select({ id: runs.id, workspaceId: runs.workspaceId, trigger: runs.trigger }).from(runs).where(eq(runs.id, runId));
+      const missed = run && (await missedCheck(tx, run));
+      if (missed) {
+        status = "failed";
+        error = missed;
+        stop = "result-missing";
+      }
+    }
     const [row] = await tx
       .update(runs)
       .set({ status, error, finishedAt: new Date() })

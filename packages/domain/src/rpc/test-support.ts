@@ -46,6 +46,7 @@ export const READERS: Record<string, (s: Ids) => unknown[]> = {
   "runs.list": (s) => [{}, ...eachAgent(s), ...s.triggers.map((triggerId) => ({ triggerId }))],
   "runs.conversations": (s) => [{}, ...eachRun(s), ...eachWord(s), { query: "Clerk" }, ...STATES.map((state) => ({ states: [state] }))],
   "runs.failures": once,
+  "notes.list": once,
   "jobs.get": (s) => s.runs.map((id) => ({ id })),
   "jobs.def": eachRun,
   "jobs.consults": eachRun,
@@ -122,6 +123,8 @@ export const TOOL_READERS: Record<string, (s: Ids) => unknown[]> = {
   files_save: () => [{ attachmentId: "att_missing" }],
   pages_list: () => [{}],
   pages_get: () => [{ id: "page_missing" }],
+  // A skill of the workspace, by its name: no conversation's words.
+  skills_read: () => [{ name: "missing" }],
 };
 /** What each reader gives `as`, by its call: what it answers (a stream's first event), or nothing when it refuses. */
 export async function readBy(s: Asked, as: Context) {

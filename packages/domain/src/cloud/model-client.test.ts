@@ -106,6 +106,16 @@ test("the latest user message stays, with what came just before it left out too"
   paired(sent.items);
 });
 
+test("after Go on at the bound of model calls, a full context keeps the request being worked on, and the Go on", () => {
+  const goOn: ChatItem = { role: "user", text: "Go on.", goOn: true };
+  const items = [said("task"), ...pairs(0, 10), said("now this"), ...pairs(10, 60), goOn, ...pairs(60, 70)];
+  const sent = fit(items, 10_000);
+  expect(sent.tokens).toBeLessThanOrEqual(10_000);
+  expect(sent.items.slice(0, 4)).toEqual([said("task"), omission, said("now this"), omission]);
+  expect(sent.items).toContainEqual(goOn);
+  paired(sent.items);
+});
+
 test("parallel tool calls stay with all their results", () => {
   const parallel = Array.from({ length: 10 }, (_, i) => [call(`a${i}`, `b${i}`), result(`a${i}`, 800), result(`b${i}`, 800)]).flat();
   const sent = fit([said("task"), ...parallel], 5_000);

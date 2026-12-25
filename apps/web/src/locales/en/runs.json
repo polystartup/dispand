@@ -108,6 +108,16 @@
     "emptyText": "Your workflow runs, your Jobs and your chats show up here once they start.",
     "link": "All your runs, Jobs and chats are in Your work."
   },
+  "again": {
+    "run": "Run again",
+    "hint": "A new Job of its trigger starts from the same input, with the agent as it is now.",
+    "twice": "Running it again may do this twice:",
+    "confirm": "Run it again",
+    "keep": "Keep it as it is",
+    "unknown": "What it did isn't all known: running it again may repeat some of it.",
+    "of": "Runs again a failed Job: open it",
+    "by": "Run again: open the new Job"
+  },
   "failure": {
     "acknowledgedBy": "Failure acknowledged by {{name}} on {{when}}.",
     "acknowledged": "Failure acknowledged on {{when}}.",
@@ -203,5 +213,22 @@
     "outside": "What a tool did outside Dispand shows here as a call, not as its effect.",
     "cli": "What the CLI did in its own shell isn't seen.",
     "line": "{{subject}}: {{counts}}"
+  },
+  "trial": {
+    "tag": "Trial",
+    "turnOn": "Turn it on",
+    "on": "The trigger is on.",
+    "again": "Try once more",
+    "from": {
+      "schedule": "It runs at its next scheduled time.",
+      "poll": "The poll starts from now: items that arrived since, this one included, start no Job.",
+      "change": "Changes made while it was off start no Job, unless made in the last few seconds: only the next ones do."
+    },
+    "changed": "It was changed since this trial: try it once more before you turn it on.",
+    "banner": {
+      "title": "This Job is a trial",
+      "body": "Each change it wants waits for your approval in the Inbox. What you approve happens for real; what you skip doesn't happen.",
+      "off": "Its trigger is still off: nothing starts it on its own until you turn it on."
+    }
   }
 }

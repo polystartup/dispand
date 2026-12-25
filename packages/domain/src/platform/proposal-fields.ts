@@ -74,6 +74,7 @@ export const FIELD_EFFECTS: Record<string, Effect | null> = {
   memory_update: null,
   memory_remove: null,
   pages_build: null,
+  skills_write: null,
   workflows_save: null,
   spending_set_budget: null,
   spending_set_job_limit: null,
@@ -185,6 +186,7 @@ export class FieldWalk {
       fieldIds?: FieldRef[];
       id?: FieldRef;
       config?: { fields?: FieldRef[]; conditions?: { fieldId: FieldRef }[] };
+      doneWhen?: { rowMeets?: { fieldId: FieldRef }[] } | null;
     };
     if (item.tool === "rows_create" || item.tool === "rows_update") {
       const keys = Object.keys(input.values ?? {});
@@ -193,7 +195,8 @@ export class FieldWalk {
       return keys.flatMap((name) => fields.filter((f) => f.name === name).map((f) => f.ref));
     }
     if (item.tool === "fields_reorder") return input.fieldIds ?? [];
-    if (item.tool.startsWith("triggers_")) return [...(input.config?.fields ?? []), ...(input.config?.conditions ?? []).map((c) => c.fieldId)];
+    if (item.tool.startsWith("triggers_"))
+      return [...(input.config?.fields ?? []), ...[...(input.config?.conditions ?? []), ...(input.doneWhen?.rowMeets ?? [])].map((c) => c.fieldId)];
     if (item.tool === "fields_update" || item.tool === "fields_retype" || item.tool === "fields_delete") return input.id === undefined ? [] : [input.id];
     return [];
   }

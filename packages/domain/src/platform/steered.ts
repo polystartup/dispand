@@ -33,6 +33,7 @@ const READS = [
   "tools_list",
   "tools_get",
   "tools_catalog",
+  "starters_get",
   "plugins_discover",
   "plugins_preview",
   // It sends words outside, to the directory the server names, without an approval, as we decided: keywords only,
@@ -42,6 +43,7 @@ const READS = [
   "questions_list",
   "questions_get",
   "memory_read",
+  "skills_read",
   "files_read",
   "setup_readiness",
 ];
@@ -49,9 +51,10 @@ const READS = [
 /**
  * How it asks, and what it shows its person in the conversation: `propose` and `setup_propose` store a draft,
  * `proposal_apply` makes only approved items (each through `callPlatformTool` as that item), and
- * `artifact_show`, `jobs_show`, `setup_steps` and `files_save` (a file handed over in the conversation, kept as the Job's) change nothing of the workspace.
+ * `artifact_show`, `jobs_show`, `setup_steps` and `files_save` (a file handed over in the conversation, kept as the Job's) change nothing of the workspace,
+ * nor `notes_leave` (a note to its person, shown as plain text naming the agent and its Job: docs/security/agents.md).
  */
-const ASKING = ["propose", "setup_propose", "proposal_apply", "artifact_show", "jobs_show", "setup_steps", "files_save"];
+const ASKING = ["propose", "setup_propose", "proposal_apply", "artifact_show", "jobs_show", "setup_steps", "files_save", "notes_leave"];
 
 /** The tools a steered Job calls freely. Not listed, so asking: `questions_answer` (its answer would reach another Job), `plugin_decide`. */
 export const STEERED_FREE: ReadonlySet<string> = new Set([...READS, ...ASKING]);

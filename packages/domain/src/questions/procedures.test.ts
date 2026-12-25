@@ -142,6 +142,8 @@ const PUBLISHED: [string, string, string][] = [
   ["engine/engine.ts", "Engine.questionChanged", "this.questionChanges.publish(ANY_WORKSPACE, true);"],
   // One person's streams alone, when a failure of theirs comes or is acknowledged (`jobs/failures.ts`).
   ["engine/engine.ts", "Engine.attentionChanged", "this.questionChanges.publish(attentionKey(workspaceId, userId), true);"],
+  // The push sender alone, as a failure comes or Notifications settings change: it hears no workspace's stream.
+  ["engine/engine.ts", "Engine.pushChanged", "this.questionChanges.publish(ANY_WORKSPACE, true);"],
 ];
 
 test("every question change is published through `questionChanged`, with its workspace", () => {
@@ -469,6 +471,8 @@ test("an unattended Job's item says what started it and when, never the item or 
     .set({ trigger: { type: "schedule", scheduledFor: "2026-12-23T09:00:00.000Z", trial: true } })
     .where(eq(runs.id, runId));
   expect(await cause()).toBeNull();
+  // It says it is a trial, so what is approved is known to happen for real.
+  expect((await all(context)).find((q) => q.run.id === runId)!.trial).toBe(true);
   await context.db
     .update(runs)
     .set({ trigger: { type: "manual" } })

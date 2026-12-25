@@ -60,7 +60,7 @@ export type PollContinuation = z.infer<typeof PollContinuation>;
 /**
  * Fired by a poll: every `interval` seconds the scheduler calls `action` of the tool with
  * `arguments` (where `{{lastPoll}}` stands for the time the newest recorded item was found, and
- * `{{lastPollEpoch}}` for that time in seconds since 1970),
+ * `{{lastPollEpoch}}` for that time in seconds since 1970, `{{lastPollDay}}` for the day before it),
  * takes the list at `itemsPath` of its result (dots between keys; empty: the result itself) and
  * starts a Job for each item whose `idPath` it hasn't seen. With a `continuation`, it walks
  * the result's pages; without one, each poll reads one call's result ("newer than" alone).
@@ -136,6 +136,19 @@ export const Concurrency = z.enum(["parallel", "one-at-a-time"]);
 
 export const RateCap = z.number().int().min(1).max(1000);
 
+/**
+ * What must hold when a Job of the trigger ends (`engine/done-when.ts`): its own Audit rows say it added or changed a
+ * row of `wroteIn`, and the row that started it (a Table change's) meets `rowMeets`. A Job that ends without it is failed.
+ */
+export const DoneWhen = z
+  .object({
+    wroteIn: z.string().max(100).optional(),
+    rowMeets: z.array(Filter).min(1).max(MAX_CONDITIONS).optional(),
+  })
+  .strict()
+  .refine((d) => d.wroteIn !== undefined || d.rowMeets !== undefined, { error: "triggers.invalid.doneWhenEmpty" satisfies MessageKey });
+export type DoneWhen = z.infer<typeof DoneWhen>;
+
 export const TriggerFields = z.object({
   name: StorableText(100).trim().min(1),
   /** Added to the Job's prompt for this trigger. */
@@ -149,6 +162,8 @@ export const TriggerFields = z.object({
    * setup), a trigger that starts by itself is off when left out, until a person turns it on (`startsByItself`).
    */
   enabled: z.boolean().optional(),
+  /** Its check on what each Job leaves behind; none when null or left out. */
+  doneWhen: DoneWhen.nullable().optional(),
 });
 
 /** Whether a trigger's Jobs start without anyone pressing anything: every kind but a chat or a button. */

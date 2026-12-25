@@ -43,7 +43,12 @@ const OTHERS: Record<string, string[]> = {
     ...["plugins.list", "plugins.uninstallPreview", "plugins.updatePreview", "plugins.setupPreview", "plugins.conflicts", "plugins.tableChanges"],
     ...["plugins.nativePreview", "plugins.scanOf", "marketplaces.list", "tools.catalog"],
   ],
-  "a table's rows, which an agent writes there for the workspace, or for its person once they approved it": ["rows.list", "rows.get", "rows.stream"],
+  "a table's rows, which an agent writes there for the workspace, or for its person once they approved it": [
+    "rows.list",
+    "rows.get",
+    "rows.stream",
+    "jobs.tryChanges",
+  ],
   "people and settings": [
     ...[
       "auth.setup",
@@ -51,6 +56,7 @@ const OTHERS: Record<string, string[]> = {
       "auth.status",
       "auth.me",
       "profile.get",
+      "notifications.get",
       "connectedApps.list",
       "agents.people",
       "agents.previewRule",
@@ -63,6 +69,8 @@ const OTHERS: Record<string, string[]> = {
     ...["workspace.people", "workspace.checkpoint", "workspace.filesLimit", "workspace.strictPermissions"],
     ...["organization.directory", "organization.archived", "organization.retention", "organization.workspaceDeletion"],
   ],
+  "the setups Dispand ships, the same for everyone": ["starters.get"],
+  "the user guide this build ships, the same for everyone": ["help.pages", "help.page"],
   "what a provider or a source outside answers": ["harnesses.models", "harnesses.detect", "plugins.discover", "plugins.preview", "triggers.checkPoll"],
 };
 /** The last words of those that change something: who may use one on a run is in `run-controls.test.ts`. */
@@ -75,12 +83,13 @@ const CHANGES = new Set(
     "retype editFiles upload hold authorize installFromCatalog addFromCatalog fillSettings tickSetupStep postponeSetup sendSetupStep setPollable setActionEnabled invite acceptInvitation",
     "registerInvitation revokeInvitation removePerson setCheckpoint setFilesLimit setStrictPermissions assign unassign removeMember archiveMember",
     "restoreMember transferOwnership setRetention deleteWorkspace stopJobs dropItems setBudget setJobLimit setTimeZone setPrice topUp approvePairing refusePairing replaceUrl setSignature",
-    "disconnect import importFile importNew",
+    "disconnect import importFile importNew rerun markRead",
   ].flatMap((line) => line.split(" ")),
 );
 
 const TOOL_CHANGES = [
   "propose",
+  "skills_write",
   "setup_propose",
   "proposal_apply",
   "questions_answer",
@@ -91,6 +100,7 @@ const TOOL_CHANGES = [
   "pages_build",
   "setup_steps",
   "plugin_decide",
+  "notes_leave",
 ];
 
 test("conversation readers › every procedure and tool is listed: called below, or with why it shows nothing of a conversation", () => {

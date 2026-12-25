@@ -1,7 +1,22 @@
 import { call } from "@orpc/server";
 import { and, eq, not } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { account, audit, events, fields, organizationMembers, agents, agentTables, rows, runs, tables, user, organizations, workspaces } from "../db/schema.ts";
+import {
+  account,
+  audit,
+  events,
+  fields,
+  organizationMembers,
+  agents,
+  agentTables,
+  rows,
+  runs,
+  tables,
+  triggers,
+  user,
+  organizations,
+  workspaces,
+} from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { approveAs, failingAudit, recordingDb, runnerWithClis, asCli, ownerContext } from "../runners/test-support.ts";
 import { type Bundle, MAX_AGENT_TABLES, type TableScope } from "./bundles.ts";
@@ -183,6 +198,7 @@ test("a tool of a bundle the Job doesn't have is refused", async () => {
     "files_read",
     "files_save",
     "memory_read",
+    "notes_leave",
     "questions_answer",
     "questions_get",
     "questions_list",
@@ -192,6 +208,8 @@ test("a tool of a bundle the Job doesn't have is refused", async () => {
     "rows_import_file",
     "rows_list",
     "rows_update",
+    "skills_read",
+    "skills_write",
     "tables_get",
     "tables_list",
   ]);
@@ -227,6 +245,9 @@ test("a bundle or a table removed from the agent applies to its running Job", as
     "artifact_show",
     "files_read",
     "files_save",
+    "skills_read",
+    "skills_write",
+    "notes_leave",
   ]);
 });
 
@@ -554,4 +575,21 @@ test("a Job's change of a table, a field or a row whose Audit row can't be writt
     .from(audit)
     .where(and(eq(audit.action, "platform.call"), eq(audit.resourceId, t1.id)));
   expect(renamed).toEqual([{ result: "ok", resourceId: t1.id }]);
+});
+
+test("a trigger's check names a table the Job may reach, as its watched table does: a create or an update naming another is not found", async () => {
+  const { agent, t2, tool, trigger } = await setup(["data", "configure"]);
+  const create = { agentId: agent.id, name: "Check", instructions: "Work.", config: { kind: "manual", placement: "button" }, doneWhen: { wroteIn: t2.id } };
+  expect(await tool("triggers_create", create)).toEqual(notFound);
+  expect(await tool("triggers_update", { id: trigger.id, doneWhen: { wroteIn: t2.id } })).toEqual(notFound);
+});
+
+test("an agent still turns off its own trigger once the table its check named is deleted: a table that is gone is no one's", async () => {
+  const { context, t2, tool, trigger } = await setup(["data", "configure"]);
+  await context.db
+    .update(triggers)
+    .set({ doneWhen: { wroteIn: t2.id } })
+    .where(eq(triggers.id, trigger.id));
+  await call(router.tables.delete, { id: t2.id }, { context });
+  expect(await tool("triggers_update", { id: trigger.id, enabled: false })).toMatchObject({ ok: true });
 });

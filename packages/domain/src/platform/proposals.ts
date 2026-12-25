@@ -510,6 +510,9 @@ export async function createProposal(
   // So its card opens on everything the page may do: among other writes, that would sit in a closed group.
   if (parsed.data.items.length > 1 && parsed.data.items.some((i) => i.tool.endsWith("pages_build")))
     return { error: "A page is a proposal of its own: one pages_build item, and nothing else. Make what it needs, such as its tables, first" };
+  // So its card shows the instructions agents will follow, and who: among other writes, they would sit in a closed group.
+  if (parsed.data.items.length > 1 && parsed.data.items.some((i) => i.tool.endsWith("skills_write")))
+    return { error: "A skill is a proposal of its own: one skills_write item, and nothing else" };
   // What a reference stands for while its item is parsed: no text an agent could write.
   const nonce = randomBytes(12).toString("hex");
   const [run] = await db.select({ workspaceId: runs.workspaceId }).from(runs).where(eq(runs.id, job.runId));
@@ -1229,7 +1232,7 @@ const BEFORE_KEYS = [
 ] as const;
 
 /** The fields of a trigger an update shows before and after. */
-const TRIGGER_BEFORE_KEYS = ["name", "instructions", "config", "enabled", "rateCap", "concurrency"] as const;
+const TRIGGER_BEFORE_KEYS = ["name", "instructions", "config", "enabled", "rateCap", "concurrency", "doneWhen"] as const;
 
 /** What each creating tool creates (its output's `id`): what `{ "$item": n }` may name, and how a reference reads: "the new table “Tasks” (item 3)". */
 export const CREATES: Record<string, (typeof CREATED_KINDS)[number]> = {
@@ -1437,6 +1440,8 @@ export const CONSEQUENCES: Record<string, (input: Input, before: Input) => (Cons
     const running = powers.startAgents || powers.startWorkflows;
     return ["information", ...(running ? (["running"] as const) : []), ...(declared(powers).some(destroys) ? (["loss"] as const) : [])];
   },
+  // What the agents that hold the skill do: the card names them. Never third-party text (`instructions`): once approved it is the workspace's own.
+  skills_write: () => ["access"],
   spending_set_budget: () => ["costs"],
   spending_set_job_limit: () => ["costs"],
   spending_set_price: () => ["costs"],
@@ -1591,6 +1596,12 @@ function pointsAt(item: ProposalItem, before: Record<string, unknown> | undefine
   if (kind) points.push([kind, strings(item.createdId)], ["field", strings(item.nameFieldId)]);
   // A trigger's config, as it becomes and as it is now: a table change's table, fields and conditions' fields, the tool a poll calls.
   if (tool.startsWith("triggers_")) for (const config of [input.config, before?.config as Config]) points.push(...configPointsAt(config));
+  // Its check, as it becomes and as it is now: the table it names, and the fields of its conditions on the row.
+  if (tool.startsWith("triggers_"))
+    for (const check of [input.doneWhen, before?.doneWhen] as ({ wroteIn?: unknown; rowMeets?: unknown } | null | undefined)[]) {
+      const rowMeets = Array.isArray(check?.rowMeets) ? check.rowMeets.map((c: { fieldId?: unknown }) => c?.fieldId) : [];
+      points.push(["table", strings(check?.wroteIn)], ["field", strings(rowMeets)]);
+    }
   // "all", every table, is no id.
   return points.map(([kind, ids]) => [kind, ids.filter((id) => id !== "all")]);
 }

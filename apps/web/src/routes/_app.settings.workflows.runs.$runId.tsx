@@ -9,10 +9,12 @@ import { ConversationPerson } from "../components/chat/reader.ts";
 import { RunConsults } from "../components/runs/RunConsults.tsx";
 import { RunDid } from "../components/runs/RunDid.tsx";
 import { JobSpend } from "../components/runs/JobSpend.tsx";
+import { RunAgain } from "../components/runs/RunAgain.tsx";
 import { RunFailure } from "../components/runs/RunFailure.tsx";
 import { RunFiles } from "../components/runs/RunFiles.tsx";
 import { RunSteps } from "../components/runs/RunSteps.tsx";
 import { StopRun } from "../components/runs/StopRun.tsx";
+import { isTrial, TrialBanner } from "../components/runs/RunTrial.tsx";
 import { Status } from "../components/workflow/Runs.tsx";
 import { nodesOf } from "@dispand/domain/workflows/model";
 import { orpc } from "../lib/api.ts";
@@ -146,6 +148,8 @@ function RunPage() {
         archived={!!workflow.data?.archived || workflow.isError}
         agentName={run.agentId ? agentNames.get(run.agentId) : undefined}
       />
+      {/* The person who tried the trigger turns it on, or tries it once more, from here. */}
+      {isTrial(run.trigger) && <TrialBanner canManage={canManage} triggerId={run.triggerId} trigger={run.trigger} startedAt={run.createdAt} />}
       <header className="mb-6">
         <h1 className="truncate text-[28px] font-semibold leading-tight tracking-tight">
           {workflow.data?.name ?? job.data?.trigger.field.label ?? t("page.run")}
@@ -181,6 +185,7 @@ function RunPage() {
           </p>
         )}
         <RunFailure runId={run.id} access={access} />
+        {access && run.source === "agent" && <RunAgain runId={run.id} rerun={access.rerun} />}
         {run.contentRemovedAt && (
           <p role="status" className="mt-3 rounded-xl bg-surface px-4 py-3 text-[14px] text-muted shadow-card">
             {t("page.contentRemoved", { when: format.date(run.contentRemovedAt) })}

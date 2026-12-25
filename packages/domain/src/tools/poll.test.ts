@@ -42,6 +42,10 @@ test("{{lastPollEpoch}} is the same time in whole seconds, rounded down", () => 
   });
 });
 
+test("{{lastPollDay}} is the day before, so a search index that lists an item late still finds it", () => {
+  expect(fillLastPoll({ query: "created:>={{lastPollDay}}" }, "2026-11-12T00:30:00.000Z")).toEqual({ query: "created:>=2026-11-11" });
+});
+
 test("items are the list at the path, each with its id; without an id they are counted, twice kept once, too large kept without content", () => {
   const big = "x".repeat(MAX_ITEM_BYTES);
   const data = { page: { value: [{ id: "a" }, { meta: { id: 7 } }, { id: "a" }, { id: { x: 1 } }, { id: "b", body: big }] } };

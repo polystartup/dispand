@@ -1,6 +1,7 @@
-import { notTrial } from "./kept-input.ts";
-import { and, asc, type Column, count, desc, eq, gt, inArray, isNull, max, notInArray, type SQL, sql } from "drizzle-orm";
+import { hourRoom, notTrial, pollSource } from "./kept-input.ts";
+import { and, asc, type Column, desc, eq, inArray, isNull, max, notInArray, type SQL, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
+import { meetsConditions, watches } from "./watch.ts";
 import { detached, eachScope, inRunScope, inScope, refuses, type Scope, SYSTEM } from "../db/scope.ts";
 import {
   agents,
@@ -23,11 +24,7 @@ import {
   type PollCursor,
   type PollStatus,
   type ScheduleFireStatus,
-  rows as rowsTable,
 } from "../db/schema.ts";
-import type { Cell, FieldSchema } from "../data/fields.ts";
-import { queryProblem } from "../data/query.ts";
-import { fieldSchemas, valuesMeet } from "../data/rows.ts";
 import { newId } from "../ids.ts";
 import { type AuditEntry, recordAudit, recordAuditAfter } from "../audit/record.ts";
 import { errorKind, logError } from "../log.ts";
@@ -217,7 +214,6 @@ const UNREADABLE_RETRY_MS = 5 * 60_000;
 const EVENT_BATCH = 100;
 /** How long a tick goes on taking batches of events past each workspace's first; the rest wait for the next tick. */
 const EVENT_BUDGET_MS = 10_000;
-const HOUR_MS = 3_600_000;
 
 /** What a poll of a tool waiting for its owner's sign-in says on its trigger. */
 export const NEEDS_SIGN_IN_POLL = stored("tools.fail.pollNeedsSignIn");
@@ -263,37 +259,6 @@ async function agentNameOf(tx: Tx, agentId: unknown): Promise<string> {
   if (typeof agentId !== "string") return "";
   const [agent] = await tx.select({ name: agents.name }).from(agents).where(eq(agents.id, agentId));
   return agent?.name ?? "";
-}
-
-/** Whether a primitive trigger watches this event: its table, its operation and, for an update, one of its fields. */
-function watches(trigger: TriggerRow, event: Pick<EventRow, "tableId" | "operation" | "changedFieldIds">): boolean {
-  const config = trigger.config;
-  if (config.kind !== "primitive" || config.tableId !== event.tableId || !(config.operations as string[]).includes(event.operation)) return false;
-  return event.operation !== "updated" || !config.fields || config.fields.some((f) => event.changedFieldIds.includes(f));
-}
-
-/**
- * Whether the changed row's values say what a primitive trigger's conditions ask (none: any change does), as the change
- * left them, whenever it is matched: a created row's first values, a deleted row's last ones, and for a change, the row as
- * it is now with the change's own values over it (two changes in one tick are each read as they were). A row gone since,
- * or conditions its table no longer fits (a field deleted or retyped), start nothing. `row` keeps what one event's
- * triggers read once.
- */
-async function meetsConditions(
-  tx: Tx,
-  trigger: TriggerRow,
-  event: EventRow,
-  row: { fields?: FieldSchema[]; values?: Record<string, Cell> | null },
-): Promise<boolean> {
-  const config = trigger.config;
-  if (config.kind !== "primitive" || !config.conditions) return true;
-  row.fields ??= await fieldSchemas(tx, event.tableId);
-  if (queryProblem({ filters: config.conditions, sort: [] }, row.fields)) return false;
-  if (row.values === undefined) {
-    const [live] = event.operation === "updated" ? await tx.select({ values: rowsTable.values }).from(rowsTable).where(eq(rowsTable.id, event.rowId)) : [];
-    row.values = event.operation === "deleted" ? event.before : event.operation === "created" ? event.after : live ? { ...live.values, ...event.after } : null;
-  }
-  return row.values !== null && valuesMeet(tx, row.fields, config.conditions, row.values);
 }
 
 /**
@@ -1083,7 +1048,15 @@ export class Scheduler {
               }
             : {
                 cause: { kind: "poll", triggerId: trigger.id, itemId, depth: 0 },
-                firing: { type: "poll", triggerId: trigger.id, itemId, toolId: config.toolId, action: config.action, outputs: pollOutputs(item) },
+                firing: {
+                  type: "poll",
+                  triggerId: trigger.id,
+                  itemId,
+                  toolId: config.toolId,
+                  action: config.action,
+                  source: pollSource(config),
+                  outputs: pollOutputs(item),
+                },
               }),
         }),
       );
@@ -1358,24 +1331,7 @@ export class Scheduler {
     const hold = await triggerHold(tx, trigger, now);
     await markWaiting(tx, trigger, hold?.by[0]);
     if (hold) return 0;
-    const hourAgo = new Date(now.getTime() - HOUR_MS);
-    const [recent] = takesItems(trigger.kind)
-      ? await tx
-          .select({ jobs: count() })
-          .from(pollItems)
-          .where(and(eq(pollItems.triggerId, trigger.id), gt(pollItems.startedAt, hourAgo)))
-      : await tx
-          .select({ jobs: count() })
-          .from(eventFires)
-          .where(and(eq(eventFires.triggerId, trigger.id), gt(eventFires.startedAt, hourAgo)));
-    const left = Math.max(0, trigger.rateCap - recent!.jobs);
-    if (left === 0 || trigger.concurrency !== "one-at-a-time") return left;
-    const [active] = await tx
-      .select({ id: runs.id })
-      .from(runs)
-      .where(and(eq(runs.triggerId, trigger.id), inArray(runs.status, ["running", "waiting"]), notTrial))
-      .limit(1);
-    return active ? 0 : 1;
+    return hourRoom(tx, trigger, now);
   }
 
   /** One event's fire for one trigger, in its own span and savepoint; a failure leaves it deferred, for the next tick. */

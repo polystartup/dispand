@@ -48,6 +48,17 @@ Only managers change it.
 
 Raising the number lets agents do more before anyone is asked. A member sees the value as "Ask every {n} Jobs". An agent that wants a different value can only propose it: a person who manages the workspace approves the proposal first. See [Stem](../agents/stem.md).
 
+## When an agent makes many model calls
+
+An agent on a model API (a harness with an API key, not Claude Code or Codex) asks before it goes past **50 model calls** in one turn, that is since its last message from you or its start. The Job waits, and an Approval says how many calls it made and what the Job spent so far, for example: "The agent has made 50 model calls in this turn and spent $0.84 so far. It waits until you say whether it goes on."
+
+It goes to the same person as a checkpoint's Approval, in the chat for a chat, and waits with no time limit. You have two answers:
+
+- **Go on**: the agent continues where it was, and asks again after another 50 calls.
+- **Stop this Job**: the Job ends as if you had stopped it from its page. In a chat the button reads **Stop this turn**: the turn ends and the chat waits for your next message. Sending a message instead also ends the turn, and the agent reads your message next.
+
+A Job that another agent consulted doesn't ask, since that agent waits on it: it fails with "The agent made too many tool calls in one turn.", and the agent that consulted it goes on without its answer. The number is fixed.
+
 ## Every limit that applies to a Job
 
 A Job is bounded in several ways, each with its own place to change it:
@@ -59,6 +70,7 @@ A Job is bounded in several ways, each with its own place to change it:
 | Monthly budget of the workspace | $50 | none, or up to $1,000,000 | **Spending**, **Workspace budget**, **Edit recurring budget** |
 | Budget of an agent or a trigger | none (Stem: $5 a day) | per day or per month | The agent's or trigger's **Spending** section |
 | Jobs an hour for a **Table change** or **Poll** trigger | 60 | 1 to 1000 | The trigger's settings |
+| Model calls in one turn, on a model API | 50, then the agent asks whether it goes on | fixed | not configurable |
 | Files kept by a Job | 100 files, 200 MiB | fixed | not configurable |
 | Idle time of a chat | 30 minutes | fixed | not configurable |
 

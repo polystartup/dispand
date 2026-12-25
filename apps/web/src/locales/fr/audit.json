@@ -39,7 +39,11 @@
       "finished": "Job terminé",
       "failed": "Job en échec",
       "skipped": "Aucun Job démarré",
-      "failureAcknowledged": "Échec pris en compte"
+      "failureAcknowledged": "Échec pris en compte",
+      "rerun": "Job en échec relancé"
+    },
+    "note": {
+      "read": "Note marquée comme lue"
     },
     "checkpoint": {
       "reached": "Point de contrôle atteint",
@@ -216,6 +220,8 @@
     "rootId": "Cause racine",
     "questionId": "Question",
     "consultedJobId": "Job consulté",
+    "rerunOfJobId": "Job relancé",
+    "noteId": "Note",
     "proposalId": "Proposition",
     "toolId": "Id de l’outil",
     "tableId": "Id de la table",
@@ -284,6 +290,7 @@
     "events": "Événements",
     "found": "Trouvés",
     "queries": "Recherches",
+    "files": "Fichiers",
     "bytes": "Octets",
     "tool": "Outil Dispand",
     "action": "Action",
@@ -337,6 +344,7 @@
   },
   "family": {
     "job": "Jobs",
+    "note": "Notes",
     "checkpoint": "Points de contrôle",
     "question": "Questions et approbations",
     "consult": "Consultations",

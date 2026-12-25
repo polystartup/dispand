@@ -75,7 +75,7 @@ const isDryRun = (g: AuditGroup) =>
   g.action === "platform.call" && ((g.tool === "fields_retype" && !g.proposed) || (g.tool === "rows_import_file" && g.result === "ok" && g.items === 0));
 
 /** A steered Job's change sent to its person first (`callPlatformTool`): it waits for an approval, which counts it; never refused. */
-const ASKS_FIRST = new Set(["steered-asked", "steered-propose"]);
+const ASKS_FIRST = new Set(["steered-asked", "steered-propose", "asked"]);
 
 const sum = (groups: AuditGroup[], keep: (g: AuditGroup) => boolean) => groups.filter(keep).reduce((n, g) => n + g.n, 0);
 

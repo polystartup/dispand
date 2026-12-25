@@ -1,3 +1,4 @@
+import { TURN_LIMIT } from "../cloud/builtins.ts";
 import type { ChatSelection } from "../harnesses/model.ts";
 import { endStepGrants } from "../runners/grants.ts";
 import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
@@ -158,7 +159,10 @@ export async function movedRunner(tx: Tx, step: StepRow): Promise<string | null>
   return h?.runnerId && h.runnerId !== step.runnerId ? h.runnerId : null;
 }
 
-/** Whether the step's session still owes what only its transcript can take: a pending question, or an answer given after the agent's last message. */
+/**
+ * Whether the step's session still owes what only its transcript can take: a pending question, or an answer given after the agent's last message.
+ * Not a Stop at the bound of model calls (`TURN_LIMIT`): it ends the turn, and the session has nothing left to do with it.
+ */
 export async function owesAnswer(tx: Tx, step: StepRow): Promise<boolean> {
   const [last] = await tx
     .select({ at: messages.createdAt })
@@ -174,7 +178,13 @@ export async function owesAnswer(tx: Tx, step: StepRow): Promise<boolean> {
         eq(questions.sessionId, step.sessionId!),
         or(
           eq(questions.status, "pending"),
-          and(eq(questions.status, "answered"), isNull(questions.deliveredAt), last ? gt(questions.answeredAt, last.at) : undefined),
+          and(
+            eq(questions.status, "answered"),
+            isNull(questions.deliveredAt),
+            last ? gt(questions.answeredAt, last.at) : undefined,
+            // A choice's or a consult's answer has neither field: only a turn limit's Stop is no answer owed.
+            sql`(${questions.payload}->>'toolName' = ${TURN_LIMIT} and ${questions.answer}->>'decision' = 'deny') is not true`,
+          ),
         ),
       ),
     )

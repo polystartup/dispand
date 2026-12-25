@@ -45,6 +45,7 @@ import {
   FILES_READ,
   FILES_SAVE,
   INBOX_TOOLS,
+  NOTES_LEAVE,
   JOBS_SHOW,
   MEMORY_TOOLS,
   PAGES_BUILD,
@@ -59,6 +60,8 @@ import {
   SETUP_READINESS,
   SETUP_STEPS,
   SKILLS_SEARCH,
+  SKILLS_READ,
+  SKILLS_WRITE,
   DIRECTORY_OFF,
 } from "./tools.ts";
 
@@ -89,11 +92,17 @@ export const ALL_TOOLS = [
   SETUP_READINESS,
   SETUP_STEPS,
   SKILLS_SEARCH,
+  SKILLS_READ,
+  SKILLS_WRITE,
+  NOTES_LEAVE,
   ...SPENDING_PROPOSALS,
 ];
 const NEEDS_PROPOSAL =
   "This change needs the owner's approval: list it in a proposal (propose), ask for it (request_approval with the proposal's id), then have proposal_apply make it, or make the call exactly as listed, once.";
 const OVER = "This Job is over";
+/** What a Job that can't propose is told of a call stored for its person to approve (`PlatformTool.asksItself`). */
+const asksApproval = (proposalId: string) =>
+  `Nothing is saved yet: this waits for its person's approval. Ask for it: call request_approval (in Claude Code it is mcp__dispand__request_approval, not a tool of the job server) with a message saying why, and proposal: "${proposalId}"; the person sees this exact call. Once approved, make this same call again, exactly as you did: it runs once.`;
 const ITEM_USED = "This item was made already";
 const NOT_FOUND = "Not found";
 
@@ -275,6 +284,13 @@ async function attempt(app: PlatformApp, job: JobIdentity, tool: PlatformTool, i
       seen.asked = asked.proposalId;
       return refuse("steered-asked", steeredAsks(asked.proposalId));
     }
+    // A Job that can't propose has this exact call stored as one item, for its person to approve, as a steered Job's is.
+    if (!taken && tool.asksItself && !allowed(PROPOSE, rights)) {
+      const asked = await proposeCall(app, job, { tools: ALL_TOOLS.filter((t) => allowed(t, rights)), scope }, tool.name, parsed.data);
+      if ("error" in asked) return refuse("invalid", asked.error);
+      seen.asked = asked.proposalId;
+      return refuse("asked", asksApproval(asked.proposalId));
+    }
     if (!taken && tool.grant && !(await tool.direct?.(app.db, job, parsed.data))) return refuse("needs-proposal", NEEDS_PROPOSAL);
     // Marked before the call runs: what it reads from outside never reaches an unmarked Job, and a failure to mark makes nothing.
     await steer(app, job, tool);
@@ -357,8 +373,8 @@ async function steer(app: PlatformApp, job: JobIdentity, tool: PlatformTool): Pr
  * was made into a refusal.
  */
 async function setupCard(app: PlatformApp, job: JobIdentity, tool: PlatformTool): Promise<void> {
-  // A page works as soon as it is made.
-  if ((!tool.creates && !tool.grant) || tool.spending || tool === PAGES_BUILD) return;
+  // A page works as soon as it is made; a skill sets nothing up.
+  if ((!tool.creates && !tool.grant) || tool.spending || tool === PAGES_BUILD || tool === SKILLS_WRITE) return;
   await showSetup(app, job);
 }
 

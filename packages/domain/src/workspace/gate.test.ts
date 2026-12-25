@@ -316,6 +316,7 @@ test("every procedure called into a refused organization answers its refusal, bu
     "runs.agentUpdated": { runId },
     "runs.instructions": { runId },
     "runs.acknowledge": { runId },
+    "jobs.rerun": { runId },
     "runs.get": { runId },
     "runs.share": { runId, version: 0 },
     "runs.unshare": { runId, version: 0 },
@@ -345,7 +346,7 @@ test("every procedure called into a refused organization answers its refusal, bu
       (error.data as { organizationId?: string } | undefined)?.organizationId === s.a.organizationId;
     if (!refused) answered.push(path);
   }
-  // Into no organization (first-run setup, the person, their workspaces to choose from, their profile, signing out a device),
+  // Into no organization (first-run setup, the person, their workspaces to choose from, their profile and notification settings, signing out a device),
   // `runs.stream`, which admits on each read, and `workspace.contacts`, which does read an organization (its name and its
   // owner's name and address) so a person with no workspace there still knows whom to ask.
   expect(answered).toEqual([
@@ -355,6 +356,8 @@ test("every procedure called into a refused organization answers its refusal, bu
     "auth.me",
     "runs.stream",
     "push.unsubscribe",
+    "notifications.get",
+    "notifications.update",
     "workspace.mine",
     "workspace.managed",
     "workspace.contacts",

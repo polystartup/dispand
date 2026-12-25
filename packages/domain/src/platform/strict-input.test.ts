@@ -34,6 +34,7 @@ const READS = [
   "spending_job",
   "spending_month",
   "spending_trigger",
+  "starters_get",
   "tables_get",
   "tables_list",
   "tools_catalog",

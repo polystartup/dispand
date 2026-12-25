@@ -64,7 +64,7 @@ function mount({ role = "owner", person, card = true }: { role?: "owner" | "memb
     result,
   });
   const run = {
-    run: { id: "run_1", status: "running", error: null },
+    run: { id: "run_1", status: "running", error: null, trigger: { type: "chat" } },
     steps: [{ id: "s_chat", status: "running", turnStatus: "unknown", turnId: null, interruptible: false, interactive: true, error: null }],
     messages: [row("m1", "user", "Set it up"), ...(card ? [row("c1", "tool", "setup", { kind: "setup", runId: "run_1" })] : [])],
     questions: [],

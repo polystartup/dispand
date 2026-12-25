@@ -44,9 +44,15 @@ Status: Prototype
   - A Table change trigger may hold up to five **conditions** on the row's values, a table view's filters, all of which
     must hold: read on the row when the change is matched, so "Status is Approved" with a change to Status starts a Job
     when Status becomes Approved. A change that doesn't meet them starts nothing and leaves no trace.
-  - A person can **try** a saved schedule or poll, on or off: one Job starts now for them, as the trigger would start it
-    (a poll's on an item a read finds now). It is a trial: steered from its start, so every change it wants waits for
+  - A trigger may say what each Job must leave behind (**Done when**): a row it added or changed in a named table, read
+    from the Job's own Audit rows, and for a Table change, conditions on the row that started it, read when the Job
+    ends. The server checks it, never a model. A Job that ends well without it is failed with its own message; a check
+    whose table or field was deleted is skipped and the sheet says so. A Job keeps the check it started with.
+  - A person can **try** a saved schedule, poll or table change, on or off: one Job starts now for them, as the trigger
+    would start it (a poll's on an item a read finds now, a table change's on a recorded change it watches and whose row
+    meets its conditions now). It is a trial: steered from its start, so every change it wants waits for
     their approval, run on the workspace's credential and never on a personal subscription. The trigger is unchanged.
+    A trial is tagged in every Job list and on its page, where its person turns the trigger on or tries it once more.
   - Any agent may have a trigger on **other agents' Jobs** (created, finished, or failed or
     stopped): its Job is told the other Job's id, agent and status, never its result or error,
     which it reads only through `jobs_get` if it may. It reacts to the workspace's Jobs and to shared conversations,
@@ -118,6 +124,13 @@ Status: Prototype
   - A run or a Job still going can be **stopped** from its page: its open steps fail with
     "Stopped", its questions expire and its sessions end at once, whatever they were doing. A
     stopped run is never resumed.
+  - A Job of a schedule, a button, a poll, a webhook or a table change that **failed** can be **run again**, once, by
+    its person or a person who manages the workspace: a new Job of its trigger starts from the input the failed one was
+    given (the same time, item, delivery or change), with the trigger and the agent as they are now, and the failure is
+    seen to. It stays the failed Job's person's, on their subscription only when they pressed. It counts toward the
+    trigger's Jobs per hour. A stopped Job, a chat, a trial, one whose trigger is off, deleted or now reads another input,
+    one whose input retention removed, one whose trigger a budget holds, or one whose poll item is tried again by itself or
+    was handled by another Job since, is not run again.
   - An agent's Jobs touch the workspace's data only if the agent was given a bundle: **Work on
     data** (rows of all tables, or of chosen ones) and **Change tables and fields**. Within a
     bundle a Job asks nothing; outside it, it is refused. Taking a bundle or a table back
@@ -296,7 +309,11 @@ Status: Prototype
     can be asked for in the chat.
   - The **platform skill** (`dispand-platform`, in Settings › Skills, built in and read-only)
     tells an agent how Dispand works and how to propose a setup. It comes with each version of
-    Dispand. Stem starts with it; any other agent may be given it, which grants nothing.
+    Dispand. Stem starts with it; any other agent may be given it, which grants nothing. Its
+    second skill, `dispand-guide`, is the user guide (`docs/user`) of that version: Stem answers
+    how-to questions from it, reading a page only when asked, and names the page it used.
+  - **Help** lists, searches and shows the same guide in the app, with no internet needed, and
+    finds its pages from the workspace search. Pages for the hosted edition only are left out.
   - Before writing an agent from scratch, Stem looks for **community skills** in the skill
     directory (skills.sh by default; a self-hosted install sets another address or turns it off,
     `DISPAND_SKILLS_DIRECTORY`). Stem searches it directly, with no approval, and every word it
@@ -315,6 +332,13 @@ Status: Prototype
     declines it, and it is made once, only once approved. Granting an agent a community plugin
     natively has the same effect, and its native version never runs: agents use the plugin's
     workspace copy, and it can't be installed natively on a CLI harness.
+  - An agent writes skills: corrected on how it does a kind of work, or walked through a task, it
+    proposes a new skill for itself or a change of one it holds (Stem and agents with `configure`:
+    of any of the workspace's own), text files only. Nothing is saved until a person approves it;
+    the card shows every file whole, a change before and after, the agents that follow it, and a
+    warning when the conversation had read outside text. A skill changed since is never
+    overwritten. Approved, it is the workspace's own, as one a person wrote. Built-in, plugin and
+    community skills are never changed this way.
   - A button or schedule trigger must say what the agent does (its instructions); a chat starts
     with the owner's words.
   - A Tool step cut by a restart **fails and is never called again**: the owner checks the tool
