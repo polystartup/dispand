@@ -139,6 +139,45 @@
   sign-out; the tabs it sends to the sign-in page drop theirs. It gives no access: it is only looked up in
   `workspace.mine`, so one they lost,
   or that is gone, is passed over.
+- **Workspace hold** (`workspace/hold.ts`): the organization's owner may hold one workspace, for a move or for
+  maintenance (`organization.holdWorkspace`, `organization.releaseWorkspace`; `workspaces.held_at`). Never a
+  manager, a member, a Job or an agent's tool. Each writes its Audit row (`workspace.held`,
+  `workspace.released`), once however often it is asked. A held workspace doesn't change.
+  - **The database refuses every write into it.** Every table that belongs to a workspace has three triggers (insert, update,
+    delete; migration `hold_triggers`). They take the workspace's advisory lock shared, for the transaction, then read the hold in a
+    statement of their own, and refuse with SQLSTATE `P0D03`. A table that names no workspace finds it through its parent
+    row; one already gone, in a cascade, passes. A test lists every table, and fails for one with neither its triggers nor its reason.
+  - **Nothing gets between a write and the hold.** Holding and releasing take the same lock alone first (`lockHold`). So a hold
+    waits for the writes under way, those that come meanwhile wait behind it, and a write either committed before the hold did or is
+    refused. After 5 s it gives up, holding nothing, and the owner is told to try again (`workspace.holdBusy`). A
+    transaction under `REPEATABLE READ` or `SERIALIZABLE` would read the hold as it was before the lock: it may write in no
+    workspace. The two there are (`inSnapshot`, the list of conversations) are read-only.
+  - **Per statement, on the rows it changed**, not per row: on 100,000 rows inserted 500 at a time, that costs about 3%, and a check per row 37%.
+  - **One exception**, `pastHold`, for one workspace and until its transaction ends: `mark` lets it write the workspace's own row and
+    its Audit, which is how a hold is placed and lifted; `delete` lets it delete the workspace whole.
+  - **No new right.** The functions run as the login that writes, none is `SECURITY DEFINER`, and the migration creates them with
+    the triggers. An advisory lock and a setting of one's own need no grant. A login that row security keeps from reading `workspaces` would find
+    no hold: an adapter that adds it must let whoever writes in a workspace read its row.
+  - **People** read it and get "is being moved" (`workspace.held`) for any change: `heldRefusal` turns the database's refusal into it, for
+    every procedure at once (`rpc/context.ts`) and for what is no procedure. What reading moves on, an item of the Inbox or
+    an Audit row of a use, is left as it is (`unlessHeld`). `refuseHeld` asks first only where no write would say so in time: an update asked of a runner, a new
+    person's identity, which may be in another database, and who is in the organization, which changes who may do what in each workspace.
+  - **What spans workspaces** leaves held ones out (`notHeld`), in the predicates its listings and its statements share: the
+    tick's claims and sweeps, recovery, retention, the Audit's and the files' sweeps, phone notices, connected apps' sweeps. So one
+    never fails the others' work. Its schedules, polls, events and deferred items stay due; a schedule then fires once, for its latest time. A
+    change to the organization leaves no Audit row in it. The purge of a deleted person records them in every workspace of the organization, so it
+    waits for the release.
+  - **An effect outside the database follows a committed claim**, a write the hold refuses or waits for: a Tool step's status, a cloud
+    session's call in flight, a runner's input number, a poll's row, an approval used up, a phone notice's delivery
+    (`push_deliveries`, taken back when it fails), and for a tool a runner's session calls unasked, its Job's row (`claimCall`). A Data step is all in its
+    transaction. A tool's OAuth tokens are refreshed only after a claim, or a used-up token would have no successor. A claim just before the hold still has its effect; what it came to isn't kept.
+  - **What the hold cuts is as a restart cuts it.** A Job at work can write nothing more. A runner's event isn't acknowledged: its connection ends, it is
+    refused with 423 until the release, and it says it again then. A cloud session's loop lets go. Released, `released_at` has every tick for a minute recover
+    the workspace (`Engine.redrainReleased`), then is cleared: on the row, so a restart in between loses nothing. A tool call claimed and not
+    finished never runs again by itself: a Tool step fails with `engine.fail.toolRestarted`, a session is told that its call may or may not have run.
+  - A webhook delivery gets 503, nothing kept, as in a refused organization: its sender sends it again. A tool's sign-in gets
+    403 and can be finished later. A connected app's token still ends when it must; its grant's row follows after the release.
+  - Every page of it says so at its top (`HeldNotice`, which asks `workspace.held` every 30 seconds).
 - **Place gate** (`engine/places.ts`): a process that embeds Dispand beside others on one
   database passes a `PlaceGate` to `buildApp` (`gate`), and the engine asks it before working on a
   step's place (the runner connection its session is on, its cloud session, its Tool step's call):

@@ -6,9 +6,10 @@ import type { CloudEvent, SetupEvent } from "../messages/record-result.ts";
 import { offerForQuestion } from "../agents/remember.ts";
 import { EventPublisher } from "@orpc/server";
 import { type Answer, cutToolArgs, GRANT_ENDED, type HarnessEvent, MODEL_KEY_REFUSED, type QuestionPayload, toolArgs } from "@dispand/runner-protocol";
-import { and, count, desc, eq, gte, inArray, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
+import { and, type Column, count, desc, eq, gte, inArray, isNotNull, isNull, lt, lte, ne, or, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { prepared } from "../db/prepared.ts";
+import { notHeld } from "../workspace/gate.ts";
 import { eachScope, inRunScope, inScope, refusalOf, refuses, SYSTEM } from "../db/scope.ts";
 import {
   ACTIVE_RUN,
@@ -26,6 +27,8 @@ import {
   recoverScopes,
   consultScopes,
   redrainScopes,
+  released,
+  releasedScopes,
   sessionlessEnded,
   unansweredConsult,
 } from "./discovery.ts";
@@ -287,7 +290,7 @@ export class Engine {
     private readonly adapter: HarnessAdapter,
     /** Sessions run in this process (`CloudRunner`), reconciled on `recover()` under `CLOUD_SOURCE`. */
     private readonly cloud?: {
-      recover(going: (runId: string) => Promise<boolean>): Promise<string[]>;
+      recover(going: (runId: string) => Promise<boolean>, among?: SQL): Promise<string[]>;
       resumeQueued?(sessionId: string): void;
       close?(): Promise<void>;
       connection?: string;
@@ -1631,19 +1634,63 @@ export class Engine {
    */
   async recover(): Promise<void> {
     // Per workspace with work to recover (`eachScope`); once, as is, on a single-tenant database.
-    await eachScope(this.db, recoverScopes, () => this.recoverHere());
+    // A held workspace's waits for its release (`redrainReleased`).
+    await eachScope(this.db, recoverScopes, () => this.recoverHere(notHeld));
   }
 
-  private async recoverHere(): Promise<void> {
+  /**
+   * What a workspace's hold cut, once it is released: as a restart cuts it, since nothing could be written of it any more
+   * (`recoverHere`), then each session on a runner that stayed connected is sent what it is owed (`deliver`); one that
+   * reconnects is reconciled as ever. On every tick for a minute, so that work whose last write met the hold as it ended
+   * isn't left there; then the release is forgotten. Kept on the workspace, so a restart in between loses none of it.
+   */
+  async redrainReleased(now: Date): Promise<void> {
+    const scopes = await releasedScopes(this.db);
+    if (!scopes.length) return;
+    const work = async () => {
+      const ids = (await this.db.select({ id: workspaces.id }).from(workspaces).where(released)).map((w) => w.id);
+      if (!ids.length) return;
+      const inside = (of: SQLWrapper) => and(notHeld(of), sql`${of} in ${ids}`)!;
+      await this.recoverHere(inside);
+      const open = await this.db
+        .select({ id: stepRuns.id, runId: stepRuns.runId, sessionId: stepRuns.sessionId })
+        .from(stepRuns)
+        .innerJoin(runs, eq(runs.id, stepRuns.runId))
+        .where(and(inside(runs.workspaceId), inArray(stepRuns.status, ACTIVE_STEP), isNotNull(stepRuns.sessionId), ne(stepRuns.runnerId, CLOUD_SOURCE)));
+      for (const { id, runId, sessionId } of open)
+        // Another process's, when they share the database, is delivered there.
+        await inRunScope(this.db, runId, async () => {
+          if (!this.gate || (await this.admits("reconcile", { id, sessionId }))) await this.deliver(id);
+        }).catch((err: unknown) => logError("engine.deliver failed", err, { ref: id }));
+      // The phone notices that waited too.
+      for (const id of ids) this.questionChanged(id);
+      await this.db
+        .update(workspaces)
+        .set({ releasedAt: null })
+        .where(and(inArray(workspaces.id, ids), released, lte(workspaces.releasedAt, new Date(now.getTime() - 60_000))));
+    };
+    await eachScope(this.db, async () => scopes, work);
+  }
+
+  /** `inside`: whether what it goes on with is in one of the workspaces it is for, given the workspace. */
+  private async recoverHere(inside: (workspaceId: SQLWrapper) => SQL): Promise<void> {
+    const ofRun = (runId: Column) => inside(sql`(select w.workspace_id from ${runs} w where w.id = ${runId})`);
+    const here = inside(runs.workspaceId);
     // Queued messages whose chat went idle before the process could send them: sent last, below.
-    const queued = await this.db.selectDistinct({ stepRunId: chatQueue.stepRunId, runId: chatQueue.runId }).from(chatQueue).where(pendingChat);
+    const queued = await this.db
+      .selectDistinct({ stepRunId: chatQueue.stepRunId, runId: chatQueue.runId })
+      .from(chatQueue)
+      .where(and(ofRun(chatQueue.runId), pendingChat));
     // Free slots go to the queued steps first, in the queue's order. The steps handed one, now or
     // just before the process stopped (`pending_action`), start as their runs advance below.
-    const queuedOn = await this.db.selectDistinct({ harnessId: stepRuns.harnessId }).from(stepRuns).where(queuedStep);
+    const queuedOn = await this.db
+      .selectDistinct({ harnessId: stepRuns.harnessId })
+      .from(stepRuns)
+      .where(and(ofRun(stepRuns.runId), queuedStep));
     for (const { harnessId } of queuedOn) if (harnessId) await this.db.transaction((tx) => next(tx, harnessId, this.refused));
     // And the other harnesses rule steps wait on (`SessionStarts.wait`).
     await this.wakeWaiting();
-    const active = await this.db.select({ id: runs.id }).from(runs).where(activeRun);
+    const active = await this.db.select({ id: runs.id }).from(runs).where(and(here, activeRun));
     // Each run's work in its own scope (`inRunScope`).
     for (const { id } of active) {
       await inRunScope(this.db, id, async () => {
@@ -1653,7 +1700,7 @@ export class Engine {
     }
     // Runs that ended with a step left open and no session to close it: a Tool step a restart cut
     // fails as above, and what else can't go on closes (`closeEnded`).
-    const ended = await this.db.selectDistinct({ id: runs.id }).from(runs).innerJoin(stepRuns, eq(stepRuns.runId, runs.id)).where(sessionlessEnded);
+    const ended = await this.db.selectDistinct({ id: runs.id }).from(runs).innerJoin(stepRuns, eq(stepRuns.runId, runs.id)).where(and(here, sessionlessEnded));
     for (const { id } of ended)
       await inRunScope(this.db, id, async () => {
         await this.tools.failInterruptedTools(id);
@@ -1662,7 +1709,10 @@ export class Engine {
         this.publish(out);
       });
     // Steps handed a slot to deliver answers and messages, or to resume, before the process stopped.
-    const handed = await this.db.select({ id: stepRuns.id, runId: stepRuns.runId }).from(stepRuns).where(handedStep);
+    const handed = await this.db
+      .select({ id: stepRuns.id, runId: stepRuns.runId })
+      .from(stepRuns)
+      .where(and(ofRun(stepRuns.runId), handedStep));
     for (const { id, runId } of handed) await inRunScope(this.db, runId, () => this.handOver(id));
     // Steps held while their root was paused, whose root went on before the process could hand
     // them back (`goOn`): they take a slot now. Those of a root still paused stay held.
@@ -1671,11 +1721,15 @@ export class Engine {
       .from(stepRuns)
       .innerJoin(runs, eq(runs.id, stepRuns.runId))
       .innerJoin(roots, eq(roots.id, runs.rootId))
-      .where(heldStep);
+      .where(and(here, heldStep));
     for (const { step } of held) await inRunScope(this.db, step.runId, () => this.wake(step));
     // Consults whose consulted run ended before the process could answer them, and consults of a
     // root that went on before the process could open them.
-    const unanswered = await this.db.select({ run: runs }).from(questions).innerJoin(runs, eq(runs.id, questions.consultRunId)).where(unansweredConsult);
+    const unanswered = await this.db
+      .select({ run: runs })
+      .from(questions)
+      .innerJoin(runs, eq(runs.id, questions.consultRunId))
+      .where(and(here, unansweredConsult));
     for (const { run } of unanswered) {
       const out: Out[] = [];
       await inRunScope(this.db, run.id, () => this.runTx(run.id, (tx) => this.consults.answerConsult(tx, run, out)));
@@ -1684,7 +1738,10 @@ export class Engine {
     for (const { id } of active) await inRunScope(this.db, id, () => this.consults.openWaitingConsults([id]));
     // A cloud session of a paused root isn't run again here: reconciled as lost, it is held to resume.
     // Its starts are written on this process's cloud runner (`connection`): those written meanwhile aren't lost.
-    if (this.cloud) await this.reconcile(CLOUD_SOURCE, await this.cloud.recover((runId) => rootGoing(this.db, runId, this.refused)), this.cloud.connection);
+    if (this.cloud) {
+      const live = await this.cloud.recover((runId) => rootGoing(this.db, runId, this.refused), here);
+      await this.resumes.reconcile(CLOUD_SOURCE, live, this.cloud.connection, here);
+    }
     for (const { stepRunId, runId } of queued) await inRunScope(this.db, runId, () => this.chats.drainQueue(stepRunId));
   }
 

@@ -14,6 +14,7 @@ function memoryStore(key: string, log: string[]): OAuthStore & { state: OAuthSta
     key,
     state,
     read: async () => structuredClone(state),
+    claim: async () => {},
     change: async (edit) => {
       edit(state);
       log.push(`save ${state.issuers[ISSUER]?.tokens?.refresh_token}`);

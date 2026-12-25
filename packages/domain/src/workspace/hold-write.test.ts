@@ -1,0 +1,369 @@
+import { eq, sql } from "drizzle-orm";
+import { call } from "@orpc/server";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { expect, onTestFinished, test, vi } from "vitest";
+import type { Db, Tx } from "../db/client.ts";
+import { inSnapshot, openDb } from "../db/client.ts";
+import * as schema from "../db/schema.ts";
+import { errorCode } from "../log.ts";
+import { router } from "../rpc/router.ts";
+import { harnessIn, jobIdentity, launchedStep, ownerContext, secondWorkspace, setHeld } from "../runners/test-support.ts";
+import { onPostgres } from "../runners/test-tags.ts";
+import { ORGANIZATION_HEADER, WORKSPACE_HEADER } from "./authorize.ts";
+import { heldRefusal } from "./gate.ts";
+import { claimCall, pastHold } from "./hold.ts";
+
+// The database refuses every write into a held workspace (migration `hold_triggers`): on every table of a
+// workspace, whatever path writes, and with nothing between a write that was let through and the hold.
+
+const { audit, runs, tables, workspaces } = schema;
+
+/** The tables that belong to no workspace, each with whose they are. */
+const EXEMPT: Record<string, string> = {
+  user: "a person's",
+  account: "a person's sign-in",
+  session: "a person's sign-in",
+  verification: "Better Auth's, of a person's session",
+  organizations: "the organization's",
+  organization_members: "the organization's: what changes who is in it asks the hold itself",
+  oauth_client: "the install's",
+  oauth_client_assertion: "the install's",
+  oauth_client_resource: "the install's",
+  oauth_resource: "the install's",
+  oauth_consent: "a person's",
+  oauth_access_token: "a person's: a token must end at once, held or not",
+  oauth_refresh_token: "a person's: a token must end at once, held or not",
+  push_keys: "the install's",
+  push_subscriptions: "a person's browser",
+  notification_settings: "a person's, for every workspace they are in",
+};
+
+async function triggersOf(db: Db): Promise<Map<string, string[]>> {
+  const found = await db.execute(sql`
+    select c.relname as "table", coalesce(array_agg(t.tgname::text order by t.tgname) filter (where t.tgname like 'dispand\\_held\\_%' and t.tgenabled = 'O'), '{}') as "triggers"
+    from pg_class c left join pg_trigger t on t.tgrelid = c.oid where c.relkind = 'r' and c.relnamespace = 'public'::regnamespace group by c.relname`);
+  return new Map((found as unknown as { rows: { table: string; triggers: string[] }[] }).rows.map((r) => [r.table, r.triggers]));
+}
+const ALL = ["dispand_held_delete", "dispand_held_insert", "dispand_held_update"];
+/** The tables without every trigger of the hold that aren't exempt, and the exempt ones that have some or are gone. */
+const uncovered = (found: Map<string, string[]>) => [
+  ...[...found].filter(([table, triggers]) => (table in EXEMPT ? triggers.length > 0 : triggers.join() !== ALL.join())).map(([table]) => table),
+  ...Object.keys(EXEMPT).filter((table) => !found.has(table)),
+];
+
+test("every table that belongs to a workspace refuses a held one's writes, or is listed here with whose it is", async () => {
+  const { db } = await ownerContext();
+  expect(uncovered(await triggersOf(db))).toEqual([]);
+  // A new table fails the line above until it has its triggers, or its reason.
+  onTestFinished(() => db.execute(sql`drop table if exists hold_new`).then(() => {}));
+  await db.execute(sql`create table hold_new (workspace_id text)`);
+  expect(uncovered(await triggersOf(db))).toEqual(["hold_new"]);
+});
+
+/** The owner's requests, naming their organization, as an install with several workspaces needs. */
+const named = (owner: Awaited<ReturnType<typeof ownerContext>>) => ({
+  ...owner,
+  headers: new Headers({ cookie: owner.headers.get("cookie")!, [ORGANIZATION_HEADER]: owner.organizationId, [WORKSPACE_HEADER]: owner.workspaceId }),
+});
+
+const HELD = { code: "FORBIDDEN", data: { key: "workspace.held", values: { workspace: "Main workspace" } } };
+/** What `work` was refused with: the hold's error, or whether it went through. */
+const refused = (work: Promise<unknown>) =>
+  work.then(
+    () => "went through",
+    (err: unknown) => heldRefusal(err) ?? errorCode(err) ?? String(err),
+  );
+
+const NOTE = { path: "note.md", name: "Note", description: "", type: "reference" as const, body: "", author: { type: "user" } as never, revision: 1 };
+
+/** One row, at least, in a table reached by each of the ways a table names its workspace. */
+async function furnished(owner: Awaited<ReturnType<typeof ownerContext>>) {
+  const { db, ownerId, workspaceId } = owner;
+  const { runId } = await jobIdentity(owner);
+  const step = await launchedStep(db, runId);
+  const table = await call(router.tables.create, { name: "Leads" }, { context: owner });
+  await call(router.rows.create, { tableId: table.id, values: {} }, { context: owner });
+  const [run] = await db.select().from(runs).where(eq(runs.id, runId));
+  const of = { ownerId, workspaceId };
+  await db.insert(schema.messages).values({ id: "m1", runId, stepRunId: step.id, role: "assistant", text: "Here." });
+  await db.insert(schema.messageParts).values({ messageId: "m1", text: "Here." });
+  await db.insert(schema.artifacts).values({ id: "a1", runId, stepRunId: step.id, messageId: "m1", title: "Chart", format: "svg", code: "<svg/>" });
+  await db.insert(schema.artifactConsents).values({ artifactId: "a1", userId: ownerId });
+  await db.insert(schema.conversationReads).values({ conversationId: runId, source: "memory" });
+  await db.insert(schema.cloudSessions).values({ id: "cs1", stepRunId: step.id, harnessId: "h", start: {} as never, items: [], status: "idle" });
+  await db.insert(schema.spending).values({ id: "sp1", workspaceId, scope: "workspace" });
+  const notice = {
+    placement: "notifications" as const,
+    kind: "notice" as const,
+    status: "pending" as const,
+    payload: { kind: "notice", notice: "upgrade", budgetCents: 1, jobLimitCents: null } as never,
+  };
+  await db.insert(schema.questions).values({ id: "q1", spendingId: "sp1", ...notice });
+  await call(router.push.subscribe, { endpoint: "https://push.example.com/1", keys: { p256dh: "k", auth: "a" }, language: "en" }, { context: owner });
+  const [device] = await db.select().from(schema.pushSubscriptions);
+  await db.insert(schema.pushDeliveries).values({ questionId: "q1", subscriptionId: device!.id });
+  await db.insert(schema.pushFailureDeliveries).values({ runId, subscriptionId: device!.id });
+  await db.insert(schema.notes).values({ id: "no1", runId, addresseeId: ownerId, text: "Done." });
+  await db.insert(schema.notePushDeliveries).values({ noteId: "no1", subscriptionId: device!.id });
+  await db.insert(schema.emailSends).values({ userId: ownerId, workspaceId, sentAt: new Date() });
+  await db.insert(schema.emailDeliveries).values({ questionId: "q1", userId: ownerId });
+  await db.insert(schema.emailFailureDeliveries).values({ runId, userId: ownerId });
+  await db
+    .insert(schema.triggers)
+    .values({ id: "t1", ownerId, agentId: run!.agentId!, kind: "webhook", name: "Hook", config: { kind: "webhook" }, enabled: false });
+  await db.insert(schema.pollItems).values({ id: "i1", ownerId, triggerId: "t1", itemId: "1", content: "{}", firstSeen: new Date(), status: "refused" });
+  await call(router.workflows.create, { name: "Note" }, { context: owner });
+  const page = { id: "pg1", ...of, title: "Board" };
+  await db.insert(schema.pages).values(page as never);
+  await db.insert(schema.pagePins).values({ pageId: "pg1", userId: ownerId } as never);
+  await db.insert(schema.marketplaces).values({ id: "mk1", ...of, name: "Ours", url: "https://git.example.com/a.git" } as never);
+  await db.insert(schema.plugins).values({ id: "pl1", ...of, marketplaceId: "mk1", name: "kit", description: "", components: {} } as never);
+  await db.insert(schema.pluginFiles).values({ pluginId: "pl1", path: "a.txt", content: Buffer.from("") } as never);
+  await db.insert(schema.skillPackages).values({ id: "sk1", ...of, name: "notes", description: "" } as never);
+  await db.insert(schema.skillFiles).values({ packageId: "sk1", path: "a.txt", content: Buffer.from("") } as never);
+  await db.insert(schema.modelPrices).values({ harnessId: (await harnessIn(db, workspaceId, ownerId)).harnessId, model: "m", free: true });
+  await db.insert(schema.memories).values({ id: "me1", ...of, scope: "workspace", ...NOTE });
+  await db.insert(schema.memoryRevisions).values({ id: "mr1", memoryId: "me1", ...NOTE });
+  return { runId, tableId: table.id };
+}
+
+test("while a workspace is held, an insert, an update and a delete are refused on each way a table names it, and none once released", async () => {
+  const owner = await ownerContext();
+  const { db } = owner;
+  await furnished(owner);
+  const covered = [...(await triggersOf(db))].filter(([, triggers]) => triggers.length).map(([table]) => table);
+  const functions = async (tableNames: string[]) => {
+    const found = await db.execute(sql`select distinct p.proname from pg_trigger t join pg_proc p on p.oid = t.tgfoid
+      where t.tgname like 'dispand\\_held\\_%' and t.tgrelid::regclass::text in ${tableNames.map((t) => t)}`);
+    return (found as unknown as { rows: { proname: string }[] }).rows.map((r) => r.proname).sort();
+  };
+  const filled: string[] = [];
+  for (const table of covered) {
+    const found = await db.execute(sql.raw(`select exists (select 1 from "${table}") as "some"`));
+    if ((found as unknown as { rows: { some: boolean }[] }).rows[0]!.some) filled.push(table);
+  }
+  // Each function found its workspace from a row of a table it serves.
+  expect(await functions(filled)).toEqual(await functions(covered));
+  /** Each write in a transaction undone, so that one let through changes nothing. */
+  const undone = (statement: string) =>
+    db.transaction(async (tx) => {
+      await tx.execute(sql.raw(statement));
+      throw new Error("undone");
+    });
+  const columnOf = async (table: string) => {
+    const found = await db.execute(
+      sql`select column_name from information_schema.columns where table_schema = 'public' and table_name = ${table} and is_generated = 'NEVER' and is_identity = 'NO' limit 1`,
+    );
+    return (found as unknown as { rows: { column_name: string }[] }).rows[0]!.column_name;
+  };
+  const attempts = async () => {
+    const said: string[] = [];
+    for (const table of filled) {
+      const column = await columnOf(table);
+      for (const statement of [`update "${table}" set "${column}" = "${column}"`, `delete from "${table}"`]) {
+        const answer = await refused(undone(statement));
+        // Or by a row that still names it, before the trigger is reached.
+        if (typeof answer === "string" && answer !== "23503") said.push(`${statement}: ${answer}`);
+      }
+    }
+    return said;
+  };
+  await setHeld(owner, true);
+  expect(await attempts()).toEqual([]);
+  // An insert, on a table that names its workspace and on one that a row above does.
+  const inserts = [
+    () => db.insert(tables).values({ id: "tb2", workspaceId: owner.workspaceId, ownerId: owner.ownerId, name: "More" } as never),
+    () => db.insert(schema.memoryRevisions).values({ id: "mr2", memoryId: "me1", ...NOTE, revision: 2 }),
+  ];
+  for (const insert of inserts) expect(await refused(insert().then())).toMatchObject(HELD);
+  // A write of no row is none, and another's workspace isn't held.
+  await db.delete(tables).where(eq(tables.id, "none"));
+  await db.insert(workspaces).values({ id: "ws_b", organizationId: owner.organizationId });
+  await db.insert(tables).values({ id: "tb_b", workspaceId: "ws_b", ownerId: owner.ownerId, name: "Theirs" } as never);
+  // A row moved into it, or out of it, is a write of both.
+  expect(await refused(db.update(tables).set({ workspaceId: owner.workspaceId }).where(eq(tables.id, "tb_b")).then())).toMatchObject(HELD);
+  await setHeld(owner, false);
+  expect((await attempts()).filter((a) => a.endsWith("undone")).length).toBeGreaterThan(filled.length);
+  for (const insert of inserts) await insert();
+});
+
+test("only the hold's own mark and its Audit, or the whole workspace's deletion, pass it, for that workspace and that transaction", async () => {
+  const owner = await ownerContext();
+  const { db, workspaceId, organizationId } = owner;
+  const { tableId } = await furnished(owner);
+  await db.insert(workspaces).values({ id: "ws_b", organizationId });
+  await setHeld(owner, true);
+  await setHeld({ ...owner, workspaceId: "ws_b" }, true);
+  const rename = (tx: Tx | Db, id = workspaceId) => tx.update(workspaces).set({ name: "New" }).where(eq(workspaces.id, id));
+  const touch = (tx: Tx | Db) => tx.update(tables).set({ name: "New" }).where(eq(tables.id, tableId));
+  const past = (what: "mark" | "delete", work: (tx: Tx) => Promise<unknown>) =>
+    refused(
+      db.transaction(async (tx) => {
+        await pastHold(tx, what, workspaceId);
+        await work(tx);
+        throw new Error("undone");
+      }),
+    );
+  // Without it, nobody lifts the hold by writing the row.
+  expect(await refused(db.update(workspaces).set({ heldAt: null }).then())).toMatchObject({ code: "FORBIDDEN" });
+  expect(await past("mark", async (tx) => rename(tx))).toBe("Error: undone");
+  expect(await past("mark", async (tx) => touch(tx))).toMatchObject(HELD);
+  expect(await past("mark", async (tx) => rename(tx, "ws_b"))).toMatchObject({ code: "FORBIDDEN" });
+  expect(await past("delete", async (tx) => touch(tx))).toBe("Error: undone");
+  expect(await past("delete", async (tx) => rename(tx, "ws_b"))).toMatchObject({ code: "FORBIDDEN" });
+  // Gone with its transaction.
+  expect(await refused(rename(db).then())).toMatchObject(HELD);
+
+  // Set in one place of the code.
+  const src = join(import.meta.dirname, "..");
+  const naming = readdirSync(src, { recursive: true, encoding: "utf8" }).filter(
+    (f) => /\.tsx?$/.test(f) && !f.endsWith(".test.ts") && readFileSync(join(src, f), "utf8").includes("dispand.past_hold"),
+  );
+  expect(naming).toEqual([join("workspace", "hold.ts")]);
+
+  // The owner deletes it held, as a move leaves it.
+  const context = { ...named(owner), deleteWorkspaces: true };
+  expect(await call(router.organization.deleteWorkspace, { workspaceId, name: "Main workspace" }, { context })).toEqual({ deleted: true });
+  expect(await db.select({ id: workspaces.id }).from(workspaces)).toEqual([{ id: "ws_b" }]);
+});
+
+test("a transaction that reads one moment writes in no workspace, held or not: it would miss a hold that came since", async () => {
+  const { db, workspaceId, ownerId } = await ownerContext();
+  const values = { id: "tb1", workspaceId, ownerId, name: "More" } as never;
+  for (const isolationLevel of ["repeatable read", "serializable"] as const) {
+    const failed = await db
+      .transaction((tx) => tx.insert(tables).values(values), { isolationLevel })
+      .then(
+        () => "went through",
+        (err: unknown) => errorCode(err),
+      );
+    expect(failed).toBe("25000");
+  }
+  // The product's own only read, which the database holds them to. A new one fails here until it is looked at.
+  const src = join(import.meta.dirname, "..");
+  const sites = readdirSync(src, { recursive: true, encoding: "utf8" })
+    .filter((f) => /\.ts$/.test(f) && !f.endsWith(".test.ts"))
+    .flatMap((f) =>
+      readFileSync(join(src, f), "utf8")
+        .split("\n")
+        .filter((l) => /isolationLevel|set transaction/i.test(l))
+        .map((l) => [f, l.includes('accessMode: "read only"')]),
+    )
+    .sort();
+  expect(sites).toEqual([
+    [join("db", "client.ts"), true],
+    [join("workflows", "conversations.ts"), true],
+  ]);
+});
+
+/** A second pool on the test's database: another process. */
+async function another(db: Db): Promise<Db> {
+  const [{ name }] = ((await db.execute(sql`select current_database() as name`)) as unknown as { rows: [{ name: string }] }).rows;
+  const url = new URL(process.env.DISPAND_TEST_DATABASE_URL!);
+  url.pathname = `/${name}`;
+  const other = await openDb(url.toString());
+  onTestFinished(async () => (other as unknown as { $client: { end(): Promise<void> } }).$client.end());
+  return other;
+}
+const gate = () => {
+  let open!: () => void;
+  return { opened: new Promise<void>((resolve) => (open = resolve)), open };
+};
+const waitingLocks = async (db: Db) =>
+  ((await db.execute(sql`select count(*)::int as n from pg_locks where locktype = 'advisory' and not granted`)) as unknown as { rows: { n: number }[] })
+    .rows[0]!.n;
+
+test.runIf(onPostgres)("a hold waits for a write under way, and one snapshot after it has every write that committed; a later write is refused", async () => {
+  const owner = await ownerContext();
+  const { db, workspaceId, ownerId } = owner;
+  const other = await another(db);
+  const add = (at: Tx | Db, id: string) => at.insert(tables).values({ id, workspaceId, ownerId, name: id } as never);
+  const names = async (at: Tx | Db) => (await at.select({ id: tables.id }).from(tables)).map((t) => t.id).sort();
+  const [wrote, finish] = [gate(), gate()];
+  // Its transaction open, its lock taken.
+  const writing = db.transaction(async (tx) => {
+    await add(tx, "before");
+    wrote.open();
+    await finish.opened;
+    await add(tx, "before_too");
+  });
+  await wrote.opened;
+  let held = false;
+  const holding = setHeld({ ...owner, db: other }, true).then(() => (held = true));
+  await vi.waitFor(async () => expect(await waitingLocks(db)).toBe(1));
+  // One that comes while the hold waits, waits behind it.
+  const late = refused(add(db, "late").then());
+  await vi.waitFor(async () => expect(await waitingLocks(db)).toBe(2));
+  expect(held).toBe(false);
+  // The write under way goes on, past the hold that waits for it.
+  finish.open();
+  await writing;
+  await holding;
+  expect(await late).toMatchObject(HELD);
+  await inSnapshot(db, async (tx) => {
+    expect(await names(tx)).toEqual(["before", "before_too"]);
+    expect(await refused(add(other, "after").then())).toMatchObject(HELD);
+    expect(await names(tx)).toEqual(["before", "before_too"]);
+  });
+  await setHeld({ ...owner, db: other }, false);
+  await add(db, "after");
+});
+
+test.runIf(onPostgres)("a write that began before the hold, with nothing written yet, is refused as it writes", async () => {
+  const owner = await ownerContext();
+  const { db, workspaceId, ownerId } = owner;
+  const [read, held] = [gate(), gate()];
+  const saving = refused(
+    db.transaction(async (tx) => {
+      // What a person's save checks first: it isn't held.
+      const [w] = await tx.select({ heldAt: workspaces.heldAt }).from(workspaces).where(eq(workspaces.id, workspaceId));
+      expect(w!.heldAt).toBeNull();
+      read.open();
+      await held.opened;
+      await tx.insert(tables).values({ id: "tb1", workspaceId, ownerId, name: "Late" } as never);
+    }),
+  );
+  await read.opened;
+  await setHeld(owner, true);
+  held.open();
+  expect(await saving).toMatchObject(HELD);
+  expect(await db.select().from(tables)).toEqual([]);
+});
+
+test.runIf(onPostgres)("a hold that waits too long for the workspace's writes says to try again, and holds nothing", { timeout: 30_000 }, async () => {
+  const owner = named(await ownerContext());
+  const { db, workspaceId, ownerId } = owner;
+  const [wrote, finish] = [gate(), gate()];
+  const writing = db.transaction(async (tx) => {
+    await tx.insert(tables).values({ id: "tb1", workspaceId, ownerId, name: "Import" } as never);
+    wrote.open();
+    await finish.opened;
+  });
+  await wrote.opened;
+  const tried = await call(router.organization.holdWorkspace, { workspaceId }, { context: owner }).catch((err: unknown) => err);
+  finish.open();
+  await writing;
+  expect(tried).toMatchObject({ code: "CONFLICT", data: { key: "workspace.holdBusy" } });
+  expect(await db.select({ heldAt: workspaces.heldAt }).from(workspaces)).toEqual([{ heldAt: null }]);
+  expect(await call(router.organization.holdWorkspace, { workspaceId }, { context: owner })).toEqual({ held: true });
+});
+
+test("a call outside the database is claimed on its Job's row, which a hold refuses", async () => {
+  const owner = await ownerContext();
+  const { runId } = await jobIdentity(owner);
+  const [before] = await owner.db.select().from(runs).where(eq(runs.id, runId));
+  await claimCall(owner.db, runId);
+  expect((await owner.db.select().from(runs).where(eq(runs.id, runId)))[0]).toEqual(before);
+  await setHeld(owner, true);
+  expect(await refused(claimCall(owner.db, runId))).toMatchObject(HELD);
+});
+
+test("an organization's change leaves a held workspace's Audit as it is, and the others take their row", async () => {
+  const { a } = await secondWorkspace(await ownerContext());
+  await setHeld(a, true);
+  await call(router.organization.rename, { name: "Acme" }, { context: a });
+  expect(await a.db.select({ workspaceId: audit.workspaceId }).from(audit).where(eq(audit.action, "workspace.organizationRenamed"))).toEqual([
+    { workspaceId: "ws_b" },
+  ]);
+});

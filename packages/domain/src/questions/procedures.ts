@@ -40,6 +40,7 @@ import { message } from "../messages/index.ts";
 import { inStreamScope, untilRefused, managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
 import { readableIds, readableRun, type RunReader } from "../workspace/access.ts";
 import { type Access, authorize, hasRole } from "../workspace/authorize.ts";
+import { unlessHeld } from "../workspace/gate.ts";
 import { awaitingPersonalConsent } from "./consent.ts";
 import { pluginScanWords } from "../plugins/scan-notices.ts";
 import { failingPolls, heldRunners, lostSignIns } from "./stuck.ts";
@@ -69,7 +70,10 @@ export function listedEscalations(db: Db, actorId: string, workspaceId: string, 
     .where(and(inbox(db, actorId, workspaceId), eq(questionsTable.status, "pending"), isNotNull(questionsTable.route), subset));
 }
 
-async function checkListed(context: ListingContext) {
+/** What reading the Inbox moves on: nothing in a held workspace, which is read as it is. */
+const checkListed = (context: ListingContext) => unlessHeld(() => moveListedOn(context));
+
+async function moveListedOn(context: ListingContext) {
   const escalations = await listedEscalations(context.db, context.actorId, context.access.workspaceId);
   for (const { id } of escalations) await context.engine.checkEscalation(id, { type: "user", userId: context.actorId });
   // The workspace's notices too: a reached budget's item closes once nothing holds it.

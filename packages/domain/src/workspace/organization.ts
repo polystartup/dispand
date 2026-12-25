@@ -11,7 +11,9 @@ import { message } from "../messages/index.ts";
 import { orgOwnerProcedure } from "../rpc/context.ts";
 import { authorizeOrganization } from "./authorize.ts";
 import { DisplayName } from "../text.ts";
+import { refuseHeld } from "./gate.ts";
 import { deleteWorkspaceIn } from "./deletion.ts";
+import { holding, lockHold, markHeld, pastHold } from "./hold.ts";
 import { emitLog, meter } from "../telemetry/index.ts";
 import { removeAssignments } from "./people.ts";
 import { inviteToWorkspaces } from "./invitations.ts";
@@ -47,9 +49,10 @@ function audited(tx: Tx, context: Caller, workspaceId: string, action: AuditActi
   });
 }
 
-/** A change to the organization as a whole: one row in each of its workspaces, whose owner it changes. */
+/** A change to the organization as a whole: one row in each of its workspaces, whose owner it changes, but a held one's, which takes none. */
 async function auditedEverywhere(tx: Tx, context: Caller, action: AuditAction, details: AuditDetails) {
-  for (const { id } of await tx.select({ id: workspaces.id }).from(workspaces).where(eq(workspaces.organizationId, context.access.organizationId))) {
+  const taking = and(eq(workspaces.organizationId, context.access.organizationId), isNull(workspaces.heldAt));
+  for (const { id } of await tx.select({ id: workspaces.id }).from(workspaces).where(taking)) {
     await audited(tx, context, id, action, details);
   }
 }
@@ -129,8 +132,12 @@ const removeMember = orgOwnerProcedure.input(UserId).handler(({ context, input }
   }),
 );
 
-/** `removeMember`'s deletes: invitations, assignments, then the membership, or NOT_FOUND (rolling them back) for the owner or a non-member. */
+/**
+ * `removeMember`'s deletes: invitations, assignments, then the membership, or NOT_FOUND (rolling them back) for the owner or a
+ * non-member. They change who is in every workspace of the organization, held ones too, where they may write no row: so none may be held.
+ */
 async function removeFromOrganization(tx: Tx, organizationId: string, userId: string, by: string) {
+  await refuseHeld(tx, eq(workspaces.organizationId, organizationId));
   await removeAssignments(
     tx,
     organizationId,
@@ -189,6 +196,8 @@ const archiveMember = orgOwnerProcedure.input(UserId).handler(async ({ context, 
 const transferOwnership = orgOwnerProcedure.input(UserId).handler(({ context, input }) =>
   asOwner(context, async (tx) => {
     const { organizationId } = context.access;
+    // It changes who may do what in each workspace, where it may write no row.
+    await refuseHeld(tx, eq(workspaces.organizationId, organizationId));
     const member = (userId: string, role: "owner" | "member") =>
       and(eq(organizationMembers.organizationId, organizationId), eq(organizationMembers.userId, userId), eq(organizationMembers.role, role));
     const demoted = await tx
@@ -336,6 +345,8 @@ const deleteWorkspace = orgOwnerProcedure.input(Deletion).handler(async ({ conte
     if (!target) throw missing();
     if (target.name !== input.name.trim()) throw new ORPCError("BAD_REQUEST", message("workspace.deletionName"));
     if (spaces.length === 1) throw new ORPCError("BAD_REQUEST", message("workspace.deletionLast"));
+    // A held one goes too: once it was moved, the copy left behind.
+    await pastHold(tx, "delete", workspaceId);
     const deleted = await inScope({ userId: context.ownerId, organizationId, workspaceId }, () => deleteWorkspaceIn(tx, context.engine, workspaceId));
     // Its own Audit went with it: each workspace left records it, in the same transaction.
     await auditedEverywhere(tx, context, "workspace.deleted", { workspaceId, jobs: deleted.counts.runs });
@@ -354,10 +365,35 @@ const deleteWorkspace = orgOwnerProcedure.input(Deletion).handler(async ({ conte
   return { deleted: true };
 });
 
+const Held = z.object({ workspaceId: z.string().min(1) });
+
+/**
+ * Holds or releases one of the organization's workspaces (`workspace/hold.ts`), for its owner, never a manager, a
+ * member or a Job. Asked again, it changes and records nothing. Released, the scheduler's next tick goes on with
+ * what waited (`Engine.redrainReleased`).
+ */
+const setHeld = (hold: boolean) =>
+  orgOwnerProcedure.input(Held).handler(({ context, input: { workspaceId } }) =>
+    holding(() =>
+      asOwner(context, async (tx) => {
+        const [found] = await tx
+          .select({ id: workspaces.id })
+          .from(workspaces)
+          .where(and(eq(workspaces.id, workspaceId), eq(workspaces.organizationId, context.access.organizationId)));
+        if (!found) throw missing();
+        await lockHold(tx, workspaceId);
+        await markHeld(tx, { workspaceId, ownerId: context.ownerId, hold, now: context.now?.() ?? new Date() });
+        return { held: hold };
+      }),
+    ),
+  );
+
 export const organization = {
   directory,
   workspaceDeletion,
   deleteWorkspace,
+  holdWorkspace: setHeld(true),
+  releaseWorkspace: setHeld(false),
   rename,
   assign,
   unassign,

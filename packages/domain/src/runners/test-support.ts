@@ -25,6 +25,7 @@ import { RunnerHub } from "./hub.ts";
 import { approvePairing, collectPairing, requestPairing } from "./pairing.ts";
 import type { ServerToRunner } from "@dispand/runner-protocol";
 import { ORGANIZATION_HEADER, WORKSPACE_HEADER } from "../workspace/authorize.ts";
+import { lockHold, markHeld } from "../workspace/hold.ts";
 
 // On globalThis, not in this module: a test that resets modules (`vi.resetModules()`) loads it again
 // in the worker, and a second `workerDb()` would remake the database under the first one's pool.
@@ -251,6 +252,13 @@ export async function secondWorkspace(owner: Awaited<ReturnType<typeof ownerCont
   });
   return { a: at(owner.workspaceId), b: at(workspaceId) };
 }
+
+/** Holds (`hold`), or releases, the owner's workspace, as its procedure does. */
+export const setHeld = ({ db, workspaceId, ownerId }: Pick<Awaited<ReturnType<typeof ownerContext>>, "db" | "workspaceId" | "ownerId">, hold: boolean) =>
+  db.transaction(async (tx) => {
+    await lockHold(tx, workspaceId);
+    await markHeld(tx, { workspaceId, ownerId, hold, now: new Date() });
+  });
 
 /** A runner and a harness on it, inserted in `workspaceId`, for a fixture's agent of that workspace. */
 export async function harnessIn(db: Db, workspaceId: string, ownerId: string, harnessId = `harness_${workspaceId}`) {

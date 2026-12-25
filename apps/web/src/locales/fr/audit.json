@@ -162,6 +162,8 @@
       "retentionChanged": "Conservation des données modifiée",
       "organizationRenamed": "Organisation renommée",
       "deleted": "Espace de travail supprimé",
+      "held": "Espace de travail retenu pour un déplacement",
+      "released": "Espace de travail libéré après un déplacement",
       "strictPermissionsSwitched": "Autorisations strictes modifiées",
       "strictPermissionsSwitched_on": "Autorisations strictes activées",
       "strictPermissionsSwitched_off": "Autorisations strictes désactivées",

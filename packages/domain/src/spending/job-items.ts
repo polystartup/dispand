@@ -7,6 +7,7 @@ import { OPEN_STEP } from "../engine/step-lifecycle.ts";
 import { pausedFor } from "../engine/views.ts";
 import { newId } from "../ids.ts";
 import { untraced } from "../telemetry/index.ts";
+import { notHeld } from "../workspace/gate.ts";
 import { lastPaused } from "./audit.ts";
 import { heldBy } from "./holds.ts";
 import { type JobLimitPayload, type NoticeAnswer, openNotice } from "./items.ts";
@@ -264,7 +265,7 @@ export async function reconcileHeldJobLimits(db: Db, now = new Date()): Promise<
     .selectDistinct({ workspaceId: runs.workspaceId })
     .from(stepRuns)
     .innerJoin(runs, eq(runs.id, stepRuns.runId))
-    .where(and(activeRun, sql`${stepRuns.pendingAction}->>'paused' = 'jobLimit'`));
+    .where(and(notHeld(runs.workspaceId), activeRun, sql`${stepRuns.pendingAction}->>'paused' = 'jobLimit'`));
   const changed: string[] = [];
   for (const { workspaceId } of held) if (await reconcileJobLimits(db, workspaceId, now)) changed.push(workspaceId);
   return changed;

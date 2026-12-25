@@ -12,7 +12,8 @@ import { recordOutcome, takeApproval } from "./approvals.ts";
 import { askedName, exposedTools } from "./exposed.ts";
 import type { PlatformApp } from "./call.ts";
 import { inScope } from "../db/scope.ts";
-import { organizationRefusal } from "../workspace/gate.ts";
+import { heldRefusal, organizationRefusal } from "../workspace/gate.ts";
+import { claimCall } from "../workspace/hold.ts";
 import { jobOf, jobOfRequest, refuseListing, RESTART_HINT } from "./mcp.ts";
 
 // The tools endpoint (`/mcp/job/tools`): a Job's agent's tools reached by URL, for its CLI
@@ -52,7 +53,7 @@ function toolsHandler(app: PlatformApp) {
             })),
           };
         });
-        server.setRequestHandler("tools/call", async (call) => {
+        const answer = async (call: { params: { name: string; arguments?: Record<string, unknown> } }) => {
           // Per call, as a tool error: a 401 would send the session's client looking for a sign-in.
           const refused = job && organizationRefusal(app.db, job.scope.organizationId, "job_call");
           if (refused) return text(refused.message, true);
@@ -68,6 +69,8 @@ function toolsHandler(app: PlatformApp) {
             await recordToolCall(app.db, job, tool, item.action, "not-approved");
             return text(NEEDS_APPROVAL, true);
           }
+          // An approval used up is a claim already.
+          if (!approved) await claimCall(app.db, job.runId);
           // Cut when the request is: a session that ended doesn't leave its call running. An approval used up
           // here answers a plain confirmation its server asks for during the call.
           const called = await installed.call(tool, item.action, args, ctx.requestInfo?.signal ?? new AbortController().signal, !!approved);
@@ -88,7 +91,15 @@ function toolsHandler(app: PlatformApp) {
             return null;
           });
           return result ? text(result.text, result.isError) : text(TOOL_TEXTS.filesNotKept, true);
-        });
+        };
+        // A write its workspace's hold refused, before the tool is called: nothing went out.
+        server.setRequestHandler("tools/call", (call) =>
+          answer(call).catch((err: unknown) => {
+            const held = heldRefusal(err);
+            if (!held) throw err;
+            return text(held.message, true);
+          }),
+        );
         return server;
       },
       { responseMode: "json", onerror: (err) => logError("tools endpoint failed", err) },

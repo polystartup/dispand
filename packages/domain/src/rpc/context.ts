@@ -14,7 +14,7 @@ import type { Engine } from "../engine/engine.ts";
 import type { NoticeEmail } from "../notifications/settings.ts";
 import { startedByHand } from "../engine/routing.ts";
 import type { Scheduler } from "../engine/scheduler.ts";
-import { refuseOrganization } from "../workspace/gate.ts";
+import { heldRefusal, refuseOrganization } from "../workspace/gate.ts";
 import { logError } from "../log.ts";
 import { external, isMessageKey, type Message, message, type MessageValues, SayError } from "../messages/index.ts";
 import type { RunnerHub } from "../runners/hub.ts";
@@ -246,12 +246,12 @@ export function limitRefusal(error: unknown): ORPCError<"FORBIDDEN", unknown> | 
   return new ORPCError("FORBIDDEN", message(cause.message));
 }
 
-/** Every procedure answers a limit refusal with its message, whichever write hit it. */
+/** Every procedure answers a limit refusal, and a held workspace's (`heldRefusal`), with its message, whichever write hit it. */
 const limits = os.$context<InitialContext>().middleware(async ({ next }) => {
   try {
     return await next();
   } catch (err) {
-    throw limitRefusal(err) ?? err;
+    throw limitRefusal(err) ?? heldRefusal(err) ?? err;
   }
 });
 

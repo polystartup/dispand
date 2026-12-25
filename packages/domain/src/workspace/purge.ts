@@ -3,6 +3,7 @@ import type { Db } from "../db/client.ts";
 import { organizationMembers, organizations, user } from "../db/schema.ts";
 import { inScope, SYSTEM } from "../db/scope.ts";
 import { errorCode, errorKind, logError } from "../log.ts";
+import { heldRefusal } from "./gate.ts";
 import { currentTraceId, inSpan, meter, tracer } from "../telemetry/index.ts";
 
 const traces = tracer("people");
@@ -37,8 +38,9 @@ export async function purgeArchivedPeople(dbs: { db: Db }, now: Date): Promise<{
         if ((result as { rows: { purged: boolean }[] }).rows[0]?.purged) purged++;
       } catch (err) {
         // Deleting the person rewrites the rows they own, after their own: a tick's claim holding some
-        // of them while it writes rows they own deadlocks with it. Rolled back, they wait for the next night.
-        if (errorCode(err) !== "40P01") throw err;
+        // of them while it writes rows they own deadlocks with it. Or some of them are a held workspace's.
+        // Rolled back, they wait for the next night.
+        if (errorCode(err) !== "40P01" && !heldRefusal(err)) throw err;
         logError("people.purge deferred", err);
       }
     }

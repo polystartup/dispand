@@ -134,6 +134,10 @@ export const workspaces = pgTable("workspaces", {
     .references(() => organizations.id, { onDelete: "cascade" }),
   // When its budgets started counting, for a workspace that existed when budgets came; null for one made since.
   budgetsSince: timestamp("budgets_since", { withTimezone: true }),
+  // Since when the workspace is held (`workspace/gate.ts`): its work waits and nobody changes it; null while it isn't.
+  heldAt: timestamp("held_at", { withTimezone: true }),
+  // When its last hold ended, until the scheduler has handed on what waited (`Engine.redrainReleased`); null after.
+  releasedAt: timestamp("released_at", { withTimezone: true }),
 });
 
 export const WORKSPACE_ROLES = ["manager", "member"] as const;

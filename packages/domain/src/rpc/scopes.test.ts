@@ -61,6 +61,8 @@ test("only orgOwner procedures, workspace.contacts and accepting an invitation t
     "organization.directory",
     "organization.workspaceDeletion",
     "organization.deleteWorkspace",
+    "organization.holdWorkspace",
+    "organization.releaseWorkspace",
     "organization.rename",
     "organization.assign",
     "organization.unassign",

@@ -156,7 +156,7 @@ export function askPayload(args: unknown, start: AskStart): { payload: QuestionP
 export const TEXTS = {
   ...TOOL_TEXTS,
   wentOn: "The person let you go on: continue the task.",
-  restarted: "Dispand restarted while this call was running: it may or may not have run. Check before retrying.",
+  restarted: "This call was cut while it was running, by a restart or a move of the workspace: it may or may not have run. Check before retrying.",
   invalidArgs: (name: string) => `The arguments for ${name} weren't valid JSON: call it again with valid JSON.`,
   cutArgs: (name: string) =>
     `Your answer was cut off before this call to ${name} was surely complete, so it didn't run. Call it again with shorter arguments: split the work into several smaller calls.`,

@@ -14,7 +14,7 @@ import { asManager, requireManager, Scope } from "./people.ts";
 import { base, type InitialContext, notJob, orgOwnerProcedure, signedInProcedure } from "../rpc/context.ts";
 import { PersonName } from "../text.ts";
 import { authorize, authorizeOrganization } from "./authorize.ts";
-import { refuseOrganization } from "./gate.ts";
+import { refuseHeld, refuseOrganization } from "./gate.ts";
 
 export const Email = z.string().trim().max(254).toLowerCase().pipe(z.email());
 const Token = z.object({ token: z.string().regex(/^[A-Za-z0-9_-]{43}$/) });
@@ -203,6 +203,11 @@ async function mayGrant(db: Db | Tx, inviterId: string, part: Part, several: boo
  */
 function refusedFor(context: Pick<InitialContext, "db">, organizationId: string) {
   refuseOrganization(context.db, organizationId);
+}
+
+/** Throws while one of the invitation's workspaces is held: before what the database's own refusal comes too late for. */
+async function refuseHeldPart(db: Db, parts: Part[]): Promise<void> {
+  for (const part of parts) await inScope(part, () => refuseHeld(db, eq(workspaces.id, part.workspaceId)));
 }
 
 /** The token's invitation to one of its workspaces, read in that workspace's scope. */
@@ -399,6 +404,7 @@ export const registerInvitation = base
     // Before any identity or password hash: on a separate authDb the identity commits on its own.
     await inScope(parts[0]!, () => vouched(context.db, context, row, parts[0]!));
     refusedFor(context, row.organizationId);
+    await refuseHeldPart(context.db, parts);
     const deleted = await deletedSince(context.db, row.invited);
     const userId = newId("user");
     // As the new person where accepting writes, from the identity on.

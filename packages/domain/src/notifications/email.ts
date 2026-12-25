@@ -25,6 +25,7 @@ import { waitingTotal } from "../questions/procedures.ts";
 import { isFor, mayBeFor } from "../spending/items.ts";
 import { inSpan, meter, tracer } from "../telemetry/index.ts";
 import { authorize } from "../workspace/authorize.ts";
+import { notHeld, unlessHeld } from "../workspace/gate.ts";
 import type { NoticeEmail } from "./settings.ts";
 
 // Notices by e-mail (Your profile's "E-mail to …"), and notes for whoever turned them on: the push's sentence, how many items wait, a link to the Inbox and how to
@@ -113,7 +114,7 @@ export function emailTargets(db: Db): Promise<Scope[]> {
         notificationSettings,
         and(eq(notificationSettings.email, true), eq(notificationSettings.waiting, true), mayBeFor(db, notificationSettings.userId, spending.workspaceId)),
       )
-      .where(and(asked, afterOn(questions.createdAt), unmailed));
+      .where(and(isNull(workspaces.heldAt), asked, afterOn(questions.createdAt), unmailed));
     const failedFor = await db
       .selectDistinct(target)
       .from(runs)
@@ -122,7 +123,7 @@ export function emailTargets(db: Db): Promise<Scope[]> {
         notificationSettings,
         and(eq(notificationSettings.userId, runs.ownerId), eq(notificationSettings.email, true), eq(notificationSettings.jobFailed, true)),
       )
-      .where(and(eq(runs.status, "failed"), isNull(runs.failureAcknowledgedAt), afterOn(runs.finishedAt), failedLoose));
+      .where(and(notHeld(runs.workspaceId), eq(runs.status, "failed"), isNull(runs.failureAcknowledgedAt), afterOn(runs.finishedAt), failedLoose));
     // A note its person turned notes on for, unread and not mailed: once each (`notes.emailed_at`).
     const notedFor = await db
       .selectDistinct(target)
@@ -133,7 +134,7 @@ export function emailTargets(db: Db): Promise<Scope[]> {
         notificationSettings,
         and(eq(notificationSettings.userId, notes.addresseeId), eq(notificationSettings.email, true), eq(notificationSettings.note, true)),
       )
-      .where(and(isNull(notes.readAt), isNull(notes.emailedAt), afterOn(notes.createdAt)));
+      .where(and(notHeld(runs.workspaceId), isNull(notes.readAt), isNull(notes.emailedAt), afterOn(notes.createdAt)));
     return [...new Map([...waitingFor, ...failedFor, ...notedFor].map((t) => [`${t.workspaceId}\u0000${t.userId}`, t])).values()];
   });
 }
@@ -172,7 +173,7 @@ async function emailItems(db: Db) {
     .leftJoin(emailSends, lastSend)
     .leftJoin(agents, eq(agents.id, runs.agentId))
     .leftJoin(workflows, eq(workflows.id, runs.workflowId))
-    .where(and(asked, toldKinds, afterOn(questions.createdAt), unmailed));
+    .where(and(isNull(workspaces.heldAt), asked, toldKinds, afterOn(questions.createdAt), unmailed));
   const failed = await db
     .select({
       ...person,
@@ -191,7 +192,7 @@ async function emailItems(db: Db) {
     .leftJoin(emailSends, lastSend)
     .leftJoin(agents, eq(agents.id, runs.agentId))
     .leftJoin(workflows, eq(workflows.id, runs.workflowId))
-    .where(and(unacknowledgedFailure(), afterOn(runs.finishedAt), failedUnmailed))
+    .where(and(notHeld(runs.workspaceId), unacknowledgedFailure(), afterOn(runs.finishedAt), failedUnmailed))
     .orderBy(desc(runs.finishedAt));
   const noted = await db
     .select({
@@ -210,7 +211,7 @@ async function emailItems(db: Db) {
     .innerJoin(user, and(eq(user.id, notificationSettings.userId), eq(user.emailVerified, true)))
     .leftJoin(emailSends, lastSend)
     .leftJoin(agents, eq(agents.id, runs.agentId))
-    .where(and(isNull(notes.readAt), isNull(notes.emailedAt), afterOn(notes.createdAt)));
+    .where(and(notHeld(runs.workspaceId), isNull(notes.readAt), isNull(notes.emailedAt), afterOn(notes.createdAt)));
   return [
     ...waiting.map((w) => ({ ...w, failed: false as const, note: false as const })),
     ...failed.map((f) => ({ ...f, failed: true as const, note: false as const, route: null, kind: "failed", payload: null })),
@@ -317,14 +318,21 @@ async function emailOne(db: Db, send: NoticeEmail, appUrl: string, items: Row[])
       .innerJoin(user, eq(user.id, notificationSettings.userId))
       .where(and(eq(notificationSettings.userId, ownerId), eq(notificationSettings.email, true), eq(user.email, newest.to), eq(user.emailVerified, true)));
     if (!still) return true;
-    const claimed = newest.emailedAt
-      ? await db
-          .update(emailSends)
-          .set({ sentAt: new Date() })
-          .where(and(ours, eq(emailSends.sentAt, newest.emailedAt)))
-          .returning({ userId: emailSends.userId })
-      : await db.insert(emailSends).values({ userId: ownerId, workspaceId, sentAt: new Date() }).onConflictDoNothing().returning({ userId: emailSends.userId });
-    if (claimed.length === 0) return true;
+    // A hold refuses the claim, or waits for it.
+    const claimed = await unlessHeld(async () =>
+      newest.emailedAt
+        ? await db
+            .update(emailSends)
+            .set({ sentAt: new Date() })
+            .where(and(ours, eq(emailSends.sentAt, newest.emailedAt)))
+            .returning({ userId: emailSends.userId })
+        : await db
+            .insert(emailSends)
+            .values({ userId: ownerId, workspaceId, sentAt: new Date() })
+            .onConflictDoNothing()
+            .returning({ userId: emailSends.userId }),
+    );
+    if (!claimed?.length) return true;
     let outcome = "sent";
     try {
       // The language the person chose in Settings, else English: an e-mail has no browser to ask.
@@ -357,27 +365,31 @@ async function emailOne(db: Db, send: NoticeEmail, appUrl: string, items: Row[])
     } catch (err) {
       outcome = "failed";
       logError("push.email failed", err);
-      if (newest.emailedAt) await db.update(emailSends).set({ sentAt: newest.emailedAt }).where(ours);
-      else await db.delete(emailSends).where(ours);
+      await unlessHeld(async () => {
+        if (newest.emailedAt) await db.update(emailSends).set({ sentAt: newest.emailedAt }).where(ours);
+        else await db.delete(emailSends).where(ours);
+      });
       return false;
     } finally {
       span.setAttribute("dispand.result", outcome);
       counts.counter("dispand.push.emailed").add(1, { "dispand.result": outcome });
     }
-    const questionIds = items.filter((i) => !i.failed && !i.note).map((i) => i.itemId);
-    const noteIds = items.filter((i) => i.note).map((i) => i.itemId);
-    if (noteIds.length > 0) await db.update(notes).set({ emailedAt: new Date() }).where(inArray(notes.id, noteIds));
-    const runIds = items.filter((i) => i.failed).map((i) => i.itemId);
-    if (questionIds.length > 0)
-      await db
-        .insert(emailDeliveries)
-        .values(questionIds.map((questionId) => ({ questionId, userId: ownerId })))
-        .onConflictDoNothing();
-    if (runIds.length > 0)
-      await db
-        .insert(emailFailureDeliveries)
-        .values(runIds.map((runId) => ({ runId, userId: ownerId })))
-        .onConflictDoUpdate({ target: [emailFailureDeliveries.runId, emailFailureDeliveries.userId], set: { sentAt: sql`now()` } });
+    await unlessHeld(async () => {
+      const questionIds = items.filter((i) => !i.failed && !i.note).map((i) => i.itemId);
+      const noteIds = items.filter((i) => i.note).map((i) => i.itemId);
+      if (noteIds.length > 0) await db.update(notes).set({ emailedAt: new Date() }).where(inArray(notes.id, noteIds));
+      const runIds = items.filter((i) => i.failed).map((i) => i.itemId);
+      if (questionIds.length > 0)
+        await db
+          .insert(emailDeliveries)
+          .values(questionIds.map((questionId) => ({ questionId, userId: ownerId })))
+          .onConflictDoNothing();
+      if (runIds.length > 0)
+        await db
+          .insert(emailFailureDeliveries)
+          .values(runIds.map((runId) => ({ runId, userId: ownerId })))
+          .onConflictDoUpdate({ target: [emailFailureDeliveries.runId, emailFailureDeliveries.userId], set: { sentAt: sql`now()` } });
+    });
     return true;
   });
 }

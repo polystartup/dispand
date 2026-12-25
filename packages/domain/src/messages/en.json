@@ -11,7 +11,9 @@
     "deletionName": "Type the workspace's name exactly as it is to delete it.",
     "deletionLast": "An organization keeps at least one workspace.",
     "selfHostedLimit": "Self-hosted version is restricted to one workspace",
-    "otherOrganization": "This person belongs to another organization too."
+    "otherOrganization": "This person belongs to another organization too.",
+    "held": "{{workspace}} is being moved. Work starts again in a few minutes. You can read everything, but not change anything.",
+    "holdBusy": "Something is still being written in this workspace. Try again in a moment."
   },
   "organization": {
     "refused": "This organization can't be used right now."
@@ -660,7 +662,7 @@
     "skillCodexTools": "This skill brings tools this Codex chat can't load mid-conversation: start a new chat to use it.",
     "fail": {
       "stopped": "Stopped.",
-      "toolRestarted": "Dispand restarted during this tool call: check the tool before running again.",
+      "toolRestarted": "This tool call was cut, by a restart of Dispand or a move of the workspace, and may have run: check the tool before running again.",
       "runnerRevoked": "The agent's runner was revoked.",
       "runEnded": "Its run ended before this step could go on.",
       "stateUnreadable": "This step's saved state can't be read, so it can't go on.",

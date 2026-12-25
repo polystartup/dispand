@@ -53,7 +53,7 @@ const field = "min-h-11 w-full rounded-xl border border-input bg-bg px-3.5 py-2.
 const VENDORS: Record<string, string> = { Claude: "Anthropic", "Claude Code": "Anthropic" };
 
 function Consent({ handle, view, onLost }: Readonly<{ handle: string; view: Extract<ConnectView, { state: "ready" }>; onLost: () => void }>) {
-  const { t, i18n } = useTranslation("auth");
+  const { t, i18n } = useTranslation(["auth", "messages"]);
   const { client } = view;
   const [workspaceId, setWorkspaceId] = useState(view.workspaces[0]?.workspaceId ?? "");
   const [busy, setBusy] = useState(false);
@@ -75,7 +75,7 @@ function Consent({ handle, view, onLost }: Readonly<{ handle: string; view: Extr
       if ("url" in answer) return window.location.assign(answer.url);
       // The request is gone, used, or its session ended: the page says where it stands now.
       if (answer.refused === "lost" || answer.refused === "used" || answer.refused === "signIn" || answer.refused === "broken") return onLost();
-      setError(t("connect.failed"));
+      setError(answer.refused === "held" ? t("messages:workspace.held", { workspace: place?.name }) : t("connect.failed"));
     } catch {
       setError(t("connect.failed"));
     }

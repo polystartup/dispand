@@ -343,14 +343,14 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "push/sender.ts",
     "failing",
-    'const failing = and( unacknowledgedFailure(), gt(runs.finishedAt, pushSubscriptions.createdAt), pushes(pushSubscriptions.ownerId, "jobFailed"), not( exists( new QueryBuilder() .select({ one: sql`1` }) .from(pushFailureDeliveries) .innerJoin(pushedRun, eq(pushedRun.id, pushFailureDeliveries.runId)) .where( and( eq(pushFailureDeliveries.subscriptionId, pushSubscriptions.id), or( and(eq(pushedRun.id, runs.id), gte(pushFailureDeliveries.sentAt, runs.finishedAt)), and( ne(pushedRun.id, runs.id), eq(pushedRun.ownerId, runs.ownerId), eq(pushedRun.workspaceId, runs.workspaceId), unacknowledgedFailure(pushedRun), eq(sourceOf(pushedRun), sourceOf()), ), ), ), ), ), ), );',
+    'const failing = and( notHeld(runs.workspaceId), unacknowledgedFailure(), gt(runs.finishedAt, pushSubscriptions.createdAt), pushes(pushSubscriptions.ownerId, "jobFailed"), not( exists( new QueryBuilder() .select({ one: sql`1` }) .from(pushFailureDeliveries) .innerJoin(pushedRun, eq(pushedRun.id, pushFailureDeliveries.runId)) .where( and( eq(pushFailureDeliveries.subscriptionId, pushSubscriptions.id), or( and(eq(pushedRun.id, runs.id), gte(pushFailureDeliveries.sentAt, runs.finishedAt)), and( ne(pushedRun.id, runs.id), eq(pushedRun.ownerId, runs.ownerId), eq(pushedRun.workspaceId, runs.workspaceId), unacknowledgedFailure(pushedRun), eq(sourceOf(pushedRun), sourceOf()), ), ), ), ), ), ), );',
     1,
     "identity",
   ],
   [
     "push/sender.ts",
     "pushTargets",
-    'const failedFor = await db .selectDistinct({ organizationId: workspaces.organizationId, workspaceId: workspaces.id, userId: pushSubscriptions.ownerId }) .from(runs) .innerJoin(workspaces, eq(workspaces.id, runs.workspaceId)) .innerJoin(pushSubscriptions, eq(pushSubscriptions.ownerId, runs.ownerId)) .leftJoin( pushFailureDeliveries, and( eq(pushFailureDeliveries.runId, runs.id), eq(pushFailureDeliveries.subscriptionId, pushSubscriptions.id), gte(pushFailureDeliveries.sentAt, runs.finishedAt), ), ) .where( and( eq(runs.status, "failed"), isNull(runs.failureAcknowledgedAt), gt(runs.finishedAt, pushSubscriptions.createdAt), isNull(pushFailureDeliveries.runId), pushes(pushSubscriptions.ownerId, "jobFailed"), ), );',
+    'const failedFor = await db .selectDistinct({ organizationId: workspaces.organizationId, workspaceId: workspaces.id, userId: pushSubscriptions.ownerId }) .from(runs) .innerJoin(workspaces, eq(workspaces.id, runs.workspaceId)) .innerJoin(pushSubscriptions, eq(pushSubscriptions.ownerId, runs.ownerId)) .leftJoin( pushFailureDeliveries, and( eq(pushFailureDeliveries.runId, runs.id), eq(pushFailureDeliveries.subscriptionId, pushSubscriptions.id), gte(pushFailureDeliveries.sentAt, runs.finishedAt), ), ) .where( and( notHeld(runs.workspaceId), eq(runs.status, "failed"), isNull(runs.failureAcknowledgedAt), gt(runs.finishedAt, pushSubscriptions.createdAt), isNull(pushFailureDeliveries.runId), pushes(pushSubscriptions.ownerId, "jobFailed"), ), );',
     1,
     "identity",
   ],

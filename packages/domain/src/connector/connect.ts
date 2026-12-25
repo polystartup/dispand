@@ -8,6 +8,7 @@ import { errorKind } from "../log.ts";
 import type { SecretBox } from "../secrets.ts";
 import { inSpan, meter, tracer } from "../telemetry/index.ts";
 import { authorize, listMine } from "../workspace/authorize.ts";
+import { heldRefusal } from "../workspace/gate.ts";
 import type { GrantStores } from "./grants.ts";
 import { clientLabel, KNOWN_LABELS, labelKind } from "./model.ts";
 import { connecting } from "./provider.ts";
@@ -259,7 +260,7 @@ async function describe(app: ConnectApp, handle: string, headers: Headers): Prom
 }
 
 /** What the press answers: where the browser goes next, or why it can't. */
-export type PressResult = { url: string } | { refused: "origin" | "lost" | "signIn" | "broken" | "workspace" | "model" | "used" };
+export type PressResult = { url: string } | { refused: "origin" | "lost" | "signIn" | "broken" | "workspace" | "held" | "model" | "used" };
 
 /**
  * The Connect or Cancel press, a same-origin POST from the consent page. Connect records the grant
@@ -316,7 +317,10 @@ async function press_(app: ConnectApp, handle: string, headers: Headers, press: 
       });
       return "made" as const;
     }),
-  );
+  ).catch((err: unknown) => {
+    if (heldRefusal(err)) return "held" as const;
+    throw err;
+  });
   if (created !== "made") return { refused: created };
   made.add(1, { "dispand.connector.client": labelKind(label) });
   const { url } = await connecting.run({ grantId }, () => consent(true));

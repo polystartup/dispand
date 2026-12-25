@@ -1,0 +1,73 @@
+import { ORPCError } from "@orpc/server";
+import { eq, sql } from "drizzle-orm";
+import { recordAudit } from "../audit/record.ts";
+import type { Db, Tx } from "../db/client.ts";
+import { runs, workspaces } from "../db/schema.ts";
+import { errorCode } from "../log.ts";
+import { message } from "../messages/index.ts";
+
+// Holding a workspace: its organization's owner stops every change to it, to move it or for maintenance. The database
+// enforces it (`dispand_refuse_held()`): a write takes the workspace's lock shared, then reads the hold. Holding and
+// releasing take that lock alone, before anything else they write, so each waits for the writes under way, and every
+// later one sees what it decided.
+
+/** How long a hold waits for the writes under way in its workspace: those that come meanwhile wait behind it. */
+const HOLD_WAIT = "5s";
+
+/** Takes the workspace's lock alone, first in the transaction that holds or releases it. */
+export async function lockHold(tx: Tx, workspaceId: string): Promise<void> {
+  await tx.execute(sql`select set_config('lock_timeout', ${HOLD_WAIT}, true)`);
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext('dispand.hold'), hashtext(${workspaceId}))`);
+}
+
+/** Runs the transaction of a hold or a release: one that waited too long for the workspace's writes answers that it can be tried again. */
+export async function holding<T>(work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (err) {
+    // The lock's timeout, or a deadlock with a write that holds the workspace's row.
+    if (["55P03", "40P01"].includes(errorCode(err) ?? "")) throw new ORPCError("CONFLICT", message("workspace.holdBusy"));
+    throw err;
+  }
+}
+
+/**
+ * The one exception to a hold, until `tx` ends (`dispand_past_hold()`): `mark` lets it write the workspace's own row and
+ * its Audit, for the hold itself; `delete` lets it delete that workspace whole.
+ */
+export async function pastHold(tx: Tx, what: "mark" | "delete", workspaceId: string): Promise<void> {
+  await tx.execute(sql`select set_config('dispand.past_hold', ${`${what}:${workspaceId}`}, true)`);
+}
+
+/** Holds or releases the workspace, its lock taken (`lockHold`), with its Audit row: false, writing nothing, when it is so already. */
+export async function markHeld(
+  tx: Tx,
+  { workspaceId, ownerId, hold, now }: { workspaceId: string; ownerId: string; hold: boolean; now: Date },
+): Promise<boolean> {
+  const [found] = await tx.select({ heldAt: workspaces.heldAt }).from(workspaces).where(eq(workspaces.id, workspaceId)).for("no key update");
+  if (!found || (found.heldAt !== null) === hold) return false;
+  await pastHold(tx, "mark", workspaceId);
+  await tx
+    .update(workspaces)
+    .set(hold ? { heldAt: now, releasedAt: null } : { heldAt: null, releasedAt: now })
+    .where(eq(workspaces.id, workspaceId));
+  await recordAudit(tx, {
+    workspaceId,
+    ownerId,
+    actor: { type: "user", userId: ownerId },
+    action: hold ? "workspace.held" : "workspace.released",
+    resource: { type: "workspace", id: workspaceId },
+  });
+  return true;
+}
+
+/**
+ * Claims a call outside the database that nothing else is written before: a write of its Job's row, unchanged, which a
+ * hold refuses, or waits for. A call follows a claim that committed, always.
+ */
+export async function claimCall(db: Db, runId: string): Promise<void> {
+  await db
+    .update(runs)
+    .set({ id: sql`${runs.id}` })
+    .where(eq(runs.id, runId));
+}

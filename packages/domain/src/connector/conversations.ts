@@ -9,6 +9,7 @@ import { steerByCommunity } from "../engine/tooling.ts";
 import { errorKind, logError } from "../log.ts";
 import { message } from "../messages/index.ts";
 import { inSpan, meter, tracer } from "../telemetry/index.ts";
+import { notHeld } from "../workspace/gate.ts";
 import type { ConnectorGrant } from "./grants.ts";
 
 // A connector conversation: one of the person's Stem conversations, held in an AI host. It is a Job of the workspace's
@@ -106,7 +107,7 @@ export async function sweepConversations(app: ConversationsApp, now: Date): Prom
         endedAt: connectorGrants.endedAt,
       })
       .from(connectorGrants)
-      .where(or(isNull(connectorGrants.endedAt), gt(connectorGrants.endedAt, since))),
+      .where(and(notHeld(connectorGrants.workspaceId), or(isNull(connectorGrants.endedAt), gt(connectorGrants.endedAt, since)))),
   );
   for (const grant of grants) {
     const idle = and(

@@ -75,6 +75,7 @@ const CLASSIFIED: Record<string, [Kind, string]> = {
   "engine.ts#Engine.heldTurnEnded": ["holder", "a held session's own turn-end, from its holder; what it gives back goes again through resume (gated)"],
   "delivery.ts#Delivery.heldInputsBack": ["holder", "a held session's turn-end or end, from its holder; what it gives back goes again through resume (gated)"],
   "engine.ts#Engine.handOver": ["gated", "handOver, before what it takes (`pending_action`), its resume and the cloud runner's resumeQueued"],
+  "engine.ts#Engine.redrainReleased": ["gated", "reconcile, for each step of a workspace released from its hold, before it is delivered what it is owed"],
   "engine.ts#Engine.recoverHere": ["local", "the cloud runner it recovers is this process's own; its sessions are then reconciled step by step (gated)"],
   "engine.ts#Engine.stop": ["local", "closes this process's own cloud runner"],
   "session-resumes.ts#SessionResumes.reconcile": ["gated", "reconcile, for each step it lists"],
@@ -151,7 +152,7 @@ const ASKED: Record<string, string[]> = {
   // Once per kind per pass, before the rows.
   answer: ["delivery.ts#Delivery.inputs"],
   message: ["delivery.ts#Delivery.inputs"],
-  reconcile: ["session-resumes.ts#SessionResumes.followMoved", "session-resumes.ts#SessionResumes.reconcile"],
+  reconcile: ["engine.ts#Engine.redrainReleased", "session-resumes.ts#SessionResumes.followMoved", "session-resumes.ts#SessionResumes.reconcile"],
   tool: ["tool-calls.ts#ToolCalls.startTool"],
   failTool: ["tool-calls.ts#ToolCalls.failInterruptedTools"],
 };

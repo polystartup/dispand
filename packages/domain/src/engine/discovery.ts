@@ -22,12 +22,14 @@ import {
 } from "../db/schema.ts";
 import { inScope, SYSTEM, type Scope } from "../db/scope.ts";
 import { hasRole } from "../workspace/authorize.ts";
+import { notHeld } from "../workspace/gate.ts";
 import { ACTIVE_STEP, OPEN_STEP } from "./step-status.ts";
 
 // Background work that spans workspaces runs per workspace through `eachScope`: these listings say
 // which workspaces have work due, read under SYSTEM (ids, workspace ids, status and scheduling
 // columns only). Each one is built from the predicates of the claim or recovery listing it feeds,
-// exported here and used there, so the two can't drift apart.
+// exported here and used there, so the two can't drift apart. None finds the work of a held workspace
+// (`notHeld`): it waits as it is, and `Engine.redrainReleased` goes on with it once released.
 
 export const ACTIVE_RUN: RunStatus[] = ["running", "waiting"];
 
@@ -42,12 +44,15 @@ export const deferredPollItem = eq(pollItems.status, "deferred");
 /**
  * The organizations a tick's claims may take work of: those the install was asked about and allows
  * (`Scheduler.claim`), or null when it refuses none. Anything else stays due, unclaimed, like a
- * paused root's events: a refused organization's, and one with nothing due when they were asked.
+ * paused root's events: a refused organization's, one with nothing due when they were asked, and a held workspace's always.
  */
 export type Allowed = string[] | null;
-/** A claimed row's workspace (`of`, a scalar subquery) in one of the `allowed` organizations. */
+/** A claimed row's workspace (`of`, a scalar subquery), not held, in one of the `allowed` organizations. */
 const within = (allowed: Allowed, of: SQL) =>
-  allowed === null ? undefined : sql`${of} in (select ${workspaces.id} from ${workspaces} where ${inArray(workspaces.organizationId, allowed)})`;
+  and(
+    notHeld(of),
+    allowed === null ? undefined : sql`${of} in (select ${workspaces.id} from ${workspaces} where ${inArray(workspaces.organizationId, allowed)})`,
+  );
 const agentWorkspace = sql`(select ${agents.workspaceId} from ${agents} where ${agents.id} = ${triggers.agentId})`;
 const triggerWorkspace = (triggerId: typeof eventFires.triggerId | typeof pollItems.triggerId) =>
   sql`(select ${agents.workspaceId} from ${triggers} join ${agents} on ${agents.id} = ${triggers.agentId} where ${triggers.id} = ${triggerId})`;
@@ -82,11 +87,12 @@ export const noQueuedChatInput = sql`not exists (select 1 from ${chatQueue} wher
 /** The engine settles a turn only once its private input queue is also clear. */
 export const idleChat = and(idleChatTurn, noQueuedChatInput);
 /** A step of a run that has ended, left running or waiting with no session to close it: a loop, or a Tool step a restart cut (`Engine.closeEnded`). */
-export const sessionlessEnded = and(not(activeRun), inArray(stepRuns.status, ACTIVE_STEP), isNull(stepRuns.sessionId));
+export const sessionlessEnded = and(notHeld(runs.workspaceId), not(activeRun), inArray(stepRuns.status, ACTIVE_STEP), isNull(stepRuns.sessionId));
 /** Handed a slot to deliver answers and messages, or to resume. */
 export const handedStep = and(eq(stepRuns.working, true), inArray(stepRuns.pendingKind, ["deliver", "resume"]));
 /** Held while its root was paused, the root gone on since (`roots` joined). */
 export const heldStep = and(
+  notHeld(runs.workspaceId),
   eq(roots.state, "going"),
   inArray(stepRuns.status, ACTIVE_STEP),
   isNotNull(stepRuns.sessionId),
@@ -96,6 +102,7 @@ export const heldStep = and(
 );
 /** A harness (joined) with a step queued and a place free: what `slots.next` hands out. */
 export const queuedWithRoom = and(
+  notHeld(harnesses.workspaceId),
   queuedStep,
   sql`(select count(*) from ${stepRuns} w where w.harness_id = ${harnesses.id} and w.working) < ${harnesses.maxWorking}`,
 );
@@ -106,6 +113,7 @@ export const queuedWithRoom = and(
  * former one to end.
  */
 export const heldWork = and(
+  notHeld(runs.workspaceId),
   or(isNull(runs.rootId), eq(roots.state, "going")),
   activeRun,
   inArray(stepRuns.status, OPEN_STEP),
@@ -116,6 +124,7 @@ export const heldWork = and(
 );
 /** Held at a limit (`BudgetHolds.hold`): an open step of a run still going, marked by a budget, its limit per Job or its person's plan limit, holding no slot and out of the queue (`Engine.releaseBudgets`). */
 export const limitHeldStep = and(
+  notHeld(runs.workspaceId),
   activeRun,
   inArray(stepRuns.status, OPEN_STEP),
   inArray(stepRuns.pendingPaused, ["budget", "jobLimit", "planLimit"]),
@@ -125,7 +134,7 @@ export const limitHeldStep = and(
 /** A consult asked while its root was paused or its organization refused: no consulted Job yet (`Consulting.openWaitingConsults`). */
 export const waitingConsult = and(eq(questions.kind, "consult"), eq(questions.status, "pending"), isNull(questions.consultRunId));
 /** One to open now: its asking run (`runs`) going, its root (`roots`, joined) too. */
-export const consultToOpen = and(waitingConsult, activeRun, eq(roots.state, "going"));
+export const consultToOpen = and(notHeld(runs.workspaceId), waitingConsult, activeRun, eq(roots.state, "going"));
 /** Whose addressee may no longer open its run's workspace: archived, removed from it, or deleted. */
 const goneAddressee = (db: Db | Tx) =>
   not(hasRole(db, questions.addresseeId, sql`(select ${runs.workspaceId} from ${runs} where ${runs.id} = ${questions.runId})`));
@@ -142,6 +151,7 @@ const inConversation = and(
  */
 export const lapsedEscalation = (db: Db | Tx, now: Date) =>
   and(
+    notHeld(sql`(select ${runs.workspaceId} from ${runs} where ${runs.id} = ${questions.runId})`),
     eq(questions.status, "pending"),
     isNotNull(questions.runId),
     or(lte(questions.answerBy, now), and(goneAddressee(db), ne(questions.kind, "consult"), or(isNotNull(questions.rootId), not(inConversation)))),
@@ -153,7 +163,9 @@ export const leftConversation = (db: Db | Tx) =>
     db
       .select({ id: conversation.id })
       .from(conversation)
-      .where(and(eq(conversation.id, runs.conversationId), not(hasRole(db, conversation.ownerId, conversation.workspaceId)))),
+      .where(
+        and(eq(conversation.id, runs.conversationId), notHeld(conversation.workspaceId), not(hasRole(db, conversation.ownerId, conversation.workspaceId))),
+      ),
   );
 /** A step at work or waiting: its run may be over, a branch's turn being left to finish (`Engine.closeEnded`). */
 export const activeStep = inArray(stepRuns.status, ACTIVE_STEP);
@@ -162,6 +174,7 @@ export const asksInRun = and(eq(questions.status, "pending"), isNull(questions.r
 /** A root paused with no Approval pending (`Checkpoints.askAgain`): its Approval went with the conversation it was asked in. */
 export const unaskedRoot = (db: Db | Tx) =>
   and(
+    notHeld(roots.workspaceId),
     eq(roots.state, "paused"),
     notExists(
       db
@@ -171,7 +184,12 @@ export const unaskedRoot = (db: Db | Tx) =>
     ),
   );
 /** A consult whose consulted run (`runs`, joined on `consult_run_id`) ended unanswered. */
-export const unansweredConsult = and(eq(questions.kind, "consult"), eq(questions.status, "pending"), inArray(runs.status, ["succeeded", "failed"]));
+export const unansweredConsult = and(
+  notHeld(runs.workspaceId),
+  eq(questions.kind, "consult"),
+  eq(questions.status, "pending"),
+  inArray(runs.status, ["succeeded", "failed"]),
+);
 export const liveCloudStep = inArray(stepRuns.status, ["pending", "running", "waiting"]);
 
 const scope = { organizationId: workspaces.organizationId, workspaceId: workspaces.id };
@@ -308,6 +326,14 @@ const consultsToOpen = (db: Db) => () =>
 /** Workspaces with a consult to open (`Engine.redrain`, on every tick, gate or not). */
 export function consultScopes(db: Db): Promise<Scope[]> {
   return listed(consultsToOpen(db));
+}
+
+/** A workspace whose hold ended, what waited in it not yet all gone on. */
+export const released = and(isNotNull(workspaces.releasedAt), isNull(workspaces.heldAt));
+
+/** Workspaces released since their work last went on (`Engine.redrainReleased`). */
+export function releasedScopes(db: Db): Promise<Scope[]> {
+  return listed(() => db.selectDistinct(scope).from(workspaces).where(released));
 }
 
 /** Every workspace: for the startup routines, which bring each one up to this build. */

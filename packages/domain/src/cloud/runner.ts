@@ -2,7 +2,7 @@ import { type Answer, ASK, cutToolArgs, ID, offersAsk, type QuestionPayload, SHO
 import type { CloudEvent } from "../messages/record-result.ts";
 import { isRecordTool, recordResultOf, toolFilesOf } from "./record-result.ts";
 import { setTimeout as sleep } from "node:timers/promises";
-import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import type { Db } from "../db/client.ts";
 import { cloudSessions, messages, questions, runs, stepRuns, type MessageFile } from "../db/schema.ts";
@@ -16,6 +16,7 @@ import type { CloudWork, PlaceGate } from "../engine/places.ts";
 import { loadCloudHarness } from "../harnesses/cloud.ts";
 import { newId } from "../ids.ts";
 import { errorKind, logError } from "../log.ts";
+import { heldRefusal, unlessHeld } from "../workspace/gate.ts";
 import { inJobTrace, meter, recordError, tracer } from "../telemetry/index.ts";
 import { stored } from "../messages/index.ts";
 import { SecretError, type SecretBox } from "../secrets.ts";
@@ -503,14 +504,15 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
    * running it again, and sessions that were working go on. Returns the sessions still open.
    * A session this process drives already (its loop, a state change, or a model call not yet recorded
    * under way) is live as it is, replayed and cut nothing, its reservations kept; one the gate refuses
-   * is another process's and is left alone.
+   * is another process's and is left alone. `among`: only the sessions of the runs it matches.
    */
-  async recover(going: (runId: string) => Promise<boolean> = async () => true): Promise<string[]> {
+  async recover(going: (runId: string) => Promise<boolean> = async () => true, among?: SQL): Promise<string[]> {
     const rows = await this.db
       .select({ s: cloudSessions, runId: stepRuns.runId })
       .from(cloudSessions)
       .innerJoin(stepRuns, eq(stepRuns.id, cloudSessions.stepRunId))
-      .where(liveCloudStep);
+      .innerJoin(runs, eq(runs.id, stepRuns.runId))
+      .where(and(among, liveCloudStep));
     const live: string[] = [];
     for (const { s, runId } of rows) {
       if (this.driving.has(s.id) || this.locks.has(s.id) || this.calling(s.id)) {
@@ -520,7 +522,8 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
       if (this.gate && !(await this.drives("recover", s.id))) continue;
       // A turn of a root paused at a checkpoint isn't run again: not live, the engine holds it to resume.
       const paused = s.status === "running" && !(await going(runId));
-      const woken = await this.locked(s.id, async () => {
+      // Held meanwhile, it waits as it is.
+      const recovered = this.locked(s.id, async () => {
         // An entry woke its loop here while the gate was asked: live as it is, like one driven here
         // already (its loop answers the cut call itself, and a call in flight now is that loop's own).
         if (this.driving.has(s.id) || this.calling(s.id)) return true;
@@ -540,6 +543,7 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
         live.push(s.id);
         return false;
       });
+      const woken = await unlessHeld(() => recovered);
       if (woken) live.push(s.id);
       else if (s.status === "running" && !paused) this.kick(s.id);
     }
@@ -611,6 +615,8 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
     try {
       await this.handler(id, event, seq);
     } catch (err) {
+      // Refused by a hold, it is replayed once released (`recover`): the loop goes no further meanwhile.
+      if (heldRefusal(err)) throw err;
       logError("cloud event handling failed", err, { ref: id });
     }
   }
@@ -640,7 +646,8 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
     this.executions.set(id, execution);
     const driving = this.drive(id, execution)
       .catch(async (err: unknown) => {
-        if (execution.controller.signal.aborted) return;
+        // Its workspace held, the loop lets go where its last write left it: `recover` goes on from there once it is released.
+        if (execution.controller.signal.aborted || heldRefusal(err)) return;
         logError("cloud session failed", err, { ref: id });
         // Tried until the database takes it: nothing else would end the session, and its Job would stay running.
         while (!execution.controller.signal.aborted) {
@@ -904,6 +911,8 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
         ),
       );
     } catch (err) {
+      // An answer its workspace's hold cut isn't the provider's failure: the call is made again once released.
+      if (heldRefusal(err)) throw err;
       try {
         await text.done();
       } finally {

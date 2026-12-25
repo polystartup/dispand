@@ -285,14 +285,15 @@ export async function findRunnerByToken(db: Db, token: string) {
         organizationId: workspaces.organizationId,
         tokenHash: runners.tokenHash,
         lastSeq: runners.lastSeq,
+        heldAt: workspaces.heldAt,
       })
       .from(runners)
       .innerJoin(workspaces, eq(workspaces.id, runners.workspaceId))
       .where(and(eq(runners.tokenHash, hash), isNull(runners.revokedAt))),
   );
   if (!runner?.tokenHash || !timingSafeEqual(Buffer.from(runner.tokenHash, "hex"), Buffer.from(hash, "hex"))) return null;
-  const { id, ownerId, workspaceId, organizationId, lastSeq, tokenHash } = runner;
-  return { id, ownerId, workspaceId, lastSeq, tokenHash, scope: { organizationId, workspaceId } };
+  const { id, ownerId, workspaceId, organizationId, lastSeq, tokenHash, heldAt } = runner;
+  return { id, ownerId, workspaceId, lastSeq, tokenHash, held: heldAt !== null, scope: { organizationId, workspaceId } };
 }
 
 /**

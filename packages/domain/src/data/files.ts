@@ -22,6 +22,7 @@ import { memberProcedure, notJob } from "../rpc/context.ts";
 import { meter } from "../telemetry/index.ts";
 import { readableRun } from "../workspace/access.ts";
 import { asMember } from "../workspace/authorize.ts";
+import { notHeld } from "../workspace/gate.ts";
 import { eachScope, inScope, SYSTEM, type Scope } from "../db/scope.ts";
 import type { ToolResult } from "../tools/mcp.ts";
 import { type IMAGE_TYPES, MAX_FILE_NAME } from "./fields.ts";
@@ -500,7 +501,7 @@ function unused(tx: Tx, cutoff: Date, heldCutoff: Date) {
     .from(attachments)
     .leftJoin(used, eq(used.id, attachments.id))
     .where(
-      sql`((${attachments.tableId} is not null and ${attachments.createdAt} < ${cutoff} and ${used.id} is null and not ${inMessage})
+      sql`${notHeld(attachments.workspaceId)} and ((${attachments.tableId} is not null and ${attachments.createdAt} < ${cutoff} and ${used.id} is null and not ${inMessage})
     or (${attachments.tableId} is null and ${attachments.jobId} is null and ${attachments.createdAt} < ${heldCutoff})
     or (${attachments.tableId} is null and not ${inMessage} and exists (select 1 from ${runs} where ${runs.id} = ${attachments.jobId} and ${runs.finishedAt} < ${cutoff})))`,
     )

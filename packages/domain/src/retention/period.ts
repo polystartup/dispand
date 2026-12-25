@@ -1,5 +1,6 @@
 import { and, asc, inArray, lt, notExists, sql, type Column, type SQL } from "drizzle-orm";
 import { organizations, runs, stepRuns, workspaces } from "../db/schema.ts";
+import { notHeld } from "../workspace/gate.ts";
 
 /**
  * Days a run's record is kept at least, whatever the Audit's period: as long as the Audit's rows
@@ -13,11 +14,12 @@ export const MIN_RECORD_DAYS = 730;
  * of the organization of `workspaceId` (a column or an expression naming the row's workspace).
  * The shortest of any organization comes first, on `indexed` (`at` itself, or a column `at` is
  * never earlier than): one value for the whole statement, so its index bounds the rows the exact
- * check reads.
+ * check reads. A held workspace's rows are never past it: a sweep of several leaves them as they are.
  */
 function pastPeriod(days: SQL, at: Column | SQL, workspaceId: Column | SQL, now: Date, indexed: Column | SQL = at): SQL {
   const before = (value: Column | SQL, period: SQL) => lt(sql`${value}`, sql`${now.toISOString()}::timestamptz - make_interval(days => ${period})`);
   return and(
+    notHeld(workspaceId),
     before(indexed, sql`(select min(${days}) from ${organizations})`),
     before(
       at,

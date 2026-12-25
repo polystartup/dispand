@@ -3,14 +3,15 @@ import { toolPermissionTarget } from "../agents/tool-ask.ts";
 import { inputRequired, type CallToolResult, type ServerContext } from "@modelcontextprotocol/server";
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import type { ChatItem } from "../cloud/model-client.ts";
 import { fakeModel, say, use, type Script } from "../cloud/test-model.ts";
-import { attachments, audit, plugins, questions, tools as toolsTable } from "../db/schema.ts";
+import { agentToolDecisions, attachments, audit, cloudSessions, plugins, questions, tools as toolsTable, workspaces } from "../db/schema.ts";
 import { createEngine } from "../engine/cli-harness.ts";
+import { Scheduler } from "../engine/scheduler.ts";
 import { platformToolCaller } from "../platform/cloud.ts";
 import { router } from "../rpc/router.ts";
-import { launchedStep, ownerContext, pendingQuestion, runEnded, stopsBeforeEmptied } from "../runners/test-support.ts";
+import { launchedStep, ownerContext, pendingQuestion, runEnded, setHeld, stopsBeforeEmptied } from "../runners/test-support.ts";
 import { installedToolCaller } from "./cloud.ts";
 import type { InstalledTools } from "./executor.ts";
 import { createMcpConnector } from "./mcp.ts";
@@ -461,4 +462,34 @@ test.each(["allow", "deny"] as const)("a stored run %s controls repeat cloud cal
   expect((await s.pending(another)).payload).toMatchObject({ kind: "permission", toolName: "GitHub create_repository" });
   await s.engine.answer((await s.pending(another)).id, { kind: "permission", decision: "deny" });
   await s.until(another, "succeeded");
+});
+
+test("a cloud Job's tool call that a hold cuts runs once: released, the Job goes on, told that it may have run", async () => {
+  const s = await setup([use("GitHub_create_repository", { name: "acme" }), say("Done.")]);
+  const { db } = s.context;
+  await db.insert(agentToolDecisions).values({ agentId: s.agent.id, toolId: s.tool.id, action: "create_repository", decision: "run" });
+  // Held as its server answers: what it answered can't be kept.
+  const callAction = s.context.tools.callAction.bind(s.context.tools);
+  const cut = vi.spyOn(s.context.tools, "callAction").mockImplementation(async (...args) => {
+    const answered = await callAction(...args);
+    await setHeld(s.context, true);
+    return answered;
+  });
+  const runId = await s.start();
+  await vi.waitFor(async () => expect((await db.select({ heldAt: workspaces.heldAt }).from(workspaces))[0]!.heldAt).not.toBeNull());
+  await s.engine.idle();
+  const scheduler = new Scheduler(db, s.engine);
+  await scheduler.tick();
+  expect(s.model.inputs).toHaveLength(1);
+  expect((await db.select().from(cloudSessions))[0]).toMatchObject({ status: "running", inFlight: { callId: expect.any(String) } });
+  await setHeld(s.context, false);
+  // The session's loop lets go on its own time: a later tick finds it if the first came too soon.
+  await vi.waitFor(async () => {
+    await scheduler.tick();
+    expect(s.model.inputs).toHaveLength(2);
+  });
+  await s.until(runId, "succeeded");
+  expect(cut).toHaveBeenCalledTimes(1);
+  expect(s.calls).toEqual([["create_repository", { name: "acme" }]]);
+  expect(lastTool(s.model.inputs[1]!.items)).toMatchObject({ isError: true, result: expect.stringContaining("may or may not have run") });
 });

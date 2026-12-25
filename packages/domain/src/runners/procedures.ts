@@ -2,7 +2,7 @@ import { PROTOCOL_VERSION, SANDBOX_IMAGE_PROTOCOL, servedProtocol } from "@dispa
 import { ORPCError } from "@orpc/server";
 import { and, asc, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
-import { runners as runnersTable } from "../db/schema.ts";
+import { runners as runnersTable, workspaces } from "../db/schema.ts";
 import type { Db } from "../db/client.ts";
 import type { Auth } from "../auth.ts";
 import { managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
@@ -15,6 +15,7 @@ import { moveProcedures } from "./move.ts";
 import { subscriptionProcedures } from "./subscriptions.ts";
 import { message } from "../messages/index.ts";
 import { changeRunnerPlanLimit, RunnerPlanLimitInput } from "../spending/procedures.ts";
+import { refuseHeld } from "../workspace/gate.ts";
 
 /** A runner's name. */
 export const Name = z.string().trim().min(1).max(100);
@@ -151,6 +152,8 @@ const refreshClis = managerProcedure.input(z.object({ runnerId: z.string() })).h
 
 const installUpdate = managerProcedure.input(z.object({ runnerId: z.string() })).handler(async ({ input, context }) => {
   const runner = await requireRunner(context, input.runnerId);
+  // It writes nothing here: the hold is asked before the runner is.
+  await refuseHeld(context.db, eq(workspaces.id, context.access.workspaceId));
   if (!(await context.hub.updates.request(runner.id))) throw new ORPCError("CONFLICT", message("runners.noUpdate"));
 });
 

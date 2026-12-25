@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNotNull, isNull, or, type SQL, sql } from "drizzle-orm";
 import { recordAuditAfter } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
 import type { PendingAction } from "../db/jsonb.ts";
@@ -156,14 +156,14 @@ export class SessionResumes {
    * again under its number. The rules below that read a start's write (its connection, its events) are
    * for the others: cloud sessions, and starts from before the bump.
    */
-  async reconcile(runnerId: string, listed: readonly (string | HeldSession)[], connection?: string): Promise<void> {
+  async reconcile(runnerId: string, listed: readonly (string | HeldSession)[], connection?: string, among?: SQL): Promise<void> {
     const liveSessions = listed.map((s) => (typeof s === "string" ? s : s.id));
     const received = new Map(listed.flatMap((s) => (typeof s === "string" ? [] : [[s.id, s.received] as const])));
     const steps = await this.db
       .select({ step: stepRuns, run: runs.status, placed: runnerId === CLOUD_SOURCE ? sql<boolean>`true` : runnerForRun(this.db, runnerId) })
       .from(stepRuns)
       .innerJoin(runs, eq(runs.id, stepRuns.runId))
-      .where(and(eq(stepRuns.runnerId, runnerId), inArray(stepRuns.status, ACTIVE_STEP)));
+      .where(and(among, eq(stepRuns.runnerId, runnerId), inArray(stepRuns.status, ACTIVE_STEP)));
     // The sessions of runs that ended, each decided below and never ended again after.
     const decided = new Set<string>();
     for (const { step: listed, run, placed } of steps) {

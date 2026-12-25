@@ -5,7 +5,8 @@ import type { Db, Tx } from "../db/client.ts";
 import { audit, runs } from "../db/schema.ts";
 import { logError } from "../log.ts";
 import type { InitialContext } from "../rpc/context.ts";
-import { currentTraceId, isOpenedSecret, meter } from "../telemetry/index.ts";
+import { heldRefusal } from "../workspace/gate.ts";
+import { currentTraceId, emitLog, isOpenedSecret, meter } from "../telemetry/index.ts";
 import {
   AUDIT_ACTIONS,
   AUDIT_RESOURCES,
@@ -147,7 +148,9 @@ export async function recordAuditAfter(db: Db, entry: AuditEntry): Promise<void>
   try {
     await recordAudit(db, entry);
   } catch (err) {
-    logError("audit write failed", err);
+    // A held workspace takes no row, what is read there leaving none.
+    if (heldRefusal(err)) emitLog("audit", "warn", "audit row not kept, its workspace held", { "dispand.audit.action": String(entry.action) });
+    else logError("audit write failed", err);
     counts.counter("dispand.audit.rows").add(1, { "dispand.audit.action": String(entry.action), "dispand.result": "failed" });
   }
 }

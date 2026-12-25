@@ -24,7 +24,7 @@ import { user, workspaces } from "../db/schema.ts";
 import { errorKind, logError } from "../log.ts";
 import { message } from "../messages/index.ts";
 import { inSpan, meter, recordError, tracer } from "../telemetry/index.ts";
-import { organizationRefusal } from "../workspace/gate.ts";
+import { heldRefusal, organizationRefusal } from "../workspace/gate.ts";
 import { conversationFor, type ConversationsApp, NoStem } from "./conversations.ts";
 import { connectorTokens, grantOf, type ConnectorGrant, type GrantStores } from "./grants.ts";
 import { answerStatus, requestApproval } from "./approvals.ts";
@@ -109,7 +109,7 @@ type ToolResult = { content: { type: "text"; text: string }[]; structuredContent
 
 /**
  * One workspace tool call for the grant: its span and counter carry the tool's name and outcome
- * only. While the install refuses the grant's organization, the call answers its refusal as a tool
+ * only. While the install refuses the grant's organization, or its workspace is held and the tool changes it, the call answers that refusal as a tool
  * error, and a failure as a fixed sentence. The work runs in the grant's scope.
  */
 function toolCall(app: ConnectorApp, grant: ConnectorGrant, name: string, work: () => Promise<ToolResult>): Promise<ToolResult> {
@@ -133,6 +133,11 @@ function toolCall(app: ConnectorApp, grant: ConnectorGrant, name: string, work: 
       counted("ok");
       return result;
     } catch (err) {
+      const held = heldRefusal(err);
+      if (held) {
+        counted("refused");
+        return { content: [{ type: "text", text: held.message }], isError: true };
+      }
       // The host reads a fixed sentence: never the error's own words, which may name internals.
       counted("failed");
       recordError(span, errorKind(err));

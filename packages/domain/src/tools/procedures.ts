@@ -539,6 +539,8 @@ const authorize = memberProcedure
     }
     const store = oauthStore(context.db, context.secrets, now);
     return oauthStep("authorize", row.id, async () => {
+      // Before its server registers Dispand.
+      await store.claim();
       const started = await context.tools.authorize({ ...toolTarget(row, context.secrets), oauth: store });
       if (!started) bad("tools.noSignIn", { host: new URL(row.url!).host });
       // The person who started it: the callback takes it only from their session.

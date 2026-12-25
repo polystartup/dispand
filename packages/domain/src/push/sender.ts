@@ -1,4 +1,4 @@
-import { and, desc, eq, exists, gt, gte, inArray, isNull, ne, not, or, sql } from "drizzle-orm";
+import { and, type Column, desc, eq, exists, gt, gte, inArray, isNull, ne, not, or, sql } from "drizzle-orm";
 import { alias, QueryBuilder } from "drizzle-orm/pg-core";
 import { generateRequestDetails, type PushSubscription, type RequestOptions, WebPushError } from "web-push";
 import type { Db } from "../db/client.ts";
@@ -31,6 +31,7 @@ import { asked, itemText, ofItem, toldKinds } from "./items.ts";
 import { inSpan, meter, recordError, tracer } from "../telemetry/index.ts";
 import { authorize } from "../workspace/authorize.ts";
 import { visibleText } from "../visible-text.ts";
+import { notHeld, unlessHeld } from "../workspace/gate.ts";
 import { subscriptionKeysAad, vapidKeys } from "./keys.ts";
 
 const traces = tracer("push");
@@ -95,9 +96,9 @@ type Options = {
 
 /**
  * What may wait: a pending Inbox item (never a consult) that a device made before it was asked, of a person it may be for
- * (`mayBeFor`), hasn't got. Read across workspaces under SYSTEM, so by ids and kinds only.
+ * (`mayBeFor`), hasn't got, in a workspace that isn't held. Read across workspaces under SYSTEM, so by ids and kinds only.
  */
-const unsent = and(asked, isNull(pushDeliveries.questionId));
+const unsent = and(isNull(workspaces.heldAt), asked, isNull(pushDeliveries.questionId));
 /** What waits, read in a workspace's scope: of the notices, only a reached budget's item and a limit-per-Job item are pushed. */
 const waiting = and(unsent, toldKinds);
 /**
@@ -120,6 +121,7 @@ const reached = and(eq(pushDeliveries.questionId, questions.id), eq(pushDeliveri
  */
 const pushedRun = alias(runs, "pushed_run");
 const failing = and(
+  notHeld(runs.workspaceId),
   unacknowledgedFailure(),
   gt(runs.finishedAt, pushSubscriptions.createdAt),
   pushes(pushSubscriptions.ownerId, "jobFailed"),
@@ -154,6 +156,7 @@ const failing = and(
  */
 const noteReached = and(eq(notePushDeliveries.noteId, notes.id), eq(notePushDeliveries.subscriptionId, pushSubscriptions.id));
 const noteUnsent = and(
+  notHeld(runs.workspaceId),
   isNull(notes.readAt),
   gt(notes.createdAt, pushSubscriptions.createdAt),
   isNull(notePushDeliveries.noteId),
@@ -189,6 +192,7 @@ export function pushTargets(db: Db): Promise<Scope[]> {
       )
       .where(
         and(
+          notHeld(runs.workspaceId),
           eq(runs.status, "failed"),
           isNull(runs.failureAcknowledgedAt),
           gt(runs.finishedAt, pushSubscriptions.createdAt),
@@ -300,15 +304,28 @@ function noteItems(db: Db) {
 type Noted = Awaited<ReturnType<typeof noteItems>>[number];
 /** What one push needs of each item it stands for, whichever kind. */
 type Item = Pick<Failed, "organizationId" | "workspaceId" | "itemId" | "subscriptionId" | "ownerId" | "endpoint" | "keys" | "language" | "chosen">;
-/** One kind of push: which of a device's items are still the recipient's (checked at use), what it says, and its sent-once record. */
+/** One kind of push: which of a device's items are still the recipient's (checked at use), what it says, and its sent-once record, written before it goes. */
 type Kind<T extends Item> = {
   /** Run first, before the recipient's role is read: what moves on with no regard to them (an escalation). */
   settle?: (items: T[]) => Promise<T[]>;
   theirs: (items: T[], to: T) => Promise<T[]>;
   text: (newest: T, language: Language, count: number) => Promise<string>;
-  record: (items: T[]) => Promise<unknown>;
+  /** Its record of each item, by id: those not claimed meanwhile. */
+  claim: (items: T[]) => Promise<{ id: string }[]>;
+  /** It didn't go: the next flush claims it again. */
+  giveBack: (items: T[]) => Promise<unknown>;
   tag?: string;
 };
+
+/** The records of one push: its device's, of its items. */
+const sentTo = (device: Column, of: Column, items: Item[]) =>
+  and(
+    eq(device, items[0]!.subscriptionId),
+    inArray(
+      of,
+      items.map((i) => i.itemId),
+    ),
+  );
 
 /** Groups rows by device and workspace: one push each. */
 function byDevice<T extends Item>(rows: T[]): T[][] {
@@ -322,8 +339,8 @@ function byDevice<T extends Item>(rows: T[]): T[][] {
 
 /**
  * Sends every pending Inbox item (a Question or an Approval, never a consult) to every
- * subscription made before it was asked and not yet sent it. What was sent is a row
- * (`push_deliveries`), so a restart sends what waited, once: woken by `questionChanges`, and at start.
+ * subscription made before it was asked and not yet sent it. What goes is a row
+ * (`push_deliveries`) first, so a restart sends what waited, once: woken by `questionChanges`, and at start.
  */
 export class PushSender {
   private timer: NodeJS.Timeout | undefined;
@@ -502,11 +519,13 @@ export class PushSender {
     },
     // Names an agent or a workflow chose: their hidden characters written out, as on every screen.
     text: async (newest, language, count) => visibleText(await itemText(this.db, newest, language, count)),
-    record: (items) =>
+    claim: (items) =>
       this.db
         .insert(pushDeliveries)
         .values(items.map((i) => ({ questionId: i.itemId, subscriptionId: i.subscriptionId })))
-        .onConflictDoNothing(),
+        .onConflictDoNothing()
+        .returning({ id: pushDeliveries.questionId }),
+    giveBack: (items) => this.db.delete(pushDeliveries).where(sentTo(pushDeliveries.subscriptionId, pushDeliveries.questionId, items)),
   };
 
   /** A Job of theirs failed: one they may still read and acknowledge, named by its agent or workflow, never its error. */
@@ -530,11 +549,18 @@ export class PushSender {
     },
     text: async ({ agentName, workflowName }, language, count) =>
       visibleText(rendered(language, "push.failed", { agent: agentName ?? workflowName ?? "", count })),
-    record: (items) =>
+    // Pushed for an earlier end of the same Job, it goes again (`failing`).
+    claim: (items) =>
       this.db
         .insert(pushFailureDeliveries)
         .values(items.map((i) => ({ runId: i.itemId, subscriptionId: i.subscriptionId })))
-        .onConflictDoUpdate({ target: [pushFailureDeliveries.runId, pushFailureDeliveries.subscriptionId], set: { sentAt: sql`now()` } }),
+        .onConflictDoUpdate({
+          target: [pushFailureDeliveries.runId, pushFailureDeliveries.subscriptionId],
+          set: { sentAt: sql`now()` },
+          setWhere: sql`${pushFailureDeliveries.sentAt} < (select r.finished_at from ${runs} r where r.id = ${pushFailureDeliveries.runId})`,
+        })
+        .returning({ id: pushFailureDeliveries.runId }),
+    giveBack: (items) => this.db.delete(pushFailureDeliveries).where(sentTo(pushFailureDeliveries.subscriptionId, pushFailureDeliveries.runId, items)),
   };
 
   /** A note an agent left them: still theirs and unread, named by its agent, never its words. */
@@ -562,11 +588,13 @@ export class PushSender {
       return noted.filter((i) => ids.has(i.itemId));
     },
     text: async ({ agentName }, language, count) => visibleText(rendered(language, "push.note", { agent: agentName ?? "", count })),
-    record: (items) =>
+    claim: (items) =>
       this.db
         .insert(notePushDeliveries)
         .values(items.map((i) => ({ noteId: i.itemId, subscriptionId: i.subscriptionId })))
-        .onConflictDoNothing(),
+        .onConflictDoNothing()
+        .returning({ id: notePushDeliveries.noteId }),
+    giveBack: (items) => this.db.delete(notePushDeliveries).where(sentTo(notePushDeliveries.subscriptionId, notePushDeliveries.noteId, items)),
   };
 
   /** One push to one subscription for its waiting items (newest first): sent, gone (404 or 410: deleted), or failed (tried again). */
@@ -576,7 +604,11 @@ export class PushSender {
     // The recipient's role now, read on every flush, retries included: a person removed from the workspace gets nothing more,
     // nor one who manages it no more its notices.
     if (!(await authorize(this.db, to.ownerId, to.organizationId, to.workspaceId))) return "skipped";
-    const items = await kind.theirs(settled, to);
+    const theirs = await kind.theirs(settled, to);
+    if (theirs.length === 0) return "skipped";
+    // Claimed before it goes: a hold refuses the claim, or waits for it, and an item goes to a device once.
+    const claimed = await unlessHeld(() => kind.claim(theirs));
+    const items = theirs.filter((i) => claimed?.some((c) => c.id === i.itemId));
     const newest = items[0];
     if (!newest) return "skipped";
     return traces.startActiveSpan(
@@ -596,13 +628,14 @@ export class PushSender {
             vapidDetails: { subject: this.options.subject, ...vapid },
             urgency: "high",
           });
-          await kind.record(items);
         } catch (err) {
           if (err instanceof WebPushError && (err.statusCode === 404 || err.statusCode === 410)) {
             outcome = "gone";
             await this.db.delete(pushSubscriptions).where(eq(pushSubscriptions.id, newest.subscriptionId));
           } else {
             outcome = "failed";
+            // Held meanwhile, it is only in the Inbox.
+            await unlessHeld(() => kind.giveBack(items));
             logError("push.send failed", err, { ref: newest.subscriptionId });
           }
           recordError(span, outcome);

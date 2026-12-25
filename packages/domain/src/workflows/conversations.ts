@@ -14,6 +14,7 @@ import { memberProcedure, notJob } from "../rpc/context.ts";
 import { StorableText } from "../text.ts";
 import { readableRun } from "../workspace/access.ts";
 import { hasRole } from "../workspace/authorize.ts";
+import { unlessHeld } from "../workspace/gate.ts";
 
 /** How much of the first user message names a conversation in history and search. */
 export const TITLE_LENGTH = 80;
@@ -218,7 +219,7 @@ export const conversations = memberProcedure
     // The engine rechecks under its run lock before moving a stale hop. Never nest that write inside the read transaction.
     for (const id of stale) {
       try {
-        await context.engine.checkEscalation(id, { type: "user", userId: actorId });
+        await unlessHeld(() => context.engine.checkEscalation(id, { type: "user", userId: actorId }));
       } catch (error) {
         logError("conversation escalation reroute failed", error, { ref: id });
       }

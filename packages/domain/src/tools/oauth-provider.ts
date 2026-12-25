@@ -44,6 +44,8 @@ export type OAuthStore = {
   read(): Promise<OAuthState>;
   /** Whether it was changed: not for a tool that moved or was signed in otherwise since (`oauthStore`). */
   change(edit: (state: OAuthState) => void): Promise<boolean>;
+  /** Written before the provider is asked for tokens: refused while the tool's workspace is held, as what they came to couldn't be kept. */
+  claim(): Promise<unknown>;
   /** The tool's grant stopped working: its owner signs in again (`oauth_status = reauthorize`). */
   reauthorize(): Promise<unknown>;
 };
@@ -117,11 +119,23 @@ async function turn(key: string): Promise<() => void> {
   };
 }
 
+/** `turn`, once what the refresh gets can be kept (`OAuthStore.claim`): a used-up token with no successor is a sign-in lost. */
+async function claimedTurn(store: OAuthStore): Promise<() => void> {
+  const giveBack = await turn(store.key);
+  try {
+    await store.claim();
+  } catch (err) {
+    giveBack();
+    throw err;
+  }
+  return giveBack;
+}
+
 /** How long an ended connection keeps its turn for a refresh already sent. */
 export const REFRESH_LIMIT_MS = 30_000;
 
 /** One connection's turn to refresh its tool, held from the SDK's token read until the refresh saves or fails, or the connection ends. */
-function connectionTurn(key: string) {
+function connectionTurn(store: OAuthStore) {
   let held: (() => void) | undefined;
   /** Whether the refresh was sent, and neither saved nor failed yet: the server may have used up the token. */
   let sent = false;
@@ -137,7 +151,7 @@ function connectionTurn(key: string) {
     /** Waits for the turn; one that comes after the connection ended is given back at once, and that SDK attempt stops there. */
     async take() {
       if (held) return;
-      const mine = await turn(key);
+      const mine = await claimedTurn(store);
       if (ended) {
         mine();
         throw new ToolError("tools.fail.callEnded");
@@ -372,7 +386,7 @@ export function createOAuthProvider(store: OAuthStore, mode: OAuthMode, appUrl: 
   if (provided) redactProvided(provided, secrets);
   let discovered = fixed !== undefined;
   let client = false;
-  const own = connectionTurn(store.key);
+  const own = connectionTurn(store);
 
   const provider: OAuthClientProvider = {
     get redirectUrl() {

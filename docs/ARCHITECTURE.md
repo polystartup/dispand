@@ -12,7 +12,7 @@ How Dispand is built, in parts:
 - [Data, attachments and chat messages](architecture/data.md): Data, Tables (Data), Rows (Data), Data screens, Attachments (Data), Chat attachments, Steering (protocol 33), One row per assistant message (protocol 41), Streamed text as parts, Secrets at rest.
 - [The workspace archive](architecture/workspace-archive.md): Layout, Records, The setup, The history, and each person's own things, What is bound to the install, Writing, Reading, The encrypted container, The format's version, Where each table goes, What it never holds.
 - [Tools, skills and plugins](architecture/tools-skills-plugins.md): Tools (MCP servers), Skills, Plugins, Skill sources.
-- [Authentication, gates, the server and deployment](architecture/auth-and-deployment.md): Authentication and authorization, Organization gate, Place gate, Web server settings, Class names, Build and migrations, Package, Design, Production entry, App startup, Health, Upgrades, Deployment, Decisions.
+- [Authentication, gates, the server and deployment](architecture/auth-and-deployment.md): Authentication and authorization, Organization gate, Workspace hold, Place gate, Web server settings, Class names, Build and migrations, Package, Design, Production entry, App startup, Health, Upgrades, Deployment, Decisions.
 - [Tool permissions and plugin updates](architecture/permissions-and-plugin-updates.md)
 - [Chats, the slash picker and languages](architecture/chats-and-languages.md): Continuing an ended chat, Queued chat messages, Assistant slash picker, English and French.
 - [Linting](architecture/linting.md): What runs, Why Oxlint, Where Oxlint differs from ESLint, Risks, Revisit.

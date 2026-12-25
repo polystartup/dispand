@@ -16,6 +16,7 @@ import type { SecretBox } from "../secrets.ts";
 import { budgetHolds, type StepHold } from "../spending/holds.ts";
 import type { SetupEvent } from "../messages/record-result.ts";
 import { hasRole } from "../workspace/authorize.ts";
+import { notHeld } from "../workspace/gate.ts";
 import { inJobTrace, inSpan, markSpan, meter, spanEvent, tracer } from "../telemetry/index.ts";
 import { ACTIVE_RUN, idleChat } from "./discovery.ts";
 import { EngineError } from "./errors.ts";
@@ -278,7 +279,13 @@ export class Chats {
       .select({ id: questions.id })
       .from(questions)
       .where(and(eq(questions.runId, stepRuns.runId), gt(questions.answeredAt, cutoff)));
-    const candidates = await inScope(SYSTEM, () => this.db.select({ id: stepRuns.id, runId: stepRuns.runId }).from(stepRuns).where(due));
+    const candidates = await inScope(SYSTEM, () =>
+      this.db
+        .select({ id: stepRuns.id, runId: stepRuns.runId })
+        .from(stepRuns)
+        .innerJoin(runs, eq(runs.id, stepRuns.runId))
+        .where(and(due, notHeld(runs.workspaceId))),
+    );
     for (const { id, runId } of candidates)
       await inRunScope(this.db, runId, async () => {
         const out: Out[] = [];
@@ -474,6 +481,7 @@ export class Chats {
         .innerJoin(stepRuns, eq(stepRuns.runId, runs.id))
         .where(
           and(
+            notHeld(runs.workspaceId),
             isNotNull(runs.setupWakeAt),
             inArray(runs.status, ["running", "succeeded"]),
             isNotNull(stepRuns.sessionId),

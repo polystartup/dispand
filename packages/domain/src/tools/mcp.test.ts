@@ -341,7 +341,13 @@ test("a refusal that echoes an OAuth tool's access token doesn't carry it", asyn
     issuers: { "https://auth.example": { tokens: { access_token: "acc-0123456789", token_type: "Bearer" } } },
     current: "https://auth.example",
   };
-  const oauth: OAuthStore = { key: "tool-echo", read: async () => structuredClone(state), change: async () => true, reauthorize: async () => {} };
+  const oauth: OAuthStore = {
+    key: "tool-echo",
+    read: async () => structuredClone(state),
+    change: async () => true,
+    claim: async () => {},
+    reauthorize: async () => {},
+  };
   const withApp = createMcpConnector({ appUrl: "https://dispand.test" });
   const error = await withApp.listActions({ url, transport: "streamable-http", headers: {}, oauth }).catch((e: unknown) => e);
   expect((error as Error).message).toBe(`${new URL(url).host} answered 400 and said: “bad request with Bearer ••••”`);

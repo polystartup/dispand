@@ -4,7 +4,7 @@ import { asc, eq } from "drizzle-orm";
 import { afterEach, expect, test, vi } from "vitest";
 import { audit, organizationMembers, tools, user } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
-import { ownerContext, personContext, recordScopes } from "../runners/test-support.ts";
+import { ownerContext, personContext, recordScopes, setHeld } from "../runners/test-support.ts";
 import { inScope, SYSTEM } from "../db/scope.ts";
 import { InstalledTools } from "./executor.ts";
 import { createMcpConnector, httpsOnly } from "./mcp.ts";
@@ -203,6 +203,28 @@ test("an expired access token is refreshed, and the new tokens sealed", async ()
   expect(after.access_token).not.toBe(before.access_token);
   expect(after.refresh_token).not.toBe(before.refresh_token);
   expect((await row(ctx, tool.id)).oauthStatus).toBe("connected");
+});
+
+test("while its workspace is held no provider is asked for tokens it couldn't keep: a call refreshes nothing, and a sign-in registers nothing", async () => {
+  const { as, mcp } = await servers({ metadataDocuments: true });
+  const ctx = await context();
+  const tool = await oauthTool(ctx, mcp.url);
+  await connect(ctx, tool.id);
+  as.expireAccessTokens();
+  const asked = as.tokenRequests.length;
+  const paths = as.paths.length;
+  const before = tokensOf(ctx, await row(ctx, tool.id));
+  const installed = new InstalledTools(ctx.db, ctx.secrets, ctx.tools);
+  const echo = async () => installed.call(await row(ctx, tool.id), "echo", { text: "again" }, new AbortController().signal);
+  await setHeld(ctx, true);
+  expect(await echo()).toMatchObject({ ok: false });
+  await expect(call(router.tools.authorize, { id: tool.id }, { context: ctx })).rejects.toMatchObject({ data: { key: "workspace.held" } });
+  expect(as.tokenRequests).toHaveLength(asked);
+  expect(as.paths.slice(paths).filter((p) => p.includes("register"))).toEqual([]);
+  expect(refreshTurns()).toBe(0);
+  await setHeld(ctx, false);
+  expect(await echo()).toMatchObject({ ok: true });
+  expect(as.tokenRequests.at(-1)!.form).toMatchObject({ grant_type: "refresh_token", refresh_token: before.refresh_token });
 });
 
 test("a refresh refused marks the tool re-authorize, fails its calls with that reason, and is never tried again", async () => {

@@ -302,6 +302,7 @@ const upgraded = (db: Db | Tx, now: Date, { told = true, workspaceId }: { told?:
     .where(
       and(
         toBeTold(now),
+        isNull(workspaces.heldAt),
         told ? not(exists(sql`(select 1 from ${questions} where ${noticeOf("upgrade")})`)) : undefined,
         workspaceId ? eq(workspaces.id, workspaceId) : undefined,
       ),
