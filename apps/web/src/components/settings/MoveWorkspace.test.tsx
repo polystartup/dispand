@@ -16,8 +16,15 @@ const { MoveWorkspace } = await import("./MoveWorkspace.tsx");
 
 const refused = (message: string, code = "FORBIDDEN") => Object.assign(new Error(message), { code });
 
+type Plan = { changes: { key: "export.unnamed.removed"; values: { at: string } }[]; more: number };
+/** The check's stream of one answer. */
+const planned = async function* (plan: Plan | Error | Promise<Plan> = { changes: [], more: 0 }) {
+  if (plan instanceof Error) throw plan;
+  yield await plan;
+};
+
 beforeEach(() => {
-  fake.organization.exportPlan.mockResolvedValue({ changes: [], more: 0 });
+  fake.organization.exportPlan.mockImplementation(async () => planned());
   fake.organization.confirmation.mockResolvedValue({ by: "password", confirmed: false });
   fake.organization.confirm.mockResolvedValue({ confirmed: true });
   downloadExport.mockResolvedValue();
@@ -57,8 +64,8 @@ test("the dialog says what goes in and who is told, starts at its title, closes 
 });
 
 test("the check comes first: what would change is listed, and nothing is chosen before it ends", async () => {
-  let answer!: (plan: { changes: { key: "export.unnamed.removed"; values: { at: string } }[]; more: number }) => void;
-  fake.organization.exportPlan.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+  let answer!: (plan: Plan) => void;
+  fake.organization.exportPlan.mockResolvedValue(planned(new Promise((resolve) => (answer = resolve))));
   const { dialog } = await open();
   expect(dialog.getByRole("status").textContent).toBe("Checking that everything can go in…");
   expect(dialog.queryByRole("radio")).toBeNull();
@@ -74,7 +81,7 @@ test("the check comes first: what would change is listed, and nothing is chosen 
 });
 
 test("what can't be exported is refused by its name, and checked again once it is fixed", async () => {
-  fake.organization.exportPlan.mockRejectedValueOnce(refused("The skill “reports” is too large.", "BAD_REQUEST"));
+  fake.organization.exportPlan.mockResolvedValueOnce(planned(refused("The skill “reports” is too large.", "BAD_REQUEST")));
   const { user, dialog } = await open();
   expect((await dialog.findByRole("alert")).textContent).toBe("No copy can be made yet. The skill “reports” is too large.");
   expect(dialog.queryByRole("radio")).toBeNull();
@@ -123,6 +130,8 @@ test("the owner confirms their password, then the file downloads for what they c
   await user.click(dialog.getByRole("button", { name: "Download" }));
   expect((await dialog.findByText(/The file is saved\. Engineering is now read-only here/)).getAttribute("role")).toBe("status");
   expect(fake.organization.confirm).toHaveBeenCalledWith({ password: "her password" }, expect.anything());
+  // The check isn't run again meanwhile: the server makes or checks one copy at a time.
+  expect(fake.organization.exportPlan).toHaveBeenCalledTimes(1);
   expect(downloadExport).toHaveBeenCalledWith({ workspaceId: "w", purpose: "move", passphrase: "twelve characters" }, expect.any(AbortSignal));
 });
 
@@ -146,6 +155,15 @@ test("a wrong password, a refusal and a download cut short are each said, and it
   expect(dialog.queryByLabelText("Enter your password to continue")).toBeNull();
   await press();
   expect(await dialog.findByText(/The file is saved/)).toBeTruthy();
+});
+
+test("a download cut short by what changed since the check says it, as the check does", async () => {
+  const opened = await open();
+  await fill(opened);
+  downloadExport.mockRejectedValueOnce(new TypeError("network error"));
+  fake.organization.exportPlan.mockResolvedValueOnce(planned(refused("The file “logo.png” is missing.", "BAD_REQUEST")));
+  await opened.user.click(opened.dialog.getByRole("button", { name: "Download" }));
+  await waitFor(() => expect(opened.dialog.getByRole("alert").textContent).toBe("No copy can be made yet. The file “logo.png” is missing."));
 });
 
 test("someone with no password is told to sign in again, and can't download until then", async () => {

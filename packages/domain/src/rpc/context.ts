@@ -302,13 +302,14 @@ export function inputRefusal(input: unknown): Message | undefined {
  * input: a plain `z.string()` id would reach its query and fail there, a 500. The rule the runner
  * protocol holds every string to (`storable`).
  */
-/** A failure that carries its message for a person (`SayError`), from anywhere in a procedure, answers with its code and that message. */
+/** A failure that carries its message for a person (`SayError`) as the error that answers with its code and that message; any other as it is. */
+export const saidError = (err: unknown): unknown => (err instanceof SayError ? new ORPCError(err.code, message(err.say.key, err.say.values)) : err);
+/** Answers with it from anywhere in a procedure, but a stream's own body, which goes on after it. */
 const said = os.$context<InitialContext>().middleware(async ({ next }) => {
   try {
     return await next();
   } catch (err) {
-    if (err instanceof SayError) throw new ORPCError(err.code, message(err.say.key, err.say.values));
-    throw err;
+    throw saidError(err);
   }
 });
 

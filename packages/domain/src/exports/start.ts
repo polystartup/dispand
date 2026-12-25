@@ -5,19 +5,21 @@ import { ORPCError } from "@orpc/server";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { sealArchive } from "../archive/envelope.ts";
+import type { EntryWriter } from "../archive/entries.ts";
 import { type Kind, PURPOSES } from "../archive/format.ts";
 import { planArchive } from "../archive/write.ts";
 import { recordAudit } from "../audit/record.ts";
-import type { Tx } from "../db/client.ts";
+import { hasOneConnection, type Tx } from "../db/client.ts";
 import { runs, stepRuns, workspaces } from "../db/schema.ts";
 import { inScope } from "../db/scope.ts";
 import { errorKind, logError } from "../log.ts";
 import { message, say } from "../messages/index.ts";
-import { type InitialContext, orgOwnerProcedure } from "../rpc/context.ts";
+import { type InitialContext, orgOwnerProcedure, saidError } from "../rpc/context.ts";
 import { tellExported } from "../spending/items.ts";
 import { inSpan, meter, tracer } from "../telemetry/index.ts";
 import { ownedWorkspace } from "../workspace/authorize.ts";
 import { requireConfirmed } from "./confirm.ts";
+import type { Names } from "./names.ts";
 import { type Exported, withWorkspace } from "./workspace.ts";
 
 // An organization's owner downloads an encrypted copy of a workspace, to move it or to keep it
@@ -48,8 +50,6 @@ const sourceOf = ({ db, authDb, auth, files, secrets, access }: Placed, workspac
 });
 const scopeOf = ({ ownerId, access }: Placed, workspaceId: string) => ({ userId: ownerId, organizationId: access.organizationId, workspaceId });
 
-/** The most changes one check lists; the rest is a count. */
-const MAX_LISTED = 1000;
 /** Kinds each record of which is the workspace's to see. Of any other, someone's private conversation, page or memory among them, a change is told without the item's name. */
 const SHARED = new Set<Kind>([
   "tables",
@@ -66,26 +66,33 @@ const SHARED = new Set<Kind>([
   "harnesses",
 ]);
 
+/** How many of the changes an export would make are listed, the first of them: the rest is a count. */
+const MAX_LISTED = 1000;
+
 /**
  * What an export would change to fit the format, each by its item and never by a value; what can't be exported is refused by
- * its name. Nothing is written, held or told.
+ * its name. Nothing is written, held or told. A stream of one answer: a large workspace takes minutes, while the stream's own
+ * comments keep a proxy from ending it.
  */
 export const exportPlan = orgOwnerProcedure.input(z.object({ workspaceId: z.string().min(1) })).handler(async ({ context, input, signal }) => {
   await ownedWorkspace(context.db, context.access.organizationId, input.workspaceId);
   const done = alone();
-  try {
-    const { repairs } = await inScope(scopeOf(context, input.workspaceId), () =>
-      withWorkspace(sourceOf(context, input.workspaceId), (model) => planArchive(model, signal)),
-    );
-    const listed = repairs
+  // At once, whether the stream is read or not: what ends it frees the next.
+  const planned = inScope(scopeOf(context, input.workspaceId), () =>
+    withWorkspace(sourceOf(context, input.workspaceId), (model) => planArchive(model, signal)),
+  ).finally(done);
+  planned.catch(() => {});
+  return (async function* () {
+    const { repairs } = await planned.catch((err: unknown) => {
+      throw saidError(err);
+    });
+    const changes = repairs
       .slice(0, MAX_LISTED)
       .map(({ kind, at, change, name }) =>
         SHARED.has(kind) && name !== null ? say(`archive.repair.${change}`, { item: name, at }) : say(`export.unnamed.${change}`, { at }),
       );
-    return { changes: listed, more: repairs.length - listed.length };
-  } finally {
-    done();
-  }
+    yield { changes, more: repairs.length - changes.length };
+  })();
 });
 
 /** Jobs of the workspace at work now: held, it starts none, and these end as they would. */
@@ -94,7 +101,7 @@ async function jobsAtWork(tx: Tx, workspaceId: string): Promise<number> {
     .select({ jobs: sql<number>`count(distinct ${runs.id})`.mapWith(Number) })
     .from(stepRuns)
     .innerJoin(runs, eq(runs.id, stepRuns.runId))
-    // A session in its turn, or a step Dispand runs itself: a chat that waits for its person isn't at work.
+    // A session in its turn, or a step Dispand runs itself. A chat that waits for its person isn't at work.
     .where(
       and(
         eq(runs.workspaceId, workspaceId),
@@ -116,8 +123,8 @@ export const ExportInput = z.object({
 /**
  * Starts an export: `body` is the encrypted file, made as it is read. Called by the download route alone, never over the
  * API (`apps/web/src/server/exports.ts`), and refused as any procedure of the organization's owner is. To move, the workspace is held first, and stays so: its Jobs at work end before
- * anything is read, so the file misses nothing they do. What can't be exported is refused here, before a byte is given; what
- * fails after that ends `body` with an error, and the reader refuses a file cut short.
+ * anything is read, so the file misses nothing they do. The whole workspace is checked as `body` begins, which says meanwhile that it
+ * goes on; what can't be exported (`exportPlan` says it by its name), or fails later, ends `body` with an error, and the reader refuses a file cut short.
  */
 export const startExport = orgOwnerProcedure.input(ExportInput).handler(async ({ context, input }) => {
   const { workspaceId, purpose, passphrase } = input;
@@ -147,15 +154,19 @@ export const startExport = orgOwnerProcedure.input(ExportInput).handler(async ({
         if (jobs > 0) throw new ORPCError("CONFLICT", message("export.jobsRunning", { workspace: name, count: jobs }));
       }
       const from = sourceOf(context, workspaceId);
-      const counts = await withWorkspace(from, (_, names) => Promise.resolve(Object.fromEntries(COUNTED.map((kind) => [kind, names.count(kind)]))));
-      // Told and recorded before a byte leaves: whoever takes the file, or only a part of it, did so in the open.
-      await context.db.transaction(async (tx) => {
-        if (purpose === "move") await tx.update(workspaces).set({ exportedAt: now }).where(eq(workspaces.id, workspaceId));
-        await recordAudit(tx, { ...by, action: "workspace.exported", details: { purpose, ...counts } });
-        await tellExported(tx, { workspaceId, organizationId }, { by: context.ownerId, at: now, purpose });
-      });
-      context.engine.questionChanged(workspaceId);
-      const body = await sealed(from, { purpose, passphrase, dir: context.exportsDir ?? tmpdir(), writtenBy: `dispand ${context.commit ?? "0"}` }, done);
+      // Told and recorded once it can all go in, before a byte of it leaves: whoever takes the file, or only a part of it, did so in the open.
+      const tell = async (names: Names) => {
+        const counts = Object.fromEntries(COUNTED.map((kind) => [kind, names.count(kind)]));
+        await context.db.transaction(async (tx) => {
+          if (purpose === "move") await tx.update(workspaces).set({ exportedAt: now }).where(eq(workspaces.id, workspaceId));
+          await recordAudit(tx, { ...by, action: "workspace.exported", details: { purpose, ...counts } });
+          await tellExported(tx, { workspaceId, organizationId }, { by: context.ownerId, at: now, purpose });
+        });
+        context.engine.questionChanged(workspaceId);
+      };
+      const dir = context.exportsDir ?? tmpdir();
+      await mkdir(dir, { recursive: true, mode: 0o700 });
+      const body = sealed(from, { purpose, passphrase, dir, writtenBy: `dispand ${context.commit ?? "0"}`, tell }, done);
       return { name: fileName(name, now), body };
     });
   } catch (err) {
@@ -164,35 +175,24 @@ export const startExport = orgOwnerProcedure.input(ExportInput).handler(async ({
   }
 });
 
-type Sealed = { purpose: (typeof PURPOSES)[number]; passphrase: string; dir: string; writtenBy: string };
+type Sealed = { purpose: (typeof PURPOSES)[number]; passphrase: string; dir: string; writtenBy: string; tell: (names: Names) => Promise<void> };
 
-/** The encrypted file as the browser reads it, once the whole workspace was checked. `done` is called once, however it ends. */
-async function sealed(from: Exported, { purpose, passphrase, dir, writtenBy }: Sealed, done: () => void): Promise<ReadableStream<Uint8Array>> {
-  await mkdir(dir, { recursive: true, mode: 0o700 });
+/** The encrypted file as the browser reads it. The export starts at once. `done` is called once, however it ends. */
+function sealed(from: Exported, { purpose, passphrase, dir, writtenBy, tell }: Sealed, done: () => void): ReadableStream<Uint8Array> {
   const stop = new AbortController();
-  let checked!: () => void;
-  let refused!: (err: unknown) => void;
-  const plan = new Promise<void>((resolve, reject) => ([checked, refused] = [resolve, reject]));
-  // Its failure is the stream's too, which may meet it first.
-  plan.catch(() => {});
-  const pieces = sealArchive(
-    { passphrase },
-    dir,
-    (out) =>
-      inSpan(traces, "workspace.export", { "dispand.export.purpose": purpose, "dispand.workspace.id": from.workspaceId }, errorKind, () =>
-        withWorkspace(from, async (model) => {
-          const { write } = await planArchive({ ...model, purpose }, stop.signal);
-          checked();
-          await write(out, writtenBy);
-        }),
-      ).catch((err: unknown) => {
-        refused(err);
-        throw err;
-      }),
-    stop.signal,
-  );
+  const write = async (out: EntryWriter) => {
+    // With one connection, nothing is told while the workspace is read: it is checked, told, then read again.
+    const apart = hasOneConnection(from.db);
+    if (apart) await withWorkspace(from, async (model, names) => (await planArchive({ ...model, purpose }, stop.signal), names)).then(tell);
+    await withWorkspace(from, async (model, names) => {
+      const plan = await planArchive({ ...model, purpose }, stop.signal);
+      if (!apart) await tell(names);
+      await plan.write(out, writtenBy);
+    });
+  };
+  const attributes = { "dispand.export.purpose": purpose, "dispand.workspace.id": from.workspaceId };
+  const pieces = sealArchive({ passphrase }, dir, (out) => inSpan(traces, "workspace.export", attributes, errorKind, () => write(out)), stop.signal);
   let ended = false;
-  let stalled: NodeJS.Timeout | undefined;
   const end = (result: "ok" | "failed" | "left") => {
     clearTimeout(stalled);
     if (ended) return;
@@ -206,32 +206,30 @@ async function sealed(from: Exported, { purpose, passphrase, dir, writtenBy }: S
     await pieces.return(undefined).catch(() => {});
     end(result);
   };
-  let first: IteratorResult<Uint8Array> | undefined;
-  try {
-    // The reading starts with the first piece, which comes before the check is over.
-    first = await pieces.next();
-    await plan;
-  } catch (err) {
-    await leave("failed");
-    throw err;
-  }
+  let given: ReadableStreamDefaultController<Uint8Array> | undefined;
+  const nobodyReads = () => {
+    given?.error(new Error("Nobody reads the export any more"));
+    void leave("left");
+  };
+  let stalled = setTimeout(nobodyReads, STALLED_MS);
+  // In the scope and the span of who asked, which a browser's read isn't in.
+  let next: Promise<IteratorResult<Uint8Array>> | undefined = pieces.next();
+  next.catch(() => {});
   return new ReadableStream<Uint8Array>(
     {
+      start: (controller) => void (given = controller),
       async pull(controller) {
         clearTimeout(stalled);
         try {
-          const { value, done: over } = first ?? (await pieces.next());
-          first = undefined;
+          const { value, done: over } = await (next ?? pieces.next());
+          next = undefined;
           if (over) {
             end("ok");
             controller.close();
             return;
           }
           controller.enqueue(value);
-          stalled = setTimeout(() => {
-            controller.error(new Error("Nobody reads the export any more"));
-            void leave("left");
-          }, STALLED_MS);
+          stalled = setTimeout(nobodyReads, STALLED_MS);
         } catch (err) {
           logError("workspace export failed", err);
           await leave("failed");

@@ -35,6 +35,15 @@ const BETWEEN_STEP = 4 * 1024;
 /** What age encrypts and authenticates at a time. */
 const PIECE = 64 * 1024;
 
+/**
+ * An entry that says only that the writer still works: zeros, as many times as it takes, which the reader drops. While the
+ * workspace is checked, or an entry's bytes are read to know their size, nothing else goes out, and a proxy on the way
+ * ends an answer that says nothing for a minute. With its header it fills one of age's pieces, which goes out as the next one begins.
+ */
+const WAITING = "waiting";
+const WAITING_BYTES = PIECE - 512;
+const WAITING_MS = 10_000;
+
 /** Who can open the archive: whoever knows the passphrase, or holds the identity of this X25519 recipient (`age1…`). */
 export type ArchiveLock = { passphrase: string } | { recipient: string };
 export type ArchiveKey = { passphrase: string } | { identity: string };
@@ -127,8 +136,8 @@ async function spoolIn(dir: string): Promise<Spool> {
 /**
  * The encrypted bytes of the archive `write` writes (with `writeArchive`), made as they are read. What `write` throws is
  * thrown here, and the bytes given by then are no archive. A tar entry starts with its size, which a stream's end gives:
- * each entry waits in `dir`, encrypted, until it is known, so `dir` needs room for the largest entry. Nothing is given
- * meanwhile, so a consumer that goes away is only noticed through `signal`: abort it then, or the entry is read to its end.
+ * each entry waits in `dir`, encrypted, until it is known, so `dir` needs room for the largest entry. Meanwhile only
+ * `WAITING` is given, and a consumer that goes away is only noticed through `signal`: abort it then, or the entry is read to its end.
  */
 export async function* sealArchive(
   lock: ArchiveLock,
@@ -141,14 +150,27 @@ export async function* sealArchive(
 
   const spool = await spoolIn(dir);
   const tar = pack();
+  /** The entry going out, if any: one at a time. */
+  let sending: Promise<void> | undefined;
+  const send = (name: string, size: number, bytes: AsyncIterable<Uint8Array>) => {
+    sending = pipeline(bytes, tar.entry({ name, size })).finally(() => (sending = undefined));
+    return sending;
+  };
+  const waiting = setInterval(() => {
+    // One nobody takes yet is enough. What fails it fails the archive, which says so.
+    if (!sending) send(WAITING, WAITING_BYTES, zeros()).catch(() => {});
+  }, WAITING_MS);
   const writing = (async () => {
     await write({
       async add(name, bytes) {
         const held = await spool.put(bytes, signal);
-        await pipeline(held.open(), tar.entry({ name, size: held.size }));
+        await sending;
+        await send(name, held.size, held.open());
         await held.remove();
       },
     });
+    clearInterval(waiting);
+    await sending;
     tar.finalize();
   })();
   writing.catch((err: Error) => tar.destroy(err));
@@ -156,10 +178,14 @@ export async function* sealArchive(
     yield* await encrypter.encrypt(streamOf(tar as AsyncIterable<Uint8Array>));
     await writing;
   } finally {
+    clearInterval(waiting);
     tar.destroy();
     await writing.catch(() => {});
     await spool.remove();
   }
+}
+async function* zeros() {
+  yield new Uint8Array(WAITING_BYTES);
 }
 
 /**
@@ -217,6 +243,11 @@ export async function openArchive(
           if (records.has(name)) refuse("archive.twice", { record: name });
           total += size;
           if (total > room) refuse("archive.tooLargeInAll", { max: room });
+          if (name === WAITING) {
+            between -= 512 + Math.ceil(size / 512) * 512;
+            entry.resume();
+            continue;
+          }
           const of = idOfEntry(name);
           if (count * (ID_BYTES + ENTRY_BYTES) > MAX_HELD_BYTES)
             refuse("archive.tooManyHeld", { held: MAX_HELD_BYTES / 2 ** 20 + 1, max: MAX_HELD_BYTES / 2 ** 20 });
@@ -248,7 +279,7 @@ function checkHeader(header: Header): { name: string; size: number } {
   // The writer's names and sizes all fit tar's plain header: an extended one could only change them.
   if (type !== "file" || header.pax) refuse("archive.entryType", { entry });
   // After tar-stream applied a long-name header, so this is the name the entry goes by.
-  if (name !== MANIFEST && !isEntryName(name)) refuse("archive.entryName", { entry });
+  if (name !== MANIFEST && name !== WAITING && !isEntryName(name)) refuse("archive.entryName", { entry });
   // tar-stream gives a size it can't read as null, and an entry of that size never ends.
   if (!Number.isSafeInteger(size)) refuse("archive.container");
   const max = maxBytes(name);

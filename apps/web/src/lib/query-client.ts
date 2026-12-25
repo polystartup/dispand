@@ -64,6 +64,8 @@ const makesStale: Partial<Record<OrpcPath, OrpcPath[]>> = {
   "organization.removeMember": ["organization", "workspace"],
   // The caller owns the organization no longer: its owner's reads would only be refused now.
   "organization.transferOwnership": ["workspace"],
+  // Not the export's check, which reads the whole workspace again, and lets no copy be made meanwhile.
+  "organization.confirm": ["organization.confirmation"],
   // The deleted one's own read would answer "not found" (and be retried) while its screen is still
   // open, so only the lists, and what went with it, are read again.
   "skills.delete": ["skills.list"],
