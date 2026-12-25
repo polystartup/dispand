@@ -21,6 +21,7 @@ import {
 } from "@dispand/runner-protocol";
 import { BypassRefused, type ClaudeDeps, startClaudeSession } from "./claude.ts";
 import { asRun } from "./native-permissions.ts";
+import { realOf } from "./boundary.ts";
 import { type CodexDeps, startCodexSession } from "./codex/session.ts";
 import type { CodexCopies } from "./codex/standalone.ts";
 import { codexRequired, RESTRICTED_CODEX } from "./codex/version.ts";
@@ -257,6 +258,8 @@ export class Sessions {
   private readonly resumes: ResumeMap;
   private readonly usage: ReturnType<typeof usageStore>;
   private readonly lastUse: LastUse;
+  /** The first root as it resolved when the runner started: a sweep never follows a link put in its place later. */
+  private readonly cleanupRoot: string;
   /** Run keys whose folder and transcripts are being removed: no session starts on one, new or resumed. */
   private readonly removing = new Set<string>();
   /** Whether the sweep at this runner's start has begun. */
@@ -306,6 +309,7 @@ export class Sessions {
     // Beside the resume map: what each Claude Code session reported, which a resume's totals hold again.
     this.usage = usageStore(join(dirname(options.resumeMap), "usage"));
     this.lastUse = options.lastUse ?? new LastUse(join(dirname(options.resumeMap), "last-use.json"));
+    this.cleanupRoot = realOf(config.roots[0]!);
   }
 
   /** Sessions already told "not running" on this connection, so a stream of messages is one event. */
@@ -528,6 +532,17 @@ export class Sessions {
    * A start over (`starting`) or a session that ended (`folders`) uses its run folder no more: its last use is now, unless
    * the run is still in use, by that start's own live session or another.
    */
+  /** Whether a start may take its run folder now, else says why: its new folder and transcripts would go with the old ones, or its use can't be saved. */
+  private takesFolder(start: SessionStart, emit: (event: HarnessEvent) => void): boolean {
+    const refused: HarnessEvent | undefined = this.removing.has(start.cwd.runKey)
+      ? { type: "error", message: "this run's folder is being removed: try again" }
+      : this.lastUse.use(start.cwd.runKey)
+        ? undefined
+        : USE_NOT_SAVED;
+    if (refused) emit(refused);
+    return !refused;
+  }
+
   private leaveFolder(from: Map<string, unknown>, start: SessionStart): void {
     from.delete(start.sessionId);
     if (!this.runInUse(start.cwd.runKey, "")) this.lastUse.date([start.cwd.runKey]);
@@ -539,7 +554,7 @@ export class Sessions {
     this.swept = true;
     try {
       await sweepRuns({
-        root: this.config.roots[0]!,
+        root: this.cleanupRoot,
         keepDays: this.config.keepRunsDays ?? 0,
         atStart,
         lastUse: this.lastUse,
@@ -853,9 +868,7 @@ export class Sessions {
     const resuming = !this.removing.has(start.cwd.runKey) && this.resumes.resumable(start);
     if (start.resumeCliSessionId !== undefined && !resuming)
       return emit({ type: "error", kind: "cannot-resume", message: "can't resume: this runner didn't run that CLI session in that folder" });
-    // Its new folder and transcripts would go with the old ones.
-    if (this.removing.has(start.cwd.runKey)) return emit({ type: "error", message: "this run's folder is being removed: try again" });
-    if (!this.lastUse.use(start.cwd.runKey)) return emit(USE_NOT_SAVED);
+    if (!this.takesFolder(start, emit)) return;
     this.starting.set(start.sessionId, start);
     let created: string | undefined;
     let worker: Worker | undefined;

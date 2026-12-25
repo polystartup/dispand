@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Options, query, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
@@ -435,6 +435,21 @@ test.each(["runs", "cli"])("a %s folder that is itself a link is never swept", a
   expect(existsSync(join(m.root, name === "runs" ? "cli" : "runs", "old"))).toBe(true);
   const failed = expect.stringMatching(/^Cleanup: this sweep failed/);
   expect(logged).toEqual([failed, failed]);
+  expect(logged.join()).not.toContain(m.base);
+});
+
+test("a root replaced by a link after the runner started is never swept, nor where it leads", async () => {
+  const m = await machine(90, { old: 400 });
+  const sessions = await m.swept();
+  const outside = join(m.base, "outside");
+  for (const dir of ["runs", "cli"]) await mkdir(join(outside, dir, "old"), { recursive: true });
+  await writeFile(join(outside, "runs", "old", "keep.txt"), "mine");
+  await rename(m.root, join(m.base, "moved"));
+  await symlink(outside, m.root);
+  await sessions.cleanUpRuns(NOW);
+  expect(existsSync(join(outside, "runs", "old", "keep.txt"))).toBe(true);
+  expect(existsSync(join(m.base, "moved", "runs", "old"))).toBe(true);
+  expect(logged.at(-1)).toMatch(/^Cleanup: this sweep failed/);
   expect(logged.join()).not.toContain(m.base);
 });
 

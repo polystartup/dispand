@@ -158,11 +158,12 @@ export async function sweepRuns(o: {
 }): Promise<void> {
   const { lastUse, now } = o;
   const days = o.keepDays || DEFAULT_KEEP_RUNS_DAYS;
-  const root = realOf(o.root);
+  const root = o.root;
   const [runs, transcripts] = [join(root, "runs"), join(root, "cli")];
-  // Every entry removed is then directly under one of them: a link in their place would lead the sweep out.
+  // Every entry removed is then directly under one of them: a link in place of the root (as it resolved at start), or of them, would lead the sweep out.
   const checkReal = () => {
-    for (const dir of [runs, transcripts]) if (realOf(dir) !== dir) throw new Error("the first root's runs and cli must be real folders");
+    for (const dir of [root, runs, transcripts])
+      if (realOf(dir) !== dir) throw new Error("the first root, its runs and cli must be the real folders they were at start");
   };
   checkReal();
   const listed = await readdir(runs).catch((err: NodeJS.ErrnoException) => {
