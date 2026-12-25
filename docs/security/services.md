@@ -138,9 +138,11 @@
   which only the owner may decide. Nobody else can open the use or point a trigger at a private account. A colleague's other edits of a workspace trigger,
   its instructions included, are accepted and don't end the use: whoever opens such a trigger to the workspace trusts its members with
   what it does in the account, and each action's Ask still goes to its owner. They may change what its poll reads there too, and its owner is told so: a poll of a private account calls only actions its tool marks read-only, whatever the
-  workspace lets polls read and whoever set it, refused as it is saved and at each tick. What its polls and deliveries took while it was private stays its owner's to see. The use ends as the
-  trigger changes owner, as it polls another account, or with the sign-in it was opened for, in the transaction that ends or replaces that one: an account connected later is used by a trigger only
-  once its owner allows it again (`triggers.allowAccount`). It is checked at each call.
+  workspace lets polls read and whoever set it, refused as it is saved, the poll on or off, and at each tick. What its polls and deliveries took while it was private stays its owner's to see, and starts no Job of the workspace: what waits as it is opened, or is
+  recorded by a call under way then, is refused. The use ends as the trigger changes owner or as it polls another account, and it is for the sign-ins its owner had as they opened it
+  (`triggers.private_opened_for`). That is checked at each call, poll and delivery's Job, against the sign-in there is then (`covers`), so it depends neither on what the trigger's agent had as one ended nor on what it is given
+  later: an account connected in place of an ended one is used by a trigger only once its owner allows it again (`triggers.allowAccount`). Allowed before its owner ever connected one, a trigger uses the first they connect.
+  An ended sign-in leaves a row that says only that this person had one on this tool, so that the next is told from a first; it holds no token nor account, and goes with the person or the tool.
 
   The same rule covers a Stem conversation in an AI app they connected, but no private account is reachable there yet: the app's endpoint (`/mcp`) offers no
   installed tool and no consult.
