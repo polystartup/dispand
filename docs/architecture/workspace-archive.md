@@ -194,18 +194,19 @@ transcripts and setup steps, that is the only order there is.
 
 | Kind | Ids | A record holds |
 | --- | --- | --- |
-| `jobs` | `j1` | A Job, a workflow's run or a conversation: its definition, the agent as it was, what made it and what it may do unasked |
-| `steps` | `sr1` | One node of it, with its session: harness, start, turn, queue, what it waits to do, outputs and tokens |
+| `jobs` | `j1` | A Job, a workflow's run or a conversation: its definition, the agent as it was, what made it and what it may do unasked, whether a person tried its trigger (`trial`), what it must leave behind (`doneWhen`), and the failed Job it runs again (`rerunOfId`), one at most for each |
+| `steps` | `sr1` | One node of it, with its session: harness, start, turn, queue, the connections its model rule waits on (`candidates`), what it waits to do, outputs and tokens |
 | `messages` | `m1` | What was said, by whom, with files, a call's arguments and what it shows. Its text is whole: what was still streaming into it is its end |
 | `artifacts` | `ar1` | A page or picture shown in a chat, with the people who let it run by itself (`runsForIds`) |
 | `reads` | `rd1` | What a private conversation read of its person's other private things, which they are told before they share it |
 | `queued` | `q1` | A chat's message sent while it was busy |
 | `sessions`, `transcript` | `cs1`, `ti1` | A session Dispand runs itself, as it stands, and each item of it as its model sees it |
-| `questions` | `qu1` | A question, an Approval, a consult or a notice about spending: asked of whom, about what, answered how |
+| `questions` | `qu1` | A question, an Approval, a consult or a notice about spending or a plugin's scan: asked of whom, about what, answered how |
 | `proposals`, `setupSteps`, `conflicts` | `pp1`, `ss1`, `cf1` | What an agent asked to change, what it asked its person to do, and a plugin's fields handed to Stem |
 | `roots` | `ro1` | A root cause, its Jobs counted so far |
 | `fires`, `eventFires`, `polls` | `fi1`, `ef1`, `po1` | What a due time, an event or a poll did |
 | `events` | `ev1` | A change of a row that no trigger waits for, a question's or a Job's. One that a trigger waits for is in `changes` |
+| `notes` | `no1` | What an agent told its Job's person without waiting for them, read or not. Once in an e-mail (`emailedAt`), never again |
 | `audit` | `au1` | A row of the Audit |
 | `spending`, `calls`, `endedBudgets` | `sp1`, `ca1`, `eb1` | What each budget spent in each period; each model call; a deleted trigger's budget, until its period ends |
 | `deletedWorkflows`, `versions` | `dw1`, `v1` | A deleted workflow; a version its runs started on, but the current one of a workflow that isn't deleted |
@@ -227,6 +228,7 @@ transcripts and setup steps, that is the only order there is.
   | `jobs` | Everyone's in the workspace while `conversationId` is `null`. Else as the Job it names says: its `ownerId`'s alone, and everyone's once its `sharedAt` is set (`readableRun`). A chat, an agent's or a workflow's, names itself, and a consulted Job the chat that asked. A chat that names none or another is refused, and any Job that names one that doesn't name itself. What says it is a chat is the definition the engine reads: an agent's Job always has its own (`def`), and a workflow's run never does, only its version's |
   | `steps`, `messages`, `artifacts`, `reads`, `queued`, `questions`, `proposals`, `setupSteps`; `sessions` and `transcript` | As their Job's. A record of one Job that names a step of another is refused, and what the product finds by its id alone (below) |
   | `questions` | Also in the Inbox of `addresseeId` |
+  | `notes` | `addresseeId`'s |
   | `files` | As the Job of its `jobId`'s, until a table takes it |
   | `privateMemories` | `personId`'s alone; their `revisions` too. `memories` are everyone's |
   | `ownPages`, their `widgets`; `pins` | `ownerId`'s; `personId`'s. `pages` are everyone's |
@@ -239,7 +241,7 @@ transcripts and setup steps, that is the only order there is.
   - a session named by a step, as its own or as the one it waits to end, that another step has, and a question that names the session of another step:
     a runner's session too, which has no record;
   - the folder of a step's session on its runner (`start.runKey`) that another step has: the runner goes on with the CLI's session it kept there;
-  - a message a step's turn took, or a queued one became, and a proposal or its question, of another Job;
+  - a message a step's turn took, a queued one became, or a session was given, and a proposal or its question, of another Job;
   - a file of another Job, or of none, in what a chat gives its model: `files` of `messages`, `queued`, `transcript` and what a session has yet to read;
   - a question that waits for a consulted Job, unless that Job names it back and is in the same conversation.
 
@@ -252,7 +254,8 @@ transcripts and setup steps, that is the only order there is.
   are. JSON that an agent, a tool or a model made is the text of it. A cell that an event keeps is a value, as in a row. What a provider signed (`raw`: a model's reasoning) and the
   name of a session's folder on its runner (`runKey`) are exported as they are: changed, neither would be taken. Nothing in `raw` is a mark, for the writer or the reader.
 - **What only the old install can compute** is said, not copied: `current`, whether a permission was given for the tool as it is
-  here; `marked`, for the address and account it has here; `agentChanged`, whether an agent changed since its person last wrote.
+  here; `marked`, for the address and account it has here; `current` of a poll's Job, whether its trigger still makes the call that read its item, which
+  running it again asks; `agentChanged`, whether an agent changed since its person last wrote.
 - **A Job goes on from where it was**: its root's count, its queue, the question it waits on, the call that was running, which is never
   run again. A CLI's session has no record, as it is on its runner. Its token, its trace and the connection its start went on don't travel.
 - **An action of the Audit this version doesn't know** stays, as `{"earlier": <its name>}`. A row is never refused for its action.
@@ -287,7 +290,7 @@ What is repaired (`REPAIRS`, `fitChange` and `tellApart`):
 - **What an edit of a table left behind.** Removing a choice, retyping or deleting a field converts the rows, but no change
   that waits for a trigger, nor what names the field. A change's cell is converted as its row's was, as far as its text says,
   else it is `null`; so is one naming a row that is gone, and a file that is gone leaves its list. A field that is gone is left
-  out of a change, a trigger's `fieldIds` (the plugin's too) and a plugin's lists, and is `null` in a workflow's step. A poll's
+  out of a change, a trigger's `fieldIds` (the plugin's too) and a plugin's lists, and is `null` in a workflow's step and in a trigger's conditions. A poll's
   items hold only text.
 - **An id a list holds twice** is there once, as an import keeps each in a table of its own.
 - **What no text of a database holds.** Of the parts of an address kept to mask it in answers, one that decodes to that goes.

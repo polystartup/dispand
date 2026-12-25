@@ -98,13 +98,20 @@ export function ownerChecker(
     }
     if (kind === "sessions") {
       const { stepId, queued } = record as HistoryRecord<"sessions">;
+      const owner = jobs.ofStep(placeOf("steps", stepId) - 1);
       const step = placeOf("steps", stepId);
       checkSession(id, "stepId", id, step);
-      for (const { files } of queued) checkFilesOf(id, "queued.files", files, jobs.ofStep(step - 1));
+      for (const { files, messageId } of queued) {
+        checkFilesOf(id, "queued.files", files, owner);
+        if (owner) checkOwner(id, "queued.messageId", messageId, owner);
+      }
     }
     if (kind === "transcript") {
       const item = record as HistoryRecord<"transcript">;
-      if (item.role === "user") checkFilesOf(id, "files", item.files, jobs.ofStep(stepOfSession[ids.sessions.place(item.sessionId)]! - 1));
+      if (item.role !== "user") return;
+      const owner = jobs.ofStep(stepOfSession[ids.sessions.place(item.sessionId)]! - 1);
+      checkFilesOf(id, "files", item.files, owner);
+      if (owner) checkOwner(id, "messageId", item.messageId, owner);
     }
     if (kind === "questions") {
       const { stepId, sessionId, proposalId, status, consultJobId } = record as HistoryRecord<"questions">;

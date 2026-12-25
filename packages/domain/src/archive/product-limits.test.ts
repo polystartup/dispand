@@ -6,6 +6,7 @@ import { MAX_REMEMBERED } from "../agents/remember.ts";
 import { MAX_SESSION_NATIVE_PLUGINS } from "../engine/tooling.ts";
 import { MAX_MEMORY_BODY, MAX_MEMORY_DESCRIPTION, MAX_MEMORY_ENTRIES, MAX_MEMORY_NAME } from "../memory/model.ts";
 import { MAX_WIDGET_FIELDS } from "../pages/config.ts";
+import { MAX_NOTE, MAX_NOTES } from "../notes/notes.ts";
 import { KEPT_VERSIONS } from "../pages/versions.ts";
 import { MAX_PAGES } from "../pages/procedures.ts";
 import { MAX_AGENT_TABLES } from "../platform/bundles.ts";
@@ -107,6 +108,7 @@ const REFUSED: Partial<Record<RecordKind, [id: string, at: string, value: unknow
   setupSteps: ["ss1", "title", "x".repeat(121)],
   privateMemories: ["pm1", "description", "two\nlines"],
   revisions: ["rv1", "path", "../up.md"],
+  notes: ["no1", "text", " "],
   ownPages: ["op1", "title", " "],
   widgets: ["wi1", "layout.sm.w", 2],
 };
@@ -229,6 +231,8 @@ const LIMITS: Record<string, Limit | Limit[]> = {
     { max: MAX_REMEMBERED, of: one("agents", "ag1", "cliRules", rules) },
     { max: MAX_REMEMBERED, of: one("jobs", "j1", "remembered.allow", (n) => rules(n).map(({ cli, rule }) => ({ kind: "cli", agentId: "ag1", cli, rule }))) },
   ],
+  "notes/notes.ts MAX_NOTES": { max: MAX_NOTES, of: many("notes", { id: "no99", jobId: "j7" }, (i) => ({ id: `no${i + 1}` })) },
+  "notes/notes.ts MAX_NOTE": { max: MAX_NOTE, of: one("notes", "no1", "text", x) },
   "platform/setup-steps.ts MAX_STEPS": { max: MAX_STEPS, of: many("setupSteps", { id: "ss99", jobId: "j2" }, (i) => ({ id: `ss${i + 1}` })) },
   "platform/proposals.ts MAX_PLUGIN": { max: MAX_PLUGIN, of: one("proposals", "pp1", "plugin", x) },
   "platform/proposals.ts MAX_OUTCOME": { max: MAX_OUTCOME, of: one("proposals", "pp1", "outcome", x) },
@@ -342,6 +346,7 @@ test("every limit of the folders the setup and the history are made in is one th
     "jobs",
     "memory",
     "models",
+    "notes",
     "pages",
     "platform",
     "plugins",

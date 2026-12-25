@@ -17,7 +17,7 @@ import { AgentFields } from "../agents/procedures.ts";
 import { ShowInput } from "../artifacts/show.ts";
 import { AUDIT_ACTIONS, AUDIT_RESOURCES, AUDIT_RESULTS, AuditDetails } from "../audit/model.ts";
 import { CELL_LIMITS, FIELD_TYPES, MAX_FIELDS, MAX_FILE_NAME } from "../data/fields.ts";
-import { Sort } from "../data/query.ts";
+import { Filter, Sort } from "../data/query.ts";
 import { PendingAction } from "../db/jsonb.ts";
 import {
   artifacts,
@@ -33,6 +33,7 @@ import {
   POLL_STATUSES,
   proposals,
   QUESTION_KINDS,
+  QUESTION_OUTCOMES,
   QUESTION_STATUSES,
   questions,
   QUEUE_CLASSES,
@@ -49,6 +50,7 @@ import {
 import { ChatSelection, EFFORTS } from "../harnesses/model.ts";
 import { MEMORY_TARGETS, MemoryEntryInput } from "../memory/model.ts";
 import { ModelRule } from "../models/match.ts";
+import { MAX_NOTE } from "../notes/notes.ts";
 import { MAX_WIDGET_FIELDS } from "../pages/config.ts";
 import { type Breakpoint, GridPos } from "../pages/layout.ts";
 import { PageTitle } from "../pages/procedures.ts";
@@ -58,7 +60,7 @@ import { AskStepsInput } from "../platform/setup-steps.ts";
 import { allStorable } from "../plugins/marketplace.ts";
 import { Cents, TimeZoneInput } from "../spending/procedures.ts";
 import { StorableText } from "../text.ts";
-import { INTERACTION, JOB } from "../triggers/model.ts";
+import { INTERACTION, JOB, MAX_CONDITIONS } from "../triggers/model.ts";
 import { AgentStep } from "../workflows/model.ts";
 import { SaveInput } from "../workflows/procedures.ts";
 import {
@@ -202,13 +204,25 @@ const Firing = oneOf("type", [
   z.strictObject({ type: z.literal("manual"), timezone: StorableText(maxOf(TimeZoneInput.shape.timeZone)).nullable(), own: z.boolean() }),
   z.strictObject({ type: z.literal("schedule"), scheduledFor: Time }),
   z.strictObject({ type: z.literal("event"), eventId: Event, outputs: Values }),
-  z.strictObject({ type: z.literal("poll"), ...item, toolId: Named("tools"), action: McpAction.shape.name, outputs: Values }),
+  /** `current`: read by the call its trigger makes now, which running it again asks; null for a Job made before the product kept it. */
+  z.strictObject({ type: z.literal("poll"), ...item, toolId: Named("tools"), action: McpAction.shape.name, current: z.boolean().nullable(), outputs: Values }),
   z.strictObject({ type: z.literal("webhook"), ...item, outputs: Values }),
   z.strictObject({ type: z.literal("consult"), questionId: Named("questions"), outputs: Values }),
   z.strictObject({ type: z.literal("stem"), pluginId: Named("plugins"), outputs: Values }),
   /** A person's conversation from an AI app: its connection stays in the install. */
   z.strictObject({ type: z.literal("connector"), grantId: Gone }),
 ]);
+/** What its trigger asked it to leave behind as it started: a write in a table, its row's values, or both. */
+const JobCheck = only({
+  wroteInId: Named("tables").nullable(),
+  rowMeets: z
+    .array(only({ fieldId: Id("fields").nullable(), op: Filter.shape.op, value: Filter.shape.value.unwrap().nullable() }))
+    .min(1)
+    .max(MAX_CONDITIONS)
+    .nullable(),
+})
+  .refine((d) => d.wroteInId !== null || d.rowMeets !== null, { path: ["wroteInId"] })
+  .nullable();
 /**
  * A Job, a workflow's run or a conversation. Who may read it is the product's rule (`readableRun`), of these keys alone:
  * everyone in the workspace while `conversationId` is null; else who the Job it names says, its own `ownerId`, and everyone
@@ -232,6 +246,12 @@ const JobRecord = only({
   remembered: only({ allow: z.array(Subject).max(MAX_LISTED), deny: z.array(Subject).max(MAX_LISTED) }),
   cause: Cause.nullable(),
   trigger: Firing,
+  /** A person tried its trigger: it runs steered, and counts for none of that one's Jobs. */
+  trial: z.boolean(),
+  doneWhen: JobCheck,
+  /** The failed Job it runs again, while that is there; `byOther`: started by someone other than its person, on the workspace's credential. */
+  rerunOfId: Id("jobs").nullable(),
+  byOther: z.boolean(),
   rootId: Id("roots").nullable(),
   status: z.enum(RUN_STATUSES),
   error: Reason,
@@ -285,6 +305,7 @@ const Start = only({
 });
 /** What a person picks for a chat; what a rule chooses is a harness's model, whose name may be longer. */
 const Selection = { harnessId: Named("harnesses"), model: ChatSelection.shape.model, effort: Effort };
+const Matched = { ...Selection, model: Name.nullable(), billing: rule.billing.unwrap().element };
 const held = PendingAction.shape;
 const heldCall = held.call.unwrap().shape;
 /** The budget that holds what waits. */
@@ -330,7 +351,12 @@ const StepRecord = only({
   finishedAt: Time.nullable(),
   harnessId: Id("harnesses").nullable(),
   /** What its agent's model rule chose. */
-  matched: only({ ...Selection, model: Name.nullable(), billing: rule.billing.unwrap().element }).nullable(),
+  matched: only(Matched).nullable(),
+  /** The connections its rule waits on, each with its harness's runner and mode as it matched, in the rule's order. */
+  candidates: z
+    .array(only({ ...Matched, runnerId: Named("runners").nullable(), bypass: z.boolean() }))
+    .max(MAX_LISTED)
+    .nullable(),
   working: z.boolean(),
   turnStatus: z.enum(TURN_STATUSES),
   turnId: Name.nullable(),
@@ -399,6 +425,8 @@ const Shown = oneOf("kind", [
     replacesId: Named("artifacts").nullable(),
   }),
   z.strictObject({ kind: z.literal("job"), jobId: Job }),
+  /** A file its Job handed over, which is in the message's `files`. */
+  z.strictObject({ kind: z.literal("file"), fileId: Named("files"), name: StorableText(MAX_FILE_NAME), size: Count }),
   /** Its conversation's setup. */
   z.strictObject({ kind: z.literal("setup") }),
   // A step of the setup its person did.
@@ -426,6 +454,9 @@ const MessageRecord = only({
     .nullable(),
   createdAt: Time,
   endedAt: Time.nullable(),
+  /** A call's end, as its session told it. `denied`: an Approval refused it, so it never ran. */
+  doneAt: Time.nullable(),
+  denied: z.boolean(),
   deliveredAt: Time.nullable(),
   writtenAt: Time.nullable(),
   input: Count32.nullable(),
@@ -514,7 +545,7 @@ const ASKED = [
   z.strictObject({ kind: z.literal("consult"), agentId: Named("agents"), question: Words }),
 ] as const;
 const Asked = oneOf("kind", ASKED);
-/** The same, or what is said of the workspace's spending. */
+/** The same, or what is said of the workspace's spending or of a plugin. */
 const Payload = oneOf("kind", [
   ...ASKED,
   z.discriminatedUnion("notice", [
@@ -541,6 +572,14 @@ const Payload = oneOf("kind", [
       ]),
       agentName: Name.nullable(),
       openedAt: Time,
+    }),
+    /** About its question's plugin. `byId`: who installed or updated it before its scan was over. */
+    z.strictObject({
+      kind: z.literal("notice"),
+      notice: z.literal("pluginScan"),
+      scan: z.enum(["lateWarnings", "malware", "autoOff"]),
+      count: Count,
+      byId: Named("people").nullable(),
     }),
   ]),
 ]);
@@ -570,6 +609,8 @@ const Given = oneOf("kind", [
 ]);
 /** A cloud session's name for a tool: an agent's by its record, any other as Dispand calls it. `current`: the tool as it is here. */
 const ToolKey = z.union([only({ toolId: Named("tools"), action: McpAction.shape.name, current: z.boolean() }), Short]);
+/** The chat message, or the answer given as words, that an input of a session is: so that it is taken once. Null before the product kept it. */
+const Taken = Named("messages", "questions").nullable();
 /** A session Dispand runs itself, as it stands: with its transcript, all it needs to carry on. */
 const SessionRecord = only({
   id: Id("sessions"),
@@ -581,9 +622,9 @@ const SessionRecord = only({
   status: z.enum(CLOUD_SESSION_STATUSES),
   turnId: Name.nullable(),
   /** What joins its transcript before its next model call. */
-  queued: z.array(only({ text: Long, files: Files })).max(MAX_LISTED),
-  /** The question it waits on, by its own name for it (`sessionQuestion` of the question's record), for one call. */
-  pending: only({ sessionQuestion: Name, callId: Long, payload: Asked, tool: ToolKey.nullable() }).nullable(),
+  queued: z.array(only({ text: Long, files: Files, messageId: Taken })).max(MAX_LISTED),
+  /** The question it waits on, by its own name for it (`sessionQuestion` of the question's record), for one call, or none: whether a long turn goes on. */
+  pending: only({ sessionQuestion: Name, callId: Long.nullable(), payload: Asked, tool: ToolKey.nullable() }).nullable(),
   approved: only({ callId: Long, tool: ToolKey.nullable() }).nullable(),
   /** The call running as the archive was written: never run again. */
   running: only({ callId: Long, tool: ToolKey }).nullable(),
@@ -595,7 +636,7 @@ const SessionRecord = only({
 });
 /** One item of a cloud session as its model sees it, in their order. A call's id is its provider's, and its name the model's: both are kept however long. */
 const TranscriptRecord = oneOf("role", [
-  z.strictObject({ id: Id("transcript"), sessionId: Id("sessions"), role: z.literal("user"), text: Long, files: Files }),
+  z.strictObject({ id: Id("transcript"), sessionId: Id("sessions"), role: z.literal("user"), text: Long, files: Files, messageId: Taken }),
   z.strictObject({
     id: Id("transcript"),
     sessionId: Id("sessions"),
@@ -679,6 +720,8 @@ const QuestionRecord = only({
   jobId: Id("jobs").nullable(),
   /** The spending a notice is about. */
   spendingId: Id("spending").nullable(),
+  /** The plugin a notice is about. */
+  pluginId: Id("plugins").nullable(),
   stepId: Id("steps").nullable(),
   sessionId: Named("sessions").nullable(),
   /** Its session's name for it. */
@@ -698,6 +741,8 @@ const QuestionRecord = only({
   }).nullable(),
   status: z.enum(QUESTION_STATUSES),
   answer: Given.nullable(),
+  /** What came of an allowed call that Dispand makes itself. */
+  outcome: z.enum(QUESTION_OUTCOMES).nullable(),
   createdAt: Time,
   answeredAt: Time.nullable(),
   answeredBy: oneOf("type", [
@@ -730,7 +775,7 @@ const QuestionRecord = only({
     z.strictObject({ state: z.literal("given"), enrollmentId: Gone, personId: Named("people"), at: Time }),
   ]).nullable(),
 })
-  .refine((q) => (q.kind === "notice" ? q.jobId === null : true) && (q.jobId !== null || q.spendingId !== null), { path: ["jobId"] })
+  .refine((q) => (q.kind === "notice" ? q.jobId === null : true) && (q.jobId !== null || q.spendingId !== null || q.pluginId !== null), { path: ["jobId"] })
   .refine((q) => (q.kind === "notice") === (q.payload.kind === "notice"), { path: ["payload"] });
 
 /** The writes of a proposal, each a tool's name and its input. */
@@ -748,6 +793,8 @@ const ProposalRecord = only({
         usedAt: Time.nullable(),
         pending: z.boolean(),
         failed: z.boolean(),
+        /** With `failed`: a restart cut its call, which may have made it all the same. */
+        interrupted: z.boolean(),
         contentRemoved: z.boolean(),
         /** What it made, by `inCode` while that is there. */
         created: Name.nullable(),
@@ -798,7 +845,16 @@ const SetupStepRecord = only({
   changedAt: Time.nullable(),
   /** What only a manager may approve, once left out of a member's proposal. */
   manager: only({
-    items: z.array(only({ tool: Name, input: JsonText(MAX_PROPOSAL, false) })).max(MAX_ITEMS),
+    items: z
+      .array(
+        only({
+          tool: Name,
+          input: JsonText(MAX_PROPOSAL, false),
+          /** The workflow it was proposed to save over, which must still be so. */
+          current: only({ version: z.int32().min(1), name: SaveInput.shape.name }).nullable(),
+        }),
+      )
+      .max(MAX_ITEMS),
     fromId: Named("proposals").nullable(),
     plugin: StorableText(MAX_PLUGIN).nullable(),
     proposalId: Named("proposals").nullable(),
@@ -898,6 +954,18 @@ const PollRecord = only({
   message: Reason,
 });
 
+/** What an agent told its Job's person without waiting for them. */
+const NoteRecord = only({
+  id: Id("notes"),
+  jobId: Id("jobs"),
+  addresseeId: Id("people"),
+  text: StorableText(MAX_NOTE).min(1),
+  createdAt: Time,
+  readAt: Time.nullable(),
+  /** When it went in an e-mail: never again. */
+  emailedAt: Time.nullable(),
+});
+
 const KNOWN = new Set<string>(AUDIT_ACTIONS);
 /** One this install doesn't record, or no longer does, stays an earlier one, by its name: no row is refused for its action. */
 export const Action = z.preprocess(
@@ -929,6 +997,9 @@ const DETAIL_IDS = {
   grantId: Gone.optional(),
   enrollmentId: Gone.optional(),
   setupStepId: Named("setupSteps").optional(),
+  rerunOfJobId: Job.optional(),
+  noteId: Named("notes").optional(),
+  attachmentId: Named("files").optional(),
   elementId: Named("agents", "tools", "triggers", "tables", "skills").optional(),
   to: Named("people").optional(),
   from: Named("people").optional(),
@@ -1055,6 +1126,7 @@ export const HISTORY = {
   events: EventRecord,
   eventFires: EventFireRecord,
   polls: PollRecord,
+  notes: NoteRecord,
   audit: AuditRecord,
   privateMemories: PrivateMemoryRecord,
   revisions: RevisionRecord,

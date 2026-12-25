@@ -84,6 +84,7 @@ workspace/sessions.jsonl, transcript.jsonl  the sessions Dispand runs itself, as
 workspace/questions.jsonl, proposals.jsonl, setupSteps.jsonl, conflicts.jsonl  what was asked of people, and what still waits
 workspace/deletedWorkflows.jsonl, versions.jsonl  the workflows deleted since, and the versions their runs started on
 workspace/roots.jsonl, fires.jsonl, events.jsonl, eventFires.jsonl, polls.jsonl  what started the Jobs
+workspace/notes.jsonl       what agents told their person without waiting for them
 workspace/audit.jsonl       the Audit
 workspace/spending.jsonl, calls.jsonl, endedBudgets.jsonl  what was spent, call by call and by period
 workspace/privateMemories.jsonl  each person's own memory with an agent; every memory's earlier versions are in revisions.jsonl
@@ -393,8 +394,8 @@ const watching = <C extends SetupRecord<"triggers">["config"]>(config: C, fields
         conditions: config.conditions && named(config.conditions, fields),
       }
     : config;
-/** A trigger's check, its conditions as `watching` gives them. */
-const checking = <D extends SetupRecord<"triggers">["doneWhen"]>(check: D, fields: Fields): D =>
+/** What a Job must leave behind, its conditions as `watching` gives them. */
+const checking = <D extends SetupRecord<"triggers">["doneWhen"] | HistoryRecord<"jobs">["doneWhen"]>(check: D, fields: Fields): D =>
   check?.rowMeets ? { ...check, rowMeets: named(check.rowMeets, fields) } : check;
 
 /**
@@ -471,6 +472,7 @@ const REPAIRS: { [K in SetupKind | HistoryKind]?: (record: RecordOf<K>, fields: 
   jobs: (job, fields) => ({
     ...job,
     def: job.def && defWith(job.def, fields),
+    doneWhen: checking(job.doneWhen, fields),
     // One a later version took from the agents gives nothing in a Job made before (`rightsOf`).
     agent: job.agent && { ...job.agent, bundles: job.agent.bundles && job.agent.bundles.filter((bundle) => BUNDLES.includes(bundle)) },
   }),

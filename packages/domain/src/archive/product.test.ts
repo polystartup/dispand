@@ -13,6 +13,7 @@ import { type Harness, isCloud, type StartParams } from "../engine/harness.ts";
 import { createEngine } from "../engine/cli-harness.ts";
 import { Engine } from "../engine/engine.ts";
 import { Scheduler } from "../engine/scheduler.ts";
+import { pollSource } from "../engine/kept-input.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
 import { withoutCredentials } from "../harnesses/model.ts";
 import { writeMemory } from "../memory/store.ts";
@@ -103,6 +104,7 @@ async function numberHistory(at: Db, { number }: Numbered) {
     conflicts: await at.select().from(db.pluginConflicts).orderBy(asc(db.pluginConflicts.createdAt)),
     eventFires: await at.select().from(db.eventFires).orderBy(asc(db.eventFires.createdAt)),
     polls: await at.select().from(db.polls).orderBy(asc(db.polls.at)),
+    notes: await at.select().from(db.notes).orderBy(asc(db.notes.createdAt), asc(db.notes.id)),
     audit: await at.select().from(db.audit).orderBy(asc(db.audit.at), asc(db.audit.id)),
     revisions: await at.select().from(db.memoryRevisions).orderBy(asc(db.memoryRevisions.createdAt)),
     ownPages: await at.select().from(db.pages).where(isNotNull(db.pages.ownerId)).orderBy(asc(db.pages.createdAt)),
@@ -151,6 +153,14 @@ async function historyOf(
           strict: s.strictTarget !== undefined,
         };
 
+  const pollSources = new Map((await at.select().from(db.triggers)).flatMap((t) => (t.config.kind === "poll" ? [[t.id, pollSource(t.config)] as const] : [])));
+  const jobCheck = (d: DoneWhen | undefined): HistoryRecord<"jobs">["doneWhen"] =>
+    d
+      ? {
+          wroteInId: nameOrNull("tables", d.wroteIn),
+          rowMeets: d.rowMeets?.map(({ fieldId, op, value }) => ({ fieldId: its("fields", fieldId), op, value: value ?? null })) ?? null,
+        }
+      : null;
   const waits = (eventId: string) => ids.changes.has(eventId);
   const event = (id: string) => named(["events", "changes"], id);
   const job = (id: string) => named("jobs", id);
@@ -167,11 +177,14 @@ async function historyOf(
     // Retention takes the outputs.
     const outputs = "outputs" in f ? values(f.outputs ?? {}) : [];
     if (f.type === "manual") return { type: f.type, timezone: f.timezone ?? null, own: f.own ?? false };
-    if (f.type === "schedule") return f;
+    if (f.type === "schedule") return { type: f.type, scheduledFor: f.scheduledFor };
     if (f.type === "event") return { type: f.type, eventId: event(f.eventId), outputs };
     if (f.type === "poll")
-      return { ...f, triggerId: named("triggers", f.triggerId), itemId: named("items", f.itemId), toolId: named("tools", f.toolId), outputs };
-    if (f.type === "webhook") return { ...f, triggerId: named("triggers", f.triggerId), itemId: named("items", f.itemId), outputs };
+      return {
+        ...{ type: f.type, triggerId: named("triggers", f.triggerId), itemId: named("items", f.itemId), toolId: named("tools", f.toolId), action: f.action },
+        ...{ current: f.source === undefined ? null : pollSources.get(f.triggerId) === f.source, outputs },
+      };
+    if (f.type === "webhook") return { type: f.type, triggerId: named("triggers", f.triggerId), itemId: named("items", f.itemId), outputs };
     if (f.type === "consult") return { type: f.type, questionId: named("questions", f.questionId), outputs };
     if (f.type === "stem") return { type: f.type, pluginId: named("plugins", f.pluginId), outputs };
     return { type: f.type, grantId: named([], f.grantId) };
@@ -192,6 +205,7 @@ async function historyOf(
     current: s.revision === undefined || s.revision === revision,
   });
   const revisions = new Map((await at.select({ id: db.agents.id, revision: db.agents.revision }).from(db.agents)).map((a) => [a.id, a.revision]));
+  const taken = (id: string | undefined) => nameOrNull(["messages", "questions"], id);
   const start = (s: StartParams): HistoryRecord<"sessions">["start"] => ({
     ...{ sessionId: named("sessions", s.sessionId), runKey: s.runKey, systemPrompt: text(s.systemPrompt), prompt: text(s.prompt) },
     initialContext: s.initialContext === undefined ? null : text(s.initialContext),
@@ -255,6 +269,7 @@ async function historyOf(
             ? { kind: p.source.kind, triggerId: named("triggers", p.source.triggerId), name: p.source.name ?? null }
             : { kind: p.source.kind, jobId: job(p.source.runId) },
       };
+    if (p.notice === "pluginScan") return { kind: p.kind, notice: p.notice, scan: p.scan, count: p.count, byId: nameOrNull("people", p.by) };
     return p;
   };
   const answer = (a: NonNullable<(typeof db.questions.$inferSelect)["answer"]>): HistoryRecord<"questions">["answer"] => {
@@ -283,6 +298,7 @@ async function historyOf(
       };
     if (r.kind === "job") return { kind: r.kind, jobId: job(r.runId) };
     if (r.kind === "setup") return { kind: r.kind };
+    if (r.kind === "file") return { kind: r.kind, fileId: named("files", r.attachmentId), name: r.name, size: r.size };
     if (r.event === "steps-changed") return { kind: r.event };
     if ("toolId" in r) return { kind: r.event, toolId: named("tools", r.toolId), name: r.name };
     if ("harnessId" in r) return { kind: r.event, harnessId: named("harnesses", r.harnessId), name: r.name };
@@ -313,6 +329,7 @@ async function historyOf(
     },
     ...{ questionId: ["questions"], consultedJobId: ["jobs"], proposalId: ["proposals"], toolId: ["tools"], tableId: ["tables"], rowId: ["rows"] },
     ...{ eventId: ["events", "changes"], memoryId: ["memories", "privateMemories"], grantId: [], enrollmentId: [], setupStepId: ["setupSteps"] },
+    ...{ rerunOfJobId: ["jobs"], noteId: ["notes"], attachmentId: ["files"] },
     ...{ elementId: ["agents", "tools", "triggers", "tables", "skills"], to: ["people"], from: ["people"] },
   };
   const builtIn = (id: string) => id === JOB || id === INTERACTION;
@@ -359,7 +376,10 @@ async function historyOf(
         def: r.def && defOf(r.def),
         agent: r.snapshot && snapshot(r.snapshot, revisions.get(r.snapshot.id)),
         remembered: { allow: r.remembered.allow.map(subject), deny: r.remembered.deny.map(subject) },
-        ...{ cause: r.cause && cause(r.cause), trigger: firing(r.trigger), rootId: its("roots", r.rootId), status: r.status, error: r.error },
+        ...{ cause: r.cause && cause(r.cause), trigger: firing(r.trigger) },
+        ...{ trial: "trial" in r.trigger && !!r.trigger.trial, byOther: "byOther" in r.trigger && !!r.trigger.byOther },
+        ...{ doneWhen: jobCheck(r.trigger.doneWhen), rerunOfId: its("jobs", r.rerunOf) },
+        ...{ rootId: its("roots", r.rootId), status: r.status, error: r.error },
         ...{
           createdAt: iso(r.createdAt),
           finishedAt: when(r.finishedAt),
@@ -407,6 +427,7 @@ async function historyOf(
         harnessId: its("harnesses", s.harnessId),
       },
       matched: s.matched && { ...s.matched, harnessId: named("harnesses", s.matched.harnessId) },
+      candidates: s.candidates?.map((c) => ({ ...c, harnessId: named("harnesses", c.harnessId), runnerId: nameOrNull("runners", c.runnerId) })) ?? null,
       ...{ working: s.working, turnStatus: s.turnStatus, turnId: s.turnId, interruptible: s.interruptible },
       interruptedAfter: s.interruptAfterPosition === null ? null : { messageId: its("messages", lastBefore(s.id, s.interruptAfterPosition)) },
       ...{ codexInputId: nameOrNull(["messages", "questions"], s.codexInputId), workerStartedForId: nameOrNull(["messages", "questions"], s.workerStartedFor) },
@@ -440,6 +461,8 @@ async function historyOf(
       ...{
         createdAt: iso(m.createdAt),
         endedAt: when(m.endedAt),
+        doneAt: when(m.doneAt),
+        denied: m.denied,
         deliveredAt: when(m.deliveredAt),
         writtenAt: when(m.writtenAt),
         input: m.input,
@@ -484,10 +507,12 @@ async function historyOf(
     sessions: rows.sessions.map((s) => ({
       ...{ id: named("sessions", s.id), stepId: named("steps", s.stepRunId), harnessId: named("harnesses", s.harnessId), model: s.model, effort: s.effort },
       ...{ start: start(s.start), status: s.status, turnId: s.turnId },
-      queued: s.queued.map((q) => (typeof q === "string" ? { text: text(q), files: [] } : { text: text(q.text), files: files(q.files) })),
+      queued: s.queued.map((q) =>
+        typeof q === "string" ? { text: text(q), files: [], messageId: null } : { text: text(q.text), files: files(q.files), messageId: taken(q.id) },
+      ),
       pending: s.pending && {
         sessionQuestion: s.pending.questionId,
-        callId: s.pending.callId,
+        callId: s.pending.callId ?? null,
         payload: payload(s.pending.payload) as never,
         tool: toolKey(s.pending.key),
       },
@@ -498,7 +523,7 @@ async function historyOf(
     transcript: rows.sessions.flatMap((s) =>
       s.items.map((item): HistoryRecord<"transcript"> => {
         const of = { id: next("ti"), sessionId: named("sessions", s.id) };
-        if (item.role === "user") return { ...of, role: item.role, text: text(item.text), files: files(item.files) };
+        if (item.role === "user") return { ...of, role: item.role, text: text(item.text), files: files(item.files), messageId: taken(item.id) };
         if (item.role === "tool") return { ...of, ...item, result: text(item.result) };
         const toolCalls = item.toolCalls.map((c) => ({ callId: c.id, name: c.name, args: json(c.args ?? null) }));
         // What the provider signed goes as it is.
@@ -537,6 +562,7 @@ async function historyOf(
         ownerId: its("people", q.ownerId),
         jobId: its("jobs", q.runId),
         spendingId: its("spending", q.spendingId),
+        pluginId: its("plugins", q.pluginId),
         stepId: its("steps", q.stepRunId),
       },
       ...{
@@ -550,7 +576,7 @@ async function historyOf(
         ...{ scopes: q.remember.scopes, subject: subject(q.remember.subject), decisions: q.remember.decisions ?? null },
         marked: tools.some((t) => q.remember!.subject.kind === "tool" && t.id === q.remember!.subject.toolId && toolMark(secrets, t) === q.remember!.mark),
       },
-      ...{ status: q.status, answer: q.answer && answer(q.answer), createdAt: iso(q.createdAt), answeredAt: when(q.answeredAt) },
+      ...{ status: q.status, answer: q.answer && answer(q.answer), outcome: q.outcome, createdAt: iso(q.createdAt), answeredAt: when(q.answeredAt) },
       answeredBy:
         q.answeredBy &&
         (q.answeredBy.type === "user"
@@ -585,6 +611,7 @@ async function historyOf(
       ...{ id: named("proposals", p.id), ownerId: its("people", p.ownerId), jobId: job(p.runId), agentId: named("agents", p.agentId) },
       items: p.items.map((i) => ({
         ...{ tool: i.tool, input: json(i.input), from: i.from ?? null, usedAt: i.usedAt ?? null, pending: !!i.pending, failed: !!i.failed },
+        interrupted: !!i.interrupted,
         ...{ contentRemoved: !!i.contentRemoved, created: i.createdId ? text(i.createdId) : null, nameField: i.nameFieldId ? text(i.nameFieldId) : null },
         toolPermissions:
           i.toolPermissions?.map((t) => ({
@@ -616,7 +643,7 @@ async function historyOf(
       ...{ state: s.state, createdAt: iso(s.createdAt), changedAt: when(s.changedAt) },
       manager: s.manager && {
         ...{
-          items: s.manager.items.map((i) => ({ tool: i.tool, input: json(i.input) })),
+          items: s.manager.items.map((i) => ({ tool: i.tool, input: json(i.input), current: i.current ?? null })),
           fromId: nameOrNull("proposals", s.manager.from),
           plugin: s.manager.plugin,
         },
@@ -689,6 +716,10 @@ async function historyOf(
         },
         ...{ jobId: its("jobs", f.runId), message: f.message, heldBy: f.heldBy && holder(f.heldBy), createdAt: iso(f.createdAt), startedAt: when(f.startedAt) },
       })),
+    notes: rows.notes.map((n) => ({
+      ...{ id: named("notes", n.id), jobId: job(n.runId), addresseeId: its("people", n.addresseeId)!, text: n.text },
+      ...{ createdAt: iso(n.createdAt), readAt: when(n.readAt), emailedAt: when(n.emailedAt) },
+    })),
     polls: rows.polls.map((p) => ({
       ...p,
       id: named("polls", p.id),
@@ -1802,6 +1833,39 @@ test("a Job made when its agent had a bundle that is gone since", async () => {
   expect(repairs).toMatchObject([{ kind: "jobs", id: its("jobs", runId), at: "agent.bundles", change: "removed" }]);
 });
 
+test("a Job that left nothing where its trigger asks, run again, one tried by a person, and the note one left", async () => {
+  const { context, engine, agent, once } = await working(
+    () => ({ text: "Done.", usage }),
+    () => ({ text: "Done.", usage }),
+    () => ({ toolCalls: [{ id: "call-1", name: "notes_leave", args: { text: "Nothing to add today." } }], usage }),
+    () => ({ text: "Done.", usage }),
+  );
+  const table = await call(router.tables.create, { name: "Leads" }, { context });
+  const made = (name: string, config: TriggerConfig) =>
+    call(router.triggers.create, { agentId: agent.id, name, instructions: "Work.", config, doneWhen: { wroteIn: table.id } }, { context });
+  const button = await made("Button", { kind: "manual", placement: "button" });
+  const daily = await made("Daily", { kind: "schedule", cron: "0 9 * * *", timezone: "UTC" });
+  const failed = (runId: string) => once(runId, (run) => run.status === "failed");
+  const { runId: first } = await call(router.jobs.start, { triggerId: button.id }, { context });
+  await failed(first);
+  const { runId: again } = await call(router.jobs.rerun, { runId: first }, { context });
+  await failed(again);
+  const { runId: tried } = await call(router.jobs.try, { triggerId: daily.id }, { context });
+  await failed(tried);
+  await engine.stop();
+  const { history, its, repairs } = await exported(context);
+  const jobOf = (id: string) => history.jobs.find((j) => j.id === its("jobs", id))!;
+  const doneWhen = { wroteInId: its("tables", table.id), rowMeets: null };
+  expect(jobOf(first)).toMatchObject({ status: "failed", rerunOfId: null, trial: false, doneWhen });
+  expect(jobOf(again)).toMatchObject({ rerunOfId: its("jobs", first), byOther: false, doneWhen });
+  expect(jobOf(tried)).toMatchObject({ trial: true, steeredAt: expect.any(String), doneWhen });
+  expect(history.notes).toMatchObject([
+    { jobId: its("jobs", tried), addresseeId: its("people", context.ownerId), text: "Nothing to add today.", readAt: null },
+  ]);
+  expect(history.audit.find((a) => a.action === "job.rerun")!.details).toMatchObject({ rerunOfJobId: its("jobs", first) });
+  expect(repairs).toEqual([]);
+});
+
 test("a widget added below one that is as low on its page as a person may drag it", async () => {
   const { context, engine, trigger, chat } = await working();
   const { id: pageId } = await call(router.pages.create, { title: "Long" }, { context });
@@ -2234,6 +2298,7 @@ const REFUSED: Record<string, string | ((context: Context, agentId: string) => P
   "versions.fields": "It is a definition a save parsed, which no write changes since",
   "versions.definition": "It is a definition a save checked, which no write changes since",
   "jobs.agent": "The engine copies it from its agent, whose prompt was parsed",
+  "jobs.doneWhen": "It is its trigger's check as the Job was made, which its sheet's schema gives",
   "jobs.timeZone": "The route that starts one takes a zone only once `knownTimezone` does",
   "jobs.remembered": "`writeNative` remembers none past the most for one Job, in the transaction that counts them",
   "steps.chatSelection": AS_MADE,
@@ -2247,6 +2312,7 @@ const REFUSED: Record<string, string | ((context: Context, agentId: string) => P
   "proposals.fields": "`propose` parses its whole input with it before it writes any",
   "proposals.size": "`propose` refuses what is past it, and so does a setup's draft (`plugins/setup-draft.ts`)",
   "setupSteps.manager": "`propose` holds what it leaves for a manager to the same size",
+  "notes.fields": "`notes_leave` alone writes one, of the input it parsed",
   "setupSteps.fields": "`setup_ask` alone writes one, of the input it parsed",
   "privateMemories.fields": "Every write goes through `memory/store.ts`, whose entries it parses whoever's they are",
   "revisions.fields": "It is the entry as a write left it",
@@ -2270,6 +2336,7 @@ const REFUSED: Record<string, string | ((context: Context, agentId: string) => P
   "count of memories": "A write, a restore and a revert each count the live ones in their transaction (`full`)",
   "count of ownPages": "`pages.create` counts its person's in the transaction that adds one",
   "count of privateMemories": "They are counted as the shared ones are, each person's apart",
+  "count of notes": "`notes_leave` counts those of its Job with that one locked",
   "count of setupSteps": "`setup_ask` counts those its conversation has in the transaction that adds more",
   "count of secrets": "`tools.update` counts a tool's headers, those it keeps included",
   "count of items": "`receiveDelivery` counts those that wait, and turns the rest away",

@@ -590,6 +590,10 @@ const job = (id: string, over: Partial<HistoryRecord<"jobs">> = {}): HistoryReco
   remembered: { allow: [], deny: [] },
   cause: { kind: "user", depth: 0 },
   trigger: { type: "manual", timezone: null, own: false },
+  trial: false,
+  doneWhen: null,
+  rerunOfId: null,
+  byOther: false,
   rootId: null,
   status: "succeeded",
   error: null,
@@ -655,6 +659,7 @@ const stepOf = (id: string, jobId: string, over: Partial<HistoryRecord<"steps">>
   finishedAt: T(4),
   harnessId: null,
   matched: null,
+  candidates: null,
   working: false,
   turnStatus: "unknown",
   turnId: null,
@@ -684,6 +689,8 @@ const message = (id: string, over: Partial<HistoryRecord<"messages">> = {}): His
   args: null,
   createdAt: T(3),
   endedAt: null,
+  doneAt: null,
+  denied: false,
   deliveredAt: null,
   writtenAt: null,
   input: null,
@@ -695,6 +702,7 @@ const question = (id: string, over: Partial<HistoryRecord<"questions">>): Histor
   ownerId: null,
   jobId: null,
   spendingId: null,
+  pluginId: null,
   stepId: null,
   sessionId: null,
   sessionQuestion: null,
@@ -704,6 +712,7 @@ const question = (id: string, over: Partial<HistoryRecord<"questions">>): Histor
   remember: null,
   status: "answered",
   answer: null,
+  outcome: null,
   createdAt: T(3),
   answeredAt: null,
   answeredBy: null,
@@ -833,8 +842,8 @@ const HISTORY: History = {
     }),
     job("j7", {
       cause: { kind: "poll", triggerId: "tr5", itemId: "it2", depth: 0 },
-      trigger: { type: "poll", triggerId: "tr5", itemId: "it2", toolId: "tl1", action: "search", outputs: [] },
-      steeredAt: T(3),
+      trigger: { type: "poll", triggerId: "tr5", itemId: "it2", toolId: "tl1", action: "search", current: true, outputs: [] },
+      ...{ steeredAt: T(3), trial: true, doneWhen: { wroteInId: "t1", rowMeets: [{ fieldId: "f1", op: "is", value: "Acme" }] } },
     }),
     job("j8", {
       cause: { kind: "webhook", triggerId: "tr6", itemId: "it4", depth: 0 },
@@ -845,7 +854,12 @@ const HISTORY: History = {
     job("j9", { agentId: "ag2", cause: { kind: "stem", pluginId: "pl1", depth: 0 }, trigger: { type: "stem", pluginId: "pl1", outputs: [] } }),
     job("j10", { cause: { kind: "page", pageId: "pg1", depth: 0 }, trigger: { type: "manual", timezone: "Europe/Paris", own: true } }),
     job("j11", { ownerId: "p2", def: chat("ag2"), conversationId: "j11", trigger: { type: "connector", grantId: "x4" } }),
-    job("j12", { cause: { kind: "schedule", scheduledFor: T(2), depth: 0 }, trigger: { type: "schedule", scheduledFor: T(2) } }),
+    job("j12", { cause: { kind: "schedule", scheduledFor: T(2), depth: 0 }, trigger: { type: "schedule", scheduledFor: T(2) }, status: "failed" }),
+    // What it failed at is run again, by someone else.
+    job("j13", {
+      ...{ cause: { kind: "schedule", scheduledFor: T(2), depth: 0 }, trigger: { type: "schedule", scheduledFor: T(2) } },
+      ...{ rerunOfId: "j12", byOther: true, doneWhen: { wroteInId: "x9", rowMeets: null } },
+    }),
   ],
   steps: [
     stepOf("sr1", "j1", {
@@ -902,6 +916,14 @@ const HISTORY: History = {
     }),
     stepOf("sr3", "j3", { outputs: [{ name: "result", value: "Short." }] }),
     stepOf("sr4", "j4", { nodeId: "each", iteration: 2, status: "failed", error: "It failed" }),
+    // Every connection its rule matched is taken.
+    stepOf("sr6", "j13", {
+      ...{ status: "pending", startedAt: null, finishedAt: null, queuedAt: T(4), queueClass: "new" },
+      candidates: [
+        { harnessId: "h1", model: "opus", effort: null, billing: "workspace", runnerId: "rn1", bypass: false },
+        { harnessId: "h3", model: null, effort: "low", billing: "workspace", runnerId: null, bypass: false },
+      ],
+    }),
     stepOf("sr5", "j1", { nodeId: "add" }),
   ],
   messages: [
@@ -920,6 +942,7 @@ const HISTORY: History = {
         ],
       },
       args: [{ name: "id", value: inCode("r1"), cut: false }],
+      doneAt: T(4),
     }),
     message("m4", { shown: { kind: "artifact", artifactId: "ar2", title: "Chart", format: "svg", size: 11, replacesId: "ar1" } }),
     message("m5", { shown: { kind: "job", jobId: "j6" } }),
@@ -929,6 +952,7 @@ const HISTORY: History = {
     message("m9", { role: "user", text: "", shown: { kind: "agent-set-up", agentId: "ag1", name: "Greeter" } }),
     message("m10", { role: "user", text: "", shown: { kind: "steps-changed" } }),
     message("m11", { jobId: "j2", stepId: "sr2", authorId: "p1", role: "user", text: "Everyone may read this" }),
+    message("m13", { files: [photo], shown: { kind: "file", fileId: photo.fileId, name: photo.name, size: 4 }, denied: true }),
     message("m12", { jobId: "j11", stepId: null, role: "assistant", text: "From an AI app" }),
   ],
   artifacts: [
@@ -976,7 +1000,7 @@ const HISTORY: History = {
   sessions: [
     {
       ...{ id: "cs1", stepId: "sr1", harnessId: "h3", model: null, effort: null, start, status: "waiting", turnId: "turn-1" },
-      queued: [{ text: "One more thing", files: [photo] }],
+      queued: [{ text: "One more thing", files: [photo], messageId: "m7" }],
       pending: {
         ...{ sessionQuestion: "ask-1", callId: "call-2", tool: { toolId: "tl1", action: "send", current: true } },
         payload: {
@@ -1008,7 +1032,7 @@ const HISTORY: History = {
     },
   ],
   transcript: [
-    { id: "ti1", sessionId: "cs1", role: "user", text: `Look at ${inCode("t1")}`, files: [photo] },
+    { id: "ti1", sessionId: "cs1", role: "user", text: `Look at ${inCode("t1")}`, files: [photo], messageId: "m1" },
     {
       ...{ id: "ti2", sessionId: "cs1", role: "assistant", text: "" },
       toolCalls: [{ callId: "call-2", name: "mail_send", args: `{"row":"${inCode("r1")}"}` }],
@@ -1138,6 +1162,7 @@ const HISTORY: History = {
       payload: { kind: "notice", notice: "jobLimit", source: { kind: "trigger", triggerId: "tr5", name: null }, agentName: null, openedAt: T(4) },
       answer: { kind: "notice", action: "topped-up", cents: 100 },
     }),
+    question("qu12", { pluginId: "pl1", payload: { kind: "notice", notice: "pluginScan", scan: "lateWarnings", count: 2, byId: "p1" }, status: "pending" }),
   ],
   proposals: [
     {
@@ -1153,7 +1178,16 @@ const HISTORY: History = {
       },
       items: [
         {
-          ...{ tool: "tools_create", input: '{"name":"Mail"}', from: null, usedAt: T(4), pending: false, failed: false, contentRemoved: false },
+          ...{
+            tool: "tools_create",
+            input: '{"name":"Mail"}',
+            from: null,
+            usedAt: T(4),
+            pending: false,
+            failed: true,
+            interrupted: true,
+            contentRemoved: false,
+          },
           ...{ created: inCode("tl1"), nameField: null, toolPermissions: null, shown: null },
         },
         {
@@ -1164,6 +1198,7 @@ const HISTORY: History = {
             usedAt: null,
             pending: false,
             failed: false,
+            interrupted: false,
             contentRemoved: false,
           },
           ...{ created: null, nameField: null, shown: '{"rights":[]}' },
@@ -1195,7 +1230,14 @@ const HISTORY: History = {
         createdAt: T(3),
         changedAt: null,
       },
-      manager: { items: [{ tool: "tools_create", input: '{"name":"Mail"}' }], fromId: "pp1", plugin: null, proposalId: "pp1", toId: "p1", stopped: false },
+      manager: {
+        items: [{ tool: "tools_create", input: '{"name":"Mail"}', current: { version: 2, name: "Weekly" } }],
+        fromId: "pp1",
+        plugin: null,
+        proposalId: "pp1",
+        toId: "p1",
+        stopped: false,
+      },
     },
   ],
   conflicts: [
@@ -1280,6 +1322,7 @@ const HISTORY: History = {
       heldBy: { scope: "trigger", agentId: null, triggerId: "tr7", period: "month" },
     },
   ],
+  notes: [{ id: "no1", jobId: "j6", addresseeId: "p1", text: "3 drafts wait in your mail.", createdAt: T(4), readAt: null, emailedAt: T(5) }],
   polls: [{ id: "po1", ownerId: "p1", triggerId: "tr5", at: T(3), status: "polled", found: 3, fresh: 1, message: null }],
   audit: [
     audited("au1", {
@@ -1303,6 +1346,9 @@ const HISTORY: History = {
           grantId: "x4",
           enrollmentId: "x5",
           setupStepId: "ss1",
+          rerunOfJobId: "j12",
+          noteId: "no1",
+          attachmentId: "a3",
           elementId: "ag1",
           to: "p1",
           from: "p2",
