@@ -10,7 +10,7 @@ import { type Kind, PURPOSES } from "../archive/format.ts";
 import { planArchive } from "../archive/write.ts";
 import { recordAudit } from "../audit/record.ts";
 import { hasOneConnection, type Tx } from "../db/client.ts";
-import { runs, stepRuns, workspaces } from "../db/schema.ts";
+import { cloudSessions, messages, questions, runs, stepRuns, workflowVersions, workspaces } from "../db/schema.ts";
 import { inScope } from "../db/scope.ts";
 import { errorKind, logError } from "../log.ts";
 import { message, say } from "../messages/index.ts";
@@ -90,18 +90,32 @@ export const exportPlan = orgOwnerProcedure.input(z.object({ workspaceId: z.stri
   })();
 });
 
-/** Jobs of the workspace at work now: held, it starts none, and these end as they would. */
-async function jobsAtWork(tx: Tx, workspaceId: string): Promise<number> {
+/**
+ * Jobs of the workspace with a step running now: held, it starts none, and these end as they would. A step that waits isn't at
+ * work, whatever for (an answer, a consent, a budget, a place): nothing moves it forward while the workspace is held.
+ */
+export async function jobsAtWork(tx: Tx, workspaceId: string): Promise<number> {
+  /** What its session was never sent: numbered, it may be there already. */
+  const unsent = (of: typeof questions | typeof messages) => and(isNull(of.deliveredAt), isNull(of.input), isNull(of.carriedIn));
+  const answer = sql`exists (select 1 from ${questions} where ${eq(questions.sessionId, stepRuns.sessionId)} and ${eq(questions.status, "answered")} and ${unsent(questions)})`;
+  const message = sql`exists (select 1 from ${messages} where ${eq(messages.stepRunId, stepRuns.id)} and ${eq(messages.role, "user")} and ${unsent(messages)})`;
+  // A cloud session says so itself: what it is given sets it running.
+  const cloud = sql`exists (select 1 from ${cloudSessions} where ${eq(cloudSessions.id, stepRuns.sessionId)} and ${eq(cloudSessions.status, "running")})`;
+  const waits = sql`(${answer} or (${stepRuns.turnStatus} = 'idle' and ${message})) and not ${cloud}`;
+  // A loop runs for as long as its steps do, which are counted themselves.
+  const loop = sql`jsonb_path_exists(coalesce(${runs.def}, (select ${workflowVersions.def} from ${workflowVersions}
+    where ${eq(workflowVersions.workflowId, runs.workflowId)} and ${eq(workflowVersions.version, runs.version)})),
+    '$.steps[*] ? (@.type == "loop" && @.id == $id)', jsonb_build_object('id', ${stepRuns.nodeId}))`;
   const [row] = await tx
     .select({ jobs: sql<number>`count(distinct ${runs.id})`.mapWith(Number) })
     .from(stepRuns)
     .innerJoin(runs, eq(runs.id, stepRuns.runId))
-    // A session in its turn, or a step Dispand runs itself. A chat that waits for its person isn't at work.
+    // A session in its turn, or a step Dispand runs itself.
     .where(
       and(
         eq(runs.workspaceId, workspaceId),
         eq(stepRuns.status, "running"),
-        sql`(${stepRuns.working} or (${stepRuns.harnessId} is null and ${stepRuns.sessionId} is null and ${stepRuns.queuedAt} is null))`,
+        sql`((${stepRuns.working} and not (${waits})) or (${stepRuns.harnessId} is null and ${stepRuns.sessionId} is null and not ${loop}))`,
       ),
     );
   return row?.jobs ?? 0;

@@ -19,7 +19,7 @@ import { router } from "../rpc/router.ts";
 import { ORGANIZATION_HEADER, WORKSPACE_HEADER } from "../workspace/authorize.ts";
 import { jobIdentity, ownerContext, personContext } from "../runners/test-support.ts";
 import { onPostgres } from "../runners/test-tags.ts";
-import { fileName, startExport } from "./start.ts";
+import { fileName, jobsAtWork, startExport } from "./start.ts";
 import { withWorkspace } from "./workspace.ts";
 
 const PASSPHRASE = "a passphrase of the owner's";
@@ -440,24 +440,45 @@ test("while the workspace is checked the file goes on coming, and nobody is told
   expect(await auditOf(context, "workspace.exported")).toHaveLength(1);
 }, 60_000);
 
-test("a Job answered before the hold is at work until it ends, though it waits for a place", async () => {
+test("a move waits for no Job that waits itself: for an answer kept for it, or in a loop whose step doesn't start", async () => {
   await confirmed(context);
   const { runId } = await jobIdentity(context);
   await vi.waitFor(async () => expect(await context.db.select().from(db.stepRuns).where(eq(db.stepRuns.working, true))).toHaveLength(1));
-  // Its answer is kept, for when its harness has a place again.
+  const atWork = () => context.db.transaction((tx) => jobsAtWork(tx, context.workspaceId));
+  expect(await atWork()).toBe(1);
+  // It has its place, and an answer its session was never sent.
   const [step] = await context.db.select().from(db.stepRuns).where(eq(db.stepRuns.working, true));
-  await context.db
-    .update(db.stepRuns)
-    .set({ working: false, queuedAt: new Date(), queueClass: "resume", pendingAction: { kind: "deliver" } })
-    .where(eq(db.stepRuns.id, step!.id));
-  await expect(bytesOf((await start(context, "backup")).body)).resolves.toBeDefined();
-  const answered = { runId, stepRunId: step!.id, sessionId: step!.sessionId, ownerId: context.ownerId, addresseeId: context.ownerId };
+  const id = newId("q");
   await context.db.insert(db.questions).values({
-    ...{ id: newId("q"), ...answered, placement: "notifications", kind: "approval", status: "answered", answeredAt: new Date() },
+    ...{ id, runId, stepRunId: step!.id, sessionId: step!.sessionId, ownerId: context.ownerId, addresseeId: context.ownerId },
+    ...{ placement: "notifications", kind: "approval", status: "answered", answeredAt: new Date() },
     payload: { kind: "permission", toolName: "Mail_send", input: {}, canAlwaysAllow: false },
     answer: { kind: "permission", decision: "allow" },
   });
-  await expect(start(context, "move")).rejects.toMatchObject({ code: "CONFLICT", data: { key: "export.jobsRunning", values: { count: 1 } } });
+  expect(await atWork()).toBe(0);
+  // Numbered, it may be there already, and the session at work.
+  await context.db.update(db.questions).set({ input: 2 }).where(eq(db.questions.id, id));
+  expect(await atWork()).toBe(1);
+  await context.db.update(db.questions).set({ input: null }).where(eq(db.questions.id, id));
+
+  const [run] = await context.db.select({ def: db.runs.def }).from(db.runs).where(eq(db.runs.id, runId));
+  const loop = { id: "n_loop", key: "loop", type: "loop", name: "Each", list: null };
+  await context.db
+    .update(db.runs)
+    .set({ def: { ...run!.def!, steps: [...run!.def!.steps, loop as never] } })
+    .where(eq(db.runs.id, runId));
+  await context.db.insert(db.stepRuns).values({ id: newId("step"), runId, nodeId: "n_loop", status: "running" });
+  expect(await atWork()).toBe(0);
+  // A Tool step's call has no session either, and is at work.
+  await context.db.insert(db.stepRuns).values({ id: newId("step"), runId, nodeId: "n_tool", status: "running" });
+  expect(await atWork()).toBe(1);
+  await context.db.delete(db.stepRuns).where(sql`${db.stepRuns.nodeId} in ('n_loop', 'n_tool')`);
+  await context.db.update(db.runs).set({ def: run!.def }).where(eq(db.runs.id, runId));
+
+  // The answer travels as it is.
+  const read = await opened(await bytesOf((await start(context, "move")).body));
+  if (!read.ok) throw new Error(JSON.stringify(read.problems));
+  expect((await all(read.model.questions)).filter((q) => q.kind === "approval")).toMatchObject([{ status: "answered", deliveredAt: null }]);
 });
 
 // PGlite's one connection is the export's meanwhile.
