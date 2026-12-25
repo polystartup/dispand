@@ -203,6 +203,14 @@
   answers `files.fetched`, with a reason for the agent when the file isn't there. It is a request,
   not a numbered input: a lost reply times out on the server. The server asks only a runner on 58 or
   later (`FILES_FETCH_PROTOCOL`); `OLDEST_PROTOCOL_VERSION` stays 47.
+- **A file an agent hands over (protocol 59):** `files.send` names a running session and a path
+  inside its run folder (`RunFilePath`: plain parts, no `..`, never under `.dispand`, `.claude`, `.codex` or `.mcp.json`). The runner
+  reads it in a child process that walks down the folders one at a time, checks it is still where
+  it chdir'd to, and opens the name with `O_NOFOLLOW`: only a regular file with a single link, at
+  most 10 MiB, is read, never through a link and never swapped between the check and the read
+  (`readRunFile`). It uploads the bytes to `POST /runner/files/<requestId>` with its runner token,
+  then answers `files.sent`, with a reason for the agent when it refused. The server asks only a
+  runner on 59 or later (`FILES_SEND_PROTOCOL`); `OLDEST_PROTOCOL_VERSION` stays 47.
 - **A plugin's stdio server on a runner (runner side):** the runner runs plugin code only
   when its own record allows exactly that code. `allowedPlugins` in the machine's config holds,
   per plugin name, the content digest and the launch entry; `dispand-runner allow-plugin <tool
