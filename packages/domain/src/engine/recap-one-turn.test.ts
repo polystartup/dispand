@@ -185,6 +185,25 @@ test("a start of several messages whose runner is lost mid-turn carries them all
   expect(last).not.toContain("Second");
 });
 
+test.each(["claude-code", "codex"] as const)(
+  "a lost %s session's resume carries the messages owed up to a slash command, which goes as its own input after it",
+  async (kind) => {
+    const c = await answeredChat(kind);
+    c.runner().ws.terminate();
+    await waitFor(() => expect(c.context.hub.isOnline(c.runnerId)).toBe(false));
+    await c.context.engine.sendChat(c.runId, "Plain");
+    await c.context.engine.sendChat(c.runId, "/office:tidy these rows");
+    await c.reconnect([]);
+    await waitFor(() => expect(c.starts()).toHaveLength(2));
+    const { start } = c.starts()[1]!;
+    expect(start.resumeCliSessionId).toBe("cli-1");
+    expect(start.prompt).toContain("Plain");
+    expect(start.prompt).not.toContain("/office:tidy");
+    if (kind === "codex") await c.turn(start.sessionId, "t1", "Done.");
+    await waitFor(() => expect(c.sends(start.sessionId)).toEqual(["/office:tidy these rows"]));
+  },
+);
+
 test("a long conversation told again keeps room for the message it is asked", async () => {
   const c = await answeredChat("claude-code");
   // Past what one prompt holds, several times over.
