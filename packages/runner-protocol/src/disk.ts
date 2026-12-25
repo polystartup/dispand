@@ -3,7 +3,7 @@ import { z } from "zod";
 const Bytes = z.int().min(0);
 
 /**
- * The runner's disk (protocol 57), sent after its `hello` and after each cleanup sweep: the server keeps the latest. Numbers
+ * The runner's disk (protocol 61), sent after its `hello` and after each cleanup sweep: the server keeps the latest. Numbers
  * only, never a path or a run key. Not acked.
  */
 export const RunnerDiskMessage = z

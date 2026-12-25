@@ -4,9 +4,9 @@ import { OLDEST_PROTOCOL_VERSION, parseRunnerMessage, PROTOCOL_VERSION, Protocol
 const disk = { type: "runner.disk", freeBytes: 12e9, totalBytes: 40e9, runsBytes: 3.1e9, keepRunsDays: 90 };
 const parsed = (over: Record<string, unknown> = {}) => parseRunnerMessage(JSON.stringify({ ...disk, ...over }));
 
-test("a runner's disk report, with cleanup on or off, came with protocol 57, which still takes older runners", () => {
-  expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(57);
-  expect(OLDEST_PROTOCOL_VERSION).toBeLessThan(57);
+test("a runner's disk report, with cleanup on or off, came with protocol 61, which still takes older runners", () => {
+  expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(61);
+  expect(OLDEST_PROTOCOL_VERSION).toBeLessThan(61);
   expect(parsed()).toEqual(disk);
   expect(parsed({ keepRunsDays: null })).toEqual({ ...disk, keepRunsDays: null });
   // Not measured yet.
