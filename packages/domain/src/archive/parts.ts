@@ -169,7 +169,7 @@ export function* partsOf(kind: Kind, record: { id: string }): Generator<object> 
 
 /**
  * Gives each item of a stream to `use`, dropped before the next is read: a loop's variable keeps the last item until the next is
- * there, and an ended loop's for as long as its function runs, each of them a record of the largest size. The reader has no other loop over records.
+ * there, and an ended loop's for as long as its function runs, each of them a record of the largest size. Neither the reader nor the writer has another loop over records.
  */
 export async function each<T>(items: AsyncIterable<T> | Iterable<T>, use: (item: T) => void | Promise<void>): Promise<void> {
   const from = Symbol.asyncIterator in items ? items[Symbol.asyncIterator]() : items[Symbol.iterator]();
@@ -181,9 +181,10 @@ export async function each<T>(items: AsyncIterable<T> | Iterable<T>, use: (item:
   }
 }
 /** A stream of what `make` makes of each item of another, of which it holds none meanwhile. */
-export const mapped = <T, U>(items: () => AsyncIterable<T>, make: (item: T) => U): AsyncIterable<U> => ({
+export const mapped = <T, U>(items: () => AsyncIterable<T> | Iterable<T>, make: (item: T) => U): AsyncIterable<U> => ({
   async *[Symbol.asyncIterator]() {
-    const from = items()[Symbol.asyncIterator]();
+    const given = items();
+    const from = Symbol.asyncIterator in given ? given[Symbol.asyncIterator]() : given[Symbol.iterator]();
     for (;;) {
       let next: IteratorResult<T, unknown> | undefined = await from.next();
       if (next.done) return;

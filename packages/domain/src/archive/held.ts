@@ -1,5 +1,5 @@
 import { databaseLower, FIELD_TYPES, MAX_FIELDS } from "../data/fields.ts";
-import type { ArchiveField, ArchiveTable, Attempt, CellField, Kind, Schema } from "./format.ts";
+import type { ArchiveField, ArchiveTable, Attempt, CellField, Kind, Schema, TableOfFile, TableOfRow } from "./format.ts";
 import { kindOf, PREFIX, refuse } from "./format.ts";
 import { checkIds, type Has } from "./ids.ts";
 import { numberOf, Numbers, Seen } from "./numbers.ts";
@@ -165,4 +165,18 @@ export class TableSchema implements Schema {
       if (table !== -1 && position > last) attempt(() => refuse("archive.position", { record, position, last }));
     });
   }
+}
+
+/** The tables of the files, as their rows are read, and those of the rows, once they all are. */
+export function tablesOf(ids: Record<Kind, Ids>): { tableOfFile: TableOfFile; tableOfRow: TableOfRow } {
+  /** One more than a table's place, as 0 is none. */
+  const table = (place: number) => (place === 0 ? undefined : ids.tables.at(place - 1));
+  const tablesOfFiles = new Uint32Array(ids.files.size);
+  return {
+    tableOfFile: {
+      get: (id) => table(tablesOfFiles[ids.files.place(id)]!),
+      set: (id, name) => (tablesOfFiles[ids.files.place(id)] = ids.tables.place(name) + 1),
+    },
+    tableOfRow: { get: (id) => table(ids.rows.get(id) ?? 0) },
+  };
 }

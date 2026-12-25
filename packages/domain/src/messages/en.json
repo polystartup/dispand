@@ -1113,6 +1113,7 @@
       "removed": "{{item}}: “{{at}}” is left out, or part of it, as it no longer names what is there.",
       "changed": "{{item}}: “{{at}}” was changed to what can be loaded.",
       "now": "{{item}}: “{{at}}” is now “{{now}}”.",
+      "unopened": "{{item}}: “{{at}}” is left out, as this install no longer opens it. Enter it again, here or where the copy is loaded.",
       "notifications": "{{item}}: turn notifications on again in this browser. This file doesn't have the key it was allowed with."
     },
     "wrongPassphrase": "This passphrase doesn't open this file.",
@@ -1174,7 +1175,6 @@
     "secretOrigin": "{{record}} is a secret kept for another address than the one {{id}} calls."
   },
   "export": {
-    "tooManyThings": "This workspace holds too many things for one file: more than {{max}} rows, messages and other records.",
     "fileLost": "The file “{{file}}” is missing from where this install keeps files, so the copy would lack it. Put it back from a backup, or remove it from its row, then try again.",
     "notConfirmed": "Confirm it's you, then try again. A confirmation lasts five minutes.",
     "wrongPassword": "That isn't your password. Try again.",
@@ -1185,7 +1185,8 @@
     "underWay": "Another copy is being made or checked. Wait until it ends, then try again.",
     "unnamed": {
       "removed": "In the history, or something private: “{{at}}” is left out, or part of it, as it no longer names what is there.",
-      "changed": "In the history, or something private: “{{at}}” was changed to what can be loaded."
+      "changed": "In the history, or something private: “{{at}}” was changed to what can be loaded.",
+      "unopened": "In the history, or something private: “{{at}}” is left out, as this install no longer opens it."
     }
   },
   "assistant": {

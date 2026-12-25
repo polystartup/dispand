@@ -525,7 +525,9 @@ key that only the process's memory holds, and deleted at the end. After a crash 
 be deleted.
 
 - Writing: a tar entry starts with its size, known only once its stream ended, so each entry waits there until then. `dir`
-  needs room for the largest entry. No byte is given meanwhile, so `sealArchive` takes an `AbortSignal`: aborted when the
+  needs room for the largest entry. Whenever nothing else goes out for ten seconds, an entry named `waiting` does: 65,024 zeros, which the
+  reader drops, counted in its `room`. So neither a check nor a large entry is long enough a silence for a proxy to end the
+  download. A consumer that went away isn't noticed by it, so `sealArchive` takes an `AbortSignal`: aborted when the
   consumer goes away, it stops the reading of the entry, and what waited is deleted. A cancel waits for the database or
   file read in progress, so the export ends one its reader left (below).
 - Reading: the caller says how many bytes of the disk an archive may take (`room`), as the format has no size of its own: past
@@ -558,15 +560,26 @@ anyone can encrypt to a public key or choose a passphrase. Each is a problem `re
 - **Confirmed again.** `requireConfirmed` (`exports/confirm.ts`) is asked by `startExport` and by `organization.releaseWorkspace`. Better
   Auth checks the password (`verifyPassword`) and keeps the confirmation in its `verification` table for five minutes, for the
   session that made it. Someone with no password is confirmed by a session made in the last five minutes. Five tries a minute, counted by person.
-- **Checked first.** The plan gives what the writer would change (`Repair`), without its new value, and without the item's name for what
-  may be private: the history, and what is bound to the install.
+- **Checked first.** The plan gives what the writer would change (`Repair`, the first 1,000 of them, and how many more), without its new value, and without the item's name for what
+  may be private: the history, and what is bound to the install. It takes minutes for a large workspace, so its answer is a stream of
+  one item, which the heartbeat of every stream keeps open. The download's own check (`planArchive`) runs once its response has begun, whose
+  headers and first bytes don't wait for it.
 - **Held first, to move.** `held_at` is set in a transaction of its own. While a Job is at work the export is refused, the workspace
-  staying held: read then, the file would miss what it does next. `exported_at` says why it is held; a release clears both.
-- **Told before a byte leaves.** The Audit row (`workspace.exported`: what for, and counts) and a notice for each member
-  are committed before the read begins: whoever takes the file, or a part of it, did so in the open. An export that then fails has them too.
-- **Of one moment.** `withWorkspace` reads all of it in one `REPEATABLE READ` read-only transaction, open until the last byte. Each stream
-  is a cursor (`cursor.ts`), and everything is numbered first (`names.ts`), in memory: 2,000,000 things at most. Better Auth's tables are
-  read in a transaction of their login where they have one. On PGlite, which has one connection, everything else waits meanwhile.
+  staying held: read then, the file would miss what it does next. A Job answered before the hold is at work too, though it waits for a place. `exported_at` says why it is held; a release clears both.
+- **Told once it can go in, before a byte of it leaves.** The Audit row (`workspace.exported`: what for, and counts) and a notice for each member
+  are committed after the check and before the archive's first entry: whoever takes the file, or a part of it, did so in the open. One the check
+  refuses has neither. One that fails later has both.
+- **Of one moment.** `withWorkspace` reads all of it in one `REPEATABLE READ` transaction, read-only once its temporary table is made, open until the last byte. Better Auth's tables are
+  read in a transaction of their login where they have one. On PGlite, which has one connection, everything else waits meanwhile,
+  so the workspace is checked in one transaction, told, then read in another.
+- **As little in memory as the workspace is large.** Each stream is a cursor (`cursor.ts`): 500 rows or 4 MiB a page, whichever
+  comes first, a larger row alone. What each thing is called in the archive (`names.ts`), and what is known of a deleted one or of a
+  conversation, is in a temporary table of the transaction, so the database's login needs the right to make one (`TEMPORARY`, which PostgreSQL gives everyone unless it is taken away). A page's names are looked up together. What grows with the workspace
+  is the writer's typed arrays, 16 bytes for each record of a Job's history, which `MAX_HELD_BYTES` bounds. Measured on PostgreSQL
+  with Node's heap at 536 MB, over what the process held before: 100,000 records of history, 4 MB of heap and 1 MB of arrays; 1,000,000, 4 MB and 16 MB.
+- **What no key opens is left out.** After a lost secret key the app goes on, and asks for each secret again. So does the copy: such a
+  secret, or browser's subscription, isn't in it, and the plan lists it (`unopened`). Without the key that opens it, the notifications' key pair stays too.
+- **The notifications' keys go with an install's one organization.** One shared by several organizations writes no pair ([bound to the install](#what-is-bound-to-the-install)).
 - **Of one workspace.** Every table is read by the workspace's id or by what hangs on it (`scope.ts`). `people` are its members and whoever a
   record names; how someone signs in, and their browsers, only of who is in it now.
 - **As it is read.** The response gives what `sealArchive` makes when the browser asks for more. What waits on disk is in `.exports`, in the

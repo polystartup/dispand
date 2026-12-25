@@ -6,20 +6,18 @@ import { detectImage } from "../data/files.ts";
 import { unusedName } from "../data/tables.ts";
 import { BUNDLES } from "../platform/bundles.ts";
 import { splitSecretUrl } from "../tools/store.ts";
-import { checkChange, checkHeld, checkReferences, fitChange, NUMBERED, recordChecker, SkillTexts, type TableOfRow } from "./checks.ts";
+import { checkChange, checkHeld, checkReferences, checkRow, fitChange, NUMBERED, recordChecker, SkillTexts } from "./checks.ts";
 import type { EntryWriter } from "./entries.ts";
 import {
   Address,
   type ArchiveField,
+  type ArchiveFile,
   type ArchiveModel,
   type ArchiveRow,
   type ArchiveTable,
   type Attempt,
-  checkCells,
   checkCount,
-  checkFiles,
   checkImage,
-  checkParent,
   fileEntry,
   FORMAT,
   ID,
@@ -43,7 +41,7 @@ import {
   textEntry,
   withHead,
 } from "./format.ts";
-import { Ids, TableSchema } from "./held.ts";
+import { Ids, TableSchema, tablesOf } from "./held.ts";
 import { Action, fitDetails, type HistoryModel, type HistoryRecord, LATER, type RecordOf } from "./history.ts";
 import { checkIds, dropRepeats, type Has, unmarked, withoutMarks } from "./ids.ts";
 import type { InstallModel } from "./install.ts";
@@ -51,8 +49,8 @@ import { isJson } from "./json.ts";
 import { KEPT_KINDS, Known } from "./known.ts";
 import { LONG } from "./long.ts";
 import { numberOf } from "./numbers.ts";
-import { heldCharacters, longTexts, partsOf, pieces, valuesOf } from "./parts.ts";
-import { type Repair, repairsOf } from "./repairs.ts";
+import { each, heldCharacters, longTexts, mapped, partsOf, pieces, valuesOf } from "./parts.ts";
+import { type Repair, Repairs, repairsOf } from "./repairs.ts";
 import { DATA, HELD_KINDS, type HeldSetupKind, SETUP, type SetupModel, type SetupRecord, type StreamedKind } from "./setup.ts";
 
 const README_TEXT = `This is an archive of a Dispand workspace. Load it into an empty workspace of another Dispand install.
@@ -108,9 +106,15 @@ The ids are the archive's own. It holds no one's password itself nor their sessi
 `;
 
 /** A workspace as the writer takes it. */
-export type Model = ArchiveModel & Partial<SetupModel> & Partial<HistoryModel> & Partial<InstallModel>;
-/** A model that was read whole and checked: what was changed in it, and what writes it. */
-export type Plan = { repairs: Repair[]; write(out: EntryWriter, writtenBy: string): Promise<void> };
+export type Model = ArchiveModel &
+  Partial<SetupModel> &
+  Partial<HistoryModel> &
+  Partial<InstallModel> & {
+    /** What its caller left out, said with what the writer changes. */
+    leftOut?: Repair[];
+  };
+/** A model that was read whole and checked: what was changed in it, the first of it and how many `more`, and what writes it. */
+export type Plan = { repairs: Repair[]; more: number; write(out: EntryWriter, writtenBy: string): Promise<void> };
 
 /** Writes the model as an archive (`planArchive`), and gives what was changed in it. */
 export async function writeArchive(out: EntryWriter, given: Model, writtenBy: string, signal?: AbortSignal): Promise<{ repairs: Repair[] }> {
@@ -132,9 +136,160 @@ export async function writeArchive(out: EntryWriter, given: Model, writtenBy: st
  */
 export async function planArchive(given: Model, signal?: AbortSignal): Promise<Plan> {
   const model = { ...given, secrets: withPluginAddresses(given.tools ?? [], given.secrets ?? []) };
-  for (const kind of ["rows", ...NUMBERED] as const) readAgain(model[kind]);
+  for (const kind of ["rows", "files", ...NUMBERED] as const) readAgain(model[kind]);
   const address = parseRecord(Address, model.address, "address");
-  const repairs: Repair[] = [];
+  const repairs = new Repairs();
+  repairs.add(model.leftOut ?? []);
+  const { tables, fields, held, long, counts, count } = heldWhole(model, repairs);
+
+  // The ids of every record, held as the reader holds them.
+  const ids = Object.fromEntries(KINDS.map((kind) => [kind, new Ids(kind)])) as Record<Kind, Ids>;
+  for (const [kind, records] of Object.entries({ tables, fields, ...held })) for (const id of records.keys()) ids[kind as Kind].add(id);
+  // A long text is named by its record alone, which is given its id as it is taken from it.
+  const has: Has = (kind, id) => kind === "texts" || ids[kind].has(id);
+  const stop: Attempt = (check) => check();
+  const choices = [...fields.values()].reduce((n, field) => n + field.choices.length, 0);
+  const schema = new TableSchema(ids, choices, (id) => (tables.get(id) ?? fields.get(id))?.name ?? id);
+  for (const table of held.pluginTables.values()) schema.own(table, ids.plugins);
+  await schema.check([...tables.values()], [...fields.values()], has, stop);
+  /** Each file's size, and one more than the place of its Job, at its own place. */
+  let sizes = new Uint32Array();
+  let jobsOfFiles = new Uint32Array();
+  const known = new Known(ids, (id) => sizes[ids.files.place(id)]!);
+  for (const kind of KEPT_KINDS) for (const record of held[kind].values()) known.add(kind, record);
+
+  /** The streams, each record as its schema reads it: what is changed is said at the first pass. */
+  const steadily = <T extends { id: string }>(kind: Kind, schema: z.ZodType<T>, records: AsyncIterable<unknown> | undefined) =>
+    steady(kind, records ?? [], (raw, first) => {
+      signal?.throwIfAborted();
+      const [before, made] = madeOf(kind, schema, raw, fields);
+      const record = parseRecord(schema, made, (raw as T).id);
+      if (first) repairs.add(repairsOf(kind, before, record, tableNameOf(record)));
+      return record;
+    });
+  const tableNameOf = (record: object) => ("tableId" in record ? tables.get(record.tableId as string)?.name : undefined);
+  // A file's hash is known once it is written.
+  const files = steadily(
+    "files",
+    DATA.files,
+    mapped(
+      () => model.files,
+      (file) => ({ ...file, sha256: NO_HASH, entry: fileEntry(file.id) }),
+    ),
+  );
+  const rows = steadily("rows", DATA.rows, model.rows);
+  const items = steadily("items", SETUP.items, model.items);
+  const waiting = steadily("changes", SETUP.changes, model.changes);
+
+  const past = Object.fromEntries(
+    LATER_KINDS.map((kind) => [
+      kind,
+      steady(kind, model[kind] ?? [], (raw, first) => {
+        signal?.throwIfAborted();
+        const [before, made] = madeOf(kind, LATER[kind], raw, fields);
+        if (first) repairs.add(repairsOf(kind, before, made as { id: string }));
+        return made as { id: string };
+      }),
+    ]),
+  ) as Record<LaterKind, AsyncIterable<{ id: string }>>;
+
+  /** Adds the ids of a stream, refused once there are more than a reader holds: before its size is, whatever that is. */
+  const numbered = async (kind: Kind, records: AsyncIterable<{ id: string }>) => {
+    const enough = () => checkHeld(Object.fromEntries(KINDS.map((of) => [of, ids[of].size])), choices);
+    await each(records, ({ id }) => {
+      ids[kind].add(id);
+      if (ids[kind].size % 100_000 === 0) enough();
+    });
+    enough();
+    ids[kind].check(stop);
+  };
+  await numbered("files", files);
+  const { tableOfFile, tableOfRow } = tablesOf(ids);
+  await each(rows, (row) => {
+    ids.rows.add(row.id, ids.tables.place(row.tableId) + 1);
+    checkRow(row, schema, has, ids.files, tableOfFile);
+    count("rows", row);
+  });
+  ids.rows.check(stop);
+  if ([...fields.values()].some((field) => field.type === "reference")) await each(rows, (row) => checkReferences(row, schema, tableOfRow));
+
+  for (const page of held.pages.values()) {
+    const before = structuredClone(page);
+    for (const approval of page.approvals) approval.code = withoutMarks(approval.code, has);
+    repairs.add(repairsOf("pages", before, page));
+  }
+  const changes = mapped(
+    () => waiting,
+    (change) => fitChange(change, fields, ids.files, tableOfRow),
+  );
+  await each(waiting, (change) => {
+    ids.changes.add(change.id);
+    repairs.add(repairsOf("changes", change, fitChange(change, fields, ids.files, tableOfRow), tableNameOf(change)));
+  });
+  ids.changes.check(stop);
+  await numbered("items", items);
+  for (const kind of LATER_KINDS) await numbered(kind, past[kind]);
+  sizes = new Uint32Array(ids.files.size);
+  jobsOfFiles = new Uint32Array(ids.files.size);
+  await each(files, (file) => {
+    checkIds("files", file, has);
+    count("files", file);
+    sizes[ids.files.place(file.id)] = file.size;
+    jobsOfFiles[ids.files.place(file.id)] = ids.jobs.place(file.jobId ?? "") + 1;
+  });
+
+  const { check, checkConversations } = recordChecker(
+    known,
+    has,
+    ids,
+    (id) => jobsOfFiles[ids.files.place(id)]!,
+    (kind) => ids[kind].size,
+  );
+  for (const kind of SETUP_KINDS) {
+    if (kind === "items")
+      await each(items, (item) => {
+        check(kind, item);
+        count(kind, item);
+      });
+    else if (kind === "changes")
+      await each(changes, (change) => {
+        check(kind, change);
+        checkChange(change, schema, ids.files, tableOfFile, tableOfRow);
+        count(kind, change);
+      });
+    else for (const record of held[kind].values()) check(kind, record as never);
+  }
+  let texts = long.length;
+  /** How many long texts come before those of each kind after the setup. */
+  const textsBefore = {} as Record<LaterKind, number>;
+  for (const kind of LATER_KINDS) {
+    textsBefore[kind] = texts;
+    await each(past[kind], (made) => {
+      const { record, long, marked } = finished(kind, made, texts, has);
+      repairs.add(repairsOf(kind, made, marked));
+      repairs.add(repairsOf(kind, marked, record));
+      texts += long.length;
+      check(kind, record as never);
+      count(kind, record);
+    });
+    if (kind === "jobs") checkConversations(stop);
+    checkCount(kind, counts[kind] ?? 0);
+  }
+  counts.texts = texts;
+  checkHeld(counts, choices);
+  await checkSkills(held.skills.values(), model.files);
+
+  const history = historyAgain(past, textsBefore, has);
+  const records = { tables, fields, files, rows, ...held, items, changes };
+  /** Its long texts come before its records: a kind is gone through for them only when it has some. */
+  const withTexts = LATER_KINDS.filter((kind, i) => (textsBefore[LATER_KINDS[i + 1]!] ?? texts) > textsBefore[kind]);
+  const { workspace, purpose = "backup", files: bytes } = model;
+  const checked = { workspace, address, purpose, files: bytes, fileIds: ids.files, records, history, withTexts, long, choices };
+  return { repairs: repairs.listed, more: repairs.more, write: (out, writtenBy) => writeChecked(out, writtenBy, checked) };
+}
+
+/** The kinds of a model held whole, as their schemas read them and names told apart; and the lines counted, which its streams go on with. */
+function heldWhole(model: Model, repairs: Repairs) {
   const counts: Partial<Record<Kind, number>> = {};
   /** The texts too long for their records, in the order of their ids. */
   const long: string[] = [];
@@ -149,7 +304,7 @@ export async function planArchive(given: Model, signal?: AbortSignal): Promise<P
       takenApart(kind, made as { id: string }, (text) => `tx${long.push(text)}`),
       id,
     );
-    repairs.push(...repairsOf(kind, before, record));
+    repairs.add(repairsOf(kind, before, record));
     return record;
   };
   const wholes = <T extends { id: string }>(kind: Kind, schema: z.ZodType<T>, records: { id: string }[] | undefined, fields?: Fields): Map<string, T> => {
@@ -166,156 +321,40 @@ export async function planArchive(given: Model, signal?: AbortSignal): Promise<P
 
   const tables = wholes("tables", DATA.tables, model.tables);
   const fields = wholes("fields", DATA.fields, model.fields);
-  // A file's hash is known once it is written.
-  const files = wholes(
-    "files",
-    DATA.files,
-    model.files.map((file) => ({ ...file, sha256: NO_HASH, entry: fileEntry(file.id) })),
-  );
   const held = Object.fromEntries(
     HELD_KINDS.map((kind) => [kind, wholes(kind, SETUP[kind] as z.ZodType<{ id: string }>, model[kind], fields)]),
   ) as unknown as Held;
   const pluginOf = new Map<string, string>();
   for (const { tableId, pluginId } of held.pluginTables.values()) pluginOf.set(tableId, pluginId);
   const renamed = <R extends { id: string; name: string }>(kind: Kind, records: Map<string, R>, groupOf: (record: R) => string | undefined) => {
-    for (const { before, after } of tellApart(records.values(), groupOf)) repairs.push(...repairsOf(kind, before, after));
+    for (const { before, after } of tellApart(records.values(), groupOf)) repairs.add(repairsOf(kind, before, after));
   };
   renamed("tables", tables, (table) => pluginOf.get(table.id));
   renamed("fields", fields, (field) => field.tableId);
   renamed("tools", held.tools, (tool) => tool.plugin?.pluginId);
-
-  // The ids of every record, held as the reader holds them.
-  const ids = Object.fromEntries(KINDS.map((kind) => [kind, new Ids(kind)])) as Record<Kind, Ids>;
-  for (const [kind, records] of Object.entries({ tables, fields, files, ...held })) for (const id of records.keys()) ids[kind as Kind].add(id);
-  // A long text is named by its record alone, which is given its id as it is taken from it.
-  const has: Has = (kind, id) => kind === "texts" || ids[kind].has(id);
-  const stop: Attempt = (check) => check();
-  const choices = [...fields.values()].reduce((n, field) => n + field.choices.length, 0);
-  const schema = new TableSchema(ids, choices, (id) => (tables.get(id) ?? fields.get(id))?.name ?? id);
-  for (const table of held.pluginTables.values()) schema.own(table, ids.plugins);
-  await schema.check([...tables.values()], [...fields.values()], has, stop);
-  const known = new Known(ids, (id) => files.get(id)!.size);
-  for (const kind of KEPT_KINDS) for (const record of held[kind].values()) known.add(kind, record);
-
-  /** The streams, each record as its schema reads it: what is changed is said at the first pass. */
-  const steadily = <T extends { id: string }>(kind: Kind, schema: z.ZodType<T>, records: AsyncIterable<unknown> | undefined) =>
-    steady(kind, records ?? [], (raw, first) => {
-      signal?.throwIfAborted();
-      const [before, made] = madeOf(kind, schema, raw, fields);
-      const record = parseRecord(schema, made, (raw as T).id);
-      if (first) repairs.push(...repairsOf(kind, before, record, tableNameOf(record)));
-      return record;
-    });
-  const tableNameOf = (record: object) => ("tableId" in record ? tables.get(record.tableId as string)?.name : undefined);
-  const rows = steadily("rows", DATA.rows, model.rows);
-  const items = steadily("items", SETUP.items, model.items);
-  const waiting = steadily("changes", SETUP.changes, model.changes);
-
-  const past = Object.fromEntries(
-    LATER_KINDS.map((kind) => [
-      kind,
-      steady(kind, model[kind] ?? [], (raw, first) => {
-        signal?.throwIfAborted();
-        const [before, made] = madeOf(kind, LATER[kind], raw, fields);
-        if (first) repairs.push(...repairsOf(kind, before, made as { id: string }));
-        return made as { id: string };
-      }),
-    ]),
-  ) as Record<LaterKind, AsyncIterable<{ id: string }>>;
-
-  const tableOfFile = new Map<string, string>();
-  for await (const row of rows) {
-    ids.rows.add(row.id, ids.tables.place(row.tableId) + 1);
-    checkIds("rows", row, has);
-    checkCells(row, schema);
-    checkFiles(row, schema, files, tableOfFile);
-    checkParent(row, schema);
-    count("rows", row);
-  }
-  ids.rows.check(stop);
-  const tableOfRow: TableOfRow = { get: (id) => (ids.rows.get(id) ? ids.tables.at(ids.rows.get(id)! - 1) : undefined) };
-  if ([...fields.values()].some((field) => field.type === "reference")) for await (const row of rows) checkReferences(row, schema, tableOfRow);
-
-  for (const page of held.pages.values()) {
-    const before = structuredClone(page);
-    for (const approval of page.approvals) approval.code = withoutMarks(approval.code, has);
-    repairs.push(...repairsOf("pages", before, page));
-  }
-  const changes = {
-    async *[Symbol.asyncIterator]() {
-      for await (const change of waiting) yield fitChange(change, fields, files, tableOfRow);
-    },
-  };
-  for await (const change of waiting) {
-    ids.changes.add(change.id);
-    repairs.push(...repairsOf("changes", change, fitChange(change, fields, files, tableOfRow), tableNameOf(change)));
-  }
-  for await (const item of items) ids.items.add(item.id);
-  for (const kind of LATER_KINDS) for await (const { id } of past[kind]) ids[kind].add(id);
-  for (const kind of NUMBERED) ids[kind].check(stop);
-  for (const file of files.values()) checkIds("files", file, has);
-
-  const { check, checkConversations } = recordChecker(known, has, ids, (id) => ids.jobs.place(files.get(id)!.jobId ?? "") + 1);
-  for (const kind of SETUP_KINDS) {
-    if (kind === "items")
-      for await (const item of items) {
-        check(kind, item);
-        count(kind, item);
-      }
-    else if (kind === "changes")
-      for await (const change of changes) {
-        check(kind, change);
-        checkChange(change, schema, files, tableOfFile, tableOfRow);
-        count(kind, change);
-      }
-    else for (const record of held[kind].values()) check(kind, record as never);
-  }
-  let texts = long.length;
-  /** How many long texts come before those of each kind after the setup. */
-  const textsBefore = {} as Record<LaterKind, number>;
-  for (const kind of LATER_KINDS) {
-    textsBefore[kind] = texts;
-    for await (const made of past[kind]) {
-      const { record, long, marked } = finished(kind, made, texts, has);
-      repairs.push(...repairsOf(kind, made, marked), ...repairsOf(kind, marked, record));
-      texts += long.length;
-      check(kind, record as never);
-      count(kind, record);
-    }
-    if (kind === "jobs") checkConversations(stop);
-    checkCount(kind, counts[kind] ?? 0);
-  }
-  counts.texts = texts;
-  checkHeld(counts, choices);
-  await checkSkills(held.skills.values(), model.files);
-
-  const history = historyAgain(past, textsBefore, has);
-  const records = { tables, fields, files, rows, ...held, items, changes };
-  /** Its long texts come before its records: a kind is gone through for them only when it has some. */
-  const withTexts = LATER_KINDS.filter((kind, i) => (textsBefore[LATER_KINDS[i + 1]!] ?? texts) > textsBefore[kind]);
-  const { workspace, purpose = "backup", files: bytes } = model;
-  const checked = { workspace, address, purpose, files: bytes, records, history, withTexts, long, choices };
-  return { repairs, write: (out, writtenBy) => writeChecked(out, writtenBy, checked) };
+  return { tables, fields, held, long, counts, count };
 }
 
 /** Checks what the `SKILL.md` of each skill says. A problem has the skill's name, for its owner to find it. */
 async function checkSkills(skills: Iterable<SetupRecord<"skills">>, files: ArchiveModel["files"]): Promise<void> {
   const texts = new SkillTexts();
   for (const skill of skills) texts.add({ ...skill, id: skill.name });
-  for (const file of files) if (texts.has(file.id)) texts.check(file.id, await bytesOfFile(file));
+  for await (const file of files) if (texts.has(file.id)) texts.check(file.id, await bytesOfFile(file));
 }
 
 /** Each kind after the setup again, its long texts with the ids they were checked with: `textsBefore` is how many come before a kind's. */
 function historyAgain(past: Record<LaterKind, AsyncIterable<{ id: string }>>, textsBefore: Record<LaterKind, number>, has: Has) {
-  const of = (kind: LaterKind) =>
-    async function* again() {
-      let before = textsBefore[kind];
-      for await (const made of past[kind]) {
+  const of = (kind: LaterKind) => () => {
+    let before = textsBefore[kind];
+    return mapped(
+      () => past[kind],
+      (made) => {
         const { record, long } = finished(kind, made, before, has);
         before += long.length;
-        yield { record, long };
-      }
-    };
+        return { record, long };
+      },
+    );
+  };
   return Object.fromEntries(LATER_KINDS.map((kind) => [kind, of(kind)])) as unknown as Checked["history"];
 }
 
@@ -325,10 +364,11 @@ type Checked = {
   address: string;
   purpose: Manifest["purpose"];
   files: ArchiveModel["files"];
+  fileIds: Ids;
   records: Held & {
     tables: Map<string, ArchiveTable>;
     fields: Map<string, ArchiveField>;
-    files: Map<string, z.infer<typeof DATA.files>>;
+    files: AsyncIterable<z.infer<typeof DATA.files>>;
     rows: AsyncIterable<ArchiveRow>;
   } & { [K in StreamedKind]: AsyncIterable<SetupRecord<K>> };
   history: Record<LaterKind, () => AsyncIterable<{ record: { id: string }; long: string[] }>>;
@@ -340,7 +380,7 @@ type Checked = {
 async function writeChecked(
   out: EntryWriter,
   writtenBy: string,
-  { workspace, address, purpose, files, records, history, withTexts, long, choices }: Checked,
+  { workspace, address, purpose, files, fileIds, records, history, withTexts, long, choices }: Checked,
 ): Promise<void> {
   const entries: Manifest["entries"] = [];
   const counts: Partial<Record<Kind, number>> = {};
@@ -361,8 +401,12 @@ async function writeChecked(
   async function addRecords(kind: Kind, from: Map<string, { id: string }> | Iterable<{ id: string }> | AsyncIterable<{ id: string }>) {
     async function* lines() {
       counts[kind] = 0;
-      for await (const record of from instanceof Map ? from.values() : from)
-        for (const part of partsOf(kind, record)) {
+      const parted = mapped(
+        () => (from instanceof Map ? from.values() : from),
+        (record) => partsOf(kind, record),
+      );
+      for await (const parts of parted)
+        for (const part of parts) {
           counts[kind]!++;
           yield encode(`${JSON.stringify(part)}\n`);
         }
@@ -372,16 +416,24 @@ async function writeChecked(
 
   entries.push(await add(README, single(encode(README_TEXT))));
   for (const kind of ["tables", "fields", "rows"] as const) await addRecords(kind, records[kind]);
-  // Before their records, which have their hashes.
-  for (const file of files) {
+  // Before their records, which have their hashes: each is kept at its file's place.
+  const hashes = Buffer.alloc(fileIds.size * SHA256_BYTES);
+  for await (const file of files) {
     const entry = fileEntry(file.id);
     const [bytes, tap] = withHead(file.bytes);
     const { size, sha256 } = await add(entry, bytes);
     if (size !== file.size) refuse("archive.size", { entry });
     checkImage(entry, file.mediaType, detectImage(tap.head));
-    records.files.set(file.id, { ...records.files.get(file.id)!, sha256 });
+    hashes.write(sha256, fileIds.place(file.id) * SHA256_BYTES, "hex");
   }
-  await addRecords("files", records.files);
+  const hashOf = (id: string) => hashes.toString("hex", fileIds.place(id) * SHA256_BYTES, (fileIds.place(id) + 1) * SHA256_BYTES);
+  await addRecords(
+    "files",
+    mapped(
+      () => records.files,
+      (file) => ({ ...file, sha256: hashOf(file.id) }),
+    ),
+  );
   const texts: { id: string; size: number; sha256: string }[] = [];
   const addText = async (text: string) => {
     const id = `tx${texts.length + 1}`;
@@ -389,15 +441,16 @@ async function writeChecked(
     texts.push({ id, size, sha256 });
   };
   for (const text of long) await addText(text);
-  for (const kind of withTexts) for await (const { long } of history[kind]()) for (const text of long) await addText(text);
+  for (const kind of withTexts)
+    await each(history[kind](), async ({ long }) => {
+      for (const text of long) await addText(text);
+    });
   await addRecords("texts", texts);
   for (const kind of SETUP_KINDS) await addRecords(kind, records[kind]);
   for (const kind of LATER_KINDS)
     await addRecords(
       kind,
-      (async function* () {
-        for await (const { record } of history[kind]()) yield record;
-      })(),
+      mapped(history[kind], ({ record }) => record),
     );
   const manifest = { format: FORMAT, writtenBy, createdAt: new Date().toISOString(), workspace, address, purpose, counts, choices, entries };
   await out.add(MANIFEST, encode(`${JSON.stringify(parseRecord(Manifest, manifest, MANIFEST))}\n`));
@@ -405,7 +458,8 @@ async function writeChecked(
 
 type Fields = ReadonlyMap<string, unknown>;
 const NO_FIELDS: Fields = new Map();
-const NO_HASH = "0".repeat(64);
+const SHA256_BYTES = 32;
+const NO_HASH = "0".repeat(2 * SHA256_BYTES);
 /** The fields of a list that are still there. */
 const present = <T extends { fieldId: string }>(list: T[], fields: Fields) => list.filter((item) => fields.has(item.fieldId));
 /** A field a step or a condition names, null once it is gone. */
@@ -542,12 +596,15 @@ function steady<T extends { id: string }>(
     async *[Symbol.asyncIterator]() {
       const hash = createHash("sha256");
       let count = 0;
-      for await (const raw of records) {
-        const record = read(raw, first === undefined);
-        count++;
-        for (const part of partsOf(kind, record)) hash.update(`${JSON.stringify(part)}\n`);
-        yield record;
-      }
+      yield* mapped(
+        () => records,
+        (raw) => {
+          const record = read(raw, first === undefined);
+          count++;
+          for (const part of partsOf(kind, record)) hash.update(`${JSON.stringify(part)}\n`);
+          return record;
+        },
+      );
       const given = `${count} ${hash.digest("hex")}`;
       first ??= given;
       if (given !== first) throw new Error(`The archive's ${kind} changed while it was written: a second pass over them gave other records than the first`);
@@ -556,8 +613,9 @@ function steady<T extends { id: string }>(
 }
 
 /** Stops on a generator before anything is written: it gives its records once, so they would be checked and none written. */
-function readAgain(stream: AsyncIterable<unknown> | undefined) {
-  if (stream && (stream[Symbol.asyncIterator]() as unknown) === stream) throw new TypeError("The archive's writer reads this stream more than once");
+function readAgain(stream: Iterable<unknown> | AsyncIterable<unknown> | undefined) {
+  if (stream && Symbol.asyncIterator in stream && (stream[Symbol.asyncIterator]() as unknown) === stream)
+    throw new TypeError("The archive's writer reads this stream more than once");
 }
 
 /** A record made of the keys its kind has, then the same repaired: an id its lists hold twice is there once. */
@@ -617,7 +675,7 @@ function linesOf(kind: Kind, record: { id: string }): number {
 
 type Held = { [K in HeldSetupKind]: Map<string, SetupRecord<K>> };
 
-async function bytesOfFile({ bytes }: ArchiveModel["files"][number]): Promise<Uint8Array> {
+async function bytesOfFile({ bytes }: ArchiveFile): Promise<Uint8Array> {
   const chunks = [];
   for await (const chunk of bytes) chunks.push(chunk);
   return Buffer.concat(chunks);

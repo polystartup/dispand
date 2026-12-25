@@ -471,7 +471,7 @@ export type ArchiveRow = z.infer<typeof RowRecord>;
 /** What a row's checks read of it, or of a change of one. */
 export type RowCells = Pick<ArchiveRow, "id" | "tableId" | "cells">;
 export type ArchiveFile = Omit<z.infer<typeof FileRecord>, "entry" | "sha256"> & { bytes: AsyncIterable<Uint8Array> };
-/** The data the writer takes; the setup is `SetupModel` (`setup.ts`), the history `HistoryModel` (`history.ts`), what is bound to the install `InstallModel` (`install.ts`). `address`: the install's own. Rows and files' bytes are streams, so a large workspace is never held whole. */
+/** The data the writer takes; the setup is `SetupModel` (`setup.ts`), the history `HistoryModel` (`history.ts`), what is bound to the install `InstallModel` (`install.ts`). `address`: the install's own. Rows, files and their bytes are streams, so a large workspace is never held whole. */
 export type ArchiveModel = {
   workspace: string;
   address: string;
@@ -480,7 +480,7 @@ export type ArchiveModel = {
   tables: ArchiveTable[];
   fields: ArchiveField[];
   rows: AsyncIterable<ArchiveRow>;
-  files: ArchiveFile[];
+  files: Iterable<ArchiveFile> | AsyncIterable<ArchiveFile>;
 };
 
 /** Stops on a problem. A name or key an archive gives goes through `oneLine` first, so it stays short. */
@@ -554,8 +554,10 @@ export type Schema = {
   /** The reference field whose cell every row of the table must fill, if any. */
   requiredParent(tableId: string): string | undefined;
 };
-/** The table whose rows name a file, by its id: a `Map`, or the reader's own. */
+/** The table whose rows name a file, by its id. */
 export type TableOfFile = { get(id: string): string | undefined; set(id: string, table: string): unknown };
+/** The table of a row, by its id, alike. */
+export type TableOfRow = { get(id: string): string | undefined };
 /** Which ids of one kind are there: a `Map`, or the reader's own. */
 export type Held = { has(id: string): boolean };
 

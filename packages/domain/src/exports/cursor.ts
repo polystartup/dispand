@@ -1,9 +1,10 @@
 import { getTableColumns, is, type SQL, sql } from "drizzle-orm";
-import { PgJsonb, type PgColumn, type PgTable, PgTimestamp } from "drizzle-orm/pg-core";
+import { PgJsonb, type PgColumn, type PgTable, PgText, PgTimestamp } from "drizzle-orm/pg-core";
 import type { Tx } from "../db/client.ts";
+import type { Names } from "./names.ts";
 
-// How an export reads a table: a cursor at a time, so that no table is ever held whole, and its times to the microsecond,
-// which a `Date` hasn't.
+// How an export reads a table: a page at a time, bounded by its bytes, so that no table is ever held whole, and its times to
+// the microsecond, which a `Date` hasn't.
 
 type Timed<V> = V extends Date ? string : V;
 /** A table's row, its times as ISO texts in UTC, to the microsecond where they have one. */
@@ -21,19 +22,26 @@ export async function all<T>(items: AsyncIterable<T>): Promise<T[]> {
   return found;
 }
 
+/** The most rows a page has, and the most bytes of them as the database gives them: a larger row is a page of its own. */
+const PAGE_ROWS = 500;
+const PAGE_BYTES = 4 * 2 ** 20;
+
 let cursors = 0;
-/** The rows `query` gives, `size` at a time, in the transaction it runs in. */
-export async function* fetched(tx: Tx, query: SQL, size = 100): AsyncGenerator<Record<string, unknown>> {
+/** Opens a cursor for `query` in the transaction it runs in, which it goes with: what fetches its next rows. */
+async function opened(tx: Tx, query: SQL): Promise<(rows: number) => Promise<Record<string, unknown>[]>> {
   const name = sql.identifier(`export_${++cursors}`);
   await tx.execute(sql`declare ${name} no scroll cursor for ${query}`);
-  for (;;) {
-    const { rows } = (await tx.execute(sql`fetch ${sql.raw(String(size))} from ${name}`)) as unknown as { rows: Record<string, unknown>[] };
-    yield* rows;
-    if (rows.length < size) break;
-  }
-  // One left before its end goes with the transaction.
-  await tx.execute(sql`close ${name}`);
+  return async (count) => {
+    const { rows } = (await tx.execute(sql`fetch ${sql.raw(String(count))} from ${name}`)) as unknown as { rows: Record<string, unknown>[] };
+    // Read to its end.
+    if (rows.length < count) await tx.execute(sql`close ${name}`);
+    return rows;
+  };
 }
+
+/** The bytes a value takes as it is given. The database knows them without reading it, but for one it compressed. */
+const bytesOf = (column: PgColumn) =>
+  sql`coalesce(case when pg_column_compression(${column}) is null then pg_column_size(${column}) else octet_length(${column}::text) end, 0)`;
 
 type Read<X> = {
   where: SQL | undefined;
@@ -41,24 +49,74 @@ type Read<X> = {
   order: (SQL | PgColumn)[];
   /** What else each row brings, by its key. */
   more?: { [K in keyof X]: SQL<X[K]> };
-  size?: number;
 };
-/** The rows of `table` that `where` keeps, in order. */
-export async function* rowsOf<T extends PgTable, X extends object = object>(
+/** The rows of `table` that `where` keeps, in order, a page at a time: as many as `PAGE_BYTES` holds, so that the largest are read one by one. */
+export async function* pagesOf<T extends PgTable, X extends object = object>(
   tx: Tx,
   table: T,
-  { where, order, more, size }: Read<X>,
-): AsyncGenerator<Raw<T> & X> {
+  { where, order, more }: Read<X>,
+): AsyncGenerator<(Raw<T> & X)[]> {
   const columns = Object.entries(getTableColumns(table) as Record<string, PgColumn>);
+  const others = Object.entries<SQL>(more ?? {});
   const given = [
     ...columns.map(([key, column]) => sql`${is(column, PgTimestamp) ? utc(column) : column} as ${sql.identifier(key)}`),
-    ...Object.entries<SQL>(more ?? {}).map(([key, value]) => sql`${value} as ${sql.identifier(key)}`),
+    ...others.map(([key, value]) => sql`${value} as ${sql.identifier(key)}`),
   ];
-  const query = sql`select ${sql.join(given, sql`, `)} from ${table} where ${where ?? sql`true`} order by ${sql.join(order, sql`, `)}`;
+  const sizes = [
+    ...columns.filter(([, column]) => is(column, PgText) || is(column, PgJsonb)).map(([, column]) => bytesOf(column)),
+    ...others.map(([, value]) => sql`coalesce(octet_length((${value})::text), 0)`),
+  ];
+  const from = sql`from ${table} where ${where ?? sql`true`} order by ${sql.join(order, sql`, `)}`;
+  const nextSizes = await opened(tx, sql`select ${sql.join([sql`0::bigint`, ...sizes], sql` + `)} as bytes ${from}`);
+  const nextRows = await opened(tx, sql`select ${sql.join(given, sql`, `)} ${from}`);
   // The driver has parsed JSON already: read a second time, a text that is JSON itself would come back as what it says.
   const parsed = columns.filter(([, column]) => !is(column, PgTimestamp) && !is(column, PgJsonb));
-  for await (const row of fetched(tx, query, size)) {
-    for (const [key, column] of parsed) if (row[key] !== null) row[key] = column.mapFromDriverValue(row[key]);
-    yield row as Raw<T> & X;
+  const page = async (count: number) => {
+    const rows = await nextRows(count);
+    for (const row of rows) for (const [key, column] of parsed) if (row[key] !== null) row[key] = column.mapFromDriverValue(row[key]);
+    return rows as (Raw<T> & X)[];
+  };
+  for (;;) {
+    const next = (await nextSizes(PAGE_ROWS)).map((row) => Number(row.bytes));
+    for (let at = 0; at < next.length;) {
+      let bytes = next[at]!;
+      let count = 1;
+      while (at + count < next.length && bytes + next[at + count]! <= PAGE_BYTES) bytes += next[at + count++]!;
+      yield await page(count);
+      at += count;
+    }
+    if (next.length < PAGE_ROWS) return;
   }
+}
+
+/**
+ * The records `to` makes of each page's rows, given each row's place among them all from 1, once `first` was told of the page.
+ * What is given is let go of: the next page is read with none of this one.
+ */
+export async function* recordsOf<R, T>(
+  names: Names,
+  pages: AsyncGenerator<R[]>,
+  to: (row: R, n: number) => T,
+  first?: (page: R[]) => Promise<void>,
+): AsyncGenerator<T> {
+  let n = 0;
+  const next = async (): Promise<(T | undefined)[] | undefined> => {
+    const { value: page, done } = await pages.next();
+    if (done) return undefined;
+    await first?.(page);
+    const from = n;
+    n += page.length;
+    return names.resolved(() => page.map((row, i) => to(row, from + i + 1)));
+  };
+  /** Its last one is dropped as it is given. */
+  const taken = (made: (T | undefined)[]) => made.pop()!;
+  for (let made = await next(); made; made = await next()) {
+    made.reverse();
+    while (made.length > 0) yield taken(made);
+  }
+}
+
+/** Each row of `pagesOf`. */
+export async function* rowsOf<T extends PgTable, X extends object = object>(tx: Tx, table: T, read: Read<X>): AsyncGenerator<Raw<T> & X> {
+  for await (const page of pagesOf(tx, table, read)) yield* page;
 }

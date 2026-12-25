@@ -7,7 +7,7 @@ import { holdsSecrets, isObject, type Kind } from "./format.ts";
  * archive and its name when it has one, where in it, and what is there now: null once it is left out, or changed to what is
  * too much to show. `say` says it in words. It never holds what was there, nor a value of a secret.
  */
-export type Repair = { kind: Kind; id: string; name: string | null; at: string; change: "changed" | "removed"; now: string | null; say: Message };
+export type Repair = { kind: Kind; id: string; name: string | null; at: string; change: "changed" | "removed" | "unopened"; now: string | null; say: Message };
 
 /** Where two values differ, and what the second has there. */
 function* differences(before: unknown, after: unknown, at: string): Generator<{ at: string; now: unknown }> {
@@ -33,6 +33,26 @@ export const turnOnAgain = ({ id }: { id: string }): Repair => ({
   ...{ kind: "pushSubscriptions", id, name: null, at: "keys", change: "removed", now: null },
   say: say("archive.repair.notifications", { item: id }),
 });
+
+/** The most changes one plan lists; the rest is a count. */
+const MAX_REPAIRS = 1000;
+/** What a writer changed: the first, and how many more, as a workspace may need one in each of its records. */
+export class Repairs {
+  readonly listed: Repair[] = [];
+  more = 0;
+  add(repairs: Iterable<Repair>): void {
+    for (const repair of repairs)
+      if (this.listed.length < MAX_REPAIRS) this.listed.push(repair);
+      else this.more++;
+  }
+}
+
+/** A secret of `record` that its install can no longer open, as after a lost key: it isn't in the archive, and is entered again. */
+export function unopened(kind: Kind, record: { id: string; name: string | null }, at: string): Repair {
+  const name = record.name === null ? null : oneLine(record.name);
+  const now = null;
+  return { ...{ kind, id: record.id, name, at, change: "unopened", now }, say: say("archive.repair.unopened", { item: name ?? record.id, at: oneLine(at) }) };
+}
 
 /** Every value of a record that isn't as it was given: whatever changes it, none goes unsaid. `name`: what to call one with no name of its own. */
 export function* repairsOf(kind: Kind, before: object, after: { id: string }, name?: string): Generator<Repair> {

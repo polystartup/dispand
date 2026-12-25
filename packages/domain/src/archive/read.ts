@@ -6,11 +6,8 @@ import { oneLine } from "../text.ts";
 import type { EntryReader } from "./entries.ts";
 import {
   type Attempt,
-  checkCells,
   checkCount,
-  checkFiles,
   checkImage,
-  checkParent,
   fileEntry,
   FORMAT,
   idOfEntry,
@@ -33,12 +30,11 @@ import {
   refuse,
   SETUP_KINDS,
   type SetupKind,
-  type TableOfFile,
   textEntry,
   withHead,
 } from "./format.ts";
-import { checkChange, checkHeld, checkReferences, NUMBERED, recordChecker, SkillTexts, type TableOfRow } from "./checks.ts";
-import { Ids, TableSchema } from "./held.ts";
+import { checkChange, checkHeld, checkReferences, checkRow, NUMBERED, recordChecker, SkillTexts } from "./checks.ts";
+import { Ids, TableSchema, tablesOf } from "./held.ts";
 import type { InstallModel } from "./install.ts";
 import { checkIds, type Has, idsInCode, MAX_MARK, SIGNED } from "./ids.ts";
 import { JsonReader } from "./json.ts";
@@ -63,20 +59,6 @@ type Read = { ok: true; model: WorkspaceModel; repairs: AsyncIterable<Repair> };
 
 /** What a problem calls a table or a field until its name is looked for, once the reading is over: no text of an archive starts so. */
 const UNNAMED = "\0";
-
-/** The tables of the files, as their rows are read, and those of the rows, once they all are. */
-function tablesOf(ids: Record<Kind, Ids>): { tableOfFile: TableOfFile; tableOfRow: TableOfRow } {
-  /** One more than a table's place, as 0 is none. */
-  const table = (place: number) => (place === 0 ? undefined : ids.tables.at(place - 1));
-  const tablesOfFiles = new Uint32Array(ids.files.size);
-  return {
-    tableOfFile: {
-      get: (id) => table(tablesOfFiles[ids.files.place(id)]!),
-      set: (id, name) => (tablesOfFiles[ids.files.place(id)] = ids.tables.place(name) + 1),
-    },
-    tableOfRow: { get: (id) => table(ids.rows.get(id) ?? 0) },
-  };
-}
 
 /**
  * Reads an archive someone hands over, which may be damaged or hostile: its model, or what is wrong with it. Everything is
@@ -185,13 +167,7 @@ export async function readArchive(archive: EntryReader): Promise<Read | { ok: fa
     const { tableOfFile, tableOfRow } = tablesOf(ids);
     const begin = (id: string, { tableId }: Record<string, unknown>) => ids.rows.add(id, ids.tables.place(String(tableId)) + 1);
     await each(records("rows", attempt, begin), ({ raw, record }) =>
-      attempt(() => {
-        const row = parseRecord(DATA.rows, raw, record);
-        checkIds("rows", row, has);
-        checkCells(row, schema);
-        checkFiles(row, schema, ids.files, tableOfFile);
-        checkParent(row, schema);
-      }),
+      attempt(() => checkRow(parseRecord(DATA.rows, raw, record), schema, has, ids.files, tableOfFile)),
     );
     ids.rows.check(attempt);
     if (problems.length > 0) return;

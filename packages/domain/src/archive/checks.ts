@@ -9,8 +9,10 @@ import {
   type ArchiveField,
   type Attempt,
   cellIssue,
+  type ArchiveRow,
   checkCells,
   checkFiles,
+  checkParent,
   ENTRY_BYTES,
   type Held,
   type HistoryKind,
@@ -27,6 +29,7 @@ import {
   type Schema,
   type SetupKind,
   type TableOfFile,
+  type TableOfRow,
 } from "./format.ts";
 import { FIELD_BYTES, type Ids, TABLE_BYTES } from "./held.ts";
 import { checkIds, checkRepeats, type Has, idsInCode, idsInTexts } from "./ids.ts";
@@ -36,9 +39,6 @@ import { OWNER_BYTES, ownerChecker } from "./owners.ts";
 import { COUNTS, productProblem } from "./product.ts";
 import type { HistoryRecord, RecordOf } from "./history.ts";
 import type { SetupRecord } from "./setup.ts";
-
-/** The table of a row, by its id: a `Map`, or the reader's own. */
-export type TableOfRow = { get(id: string): string | undefined };
 
 /** The kinds the writer takes as streams, which others name, in any order: their ids are read before any is checked. */
 export const NUMBERED = ["items", "changes", ...LATER_KINDS] as const;
@@ -91,6 +91,14 @@ export function checkReferences(row: RowCells, schema: Schema, tableOfRow: Table
     if (table === undefined) refuse("archive.noRow", { record: row.id, field: field.name, id: cell });
     if (table !== field.referencesTableId) refuse("archive.otherTable", { record: row.id, field: field.name, id: cell });
   }
+}
+
+/** Checks a row against its table and the others' ids. What its references name waits until every row is known (`checkReferences`). */
+export function checkRow(row: ArchiveRow, schema: Schema, has: Has, files: Held, tableOfFile: TableOfFile): void {
+  checkIds("rows", row, has);
+  checkCells(row, schema);
+  checkFiles(row, schema, files, tableOfFile);
+  checkParent(row, schema);
 }
 
 /** Checks a change's cells, before and after, as its row's. */
