@@ -10,15 +10,15 @@ import { useFieldTypeLabel } from "./field-types.ts";
 import { selectClass } from "./NewFieldPopover.tsx";
 
 /** What a retype does to the cells, said before it runs. */
-export function retypeSummary(t: TFunction<"data">, { converted, cleared }: { converted: number; cleared: number }): string {
+export function retypeSummary(t: TFunction<"data">, { converted, cleared, files }: { converted: number; cleared: number; files: number }): string {
   if (converted === 0 && cleared === 0) return t("retype.none");
-  if (cleared === 0) return t("retype.converted", { count: converted });
-  return t("retype.convertedCleared", { count: converted, cleared });
+  const cells = cleared === 0 ? t("retype.converted", { count: converted }) : t("retype.convertedCleared", { count: converted, cleared });
+  return files === 0 ? cells : `${cells} ${t("retype.files", { count: files })}`;
 }
 
 /**
- * Changes a field's type. The owner first sees, from a dry run, how many values convert and how
- * many would be cleared; nothing changes until they confirm.
+ * Changes a field's type. The owner first sees, from a dry run, how many values convert, how
+ * many would be cleared and how many files deleted; nothing changes until they confirm.
  */
 export function RetypeDialog({
   field,

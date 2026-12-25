@@ -360,7 +360,7 @@
   item, a grant still runs when its `direct` check passes: `triggers.update` has one
   (`ownTriggerOff`: the parsed input is `id` and `enabled: false` alone, on a trigger of the
   owner's whose agent is the Job's), and `fields.retype` another (`dryRun: true`, which only
-  counts; its `shown` refuses proposing a dry run). `agents.delete`'s `shown` refuses the Job's
+  counts; its `shown` refuses proposing a dry run, and gives the card the count of files the change deletes). `agents.delete`'s `shown` refuses the Job's
   own agent, whose deletion would stop the Job in the middle of its call; the Inbox marks the
   items that can't be undone (deleting a table, a field, a tool or an agent, and changing a
   field's type). `propose`, a

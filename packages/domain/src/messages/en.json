@@ -449,6 +449,7 @@
       "noFilesFromText": "Files can't be set from text in “{{field}}”.",
       "got": {
         "number": "“{{field}}”: expected a number, got “{{value}}”.",
+        "commaNumber": "“{{field}}”: “{{value}}” can be read two ways. Write it without the comma, or with a point for decimals.",
         "checkbox": "“{{field}}”: expected true or false, got “{{value}}”.",
         "date": "“{{field}}”: expected a date, YYYY-MM-DD, got “{{value}}”.",
         "url": "“{{field}}”: expected an http(s) URL, got “{{value}}”.",

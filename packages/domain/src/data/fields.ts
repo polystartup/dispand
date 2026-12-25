@@ -124,7 +124,7 @@ const ISO_DATE_TIME = /^(\d{4}-\d{2}-\d{2})[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+
 /** What a wired value or a literal goes through: lenient, with an owner-facing reason when it doesn't fit. */
 export function parseCellText(field: FieldSchema, text: string): Parsed {
   const t = text.trim();
-  const got = (key: "number" | "checkbox" | "date" | "url" | "choice" | "rowId"): Parsed => ({
+  const got = (key: "number" | "commaNumber" | "checkbox" | "date" | "url" | "choice" | "rowId"): Parsed => ({
     ok: false,
     reason: say(`data.cell.got.${key}`, { field: field.name, value: shown(t) }),
   });
@@ -136,6 +136,8 @@ export function parseCellText(field: FieldSchema, text: string): Parsed {
       return textCell(field, text, CELL_LIMITS["long-text"]);
     case "number": {
       let n = t.replace(/\s/g, "");
+      // 1,234 is a thousand and more to some, a decimal to others: never guessed.
+      if (/^[+-]?[1-9]\d{0,2},\d{3}$/.test(n)) return got("commaNumber");
       if (n.split(",").length === 2 && !n.includes(".")) n = n.replace(",", ".");
       const value = Number(n);
       if (!/^[+-]?\d+(\.\d+)?([eE][+-]?\d+)?$/.test(n) || !Number.isFinite(value)) return got("number");

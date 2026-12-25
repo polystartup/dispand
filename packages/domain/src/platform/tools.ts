@@ -21,7 +21,8 @@ import {
 } from "../db/schema.ts";
 import { addresseeOf } from "../engine/addressee.ts";
 import { authorize } from "../workspace/authorize.ts";
-import { loadTableSchemas } from "../data/tables.ts";
+import type { FieldType } from "../data/fields.ts";
+import { filesLostBy, loadTableSchemas } from "../data/tables.ts";
 import { tableIdsOf } from "../workflows/data-steps.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
 import { definitionProblem } from "../workflows/procedures.ts";
@@ -647,7 +648,7 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
   tool(
     "tables.setPrimitive",
     "configure",
-    "Makes a table primitive (each change of its rows is an event that can start agents' Jobs) or not, and sets its parent table.",
+    "Makes a table primitive (each change of its rows is an event that can start agents' Jobs) or not, and sets its parent table: left out, the parent stays as it is; null removes it.",
     {
       tables: async (_db, _workspaceId, input) => {
         const parent = (input as { parent?: { tableId?: unknown } | null } | null)?.parent;
@@ -744,16 +745,18 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
   tool(
     "fields.retype",
     "configure",
-    `Changes a field's type, the field given by its id (tables_get lists them), and converts its value in every row; a value the new type can't hold is cleared, and that can't be undone. With dryRun: true it only counts (converted, cleared), changes nothing and runs at once: call it so first, and give the counts when you ask. With dryRun: false: ${NEEDS_PROPOSAL}`,
+    `Changes a field's type, the field given by its id (tables_get lists them), and converts its value in every row; a value the new type can't hold is cleared, a files field's files are deleted, and that can't be undone. With dryRun: true it only counts (converted, cleared, and files, those deleted), changes nothing and runs at once: call it so first, and give the counts when you ask. With dryRun: false: ${NEEDS_PROPOSAL}`,
     {
       tables: tableOfField,
       grant: true,
       // A dry run only reads.
       direct: async (_db, _job, input) => (input as { dryRun: boolean }).dryRun,
-      shown: async (_app, _job, input) =>
-        (input as { dryRun: boolean }).dryRun
-          ? "A dry run changes nothing and needs no approval: call fields_retype with dryRun: true directly, and propose dryRun: false"
-          : undefined,
+      shown: async (app, job, input) => {
+        const { id, type, dryRun } = input as { id: string; type: FieldType; dryRun: boolean };
+        if (dryRun) return "A dry run changes nothing and needs no approval: call fields_retype with dryRun: true directly, and propose dryRun: false";
+        const files = await filesLostBy(app.db, job.workspaceId, id, type);
+        return files > 0 ? { files } : undefined;
+      },
     },
   ),
   tool(

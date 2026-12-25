@@ -150,7 +150,7 @@ test("a page changes what it declares and nothing else, for a member, with who a
   ]);
   const { id: fieldId } = (await s.use(id, "fields_create", { tableId: s.stock.id, name: "Count", type: "number" }, pat)) as { id: string };
   const retype = { id: fieldId, type: "text", dryRun: true };
-  expect(await s.use(id, "fields_retype", retype, pat)).toEqual({ id: fieldId, converted: 0, cleared: 0 });
+  expect(await s.use(id, "fields_retype", retype, pat)).toEqual({ id: fieldId, converted: 0, cleared: 0, files: 0 });
   expect(await s.use(id, "fields_delete", { id: fieldId }, pat)).toEqual({ id: fieldId });
   const refused = { code: "FORBIDDEN", data: { key: "pages.notAllowed" } };
   for (const [name, input] of [

@@ -770,15 +770,16 @@ export function SpendingLine({ item }: { item: Items[number] }) {
   );
 }
 
-/** What deleting a trigger or an agent does to the work a budget holds, as the server read it when it was proposed. */
-export function DeletionHolds({ item }: { item: Items[number] }) {
-  const { t } = useTranslation("questions");
+/** What a deletion or a type change takes with it (work a budget holds, forms, files), as the server read it when it was proposed. */
+export function Losses({ item }: { item: Items[number] }) {
+  const { t } = useTranslation(["questions", "data"]);
   const say = (key: string, values?: Record<string, unknown>) => t(`proposal.spending.${key}` as never, values as never) as unknown as string;
   const format = useFormat();
   const shown = (item.shown ?? {}) as {
     budget?: { period: "day" | "month"; cents: number; reached: boolean; resetsAt: string; jobs?: number; items?: number };
     pausedJobs?: number;
     forms?: number;
+    files?: number;
     built?: number;
   };
   const lines: string[] = [];
@@ -794,6 +795,7 @@ export function DeletionHolds({ item }: { item: Items[number] }) {
     }
   }
   if (item.tool === "agents_delete" && shown.pausedJobs) lines.push(say("agentPaused", { count: shown.pausedJobs }));
+  if (item.tool === "fields_retype" && shown.files) lines.push(t("data:retype.files", { count: shown.files }));
   return lines.map((line, i) => (
     <p key={i} className="mt-1 text-[13px] font-medium text-danger">
       {line}
@@ -886,7 +888,7 @@ export function ProposalItems({
                 )}
               </p>
               {SPENDING.has(item.tool) ? <SpendingLine item={item} /> : <Sentence item={item} items={proposal.items} names={names} />}
-              {(item.tool === "triggers_delete" || item.tool === "agents_delete") && <DeletionHolds item={item} />}
+              <Losses item={item} />
               {item.tool === "agents_draft" && notKept(item).length > 0 && (
                 <p className="mt-1 text-[13px] text-muted">
                   {t("proposal.notKept", { fields: format.list(notKept(item).map((key) => word(`proposal.labels.${key}`, key))) })}

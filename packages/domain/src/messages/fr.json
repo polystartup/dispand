@@ -449,6 +449,7 @@
       "noFilesFromText": "Les fichiers de « {{field}} » ne peuvent pas venir d’un texte.",
       "got": {
         "number": "« {{field}} » : un nombre était attendu, pas « {{value}} ».",
+        "commaNumber": "« {{field}} » : « {{value}} » peut se lire de deux façons. Écrivez-le sans la virgule, ou avec un point pour les décimales.",
         "checkbox": "« {{field}} » : true ou false était attendu, pas « {{value}} ».",
         "date": "« {{field}} » : une date AAAA-MM-JJ était attendue, pas « {{value}} ».",
         "url": "« {{field}} » : une URL http(s) était attendue, pas « {{value}} ».",
