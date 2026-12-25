@@ -77,15 +77,15 @@ async function setup() {
   return { context, ask, sent, send, failing, subscribe, sender, endpoint: (device: string) => `https://push.example.com/${device}` };
 }
 
-test("a new approval sends one payload of exactly the sentence, the count and the item's id, no question text", async () => {
+test("a new approval sends one payload of exactly the sentence, the count, the item's id and the number waiting, no question text", async () => {
   const { ask, sent, subscribe, sender, endpoint } = await setup();
   await subscribe("phone");
   const id = await ask("approval");
   await sender().flush();
   expect(sent).toEqual([
-    { endpoint: endpoint("phone"), payload: { text: rendered("en", "push.approval", { agent: "Drafting", count: 1 }), count: 1, itemId: id } },
+    { endpoint: endpoint("phone"), payload: { text: rendered("en", "push.approval", { agent: "Drafting", count: 1 }), count: 1, itemId: id, waiting: 1 } },
   ]);
-  expect(Object.keys(sent[0]!.payload).sort()).toEqual(["count", "itemId", "text"]);
+  expect(Object.keys(sent[0]!.payload).sort()).toEqual(["count", "itemId", "text", "waiting"]);
   expect(sent[0]!.payload.text).toBe("Drafting needs your decision.");
   expect(JSON.stringify(sent)).not.toContain("Ship");
 });
@@ -235,7 +235,7 @@ test("three items within the window send one push with count 3, naming the newes
   expect(sent).toHaveLength(0);
   await s.flush();
   expect(sent).toHaveLength(1);
-  expect(sent[0]!.payload).toEqual({ text: rendered("en", "push.approval", { agent: "Drafting", count: 3 }), count: 3, itemId: newest });
+  expect(sent[0]!.payload).toEqual({ text: rendered("en", "push.approval", { agent: "Drafting", count: 3 }), count: 3, itemId: newest, waiting: 3 });
   expect(sent[0]!.payload.text).toBe("Drafting needs your decision, and 3 items wait in all.");
   await s.flush();
   expect(sent).toHaveLength(1);
@@ -379,4 +379,21 @@ test("on an install with a second workspace, signing out still deletes that brow
   await ask();
   await sender().flush();
   expect(send).not.toHaveBeenCalled();
+});
+
+test("a push's badge counts every item waiting in that workspace, those pushed before too, never one answered", async () => {
+  const { context, ask, sent, subscribe, sender } = await setup();
+  await subscribe("phone");
+  const first = await ask();
+  await sender().flush();
+  await ask("approval");
+  await sender().flush();
+  expect(sent.map((x) => [x.payload.count, x.payload.waiting])).toEqual([
+    [1, 1],
+    [1, 2],
+  ]);
+  await context.db.update(questions).set({ status: "answered" }).where(eq(questions.id, first));
+  await ask();
+  await sender().flush();
+  expect(sent[2]!.payload.waiting).toBe(2);
 });
