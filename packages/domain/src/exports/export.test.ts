@@ -8,6 +8,7 @@ import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { openArchive } from "../archive/envelope.ts";
 import { readArchive } from "../archive/read.ts";
 import { all } from "../archive/test-support.ts";
+import { closeDb, openDb } from "../db/client.ts";
 import * as db from "../db/schema.ts";
 import { ALL_TOOLS } from "../platform/call.ts";
 import { setTenancy, shared } from "../db/scope.ts";
@@ -459,6 +460,34 @@ test("a Job answered before the hold is at work until it ends, though it waits f
   await expect(start(context, "move")).rejects.toMatchObject({ code: "CONFLICT", data: { key: "export.jobsRunning", values: { count: 1 } } });
 });
 
+// A login of PostgreSQL's: PGlite has one.
+test.skipIf(!onPostgres)("a database login without the right to create temporary tables exports a workspace", async () => {
+  const [{ name } = { name: "" }] = ((await context.db.execute(sql`select current_database() as name`)) as unknown as { rows: { name: string }[] }).rows;
+  const role = `app_${name}`;
+  const run = (text: string) => context.db.execute(sql.raw(text));
+  const drop = async () => {
+    await run(`grant temporary on database "${name}" to public`);
+    await run(`do $$ begin if exists (select 1 from pg_roles where rolname = '${role}') then drop owned by "${role}"; drop role "${role}"; end if; end $$`);
+  };
+  await drop();
+  await run(`create role "${role}" login password 'app'`);
+  await run(`revoke temporary on database "${name}" from public`);
+  await run(`grant select, insert, update, delete on all tables in schema public to "${role}"`);
+  await run(`grant usage on all sequences in schema public to "${role}"`);
+  const url = Object.assign(new URL(process.env.DISPAND_TEST_DATABASE_URL!), { pathname: `/${name}`, username: role, password: "app" });
+  const login = await openDb(url.toString());
+  onTestFinished(async () => {
+    await closeDb(login);
+    await drop();
+  });
+  await expect(login.execute(sql`create temporary table none (id text)`)).rejects.toThrow();
+  await confirmed(context);
+  const read = await opened(await bytesOf((await start({ ...context, db: login, authDb: login }, "move")).body));
+  if (!read.ok) throw new Error(JSON.stringify(read.problems));
+  expect(await all(read.model.rows)).toHaveLength(1);
+  expect(await auditOf(context, "workspace.exported")).toHaveLength(1);
+});
+
 test("the notification keys go with a workspace whose install holds its organization alone, never from one several share", async () => {
   await call(
     router.push.subscribe,
@@ -522,7 +551,7 @@ test("a secret that no key of the install opens any more is left out and listed,
   expect((await all(read.model.pushSubscriptions)).map((s) => s.endpoint)).toEqual(["https://push.example.com/2"]);
 });
 
-test("what an export keeps of each thing it numbers, and of each that is gone, isn't in memory", { timeout: 120_000 }, async () => {
+test("what an export keeps of each thing it numbers, and of each that is gone, isn't in the heap", { timeout: 120_000 }, async () => {
   const many = 100_000;
   // Each names a Job deleted since, of its own.
   await context.db.execute(sql`insert into ${db.audit} (id, workspace_id, owner_id, actor, action, resource_type, resource_id, result, details)

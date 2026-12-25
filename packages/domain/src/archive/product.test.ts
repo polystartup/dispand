@@ -49,22 +49,10 @@ import { splitSecretUrl, urlAad } from "../tools/store.ts";
 import { startFakeMcp } from "../tools/test-server.ts";
 import { receiveDelivery } from "../triggers/webhooks.ts";
 import type { TriggerConfig } from "../triggers/model.ts";
-import { type Names, NUMBERS } from "../exports/names.ts";
 import { withWorkspace } from "../exports/workspace.ts";
 import { memoryRateLimits } from "../connector/limits.ts";
 import { memoryArchive } from "./entries.ts";
-import {
-  HISTORY_KINDS,
-  type HistoryKind,
-  INSTALL_KINDS,
-  type InstallKind,
-  type Kind,
-  KINDS,
-  PREFIX,
-  recordsEntry,
-  SETUP_KINDS,
-  type SetupKind,
-} from "./format.ts";
+import { HISTORY_KINDS, type HistoryKind, INSTALL_KINDS, type InstallKind, type Kind, recordsEntry, SETUP_KINDS, type SetupKind } from "./format.ts";
 import type { HistoryRecord } from "./history.ts";
 import { inCode } from "./ids.ts";
 import type { InstallRecord } from "./install.ts";
@@ -79,19 +67,12 @@ import { writeArchive } from "./write.ts";
 
 type Context = Awaited<ReturnType<typeof ownerContext>>;
 
-/** What gives a thing's id in the archive, once its export's transaction is over too. */
-async function numbersOf(names: Names) {
-  const { rows } = (await names.tx.execute(sql`select id, kind, n from ${NUMBERS}`)) as unknown as { rows: { id: string; kind: number; n: number }[] };
-  const stored = new Map(rows.map(({ id, kind, n }) => [`${KINDS[kind]} ${id}`, n]));
-  return (kind: Kind, id: string) => (stored.has(`${kind} ${id}`) ? `${PREFIX[kind]}${stored.get(`${kind} ${id}`)}` : names.find(kind, id)!);
-}
-
 /** The workspace once exported and read back, and the archive's id of a thing of it. */
 async function exported(context: Context) {
   const archive = memoryArchive();
   const { repairs, its } = await withWorkspace({ ...context, address: context.auth.options.baseURL }, async (model, names) => ({
     ...(await writeArchive(archive, model, "dispand 0.1.0")),
-    its: await numbersOf(names),
+    its: (kind: Kind, id: string) => names.find(kind, id)!,
   }));
   const read = await readArchive(archive);
   if (!read.ok) throw new Error(JSON.stringify(read.problems));

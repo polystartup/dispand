@@ -1,141 +1,166 @@
-import { type SQL, sql } from "drizzle-orm";
-import { type Kind, KINDS, PREFIX } from "../archive/format.ts";
+import { createHash } from "node:crypto";
+import type { SQL } from "drizzle-orm";
+import { checkHeld } from "../archive/checks.ts";
+import { ID_BYTES, type Kind, KINDS, MAX_HELD_BYTES, PREFIX, refuse } from "../archive/format.ts";
 import { inCode } from "../archive/ids.ts";
 import type { Tx } from "../db/client.ts";
+import { opened } from "./cursor.ts";
 
 // An export's own ids: each thing of the workspace is a number of its kind, and what names one it doesn't hold any more says
-// only that two places name the same (`archive/format.ts`). A workspace may have millions: their numbers are in a temporary
-// table of the export's transaction, which goes with it, and are read for the records being made. The few kinds
-// an export holds whole have theirs in memory too.
+// only that two places name the same (`archive/format.ts`). A workspace may have millions: their ids are in typed arrays,
+// outside the heap, 21 bytes each (`Ids`), where a `Map` of texts takes a hundred in it.
 
 const DATABASE_ID = /\b([a-z]+)_[0-9A-Z]{26}\b/g;
 
-const PLACE = new Map(KINDS.map((kind, i) => [kind, i]));
+/** What each character of a ULID says, by its code; -1 for any other. */
+const DIGITS = new Int8Array(128).fill(-1);
+[..."0123456789ABCDEFGHJKMNPQRSTVWXYZ"].forEach((c, i) => (DIGITS[c.charCodeAt(0)] = i));
+const ULID_LENGTH = 26;
 
-/** Each thing's number, by its id: `kind` is its place among `KINDS`, or one of the two below. */
-export const NUMBERS = sql.identifier("export_numbers");
-/** What is gone, and is still named. */
-const GONE = -1;
-/** Not a number: a conversation's answer to one question, kept for the next pass (`noted`): 1 for yes. */
-const NOTED = -2;
+/** The key looked for or added, one at a time: four numbers of 32 bits. */
+const KEY = new Uint32Array(4);
+/** Writes an id's key: its ULID's 16 bytes, its prefix in the first four; of an id of another form, 16 bytes of its digest. */
+function keyed(id: string): void {
+  const from = id.length - ULID_LENGTH;
+  if (ulidOf(id, from)) return;
+  const digest = createHash("sha256").update(id).digest();
+  for (let i = 0; i < 4; i++) KEY[i] = digest.readUInt32LE(i * 4);
+}
+function ulidOf(id: string, from: number): boolean {
+  // A prefix of up to six letters is one number below 2^32.
+  if (from < 2 || from > 7 || id[from - 1] !== "_") return false;
+  let prefix = 0;
+  for (let i = 0; i < from - 1; i++) {
+    const letter = id.charCodeAt(i) - 96;
+    if (letter < 1 || letter > 26) return false;
+    prefix = prefix * 27 + letter;
+  }
+  // 128 bits: three of the first character, five of each other.
+  let word = 0;
+  let room = 32;
+  let at = 0;
+  for (let i = 0; i < ULID_LENGTH; i++) {
+    const bits = i === 0 ? 3 : 5;
+    const digit = DIGITS[id.charCodeAt(from + i)] ?? -1;
+    if (digit < 0 || digit >= 1 << bits) return false;
+    if (bits <= room) {
+      word = (word << bits) | digit;
+      room -= bits;
+    } else {
+      const left = bits - room;
+      KEY[at++] = (word << room) | (digit >>> left);
+      word = digit & ((1 << left) - 1);
+      room = 32 - left;
+    }
+  }
+  KEY[at] = word;
+  KEY[0] = KEY[0]! ^ prefix;
+  return true;
+}
+
+const CHUNK_BITS = 12;
+const CHUNK = 2 ** CHUNK_BITS;
+/** How much of the places is taken at most: past it, a search goes through too many. */
+const FULL = 0.8;
+
+/**
+ * Ids, each a number from 1 in the order they were added: 16 bytes for its key, and 5 to find it by, or up to 7.5 where they are
+ * looked for while more are added. The keys are in pieces, so that none is copied as they grow.
+ */
+class Ids {
+  size = 0;
+  readonly #keys: Uint32Array[] = [];
+  /** The number of the id each place has, or 0: an id is at the first place free from its own. */
+  #places = new Uint32Array(0);
+  /** How many of the ids have their place. */
+  #placed = 0;
+
+  add(id: string): number {
+    keyed(id);
+    if (this.size % CHUNK === 0) this.#keys.push(new Uint32Array(CHUNK * 4));
+    this.#keys.at(-1)!.set(KEY, (this.size % CHUNK) * 4);
+    return ++this.size;
+  }
+
+  /** An id's number; 0 when it isn't there. */
+  find(id: string): number {
+    this.#place();
+    if (this.size === 0) return 0;
+    keyed(id);
+    const places = this.#places;
+    for (let place = this.#first(KEY, 0); places[place] !== 0; place = (place + 1) % places.length) {
+      const n = places[place]!;
+      const keys = this.#keys[(n - 1) >>> CHUNK_BITS]!;
+      const at = ((n - 1) % CHUNK) * 4;
+      if (keys[at] === KEY[0] && keys[at + 1] === KEY[1] && keys[at + 2] === KEY[2] && keys[at + 3] === KEY[3]) return n;
+    }
+    return 0;
+  }
+
+  #first(keys: Uint32Array, at: number): number {
+    const mixed = Math.imul(keys[at]! ^ Math.imul(keys[at + 1]!, 0x9e3779b1) ^ Math.imul(keys[at + 2]!, 0x85ebca77) ^ keys[at + 3]!, 0xc2b2ae3d);
+    return ((mixed ^ (mixed >>> 15)) >>> 0) % this.#places.length;
+  }
+
+  /** Gives each id added since the last search its place. */
+  #place(): void {
+    if (this.#placed === this.size) return;
+    if (this.size > this.#places.length * FULL) {
+      const room = Math.ceil((this.size / FULL) * (this.#placed === 0 ? 1 : 1.5)) + 1;
+      // The old ones go first: all are placed again from their keys.
+      this.#places = new Uint32Array(0);
+      this.#places = new Uint32Array(room);
+      this.#placed = 0;
+    }
+    for (; this.#placed < this.size; this.#placed++) {
+      const keys = this.#keys[this.#placed >>> CHUNK_BITS]!;
+      let place = this.#first(keys, (this.#placed % CHUNK) * 4);
+      while (this.#places[place] !== 0) place = (place + 1) % this.#places.length;
+      this.#places[place] = this.#placed + 1;
+    }
+  }
+}
+
+/** How many ids are read at a time. */
+const PAGE = 10_000;
 
 export class Names {
-  readonly #held = new Map<Kind, Map<string, number>>();
-  readonly #counts = new Map<Kind, number>();
-  #gone = 0;
-  /** What the table has of the ids looked for in the records being made, and those not read yet. */
-  readonly #read = new Map<string, Map<number, number>>();
-  readonly #unread = new Set<string>();
-  /** Ids that are gone, and have no number yet. */
-  readonly #unnamed = new Set<string>();
-  #making = false;
+  readonly #ids = new Map<Kind, Ids>();
+  /** What is gone, and is still named. */
+  readonly #gone = new Ids();
 
-  private constructor(readonly tx: Tx) {}
-  /** Makes the table, in a transaction that may still write: a read-only one makes none, but writes to it. */
-  static async in(tx: Tx): Promise<Names> {
-    await tx.execute(
-      sql`create temporary table ${NUMBERS} (id text not null, kind smallint not null, n integer not null, primary key (id, kind)) on commit drop`,
-    );
-    return new Names(tx);
-  }
-
-  /** Numbers a thing of a kind held whole: the next of its kind. */
+  /** Numbers a thing: the next of its kind. */
   add(kind: Kind, id: string): void {
-    const ids = this.#held.get(kind) ?? new Map<string, number>();
-    this.#held.set(kind, ids.set(id, ids.size + 1));
-    this.#counts.set(kind, ids.size);
+    const ids = this.#ids.get(kind) ?? new Ids();
+    this.#ids.set(kind, ids);
+    ids.add(id);
   }
-  /** Numbers every thing `query` gives the `id` and the place (`n`, from 1) of. */
-  async number(kind: Kind, query: SQL): Promise<void> {
-    await this.tx.execute(sql`insert into ${NUMBERS} (id, kind, n) select id, ${PLACE.get(kind)}::smallint, n from (${query}) as given`);
-    const { rows } = (await this.tx.execute(sql`select count(*)::int as n from ${NUMBERS} where kind = ${PLACE.get(kind)}::smallint`)) as unknown as {
-      rows: { n: number }[];
-    };
-    this.#counts.set(kind, rows[0]!.n);
-  }
-  /** Numbers more things of a kind that another connection read. */
-  async put(kind: Kind, ids: string[]): Promise<void> {
-    const before = this.count(kind);
-    await this.#insert(
-      PLACE.get(kind)!,
-      ids.map((id, i) => [id, before + i + 1]),
-    );
-    this.#counts.set(kind, before + ids.length);
-  }
-  async #insert(kind: number, numbers: [id: string, n: number][]): Promise<void> {
-    if (numbers.length === 0) return;
-    const given = JSON.stringify(numbers);
-    await this.tx.execute(
-      sql`insert into ${NUMBERS} (id, kind, n) select v ->> 0, ${kind}::smallint, (v ->> 1)::int from jsonb_array_elements(${given}::jsonb) as v`,
-    );
-  }
-  async #load(ids: Iterable<string>): Promise<void> {
-    const wanted = [...ids];
-    for (const id of wanted) this.#read.set(id, new Map());
-    const { rows } = (await this.tx.execute(
-      // An array, so that the index finds them: joined with the list, the whole table was read for each page.
-      sql`select id, kind, n from ${NUMBERS} where id = any(array(select jsonb_array_elements_text(${JSON.stringify(wanted)}::jsonb)))`,
-    )) as unknown as { rows: { id: string; kind: number; n: number }[] };
-    for (const { id, kind, n } of rows) this.#read.get(id)!.set(kind, n);
-  }
-
-  /**
-   * What `make` makes with these names, run again once the numbers it looked for are read: it changes nothing outside. All a page's
-   * records are made in one, for one reading. The numbers read are let go of at the next.
-   */
-  async resolved<T>(make: () => T): Promise<T> {
-    if (this.#making) throw new Error("An export makes one page of records at a time");
-    this.#making = true;
-    this.#read.clear();
-    try {
-      for (;;) {
-        this.#unread.clear();
-        this.#unnamed.clear();
-        const made = make();
-        if (this.#unread.size > 0) await this.#load(this.#unread);
-        else if (this.#unnamed.size > 0) {
-          const numbers = [...this.#unnamed].map((id): [string, number] => [id, ++this.#gone]);
-          await this.#insert(GONE, numbers);
-          for (const [id, n] of numbers) this.#read.get(id)!.set(GONE, n);
-        } else return made;
-      }
-    } finally {
-      this.#making = false;
+  /** Numbers every thing `query` gives the `id` of, in its order. More than the reader has room for are refused as they are read. */
+  async number(tx: Tx, kind: Kind, query: SQL): Promise<void> {
+    const next = await opened(tx, query);
+    for (let full = true; full;) {
+      const rows = await next(PAGE);
+      for (const { id } of rows) this.add(kind, id as string);
+      checkHeld(Object.fromEntries([...this.#ids].map(([of, ids]) => [of, ids.size])), 0);
+      full = rows.length === PAGE;
     }
   }
-  /** What `ask` says of each thing, asked once however often the export goes through them. */
-  async noted(ids: string[], ask: (id: string) => Promise<boolean>): Promise<Map<string, boolean>> {
-    this.#read.clear();
-    await this.#load(ids);
-    const said = new Map<string, boolean>();
-    const fresh: [string, number][] = [];
-    for (const id of ids) {
-      const known = this.#read.get(id)!.get(NOTED);
-      said.set(id, known === undefined ? await ask(id) : known === 1);
-      if (known === undefined) fresh.push([id, said.get(id) ? 1 : 0]);
-    }
-    await this.#insert(NOTED, fresh);
-    return said;
-  }
 
-  #stored(id: string): Map<number, number> | undefined {
-    if (!this.#making) throw new Error("A thing of an export is named where its number can't be read");
-    const found = this.#read.get(id);
-    if (!found) this.#unread.add(id);
-    return found;
+  /** Its number among those of its kind, from 1; 0 for what isn't there. */
+  place(kind: Kind, id: string): number {
+    return this.#ids.get(kind)?.find(id) ?? 0;
   }
   has(kind: Kind, id: string): boolean {
-    return this.find(kind, id) !== undefined;
+    return this.place(kind, id) > 0;
   }
   count(kind: Kind): number {
-    return this.#counts.get(kind) ?? 0;
+    return this.#ids.get(kind)?.size ?? 0;
   }
   /** Its id in the archive; undefined for what isn't there. */
   find(kinds: Kind | readonly Kind[], id: string): string | undefined {
     for (const kind of [kinds].flat()) {
-      const held = this.#held.get(kind);
-      const n = held || !this.#counts.has(kind) ? held?.get(id) : this.#stored(id)?.get(PLACE.get(kind)!);
-      if (n !== undefined) return `${PREFIX[kind]}${n}`;
+      const n = this.place(kind, id);
+      if (n > 0) return `${PREFIX[kind]}${n}`;
     }
     return undefined;
   }
@@ -145,9 +170,10 @@ export class Names {
   named = (kinds: Kind | readonly Kind[], id: string): string => {
     const found = this.find(kinds, id);
     if (found) return found;
-    const n = this.#stored(id)?.get(GONE);
-    if (n === undefined) this.#unnamed.add(id);
-    return `x${n ?? 0}`;
+    const n = this.#gone.find(id) || this.#gone.add(id);
+    const held = n * ID_BYTES;
+    if (held > MAX_HELD_BYTES) refuse("archive.tooManyHeld", { held: Math.ceil(held / 2 ** 20), max: MAX_HELD_BYTES / 2 ** 20 });
+    return `x${n}`;
   };
   nameOrNull = (kinds: Kind | readonly Kind[], id: string | null | undefined): string | null => (id ? this.named(kinds, id) : null);
   /** Those of a list that are there. */
@@ -157,8 +183,7 @@ export class Names {
   /** A text, or JSON as its text, with each id of what is there as its mark. */
   text = (value: string): string =>
     value.replaceAll(DATABASE_ID, (id) => {
-      for (const [kind, ids] of this.#held) if (ids.has(id)) return inCode(`${PREFIX[kind]}${ids.get(id)!}`);
-      const [[kind, n] = []] = [...(this.#stored(id) ?? [])].filter(([kind]) => kind >= 0).sort(([a], [b]) => a - b);
-      return kind === undefined ? id : inCode(`${PREFIX[KINDS[kind]!]}${n!}`);
+      const found = this.find(KINDS, id);
+      return found ? inCode(found) : id;
     });
 }

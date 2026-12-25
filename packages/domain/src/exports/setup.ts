@@ -30,9 +30,9 @@ const FILES_ORDER = [db.attachments.createdAt, db.attachments.id];
 export const attachmentsOf = ({ tx, workspaceId }: Source) =>
   pagesOf(tx, db.attachments, { where: eq(db.attachments.workspaceId, workspaceId), order: FILES_ORDER });
 
-/** Gives the id of each row of `table` that `where` keeps, and its place among them. */
+/** Gives the id of each row of `table` that `where` keeps, in order. */
 export const numberedIn = (table: PgTable & { id: unknown }, where: SQL, order: (SQL | PgColumn)[]) =>
-  sql`select ${table.id} as id, row_number() over (order by ${sql.join(order, sql`, `)})::int as n from ${table} where ${where}`;
+  sql`select ${table.id} as id from ${table} where ${where} order by ${sql.join(order, sql`, `)}`;
 
 /** The things the setup holds whole, numbered in the order they were made. */
 export async function numberSetup(at: Source, names: Names) {
@@ -49,7 +49,7 @@ export async function numberSetup(at: Source, names: Names) {
     "fields",
     rowsOf(tx, db.fields, { where: in_.table(db.fields.tableId), order: [db.fields.tableId, db.fields.position, db.fields.id] }),
   );
-  await names.number("files", numberedIn(db.attachments, eq(db.attachments.workspaceId, w), FILES_ORDER));
+  await names.number(tx, "files", numberedIn(db.attachments, eq(db.attachments.workspaceId, w), FILES_ORDER));
   const runners = await numbered("runners", rowsOf(tx, db.runners, { where: eq(db.runners.workspaceId, w), order: [db.runners.createdAt, db.runners.id] }));
   const harnesses = await numbered(
     "harnesses",
@@ -341,17 +341,14 @@ async function workKinds(g: Ground) {
     rowsOf(tx, db.pageVersions, { where: in_.page(db.pageVersions.pageId), order: [db.pageVersions.pageId, db.pageVersions.version] }),
   );
   // Its code may name rows.
-  const codes = await names.resolved(
-    () =>
-      new Map(
-        approvals.map((v) => [
-          v,
-          v.code.replaceAll(/\b(?:tbl|fld|row)_\w+/g, (named) => {
-            const found = names.find(["tables", "fields", "rows"], named);
-            return found ? inCode(found) : named;
-          }),
-        ]),
-      ),
+  const codes = new Map(
+    approvals.map((v) => [
+      v,
+      v.code.replaceAll(/\b(?:tbl|fld|row)_\w+/g, (named) => {
+        const found = names.find(["tables", "fields", "rows"], named);
+        return found ? inCode(found) : named;
+      }),
+    ]),
   );
   return {
     workflows: workflows.map((flow) => {
@@ -596,7 +593,7 @@ function secretsOf(g: Ground): { secrets: SetupModel["secrets"]; leftOut: Repair
 
 /** The workspace's own files, read from the store as their turn comes, then those `made` of what the database holds. */
 function filesOf(g: Ground, made: ArchiveFile[]): AsyncIterable<ArchiveFile> {
-  const { at, its, id, names } = g;
+  const { at, its, id } = g;
   const file = (a: Raw<typeof db.attachments>): ArchiveFile => ({
     ...{ id: id("files", a.id), ownerId: its("people", a.ownerId), jobId: its("jobs", a.jobId), name: a.name, size: a.size },
     // As its first bytes said when it was uploaded: the writer checks it again.
@@ -608,7 +605,7 @@ function filesOf(g: Ground, made: ArchiveFile[]): AsyncIterable<ArchiveFile> {
     }),
   });
   return again(async function* () {
-    yield* recordsOf(names, attachmentsOf(at), file);
+    yield* recordsOf(attachmentsOf(at), file);
     yield* made;
   });
 }
@@ -639,17 +636,19 @@ function dataKinds(g: Ground) {
       ...{ tableId: id("tables", f.tableId), referencesTableId: its("tables", f.referencesTableId) },
     })),
     rows: again(() =>
-      recordsOf(names, pagesOf(tx, rowsTable, { where: in_.table(rowsTable.tableId), order: [rowsTable.createdAt, rowsTable.id] }), (r): ArchiveRow => ({
+      recordsOf(pagesOf(tx, rowsTable, { where: in_.table(rowsTable.tableId), order: [rowsTable.createdAt, rowsTable.id] }), (r): ArchiveRow => ({
         ...{ id: id("rows", r.id), tableId: id("tables", r.tableId), ownerId: its("people", r.ownerId), cells: cells(r.values) },
         ...{ createdAt: r.createdAt, updatedAt: r.updatedAt },
       })),
     ),
     items: again(() =>
-      recordsOf(
-        names,
-        pagesOf(tx, pollItems, { where: in_.trigger(pollItems.triggerId), order: [pollItems.firstSeen, pollItems.id] }),
-        (i): SetupRecord<"items"> => ({ ...i, id: id("items", i.id), triggerId: id("triggers", i.triggerId), key: i.itemId, jobId: its("jobs", i.runId) }),
-      ),
+      recordsOf(pagesOf(tx, pollItems, { where: in_.trigger(pollItems.triggerId), order: [pollItems.firstSeen, pollItems.id] }), (i): SetupRecord<"items"> => ({
+        ...i,
+        id: id("items", i.id),
+        triggerId: id("triggers", i.triggerId),
+        key: i.itemId,
+        jobId: its("jobs", i.runId),
+      })),
     ),
     changes: again(() => {
       const more = { actorAgentId: actorAgent, waiting };
@@ -658,7 +657,7 @@ function dataKinds(g: Ground) {
         order: [events.createdAt, events.id],
         more,
       });
-      return recordsOf(names, read, (c): SetupRecord<"changes"> => ({
+      return recordsOf(read, (c): SetupRecord<"changes"> => ({
         ...{ id: id("changes", c.id), ownerId: its("people", c.ownerId), tableId: id("tables", c.tableId), rowId: its("rows", c.rowId) },
         ...{ operation: c.operation as never, changedFieldIds: c.changedFieldIds.map(field), before: cells(c.before), after: cells(c.after) },
         ...{

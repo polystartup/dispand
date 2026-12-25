@@ -64,10 +64,7 @@ export async function numberInstall(at: Source, names: Names) {
   const tokens = { refresh: issued(oauthRefreshToken), access: issued(oauthAccessToken) };
   // Better Auth's tables may be on a login of their own: their ids go through here.
   for await (const page of pagesOf(authTx, oauthRefreshToken, { where: tokens.refresh, order: [oauthRefreshToken.id] }))
-    await names.put(
-      "refreshTokens",
-      page.map((t) => t.id),
-    );
+    for (const { id } of page) names.add("refreshTokens", id);
   const consents = and(among(oauthConsent.referenceId, grants), among(oauthConsent.clientId, apps));
   const { pushSubscriptions, pushKeys } = db;
   const leftOut: Repair[] = [];
@@ -139,7 +136,6 @@ export function installOf(at: Source, rows: Awaited<ReturnType<typeof numberInst
     from: number,
   ) =>
     recordsOf(
-      names,
       pagesOf(tx, table, { where: and(among(table.subscriptionId, devices), sql`${about} in ${inside}`), order: [about, table.subscriptionId] }),
       (d, n) => ({ id: `pd${from + n}`, aboutId: named(kind, of(d)), subscriptionId: named("pushSubscriptions", d.subscriptionId), sentAt: d.sentAt }),
     );
@@ -162,7 +158,6 @@ export function installOf(at: Source, rows: Awaited<ReturnType<typeof numberInst
   const each = <R, T>(held: R[], to: (row: R, n: number) => T): AsyncIterable<T> =>
     again(() =>
       recordsOf(
-        names,
         (async function* () {
           yield held;
         })(),
@@ -212,30 +207,30 @@ export function installOf(at: Source, rows: Awaited<ReturnType<typeof numberInst
       ...{ createdAt: c.createdAt, endedAt: c.endedAt, endReason: c.endReason },
     })),
     refreshTokens: again(() =>
-      recordsOf(names, pagesOf(authTx, oauthRefreshToken, { where: rows.tokens.refresh, order: [oauthRefreshToken.id] }), (t) => ({
+      recordsOf(pagesOf(authTx, oauthRefreshToken, { where: rows.tokens.refresh, order: [oauthRefreshToken.id] }), (t) => ({
         ...{ ...issued(t), id: named("refreshTokens", t.id), hash: t.token!, personId: person(t.userId) },
         ...{ rotatedAt: t.rotatedAt, rotationReplayExpiresAt: t.rotationReplayExpiresAt, authTime: t.authTime },
       })),
     ),
     accessTokens: again(() =>
-      recordsOf(names, pagesOf(authTx, oauthAccessToken, { where: rows.tokens.access, order: [oauthAccessToken.id] }), (t, n) => ({
+      recordsOf(pagesOf(authTx, oauthAccessToken, { where: rows.tokens.access, order: [oauthAccessToken.id] }), (t, n) => ({
         ...{ ...issued(t), id: `at${n}`, hash: t.token, personId: its("people", t.userId) },
         refreshTokenId: its("refreshTokens", t.refreshId),
       })),
     ),
     consents: again(() =>
-      recordsOf(names, pagesOf(authTx, oauthConsent, { where: rows.consents, order: [oauthConsent.id] }), (c, n) => ({
+      recordsOf(pagesOf(authTx, oauthConsent, { where: rows.consents, order: [oauthConsent.id] }), (c, n) => ({
         ...{ ...c, id: `cn${n}`, clientId: client(c.clientId), personId: its("people", c.userId) },
         ...{ connectionId: nameOrNull("connections", c.referenceId), createdAt: c.createdAt, updatedAt: c.updatedAt },
       })),
     ),
     // An app's proof of itself names no app: those of the install still taken once, by their digests alone, where one is connected.
     assertions: again(() =>
-      recordsOf(
-        names,
-        pagesOf(authTx, oauthClientAssertion, { where: rows.clients.length ? undefined : sql`false`, order: [oauthClientAssertion.id] }),
-        (a, n) => ({ id: `as${n}`, digest: a.id, expiresAt: a.expiresAt }),
-      ),
+      recordsOf(pagesOf(authTx, oauthClientAssertion, { where: rows.clients.length ? undefined : sql`false`, order: [oauthClientAssertion.id] }), (a, n) => ({
+        id: `as${n}`,
+        digest: a.id,
+        expiresAt: a.expiresAt,
+      })),
     ),
     pushKeys: each(rows.pushKeys, (k) => ({
       ...{ id: "pk1", publicKey: k.publicKey, privateKey: k.privateKey, createdAt: k.createdAt },

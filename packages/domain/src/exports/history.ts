@@ -25,10 +25,10 @@ import { definitionOf, numberedIn, type SetupRows } from "./setup.ts";
 
 /** Numbers the things of the history, in the order its records are written. */
 export async function numberHistory(at: Source, names: Names): Promise<void> {
-  const { workspaceId: w } = at;
+  const { tx, workspaceId: w } = at;
   const in_ = within(at);
   const number = (kind: HistoryKind | "items" | "changes" | "rows", table: PgTable & { id: unknown }, where: SQL, ...order: SQL[]) =>
-    names.number(kind, numberedIn(table, where, order));
+    names.number(tx, kind, numberedIn(table, where, order));
   const { artifacts, audit, chatQueue, cloudSessions, eventFires, events, memories, memoryRevisions, messages, pages, pluginConflicts, polls } = db;
   const { proposals, questions, roots, runs, setupSteps, spending, spendingCalls, spendingLimits, stepRuns, widgets, workflows } = db;
   const by = (...columns: unknown[]) => columns.map((column) => sql`${column}`);
@@ -183,7 +183,7 @@ function groundOf(at: Source, { toolRows, agents: agentRows, triggers }: SetupRo
     read: Parameters<typeof pagesOf<T, X>>[2],
     to: (row: Raw<T> & X, n: number) => R,
     first?: (page: (Raw<T> & X)[]) => Promise<void>,
-  ): AsyncIterable<R> => again(() => recordsOf(names, pagesOf<T, X>(tx, table, read), to, first));
+  ): AsyncIterable<R> => again(() => recordsOf(pagesOf<T, X>(tx, table, read), to, first));
   const { named, nameOrNull, its, those, text, field } = names;
   const words = wordsOf(names);
   return {
@@ -280,19 +280,28 @@ function jobWords(h: Ground) {
 function agentChanges(h: Ground) {
   const { tx, names } = h;
   const { workflowVersions } = db;
+  /** What was said of each Job, by its number: 1 for yes, 2 for no. */
+  let said: Uint8Array | undefined;
   return async (page: Raw<typeof db.runs>[]): Promise<Map<string, boolean>> => {
-    const runs = new Map(page.filter((r) => r.agentPrint !== null).map((r) => [r.id, r]));
-    return names.noted([...runs.keys()], async (id) => {
-      const r = runs.get(id)!;
-      let { def } = r;
-      if (!def && r.workflowId)
-        [{ def }] = (await tx
-          .select({ def: workflowVersions.def })
-          .from(workflowVersions)
-          .where(and(eq(workflowVersions.workflowId, r.workflowId), eq(workflowVersions.version, r.version)))) as [{ def: WorkflowDef }];
-      return (await agentUpdated(tx, r as never, def)) !== null;
-    });
+    said ??= new Uint8Array(names.count("jobs") + 1);
+    const changed = new Map<string, boolean>();
+    for (const r of page) {
+      if (r.agentPrint === null) continue;
+      const n = names.place("jobs", r.id);
+      said[n] ||= (await asked(r)) ? 1 : 2;
+      changed.set(r.id, said[n] === 1);
+    }
+    return changed;
   };
+  async function asked(r: Raw<typeof db.runs>): Promise<boolean> {
+    let { def } = r;
+    if (!def && r.workflowId)
+      [{ def }] = (await tx
+        .select({ def: workflowVersions.def })
+        .from(workflowVersions)
+        .where(and(eq(workflowVersions.workflowId, r.workflowId), eq(workflowVersions.version, r.version)))) as [{ def: WorkflowDef }];
+    return (await agentUpdated(tx, r as never, def)) !== null;
+  }
 }
 
 function jobKinds(h: Ground): Pick<HistoryModel, "roots" | "jobs"> {
@@ -563,7 +572,7 @@ function askedWords(h: Ground) {
 }
 
 function sessionKinds(h: Ground): Pick<HistoryModel, "sessions" | "transcript"> {
-  const { tx, in_, each, names, named, text, json, jsonOr, files, taken, toolKey, start } = h;
+  const { tx, in_, each, named, text, json, jsonOr, files, taken, toolKey, start } = h;
   const { cloudSessions } = db;
   const { payload } = askedWords(h);
   return {
@@ -594,10 +603,10 @@ function sessionKinds(h: Ground): Pick<HistoryModel, "sessions" | "transcript"> 
         // What the provider signed goes as it is.
         return { ...of, role: item.role, text: text(item.text), toolCalls, raw: item.raw === undefined ? null : JSON.stringify(item.raw) };
       };
-      for await (const items of recordsOf(names, pages, (s) => ({ id: s.id, items: s.items }))) {
+      for await (const items of recordsOf(pages, (s) => ({ id: s.id, items: s.items }))) {
         const from = n;
         n += items.items.length;
-        yield* await names.resolved(() => items.items.map((of, i) => item(items.id, of, from + i + 1)));
+        yield* items.items.map((of, i) => item(items.id, of, from + i + 1));
       }
     }),
   };
@@ -746,7 +755,7 @@ function askedKinds(h: Ground): Pick<HistoryModel, "questions" | "proposals" | "
 }
 
 function firedKinds(h: Ground): Pick<HistoryModel, "conflicts" | "fires" | "events" | "eventFires" | "polls" | "notes"> {
-  const { tx, in_, each, names, named, nameOrNull, its, text, jsonOr, event, job, holder, actor } = h;
+  const { tx, in_, each, named, nameOrNull, its, text, jsonOr, event, job, holder, actor } = h;
   return {
     conflicts: each(
       db.pluginConflicts,
@@ -778,12 +787,10 @@ function firedKinds(h: Ground): Pick<HistoryModel, "conflicts" | "fires" | "even
         ...{ status: f.status, jobId: its("jobs", f.runId), message: f.message, createdAt: f.createdAt },
       });
       const ofTriggers = pagesOf(tx, triggerFires, { where: in_.trigger(triggerFires.triggerId), order: [triggerFires.createdAt, triggerFires.id] });
-      yield* recordsOf(names, ofTriggers, (f, n) => fire(f, { triggerId: its("triggers", f.triggerId), workflowId: null }, (last = n)));
+      yield* recordsOf(ofTriggers, (f, n) => fire(f, { triggerId: its("triggers", f.triggerId), workflowId: null }, (last = n)));
       const ofWorkflows = pagesOf(tx, scheduleFires, { where: in_.workflow(scheduleFires.workflowId), order: [scheduleFires.createdAt, scheduleFires.id] });
       const before = last;
-      yield* recordsOf(names, ofWorkflows, (f, n) =>
-        fire(f, { triggerId: null, workflowId: its(["workflows", "deletedWorkflows"], f.workflowId) }, before + n),
-      );
+      yield* recordsOf(ofWorkflows, (f, n) => fire(f, { triggerId: null, workflowId: its(["workflows", "deletedWorkflows"], f.workflowId) }, before + n));
     }),
     events: each(db.events, { where: in_.events, order: [db.events.createdAt, db.events.id] }, (e): HistoryRecord<"events"> => {
       const after = e.after as Record<string, string | null>;
