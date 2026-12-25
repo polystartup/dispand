@@ -625,10 +625,10 @@ test("no one lists or removes allowed agents on another workspace's tool", async
   await s.signIn("pat");
   const { b } = await secondWorkspace(s.context);
   for (const as of [
-    call(router.tools.allowedAgents, { id: s.toolId }, { context: b }),
-    call(router.tools.removeAllowedAgent, { id: s.toolId, agentId: s.agent.id }, { context: b }),
+    () => call(router.tools.allowedAgents, { id: s.toolId }, { context: b }),
+    () => call(router.tools.removeAllowedAgent, { id: s.toolId, agentId: s.agent.id }, { context: b }),
   ])
-    await expect(as).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(as()).rejects.toMatchObject({ code: "NOT_FOUND" });
   expect(await allowed(s)).toHaveLength(1);
 });
 

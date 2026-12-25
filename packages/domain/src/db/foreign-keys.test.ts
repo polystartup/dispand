@@ -97,7 +97,10 @@ const LISTED: Record<string, [Kind, string]> = {
   "step_runs.run_id → runs": ["child", "the run's steps"],
   "tables.parent_field_id → fields": ["written", "a field of the table itself"],
   "tables.plugin_id → plugins": ["one workspace", "plugins/setup.ts"],
-  "tool_sign_in_agents.agent_id → agents": ["checked", "nothing writes it yet"],
+  "tool_sign_in_agents.agent_id → agents": [
+    "checked",
+    "signInFor: the agent of a run that calls its workspace's tool; removeAllowedAgent: the agent of a poll of that tool",
+  ],
   "tool_sign_in_agents.sign_in_id → tool_sign_ins": ["child", "the sign-in's agents"],
   "tool_sign_ins.tool_id → tools": ["written", "ownSignIn: the tool's workspace"],
   "tools.plugin_id → plugins": ["one workspace", "plugins/setup.ts"],
