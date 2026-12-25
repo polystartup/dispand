@@ -126,8 +126,8 @@ export async function pageShown(app: PlatformApp, job: JobIdentity, input: unkno
     if (referring.some((table) => !deleteRows.includes(table.id)))
       return "Deleting these rows clears the cells of another table that name them: add to powers.deleteRows each table with a reference field to one of these (look at your other tables with tables_get, and ask the person when you find none)";
   }
-  const [starts] = await startedBy(app.db, job.workspaceId, [powers]);
-  return starts!.length ? { starts: starts! } : undefined;
+  const [shown] = await startedBy(app.db, job.workspaceId, [powers]);
+  return shown!.starts.length || shown!.privateStarts ? shown : undefined;
 }
 
 /** Why a page can't start one of these: it isn't there, or it opens a chat, which a page has no place for. */

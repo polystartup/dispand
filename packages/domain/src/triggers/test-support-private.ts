@@ -1,6 +1,6 @@
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
-import { pollItems, polls, runs, toolSignIns, tools, triggers } from "../db/schema.ts";
+import { agents, pluginConflicts, plugins, pollItems, polls, runs, tables, toolSignIns, tools, triggers } from "../db/schema.ts";
 import { Scheduler } from "../engine/scheduler.ts";
 import { router } from "../rpc/router.ts";
 import { harnessIn, ownerContext, personContext } from "../runners/test-support.ts";
@@ -108,4 +108,34 @@ export async function privateMail(holds: ("mail" | "shared")[] = ["mail", "share
     ...{ mailbox, calls, during, scheduler, jobsOf, fire, itemsOf, lastPoll, harnessId },
   };
 }
+
+/** A plugin, "Kit", whose elements are Clerk, Mail and Clients, and `triggers`: the plugin's instructions for them are "Next.", someone changed them, and that waits to be decided. */
+export async function kit(s: PrivateMail, ...ofIt: string[]) {
+  const id = "plugin_kit";
+  const at = { url: "https://example.com/kit.git", sha: "0".repeat(40), layout: "standard" as const, digest: "0".repeat(64) };
+  const definitions = { agents: [], primitives: [], triggers: [] };
+  const created = { trigger: ofIt };
+  await s.db.insert(plugins).values({
+    ...at,
+    id,
+    workspaceId: s.owner.workspaceId,
+    ownerId: s.owner.ownerId,
+    name: "Kit",
+    description: "",
+    components: { skills: [], mcpServers: [], agents: [] },
+    definitions,
+    created,
+  });
+  await s.db.update(agents).set({ pluginId: id, pluginComponent: "Clerk" }).where(eq(agents.id, s.agent.id));
+  await s.db.update(tools).set({ pluginId: id, pluginComponent: "mail" }).where(eq(tools.id, s.toolIds.mail));
+  await s.db.update(tables).set({ pluginId: id, pluginComponent: "Clients" }).where(eq(tables.id, s.table.id));
+  for (const elementId of ofIt) {
+    const from = { pluginId: id, pluginComponent: "Morning", upstream: { instructions: "Next." }, overridden: ["instructions"] };
+    const [t] = await s.db.update(triggers).set(from).where(eq(triggers.id, elementId)).returning();
+    const conflict = { kind: "trigger" as const, elementId, field: "instructions", old: null, mine: t!.instructions, next: "Next." };
+    await s.db.insert(pluginConflicts).values({ ...conflict, id: `conflict_${elementId}`, pluginId: id, status: "open" });
+  }
+  return id;
+}
+
 export type PrivateMail = Awaited<ReturnType<typeof privateMail>>;

@@ -48,7 +48,7 @@ import { type ById, NEW_TABLE, tableOf, toFieldIds } from "./field-names.ts";
 import { FieldWalk, madeId, type Shape } from "./proposal-fields.ts";
 import { tableScope } from "./rights.ts";
 import { splitSecretUrl } from "../tools/store.ts";
-import { nameFor, openTrigger, recordedNameSql, type TriggerReader } from "../triggers/access.ts";
+import { jobReader, nameFor, openTrigger, recordedNameSql, type TriggerReader } from "../triggers/access.ts";
 import { configChecked, needsPrimitive } from "../triggers/model.ts";
 import { tableIdsOf } from "../workflows/data-steps.ts";
 import { agentIdsOf, type WorkflowDef, workflowEffects } from "../workflows/model.ts";
@@ -553,7 +553,7 @@ export async function createProposal(
     if (!given.success) return { error: `${at}: ${issues(given.error)}` };
     // Outside the Job's tables, or naming nothing: as for any call, and before a person is asked
     // about it. A table an earlier item creates is outside a Job limited to some tables.
-    const touched = await tool.tables(db, job.workspaceId, given.data);
+    const touched = await tool.tables(db, job.workspaceId, given.data, jobReader(db, job));
     if (touched.some((id) => id === null || (scope !== "all" && !scope.includes(id)))) return { error: `${at}: Not found` };
     // The second would undo the first, and find the workflow changed since it was proposed (`definitionChecked`).
     const { id: workflowId } = given.data as { id?: unknown };
@@ -1736,11 +1736,16 @@ export async function itemsView(db: Db, workspaceId: string, items: ProposalItem
     "trigger",
     (w) =>
       db
-        .select({ id: triggers.id, name: reader ? nameFor(reader) : recordedNameSql, agent: agents.name })
+        // Of one they may not open, neither its name nor its agent's.
+        .select({
+          id: triggers.id,
+          name: reader ? nameFor(reader) : recordedNameSql,
+          agent: sql<string | null>`case when ${reader ? openTrigger(reader) : eq(triggers.access, "workspace")} then ${agents.name} end`,
+        })
         .from(triggers)
         .innerJoin(agents, eq(agents.id, triggers.agentId))
         .where(and(inArray(triggers.id, w), eq(agents.workspaceId, workspaceId))),
-    (r) => ({ name: r.name, detail: say("agent.ofAgent", { agent: r.agent }) }),
+    (r) => ({ name: r.name, ...(r.agent === null ? {} : { detail: say("agent.ofAgent", { agent: r.agent }) }) }),
   );
   await found(
     "page",

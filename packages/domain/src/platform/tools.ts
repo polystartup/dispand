@@ -26,7 +26,7 @@ import type { WorkflowDef } from "../workflows/model.ts";
 import { definitionProblem } from "../workflows/procedures.ts";
 import { router } from "../rpc/router.ts";
 import type { Bundle, TableScope } from "./bundles.ts";
-import { closedTriggers, jobReader, openTrigger } from "../triggers/access.ts";
+import { closedTriggers, jobReader, openTrigger, type TriggerReader } from "../triggers/access.ts";
 import { JOB } from "../triggers/model.ts";
 import { triggerForms } from "../triggers/procedures.ts";
 import { checkpointOf } from "../engine/roots.ts";
@@ -76,11 +76,11 @@ export type PlatformTool = {
   description: string;
   input: z.ZodType;
   /**
-   * The tables the call reads or writes, from its input: a row or a field gives its table.
+   * The tables the call reads or writes, from its input: a row or a field gives its table, a trigger `reader` may open what it watches.
    * `null` stands for an id that names nothing of the Job's workspace, so such a call is refused like
    * one outside the Job's tables.
    */
-  tables(db: Db, workspaceId: string, input: unknown): Promise<(string | null)[]>;
+  tables(db: Db, workspaceId: string, input: unknown, reader?: TriggerReader): Promise<(string | null)[]>;
   /** Trims an output to the Job's tables. */
   filter?(output: unknown, scope: TableScope): unknown;
   /**
@@ -167,14 +167,14 @@ const watchedBy = (config: unknown): (string | null)[] => {
   return [typeof c.tableId === "string" ? c.tableId : null];
 };
 /** A trigger change's tables: what its new config watches, and what the trigger watched before. */
-async function triggerTables(db: Db, workspaceId: string, input: unknown): Promise<(string | null)[]> {
+async function triggerTables(db: Db, workspaceId: string, input: unknown, reader?: TriggerReader): Promise<(string | null)[]> {
   const id = str(input, "id");
   const [current] = id
     ? await db
         .select({ config: triggers.config })
         .from(triggers)
         .innerJoin(agents, eq(agents.id, triggers.agentId))
-        .where(and(eq(triggers.id, id), eq(agents.workspaceId, workspaceId)))
+        .where(and(eq(triggers.id, id), eq(agents.workspaceId, workspaceId), reader ? openTrigger(reader) : eq(triggers.access, "workspace")))
     : [];
   return [...watchedBy((input as { config?: unknown })?.config), ...watchedBy(current?.config)];
 }

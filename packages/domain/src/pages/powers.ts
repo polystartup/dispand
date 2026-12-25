@@ -53,8 +53,11 @@ export const tableIdsOf = ({ startAgents: _agents, startWorkflows: _workflows, .
 /** Whether a power can lose data. */
 export const destroys = (power: PagePower): boolean => "destroys" in PAGE_POWERS[power];
 
-/** The agents a page starts without calling them, for its card: those waiting for a change of rows it can make, with the tables they watch. */
-export type PageShown = { starts: { agentId: string; tableIds: string[] }[] };
+/**
+ * The agents a page starts without calling them, for its card: those waiting for a change of rows it can make, with the tables they watch.
+ * `privateStarts`: someone's private trigger may start too; which, on which agent and table, is told to nobody.
+ */
+export type PageShown = { starts: { agentId: string; tableIds: string[] }[]; privateStarts?: true };
 
 /** The power that gives a call, if any does. */
 export const powerOf = (call: string): PagePower | undefined =>

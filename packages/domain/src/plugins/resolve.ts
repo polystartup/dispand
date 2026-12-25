@@ -33,6 +33,7 @@ import type { PrimitiveDefinition } from "./definitions.ts";
 import { fileParts, joinParts } from "./file-parts.ts";
 import { applyTable, definitionAfter, tablePlan, tablesOf } from "./table-apply.ts";
 import type { TableChange } from "./table-merge.ts";
+import { openTrigger, recordedNameSql, type TriggerReader } from "../triggers/access.ts";
 import { agentValues } from "./update.ts";
 import { writeFields } from "./write-field.ts";
 import { addresseeOf } from "../engine/addressee.ts";
@@ -467,6 +468,18 @@ export async function approvalOf(db: Db | Tx, runId: string | null): Promise<str
 export const elementTable = (kind: Conflict["kind"]) =>
   kind === "agent" ? agentsTable : kind === "tool" ? toolsTable : kind === "table" ? tablesTable : kind === "skill_file" ? skillPackages : triggersTable;
 
+/** Of these conflicts, those about a trigger that `reader` may not open, or that is gone: they are told of none. */
+export async function closedConflicts(reader: TriggerReader, rows: Pick<Conflict, "id" | "kind" | "elementId">[]): Promise<Set<string>> {
+  const ofTriggers = rows.filter((r) => r.kind === "trigger");
+  if (!ofTriggers.length) return new Set();
+  const ids = ofTriggers.map((r) => r.elementId);
+  const open = await reader.db
+    .select({ id: triggersTable.id })
+    .from(triggersTable)
+    .where(and(inArray(triggersTable.id, ids), openTrigger(reader)));
+  return new Set(ofTriggers.filter((r) => !open.some((t) => t.id === r.elementId)).map((r) => r.id));
+}
+
 /** A conflict as the owner decides it: the field's value now, the plugin's now, Stem's suggestion, and the token of the three. */
 export async function conflictView(db: Db | Tx, r: Conflict) {
   const now = await fieldNow(db, r);
@@ -484,9 +497,10 @@ export async function conflictView(db: Db | Tx, r: Conflict) {
 
 /**
  * A plugin update's Inbox Approval as its owner reads it: the plugin, and each item still waiting
- * (an element's field, with Stem's value and the owner's), with the token its answer carries.
+ * (an element's field, with Stem's value and the owner's), with the token its answer carries. Someone else's private trigger is left out.
  */
-export async function approvalView(db: Db, q: { runId: string; payload: unknown }) {
+export async function approvalView(reader: TriggerReader & { db: Db }, q: { runId: string; payload: unknown }) {
+  const { db } = reader;
   const pluginId = String((q.payload as { input?: { pluginId?: string } }).input?.pluginId ?? "");
   const [plugin] = await db
     .select({ id: pluginsTable.id, name: pluginsTable.name })
@@ -503,11 +517,12 @@ export async function approvalView(db: Db, q: { runId: string; payload: unknown 
     .where(and(eq(pluginConflicts.runId, q.runId), eq(pluginConflicts.status, "approval")))
     // One update's conflicts share their creation time: ordered by element and field, never by a random id.
     .orderBy(asc(pluginConflicts.kind), asc(pluginConflicts.elementId), asc(pluginConflicts.field));
+  const closed = await closedConflicts(reader, rows);
   const items = [];
-  for (const r of rows) {
+  for (const r of rows.filter((r) => !closed.has(r.id))) {
     const table = elementTable(r.kind);
     const [element] = await db
-      .select({ name: table.name })
+      .select({ name: r.kind === "trigger" ? recordedNameSql : table.name })
       .from(table)
       .where(and(eq(table.id, r.elementId), eq(table.pluginId, r.pluginId)));
     items.push({ ...(await conflictView(db, r)), kind: r.kind, elementId: r.elementId, name: element?.name ?? null });

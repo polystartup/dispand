@@ -1,10 +1,11 @@
 import { and, desc, eq, gte, inArray, isNotNull, isNull, like, lte, ne, or, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, audit, runs, user } from "../db/schema.ts";
+import { agents, audit, runs, triggers, user } from "../db/schema.ts";
 import { jobAgentNameSql } from "../jobs/agent-name.ts";
 import type { TableScope } from "../platform/bundles.ts";
 import { readableIds, readableRun, type RunReader } from "../workspace/access.ts";
+import { openTrigger, PRIVATE_NAME, type TriggerReader } from "../triggers/access.ts";
 import { AUDIT_ACTIONS, AUDIT_FAMILIES, AUDIT_RESOURCES, AUDIT_RESULTS } from "./model.ts";
 
 /** Rows per page of `listAudit`, newest first. */
@@ -73,6 +74,18 @@ export function readableRows(readable: SQL): SQL {
 const ownMemory = (viewerId: string, isJob: boolean) =>
   or(ne(audit.action, "memory.written"), sql`${audit.details}->>'scope' is distinct from 'person'`, isJob ? undefined : eq(audit.ownerId, viewerId));
 
+/**
+ * No row about a trigger the reader may not open, by its resource or its details, nor about one deleted while private, but what they did or
+ * had done themselves: records call it `PRIVATE_NAME`.
+ */
+function openTriggers(reader: TriggerReader): SQL {
+  const open = (id: SQL) => sql`(${id} is null
+    or not exists (select 1 from ${triggers} where ${triggers.id} = ${id} and (${openTrigger(reader)}) is not true)
+      and (exists (select 1 from ${triggers} where ${triggers.id} = ${id}) or ${audit.details}->>'triggerName' is distinct from ${PRIVATE_NAME}
+        or ${reader.job ? sql`false` : sql`${audit.ownerId} is not distinct from ${reader.ownerId} or ${audit.actor}->>'userId' is not distinct from ${reader.ownerId}`}))`;
+  return and(open(sql`case when ${audit.resourceType} = 'trigger' then ${audit.resourceId} end`), open(sql`${audit.details}->>'triggerId'`))!;
+}
+
 /** A cursor that isn't one of ours. */
 export class AuditCursorError extends Error {}
 
@@ -106,6 +119,7 @@ export async function listAudit(
     eq(audit.workspaceId, workspaceId),
     ...jobView(tables),
     ownMemory(viewerId, !!job),
+    openTriggers(reader),
     job ? readableRows(readableRun(reader)!) : undefined,
   ];
   if (filter.actorType) where.push(sql`${audit.actor}->>'type' = ${filter.actorType}`);

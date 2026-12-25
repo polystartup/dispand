@@ -1,10 +1,11 @@
 import { call } from "@orpc/server";
 import { eq, inArray } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { artifacts, attachments, audit, chatQueue, messages, proposals, questions, runs, spendingCalls, stepRuns } from "../db/schema.ts";
+import { artifacts, attachments, audit, chatQueue, messages, proposals, questions, runs, spendingCalls, stepRuns, triggers } from "../db/schema.ts";
 import { inScope } from "../db/scope.ts";
 import { CliHarnessAdapter } from "../engine/cli-harness.ts";
 import { Engine } from "../engine/engine.ts";
+import { buildPage } from "../pages/build.ts";
 import { ALL_TOOLS, callPlatformTool, type JobIdentity } from "../platform/call.ts";
 import { PLATFORM_TOOLS, procedureOf, procedurePaths } from "../platform/tools.ts";
 import { launchedStep, ownerContext, personContext, recordingHub, runnerWithClis, stemOf } from "../runners/test-support.ts";
@@ -39,9 +40,8 @@ const OTHERS: Record<string, string[]> = {
       "workflows.get",
       "pages.get",
       "pages.use",
-      "pages.versions",
     ],
-    ...["plugins.list", "plugins.uninstallPreview", "plugins.updatePreview", "plugins.setupPreview", "plugins.conflicts", "plugins.tableChanges"],
+    ...["plugins.updatePreview", "plugins.setupPreview", "plugins.tableChanges"],
     ...["plugins.nativePreview", "marketplaces.list", "tools.catalog"],
   ],
   "a table's rows, which an agent writes there for the workspace, or for its person once they approved it": ["rows.list", "rows.get", "rows.stream"],
@@ -205,6 +205,21 @@ async function setup() {
   };
   const lantern = await conversation("lantern", clerk.id, clerk.chat);
   const all = [lantern, await conversation("nightingale", clerk.id, clerk.chat), await conversation("harbour", stem.agentId, stem.triggerId)];
+  // Her private triggers on Clerk, one on a table's changes and one that polls a tool, with a word of their own; and a page that may start the first.
+  const trigger = "thistle";
+  const table = await call(router.tables.create, { name: "Clients" }, { context: owner });
+  await call(router.tables.setPrimitive, { id: table.id, primitive: true }, { context: owner });
+  const words = { agentId: clerk.id, name: trigger, instructions: `Read ${trigger}.`, access: "private" as const };
+  const onTable = { kind: "primitive" as const, tableId: table.id, operations: ["created" as const] };
+  const [watching, polling] = [
+    await call(router.triggers.create, { ...words, config: onTable }, { context: ana }),
+    await call(router.triggers.create, { ...words, config: onTable }, { context: ana }),
+  ];
+  const poll = { kind: "poll" as const, toolId: "tool_x", action: "list", arguments: { query: trigger }, itemsPath: "items", idPath: "id", interval: 300 };
+  await db.update(triggers).set({ kind: "poll", config: poll }).where(eq(triggers.id, polling.id));
+  const built = { workspaceId, title: "Clients", code: "<p>", powers: { addRows: [table.id] }, agentId: clerk.id, approvedBy: "mia" };
+  const { id: pageId } = await db.transaction((tx) => buildPage(tx, built));
+  const privates = [watching.id, polling.id];
   const given: Ids = {
     agents: [clerk.id, expert.id, stem.agentId],
     runs: all.flatMap((c) => [c.job.runId, c.consulted.runId]),
@@ -212,11 +227,12 @@ async function setup() {
     artifacts: all.map((c) => c.artifact),
     harnessId: harness.id,
     runnerId,
-    triggers: [clerk.chat, clerk.button, expert.chat, expert.button, stem.triggerId],
-    words: [...all.map((c) => c.word), memory],
+    triggers: [clerk.chat, clerk.button, expert.chat, expert.button, stem.triggerId, ...privates],
+    pages: [pageId],
+    words: [...all.map((c) => c.word), memory, trigger],
   };
   const files = all.flatMap((c) => c.files);
-  return { owner, db, engine, ana, bo, mia, clerk, expert, start, tool, all, lantern, memory, given, files };
+  return { owner, db, engine, ana, bo, mia, clerk, expert, start, tool, all, lantern, memory, trigger, privates, given, files };
 }
 
 test(
@@ -251,7 +267,7 @@ test(
 
     /** No word of `hidden`, nor of the private memory, and no id of theirs but in the Audit of those who manage the workspace. */
     const closed = async (hidden: typeof all) => {
-      const words = [...hidden.map((c) => c.word), memory, ...all.map((c) => `unsent-${c.word}`)];
+      const words = [...hidden.map((c) => c.word), memory, s.trigger, ...all.map((c) => `unsent-${c.word}`)];
       const ids = hidden.flatMap((c) => c.ids);
       for (const person of people) {
         const read = await readBy(s, person);
@@ -260,11 +276,16 @@ test(
           telling(read, ids).filter((name) => !name.startsWith("audit.list")),
           person.ownerId,
         ).toEqual([]);
+        // Who manages the workspace is told that her triggers are there, and what each costs.
+        expect(
+          telling(read, s.privates).filter((name) => person === s.bo || !/^triggers\.closed /.test(name)),
+          person.ownerId,
+        ).toEqual([]);
       }
       for (const job of jobs) {
         const read = await readByJob(s, job);
         expect(telling(read, words), `a Job of ${job.ownerId}`).toEqual([]);
-        expect(telling(read, ids), `a Job of ${job.ownerId}`).toEqual([]);
+        expect(telling(read, [...ids, ...s.privates]), `a Job of ${job.ownerId}`).toEqual([]);
       }
     };
     // The commands of a message field, read through the runner its session is on: only its person writes there, shared or not.
@@ -293,7 +314,7 @@ test(
     // Nor does it read the others itself any more: what it says now, everyone reads.
     const own = await readByJob(s, lantern.job);
     expect(telling(own, [lantern.word])).not.toEqual([]);
-    expect(telling(own, [...others.flatMap((c) => [c.word, ...c.ids]), memory])).toEqual([]);
+    expect(telling(own, [...others.flatMap((c) => [c.word, ...c.ids]), memory, s.trigger, ...s.privates])).toEqual([]);
 
     await call(router.runs.unshare, { runId: lantern.job.runId, version }, { context: s.ana });
     await closed(all);

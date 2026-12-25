@@ -32,6 +32,7 @@ import { addSetupCard } from "./readiness.ts";
 import { setupAsksAgain } from "./setup-inbox.ts";
 import { readSetup } from "./setup-steps.ts";
 import { rightsOf, type JobIdentity } from "./rights.ts";
+import { jobReader } from "../triggers/access.ts";
 import { workspaceRefusal } from "../workspace/gate.ts";
 import { SPENDING_PROPOSALS } from "./spending-proposals.ts";
 import { tellPageMade } from "../pages/build.ts";
@@ -220,7 +221,7 @@ async function attempt(app: PlatformApp, job: JobIdentity, tool: PlatformTool, i
     const parsed = tool.input.safeParse(input ?? {});
     if (!parsed.success) return refuse("invalid", issues(parsed.error));
     const scope = rights.tables;
-    const touched = await tool.tables(app.db, job.workspaceId, parsed.data);
+    const touched = await tool.tables(app.db, job.workspaceId, parsed.data, jobReader(app.db, job));
     seen.tableId = await resolvedTable(app.db, job.workspaceId, touched, scope);
     // Outside the Job's tables, or naming nothing: the same answer, so a Job learns nothing about what it can't reach.
     if (touched.some((id) => id === null || (scope !== "all" && !scope.includes(id)))) return refuse("not-found", NOT_FOUND);

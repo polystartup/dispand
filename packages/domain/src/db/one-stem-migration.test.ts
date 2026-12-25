@@ -458,7 +458,7 @@ async function seeded() {
     actor_id: "ada",
     expires_at: tomorrow,
   });
-  await put(db, "plugins", { ...ws, id: "plugin", owner_id: "ada", name: "kit", description: "", components: {} });
+  await put(db, "plugins", { ...ws, id: "plugin", owner_id: "ada", name: "kit", description: "", components: { skills: [], mcpServers: [], agents: [] } });
   const conflict = { plugin_id: "plugin", owner_id: "ada", element_id: "quill", run_id: "going_ada" };
   await put(
     db,

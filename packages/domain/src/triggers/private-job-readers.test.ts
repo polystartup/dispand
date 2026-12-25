@@ -1,12 +1,14 @@
 import { call } from "@orpc/server";
 import { eq, inArray } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { artifacts, events, eventFires, messages, pollItems, questions, runs, spendingCalls, stepRuns, triggers } from "../db/schema.ts";
+import { agents, artifacts, events, eventFires, messages, pollItems, questions, runs, spendingCalls, stepRuns, triggers } from "../db/schema.ts";
 import type { JobIdentity } from "../platform/call.ts";
 import { router } from "../rpc/router.ts";
 import { type Ids, readBy, readByJob, READERS, telling } from "../rpc/test-support.ts";
 import { launchedStep } from "../runners/test-support.ts";
-import { MINUTE, privateMail } from "./test-support-private.ts";
+import { buildPage } from "../pages/build.ts";
+import type { TriggerConfig } from "./model.ts";
+import { kit, MINUTE, privateMail } from "./test-support-private.ts";
 
 // Every place that lists or counts Jobs, asked about a private trigger's. `READERS` and `TOOL_READERS` are every procedure and every
 // platform tool that could tell of one: a new one fails `conversation-readers.test.ts` until it is there. The rest are named below.
@@ -15,17 +17,34 @@ const WORD = "orchid";
 /** Nothing but a Job's id and its trigger's, by kind: what the Audit keeps for who manages the workspace. */
 const AUDIT = /^audit\.list /;
 /** Where a manager is told that a private trigger is there, and what it costs. */
-const COST = /^(triggers\.closed|triggers\.forms|spending\.(month|trigger|waits)) /;
+const COST = /^(triggers\.closed|triggers\.forms|spending\.(month|trigger|waits|agent)) /;
 
-/** Pat's private schedule, all of whose words are `WORD`, with a failed Job and one that waits for Pat; Mia's and Sam's own Jobs in the workspace. */
+/**
+ * Pat's private schedule, poll and table trigger, all of whose words are `WORD`, each with a budget; of the schedule, a failed Job and one that waits
+ * for Pat; Mia's and Sam's own Jobs in the workspace. Clerk may read the workspace's settings, and a built page may add rows to the table watched.
+ */
 async function setup() {
   const s = await privateMail();
+  const configure = { ...s.clerk, id: s.agent.id, bundles: ["data" as const, "configure" as const], toolIds: Object.values(s.toolIds) };
+  await call(router.agents.update, configure, { context: s.owner });
   const { db, owner } = s;
   const { id } = await call(
     router.triggers.create,
     { agentId: s.agent.id, name: WORD, instructions: `Read ${WORD}.`, config: s.CONFIGS.schedule },
     { context: s.pat },
   );
+  const words = { agentId: s.agent.id, name: WORD, instructions: `Read ${WORD}.` };
+  const [poll, table] = [
+    await call(router.triggers.create, { ...words, config: { ...s.poll("mail"), arguments: { query: WORD } } as TriggerConfig }, { context: s.pat }),
+    await call(router.triggers.create, { ...words, config: s.CONFIGS.table }, { context: s.pat }),
+  ];
+  const pluginId = await kit(s, id, poll.id, table.id);
+  const built = { workspaceId: owner.workspaceId, title: "Clients", code: "<p>", powers: { addRows: [s.table.id] }, agentId: s.agent.id, approvedBy: "mia" };
+  const { id: pageId } = await db.transaction((tx) => buildPage(tx, built));
+  for (const triggerId of [id, poll.id, table.id]) {
+    await call(router.spending.setBudget, { scope: "trigger", triggerId, budget: { period: "month", cents: 100 } }, { context: s.mia });
+    await call(router.spending.setJobLimit, { scope: "trigger", triggerId, cents: 50 }, { context: s.mia });
+  }
   const button = await s.make(s.mia, s.CONFIGS.button, { access: "workspace" });
   const start = async (by: typeof s.pat): Promise<JobIdentity> => {
     const { runId } = await call(router.jobs.start, { triggerId: button.id }, { context: by });
@@ -61,10 +80,26 @@ async function setup() {
     artifacts: ["art_0", "art_1"],
     harnessId: s.harnessId,
     runnerId: `runner_${s.harnessId}`,
-    triggers: [id],
+    triggers: [id, poll.id, table.id],
+    pages: [pageId],
+    plugins: [pluginId],
     words: [WORD],
   };
-  return { ...s, id, button, mias, sams, failed, waiting, asked: { owner, given, files: [] } };
+  return {
+    ...s,
+    id,
+    theirs: [id, poll.id, table.id],
+    poll,
+    watching: table,
+    pageId,
+    pluginId,
+    button,
+    mias,
+    sams,
+    failed,
+    waiting,
+    asked: { owner, given, files: [] },
+  };
 }
 
 test(
@@ -82,7 +117,8 @@ test(
     const his = await readBy(s.asked, s.pat);
     const finds = (path: string) => telling(his, [WORD, ...ids]).some((name) => name.startsWith(`${path} `));
     const places = ["runs.get", "runs.stream", "runs.list", "runs.failures", "jobs.get", "jobs.def", "jobs.list", "artifacts.get", "questions.list"];
-    for (const path of [...places, "triggers.list", "triggers.get", "spending.month"]) expect(finds(path), path).toBe(true);
+    for (const path of [...places, "triggers.list", "triggers.get", "spending.month", "plugins.list", "plugins.conflicts"])
+      expect(finds(path), path).toBe(true);
     // Under its trigger, not in the chat list, however asked.
     expect(finds("runs.conversations")).toBe(false);
     expect((await call(router.runs.list, { triggerId: s.id }, { context: s.pat })).map((r) => r.id).sort()).toEqual([...ids].sort());
@@ -92,9 +128,13 @@ test(
       const manages = person !== s.sam;
       const read = await readBy(s.asked, person);
       expect(telling(read, [WORD]), person.ownerId).toEqual([]);
-      const told = telling(read, [...ids, s.id]);
       expect(
-        told.filter((name) => !(manages && (AUDIT.test(name) || COST.test(name)))),
+        telling(read, ids).filter((name) => !(manages && (AUDIT.test(name) || COST.test(name)))),
+        person.ownerId,
+      ).toEqual([]);
+      // The triggers themselves: not even in the Audit.
+      expect(
+        telling(read, s.theirs).filter((name) => !(manages && COST.test(name))),
         person.ownerId,
       ).toEqual([]);
       // Not even that something is there to count: as if Pat's trigger had never fired.
@@ -103,10 +143,70 @@ test(
       for (const runId of ids) await expect(call(router.runs.stop, { runId }, { context: person })).rejects.toMatchObject({ code: "NOT_FOUND" });
     }
     expect(await call(router.questions.count, undefined, { context: s.pat })).toEqual({ count: 2 });
-    for (const job of [s.mias, s.sams]) expect(telling(await readByJob(s.asked, job), [WORD, ...ids, s.id]), `a Job of ${job.ownerId}`).toEqual([]);
+    for (const job of [s.mias, s.sams]) expect(telling(await readByJob(s.asked, job), [WORD, ...ids, ...s.theirs]), `a Job of ${job.ownerId}`).toEqual([]);
     expect(Object.keys(READERS).length).toBeGreaterThan(50);
   },
 );
+
+test("private trigger's Jobs › a page's versions say only that one may start, and a plugin's removal that there is one, to who manages the workspace alone", async () => {
+  const s = await setup();
+  for (const context of [s.pat, s.sam, s.mia]) {
+    const { versions } = await call(router.pages.versions, { id: s.pageId }, { context });
+    expect(versions[0]!.page.shown).toEqual({ starts: [], privateStarts: true });
+  }
+  // An open one on the same table is named as ever.
+  await s.make(s.sam, s.CONFIGS.table, { access: "workspace" });
+  const { versions } = await call(router.pages.versions, { id: s.pageId }, { context: s.sam });
+  expect(versions[0]!.page.shown).toEqual({ starts: [{ agentId: s.agent.id, tableIds: [s.table.id] }], privateStarts: true });
+
+  const reasons = async (context: typeof s.owner) => {
+    const { elements, ...rest } = await call(router.plugins.uninstallPreview, { id: s.pluginId }, { context });
+    return { ...rest, keys: Object.fromEntries(elements.map((e) => [e.kind, [...e.reasons.map((r) => r.key.split(".").at(-1)), ...e.needs]])) };
+  };
+  // Of the button of Mia's and the triggers of Sam's, by name; of Pat's three, one sentence.
+  const others = ["ownTrigger", "ownTrigger", "job"];
+  const needs = [`tool:${s.toolIds.mail}`, `table:${s.table.id}`];
+  for (const context of [s.pat, s.sam]) expect((await reasons(context)).keys).toEqual({ agent: [...others, ...needs], tool: [], table: [] });
+  for (const context of [s.mia, s.owner])
+    expect((await reasons(context)).keys).toEqual({ agent: ["ownTrigger", "ownTrigger", "privateTrigger", "job", ...needs], tool: [], table: [] });
+  // Off the plugin's agent, a private trigger that polls its tool is said once, naming neither.
+  await s.db.update(agents).set({ pluginId: null, pluginComponent: null }).where(eq(agents.id, s.agent.id));
+  await s.db.update(triggers).set({ pluginId: null, pluginComponent: null });
+  expect(await reasons(s.sam)).not.toHaveProperty("privateTriggers");
+  const told = await reasons(s.mia);
+  expect(told).toMatchObject({ privateTriggers: { key: "plugins.reason.privatelyUsed" } });
+  expect(told.keys.tool).not.toContain("triggerPolls");
+});
+
+test("private trigger's Jobs › what a deleted private trigger cost is in the rest of its agent's work, but for whose it was", async () => {
+  const s = await setup();
+  await s.db.update(triggers).set({ pluginId: null, pluginComponent: null });
+  await call(router.triggers.delete, { id: s.id }, { context: s.pat });
+  const month = async (context: typeof s.owner) => {
+    const read = await call(router.spending.month, undefined, { context });
+    return { agent: read.byAgent[0]!, budgets: read.budgets.flatMap((b) => (b.scope === "trigger" ? [b.triggerId] : [])) };
+  };
+  const his = await month(s.pat);
+  expect(his.agent.triggers).toMatchObject([{ triggerId: s.id, name: "Private trigger", deleted: true, spend: { estimatedMicros: 7_000 } }]);
+  for (const context of [s.sam, s.mia]) {
+    const { agent, budgets } = await month(context);
+    expect([agent.triggers, agent.other.estimatedMicros, agent.spend.estimatedMicros]).toEqual([[], 7_000, 7_000]);
+    // Its budget holds until its period ends: a manager's to know.
+    expect(budgets.includes(s.id)).toBe(context === s.mia);
+  }
+  await expect(call(router.spending.periodTotals, { scope: "trigger", triggerId: s.id }, { context: s.sam })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  const asked = { ...s.asked, given: { ...s.asked.given, runs: [], questions: [], artifacts: [] } };
+  // In the Audit, Mia reads still what she did about it herself.
+  const may = { sam: /^$/, [s.owner.ownerId]: COST, mia: new RegExp(`${COST.source}|^audit\\.list `) } as Record<string, RegExp>;
+  for (const context of [s.sam, s.mia, s.owner]) {
+    const read = await readBy(asked, context);
+    expect(telling(read, [WORD]), context.ownerId).toEqual([]);
+    expect(
+      telling(read, [s.id]).filter((name) => !may[context.ownerId]!.test(name)),
+      context.ownerId,
+    ).toEqual([]);
+  }
+});
 
 test("private trigger's Jobs › they start no trigger on other agents' Jobs", async () => {
   const s = await setup();

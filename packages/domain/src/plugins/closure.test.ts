@@ -70,7 +70,7 @@ async function setUp() {
   const { reviewed } = await call(router.plugins.setupPreview, { id: pluginId, pick }, { context: ctx });
   const { outcomes } = await call(router.plugins.setUp, { id: pluginId, pick, reviewed }, { context: ctx });
   expect(outcomes.filter((o) => o.outcome !== "made")).toEqual([]);
-  const elements = () => inUse(ctx.db, ctx.workspaceId, pluginId);
+  const elements = () => inUse(ctx.db, ctx.workspaceId, pluginId, true);
   const named = async (name: string) => (await elements()).find((e) => e.name === name)!;
   const uninstall = async (choices: Record<string, "keep" | "delete"> = {}) => {
     const preview = await call(router.plugins.uninstallPreview, { id: pluginId }, { context: ctx });
@@ -199,7 +199,7 @@ test("what a kept agent needs is known from the start, a set that drops it unask
     expect(await ctx.db.select({ id: schema.plugins.id }).from(schema.plugins).where(eq(schema.plugins.source, "marketplace"))).toHaveLength(1);
 
     // Kept with its consulted agent and what that one needs, the tool force deleted: said, so allowed.
-    const all = await inUse(ctx.db, ctx.ownerId, (await ctx.db.select().from(schema.plugins).where(eq(schema.plugins.source, "marketplace")))[0]!.id);
+    const all = await inUse(ctx.db, ctx.ownerId, (await ctx.db.select().from(schema.plugins).where(eq(schema.plugins.source, "marketplace")))[0]!.id, true);
     const closure = new Set<string>();
     const walk = (key: string) => {
       for (const n of all.find((e) => e.key === key)!.needs)

@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import { and, asc, count, eq, getTableColumns, inArray, sql } from "drizzle-orm";
+import { and, asc, count, eq, getTableColumns, inArray, ne, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import type { Db, Tx } from "../db/client.ts";
 import {
@@ -24,7 +24,6 @@ import { requiredToolIds } from "../agents/skills-and-tools.ts";
 import { tableScope } from "../platform/rights.ts";
 import { tableInUse } from "../data/tables.ts";
 import { message, type Message, type MessageKey, type MessageValues, say } from "../messages/index.ts";
-import { recordedName } from "../triggers/access.ts";
 import { filesOverridden } from "../skills/runner-access.ts";
 import { agentInUse } from "../workflows/procedures.ts";
 
@@ -145,28 +144,27 @@ function leavingRows(db: Db | Tx, pluginId: string, leaving?: Set<string>) {
       ? db
           .select()
           .from(triggers)
-          .where(mine(triggers))
+          // Someone's private one follows no update: it stays with its agent.
+          .where(and(mine(triggers), eq(triggers.access, "workspace")))
           .orderBy(asc(triggers.id))
-          .then((rows) => rows.filter(goes("trigger")).map(named))
+          .then((rows) => rows.filter(goes("trigger")))
       : Promise.resolve([]),
   ]);
 }
-
-/** A trigger as a removal names it to whoever makes it: a private one, by none of its words. */
-const named = (t: typeof triggers.$inferSelect) => ({ ...t, name: recordedName(t) });
 
 /**
  * A plugin's elements that leave, each with why their removal asks about it and what it needs.
  * An uninstall: all of them (`leaving` left out). An update: the ones its new version drops,
  * `leaving` their keys; the plugin's other elements then stay, as the owner's do, and a dropped
- * trigger whose agent stays is an element of its own.
+ * trigger whose agent stays is an element of its own. Of the private triggers on an agent that leaves, `manages`, a person who
+ * manages the workspace, is told that there is one, and anyone else nothing (`privatelyUsed`, of what stays).
  */
 export async function inUse(
   db: Db | Tx,
   workspaceId: string,
   pluginId: string,
-  leaving?: Set<string>,
-  after: Map<string, After> = new Map(),
+  manages: boolean,
+  { leaving, after = new Map() }: { leaving?: Set<string>; after?: Map<string, After> } = {},
 ): Promise<Element[]> {
   // Each read in a fixed order: the update's and the uninstall's tokens hash what this returns.
   const [agentRows, skillRows, toolRows, tableRows, triggerRows] = await leavingRows(db, pluginId, leaving);
@@ -195,13 +193,12 @@ export async function inUse(
   const listed = (value: unknown, id: string) =>
     Array.isArray(value) && value.some((v) => v === id || (typeof v === "object" && v !== null && (v as { agentId?: unknown }).agentId === id));
   const nameOf = new Map(others.map((a) => [a.id, a.name]));
-  const allTriggers = (
-    await db
-      .select()
-      .from(triggers)
-      .where(inArray(triggers.agentId, db.select({ id: agents.id }).from(agents).where(eq(agents.workspaceId, workspaceId))))
-      .orderBy(asc(triggers.id))
-  ).map(named);
+  const everyTrigger = await db
+    .select()
+    .from(triggers)
+    .where(inArray(triggers.agentId, db.select({ id: agents.id }).from(agents).where(eq(agents.workspaceId, workspaceId))))
+    .orderBy(asc(triggers.id));
+  const allTriggers = everyTrigger.filter((t) => t.access === "workspace");
   const widgetRows = await db
     .select({ triggerId: widgets.triggerId, tableId: widgets.tableId })
     .from(widgets)
@@ -220,6 +217,7 @@ export async function inUse(
     for (const t of own.filter((t) => t.pluginId === pluginId && t.overridden.length)) reasons.push(say("plugins.reason.changedTrigger", { name: t.name }));
     for (const t of own.filter((t) => t.pluginId !== pluginId)) reasons.push(say("plugins.reason.ownTrigger", { name: t.name }));
     for (const t of own.filter((t) => widgetRows.some((w) => w.triggerId === t.id))) reasons.push(say("plugins.reason.dashboardTrigger", { name: t.name }));
+    if (manages && everyTrigger.some((t) => t.agentId === a.id && t.access !== "workspace")) reasons.push(say("plugins.reason.privateTrigger"));
     const [job] = await db
       .select({ id: runs.id })
       .from(runs)
@@ -398,6 +396,24 @@ export async function inUse(
     elements.push({ key: key("trigger", t.id), kind: "trigger", id: t.id, name: t.name, reasons, needs, keepOnly: null });
   }
   return elements;
+}
+
+/**
+ * What a person who manages the workspace is told, in one sentence, when someone's private trigger that stays polls a tool or watches a
+ * table that leaves: not whose, nor which tool or table. Null when there is none.
+ */
+export async function privatelyUsed(db: Db | Tx, workspaceId: string, elements: Pick<Element, "kind" | "id">[]): Promise<Message | null> {
+  const ids = (kind: ElementKind) => new Set(elements.filter((e) => e.kind === kind).map((e) => e.id));
+  const [gone, toolIds, tableIds] = [ids("agent"), ids("tool"), ids("table")];
+  const privates = await db
+    .select({ agentId: triggers.agentId, config: triggers.config })
+    .from(triggers)
+    .innerJoin(agents, eq(agents.id, triggers.agentId))
+    .where(and(eq(agents.workspaceId, workspaceId), ne(triggers.access, "workspace")));
+  const used = privates.some(
+    ({ agentId, config: c }) => !gone.has(agentId) && ((c.kind === "poll" && toolIds.has(c.toolId)) || (c.kind === "primitive" && tableIds.has(c.tableId))),
+  );
+  return used ? say("plugins.reason.privatelyUsed") : null;
 }
 
 /**

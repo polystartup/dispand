@@ -95,6 +95,12 @@ test("a manager is told that a private trigger is there, whose and on which agen
   expect(await s.row(id)).toBeUndefined();
   // Its owner deletes theirs as any.
   await call(router.triggers.delete, { id: mine.id }, { context: s.mia });
+  // One whose owner was deleted is listed too, and nobody else's to open.
+  const orphan = await s.make(s.pat, SCHEDULE, "private");
+  await s.db.update(triggers).set({ ownerId: null }).where(eq(triggers.id, orphan.id));
+  expect(await call(router.triggers.closed, undefined, { context: s.mia })).toEqual([{ id: orphan.id, agentId: s.agentId, owner: null }]);
+  expect((await call(router.spending.month, undefined, { context: s.sam })).budgets.map((b) => b.scope)).toEqual(["workspace"]);
+  await call(router.triggers.delete, { id: orphan.id }, { context: s.mia });
   // No Audit row ever said what it was called.
   const rows = await s.db.select().from(audit).where(eq(audit.resourceType, "trigger"));
   expect(rows.map((r) => (r.details as { triggerName?: string }).triggerName)).toEqual(rows.map(() => "Private trigger"));

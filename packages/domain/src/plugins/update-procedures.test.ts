@@ -380,6 +380,27 @@ test("a trigger a new version drops while its agent stays is asked about when th
   }
 });
 
+test("a private trigger stays as its owner has it when a new version drops or changes it, and the update's screen says nothing of it", async () => {
+  const { ctx, pluginId, files, preview, publish, remove } = await setUp();
+  try {
+    const trigger = async () => (await ctx.db.select().from(schema.triggers).where(eq(schema.triggers.pluginComponent, "Matter changed")))[0]!;
+    await call(router.triggers.update, { id: (await trigger()).id, access: "private" }, { context: ctx });
+    const before = await trigger();
+    for (const publishing of [
+      () => publish({ [CHANGED]: edited(files[CHANGED]!, '"operations": ["updated"]', '"operations": ["updated", "created"]') }),
+      () => publish({}, [CHANGED]),
+    ]) {
+      publishing();
+      const shown = await preview();
+      expect([shown.changes, shown.removals]).toEqual([[], []]);
+      await call(router.plugins.update, { id: pluginId, reviewed: shown.reviewed }, { context: ctx });
+      expect(await trigger()).toEqual(before);
+    }
+  } finally {
+    remove();
+  }
+});
+
 test("the update's screen gives the new version's changelog section when it has one, and the two commits either way", async () => {
   const { files, preview, publish, remove } = await setUp();
   try {

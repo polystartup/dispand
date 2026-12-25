@@ -65,14 +65,17 @@ export const recordedNameSql = sql<string>`case when ${triggers.access} = 'works
 /** A trigger's name as `reader` is told it. */
 export const nameFor = (reader: TriggerReader) => sql<string>`case when ${openTrigger(reader)} then ${triggers.name} else ${PRIVATE_NAME} end`;
 
-/** The workspace's triggers `reader` may not open. */
+/** The workspace's triggers `reader` may not open: any the check doesn't hold for, one whose owner is unknown included. */
 export async function closedTriggers(reader: TriggerReader, workspaceId: string): Promise<Set<string>> {
   const { db } = reader;
   const rows = await db
     .select({ id: triggers.id })
     .from(triggers)
     .where(
-      and(inArray(triggers.agentId, db.select({ id: agents.id }).from(agents).where(eq(agents.workspaceId, workspaceId))), sql`not ${openTrigger(reader)}`),
+      and(
+        inArray(triggers.agentId, db.select({ id: agents.id }).from(agents).where(eq(agents.workspaceId, workspaceId))),
+        sql`(${openTrigger(reader)}) is not true`,
+      ),
     );
   return new Set(rows.map((r) => r.id));
 }

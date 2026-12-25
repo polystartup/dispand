@@ -49,10 +49,10 @@ export async function missingTable(db: Db, workspaceId: string, powers: Powers):
   return named.find((id) => !known.some((table) => table.id === id));
 }
 
-/** The agents whose triggers, turned on now, wait for a change of rows that powers can make: what each of `given` starts. */
-export async function startedBy(db: Db, workspaceId: string, given: Powers[]): Promise<PageShown["starts"][]> {
+/** The agents whose triggers, turned on now, wait for a change of rows that powers can make: what each of `given` starts (`PageShown`). */
+export async function startedBy(db: Db, workspaceId: string, given: Powers[]): Promise<PageShown[]> {
   const waiting = await db
-    .select({ agentId: triggers.agentId, config: triggers.config })
+    .select({ agentId: triggers.agentId, config: triggers.config, open: sql<boolean>`${triggers.access} = 'workspace'` })
     .from(triggers)
     .innerJoin(agents, eq(agents.id, triggers.agentId))
     .where(and(eq(agents.workspaceId, workspaceId), eq(triggers.enabled, true), sql`${triggers.config}->>'kind' = 'primitive'`));
@@ -64,10 +64,13 @@ export async function startedBy(db: Db, workspaceId: string, given: Powers[]): P
         return "fires" in entry && entry.fires.some((o) => operations.includes(o)) && (on === "all" || (Array.isArray(on) && on.includes(tableId)));
       });
     const starts = new Map<string, Set<string>>();
-    for (const { agentId, config } of waiting)
-      if (config.kind === "primitive" && config.tableId !== JOB && makes(config.tableId, config.operations))
-        starts.set(agentId, (starts.get(agentId) ?? new Set()).add(config.tableId));
-    return [...starts].map(([agentId, on]) => ({ agentId, tableIds: [...on] }));
+    let privateStarts = false;
+    for (const { agentId, config, open } of waiting)
+      if (config.kind === "primitive" && config.tableId !== JOB && makes(config.tableId, config.operations)) {
+        if (open) starts.set(agentId, (starts.get(agentId) ?? new Set()).add(config.tableId));
+        else privateStarts = true;
+      }
+    return { starts: [...starts].map(([agentId, on]) => ({ agentId, tableIds: [...on] })), ...(privateStarts ? { privateStarts } : {}) };
   });
 }
 
@@ -90,7 +93,7 @@ export const versions = memberProcedure.input(z.object({ id: z.string() })).hand
   const { items, names } = await itemsView(
     db,
     access.workspaceId,
-    rows.map(({ powers }, i) => ({ tool: "pages_build", input: { powers }, shown: { starts: starts[i]! } satisfies PageShown })),
+    rows.map(({ powers }, i) => ({ tool: "pages_build", input: { powers }, shown: starts[i]! })),
   );
   return { versions: rows.map(({ version, createdAt, approvedBy }, i) => ({ version, createdAt, approvedBy, page: items[i]! })), names };
 });

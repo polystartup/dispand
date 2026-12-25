@@ -24,8 +24,8 @@ import { lockAgents, lockTables, lockTriggers } from "../engine/step-rows.ts";
 import { managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
 import { type Tx } from "../skills/procedures.ts";
 import { recordToolUpdated } from "../tools/procedures.ts";
-import { recordTrigger } from "../triggers/procedures.ts";
-import { checkChoices, type Element, inUse } from "./closure.ts";
+import { managing, recordTrigger } from "../triggers/procedures.ts";
+import { checkChoices, type Element, inUse, privatelyUsed } from "./closure.ts";
 import { freeName } from "./names.ts";
 import { forgetConflicts } from "./resolve.ts";
 import { runnerTarget } from "./runner-servers.ts";
@@ -67,8 +67,10 @@ export const uninstallPreview = memberProcedure
   .input(Id)
   .handler(async ({ input, context }) => {
     const row = await findPlugin(context.db, context.access.workspaceId, input.id);
-    const elements = await inUse(context.db, context.access.workspaceId, row.id);
-    return { elements, reviewed: removalReview(elements) };
+    const manages = managing(context);
+    const elements = await inUse(context.db, context.access.workspaceId, row.id, manages);
+    const used = manages ? await privatelyUsed(context.db, context.access.workspaceId, elements) : null;
+    return { elements, reviewed: removalReview(elements), ...(used ? { privateTriggers: used } : {}) };
   });
 
 /** Deletes the chats, schedules and other triggers an update dropped from agents that stay, each with its Audit row. */
@@ -205,7 +207,7 @@ export const uninstall = managerProcedure
       const out = await context.db.transaction(async (tx) => {
         const row = await findPlugin(tx, context.access.workspaceId, input.id, true);
         await lockElements(tx, row.workspaceId, row.id);
-        const elements = await inUse(tx, context.access.workspaceId, row.id);
+        const elements = await inUse(tx, context.access.workspaceId, row.id, true);
         if (removalReview(elements) !== input.reviewed) throw new ORPCError("CONFLICT", message("plugins.uninstall.changed", { plugin: row.name }));
         checkChoices(elements, input.choices);
         const out = await removeElements(tx, context, row, elements, input.choices, true);
