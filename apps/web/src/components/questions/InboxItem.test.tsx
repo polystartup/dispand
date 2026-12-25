@@ -373,6 +373,22 @@ test.each([
   expect(fake.questions.answer.mock.calls[0]![0]).toMatchObject({ dropKinds: [{ item: 0, kinds }] });
 });
 
+test("opening a private webhook names what waits and its polls even when none were there as the card was read", async () => {
+  const items = [
+    {
+      tool: "triggers_update",
+      used: false,
+      refs: ["id"],
+      input: { id: "trg_1", access: "workspace" },
+      before: { access: "private", config: { kind: "webhook" } },
+    },
+  ];
+  mount({ ...approval, payload: asking, proposalId: "prop_1", proposal: { ...proposal, items, names: {} } });
+  fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+  await waitFor(() => expect(fake.questions.answer).toHaveBeenCalledTimes(1));
+  expect(fake.questions.answer.mock.calls[0]![0]).toMatchObject({ dropKinds: [{ item: 0, kinds: ["waiting", "polls"] }] });
+});
+
 test("what goes and what the Audit keeps are in French", () => {
   const items = [
     {

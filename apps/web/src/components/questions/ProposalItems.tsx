@@ -717,9 +717,13 @@ export const opensTrigger = (item: Items[number], { status }: ProposalView) =>
 
 /** The kinds the card named of what its items drop (`DropLines`), sent with its answer: approved, they drop no other. */
 export function dropKindsRead(proposal: ProposalView | null | undefined) {
-  const dropKinds = (proposal?.items ?? []).flatMap(({ drops }, item) =>
-    drops ? [{ item, kinds: (["waiting", "polls", "changes"] as const).filter((kind) => drops[kind]) }] : [],
-  );
+  const dropKinds = (proposal?.items ?? []).flatMap((entry, item) => {
+    const kinds = (["waiting", "polls", "changes"] as const).filter(
+      // The sentence an opening shows names what it collected until the change is applied, so a kind empty when read is named too.
+      (kind) => entry.drops?.[kind] || (kind !== "changes" && proposal && opensTrigger(entry, proposal)),
+    );
+    return kinds.length ? [{ item, kinds }] : [];
+  });
   return dropKinds.length ? { dropKinds } : {};
 }
 
