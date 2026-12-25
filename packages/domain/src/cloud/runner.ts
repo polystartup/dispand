@@ -1,6 +1,6 @@
 import { type Answer, ASK, cutToolArgs, ID, offersAsk, type QuestionPayload, SHORT, TEXT, toolArgs, TRUNCATED } from "@dispand/runner-protocol";
 import type { CloudEvent } from "../messages/record-result.ts";
-import { isRecordTool, recordResultOf } from "./record-result.ts";
+import { isRecordTool, recordResultOf, toolFilesOf } from "./record-result.ts";
 import { setTimeout as sleep } from "node:timers/promises";
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
@@ -8,6 +8,7 @@ import type { Db } from "../db/client.ts";
 import { cloudSessions, messages, questions, runs, stepRuns, type MessageFile } from "../db/schema.ts";
 import type { FileStore } from "../data/file-store.ts";
 import { attachmentBytes } from "../data/files.ts";
+import { toolFileBytes } from "../platform/files-read.ts";
 import { answerText } from "../engine/answers.ts";
 import { liveCloudStep } from "../engine/discovery.ts";
 import type { AgentAnswerer, CloudHarness, HarnessAdapter, InputRow, InterruptOutcome, StartParams } from "../engine/harness.ts";
@@ -40,6 +41,7 @@ import { contextTooLong, createModelClient, failureOf, retryDelay } from "./clie
 import {
   budgetContext,
   budgetFiles,
+  type ChatFile,
   type ChatItem,
   type ClientHarness,
   type ModelClient,
@@ -709,18 +711,32 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
     }
   }
 
-  /** The transcript with its attached files' bytes, read for this model call only: the stored items keep their ids, which no model reads. */
-  private async withFileBytes(workspaceId: string, kept: ChatItem[], kind: ClientHarness["kind"]): Promise<ChatItem[]> {
+  /**
+   * The transcript with its attached files' bytes, read for this model call only: the stored items keep their ids, which no model
+   * reads. A file a tool read (`files_read`) is sent only while its Job may still read it, checked again for each call.
+   */
+  private async withFileBytes(sessionId: string, workspaceId: string, kept: ChatItem[], kind: ClientHarness["kind"]): Promise<ChatItem[]> {
     const items = kept.map((x): ChatItem => (x.role === "user" && x.id ? { ...x, id: undefined } : x));
-    const ids = items.flatMap((x) => (x.role === "user" ? (x.files ?? []).map((f) => f.id) : []));
-    if (ids.length === 0) return items;
-    const bytes = this.files ? await attachmentBytes(this.db, this.files, workspaceId, ids) : new Map<string, Uint8Array>();
+    const idsOf = (role: "user" | "tool") => items.flatMap((x) => (x.role === role ? (x.files ?? []).map((f) => f.id) : []));
+    const userIds = idsOf("user");
+    // Newest first: the files read last are the ones a call carries when they can't all go.
+    const toolIds = idsOf("tool").reverse();
+    if (userIds.length === 0 && toolIds.length === 0) return items;
+    const none = new Map<string, Uint8Array>();
+    const userBytes = this.files ? await attachmentBytes(this.db, this.files, workspaceId, userIds) : none;
+    const tool = this.files ? await toolFileBytes(this.db, this.files, sessionId, toolIds) : { bytes: none, omitted: new Set<string>() };
+    const withBytes = (files: ChatFile[], bytes: Map<string, Uint8Array>, omitted = new Set<string>()): ChatFile[] =>
+      files.map((f) =>
+        omitted.has(f.id) ? { id: f.id, name: f.name, omitted: true } : { id: f.id, name: f.name, ...(bytes.has(f.id) ? { bytes: bytes.get(f.id) } : {}) },
+      );
     // OpenAI-compatible servers get no PDF (`openai-chat.ts`).
     return budgetFiles(
       items.map((x) =>
         x.role === "user" && x.files?.length
-          ? { ...x, files: x.files.map((f) => ({ id: f.id, name: f.name, ...(bytes.has(f.id) ? { bytes: bytes.get(f.id) } : {}) })) }
-          : x,
+          ? { ...x, files: withBytes(x.files, userBytes) }
+          : x.role === "tool" && x.files?.length
+            ? { ...x, files: withBytes(x.files, tool.bytes, tool.omitted) }
+            : x,
       ),
       { pdf: kind !== "openai-compatible" },
     );
@@ -837,7 +853,7 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
         ...specs.map((s) => ({ ...s.spec, name: names.toName(s.key) })),
       ];
       const system = [harness.systemPrompt, start.systemPrompt, skillsPrompt(skills)].filter(Boolean).join("\n\n");
-      const fit = budgetContext(await this.withFileBytes(workspaceId ?? "", items, harness.kind), {
+      const fit = budgetContext(await this.withFileBytes(id, workspaceId ?? "", items, harness.kind), {
         budget: Math.min(contextBudget(harness), execution.contextCap ?? Infinity),
         system,
         tools,
@@ -991,7 +1007,10 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
   /** One tool call of the model's last answer: answered at once, asked about, or run. */
   private async handleCall(row: Row, call: ToolCall, execution: Execution) {
     const id = row.id;
-    const items = (text: string, isError: boolean): ChatItem[] => [...row.items, { role: "tool", callId: call.id, name: call.name, result: text, isError }];
+    const items = (text: string, isError: boolean, files?: ChatFile[]): ChatItem[] => [
+      ...row.items,
+      { role: "tool", callId: call.id, name: call.name, result: text, isError, ...(files ? { files } : {}) },
+    ];
     const offered = offersAsk(row.start);
     // `read_skill` is reserved (`tool-names.ts`): no other tool can take its name.
     const builtin =
@@ -1120,6 +1139,8 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
           { items: items(outcome.text, false), inFlight: null },
           { type: "record-result", ...recordCall, args: { id: record.rowId }, record },
         );
+      const files = outcome.isError ? undefined : toolFilesOf(outcome);
+      if (files) return this.emit(id, { items: items(outcome.text, false, files), inFlight: null }, { type: "tool", name: label, status: "done" });
       await done(outcome.text, outcome.isError, { inFlight: null });
     });
   }

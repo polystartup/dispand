@@ -51,6 +51,7 @@ const LISTED: [string, string][] = [
   ["packages/domain/src/platform/approvals.ts", OWN_JOB],
   ["packages/domain/src/platform/cloud.ts", RUNNER],
   ["packages/domain/src/platform/exposed.ts", OWN_JOB],
+  ["packages/domain/src/platform/files-read.ts", "the files its own Job may read now: that Job's, and its tables', never another run's"],
   ["packages/domain/src/platform/manager-items.ts", OWN_JOB],
   [
     "packages/domain/src/platform/manager-steps.ts",

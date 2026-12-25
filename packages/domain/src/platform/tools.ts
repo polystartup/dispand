@@ -36,6 +36,7 @@ import type { JobIdentity, PlatformApp, ToolResult } from "./call.ts";
 import { signalsWithin } from "../assistant/review.ts";
 import { AnswerInput, answerQuestion, getQuestion, GetInput, listQuestions, ListInput } from "../questions/inbox.ts";
 import { SHOW_DESCRIPTION, showArtifact, showDetails, ShowInput } from "../artifacts/show.ts";
+import { READ_FILE_DESCRIPTION, readFileDetails, readFileTool, ReadFileInput } from "./files-read.ts";
 import { BUILD_DESCRIPTION, BuildInput, buildPageTool, listPagesTool, pageShown, ReadPageInput, readPageTool } from "../pages/build.ts";
 import { SHOW_DESCRIPTION as SHOW_JOB_DESCRIPTION, showJob, ShowInput as ShowJobInput } from "../jobs/show.ts";
 import { readMemory, ReadInput, refuseProposedWrite, RemoveInput, removeMemoryTool, tablesOf, WriteInput, writeMemoryTool } from "../memory/tools.ts";
@@ -123,7 +124,10 @@ export type PlatformTool = {
    */
   spending?: true;
   /** What its Audit row tells of a call that went through, beyond the tool's name: kinds and counts read from the parsed input and its output. */
-  details?(input: unknown, output: unknown): { format?: string; bytes?: number; queries?: number; found?: number; items?: number };
+  details?(
+    input: unknown,
+    output: unknown,
+  ): { format?: string; bytes?: number; queries?: number; found?: number; items?: number; attachmentId?: string; tableId?: string };
   /**
    * Its result is text from outside the workspace (a directory's, a marketplace's): reading it
    * steers the Job (`engine/steering.ts`), and a Job whose session can't run steered is refused it.
@@ -1064,6 +1068,23 @@ export const ARTIFACT_SHOW: PlatformTool = {
   tables: none,
   details: showDetails,
   run: (app, job, input) => showArtifact(app, job, input as never),
+};
+
+/**
+ * Every Job reads the files it may (`platform/files-read.ts`): a table's within its data, its own. Not Stem's: a
+ * connected AI app holds exactly Stem's tools, with no model call of ours to carry the file.
+ */
+export const FILES_READ: PlatformTool = {
+  path: "",
+  name: "files_read",
+  bundle: null,
+  available: (rights) => !rights.stem,
+  description: READ_FILE_DESCRIPTION,
+  input: ReadFileInput,
+  // Its file's table is checked by the tool itself, with the Job's files, so every file it can't read gets one answer.
+  tables: none,
+  details: readFileDetails,
+  run: (app, job, input, rights) => readFileTool(app, job, input as never, rights),
 };
 
 /** An agent that configures the workspace makes pages (`pages/build.ts`), each approved by a person. */

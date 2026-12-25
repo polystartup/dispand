@@ -51,6 +51,7 @@ const NO_RUN_CONTENT: Record<string, string[]> = {
   ],
   "ids, names, amounts and counts": ["audit_list", "jobs_did", "spending_month", "spending_agent", "spending_trigger", "spending_job", "workspace_checkpoint"],
   "a Job's id alone: each reader of the card reads that Job with their own rights": ["jobs_show"],
+  "a file of the Job's own, or of a table it works on": ["files_read"],
   "the conversation's own": ["propose", "setup_propose", "proposal_apply", "setup_readiness", "setup_steps", "artifact_show", "plugin_decide"],
   "text from outside the workspace": ["plugins_discover", "plugins_preview", "skills_search"],
   "a write: what it answers is what it made": [

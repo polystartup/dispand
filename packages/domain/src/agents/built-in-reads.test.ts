@@ -24,6 +24,18 @@ const LISTED: [string, string, number, string][] = [
   ["packages/domain/src/assistant/skill.ts", "syncPlatformSkill", 1, "a skill's"],
   ["packages/domain/src/db/schema.ts", "agents", 2, "one per workspace"],
   ["packages/domain/src/db/schema.ts", "skillPackages", 1, "a skill's"],
+  [
+    "packages/domain/src/platform/rights.ts",
+    "agentRights",
+    1,
+    "its tools, which a connected AI app holds too, leave out files_read: no model call of ours carries the file",
+  ],
+  [
+    "packages/domain/src/platform/rights.ts",
+    "rightsOf",
+    2,
+    "its tools, which a connected AI app holds too, leave out files_read: no model call of ours carries the file",
+  ],
   ["packages/domain/src/plugins/marketplace-procedures.ts", "listMarketplaces", 1, "a marketplace's"],
   ["packages/domain/src/plugins/marketplace-procedures.ts", "marketplaceView", 1, "a marketplace's"],
   ["packages/domain/src/plugins/marketplace-procedures.ts", "removeMarketplace", 1, "a marketplace's"],
