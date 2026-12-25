@@ -27,7 +27,7 @@ import { recordToolUpdated } from "../tools/procedures.ts";
 import { managing, recordTrigger } from "../triggers/procedures.ts";
 import { checkChoices, type Element, inUse, privatelyUsed } from "./closure.ts";
 import { freeName } from "./names.ts";
-import { forgetConflicts } from "./resolve.ts";
+import { forgetConflicts } from "./conflicts.ts";
 import { runnerTarget } from "./runner-servers.ts";
 import { deleteTriggers } from "../spending/kept.ts";
 import { canonicalHash } from "../platform/approvals.ts";

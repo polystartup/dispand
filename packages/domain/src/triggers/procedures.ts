@@ -27,6 +27,7 @@ import { tableScope } from "../platform/rights.ts";
 import { pollProblem } from "../tools/pollable.ts";
 import { cronProblem, nextFireAfter } from "../workflows/schedule.ts";
 import { overriddenAfter, refuseOwnDelete, sameValue } from "../plugins/overrides.ts";
+import { forgetConflicts } from "../plugins/conflicts.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
 import type { AuditAction } from "../audit/model.ts";
 import { pages, user, widgets, workspaces } from "../db/schema.ts";
@@ -470,7 +471,7 @@ const update = memberProcedure
   )
   .handler(async ({ input, context }) => {
     const now = (context.now ?? (() => new Date()))();
-    const row = await context.db.transaction(async (tx) => {
+    const { row, moves } = await context.db.transaction(async (tx) => {
       const seen = and(eq(triggersTable.id, input.id), inWorkspace(tx, context.access.workspaceId), openTrigger({ ...triggerReader(context), db: tx }));
       // Locked: the scheduler moves a schedule's times under the same lock.
       const [previous] = await tx.select().from(triggersTable).where(seen).for("update");
@@ -538,8 +539,12 @@ const update = memberProcedure
         owned: ownershipChanges(previous, owned),
         ...(access === previous.access ? {} : { access }),
       });
-      return updated!;
+      // What its plugin's update left to decide of it ends as who may open it changes: a private trigger is in nobody's Approval.
+      const moves = access !== previous.access;
+      if (moves) await forgetConflicts(tx, [previous.id]);
+      return { row: updated!, moves };
     });
+    if (moves) context.engine.questionChanged(context.access.workspaceId);
     return (await told(context, () => Promise.resolve([row])))[0]!;
   });
 

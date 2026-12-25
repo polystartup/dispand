@@ -42,6 +42,7 @@ import { requiredToolIds, skillsAndTools } from "./skills-and-tools.ts";
 import { Permission, saveChosenTools, savedPermissions, setPermission, storedPermissions, toolPermissionTarget } from "./tool-ask.ts";
 import { effectiveTools } from "./tools.ts";
 import { overriddenAfter, refuseOwnDelete, sameValue } from "../plugins/overrides.ts";
+import { forgetConflicts } from "../plugins/conflicts.ts";
 import { agentValues } from "../plugins/update.ts";
 import { personOfCall } from "../runners/grants.ts";
 import { heldPrivate, holdsPrivate, openTheirs } from "../triggers/private-use.ts";
@@ -521,7 +522,7 @@ const update = memberProcedure
     const ofWorkspace = eq(agentsTable.workspaceId, context.access.workspaceId);
     const harness = await requireHarness(context.db, context.access.workspaceId, fields.harnessId, fields.effort);
     await guard(context.db, context.access.workspaceId, id, { name: fields.name });
-    const { row, ended } = await context.db.transaction(async (tx) => {
+    const { row, ended, opened } = await context.db.transaction(async (tx) => {
       // First: a consult opened meanwhile is either seen by `endConsults` or sees this change.
       await lockConsults(tx, current.workspaceId);
       // Then its tables, before its row (`ownTables`).
@@ -575,8 +576,14 @@ const update = memberProcedure
       });
       // Its first tool of private accounts: the triggers of who gave it start using theirs.
       const person = personOfCall(context);
+      const opened: string[] = [];
       if (person && (await holdsPrivate(tx, id)) && !(await heldPrivate(tx, before)))
-        for (const t of await openTheirs(tx, id, person)) await recordTrigger(tx, context, "trigger.updated", t, { access: t.access });
+        for (const t of await openTheirs(tx, id, person)) {
+          await recordTrigger(tx, context, "trigger.updated", t, { access: t.access });
+          opened.push(t.id);
+        }
+      // Private now, they are in no Approval of their plugin's update.
+      await forgetConflicts(tx, opened);
       await consults(tx, row.workspaceId, id, entries);
       // A person taken off, or escalation narrowed, ends nothing: a question already asked moves on at its next use.
       await escalations(tx, row.workspaceId, id, people);
@@ -587,9 +594,10 @@ const update = memberProcedure
       for (const changes of [{ ...first, ...rule }, ...others]) await recordAgentUpdated(tx, calledBy(context), id, changes);
       // As saved: its row and its tables, read together.
       const [saved] = await agentsWithTables(tx).where(eq(agentsTable.id, id));
-      return { row: saved!, ended };
+      return { row: saved!, ended, opened };
     });
     context.engine.settled(ended);
+    if (opened.length) context.engine.questionChanged(context.access.workspaceId);
     await context.engine.narrowSessions(id, context.db);
     return { ...(await withPlugins(context.db, [row]))[0]!, ...(await sessionLeftOut(context.db, id, harness.runnerId)) };
   });

@@ -1,7 +1,8 @@
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
-import { expect, test } from "vitest";
-import { conversationReads, runs } from "../db/schema.ts";
+import { expect, test, vi } from "vitest";
+import { conversationReads, pluginConflicts, questions, runs } from "../db/schema.ts";
+import { closeStemJob } from "../plugins/resolve.ts";
 import { callPlatformTool } from "../platform/call.ts";
 import { router } from "../rpc/router.ts";
 import { kit, privateMail, type PrivateMail } from "./test-support-private.ts";
@@ -92,6 +93,54 @@ async function chatOf(s: PrivateMail, by: typeof s.owner, chatId: string) {
   return { runId, ownerId: by.ownerId, workspaceId: s.owner.workspaceId, agentId: s.agent.id };
 }
 
+const MERGED = "Send the orchid letters.";
+/** Pat's triggers, each with a merged text that waits in one Approval of Mia's, as a Stem Job that ended leaves it. */
+async function waiting(s: PrivateMail, ...ids: string[]) {
+  await kit(s, ...ids);
+  const job = await chatOf(s, s.mia, (await s.make(s.mia, CHAT)).id);
+  await s.db.update(pluginConflicts).set({ status: "approval", merged: MERGED, runId: job.runId, ownerId: "mia" });
+  await s.db.transaction((tx) => closeStemJob(tx, job.runId));
+  const asked = async () => (await s.db.select().from(questions).where(eq(questions.runId, job.runId)))[0]!.status;
+  const list = async () => JSON.stringify(await call(router.questions.list, { status: "all" }, { context: s.mia }));
+  return { asked, list };
+}
+
+test("a plugin's Approval forgets an item about a trigger as its owner makes it private, and closes once none is left", async () => {
+  const s = await privateMail(["shared"]);
+  const [first, second] = [await s.make(s.pat, s.CONFIGS.schedule), await s.make(s.pat, s.CONFIGS.webhook)];
+  const { asked, list } = await waiting(s, first.id, second.id);
+  const told = await list();
+  for (const text of [MERGED, first.id, second.id]) expect(told).toContain(text);
+  const changed = vi.spyOn(s.owner.engine, "questionChanged");
+  await s.update(s.pat, first.id, { access: "private" });
+  expect(changed).toHaveBeenCalled();
+  expect(await asked()).toBe("pending");
+  expect(await list()).not.toContain(first.id);
+  expect(await list()).toContain(second.id);
+  await s.update(s.pat, second.id, { access: "private" });
+  expect(await asked()).toBe("expired");
+  for (const text of [MERGED, first.id, second.id]) expect(await list()).not.toContain(text);
+  expect(await s.db.select().from(pluginConflicts)).toEqual([]);
+});
+
+test("a plugin's Approval forgets an item about a trigger that becomes private as its owner gives its agent a private tool, or opens it to the workspace", async () => {
+  const s = await privateMail(["shared"]);
+  const { id } = await s.make(s.pat, s.CONFIGS.schedule);
+  const { asked, list } = await waiting(s, id);
+  await s.give(s.pat, "shared", "mail");
+  expect(await s.row(id)).toMatchObject({ access: "private" });
+  expect(await asked()).toBe("expired");
+  expect(await list()).not.toContain(MERGED);
+
+  const t = await privateMail();
+  const mine = await t.make(t.pat, t.CONFIGS.schedule);
+  const left = await waiting(t, mine.id);
+  expect(await left.list()).not.toContain(MERGED);
+  await t.update(t.pat, mine.id, { access: "workspace" });
+  expect(await left.asked()).toBe("expired");
+  expect(await left.list()).not.toContain(MERGED);
+});
+
 test("a chat that read its person's private triggers says so to them before they share it, and one that read none doesn't", async () => {
   const s = await privateMail();
   await call(router.agents.update, { ...s.clerk, id: s.agent.id, toolIds: [s.toolIds.mail], bundles: ["configure"] }, { context: s.owner });
@@ -125,4 +174,30 @@ test("a chat that read its person's private triggers says so to them before they
   expect(kept.map((r) => r.source)).toEqual(["triggers"]);
   await s.db.update(runs).set({ sharedAt: new Date() }).where(eq(runs.id, readers[0]!));
   expect(await reads(readers[0]!, s.sam)).toBeUndefined();
+});
+
+test("a Job limited to other tables that proposes a change of someone's private trigger gets the answer an unknown id gets", async () => {
+  const s = await privateMail(["shared"]);
+  const { id } = await s.make(s.pat, s.CONFIGS.table, { access: "private" });
+  const notes = await call(router.tables.create, { name: "Notes" }, { context: s.owner });
+  await call(
+    router.agents.update,
+    { ...s.clerk, id: s.agent.id, toolIds: [s.toolIds.shared], bundles: ["data", "configure"], dataTables: [notes.id] },
+    { context: s.owner },
+  );
+  const chat = await s.make(s.sam, CHAT);
+  const ask = async (triggerId: string, change: object) => {
+    const items = [{ tool: "triggers_update", input: { id: triggerId, ...change } }];
+    const job = await chatOf(s, s.sam, chat.id);
+    const said = await callPlatformTool(s.owner, job, "propose", { plugin: "Tidy", outcome: "Tidier.", difference: "Less to read.", items });
+    return JSON.stringify(said)
+      .replaceAll(triggerId, "the trigger")
+      .replace(/prop[a-z]*_[0-9A-Za-z]+/g, "the proposal");
+  };
+  for (const change of [{ enabled: false }, { instructions: "Mine." }, { config: s.CONFIGS.table }]) {
+    const answer = await ask(id, change);
+    expect(answer).toBe(await ask("trigger_unknown", change));
+    expect(answer).not.toContain(s.table.id);
+    expect(answer).toContain("config" in change ? "Not found" : '"ok":true');
+  }
 });

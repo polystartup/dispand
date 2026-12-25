@@ -29,6 +29,7 @@ import { newId } from "../ids.ts";
 import { canonical } from "../platform/approvals.ts";
 import { meter } from "../telemetry/index.ts";
 import { type ElementKind, sameValue } from "./overrides.ts";
+import { isUpdateApproval, PLUGIN_UPDATE, settleApprovals } from "./conflicts.ts";
 import type { PrimitiveDefinition } from "./definitions.ts";
 import { fileParts, joinParts } from "./file-parts.ts";
 import { applyTable, definitionAfter, tablePlan, tablesOf } from "./table-apply.ts";
@@ -37,7 +38,7 @@ import { openTrigger, recordedNameSql, type TriggerReader } from "../triggers/ac
 import { agentValues } from "./update.ts";
 import { writeFields } from "./write-field.ts";
 import { addresseeOf } from "../engine/addressee.ts";
-import { isRunBound, type QuestionRow, runBound } from "../engine/views.ts";
+import { type QuestionRow, runBound } from "../engine/views.ts";
 import { agentsWithTables } from "../platform/rights.ts";
 
 // "Let Stem deal with it": an update's conflicts the owner handed to Stem, one field each, and
@@ -66,9 +67,6 @@ import { agentsWithTables } from "../platform/rights.ts";
 // claimed, then the file written.
 
 const counts = meter("plugins");
-
-/** What marks a plugin update's Approval in the Inbox (its payload's `toolName`): no tool goes by this name. */
-export const PLUGIN_UPDATE = "plugin_update";
 
 /** Who decides, and in which workspace: a person, or a Job in its run's. */
 type Context = PluginContext;
@@ -367,18 +365,6 @@ export async function reopenChanged(tx: Db | Tx, kind: ElementKind | "skill_file
   );
 }
 
-/** Elements that leave the plugin, kept as the owner's own or gone, have no plugin conflict left. */
-export async function forgetConflicts(tx: Db | Tx, elementIds: string[]): Promise<void> {
-  if (!elementIds.length) return;
-  const gone = await tx.delete(pluginConflicts).where(inArray(pluginConflicts.elementId, elementIds)).returning({ runId: pluginConflicts.runId });
-  await tx.transaction((t) =>
-    settleApprovals(
-      t,
-      gone.map((r) => r.runId),
-    ),
-  );
-}
-
 /**
  * A Stem Job that ended: what it didn't decide is the owner's again. What waits for the owner's
  * Approval becomes one Approval in the Inbox, for the whole Job, returned so its Inbox hears of
@@ -395,7 +381,9 @@ export async function closeStemJob(tx: Tx, runId: string): Promise<QuestionRow |
     .select({ ownerId: pluginConflicts.ownerId, pluginId: pluginConflicts.pluginId })
     .from(pluginConflicts)
     .where(and(eq(pluginConflicts.runId, runId), eq(pluginConflicts.status, "approval")))
-    .limit(1);
+    .limit(1)
+    // Held: one that leaves meanwhile (`forgetConflicts`) finds the Approval made here, and closes it.
+    .for("update");
   if (!waiting) return null;
   // The person who started the update, or once they're gone, whom the Job's questions go to.
   const to = waiting.ownerId ?? (await addresseeOf(tx, runId));
@@ -416,42 +404,6 @@ export async function closeStemJob(tx: Tx, runId: string): Promise<QuestionRow |
   await recordInteraction(tx, approval, "created");
   counts.counter("dispand.questions.opened").add(1, { "dispand.question.kind": "approval" });
   return approval;
-}
-
-const isUpdateApproval = sql`${questions.payload} ->> 'toolName' = ${PLUGIN_UPDATE}`;
-
-/**
- * The Inbox Approvals of these Stem Jobs that nothing waits on any more: answered when the owner
- * answered the last item (`by`), expired when the last left otherwise (an update reopened it, its
- * element left the plugin). True when one closed. In a transaction: the Approval's row is locked
- * before its items are counted, so of two that remove its last items at once, the second counts
- * after the first committed and closes it.
- */
-export async function settleApprovals(tx: Tx, runIds: (string | null)[], by?: { type: "user"; userId: string }): Promise<boolean> {
-  let closed = false;
-  for (const runId of new Set(runIds)) {
-    if (!runId) continue;
-    const [approval] = await tx
-      .select({ id: questions.id })
-      .from(questions)
-      .where(and(eq(questions.runId, runId), eq(questions.status, "pending"), isUpdateApproval))
-      .for("update");
-    if (!approval) continue;
-    const [left] = await tx
-      .select({ id: pluginConflicts.id })
-      .from(pluginConflicts)
-      .where(and(eq(pluginConflicts.runId, runId), eq(pluginConflicts.status, "approval")))
-      .limit(1);
-    if (left) continue;
-    const done = await tx
-      .update(questions)
-      .set(by ? { status: "answered", answer: { kind: "permission", decision: "allow" }, answeredAt: new Date(), answeredBy: by } : { status: "expired" })
-      .where(and(eq(questions.id, approval.id), eq(questions.status, "pending")))
-      .returning();
-    for (const q of done.filter(isRunBound)) await recordInteraction(tx, q, by ? "answered" : "expired", by);
-    closed ||= done.length > 0;
-  }
-  return closed;
 }
 
 /** The Inbox Approval a conflict waits in, once its Stem Job ended; null before. */

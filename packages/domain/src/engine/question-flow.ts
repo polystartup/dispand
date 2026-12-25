@@ -10,7 +10,7 @@ import { agents, type AnsweredBy, type EventActor, questions, type Route, runs, 
 import { logError } from "../log.ts";
 import { message } from "../messages/index.ts";
 import { settleProposal } from "../platform/proposals.ts";
-import { PLUGIN_UPDATE } from "../plugins/resolve.ts";
+import { PLUGIN_UPDATE } from "../plugins/conflicts.ts";
 import { answerWithoutWords } from "../retention/words.ts";
 import type { SecretBox } from "../secrets.ts";
 import { meter } from "../telemetry/index.ts";

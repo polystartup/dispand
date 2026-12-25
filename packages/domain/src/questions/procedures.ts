@@ -20,7 +20,8 @@ import { answerable, closeAnswered, itemJobs, reconcileJobLimits } from "../spen
 import { lockedZone } from "../spending/periods.ts";
 import type { JobLimitPayload } from "../spending/items.ts";
 import { waitingCounts } from "../spending/waits.ts";
-import { approvalView, PLUGIN_UPDATE } from "../plugins/resolve.ts";
+import { PLUGIN_UPDATE } from "../plugins/conflicts.ts";
+import { approvalView } from "../plugins/resolve.ts";
 import { message } from "../messages/index.ts";
 import { inStreamScope, untilRefused, managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
 import { readableIds, readableRun, type RunReader } from "../workspace/access.ts";
