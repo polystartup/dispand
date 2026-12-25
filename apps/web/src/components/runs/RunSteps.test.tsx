@@ -259,7 +259,7 @@ const held = (over: Partial<Step> = {}) =>
 test("a step held at its subscriber's own plan limit tells them which window, their limit and when it goes on", () => {
   seconds = 0;
   render(<RunSteps state={snapshot([held()])} def={workflow()} agentNames={new Map()} own={{ "claude-code": { "10080:Opus": 80, "300": 50 } }} />);
-  const line = screen.getByRole("status").textContent!;
+  const line = screen.getByRole("status").textContent;
   expect(line).toMatch(
     /^Waiting: your Claude subscription's Weekly · Opus window is past the 80% you set\. It goes on at \w{3}, \w+ \d+, [^,]+, or when you raise the limit\.$/,
   );
@@ -268,7 +268,7 @@ test("a step held at its subscriber's own plan limit tells them which window, th
 test("anyone else who opens a plan-limit hold reads no figure, only that it is its owner's limit", () => {
   seconds = 0;
   const { rerender } = render(<RunSteps state={snapshot([held()])} def={workflow()} agentNames={new Map()} />);
-  const other = screen.getByRole("status").textContent!;
+  const other = screen.getByRole("status").textContent;
   expect(other).toMatch(/^Waiting: its owner's subscription limit\. It goes on by \w{3}, /);
   expect(other).not.toMatch(/%|Opus|Claude/);
   // Another person's own limits don't name this one's: no figure either.

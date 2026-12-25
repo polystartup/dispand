@@ -158,7 +158,7 @@ test("Limit › a select per reported window and only those; saving, removing an
     }),
   );
   const ws = await block("Claude Code on Workstation");
-  const five = within(ws).getByRole("combobox", { name: "Dispand stops at, 5-hour" }) as HTMLSelectElement;
+  const five = within(ws).getByRole<HTMLSelectElement>("combobox", { name: "Dispand stops at, 5-hour" });
   expect(within(ws).getAllByRole("combobox")).toHaveLength(2);
   expect(within(ws).getByRole("combobox", { name: "Dispand stops at, Weekly · Opus" })).toBeTruthy();
   expect(screen.getAllByRole("combobox").filter((c) => c.tagName === "SELECT")).toHaveLength(2);
@@ -251,10 +251,10 @@ test("Limit › a window at or past its limit says so in words; one with no rese
   );
   const ws = await block("Claude Code on Workstation");
   expect(within(ws).getByText(/^Past your limit: Dispand waits until Tue, Dec 22, \d+:52/)).toBeTruthy();
-  const five = within(ws).getByRole("combobox", { name: "Dispand stops at, 5-hour" }) as HTMLSelectElement;
+  const five = within(ws).getByRole<HTMLSelectElement>("combobox", { name: "Dispand stops at, 5-hour" });
   expect(five.value).toBe("80");
   // A stored share stays shown and removable; the line says the window can't hold work until a reset is reported.
-  const week = within(ws).getByRole("combobox", { name: "Dispand stops at, Weekly" }) as HTMLSelectElement;
+  const week = within(ws).getByRole<HTMLSelectElement>("combobox", { name: "Dispand stops at, Weekly" });
   expect(week.disabled).toBe(false);
   expect(week.value).toBe("90");
   expect(within(ws).getByText("No reset time reported: this limit can't hold work.")).toBeTruthy();
@@ -354,7 +354,7 @@ const weekOnly = (caps: Record<string, number>) =>
 test("Limit › a window with no reset time and no stored limit has a disabled select at Off", async () => {
   open(weekOnly({}));
   const ws = await block("Claude Code on Workstation");
-  const week = within(ws).getByRole("combobox", { name: "Dispand stops at, Weekly" }) as HTMLSelectElement;
+  const week = within(ws).getByRole<HTMLSelectElement>("combobox", { name: "Dispand stops at, Weekly" });
   expect(week.disabled).toBe(true);
   expect(week.value).toBe("");
 });
@@ -364,7 +364,7 @@ test("Limit › the select shows the pick while it saves, not the old share", as
   let done!: () => void;
   fake.spending.setPlanLimit.mockReturnValue(new Promise<void>((r) => (done = r)));
   open(mineOf({ enrollments: [enrollment({ caps: { "300": 60 } })] }));
-  const five = (await screen.findByRole("combobox", { name: "Dispand stops at, 5-hour" })) as HTMLSelectElement;
+  const five = await screen.findByRole<HTMLSelectElement>("combobox", { name: "Dispand stops at, 5-hour" });
   expect(five.value).toBe("60");
   await user.selectOptions(five, "80");
   expect(five.value).toBe("80");
@@ -379,7 +379,7 @@ test("Limit › a second result with the same words is announced again: the stat
   let done!: () => void;
   fake.spending.setPlanLimit.mockResolvedValueOnce(undefined);
   open(mineOf({ enrollments: [enrollment()] }));
-  const five = (await screen.findByRole("combobox", { name: "Dispand stops at, 5-hour" })) as HTMLSelectElement;
+  const five = await screen.findByRole<HTMLSelectElement>("combobox", { name: "Dispand stops at, 5-hour" });
   await user.selectOptions(five, "80");
   const status = await screen.findByText("Limit saved.");
   fake.spending.setPlanLimit.mockReturnValueOnce(new Promise<void>((r) => (done = r)));
@@ -396,8 +396,8 @@ test("Limit › two windows picked before the first save ends each keep their pi
   open(
     mineOf({ enrollments: [enrollment({ caps: {}, limits: { windows: [at(300), at(10_080)], reached: false, reportedAt: new Date(NOW).toISOString() } })] }),
   );
-  const five = (await screen.findByRole("combobox", { name: "Dispand stops at, 5-hour" })) as HTMLSelectElement;
-  const week = screen.getByRole("combobox", { name: "Dispand stops at, Weekly" }) as HTMLSelectElement;
+  const five = await screen.findByRole<HTMLSelectElement>("combobox", { name: "Dispand stops at, 5-hour" });
+  const week = screen.getByRole<HTMLSelectElement>("combobox", { name: "Dispand stops at, Weekly" });
   await user.selectOptions(five, "80");
   await user.selectOptions(week, "90");
   expect([five.value, week.value]).toEqual(["80", "90"]);
