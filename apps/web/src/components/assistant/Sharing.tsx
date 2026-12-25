@@ -182,6 +182,7 @@ function Sharing({
               {!!reads?.conversations && <li>{t("share.quoted.conversations", { count: reads.conversations, agent })}</li>}
               {reads?.before && <li>{t("share.quoted.conversationsBefore")}</li>}
               {reads?.memory && <li>{t("share.quoted.memory", { agent })}</li>}
+              {reads?.triggers && <li>{t("share.quoted.triggers")}</li>}
             </ul>
           </div>
           {reads?.accounts.map((tool) => (

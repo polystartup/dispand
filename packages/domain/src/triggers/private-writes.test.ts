@@ -1,5 +1,7 @@
 import { call } from "@orpc/server";
+import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
+import { conversationReads, runs } from "../db/schema.ts";
 import { callPlatformTool } from "../platform/call.ts";
 import { router } from "../rpc/router.ts";
 import { kit, privateMail, type PrivateMail } from "./test-support-private.ts";
@@ -80,4 +82,47 @@ test("a colleague edits a trigger its owner opened to the workspace, its poll's 
   await s.update(s.sam, id, { config: s.poll("shared") });
   expect(await s.row(id)).toMatchObject({ privateOpenedBy: null });
   expect(await of(s.pat)).toBeUndefined();
+});
+
+const CHAT = { kind: "manual", placement: "chat" } as const;
+
+/** A chat of `by`'s with Clerk, as its Job. */
+async function chatOf(s: PrivateMail, by: typeof s.owner, chatId: string) {
+  const { runId } = await call(router.jobs.start, { triggerId: chatId }, { context: by });
+  return { runId, ownerId: by.ownerId, workspaceId: s.owner.workspaceId, agentId: s.agent.id };
+}
+
+test("a chat that read its person's private triggers says so to them before they share it, and one that read none doesn't", async () => {
+  const s = await privateMail();
+  await call(router.agents.update, { ...s.clerk, id: s.agent.id, toolIds: [s.toolIds.mail], bundles: ["configure"] }, { context: s.owner });
+  const chat = await s.make(s.pat, CHAT);
+  const open = await s.make(s.pat, s.CONFIGS.schedule, { access: "workspace" });
+  const reads = async (runId: string, context = s.pat) => {
+    const read = await call(router.runs.get, { runId }, { context });
+    return "privateReads" in read ? read.privateReads : undefined;
+  };
+  const use = async (tool: string, input: object, by = s.pat) => {
+    const job = await chatOf(s, by, chat.id);
+    expect(await callPlatformTool(s.owner, job, tool, input), tool).toMatchObject({ ok: true });
+    return job.runId;
+  };
+  expect(await reads(await use("triggers_list", { agentId: s.agent.id }))).toMatchObject({ triggers: false });
+  const { id } = await s.make(s.pat, s.CONFIGS.schedule);
+  expect(await reads(await use("triggers_get", { id: open.id }))).toMatchObject({ triggers: false });
+  const readers = [
+    await use("triggers_list", { agentId: s.agent.id }),
+    await use("triggers_get", { id }),
+    await use("triggers_update", { id, enabled: false }),
+  ];
+  for (const runId of readers) expect(await reads(runId)).toMatchObject({ triggers: true, conversations: 0, memory: false });
+  // Someone else's chat read none of Pat's.
+  expect(await reads(await use("triggers_list", { agentId: s.agent.id }, s.sam), s.sam)).toMatchObject({ triggers: false });
+  // Never which one.
+  const kept = await s.db
+    .select()
+    .from(conversationReads)
+    .where(and(eq(conversationReads.conversationId, readers[1]!)));
+  expect(kept.map((r) => r.source)).toEqual(["triggers"]);
+  await s.db.update(runs).set({ sharedAt: new Date() }).where(eq(runs.id, readers[0]!));
+  expect(await reads(readers[0]!, s.sam)).toBeUndefined();
 });

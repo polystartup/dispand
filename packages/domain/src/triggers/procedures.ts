@@ -22,6 +22,7 @@ import { newId } from "../ids.ts";
 import { message, stored } from "../messages/index.ts";
 import { managerProcedure, memberProcedure, notJob, type Admitted, type InitialContext } from "../rpc/context.ts";
 import { readableIds } from "../workspace/access.ts";
+import { recordingReads, TRIGGERS } from "../workspace/private-reads.ts";
 import { tableScope } from "../platform/rights.ts";
 import { pollProblem } from "../tools/pollable.ts";
 import { cronProblem, nextFireAfter } from "../workflows/schedule.ts";
@@ -141,7 +142,7 @@ export function rebaselines(previous: { config: TriggerConfig; enabled: boolean 
   return calls(previous.config) !== calls(config) || (!previous.enabled && enabled);
 }
 
-type Caller = Pick<InitialContext, "db" | "job"> & Pick<Admitted, "actorId">;
+type Caller = { db: Db | Tx } & Pick<InitialContext, "job"> & Pick<Admitted, "actorId">;
 
 /** Of the runs `fires` started, those the caller can open: a Job a trigger started may be someone's own. */
 const opens = ({ db, job, actorId }: Caller, fires: { runId: string | null }[]) =>
@@ -237,7 +238,7 @@ async function ownerOf({ db, actorId }: Caller, { ownerId, agentId }: Row) {
 }
 
 /** Who changed it last, by name, and when; null once they are deleted. */
-async function changedByOf(db: Db, row: Row) {
+async function changedByOf(db: Db | Tx, row: Row) {
   const [found] = await db.select({ name: user.name }).from(user).where(eq(user.id, row.changedBy!));
   return found ? { name: found.name, at: row.updatedAt } : null;
 }
@@ -310,6 +311,14 @@ async function view(context: Caller, row: Row) {
   };
 }
 
+/** The views of the triggers `read` gives. For a Job, that its conversation read its person's private ones is kept with it (`recordingReads`). */
+const told = (context: Caller & { db: Db }, read: (db: Db | Tx) => Promise<Row[]>) =>
+  recordingReads(context, async (db) => {
+    const rows = await read(db);
+    const value = await Promise.all(rows.map((row) => view({ ...context, db }, row)));
+    return { value, from: rows.some((r) => r.access === "private") ? [TRIGGERS] : [] };
+  });
+
 /**
  * A trigger's Audit row, in its change's transaction: its agent, name (`recordedName`: never a private one's) and kind, never its
  * config or instructions, only that a manual trigger's `instructions` changed; and, as it is made or changed, who it is open to (`status`).
@@ -346,7 +355,7 @@ export async function recordTrigger(
 export const managing = ({ access, job }: Pick<Admitted, "access"> & { job?: unknown }) => !job && (access.role === "owner" || access.role === "manager");
 
 /** The trigger, open to the caller (`openTrigger`), or one a manager may delete (`toDelete`). */
-async function find(context: Pick<InitialContext, "db" | "job" | "approvedBy"> & Admitted, id: string, toDelete = false) {
+async function find(context: { db: Db | Tx } & Pick<InitialContext, "job" | "approvedBy"> & Admitted, id: string, toDelete = false) {
   const { db } = context;
   const [row] = await db
     .select()
@@ -531,7 +540,7 @@ const update = memberProcedure
       });
       return updated!;
     });
-    return view(context, row);
+    return (await told(context, () => Promise.resolve([row])))[0]!;
   });
 
 /**
@@ -583,16 +592,17 @@ const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async
 
 const list = memberProcedure.input(z.object({ agentId: z.string() })).handler(async ({ input, context }) => {
   await requireAgent(context.db, context.access.workspaceId, input.agentId);
-  const rows = await context.db
-    .select()
-    .from(triggersTable)
-    .where(and(eq(triggersTable.agentId, input.agentId), openTrigger(triggerReader(context))))
-    .orderBy(asc(triggersTable.createdAt), asc(triggersTable.id));
-  return Promise.all(rows.map((row) => view(context, row)));
+  return told(context, (db) =>
+    db
+      .select()
+      .from(triggersTable)
+      .where(and(eq(triggersTable.agentId, input.agentId), openTrigger({ ...triggerReader(context), db })))
+      .orderBy(asc(triggersTable.createdAt), asc(triggersTable.id)),
+  );
 });
 
 const get = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
-  return view(context, await find(context, input.id));
+  return (await told(context, async (db) => [await find({ ...context, db }, input.id)]))[0]!;
 });
 
 /**

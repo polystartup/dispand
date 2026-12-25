@@ -27,6 +27,9 @@ const RECORDS: Record<string, (other: Other) => object> = {
 /** Records what it reads of a person's private memory, which other conversations wrote: its cases are in `memory/private.test.ts`. */
 const RECORDS_MEMORY = ["memory_read"];
 
+/** Records that it read its person's private triggers: its cases are in `triggers/private-writes.test.ts`. */
+const RECORDS_TRIGGERS = ["triggers_list", "triggers_get", "triggers_update"];
+
 /** The tools that tell nothing of what another run says, by why. */
 const NO_RUN_CONTENT: Record<string, string[]> = {
   "the workspace's own rows and settings": [
@@ -38,8 +41,6 @@ const NO_RUN_CONTENT: Record<string, string[]> = {
     "agents_get",
     "agents_tool_ask",
     "harnesses_limits",
-    "triggers_list",
-    "triggers_get",
     "workflows_list",
     "workflows_get",
     "pages_list",
@@ -79,7 +80,6 @@ const NO_RUN_CONTENT: Record<string, string[]> = {
     "spending_set_time_zone",
     "workflows_save",
     "triggers_create",
-    "triggers_update",
     "triggers_delete",
     "tools_add",
     "tools_add_from_catalog",
@@ -95,7 +95,7 @@ const NO_RUN_CONTENT: Record<string, string[]> = {
 };
 
 test("private reads › every tool records what it reads of another run, or tells nothing of one", () => {
-  const listed = [...Object.keys(RECORDS), ...RECORDS_MEMORY, ...Object.values(NO_RUN_CONTENT).flat()];
+  const listed = [...Object.keys(RECORDS), ...RECORDS_MEMORY, ...RECORDS_TRIGGERS, ...Object.values(NO_RUN_CONTENT).flat()];
   expect(ALL_TOOLS.map((t) => t.name).sort()).toEqual(listed.sort());
 });
 
