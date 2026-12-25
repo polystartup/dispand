@@ -187,10 +187,11 @@ test("each edit is checked: a use not listed, a page's or a right's field, an el
     answers: `agent:${s.drafting.id}`,
     ...over,
   });
+  let calls = 0;
   const propose =
     (edits: (s: Awaited<ReturnType<typeof setUp>>) => object[]): Script =>
     () => ({
-      toolCalls: [{ id: `p${Math.random()}`, name: "notes_propose", args: { outcome: "Fix", difference: "Fix it.", edits: edits(holder.s!) } }],
+      toolCalls: [{ id: `p${++calls}`, name: "notes_propose", args: { outcome: "Fix", difference: "Fix it.", edits: edits(holder.s!) } }],
     });
   const holder: { s?: Awaited<ReturnType<typeof setUp>> } = {};
   const s = await setUp(
