@@ -73,6 +73,8 @@ import { scopeOf } from "../platform/rights.ts";
 import { issueJobToken } from "../platform/token.ts";
 import type { SecretBox } from "../secrets.ts";
 import { jobDef } from "./job-def.ts";
+import { type KeptInput, startOf } from "./kept-input.ts";
+import { markSteered } from "./steering.ts";
 import { closeStemJob } from "../plugins/resolve.ts";
 import { consultProblem, lockConsults } from "./consults.ts";
 import { nextActions, outputsFor } from "./next-actions.ts";
@@ -156,10 +158,13 @@ async function conversationOf(tx: Tx, runId: string, def: WorkflowDef, cause: Jo
   return { id: def.trigger.field.type === "chat" ? runId : null, shareVersion: 0 };
 }
 
-/** Who made a Job, for its `job.created` row: the person who started it, from a page too, the asking Job of a consult, else its agent, fired unattended. */
-function creatorOf(ownerId: string | null, agentId: string, cause: JobCause): AuditActor {
+/**
+ * Who made a Job, for its `job.created` row: the person who started it, from a page or as a trial too, the asking Job of a
+ * consult, else its agent, fired unattended.
+ */
+function creatorOf(ownerId: string | null, agentId: string, cause: JobCause, firing: RunTrigger): AuditActor {
   if (cause.kind === "consult") return { type: "job", runId: cause.jobId };
-  if ((startedByHand(cause) || cause.kind === "page") && ownerId) return { type: "user", userId: ownerId };
+  if ((startedByHand(cause) || cause.kind === "page" || ("trial" in firing && firing.trial)) && ownerId) return { type: "user", userId: ownerId };
   return { type: "agent", agentId };
 }
 
@@ -588,6 +593,35 @@ export class Engine {
     return runId;
   }
 
+  /**
+   * Starts one Job of a trigger from `input` (`kept-input.ts`), for `ownerId`: no fire, item or event is recorded or
+   * changed, and neither the hour's cap nor "one at a time" counts it. A `trial` may start while its trigger is off; it is
+   * marked steered as it is made, so every change it wants waits for its person, and it runs on the workspace's credential
+   * (`ownActor`). Its caller checked who may start it. `inTx` runs in the transaction that makes it, the trigger held.
+   */
+  async startFromInput(
+    triggerId: string,
+    ownerId: string,
+    input: KeptInput,
+    { trial, inTx }: { trial: boolean; inTx?: (tx: Tx, runId: string) => Promise<void> },
+  ): Promise<string> {
+    const runId = await this.db.transaction(async (tx) => {
+      const [trigger] = await tx
+        .select({ id: triggers.id, agentId: triggers.agentId, config: triggers.config })
+        .from(triggers)
+        .where(eq(triggers.id, triggerId));
+      const start = trigger && startOf(trigger, input, trial);
+      if (!start) throw new EngineError("NOT_FOUND", message("triggers.notFound"));
+      const id = await this.createJob(tx, { ownerId, agentId: trigger.agentId, triggerId, ...start });
+      if (trial) await markSteered(tx, id, "trial");
+      await inTx?.(tx, id);
+      return id;
+    });
+    await this.announceCheckpoints();
+    await this.continueRun(runId);
+    return runId;
+  }
+
   /** Asks again about each checkpoint nobody is asked about (`Checkpoints.askAgain`). */
   askCheckpointsAgain(): Promise<void> {
     return this.checkpoints.askAgain();
@@ -638,7 +672,15 @@ export class Engine {
     if (!agent || (given && given.workspaceId !== agent.workspaceId)) throw new EngineError("NOT_FOUND", message("agent.notFound"));
     // A consult's and a Stem Job's firing is no trigger: the consult's root is the asking Job's; a Stem Job's, the owner's hand-off.
     // A connector conversation is Stem's chat, from its chat trigger.
-    if (firing.type === "consult" ? triggerId || !given : firing.type === "stem" ? !!triggerId : !trigger || (!trigger.enabled && firing.type !== "connector"))
+    // A trial of a trigger that is off is how a person tries it before turning it on.
+    const trial = "trial" in firing && firing.trial === true;
+    if (
+      firing.type === "consult"
+        ? triggerId || !given
+        : firing.type === "stem"
+          ? !!triggerId
+          : !trigger || (!trigger.enabled && firing.type !== "connector" && !trial)
+    )
       throw new EngineError("NOT_FOUND", message("triggers.notFound"));
     const root =
       given ??
@@ -708,7 +750,7 @@ export class Engine {
       { id: runId, workspaceId: agent.workspaceId, ownerId, agentId, triggerId: triggerId ?? null, cause, status: "running", rootId },
       "created",
     );
-    const creator = creatorOf(ownerId, agentId, cause);
+    const creator = creatorOf(ownerId, agentId, cause, firing);
     // In the Job's trace, which is a new one when nothing was traced around its creation (a recovery).
     await inJobTrace(span ?? {}, () =>
       recordAudit(tx, {
@@ -725,7 +767,8 @@ export class Engine {
           agentName: agent.name,
           ...(trigger ? { triggerId: trigger.id, triggerName: trigger.name } : {}),
           rootId,
-          causeKind: cause.kind,
+          // A trial is a person's start, though its cause is its trigger's (`startOf`).
+          causeKind: "trial" in firing && firing.trial ? "trial" : cause.kind,
           firing: firing.type,
           ...(cause.kind === "event" ? { eventId: cause.eventId } : {}),
           ...(firing.type === "connector" ? { grantId: firing.grantId } : {}),

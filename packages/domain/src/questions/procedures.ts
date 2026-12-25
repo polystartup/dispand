@@ -136,7 +136,7 @@ export const MAX_DONE = 100;
 
 /**
  * What started an unattended Job, for an Approval's card: when, and for a table change which table and how. Never the
- * item, the delivery or the row itself (those are behind the run's link). Null for a start by a person, a chat or a consult.
+ * item, the delivery or the row itself (those are behind the run's link). Null for a start by a person (a trial too), a chat or a consult.
  */
 function causeView(
   cause: JobCause | null,
@@ -241,6 +241,7 @@ const list = memberProcedure.input(z.object({ status: z.enum(["pending", "all"])
         triggerId: triggers.id,
         triggerName: triggers.name,
         cause: runs.cause,
+        trial: sql<boolean>`(${runs.trigger}->>'trial') is not null`,
         runStatus: runs.status,
         runAt: runs.createdAt,
         itemAt: pollItems.firstSeen,
@@ -349,16 +350,18 @@ const list = memberProcedure.input(z.object({ status: z.enum(["pending", "all"])
       agent: r.agentName !== null ? { id: openable(r.q.runId) && r.agentId, name: r.agentName } : null,
       trigger: r.triggerId && openable(r.q.runId) ? { id: r.triggerId, name: r.triggerName! } : null,
       // What started the Job, for whoever may open its run only.
-      cause: openable(r.q.runId)
-        ? causeView(r.cause, {
-            runAt: r.runAt,
-            itemAt: r.itemAt,
-            eventAt: r.eventAt,
-            tableId: r.eventTableId,
-            table: r.eventTable,
-            operation: r.eventOperation,
-          })
-        : null,
+      // A trial is a person's start, though its cause is its trigger's (`startOf`).
+      cause:
+        openable(r.q.runId) && !r.trial
+          ? causeView(r.cause, {
+              runAt: r.runAt,
+              itemAt: r.itemAt,
+              eventAt: r.eventAt,
+              tableId: r.eventTableId,
+              table: r.eventTable,
+              operation: r.eventOperation,
+            })
+          : null,
       kind: r.q.kind,
       outcome: outcomeOf(r.q, r.runStatus),
       soFar: soFar.get(r.q.id) ?? { tools: [], others: 0 },

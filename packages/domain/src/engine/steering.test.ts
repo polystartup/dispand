@@ -186,7 +186,7 @@ test("steered › Stem consults an agent without configure, and its conversation
     .select({ details: audit.details })
     .from(audit)
     .where(and(eq(audit.action, "platform.call"), eq(audit.result, "refused")));
-  expect(refused.map((r) => r.details)).toContainEqual({ tool: "rows_create", tableId: s.table.id, reason: "steered" });
+  expect(refused.map((r) => r.details)).toContainEqual({ tool: "rows_create", tableId: s.table.id, reason: "steered-propose" });
   // It consults nobody, and reads stay free.
   expect(await consultProblem(s.context.db, runId, s.expert.id)).toBe(STEERED);
   expect(await consultProblem(s.context.db, runId, s.builder.id)).toBe(STEERED);

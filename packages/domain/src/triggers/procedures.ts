@@ -6,6 +6,8 @@ import {
   agents,
   eventFires,
   fields,
+  harnesses,
+  runners,
   plugins,
   pollItems,
   polls,
@@ -38,7 +40,8 @@ import { authorize } from "../workspace/authorize.ts";
 import { canonicalJson, Concurrency, configChecked, JOB, needsPrimitive, PollConfig, RateCap, startsByItself, TriggerConfig, TriggerFields } from "./model.ts";
 import { replaceWebhookSecret } from "./webhooks.ts";
 import { signingSecretAad } from "./signatures.ts";
-import { ownershipAfter, ownershipChanges, personOfCall } from "../runners/grants.ts";
+import { ownershipAfter, ownershipChanges, personOfCall, personalOnly } from "../runners/grants.ts";
+import { runnerTakesSteering } from "../engine/steering.ts";
 
 /** The workspace's triggers: a trigger is its agent's. */
 const inWorkspace = (db: Db | Tx, workspaceId: string) =>
@@ -281,6 +284,8 @@ async function view(context: Caller, row: Row) {
       ...(f.runId && open.has(f.runId) ? { runId: f.runId } : {}),
       ...(f.message ? { message: f.message } : {}),
     })),
+    // Why it can't be tried now (`trialProblem`): a schedule or a poll, the kinds a person may try.
+    ...(kind === "schedule" || kind === "poll" ? { tryRefused: await trialProblem(db, agentId).then((key) => key && stored(key)) } : {}),
     // A poll trigger's latest polls: what each found, and what each new item did.
     lastPolls: row.kind === "poll" ? await pollView(context, row.id) : [],
     // A webhook trigger's URL: when it was made (never the URL: it is shown once), and its latest deliveries.
@@ -588,12 +593,75 @@ const forms = memberProcedure.input(z.object({ id: z.string() })).handler(async 
   return triggerForms(context.db, context.access.workspaceId, input.id, context.actorId);
 });
 
+/**
+ * One read of a poll's first page, as a real poll reads it (`pollProblem`, a tool waiting for its sign-in calls nothing,
+ * `pollCaller`, `itemsOf`), for items since `since`: what a check shows and what a trial starts from. Stores nothing.
+ */
+export async function readPoll(
+  context: Pick<InitialContext, "db" | "secrets" | "tools" | "hub">,
+  agent: { id: string; workspaceId: string },
+  config: PollConfig,
+  since: Date,
+) {
+  const { db } = context;
+  const { toolId, action, arguments: args, itemsPath, idPath, continuation } = config;
+  const [tool] = await db
+    .select()
+    .from(tools)
+    .where(and(eq(tools.id, toolId), eq(tools.workspaceId, agent.workspaceId)));
+  const problem = await pollProblem(db, agent.id, toolId, action);
+  const refused = problem
+    ? stored(problem.key, problem.values)
+    : !tool
+      ? stored("tools.poll.gone")
+      : signInOf(tool) === "needed"
+        ? stored("tools.fail.pollNeedsSignIn")
+        : null;
+  if (refused || !tool) return { ok: false as const, tool, refused: true, message: refused ?? stored("tools.poll.gone") };
+  const called = await pollCaller(new InstalledTools(db, context.secrets, context.tools), context.hub).call(
+    tool,
+    action,
+    fillLastPoll(args, since.toISOString()) as Record<string, unknown>,
+  );
+  const polled = called.ok ? itemsOf(called.data, itemsPath, idPath) : { error: called.error };
+  if ("error" in polled) return { ok: false as const, tool, refused: false, message: polled.error };
+  const next = called.ok && continuation ? nextToken(called.data, continuation) : { token: null };
+  // A continuation the result doesn't fit fails every real poll that reaches it: a check or a trial fails too.
+  if ("error" in next) return { ok: false as const, tool, refused: false, message: next.error };
+  return { ok: true as const, tool, refused: false, ...polled, more: (called.ok && called.hasMore) || ("token" in next && next.token !== null) };
+}
+
+/**
+ * Why a trial of the agent's trigger can't run now, as a stored message, or null when it can. A trial runs steered on the
+ * workspace's credential: never on a personal subscription (a runner whose CLI only its subscriber's own work may use,
+ * `personalOnly`), nor on a runner too old for a steered start.
+ */
+export async function trialProblem(db: Db | Tx, agentId: string): Promise<"triggers.try.personalOnly" | "triggers.try.oldRunner" | null> {
+  // shortcut: reads the agent's own harness; an agent on "Match tags" may be placed elsewhere at its start, which then decides.
+  const [row] = await db
+    .select({ kind: harnesses.kind, runner: { id: runners.id, clis: runners.clis } })
+    .from(agents)
+    .innerJoin(harnesses, eq(harnesses.id, agents.harnessId))
+    .leftJoin(runners, eq(runners.id, harnesses.runnerId))
+    .where(eq(agents.id, agentId));
+  if (!row?.runner) return null;
+  if (await personalOnly(db, { id: row.runner.id, clis: row.runner.clis ?? {} }, row.kind)) return "triggers.try.personalOnly";
+  return (await runnerTakesSteering(db, row.runner.id)) ? null : "triggers.try.oldRunner";
+}
+
 /** How far back a check asks for items: "since now" finds nothing on the mail presets. */
 export const CHECK_SINCE_MS = 24 * 60 * 60_000;
 const CHECK_WINDOW_MS = 10 * 60_000;
 const CHECKS_PER_WINDOW = 10;
 // shortcut: counted in this process only, per person; move to the database if several servers answer one workspace.
 const checksBy = new Map<string, number[]>();
+
+/** One more read of a poll by `actorId` outside its schedule, a check's or a trial's; refused past the limit they share. */
+export function countCheck(actorId: string, now: Date): void {
+  const recent = (checksBy.get(actorId) ?? []).filter((t) => now.getTime() - t < CHECK_WINDOW_MS);
+  if (recent.length >= CHECKS_PER_WINDOW) throw new ORPCError("TOO_MANY_REQUESTS", message("triggers.checkThrottled"));
+  checksBy.set(actorId, [...recent, now.getTime()]);
+}
 
 /**
  * A poll's settings tried once, as the sheet holds them (saved or not): the action called under a
@@ -609,53 +677,29 @@ const checkPoll = memberProcedure
   .handler(async ({ input, context }) => {
     const { db, actorId } = context;
     const now = (context.now ?? (() => new Date()))();
-    const recent = (checksBy.get(actorId) ?? []).filter((t) => now.getTime() - t < CHECK_WINDOW_MS);
-    if (recent.length >= CHECKS_PER_WINDOW) throw new ORPCError("TOO_MANY_REQUESTS", message("triggers.checkThrottled"));
-    checksBy.set(actorId, [...recent, now.getTime()]);
+    countCheck(actorId, now);
     const agent = await requireAgent(db, context.access.workspaceId, input.agentId);
     // The check is recorded on the trigger only when it is this agent's poll trigger.
     if (input.triggerId) {
       const trigger = await find(db, context.access.workspaceId, input.triggerId);
       if (trigger.agentId !== agent.id || trigger.kind !== "poll") throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
     }
-    const { toolId, action, arguments: args, itemsPath, idPath, continuation } = input.config;
+    const { toolId, action } = input.config;
     const since = new Date(now.getTime() - CHECK_SINCE_MS);
-    const [tool] = await db
-      .select()
-      .from(tools)
-      .where(and(eq(tools.id, toolId), eq(tools.workspaceId, agent.workspaceId)));
-    const problem = await pollProblem(db, agent.id, toolId, action);
-    const refused = problem
-      ? stored(problem.key, problem.values)
-      : !tool
-        ? stored("tools.poll.gone")
-        : signInOf(tool) === "needed"
-          ? stored("tools.fail.pollNeedsSignIn")
-          : null;
-    let outcome: { ok: true; found: number; noId: number; tooLarge: number; more: boolean; item: string | null } | { ok: false; message: string };
-    if (refused || !tool) outcome = { ok: false, message: refused ?? stored("tools.poll.gone") };
-    else {
-      const called = await pollCaller(new InstalledTools(db, context.secrets, context.tools), context.hub).call(
-        tool,
-        action,
-        fillLastPoll(args, since.toISOString()) as Record<string, unknown>,
-      );
-      const polled = called.ok ? itemsOf(called.data, itemsPath, idPath) : { error: called.error };
-      const next = called.ok && continuation && !("error" in polled) ? nextToken(called.data, continuation) : { token: null };
-      // A continuation the result doesn't fit fails every real poll that reaches it: the check fails too.
-      if ("error" in polled || "error" in next) outcome = { ok: false, message: "error" in polled ? polled.error : (next as { error: string }).error };
-      else {
-        const first = polled.items.find((i) => !i.tooLarge);
-        outcome = {
-          ok: true,
-          found: polled.items.length,
-          noId: polled.noId,
-          tooLarge: polled.items.filter((i) => i.tooLarge).length,
-          more: (called.ok && called.hasMore) || ("token" in next && next.token !== null),
+    const read = await readPoll(context, agent, input.config, since);
+    const { tool, refused } = read;
+    const first = read.ok ? read.items.find((i) => !i.tooLarge) : undefined;
+    const outcome = read.ok
+      ? {
+          ok: true as const,
+          found: read.items.length,
+          noId: read.noId,
+          tooLarge: read.items.filter((i) => i.tooLarge).length,
+          more: read.more,
           item: first ? first.content : null,
-        };
-      }
-    }
+          itemId: first ? first.id : null,
+        }
+      : { ok: false as const, message: read.message };
     await recordAudit(db, {
       ...calledBy(context),
       action: "poll.run",

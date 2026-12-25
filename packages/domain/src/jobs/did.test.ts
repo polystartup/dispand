@@ -60,7 +60,7 @@ test("a Job's page counts what it did per table and per tool action, from its Au
   expect(did).toMatchObject({ kept: true, ranOn: "cli", changed: true, refused: 1, memoryWrites: 0, consults: 0 });
 });
 
-test("a Job's page counts its questions and approvals by how they were answered, and the row writes refused or failed", async () => {
+test("a Job's page counts its questions and approvals by how they were answered, and the row writes refused or failed, never a change asked first", async () => {
   const s = await setup();
   const row = {
     workspaceId: s.workspaceId,
@@ -82,6 +82,15 @@ test("a Job's page counts its questions and approvals by how they were answered,
     recordAudit(s.db, { ...row, action: "platform.call", result, resource: { type: "table", id: tableId }, details: { tool: "rows_create", tableId } });
   await write("refused", "table_gone");
   await write("failed", "table_gone");
+  // A steered Job's change sent to its person first waits for its approval: never counted as refused.
+  for (const reason of ["steered-asked", "steered-propose"])
+    await recordAudit(s.db, {
+      ...row,
+      action: "platform.call",
+      result: "refused",
+      resource: { type: "table", id: "table_gone" },
+      details: { tool: "rows_create", tableId: "table_gone", reason },
+    });
 
   const did = await s.did(s.ana);
   expect(did.questions).toEqual({ asked: 2, answered: 1 });

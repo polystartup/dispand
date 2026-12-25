@@ -13,6 +13,8 @@ const workspace = { role: "manager" };
 vi.mock("../../lib/workspace.tsx", () => ({
   useWorkspaces: () => ({ workspaces: [], current: { organizationId: "o", workspaceId: "w", name: "W", role: workspace.role } }),
 }));
+const navigate = vi.hoisted(() => vi.fn());
+vi.mock("@tanstack/react-router", async (original) => ({ ...(await original<typeof import("@tanstack/react-router")>()), useNavigate: () => navigate }));
 const { keyboardConfirm } = await import("../../test/keyboard-confirm.ts");
 const { TriggerSheet } = await import("./TriggerSheet.tsx");
 
@@ -444,7 +446,16 @@ test("TriggerSheet checks a poll's settings as they stand: what it found and one
   fake.agents.get.mockResolvedValue(agentDetail({ id: "agent_1", tools: [toolEntry()] }));
   fake.tools.pollable.mockResolvedValue([pollAction({ name: "list_mail", readOnly: true, allowed: true, pollable: true })]);
   const since = new Date("2026-11-11T09:00:00Z");
-  fake.triggers.checkPoll.mockResolvedValueOnce({ since, ok: true, found: 2, noId: 1, tooLarge: 1, more: true, item: '{"id":"m1","subject":"Invoice 12"}' });
+  fake.triggers.checkPoll.mockResolvedValueOnce({
+    since,
+    ok: true,
+    found: 2,
+    noId: 1,
+    tooLarge: 1,
+    more: true,
+    item: '{"id":"m1","subject":"Invoice 12"}',
+    itemId: "m1",
+  });
   fake.triggers.checkPoll.mockResolvedValueOnce({ since, ok: false, message: JSON.stringify({ key: "tools.poll.noList", values: { path: "items" } }) });
   const config = { kind: "poll", toolId: "tool_mail", action: "list_mail", arguments: { top: 10 }, itemsPath: "value", idPath: "id", interval: 300 };
   const { user } = mount({ ...(triggerRow() as object), id: "trigger_1", kind: "poll", config, lastPolls: [] });
@@ -472,6 +483,66 @@ test("TriggerSheet checks a poll's settings as they stand: what it found and one
   }
   expect(fake.triggers.checkPoll).toHaveBeenCalledTimes(2);
   expect(fake.triggers.create).not.toHaveBeenCalled();
+});
+
+test("TriggerSheet tries a saved schedule now, and a poll on the item a check showed, then opens the Job", async () => {
+  fake.jobs.try.mockResolvedValue({ runId: "run_9" });
+  const schedule = triggerRow({
+    kind: "schedule",
+    enabled: false,
+    tryRefused: null,
+    config: { kind: "schedule", cron: "0 9 * * *", timezone: "UTC" },
+  } as never);
+  const { user } = mount(schedule);
+  const tryNow = screen.getByRole("button", { name: "Try it now" });
+  expect(tryNow.getAttribute("aria-describedby")).toBeTruthy();
+  await user.click(tryNow);
+  expect(fake.jobs.try.mock.calls[0]![0]).toEqual({ triggerId: "trigger_1" });
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/settings/workflows/runs/$runId", params: { runId: "run_9" } }));
+  cleanup();
+
+  fake.agents.get.mockResolvedValue(agentDetail({ id: "agent_1", tools: [toolEntry()] }));
+  fake.tools.pollable.mockResolvedValue([pollAction({ name: "list_mail", readOnly: true, allowed: true, pollable: true })]);
+  fake.triggers.checkPoll.mockResolvedValueOnce({
+    since: new Date(),
+    ok: true,
+    found: 1,
+    noId: 0,
+    tooLarge: 0,
+    more: false,
+    item: '{"id":"m2"}',
+    itemId: "m2",
+  });
+  const config = { kind: "poll", toolId: "tool_mail", action: "list_mail", arguments: {}, itemsPath: "value", idPath: "id", interval: 300 };
+  const again = mount({ ...(triggerRow() as object), kind: "poll", enabled: false, tryRefused: null, config, lastPolls: [] });
+  await screen.findByRole("option", { name: "list_mail" });
+  expect(screen.queryByRole("button", { name: "Try it on this item" })).toBeNull();
+  await again.user.click(screen.getByRole("button", { name: "Check" }));
+  await again.user.click(await screen.findByRole("button", { name: "Try it on this item" }));
+  expect(fake.jobs.try.mock.calls[1]![0]).toEqual({ triggerId: "trigger_1", itemId: "m2" });
+  // Settings changed and not saved: the check shows them, and a trial, which reads the saved poll, isn't offered.
+  fake.triggers.checkPoll.mockResolvedValueOnce({
+    since: new Date(),
+    ok: true,
+    found: 1,
+    noId: 0,
+    tooLarge: 0,
+    more: false,
+    item: '{"id":"m3"}',
+    itemId: "m3",
+  });
+  await again.user.type(screen.getByLabelText("Items at"), "s");
+  await again.user.click(screen.getByRole("button", { name: "Check" }));
+  await waitFor(() => expect(screen.getByRole("status", { name: "Check result" }).textContent).toContain('"m3"'));
+  expect(screen.queryByRole("button", { name: "Try it on this item" })).toBeNull();
+});
+
+test("TriggerSheet shows Try it off, with the reason, where the agent can't run a trial", async () => {
+  const refused = JSON.stringify({ key: "triggers.try.personalOnly" });
+  mount(triggerRow({ kind: "schedule", tryRefused: refused, config: { kind: "schedule", cron: "0 9 * * *", timezone: "UTC" } } as never));
+  const tryNow = screen.getByRole("button", { name: "Try it now" });
+  expect((tryNow as HTMLButtonElement).disabled).toBe(true);
+  expect(document.getElementById(tryNow.getAttribute("aria-describedby")!)!.textContent).toContain("personal subscription");
 });
 
 test("TriggerSheet fills a poll from the catalog preset of the tool picked, continuation included", async () => {
