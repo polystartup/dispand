@@ -22,7 +22,8 @@ pnpm run lint && pnpm run typecheck && pnpm --filter <each changed package> run 
 ```
 
 CI runs the whole suite, build and end-to-end tests included (`.github/workflows/ci.yml`), on
-every push and again in the merge queue. A lower pull request of a stack runs only the quick
+every push to a pull request and again in the merge queue; on `main`, only the unit tests run, for
+SonarQube Cloud's coverage. A lower pull request of a stack runs only the quick
 checks: the one on top and the merge queue run the rest (`.github/workflows/stack.yml`; the
 `full-ci` label runs everything). Pull requests must also pass the scrub
 check (`.github/scrub.sh`, run by `.github/workflows/scrub.yml` from `ci.yml`; a legitimate match is listed
