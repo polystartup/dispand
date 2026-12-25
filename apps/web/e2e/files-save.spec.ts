@@ -39,6 +39,15 @@ test("a file the agent hands over shows as a card in its chat, and the browser s
     runner.emit(start.sessionId, { type: "text", delta: "Here is this week's report." });
     await expect(chat.getByText("Here is this week's report.")).toBeVisible();
     await shoot("before-1280-light");
+    // The Job's page, in a tab of its own: no Files list yet.
+    await expect(page).toHaveURL(/\/assistant\?(.+&)?run=run_/);
+    const runId = new URL(page.url()).searchParams.get("run")!;
+    const jobPage = await page.context().newPage();
+    await jobPage.setViewportSize({ width: 1280, height: 844 });
+    await jobPage.goto(`/settings/workflows/runs/${runId}`);
+    await expect(jobPage.getByRole("heading", { level: 1 })).toBeVisible();
+    await expect(jobPage.getByRole("region", { name: "Files" })).toHaveCount(0);
+    await jobPage.screenshot({ path: testInfo.outputPath("page-before-1280-light.png"), animations: "disabled" });
 
     const saved = await jobTool<{ attachmentId: string; size: number }>(page, start.jobToken!, "files_save", { name: "weekly-orders.csv", text: REPORT });
     expect(saved.size).toBe(REPORT.length);
@@ -67,12 +76,35 @@ test("a file the agent hands over shows as a card in its chat, and the browser s
       }
     }
 
+    // On the Job's page, the same file, once, with its download.
+    await jobPage.reload();
+    const files = jobPage.getByRole("region", { name: "Files" });
+    await expect(files.getByRole("link", { name: "Download weekly-orders.csv" })).toHaveAttribute("href", `/files/${saved.attachmentId}`);
+    await expect(files.getByRole("listitem")).toHaveCount(1);
+    for (const [width, height] of [
+      [1280, 844],
+      [360, 780],
+    ] as const) {
+      await jobPage.setViewportSize({ width, height });
+      for (const colorScheme of ["light", "dark"] as const) {
+        await jobPage.emulateMedia({ colorScheme });
+        await files.scrollIntoViewIfNeeded();
+        await jobPage.screenshot({ path: testInfo.outputPath(`page-after-${width}-${colorScheme}.png`), animations: "disabled" });
+      }
+    }
+    await jobPage.close();
+
     await language("fr");
     await page.reload();
     const french = page.getByRole("region", { name: "Report writer" }).getByRole("region", { name: "Fichier de l'agent : weekly-orders.csv" });
     await expect(french.getByRole("link", { name: "Télécharger weekly-orders.csv" })).toBeVisible();
     await french.scrollIntoViewIfNeeded();
     await shoot("after-360-dark-fr");
+    await page.goto(`/settings/workflows/runs/${runId}`);
+    const fichiers = page.getByRole("region", { name: "Fichiers" });
+    await expect(fichiers.getByRole("link", { name: "Télécharger weekly-orders.csv" })).toBeVisible();
+    await fichiers.scrollIntoViewIfNeeded();
+    await shoot("page-after-360-dark-fr");
   } finally {
     await language(null);
     await page.emulateMedia({ colorScheme: null });

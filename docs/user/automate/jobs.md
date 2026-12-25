@@ -36,6 +36,7 @@ Select a Job to open its page. It shows:
 - on a failure, the reason and **Acknowledge**;
 - **What it did**: in each table, the rows created, changed and deleted, each tool action with how often it ran and how it ended, the questions and approvals it asked and how they were answered, memory written, files handed over in its chat, consults and refused calls. See [What it did](#what-it-did);
 - **Consults** and **Consulted by**, each with **Open its Job**;
+- **Files**, the files the Job handed over, each with **Download**. See [Files agents hand over](../data/files.md#files-agents-hand-over);
 - the steps, each with **Outputs**, **System prompt**, a **Transcript** and **Questions**. A step that asked a person shows who it asked, and how many hops it went through.
 
 On a manager's own Jobs, the page also shows the Job's [Audit](../workspace/audit.md) trail.
