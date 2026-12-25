@@ -96,7 +96,8 @@ const PollConfig = Poll.omit({ toolId: true })
   .strict()
   .refine((c) => (c.server === undefined) !== (c.catalog === undefined), { error: "triggers.invalid.pollSource" satisfies MessageKey, path: ["server"] });
 
-export const TriggerDefinition = TriggerFields.omit({ config: true })
+// A check (`doneWhen`) names tables and fields by id: a plugin carries none until it can name them.
+export const TriggerDefinition = TriggerFields.omit({ config: true, doneWhen: true })
   .extend({ agent: Name, config: z.union([Manual.strict(), Schedule.strict(), PrimitiveConfig, PollConfig]) })
   .strict();
 

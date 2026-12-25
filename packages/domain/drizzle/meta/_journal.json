@@ -1667,6 +1667,13 @@
       "when": 1798111419299,
       "tag": "0237_table_imported",
       "breakpoints": true
+    },
+    {
+      "idx": 238,
+      "version": "7",
+      "when": 1798111422575,
+      "tag": "0238_trigger_done_when",
+      "breakpoints": true
     }
   ]
 }

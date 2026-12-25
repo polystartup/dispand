@@ -42,6 +42,7 @@ test("creates a manual chat trigger on the owner's agent", async () => {
     concurrency: "parallel",
     rateCap: 60,
     config: { kind: "manual", placement: "chat" },
+    doneWhen: null,
     waitingForBudget: false,
     lastFires: [],
     lastEvents: [],

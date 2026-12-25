@@ -18,6 +18,7 @@ import { ScheduleTriggerPanel } from "../workflow/panels/ScheduleTriggerPanel.ts
 import { type PollForm, PollTriggerPanel } from "./PollTriggerPanel.tsx";
 import { type ChangeConfig, PrimitiveTriggerPanel } from "./PrimitiveTriggerPanel.tsx";
 import { TryTrigger } from "./TryTrigger.tsx";
+import { type DoneWhen, doneWhenOf, DoneWhenPanel } from "./DoneWhenPanel.tsx";
 import { WebhookTriggerPanel } from "./WebhookTriggerPanel.tsx";
 import { firstChoice, type Ownership, ownershipAsk, RunsOn, type RunsOnChoice, useEnrolled } from "./RunsOn.tsx";
 import type { Trigger } from "./TriggerList.tsx";
@@ -112,6 +113,9 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
   };
   const [switched, setEnabled] = useState<boolean | null>(null); // until switched, as the trigger is: one made off stays off
   const enabled = switched ?? trigger?.enabled ?? true;
+  const [doneWhen, setDoneWhen] = useState<DoneWhen | null>(trigger?.doneWhen ?? null);
+  // The table whose row starts a Job: a Table change's, of rows that aren't deleted.
+  const rowTableId = starts === "change" && change.tableId && change.tableId !== "job" && !change.operations.includes("deleted") ? change.tableId : null;
   const [problem, setProblem] = useState<string | null>(null);
   const busy = create.isPending || update.isPending;
   const error = problem ?? create.error?.message ?? update.error?.message;
@@ -169,8 +173,18 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
                 : { kind: "manual" as const, placement: starts },
     };
     const ask = starts === "schedule" ? ownershipAsk(current, runsOn, takeOver, enrolled) : takeOver ? { takeOver: true as const } : {};
-    if (trigger) update.mutate({ id: trigger.id, ...fields, enabled, ...ask });
-    else create.mutate({ agentId, ...fields, ...("workspaceKey" in ask ? { workspaceKey: ask.workspaceKey } : {}), ...(off ? { enabled: false } : {}) });
+    const check = starts === "chat" ? null : doneWhenOf(doneWhen, rowTableId);
+    // Sent only when changed: a check a deletion broke since is kept as it is (and skipped) until it is changed.
+    const changed = JSON.stringify(check) !== JSON.stringify(trigger?.doneWhen ?? null);
+    if (trigger) update.mutate({ id: trigger.id, ...fields, enabled, ...ask, ...(changed ? { doneWhen: check } : {}) });
+    else
+      create.mutate({
+        agentId,
+        ...fields,
+        ...("workspaceKey" in ask ? { workspaceKey: ask.workspaceKey } : {}),
+        ...(off ? { enabled: false } : {}),
+        ...(check ? { doneWhen: check } : {}),
+      });
   }
 
   return (
@@ -300,6 +314,7 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
           ) : (
             trigger && <Enabled enabled={enabled} onChange={setEnabled} />
           )}
+          {starts !== "chat" && <DoneWhenPanel value={doneWhen} rowTableId={rowTableId} problem={trigger?.doneWhenProblem} onChange={setDoneWhen} />}
           {error && (
             <p role="alert" className="text-[13px] text-danger">
               {error}
