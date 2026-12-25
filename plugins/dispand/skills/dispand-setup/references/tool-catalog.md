@@ -603,6 +603,108 @@ gives its key, in Dispand once the setup is in: a draft holds no credentials.
   - `get-workspace-insights` (reads): Get workspace insights
   - `search` (reads): Search
   - `fetch` (reads): Fetch
+- `catalog:stripe`, Stripe: Read your Stripe data and search its API and documentation, and, asking each time, write to the API and move money, through Stripe's hosted server. Signs in to your Stripe account, with no client to enter, for 14 days at most; a Stripe admin may have to allow MCP access first.
+  - `stripe_api_read` (reads): Read data with any Stripe API GET method
+  - `stripe_api_search` (reads): Search for Stripe API methods by keyword
+  - `stripe_api_details` (reads): Get detailed parameter information for a specific Stripe API method
+  - `search_stripe_documentation` (reads): Search the Stripe documentation
+  - `get_stripe_account_info` (reads): Retrieve account
+  - `stripe_api_write`: Stripe api write
+  - `send_money`: Send money
+  - `transfer_money`: Transfer money
+  - `convert_currency`: Convert currency
+  - `setup_recipient`: Setup recipient
+  - `atlas_company_formation`: Atlas company formation
+  - `get_balance_summary`: Get balance summary
+  - `stripe_analytics`: Stripe analytics
+  - `stripe_directory_search`: Stripe directory search
+  - `stripe_implementation_planner`: Stripe implementation planner
+  - `send_stripe_feedback`: Send stripe feedback
+- `catalog:intercom`, Intercom: Search and read conversations, contacts, companies and help articles, and add notes or update them, through Intercom's hosted server, for workspaces hosted in the US. Signs in to your Intercom workspace, with no client to enter; Intercom must first allow your Dispand's sign-in address, unless Dispand runs on localhost.
+  - `get_operator_response` (reads): Get Fin Operator's response
+  - `get_proposal_details` (reads): Show what each pending Fin Operator proposal would change
+  - `send_operator_message`: Send operator message
+  - `apply_proposals`: Apply proposals
+  - `reject_proposals`: Reject proposals
+  - `search`: Search
+  - `fetch`: Fetch
+  - `search_conversations`: Search conversations
+  - `get_conversation`: Get conversation
+  - `search_contacts`: Search contacts
+  - `get_contact`: Get contact
+  - `list_companies`: List companies
+  - `get_company`: Get company
+  - `list_articles`: List articles
+  - `search_articles`: Search articles
+  - `get_article`: Get article
+  - `create_article`: Create article
+  - `update_article`: Update article
+  - `list_audiences`: List audiences
+  - `list_admins`: List admins
+  - `list_teams`: List teams
+  - `add_internal_note`: Add internal note
+  - `update_conversation`: Update conversation
+  - `submit_mcp_feedback`: Submit mcp feedback
+- `catalog:intercom-eu`, Intercom (EU): Search and read conversations, contacts, companies and help articles, and add notes or update them, through Intercom's hosted server, for workspaces hosted in the EU. Signs in to your Intercom workspace, with no client to enter; Intercom must first allow your Dispand's sign-in address, unless Dispand runs on localhost.
+  - `get_operator_response` (reads): Get Fin Operator's response
+  - `get_proposal_details` (reads): Show what each pending Fin Operator proposal would change
+  - `send_operator_message`: Send operator message
+  - `apply_proposals`: Apply proposals
+  - `reject_proposals`: Reject proposals
+  - `search`: Search
+  - `fetch`: Fetch
+  - `search_conversations`: Search conversations
+  - `get_conversation`: Get conversation
+  - `search_contacts`: Search contacts
+  - `get_contact`: Get contact
+  - `list_companies`: List companies
+  - `get_company`: Get company
+  - `list_articles`: List articles
+  - `search_articles`: Search articles
+  - `get_article`: Get article
+  - `create_article`: Create article
+  - `update_article`: Update article
+  - `list_audiences`: List audiences
+  - `list_admins`: List admins
+  - `list_teams`: List teams
+  - `add_internal_note`: Add internal note
+  - `update_conversation`: Update conversation
+  - `submit_mcp_feedback`: Submit mcp feedback
+- `catalog:zapier`, Zapier: Run the actions you enable in your Zapier account, across the apps Zapier connects, through Zapier's hosted server. Signs in to your Zapier account, with no client to enter. Its reads of your Zapier setup run without asking; running an action asks, and may use Zapier tasks.
+  - `discover_zapier_actions` (reads): Discover zapier actions
+  - `inspect_zapier_actions` (reads): Inspect zapier actions
+  - `list_zapier_connections` (reads): List zapier connections
+  - `list_zapier_skills` (reads): List zapier skills
+  - `get_zapier_skill` (reads): Get zapier skill
+  - `list_workflows` (reads): List workflows
+  - `get_workflow` (reads): Get workflow
+  - `list_workflow_runs` (reads): List workflow runs
+  - `check_workflow_run` (reads): Check workflow run
+  - `get_run_output` (reads): Get run output
+  - `list_workflow_versions` (reads): List workflow versions
+  - `get_workflow_version` (reads): Get workflow version
+  - `list_workflow_drafts` (reads): List workflow drafts
+  - `get_workflow_draft` (reads): Get workflow draft
+  - `get_trigger_run` (reads): Get trigger run
+  - `search_triggers` (reads): Search triggers
+  - `get_trigger_fields` (reads): Get trigger fields
+  - `get_trigger_field_choices` (reads): Get trigger field choices
+  - `list_vfs_directory` (reads): List vfs directory
+  - `read_vfs_file` (reads): Read vfs file
+  - `list_live_dashboards` (reads): List live dashboards
+  - `get_live_dashboard` (reads): Get live dashboard
+  - `get_configuration_url` (reads): Get configuration url
+  - `execute_zapier_read_action` (reads): Execute zapier read action
+  - `enable_zapier_action`: Enable zapier action
+  - `disable_zapier_action`: Disable zapier action
+  - `execute_zapier_write_action`: Execute zapier write action
+  - `manage_zapier_connections`: Manage zapier connections
+  - `auto_provision_mcp`: Auto provision mcp
+  - `create_zapier_skill`: Create zapier skill
+  - `update_zapier_skill`: Update zapier skill
+  - `delete_zapier_skill`: Delete zapier skill
+  - `write_code_action`: Write code action
+  - `send_feedback`: Send feedback
 - `catalog:gmail`, Gmail: Search and read mail, and draft replies, through Google's hosted Gmail server, for Google Workspace accounts; if it doesn't take yours, use Gmail (on a runner). Signs in with the Google client your install provides, if any, or with your own Google Cloud OAuth client; its compose scope also allows sending, which asks by default.
   - `search_threads` (reads) (a poll trigger may read it): Search threads
   - `get_thread` (reads): Get a thread

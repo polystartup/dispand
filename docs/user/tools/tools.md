@@ -139,6 +139,10 @@ An HTTP catalog tool added without its key (for example one an agent proposed) s
 | ClickUp | HTTP, OAuth | Tasks, docs, chat and time entries | A ClickUp account: sign in with **Connect**, and again when the tool asks |
 | monday.com | HTTP, OAuth | Boards, items, updates and docs | A monday.com account, and its admin's approval the first time |
 | Todoist | HTTP, OAuth | Tasks, projects, comments and activity | A Todoist account: sign in with **Connect** |
+| Stripe | HTTP, OAuth | Your Stripe data, its API and documentation; writes and money movements ask | A Stripe account: sign in with **Connect**, again every 14 days |
+| Intercom | HTTP, OAuth | Conversations, contacts and help articles, for US-hosted workspaces | An Intercom workspace: sign in with **Connect**. See below |
+| Intercom (EU) | HTTP, OAuth | The same, for EU-hosted workspaces | An Intercom workspace hosted in the EU. See below |
+| Zapier | HTTP, OAuth | The actions you enable in Zapier, across its apps | A Zapier account: sign in with **Connect** |
 | Gmail | HTTP, OAuth | Mail through Google's hosted server, for Google Workspace accounts. Under **Mail**, **Google** | Your own Google client. See [Gmail](gmail.md) |
 | Google Calendar | HTTP, OAuth | Events and calendars | The install's Google client, or your own. See [Google Calendar, Drive, Docs and Sheets](google-workspace.md) |
 | Google Drive | HTTP, OAuth | Files: search, read, create, share | The install's Google client, or your own. See [Google Calendar, Drive, Docs and Sheets](google-workspace.md) |
@@ -163,6 +167,12 @@ For **HubSpot**, in your HubSpot account go to **Development**, then **MCP Conne
 For **Asana**, create an app of type **MCP app** in Asana's [developer console](https://app.asana.com/0/my-apps), add Dispand's callback as its redirect URL, and under **Manage distribution** allow your workspace. Enter its client ID and client secret on the tool's page and click **Connect**.
 
 **ClickUp** gives no refresh token: when its sign-in expires, the tool asks you to re-authorize, and you sign in again. ClickUp also caps the calls each person makes in a day, by plan. Its reads run without asking, except ClickUp Brain (`clickup_get_brain_response`), which asks: it hands ClickUp's AI a prompt. **monday.com** asks an admin of the account to approve Dispand the first time someone connects it: nothing connects while the request waits. Its reads run without asking, except the ones that start an AI planner, a workflow agent, a Vibe app or onboarding (`invoke_process_planner`, `invoke_workflow_reader`, `vibe_ask`, `onboard_to_monday`), which ask. HubSpot and Airtable publish no read-only marks: every action of theirs asks.
+
+**Stripe** ends its sign-in 14 days after you connect, even when it renews it: the tool then asks you to re-authorize. A Stripe admin may have to allow MCP access first, in the Stripe Dashboard, separately for live mode and sandboxes. Its reads (data, API methods, documentation, account) run without asking; writing to the API, refunds, transfers and every other action ask.
+
+**Intercom** has one entry per region: pick **Intercom (EU)** for a workspace hosted in the EU. Intercom accepts a sign-in only from addresses it allows: Dispand on `localhost` works as is, and any other Dispand install needs Intercom's support to add its callback address first. Every Intercom action asks but the two Fin Operator reads.
+
+**Zapier** offers the actions you enable in your Zapier account, so its tools depend on your Zapier setup. What only reads your Zapier setup (its actions, connections, workflows and runs) runs without asking. Running one of your actions asks, a read action against one of your apps included, and may use Zapier tasks.
 
 GitHub acts as the token's account, with the token's permissions, for every agent you give the tool to. Give the token access only to the repositories and with the permissions those agents need: read access for what they read, write access for what they change, such as labels or comments on issues. See GitHub's [documentation on personal access tokens](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens).
 
