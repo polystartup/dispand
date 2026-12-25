@@ -56,7 +56,7 @@ import { FIX_TOOLS, NotesProposeInput, TOOL_OF } from "./notes-input.ts";
 const traces = tracer("plugins");
 
 /**
- * Decision C: where the Job may run. A cloud harness only, for now: on Claude Code or Codex, `only` limits Dispand's tools
+ * Where the Job may run: a cloud harness only, for now: on Claude Code or Codex, `only` limits Dispand's tools
  * but not the CLI's own shell and web tools. The one place to change it.
  */
 export const readsOn = (kind: string): boolean => (CLOUD_KINDS as readonly string[]).includes(kind);
@@ -489,7 +489,7 @@ async function placeOf(db: App["db"], workspaceId: string): Promise<Place> {
 
 /**
  * Sets Stem to read plugins' release notes in this workspace, or not: a manager's own act, as `by` from then on. On needs
- * Stem on a cloud harness (Decision C). One Audit row per change.
+ * Stem on a cloud harness. One Audit row per change.
  */
 export const setReleaseNotes = managerProcedure
   .use(notJob)
