@@ -1705,6 +1705,7 @@ export const CATALOG: readonly CatalogEntry[] = [
   },
   {
     id: "browser",
+    group: "web",
     name: "Browser",
     description:
       "Opens public HTTPS sites in a headless Chromium on your runner, in a container cut off from your network and your runner's files. No sign-in. Nothing kept after the chat. Needs the container runner under gVisor.",
