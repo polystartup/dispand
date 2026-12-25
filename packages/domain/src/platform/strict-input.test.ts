@@ -47,6 +47,7 @@ const READS = [
   "workflows_list",
   "workspace_checkpoint",
   "workspace_review",
+  "workspace_teams",
 ];
 const writes = ALL_TOOLS.filter((t) => !READS.includes(t.name));
 

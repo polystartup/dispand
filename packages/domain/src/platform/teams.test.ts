@@ -126,6 +126,13 @@ test("teams › a built-in team's name is refused when proposed, before anyone i
   expect(await s.owner.db.select().from(proposals)).toEqual([]);
 });
 
+test("teams › a card names a Read-only person a team item adds", async () => {
+  const s = await setup();
+  await personContext(s.owner, "rae", "reader");
+  const proposal = await s.approved([{ tool: "workspace_create_team", input: { name: "Support", people: ["rae"] } }]);
+  expect((await proposalView(s.owner.db, "mia", proposal))?.names).toMatchObject({ rae: { kind: "person", name: "rae" } });
+});
+
 test("teams › a member's Job with no chat: refused when proposed, the agent told who can approve", async () => {
   const s = await setup();
   const { id } = await call(router.workspace.createTeam, { name: "Support", people: [] }, { context: s.mia });

@@ -35,7 +35,6 @@ import {
   type ProposalItem,
 } from "../db/schema.ts";
 import { assistantGuard } from "../agents/builtin.ts";
-import { memberOf } from "../agents/escalations.ts";
 import { addresseeOf } from "../engine/addressee.ts";
 import { lockRun } from "../engine/step-rows.ts";
 import { eachScope } from "../db/scope.ts";
@@ -64,7 +63,7 @@ import { tableIdsOf } from "../workflows/data-steps.ts";
 import { agentIdsOf, type WorkflowDef, workflowEffects } from "../workflows/model.ts";
 import { toolIdsOf } from "../workflows/tool-steps.ts";
 import { readableRun } from "../workspace/access.ts";
-import { manages, placeOfRun } from "../workspace/authorize.ts";
+import { canRead, manages, placeOfRun } from "../workspace/authorize.ts";
 import { workspacePeopleRows } from "../workspace/people.ts";
 import { identities, isConversation, leaveOut, type LeftOut, managerStepTitle } from "./manager-items.ts";
 import type { BuildInput } from "../pages/build.ts";
@@ -2039,7 +2038,7 @@ export async function itemsView(db: Db, workspaceId: string, items: ProposalItem
         db
           .select({ id: user.id, name: user.name })
           .from(user)
-          .where(and(inArray(user.id, w), memberOf(workspaceId))),
+          .where(and(inArray(user.id, w), canRead(db, user.id, workspaceId))),
       (r) => ({ name: r.name }),
     );
   await found(

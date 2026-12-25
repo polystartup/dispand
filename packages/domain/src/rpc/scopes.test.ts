@@ -318,6 +318,7 @@ test("every use of a reader variant and every direct read of workspace_members i
     // Whom a morning summary may go to: `authorize` drops a reader before one is claimed or sent (`push/sender.ts`).
     "notifications/summary.ts#dueSummaries workspaceMembers",
     // Managers only.
+    "platform/proposals.ts#itemsView canRead",
     "platform/proposals.ts#managersOf workspaceMembers",
     "platform/proposals.ts#managersOf workspacePeopleRows",
     // The `reader` gate, and the type it shares with `member`.
