@@ -19,6 +19,7 @@ import {
   forManagers,
   Id,
   IRREVERSIBLE,
+  madeOff,
   nameOf,
   namesAt,
   namesForeign,
@@ -476,7 +477,7 @@ function Schedules({ proposal }: { proposal: ProposalView }) {
       {schedules.map(({ item, i }) => {
         const input = (item.input ?? {}) as Record<string, unknown>;
         const { cron, timezone } = (input.config ?? item.before?.config ?? {}) as { cron?: string; timezone?: string };
-        const off = (input.enabled ?? item.before?.enabled) === false;
+        const off = item.tool === "triggers_create" ? madeOff(item) : (input.enabled ?? item.before?.enabled) === false;
         const name = nameOf(item, proposal.names);
         return (
           <Fold

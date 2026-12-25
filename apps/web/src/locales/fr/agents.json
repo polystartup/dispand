@@ -323,6 +323,8 @@
     "enabled": "Activé",
     "save": "Enregistrer",
     "createButton": "Créer le déclencheur",
+    "createOff": "Créer, désactivé",
+    "createOffHint": "Désactivé, il ne lance rien tant que vous ne l’activez pas : essayez-le d’abord.",
     "delete": "Supprimer le déclencheur",
     "oneAtATimeWebhook": "Une livraison qui arrive pendant que le Job de ce déclencheur tourne encore attend qu’il se termine."
   },

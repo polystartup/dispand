@@ -464,3 +464,13 @@ test.skipIf(!onPostgres)("deleting an agent with another agent's trigger while t
     { id: "run_b", agentId: null, triggerId: null },
   ]);
 });
+
+test("a person's trigger is made on unless they make it off; made off, a schedule fires once turned on", async () => {
+  const { context, agent } = await setup();
+  const config = { kind: "schedule" as const, cron: "0 8 * * *", timezone: "UTC" };
+  const on = await call(router.triggers.create, { agentId: agent.id, name: "Morning", instructions: "Go.", config }, { context });
+  expect(on.enabled).toBe(true);
+  const off = await call(router.triggers.create, { agentId: agent.id, name: "Later", instructions: "Go.", config, enabled: false }, { context });
+  expect(off).toMatchObject({ enabled: false, nextFireAt: new Date("2026-11-06T08:00:00Z") });
+  expect(await call(router.triggers.update, { id: off.id, enabled: true }, { context })).toMatchObject({ enabled: true });
+});

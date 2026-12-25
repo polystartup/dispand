@@ -52,7 +52,7 @@ import { type ById, NEW_TABLE, tableOf, toFieldIds } from "./field-names.ts";
 import { FieldWalk, madeId, type Shape } from "./proposal-fields.ts";
 import { tableScope } from "./rights.ts";
 import { splitSecretUrl } from "../tools/store.ts";
-import { configChecked, needsPrimitive } from "../triggers/model.ts";
+import { configChecked, needsPrimitive, startsByItself } from "../triggers/model.ts";
 import { tableIdsOf } from "../workflows/data-steps.ts";
 import { agentIdsOf, type WorkflowDef, workflowEffects } from "../workflows/model.ts";
 import { toolIdsOf } from "../workflows/tool-steps.ts";
@@ -408,13 +408,19 @@ async function unwatchable(db: Db, workspaceId: string, items: ProposalItem[], i
   let then: Trigger = {};
   if (item.tool === "triggers_update") {
     const made = isRef(input.id) ? items[input.id.$item] : undefined;
-    then = made?.tool === "triggers_create" ? { ...(made.input as Trigger), enabled: true } : ((await beforesOf(db, workspaceId, [item]))(item) ?? {});
+    // A Job's trigger that starts by itself is made off when its item doesn't say (`triggers.create`).
+    const madeInput = made?.input as Trigger | undefined;
+    then =
+      made?.tool === "triggers_create"
+        ? { ...madeInput, enabled: madeInput?.enabled ?? !startsByItself(madeInput?.config?.kind ?? "") }
+        : ((await beforesOf(db, workspaceId, [item]))(item) ?? {});
     for (const earlier of items)
       if (earlier.tool === "triggers_update" && canonical((earlier.input as Trigger).id) === canonical(input.id))
         then = { ...then, ...(earlier.input as Trigger) };
   }
   const { enabled = then.enabled ?? true, config = then.config } = input;
-  if (!config || !configChecked(config, enabled)) return null;
+  // A trigger made is checked on or off (`triggers.create`).
+  if (!config || (item.tool !== "triggers_create" && !configChecked(config, enabled))) return null;
   const refused = await needsPrimitive(config, async (tableId) => {
     const set = items.findLast((i) => i.tool === "tables_set_primitive" && canonical((i.input as { id?: unknown }).id) === canonical(tableId));
     if (set) return (set.input as { primitive: boolean }).primitive;
@@ -1405,7 +1411,8 @@ export const CONSEQUENCES: Record<string, (input: Input, before: Input) => (Cons
   agents_draft: () => [],
   harnesses_set_limit: () => ["costs"],
   workspace_set_checkpoint: () => ["costs"],
-  triggers_create: (input) => (starts(input.config) && input.enabled !== false ? ["running"] : []),
+  // A Job's trigger that starts by itself is made off unless the item turns it on (`triggers.create`).
+  triggers_create: (input) => (starts(input.config) && input.enabled === true ? ["running"] : []),
   // As it will be: its enabled state and config, where the item doesn't give them, as they are now.
   // Turned on with values the person can't read here (another member's trigger): it may start, so it says so.
   triggers_update: (input, before) =>

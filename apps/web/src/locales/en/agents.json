@@ -323,6 +323,8 @@
     "enabled": "Enabled",
     "save": "Save",
     "createButton": "Create trigger",
+    "createOff": "Create, off",
+    "createOffHint": "Off, it starts nothing until you turn it on: try it first.",
     "delete": "Delete trigger",
     "oneAtATimeWebhook": "A delivery that comes while this trigger's Job is still going waits for it to end."
   },

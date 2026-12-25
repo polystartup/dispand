@@ -336,6 +336,9 @@ Its JSON Schema:
             "minimum": 1,
             "maximum": 1000
           },
+          "enabled": {
+            "type": "boolean"
+          },
           "agent": {
             "type": "string",
             "minLength": 1,

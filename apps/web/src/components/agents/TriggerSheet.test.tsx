@@ -80,6 +80,19 @@ test("TriggerSheet creates a schedule trigger, one at a time", async () => {
   });
 });
 
+test("TriggerSheet creates a trigger that starts by itself off, to try it first; a chat has no such choice", async () => {
+  fake.triggers.create.mockResolvedValue(triggerRow());
+  const { user } = mount();
+  expect(screen.queryByRole("button", { name: "Create, off" })).toBeNull();
+  await user.type(screen.getByLabelText("Name"), "Morning mail");
+  await user.type(screen.getByLabelText("Instructions"), "File the mail.");
+  await user.click(screen.getByRole("radio", { name: "Schedule" }));
+  const off = screen.getByRole("button", { name: "Create, off" });
+  expect(off.getAttribute("aria-describedby")).toBe("trigger-create-off-hint");
+  await user.click(off);
+  expect(fake.triggers.create.mock.calls[0]![0]).toMatchObject({ name: "Morning mail", enabled: false, config: { kind: "schedule" } });
+});
+
 test("TriggerSheet edits a trigger without changing its kind, and deletes it", async () => {
   fake.triggers.update.mockResolvedValue(triggerRow());
   fake.triggers.delete.mockResolvedValue(undefined);
@@ -641,6 +654,23 @@ test("TriggerSheet creates a webhook trigger and shows its URL once, then lists 
   expect(screen.getByText(/The current URL stops working at once/)).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Keep it" }));
   expect(fake.triggers.replaceUrl).toHaveBeenCalledTimes(1);
+});
+
+test("TriggerSheet keeps a webhook created off as it was made: shown off, and saved off", async () => {
+  const created = triggerRow({ id: "trigger_w", kind: "webhook", config: { kind: "webhook" }, enabled: false, webhookUrlAt: null, lastDeliveries: [] });
+  fake.triggers.create.mockResolvedValue(created);
+  fake.triggers.replaceUrl.mockResolvedValue({ path: "/hooks/Jq3bWm0x5wqfQhY1yXnP2rT8kLz4vA6sE9dG7cB0uIo" });
+  fake.triggers.update.mockResolvedValue(created);
+  const { user } = mount();
+  await user.type(screen.getByLabelText("Name"), "Issues");
+  await user.click(screen.getByRole("radio", { name: "Webhook" }));
+  await user.type(screen.getByLabelText("Instructions"), "Triage the issue.");
+  await user.click(screen.getByRole("button", { name: "Create, off" }));
+  await screen.findByLabelText("Webhook URL");
+  expect(screen.getByRole<HTMLInputElement>("switch", { name: "Enabled" }).checked).toBe(false);
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(fake.triggers.update).toHaveBeenCalled());
+  expect(fake.triggers.update.mock.calls[0]![0]).toMatchObject({ id: "trigger_w", enabled: false });
 });
 
 test("TriggerSheet shows an existing webhook's URL only as when it was made, and its deliveries", async () => {

@@ -255,6 +255,7 @@ test("a table-change trigger's config is read in words, its table and fields by 
             input: {
               agentId: "agent_1",
               name: "On change",
+              enabled: true,
               config: { kind: "primitive", tableId: "table_1", operations: ["created", "updated"], fields: ["field_1", "field_gone"] },
             },
           },
@@ -270,6 +271,7 @@ test("a table-change trigger's config is read in words, its table and fields by 
   const item = screen.getByRole("listitem");
   expect(item.textContent).toContain("A change to the table Clients");
   expect(item.textContent).toContain("When a row is created or a row is changed");
+  expect(item.textContent).not.toContain("Off until you turn it on.");
   expect(item.textContent).toContain("A changed row only when one of these changed:City (of the table Clients)");
   expect(within(item).getByRole("alert").textContent).toBe("field_gone: not one of yours");
 });
@@ -295,6 +297,8 @@ test("a trigger on Jobs reads as another agent's Job and its operations in words
   const item = screen.getByRole("listitem");
   expect(item.textContent).toContain("A Job of another agent, in the workspace or a shared conversation");
   expect(item.textContent).toContain("When one finishes or one fails or is stopped");
+  // Made by a Job and not turned on in its item: off until the person turns it on.
+  expect(item.textContent).toContain("Off until you turn it on.");
 });
 
 test("an agent's consult entries read by name, with what a consult can do; a former flag reads as nothing", () => {

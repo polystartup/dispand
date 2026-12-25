@@ -502,8 +502,11 @@ function draftItems(
       const { server: _, catalog, ...rest } = t.config;
       config = { ...rest, toolId: toolOf.get(`catalog:${catalog}`.toLowerCase())! };
     }
-    const { name, instructions, concurrency, rateCap } = t;
-    items.push({ tool: "triggers_create", input: { agentId: agentOf.get(t.agent.toLowerCase())!, name, instructions, concurrency, rateCap, config } });
+    const { name, instructions, concurrency, rateCap, enabled } = t;
+    items.push({
+      tool: "triggers_create",
+      input: { agentId: agentOf.get(t.agent.toLowerCase())!, name, instructions, concurrency, rateCap, config, ...(enabled === undefined ? {} : { enabled }) },
+    });
   }
 
   // A table's Name field is made with the table: its item stands for it with `$field`.

@@ -30,7 +30,9 @@ A trigger keeps its kind for life: to change it, create another trigger. A **Cha
 4. Under **Starts with**, pick **Chat**, **Button**, **Schedule**, **Table change**, **Poll** or **Webhook**. A line under the choice describes it.
 5. Write the **Instructions**: what the agent is asked to do each time the trigger fires (up to 100,000 characters). They are required for every kind except **Chat**. A **Chat** trigger starts with the person's own words.
 6. Fill in the settings of the kind, below.
-7. Select **Create trigger**.
+7. Select **Create trigger**. For a trigger that starts by itself (any kind but **Chat** and **Button**), you can select **Create, off** instead: it starts nothing until you turn it on ("Off, it starts nothing until you turn it on: try it first."). To turn it on, open it and turn off **Paused** (a schedule) or turn on **Enabled** (the other kinds).
+
+A trigger that an agent proposes, Stem included, and that starts by itself is made off, unless the proposal says otherwise: its approval card says "Off until you turn it on." Turn it on once you are ready.
 
 To edit a trigger, select it in the list, change it and select **Save**. A trigger that comes from a [plugin](../tools/plugins.md) can be edited but not deleted from here.
 

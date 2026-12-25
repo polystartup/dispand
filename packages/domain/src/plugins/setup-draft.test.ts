@@ -146,7 +146,9 @@ test("the summary's classes are consequencesOf on the items", () => {
   const preview = ok(previewDraft(draft, harnessOf));
   const kinds = new Set(consequencesOf(preview.items).map((c) => c.kind));
   expect(new Set(preview.consequences)).toEqual(kinds);
-  expect(preview.consequences).toEqual(expect.arrayContaining(["access", "information", "running"]));
+  // Its triggers are made off: nothing starts running until a person turns them on.
+  expect(preview.consequences).toEqual(expect.arrayContaining(["access", "information"]));
+  expect(kinds.has("running")).toBe(false);
   expect(kinds.has("unclassified")).toBe(false);
 });
 
