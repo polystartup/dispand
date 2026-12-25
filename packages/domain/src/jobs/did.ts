@@ -74,8 +74,8 @@ const isChange = (writes: Set<string>) => (g: AuditGroup) =>
 const isDryRun = (g: AuditGroup) =>
   g.action === "platform.call" && ((g.tool === "fields_retype" && !g.proposed) || (g.tool === "rows_import_file" && g.result === "ok" && g.items === 0));
 
-/** A steered Job's change sent to its person first (`callPlatformTool`): it waits for an approval, which counts it; never refused. */
-const ASKS_FIRST = new Set(["steered-asked", "steered-propose", "asked"]);
+/** A steered Job's change sent to its person first (`callPlatformTool`): it waits for an approval, which counts it; never refused. Nor is one a case run was stopped at. */
+const ASKS_FIRST = new Set(["steered-asked", "steered-propose", "asked", "case-change"]);
 
 const sum = (groups: AuditGroup[], keep: (g: AuditGroup) => boolean) => groups.filter(keep).reduce((n, g) => n + g.n, 0);
 

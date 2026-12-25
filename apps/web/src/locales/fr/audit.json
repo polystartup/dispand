@@ -49,6 +49,13 @@
     "note": {
       "read": "Note marquée comme lue"
     },
+    "case": {
+      "kept": "Entrée d’un Job gardée comme cas",
+      "deleted": "Cas supprimé"
+    },
+    "cases": {
+      "ran": "Cas lancés"
+    },
     "checkpoint": {
       "reached": "Point de contrôle atteint",
       "answered": "Point de contrôle répondu"
@@ -206,6 +213,7 @@
   },
   "resource": {
     "job": "Job",
+    "case": "Cas",
     "root": "Cause racine",
     "question": "Question",
     "consult": "Consultation",
@@ -311,6 +319,7 @@
     "uses": "Utilisations de ce qui a changé",
     "asked": "Demandées",
     "jobs": "Jobs",
+    "cases": "Cas",
     "fields": "Champs",
     "events": "Événements",
     "found": "Trouvés",
@@ -388,6 +397,8 @@
   "family": {
     "job": "Jobs",
     "note": "Notes",
+    "case": "Cas",
+    "cases": "Exécutions de cas",
     "checkpoint": "Points de contrôle",
     "question": "Questions et approbations",
     "consult": "Consultations",

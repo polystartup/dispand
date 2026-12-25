@@ -17,6 +17,8 @@ import { rows } from "../data/rows.ts";
 import { starters } from "../assistant/starters/procedures.ts";
 import { fields, tables } from "../data/tables.ts";
 import { onboarding } from "../onboarding.ts";
+import { caseRuns } from "../jobs/case-runs.ts";
+import { cases } from "../jobs/cases.ts";
 import { jobs } from "../jobs/procedures.ts";
 import { memoriesRouter as memories } from "../memory/procedures.ts";
 import { harnesses } from "../harnesses/procedures.ts";
@@ -208,6 +210,7 @@ export const router: {
   agents: typeof agents & { draft: typeof draft };
   triggers: typeof triggers;
   jobs: typeof jobs;
+  cases: typeof cases & typeof caseRuns;
   skills: typeof skills;
   marketplaces: typeof marketplaces;
   plugins: typeof plugins;
@@ -246,6 +249,7 @@ export const router: {
   agents: { ...agents, draft },
   triggers,
   jobs,
+  cases: { ...cases, ...caseRuns },
   skills,
   marketplaces,
   plugins,

@@ -54,6 +54,7 @@ import {
   type RootKind,
   type RunTrigger,
   type TurnStatus,
+  type WouldHave,
 } from "../db/schema.ts";
 import { PendingAction } from "../db/jsonb.ts";
 import { newId } from "../ids.ts";
@@ -74,7 +75,7 @@ import { scopeOf } from "../platform/rights.ts";
 import { issueJobToken } from "../platform/token.ts";
 import type { SecretBox } from "../secrets.ts";
 import { jobDef, NOTES_PROPOSE_NAME } from "./job-def.ts";
-import { type KeptInput, startOf } from "./kept-input.ts";
+import { caseOf, currentCaseRun, type KeptInput, startOf } from "./kept-input.ts";
 import { markSteered } from "./steering.ts";
 import { closeStemJob } from "../plugins/resolve.ts";
 import { closeNotesJob } from "../plugins/readings.ts";
@@ -194,6 +195,19 @@ function runOf(e: RowEvent): string {
   if (e.type === "message") return e.message.runId;
   if (e.type === "queued") return e.queued.runId;
   return e.question.runId;
+}
+
+/** What a case run asked its person, kept in place of the Approval or the Question (`WouldHave`). */
+function wouldHaveOf(payload: Exclude<QuestionPayload, { kind: "consult" }>, about?: { tool: string; action: string } | null): WouldHave {
+  if (payload.kind === "choice") return { kind: "question", questions: payload.questions.map((q) => q.question) };
+  if (payload.kind === "confirm-outputs") return { kind: "change", items: [{ tool: "submit_outputs", input: payload.values }] };
+  return { kind: "change", items: [{ ...(about ? { tool: about.tool, action: about.action } : { tool: payload.toolName }), input: payload.input }] };
+}
+
+/** Keeps on a case run what it is stopped at, in the transaction that stops it. */
+async function keepWould(tx: Tx, runId: string, would: WouldHave) {
+  await tx.update(runs).set({ wouldHave: would }).where(eq(runs.id, runId));
+  spanEvent("engine.case.stopped", { "dispand.job.id": runId, "dispand.case.at": would.kind });
 }
 
 /** A step of a run that had ended closed, as nothing would let it go on (`closeEnded`): counted, with its ids on the span. */
@@ -598,6 +612,67 @@ export class Engine {
   }
 
   /**
+   * Runs saved cases of `agentId` as trials (`jobs/case-runs.ts`), one at a time: every Job is made now, in one transaction,
+   * steered, with the agent as it is, and each starts once the one before is over (`advance`, `publish`). `choose` says
+   * which, under the agent's lock, and writes what goes with them. Returns their ids, in order.
+   */
+  async startCases(
+    agentId: string,
+    ownerId: string,
+    choose: (tx: Tx) => Promise<{ caseId: string; triggerId: string; input: KeptInput }[]>,
+  ): Promise<string[]> {
+    const ids = await this.db.transaction(async (tx) => {
+      // Two presses at once: the second finds the first's Jobs.
+      const [agent] = await lockAgents(tx, eq(agents.id, agentId), "no key update");
+      if (!agent) throw new EngineError("NOT_FOUND", message("agent.notFound"));
+      if (await currentCaseRun(tx, agentId)) throw new EngineError("INVALID", message("cases.going"));
+      const made: string[] = [];
+      for (const { caseId, triggerId, input } of await choose(tx)) {
+        const id = await this.createFromInput(tx, triggerId, ownerId, input, { trial: true, caseId });
+        // Their order: a transaction's `now()` is one time for them all.
+        await tx
+          .update(runs)
+          .set({ createdAt: sql`clock_timestamp()` })
+          .where(eq(runs.id, id));
+        made.push(id);
+      }
+      return made;
+    });
+    spanEvent("engine.cases", { "dispand.agent.id": agentId, "dispand.jobs.count": ids.length });
+    if (ids[0]) await this.continueRun(ids[0]);
+    return ids;
+  }
+
+  /** The Job of a trigger from `input`, in `tx`, not started; a trial steered from its start. */
+  private async createFromInput(
+    tx: Tx,
+    triggerId: string,
+    ownerId: string,
+    input: KeptInput,
+    { trial, byOther = false, caseId }: { trial: boolean; byOther?: boolean; caseId?: string },
+  ): Promise<string> {
+    const [trigger] = await tx.select({ id: triggers.id, agentId: triggers.agentId, config: triggers.config }).from(triggers).where(eq(triggers.id, triggerId));
+    const start = trigger && startOf(trigger, input, trial, byOther, caseId);
+    if (!start) throw new EngineError("NOT_FOUND", message("triggers.notFound"));
+    const id = await this.createJob(tx, { ownerId, agentId: trigger.agentId, triggerId, ...start });
+    if (trial) await markSteered(tx, id, "trial");
+    return id;
+  }
+
+  /**
+   * Stops a case run at its first proposed change or question (`would`), kept on it: nobody is asked, and nothing it
+   * wanted is made. Nothing when it is over already.
+   */
+  stopCase(runId: string, would: WouldHave): Promise<void> {
+    return this.stopAll(async (tx, out) => {
+      const run = await lockRun(tx, runId);
+      if (!run || caseOf(run.trigger) === undefined || !ACTIVE_RUN.includes(run.status)) return [];
+      await keepWould(tx, runId, would);
+      return this.stopIn(tx, runId, out, "case-change");
+    });
+  }
+
+  /**
    * Starts one Job of a trigger from `input` (`kept-input.ts`), for `ownerId`: no fire, item or event is recorded or
    * changed, and neither the hour's cap nor "one at a time" holds it (a failed Job run again counts toward the cap
    * after, `rerunsSince`; its caller checks both). A `trial` may start while its trigger is off; it is
@@ -618,14 +693,7 @@ export class Engine {
     const runId = await this.db.transaction(async (tx) => {
       // What its caller checks first, in its transaction (`jobs/rerun.ts`).
       await before?.(tx);
-      const [trigger] = await tx
-        .select({ id: triggers.id, agentId: triggers.agentId, config: triggers.config })
-        .from(triggers)
-        .where(eq(triggers.id, triggerId));
-      const start = trigger && startOf(trigger, input, trial, byOther);
-      if (!start) throw new EngineError("NOT_FOUND", message("triggers.notFound"));
-      const id = await this.createJob(tx, { ownerId, agentId: trigger.agentId, triggerId, ...start });
-      if (trial) await markSteered(tx, id, "trial");
+      const id = await this.createFromInput(tx, triggerId, ownerId, input, { trial, byOther });
       // What its caller writes with the Job, in its transaction (`jobs/rerun.ts`).
       await inTx?.(tx, id);
       return id;
@@ -816,7 +884,8 @@ export class Engine {
       .set({ jobs, runId: root.runId ?? runId })
       .where(eq(roots.id, rootId))
       .returning();
-    if (root.state === "going" && !root.dontAsk && jobs - root.countedFrom >= (await checkpointOf(tx, agent.workspaceId))) {
+    // A case run asks nobody anything, and makes no other Job: it is no chain to ask about.
+    if (caseOf(firing) === undefined && root.state === "going" && !root.dontAsk && jobs - root.countedFrom >= (await checkpointOf(tx, agent.workspaceId))) {
       this.checkpoints.note(await pause(tx, counted!, runId));
     }
     return runId;
@@ -2279,7 +2348,7 @@ export class Engine {
   /** A question its session asks: opened for whoever its routing says, unless its run has ended. */
   private async asked(tx: Tx, step: StepRow, event: Extract<CloudEvent, { type: "question" }>, out: Out[]): Promise<null> {
     // Its run has ended: nobody is asked, and no slot would take the answer to it (`closeEnded`).
-    const [run] = await tx.select({ status: runs.status }).from(runs).where(eq(runs.id, step.runId));
+    const [run] = await tx.select({ status: runs.status, trigger: runs.trigger }).from(runs).where(eq(runs.id, step.runId));
     if (run && !ACTIVE_RUN.includes(run.status)) {
       await this.fail(tx, step, RUN_ENDED, out);
       out.push({ type: "end", steps: [step] });
@@ -2294,6 +2363,13 @@ export class Engine {
       harness: step.harness?.kind,
       secrets: this.secrets,
     });
+    // A case run stops here, and nobody is asked; a consult goes on to its refusal (`Consulting.recordAsk`), as any steered Job's.
+    if (run && caseOf(run.trigger) !== undefined && event.payload.kind !== "consult") {
+      await keepWould(tx, step.runId, wouldHaveOf(event.payload, offer?.about));
+      await this.fail(tx, step, STOPPED, out, "case-change");
+      out.push({ type: "end", steps: [step] });
+      return null;
+    }
     // A question to a person outside a chat is an escalation: it goes where its hops say
     // (`firstHop`), or nowhere (null) when its agent may not ask a person. In a chat, the
     // person talking is asked, whatever the mode and whatever `to` names.
@@ -2406,6 +2482,8 @@ export class Engine {
       const [run] = await this.db.select().from(runs).where(eq(runs.id, runId));
       // A connector conversation has no step to advance: it ends only through `endConnectorConversation`.
       if (!run || !ACTIVE_RUN.includes(run.status) || run.trigger.type === "connector") return;
+      // An agent's case runs go one at a time: the end of the one before starts this one (`publish`).
+      if (caseOf(run.trigger) !== undefined && run.agentId && (await currentCaseRun(this.db, run.agentId)) !== runId) return;
       const def = await defOf(run, this.db);
       const steps = await this.db.select().from(stepRuns).where(eq(stepRuns.runId, runId));
       const nodes = new Map(nodesOf(def).map((n) => [n.id, n]));
@@ -2685,6 +2763,8 @@ export class Engine {
           }),
         );
         if (status === "failed") await retryPollItem(tx, row);
+        // Which case run is next is read once this commits (`publish`): another one ending now isn't seen as over from here.
+        if (caseOf(row.trigger) !== undefined && row.agentId) out.push({ type: "nextCase", runId: row.id, agentId: row.agentId });
       }
       await this.consults.answerConsult(tx, row, out);
       // A Stem Job's conflicts it didn't decide are the owner's again, however it ended; its merged values wait in one Inbox Approval.
@@ -2770,6 +2850,11 @@ export class Engine {
       else if (e.type === "job") {
         const started = this.announceCheckpoints().then(() => inRunScope(this.db, e.runId, () => this.continueRun(e.runId)));
         this.keep(started.catch((err: unknown) => logError("consulted Job start failed", err, { ref: e.runId })));
+      } else if (e.type === "nextCase") {
+        const { runId, agentId } = e;
+        // Two that ended at once may both find the same one: it starts once (`openSession`).
+        const next = inRunScope(this.db, runId, () => currentCaseRun(this.db, agentId)).then((id) => id && this.publish([{ type: "job", runId: id }]));
+        this.keep(next.then(() => undefined).catch((err: unknown) => logError("next case start failed", err, { ref: runId })));
       } else if (e.type === "end") this.endSessions(e.steps);
       else if (e.type === "reached") {
         const { runId, workspaceId, budgets, need } = e;

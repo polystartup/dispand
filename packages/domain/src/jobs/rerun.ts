@@ -40,6 +40,35 @@ export async function rerunLinks(reader: RunReader, run: Run, may: boolean) {
 }
 
 /**
+ * Why `trigger`, one of `agentId`'s, can't take the input a Job of it was given (`firing`) any more, or null: a poll's item
+ * is read by its tool's call and a change by the trigger's table, so once either changed the input isn't what the trigger
+ * would take; and the agent must still be able to read it, as the scheduler asks before it hands an item or a change on
+ * (`Scheduler.fireEvent`).
+ */
+export async function inputRefused(
+  tx: Tx,
+  trigger: typeof triggers.$inferSelect,
+  agentId: string,
+  firing: Run["trigger"],
+): Promise<"jobs.rerunChanged" | "jobs.rerunAccess" | null> {
+  const { config } = trigger;
+  const same =
+    firing.type === "poll"
+      ? config.kind === "poll" &&
+        config.toolId === firing.toolId &&
+        config.action === firing.action &&
+        (firing.source === undefined || firing.source === pollSource(config))
+      : firing.type !== "event" || (config.kind === "primitive" && config.tableId === firing.outputs.table_id);
+  if (!same) return "jobs.rerunChanged";
+  if (firing.type === "poll" && (await pollProblemText(tx, agentId, firing.toolId, firing.action))) return "jobs.rerunAccess";
+  if (firing.type === "event" && config.kind === "primitive" && config.tableId !== JOB) {
+    const [agent] = await tx.select({ bundles: agents.bundles, dataTables: tableScope }).from(agents).where(eq(agents.id, agentId));
+    if (!agent?.bundles.includes("data") || (agent.dataTables !== "all" && !agent.dataTables.includes(config.tableId))) return "jobs.rerunAccess";
+  }
+  return null;
+}
+
+/**
  * Runs `run`, a Job that failed by itself (`failureOf`), again for `actorId`: its person, or a person who manages its
  * workspace (`mayAcknowledge`; anyone else gets null, as for a Job not there). The new Job is the failed one's person's,
  * a new root of its own, started from the input the failed one was given (`startOf`), and runs on their subscription only
@@ -78,21 +107,10 @@ export async function rerunJob(
       .for("no key update");
     if (!trigger) throw new RerunRefused("jobs.rerunGone");
     if (!trigger.enabled) throw new RerunRefused("jobs.rerunOff");
-    // A poll's item is read by its tool's call, a change by the trigger's table: once either changed, the input isn't what the trigger would take.
     const { config } = trigger;
-    const t = run.trigger;
-    const same =
-      t.type === "poll"
-        ? config.kind === "poll" && config.toolId === t.toolId && config.action === t.action && (t.source === undefined || t.source === pollSource(config))
-        : t.type !== "event" || (config.kind === "primitive" && config.tableId === t.outputs.table_id);
-    if (!same || !startOf(trigger, kept, false)) throw new RerunRefused("jobs.rerunChanged");
-    // What the agent may still read, as the scheduler asks before it hands an item or a change on (`Scheduler.fireEvent`).
-    if (t.type === "poll" && (await pollProblemText(tx, agentId, t.toolId, t.action))) throw new RerunRefused("jobs.rerunAccess");
-    if (t.type === "event" && config.kind === "primitive" && config.tableId !== JOB) {
-      const [agent] = await tx.select({ bundles: agents.bundles, dataTables: tableScope }).from(agents).where(eq(agents.id, agentId));
-      if (!agent?.bundles.includes("data") || (agent.dataTables !== "all" && !agent.dataTables.includes(config.tableId)))
-        throw new RerunRefused("jobs.rerunAccess");
-    }
+    if (!startOf(trigger, kept, false)) throw new RerunRefused("jobs.rerunChanged");
+    const refused = await inputRefused(tx, trigger, agentId, run.trigger);
+    if (refused) throw new RerunRefused(refused);
     const [done] = await tx.select({ id: runs.id }).from(runs).where(eq(runs.rerunOf, run.id));
     if (done) throw new RerunRefused("jobs.rerunDone");
     // A poll's item handed back for another try (`retryPollItem`), under this lock too: never handled twice.

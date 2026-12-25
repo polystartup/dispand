@@ -18,10 +18,15 @@ export const attentionKey = (workspaceId: string, userId: string) => `${workspac
 /**
  * A failure someone may still acknowledge: a run that failed by itself (every stop fails it with
  * `STOPPED`: by hand, at a declined checkpoint, a revoked consult, a deleted agent), not a
- * consult's Job (the Job that asked gets its failure), not acknowledged yet.
+ * consult's Job (the Job that asked gets its failure), nor a case run (its results say it), not acknowledged yet.
  */
 const failedByItself = (r: Runs = runs) =>
-  and(eq(r.status, "failed"), or(isNull(r.error), ne(r.error, STOPPED)), sql`coalesce(${r.cause}->>'kind', '') <> 'consult'`);
+  and(
+    eq(r.status, "failed"),
+    or(isNull(r.error), ne(r.error, STOPPED)),
+    sql`coalesce(${r.cause}->>'kind', '') <> 'consult'`,
+    sql`(${r.trigger}->>'case') is null`,
+  );
 /** `r`: the runs table, or an alias of it (`push/sender.ts`). */
 export const unacknowledgedFailure = (r: Runs = runs) => and(failedByItself(r), isNull(r.failureAcknowledgedAt));
 type Runs = Record<"status" | "error" | "cause" | "failureAcknowledgedAt" | "trigger" | "triggerId" | "workflowId" | "source" | "id", AnyPgColumn>;

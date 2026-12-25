@@ -8,7 +8,7 @@ import { audited } from "./triggers.ts";
 // A run's record is kept 730 days (`MIN_RECORD_DAYS`), or as long as the Audit's rows when its
 // organization keeps them longer (`audit_retention_days`), so the Audit never lists a run that is
 // gone; then it is deleted with every row of it (`docs/architecture/retention.md`): its steps, messages,
-// questions, artifacts and queue go with it (their foreign keys cascade), and what points at it
+// questions, artifacts, queue and kept case go with it (their foreign keys cascade), and what points at it
 // from outside it (a poll item, an event's fire, a consult, a file) only loses the link.
 
 const counts = meter("retention");

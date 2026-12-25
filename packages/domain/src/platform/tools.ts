@@ -1402,6 +1402,13 @@ export const NOT_TOOLS: string[] = [
   "jobs.try",
   "jobs.tryChanges",
   "jobs.rerun",
+  // The inputs of Jobs a person keeps to check a change of an agent against: theirs to choose and see, never an agent's.
+  "cases.keep",
+  "cases.list",
+  "cases.delete",
+  // Running them, and what they gave: a person checks an agent's changes.
+  "cases.run",
+  "cases.results",
   // A person's own profile: written by them, never by an agent.
   "profile.get",
   "profile.update",

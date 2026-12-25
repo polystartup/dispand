@@ -7,6 +7,7 @@ import type { WorkflowNode } from "../workflows/model.ts";
 import { CLOUD_SOURCE, type CliHarness, type Harness } from "./harness.ts";
 import { stored } from "../messages/index.ts";
 import { RUNNER_REVOKED, STATE_UNREADABLE } from "./errors.ts";
+import { caseOf } from "./kept-input.ts";
 import { credentialProblem } from "./problems.ts";
 import { placementFor } from "../runners/grants.ts";
 import type { Placement } from "../db/schema.ts";
@@ -118,6 +119,8 @@ export async function sessionHarness(
       ...(matched ? { matched } : {}),
     };
   }
+  // A case run stops at its first change or question: only a session on a model's API stops there before it acts.
+  if (caseOf(run.trigger)) return { problem: stored("cases.runner") };
   // A revoked runner never comes back: the step would wait forever.
   const [runner] = h.runnerId
     ? await db
