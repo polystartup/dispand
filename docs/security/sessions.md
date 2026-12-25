@@ -121,6 +121,7 @@
   writes it, and pairing again keeps it (`pair.test.ts`, `main.test.ts`).
   A daily sweep may remove `<roots[0]>/runs/<runKey>`, that key's transcripts (`<roots[0]>/cli/<runKey>`) and its records in
   the runner's state (`sessions.json`, `usage/`, `last-use.json`), nothing else: not the transcripts a bare install's CLIs keep in their homes.
+  A sweep that can't read `sessions.json` (which CLI sessions ran in each folder) removes nothing and logs why.
   What keeps it there: a name must be a run key (one segment), a file in `runs/` stays, and the first root, as it
   resolved when the runner started, `runs` and `cli` must be at their own real path, checked again before each removal; a link in them, or inside a run folder, is removed, never what it points to.
   Age counts from the last use the runner recorded, never from the dates of files in the folder, which an agent can write. A date counts

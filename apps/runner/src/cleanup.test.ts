@@ -174,6 +174,17 @@ test("records the runner can't read count as none: nothing is removed", async ()
   expect(await m.left()).toEqual(["old"]);
 });
 
+test("a resume map the runner can't read removes nothing, says why, and stays as it was", async () => {
+  const m = await machine(90, { old: 400 });
+  for (const text of ["{", "[]", '{"cli-old":1}']) {
+    await writeFile(join(m.state, "sessions.json"), text);
+    await (await m.swept()).cleanUpRuns(NOW);
+    expect(await m.left()).toEqual(["old"]);
+    expect(readFileSync(join(m.state, "sessions.json"), "utf8")).toBe(text);
+    expect(logged.at(-1)).toBe("Cleanup: this sweep failed, trying again at the next one: sessions.json can't be read, so no run folder is removed");
+  }
+});
+
 test("a live session's folder stays however long it runs: marked in use from its start, dated at its end", async () => {
   const m = await machine(90, { run_a: 400 });
   const sessions = await m.swept();

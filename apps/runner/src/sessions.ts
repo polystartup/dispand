@@ -143,12 +143,23 @@ class ResumeMap {
     this.path = path;
   }
 
-  private read(): Record<string, string> {
+  /** The map; absent or unreadable, empty, unless `strict`: then only absent is empty, and anything else throws. */
+  private read(strict = false): Record<string, string> {
     try {
-      return JSON.parse(readFileSync(this.path, "utf8")) as Record<string, string>;
-    } catch {
+      const map: unknown = JSON.parse(readFileSync(this.path, "utf8"));
+      const bad = typeof map !== "object" || map === null || Array.isArray(map) || Object.values(map).some((key) => typeof key !== "string");
+      if (strict && bad) throw new Error("not a map of run keys");
+      return map as Record<string, string>;
+    } catch (err) {
+      if (strict && (err as NodeJS.ErrnoException).code !== "ENOENT")
+        throw new Error(`${basename(this.path)} can't be read, so no run folder is removed`, { cause: err });
       return {};
     }
+  }
+
+  /** Throws unless the map can be read: a sweep that can't tell which sessions ran in a folder removes nothing. */
+  readable(): void {
+    this.read(true);
   }
 
   record(cliSessionId: string, runKey: string): void {
@@ -162,12 +173,12 @@ class ResumeMap {
 
   /** The CLI sessions that ran in `runKey`'s folder. */
   of(runKey: string): string[] {
-    return Object.entries(this.read()).flatMap(([id, key]) => (key === runKey ? [id] : []));
+    return Object.entries(this.read(true)).flatMap(([id, key]) => (key === runKey ? [id] : []));
   }
 
   /** Forgets every CLI session of `runKey`, whose folder is about to go. */
   forget(runKey: string): void {
-    const kept = Object.entries(this.read()).filter(([, key]) => key !== runKey);
+    const kept = Object.entries(this.read(true)).filter(([, key]) => key !== runKey);
     writeDurable(this.path, JSON.stringify(Object.fromEntries(kept)), 0o600);
   }
 
@@ -553,6 +564,7 @@ export class Sessions {
     const atStart = !this.swept;
     this.swept = true;
     try {
+      this.resumes.readable();
       await sweepRuns({
         root: this.cleanupRoot,
         keepDays: this.config.keepRunsDays ?? 0,
@@ -561,8 +573,8 @@ export class Sessions {
         inUse: (runKey) => this.runInUse(runKey, ""),
         removing: async (runKey, remove) => {
           this.removing.add(runKey);
-          const ids = this.resumes.of(runKey);
           try {
+            const ids = this.resumes.of(runKey);
             // Saved before any file goes: stopped partway, a runner started again never resumes in half a folder. If it can't be, nothing goes.
             if (ids.length > 0) this.resumes.forget(runKey);
             try {
