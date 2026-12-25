@@ -576,9 +576,13 @@ async function setClient(tx: Tx, context: Pick<InitialContext, "secrets" | "job"
   return ended;
 }
 
-/** A manager's change of the client of `row`, and of its server's private tool with it: kept, whatever becomes of the sign-in that follows. */
+/** Only a manager gives a tool another client: it ends the sign-ins the whole workspace uses. */
+function requireManager({ access }: Admitted) {
+  if (access.role !== "owner" && access.role !== "manager") throw new ORPCError("FORBIDDEN", message("workspace.managerOnly"));
+}
+
+/** A manager's change (`requireManager`) of the client of `row`, and of its server's private tool with it: kept, whatever becomes of the sign-in that follows. */
 async function saveClient(context: Pick<InitialContext, "db" | "secrets" | "job"> & Admitted, row: Row, client: Client, reviewed?: string): Promise<Row> {
-  if (context.access.role === "member") throw new ORPCError("FORBIDDEN", message("workspace.managerOnly"));
   const { now, own } = await context.db.transaction(async (tx) => {
     const own = privateBeside(await toolsOfServer(tx, row), row);
     const was = await find(tx, context.access.workspaceId, row.id, true);
@@ -620,6 +624,7 @@ const authorize = memberProcedure
   )
   .handler(async ({ input, context }) => {
     if (input.runId !== undefined) await ownRun(context, input.runId);
+    if (input.client !== undefined) requireManager(context);
     const row = await find(context.db, context.access.workspaceId, input.id);
     requireOauth(row);
     if (row.signInMode === "shared") await requireOwnShared(context, row);
@@ -744,6 +749,7 @@ const connect = memberProcedure
   )
   .handler(async ({ input, context }) => {
     if (input.runId !== undefined) await ownRun(context, input.runId);
+    if (input.client !== undefined) requireManager(context);
     const at = await find(context.db, context.access.workspaceId, input.id);
     requireOauth(at);
     const saved = input.client === undefined ? undefined : await saveClient(context, at, input.client, input.reviewed);
