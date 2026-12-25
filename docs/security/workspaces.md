@@ -169,10 +169,11 @@
   else, a manager or SYSTEM included, since they can count use outside Dispand, and they go with the enrollment
   (`spending.mine` reads the caller's own, never a Job's). So is the limit they set on them (`subscription_plan_caps`: per window, the
   share at which Dispand is to stop): only the subscriber of a live enrollment writes it (`spending.setPlanLimit`, never a Job), anyone else gets
-  the error of an enrollment that doesn't exist, and its `budget.set` rows (`setting` `plan-limit`) are in that person's own Audit list
+  the error of an enrollment that doesn't exist, and the rows that name it (`setting` `plan-limit`: setting it, continuing a run past it) are in that person's own Audit list
   alone, left out of every other manager's and of any Job's (`audit/list.ts`, `ownRows`). It is kept per person and CLI,
   not by account, so it holds on each of their runners and after a new sign-in, stays when an enrollment ends, and goes with the
-  person or the workspace. Subscription use by person (`spending.shares`) is named to a
+  person or the workspace. Work held at that limit shows whoever may open it (its step, `workflows.access` for a consult under it) which
+  CLI and window it waits for and until when, never how much is used nor the share. Subscription use by person (`spending.shares`) is named to a
   person who manages the workspace: a member reads the totals, the shared and unknown parts, their own row, and everyone
   else's personal use as one unnamed part. That split is decided in one place (`readsEveryone`), our working default.
   Someone who may no longer open the workspace is never named: their use is one former members' part.

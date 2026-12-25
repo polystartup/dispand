@@ -1309,7 +1309,12 @@ export class Engine {
     if (action.kind === "deliver" && (await this.workerSpent(step))) {
       // Nor waits for a limit: its mark goes, or every release would find it again.
       if (action.paused !== "planLimit") return;
-      const [idle] = await this.db.update(stepRuns).set({ pendingAction: null }).where(eq(stepRuns.id, step.id)).returning();
+      // Only the mark it read: a message sent meanwhile keeps its own.
+      const [idle] = await this.db
+        .update(stepRuns)
+        .set({ pendingAction: null })
+        .where(and(eq(stepRuns.id, step.id), sql`${stepRuns.pendingAction}->>'paused' = 'planLimit'`))
+        .returning();
       if (idle) this.publish([{ type: "step", step: stepView(idle) }]);
       return;
     }
