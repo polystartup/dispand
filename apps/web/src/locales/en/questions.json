@@ -992,7 +992,7 @@
     },
     "notesOff": {
       "title": "Stem no longer reads release notes",
-      "text": "The manager who turned it on no longer manages this workspace, so Stem stopped reading new plugin versions. A manager can turn it back on in Settings › Plugins."
+      "text": "The manager who turned it on no longer manages this workspace, so Stem stopped reading new plugin versions. A manager can turn it back on in Plugins, on the Installed tab."
     },
     "lateScan": {
       "title_one": "{{plugin}}'s scan found {{count}} warning",

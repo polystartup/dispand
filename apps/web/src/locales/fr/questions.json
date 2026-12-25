@@ -992,7 +992,7 @@
     },
     "notesOff": {
       "title": "Stem ne lit plus les notes de version",
-      "text": "Le responsable qui l’avait activé ne gère plus cet espace de travail : Stem ne lit plus les nouvelles versions des plugins. Un responsable peut le réactiver dans Paramètres › Plugins."
+      "text": "Le gestionnaire qui l’avait activé ne gère plus cet espace de travail : Stem ne lit plus les nouvelles versions des plugins. Un gestionnaire peut le réactiver dans Plugins, onglet Installés."
     },
     "lateScan": {
       "title_one": "L’analyse de {{plugin}} a trouvé {{count}} avertissement",

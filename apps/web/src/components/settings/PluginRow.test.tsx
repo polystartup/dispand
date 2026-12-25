@@ -201,7 +201,9 @@ test("an update with nothing to look at still opens its sheet when Stem found fi
     reviewed: "r".repeat(64),
   });
   const uses = [{ kind: "workflow", name: "Replies", owner: "Ana" }];
-  mount({ ...installed, found: { sha: "b".repeat(40), version: "1.1.0", reason: null, uses, status: "drafted", people: ["Ana"] } } as typeof installed);
+  const plugin = { ...installed, found: { sha: "b".repeat(40), version: "1.1.0", reason: null, uses, status: "drafted", people: ["Ana"] } } as typeof installed;
+  fake.plugins.list.mockResolvedValue([plugin]);
+  mount(plugin);
   await userEvent.click(screen.getByRole("button", { name: "Update law-firm" }));
   expect(await screen.findByRole("heading", { name: "What Stem found" })).toBeTruthy();
   expect(fake.plugins.update).not.toHaveBeenCalled();

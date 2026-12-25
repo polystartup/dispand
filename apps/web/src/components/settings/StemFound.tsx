@@ -1,6 +1,8 @@
+import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import type { api } from "../../lib/api.ts";
+import { type api, orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
+import { ReleaseNotes, type UpdateReleaseNotes } from "./PluginUpdate.tsx";
 
 export type Found = NonNullable<Awaited<ReturnType<typeof api.plugins.list>>[number]["found"]>;
 type Line = NonNullable<Awaited<ReturnType<typeof api.plugins.list>>[number]["history"]>[number];
@@ -19,6 +21,17 @@ export function FoundLine({ found }: { found: Found | null }) {
           ? t("row.foundOne", { version, name: found.people[0] })
           : t("row.found", { version, count: found.people.length });
   return line && <p className="text-[13px] font-medium text-warning">{line}</p>;
+}
+
+/** The update screen's lead: what Stem found, when it is about the version offered, then the author's release notes. */
+export function FoundAndNotes({ id, preview }: { id: string; preview: { sha: string; releaseNotes: UpdateReleaseNotes } }) {
+  const found = useQuery(orpc.plugins.list.queryOptions()).data?.find((p) => p.id === id)?.found;
+  return (
+    <>
+      {found?.sha === preview.sha && <StemFound found={found} />}
+      <ReleaseNotes notes={preview.releaseNotes} />
+    </>
+  );
 }
 
 /**

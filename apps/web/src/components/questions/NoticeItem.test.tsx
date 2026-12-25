@@ -107,7 +107,7 @@ test("a plugin scan's notice says what the scan found in fixed words, opens the 
 
   show({ ...malware, notice: { kind: "notice", notice: "pluginScan", scan: "notesOff", count: 0 } });
   const notes = screen.getByRole("article", { name: "Notice: Stem no longer reads release notes" });
-  expect(within(notes).getByText(/Settings › Plugins/)).toBeTruthy();
+  expect(within(notes).getByText(/Plugins, on the Installed tab/)).toBeTruthy();
 });
 
 test("the 80% notice tells the month's amount by kind, once the subscription-use line, and when its work would pause", () => {

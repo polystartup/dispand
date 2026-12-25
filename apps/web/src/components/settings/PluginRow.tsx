@@ -25,11 +25,10 @@ import { FoundLine, History, type Found } from "./StemFound.tsx";
  * always the sheet.
  */
 async function lookThenUpdate(
-  id: string,
+  { id, found }: { id: string; found: Found | null },
   review: (preview: UpdatePreview & { at?: string }) => void,
   apply: (input: { id: string; reviewed: string; scan?: { scanId: string } }) => Promise<void>,
   manages: boolean,
-  found: Found | null,
   sha?: string,
 ) {
   const preview = await api.plugins.updatePreview({ id, ...(sha ? { sha } : {}) });
@@ -105,7 +104,7 @@ export function PluginRow({ plugin: p, selected }: { plugin: Plugin; selected?: 
     void run(async () => {
       setLooking(true);
       try {
-        await lookThenUpdate(p.id, setReviewing, async (input) => updated(await update.mutateAsync(input)), manages, p.found, sha);
+        await lookThenUpdate(p, setReviewing, async (input) => updated(await update.mutateAsync(input)), manages, sha);
       } finally {
         setLooking(false);
       }
@@ -322,7 +321,6 @@ export function PluginRow({ plugin: p, selected }: { plugin: Plugin; selected?: 
           name={p.name}
           description={p.description}
           preview={reviewing}
-          found={p.found}
           onClose={() => setReviewing(null)}
           onUpdated={(result, applied) => {
             updated(result);
