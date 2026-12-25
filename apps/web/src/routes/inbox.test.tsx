@@ -348,7 +348,7 @@ const setupOf = (runId: string, title: string, asked: Entry["setup"]["asked"]): 
   runId,
   agent: { id: "agent_stem", name: "Stem" },
   at: new Date("2026-11-16T10:00:00Z"),
-  setup: { made: true, title, steps: [], done: [], asked, waiting: 0, ready: false },
+  setup: { made: true, title, steps: [], done: [], asked, waiting: 0, ready: false, startsAlone: false },
 });
 /** The Inbox with these setups waiting, and nothing else but `questions`. */
 function inboxWith(setups: Entry[], questions: Question[] = []) {
@@ -597,3 +597,34 @@ test.each([true, false])(
     expect(screen.queryByText(secure ? /need HTTPS/ : /^On iPhone or iPad: tap Share/)).toBeNull();
   },
 );
+
+test("the first time something waits and no device gets notifications, the Inbox asks at its top whether this one should", async () => {
+  vi.stubGlobal("isSecureContext", true);
+  vi.stubGlobal("PushManager", class {});
+  vi.stubGlobal("Notification", { permission: "default", requestPermission: async () => "granted" });
+  const subscription = { toJSON: () => ({ endpoint: "https://push.example.com/phone", keys: { p256dh: "p", auth: "a" } }) };
+  const pushManager = { getSubscription: async () => null, subscribe: async () => subscription };
+  Object.defineProperty(navigator, "serviceWorker", {
+    configurable: true,
+    value: { getRegistration: async () => ({ pushManager }), register: async () => ({ pushManager }), ready: Promise.resolve() },
+  });
+  fake.push.subscribe.mockResolvedValue({ id: "push_phone" });
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+    delete (navigator as { serviceWorker?: unknown }).serviceWorker;
+    localStorage.clear();
+  });
+  fake.questions.list.mockResolvedValue([approval("pending", [table])]);
+  fake.push.list.mockResolvedValue({ publicKey: "AAAA", devices: [] });
+  const Page = (Route as unknown as { options: { component: () => React.JSX.Element } }).options.component;
+  render(
+    <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <Page />
+    </QueryClientProvider>,
+  );
+  const prompt = await screen.findByRole("group", { name: "Notifications on this device" });
+  await userEvent.click(within(prompt).getByRole("button", { name: "Turn on" }));
+  // The section at the bottom follows: on, with Turn off.
+  const card = screen.getByRole("region", { name: "Browser notifications" });
+  expect(await within(card).findByRole("button", { name: "Turn off" })).toBeTruthy();
+});

@@ -73,7 +73,7 @@ test("readiness lists the tools a setup needs signed in or set, and the engine a
   const w = await world();
   expect(await w.tool("setup_readiness", {})).toEqual({
     ok: true,
-    output: { made: false, title: null, steps: [], done: [], asked: [], waiting: 0, ready: false },
+    output: { made: false, title: null, steps: [], done: [], asked: [], waiting: 0, ready: false, startsAlone: false },
   });
 
   const applied = await w.apply([
@@ -93,6 +93,7 @@ test("readiness lists the tools a setup needs signed in or set, and the engine a
     asked: [],
     waiting: 0,
     ready: false,
+    startsAlone: false,
   };
   // The agent reads it with the apply's outcome, and again by its tool; its person, on the card.
   expect(applied.setup).toEqual(needed);
@@ -178,6 +179,7 @@ test("an item an apply left unmade is a step, until a later proposal makes it", 
     asked: [],
     waiting: 0,
     ready: false,
+    startsAlone: false,
   };
   expect(applied.setup).toEqual(partly);
   expect(await call(router.tools.setupReadiness, { runId: w.job.runId }, { context: w.context })).toEqual(partly);
@@ -369,6 +371,7 @@ test("an agent that needs a runner is drafted, not dropped: it waits on the card
       asked: [],
       waiting: 0,
       ready: false,
+      startsAlone: false,
     },
   });
 
@@ -711,4 +714,21 @@ test("what Dispand checks itself puts the setup in the Inbox as the card says, a
   expect(await inInbox(w.context, runId, { postponed: true })).toBe(false);
   await w.apply([{ tool: "tables_create", input: { name: "Issues" } }]);
   expect(await inInbox(w.context, runId)).toBe(true);
+});
+
+test("a setup whose trigger starts Jobs by itself says so, for its card to offer notifications; a button's doesn't", async () => {
+  const w = await world();
+  await w.apply([
+    { tool: "agents_create", input: { name: "Planner", harnessId: w.harness.id, systemPrompt: "Plan." } },
+    { tool: "triggers_create", input: { agentId: { $item: 0 }, name: "Go", instructions: "Go.", config: { kind: "manual", placement: "button" } } },
+  ]);
+  expect(await call(router.tools.setupReadiness, { runId: w.job.runId }, { context: w.context })).toMatchObject({ startsAlone: false });
+  await w.apply([
+    { tool: "agents_create", input: { name: "Weekly", harnessId: w.harness.id, systemPrompt: "Plan." } },
+    {
+      tool: "triggers_create",
+      input: { agentId: { $item: 0 }, name: "Mondays", instructions: "Go.", config: { kind: "schedule", cron: "0 9 * * 1", timezone: "Europe/Paris" } },
+    },
+  ]);
+  expect(await call(router.tools.setupReadiness, { runId: w.job.runId }, { context: w.context })).toMatchObject({ startsAlone: true });
 });
