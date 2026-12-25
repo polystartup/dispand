@@ -392,6 +392,9 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "a tick as the trigger is being opened leaves its poll to the next one, whose items start the workspace's Jobs",
   "a private trigger deleted: the Audit's rows of its polls and deliveries stay its owner's",
   "its owner is told what opening it drops, and who takes over a poll of a private account what that drops: as many as go, and nothing when none does";
+  [`private-proposal.test.ts`](packages/domain/src/triggers/private-proposal.test.ts): "a proposal that opens a private trigger says to its owner what goes, never to a Job, and no longer once it is answered",
+  "approved as its card said, it goes; when more would go by then, the approval is refused and the card says how much",
+  "what grew between the approval and the change refuses the change, which drops nothing; less than was said goes";
   [`trigger-opened-for-migration.test.ts`](packages/domain/src/db/trigger-opened-for-migration.test.ts): "0237 leaves nothing of what a trigger took in before it was last opened but the keys of its items, and leaves the rest".
 - **A poll of a private account only reads, whoever set it; what a trigger took while private starts no Job of the workspace.**
   [`private-polls.test.ts`](packages/domain/src/triggers/private-polls.test.ts): "a poll of a private account only reads: an action not marked read-only is refused as anyone saves it, and called at no tick",
