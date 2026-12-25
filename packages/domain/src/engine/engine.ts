@@ -596,7 +596,8 @@ export class Engine {
 
   /**
    * Starts one Job of a trigger from `input` (`kept-input.ts`), for `ownerId`: no fire, item or event is recorded or
-   * changed, and neither the hour's cap nor "one at a time" counts it. A `trial` may start while its trigger is off; it is
+   * changed, and neither the hour's cap nor "one at a time" holds it (a failed Job run again counts toward the cap
+   * after, `rerunsSince`; its caller checks both). A `trial` may start while its trigger is off; it is
    * marked steered as it is made, so every change it wants waits for its person, and it runs on the workspace's credential
    * (`ownActor`). Its caller checked who may start it. `inTx` runs in the transaction that makes it, the trigger held.
    */
@@ -604,17 +605,25 @@ export class Engine {
     triggerId: string,
     ownerId: string,
     input: KeptInput,
-    { trial, inTx }: { trial: boolean; inTx?: (tx: Tx, runId: string) => Promise<void> },
+    {
+      trial,
+      byOther = false,
+      before,
+      inTx,
+    }: { trial: boolean; byOther?: boolean; before?: (tx: Tx) => Promise<void>; inTx?: (tx: Tx, runId: string) => Promise<void> },
   ): Promise<string> {
     const runId = await this.db.transaction(async (tx) => {
+      // What its caller checks first, in its transaction (`jobs/rerun.ts`).
+      await before?.(tx);
       const [trigger] = await tx
         .select({ id: triggers.id, agentId: triggers.agentId, config: triggers.config })
         .from(triggers)
         .where(eq(triggers.id, triggerId));
-      const start = trigger && startOf(trigger, input, trial);
+      const start = trigger && startOf(trigger, input, trial, byOther);
       if (!start) throw new EngineError("NOT_FOUND", message("triggers.notFound"));
       const id = await this.createJob(tx, { ownerId, agentId: trigger.agentId, triggerId, ...start });
       if (trial) await markSteered(tx, id, "trial");
+      // What its caller writes with the Job, in its transaction (`jobs/rerun.ts`).
       await inTx?.(tx, id);
       return id;
     });

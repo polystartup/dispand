@@ -241,6 +241,9 @@ const LISTED: Record<string, string[]> = {
   "harnesses/procedures.ts": ["lock ? update"],
   // A failure's item, locked through `lockRuns` first.
   "jobs/failures.ts": ["lockRuns", "update runs"],
+  // Running a failed Job again: its agent (shared, `lockAgents`), then its trigger, before the new Job is made (`createJob`);
+  // then the failed Job (`lockRuns`, after the new Job's root), the new Job's pointer and the failed one's acknowledgement.
+  "jobs/rerun.ts": ["lock triggers no key update", "lockAgents", "lockRuns", "update runs", "update runs"],
   // A memory of an agent, after its scope's own lock only.
   "memory/store.ts": ["insert memories"],
   // A page naming the agent that built it, after the lock on its workspace's pages only.

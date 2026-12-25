@@ -24,6 +24,7 @@ export const AUDIT_ACTIONS = [
   "job.failed",
   "job.skipped",
   "job.failureAcknowledged",
+  "job.rerun",
   "checkpoint.reached",
   "checkpoint.answered",
   "question.asked",
@@ -205,6 +206,8 @@ export const AuditDetails = z
     rootId: id,
     questionId: id,
     consultedJobId: id,
+    /** The failed Job a Job runs again (`job.rerun`). */
+    rerunOfJobId: id,
     proposalId: id,
     toolId: id,
     tableId: id,
