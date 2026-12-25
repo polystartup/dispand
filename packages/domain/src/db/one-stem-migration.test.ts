@@ -543,6 +543,7 @@ test("on upgrade one Stem stays, the organization owner's, and every person read
       "artifact_consents": 0,
       "artifacts": -2,
       "audit": 34,
+      "cases": 0,
       "connector_grants": 0,
       "conversation_reads": 42,
       "email_deliveries": 0,

@@ -30,6 +30,7 @@ import { type Cell, type Choice, FIELD_TYPES } from "../data/fields.ts";
 import type { MemoryTarget } from "../memory/model.ts";
 import type { Bundle } from "../platform/bundles.ts";
 import type { DoneWhen, TriggerConfig } from "../triggers/model.ts";
+import type { KeptInput } from "../engine/kept-input.ts";
 import type { WidgetConfig } from "../pages/config.ts";
 import type { WidgetLayout } from "../pages/layout.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
@@ -689,6 +690,8 @@ export type RunStatus = (typeof RUN_STATUSES)[number];
  * What started a run: the owner (from a browser, in its `timezone`), or a schedule's fire for `scheduledFor` (ISO 8601, UTC).
  * A workflow run its person started themselves, not a page's code or a Job, has `own` (`runners/grants.ts`).
  */
+/** `case`: a saved case's id, on a trial that runs the case (`jobs/case-runs.ts`). */
+type CaseMark = { trial?: true; case?: string };
 /** `byOther`: a failed Job someone other than its person ran again (`jobs/rerun.ts`): on the workspace's credential, never their subscription. */
 type OthersRerun = { byOther?: true };
 export type RunTrigger = (
@@ -696,7 +699,7 @@ export type RunTrigger = (
   /** `trial`: a person tried the trigger (`Engine.startFromInput`); it runs steered, on the workspace's credential. */
   | ({ type: "schedule"; scheduledFor: string; trial?: true } & OthersRerun)
   /** A primitive trigger's event, with what the trigger node gives the Job: the change. */
-  | ({ type: "event"; eventId: string; outputs: Record<string, string>; trial?: true } & OthersRerun)
+  | ({ type: "event"; eventId: string; outputs: Record<string, string> } & CaseMark & OthersRerun)
   /**
    * A poll trigger's new item, with the action that found it and what the trigger node gives the Job: the item. `source`:
    * the call that read it, as one hash (`pollSource`); absent on Jobs made before it was kept.
@@ -709,10 +712,10 @@ export type RunTrigger = (
       action: string;
       source?: string;
       outputs: Record<string, string>;
-      trial?: true;
-    } & OthersRerun)
+    } & CaseMark &
+      OthersRerun)
   /** A webhook trigger's delivery (`triggers/webhooks.ts`), with what the trigger node gives the Job: what was sent. */
-  | ({ type: "webhook"; triggerId: string; itemId: string; outputs: Record<string, string> } & OthersRerun)
+  | ({ type: "webhook"; triggerId: string; itemId: string; outputs: Record<string, string> } & CaseMark & OthersRerun)
   /** Another Job's consult (`engine/consults.ts`): its question row, and what the trigger node gives the Job (the question, who asks). */
   | { type: "consult"; questionId: string; outputs: Record<string, string> }
   /** An update's conflicts the owner handed to Stem (`plugins/resolve.ts`), as the trigger node gives them to the Job. */
@@ -728,6 +731,11 @@ export type RunTrigger = (
   /** The check of its trigger it started with (`engine/done-when.ts`): a later change of the trigger's isn't this Job's. */
   doneWhen?: DoneWhen;
 };
+/**
+ * What a case run asked for when it was stopped: the changes, each a tool with its input as an Approval shows them
+ * (`action`: which of an outside tool's), or the text of its questions.
+ */
+export type WouldHave = { kind: "change"; items: { tool: string; action?: string; input: unknown }[] } | { kind: "question"; questions: string[] };
 export const STEP_STATUSES = ["pending", "running", "waiting", "succeeded", "failed", "skipped"] as const;
 export type StepStatus = (typeof STEP_STATUSES)[number];
 export const TURN_STATUSES = ["unknown", "idle", "running"] as const;
@@ -1089,6 +1097,8 @@ export const runs = pgTable(
     rerunOf: text("rerun_of").references((): AnyPgColumn => runs.id, { onDelete: "set null" }),
     // Until when its person lets it go past their own plan limits (`Engine.continuePastPlanLimit`): the reset it waited for.
     planOverrideUntil: timestamp("plan_override_until", { withTimezone: true }),
+    // What a case run was stopped at (`Engine.stopCase`): content, which nobody is asked about.
+    wouldHave: jsonb("would_have").$type<WouldHave>(),
   },
   (t) => [
     uniqueIndex("runs_rerun_of_idx").on(t.rerunOf),
@@ -1129,6 +1139,42 @@ export const runs = pgTable(
     index("runs_workspace_idx").on(t.workspaceId, t.createdAt, t.id),
     oneOf(t.source, RUN_SOURCES),
     oneOf(t.status, RUN_STATUSES),
+  ],
+);
+
+/** What a case holds: a poll item, a webhook delivery or a table change, as its Job was given it. */
+export type CaseInput = Extract<KeptInput, { kind: "poll" | "webhook" | "event" }>;
+
+/**
+ * A Job's input a person kept, to check a change of its agent against (`jobs/cases.ts`): a copy, so it outlives the Job's
+ * content, but never past `content_until`, when that content would go (`retention/cases.ts`).
+ */
+export const cases = pgTable(
+  "cases",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    agentId: text("agent_id")
+      .notNull()
+      .references(() => agents.id, { onDelete: "cascade" }),
+    input: jsonb("input").$type<CaseInput>().notNull(),
+    // Computed when kept, never typed. Content, as the note is.
+    title: text("title").notNull(),
+    note: text("note"),
+    // Its Job's record deleted, it goes too: a content period may be longer than the record's.
+    sourceRunId: text("source_run_id").references(() => runs.id, { onDelete: "cascade" }),
+    createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    contentUntil: timestamp("content_until", { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    index("cases_workspace_idx").on(t.workspaceId),
+    index("cases_agent_idx").on(t.agentId, t.createdAt),
+    // One case at most per Job.
+    uniqueIndex("cases_source_run_idx").on(t.sourceRunId),
+    index("cases_content_until_idx").on(t.contentUntil),
   ],
 );
 

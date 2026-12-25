@@ -49,6 +49,13 @@
     "note": {
       "read": "Note marked as read"
     },
+    "case": {
+      "kept": "Job's input kept as a case",
+      "deleted": "Case deleted"
+    },
+    "cases": {
+      "ran": "Cases run"
+    },
     "checkpoint": {
       "reached": "Checkpoint reached",
       "answered": "Checkpoint answered"
@@ -206,6 +213,7 @@
   },
   "resource": {
     "job": "Job",
+    "case": "Case",
     "root": "Root cause",
     "question": "Question",
     "consult": "Consult",
@@ -311,6 +319,7 @@
     "uses": "Uses of what changed",
     "asked": "Asked",
     "jobs": "Jobs",
+    "cases": "Cases",
     "fields": "Fields",
     "events": "Events",
     "found": "Found",
@@ -388,6 +397,8 @@
   "family": {
     "job": "Jobs",
     "note": "Notes",
+    "case": "Cases",
+    "cases": "Case runs",
     "checkpoint": "Checkpoints",
     "question": "Questions and Approvals",
     "consult": "Consults",

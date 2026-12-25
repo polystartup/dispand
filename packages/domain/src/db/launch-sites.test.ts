@@ -42,6 +42,9 @@ const PUBLISH_BRANCHES =
   'if (e.type === "slot") this.keep(inRunScope(this.db, e.runId, () => this.handOver(e.stepId)).catch((err: unknown) => logError("slot hand-over failed", err, { ref: e.stepId }))); ' +
   'else if (e.type === "job") { const started = this.announceCheckpoints().then(() => inRunScope(this.db, e.runId, () => this.continueRun(e.runId))); ' +
   'this.keep(started.catch((err: unknown) => logError("consulted Job start failed", err, { ref: e.runId }))); } ' +
+  'else if (e.type === "nextCase") { const { runId, agentId } = e; ' +
+  'const next = inRunScope(this.db, runId, () => currentCaseRun(this.db, agentId)).then((id) => id && this.publish([{ type: "job", runId: id }])); ' +
+  'this.keep(next.then(() => undefined).catch((err: unknown) => logError("next case start failed", err, { ref: runId }))); } ' +
   'else if (e.type === "end") this.endSessions(e.steps); ' +
   'else if (e.type === "reached") { const { runId, workspaceId, budgets, need } = e; ' +
   "const told = inRunScope(this.db, runId, () => this.db.transaction(async (tx) => { for (const b of budgets) await recordReached(tx, workspaceId, b, need, { runId }); })).then(() => this.questionChanged(workspaceId)); " +
@@ -108,6 +111,14 @@ const ALLOWED: [string, string, string, number, Kind, string?][] = [
     "engine/engine.ts",
     "Engine.publish",
     'this.keep(started.catch((err: unknown) => logError("consulted Job start failed", err, { ref: e.runId })));',
+    1,
+    "re-scoped",
+  ],
+  // An agent's next case, read in the ended run's scope; the Job it publishes starts in its own (`inRunScope`, above).
+  [
+    "engine/engine.ts",
+    "Engine.publish",
+    'this.keep(next.then(() => undefined).catch((err: unknown) => logError("next case start failed", err, { ref: runId })));',
     1,
     "re-scoped",
   ],

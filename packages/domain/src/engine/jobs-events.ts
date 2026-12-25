@@ -1,15 +1,17 @@
-import { and, eq, isNotNull, isNull, or } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, not, or } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Tx } from "../db/client.ts";
 import { events, runs } from "../db/schema.ts";
 import { newId } from "../ids.ts";
 import { meter } from "../telemetry/index.ts";
 import { JOB } from "../triggers/model.ts";
+import { isCaseRun } from "./kept-input.ts";
 
 // Jobs as built-in primitives: a Job created, finished or failed appends an `events`
 // row in the same transaction, so a `primitive` trigger on `job` can react to another agent's Job.
 // Events, not Audit rows: the engine already audits a Job's life. A Job in a conversation that isn't
-// shared records none: a trigger on Jobs would tell the workspace that a private conversation exists.
+// shared records none: a trigger on Jobs would tell the workspace that a private conversation exists. Nor does a case run,
+// which a person starts to read what its agent would do: nothing reacts to it.
 
 const counts = meter("engine");
 
@@ -28,7 +30,7 @@ export async function recordJobEvent(tx: Tx, run: JobRow, operation: "created" |
     .select({ id: runs.id })
     .from(runs)
     .leftJoin(conversation, eq(conversation.id, runs.conversationId))
-    .where(and(eq(runs.id, run.id), or(isNull(runs.conversationId), isNotNull(conversation.sharedAt))));
+    .where(and(eq(runs.id, run.id), not(isCaseRun), or(isNull(runs.conversationId), isNotNull(conversation.sharedAt))));
   if (!told) {
     counts.counter("dispand.events.skipped").add(1, { "dispand.event.operation": operation });
     return;

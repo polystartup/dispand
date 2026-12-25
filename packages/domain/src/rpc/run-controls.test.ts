@@ -59,6 +59,8 @@ const READS = [
   // The reader's own say over what runs in their browser, kept for them alone: it changes nothing of the run.
   "artifacts.consent",
   "artifacts.setConsent",
+  // A copy of its input, for its agent's cases: it changes nothing of the Job.
+  "cases.keep",
   "spending.job",
 ];
 /** The workspace's Audit, its managers' to read, narrowed to one Job. */

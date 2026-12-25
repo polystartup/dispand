@@ -161,7 +161,8 @@ const LISTED: Record<string, string[]> = {
   "engine/consulting.ts": ["lockAgents", "lockRuns", "lockRuns"],
   // The helpers' calls: an agent's deletion (the agents, their triggers and any other deleted with them, their runs,
   // their fires, then the agents' delete), a consult's ask (the consulted agent before the asking run), and stops
-  // (`stopRuns`; `endConversation`, a conversation's runs after the chat's own lock). The rest: a Job's start
+  // (`stopRuns`; `endConversation`, a conversation's runs after the chat's own lock), and an agent's cases run (`startCases`,
+  // the agent before the Jobs made of it). The rest: a Job's start
   // takes its agent, then reads its trigger once (`createJob`), the writes after these locks, one run's own row after
   // its `lockRun`, its run's insert under its agent's share (a workflow's names none), and messages and questions (an
   // asked one names no agent yet).
@@ -174,11 +175,14 @@ const LISTED: Record<string, string[]> = {
     "lock triggers share",
     "lockAgents",
     "lockAgents",
+    "lockAgents",
     "lockFires",
     "lockRuns",
     "lockRuns",
     "lockRuns",
     "lockTriggers",
+    "update runs",
+    "update runs",
     "update runs",
     "update runs",
     "update runs",
@@ -241,6 +245,11 @@ const LISTED: Record<string, string[]> = {
   "evals/behaviour.eval.ts": ["insert agentConsults"],
   // Another table: a harness's row, held by its save.
   "harnesses/procedures.ts": ["lock ? update"],
+  // A Job's input kept: its agent (`lockAgents`), then the Job (`lockRuns`), then the case naming both. A case deleted: its agent, then its
+  // runs that wait (`Engine.stopRuns`), then the case.
+  "jobs/cases.ts": ["insert cases", "lockAgents", "lockAgents", "lockRuns"],
+  // The triggers of an agent's cases, under its agent's lock (`Engine.startCases`), before their Jobs are made (`createJob`).
+  "jobs/case-runs.ts": ["lockTriggers"],
   // A failure's item, locked through `lockRuns` first.
   "jobs/failures.ts": ["lockRuns", "update runs"],
   // Running a failed Job again: its agent (shared, `lockAgents`), then its trigger, before the new Job is made (`createJob`);
