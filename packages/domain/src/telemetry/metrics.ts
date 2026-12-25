@@ -33,6 +33,8 @@ export const METRICS = {
   "dispand.files.saved": ["dispand.result"],
   // A runner's copy of a file a session's agent read into its run folder (`files.fetch`): ok, refused or failed.
   "dispand.runner.file_fetches": ["dispand.result"],
+  // A file a runner handed back from a session's run folder (`files.send`): ok, refused or failed.
+  "dispand.runner.file_sends": ["dispand.result"],
   "dispand.rpc.duration": ["rpc.method", "dispand.result"],
   // A use of an organization its install refuses (`workspace/gate.ts`), by where it was met: a request, a stream, a Job's call, background work.
   "dispand.organization.refusals": ["dispand.refusal.path"],

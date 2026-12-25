@@ -90,10 +90,13 @@ test("a file of the Job's own is handed as it is, a table's taking it since; any
   const outside = await s.upload(s.other.id, "salaries.txt", "secret");
   const theirs = await file(earlier.runId);
   for (const attachmentId of [table, outside, theirs, "att_nothing"]) expect(await s.save(job, { attachmentId })).toEqual({ ok: false, error: "Not found" });
-  expect(await s.save(job, { name: "a.txt" })).toEqual({ ok: false, error: "Give either a name and text, or an attachment id." });
+  expect(await s.save(job, { name: "a.txt" })).toEqual({
+    ok: false,
+    error: "Give either a name and text, an attachment id, or a path in your working folder.",
+  });
   expect(await s.save(job, { name: "a.txt", text: "x", attachmentId: mine })).toEqual({
     ok: false,
-    error: "Give either a name and text, or an attachment id.",
+    error: "Give either a name and text, an attachment id, or a path in your working folder.",
   });
   expect(
     await s.context.db

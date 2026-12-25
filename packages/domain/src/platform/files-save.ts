@@ -1,6 +1,7 @@
 import { and, eq, isNotNull } from "drizzle-orm";
 import { z } from "zod";
-import { MAX_FILE_BYTES } from "@dispand/runner-protocol";
+import { basename } from "node:path";
+import { MAX_FILE_BYTES, RunFilePath } from "@dispand/runner-protocol";
 import { storeJobFiles } from "../data/files.ts";
 import { messages, stepRuns } from "../db/schema.ts";
 import { messageView } from "../engine/views.ts";
@@ -8,7 +9,7 @@ import { newId } from "../ids.ts";
 import type { FileRef } from "../messages/record-result.ts";
 import { meter, recordError, tracer } from "../telemetry/index.ts";
 import type { JobIdentity, PlatformApp, ToolResult } from "./call.ts";
-import { FILE_NOT_FOUND, readableFiles } from "./files-read.ts";
+import { FILE_NOT_FOUND, fileFromRunner, readableFiles } from "./files-read.ts";
 import { rightsOf } from "./rights.ts";
 
 // `files_save`: a Job hands a file over in its chat. A new file (a name and text) becomes an attachment of the Job,
@@ -23,13 +24,14 @@ export const SaveFileInput = z.strictObject({
   name: z.string().min(1).max(255).optional(),
   text: z.string().max(MAX_FILE_BYTES).optional(),
   attachmentId: z.string().min(1).max(64).optional(),
+  path: RunFilePath.optional(),
 });
 type Save = z.infer<typeof SaveFileInput>;
 
 export const SAVE_FILE_DESCRIPTION =
-  "Hands a file over to the person in this chat, as a file they can download. Either give a name with its extension and the file's whole text (CSV, Markdown, HTML, JSON, plain text...), or the attachment id (att_…) of a file this Job already holds, such as one a tool returned to it. Its result gives the file's attachment id, which you can also put in a Files cell.";
+  "Hands a file over to the person in this chat, as a file they can download. Either give a name with its extension and the file's whole text (CSV, Markdown, HTML, JSON, plain text...), or the attachment id (att_…) of a file this Job already holds, such as one a tool returned to it. On Claude Code or Codex, give instead the path of a file in your working folder, relative to it (such as out/report.pdf). Its result gives the file's attachment id, which you can also put in a Files cell.";
 
-const ONE_OF = "Give either a name and text, or an attachment id.";
+const ONE_OF = "Give either a name and text, an attachment id, or a path in your working folder.";
 
 /** Its Audit row's details: the file's id and size, and its table when it is a table's, never its name or content. */
 export const saveFileDetails = (_input: unknown, output: unknown) => {
@@ -39,18 +41,26 @@ export const saveFileDetails = (_input: unknown, output: unknown) => {
 
 /** The file to hand over: a new one stored for the Job, or one it may read; a refusal's words otherwise. */
 async function fileToHand(app: PlatformApp, job: JobIdentity, input: Save) {
+  const given = [input.attachmentId, input.path, input.name ?? input.text].filter((v) => v !== undefined).length;
+  if (given !== 1) return { error: ONE_OF, result: "invalid" };
   if (input.attachmentId !== undefined) {
-    if (input.name !== undefined || input.text !== undefined) return { error: ONE_OF, result: "invalid" };
     const rights = await rightsOf(app.db, job);
     // Only the Job's own (a table may have taken it since): the sweep keeps a file a message of its own Job carries.
     const [file] = rights ? (await readableFiles(app.db, job, rights, [input.attachmentId])).filter((f) => f.jobId === job.runId) : [];
     if (!file) return { error: FILE_NOT_FOUND, result: "not-found" };
     return { file: { id: file.id, name: file.name, size: file.size, image: file.mime.startsWith("image/"), tableId: file.tableId } };
   }
-  if (input.name === undefined || input.text === undefined) return { error: ONE_OF, result: "invalid" };
-  const bytes = Buffer.from(input.text);
+  let name: string, bytes: Buffer;
+  if (input.path !== undefined) {
+    const sent = await fileFromRunner(app, job.runId, input.path);
+    if (!("bytes" in sent)) return { error: sent.error, result: sent.result };
+    [name, bytes] = [basename(input.path), sent.bytes];
+  } else {
+    if (input.name === undefined || input.text === undefined) return { error: ONE_OF, result: "invalid" };
+    [name, bytes] = [input.name, Buffer.from(input.text)];
+  }
   if (bytes.length > MAX_FILE_BYTES) return { error: `A file holds at most ${MAX_FILE_BYTES / 1024 / 1024} MiB.`, result: "refused" };
-  const stored = await storeJobFiles(app.db, app.files, job, [{ name: input.name, bytes }]);
+  const stored = await storeJobFiles(app.db, app.files, job, [{ name, bytes }]);
   if (!Array.isArray(stored)) return { error: stored.text.replace("in this result were", "was"), result: "refused" };
   const row = stored[0]!;
   return { file: { id: row.id, name: row.name, size: row.size, image: row.image, tableId: null } };

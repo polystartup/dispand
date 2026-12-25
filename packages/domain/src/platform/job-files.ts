@@ -22,9 +22,9 @@ const Body = z.object({
     .max(1000),
 });
 
-/** The body as text, or null once it passes `max` bytes. */
-async function readCapped(request: Request, max: number): Promise<string | null> {
-  if (!request.body) return "";
+/** The body's bytes, or null once it passes `max` bytes. */
+export async function readCapped(request: Request, max: number): Promise<Buffer | null> {
+  if (!request.body) return Buffer.alloc(0);
   const chunks: Uint8Array[] = [];
   let size = 0;
   for await (const chunk of request.body as AsyncIterable<Uint8Array>) {
@@ -32,7 +32,7 @@ async function readCapped(request: Request, max: number): Promise<string | null>
     if (size > max) return null;
     chunks.push(chunk);
   }
-  return Buffer.concat(chunks).toString("utf8");
+  return Buffer.concat(chunks);
 }
 
 /** Answers one request to the files endpoint. */
@@ -51,7 +51,7 @@ export async function handleJobFiles(request: Request, app: PlatformApp): Promis
         if (raw === null) return Response.json({ error: "Too large" }, { status: 413 });
         let body: z.infer<typeof Body>;
         try {
-          body = Body.parse(JSON.parse(raw));
+          body = Body.parse(JSON.parse(raw.toString("utf8")));
         } catch {
           return Response.json({ error: "Invalid files" }, { status: 400 });
         }

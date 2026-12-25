@@ -56,7 +56,7 @@ An agent hands you a file it made with its `files_save` tool: a file with a name
 - Whoever can read the conversation can download the file. A file made in your private conversation stays yours until you share the conversation.
 - The file counts in the Job's limits (100 files and 200 MiB a Job, 10 MiB a file) and in the organization's.
 - It stays as long as the conversation's content, unless a table takes it: the agent can also put its attachment id in a **Files** cell.
-- Agents on Claude Code or Codex hand over text files the same way. A file they made in their run folder, such as a PDF, can't be handed over yet.
+- Agents on Claude Code or Codex can also hand over a file they made in their run folder, such as a PDF, by its path there. The runner sends only a regular file inside that folder, never through a link, at most 10 MiB, and none in a CLI's settings (`.claude`, `.codex`, `.mcp.json`); it needs version 59 of the runner protocol or newer, and an older one tells the agent to ask for an update.
 
 Stem doesn't have the tool, so neither has an AI app connected to the workspace.
 
