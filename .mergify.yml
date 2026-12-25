@@ -1,0 +1,29 @@
+# Mergify's merge queue, used only on request: a `@mergifyio queue` comment by a maintainer (the
+# command needs write access, Mergify's default). Nothing queues by itself: no auto-merge is configured.
+# Mergify merges as an exempt bypass actor of main's ruleset, so GitHub's own merge queue stays on
+# for everyone else and remains the way back. Mergify reads main's rules (required checks, code
+# owner review, resolved threads) into its own conditions and waits for them before it merges.
+queue_rules:
+  - name: default
+    merge_method: squash
+    commit_message_format:
+      title: pr-title # "<title> (#<number>)", as the repository's squash setting writes it
+    # One CI run, on the batch's draft pull request, tests up to 3 queued pull requests on top of
+    # main, then each merges as its own squash commit. A GitHub stack stays in one batch when it fits.
+    batch_size: 3
+    batch_max_wait_time: 5 min
+    queue_conditions:
+      # Dependabot's pull requests never merge as they are: each update is adopted in a pull
+      # request of its own.
+      - -author=dependabot[bot]
+      # Release pull requests are merged by hand only.
+      - -head~=^release-please--
+    # Two-step CI: with the repository variable HEAVY_IN_QUEUE_ONLY set to "true", a pull request's
+    # own runs skip the heavy jobs (.github/stack-heavy.sh) and the batch runs them all: `All checks`
+    # passes on the batch only once every job has.
+    merge_conditions:
+      - check-success = All checks
+
+merge_queue:
+  max_parallel_checks: 2
+  queue_controls_comment: false # no "queue this" checkbox comment on every pull request

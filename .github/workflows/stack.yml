@@ -42,3 +42,5 @@ jobs:
           HEAD_REF: ${{ github.event.pull_request.head.ref }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          # Two-step CI, off unless the repository variable is "true": only the merge queue runs the heavy jobs.
+          QUEUE_ONLY: ${{ vars.HEAVY_IN_QUEUE_ONLY }}
