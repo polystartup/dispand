@@ -82,7 +82,7 @@ An agent can propose a budget or a setting, for example when Stem suggests one. 
 
 ## When a limit is reached
 
-The work pauses and nothing is lost. A budget never pauses work that costs the workspace nothing: a step on a person's own subscription, or on a model marked **This endpoint doesn’t charge**. A paused Job says why on its page, for example "Paused: this workspace reached its monthly budget ({amount})." and when it goes on. A message you sent in a chat is kept ("Your message is kept."). Table changes and poll items wait, and the trigger shows **Waiting for a budget**.
+The work pauses and nothing is lost. A budget never pauses work that costs the workspace nothing: a step on a person's own subscription, or on a model marked **This endpoint doesn’t charge**. A paused Job says why on its page, for example "Paused: this workspace reached its monthly budget ({amount})." and when it goes on. A message you sent in a chat is kept ("Your message is kept."). Table changes and poll items wait, and the trigger shows **Waiting for a budget**. Poll items and table changes that wait are refused if the trigger is turned off or its source changed meanwhile: see [Triggers](triggers.md#settings-of-a-trigger).
 
 A budget can also hold a call before it is reached: "{name}'s daily budget has too little left for the next call", because the next call could cost more than what is left.
 
@@ -90,7 +90,7 @@ A budget can also hold a call before it is reached: "{name}'s daily budget has t
 
 An item reaches the Inbox of every manager of the workspace, with these choices:
 
-- **Wait until midnight** or **Wait until {date}**: do nothing, the work resumes at the next period under the same budget.
+- **Wait until midnight** or **Wait until {date}**: do nothing, the work resumes at the next period under the same budget. This helps only when the work fits the budget: a single call larger than the whole budget never fits, and only a large enough top-up or a raise lets it go on.
 - **Let it spend {amount} more today** or **more this month**: top up the budget for the current period only.
 - **Don't tell me again this month**, for an agent's or a trigger's budget.
 
@@ -106,7 +106,7 @@ An item reaches the Inbox of every manager, and for a workflow run, of the perso
 - **Stop this Job**: "It ends now, before its next model call. What it did so far stays."
 - **Change the limit per Job**.
 
-A Job that a person's conversation consulted, and a workflow run, only their person can stop: the item says "Only the person it works for can stop it."
+A Job that a person's conversation consulted, and a workflow run, only their person can stop: the item says "Only the person it works for can stop it." A workflow run has no **Let it go on**: raise the agent's limit per Job, and its steps go on.
 
 ### Stop what waits
 

@@ -64,6 +64,10 @@ An entry written by an agent that can't change the workspace is marked **Not rea
 
 An entry in your private memory can move to a shared one. Open it, choose **Move to…**, pick the memory in **Where** (the workspace's memory, a table's memory or an agent's memory) and choose **Move**. The dialog reminds you: "Everyone in the workspace will read this entry, and agents will use it. It leaves your private memory."
 
+## What deletes memory
+
+Deleting an agent erases its memory, and the private memory of everyone who chatted with it, for good. Deleting a table erases that table's memory the same way. Only your own private entries can be moved, each person moves theirs; copy the entries of an agent or a table into another memory by hand first, because nobody can move them. See [Delete an agent](agents.md#delete-an-agent).
+
 ## Limits
 
 A scope holds at most 100 entries, not counting removed ones. A full memory takes no new entry: "This memory holds 100 entries already: remove one first." When your private memory with an agent is full, the page says, for example, "Your private memory with Mail triage is full. Move or remove an entry so it can save more."

@@ -3,6 +3,7 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { ImapFlow } from "imapflow";
 
 /** GreenMail, a throwaway IMAP and SMTP server: never a real mailbox. Pinned like the CI images. */
@@ -71,7 +72,9 @@ export async function startTestMailServer(): Promise<TestMailServer> {
     "-Dgreenmail.tls.keystore.password=changeit",
   ].join(" ");
   const ports = ["3993", "3143", "3465", "3025"].flatMap((p) => ["-p", `127.0.0.1::${p}`]);
-  const id = run("docker", ["run", "-d", "--rm", ...ports, "-v", `${dir}:/certs:ro`, "-e", `GREENMAIL_OPTS=${options}`, IMAGE]);
+  // Through CI's pull helper (Google's mirror first, then Docker Hub, with retries): Docker Hub refuses shared runners at times.
+  const image = run(fileURLToPath(new URL("../../../../../.github/pull-image.sh", import.meta.url)), [IMAGE]);
+  const id = run("docker", ["run", "-d", "--rm", ...ports, "-v", `${dir}:/certs:ro`, "-e", `GREENMAIL_OPTS=${options}`, image]);
   const stop = () => {
     run("docker", ["rm", "-f", id]);
     rmSync(dir, { recursive: true, force: true });

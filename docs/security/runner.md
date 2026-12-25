@@ -113,6 +113,11 @@
   A runner may fetch such a file unasked: never more than its Job reads through the tool, and the
   download has no Audit row of its own (the `files_read` call has). The child that writes
   gets no environment.
+  The other way, the server may ask a runner for a file of a session's run folder that its agent hands over (`files.send`,
+  protocol 59, for `files_save` with a path: [agents.md](agents.md)): a `RunFilePath` of plain parts, never `..`, the
+  runner's `.dispand` nor a CLI's `.claude`, `.codex` or `.mcp.json`, read anchored (`readRunFile`: no link followed, a
+  regular file, at most 10 MiB) for a session the runner holds, and uploaded only to the request the server minted for
+  that session (`POST /runner/files/<requestId>`). It reads nothing outside that session's run folder.
 
 ## Runner updates
 

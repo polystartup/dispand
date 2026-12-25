@@ -56,7 +56,7 @@ These go in `.env`.
 | `DISPAND_AUTH_SECRET` | yes | none | Signs session cookies. Use a random string of at least 32 characters (`openssl rand -base64 32`). Losing or changing it signs everyone out. |
 | `DISPAND_SECRET_KEY` | yes | none | Seals the secrets stored in the database: 32 bytes in base64 (`openssl rand -base64 32`). See [Rotate the secret key](secret-key.md). |
 | `DISPAND_SECRET_KEY_PREVIOUS` | no | unset | Only while you rotate the secret key: the key `DISPAND_SECRET_KEY` held before. |
-| `DISPAND_SETUP_CODE` | yes | none | The code the first visit asks for when you create the owner account. At least 16 characters. Required at every start. |
+| `DISPAND_SETUP_CODE` | yes | none | The code the first visit asks for when you create the owner account. It also resets any account's password, so keep it as secret as the owner's password. At least 16 characters. Required at every start. |
 | `DISPAND_POSTGRES_PASSWORD` | yes | none | The password of the `dispand` database user. Use letters and digits only. PostgreSQL reads it only when its data directory is empty, on the first start: changing it later in `.env` doesn't change the database's password. |
 | `DISPAND_IMAGE_TAG` | no | `latest` | The tag of the app image. See [Upgrade](upgrade.md#choose-and-verify-an-image). |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | no | unset | Where to send traces, metrics and logs over OTLP/HTTP, such as `http://collector:4318`. Unset: nothing is sent. |

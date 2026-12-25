@@ -183,10 +183,12 @@
   with that type. Everything else, SVG and HTML included whatever their name or declared type,
   is a download (`application/octet-stream`). Every file gets `X-Content-Type-Options: nosniff`
   and `Content-Security-Policy: default-src 'none'; sandbox`. A cell only holds files of its own
-  table. Files are at most 10 MiB. A CSV import (`rows.import`, or `rows.importNew` into a new table: any member, refused to a Job, not a tool) reads its
-  file on the server and keeps nothing of it but the rows: a file past 10 MiB is refused before it is read, and parsing
-  stops past 5,000 rows; every cell goes through the checks a typed value does. Agents get no file's content but the files a person attaches
-  to a chat message ([runner.md](runner.md)): no tool or prompt carries one. A Job with the `data` bundle sees a row's file names and
+  table. Files are at most 10 MiB. A person's CSV import (`rows.import`, or `rows.importNew` into a new table: any member, refused to a Job) reads its
+  file on the server and keeps nothing of it but the rows, and for a new table its header, as the names of its text
+  fields: a file past 10 MiB is refused before it is read, and parsing stops past 5,000 rows; every cell goes through the
+  checks a typed value does. An agent imports a file it may read by its id instead (`rows_import_file`, under the same
+  limits). Agents get a file's content only through a chat message's attachments ([runner.md](runner.md)) and
+  `files_read`, which gives a Job only a file it may read, checked at every use ([agents.md](agents.md)). A Job with the `data` bundle sees a row's file names and
   ids, and can set a files cell to files already uploaded to that table (or empty it, after
   which the unused files are swept), like any other value of the row. Files in the result of a
   Job's HTTP tool call (images, embedded resources' blobs; at most 20 a result, each with the

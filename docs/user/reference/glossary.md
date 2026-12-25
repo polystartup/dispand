@@ -131,7 +131,7 @@ On app.dispand.com, an organization groups several workspaces, and its plan sets
 
 **Pairing code**: The short code a runner's pair command shows with a link. A manager opens the link, checks that the page shows the same code and approves the machine, which pairs it with the workspace as a runner. It works once and expires after 10 minutes. See [Add a runner](../runners/add.md).
 
-**Permission mode**: How a CLI harness lets Claude Code or Codex act on the runner, such as **Ask before acting**. **Bypass permissions** works only when the runner's own configuration allows it. See [Harnesses](../agents/harnesses.md).
+**Permission mode**: How a CLI harness lets Claude Code or Codex act on the runner, such as **Ask before acting**. **Bypass permissions** works on a bare-install runner only when its own configuration sets `allowBypass`; a container runner allows it. See [Harnesses](../agents/harnesses.md).
 
 :::hosted
 **Plan**: Basic, Premium or Enterprise on app.dispand.com. It sets how many workspaces the organization may have, and the organization owner changes it in **Billing**. See [Plans and billing](../workspace/billing.md).
@@ -178,7 +178,7 @@ On a self-hosted install it is the variable `DISPAND_SECRET_KEY`. See [Rotate th
 **Session**: One run of a model or CLI for a Job. A harness limits how many work at once, and the rest queue. See [Harnesses](../agents/harnesses.md).
 
 :::self-hosted
-**Setup code**: The value of `DISPAND_SETUP_CODE`, which the first visit asks for to create the owner account. See [Install with Docker Compose](../self-hosting/install.md).
+**Setup code**: The value of `DISPAND_SETUP_CODE`, which the first visit asks for to create the owner account. It also resets any account's password, so keep it as secret as the owner's password. See [Install with Docker Compose](../self-hosting/install.md).
 :::
 
 **Skill**: A folder with a `SKILL.md` file that teaches an agent how to do something. See [Skills](../tools/skills.md).

@@ -18,7 +18,7 @@ There are six kinds. There is no inbound e-mail address: mail reaches an agent t
 | **Poll** | A tool lists something new. | The trigger's owner: the person who created it, until someone takes it over. |
 | **Webhook** | Another service calls the trigger's URL. | The trigger's owner: the person who created it, until someone takes it over. |
 
-The Job's person receives its Approvals first and is the one who can stop it from its page. For a schedule, a table change, a poll or a webhook, the trigger stays its owner's when someone else edits it: its later Jobs are still theirs, and a schedule's still use their subscription. Someone else makes it theirs only by taking it over. Who reads a Job and where its Questions go are in [Jobs](jobs.md) and [When agents ask agents or people](../agents/asking.md).
+The Job's person receives its Approvals first and can stop it from its page; so can a manager, except for a chat, a Job a chat consulted, or a workflow run. For a schedule, a table change, a poll or a webhook, the trigger stays its owner's when someone else edits it: its later Jobs are still theirs, and a schedule's still use their subscription. Someone else makes it theirs only by taking it over. Who reads a Job and where its Questions go are in [Jobs](jobs.md) and [When agents ask agents or people](../agents/asking.md).
 
 A trigger keeps its kind for life: to change it, create another trigger. A **Chat** trigger and a **Button** trigger can be switched into each other.
 
@@ -62,6 +62,8 @@ Any member can chat with any agent: if the agent has no enabled **Chat** trigger
 ## Settings of a trigger
 
 - **Enabled**: when off, the trigger starts nothing. The switch appears once the trigger exists. For a schedule it is the **Paused** switch inside the schedule settings.
+
+  Turning it off discards what waits: poll items, webhook deliveries and table changes that wait (for the hour's cap, a running Job or a budget) are refused and never start a Job. Turning it back on makes a poll's next run a new baseline, so those items don't return. Let the waiting items start first: **Latest deliveries** shows the last 20 deliveries, waiting ones included, but **Latest polls** covers only the last 5 polls, so an older poll item can still be waiting unseen.
 - **One at a time**, for a **Schedule**, a **Table change**, a **Poll** or a **Webhook**: a Job from this trigger never starts while another Job from it is still going. What happens to the fire differs by kind:
   - **Schedule**: the time is skipped.
   - **Table change**, **Poll** and **Webhook**: the change, item or delivery waits until the Job ends.
@@ -135,7 +137,9 @@ A tool is asked for its list every few minutes. Each new item starts a Job, and 
 4. Set **Items at**: where the list is in the result, keys separated by dots (`value`, `data.items`). Leave it empty when the result is the list.
 5. Set **Item id at**: what identifies an item within it (`id` by default).
 6. Set **Every (minutes)**: from 1 to 1440, default 5.
-7. Set **At most, Jobs an hour**: from 1 to 1000, default 60. Past it, new items wait their turn and none is lost.
+7. Set **At most, Jobs an hour**: from 1 to 1000, default 60. Past it, new items wait their turn. They are kept only while the trigger stays on and keeps reading the same thing: see the warning below.
+
+Items that wait are refused, and never start a Job, when you turn the trigger off or change its tool, action, arguments, **Items at** or **Item id at**. The next poll is a new baseline, so they don't return.
 
 To see what the poll would find before you save, press **Check** under **Item id at**. Dispand calls the action once with the settings as they are on the sheet, asking for items since a day ago (`{{lastPoll}}` is a day back), and reads the first page only. It says how many items it found, how many have no id (those would start nothing), and shows one item as its Job would be told it, or says what is wrong: no list at **Items at**, an action polls may not read, a tool waiting for its sign-in. A check saves nothing, starts no Job and doesn't change what the first poll records. You can check ten times every ten minutes ("Too many checks: try again in a few minutes.").
 
@@ -154,7 +158,7 @@ Mail arrives as a Poll. Pick one of these tools and the settings are filled in:
 
 Another service (GitHub, Stripe, a form on a site, a script) calls a URL, and each call starts a Job told what it sent.
 
-1. Set **At most, Jobs an hour**: from 1 to 1000, default 60. Past it, deliveries wait their turn and none is lost.
+1. Set **At most, Jobs an hour**: from 1 to 1000, default 60. Past it, deliveries wait their turn, up to 100 for the trigger: from then on the service gets `429`. Deliveries that wait are refused if you turn the trigger off.
 2. Select **Create trigger**. The sheet stays open on the **Webhook URL**.
 3. Select **Copy** and paste the URL in the service's webhook settings. Dispand shows it only this once. Anyone with the URL can start this agent's Jobs with text they choose: keep it like a password.
 4. Send a test from the service, or run the `curl` command the sheet shows. **Latest deliveries** lists it with what it did.
