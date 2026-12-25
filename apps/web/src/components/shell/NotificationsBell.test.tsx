@@ -167,6 +167,8 @@ test("the open tab's notification names the newest item's agent and kind, under 
     note: false,
     push: true,
     email: false,
+    summaryHour: null,
+    summaryTimeZone: null,
     mail: "noMail",
     address: "ada@example.com",
   });
@@ -193,6 +195,8 @@ test("the open tab's notification names the newest item's agent and kind, under 
     note: false,
     push: true,
     email: false,
+    summaryHour: null,
+    summaryTimeZone: null,
     mail: "noMail",
     address: "ada@example.com",
   });

@@ -11,12 +11,14 @@ import {
   boolean,
   check,
   customType,
+  date,
   doublePrecision,
   index,
   integer,
   jsonb,
   pgTable,
   primaryKey,
+  smallint,
   text,
   timestamp,
   unique,
@@ -3030,24 +3032,53 @@ export const pushFailureDeliveries = pgTable(
  * What a person hears about and how (Your profile's Notifications, `push/settings.ts`). No row: the
  * defaults, the same as each column's.
  */
-export const notificationSettings = pgTable("notification_settings", {
-  userId: text("user_id")
-    .primaryKey()
-    .references(() => user.id, { onDelete: "cascade" }),
-  /** An approval, a question or a notice waits for them in the Inbox. */
-  waiting: boolean("waiting").notNull().default(true),
-  /** A Job of theirs (`runs.owner_id`) failed. */
-  jobFailed: boolean("job_failed").notNull().default(true),
-  /** An agent left them a note (`notes/notes.ts`): off unless they turn it on, so notes never become noise. */
-  note: boolean("note").notNull().default(false),
-  /** By Web Push, on each device they turned notifications on for. */
-  push: boolean("push").notNull().default(true),
-  /** By e-mail to their verified address, where the install sends mail: at most one an hour per workspace (`notifications/email.ts`). */
-  email: boolean("email").notNull().default(false),
-  /** When e-mail was last turned on: only what comes after it is mailed. */
-  emailOnAt: timestamp("email_on_at", { withTimezone: true }),
-  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-});
+export const notificationSettings = pgTable(
+  "notification_settings",
+  {
+    userId: text("user_id")
+      .primaryKey()
+      .references(() => user.id, { onDelete: "cascade" }),
+    /** An approval, a question or a notice waits for them in the Inbox. */
+    waiting: boolean("waiting").notNull().default(true),
+    /** A Job of theirs (`runs.owner_id`) failed. */
+    jobFailed: boolean("job_failed").notNull().default(true),
+    /** An agent left them a note (`notes/notes.ts`): off unless they turn it on, so notes never become noise. */
+    note: boolean("note").notNull().default(false),
+    /** By Web Push, on each device they turned notifications on for. */
+    push: boolean("push").notNull().default(true),
+    /** By e-mail to their verified address, where the install sends mail: at most one an hour per workspace (`notifications/email.ts`). */
+    email: boolean("email").notNull().default(false),
+    /** When e-mail was last turned on: only what comes after it is mailed. */
+    emailOnAt: timestamp("email_on_at", { withTimezone: true }),
+    /** The hour of their morning summary (`notifications/summary.ts`), null when off, and the IANA zone it is read in. */
+    summaryHour: smallint("summary_hour"),
+    summaryTimeZone: text("summary_time_zone"),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [check("notification_settings_summary", sql`${t.summaryHour} is null or (${t.summaryHour} between 5 and 11 and ${t.summaryTimeZone} is not null)`)],
+);
+
+/**
+ * A person's last morning summary in a workspace (`notifications/summary.ts`). A row of its own, as an organization's owner
+ * has none in `workspace_members`.
+ */
+export const morningSummaries = pgTable(
+  "morning_summaries",
+  {
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    /** The day it was last claimed, in the person's zone: claimed before it is sent, and kept when there was nothing to say. */
+    summarizedOn: date("summarized_on", { mode: "string" }).notNull(),
+    /** The period of the last one that reached them: the next starts where it ended. No `from`: none has yet, and the next starts at `at`. */
+    summarizedFrom: timestamp("summarized_from", { withTimezone: true }),
+    summarizedAt: timestamp("summarized_at", { withTimezone: true }),
+  },
+  (t) => [primaryKey({ columns: [t.workspaceId, t.userId] }), index("morning_summaries_user_idx").on(t.userId)],
+);
 
 /** When a person was last mailed about a workspace (claimed before it is sent): their next e-mail about it waits an hour. */
 export const emailSends = pgTable(

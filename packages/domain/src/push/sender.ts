@@ -1,4 +1,4 @@
-import { and, desc, eq, exists, gt, gte, inArray, isNull, ne, not, or, sql } from "drizzle-orm";
+import { and, desc, eq, exists, gt, gte, inArray, isNotNull, isNull, ne, not, or, sql } from "drizzle-orm";
 import { alias, QueryBuilder } from "drizzle-orm/pg-core";
 import { generateRequestDetails, type PushSubscription, type RequestOptions, WebPushError } from "web-push";
 import type { Db } from "../db/client.ts";
@@ -21,11 +21,13 @@ import { ANY_WORKSPACE, type Engine } from "../engine/engine.ts";
 import { jobAgentNameSql } from "../jobs/agent-name.ts";
 import { failureItemsOf, failureNeedsYou, sourceOf, unacknowledgedFailure } from "../jobs/failures.ts";
 import { emailTargets, sendEmails } from "../notifications/email.ts";
+import { claimSummary, dueDay, dueSummaries, type DueSummary, mailSummary, reachable, recordPeriod, returnClaim } from "../notifications/summary.ts";
 import { type NoticeEmail, pushes } from "../notifications/settings.ts";
 import { errorKind, logError } from "../log.ts";
 import { type Language, rendered } from "../messages/index.ts";
 import type { SecretBox } from "../secrets.ts";
-import { waitingTotal } from "../questions/procedures.ts";
+import { awaySummary } from "../questions/away.ts";
+import { waiting as waitingFor, waitingTotal } from "../questions/waiting.ts";
 import { isFor, mayBeFor } from "../spending/items.ts";
 import { asked, itemText, ofItem, toldKinds } from "./items.ts";
 import { inSpan, meter, recordError, tracer } from "../telemetry/index.ts";
@@ -54,7 +56,21 @@ export const retryDelay = (failures: number, base = RETRY_MS) => Math.min(base *
 /** `tag`: the notification it replaces, when not an Inbox item's (`dispand-inbox`): a failure never hides an Approval's alert. */
 export type PushPayload = { text: string; count: number; itemId: string; waiting: number; tag?: string };
 
-/** How long a push service has to answer. */
+/**
+ * A morning summary's push: its kind and one fixed sentence, with no figure and no name. `itemId` is what a click opens, as
+ * for an item: here the opaque id of the workspace whose summary it is.
+ */
+export type SummaryPayload = { kind: "summary"; text: string; itemId: string };
+
+/**
+ * How often the due morning summaries are looked for.
+ * `shortcut: one that couldn't go is tried again as often, until its morning is over; back off per person if a push service complains.`
+ */
+export const SUMMARY_EVERY_MS = 60_000;
+/** How many summaries are sent at once: a push service that hangs holds up only these. */
+export const SUMMARIES_AT_ONCE = 5;
+
+/** How long a push service has to answer, and the mailer for a morning summary. */
 export const TIMEOUT_MS = 15_000;
 
 export type Send = (subscription: PushSubscription, payload: string, options: RequestOptions) => Promise<unknown>;
@@ -335,6 +351,9 @@ export class PushSender {
   private mailing: Promise<void> | undefined;
   private mailAgain = false;
   private mailFailures = 0;
+  private summaries: NodeJS.Timeout | undefined;
+  /** The sweep of the morning summaries under way, if any. */
+  private summarizing: Promise<void> | undefined;
   private readonly stopping = new AbortController();
 
   constructor(
@@ -358,6 +377,19 @@ export class PushSender {
     })();
     // What waited while the app was down.
     this.wake();
+    this.summaries = setInterval(
+      detached(() => void inScope(SYSTEM, () => this.summarize())),
+      SUMMARY_EVERY_MS,
+    );
+    this.summaries.unref();
+  }
+
+  /** Sends the morning summaries due now, one sweep at a time: while one runs, no other starts, and its end is what this answers. */
+  summarize(clock = () => new Date()): Promise<void> {
+    this.summarizing ??= this.sendSummaries(clock)
+      .catch((err: unknown) => logError("push.summaries failed", err))
+      .finally(() => (this.summarizing = undefined));
+    return this.summarizing;
   }
 
   /** Flushes after `delay`, or sooner when already due sooner: what comes meanwhile goes in the same push. */
@@ -392,8 +424,8 @@ export class PushSender {
   async stop(): Promise<void> {
     this.stopping.abort();
     clearTimeout(this.timer);
-    await this.running;
-    await this.mailing;
+    clearInterval(this.summaries);
+    await Promise.all([this.running, this.mailing, this.summarizing]);
   }
 
   private sendWaiting(): Promise<void> {
@@ -468,6 +500,84 @@ export class PushSender {
       if (failed) this.wake(retryDelay(++this.mailFailures, this.options.retryMs));
       else this.mailFailures = 0;
     });
+  }
+
+  private sendSummaries(clock: () => Date): Promise<void> {
+    return inSpan(traces, "push.summaries", {}, errorKind, async (span) => {
+      const due = await dueSummaries(this.db, clock());
+      span.setAttribute("dispand.push.count", due.length);
+      const queue = due.values();
+      const work = async () => {
+        for (const summary of queue) {
+          const { organizationId, workspaceId, userId } = summary;
+          // Its own scope for each, so several go at once whether or not the tenancy splits them.
+          await eachScope(
+            this.db,
+            async () => [{ organizationId, workspaceId, userId }],
+            () => this.summarizeOne(summary, clock),
+          ).catch((err: unknown) => logError("push.summary failed", err));
+        }
+      };
+      await Promise.all(Array.from({ length: SUMMARIES_AT_ONCE }, work));
+    });
+  }
+
+  /** One person's summary in one workspace: claimed first, so it goes once a day; the claim is given back only when it surely didn't go, and one that reached them nowhere leaves its period to the next. */
+  private async summarizeOne(read: DueSummary, clock: () => Date): Promise<void> {
+    const { organizationId, workspaceId, userId } = read;
+    if (!(await authorize(this.db, userId, organizationId, workspaceId))) return;
+    // The time now, not when the sweep began: the sends before this one may have lasted past the cutoff.
+    const now = clock();
+    const today = dueDay(read, now);
+    if (!today || this.stopping.signal.aborted) return;
+    const due = { ...read, today };
+    if (!(await claimSummary(this.db, due))) return;
+    // Until something is sent, an error is a sure refusal.
+    let outcomes: string[] = ["refused"];
+    let recorded = false;
+    // Where the last one ended, or one that never reached them starts; with neither, a day back.
+    const since = due.summarizedAt ?? new Date(now.getTime() - 86_400_000);
+    try {
+      // Check at use, as the Inbox does: an escalation no longer theirs moves on first.
+      const routed = await this.db
+        .select({ itemId: questions.id })
+        .from(questions)
+        .where(and(waitingFor(this.db, userId, workspaceId), isNotNull(questions.route)));
+      for (const { itemId } of routed) await this.stillTheirs({ itemId, ownerId: userId });
+      const away = await awaySummary(this.db, { userId, workspaceId }, { since, now, timeZone: due.timeZone });
+      if (away.movingOn.length + away.waiting.count + away.jobs.totals.jobs === 0) {
+        // With none before it, the next one starts here, even if it goes days later.
+        if (!due.summarizedAt) await recordPeriod(this.db, due, { from: null, at: now });
+        outcomes = [];
+        return;
+      }
+      // Before it goes: the page it opens reads it.
+      await recordPeriod(this.db, due, { from: away.since, at: now });
+      recorded = true;
+      const { devices, mailTo } = await reachable(this.db, due);
+      const { email } = this.options;
+      const vapid = devices.length > 0 ? await vapidKeys(this.db, this.secrets) : undefined;
+      outcomes = ["failed"];
+      outcomes = await Promise.all([
+        ...devices.map((device) =>
+          this.deliver(device, 1, vapid!, async (): Promise<SummaryPayload> => {
+            const text = rendered((device.chosen ?? device.language) as Language, "push.summary");
+            return { kind: "summary", text, itemId: workspaceId };
+          }),
+        ),
+        ...(email && mailTo ? [mailSummary(email.send, email.appUrl, workspaceId, mailTo, TIMEOUT_MS)] : []),
+      ]);
+    } catch (err) {
+      logError("push.summary failed", err);
+    } finally {
+      // Reached on one of their devices or by e-mail is enough: trying again would tell them twice.
+      if (!outcomes.includes("sent")) {
+        // One that failed with no clear answer (a timeout) may have gone: the day stays taken.
+        if (outcomes.includes("refused") && !outcomes.includes("failed")) await returnClaim(this.db, due, since);
+        // The period before it again; with none, this one's start, where the next one begins.
+        else if (recorded) await recordPeriod(this.db, due, { from: due.summarizedFrom, at: since });
+      }
+    }
   }
 
   /** Whether an escalation is still the person's (`checkEscalation`); one whose addressee may no longer be asked moves on now. */
@@ -579,31 +689,57 @@ export class PushSender {
     const items = await kind.theirs(settled, to);
     const newest = items[0];
     if (!newest) return "skipped";
+    const outcome = await this.deliver(
+      newest,
+      items.length,
+      vapid,
+      async (): Promise<PushPayload> => {
+        // The language the user chose in Settings, else the one that browser shows.
+        const language = (newest.chosen ?? newest.language) as Language;
+        const text = await kind.text(newest, language, items.length);
+        const reader = { db: this.db, job: undefined, ownerId: to.ownerId };
+        const waiting = (await waitingTotal(this.db, to.ownerId, to.workspaceId)) + (await failureItemsOf(reader, to.workspaceId));
+        return { text, count: items.length, itemId: newest.itemId, waiting, ...(kind.tag ? { tag: kind.tag } : {}) };
+      },
+      () => kind.record(items),
+    );
+    // Its item still waits: tried again either way.
+    return outcome === "refused" ? "failed" : outcome;
+  }
+
+  /**
+   * One payload to one device, then `record`: sent, gone (404 or 410: its subscription deleted), refused (another status) or
+   * failed (no clear answer: it may have gone). Telemetry counts both of the last as failed.
+   */
+  private deliver(
+    device: Pick<Item, "subscriptionId" | "endpoint" | "keys">,
+    count: number,
+    vapid: { publicKey: string; privateKey: string },
+    payload: () => Promise<PushPayload | SummaryPayload>,
+    record?: () => Promise<unknown>,
+  ): Promise<string> {
     return traces.startActiveSpan(
       "push.send",
-      { attributes: { "dispand.push.subscription": newest.subscriptionId, "dispand.push.count": items.length } },
+      { attributes: { "dispand.push.subscription": device.subscriptionId, "dispand.push.count": count } },
       async (span) => {
         let outcome = "sent";
+        let refused = false;
         try {
-          // The language the user chose in Settings, else the one that browser shows.
-          const language = (newest.chosen ?? newest.language) as Language;
-          const text = await kind.text(newest, language, items.length);
-          const reader = { db: this.db, job: undefined, ownerId: to.ownerId };
-          const waiting = (await waitingTotal(this.db, to.ownerId, to.workspaceId)) + (await failureItemsOf(reader, to.workspaceId));
-          const payload: PushPayload = { text, count: items.length, itemId: newest.itemId, waiting, ...(kind.tag ? { tag: kind.tag } : {}) };
-          const keys = JSON.parse(this.secrets.open(newest.keys, subscriptionKeysAad(newest.endpoint))) as PushSubscription["keys"];
-          await (this.options.send ?? pushVia(globalThis.fetch))({ endpoint: newest.endpoint, keys }, JSON.stringify(payload), {
+          const body = JSON.stringify(await payload());
+          const keys = JSON.parse(this.secrets.open(device.keys, subscriptionKeysAad(device.endpoint))) as PushSubscription["keys"];
+          await (this.options.send ?? pushVia(globalThis.fetch))({ endpoint: device.endpoint, keys }, body, {
             vapidDetails: { subject: this.options.subject, ...vapid },
             urgency: "high",
           });
-          await kind.record(items);
+          await record?.();
         } catch (err) {
           if (err instanceof WebPushError && (err.statusCode === 404 || err.statusCode === 410)) {
             outcome = "gone";
-            await this.db.delete(pushSubscriptions).where(eq(pushSubscriptions.id, newest.subscriptionId));
+            await this.db.delete(pushSubscriptions).where(eq(pushSubscriptions.id, device.subscriptionId));
           } else {
             outcome = "failed";
-            logError("push.send failed", err, { ref: newest.subscriptionId });
+            refused = err instanceof WebPushError && typeof err.statusCode === "number";
+            logError("push.send failed", err, { ref: device.subscriptionId });
           }
           recordError(span, outcome);
         } finally {
@@ -611,7 +747,7 @@ export class PushSender {
           counts.counter("dispand.push.sent").add(1, { "dispand.result": outcome });
           span.end();
         }
-        return outcome;
+        return refused ? "refused" : outcome;
       },
     );
   }

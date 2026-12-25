@@ -37,7 +37,7 @@ const USES: Record<string, string[]> = {
   "questions/procedures.ts": ["listing (a closed one too, re-checked as its history is read)", "counting (the bell and its stream)"],
   "questions/answer.ts": ["answering (re-checked before its payload is read)"],
   "workflows/conversations.ts": ["ranking conversations by pending questions the viewer can still answer"],
-  "push/sender.ts": ["notifying, and each retry"],
+  "push/sender.ts": ["notifying, and each retry", "counting what a morning summary would say"],
 };
 
 /** Files that read a question's addressee and are no use of one, with why. */
@@ -59,6 +59,7 @@ const NOT_USES: Record<string, string> = {
   "connector/approvals.ts": "writes a connected app's Approval to the conversation's own person, which is no escalation: it has no route",
   "plugins/resolve.ts": "writes a plugin update's Approval, which is no escalation",
   "plugins/readings.ts": "writes the Approvals of Stem's release-notes fixes, each to the owner of the use it edits, which is no escalation",
+  "questions/away.ts": "reads whom a waiting question was asked to, for whether its next hop is the last: its callers check the person's escalations first",
   "spending/items.ts":
     "whose an Inbox item is: the first condition of the listings, and a workflow run's limit per Job, which is no escalation: it has no route",
   "assistant/review.ts": "counts stale items for the Assistant's review: never shows, answers or notifies one",

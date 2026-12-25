@@ -430,7 +430,9 @@
   to count again (`attentionChanged`): no push goes. The count (`questions.count`, and `questions.stream` after every change)
   reads what "Waiting for you" lists, with the same predicate and after the same check at use of
   the caller's escalations, so it counts each waiting item once and never one the Inbox would
-  not show. The Inbox and the bell also hold the person's failures (`jobs/failures.ts`): their own
+  not show. `questions.away` (`questions/away.ts`) is the shared read of what a person who was away
+  comes back to: their Questions already overdue or due within the next day, what waits for them, by that predicate, and
+  what their automated Jobs did since. The Inbox and the bell also hold the person's failures (`jobs/failures.ts`): their own
   runs of the workspace that failed by themselves (not with `STOPPED`, which every stop gives: by
   hand, a declined checkpoint, a revoked consult, a deleted agent), not a consult's Job (the Job
   that asked gets its failure), until acknowledged. `runs.failures` lists them in a Failed group,
@@ -507,6 +509,24 @@
   subscription, so an item alerts once. Telemetry:
   a `push.flush` span, a `push.send` span per device, `dispand.push.sent` by `dispand.result`
   (`sent`, `gone`, `failed`), never the payload.
+- **The morning summary:** off by default, at the hour (5 to 11) and in the IANA zone the person chose
+  (`notification_settings.summary_hour`, `summary_time_zone`). `PushSender` sweeps every minute
+  (`summarize`, `notifications/summary.ts`): for each workspace a person may open where it is past
+  their hour and before 11:00 there (noon for 11:00) and no summary was claimed that day, it claims
+  the day, then reads `questions.away`'s function from the later of the last summary and seven days ago (24 hours the first time).
+  A sweep sends to 5 people at once and reads the clock again before each claim: past the cutoff, or
+  once the sender stops, it claims no one more. A minute that comes while one still runs is skipped.
+  Nothing to say keeps the claim and sends nothing; else a push of kind `summary` goes to each
+  device, and an e-mail where that is on. Reaching them once is enough. A definite refusal (a push
+  service's error status, or a mailer's error with `refused: true`) gives the claim back, for the
+  next sweep, and keeps where its period starts, so one skipped that day is covered by the next.
+  A push service and the mailer have 15 seconds each to answer. After a timeout or an unclear error,
+  which may have gone, or with no device left and no e-mail, the day stays claimed and the last
+  period is put back, so the next summary covers this one's too. The claim and the last period are a row of
+  `morning_summaries` per workspace and person, not of `workspace_members`, which an organization's
+  owner may have no row in. The push opens `/summary` (`routes/_app.summary.tsx`), which reads that
+  period (`questions.summary`), then `questions.away` over it: up to now on the day it went, up to
+  its end on a later one.
 - **Stopping a run:** `runs.stop` (`Engine.stopRun`) fails every step of the run still open
   with "Stopped" (a step that never started too), expires its pending questions and fails the
   run, in one transaction, then cuts what the run was doing: a Tool step's call under way is

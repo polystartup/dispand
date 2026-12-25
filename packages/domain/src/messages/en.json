@@ -642,7 +642,8 @@
     "failed_one": "A Job of {{agent}} failed.",
     "failed_other": "A Job of {{agent}} failed, and {{count}} Jobs failed in all.",
     "note_one": "{{agent}} left you a note.",
-    "note_other": "{{agent}} left you a note, and {{count}} new notes in all."
+    "note_other": "{{agent}} left you a note, and {{count}} new notes in all.",
+    "summary": "Your morning summary is ready."
   },
   "engine": {
     "selectionSteered": "This conversation received text from an agent that can't change the workspace: it goes on only on a cloud harness, or on a runner updated since.",

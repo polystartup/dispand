@@ -1751,6 +1751,13 @@
       "when": 1798208430457,
       "tag": "0249_reader_role",
       "breakpoints": true
+    },
+    {
+      "idx": 250,
+      "version": "7",
+      "when": 1798220158246,
+      "tag": "0250_morning_summary",
+      "breakpoints": true
     }
   ]
 }
