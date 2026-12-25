@@ -131,10 +131,11 @@
   and brings them to the tool's page, where `mine.error` gives it to them alone (null to a Job, whose conversation others may read), until
   they start another sign-in or a listing of theirs works; a listing of theirs that fails leaves its reason there too. Another address, transport or client ends every person's
   sign-in with the tool's. A person's sign-ins in a workspace end
-  as they lose it (`endPersonSignIns`), with the agents they removed, and their rows go with the person. Whatever ends or replaces one goes through `endOwn` or `replaceOwn` (`tools/oauth-store.ts`), which end what was asked about it
+  as they lose it (`endPersonSignIns`), with the agents they removed and the use they opened on their triggers, and their rows go with the person. Whatever ends or replaces one goes through `endOwn` or `replaceOwn` (`tools/oauth-store.ts`), which end what was asked about it
   and give its row another id, so that no trigger opened for the last one is for this one (`covers`, `runners/grants.ts`), and keep the agents they removed. An ended one's row stays without its sealed state (`authorize`, `replaces`) until they
-  connect again, under the same id: a trigger they allow meanwhile uses that next one. A first sign-in replaces none.
-  One made again in place (no disconnection) is the same one, its agents and opened triggers kept, only when the account is confirmed to be the same; to another account, or
+  connect again, under the same id: a trigger they allow meanwhile uses that next one. A first sign-in replaces none, nor does one after a flow begun and never finished.
+  An agent's deletion and the end of a sign-in take the rows of the two in one order (`lockSignInAgents`, `engine/step-rows.ts`).
+  One made again in place (no disconnection) is the same one, its agents, opened triggers and creation time kept (so its polls go on from where they were), only when the account is confirmed to be the same; to another account, or
   where nothing tells, it is replaced (`replaceOwn`). `mine.renewed` (`kept` or `ended`) has the page say which. The account is what the server's ID token names (`accountOf`) or, for the catalog's Gmail and
   Microsoft entries, whose sign-ins ask for no ID token, what their provider answers to the scopes they already have (`accountAt`): the mailbox's address, the Graph user's id, and for the
   calendar, which can't read the user, its owner's address. It is asked once, as the callback has the tokens (`dispand.tool.oauth`, step `account`), and sealed with them; a refresh neither asks nor changes it, and a shared account's is never asked.
