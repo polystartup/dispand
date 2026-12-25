@@ -385,6 +385,13 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
 - **Telemetry carries no secret and no content.**
   [`redact.test.ts`](packages/domain/src/telemetry/redact.test.ts): "a value equal to a secret the process opened is dropped, whatever its key";
   [`zzz-telemetry.spec.ts`](apps/web/e2e/zzz-telemetry.spec.ts) (end to end): "telemetry exported during the whole suite holds no secret and no content".
+- **No error is printed with its words**: a failed query's message, cause and stack hold its parameters (session
+  tokens, e-mail addresses, password hashes). Better Auth, a server function or a route that throws is logged through
+  `logError`, which keeps only the error's class names, Postgres code and constraint name, each
+  only when it has their shape.
+  [`auth-logs.test.ts`](packages/domain/src/auth-logs.test.ts): "a failed session or sign-in query prints no token, e-mail or password hash";
+  [`entry-errors.test.ts`](apps/web/src/server/entry-errors.test.ts): "an error a route throws is answered 500 and logged without its message, cause or stack";
+  [`safe.test.ts`](apps/web/src/server/safe.test.ts): "unexpected errors are logged without their words and replaced by a generic one".
 - **The server's secrets come from its environment**, never from git, logs or client bundles.
   No test enforces this.
 
@@ -432,6 +439,11 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   Out of scope: a pin made before the read's digest was kept that isn't at the installed commit carries none and isn't
   withheld until its next pin (every pin since carries it); a pin that moves between a start's read and its check fails that
   start at the runner's fetch, which serves only the current revision.
+- **Text from a plugin, a marketplace, a skill, a tool server or a provider holds the event loop a bounded time.**
+  Frontmatters are parsed within a size per file and per read; placeholders, changelog headings, event streams and
+  provider errors are read in linear time.
+  [`parse-time.test.ts`](packages/domain/src/parse-time.test.ts): "%s holds the event loop a bounded time";
+  [`native-plugins.test.ts`](apps/runner/src/sandbox/native-plugins.test.ts): "frontmatters are read in a bounded time: each past 8 KiB, and all past 128 KiB, are dropped unread".
 - **Skill files never name a path outside their skill.**
   [`package.test.ts`](packages/domain/src/skills/package.test.ts): "refuses unsafe paths";
   [`skills.test.ts`](apps/runner/src/skills.test.ts): "an unsafe path is refused before anything is written".
@@ -475,6 +487,9 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`egress.test.ts`](apps/runner/src/sandbox/egress.test.ts): "a public-only list refuses every private and special-purpose range, in every form, and still lets public addresses through",
   "a CONNECT to a name resolving to a private address is refused on a public-only route, not on another";
   [`sessions.test.ts`](apps/runner/src/sessions.test.ts): "a runner tool with its own image ends the start on a runner without gVisor, before the CLI starts or any folder is made".
+- **A cloud model call that is stopped or cut is counted at least as what it streamed back, and never below its provider's counts.**
+  [`runner.test.ts`](packages/domain/src/cloud/runner.test.ts): "a call cut mid-answer counts what it streamed when the provider's counts say less, and never less than they say";
+  [`clients.test.ts`](packages/domain/src/cloud/clients.test.ts): "the %s client sizes every streamed delta, its tool arguments too, for a call cut before its counts".
 - **A personal subscription is spent only on its subscriber's own work, and never enters a worker.** Their own work: a Job
   or chat they start by hand, a workflow run they start themselves (not a page's code or a Job), a consult whose
   every Job up its chain is theirs, the first one started by hand, and the Jobs and runs of a schedule they own unless it
