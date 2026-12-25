@@ -41,7 +41,22 @@ const LEFT_OUT_KINDS = ["skills", "runnerTools"] as const;
 export type Agent = Awaited<ReturnType<typeof api.agents.get>>;
 
 /** A tool as its lists name it: a plugin's under its plugin's name, so it never reads as one of the owner's. */
-const toolLabel = (tool: { name: string; plugin: { name: string } | null } | undefined) => tool && qualifiedName(tool.plugin?.name ?? null, tool.name);
+const toolLabel = (tool: { name: string; plugin: { name: string } | null; signInMode?: string } | undefined, t: (key: "editor.privateAccount") => string) =>
+  tool && (tool.signInMode === "private" ? t("editor.privateAccount") : qualifiedName(tool.plugin?.name ?? null, tool.name));
+
+type Labelled = NonNullable<Parameters<typeof toolLabel>[0]> & { id: string };
+
+/** An effective tool with the name its lists give it: its row's label, else the name the agent holds it by. */
+const named = <E extends { toolId: string }>(e: E, rows: Labelled[] | undefined, held: Agent["tools"] | undefined, t: Parameters<typeof toolLabel>[1]) => ({
+  ...e,
+  name:
+    toolLabel(
+      rows?.find((r) => r.id === e.toolId),
+      t,
+    ) ??
+    held?.find((r) => r.toolId === e.toolId)?.name ??
+    e.toolId,
+});
 
 /** Why the server refused the change, when it says so for a person to read; else `fallback`. */
 const reason = (e: unknown, fallback: string) => refusal(e, fallback, ["FORBIDDEN", "BAD_REQUEST"]);
@@ -170,10 +185,7 @@ export function AgentEditor({
     toolIds,
     chosen.map((p) => ({ name: p.name, requiredToolIds: p.requiredTools.map((t) => t.id) })),
   )
-    .map((t) => ({
-      ...t,
-      name: toolLabel(tools.data?.find((row) => row.id === t.toolId)) ?? agent?.tools.find((row) => row.toolId === t.toolId)?.name ?? t.toolId,
-    }))
+    .map((e) => named(e, tools.data, agent?.tools, t))
     .sort((a, b) => a.name.localeCompare(b.name));
   const addable = (tools.data ?? []).filter((t) => !agentTools.some((a) => a.toolId === t.id));
   const tables = useQuery(orpc.tables.list.queryOptions());
@@ -395,9 +407,9 @@ export function AgentEditor({
                 <SelectValue placeholder={t("editor.addTool")} />
               </SelectTrigger>
               <SelectContent>
-                {addable.map((t) => (
-                  <SelectItem key={t.id} value={t.id}>
-                    {toolLabel(t)}
+                {addable.map((row) => (
+                  <SelectItem key={row.id} value={row.id}>
+                    {toolLabel(row, t)}
                   </SelectItem>
                 ))}
               </SelectContent>

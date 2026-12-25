@@ -357,3 +357,33 @@ test("after a save, the next one is read from what the server kept: a name it tr
   expect(fake.agents.update.mock.calls[0]![0]).toMatchObject({ name: "Editor", read: { name: "Writer" } });
   expect(fake.agents.update.mock.calls[1]![0]).toMatchObject({ name: "Editor", read: { name: "Editor", description: "" } });
 });
+
+test("an agent's accounts: each shared one by name, and the private one as that of the person it works for", async () => {
+  const row = (id: string, name: string, signInMode: "shared" | "private") => ({ id, name, plugin: null, signInMode, actions: [] });
+  const writer = {
+    ...agent,
+    builtIn: undefined,
+    name: "Writer",
+    tools: [
+      { toolId: "t_shared", name: "support@", explicit: true },
+      { toolId: "t_private", name: "Gmail (private)", explicit: true },
+    ],
+  };
+  // `mount` lists no tools: the list it fetched is set, and the editor mounted again.
+  mount(writer as unknown as Agent);
+  fake.tools.list.mockResolvedValue([
+    row("t_shared", "support@", "shared"),
+    row("t_private", "Gmail (private)", "private"),
+    row("t_other", "sales@", "shared"),
+  ] as never);
+  cleanup();
+  render(
+    <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <AgentEditor agent={writer as unknown as Agent} />
+    </QueryClientProvider>,
+  );
+  const list = (await screen.findByRole("heading", { name: "Tools" })).closest("section")!;
+  expect(await within(list).findByText("support@")).toBeTruthy();
+  expect(within(list).getByText("The private account of the person it works for")).toBeTruthy();
+  expect(within(list).queryByText("Gmail (private)")).toBeNull();
+});
