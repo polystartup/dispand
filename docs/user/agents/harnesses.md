@@ -85,9 +85,9 @@ A harness can't change between CLI and cloud. Create a new one instead.
 | **Ask before acting** | Yes | Yes | Commands and file edits ask before they run, unless a remembered rule allows them. |
 | **Accept file edits** | Yes | No | Claude Code's mode where file edits go ahead. Commands still ask. |
 | **Plan only** | Yes | No | Claude Code's plan mode. |
-| **Bypass permissions** | Yes | Yes | No asking. Needs the runner's own approval, below. |
+| **Bypass permissions** | Yes | Yes | No asking. On a bare install, needs the runner's own approval, below. |
 
-**Bypass permissions** is refused unless the runner machine allows it. On the runner, set `allowBypass` to `true` in its `config.json`, then restart the runner. The form shows the exact path and command for the runner's install. A session started without that setting fails with "bypassPermissions is not allowed by this runner's config (allowBypass)". See [Runner configuration](../runners/config.md).
+On a bare-install runner, **Bypass permissions** is refused unless the machine allows it. A container runner allows it without any setting, because its worker container is the sandbox: any manager can pick the mode for a harness that runs there. On a bare install, set `allowBypass` to `true` in its `config.json`, then restart the runner. The form shows the exact path and command for the runner's install. A bare-install session started without that setting fails with "bypassPermissions is not allowed by this runner's config (allowBypass)". See [Runner configuration](../runners/config.md).
 
 Even in bypass mode, tools that Dispand manages still follow each agent's **Ask before use** switches.
 

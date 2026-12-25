@@ -82,7 +82,7 @@ The supervisor gets the Docker socket, which is root on the machine, to start wo
 Dispand cannot change a runner's `config.json`. The runner takes these from it, whatever the server asks:
 
 - **Where sessions run.** Only in fresh per-run folders the runner creates under its first root, `<root>/runs/<run key>`. It refuses a folder that already exists and any path with a symbolic link. It resumes a CLI session only for a session ID it recorded itself.
-- **Bypass permissions.** A harness set to **Bypass permissions** is refused unless the runner's configuration sets `allowBypass` to `true`. See [Runner configuration](config.md).
+- **Bypass permissions.** On a bare install, a harness set to **Bypass permissions** is refused unless the runner's configuration sets `allowBypass` to `true`. A container runner allows it without that setting, because each session runs in a worker container, which is the sandbox: any manager can pick the mode for a harness on it. See [Runner configuration](config.md).
 - **Which commands start.** The only commands a runner starts for a session's tools are the MCP servers listed in its own configuration, plus plugin servers whose files match a digest you allowed on that machine. The server names one; it never sends one.
 - **Sessions load no project settings.** A run folder's own `.claude/`, hooks, `.mcp.json` and `CLAUDE.md` are not loaded. Only the CLI's own user settings load.
 
