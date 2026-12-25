@@ -40,7 +40,15 @@ const OTHERS: Record<string, string[]> = {
       "pages.use",
       "pages.versions",
     ],
-    ...["plugins.list", "plugins.uninstallPreview", "plugins.updatePreview", "plugins.setupPreview", "plugins.conflicts", "plugins.tableChanges", "plugins.releaseNotes"],
+    ...[
+      "plugins.list",
+      "plugins.uninstallPreview",
+      "plugins.updatePreview",
+      "plugins.setupPreview",
+      "plugins.conflicts",
+      "plugins.tableChanges",
+      "plugins.releaseNotes",
+    ],
     ...["plugins.nativePreview", "plugins.scanOf", "marketplaces.list", "tools.catalog"],
   ],
   "a table's rows, which an agent writes there for the workspace, or for its person once they approved it": [

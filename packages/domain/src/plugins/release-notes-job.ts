@@ -261,7 +261,7 @@ async function usesShown(db: App["db"], uses: ReadingFacts["uses"]) {
       shown.push({ ...base, fields: { instructions: cut(`${key}|instructions`, t?.instructions ?? "") } });
     } else if (u.use.kind === "workflow") {
       const def = await workflowDef(db, u.use.id);
-      const steps = (def?.steps ?? []).flatMap((s) => (s.type === "agent" ? [[`step:${s.id}`, cut(`${key}|step:${s.id}`, s.prompt)]] : []));
+      const steps = (def?.steps ?? []).flatMap((s): [string, string][] => (s.type === "agent" ? [[`step:${s.id}`, cut(`${key}|step:${s.id}`, s.prompt)]] : []));
       shown.push({ ...base, fields: Object.fromEntries(steps) });
     } else shown.push({ ...base, fields: {} });
   }
