@@ -6,7 +6,7 @@ import { meter } from "../telemetry/index.ts";
 
 // What a private conversation read of its person's other private conversations with the same agent, and of their private
 // memory with it, kept at the read: its answers may quote them, so its person is told before they share it. Each is
-// recorded once: a conversation by its id alone, the memory as one thing. So is each runner the conversation left, which keeps a copy of it.
+// recorded once: a conversation by its id alone, the memory as one thing, a private account by its server's name. So is each runner the conversation left, which keeps a copy of it.
 
 const reads = meter("workspace").counter("dispand.conversation.reads", {
   description: "What a private conversation read for the first time of its person's other private things with its agent, by kind",
@@ -17,6 +17,8 @@ export const MEMORY = "memory";
 const BEFORE = "before";
 /** Before the id of a runner it ran on (`workflows/conversation-runners.ts`). */
 export const RAN_ON = "ran-on:";
+/** Before the name of a server its person's private account was used on (`recordAccount`). */
+const ACCOUNT = "account:";
 
 /**
  * `read`'s value; for a Job, with the conversations (`from`, null for a run in none, or `MEMORY`) whose content it holds
@@ -62,14 +64,36 @@ async function record(tx: Tx, jobId: string, from: (string | null)[]): Promise<v
   if (added.length > conversations) reads.add(1, { "dispand.read.kind": "memory" });
 }
 
-/** What the conversation read, for its person alone: how many of their other conversations, whether their private memory, and whether it began before this was kept. */
-export async function privateReadsOf(db: Db, conversationId: string): Promise<{ conversations: number; memory: boolean; before: boolean }> {
+/**
+ * Keeps that a Job's call used its person's private account on `server`, by the name it goes by, on the conversation the Job is in, one it
+ * was consulted from included. Nothing for a Job in none. By its name, so it is still told once the tool is gone.
+ */
+export async function recordAccount(db: Db, runId: string, server: string): Promise<void> {
+  const [run] = await db.select({ conversationId: runs.conversationId }).from(runs).where(eq(runs.id, runId));
+  if (!run?.conversationId) return;
+  const added = await db
+    .insert(conversationReads)
+    .values({ conversationId: run.conversationId, source: `${ACCOUNT}${server}` })
+    .onConflictDoNothing()
+    .returning({ source: conversationReads.source });
+  if (added.length) reads.add(1, { "dispand.read.kind": "account" });
+}
+
+/**
+ * What the conversation read, for its person alone: how many of their other conversations, whether their private memory, on which servers
+ * their private account was used, and whether it began before this was kept.
+ */
+export async function privateReadsOf(db: Db, conversationId: string): Promise<{ conversations: number; memory: boolean; before: boolean; accounts: string[] }> {
   const rows = await db.select({ source: conversationReads.source }).from(conversationReads).where(eq(conversationReads.conversationId, conversationId));
   const sources = rows.map((r) => r.source);
   return {
-    conversations: sources.filter((s) => s !== MEMORY && s !== BEFORE && !s.startsWith(RAN_ON)).length,
+    conversations: sources.filter((s) => s !== MEMORY && s !== BEFORE && !s.startsWith(RAN_ON) && !s.startsWith(ACCOUNT)).length,
     memory: sources.includes(MEMORY),
     before: sources.includes(BEFORE),
+    accounts: sources
+      .filter((s) => s.startsWith(ACCOUNT))
+      .map((s) => s.slice(ACCOUNT.length))
+      .sort(),
   };
 }
 

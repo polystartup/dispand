@@ -551,6 +551,31 @@ test("an account connected again asks again, whatever its person allowed the las
   expect(noteOf(await approve(s))).toBe(NOTE);
 });
 
+test("a conversation keeps that its person's private account was used, by a consult of it too, and tells them alone", async () => {
+  const s = await setup({ known: false });
+  await s.signIn("pat");
+  const told = async (runId: string, context = s.pat) => {
+    const read = await call(router.runs.get, { runId }, { context });
+    return "privateReads" in read ? read.privateReads?.accounts : undefined;
+  };
+  const [chat, asker, untouched] = [s.runId, await s.start(), await s.start()];
+  // Asked, not used yet.
+  expect(await s.sites.endpoint()).toMatch(NEEDS);
+  expect(await told(chat)).toEqual([]);
+  await approve(s);
+  for (let i = 0; i < 2; i++) expect(await s.sites.endpoint()).toContain("echoed");
+  expect(await told(chat)).toEqual(["Mail"]);
+  const consulted = await s.start();
+  await s.change({ conversationId: asker, cause: { kind: "consult", questionId: "q", jobId: asker, depth: 1 } }, consulted);
+  expect(await s.sites.endpoint(consulted)).toContain("echoed");
+  expect(await told(asker)).toEqual(["Mail"]);
+  expect(await told(untouched)).toEqual([]);
+  // Once shared too, and to nobody else.
+  await share(s);
+  expect(await told(chat)).toEqual(["Mail"]);
+  expect(await told(chat, s.sam)).toBeUndefined();
+});
+
 test("a person lists the agents they allowed on their private account and removes one, which then asks again; nobody else can", async () => {
   const s = await setup({ known: false });
   const { context: owner, pat, sam, toolId: id, agent } = s;
