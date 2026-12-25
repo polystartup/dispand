@@ -165,3 +165,17 @@ test("a search entry's actions all ask, even those its server marks read-only", 
     expect(unasked.filter((name) => /search|scrape|crawl|map|extract|fetch/.test(name) && !name.endsWith("_status"))).toEqual([]);
   }
 });
+
+test("monday.com's actions that start an AI planner, a workflow agent, a Vibe app or onboarding ask, though its server marks them read-only", () => {
+  const monday = CATALOG.find((e) => e.id === "monday");
+  if (monday?.kind !== "http") throw new Error("expected monday's HTTP entry");
+  for (const name of ["invoke_process_planner", "invoke_workflow_reader", "vibe_ask", "onboard_to_monday"]) expect(monday.unasked).not.toContain(name);
+  expect(monday.unasked).toContain("search");
+});
+
+test("ClickUp Brain asks: it sends a prompt for ClickUp's AI to answer, though its server marks it read-only", () => {
+  const clickup = CATALOG.find((e) => e.id === "clickup");
+  if (clickup?.kind !== "http") throw new Error("expected ClickUp's HTTP entry");
+  expect(clickup.unasked).not.toContain("clickup_get_brain_response");
+  expect(clickup.unasked).toContain("clickup_get_folder");
+});

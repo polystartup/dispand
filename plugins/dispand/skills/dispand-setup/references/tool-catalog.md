@@ -296,6 +296,313 @@ gives its key, in Dispand once the setup is in: a draft holds no credentials.
   - `PrepareFileUpload`: Prepare file upload
   - `CreateFile`: Create file
   - `SubmitToolFeedback`: Submit tool feedback
+- `catalog:hubspot`, HubSpot: Search, read and update CRM records, marketing and sales content, through HubSpot's hosted server, as the person who signs in. Signs in with an MCP connector you create in your HubSpot account. HubSpot built it for a signed-in person, not for unattended runs: no poll preset.
+  - `get_user_details`: Get user details
+  - `get_organization_details`: Get organization details
+  - `discover_hubspot_schema`: Discover hubspot schema
+  - `search_crm_objects`: Search crm objects
+  - `get_crm_objects`: Get crm objects
+  - `query_crm_data`: Query crm data
+  - `search_owners`: Search owners
+  - `search_properties`: Search properties
+  - `get_properties`: Get properties
+  - `query_segments`: Query segments
+  - `get_campaign_attribution_reports`: Get campaign attribution reports
+  - `read_campaign_data`: Read campaign data
+  - `get_marketing_email_analytics`: Get marketing email analytics
+  - `get_aeo_metrics`: Get aeo metrics
+  - `search_intent_signals`: Search intent signals
+  - `get_social_channels`: Get social channels
+  - `read_social_posts`: Read social posts
+  - `get_social_post_analytics`: Get social post analytics
+  - `get_content_analytics_report`: Get content analytics report
+  - `search_conversations`: Search conversations
+  - `get_conversation_channel_metadata`: Get conversation channel metadata
+  - `search_communications`: Search communications
+  - `get_sequences`: Get sequences
+  - `get_sequence_enrollments`: Get sequence enrollments
+  - `get_sales_templates`: Get sales templates
+- `catalog:airtable`, Airtable: List, search, read and change bases, tables, records and automations, through Airtable's hosted server. Signs in to your Airtable account, with no client to enter.
+  - `create_automation`: Create automation
+  - `delete_automation`: Delete automation
+  - `fetch_automation_input_data`: Fetch automation input data
+  - `get_automation`: Get automation
+  - `get_create_automation_instructions`: Get create automation instructions
+  - `list_automations`: List automations
+  - `test_automation_webhook_trigger`: Test automation webhook trigger
+  - `update_automation`: Update automation
+  - `create_base`: Create base
+  - `list_bases`: List bases
+  - `list_permission_sets`: List permission sets
+  - `search_bases`: Search bases
+  - `create_field`: Create field
+  - `update_field`: Update field
+  - `get_form_schema`: Get form schema
+  - `submit_form`: Submit form
+  - `build_custom_element`: Build custom element
+  - `create_page`: Create page
+  - `create_interface`: Create interface
+  - `delete_interface`: Delete interface
+  - `delete_page`: Delete page
+  - `update_page`: Update page
+  - `list_records_for_page`: List records for page
+  - `get_record_for_page`: Get record for page
+  - `get_page_layout`: Get page layout
+  - `describe_page_element`: Describe page element
+  - `describe_page_type`: Describe page type
+  - `describe_custom_element`: Describe custom element
+  - `list_pages_for_base`: List pages for base
+  - `create_custom_element`: Create custom element
+  - `get_custom_element_documentation`: Get custom element documentation
+  - `update_custom_element_config`: Update custom element config
+  - `create_records_for_table`: Create records for table
+  - `delete_records_for_table`: Delete records for table
+  - `display_records_for_table`: Display records for table
+  - `list_records_for_table`: List records for table
+  - `revert_action`: Revert action
+  - `search_candidate_linked_records`: Search candidate linked records
+  - `search_records`: Search records
+  - `update_records_for_table`: Update records for table
+  - `create_table`: Create table
+  - `delete_table`: Delete table
+  - `get_table_schema`: Get table schema
+  - `list_views_for_table`: List views for table
+  - `list_tables_for_base`: List tables for base
+  - `update_table`: Update table
+  - `list_workspaces`: List workspaces
+  - `list_external_accounts`: List external accounts
+- `catalog:asana`, Asana: Search and read tasks, projects, portfolios and people, and create and update them, through Asana's hosted server. Signs in with an MCP app you create in Asana's developer console.
+  - `search_objects` (reads): Search objects
+  - `get_task` (reads): Get task
+  - `get_task_stories` (reads): Get task stories
+  - `get_tasks` (reads): Get tasks
+  - `get_my_tasks` (reads): Get my tasks
+  - `get_notifications` (reads): Get notifications
+  - `search_tasks` (reads): Search tasks
+  - `get_project` (reads): Get project
+  - `get_projects` (reads): Get projects
+  - `get_portfolio` (reads): Get portfolio
+  - `get_portfolios` (reads): Get portfolios
+  - `get_items_for_portfolio` (reads): Get items for portfolio
+  - `get_status_overview` (reads): Get status overview
+  - `get_attachments` (reads): Get attachments
+  - `get_user` (reads): Get user
+  - `get_me` (reads): Get me
+  - `get_users` (reads): Get users
+  - `get_teams` (reads): Get teams
+  - `get_agent` (reads): Get agent
+  - `get_workspace_agents` (reads): Get workspace agents
+  - `get_table` (reads): Get table
+  - `get_tables` (reads): Get tables
+  - `get_record` (reads): Get record
+  - `get_records` (reads): Get records
+  - `search_records` (reads): Search records
+  - `create_tasks`: Create tasks
+  - `create_project`: Create project
+  - `create_task_from_template`: Create task from template
+  - `create_project_from_template`: Create project from template
+  - `update_project`: Update project
+  - `update_tasks`: Update tasks
+  - `update_notifications`: Update notifications
+  - `delete_task`: Delete task
+  - `add_comment`: Add comment
+  - `create_project_status_update`: Create project status update
+  - `create_table`: Create table
+  - `update_table`: Update table
+  - `create_records`: Create records
+  - `update_records`: Update records
+  - `delete_record`: Delete record
+  - `add_record_comment`: Add record comment
+  - `create_task_preview`: Create task preview
+  - `create_project_preview`: Create project preview
+  - `search_tasks_preview`: Search tasks preview
+- `catalog:clickup`, ClickUp: Search and read tasks, docs, chat and time entries, and change them, through ClickUp's hosted server. Signs in to your ClickUp account, with no client to enter. ClickUp gives no refresh token: when the tool asks to re-authorize, sign in again.
+  - `clickup_get_task` (reads): Get task
+  - `clickup_filter_tasks` (reads): Filter tasks
+  - `clickup_get_custom_fields` (reads): Get custom fields
+  - `clickup_get_current_time_entry` (reads): Get current time entry
+  - `clickup_get_time_entries` (reads): Get time entries
+  - `clickup_get_task_time_in_status` (reads): Get task time in status
+  - `clickup_get_bulk_tasks_time_in_status` (reads): Get bulk tasks time in status
+  - `clickup_download_task_attachment` (reads): Download task attachment
+  - `clickup_get_task_comments` (reads): Get task comments
+  - `clickup_get_threaded_comments` (reads): Get threaded comments
+  - `clickup_list_document_pages` (reads): List document pages
+  - `clickup_get_document_pages` (reads): Get document pages
+  - `clickup_list_document_page_attachments` (reads): List document page attachments
+  - `clickup_download_document_page_attachment` (reads): Download document page attachment
+  - `clickup_get_chat_channels` (reads): Get chat channels
+  - `clickup_get_chat_channel_messages` (reads): Get chat channel messages
+  - `clickup_get_chat_message_replies` (reads): Get chat message replies
+  - `clickup_get_list` (reads): Get list
+  - `clickup_get_folder` (reads): Get folder
+  - `clickup_search_reminders` (reads): Search reminders
+  - `clickup_get_workspace_hierarchy` (reads): Get workspace hierarchy
+  - `clickup_get_workspace_members` (reads): Get workspace members
+  - `clickup_find_member_by_name` (reads): Find member by name
+  - `clickup_resolve_assignees` (reads): Resolve assignees
+  - `clickup_get_user` (reads): Get user
+  - `clickup_search` (reads): Search
+  - `clickup_get_brain_response` (reads): Get brain response
+  - `clickup_get_brain_controls` (reads): Get brain controls
+  - `clickup_get_brain_upload` (reads): Get brain upload
+  - `clickup_get_operators` (reads): Get operators
+  - `clickup_get_schema` (reads): Get schema
+- `catalog:monday`, monday.com: Read boards, items, updates and docs, and change them, through monday.com's hosted server. Signs in to your monday.com account, with no client to enter; an admin of that account approves Dispand the first time.
+  - `search` (reads): Search
+  - `get_user_context` (reads): Get user context
+  - `get_board_info` (reads): Get board info
+  - `get_board_items_page` (reads): Get board items page
+  - `get_column_type_info` (reads): Get column type info
+  - `get_board_activity` (reads): Get board activity
+  - `get_activity_logs` (reads): Get activity logs
+  - `list_users_and_teams` (reads): List users and teams
+  - `workspace_info` (reads): Workspace info
+  - `list_workspaces` (reads): List workspaces
+  - `read_docs` (reads): Read docs
+  - `all_api_read` (reads): All api read
+  - `get_graphql_schema` (reads): Get graphql schema
+  - `get_type_details` (reads): Get type details
+  - `all_widgets_schema` (reads): All widgets schema
+  - `get_form` (reads): Get form
+  - `list_automations` (reads): List automations
+  - `get_automation_runs` (reads): Get automation runs
+  - `get_automation_statistics` (reads): Get automation statistics
+  - `invoke_process_planner` (reads): Invoke process planner
+  - `invoke_workflow_reader` (reads): Invoke workflow reader
+  - `validate_workflow` (reads): Validate workflow
+  - `get_run_once_trigger_entities` (reads): Get run once trigger entities
+  - `get_workflow_run_once_status` (reads): Get workflow run once status
+  - `get_sprint_summary` (reads): Get sprint summary
+  - `get_sprints_metadata` (reads): Get sprints metadata
+  - `get_monday_dev_sprints_boards` (reads): Get monday dev sprints boards
+  - `board_insights` (reads): Board insights
+  - `get_updates` (reads): Get updates
+  - `get_meetings_content` (reads): Get meetings content
+  - `explore_meetings` (reads): Explore meetings
+  - `search_meetings_content` (reads): Search meetings content
+  - `list_meeting_action_items` (reads): List meeting action items
+  - `get_assets` (reads): Get assets
+  - `list_agents_in_account` (reads): List agents in account
+  - `agent_catalog` (reads): Agent catalog
+  - `vibe_get` (reads): Vibe get
+  - `vibe_list` (reads): Vibe list
+  - `vibe_ask` (reads): Vibe ask
+  - `get_action` (reads): Get action
+  - `list_actions` (reads): List actions
+  - `get_monday_knowledge` (reads): Get monday knowledge
+  - `discover_public_brains` (reads): Discover public brains
+  - `get_public_brain_files_index` (reads): Get public brain files index
+  - `get_public_brain_file` (reads): Get public brain file
+  - `show-table` (reads): Show table
+  - `show-table-preview` (reads): Show table preview
+  - `show-chart` (reads): Show chart
+  - `show-assign` (reads): Show assign
+  - `show-battery` (reads): Show battery
+  - `show-monday` (reads): Show monday
+  - `show-doc` (reads): Show doc
+  - `onboard_to_monday` (reads): Onboard to monday
+  - `list_upcoming_meetings` (reads): List upcoming meetings
+  - `get_notetaker_settings` (reads): Get notetaker settings
+  - `submit_bug_or_feature_request`: Submit bug or feature request
+  - `create_item`: Create item
+  - `create_items`: Create items
+  - `create_board`: Create board
+  - `create_column`: Create column
+  - `update_column`: Update column
+  - `create_group`: Create group
+  - `create_update`: Create update
+  - `create_updates`: Create updates
+  - `create_doc`: Create doc
+  - `update_doc`: Update doc
+  - `all_monday_api`: All monday api
+  - `all_api_write`: All api write
+  - `create_widget`: Create widget
+  - `create_dashboard`: Create dashboard
+  - `create_form`: Create form
+  - `update_form`: Update form
+  - `form_questions_editor`: Form questions editor
+  - `create_form_submission`: Create form submission
+  - `create_workspace`: Create workspace
+  - `update_workspace`: Update workspace
+  - `create_folder`: Create folder
+  - `update_folder`: Update folder
+  - `move_object`: Move object
+  - `change_item_column_values`: Change item column values
+  - `update_items`: Update items
+  - `manage_automations`: Manage automations
+  - `create_automation`: Create automation
+  - `create_workflow`: Create workflow
+  - `invoke_workflow_expert`: Invoke workflow expert
+  - `invoke_workflow_updater`: Invoke workflow updater
+  - `manage_workflow_permissions`: Manage workflow permissions
+  - `delete_workflow`: Delete workflow
+  - `run_workflow_once`: Run workflow once
+  - `stop_workflow_run_once`: Stop workflow run once
+  - `create_notification`: Create notification
+  - `get_asset_upload_url`: Get asset upload url
+  - `finalize_asset_upload`: Finalize asset upload
+  - `create_view`: Create view
+  - `update_view`: Update view
+  - `create_view_table`: Create view table
+  - `update_view_table`: Update view table
+  - `manage_agent`: Manage agent
+  - `manage_agent_triggers`: Manage agent triggers
+  - `manage_agent_jobs`: Manage agent jobs
+  - `manage_agent_skills`: Manage agent skills
+  - `manage_agent_tools`: Manage agent tools
+  - `create_agent`: Create agent
+  - `manage_agent_knowledge`: Manage agent knowledge
+  - `connect_external_agent`: Connect external agent
+  - `vibe_create`: Vibe create
+  - `vibe_update`: Vibe update
+  - `vibe_publication`: Vibe publication
+  - `vibe_delete`: Vibe delete
+  - `vibe_rename`: Vibe rename
+  - `vibe_duplicate`: Vibe duplicate
+  - `vibe_collaborators`: Vibe collaborators
+  - `execute_code`: Execute code
+  - `create_action`: Create action
+  - `update_action`: Update action
+  - `delete_action`: Delete action
+  - `run_action`: Run action
+  - `delete_view`: Delete view
+  - `check-integration-connection-status`: Check integration connection status
+  - `show_connect_integration`: Show connect integration
+  - `invite_users`: Invite users
+  - `get_workflow_editor_link`: Get workflow editor link
+  - `vibe_answer`: Vibe answer
+  - `vibe_edit_code`: Vibe edit code
+  - `record_meeting`: Record meeting
+  - `skip_meeting`: Skip meeting
+  - `update_notetaker_settings`: Update notetaker settings
+  - `link_board_items_workflow`: Link board items workflow
+- `catalog:todoist`, Todoist: Find and read tasks, projects, comments and activity, and add and change them, through Todoist's hosted server. Signs in to your Todoist account, with no client to enter.
+  - `find-tasks` (reads): Find tasks
+  - `find-tasks-by-date` (reads): Find tasks by date
+  - `find-completed-tasks` (reads): Find completed tasks
+  - `find-projects` (reads): Find projects
+  - `find-folders` (reads): Find folders
+  - `find-sections` (reads): Find sections
+  - `find-comments` (reads): Find comments
+  - `find-reminders` (reads): Find reminders
+  - `find-labels` (reads): Find labels
+  - `find-filters` (reads): Find filters
+  - `find-templates` (reads): Find templates
+  - `find-project-collaborators` (reads): Find project collaborators
+  - `find-activity` (reads): Find activity
+  - `fetch-object` (reads): Fetch object
+  - `view-attachment` (reads): View attachment
+  - `user-info` (reads): User info
+  - `get-user-status` (reads): Get user status
+  - `list-workspaces` (reads): List workspaces
+  - `get-overview` (reads): Get overview
+  - `get-productivity-stats` (reads): Get productivity stats
+  - `get-project-activity-stats` (reads): Get project activity stats
+  - `get-project-health` (reads): Get project health
+  - `get-workspace-insights` (reads): Get workspace insights
+  - `search` (reads): Search
+  - `fetch` (reads): Fetch
 - `catalog:gmail`, Gmail: Search and read mail, and draft replies, through Google's hosted Gmail server, for Google Workspace accounts; if it doesn't take yours, use Gmail (on a runner). Signs in with the Google client your install provides, if any, or with your own Google Cloud OAuth client; its compose scope also allows sending, which asks by default.
   - `search_threads` (reads) (a poll trigger may read it): Search threads
   - `get_thread` (reads): Get a thread

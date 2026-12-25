@@ -176,3 +176,11 @@ test("oauth-provider: the install's client goes to Google's issuer only, is neve
   );
   expect(await finish.provider.clientInformation({ issuer: GOOGLE_ISSUER })).toBeUndefined();
 });
+
+test("a sign-in registers its entry's scopes, and no scope at all for an entry that asks for none", () => {
+  const metadata = (scopes: string[]) =>
+    createOAuthProvider(memoryStore("tool-scopes", []), { kind: "authorize", request: { scopes, params: {} } }, "https://dispand.test", new Set()).provider
+      .clientMetadata;
+  expect(metadata(["read", "write"]).scope).toBe("read write");
+  expect(metadata([])).not.toHaveProperty("scope");
+});

@@ -154,12 +154,9 @@ const oauthEntry = (name: string, client: "registers" | "own" | "google", scopes
     actions: [],
   }) as unknown as Entry;
 
-test.each([
-  ["Vendor", "registers", "with no client to enter"],
-  ["Crm", "own", "with a client you register with its vendor"],
-  ["Calendar", "google", "with the Google client this install provides, if any"],
-] as const)("an OAuth entry's install text says whose client %s signs in with, and the scopes it asks for", async (name, client, says) => {
-  fake.tools.catalog.mockResolvedValue([oauthEntry(name, client, ["https://scopes.example/auth/read"])]);
+/** Opens the catalog on `shown` alone, then that entry's install screen; returns the paragraph that says `says`. */
+async function open(shown: Entry, says: string) {
+  fake.tools.catalog.mockResolvedValue([shown]);
   render(
     <I18nextProvider i18n={createI18n("en")}>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -167,7 +164,20 @@ test.each([
       </QueryClientProvider>
     </I18nextProvider>,
   );
-  await userEvent.setup().click(await screen.findByRole("button", { name: (n) => n.startsWith(name) }));
-  const text = (await screen.findByText((content) => content.includes(says))).textContent;
+  await userEvent.setup().click(await screen.findByRole("button", { name: (n) => n.startsWith(shown.name) }));
+  return (await screen.findByText((content) => content.includes(says))).textContent;
+}
+
+test.each([
+  ["Vendor", "registers", "with no client to enter"],
+  ["Crm", "own", "with a client you register with its vendor"],
+  ["Calendar", "google", "with the Google client this install provides, if any"],
+] as const)("an OAuth entry's install text says whose client %s signs in with, and the scopes it asks for", async (name, client, says) => {
+  const text = await open(oauthEntry(name, client, ["https://scopes.example/auth/read"]), says);
   expect(text).toContain("The sign-in asks for read only.");
+});
+
+test("an OAuth entry that asks for no scope names none", async () => {
+  const text = await open(oauthEntry("Crm", "own", []), "with a client you register with its vendor");
+  expect(text).not.toContain("The sign-in asks for");
 });

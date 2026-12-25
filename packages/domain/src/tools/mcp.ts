@@ -612,6 +612,27 @@ export function bareTokenErrors(inner: typeof fetch): typeof fetch {
  * server names the addresses of its flow (metadata, registration, token), and an observer could
  * otherwise swap the token endpoint the client secret and the code go to.
  */
+/**
+ * For an entry that asks for no scope: the resource metadata without the scopes the server
+ * advertises, which the SDK would otherwise ask for, all of them, in the registration and the
+ * authorization request. The server then grants what it decides, never more than it would to a
+ * request naming none.
+ */
+function withoutAdvertisedScopes(inner: typeof fetch): typeof fetch {
+  return async (input, init) => {
+    const res = await inner(input, init);
+    const path = new URL(input instanceof Request ? input.url : String(input)).pathname;
+    if (!res.ok || !path.startsWith("/.well-known/oauth-protected-resource")) return res;
+    const data = (await res
+      .clone()
+      .json()
+      .catch(() => null)) as Record<string, unknown> | null;
+    if (data === null || typeof data !== "object" || !("scopes_supported" in data)) return res;
+    const { scopes_supported: _dropped, ...rest } = data;
+    return new Response(JSON.stringify(rest), { status: res.status, headers: { "content-type": "application/json" } });
+  };
+}
+
 export function httpsOnly(inner: typeof fetch): typeof fetch {
   return (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
@@ -701,7 +722,7 @@ export function createMcpConnector(opts: ConnectorOptions = {}): ToolConnector {
     const host = new URL(target.url).host;
     const screen = screenedFetch(fetcher, () => undefined);
     const deadline = AbortSignal.timeout(LIST_TIMEOUT_MS);
-    const fetchFn = httpsOnly(bareTokenErrors(screen.fetch));
+    const fetchFn = httpsOnly(bareTokenErrors(request.scopes.length ? screen.fetch : withoutAdvertisedScopes(screen.fetch)));
     try {
       await Promise.race([
         startAuthorization(authProvider, {
