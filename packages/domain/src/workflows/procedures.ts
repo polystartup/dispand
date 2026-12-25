@@ -1,5 +1,6 @@
 import { unchangedJobs } from "../jobs/did.ts";
 import { ChatSelection } from "../harnesses/model.ts";
+import { canonicalHash } from "../platform/approvals.ts";
 import { ORPCError } from "@orpc/server";
 import { and, asc, count, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -242,7 +243,7 @@ export const SaveInput = z.object({
  * an id, a new workflow at version 1. The editor's save and an agent's approved `workflows_save`.
  */
 async function save(
-  context: Pick<InitialContext, "db" | "job" | "now" | "approvedBy" | "approvedOver"> & {
+  context: Pick<InitialContext, "db" | "job" | "now" | "approvedBy" | "approvedOver" | "expectState"> & {
     actorId: string;
     access: { organizationId: string; workspaceId: string };
   },
@@ -279,6 +280,9 @@ async function save(
       .select({ def: workflowVersions.def })
       .from(workflowVersions)
       .where(and(eq(workflowVersions.workflowId, workflow.id), eq(workflowVersions.version, current!.currentVersion)));
+    // A save that holds only while the workflow is as it was read (an approved fix): a save meanwhile is never undone.
+    if (context.expectState && canonicalHash({ id: workflow.id, name: current!.name, def: stored!.def }) !== context.expectState)
+      throw new ORPCError("CONFLICT", message("triggers.fieldChanged"));
     let version = current!.currentVersion;
     if (canonical(stored!.def) !== canonical(input.def)) {
       if (input.version !== undefined && input.version !== version) throw new ORPCError("CONFLICT", message("workflows.changed"));

@@ -88,6 +88,7 @@ export const AUDIT_ACTIONS = [
   "plugin.autoUpdated",
   "plugin.autoOn",
   "plugin.autoOff",
+  "plugin.notesRead",
   "workspace.created",
   "workspace.renamed",
   "workspace.runnerRegistered",
@@ -107,6 +108,8 @@ export const AUDIT_ACTIONS = [
   "workspace.organizationRenamed",
   "workspace.deleted",
   "workspace.strictPermissionsSwitched",
+  "workspace.releaseNotesOn",
+  "workspace.releaseNotesOff",
   "workspace.contentRemoved",
   "workspace.invited",
   "workspace.invitationRevoked",
@@ -299,6 +302,8 @@ export const AuditDetails = z
     /** What a plugin's update (`plugin.updated`) found: definitions the new version adds (offered, made from Set up), elements it drops and removed; `kept` is the dropped ones left as the owner's own. */
     added: n,
     dropped: n,
+    /** What Stem's reading of a plugin's version had to judge (`plugin.notesRead`): the uses of what changed. */
+    uses: n,
     item: n,
     items: n,
     jobs: n,

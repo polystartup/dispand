@@ -35,6 +35,7 @@ import { next, refusedOf, take, type Refused } from "./slots.ts";
 import { isSteered, sessionTakesSteering } from "./steering.ts";
 import { steerByCommunity } from "./tooling.ts";
 import { deliveredTranscript, resumeOwned, undeliveredMessages } from "./step-rows.ts";
+import { NOTES_PROPOSE_NAME } from "./job-def.ts";
 import { ACTIVE_STEP, holdsSlot } from "./step-status.ts";
 import { isRunBound, type Out, type RunRow, type StepRow, stepView } from "./views.ts";
 
@@ -178,6 +179,7 @@ export class SessionStarts {
         )[node.id] ?? [],
       interactive: node.kind === "trigger",
       ...(run.snapshot?.only ? { restricted: true as const } : {}),
+      ...(run.snapshot?.only?.includes(NOTES_PROPOSE_NAME) ? { asksNobody: true as const } : {}),
     };
     // A Job's session may ask the agents of its snapshot that its agent still has (each call is
     // checked again, `consultProblem`); a workflow's agent step, or a restricted Job, has no `ask`.

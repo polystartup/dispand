@@ -137,7 +137,8 @@
       "unscanned": "Plugin installed or updated before its scan finished",
       "autoUpdated": "Plugin updated by itself",
       "autoOn": "Plugin set to update by itself",
-      "autoOff": "Plugin no longer updates by itself"
+      "autoOff": "Plugin no longer updates by itself",
+      "notesRead": "Stem read a plugin's release notes"
     },
     "workspace": {
       "created": "Workspace created",
@@ -164,7 +165,9 @@
       "strictPermissionsSwitched": "Strict permissions switched",
       "strictPermissionsSwitched_on": "Strict permissions switched on",
       "strictPermissionsSwitched_off": "Strict permissions switched off",
-      "contentRemoved": "Content removed by retention"
+      "contentRemoved": "Content removed by retention",
+      "releaseNotesOn": "Stem set to read release notes",
+      "releaseNotesOff": "Stem no longer reads release notes"
     },
     "profile": {
       "updated": "Profile updated",
@@ -287,6 +290,7 @@
     "maxWorking": "Sessions working at once",
     "item": "Item",
     "items": "Items",
+    "uses": "Uses of what changed",
     "jobs": "Jobs",
     "fields": "Fields",
     "events": "Events",

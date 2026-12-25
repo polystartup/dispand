@@ -122,6 +122,10 @@ export const METRICS = {
   "dispand.plugins.auto_updates": ["dispand.result"],
   // A plugin looked at by the sweep for its newer version (`plugins/follow.ts`): newer, current or failed.
   "dispand.plugins.available": ["dispand.result"],
+  // Stem's reading of a plugin's newer version (`plugins/release-notes-job.ts`), by outcome: nothing_used, nothing_to_change, drafted, failed.
+  "dispand.plugins.notes_read": ["dispand.result"],
+  // A fix Stem drafted from release notes, once asked or settled (`plugins/release-notes-job.ts`): asked, dropped, made, refused.
+  "dispand.plugins.notes_fixes": ["dispand.result"],
   // Native plugin revisions kept from a session start because the read they were pinned from was found malicious (`engine/cli-harness.ts`).
   "dispand.plugins.native_withheld": [],
   // An Audit row written (`audit/record.ts`), by its action; `failed`: a write after the fact that didn't go through.

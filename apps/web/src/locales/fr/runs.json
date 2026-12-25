@@ -58,7 +58,8 @@
     "poll": "Interrogation",
     "webhook": "Webhook",
     "stem": "Changements du plugin",
-    "connector": "Application d'IA"
+    "connector": "Application d'IA",
+    "notes": "Notes de version du plugin"
   },
   "tabs": {
     "workflows": "Workflows",

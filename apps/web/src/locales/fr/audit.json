@@ -137,7 +137,8 @@
       "unscanned": "Plugin installé ou mis à jour avant la fin de son analyse",
       "autoUpdated": "Plugin mis à jour automatiquement",
       "autoOn": "Mise à jour automatique activée pour un plugin",
-      "autoOff": "Mise à jour automatique désactivée pour un plugin"
+      "autoOff": "Mise à jour automatique désactivée pour un plugin",
+      "notesRead": "Stem a lu les notes de version d'un plugin"
     },
     "workspace": {
       "created": "Espace de travail créé",
@@ -164,7 +165,9 @@
       "strictPermissionsSwitched": "Autorisations strictes modifiées",
       "strictPermissionsSwitched_on": "Autorisations strictes activées",
       "strictPermissionsSwitched_off": "Autorisations strictes désactivées",
-      "contentRemoved": "Contenu effacé par la conservation des données"
+      "contentRemoved": "Contenu effacé par la conservation des données",
+      "releaseNotesOn": "Stem lit désormais les notes de version",
+      "releaseNotesOff": "Stem ne lit plus les notes de version"
     },
     "profile": {
       "updated": "Profil mis à jour",
@@ -287,6 +290,7 @@
     "maxWorking": "Sessions simultanées",
     "item": "Élément",
     "items": "Éléments",
+    "uses": "Utilisations de ce qui a changé",
     "jobs": "Jobs",
     "fields": "Champs",
     "events": "Événements",

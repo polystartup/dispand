@@ -15,7 +15,17 @@ import type { WorkflowDef } from "../workflows/model.ts";
 // reader through every procedure and tool that gives a run. One in no conversation is the workspace's; one of a
 // conversation, its person's.
 
-const CAUSES: Record<JobCause["kind"], true> = { user: true, schedule: true, event: true, poll: true, webhook: true, consult: true, stem: true, page: true };
+const CAUSES: Record<JobCause["kind"], true> = {
+  user: true,
+  schedule: true,
+  event: true,
+  poll: true,
+  webhook: true,
+  consult: true,
+  stem: true,
+  page: true,
+  notes: true,
+};
 const FIRINGS: Record<RunTrigger["type"], true> = {
   manual: true,
   schedule: true,
@@ -25,6 +35,7 @@ const FIRINGS: Record<RunTrigger["type"], true> = {
   consult: true,
   stem: true,
   connector: true,
+  notes: true,
 };
 
 const SECRET = "Should the merger with the other firm go ahead?";
@@ -192,6 +203,24 @@ async function starts(s: Made) {
     "conversation",
     "a Stem conversation from an AI host",
     await s.fire("ana", stem.agentId, stem.triggerId, { kind: "user", depth: 0 }, { type: "connector", grantId: "cg_host" }),
+  );
+  // Release notes are read on a cloud harness only.
+  const cloud = await call(
+    router.harnesses.create,
+    { type: "cloud", name: "API", kind: "openai-compatible", baseUrl: "https://llm.test/v1", apiKey: "sk-test", model: "m", systemPrompt: "" } as never,
+    { context: s.owner },
+  );
+  await s.owner.db.update(agents).set({ harnessId: cloud.id }).where(eq(agents.id, stem.agentId));
+  add(
+    "workspace",
+    "a plugin's release notes Stem read",
+    await s.fire(
+      "ana",
+      stem.agentId,
+      undefined,
+      { kind: "notes", pluginId: "plugin", depth: 0 },
+      { type: "notes", pluginId: "plugin", readingId: "read_x", outputs: {} },
+    ),
   );
   return { all, chat };
 }

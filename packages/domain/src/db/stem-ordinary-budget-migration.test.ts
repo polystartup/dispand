@@ -214,7 +214,8 @@ test("on upgrade what a Stem's budget holds, its Inbox item, a proposal and the 
     name: "Stem",
     amounts: { limitCents: 2000, estimatedMicros: 16_000_000, subscriptionMicros: 4_000_000, reserveMicros: null },
   });
-  const [ask, no] = await db.select().from(proposals).orderBy(proposals.id);
+  // Its columns of then: a column added later is not there yet.
+  const [ask, no] = await db.select({ items: proposals.items }).from(proposals).orderBy(proposals.id);
   const mine = { change: { scope: "agent", agentId: "stem_grace", budget: { period: "day", cents: 900 } }, before };
   expect(ask!.items).toEqual([
     items[0],

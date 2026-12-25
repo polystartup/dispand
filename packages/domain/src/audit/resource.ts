@@ -30,6 +30,8 @@ export const RESOURCE_OF: Record<string, AuditResource> = {
   memory: "memory",
   // `plugin_decide`: a Stem Job's decision on one of a plugin's fields.
   plugin: "plugin",
+  // `notes_propose`, by its whole name: the fix a reading Job drafted (`notes` is `notes_leave`'s).
+  notes_propose: "proposal",
   // `artifact_show`: the artifact it stored.
   artifact: "artifact",
   // `pages_build`: the page it made.

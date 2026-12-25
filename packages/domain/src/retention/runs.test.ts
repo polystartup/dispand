@@ -46,6 +46,7 @@ const OUTSIDE: Record<string, string> = {
   conversation_reads: "ids: which conversations of its person a conversation read, and the runners it left",
   attachments: "files: a Job's go with the messages that carried them (`sweepAttachments`)",
   personal_grants: "ids and times of a personal action's grant",
+  plugin_readings: "a plugin version's reading by Stem: its status, a kind of reason, and the uses it judged by id and name, kept with the plugin",
   plugin_conflicts: "a plugin update's conflicts still to decide: what the owner compares, kept until the plugin or its element goes",
   push_deliveries: "ids and times of a push",
   push_failure_deliveries: "ids and times of a failed Job's push",

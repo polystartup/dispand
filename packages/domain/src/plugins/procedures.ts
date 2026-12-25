@@ -52,6 +52,7 @@ import { tableChangesOf, applyTableChange, updatePreview, update, handToStem, ap
 import { nativeReview } from "./native-code.ts";
 import { fromDirectory } from "./community.ts";
 import { autoUpdateOf, setAutoUpdate } from "./auto-update.ts";
+import { releaseNotes, setReleaseNotes } from "./release-notes-job.ts";
 import { forJob, type PluginScans, type ScanState } from "./scans.ts";
 import { atCommit, checkScan, Commit, ScanChoice, scannedVersion, shownScan } from "./scan-check.ts";
 
@@ -238,7 +239,7 @@ export const install = managerProcedure.input(InstallInput).handler(({ input, co
           components: componentsOf(contents),
           definitions: contents.definitions,
           notImported: contents.notImported,
-          contentDigest: scanned.digest,
+          ...{ contentDigest: scanned.digest, version: contents.version },
         });
         if (scanned.unscanned) await recordUnscanned(tx, context, pluginId, "install");
         // The whole plugin was asked for, for its agents' CLI sessions.
@@ -753,4 +754,6 @@ export const plugins = {
   approveNative,
   nativePreview,
   setAutoUpdate,
+  setReleaseNotes,
+  releaseNotes,
 };

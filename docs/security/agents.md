@@ -217,6 +217,25 @@
   dynamic tool but `submit_outputs`, bypass or not. A restricted Codex start needs Codex ≥ 0.167.0 (`RESTRICTED_MIN_CODEX`):
   an older one may ignore a switch it doesn't know, so the runner refuses it. On any other one (from 0.167.0 up) it runs and the runner logs
   a warning: CI runs `codex/restricted-tools.test.ts`, signed out and signed in, on the Codex the runner images install; after updating a runner machine's own, run it there, and change the switches if it fails.
+- **A plugin's release notes make Stem describe and propose, nothing more.** With the workspace's box on (a manager's own
+  act, `notJob`; turned off when that manager no longer manages it), the sweep's pass reads each plugin's newer version
+  once (one `plugin_readings` row per plugin and commit, whatever retries). Code computes the fact: what changed in the
+  plugin's files and what in the workspace uses it (`pluginUses`); nothing used, no Job and no model call. Otherwise one
+  Job of Stem's, built like a hand-off's: no skill, tool, bundle, table, memory, consult or escalation, `only:
+  ["notes_propose"]`, marked steered as it is made (`job.steered`), and on Stem's own cloud harness only, whatever its
+  model rule, checked by the engine as it makes the Job (on Claude Code or Codex, `only` limits Dispand's tools but not
+  the CLI's own). Every value it reads (the difference, each use's current text,
+  the author's changelog since the installed version) comes in a data block of its own. A restricted cloud session is
+  offered neither `ask_user` nor `request_approval`, so it asks nobody anything in its own words. `notes_propose` takes a
+  fixed shape (`plugins/notes-input.ts`): per person, the new text of fields of listed uses, each naming a changed
+  element that use refers to. Only an agent's or a trigger's instructions and a workflow agent step's prompt: text that
+  steers a use, never a right, so no edit can add a tool, table, bundle, consult, step or memory, and none is a
+  manager-only write. Dispand builds the items from each use as it is now, never from the Job's words; one owner per
+  draft, one draft per owner and version. A draft is asked of its person by Dispand (never by the Job), and once
+  approved each edit is made as the approver (`approvedFix`, refused by `notJob`), through the procedure their own edit
+  goes through, while the field still holds the text Stem read and, for an agent or a workflow written whole, while nothing else of it changed (`expectState`, checked under its row lock). The worst
+  a hostile note can do: a wrong edit within those fields, which its person reads whole before approving (the card says
+  Stem wrote it after reading the author's notes); Stem silent about a real break; one capped Job per version.
 - **A drafted agent holds no right and starts no Job.** `agents_draft` (a grant: an item of
   an approved proposal, by a Job whose person or approver manages the workspace) keeps an agent definition in the setup's generated plugin, as a
   plugin's own definitions are kept: data with no agent id, so no trigger, consult, item
