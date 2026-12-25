@@ -214,7 +214,7 @@ export const router: {
   cases: typeof cases & typeof caseRuns;
   skills: typeof skills;
   marketplaces: typeof marketplaces;
-  plugins: typeof plugins;
+  plugins: typeof plugins & { exportSetup: typeof exportSetup };
   workflows: typeof workflows;
   runs: typeof runs;
   questions: typeof questions;
