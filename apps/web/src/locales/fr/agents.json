@@ -360,7 +360,21 @@
     "every": "Toutes les (minutes)",
     "cap": "Au plus, Jobs par heure",
     "capHint": "Au-delà, les nouveaux éléments attendent leur tour : aucun n’est perdu.",
-    "latest": "Dernières interrogations"
+    "latest": "Dernières interrogations",
+    "check": {
+      "button": "Vérifier",
+      "running": "Vérification…",
+      "found_one": "{{found}} élément depuis le {{since}}, avec un identifiant.",
+      "found_other": "{{found}} éléments depuis le {{since}}, chacun avec un identifiant.",
+      "noId_one": "{{noId}} autre n’a pas d’identifiant et ne lancerait rien.",
+      "noId_other": "{{noId}} autres n’ont pas d’identifiant et ne lanceraient rien.",
+      "tooLarge_one": "{{tooLarge}} d’entre eux dépasse 256 Kio : il ne lancerait aucun Job.",
+      "tooLarge_other": "{{tooLarge}} d’entre eux dépassent 256 Kio : ils ne lanceraient aucun Job.",
+      "none": "Aucun élément depuis le {{since}}. S’il en est arrivé ce dernier jour, vérifiez les arguments et « Éléments à ».",
+      "more": "La vérification ne lit que la première page ; une interrogation les lit toutes.",
+      "item": "Un élément, tel que son Job le reçoit",
+      "result": "Résultat de la vérification"
+    }
   },
   "change": {
     "op": {

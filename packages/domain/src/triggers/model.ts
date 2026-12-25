@@ -53,6 +53,30 @@ export const PollContinuation = z.object({
 });
 export type PollContinuation = z.infer<typeof PollContinuation>;
 
+/**
+ * Fired by a poll: every `interval` seconds the scheduler calls `action` of the tool with
+ * `arguments` (where `{{lastPoll}}` stands for the time the newest recorded item was found, and
+ * `{{lastPollEpoch}}` for that time in seconds since 1970),
+ * takes the list at `itemsPath` of its result (dots between keys; empty: the result itself) and
+ * starts a Job for each item whose `idPath` it hasn't seen. With a `continuation`, it walks
+ * the result's pages; without one, each poll reads one call's result ("newer than" alone).
+ */
+export const PollConfig = z.object({
+  kind: z.literal("poll"),
+  toolId: z.string().max(100),
+  action: z.string().min(1).max(200),
+  arguments: widensWhenAbsent(
+    z
+      .record(z.string().max(200), z.unknown())
+      .refine((a) => JSON.stringify(a).length <= MAX_POLL_ARGUMENTS, "triggers.invalid.argumentsTooLarge" satisfies MessageKey)
+      .default({}),
+  ),
+  itemsPath: z.string().trim().max(200).default(""),
+  idPath: z.string().trim().min(1).max(200),
+  interval: z.number().int().min(60).max(86_400).default(300),
+  continuation: PollContinuation.optional(),
+});
+
 export const TriggerConfig = z.discriminatedUnion("kind", [
   /** Started by the owner: a conversation with the agent, or a button. */
   z.object({ kind: z.literal("manual"), placement: z.enum(["chat", "button"]) }),
@@ -81,29 +105,8 @@ export const TriggerConfig = z.discriminatedUnion("kind", [
     .refine((c) => c.tableId !== JOB || !c.fields, { error: "triggers.invalid.noFields" satisfies MessageKey, path: ["fields"] })
     // Fields are for changed rows only: kept without them, they would matter to nothing and show nowhere.
     .overwrite(({ fields, ...c }) => (fields && c.operations.includes("updated") ? { ...c, fields } : c)),
-  /**
-   * Fired by a poll: every `interval` seconds the scheduler calls `action` of the tool with
-   * `arguments` (where `{{lastPoll}}` stands for the time the newest recorded item was found, and
-   * `{{lastPollEpoch}}` for that time in seconds since 1970),
-   * takes the list at `itemsPath` of its result (dots between keys; empty: the result itself) and
-   * starts a Job for each item whose `idPath` it hasn't seen. With a `continuation`, it walks
-   * the result's pages; without one, each poll reads one call's result ("newer than" alone).
-   */
-  z.object({
-    kind: z.literal("poll"),
-    toolId: z.string().max(100),
-    action: z.string().min(1).max(200),
-    arguments: widensWhenAbsent(
-      z
-        .record(z.string().max(200), z.unknown())
-        .refine((a) => JSON.stringify(a).length <= MAX_POLL_ARGUMENTS, "triggers.invalid.argumentsTooLarge" satisfies MessageKey)
-        .default({}),
-    ),
-    itemsPath: z.string().trim().max(200).default(""),
-    idPath: z.string().trim().min(1).max(200),
-    interval: z.number().int().min(60).max(86_400).default(300),
-    continuation: PollContinuation.optional(),
-  }),
+  PollConfig,
+
   /** Fired by a call to its URL (`triggers/webhooks.ts`): one Job per delivery, told what was sent. Its URL is made by a person, never in its config. */
   z.object({ kind: z.literal("webhook") }),
 ]);
