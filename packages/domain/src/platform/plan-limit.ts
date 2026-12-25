@@ -9,6 +9,7 @@ import { emitLog, recordError, tracer } from "../telemetry/index.ts";
 import { privacyOf } from "../workspace/access.ts";
 import { placeOfRun } from "../workspace/authorize.ts";
 import type { JobIdentity, PlatformApp, ToolResult } from "./call.ts";
+import { strictInput } from "./strict-input.ts";
 import { NEEDS_PROPOSAL, type PlatformTool } from "./tools.ts";
 
 // A person's limit on their own subscription, as an agent with `configure` proposes it. The limit and the windows it is on
@@ -118,7 +119,7 @@ export const PLAN_LIMIT: PlatformTool = {
   name: "spending_set_plan_limit",
   bundle: "configure",
   description: `Sets a limit on the person's own Claude or ChatGPT subscription in this workspace: Dispand stops using it once that window's use, which the provider counts everywhere and not only in Dispand, reaches the share you give. Off by default. It holds on every runner and account they have on that CLI here. Only the subscriber can approve it, not a manager; you read no figure of their use. Proposed only in a chat private to them, or a Job it consults: anywhere else it is refused, so ask them to ask for it in a private chat. ${NEEDS_PROPOSAL}`,
-  input: Input,
+  input: strictInput(Input),
   tables: async () => [],
   grant: true,
   shown,
