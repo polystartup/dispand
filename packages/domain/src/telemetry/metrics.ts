@@ -27,8 +27,10 @@ export const METRICS = {
   "dispand.personal.workers_held": [],
   // A runner's fetch of a plugin runner tool's files (`plugins/runner-servers.ts`): sent, or not-found.
   "dispand.runner.plugin_files": ["dispand.result"],
-  // A Job's read of a file (`platform/files-read.ts`): ok, not-found, or cli (refused on Claude Code or Codex).
+  // A Job's read of a file (`platform/files-read.ts`): ok (a model call carries it), cli (its runner copied it), not-found, no-session, old-runner, refused or unreached.
   "dispand.files.read": ["dispand.result"],
+  // A runner's copy of a file a session's agent read into its run folder (`files.fetch`): ok, refused or failed.
+  "dispand.runner.file_fetches": ["dispand.result"],
   "dispand.rpc.duration": ["rpc.method", "dispand.result"],
   // A use of an organization its install refuses (`workspace/gate.ts`), by where it was met: a request, a stream, a Job's call, background work.
   "dispand.organization.refusals": ["dispand.refusal.path"],

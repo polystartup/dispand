@@ -460,7 +460,12 @@
   or a message's), never another Job's, a table's outside its tables or a held chat file: every other id gets "Not found",
   the answer of an id that names nothing. The bytes are never stored in the transcript: each model call reads them again
   through the same check, with the Job's rights as they are then (`toolFileBytes`), so a file the Job lost stops at the
-  next call. Stem doesn't hold the tool: a connected AI app holds exactly Stem's tools and has no model call of ours
+  next call. On Claude Code or Codex, the same check runs first, then Dispand asks the Job's runner (protocol 58) to
+  copy the file into the session's folder (`files.fetch`); the runner fetches it naming that session, and the server
+  serves it only when that session is the Job's on that runner, in the same workspace, and the Job may read the file then
+  (`fileForRunner`). The runner writes it through its anchored attachment path, so no symlink or `..` leads outside the
+  run folder, where it stays with the run folder's other files: a Job that loses the right later reads no new copy, but
+  its CLI can still read the one already there. Stem doesn't hold the tool: a connected AI app holds exactly Stem's tools and has no model call of ours
   to carry a file. Its Audit row holds the file's id and size.
 - **A Job writes memory only where its agent's self-learning says, and only as itself.** The
   memory tools (`memory/tools.ts`) are the Job's own: `memory_read` reads the workspace's

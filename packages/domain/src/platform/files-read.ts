@@ -1,7 +1,10 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
+import { attachmentPath, FILES_FETCH_PROTOCOL } from "@dispand/runner-protocol";
 import { z } from "zod";
 import type { Db } from "../db/client.ts";
-import { attachments, runs, stepRuns } from "../db/schema.ts";
+import { attachments, runners, runs, stepRuns } from "../db/schema.ts";
+import { newId } from "../ids.ts";
+import { RunnerRequestFailed } from "../runners/hub.ts";
 import { attachmentBytes } from "../data/files.ts";
 import type { FileStore } from "../data/file-store.ts";
 import { MAX_FILE_INPUT_BYTES } from "../cloud/model-client.ts";
@@ -22,12 +25,14 @@ const counts = meter("files");
 export const ReadFileInput = z.strictObject({ attachmentId: z.string().min(1).max(64) });
 
 export const READ_FILE_DESCRIPTION =
-  "Reads a file: an image, a PDF or a text file in a Files cell of a table you work on, or a file a tool gave this Job. Give its attachment id (att_…), as the cell or the tool's result names it. Its content comes with this tool's result.";
+  "Reads a file: an image, a PDF or a text file in a Files cell of a table you work on, or a file a tool gave this Job. Give its attachment id (att_…), as the cell or the tool's result names it. Its content comes with this tool's result; on Claude Code or Codex, the result gives the file's path in your working folder instead, read-only.";
 
 /** What `files_read` was not given, as an id that names nothing would be answered. */
 export const FILE_NOT_FOUND = "Not found";
 
-const ON_CLI = "On Claude Code or Codex, this tool doesn't read files yet: only an agent on a model API does.";
+const OLD_RUNNER = "This agent's runner is too old to receive files: ask its owner to update it.";
+const NO_SESSION = "This Job has no session on a runner to receive the file.";
+const UNREACHED = "The runner couldn't be reached: try again in a moment.";
 
 /** Of these ids, the attachments of the Job's workspace it may read now (`rights`, read by the caller). */
 export async function readableFiles(db: Db, job: Pick<JobIdentity, "runId" | "workspaceId">, rights: Rights, ids: string[]) {
@@ -35,6 +40,7 @@ export async function readableFiles(db: Db, job: Pick<JobIdentity, "runId" | "wo
   const found = await db
     .select({
       id: attachments.id,
+      ownerId: attachments.ownerId,
       name: attachments.name,
       mime: attachments.mime,
       size: attachments.size,
@@ -51,26 +57,19 @@ export function readFileTool(app: PlatformApp, job: JobIdentity, input: z.infer<
   return traces.startActiveSpan("files.read", { attributes: { "dispand.job.id": job.runId } }, async (span): Promise<ToolResult> => {
     let result = "not-found";
     try {
-      // shortcut: a CLI gets the file in a later version, through its runner; until then only a model call carries one.
-      if (!(await onCloudHarness(app.db, job.runId))) {
-        result = "cli";
-        return { ok: false, error: ON_CLI };
-      }
       const [file] = await readableFiles(app.db, job, rights, [input.attachmentId]);
       if (!file) return { ok: false, error: FILE_NOT_FOUND };
-      result = "ok";
       span.setAttribute("dispand.attachment.id", file.id);
-      return {
-        ok: true,
-        output: {
-          attachmentId: file.id,
-          tableId: file.tableId,
-          name: file.name,
-          mime: file.mime,
-          size: file.size,
-          content: "The file's content comes with this result.",
-        },
-      };
+      const read = { attachmentId: file.id, tableId: file.tableId, name: file.name, mime: file.mime, size: file.size };
+      if (await onCloudHarness(app.db, job.runId)) {
+        result = "ok";
+        return { ok: true, output: { ...read, content: "The file's content comes with this result." } };
+      }
+      // On a CLI, the session's runner copies it into the run folder, fetching it as this session (`fileForRunner`).
+      const fetched = await fetchToRunner(app, job.runId, file);
+      result = "error" in fetched ? fetched.result : "cli";
+      if ("error" in fetched) return { ok: false, error: fetched.error };
+      return { ok: true, output: { ...read, path: fetched.path, content: `The file is at ${fetched.path} in your working folder, read-only.` } };
     } finally {
       span.setAttribute("dispand.result", result);
       counts.counter("dispand.files.read").add(1, { "dispand.result": result });
@@ -125,4 +124,62 @@ export async function toolFileBytes(
     }
   }
   return { bytes: await attachmentBytes(db, store, identity.workspaceId, read), omitted: none.omitted };
+}
+
+/** The Job's latest session on a runner, with that runner's protocol. */
+async function runnerSession(db: Db, runId: string) {
+  const [step] = await db
+    .select({ sessionId: stepRuns.sessionId, runnerId: stepRuns.runnerId, protocol: runners.protocolVersion })
+    .from(stepRuns)
+    .innerJoin(runners, eq(runners.id, stepRuns.runnerId))
+    .where(and(eq(stepRuns.runId, runId), isNotNull(stepRuns.sessionId)))
+    .orderBy(desc(stepRuns.startedAt))
+    .limit(1);
+  return step;
+}
+
+/** Asks the Job's runner to copy `file` into its session's run folder: its path there, or why not, for the agent. */
+async function fetchToRunner(
+  app: PlatformApp,
+  runId: string,
+  file: { id: string; name: string },
+): Promise<{ path: string } | { error: string; result: string }> {
+  const session = await runnerSession(app.db, runId);
+  if (!session?.sessionId || !session.runnerId) return { error: NO_SESSION, result: "no-session" };
+  if ((session.protocol ?? 0) < FILES_FETCH_PROTOCOL) return { error: OLD_RUNNER, result: "old-runner" };
+  const path = attachmentPath(file.id, file.name);
+  try {
+    const reply = await app.hub.fetchFiles(session.runnerId, {
+      type: "files.fetch",
+      requestId: newId("req"),
+      sessionId: session.sessionId,
+      files: [{ attachmentId: file.id, path }],
+    });
+    return reply.error ? { error: reply.error, result: "refused" } : { path };
+  } catch (err) {
+    if (err instanceof RunnerRequestFailed) return { error: UNREACHED, result: "unreached" };
+    throw err;
+  }
+}
+
+/**
+ * A file as `GET RUNNER_ATTACHMENTS_PATH/<id>?session=<id>` sends it to a runner (`files.fetch`): only one the Job of that
+ * session, on that runner, may read now (`readableFiles`), checked at this fetch; null (404) for anything else, as for an
+ * id that names nothing.
+ */
+export async function fileForRunner(db: Db, store: FileStore, runnerId: string, sessionId: string, id: string) {
+  const [job] = await db
+    .select({ runId: runs.id, workspaceId: runs.workspaceId, agentId: runs.agentId })
+    .from(stepRuns)
+    .innerJoin(runs, eq(runs.id, stepRuns.runId))
+    .innerJoin(runners, and(eq(runners.id, stepRuns.runnerId), eq(runners.workspaceId, runs.workspaceId)))
+    .where(and(eq(stepRuns.sessionId, sessionId), eq(stepRuns.runnerId, runnerId), eq(runs.source, "agent")));
+  if (!job?.agentId) return null;
+  const identity = { ...job, agentId: job.agentId };
+  const rights = await rightsOf(db, identity);
+  // `allowed(FILES_READ, rights)`, which `tools.ts` can't lend here without an import cycle: a Job without the tool fetches nothing.
+  if (!rights || (rights.only ? !rights.only.includes("files_read") : rights.stem)) return null;
+  const [file] = await readableFiles(db, identity, rights, [id]);
+  const body = file && (await store.stream(file.ownerId, file.id));
+  return body ? { body, size: file.size } : null;
 }
