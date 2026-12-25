@@ -802,6 +802,7 @@
   },
   "skills": {
     "changed": "Cette compétence a changé depuis que vous l’avez ouverte. Rien n’a été enregistré : copiez votre texte, puis fermez cette fenêtre et rouvrez la compétence.",
+    "agentFull": "Votre agent a déjà {{max}} compétences : rien n'a été enregistré.",
     "toolsUnavailable": "Cette compétence exige des outils indisponibles sur ce harnais.",
     "tooMany": "Une conversation peut charger au plus {{max}} paquets de compétences.",
     "nameTaken": "Une compétence s’appelle déjà « {{name}} ».",

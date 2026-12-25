@@ -358,7 +358,8 @@
       "rows_import_file": "Import a CSV file into a table",
       "memory_remove": "Remove an entry of a memory: later Jobs no longer start from it",
       "pages_build": "Make a page",
-      "workflows_save": "Save a workflow: its steps run with nobody asked"
+      "workflows_save": "Save a workflow: its steps run with nobody asked",
+      "skills_write": "Save a skill"
     },
     "labelsOf": {
       "tables_create": {
@@ -482,7 +483,13 @@
       "rows_delete": {
         "ids": "Rows"
       },
-      "rows_import_file": { "tableId": "Table", "attachmentId": "File", "map": "Columns", "dryRun": "Dry run", "startJobs": "Start Jobs" },
+      "rows_import_file": {
+        "tableId": "Table",
+        "attachmentId": "File",
+        "map": "Columns",
+        "dryRun": "Dry run",
+        "startJobs": "Start Jobs"
+      },
       "memory_remove": {
         "scope": "Memory",
         "tableId": "Table",
@@ -569,7 +576,9 @@
       "memory_remove_person": "Remove the memory entry {{path}} from your private memory with this agent.",
       "pages_build": "Make the page {{title}}. Anyone in this workspace can open it.",
       "workflows_save": "Create the workflow {{name}}.",
-      "workflows_save_version": "Save a new version of the workflow <0/>, named {{name}}."
+      "workflows_save_version": "Save a new version of the workflow <0/>, named {{name}}.",
+      "skills_write_create": "Save the new skill {{name}}.",
+      "skills_write_change": "Change the skill {{name}}."
     },
     "was": "Was:",
     "becomes": "Becomes:",
@@ -783,6 +792,22 @@
       "none": "No check",
       "wrote": "It added or changed a row in <0/>",
       "row": "The row that started it, when the Job ends:"
+    },
+    "skill": {
+      "steered": "This conversation had read text from outside the workspace before writing this skill. Read every line: once approved, it is instructions agents follow.",
+      "holders": "Agents that will follow it:",
+      "noHolder": "No agent yet",
+      "files": "Files of {{skill}}",
+      "before": "Before",
+      "after": "After",
+      "state": {
+        "added": "New file",
+        "removed": "Removed",
+        "changed": "Changed",
+        "same": "Unchanged",
+        "notText": "Not text: kept as it is",
+        "replaced": "Replaces a file that isn't text"
+      }
     }
   },
   "inbox": {

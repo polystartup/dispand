@@ -79,6 +79,21 @@
   provider's own channels for them, a file `files_read` gives the model among them: it is as much
   outside text as the row or the tool result it came from, and steers no more than they do, as we decided. A block binds no model and changes nothing an agent may do:
   its rights do ([attackers.md](attackers.md)).
+- **An agent's skill is saved only once a person approves it.** `skills_write` (`skills/proposed.ts`) is a grant: it runs
+  only as an item of a proposal a person approved, for the Job that proposed it, once (`takeItem`), on every path a Job
+  calls Dispand through (a cloud session, the runner's Job server, a connected AI app's conversation). A Job without
+  `configure` can't propose: its call is stored as a one-item proposal (`asksItself`, `proposeCall`), as a steered Job's
+  write is. Without `configure` it reaches only a skill its agent holds, or a new one for its agent; with it, any of the
+  workspace's own. A built-in, plugin or community package is refused at the proposal and again at the write, read in
+  that transaction. Text files only. The approval is the consent, so the card is the safety: a skill is a proposal of its
+  own (`createProposal` refuses it among other items, whose card groups them closed), and the server stores with the
+  item (`shown`) the skill's files as they were (every file whole; the proposal's 64 KiB cap refuses one too large to show),
+  the agents that hold it, which all follow it, and whether the Job was steered then, which the card says plainly. The
+  write locks the package and saves nothing when its files no longer have the fingerprint read then, or other agents
+  hold it than the card named: a change made meanwhile is never overwritten, and nobody follows it unshown. A Job
+  without `configure` reaches a skill only while both its agent and its snapshot hold it, as its session does. Saved, it is the workspace's own (owned by the approver, never `community`): a skill
+  written after reading outside text is as trusted as the person who approved it made it, which is why the card shows
+  the steered mark and every line. Its Audit row holds the package's id, name and file count, never its text.
 - **A session gets its agent's skills and tools, and no more.** For a Job, what its snapshot
   holds and the agent still has (on a runner, a skill taken away stays until the session ends, a tool is refused as soon as the runner is told); for a workflow run, the agent's as they are. A tool reached by
   URL is called on the server only, for cloud sessions, with its sealed headers opened for that

@@ -38,10 +38,19 @@ import { AnswerInput, answerQuestion, getQuestion, GetInput, listQuestions, List
 import { SHOW_DESCRIPTION, showArtifact, showDetails, ShowInput } from "../artifacts/show.ts";
 import { READ_FILE_DESCRIPTION, readFileDetails, readFileTool, ReadFileInput } from "./files-read.ts";
 import { SAVE_FILE_DESCRIPTION, saveFile, saveFileDetails, SaveFileInput } from "./files-save.ts";
+import {
+  READ_DESCRIPTION as READ_SKILL_DESCRIPTION,
+  ReadInput as ReadSkillInput,
+  readSkillTool,
+  WRITE_DESCRIPTION,
+  WriteInput as WriteSkillInput,
+  writeShown,
+  writeSkill,
+} from "../skills/proposed.ts";
 import { BUILD_DESCRIPTION, BuildInput, buildPageTool, listPagesTool, pageShown, ReadPageInput, readPageTool } from "../pages/build.ts";
 import { SHOW_DESCRIPTION as SHOW_JOB_DESCRIPTION, showJob, ShowInput as ShowJobInput } from "../jobs/show.ts";
 import { readMemory, ReadInput, refuseProposedWrite, RemoveInput, removeMemoryTool, tablesOf, WriteInput, writeMemoryTool } from "../memory/tools.ts";
-import type { Rights } from "./rights.ts";
+import { rightsOf, type Rights } from "./rights.ts";
 import { isMessageKey, type Message, sentence, storedSentence, type Text } from "../messages/index.ts";
 import { decide, type Refused } from "../plugins/resolve.ts";
 import { marketplaceUrl } from "../plugins/marketplace-procedures.ts";
@@ -136,6 +145,11 @@ export type PlatformTool = {
   steers?: SteerKind;
   /** The call's row in the conversation, from its parsed input, when the person must read more of it than the tool's name. */
   trace?(input: unknown): string;
+  /**
+   * A grant that a Job which can't propose still asks for: its call is stored as one item for its person to approve
+   * (`proposeCall`), as a steered Job's write is, rather than refused.
+   */
+  asksItself?: true;
 };
 
 /** Whether the Job's rights give the tool: its bundle, or its own rule when it has one. */
@@ -1137,6 +1151,39 @@ export const FILES_READ: PlatformTool = {
   tables: none,
   details: readFileDetails,
   run: (app, job, input, rights) => readFileTool(app, job, input as never, rights),
+};
+
+/**
+ * An agent writes skills (`skills/proposed.ts`), each saved only once a person approves it: every agent may, on a skill its
+ * agent holds or a new one for it; one that configures the workspace, on any of the workspace's own.
+ */
+export const SKILLS_WRITE: PlatformTool = {
+  path: "",
+  name: "skills_write",
+  bundle: null,
+  available: own,
+  description: WRITE_DESCRIPTION,
+  input: strictInput(WriteSkillInput),
+  tables: none,
+  grant: true,
+  asksItself: true,
+  shown: async (app, job, input) => {
+    const rights = await rightsOf(app.db, job);
+    return rights ? writeShown(app, job, input, rights) : "This Job is over";
+  },
+  run: (app, job, input, rights, approved) => writeSkill(app, job, input, rights, approved),
+};
+
+/** What an agent reads of a skill to change it. */
+export const SKILLS_READ: PlatformTool = {
+  path: "",
+  name: "skills_read",
+  bundle: null,
+  available: own,
+  description: READ_SKILL_DESCRIPTION,
+  input: ReadSkillInput,
+  tables: none,
+  run: (app, job, input, rights) => readSkillTool(app, job, input, rights),
 };
 
 /** An agent that configures the workspace makes pages (`pages/build.ts`), each approved by a person. */

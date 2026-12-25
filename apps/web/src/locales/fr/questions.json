@@ -358,7 +358,8 @@
       "rows_import_file": "Importer un fichier CSV dans une table",
       "memory_remove": "Retirer une entrée d’une mémoire : les Jobs suivants n’en partent plus",
       "pages_build": "Créer une page",
-      "workflows_save": "Enregistrer un workflow : ses étapes s’exécutent sans rien demander"
+      "workflows_save": "Enregistrer un workflow : ses étapes s’exécutent sans rien demander",
+      "skills_write": "Enregistrer une compétence"
     },
     "labelsOf": {
       "tables_create": {
@@ -482,7 +483,13 @@
       "rows_delete": {
         "ids": "Lignes"
       },
-      "rows_import_file": { "tableId": "Table", "attachmentId": "Fichier", "map": "Colonnes", "dryRun": "Essai à blanc", "startJobs": "Lancer des Jobs" },
+      "rows_import_file": {
+        "tableId": "Table",
+        "attachmentId": "Fichier",
+        "map": "Colonnes",
+        "dryRun": "Essai à blanc",
+        "startJobs": "Lancer des Jobs"
+      },
       "memory_remove": {
         "scope": "Mémoire",
         "tableId": "Table",
@@ -569,7 +576,9 @@
       "memory_remove_person": "Retirer l’entrée de mémoire {{path}} de votre mémoire privée avec cet agent.",
       "pages_build": "Créer la page {{title}}. Toute personne de cet espace de travail peut l’ouvrir.",
       "workflows_save": "Créer le workflow {{name}}.",
-      "workflows_save_version": "Enregistrer une nouvelle version du workflow <0/>, nommée {{name}}."
+      "workflows_save_version": "Enregistrer une nouvelle version du workflow <0/>, nommée {{name}}.",
+      "skills_write_create": "Enregistrer la nouvelle compétence {{name}}.",
+      "skills_write_change": "Modifier la compétence {{name}}."
     },
     "was": "Avant :",
     "becomes": "Après :",
@@ -783,6 +792,22 @@
       "none": "Aucune vérification",
       "wrote": "Il a ajouté ou modifié une ligne dans <0/>",
       "row": "La ligne qui l’a lancé, à la fin du Job :"
+    },
+    "skill": {
+      "steered": "Cette conversation avait lu du texte venu de l’extérieur de l’espace de travail avant d’écrire cette compétence. Lisez chaque ligne : une fois approuvée, ce sont des instructions que des agents suivent.",
+      "holders": "Agents qui la suivront :",
+      "noHolder": "Aucun agent pour l’instant",
+      "files": "Fichiers de {{skill}}",
+      "before": "Avant",
+      "after": "Après",
+      "state": {
+        "added": "Nouveau fichier",
+        "removed": "Supprimé",
+        "changed": "Modifié",
+        "same": "Inchangé",
+        "notText": "Pas du texte : gardé tel quel",
+        "replaced": "Remplace un fichier qui n’est pas du texte"
+      }
     }
   },
   "inbox": {

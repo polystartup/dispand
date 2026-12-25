@@ -64,6 +64,15 @@ function nameTaken(name: string) {
   };
 }
 
+/** A hash of a package's files: what strict permissions bind a choice that came with the package to (`agents/tool-ask.ts`), and what a proposed change was read from (`skills/proposed.ts`). */
+export function fingerprintOf(files: SkillFile[]): string {
+  const hash = createHash("sha256");
+  // Two paths `localeCompare` calls equal (NFC and NFD, say) by code unit, so the fingerprint doesn't follow their read order.
+  for (const f of [...files].sort((a, b) => a.path.localeCompare(b.path) || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)))
+    hash.update(`${f.path}\0${f.content.length}\0`).update(f.content);
+  return hash.digest("hex");
+}
+
 /** Who a skill's save is by (`calledBy`). */
 export type SavedBy = Pick<AuditEntry, "ownerId" | "actor"> & { workspaceId: string; jobId?: string | null };
 
@@ -79,14 +88,9 @@ export async function store(
   files: SkillFile[],
   skills: { name: string; description: string }[],
 ): Promise<void> {
-  // What strict permissions bind a choice that came with the package to (`agents/tool-ask.ts`).
-  const hash = createHash("sha256");
-  // Two paths `localeCompare` calls equal (NFC and NFD, say) by code unit, so the fingerprint doesn't follow their read order.
-  for (const f of [...files].sort((a, b) => a.path.localeCompare(b.path) || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)))
-    hash.update(`${f.path}\0${f.content.length}\0`).update(f.content);
   await tx
     .update(skillPackages)
-    .set({ fingerprint: hash.digest("hex") })
+    .set({ fingerprint: fingerprintOf(files) })
     .where(eq(skillPackages.id, packageId));
   const had = await tx.delete(skillFiles).where(eq(skillFiles.packageId, packageId)).returning();
   await tx.delete(skillsTable).where(eq(skillsTable.packageId, packageId));

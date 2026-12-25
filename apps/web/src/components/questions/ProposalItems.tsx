@@ -11,6 +11,7 @@ import { useText } from "../../lib/message.ts";
 import { LineDiff } from "./LineDiff.tsx";
 import { PagePowers, PagePreview } from "./PageProposal.tsx";
 import { PluginInstallItem } from "./PluginInstallItem.tsx";
+import { SkillProposal } from "./SkillProposal.tsx";
 import { useFieldTypeLabel } from "../data/field-types.ts";
 import { useDescribeSchedule } from "../workflow/panels/ScheduleTriggerPanel.tsx";
 import type { FieldType } from "@dispand/domain/data/fields";
@@ -355,11 +356,13 @@ function variantOf(item: Items[number]): string {
   if (item.tool === "fields_create") return input.referencesTableId ? "_names" : "";
   if (item.tool === "plugins_add_server") return input.url ? "" : "_runner";
   if (item.tool === "workflows_save") return input.id ? "_version" : "";
+  if (item.tool === "skills_write") return input.kind === "change" ? "_change" : "_create";
   // The place the write lands, from the same function (`memoryPlace`): none when scope and table contradict (refused when proposed).
   if (item.tool === "memory_add" || item.tool === "memory_update" || item.tool === "memory_remove") {
     const place = memoryPlace(input);
     return "error" in place ? "" : `_${place.scope}`;
   }
+
   return "";
 }
 
@@ -895,6 +898,8 @@ export function ProposalItems({
               {IRREVERSIBLE.has(item.tool) && <p className="mt-1 text-[13px] font-medium text-danger">{t("proposal.undone")}</p>}
               {SPENDING.has(item.tool) ? null : item.tool === "plugins_install" ? (
                 <PluginInstallItem input={asked.items[i]!.input as never} shown={asked.items[i]!.shown as never} />
+              ) : item.tool === "skills_write" ? (
+                <SkillProposal input={asked.items[i]!.input as never} shown={asked.items[i]!.shown as never} />
               ) : item.tool === "pages_build" ? (
                 <div className="mt-2 flex flex-col gap-2">
                   <PagePowers page={item} names={names} />
