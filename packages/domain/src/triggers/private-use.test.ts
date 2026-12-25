@@ -103,7 +103,8 @@ test("a button that uses a private account names its owner, who alone chooses wh
   expect(owner).toEqual({ name: "pat", you: true });
   await s.update(s.pat, id, { access: "workspace" });
   expect((await call(router.triggers.get, { id }, { context: s.sam })).owner).toEqual({ name: "pat", you: false });
-  expect(await s.make(s.pat, CHAT)).not.toHaveProperty("owner");
+  // A chat that may be made one.
+  expect((await s.make(s.pat, CHAT)).owner).toEqual({ name: "pat", you: true });
   await s.give(s.owner, "shared");
   expect(await call(router.triggers.get, { id }, { context: s.sam })).not.toHaveProperty("owner");
 });

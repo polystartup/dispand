@@ -1,19 +1,25 @@
-import { useQuery } from "@tanstack/react-query";
-import { useId } from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { useId, useRef } from "react";
 import { useTranslation } from "react-i18next";
+import { Button } from "@/components/ui/button";
 import { useText } from "@/lib/message";
 import { orpc } from "../../lib/api.ts";
 import type { Trigger } from "./TriggerList.tsx";
 
 export type Access = "private" | "workspace";
 
-/** The tool of private accounts a trigger uses: one its agent may use, or the one it polls; undefined when it uses none. */
-export function usePrivateTool(agentId: string, pollToolId?: string) {
+/** The tools of private accounts a trigger uses: those its agent may use, and the one it polls. `polled`: the private one a poll of this tool reads, else null. */
+export function usePrivateTools(agentId: string, pollToolId?: string) {
   const agent = useQuery(orpc.agents.get.queryOptions({ input: { id: agentId } }));
   const tools = useQuery(orpc.tools.list.queryOptions());
   const held = new Set([...(agent.data?.tools ?? []).map((t) => t.toolId), ...(pollToolId ? [pollToolId] : [])]);
-  return (tools.data ?? []).find((tool) => tool.signInMode === "private" && held.has(tool.id));
+  const own = (tools.data ?? []).filter((tool) => tool.signInMode === "private");
+  return { used: own.filter((tool) => held.has(tool.id)), polled: (id: string | undefined) => own.find((tool) => tool.id === id)?.id ?? null };
 }
+
+const ownerOf = (trigger: Trigger | undefined) => (trigger && "owner" in trigger ? trigger.owner : null);
+/** Whether the reader is whose Jobs it starts, who alone says who has access: a new trigger's maker. */
+export const isYours = (trigger: Trigger | undefined) => !trigger || ownerOf(trigger)?.you === true;
 
 /**
  * "Who has access", for a trigger that uses a private account: Private (the default) or Workspace. Only the person whose account it
@@ -25,7 +31,8 @@ export function TriggerAccess({
   value,
   onChange,
 }: {
-  tool: { name: string };
+  /** The servers of the private accounts it uses, by name. */
+  tool: string;
   trigger?: Trigger;
   value: Access;
   onChange: (access: Access) => void;
@@ -33,22 +40,26 @@ export function TriggerAccess({
   const { t } = useTranslation("tools");
   const text = useText();
   const id = useId();
-  const owner = trigger && "owner" in trigger ? trigger.owner : null;
-  const yours = !trigger || owner?.you === true;
+  const owner = ownerOf(trigger);
+  const yours = isYours(trigger);
+  const allow = useMutation(orpc.triggers.allowAccount.mutationOptions());
+  const line = useRef<HTMLDivElement>(null);
+  // As the server has it once allowed, before the list is read again.
+  const now = allow.data ?? trigger;
   const options = [
     { key: "private" as const, hint: t("own.access.privateText") },
     {
       key: "workspace" as const,
-      hint: yours ? t("own.access.workspaceText", { tool: tool.name }) : t("own.access.theirs", { person: owner?.name ?? t("own.access.someone") }),
+      hint: yours ? t("own.access.workspaceText", { tool }) : t("own.access.theirs", { person: owner?.name ?? t("own.access.someone") }),
     },
   ];
   return (
     <fieldset className="space-y-1">
       <legend className="mb-1.5 text-[13px] font-medium text-muted">{t("own.access.label")}</legend>
       {options.map((o) => (
-        <div key={o.key} className="flex min-h-11 items-start gap-3 py-1.5 text-[14px]">
+        <label key={o.key} className="flex min-h-11 items-start gap-3 py-1.5 text-[14px]">
           <input
-            id={`${id}-${o.key}-radio`}
+            aria-labelledby={`${id}-${o.key}-word`}
             type="radio"
             name={`${id}-access`}
             value={o.key}
@@ -60,19 +71,36 @@ export function TriggerAccess({
             className="mt-1 size-4 shrink-0 accent-[var(--color-accent)]"
           />
           <span>
-            <label htmlFor={`${id}-${o.key}-radio`}>{t(`own.access.${o.key}`)}</label>
+            <span id={`${id}-${o.key}-word`}>{t(`own.access.${o.key}`)}</span>
             {(!yours ? o.key === "workspace" : value === o.key) && (
               <span id={`${id}-${o.key}`} className="block text-[12px] text-faint">
                 {o.hint}
               </span>
             )}
           </span>
-        </div>
+        </label>
       ))}
-      {/* To its owner, when it is open to the workspace: what people there can do with their account. */}
-      {trigger && "information" in trigger && trigger.information && (
-        <p role="status" className="text-[13px] text-muted">
-          {text(trigger.information)}
+      {/* To its owner: what people here can do with their account when it is open to them, or that its Jobs don't use it yet. */}
+      <div ref={line} tabIndex={-1} role="status" className="space-y-2 text-[13px] text-muted outline-none empty:hidden">
+        {now?.information && <p>{text(now.information)}</p>}
+        {now?.withoutAccount && (
+          <>
+            <p>{t("own.access.without", { tool })}</p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={allow.isPending}
+              onClick={() => allow.mutate({ id: now.id }, { onSuccess: () => line.current?.focus() })}
+            >
+              {t("own.access.allow")}
+            </Button>
+          </>
+        )}
+      </div>
+      {allow.error && (
+        <p role="alert" className="text-[13px] text-danger">
+          {allow.error.message}
         </p>
       )}
     </fieldset>

@@ -12,12 +12,13 @@ import { StemMarks } from "../settings/StemMarks.tsx";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { orpc } from "../../lib/api.ts";
+import { useFormat } from "../../lib/format.ts";
 import { useScheduleTimezone } from "../../lib/timezone.ts";
 import { FormField } from "../settings/parts.tsx";
 import { ScheduleTriggerPanel } from "../workflow/panels/ScheduleTriggerPanel.tsx";
 import { type PollForm, PollTriggerPanel } from "./PollTriggerPanel.tsx";
 import { type ChangeConfig, PrimitiveTriggerPanel } from "./PrimitiveTriggerPanel.tsx";
-import { type Access, TriggerAccess, usePrivateTool } from "./TriggerAccess.tsx";
+import { type Access, isYours, TriggerAccess, usePrivateTools } from "./TriggerAccess.tsx";
 import { WebhookTriggerPanel } from "./WebhookTriggerPanel.tsx";
 import { firstChoice, type Ownership, ownershipAsk, RunsOn, type RunsOnChoice, useEnrolled } from "./RunsOn.tsx";
 import type { Trigger } from "./TriggerList.tsx";
@@ -103,9 +104,16 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
   };
   const [enabled, setEnabled] = useState(trigger?.enabled ?? true);
   // Who has access: asked only of a trigger that uses a private account, and sent only once chosen.
-  const privateTool = usePrivateTool(agentId, starts === "poll" && poll.toolId ? poll.toolId : undefined);
-  const [access, setAccess] = useState<Access | null>(null);
-  const usesPrivate = !!privateTool && starts !== "chat";
+  const polls = starts === "poll" && poll.toolId ? poll.toolId : undefined;
+  const { used, polled } = usePrivateTools(agentId, polls);
+  const format = useFormat();
+  const [picksAccess, setAccess] = useState<Access | null>(null);
+  const usesPrivate = used.length > 0 && starts !== "chat";
+  const was = trigger?.config;
+  // As the server saves it (`privateUseAfter`): private once its owner has it start using one, unless they pick the workspace.
+  const startsUsing =
+    isYours(trigger) && (!was || (was.kind === "manual" && was.placement === "chat") || polled(polls) !== polled(was.kind === "poll" ? was.toolId : undefined));
+  const access = picksAccess ?? (startsUsing ? "private" : (trigger?.access ?? "private"));
   const [problem, setProblem] = useState<string | null>(null);
   const busy = create.isPending || update.isPending;
   const error = problem ?? create.error?.message ?? update.error?.message;
@@ -163,7 +171,8 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
                 : { kind: "manual" as const, placement: starts },
     };
     const ask = starts === "schedule" ? ownershipAsk(current, runsOn, takeOver, enrolled) : takeOver ? { takeOver: true as const } : {};
-    const asked = usesPrivate && access ? { access } : {};
+    // What the form shows: sent when picked, or when the save would choose it.
+    const asked = usesPrivate && (picksAccess || startsUsing) ? { access } : {};
     if (trigger) update.mutate({ id: trigger.id, ...fields, enabled, ...ask, ...asked });
     else create.mutate({ agentId, ...fields, ...("workspaceKey" in ask ? { workspaceKey: ask.workspaceKey } : {}), ...asked });
   }
@@ -283,7 +292,7 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
               {error}
             </p>
           )}
-          {usesPrivate && <TriggerAccess tool={privateTool} trigger={trigger} value={access ?? trigger?.access ?? "private"} onChange={setAccess} />}
+          {usesPrivate && <TriggerAccess tool={format.list(used.map((u) => u.serverName))} trigger={trigger} value={access} onChange={setAccess} />}
           {starts !== "chat" && starts !== "button" && (
             <Recipient trigger={trigger} takeOver={takeOver || (runsOn === "mine" && theirs)} onTakeOver={takeItOver} />
           )}

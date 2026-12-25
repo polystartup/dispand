@@ -32,7 +32,7 @@ import { pages, user, widgets, workspaces } from "../db/schema.ts";
 import { authorize } from "../workspace/authorize.ts";
 import { closedTriggers, openTrigger, recordedName, triggerReader } from "./access.ts";
 import { canonicalJson, Concurrency, configChecked, JOB, needsPrimitive, RateCap, TriggerConfig, TriggerFields } from "./model.ts";
-import { privatePolled, privateUseAfter, sharedUse, unopenedUse, usesPrivate } from "./private-use.ts";
+import { holdsPrivate, isChat, privatePolled, privateUseAfter, sharedUse, unopenedUse, usesPrivate } from "./private-use.ts";
 import { replaceWebhookSecret } from "./webhooks.ts";
 import { signingSecretAad } from "./signatures.ts";
 import { ownershipAfter, ownershipChanges, personOfCall } from "../runners/grants.ts";
@@ -273,8 +273,8 @@ async function view(context: Caller, row: Row) {
     config,
     ...(nextFireAt ? { nextFireAt } : {}),
     // Who its Jobs are, so who gets their approval requests first: its owner, whoever edits it (`ownershipAfter`). A chat's or
-    // a button's are whoever starts them, so none is named, but for a button that uses a private account: only its owner says who may open it.
-    ...(kind === "manual" && !uses ? {} : { owner: await ownerOf(context, row) }),
+    // a button's are whoever starts them, so none is named, but where its agent has a private account: only its owner says who may open a button.
+    ...(kind === "manual" && !uses && !(isChat(config) && (await holdsPrivate(db, agentId))) ? {} : { owner: await ownerOf(context, row) }),
     // A schedule kept on the workspace's model key: its Jobs never use its owner's subscription.
     ...(kind === "schedule" ? { workspaceKey: row.workspaceKey } : {}),
     // Someone other than its owner changed it last: who, and when.
