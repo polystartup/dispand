@@ -10,6 +10,7 @@ vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts"))
 const { fake } = await import("../../test/fake-api.ts");
 const { ToolCatalog } = await import("./ToolCatalog.tsx");
 const { createI18n } = await import("../../lib/i18n.ts");
+const { runnerRow } = await import("../../test/fixtures.ts");
 type Entry = Awaited<ReturnType<typeof fake.tools.catalog>>[number];
 
 afterEach(() => {
@@ -244,4 +245,17 @@ test.each([
   ["Browser", { sandbox: { image: `img@sha256:${"a".repeat(64)}` } }, "runs on your own container runner under gVisor, in a container of its own."],
 ] as const)("a runner entry's install text says where %s runs", async (name, server, says) => {
   expect(await open(runner(name, server), says)).toContain(name);
+});
+
+test("a runner tool with its own image shows its configuration only once a container runner takes it", async () => {
+  const browser = runner("Browser", { sandbox: { image: `img@sha256:${"a".repeat(64)}` } });
+  fake.tools.installFromCatalog.mockResolvedValue({ runnerSnippet: '{ "browser": {} }' } as never);
+  fake.runners.list.mockResolvedValue([runnerRow({ sandboxImages: false })]);
+  expect(await open(browser, "No runner here takes it yet")).toContain("Harnesses › Runners");
+  expect(screen.queryByLabelText(/configuration|snippet/i)).toBeNull();
+  cleanup();
+  fake.runners.list.mockResolvedValue([runnerRow({ sandboxImages: false }), runnerRow({ id: "runner_2", sandboxImages: true })]);
+  await open(browser, "runs on your own container runner");
+  expect(await screen.findByText('{ "browser": {} }')).toBeTruthy();
+  expect(screen.queryByText(/No runner here takes it yet/)).toBeNull();
 });

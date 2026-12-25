@@ -215,6 +215,10 @@
   (`readRunFile`). It uploads the bytes to `POST /runner/files/<requestId>` with its runner token,
   then answers `files.sent`, with a reason for the agent when it refused. The server asks only a
   runner on 59 or later (`FILES_SEND_PROTOCOL`); `OLDEST_PROTOCOL_VERSION` stays 47.
+- **A runner tool with its own image (protocol 60):** no message changes. A runner on 60 or later is
+  known to take `sandbox.image` in its config (`SANDBOX_IMAGE_PROTOCOL`); an older one may refuse its whole
+  `config.json` with it. `runners.list` says so per runner (`sandboxImages`, a container runner on 60 or later), and
+  the catalog shows such a tool's snippet only once one does. `OLDEST_PROTOCOL_VERSION` stays 47.
 - **A plugin's stdio server on a runner (runner side):** the runner runs plugin code only
   when its own record allows exactly that code. `allowedPlugins` in the machine's config holds,
   per plugin name, the content digest and the launch entry; `dispand-runner allow-plugin <tool

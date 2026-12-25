@@ -227,6 +227,9 @@ function InstallRunner({ entry, onPickRunner }: { entry: Extract<Entry, { kind: 
   let steps: "catalog.runnerSteps" | "catalog.runnerStepsKey" | "catalog.runnerStepsImage" =
     entry.server.env.length > 0 ? "catalog.runnerStepsKey" : "catalog.runnerSteps";
   if (entry.server.sandbox) steps = "catalog.runnerStepsImage";
+  // A runner tool with its own image: its snippet only once a runner takes it, since an older one refuses its whole config with it.
+  const runners = useQuery({ ...orpc.runners.list.queryOptions(), enabled: !!entry.server.sandbox });
+  const held = !!entry.server.sandbox && !runners.data?.some((r) => r.sandboxImages);
   return (
     <div className="space-y-3">
       <p className="text-[14px]">
@@ -237,7 +240,12 @@ function InstallRunner({ entry, onPickRunner }: { entry: Extract<Entry, { kind: 
           components={[<code className="font-mono text-[13px]" />, <code className="font-mono text-[13px]" />, <span>{KEY_PLACEHOLDER}</span>]}
         />
       </p>
-      {snippet && (
+      {held && (
+        <p role="note" className="text-[14px]">
+          {t("catalog.runnerUpdateFirst")}
+        </p>
+      )}
+      {snippet && !held && (
         <pre
           aria-label={t("catalog.snippet", { name: entry.name })}
           className="overflow-x-auto whitespace-pre rounded-lg border border-line bg-bg p-3 font-mono text-[12.5px]"
@@ -245,7 +253,7 @@ function InstallRunner({ entry, onPickRunner }: { entry: Extract<Entry, { kind: 
           {snippet}
         </pre>
       )}
-      {snippet && (
+      {snippet && !held && (
         <Button type="button" variant="ghost" size="sm" onClick={() => void navigator.clipboard?.writeText(snippet)}>
           {t("catalog.copy")}
         </Button>
