@@ -41,6 +41,7 @@ const LEFT_OUT: Partial<Record<keyof typeof schema, Record<string, string>>> = {
       changedBy: ROW,
       access: "who may open it, not what its agent is told",
       privateOpenedBy: WORK,
+      privateOpenedFor: WORK,
       openedAt: ROW,
       workspaceKey: WORK,
       kind: ROW,

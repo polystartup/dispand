@@ -108,15 +108,30 @@ async function firstByHand(db: Db | Tx, run: RunFacts): Promise<RunFacts | null>
 
 /**
  * The trigger while its private use holds, read now: its owner (`person`), who opened that use themselves (`triggers/private-use.ts`)
- * and is its owner still. Null for any other: its Jobs and its polls use no private account.
+ * and is its owner still, and the sign-ins they opened it for (`covers`). Null for any other: its Jobs and its polls use no private account.
  */
-export async function ownTrigger(db: Db | Tx, triggerId: string): Promise<{ person: string; agentId: string; access: TriggerAccess } | null> {
+export async function ownTrigger(
+  db: Db | Tx,
+  triggerId: string,
+): Promise<{ person: string; openedFor: string[]; agentId: string; access: TriggerAccess } | null> {
   const [t] = await db
-    .select({ person: triggers.ownerId, openedBy: triggers.privateOpenedBy, agentId: triggers.agentId, access: triggers.access })
+    .select({
+      person: triggers.ownerId,
+      openedBy: triggers.privateOpenedBy,
+      openedFor: triggers.privateOpenedFor,
+      agentId: triggers.agentId,
+      access: triggers.access,
+    })
     .from(triggers)
     .where(eq(triggers.id, triggerId));
-  return t?.person && t.person === t.openedBy ? { person: t.person, agentId: t.agentId, access: t.access } : null;
+  return t?.person && t.person === t.openedBy ? { person: t.person, openedFor: t.openedFor, agentId: t.agentId, access: t.access } : null;
 }
+
+/**
+ * Whether a trigger opened for the sign-ins `openedFor` uses this one of its owner's: one it names, or the first they ever made on the tool,
+ * which replaced none. One made since another ended there is used only once they open the trigger again.
+ */
+export const covers = (openedFor: string[], signIn: { id: string; replaces: boolean }): boolean => !signIn.replaces || openedFor.includes(signIn.id);
 
 /** What fires a trigger: itself, or its person by hand, never a page's code. */
 const FIRED: ReadonlySet<string | undefined> = new Set(["schedule", "poll", "webhook", "event", "user"]);
@@ -125,22 +140,22 @@ const FIRED: ReadonlySet<string | undefined> = new Set(["schedule", "poll", "web
 const ofTrigger = (run: RunFacts) => run.source === "agent" && !!run.triggerId && FIRED.has(run.cause?.kind);
 
 /**
- * Whether the Job `first` is one of a trigger whose private use holds (`ownTrigger`), started by itself or by hand by its owner. One
+ * What the trigger of the Job `first` was opened for, while its private use holds (`ownTrigger`) and it was started by itself or by hand by its owner; else null. One
  * everyone here reads, made before its trigger was private, is not: only a trigger its owner opened to the workspace has such Jobs.
  */
-async function ofOwnTrigger(db: Db | Tx, first: RunFacts): Promise<boolean> {
-  if (!ofTrigger(first)) return false;
+async function ofOwnTrigger(db: Db | Tx, first: RunFacts): Promise<string[] | null> {
+  if (!ofTrigger(first)) return null;
   const trigger = await ownTrigger(db, first.triggerId!);
-  return trigger?.person === first.ownerId && (first.conversationId === first.id || trigger.access === "workspace");
+  return trigger?.person === first.ownerId && (first.conversationId === first.id || trigger.access === "workspace") ? trigger.openedFor : null;
 }
 
 /**
  * Whose own work the run is, private to them, read now: that of a conversation of theirs they haven't shared, held in Dispand or
  * in a connected AI app, or of a Job of their trigger whose private use holds (`ofOwnTrigger`), or of a consult whose every Job up
  * its chain is theirs, from one of these. Else null, with `shared` when only the sharing made it so. It alone may use their private account on a tool (`tools/sign-in-for.ts`).
- * `fired`: it comes from a trigger's Job, a button's that they pressed included, which waits for nobody to allow that account, whether that use holds or not.
+ * `openedFor`: it is by their trigger, which uses only the sign-ins it was opened for (`covers`). `fired`: it comes from a trigger's Job, a button's that they pressed included, which waits for nobody to allow that account, whether that use holds or not.
  */
-export async function ownWork(db: Db | Tx, runId: string): Promise<{ person: string | null; shared: boolean; fired?: true }> {
+export async function ownWork(db: Db | Tx, runId: string): Promise<{ person: string | null; shared: boolean; openedFor?: string[]; fired?: true }> {
   const conversation = alias(runs, "conversation");
   const [found] = await db
     .select({ run: RUN_FACTS, sharedAt: conversation.sharedAt, chat: isChatRun(conversation) })
@@ -152,9 +167,10 @@ export async function ownWork(db: Db | Tx, runId: string): Promise<{ person: str
   // One pressed on their private trigger is no chat: theirs as a trigger's.
   const own = !!first && found.chat && byHand(first) && first.id === found.run.conversationId;
   const fired = !!first && !own && ofTrigger(first) ? { fired: true as const } : {};
-  if (!first || !(own || (await ofOwnTrigger(db, first)))) return { person: null, shared: false, ...fired };
+  const openedFor = first && !own ? await ofOwnTrigger(db, first) : null;
+  if (!first || !(own || openedFor)) return { person: null, shared: false, ...fired };
   if (found.sharedAt) return { person: null, shared: true };
-  return { person: found.run.ownerId, shared: false, ...fired };
+  return { person: found.run.ownerId, shared: false, ...(openedFor ? { openedFor } : {}), ...fired };
 }
 
 /**

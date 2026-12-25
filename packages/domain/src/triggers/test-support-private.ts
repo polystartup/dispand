@@ -82,15 +82,17 @@ export async function privateMail(holds: ("mail" | "shared")[] = ["mail", "share
   };
   const scheduler = new Scheduler(db, owner.engine, { now: time.now, polls: caller });
   const jobsOf = (triggerId: string) => db.select().from(runs).where(eq(runs.triggerId, triggerId));
+  /** A delivery to Pat's webhook trigger, waiting for the next tick. */
+  const deliver = async (id: string, at = time.now()) => {
+    const { path } = await call(router.triggers.replaceUrl, { id }, { context: pat });
+    const body = { body: "{}", raw: Buffer.from("{}"), signatures: {} as never, bytes: 2, contentType: "application/json", key: null };
+    return receiveDelivery(db, owner.secrets, { secret: path.replace("/hooks/", ""), ...body }, at);
+  };
   /** Pat's trigger of each kind fires once, by itself or, a button, as Pat presses it: its Job. */
   const fire = async (kind: keyof typeof CONFIGS, id: string) => {
     const before = new Set((await jobsOf(id)).map((r) => r.id));
     if (kind === "button") await call(router.jobs.start, { triggerId: id }, { context: pat });
-    if (kind === "webhook") {
-      const { path } = await call(router.triggers.replaceUrl, { id }, { context: pat });
-      const body = { body: "{}", raw: Buffer.from("{}"), signatures: {} as never, bytes: 2, contentType: "application/json", key: null };
-      await receiveDelivery(db, owner.secrets, { secret: path.replace("/hooks/", ""), ...body }, time.now());
-    }
+    if (kind === "webhook") await deliver(id);
     if (kind === "table") await call(router.rows.create, { tableId: table.id, values: {} }, { context: owner });
     if (kind === "poll") {
       await scheduler.tick();
@@ -105,7 +107,7 @@ export async function privateMail(holds: ("mail" | "shared")[] = ["mail", "share
   const lastPoll = async (id: string) => (await db.select().from(polls).where(eq(polls.triggerId, id)).orderBy(polls.at)).at(-1);
   return {
     ...{ owner, db, pat, sam, mia, agent, clerk, toolIds, table, give, signIn, time, poll, CONFIGS, make, update, row },
-    ...{ mailbox, calls, during, scheduler, jobsOf, fire, itemsOf, lastPoll, harnessId },
+    ...{ mailbox, calls, during, scheduler, jobsOf, deliver, fire, itemsOf, lastPoll, harnessId },
   };
 }
 

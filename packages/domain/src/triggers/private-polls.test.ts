@@ -2,9 +2,10 @@ import { call } from "@orpc/server";
 import { eq, inArray } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { givePermissions } from "../agents/test-support.ts";
-import { tools, toolSignIns, triggers } from "../db/schema.ts";
+import { tools, toolSignIns, triggers, workspaceMembers } from "../db/schema.ts";
 import { stored, storedSentence } from "../messages/index.ts";
 import { router } from "../rpc/router.ts";
+import { signInFor } from "../tools/sign-in-for.ts";
 import type { TriggerConfig } from "./model.ts";
 import { MINUTE, privateMail, type PrivateMail } from "./test-support-private.ts";
 
@@ -28,6 +29,12 @@ async function polling(access?: "workspace") {
   await tick();
   expect(await s.itemsOf(id)).toEqual({ m1: "baseline", m2: "started", m3: "deferred" });
   return { ...s, id, tick };
+}
+/** The person whose private account on Mail the trigger uses now, or the sentence it is refused with. */
+async function accountOf(s: PrivateMail, triggerId: string): Promise<string> {
+  const [mail] = await s.db.select().from(tools).where(eq(tools.id, s.toolIds.mail));
+  const chosen = await signInFor(s.db, mail!, { triggerId });
+  return "refused" in chosen ? storedSentence(chosen.refused) : chosen.mine!.userId;
 }
 const said = (message: string | null | undefined) => message && storedSentence(message);
 
@@ -69,7 +76,8 @@ test("a new sign-in of its owner's ends a private account's poll until they open
   expect(await s.itemsOf(s.id)).toEqual({ m1: "baseline", m2: "started", m3: "deferred" });
   // The item that waited was the last account's: it starts nothing.
   await s.signIn("pat");
-  expect(await s.row(s.id)).toMatchObject({ access: "workspace", privateOpenedBy: null, enabled: true });
+  expect(await s.row(s.id)).toMatchObject({ access: "workspace", enabled: true });
+  expect(await accountOf(s, s.id)).toBe(NOBODY);
   s.mailbox.push({ id: "m4" });
   const before = s.calls.length;
   await s.tick(61);
@@ -79,7 +87,7 @@ test("a new sign-in of its owner's ends a private account's poll until they open
   // Nobody else opens it, a colleague's save included.
   await s.update(s.mia, s.id, { enabled: false });
   await s.update(s.mia, s.id, { enabled: true });
-  expect((await s.row(s.id)).privateOpenedBy).toBeNull();
+  expect(await accountOf(s, s.id)).toBe(NOBODY);
   await allow(s);
   await s.tick();
   expect(await s.itemsOf(s.id)).toMatchObject({ m4: "baseline" });
@@ -122,9 +130,17 @@ test.each(Object.entries(ENDS))(
     const pats = [await s.make(s.pat, s.poll("mail"), { access: "workspace" }), await s.make(s.pat, s.CONFIGS.schedule), await s.make(s.pat, s.CONFIGS.button)];
     const sams = await s.make(s.sam, s.CONFIGS.schedule);
     await end(s);
-    for (const t of pats) expect(await s.row(t.id)).toMatchObject({ access: t.access, ownerId: "pat", privateOpenedBy: null, enabled: true });
     const all = /address|client/.test(_);
-    expect(await s.row(sams.id)).toMatchObject({ access: "private", privateOpenedBy: all ? null : "sam" });
+    // Each connected again, and Pat back in the workspace: the triggers opened before use neither one's new account.
+    if (/leave/.test(_)) await s.db.insert(workspaceMembers).values({ workspaceId: s.owner.workspaceId, userId: "pat", role: "member" });
+    await s.signIn("pat");
+    if (all) await s.signIn("sam");
+    for (const t of pats) {
+      expect(await s.row(t.id)).toMatchObject({ access: t.access, ownerId: "pat", enabled: true });
+      expect(await accountOf(s, t.id)).toBe(NOBODY);
+    }
+    expect(await s.row(sams.id)).toMatchObject({ access: "private" });
+    expect(await accountOf(s, sams.id)).toBe(all ? NOBODY : "sam");
   },
 );
 

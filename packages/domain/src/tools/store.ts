@@ -18,7 +18,7 @@ import { logError } from "../log.ts";
 import type { Engine } from "../engine/engine.ts";
 import { emitLog } from "../telemetry/index.ts";
 import { type Message, message, plainText, say, stored, type MessageKey, type MessageValues } from "../messages/index.ts";
-import { ownWork } from "../runners/grants.ts";
+import { covers, ownWork } from "../runners/grants.ts";
 import { type RunnerHub, RunnerRequestFailed } from "../runners/hub.ts";
 import { secretAad, type SecretBox, SecretError } from "../secrets.ts";
 import { canonicalHash } from "../platform/approvals.ts";
@@ -206,11 +206,14 @@ async function ownViews(db: Db, caller: OwnReader, rows: Row[]): Promise<Map<str
   const ids = rows.filter((r) => r.signInMode === "private").map((r) => r.id);
   if (ids.length === 0) return new Map();
   // Others read what a Job says, but in its person's own, private work: any other Job is told how the tool stands for the workspace.
-  if (job && (await ownWork(db, job.runId)).person !== actorId) return new Map();
+  const own = job && (await ownWork(db, job.runId));
+  if (own && own.person !== actorId) return new Map();
   // Never in a Job's read, as `ownState`.
   const manages = !job && (access.role === "owner" || access.role === "manager");
   const found = await db
     .select({
+      id: toolSignIns.id,
+      replaces: toolSignIns.replaces,
       toolId: toolSignIns.toolId,
       userId: toolSignIns.userId,
       status: toolSignIns.oauthStatus,
@@ -220,15 +223,18 @@ async function ownViews(db: Db, caller: OwnReader, rows: Row[]): Promise<Map<str
     .from(toolSignIns)
     .where(and(inArray(toolSignIns.toolId, ids), manages ? undefined : eq(toolSignIns.userId, actorId)));
   const members = manages ? await workspacePeopleRows(db, access) : [];
+  // One their trigger wasn't opened for is no part of its Job's work.
+  const apart = new Set(found.filter((s) => own?.openedFor && !covers(own.openedFor, s)).map((s) => s.toolId));
+  const told = ids.filter((id) => !apart.has(id));
   return new Map(
-    ids.map((id) => {
+    told.map((id) => {
       const of = (userId: string) => found.find((s) => s.toolId === id && s.userId === userId);
       const mine = of(actorId);
       const people = members.map(({ userId, name }) => ({ name, connected: of(userId)?.status === "connected" }));
       return [
         id,
         {
-          mine: mine ? { status: mine.status, ...ownState(caller, id, mine.sealed) } : null,
+          mine: mine?.sealed ? { status: mine.status, ...ownState(caller, id, mine.sealed) } : null,
           ...(manages ? { people } : {}),
         },
       ];
@@ -732,7 +738,7 @@ export async function retarget(db: Db | Tx, secrets: SecretBox, row: Row, url: s
     .where(eq(toolsTable.id, row.id))
     .returning();
   if (!updated) throw new ORPCError("NOT_FOUND", message("tools.notFound"));
-  await db.transaction((tx) => endSignIns(tx, secrets, updated.id));
+  await db.transaction((tx) => endSignIns(tx, updated.id));
   await askAgain(db, updated.id);
   return updated;
 }

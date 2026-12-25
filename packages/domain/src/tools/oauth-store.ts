@@ -1,12 +1,11 @@
 import { createHash, randomUUID } from "node:crypto";
 import { ORPCError } from "@orpc/server";
-import { and, eq, inArray, isNull, type SQL } from "drizzle-orm";
+import { and, eq, isNull, type SQL } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { tools as toolsTable, toolSignInAgents, toolSignIns } from "../db/schema.ts";
 import { newId } from "../ids.ts";
 import { secretAad, type SecretBox, SecretError } from "../secrets.ts";
 import { emitLog, meter, recordError, tracer } from "../telemetry/index.ts";
-import { endUse } from "../triggers/private-use.ts";
 import { endAskedApart } from "./ask-later.ts";
 import { ToolError } from "./errors.ts";
 import type { OAuthState, OAuthStore } from "./oauth-provider.ts";
@@ -172,62 +171,43 @@ export function personStore(
   return { ...storeAt(db, place, openState(secrets, tool.id, mine.oauthSealed, mine.userId), signedIn), person: true };
 }
 
-/** The agents removed from these sign-ins, by sign-in, held: a removal under way is waited for. */
-async function removedOn(tx: Tx, signIns: string[]) {
-  const pairs = await tx.select().from(toolSignInAgents).where(inArray(toolSignInAgents.signInId, signIns)).for("update");
-  return (signInId: string) =>
-    pairs
-      .filter((p) => p.signInId === signInId && p.removed)
-      .map((p) => p.agentId)
-      .sort();
+/**
+ * The sign-in `was` ended, or gives way to another account: its row goes by an id of its own, which it gives. No agent has used it but those its
+ * person removed, who stay so, and no trigger was opened for it (`covers`, `runners/grants.ts`); what was asked about the last one ends.
+ */
+async function renamed(tx: Tx, was: { id: string }): Promise<string> {
+  const pairs = eq(toolSignInAgents.signInId, was.id);
+  await tx.delete(toolSignInAgents).where(and(pairs, eq(toolSignInAgents.removed, false)));
+  const id = newId("signin");
+  // With its agents' rows, in one statement that writes each once: written twice, a row has its agent's key checked again, which waits for a
+  // deletion of the agent that waits for the row.
+  const row = tx.$with("renamed").as(tx.update(toolSignIns).set({ id, replaces: true }).where(eq(toolSignIns.id, was.id)).returning({ id: toolSignIns.id }));
+  await tx.with(row).update(toolSignInAgents).set({ signInId: id, declined: false }).where(pairs);
+  await endAskedApart(tx, { signIns: [was.id] });
+  return id;
 }
-/** The agents a person removed stay so on their next sign-in, `signInId`. */
-const keepRemoved = async (tx: Tx, signInId: string, agentIds: string[]) => {
-  if (agentIds.length) await tx.insert(toolSignInAgents).values(agentIds.map((agentId) => ({ signInId, agentId, removed: true })));
-};
 
 /**
- * Ends the private sign-ins `of` matches, flows not finished included, with what their person allowed on them: what was asked about them,
- * and the use they opened on their triggers of that tool (`endUse`). Given `secrets`, the agents a person removed stay so: kept on a new row, without a sign-in.
+ * Ends the private sign-ins `of` matches, flows not finished included, with what their person allowed on them: their rows stay, emptied, under
+ * another id (`renamed`). Gives them as they were.
  */
-export async function endOwn(tx: Tx, of: SQL | undefined, secrets?: SecretBox): Promise<(typeof toolSignIns.$inferSelect)[]> {
+export async function endOwn(tx: Tx, of: SQL | undefined): Promise<(typeof toolSignIns.$inferSelect)[]> {
   const held = await tx.select().from(toolSignIns).where(of).orderBy(toolSignIns.id).for("update");
-  if (!held.length) return [];
-  const ids = held.map((s) => s.id);
-  const removed = await removedOn(tx, ids);
-  await tx.delete(toolSignIns).where(inArray(toolSignIns.id, ids));
-  if (secrets)
-    for (const { id: was, workspaceId, toolId, userId } of held.filter((s) => removed(s.id).length)) {
-      const state = emptyState();
-      newSignIn(state);
-      const id = newId("signin");
-      await tx.insert(toolSignIns).values({ id, workspaceId, toolId, userId, ...sealOwn(secrets, toolId, userId, state), oauthStatus: "authorize" });
-      await keepRemoved(tx, id, removed(was));
-    }
-  await endAskedApart(tx, { signIns: ids });
-  await endUse(tx, held);
+  for (const was of held)
+    await tx
+      .update(toolSignIns)
+      .set({ oauthSealed: null, oauthStateHash: null, oauthStatus: "authorize", updatedAt: new Date() })
+      .where(eq(toolSignIns.id, await renamed(tx, was)));
   return held;
 }
 
 /** Ends every person's own sign-in on the tool (`endOwn`), and says whether one was made: `tx` holds the tool's row. */
-export const endSignIns = async (tx: Tx, secrets: SecretBox, toolId: string): Promise<boolean> =>
-  (await endOwn(tx, eq(toolSignIns.toolId, toolId), secrets)).some((s) => s.oauthStatus !== "authorize");
+export const endSignIns = async (tx: Tx, toolId: string): Promise<boolean> =>
+  (await endOwn(tx, eq(toolSignIns.toolId, toolId))).some((s) => s.oauthStatus !== "authorize");
 
-/**
- * Another account in place of the one `was` held: the row goes by an id of its own, which it gives. No agent has used it but those its person
- * removed, who stay so; what was asked about the last one, and the use they opened on their triggers of that tool, ends with it.
- */
-export async function replaceOwn(tx: Tx, was: typeof toolSignIns.$inferSelect): Promise<string> {
-  const removed = (await removedOn(tx, [was.id]))(was.id);
-  await tx.delete(toolSignInAgents).where(eq(toolSignInAgents.signInId, was.id));
-  const id = newId("signin");
-  await tx.update(toolSignIns).set({ id }).where(eq(toolSignIns.id, was.id));
-  await keepRemoved(tx, id, removed);
-  await endAskedApart(tx, { signIns: [was.id] });
-  // A first sign-in is in place of none.
-  if (was.oauthStatus !== "authorize") await endUse(tx, [was]);
-  return id;
-}
+/** The id of the sign-in made in place of the one `was` held: another one (`renamed`), but for a first one, which is in place of none. */
+export const replaceOwn = async (tx: Tx, was: typeof toolSignIns.$inferSelect): Promise<string> =>
+  was.oauthStatus === "authorize" ? was.id : renamed(tx, was);
 
 /** The store of the sign-in `was` holds, at `place`. */
 function storeAt(db: Db | Tx, place: Place, was: OAuthState, signedIn?: SignedIn): OAuthStore {

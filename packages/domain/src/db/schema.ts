@@ -1109,7 +1109,9 @@ export const triggers = pgTable(
     // Who opened its use of a private account (`privateUseAfter`, `triggers/private-use.ts`): its Jobs and polls use theirs, while they are
     // still its owner (`ownTrigger`, `runners/grants.ts`). Null: none is used.
     privateOpenedBy: text("private_opened_by").references(() => user.id, { onDelete: "set null" }),
-    // When its owner last opened it to the workspace after it was private: what its polls and its URL took before is told to whose it was (`toldItems`).
+    // The sign-ins they had here as they opened it (`tool_sign_ins.id`): it uses no later one that replaced another (`covers`).
+    privateOpenedFor: jsonb("private_opened_for").$type<string[]>().notNull().default([]),
+    // When its owner last opened it to the workspace after it was private: what its polls and its URL took before is told to whose it was (`toldItems`) and starts no Job.
     openedAt: timestamp("opened_at", { withTimezone: true }),
     // Added to the Job's prompt for this trigger.
     instructions: text("instructions").notNull().default(""),
@@ -2356,7 +2358,10 @@ export const tools = pgTable(
   ],
 );
 
-/** A person's own sign-in on a tool whose `sign_in_mode` is `private` (`tools/oauth-store.ts`): theirs alone, gone with them, the tool or their place in the workspace. */
+/**
+ * A person's own sign-in on a tool whose `sign_in_mode` is `private` (`tools/oauth-store.ts`): theirs alone, gone with them or the tool. One
+ * that ends leaves its row, emptied and under another id: what was allowed on the last one names an id that is no more.
+ */
 export const toolSignIns = pgTable(
   "tool_sign_ins",
   {
@@ -2370,10 +2375,12 @@ export const toolSignIns = pgTable(
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
-    // As the tool's own columns, sealed for this person (`oauthAad(toolId, userId)`); the client a manager entered stays the tool's.
-    oauthSealed: text("oauth_sealed").notNull(),
+    // As the tool's own columns, sealed for this person (`oauthAad(toolId, userId)`); the client a manager entered stays the tool's. Null once ended.
+    oauthSealed: text("oauth_sealed"),
     oauthStatus: text("oauth_status", { enum: OAUTH_STATUSES }).notNull(),
     oauthStateHash: text("oauth_state_hash"),
+    // Whether one of theirs there ended before it: a trigger then uses it only if it was opened for this one (`covers`, `runners/grants.ts`).
+    replaces: boolean("replaces").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },

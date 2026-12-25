@@ -34,7 +34,7 @@ import { pollProblemText } from "../tools/pollable.ts";
 import { signInOf } from "../tools/catalog.ts";
 import { removedFrom, signInFor } from "../tools/sign-in-for.ts";
 import { signInBy } from "../tools/store.ts";
-import { ownTrigger } from "../runners/grants.ts";
+import { covers, ownTrigger } from "../runners/grants.ts";
 import { recordedName, standing, stands } from "../triggers/access.ts";
 import { canonicalJson, JOB, takesItems, type TriggerConfig } from "../triggers/model.ts";
 import { latestFireBetween, nextFireAfter } from "../workflows/schedule.ts";
@@ -226,7 +226,7 @@ async function pollSignIn(db: Db | Tx, tool: typeof tools.$inferSelect, triggerI
   }
   const own = await ownTrigger(db, triggerId);
   const mine = own && (await signInBy(db, tool.id, own.person));
-  const made = mine && mine.oauthStatus !== "authorize" && !(await removedFrom(db, mine.id, own.agentId)) ? mine : null;
+  const made = mine && covers(own.openedFor, mine) && mine.oauthStatus !== "authorize" && !(await removedFrom(db, mine.id, own.agentId)) ? mine : null;
   return { key: canonicalJson(["private", made?.id ?? null]), none: !made, since: made?.createdAt ?? null };
 }
 

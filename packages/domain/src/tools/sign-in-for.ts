@@ -4,7 +4,7 @@ import { agents, runs, stepRuns, tools, toolSignInAgents, toolSignIns, user, wor
 import { CLOUD_SOURCE } from "../engine/harness.ts";
 import { ACTIVE_STEP } from "../engine/step-status.ts";
 import { type MessageKey, type MessageValues, stored } from "../messages/index.ts";
-import { ownTrigger, ownWork } from "../runners/grants.ts";
+import { covers, ownTrigger, ownWork } from "../runners/grants.ts";
 import { authorize } from "../workspace/authorize.ts";
 
 // Which credential a call of a tool uses: the one choice every call goes through. A shared account is its tool's own. On the tool
@@ -48,7 +48,9 @@ export async function signInFor(db: Db | Tx, tool: ToolRow, work: Work): Promise
   if (run?.agentId === null) return none("refused", "tools.fail.ownNobody");
   // A poll reads for its trigger: its owner's, while its private use holds.
   const trigger = "triggerId" in work ? await ownTrigger(db, work.triggerId) : null;
-  const own: Awaited<ReturnType<typeof ownWork>> = run ? await ownWork(db, run.runId) : { person: trigger?.person ?? null, shared: false };
+  const own: Awaited<ReturnType<typeof ownWork>> = run
+    ? await ownWork(db, run.runId)
+    : { person: trigger?.person ?? null, openedFor: trigger?.openedFor, shared: false };
   const agentId = run?.agentId ?? trigger?.agentId;
   if (own.fired) later = { later: true };
   // Everyone in the workspace reads what a shared conversation says, and what it consulted.
@@ -69,6 +71,8 @@ export async function signInFor(db: Db | Tx, tool: ToolRow, work: Work): Promise
     .leftJoin(toolSignInAgents, and(eq(toolSignInAgents.signInId, toolSignIns.id), eq(toolSignInAgents.agentId, agentId)))
     .where(eq(workspaces.id, tool.workspaceId));
   const mine = found?.mine;
+  // Their trigger was opened for another of theirs, which ended: this one isn't its to use.
+  if (mine && own.openedFor && !covers(own.openedFor, mine)) return none("refused", "tools.fail.ownNobody");
   // One who may no longer open the workspace has none there, whatever row is left.
   if (!mine || mine.oauthStatus === "authorize" || !(await authorize(db, own.person, found.organizationId, tool.workspaceId)))
     // Said to its person in their conversation; by a consulted agent, to the one that asked it.

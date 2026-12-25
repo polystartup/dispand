@@ -34,7 +34,7 @@ import { pages, user, widgets, workspaces } from "../db/schema.ts";
 import { authorize } from "../workspace/authorize.ts";
 import { closedTriggers, openTrigger, recordedName, triggerReader } from "./access.ts";
 import { canonicalJson, Concurrency, configChecked, JOB, needsPrimitive, RateCap, TriggerConfig, TriggerFields } from "./model.ts";
-import { holdsPrivate, isChat, privatePolled, privateUseAfter, sharedUse, unopenedUse, usesPrivate } from "./private-use.ts";
+import { holdsPrivate, isChat, openedNow, openedTo, privatePolled, privateUse, privateUseAfter, sharedUse, unopenedUse } from "./private-use.ts";
 import { replaceWebhookSecret } from "./webhooks.ts";
 import { signingSecretAad } from "./signatures.ts";
 import { ownershipAfter, ownershipChanges, personOfCall } from "../runners/grants.ts";
@@ -256,7 +256,7 @@ async function view(context: Caller, row: Row) {
       : [];
   const open = await opens(context, [...events, ...fires]);
   const { id, agentId, name, kind, enabled, instructions, concurrency, rateCap, config, nextFireAt, overridden } = row;
-  const uses = await usesPrivate(db, agentId, config);
+  const uses = await privateUse(db, row);
   const reader = { ownerId: context.actorId, job: context.job };
   const shared = sharedUse(reader, row, uses);
   return {
@@ -281,7 +281,7 @@ async function view(context: Caller, row: Row) {
     ...(nextFireAt ? { nextFireAt } : {}),
     // Who its Jobs are, so who gets their approval requests first: its owner, whoever edits it (`ownershipAfter`). A chat's or
     // a button's are whoever starts them, so none is named, but where its agent has a private account: only its owner says who may open a button.
-    ...(kind === "manual" && !uses && !(isChat(config) && (await holdsPrivate(db, agentId))) ? {} : { owner: await ownerOf(context, row) }),
+    ...(kind === "manual" && !uses.any && !(isChat(config) && (await holdsPrivate(db, agentId))) ? {} : { owner: await ownerOf(context, row) }),
     // A schedule kept on the workspace's model key: its Jobs never use its owner's subscription.
     ...(kind === "schedule" ? { workspaceKey: row.workspaceKey } : {}),
     // Someone other than its owner changed it last: who, and when.
@@ -491,15 +491,19 @@ const update = memberProcedure
       const enabled = input.enabled ?? previous.enabled;
       // Whoever saves it, it stays its owner's, but for the explicit acts (`ownershipAfter`).
       const owned = await ownershipAfter(tx, context, previous, { takeOver: input.takeOver, workspaceKey: input.workspaceKey });
-      const { access, privateOpenedBy } = await privateUseAfter(tx, previous, {
+      const use = await privateUseAfter(tx, previous, {
         agentId: previous.agentId,
         config,
         ownerId: owned.ownerId,
         person: personOfCall(context),
         asked: input.access,
       });
-      // A poll of a private account starts from the present once whose it reads changes, as one that reads something else.
-      const pollTaken = (owned.ownerId !== previous.ownerId || privateOpenedBy !== previous.privateOpenedBy) && (await privatePolled(tx, config)) !== null;
+      const { access } = use;
+      // A poll of a private account starts from the present once whose it reads changes, or it reads it again, as one that reads something else.
+      const polled = await privatePolled(tx, config);
+      const pollTaken =
+        polled !== null &&
+        (owned.ownerId !== previous.ownerId || (await openedTo(tx, previous, polled)) !== (await openedTo(tx, { ownerId: owned.ownerId, ...use }, polled)));
       // Items a poll found waiting under the trigger's old source are never told under the new one.
       if (pollTaken || rebaselines(previous, config, enabled)) {
         await dropWaiting(tx, previous.id);
@@ -512,8 +516,7 @@ const update = memberProcedure
           concurrency: input.concurrency ?? previous.concurrency,
           rateCap: input.rateCap ?? previous.rateCap,
           enabled,
-          access,
-          privateOpenedBy,
+          ...use,
           ...(access === "workspace" && previous.access !== "workspace" ? { openedAt: now } : {}),
           config,
           // A plugin's trigger: what now differs from the plugin's values is the owner's override; on or off is their setting.
@@ -561,16 +564,17 @@ const allowAccount = memberProcedure
       const seen = and(eq(triggersTable.id, input.id), inWorkspace(tx, context.access.workspaceId), openTrigger({ ...triggerReader(context), db: tx }));
       const [previous] = await tx.select().from(triggersTable).where(seen).for("update");
       if (!previous) throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
-      if (previous.ownerId !== context.actorId || !(await usesPrivate(tx, previous.agentId, previous.config)))
-        throw new ORPCError("FORBIDDEN", message("triggers.ownAccount"));
-      if (previous.privateOpenedBy === context.actorId) return previous;
-      // As in `update`: a poll reads their account from the present.
-      const polls = (await privatePolled(tx, previous.config)) !== null;
+      const uses = await privateUse(tx, previous);
+      if (previous.ownerId !== context.actorId || !uses.any) throw new ORPCError("FORBIDDEN", message("triggers.ownAccount"));
+      if (uses.all) return previous;
+      // As in `update`: a poll that didn't read their account does from the present.
+      const polled = await privatePolled(tx, previous.config);
+      const polls = polled !== null && !(await openedTo(tx, previous, polled));
       if (polls) await dropWaiting(tx, previous.id);
       const [updated] = await tx
         .update(triggersTable)
         .set({
-          privateOpenedBy: context.actorId,
+          ...(await openedNow(tx, previous.agentId, context.actorId)),
           changedBy: context.actorId,
           updatedAt: now,
           ...(polls ? { pollCursor: null, lastCheckedAt: null } : {}),

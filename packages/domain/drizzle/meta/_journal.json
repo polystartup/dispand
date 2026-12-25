@@ -1646,6 +1646,13 @@
       "when": 1798179795084,
       "tag": "0234_trigger_opened_at",
       "breakpoints": true
+    },
+    {
+      "idx": 235,
+      "version": "7",
+      "when": 1798194176457,
+      "tag": "0235_trigger_opened_for",
+      "breakpoints": true
     }
   ]
 }

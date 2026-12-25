@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import { and, asc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import { and, asc, eq, exists, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { askAgain } from "../agents/tool-ask.ts";
 import { toolHolder } from "../agents/usage.ts";
@@ -502,7 +502,7 @@ const update = managerProcedure
         let recorded = true;
         const own = moved && oauth && current.auth === "oauth" ? privateBeside(alike, current) : undefined;
         if (moved) {
-          await endSignIns(tx, context.secrets, row.id);
+          await endSignIns(tx, row.id);
           await repointed(tx, context, row.id);
         }
         if (own) await follow(tx, context, own, row);
@@ -572,7 +572,7 @@ async function setClient(tx: Tx, context: Pick<InitialContext, "secrets" | "job"
     else delete state.entered;
   });
   if (!saved) return undefined;
-  await signedOut(tx, context, row, await endSignIns(tx, context.secrets, row.id));
+  await signedOut(tx, context, row, await endSignIns(tx, row.id));
   const [ended] = await tx.update(toolsTable).set({ oauthStatus: "authorize", connectedBy: null }).where(sameTarget(row)).returning();
   return ended;
 }
@@ -844,7 +844,7 @@ const disconnectMine = memberProcedure.input(z.object({ id: z.string() })).handl
     const row = await context.db.transaction(async (tx) => {
       const row = await find(tx, context.access.workspaceId, input.id, true);
       if (row.signInMode === "shared") return disconnectShared(tx, context, row);
-      const [ended] = await endOwn(tx, and(eq(toolSignIns.toolId, row.id), eq(toolSignIns.userId, context.actorId)), context.secrets);
+      const [ended] = await endOwn(tx, and(eq(toolSignIns.toolId, row.id), eq(toolSignIns.userId, context.actorId)));
       if (ended && ended.oauthStatus !== "authorize") await recordToolUpdated(tx, context, row.id, { operation: "signed-out", userId: context.actorId });
       return row;
     });
@@ -854,8 +854,21 @@ const disconnectMine = memberProcedure.input(z.object({ id: z.string() })).handl
 );
 
 /** The caller's polls of the tool that read their private account, while the use they opened holds (`ownTrigger`), on or off. */
-const ownPolls = (toolId: string, userId: string) =>
-  and(eq(triggers.kind, "poll"), sql`${triggers.config} ->> 'toolId' = ${toolId}`, eq(triggers.ownerId, userId), eq(triggers.privateOpenedBy, userId));
+const ownPolls = (db: InitialContext["db"] | Tx, toolId: string, userId: string) => {
+  // As `covers`, in SQL.
+  const covered = or(eq(toolSignIns.replaces, false), sql`${triggers.privateOpenedFor} @> to_jsonb(${toolSignIns.id})`);
+  const signIn = db
+    .select({ id: toolSignIns.id })
+    .from(toolSignIns)
+    .where(and(eq(toolSignIns.toolId, toolId), eq(toolSignIns.userId, userId), covered));
+  return and(
+    eq(triggers.kind, "poll"),
+    sql`${triggers.config} ->> 'toolId' = ${toolId}`,
+    eq(triggers.ownerId, userId),
+    eq(triggers.privateOpenedBy, userId),
+    exists(signIn),
+  );
+};
 
 /**
  * The agents that use the caller's private account on a tool, by name: those they allowed, and those whose triggers' polls read it, which
@@ -866,7 +879,10 @@ const allowedAgents = memberProcedure
   .input(z.object({ id: z.string() }))
   .handler(async ({ input, context }) => {
     const row = await find(context.db, context.access.workspaceId, input.id);
-    const polling = context.db.select({ id: triggers.agentId }).from(triggers).where(ownPolls(row.id, context.actorId));
+    const polling = context.db
+      .select({ id: triggers.agentId })
+      .from(triggers)
+      .where(ownPolls(context.db, row.id, context.actorId));
     return context.db
       .select({ id: agents.id, name: agents.name })
       .from(toolSignIns)
@@ -941,7 +957,7 @@ const removeAllowedAgent = memberProcedure
         const [polls] = await tx
           .select({ agentId: triggers.agentId })
           .from(triggers)
-          .where(and(ownPolls(row.id, context.actorId), eq(triggers.agentId, input.agentId)))
+          .where(and(ownPolls(tx, row.id, context.actorId), eq(triggers.agentId, input.agentId)))
           .limit(1);
         if (!gone.length && polls && held.length)
           gone.push(
@@ -993,7 +1009,7 @@ const shareMine = memberProcedure.input(z.object({ id: z.string(), name: Name })
 async function shareSignIn(tx: Tx, context: Pick<InitialContext, "secrets" | "job"> & Admitted, { id, name }: { id: string; name: string }): Promise<Row> {
   const from = await find(tx, context.access.workspaceId, id, true);
   if (from.signInMode !== "private") bad("tools.notPrivate");
-  const [mine] = await endOwn(tx, and(eq(toolSignIns.toolId, from.id), eq(toolSignIns.userId, context.actorId)), context.secrets);
+  const [mine] = await endOwn(tx, and(eq(toolSignIns.toolId, from.id), eq(toolSignIns.userId, context.actorId)));
   if (mine?.oauthStatus === "reauthorize") bad("tools.fail.reauthorize");
   if (mine?.oauthStatus !== "connected") bad("tools.fail.notConnected", { name: from.name });
   const made = await toolLike(tx, context, from, name, "shared");

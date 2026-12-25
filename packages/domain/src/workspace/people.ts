@@ -3,7 +3,7 @@ import { and, asc, eq, inArray, isNotNull, or, type SQL, type SQLWrapper } from 
 import { z } from "zod";
 import { recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { organizationMembers, organizations, toolSignIns, user, workspaceInvitations, workspaceMembers, workspaces } from "../db/schema.ts";
+import { organizationMembers, organizations, toolSignInAgents, toolSignIns, user, workspaceInvitations, workspaceMembers, workspaces } from "../db/schema.ts";
 import { message } from "../messages/index.ts";
 import { signedInProcedure, notJob } from "../rpc/context.ts";
 import { inScope } from "../db/scope.ts";
@@ -116,9 +116,11 @@ export const people = signedInProcedure
     }),
   );
 
-/** Ends the person's own tool sign-ins in workspaces they lost, with all they allowed on them (`endOwn`): being added back later restores none. */
+/** Ends the person's own tool sign-ins in workspaces they lost, with all they allowed on them (`endOwn`) and the agents they removed: being added back later restores none. */
 export async function endPersonSignIns(tx: Tx, workspaceIds: string[], userId: string): Promise<void> {
-  await endOwn(tx, and(inArray(toolSignIns.workspaceId, workspaceIds), eq(toolSignIns.userId, userId)));
+  const theirs = and(inArray(toolSignIns.workspaceId, workspaceIds), eq(toolSignIns.userId, userId));
+  await endOwn(tx, theirs);
+  await tx.delete(toolSignInAgents).where(inArray(toolSignInAgents.signInId, tx.select({ id: toolSignIns.id }).from(toolSignIns).where(theirs)));
 }
 
 /**

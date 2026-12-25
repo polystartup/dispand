@@ -1,5 +1,5 @@
 import { call } from "@orpc/server";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, isNotNull } from "drizzle-orm";
 import { afterEach, expect, onTestFinished, test } from "vitest";
 import { givePermissions } from "../agents/test-support.ts";
 import {
@@ -21,6 +21,7 @@ import { harnessIn, ownerContext, personContext, secondWorkspace, stemOf } from 
 import { SecretError } from "../secrets.ts";
 import { stopTelemetry } from "../telemetry/index.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
+import { openedTo } from "../triggers/private-use.ts";
 import { type Access, ORGANIZATION_HEADER } from "../workspace/authorize.ts";
 import { createMcpConnector, ToolError } from "./mcp.ts";
 import { finishToolAuthorization } from "./oauth.ts";
@@ -71,7 +72,13 @@ async function connect(ctx: Ctx, id: string, client?: typeof GIVEN) {
 const inOrganization = (ctx: Ctx) => ({ ...ctx, headers: new Headers([...ctx.headers, [ORGANIZATION_HEADER, ctx.organizationId]]) });
 
 const toolRow = async (ctx: Ctx, id: string) => (await ctx.db.select().from(tools).where(eq(tools.id, id)))[0]!;
-const signIns = (ctx: Ctx, id: string) => ctx.db.select().from(toolSignIns).where(eq(toolSignIns.toolId, id)).orderBy(asc(toolSignIns.userId));
+/** The sign-ins there are: one that ended leaves an emptied row (`endOwn`). */
+const signIns = (ctx: Ctx, id: string) =>
+  ctx.db
+    .select()
+    .from(toolSignIns)
+    .where(and(eq(toolSignIns.toolId, id), isNotNull(toolSignIns.oauthSealed)))
+    .orderBy(asc(toolSignIns.userId));
 const who = async (ctx: Ctx, id: string) => (await signIns(ctx, id)).map((s) => [s.userId, s.oauthStatus]);
 const mine = async (ctx: Ctx, id: string) => (await signIns(ctx, id)).find((s) => s.userId === ctx.ownerId)!;
 const tokenOf = async (ctx: Ctx, id: string) => {
@@ -171,11 +178,14 @@ async function allowed() {
     { signInId, agentId: clerk.id },
     { signInId, agentId: scout.id, removed: true },
   ]);
-  /** The agents allowed, and whose use the trigger has. */
-  const opened = async () => [
-    (await owner.db.select().from(toolSignInAgents)).filter((p) => !p.removed).map((p) => p.agentId === clerk.id && p.signInId === signInId),
-    (await owner.db.select().from(triggers).where(eq(triggers.id, trigger.id)))[0]!.privateOpenedBy,
-  ];
+  /** The agents allowed, and whether the trigger is opened to the account there is now. */
+  const opened = async () => {
+    const [row] = await owner.db.select().from(triggers).where(eq(triggers.id, trigger.id));
+    return [
+      (await owner.db.select().from(toolSignInAgents)).filter((p) => !p.removed).map((p) => p.agentId === clerk.id && p.signInId === signInId),
+      await openedTo(owner.db, row!, id),
+    ];
+  };
   const removed = async () => (await owner.db.select().from(toolSignInAgents)).filter((p) => p.removed).map((p) => p.agentId === scout.id);
   /** Signs in again, as `account`, once the sign-in stopped working. */
   const again = async (account: string | undefined) => {
@@ -187,8 +197,8 @@ async function allowed() {
   return { as, mcp, owner, pat, sam, id, says, opened, removed, again };
 }
 type Allowed = Awaited<ReturnType<typeof allowed>>;
-const KEPT = [[true], "pat"];
-const ENDED = [[], null];
+const KEPT = [[true], true];
+const ENDED = [[], false];
 
 test.each<[string, typeof KEPT | typeof ENDED, "kept" | "ended" | undefined, (s: Allowed) => Promise<unknown>]>([
   [
@@ -252,6 +262,28 @@ test.each<[string, typeof KEPT | typeof ENDED, "kept" | "ended" | undefined, (s:
   expect(await s.removed()).toEqual([true]);
   expect((await get(s.pat, s.id)).mine?.renewed).toBe(says);
   expect(JSON.stringify([await get(s.owner, s.id), await get(s.sam, s.id)])).not.toContain("renewed");
+});
+
+test("a trigger allowed before its owner connects is opened to the account they connect next, the first one or one after another ended", async () => {
+  const { mcp } = await server();
+  const { owner, pat } = await people();
+  const { id } = await make(owner, mcp.url);
+  const { harnessId } = await harnessIn(owner.db, owner.workspaceId, owner.ownerId);
+  const agent = await call(router.agents.create, { name: "Clerk", harnessId, systemPrompt: "", toolIds: [id] }, { context: owner });
+  const config = { kind: "schedule" as const, cron: "0 9 * * 1", timezone: "UTC" };
+  const trigger = await call(router.triggers.create, { agentId: agent.id, name: "Morning", instructions: "Work.", config }, { context: pat });
+  const opened = async () => openedTo(owner.db, (await owner.db.select().from(triggers).where(eq(triggers.id, trigger.id)))[0]!, id);
+  // A flow begun and left, then the one that connects: neither replaces a sign-in.
+  await start(pat, id);
+  await connect(pat, id);
+  expect(await opened()).toBe(true);
+  await call(router.tools.disconnectMine, { id }, { context: pat });
+  expect(await opened()).toBe(false);
+  await call(router.triggers.allowAccount, { id: trigger.id }, { context: pat });
+  await connect(pat, id);
+  expect(await opened()).toBe(true);
+  await connect(pat, id);
+  expect(await opened()).toBe(false);
 });
 
 test("an account the server didn't name at the last sign-in can't be told to be the same: what was allowed ends, once", async () => {
@@ -1206,7 +1238,7 @@ test("a manager reads who is connected by name only; a member reads their own al
   expect(shared).not.toHaveProperty("people");
 });
 
-test("removing a person from a workspace deletes their sign-ins there only; from the organization, everywhere", async () => {
+test("removing a person from a workspace ends their sign-ins there only; from the organization, everywhere", async () => {
   const { owner } = await people();
   const { b } = await secondWorkspace(owner);
   const oauth = { kind: "http", url: "https://mail.example.com/mcp", transport: "streamable-http", auth: "oauth", signInMode: "private" } as const;
@@ -1216,7 +1248,7 @@ test("removing a person from a workspace deletes their sign-ins there only; from
     { id: "tool_b", workspaceId: "ws_b", name: "B", ...oauth },
   ]);
   const at = (workspaceId: string, toolId: string, userId: string) => ({ id: `${toolId}_${userId}`, workspaceId, toolId, userId, oauthSealed: "x" });
-  const left = async () => (await owner.db.select({ id: toolSignIns.id }).from(toolSignIns).orderBy(asc(toolSignIns.id))).map((s) => s.id);
+  const left = async () => (await signIns(owner, "tool_a")).concat(await signIns(owner, "tool_b")).map((s) => s.id);
   await owner.db.insert(toolSignIns).values(
     [at(owner.workspaceId, "tool_a", "pat"), at("ws_b", "tool_b", "pat"), at(owner.workspaceId, "tool_a", "sam")].map((s) => ({
       ...s,
@@ -1227,6 +1259,9 @@ test("removing a person from a workspace deletes their sign-ins there only; from
   expect(await left()).toEqual(["tool_a_pat", "tool_a_sam"]);
   await call(router.organization.removeMember, { userId: "pat" }, { context: inOrganization(owner) });
   expect(await left()).toEqual(["tool_a_sam"]);
+  // Nothing of the account stays, only that they had one there.
+  const [ended] = await owner.db.select().from(toolSignIns).where(eq(toolSignIns.toolId, "tool_b"));
+  expect(ended).toMatchObject({ userId: "pat", oauthSealed: null, oauthStateHash: null, oauthStatus: "authorize" });
 });
 
 test("an owner who hands the organization over keeps their sign-ins only where they are assigned", async () => {
@@ -1241,7 +1276,7 @@ test("an owner who hands the organization over keeps their sign-ins only where t
   expect(await owner.db.select({ role: organizationMembers.role }).from(organizationMembers).where(eq(organizationMembers.userId, "pat"))).toEqual([
     { role: "owner" },
   ]);
-  expect(await owner.db.select().from(toolSignIns)).toEqual([]);
+  expect(await signIns(owner, "tool_a")).toEqual([]);
 });
 
 test("a disconnection and a sharing leave their span, its count and a log with ids and kinds only", async () => {

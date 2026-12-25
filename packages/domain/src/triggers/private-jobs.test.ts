@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { runs, tools } from "../db/schema.ts";
+import { runs, tools, toolSignIns } from "../db/schema.ts";
 import { addresseeOf } from "../engine/addressee.ts";
 import { storedSentence } from "../messages/index.ts";
 import { router } from "../rpc/router.ts";
@@ -20,6 +20,8 @@ async function account(s: PrivateMail, work: Work): Promise<string> {
   const chosen = await signInFor(s.db, mail!, work);
   return "refused" in chosen ? storedSentence(chosen.refused) : (chosen.mine?.userId ?? "the shared one");
 }
+/** Pat's sign-in there is, which their triggers are opened for. */
+const patsOf = async (s: PrivateMail) => (await s.db.select().from(toolSignIns).where(eq(toolSignIns.userId, "pat")))[0]!.id;
 const accountOf = (s: PrivateMail, run: { id: string }) => account(s, { runId: run.id, agentId: s.agent.id });
 
 test.each(KINDS)("the Jobs of a %s trigger use its owner's private account while the use they opened holds, whoever edits its instructions", async (kind) => {
@@ -49,7 +51,7 @@ test.each(KINDS)("the Jobs of a private %s trigger are its owner's private conve
   const { id } = await s.make(s.pat, s.CONFIGS[kind]);
   const job = await s.fire(kind, id);
   expect(job).toMatchObject({ conversationId: job.id, ownerId: "pat" });
-  expect(await ownWork(s.db, job.id)).toEqual({ person: "pat", shared: false, fired: true });
+  expect(await ownWork(s.db, job.id)).toEqual({ person: "pat", shared: false, openedFor: [await patsOf(s)], fired: true });
   expect(await accountOf(s, job)).toBe("pat");
 });
 
@@ -87,7 +89,7 @@ test("a trigger's Job everyone reads, made before its owner made it private, use
   expect(await s.row(id)).toMatchObject({ access: "private", privateOpenedBy: "pat" });
   expect(await ownWork(s.db, job.id)).toEqual({ person: null, shared: false, fired: true });
   await s.update(s.pat, id, { access: "workspace" });
-  expect(await ownWork(s.db, job.id)).toEqual({ person: "pat", shared: false, fired: true });
+  expect(await ownWork(s.db, job.id)).toEqual({ person: "pat", shared: false, openedFor: [await patsOf(s)], fired: true });
 });
 
 test("what a trigger's Job consults is its owner's own work too; a deleted trigger's Job is nobody's, and one whose owner left has no account", async () => {

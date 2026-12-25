@@ -28,7 +28,7 @@ test("a private trigger stops as its owner leaves the workspace, whatever fires 
   // One delivery waits as Pat leaves.
   expect(await deliver()).toMatchObject({ result: "stored" });
   await call(router.workspace.removePerson, { ...place(s), userId: "pat" }, { context: s.owner });
-  expect(await s.db.select().from(toolSignIns)).toEqual([]);
+  expect(await s.db.select().from(toolSignIns)).toMatchObject([{ userId: "pat", oauthSealed: null, oauthStatus: "authorize" }]);
 
   expect(await deliver()).toMatchObject({ result: "not-found" });
   s.mailbox.push({ id: "m1" });
