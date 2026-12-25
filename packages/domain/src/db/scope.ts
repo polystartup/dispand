@@ -1,5 +1,9 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { errorCode } from "../log.ts";
 import type { Db } from "./client.ts";
+
+/** The SQLSTATE of a write a held workspace's database refused (`dispand_refuse_held()`). */
+export const HELD = "P0D03";
 
 /** Whose data a unit of database work may touch. Set only at entry points, from trusted rows. */
 export type Scope = Readonly<{ userId?: string; organizationId?: string; workspaceId?: string }>;
@@ -67,9 +71,23 @@ export function tenancyOf(db: Db): Tenancy {
 /** Whether several organizations share the install (`Tenancy.severalOrganizations`). Ask it with the database as opened, as `refusalOf`. */
 export const isSharedBySeveral = (db: Db): boolean => tenancyOf(db).severalOrganizations === true;
 
-/** Runs `work` per scope the database's tenancy splits it into. */
+/**
+ * `work`, which reads what to write in several workspaces and leaves the held ones out (`notHeld`): once more when one was
+ * held in between, whose refusal undid the others' writes too. What it reads then leaves that one out. Work safe to run again only.
+ * shortcut: once; two holds placed within one pass leave the rest to the next.
+ */
+export async function againUnlessHeld<T>(work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (err) {
+    if (errorCode(err) !== HELD) throw err;
+    return work();
+  }
+}
+
+/** Runs `work` per scope the database's tenancy splits it into, again in one where a workspace was held meanwhile (`againUnlessHeld`). */
 export function eachScope(db: Db, scopes: (db: Db) => Promise<Scope[]>, work: () => Promise<void>): Promise<void> {
-  return (tenancies.get(db) ?? shared).each(db, scopes, work);
+  return (tenancies.get(db) ?? shared).each(db, scopes, () => againUnlessHeld(work));
 }
 
 /** Whether the database's tenancy may refuse an organization: without, nothing needs looking up for it. */

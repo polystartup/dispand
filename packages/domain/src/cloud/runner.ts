@@ -17,7 +17,7 @@ import { loadCloudHarness } from "../harnesses/cloud.ts";
 import { newId } from "../ids.ts";
 import { errorKind, logError } from "../log.ts";
 import { heldRefusal, unlessHeld } from "../workspace/gate.ts";
-import { inJobTrace, meter, recordError, tracer } from "../telemetry/index.ts";
+import { emitLog, inJobTrace, meter, recordError, tracer } from "../telemetry/index.ts";
 import { stored } from "../messages/index.ts";
 import { SecretError, type SecretBox } from "../secrets.ts";
 import {
@@ -647,7 +647,8 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
     const driving = this.drive(id, execution)
       .catch(async (err: unknown) => {
         // Its workspace held, the loop lets go where its last write left it: `recover` goes on from there once it is released.
-        if (execution.controller.signal.aborted || heldRefusal(err)) return;
+        if (execution.controller.signal.aborted) return;
+        if (heldRefusal(err)) return emitLog("cloud", "warn", "cloud turn cut, its workspace held", { "dispand.session.id": id });
         logError("cloud session failed", err, { ref: id });
         // Tried until the database takes it: nothing else would end the session, and its Job would stay running.
         while (!execution.controller.signal.aborted) {

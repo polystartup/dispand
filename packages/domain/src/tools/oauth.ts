@@ -5,6 +5,7 @@ import type { Auth } from "../auth.ts";
 import type { Db } from "../db/client.ts";
 import { inScope, SYSTEM } from "../db/scope.ts";
 import { runs, tools as toolsTable, workspaces } from "../db/schema.ts";
+import { whileOpen } from "../workspace/open-calls.ts";
 import { asMember } from "../workspace/authorize.ts";
 import { answerRefusal } from "../workspace/gate.ts";
 import { logError } from "../log.ts";
@@ -109,7 +110,10 @@ async function finishFlow(
       stored(fixedDiscovery(row) ? "tools.fail.microsoftRefused" : pending.provided ? "tools.fail.providedClientRefused" : "tools.fail.signInRefused"),
     );
   try {
-    await oauthStep("callback", row.id, () => app.tools.finishAuthorization({ ...toolTarget(row, app.secrets), oauth: store }, pending, params));
+    // The code is used once: its exchange is at work until its tokens are kept.
+    await whileOpen(app.db, row.id, () =>
+      oauthStep("callback", row.id, () => app.tools.finishAuthorization({ ...toolTarget(row, app.secrets), oauth: store }, pending, params)),
+    );
   } catch (error) {
     if (!(error instanceof ToolError)) logError("tools.oauth callback failed", error, { ref: row.id });
     return fail(error instanceof ToolError ? error.stored : stored("tools.fail.signInUnfinished"));

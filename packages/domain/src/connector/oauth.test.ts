@@ -4,7 +4,7 @@ import { expect, onTestFinished, test } from "vitest";
 import { createAuth } from "../auth.ts";
 import { audit, connectorGrants, oauthClient, oauthRefreshToken } from "../db/schema.ts";
 import { ensureAssistant } from "../agents/builtin.ts";
-import { harnessIn, ownerContext } from "../runners/test-support.ts";
+import { harnessIn, ownerContext, setHeld } from "../runners/test-support.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
 import { sweepGrants } from "./grants.ts";
 import { ADDRESS_LIMIT, memoryRateLimits } from "./limits.ts";
@@ -123,6 +123,39 @@ const endOf = async (app: Installed, grantId: string) =>
   (
     await app.db.select({ endedAt: connectorGrants.endedAt, endReason: connectorGrants.endReason }).from(connectorGrants).where(eq(connectorGrants.id, grantId))
   )[0];
+
+test("a held workspace's app is told to try its refresh again later, never that its sign-in is over, and the same token refreshes once released", async () => {
+  const app = await install();
+  const { refresh_token } = await connect(app, "g1");
+  const tokens = () => app.db.select().from(oauthRefreshToken).orderBy(oauthRefreshToken.id);
+  const before = await tokens();
+  await setHeld(app, true);
+  const later = async (response: Response) => {
+    expect(response.status).toBe(503);
+    expect(Number(response.headers.get("retry-after"))).toBeGreaterThan(0);
+    expect(await response.json()).toEqual({ error: "temporarily_unavailable" });
+  };
+  await later(await refresh(app, refresh_token));
+  expect(await tokens()).toEqual(before);
+  await setHeld(app, false);
+
+  // Held once the plugin has the request: the database refuses what it writes.
+  const late = connectorAuthHandler(async (request) => {
+    await setHeld(app, true);
+    return app.auth.handler(request);
+  }, app.stores);
+  await later(await late(form("/oauth2/token", { grant_type: "refresh_token", refresh_token, client_id: CLAUDE })));
+  expect(await tokens()).toEqual(before);
+
+  await setHeld(app, false);
+  const rotated = await refresh(app, refresh_token);
+  expect(rotated.status).toBe(200);
+  // Revoked while held, it ends at once.
+  const next = ((await rotated.json()) as { refresh_token: string }).refresh_token;
+  await setHeld(app, true);
+  expect((await app.http(form("/oauth2/revoke", { token: next, client_id: CLAUDE }))).status).toBe(200);
+  expect((await tokens()).every((t) => t.revoked !== null)).toBe(true);
+});
 
 test("a Connect through the real plugin: the code's tokens call /mcp, a refresh rotates them, and they still do", async () => {
   const app = await install();

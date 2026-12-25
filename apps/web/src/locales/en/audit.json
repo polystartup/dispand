@@ -164,6 +164,8 @@
       "deleted": "Workspace deleted",
       "held": "Workspace held for a move",
       "released": "Workspace released after a move",
+      "readying": "Workspace getting ready for a move",
+      "readyingEnded": "Workspace no longer getting ready for a move",
       "strictPermissionsSwitched": "Strict permissions switched",
       "strictPermissionsSwitched_on": "Strict permissions switched on",
       "strictPermissionsSwitched_off": "Strict permissions switched off",

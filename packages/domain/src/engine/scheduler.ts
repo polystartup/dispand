@@ -2,7 +2,7 @@ import { hourRoom, notTrial, pollSource } from "./kept-input.ts";
 import { and, asc, type Column, desc, eq, inArray, isNull, max, ne, notInArray, type SQL, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { meetsConditions, watches } from "./watch.ts";
-import { detached, eachScope, inRunScope, inScope, refuses, type Scope, SYSTEM } from "../db/scope.ts";
+import { againUnlessHeld, detached, eachScope, inRunScope, inScope, refuses, type Scope, SYSTEM } from "../db/scope.ts";
 import {
   agents,
   eventFires,
@@ -30,6 +30,8 @@ import { type AuditEntry, recordAudit, recordAuditAfter } from "../audit/record.
 import { errorKind, logError } from "../log.ts";
 import { say, stored } from "../messages/index.ts";
 import { heldRefusal, organizationRefusal } from "../workspace/gate.ts";
+import { shareHolds } from "../workspace/hold.ts";
+import { replayDeliveries } from "../triggers/webhooks.ts";
 import { tableScope } from "../platform/rights.ts";
 import { annotate, meter, recordError, spanEvent, tracer } from "../telemetry/index.ts";
 import { fillLastPoll, itemsOf, MAX_ITEM_BYTES, nextToken, noPolls, type PollCaller } from "../tools/poll.ts";
@@ -262,6 +264,21 @@ async function agentNameOf(tx: Tx, agentId: unknown): Promise<string> {
   return agent?.name ?? "";
 }
 
+/** The workspaces of due schedules. */
+async function workspacesOf(tx: Tx, due: { workflowId: string }[]): Promise<string[]> {
+  if (due.length === 0) return [];
+  const found = await tx
+    .select({ id: workflows.workspaceId })
+    .from(workflows)
+    .where(
+      inArray(
+        workflows.id,
+        due.map((s) => s.workflowId),
+      ),
+    );
+  return found.map((w) => w.id);
+}
+
 /**
  * Fires schedules (a workflow's, and an agent's schedule triggers, whose fires are Jobs recorded
  * in `trigger_fires`), once per due time across restarts and processes. A tick claims due rows
@@ -383,6 +400,8 @@ export class Scheduler {
     await this.engine.redrain().catch((err: unknown) => logError("engine.redrain failed", err));
     // And what a workspace's hold cut, once it is released.
     await this.engine.redrainReleased(now).catch((err: unknown) => logError("engine.redrainReleased failed", err));
+    // The webhook deliveries that came meanwhile are its triggers' again.
+    await replayDeliveries(this.db).catch((err: unknown) => logError("webhook.replay failed", err));
     // Reservations whose process died before their call settled are given back, then what a budget
     // held goes on once none holds it (a period reset), in each workspace with some.
     await eachScope(
@@ -513,7 +532,8 @@ export class Scheduler {
   /** One claim in a transaction of its own: its runs to `claims` once it commits. One that fails is rolled back, logged, and tried again on the next tick. */
   private async unit(claims: Claims, work: (tx: Tx) => Promise<string[]>): Promise<void> {
     try {
-      claims.started.push(...(await this.db.transaction(work)));
+      // Once more when a workspace it wrote in was held meanwhile: what it reads next leaves that one out.
+      claims.started.push(...(await againUnlessHeld(() => this.db.transaction(work))));
     } catch (err) {
       claims.failed++;
       logError("scheduler.claim failed", err);
@@ -530,6 +550,7 @@ export class Scheduler {
       .limit(BATCH)
       .for("update", { skipLocked: true });
     const started: string[] = [];
+    await shareHolds(tx, await workspacesOf(tx, due));
     for (const s of due) {
       const times = dueTimes(s.cron, s.timezone, s.lastCheckedAt, now);
       if (!times) {

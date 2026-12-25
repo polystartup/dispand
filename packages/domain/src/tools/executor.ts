@@ -9,6 +9,7 @@ const counts = meter("tools");
 import { SecretError, type SecretBox } from "../secrets.ts";
 import type { ToolStep } from "../workflows/model.ts";
 import type { ToolSchema } from "../workflows/tool-steps.ts";
+import { whileOpen } from "../workspace/open-calls.ts";
 import { coerceArguments, toolErrorText, toolOutputs, type ArgValue } from "./arguments.ts";
 import { stored } from "../messages/index.ts";
 import { ConfirmationDeclined, ToolError, type ToolConnector, type ToolResult } from "./mcp.ts";
@@ -39,8 +40,9 @@ export async function loadToolSchemas(db: Db | Tx, workspaceId: string, ids: str
  * The one way Dispand itself calls an installed tool's action: Tool steps through
  * `connectorToolExecutor`, cloud agents' tool calls through `mcpToolCaller`.
  * The tool's headers are opened from the secret box for the call only and go to its URL and
- * nowhere else; what comes back is redacted by the connector. Never throws: a failure is a short
- * reason made here (a `ToolError`'s), quoting at most a bounded, redacted line of the server's text.
+ * nowhere else; what comes back is redacted by the connector. A failure is a short
+ * reason made here (a `ToolError`'s), quoting at most a bounded, redacted line of the server's text. It throws only when
+ * the call can't be written before it goes (`openCall`: its workspace held), and then nothing went.
  */
 export class InstalledTools {
   constructor(
@@ -63,6 +65,10 @@ export class InstalledTools {
    * `approved`: a person approved this exact call just before it (`ToolConnector.callAction`).
    */
   async call(tool: Row, action: string, args: Record<string, unknown>, signal: AbortSignal, approved = false): Promise<ToolCalled> {
+    return whileOpen(this.db, tool.id, () => this.traced(tool, action, args, signal, approved));
+  }
+
+  private traced(tool: Row, action: string, args: Record<string, unknown>, signal: AbortSignal, approved: boolean): Promise<ToolCalled> {
     // In a span with the tool and the action, and how it ended; never the arguments or the result.
     return traces.startActiveSpan("tool.call", { attributes: { "dispand.tool.id": tool.id, "dispand.tool.action": action } }, async (span) => {
       const started = performance.now();

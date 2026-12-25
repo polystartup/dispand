@@ -315,14 +315,14 @@ test("a person whose purge deadlocks waits for the next night while the others g
     ).length;
   // As Drizzle throws it: the database's error, with its SQLSTATE, as the cause.
   const deadlock = new Error("Failed query", { cause: Object.assign(new Error("deadlock detected"), { code: "40P01" }) });
-  const execute = vi.spyOn(db, "execute");
-  onTestFinished(() => execute.mockRestore());
+  const purging = vi.spyOn(db, "transaction");
+  onTestFinished(() => purging.mockRestore());
   // Whoever goes first deadlocks: the other is purged after it, the same night.
-  execute.mockRejectedValueOnce(deadlock);
+  purging.mockRejectedValueOnce(deadlock);
   expect(await purgeArchivedPeople(owner, new Date(now))).toEqual({ purged: 1 });
   expect(await left()).toBe(1);
   expect(t.logs().filter((r) => r.body === "people.purge deferred" && r.attributes["db.response.status_code"] === "40P01")).toHaveLength(1);
-  execute.mockRejectedValueOnce(new Error("connection lost"));
+  purging.mockRejectedValueOnce(new Error("connection lost"));
   await expect(purgeArchivedPeople(owner, new Date(now))).rejects.toThrow("connection lost");
   expect(await purgeArchivedPeople(owner, new Date(now))).toEqual({ purged: 1 });
   expect(await left()).toBe(0);

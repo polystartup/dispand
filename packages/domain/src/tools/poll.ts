@@ -8,6 +8,7 @@ import { runnerTarget } from "../plugins/runner-servers.ts";
 import { type RunnerHub, RunnerRequestFailed } from "../runners/hub.ts";
 import type { PollContinuation } from "../triggers/model.ts";
 import { recordAudit } from "../audit/record.ts";
+import { whileOpen } from "../workspace/open-calls.ts";
 import { catalogEntry } from "./catalog.ts";
 import type { InstalledTools } from "./executor.ts";
 import type { ToolResult } from "./mcp.ts";
@@ -59,7 +60,9 @@ export function pollCaller(installed: InstalledTools, hub: Pick<RunnerHub, "call
         const target = tool.runnerId ? await runnerTarget(installed.db, tool) : { error: stored("tools.fail.notOnRunner") };
         if (typeof target === "object" && "error" in target) return { ok: false, error: target.error };
         try {
-          const reply = await hub.call(tool.runnerId!, { type: "tool.call", requestId: newId("req"), tool: target, action, arguments: args }, POLL_TIMEOUT_MS);
+          const reply = await whileOpen(installed.db, tool.id, () =>
+            hub.call(tool.runnerId!, { type: "tool.call", requestId: newId("req"), tool: target, action, arguments: args }, POLL_TIMEOUT_MS),
+          );
           if (reply.error !== undefined) return { ok: false, error: plainText(reply.error) };
           if (reply.isError) return { ok: false, error: stored("tools.poll.actionError") };
           const text = (reply.content ?? []).find((c) => c.type === "text" && typeof c.text === "string");

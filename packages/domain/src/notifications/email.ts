@@ -305,7 +305,7 @@ export async function sendEmails(
   return { failed, retryIn };
 }
 
-/** One e-mail about one workspace: claimed first (`email_sends`), so two flushes never both send it; given back if it couldn't go, to be tried again. */
+/** One e-mail about one workspace: claimed first (`email_sends`, `sending` until it is over), so two flushes never both send it; given back if it couldn't go, to be tried again. */
 async function emailOne(db: Db, send: NoticeEmail, appUrl: string, items: Row[]): Promise<boolean> {
   const newest = items[0]!;
   const { ownerId, workspaceId } = newest;
@@ -323,12 +323,12 @@ async function emailOne(db: Db, send: NoticeEmail, appUrl: string, items: Row[])
       newest.emailedAt
         ? await db
             .update(emailSends)
-            .set({ sentAt: new Date() })
+            .set({ sentAt: new Date(), sending: true })
             .where(and(ours, eq(emailSends.sentAt, newest.emailedAt)))
             .returning({ userId: emailSends.userId })
         : await db
             .insert(emailSends)
-            .values({ userId: ownerId, workspaceId, sentAt: new Date() })
+            .values({ userId: ownerId, workspaceId, sentAt: new Date(), sending: true })
             .onConflictDoNothing()
             .returning({ userId: emailSends.userId }),
     );
@@ -366,7 +366,7 @@ async function emailOne(db: Db, send: NoticeEmail, appUrl: string, items: Row[])
       outcome = "failed";
       logError("push.email failed", err);
       await unlessHeld(async () => {
-        if (newest.emailedAt) await db.update(emailSends).set({ sentAt: newest.emailedAt }).where(ours);
+        if (newest.emailedAt) await db.update(emailSends).set({ sentAt: newest.emailedAt, sending: false }).where(ours);
         else await db.delete(emailSends).where(ours);
       });
       return false;
@@ -389,6 +389,8 @@ async function emailOne(db: Db, send: NoticeEmail, appUrl: string, items: Row[])
           .insert(emailFailureDeliveries)
           .values(runIds.map((runId) => ({ runId, userId: ownerId })))
           .onConflictDoUpdate({ target: [emailFailureDeliveries.runId, emailFailureDeliveries.userId], set: { sentAt: sql`now()` } });
+      // Over once what it said is written: a hold waits for both.
+      await db.update(emailSends).set({ sending: false }).where(ours);
     });
     return true;
   });

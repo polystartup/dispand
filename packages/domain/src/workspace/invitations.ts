@@ -14,6 +14,7 @@ import { asManager, requireManager, Scope } from "./people.ts";
 import { base, type InitialContext, notJob, orgOwnerProcedure, signedInProcedure } from "../rpc/context.ts";
 import { PersonName } from "../text.ts";
 import { authorize, authorizeOrganization } from "./authorize.ts";
+import { shareHolds } from "./hold.ts";
 import { refuseHeld, refuseOrganization } from "./gate.ts";
 
 export const Email = z.string().trim().max(254).toLowerCase().pipe(z.email());
@@ -87,6 +88,7 @@ export const inviteToWorkspaces = orgOwnerProcedure.input(z.object({ email: Emai
     if (found.length !== ids.length) throw missing();
     const invited: InvitedWorkspace[] = input.workspaces.map((w) => ({ ...w, workspaceName: found.find((f) => f.id === w.workspaceId)!.name }));
     const token = randomBytes(32).toString("base64url");
+    await shareHolds(tx, ids);
     const rows = await tx
       .insert(workspaceInvitations)
       .values(
@@ -344,6 +346,7 @@ const ofToken = (token: string, address: SQL) => and(eq(workspaceInvitations.tok
 async function grant(tx: Tx, parts: Part[], addressed: SQL, userId: string, admit: (inviterId: string) => Promise<void>) {
   const { organizationId } = parts[0]!;
   const ids = parts.map((p) => p.workspaceId);
+  await shareHolds(tx, ids);
   const claimed = await tx
     .delete(workspaceInvitations)
     .where(and(addressed, inArray(workspaceInvitations.workspaceId, ids), live()))

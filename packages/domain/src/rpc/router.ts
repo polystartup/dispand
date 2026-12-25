@@ -46,6 +46,7 @@ import { runs, workflows } from "../workflows/procedures.ts";
 import { base, type InitialContext, signedInProcedure } from "./context.ts";
 import { recordAudit } from "../audit/record.ts";
 import { mine } from "../workspace/authorize.ts";
+import { shareHolds } from "../workspace/hold.ts";
 import { message } from "../messages/index.ts";
 
 /** Constant-time comparison (digests have equal length whatever the inputs). */
@@ -170,7 +171,12 @@ const resetPassword = base
         await tx.delete(session).where(eq(session.userId, userId));
       },
       async (tx) => {
-        for (const { organizationId, workspaceId } of await mine(tx, userId)) {
+        const opens = await mine(tx, userId);
+        await shareHolds(
+          tx,
+          opens.map((w) => w.workspaceId),
+        );
+        for (const { organizationId, workspaceId } of opens) {
           if (refusalOf(context.db, organizationId)) continue;
           await recordAudit(tx, {
             workspaceId,

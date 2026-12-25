@@ -66,6 +66,7 @@ export const REFERENCES: Record<string, "part" | "history" | "content" | "needs"
   // Who built a page of the workspace: the page stays without it.
   "page_versions.agent_id": "history",
   "poll_items.trigger_id": "history",
+  "held_deliveries.trigger_id": "history",
   // A consult asked of the agent: its record, set to null with it.
   "questions.addressee_agent_id": "history",
   "polls.trigger_id": "history",

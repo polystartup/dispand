@@ -4,6 +4,7 @@ import { organizationMembers, organizations, user } from "../db/schema.ts";
 import { inScope, SYSTEM } from "../db/scope.ts";
 import { errorCode, errorKind, logError } from "../log.ts";
 import { heldRefusal } from "./gate.ts";
+import { shareHoldsOf } from "./hold.ts";
 import { currentTraceId, inSpan, meter, tracer } from "../telemetry/index.ts";
 
 const traces = tracer("people");
@@ -28,13 +29,23 @@ export async function purgeArchivedPeople(dbs: { db: Db }, now: Date): Promise<{
     const days = sql`coalesce(${organizations.personRetentionDays}, ${DEFAULT_PERSON_RETENTION_DAYS})`;
     const pastRetention = and(isNotNull(user.archivedAt), sql`${user.archivedAt} < ${now.toISOString()}::timestamptz - make_interval(days => ${days})`);
     const due = await inScope(SYSTEM, () =>
-      dbs.db.select({ id: user.id }).from(user).leftJoin(organizations, eq(organizations.id, user.archivedBy)).where(and(notInOrganization, pastRetention)),
+      dbs.db
+        .select({ id: user.id, organizationId: user.archivedBy })
+        .from(user)
+        .leftJoin(organizations, eq(organizations.id, user.archivedBy))
+        .where(and(notInOrganization, pastRetention)),
     );
     let purged = 0;
     for (const person of due) {
       try {
         // The definer function deletes and records, re-checking that the person may be purged (`dispand_purge_person`).
-        const result = await inScope(SYSTEM, () => dbs.db.execute(sql`select dispand_purge_person(${person.id}, ${currentTraceId() ?? null}) as purged`));
+        const result = await inScope(SYSTEM, () =>
+          dbs.db.transaction(async (tx) => {
+            // The workspaces it records them in first, in the order every transaction takes several.
+            if (person.organizationId) await shareHoldsOf(tx, person.organizationId);
+            return tx.execute(sql`select dispand_purge_person(${person.id}, ${currentTraceId() ?? null}) as purged`);
+          }),
+        );
         if ((result as { rows: { purged: boolean }[] }).rows[0]?.purged) purged++;
       } catch (err) {
         // Deleting the person rewrites the rows they own, after their own: a tick's claim holding some

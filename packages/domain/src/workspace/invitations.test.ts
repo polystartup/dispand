@@ -442,7 +442,8 @@ test(
     recorder.statements.length = 0;
     await from(() => call(router.workspace.acceptInvitation, { token }, { context: guarded }));
     // The statements that read or write: node-postgres also logs a transaction's `begin`, `commit` and savepoints.
-    const accepting = recorder.statements.filter((s) => !/^(begin|commit|rollback|savepoint|release)\b/i.test(s.sql));
+    // Neither do the locks of the holds it takes first (`shareHolds`).
+    const accepting = recorder.statements.filter((s) => !/^(begin|commit|rollback|savepoint|release)\b|pg_advisory_xact_lock_shared/i.test(s.sql));
     const claim = accepting.findIndex((s) => s.sql.startsWith('delete from "workspace_invitations"'));
     expect(accepting.slice(0, claim).map((s) => (s.scope === SYSTEM ? "SYSTEM" : "workspace"))).toEqual(["SYSTEM", "workspace", "SYSTEM"]);
     expect([patIn(scope.workspaceId), patIn("finance")]).toContainEqual(accepting[1]!.scope);

@@ -23,6 +23,7 @@ import { meter } from "../telemetry/index.ts";
 import { readableRun } from "../workspace/access.ts";
 import { asMember } from "../workspace/authorize.ts";
 import { notHeld } from "../workspace/gate.ts";
+import { shareHolds } from "../workspace/hold.ts";
 import { eachScope, inScope, SYSTEM, type Scope } from "../db/scope.ts";
 import type { ToolResult } from "../tools/mcp.ts";
 import { type IMAGE_TYPES, MAX_FILE_NAME } from "./fields.ts";
@@ -553,17 +554,18 @@ export async function sweepAttachments(db: Db, store: FileStore, now: Date): Pro
           // again in a later statement, which sees every write that committed before the lock.
           const candidates = await unused(tx, cutoff, heldCutoff).for("update", { of: attachments, skipLocked: true });
           if (candidates.length === 0) return [];
+          const old = inArray(
+            attachments.id,
+            candidates.map((c) => c.id),
+          );
+          const of = await tx.selectDistinct({ id: attachments.workspaceId }).from(attachments).where(old);
+          await shareHolds(
+            tx,
+            of.map((w) => w.id),
+          );
           return tx
             .delete(attachments)
-            .where(
-              and(
-                inArray(
-                  attachments.id,
-                  candidates.map((c) => c.id),
-                ),
-                inArray(attachments.id, unused(tx, cutoff, heldCutoff)),
-              ),
-            )
+            .where(and(old, inArray(attachments.id, unused(tx, cutoff, heldCutoff))))
             .returning({ id: attachments.id, ownerId: attachments.ownerId });
         })),
       );

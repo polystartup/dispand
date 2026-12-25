@@ -1,10 +1,11 @@
 import { createHash, randomUUID } from "node:crypto";
 import { ORPCError } from "@orpc/server";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { tools as toolsTable } from "../db/schema.ts";
 import { secretAad, type SecretBox, SecretError } from "../secrets.ts";
 import { meter, recordError, tracer } from "../telemetry/index.ts";
+import { closeCall, openCall } from "../workspace/open-calls.ts";
 import { ToolError } from "./errors.ts";
 import type { OAuthState, OAuthStore } from "./oauth-provider.ts";
 
@@ -107,11 +108,10 @@ export function oauthStore(
           .where(mine);
         if (tokens() && tokens() !== had) await signedIn?.(tx);
       }),
-    claim: () =>
-      db
-        .update(toolsTable)
-        .set({ oauthStatus: sql`${toolsTable.oauthStatus}` })
-        .where(mine),
+    claim: async () => {
+      const id = await openCall(db, mine);
+      return () => closeCall(db, toolId, id);
+    },
     reauthorize: () =>
       locked(async (tx) => {
         await tx.update(toolsTable).set({ oauthStatus: "reauthorize" }).where(mine);

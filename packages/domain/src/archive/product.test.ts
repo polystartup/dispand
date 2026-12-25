@@ -38,13 +38,25 @@ import { agentsWithTables } from "../platform/rights.ts";
 import { removeRunContent } from "../retention/runs.ts";
 import { ORGANIZATION_HEADER } from "../workspace/authorize.ts";
 import { router } from "../rpc/router.ts";
-import { approveAs, harnessIn, jobIdentity, ownerContext, pendingQuestion, personContext, runEnded, runnerWithClis, whenRun } from "../runners/test-support.ts";
+import {
+  approveAs,
+  harnessIn,
+  jobIdentity,
+  ownerContext,
+  pendingQuestion,
+  personContext,
+  runEnded,
+  runnerWithClis,
+  whenRun,
+  setHeld,
+} from "../runners/test-support.ts";
 import { onPostgres } from "../runners/test-tags.ts";
 import { confirmEnrollment } from "../runners/subscriptions.ts";
 import { contentDigest } from "@dispand/runner-protocol/digest";
 import { ofToolKey } from "../tools/cloud.ts";
 import { headerAad, originOf, splitSecretUrl, toolMark, urlAad } from "../tools/store.ts";
 import { startFakeMcp } from "../tools/test-server.ts";
+import { receiveDelivery } from "../triggers/webhooks.ts";
 import { type DoneWhen, INTERACTION, JOB, type TriggerConfig } from "../triggers/model.ts";
 import { MEMORY, RAN_ON } from "../workspace/private-reads.ts";
 import { memoryRateLimits } from "../connector/limits.ts";
@@ -1006,7 +1018,18 @@ async function modelOf(context: Context) {
   const packages = number("skills", await at.select().from(db.skillPackages));
   const agents = number("agents", await agentsWithTables(at));
   const triggers = number("triggers", await at.select().from(db.triggers));
-  const items = number("items", await at.select().from(db.pollItems));
+  const late = await at
+    .select({ delivery: db.heldDeliveries, ownerId: db.triggers.ownerId })
+    .from(db.heldDeliveries)
+    .innerJoin(db.triggers, eq(db.triggers.id, db.heldDeliveries.triggerId))
+    .orderBy(asc(db.heldDeliveries.receivedAt));
+  const items = number("items", [
+    ...(await at.select().from(db.pollItems)),
+    ...late.map(({ delivery: { id, triggerId, itemId, content, receivedAt }, ownerId }): typeof db.pollItems.$inferSelect => ({
+      ...{ id, ownerId, triggerId, itemId, content, firstSeen: receivedAt, status: "deferred" },
+      ...{ runId: null, message: null, heldBy: null, startedAt: null, contentRemovedAt: null },
+    })),
+  ]);
   const fires = await at.select().from(db.eventFires).where(eq(db.eventFires.status, "deferred"));
   const waiting = (event: typeof db.events.$inferSelect) =>
     event.tableId !== JOB && (!event.processedAt || fires.some((f) => f.eventId === event.id)) && numbered.tables.has(event.tableId);
@@ -1368,6 +1391,33 @@ async function workspace() {
   const scheduler = new Scheduler(context.db, engine);
   return { context, agent, scheduler };
 }
+
+test("a webhook's delivery that came while the workspace was held goes with it as one its trigger still waits for", async () => {
+  const { context, agent } = await workspace();
+  const config = { kind: "webhook" as const };
+  const hook = await call(router.triggers.create, { agentId: agent.id, name: "Hook", instructions: "Look.", config }, { context });
+  const { path } = await call(router.triggers.replaceUrl, { id: hook.id }, { context });
+  await setHeld(context, true);
+  const [body, now] = ['{"order":7}', new Date("2026-05-04T03:02:01.000Z")];
+  const signatures = { github: null, stripe: null, hmac: null };
+  const sent = {
+    secret: path.slice("/hooks/".length),
+    body,
+    raw: Buffer.from(body),
+    signatures,
+    bytes: body.length,
+    contentType: "application/json",
+    key: "d1",
+  };
+  expect((await receiveDelivery(context.db, context.secrets, sent, now)).result).toBe("stored");
+  const { history: _history, ...out } = await exported(context);
+  expect(out.items).toMatchObject([
+    {
+      ...{ triggerId: out.its("triggers", hook.id), key: "key:d1", status: "deferred", jobId: null, firstSeen: now.toISOString() },
+      content: JSON.stringify({ contentType: "application/json", body }),
+    },
+  ]);
+});
 
 test("a field edited, a row deleted and a file swept while changes of rows still wait for a trigger", async () => {
   const { context, agent, scheduler } = await workspace();

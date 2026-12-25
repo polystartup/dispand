@@ -7,7 +7,9 @@ sidebar:
 
 While the organization's owner moves a workspace to another server, nothing in it changes for a few minutes.
 
-Meanwhile, every page of it says at its top: "Acme is being moved. Work starts again in a few minutes. You can read everything, but not change anything.", with your workspace's name. Other workspaces of the organization work as usual.
+First it gets ready, for some 10 minutes. Every page says at its top: "Acme is getting ready to be moved. New Jobs wait, and those at work go on.", with your workspace's name. You can still change everything.
+
+Then every page says: "Acme is being moved. Work starts again in a few minutes. You can read everything, but not change anything." Other workspaces of the organization work as usual.
 
 ## What you can still do
 
@@ -18,9 +20,10 @@ Anything else you try to change, a new chat message, an answer or stopping a Job
 
 ## What happens to the work
 
-- **A Job at work is cut**, and goes on once the work starts again. What its runner did meanwhile is told then. A tool call that was under way may have run: it is never made again by itself. The Job's agent is told so, and a workflow's Tool step fails with "This tool call was cut, by a restart of Dispand or a move of the workspace, and may have run: check the tool before running again."
+- **A Job at work ends first.** The move waits for it, for its tool calls and for the notices on their way. The organization's owner can also stop it, as a person does on the Job's page.
 - **A Job that waits**, for an answer, a consent or a budget, keeps waiting. Questions and Approvals can be read, and answered once the work starts again.
 - **New work waits.** Schedules, polls and table changes start nothing during the move.
-- **Webhook deliveries get `503`**, and nothing of them is kept. A sender that tries again delivers later. For one that doesn't, send them again from its own page once the work starts.
+- **Webhook deliveries are kept**, up to 100 for each trigger, and start their Jobs afterwards, in the order they came. Past that, a sender gets `503` and has to send again.
+- **[Connected apps](connected-apps.md) stay connected.** One whose access runs out meanwhile is told to try again later.
 
 Once the work is released, waiting work starts again within about a minute, in its usual order and within each trigger's hourly cap. A schedule that came due several times starts once.

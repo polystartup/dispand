@@ -9,7 +9,8 @@ import { type Answer, cutToolArgs, GRANT_ENDED, type HarnessEvent, MODEL_KEY_REF
 import { and, type Column, count, desc, eq, gte, inArray, isNotNull, isNull, lt, lte, ne, or, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { prepared } from "../db/prepared.ts";
-import { notHeld } from "../workspace/gate.ts";
+import { begun, readyingLapsed, stopReadying, waitsToStart } from "../workspace/readying.ts";
+import { heldRefusal, notHeld } from "../workspace/gate.ts";
 import { eachScope, inRunScope, inScope, refusalOf, refuses, SYSTEM } from "../db/scope.ts";
 import {
   ACTIVE_RUN,
@@ -1639,15 +1640,18 @@ export class Engine {
   }
 
   /**
-   * What a workspace's hold cut, once it is released: as a restart cuts it, since nothing could be written of it any more
+   * What waited while a workspace was held or got ready to be, and what the hold cut, once it is released: as a restart cuts it, since nothing could be written of it any more
    * (`recoverHere`), then each session on a runner that stayed connected is sent what it is owed (`deliver`); one that
    * reconnects is reconciled as ever. On every tick for a minute, so that work whose last write met the hold as it ended
    * isn't left there; then the release is forgotten. Kept on the workspace, so a restart in between loses none of it.
    */
   async redrainReleased(now: Date): Promise<void> {
-    const scopes = await releasedScopes(this.db);
+    const scopes = await releasedScopes(this.db, now);
     if (!scopes.length) return;
     const work = async () => {
+      // Those that got ready for longer than anyone waits (`READYING_MS`): their new Jobs start again.
+      for (const { id } of await this.db.select({ id: workspaces.id }).from(workspaces).where(readyingLapsed(now)))
+        await this.db.transaction((tx) => stopReadying(tx, { workspaceId: id, ownerId: null, now }));
       const ids = (await this.db.select({ id: workspaces.id }).from(workspaces).where(released)).map((w) => w.id);
       if (!ids.length) return;
       const inside = (of: SQLWrapper) => and(notHeld(of), sql`${of} in ${ids}`)!;
@@ -1916,6 +1920,7 @@ export class Engine {
         turnStatus: status,
         turnId,
         interruptible,
+        toolsRunning: 0,
         ...(status === "running" ? { idleSince: null } : {}),
         ...(status === "unknown" || (activity && activity.turnId !== step.turnId) ? { interruptAfterPosition: null } : {}),
       })
@@ -2261,6 +2266,7 @@ export class Engine {
         await this.text(tx, step, event, out);
         return null;
       case "tool": {
+        if (cliStep(step)) await countTool(tx, step.id, event.status);
         if (event.status === "done") return this.toolDone(tx, step, event.name);
         // What the call was given (protocol 48), kept storable whatever its runner sent.
         const args = event.args?.length ? cutToolArgs(event.args) : null;
@@ -2465,6 +2471,17 @@ export class Engine {
       if (!run || !ACTIVE_RUN.includes(run.status) || run.trigger.type === "connector") return;
       const def = await defOf(run, this.db);
       const steps = await this.db.select().from(stepRuns).where(eq(stepRuns.runId, runId));
+      // A new one, while its workspace gets ready to be held: it starts once that ends (`redrainReleased`).
+      if (
+        !steps.some(begun) &&
+        (
+          await this.db
+            .select({ id: runs.id })
+            .from(runs)
+            .where(and(eq(runs.id, runId), waitsToStart()))
+        ).length
+      )
+        return;
       const nodes = new Map(nodesOf(def).map((n) => [n.id, n]));
       let changed = false;
       const scheduledFor = run.trigger.type === "schedule" ? new Date(run.trigger.scheduledFor) : run.createdAt;
@@ -2579,10 +2596,13 @@ export class Engine {
     return this.personal.consent(questionId, userId, workspaceId);
   }
 
-  /** Keeps `work` in `background` until it settles; a rejection still surfaces, as it would unkept. */
+  /**
+   * Keeps `work`, which nobody waits for, in `background` until it settles. One that fails is logged: rejected with nobody
+   * to hear it, it would end the process, and every workspace's work with it. A held workspace's goes on once it is released.
+   */
   private keep(work: Promise<void>): void {
     this.background.add(work);
-    void work.finally(() => this.background.delete(work));
+    void work.catch((err: unknown) => void (heldRefusal(err) ?? logError("engine.background failed", err))).finally(() => this.background.delete(work));
   }
 
   /** Completes the step; its questions still pending (orphaned ones included) expire. */
@@ -2860,6 +2880,14 @@ async function keyRefused(tx: Tx, step: StepRow, said: string): Promise<string |
   if (!provider || !step.runnerId) return null;
   const [runner] = await tx.select({ name: runners.name }).from(runners).where(eq(runners.id, step.runnerId));
   return runner ? stored("engine.fail.modelKeyRefused", { runner: runner.name, provider }) : null;
+}
+
+/** Keeps how many of the session's tool calls run (`step_runs.tools_running`), as one begins or ends. */
+async function countTool(tx: Tx, stepId: string, status: "started" | "done") {
+  await tx
+    .update(stepRuns)
+    .set({ toolsRunning: status === "started" ? sql`${stepRuns.toolsRunning} + 1` : sql`greatest(${stepRuns.toolsRunning} - 1, 0)` })
+    .where(eq(stepRuns.id, stepId));
 }
 
 /**

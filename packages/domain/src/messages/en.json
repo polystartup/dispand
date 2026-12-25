@@ -13,7 +13,9 @@
     "selfHostedLimit": "Self-hosted version is restricted to one workspace",
     "otherOrganization": "This person belongs to another organization too.",
     "held": "{{workspace}} is being moved. Work starts again in a few minutes. You can read everything, but not change anything.",
-    "holdBusy": "Something is still being written in this workspace. Try again in a moment."
+    "holdBusy": "Something is still being written in this workspace. Try again in a moment.",
+    "readying": "{{workspace}} is getting ready to be moved. New Jobs wait, and those at work go on.",
+    "atWork": "{{workspace}} is still at work. Wait until it ends, or stop it."
   },
   "organization": {
     "refused": "This organization can't be used right now."

@@ -13,7 +13,9 @@
     "selfHostedLimit": "La version auto-hébergée est limitée à un seul espace de travail",
     "otherOrganization": "Cette personne appartient aussi à une autre organisation.",
     "held": "{{workspace}} est en cours de déplacement. Le travail reprend dans quelques minutes. Vous pouvez tout lire, mais rien modifier.",
-    "holdBusy": "Une écriture est encore en cours dans cet espace de travail. Réessayez dans un instant."
+    "holdBusy": "Une écriture est encore en cours dans cet espace de travail. Réessayez dans un instant.",
+    "readying": "{{workspace}} se prépare à être déplacé. Les nouveaux Jobs attendent, ceux en cours continuent.",
+    "atWork": "{{workspace}} travaille encore. Attendez la fin du travail en cours, ou arrêtez-le."
   },
   "organization": {
     "refused": "Cette organisation ne peut pas être utilisée pour le moment."

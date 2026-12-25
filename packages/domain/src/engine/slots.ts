@@ -1,9 +1,10 @@
-import { and, asc, count, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
+import { and, asc, count, eq, inArray, isNotNull, not, or, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { harnesses, runs, stepRuns, workspaces, type PendingAction, type QueueClass, type StepStatus } from "../db/schema.ts";
 import { refuses } from "../db/scope.ts";
 import { availableNow, type Waiting } from "../models/resolve.ts";
 import { meter, spanEvent } from "../telemetry/index.ts";
+import { waitsToStart } from "../workspace/readying.ts";
 import { organizationRefusal } from "../workspace/gate.ts";
 
 export type { QueueClass };
@@ -132,6 +133,7 @@ async function hand(tx: Tx, harness: HarnessRow, refused: Refused): Promise<stri
           or(eq(stepRuns.harnessId, harness.id), sql`${stepRuns.candidates} @> ${JSON.stringify([{ harnessId: harness.id }])}::jsonb`),
           isNotNull(stepRuns.queuedAt),
           inArray(runs.status, ["running", "waiting"]),
+          not(waitsToStart()),
         ),
       )
       .orderBy(CLASS_ORDER, asc(stepRuns.queuedAt), asc(stepRuns.id));

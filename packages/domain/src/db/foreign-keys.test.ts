@@ -62,6 +62,7 @@ const LISTED: Record<string, [Kind, string]> = {
   "plugins.marketplace_id → marketplaces": ["one workspace", "plugins/procedures.ts"],
   "poll_items.run_id → runs": ["written", "Engine.createJob: the trigger's agent's workspace"],
   "poll_items.trigger_id → triggers": ["child", "the trigger's items"],
+  "held_deliveries.trigger_id → triggers": ["child", "the trigger's deliveries, while its workspace was held"],
   "polls.trigger_id → triggers": ["child", "the trigger's polls"],
   "proposals.run_id → runs": ["child", "the Job's proposals"],
   "questions.addressee_agent_id → agents": ["checked", "pairProblem, before a consult opens"],

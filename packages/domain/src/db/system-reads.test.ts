@@ -91,7 +91,7 @@ const HANDED_ON: [string, string, string][] = [
   ["packages/domain/src/spending/items.ts", "() => upgraded(db, now, { told: false })", "startup: an upgrade of the spending items, before any request"],
   [
     "packages/domain/src/workspace/purge.ts",
-    "() => dbs.db.execute(sql`select dispand_purge_person(${person.id}, ${currentTraceId() ?? null}) as purged`)",
+    "() => dbs.db.transaction(async (tx) => { // The workspaces it records them in first",
     "`dispand_purge_person()` re-checks inside it who may be purged",
   ],
 ];

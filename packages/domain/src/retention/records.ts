@@ -2,6 +2,7 @@ import { and, inArray, notExists, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import { audit, eventFires, events, pollItems, questions, roots, runs } from "../db/schema.ts";
 import { meter } from "../telemetry/index.ts";
+import { shareHolds } from "../workspace/hold.ts";
 import { afterRun, pastRecordPeriod, type RunCursor, runCursor, runOrder, runPast } from "./period.ts";
 import { audited } from "./triggers.ts";
 
@@ -70,6 +71,10 @@ export async function removeRunRecords(db: Db, now: Date): Promise<number> {
         .limit(RECORD_BATCH)
         .for("update", { skipLocked: true });
       if (due.length === 0) return { read: 0, gone: 0, last: after };
+      await shareHolds(
+        tx,
+        due.map((r) => r.workspaceId),
+      );
       const gone = await tx
         .delete(runs)
         .where(

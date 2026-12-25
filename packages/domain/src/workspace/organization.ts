@@ -13,10 +13,13 @@ import { authorizeOrganization } from "./authorize.ts";
 import { DisplayName } from "../text.ts";
 import { refuseHeld } from "./gate.ts";
 import { deleteWorkspaceIn } from "./deletion.ts";
-import { holding, lockHold, markHeld, pastHold } from "./hold.ts";
+import { type AtWork, atWork, refuseAtWork, shown } from "./at-work.ts";
+import { getReady, READY_MS, stopReadying } from "./readying.ts";
+import { holding, isHeld, lockHold, markHeld, pastHold, shareHoldsOf } from "./hold.ts";
 import { emitLog, meter } from "../telemetry/index.ts";
 import { removeAssignments } from "./people.ts";
 import { inviteToWorkspaces } from "./invitations.ts";
+import { EngineError } from "../engine/errors.ts";
 import { endPersonSubscriptions } from "../runners/subscriptions.ts";
 
 // The organization's owner runs these in the organization's scope (`orgOwner`): its people, their
@@ -51,6 +54,7 @@ function audited(tx: Tx, context: Caller, workspaceId: string, action: AuditActi
 
 /** A change to the organization as a whole: one row in each of its workspaces, whose owner it changes, but a held one's, which takes none. */
 async function auditedEverywhere(tx: Tx, context: Caller, action: AuditAction, details: AuditDetails) {
+  await shareHoldsOf(tx, context.access.organizationId);
   const taking = and(eq(workspaces.organizationId, context.access.organizationId), isNull(workspaces.heldAt));
   for (const { id } of await tx.select({ id: workspaces.id }).from(workspaces).where(taking)) {
     await audited(tx, context, id, action, details);
@@ -137,6 +141,7 @@ const removeMember = orgOwnerProcedure.input(UserId).handler(({ context, input }
  * non-member. They change who is in every workspace of the organization, held ones too, where they may write no row: so none may be held.
  */
 async function removeFromOrganization(tx: Tx, organizationId: string, userId: string, by: string) {
+  await shareHoldsOf(tx, organizationId);
   await refuseHeld(tx, eq(workspaces.organizationId, organizationId));
   await removeAssignments(
     tx,
@@ -196,7 +201,8 @@ const archiveMember = orgOwnerProcedure.input(UserId).handler(async ({ context, 
 const transferOwnership = orgOwnerProcedure.input(UserId).handler(({ context, input }) =>
   asOwner(context, async (tx) => {
     const { organizationId } = context.access;
-    // It changes who may do what in each workspace, where it may write no row.
+    // It changes who may do what in each workspace, where it may write no row: no hold comes until it is over.
+    await shareHoldsOf(tx, organizationId);
     await refuseHeld(tx, eq(workspaces.organizationId, organizationId));
     const member = (userId: string, role: "owner" | "member") =>
       and(eq(organizationMembers.organizationId, organizationId), eq(organizationMembers.userId, userId), eq(organizationMembers.role, role));
@@ -336,6 +342,7 @@ const deleteWorkspace = orgOwnerProcedure.input(Deletion).handler(async ({ conte
       )
       .for("update");
     if (!owns) throw missing();
+    await shareHoldsOf(tx, organizationId);
     const spaces = await tx
       .select({ id: workspaces.id, name: workspaces.name })
       .from(workspaces)
@@ -368,21 +375,81 @@ const deleteWorkspace = orgOwnerProcedure.input(Deletion).handler(async ({ conte
 const Held = z.object({ workspaceId: z.string().min(1) });
 
 /**
+ * Runs `work` in the scope of one of the caller's organization's workspaces, whose own rows it reads, in a transaction that
+ * reads again that they own the organization.
+ */
+async function inOwned<T>(context: Caller & { db: Db }, workspaceId: string, work: (tx: Tx) => Promise<T>): Promise<T> {
+  const { organizationId } = context.access;
+  const [found] = await context.db
+    .select({ id: workspaces.id })
+    .from(workspaces)
+    .where(and(eq(workspaces.id, workspaceId), eq(workspaces.organizationId, organizationId)));
+  if (!found) throw missing();
+  return inScope({ userId: context.ownerId, organizationId, workspaceId: found.id }, () => asOwner(context, work));
+}
+
+/**
+ * Gets a workspace ready to be held (`workspace/readying.ts`), for its organization's owner: no new Job starts there, and what
+ * runs has until `until` to end by itself. Asked again, it is given that time again. A held one stays as it is.
+ */
+const readyWorkspace = orgOwnerProcedure.input(Held).handler(({ context, input: { workspaceId } }) => {
+  const now = context.now?.() ?? new Date();
+  return inOwned(context, workspaceId, async (tx) => {
+    await getReady(tx, { workspaceId, ownerId: context.ownerId, now });
+    return { until: new Date(now.getTime() + READY_MS), atWork: shown(await atWork(tx, workspaceId, now)) };
+  });
+});
+
+/** What is still at work in one of the organization's workspaces, for its owner: what a hold waits for. */
+const workLeft = orgOwnerProcedure
+  .input(Held)
+  .handler(({ context, input: { workspaceId } }): Promise<{ atWork: AtWork[] }> =>
+    inOwned(context, workspaceId, async (tx) => ({ atWork: shown(await atWork(tx, workspaceId, context.now?.() ?? new Date())) })),
+  );
+
+/** Stops getting a workspace ready: its new Jobs start again within a tick. */
+const cancelReadying = orgOwnerProcedure.input(Held).handler(({ context, input: { workspaceId } }) =>
+  inOwned(context, workspaceId, async (tx) => {
+    await stopReadying(tx, { workspaceId, ownerId: context.ownerId, now: context.now?.() ?? new Date() });
+    return { readying: false };
+  }),
+);
+
+/**
+ * Stops the Jobs at work in a workspace, whoever's they are, as a person stops one (`Engine.stopRun`), for its organization's
+ * owner, who is told no more of them than their agents' names. A tool's call, a poll or a delivery ends by itself, within minutes.
+ */
+const stopAtWork = orgOwnerProcedure.input(Held).handler(async ({ context, input: { workspaceId } }) => {
+  const working = await inOwned(context, workspaceId, (tx) => atWork(tx, workspaceId, context.now?.() ?? new Date()));
+  let stopped = 0;
+  await inScope({ userId: context.ownerId, organizationId: context.access.organizationId, workspaceId }, async () => {
+    for (const work of working)
+      if (work.kind === "job")
+        await context.engine.stopRun(work.runId).then(
+          () => stopped++,
+          (err: unknown) => {
+            // It ended meanwhile.
+            if (!(err instanceof EngineError)) throw err;
+          },
+        );
+  });
+  return { stopped };
+});
+
+/**
  * Holds or releases one of the organization's workspaces (`workspace/hold.ts`), for its owner, never a manager, a
- * member or a Job. Asked again, it changes and records nothing. Released, the scheduler's next tick goes on with
- * what waited (`Engine.redrainReleased`).
+ * member or a Job. It is held only once nothing is at work there, else refused with what is (`refuseAtWork`). Asked again,
+ * it changes and records nothing. Released, the scheduler's next tick goes on with what waited (`Engine.redrainReleased`).
  */
 const setHeld = (hold: boolean) =>
   orgOwnerProcedure.input(Held).handler(({ context, input: { workspaceId } }) =>
     holding(() =>
-      asOwner(context, async (tx) => {
-        const [found] = await tx
-          .select({ id: workspaces.id })
-          .from(workspaces)
-          .where(and(eq(workspaces.id, workspaceId), eq(workspaces.organizationId, context.access.organizationId)));
-        if (!found) throw missing();
+      inOwned(context, workspaceId, async (tx) => {
+        const now = context.now?.() ?? new Date();
         await lockHold(tx, workspaceId);
-        await markHeld(tx, { workspaceId, ownerId: context.ownerId, hold, now: context.now?.() ?? new Date() });
+        // Checked before it is marked, under the lock: nothing begins in between.
+        if (hold && !(await isHeld(tx, workspaceId))) await refuseAtWork(tx, workspaceId, now);
+        await markHeld(tx, { workspaceId, ownerId: context.ownerId, hold, now });
         return { held: hold };
       }),
     ),
@@ -392,6 +459,10 @@ export const organization = {
   directory,
   workspaceDeletion,
   deleteWorkspace,
+  readyWorkspace,
+  workLeft,
+  stopAtWork,
+  cancelReadying,
   holdWorkspace: setHeld(true),
   releaseWorkspace: setHeld(false),
   rename,

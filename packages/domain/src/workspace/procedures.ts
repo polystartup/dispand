@@ -1,11 +1,12 @@
 import { ORPCError } from "@orpc/server";
 import { message } from "../messages/index.ts";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { acceptInvitation, invitation, invitations, invite, registerInvitation, registrationPreview, revokeInvitation } from "./invitations.ts";
 import { lifecycle } from "./lifecycle.ts";
 import { contacts, managed, mine, people, removePerson } from "./people.ts";
 import { reviewSignals } from "../assistant/review.ts";
+import { readying } from "./readying.ts";
 import { recordAudit } from "../audit/record.ts";
 import { strictPermissionsOf } from "../agents/tool-ask.ts";
 import { organizations, workspaces, workspaceSettings } from "../db/schema.ts";
@@ -129,10 +130,13 @@ const setStrictPermissions = managerProcedure.input(z.object({ strict: z.boolean
   return { strict };
 });
 
-/** Whether the workspace is held (`workspace/gate.ts`): what every page of it says at its top. */
+/** Whether the workspace is held (`workspace/gate.ts`), or gets ready to be (`workspace/readying.ts`): what every page of it says at its top. */
 const held = memberProcedure.handler(async ({ context }) => {
-  const [row] = await context.db.select({ heldAt: workspaces.heldAt }).from(workspaces).where(eq(workspaces.id, context.access.workspaceId));
-  return { held: !!row?.heldAt };
+  const [row] = await context.db
+    .select({ heldAt: workspaces.heldAt, readying: sql<boolean>`${readying(workspaces.id)}` })
+    .from(workspaces)
+    .where(eq(workspaces.id, context.access.workspaceId));
+  return { held: !!row?.heldAt, readying: !!row?.readying };
 });
 
 /** What could be better in the workspace (`assistant/review.ts`), its hours read in the workspace's budget time zone. */

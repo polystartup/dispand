@@ -19,6 +19,7 @@ import {
   connectorGrants,
   events,
   harnesses,
+  heldDeliveries,
   messages,
   oauthAccessToken,
   oauthClient,
@@ -87,7 +88,8 @@ const setup = async () => {
   const context = await ownerContext();
   return naming(context, context);
 };
-const hold = (context: Owner) => call(router.organization.holdWorkspace, { workspaceId: context.workspaceId }, { context });
+/** Held with whatever is under way, as a crash's leftovers or an older process's work would be: the owner's own hold waits for it (`at-work.test.ts`). */
+const hold = (context: Owner) => setHeld(context, true);
 /** What a held workspace's database refuses, as its caller meets it: nothing else may fail. */
 const refused = (work: Promise<unknown>) => expect(work.catch((err: unknown) => Promise.reject(heldRefusal(err) ?? err))).rejects.toMatchObject(heldError);
 /** `work`, refused by the hold or finding nothing it may do. */
@@ -108,7 +110,7 @@ async function agentIn(context: Owner, toolIds: string[] = []) {
   return { runnerId, harness, agent };
 }
 
-test("a schedule, a poll and a table change that fall due while held start nothing, and each starts once released, with a webhook delivery sent again", async () => {
+test("a schedule, a poll and a table change that fall due while held start nothing, and each starts once released, with a webhook delivery that came meanwhile", async () => {
   let now = new Date("2026-11-05T09:05:00Z");
   const context = { ...(await setup()), now: () => now };
   const { db } = context;
@@ -181,8 +183,9 @@ test("a schedule, a poll and a table change that fall due while held start nothi
       },
       now,
     );
-  // Kept nowhere: its route answers 503 (`apps/web/src/server/webhooks.ts`), and its sender sends it again.
-  expect((await deliver()).result).toBe("refused");
+  // Answered as usual and kept apart from the workspace, once however often it is sent.
+  expect((await deliver()).result).toBe("stored");
+  expect((await deliver()).result).toBe("duplicate");
   now = new Date("2026-11-05T10:00:10Z");
   const due = await db.select({ id: triggers.id, at: triggers.nextFireAt }).from(triggers).orderBy(asc(triggers.id));
   for (let i = 0; i < 3; i++) await tick();
@@ -196,8 +199,10 @@ test("a schedule, a poll and a table change that fall due while held start nothi
   expect(await db.select().from(audit).where(eq(audit.action, "job.skipped"))).toEqual([]);
 
   await release(context);
-  expect((await deliver()).result).toBe("stored");
   for (let i = 0; i < 3; i++) await tick();
+  // Handed to its trigger, as if it had come now.
+  expect((await deliver()).result).toBe("duplicate");
+  expect(await db.select().from(heldDeliveries)).toEqual([]);
   expect(await started()).toEqual({ schedule: 1, poll: 1, table: 1, webhook: 1 });
   // The mail that came meanwhile is the one its Job got; the one before the hold stays the baseline.
   const items = await db.select({ itemId: pollItems.itemId, status: pollItems.status }).from(pollItems).where(eq(pollItems.triggerId, ids.poll));
@@ -482,8 +487,11 @@ test("only the organization's owner holds and releases a workspace, each once in
   expect(ALL_TOOLS.filter((t) => t.path === "organization.holdWorkspace" || t.path === "organization.releaseWorkspace")).toEqual([]);
   expect(await isHeld()).toBe(false);
 
+  // Its Job at work, it isn't held (`at-work.test.ts`).
+  await owner.engine.stopRun(job.runId);
   // Asked twice, it is held once.
-  expect([await hold(owner), await hold(owner)]).toEqual([{ held: true }, { held: true }]);
+  const byOwner = () => call(router.organization.holdWorkspace, { workspaceId }, { context: owner });
+  expect([await byOwner(), await byOwner()]).toEqual([{ held: true }, { held: true }]);
   expect(await isHeld()).toBe(true);
   for (const context of [manager, plain, { ...owner, job }])
     await expect(call(router.organization.releaseWorkspace, { workspaceId }, { context })).rejects.toMatchObject({ code: "NOT_FOUND" });
@@ -922,6 +930,7 @@ test("a hold that comes once a delivery was decided is met as it is written, to 
   await vi.waitFor(async () => {
     const step = await jobStepOf(db, s.runId);
     expect(step.inputsReceived).toBe(step.inputsNumbered);
+    expect(step.cliSessionId).not.toBeNull();
   });
   await held(true);
   await refused(toRunner());

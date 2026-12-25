@@ -77,6 +77,7 @@ const OTHERS: Record<string, string[]> = {
     ...["workspace.people", "workspace.checkpoint", "workspace.filesLimit", "workspace.strictPermissions", "workspace.held"],
     ...["organization.directory", "organization.archived", "organization.retention", "organization.workspaceDeletion"],
   ],
+  "what is at work, by an agent's or a tool's name: of a conversation's Job, not even its id": ["organization.workLeft"],
   "the setups Dispand ships, the same for everyone": ["starters.get"],
   "the user guide this build ships, the same for everyone": ["help.pages", "help.page"],
   "what a provider or a source outside answers": ["harnesses.models", "harnesses.detect", "plugins.discover", "plugins.preview", "triggers.checkPoll"],
@@ -91,7 +92,7 @@ const CHANGES = new Set(
     "retype editFiles upload hold authorize installFromCatalog addFromCatalog fillSettings tickSetupStep postponeSetup sendSetupStep setPollable setActionEnabled invite acceptInvitation",
     "registerInvitation revokeInvitation removePerson setCheckpoint setFilesLimit setStrictPermissions assign unassign removeMember archiveMember",
     "restoreMember transferOwnership setRetention deleteWorkspace stopJobs dropItems setBudget setJobLimit setTimeZone setPrice setPlanLimit continuePastPlanLimit topUp approvePairing refusePairing replaceUrl setSignature",
-    "disconnect import importFile importNew rerun markRead holdWorkspace releaseWorkspace",
+    "disconnect import importFile importNew rerun markRead holdWorkspace releaseWorkspace readyWorkspace stopAtWork cancelReadying",
   ].flatMap((line) => line.split(" ")),
 );
 

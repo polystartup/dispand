@@ -30,8 +30,9 @@ import { STOPPED } from "../engine/errors.ts";
 import { CLOUD_SOURCE } from "../engine/harness.ts";
 import type { PlaceGate } from "../engine/places.ts";
 import { stepView } from "../engine/views.ts";
+import { heldRefusal } from "../workspace/gate.ts";
 import { router } from "../rpc/router.ts";
-import { ownerContext, pendingQuestion, runEnded, whenRun } from "../runners/test-support.ts";
+import { ownerContext, pendingQuestion, runEnded, setHeld, whenRun } from "../runners/test-support.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
 import { writeMemory } from "../memory/store.ts";
 import { TEXTS } from "./builtins.ts";
@@ -1349,6 +1350,45 @@ test("a model call that fails once its answer began to stream isn't made again",
   const run = await until(engine, await engine.startRun(workflow.id), "failed");
   expect(run.error).toBe(stored("cloud.fail.providerError", { status: 503 }));
   expect(model.inputs).toHaveLength(1);
+});
+
+test("a hold that lands while an answer streams ends that call and says why, the server goes on with the others, and the call is made again once released", async () => {
+  const unhandled: unknown[] = [];
+  const listen = (err: unknown) => void unhandled.push(err);
+  process.on("unhandledRejection", listen);
+  onTestFinished(() => void process.off("unhandledRejection", listen));
+  const telemetry = await captureTelemetry();
+  let refused: unknown;
+  const model = fakeModel(async (input) => {
+    await setHeld(context, true);
+    input.onText("Half an answer");
+    // The refused write is known while the answer still streams.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    input.onText(", and more");
+    refused = await engine.db
+      .update(runs)
+      .set({ error: null })
+      .then(
+        () => null,
+        (err: unknown) => heldRefusal(err)?.message,
+      );
+    return { text: "Half an answer, and more" };
+  }, say("Whole."));
+  const { context, engine, workflow } = await setup(buttonStep, { client: model.client });
+  const runId = await engine.startRun(workflow.id);
+  await vi.waitFor(() => expect(refused).toMatch(/is being moved/));
+  await engine.idle();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(unhandled).toEqual([]);
+  expect(telemetry.logs().filter((l) => l.body === "cloud turn cut, its workspace held")).toHaveLength(1);
+  // The process serves on: what is read is read.
+  expect((await engine.db.select({ status: runs.status }).from(runs))[0]).toEqual({ status: "running" });
+  expect(model.inputs).toHaveLength(1);
+  await setHeld(context, false);
+  await engine.redrainReleased(new Date());
+  await until(engine, runId, "succeeded");
+  expect(model.inputs).toHaveLength(2);
+  expect(unhandled).toEqual([]);
 });
 
 test("a model call that fails once a tool call began to stream isn't made again", async () => {

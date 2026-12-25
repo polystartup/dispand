@@ -44,8 +44,11 @@ export type OAuthStore = {
   read(): Promise<OAuthState>;
   /** Whether it was changed: not for a tool that moved or was signed in otherwise since (`oauthStore`). */
   change(edit: (state: OAuthState) => void): Promise<boolean>;
-  /** Written before the provider is asked for tokens: refused while the tool's workspace is held, as what they came to couldn't be kept. */
-  claim(): Promise<unknown>;
+  /**
+   * Writes that a refresh goes, before the provider is asked for tokens (`openCall`), and returns what says it is over:
+   * refused while the tool's workspace is held, as what they came to couldn't be kept.
+   */
+  claim(): Promise<() => Promise<void>>;
   /** The tool's grant stopped working: its owner signs in again (`oauth_status = reauthorize`). */
   reauthorize(): Promise<unknown>;
 };
@@ -123,12 +126,15 @@ async function turn(key: string): Promise<() => void> {
 async function claimedTurn(store: OAuthStore): Promise<() => void> {
   const giveBack = await turn(store.key);
   try {
-    await store.claim();
+    const close = await store.claim();
+    return () => {
+      void close();
+      giveBack();
+    };
   } catch (err) {
     giveBack();
     throw err;
   }
-  return giveBack;
 }
 
 /** How long an ended connection keeps its turn for a refresh already sent. */

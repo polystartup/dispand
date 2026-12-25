@@ -13,7 +13,6 @@ import { askedName, exposedTools } from "./exposed.ts";
 import type { PlatformApp } from "./call.ts";
 import { inScope } from "../db/scope.ts";
 import { heldRefusal, organizationRefusal } from "../workspace/gate.ts";
-import { claimCall } from "../workspace/hold.ts";
 import { jobOf, jobOfRequest, refuseListing, RESTART_HINT } from "./mcp.ts";
 
 // The tools endpoint (`/mcp/job/tools`): a Job's agent's tools reached by URL, for its CLI
@@ -69,8 +68,6 @@ function toolsHandler(app: PlatformApp) {
             await recordToolCall(app.db, job, tool, item.action, "not-approved");
             return text(NEEDS_APPROVAL, true);
           }
-          // An approval used up is a claim already.
-          if (!approved) await claimCall(app.db, job.runId);
           // Cut when the request is: a session that ended doesn't leave its call running. An approval used up
           // here answers a plain confirmation its server asks for during the call.
           const called = await installed.call(tool, item.action, args, ctx.requestInfo?.signal ?? new AbortController().signal, !!approved);

@@ -10,9 +10,11 @@ vi.mock("./app.ts", () => ({ startOwnApp, setApp, closeApp: async () => {}, clos
 async function served(app: App | undefined) {
   const { serve } = await import("../server.ts");
   const listeners = { SIGINT: process.listeners("SIGINT"), SIGTERM: process.listeners("SIGTERM") };
+  const rejected = process.listeners("unhandledRejection");
   const server = await serve(app, { ...loadServerConfig({ DATABASE_URL: "pglite://memory" }, "development"), host: "127.0.0.1", port: 0 });
   onTestFinished(async () => {
     await server.close(true);
+    for (const l of process.listeners("unhandledRejection")) if (!rejected.includes(l)) process.off("unhandledRejection", l);
     // serve's own signal handlers, not the test runner's.
     for (const signal of ["SIGINT", "SIGTERM"] as const) for (const l of process.listeners(signal)) if (!listeners[signal].includes(l)) process.off(signal, l);
   });
@@ -31,12 +33,43 @@ test("serve without an app starts its own once listening, not at the first reque
   expect(exit).toHaveBeenCalledWith(1);
 });
 
+test("a server whose own app can't be loaded ends at once, rather than answer nothing", async () => {
+  const exit = vi.spyOn(process, "exit").mockImplementation((() => undefined) as never);
+  const said = vi.spyOn(console, "error").mockImplementation(() => {});
+  onTestFinished(() => (exit.mockRestore(), said.mockRestore()));
+  startOwnApp.mockRejectedValueOnce(new Error("not loaded"));
+  await served(undefined);
+  await vi.waitFor(() => expect(exit).toHaveBeenCalledWith(1));
+});
+
 test("serve with the entry's own app starts nothing of its own", async () => {
   startOwnApp.mockClear();
   const app = {} as App;
   await served(app);
   expect(setApp).toHaveBeenCalledWith(app);
   expect(startOwnApp).not.toHaveBeenCalled();
+});
+
+test("a rejection nobody listened for is logged without its words, and the server goes on", async () => {
+  const before = process.listeners("unhandledRejection");
+  const server = await served({} as App);
+  const [listener] = process.listeners("unhandledRejection").filter((l) => !before.includes(l));
+  const domain = await import("@dispand/domain");
+  const logged = vi.spyOn(domain, "logError").mockImplementation(() => {});
+  onTestFinished(() => logged.mockRestore());
+  // What Node calls instead of ending the process, once anything listens.
+  const lost = new Error("lost");
+  listener!(lost, Promise.resolve());
+  await vi.waitFor(() => expect(logged).toHaveBeenCalledWith("unhandled rejection", lost));
+  // One that can't be logged so is still heard once, and never by the listener again.
+  const said = vi.spyOn(console, "error").mockImplementation(() => {});
+  onTestFinished(() => said.mockRestore());
+  logged.mockImplementationOnce(() => {
+    throw new Error("no log");
+  });
+  listener!(lost, Promise.resolve());
+  await vi.waitFor(() => expect(said).toHaveBeenCalledTimes(1));
+  expect((await fetch(server.url!, { method: "POST", body: new Blob(["{}"]).stream(), duplex: "half" } as RequestInit)).status).toBe(411);
 });
 
 test("serve keeps an idle connection longer than a reverse proxy does, so none is closed under a request it sends", async () => {

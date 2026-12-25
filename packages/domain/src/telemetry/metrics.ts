@@ -59,6 +59,8 @@ export const METRICS = {
   // A call to a webhook URL (`triggers/webhooks.ts`), by what it came to, and its body's size in bytes.
   "dispand.webhook.deliveries": ["dispand.result"],
   "dispand.webhook.bytes": [],
+  // Deliveries kept while their workspace was held, handed to their triggers once it was released.
+  "dispand.webhook.replayed": [],
   "dispand.poll.items": ["dispand.tool.kind"],
   // A poll item handed back for another Job after its Job failed transiently (`engine/poll-retry.ts`).
   "dispand.poll.items_retried": [],

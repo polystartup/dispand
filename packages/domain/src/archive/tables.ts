@@ -61,6 +61,8 @@ export const TABLES: Record<string, Place[]> = {
   triggers: setup("triggers", "secrets"),
   schedules: setup("workflows"),
   poll_items: setup("items"),
+  // What a webhook sent while the workspace was held, as the items they become once it isn't: their Jobs start where it goes on.
+  held_deliveries: setup("items"),
   events: [
     { to: "setup", as: ["changes"], which: "A row's change, not yet matched with the triggers or still waiting for a Job" },
     { to: "history", as: ["events"], which: "Every other: those already processed, and a question's or a Job's" },

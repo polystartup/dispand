@@ -107,6 +107,11 @@ const LISTED: [string, string][] = [
   ["packages/domain/src/workflows/procedures.ts", RULE],
   ["packages/domain/src/workspace/access.ts", RULE],
   ["packages/domain/src/workspace/deletion.ts", "deletes a whole workspace's rows for its organization's owner and answers only ids and counts"],
+  ["packages/domain/src/workspace/readying.ts", "asks whether a run's first step began, and shows none"],
+  [
+    "packages/domain/src/workspace/at-work.ts",
+    "names the Jobs at work by their agent or workflow, for the organization's owner; a conversation's without its id",
+  ],
 ];
 
 function sources(dir: string): string[] {

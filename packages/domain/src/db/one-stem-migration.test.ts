@@ -549,6 +549,7 @@ test("on upgrade one Stem stays, the organization owner's, and every person read
       "email_failure_deliveries": 0,
       "email_sends": 0,
       "event_fires": -5,
+      "held_deliveries": 0,
       "memories": -3,
       "memory_revisions": -6,
       "message_parts": -6,
