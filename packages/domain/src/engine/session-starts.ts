@@ -155,7 +155,7 @@ export class SessionStarts {
     // conversation so far: a session's own transcript is the only history it reads.
     const owed = node.kind === "trigger" && step.startedAt ? await undeliveredMessages(this.db, step.id) : [];
     // A runner's start carries the messages it answers: they keep their room in its prompt.
-    const asked = isCloud(harness) ? 0 : 2 + resumePrompt("", [], withRecap(harness.kind, owed), [], true).prompt.length;
+    const asked = isCloud(harness) ? 0 : 2 + resumePrompt("", [], withRecap(owed), [], true).prompt.length;
     const room = TEXT - prompt.length - 2 - RECAP_END - asked;
     const earlier = node.kind === "trigger" ? earlierConversation(await deliveredTranscript(this.db, step.id), room) : "";
     const told = [prompt, earlier].filter(Boolean).join("\n\n");
@@ -362,7 +362,7 @@ export class SessionStarts {
     // runner away) goes too. One numbered already is built again from what it carried (`startAgain`).
     if (!renumber && start.recap && step.startInput === null) {
       const owed = await undeliveredMessages(this.db, step.id);
-      const asked = withRecap(harness.kind, owed);
+      const asked = withRecap(owed);
       const built = resumePrompt(recapPrompt(start.prompt, asked.length > 0, owed[0]), [], asked, [], true);
       const ids = built.messages.map((m) => m.id);
       start = { ...start, prompt: built.prompt, ...(built.files.length ? { files: built.files } : {}) };
@@ -450,7 +450,7 @@ export class SessionStarts {
         carried: async (tx, n) => {
           if (answers.length) await tx.update(questions).set({ carriedIn: n }).where(inArray(questions.id, answers));
           if (owed.length) await tx.update(messages).set({ carriedIn: n }).where(inArray(messages.id, owed));
-          // Codex's one admitted input: its turn's start marks it delivered.
+          // Codex's admitted input, standing for the start's turn: its turn's start marks it delivered (the receipt, all it carries).
           if (owed.length && step.harness?.kind === "codex") await tx.update(stepRuns).set({ codexInputId: owed[0]! }).where(eq(stepRuns.id, step.id));
           await tx
             .update(stepRuns)

@@ -465,14 +465,15 @@ export class SessionResumes {
       const built = resumePrompt(
         step.cliSessionId ? null : step.start!.recap ? recapPrompt(step.start!.prompt, answered.length + unsent.length > 0, undefined) : step.start!.prompt,
         answered,
-        step.harness?.kind === "codex" ? unsent.slice(0, 1) : unsent,
+        unsent,
         waiting,
         // A cloud session's start takes the prompt's words only: its files follow, as messages.
         !isCloud(step.harness!),
       );
       ({ laterAnswers, laterMessages } = built);
+      // A start takes every message owed in one turn, Codex's too (its receipt delivers them); the first stands for
+      // that turn as Codex's admitted input (`toCarry`).
       if (step.harness?.kind === "codex") {
-        laterMessages.push(...unsent.slice(1));
         await this.db
           .update(stepRuns)
           .set({ codexInputId: built.messages[0]?.id ?? null })
@@ -564,7 +565,7 @@ export class SessionResumes {
    * The answers or chat messages a resume carries, in their order: those owed (never received); for a
    * runner session lost after its start was numbered (`carryFrom`, protocol 43), also what that start
    * carried and every one numbered after it, taken or not: the gone CLI may have lost any of them
-   * (a Codex session's messages: only its admitted input, never a completed turn's).
+   * (a Codex session's messages: only its turn in flight's, never a completed turn's).
    * Answers are read through `checkedAnswer`.
    */
   private async toCarry(table: typeof questions, step: StepRow): Promise<QuestionRow[]>;
@@ -574,10 +575,22 @@ export class SessionResumes {
     const [now] = await this.db.select({ from: stepRuns.carryFrom, admitted: stepRuns.codexInputId }).from(stepRuns).where(eq(stepRuns.id, step.id));
     const from = now?.from ?? null;
     const admitted = now?.admitted ? eq(table.id, now.admitted) : undefined;
+    // A Codex session's completed turns never go again: only its turn in flight, its admitted input, or every
+    // message of the start that turn is (a start carries them all in one turn).
+    const startTurn =
+      table === messages && from !== null && now?.admitted
+        ? (
+            await this.db
+              .select({ id: messages.id })
+              .from(messages)
+              .where(and(eq(messages.id, now.admitted), eq(messages.carriedIn, from)))
+          ).length > 0
+        : false;
+    const codexMessages = table === messages && step.harness?.kind === "codex";
     const again =
       from === null
         ? undefined
-        : or(table === messages && step.harness?.kind === "codex" ? undefined : or(eq(table.carriedIn, from), gt(table.input, from)), admitted);
+        : or(codexMessages ? (startTurn ? eq(table.carriedIn, from) : undefined) : or(eq(table.carriedIn, from), gt(table.input, from)), admitted);
     if (table === messages)
       return this.db
         .select()

@@ -112,8 +112,9 @@ test.each(["claude-code", "codex"] as const)(
   },
 );
 
-test("a fresh Codex session's start carries the oldest message owed only: the next one is its next turn", async () => {
-  const c = await answeredChat("codex");
+/** A fresh Codex session of an answered chat, its runner away while "First" and "Second" were sent: its start carries both. */
+async function twoOwed(personal = false) {
+  const c = await answeredChat("codex", personal);
   await c.switched();
   c.runner().ws.terminate();
   await waitFor(() => expect(c.context.hub.isOnline(c.runnerId)).toBe(false));
@@ -122,10 +123,66 @@ test("a fresh Codex session's start carries the oldest message owed only: the ne
   await c.reconnect([]);
   await waitFor(() => expect(c.starts()).toHaveLength(2));
   const { start } = c.starts()[1]!;
-  expect(start.prompt.endsWith("The owner wrote: First")).toBe(true);
+  await waitFor(async () => expect((await c.message("Second")).deliveredAt).not.toBeNull());
+  return { ...c, start };
+}
+/** What a start asks to answer now: its prompt past the conversation told again. */
+const asked = (prompt: string) => prompt.slice(prompt.lastIndexOf(GOES_ON));
+
+test.each([
+  ["", false],
+  [" on a personal subscription", true],
+])("a fresh Codex session's start%s carries every message owed, in one turn: the next message is its next turn", async (_, personal) => {
+  const c = await twoOwed(personal);
+  expect(asked(c.start.prompt)).toBe(`${GOES_ON}\n\nThe owner wrote: First\n\nThe owner wrote: Second`);
+  // Both received with the start; the first stands for its turn as Codex's admitted input.
+  expect(await c.message("First")).toMatchObject({ carriedIn: 1, deliveredAt: expect.any(Date) });
   expect(await c.row()).toMatchObject({ codexInputId: (await c.message("First")).id });
-  await c.turn(start.sessionId, "t1", "One.");
-  await waitFor(() => expect(c.sends(start.sessionId)).toEqual(["Second"]));
+  await c.turn(c.start.sessionId, "t1", "Both answered.");
+  expect(c.sends(c.start.sessionId)).toEqual([]);
+  await c.context.engine.sendChat(c.runId, "Third");
+  // A personal worker's turn ends with its grant: the next message is the next worker's start.
+  if (personal) await waitFor(() => expect(asked(c.starts().at(-1)!.start.prompt)).toBe(`${GOES_ON}\n\nThe owner wrote: Third`));
+  else await waitFor(() => expect(c.sends(c.start.sessionId)).toEqual(["Third"]));
+});
+
+test("a start of several messages stopped mid-turn goes on with the next message alone: none is lost or asked again", async () => {
+  const c = await twoOwed();
+  const runner = c.runner();
+  runner.emit(c.start.sessionId, { type: "turn-start", turnId: "t1", interruptible: true });
+  await waitFor(async () => expect(await c.row()).toMatchObject({ turnId: "t1" }));
+  // The runner's CLI stops its turn as asked.
+  runner.ws.on("message", (data) => {
+    const msg = JSON.parse((data as Buffer).toString()) as { type: string; requestId?: string; turnId?: string };
+    if (msg.type !== "session.interrupt" || !msg.requestId) return;
+    runner.emit(c.start.sessionId, { type: "interrupt-result", turnId: "t1", requestId: msg.requestId, outcome: "requested" });
+    runner.emit(c.start.sessionId, { type: "turn-end", turnId: "t1" });
+  });
+  expect(await c.context.engine.interruptChat(c.runId, "t1")).toEqual({ outcome: "requested" });
+  await waitFor(async () => expect(await c.row()).toMatchObject({ turnStatus: "idle", codexInputId: null }));
+  await c.context.engine.sendChat(c.runId, "Third");
+  await waitFor(() => expect(c.sends(c.start.sessionId)).toEqual(["Third"]));
+  expect(c.starts()).toHaveLength(2);
+});
+
+test("a start of several messages whose runner is lost mid-turn carries them all again; once answered, none of them", async () => {
+  const c = await twoOwed();
+  c.runner().emit(c.start.sessionId, { type: "turn-start", turnId: "t1", interruptible: true });
+  await waitFor(async () => expect(await c.row()).toMatchObject({ turnId: "t1" }));
+  // Back without the session: its turn in flight is lost with both messages.
+  await c.reconnect([]);
+  await waitFor(() => expect(c.starts()).toHaveLength(3));
+  const again = c.starts()[2]!.start;
+  expect(asked(again.prompt)).toBe(`${GOES_ON}\n\nThe owner wrote: First\n\nThe owner wrote: Second`);
+  await c.turn(again.sessionId, "t2", "Both answered.");
+  // Lost once its turn is over: nothing of it goes again.
+  await c.reconnect([], (runner) => (runner.replyNotRunning = true));
+  await c.context.engine.sendChat(c.runId, "Third");
+  await waitFor(() => expect(c.starts().length + c.sends(again.sessionId).length).toBeGreaterThan(3));
+  const last = c.starts().length > 3 ? asked(c.starts().at(-1)!.start.prompt) : c.sends(again.sessionId).join("\n");
+  expect(last).toContain("Third");
+  expect(last).not.toContain("First");
+  expect(last).not.toContain("Second");
 });
 
 test("a long conversation told again keeps room for the message it is asked", async () => {
@@ -177,9 +234,8 @@ test.each(["claude-code", "codex"] as const)(
   },
 );
 
-test("a recap's start carries the messages owed up to a slash command, which runs as itself after them; Codex's, the first one only", () => {
-  const owed = ["Hello", "And this", "/office:tidy these rows", "Then summarize"].map((text, i) => ({ id: `m${i}`, text })) as Parameters<typeof withRecap>[1];
-  expect(withRecap("claude-code", owed)).toEqual(owed.slice(0, 2));
-  expect(withRecap("codex", owed)).toEqual(owed.slice(0, 1));
-  expect(withRecap("claude-code", owed.slice(2))).toEqual([]);
+test("a recap's start carries the messages owed up to a slash command, which runs as itself after them", () => {
+  const owed = ["Hello", "And this", "/office:tidy these rows", "Then summarize"].map((text, i) => ({ id: `m${i}`, text })) as Parameters<typeof withRecap>[0];
+  expect(withRecap(owed)).toEqual(owed.slice(0, 2));
+  expect(withRecap(owed.slice(2))).toEqual([]);
 });
