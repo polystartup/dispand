@@ -177,8 +177,9 @@ async function permittedTooling(
     // A person's private account they haven't allowed the agent to use, or haven't connected yet (a CLI session gets its list once, and may
     // still be there when they do): asked as a steered Job's (`asksAlways`), for this tool alone.
     const asks = "refused" in signIn ? signIn.kind === "missing" : signIn.asks === true;
-    // A trigger's Job waits for nobody to allow it: the call goes, and is told that the account's person is asked apart (`tools/ask-later.ts`).
-    const goesOn = asks && signIn.later === true;
+    // A trigger's Job waits for nobody to allow it: the call goes, and is told that the account's person is asked apart (`tools/ask-later.ts`),
+    // or why it uses none.
+    const goesOn = (asks || "refused" in signIn) && signIn.later === true;
     const target = toolPermissionTarget(tool);
     const own = saved.get(tool.id)!;
     const matches = (s: RememberedPermissions["allow"][number]): s is Extract<RememberedPermissions["allow"][number], { kind: "tool" }> =>

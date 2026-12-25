@@ -121,13 +121,16 @@ export async function ownTrigger(db: Db | Tx, triggerId: string): Promise<{ pers
 /** What fires a trigger: itself, or its person by hand, never a page's code. */
 const FIRED: ReadonlySet<string | undefined> = new Set(["schedule", "poll", "webhook", "event", "user"]);
 
+/** Whether a Job came from a trigger that is there still: a chat's too. */
+const ofTrigger = (run: RunFacts) => run.source === "agent" && !!run.triggerId && FIRED.has(run.cause?.kind);
+
 /**
  * Whether the Job `first` is one of a trigger whose private use holds (`ownTrigger`), started by itself or by hand by its owner. One
  * everyone here reads, made before its trigger was private, is not: only a trigger its owner opened to the workspace has such Jobs.
  */
 async function ofOwnTrigger(db: Db | Tx, first: RunFacts): Promise<boolean> {
-  if (first.source !== "agent" || !first.triggerId || !FIRED.has(first.cause?.kind)) return false;
-  const trigger = await ownTrigger(db, first.triggerId);
+  if (!ofTrigger(first)) return false;
+  const trigger = await ownTrigger(db, first.triggerId!);
   return trigger?.person === first.ownerId && (first.conversationId === first.id || trigger.access === "workspace");
 }
 
@@ -135,7 +138,7 @@ async function ofOwnTrigger(db: Db | Tx, first: RunFacts): Promise<boolean> {
  * Whose own work the run is, private to them, read now: that of a conversation of theirs they haven't shared, held in Dispand or
  * in a connected AI app, or of a Job of their trigger whose private use holds (`ofOwnTrigger`), or of a consult whose every Job up
  * its chain is theirs, from one of these. Else null, with `shared` when only the sharing made it so. It alone may use their private account on a tool (`tools/sign-in-for.ts`).
- * `fired`: it comes from a trigger's Job, a button's that they pressed included, which waits for nobody to allow that account.
+ * `fired`: it comes from a trigger's Job, a button's that they pressed included, which waits for nobody to allow that account, whether that use holds or not.
  */
 export async function ownWork(db: Db | Tx, runId: string): Promise<{ person: string | null; shared: boolean; fired?: true }> {
   const conversation = alias(runs, "conversation");
@@ -146,10 +149,12 @@ export async function ownWork(db: Db | Tx, runId: string): Promise<{ person: str
     .where(eq(runs.id, runId));
   const first = found && (await firstOf(db, found.run));
   // A Job in no conversation is the workspace's to read, whoever started it: its person's own only by their trigger.
-  const own = !!first && byHand(first) && first.id === found.run.conversationId;
-  if (!first || !(own || (await ofOwnTrigger(db, first)))) return { person: null, shared: false };
+  // One pressed on their private trigger is no chat: theirs as a trigger's.
+  const own = !!first && found.chat && byHand(first) && first.id === found.run.conversationId;
+  const fired = !!first && !own && ofTrigger(first) ? { fired: true as const } : {};
+  if (!first || !(own || (await ofOwnTrigger(db, first)))) return { person: null, shared: false, ...fired };
   if (found.sharedAt) return { person: null, shared: true };
-  return { person: found.run.ownerId, shared: false, ...(own && found.chat ? {} : { fired: true as const }) };
+  return { person: found.run.ownerId, shared: false, ...fired };
 }
 
 /**

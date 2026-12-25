@@ -67,13 +67,25 @@ test("a trigger's use of a private account is only what its owner opened: not a 
   expect(await accountOf(s, await s.fire("schedule", later.id))).toBe(NOBODY);
 });
 
+test("a button made private, never opened to its owner's account, doesn't use it as they press it; opened, it does", async () => {
+  const s = await privateMail(["shared"]);
+  const { id } = await s.make(s.pat, s.CONFIGS.button, { access: "private" });
+  await s.give(s.owner, "shared", "mail");
+  expect(await s.row(id)).toMatchObject({ access: "private", privateOpenedBy: null });
+  const job = await s.fire("button", id);
+  expect(job.conversationId).toBe(job.id);
+  expect(await accountOf(s, job)).toBe(NOBODY);
+  await call(router.triggers.allowAccount, { id }, { context: s.pat });
+  expect(await accountOf(s, await s.fire("button", id))).toBe("pat");
+});
+
 test("a trigger's Job everyone reads, made before its owner made it private, uses no private account", async () => {
   const s = await privateMail(["shared"]);
   const { id } = await s.make(s.pat, s.CONFIGS.schedule);
   const job = await s.fire("schedule", id);
   await s.give(s.pat, "shared", "mail");
   expect(await s.row(id)).toMatchObject({ access: "private", privateOpenedBy: "pat" });
-  expect(await ownWork(s.db, job.id)).toEqual({ person: null, shared: false });
+  expect(await ownWork(s.db, job.id)).toEqual({ person: null, shared: false, fired: true });
   await s.update(s.pat, id, { access: "workspace" });
   expect(await ownWork(s.db, job.id)).toEqual({ person: "pat", shared: false, fired: true });
 });
