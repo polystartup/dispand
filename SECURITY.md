@@ -385,18 +385,20 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "a sign-in begun and never finished, then disconnected, ended no account: a trigger allowed before uses the first one made";
   [`provided-client.test.ts`](packages/domain/src/tools/provided-client.test.ts): "a private Gmail account signed in to again is told apart by its mailbox's address, asked of Gmail once per sign-in, with no scope more, and kept sealed";
   [`microsoft-mail.test.ts`](packages/domain/src/tools/microsoft-mail.test.ts): "a private %s account signed in to again is told apart by what Graph says of it, once per sign-in, with no scope more".
-- **What a trigger took in while it was private reaches only whose it was then, and starts no Job, whoever owns it later and whatever its access becomes.**
-  [`private-period.test.ts`](packages/domain/src/triggers/private-period.test.ts): "what a trigger took in while private is told by no procedure or tool to anyone but whose it was, and starts no Job, %s",
-  "made private again, a trigger's own Jobs start only from what came since it was last opened",
-  "a poll under way counts as the trigger is opened, whatever its server's clock said: what it finds starts no Job, and nobody else is told of it",
-  "a delivery that came before a trigger changed hands, stored after, is nobody's to see",
-  "what waits from the private period is refused though a budget holds the trigger, and is counted by none".
-- **A poll of a private account only reads, whoever set it; what a trigger took while private stays its owner's to see, and starts no Job of the workspace.**
+- **Opening a private trigger leaves nothing it took in while private: no reader finds any of it, and none starts a Job, whoever owns the trigger later and whatever its access becomes.**
+  [`private-period.test.ts`](packages/domain/src/triggers/private-period.test.ts): "what a trigger took in while private is left for no procedure or tool to tell, and starts no Job, %s",
+  "what a trigger already took while private is not taken for new once it is opened; what comes after is everyone's, whoever owns it next",
+  "%s as the trigger is opened, %s first: dropped with the rest, or the workspace's",
+  "a tick as the trigger is being opened leaves its poll to the next one, whose items start the workspace's Jobs",
+  "a private trigger deleted: the Audit's rows of its polls and deliveries stay its owner's",
+  "its owner is told what opening it drops, and who takes over a poll of a private account what that drops: as many as go, and nothing when none does";
+  [`trigger-opened-for-migration.test.ts`](packages/domain/src/db/trigger-opened-for-migration.test.ts): "0237 leaves nothing of what a trigger took in before it was last opened but the keys of its items, and leaves the rest".
+- **A poll of a private account only reads, whoever set it; what a trigger took while private starts no Job of the workspace.**
   [`private-polls.test.ts`](packages/domain/src/triggers/private-polls.test.ts): "a poll of a private account only reads: an action not marked read-only is refused as anyone saves it, and called at no tick",
-  "a poll or a webhook opened to the workspace shows what it took before to its owner alone, whoever owns it next";
+  "a poll or a webhook opened to the workspace shows nobody what it took before, and what it takes since to everyone, whoever owns it next";
   [`private-openings.test.ts`](packages/domain/src/triggers/private-openings.test.ts): "a poll that is off can't be saved with a writing action, and one whose action writes since can still be turned off",
   "a poll's item that waited behind the rate cap while the trigger was private starts no Job of the workspace",
-  "a poll's item recorded by a call under way as the trigger is opened starts no Job of the workspace",
+  "a poll's item recorded by a call under way as the trigger is opened is the workspace's, and what the poll found before starts none",
   "a delivery received while the webhook was private, %s ms after its opener's clock, starts no Job of the workspace".
 - **An agent in a trigger's Job uses its owner's private account only once that owner allowed that agent on it, asked once and beside the Job; nothing else of the agent is part of it.**
   [`private-asks.test.ts`](packages/domain/src/triggers/private-asks.test.ts): "a %s trigger's Job asks its owner once for the agent and the account, and goes on without the tool; the trigger fires on, and later Jobs use what they allow",
