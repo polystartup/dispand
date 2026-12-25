@@ -228,7 +228,7 @@ function InstallRunner({ entry, onPickRunner }: { entry: Extract<Entry, { kind: 
     entry.server.env.length > 0 ? "catalog.runnerStepsKey" : "catalog.runnerSteps";
   if (entry.server.sandbox) steps = "catalog.runnerStepsImage";
   // A runner tool with its own image: its snippet only once a runner takes it, since an older one refuses its whole config with it.
-  const runners = useQuery({ ...orpc.runners.list.queryOptions(), enabled: !!entry.server.sandbox });
+  const runners = useQuery({ ...orpc.runners.list.queryOptions({ refetchInterval: 5000 }), enabled: !!entry.server.sandbox });
   const held = !!entry.server.sandbox && !runners.data?.some((r) => r.sandboxImages);
   return (
     <div className="space-y-3">

@@ -82,6 +82,7 @@
     "notRunnerEntry": "Ce n’est pas une entrée de runner du catalogue.",
     "catalogNotListed": "Absent du catalogue : tools_catalog en liste les entrées.",
     "catalogOnMachine": "{{name}} s’exécute sur la machine du propriétaire : il l’ajoute sous mcpServers dans le config.json de son runner, puis choisit le runner dans Plugins › Outils. {{snippet}}",
+    "catalogOnMachineImage": "{{name}} s’exécute sur le runner en conteneur du propriétaire, dans un conteneur à lui, et seulement sur un runner à jour : il l’ajoute depuis le catalogue dans Plugins › Outils, qui affiche sa configuration dès qu’un de ses runners la prend.",
     "holder": {
       "agent": "L’agent « {{name}} » utilise cet outil.",
       "skill": "La compétence « {{name}} » exige cet outil.",
