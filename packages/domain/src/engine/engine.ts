@@ -6,7 +6,7 @@ import type { CloudEvent, SetupEvent } from "../messages/record-result.ts";
 import { offerForQuestion } from "../agents/remember.ts";
 import { EventPublisher } from "@orpc/server";
 import { type Answer, cutToolArgs, GRANT_ENDED, type HarnessEvent, MODEL_KEY_REFUSED, type QuestionPayload, toolArgs } from "@dispand/runner-protocol";
-import { and, count, desc, eq, gte, inArray, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
+import { and, count, desc, eq, gte, inArray, isNotNull, isNull, lt, ne, or, type SQL, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { prepared } from "../db/prepared.ts";
 import { eachScope, inRunScope, inScope, refusalOf, refuses, SYSTEM } from "../db/scope.ts";
@@ -92,6 +92,7 @@ import { Checkpoints } from "./checkpoints.ts";
 import { Consulting, type StopReason } from "./consulting.ts";
 import { Delivery } from "./delivery.ts";
 import { PersonalGrants } from "./personal-grants.ts";
+import { reEnroll } from "./re-enroll.ts";
 import { SessionResumes } from "./session-resumes.ts";
 import { SessionStarts } from "./session-starts.ts";
 import { ToolCalls } from "./tool-calls.ts";
@@ -1801,20 +1802,36 @@ export class Engine {
   }
 
   /**
-   * A subscription on `runnerId` was enrolled or signed in again: what paused for its sign-in goes on, every check run
-   * again as it takes its slot (`issueGrant`), and rule steps waiting on the runner's harnesses may take it.
+   * A subscription on `runnerId` was enrolled or signed in again: the steps whose enrollment ended for a new sign-in move
+   * to their subscriber's new one (`reEnroll`), and what paused for its sign-in goes on, every check run again as it
+   * takes its slot (`issueGrant`), and rule steps waiting on the runner's harnesses may take it.
    */
   async subscribed(runnerId: string): Promise<void> {
+    const moved = (await reEnroll(this.db, { runnerId })).map((m) => m.id);
+    await this.wakePaused(
+      and(eq(stepRuns.runnerId, runnerId), or(eq(stepRuns.pendingPaused, "signin"), moved.length ? inArray(stepRuns.id, moved) : undefined)),
+    );
+    await this.wakeWaiting({ runnerId });
+  }
+
+  /** Its subscriber continues a run paused on an enrollment they ended, once they enrolled again: its steps move to the new one and go on. */
+  async continueOnSubscription(runId: string, userId: string): Promise<boolean> {
+    const moved = (await reEnroll(this.db, { runId, userId })).map((m) => m.id);
+    if (moved.length) await this.wakePaused(inArray(stepRuns.id, moved));
+    return moved.length > 0;
+  }
+
+  /** Wakes the paused personal steps `where` names, between turns: each re-checks its placement as it goes on. */
+  private async wakePaused(where: SQL | undefined): Promise<void> {
     const paused = await this.db
       .select({ id: stepRuns.id, runId: stepRuns.runId })
       .from(stepRuns)
-      .where(and(eq(stepRuns.runnerId, runnerId), inArray(stepRuns.status, ACTIVE_STEP), eq(stepRuns.pendingPaused, "signin"), eq(stepRuns.working, false)));
+      .where(and(where, inArray(stepRuns.status, ACTIVE_STEP), isNotNull(stepRuns.pendingPaused), eq(stepRuns.working, false)));
     for (const { id, runId } of paused)
       await inRunScope(this.db, runId, async () => {
         const [step] = await this.db.select().from(stepRuns).where(eq(stepRuns.id, id));
         if (step) await this.wake(step);
       });
-    await this.wakeWaiting({ runnerId });
   }
 
   /** Steps just handed a slot do what they waited to do (`handOver`). */

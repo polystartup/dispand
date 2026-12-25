@@ -23,7 +23,7 @@ import { checkGrant, GRANT_TTL_MS, onGrantEnd, personalSwitch } from "../runners
 import { attachmentPath, GRANT_ENDED, TEXT } from "@dispand/runner-protocol";
 import { jobOfToken, jobTokenOf } from "../platform/token.ts";
 import { asCli, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
-import { endEnrollments } from "../runners/subscriptions.ts";
+import { endEnrollments, reportedSubscriptions } from "../runners/subscriptions.ts";
 import { removeAssignments } from "../workspace/people.ts";
 import { Engine } from "./engine.ts";
 import { FakeAdapter } from "./test-support.ts";
@@ -285,6 +285,75 @@ test("a personal turn cut because its subscription needs a new sign-in pauses fo
   await on({ type: "session-ended" });
   await vi.waitFor(async () => expect(await chat()).toMatchObject({ status: "running", error: null, pendingAction: { paused: "signin" } }));
   expect(adapter.starts).toHaveLength(1);
+});
+
+/** Her chat paused because her subscription needs a new sign-in, before anything started. */
+async function pausedForSignIn() {
+  const s = await setup();
+  await s.context.db.update(subscriptionEnrollments).set({ signInNeeded: true });
+  const talk = await startTalk(s);
+  await vi.waitFor(async () => expect(await talk.chat()).toMatchObject({ pendingAction: { paused: "signin" } }));
+  const enrolled = (id: string, userId = "mia", runnerId = s.runnerId) =>
+    s.context.db
+      .insert(subscriptionEnrollments)
+      .values({ id, workspaceId: s.context.workspaceId, runnerId, userId, harness: "codex", identity: `sha256:${"b".repeat(64)}` });
+  const moves = async () =>
+    (
+      await s.context.db
+        .select({ actor: audit.actor, details: audit.details })
+        .from(audit)
+        .where(and(eq(audit.jobId, talk.runId), eq(audit.action, "job.subscriptionMoved")))
+    ).map((r) => ({ actor: r.actor, ...r.details }));
+  return { ...s, ...talk, enrolled, moves };
+}
+
+test("her new sign-in ends her enrollment; once she enrolls again, her paused chat moves to the new one and goes on by itself", async () => {
+  const { context, runnerId, engine, adapter, chat, runId, enrolled, moves } = await pausedForSignIn();
+  // The runner reports another sign-in: the enrollment ends, and nothing starts yet.
+  await reportedSubscriptions(context.db, runnerId, [{ harness: "codex", identity: `sha256:${"b".repeat(64)}`, signInNeeded: false }]);
+  expect(await context.db.select().from(subscriptionEnrollments)).toEqual([]);
+  await enrolled("enr_2");
+  await engine.subscribed(runnerId);
+  await vi.waitFor(() => expect(adapter.starts).toHaveLength(1));
+  expect(adapter.starts[0]!.start.prompt).toContain("Help.");
+  expect((await chat()).placement).toEqual({ kind: "personal", enrollmentId: "enr_2", actorId: "mia" });
+  const [grant] = await context.db.select().from(personalGrants);
+  expect(grant?.enrollmentId).toBe("enr_2");
+  expect(await moves()).toEqual([{ actor: { type: "job", runId }, enrollmentId: "enr_2", runnerId }]);
+});
+
+test("after she stops using her subscription, enrolling again moves nothing until she continues it herself", async () => {
+  const { mia, runnerId, engine, adapter, chat, runId, enrolled, moves } = await pausedForSignIn();
+  await call(router.runners.endSubscription, { enrollmentId: "enr_1" }, { context: mia });
+  await enrolled("enr_2");
+  await engine.subscribed(runnerId);
+  await vi.waitFor(async () => expect(await chat()).toMatchObject({ pendingAction: { paused: "enrollment" } }));
+  await engine.idle();
+  expect(adapter.starts).toEqual([]);
+  expect((await chat()).placement).toEqual({ kind: "personal", enrollmentId: "enr_1", actorId: "mia" });
+  // Her word: it moves to her new enrollment and goes on.
+  await call(router.jobs.continueOnSubscription, { runId }, { context: { ...mia, engine } });
+  await vi.waitFor(() => expect(adapter.starts).toHaveLength(1));
+  expect((await chat()).placement).toEqual({ kind: "personal", enrollmentId: "enr_2", actorId: "mia" });
+  expect(await moves()).toEqual([{ actor: { type: "user", userId: "mia" }, enrollmentId: "enr_2", runnerId }]);
+});
+
+test("a paused personal chat never moves to another person's enrollment, another runner's, nor the workspace's credential", async () => {
+  const { context, mia, runnerId, engine, adapter, chat, runId, enrolled, moves } = await pausedForSignIn();
+  await personContext(context, "noah", "member");
+  const other = await runnerWithClis(context, "Laptop");
+  await reportedSubscriptions(context.db, runnerId, [{ harness: "codex", identity: `sha256:${"b".repeat(64)}`, signInNeeded: false }]);
+  // Noah enrolls on her runner, and she enrolls on another one.
+  await enrolled("enr_noah", "noah");
+  await enrolled("enr_other", "mia", other.runnerId);
+  await engine.subscribed(runnerId);
+  await engine.subscribed(other.runnerId);
+  await expect(call(router.jobs.continueOnSubscription, { runId }, { context: { ...mia, engine } })).rejects.toMatchObject({ code: "CONFLICT" });
+  await engine.idle();
+  expect(adapter.starts).toEqual([]);
+  expect((await chat()).placement).toMatchObject({ kind: "personal", enrollmentId: "enr_1", actorId: "mia" });
+  expect(await context.db.select().from(personalGrants)).toEqual([]);
+  expect(await moves()).toEqual([]);
 });
 
 test("two paths deciding one personal start at once issue one grant, the one its written start carries", async () => {

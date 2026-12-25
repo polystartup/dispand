@@ -27,6 +27,7 @@
       "created": "Job créé",
       "queued": "Job mis en file pour son harnais",
       "grantIssued": "Job autorisé sur l'abonnement de son abonné",
+      "subscriptionMoved": "Job déplacé vers la nouvelle inscription de son abonné",
       "paused": "Job en pause : son abonnement ne peut pas être utilisé",
       "paused_budget": "Job en pause : un budget est atteint",
       "paused_jobLimit": "Job en pause : sa limite par Job est atteinte",

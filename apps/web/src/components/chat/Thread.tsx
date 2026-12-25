@@ -755,7 +755,7 @@ function ChatThreadView({
                         onContinued={() => root.current?.querySelector<HTMLTextAreaElement>('textarea[name="input"]')?.focus()}
                       />
                     )}
-                    {run && !removed && <ChatPaused paused={step?.paused} />}
+                    {run && !removed && <ChatPaused runId={run.run.id} step={step} />}
                     {run && !removed && (
                       <ChatSpending runId={run.run.id} chatStepId={chatStepId} paused={!!step?.paused} messages={run.messages.length} turn={step?.turnStatus} />
                     )}

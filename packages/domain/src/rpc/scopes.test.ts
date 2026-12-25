@@ -148,6 +148,7 @@ test("a procedure refuses a Job only through notJob, and these are the procedure
     "files.hold",
     "help.page",
     "help.pages",
+    "jobs.continueOnSubscription",
     "jobs.continuePastPlanLimit",
     "jobs.rerun",
     "jobs.try",

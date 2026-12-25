@@ -404,7 +404,12 @@
     "failed": "Impossible de continuer cette conversation. Réessayez."
   },
   "paused": {
-    "signin": "Votre abonnement {{subscription}} sur {{runner}} demande une nouvelle connexion. Votre message est conservé, et la conversation reprend d’elle-même dès que vous vous reconnectez.",
-    "signinHow": "Comment se reconnecter"
+    "signin": "Votre abonnement {{subscription}} sur {{runner}} demande une nouvelle connexion. Votre message est conservé jusqu’à ce que vous vous reconnectiez.",
+    "signinHow": "Comment se reconnecter",
+    "enroll": "Votre abonnement {{subscription}} n’est plus inscrit sur {{runner}}. Votre message est conservé : inscrivez-le de nouveau pour continuer.",
+    "enrollHow": "Inscrire mon abonnement",
+    "continue": "Votre abonnement {{subscription}} est de nouveau inscrit sur {{runner}}. Continuer ce travail avec lui ?",
+    "continueGo": "Continuer",
+    "continueFailed": "Impossible de continuer. Réessayez."
   }
 }

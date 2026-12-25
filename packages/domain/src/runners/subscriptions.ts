@@ -1,11 +1,12 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { SubscriptionStatus } from "@dispand/runner-protocol";
 import { ORPCError } from "@orpc/server";
-import { and, eq, inArray, isNull, lt, or, type SQL } from "drizzle-orm";
+import { and, eq, inArray, isNull, lt, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { runners, subscriptionChallenges, subscriptionEnrollments } from "../db/schema.ts";
+import { runners, stepRuns, subscriptionChallenges, subscriptionEnrollments } from "../db/schema.ts";
+import { OPEN_STEP } from "../engine/step-status.ts";
 import { newId } from "../ids.ts";
 import { message } from "../messages/index.ts";
 import { memberProcedure, notJob } from "../rpc/context.ts";
@@ -40,6 +41,14 @@ export async function endEnrollments(tx: Tx, where: SQL | undefined, reason: End
     tx,
     ended.map((e) => e.id),
   );
+  // Ended for a new sign-in (the runner reports another, or its subscriber enrolls again): the steps on it move to the
+  // subscriber's next enrollment by themselves (`engine/re-enroll.ts`). Any other end was a decision, and they wait for theirs.
+  const signedIn = ended.filter((e) => reason === "identity-changed" || (reason === "replaced" && by === e.userId)).map((e) => e.id);
+  if (signedIn.length)
+    await tx
+      .update(stepRuns)
+      .set({ placement: sql`${stepRuns.placement} || '{"signedIn":true}'::jsonb` })
+      .where(and(inArray(stepRuns.status, OPEN_STEP), inArray(sql`${stepRuns.placement}->>'enrollmentId'`, signedIn)));
   for (const e of ended) {
     const actor = by ?? e.userId;
     await recordAudit(tx, {

@@ -542,6 +542,11 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`proposals.test.ts`](packages/domain/src/platform/proposals.test.ts): "Runs on in a proposal: its owner approves their own subscription; someone else's approval can't set it, nor an agent alone";
   [`rerun.test.ts`](packages/domain/src/jobs/rerun.test.ts): "a manager runs a member's failed Job again as theirs, on the workspace's credential; another member may not";
   [`supervisor.test.ts`](apps/runner/src/subscriptions/supervisor.test.ts): "the subscription logins are never among a worker's mounts".
+- **A personal step whose enrollment ended moves only to its own subscriber's new enrollment of the same CLI on the same
+  runner**, never to another person's, another runner's or the workspace's credential: by itself after a new sign-in,
+  and only on that person's Continue after they stopped using it. Every check of a grant runs again as it goes on.
+  [`personal-placement.test.ts`](packages/domain/src/engine/personal-placement.test.ts): "a paused personal chat never moves to another person's enrollment, another runner's, nor the workspace's credential";
+  "after she stops using her subscription, enrolling again moves nothing until she continues it herself".
 - **An agent's model tags only filter the workspace's own harnesses, and a step's choice is made once.** A "Match tags"
   rule picks among the workspace's harnesses that pass what a Fixed choice passes; a subscription is used only for its
   requester's own work (as above), a subscription-only rule never runs on a key, a metered choice never moves onto a

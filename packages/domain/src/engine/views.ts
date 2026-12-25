@@ -132,6 +132,10 @@ export function stepView(s: StepRow) {
     interactive: s.start?.interactive ?? false,
     prompt: s.start?.prompt ?? null,
     ...(s.placement ? { credential: s.placement.kind } : {}),
+    // On a personal subscription: its runner and CLI, so its subscriber's own card is found; never whose it is.
+    ...(s.placement?.kind === "personal" && s.runnerId && (s.harness?.kind === "codex" || s.harness?.kind === "claude-code")
+      ? { personal: { runnerId: s.runnerId, harness: s.harness.kind } }
+      : {}),
     ...(s.nativePlugins?.length ? { nativePlugins: s.nativePlugins.map((p) => p.name) } : {}),
     ...(s.inputTokens !== null
       ? { usage: { input: s.inputTokens, output: s.outputTokens ?? 0, cacheRead: s.cacheReadTokens ?? 0, cacheWrite: s.cacheWriteTokens ?? 0 } }
