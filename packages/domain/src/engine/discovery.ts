@@ -146,6 +146,8 @@ export const lapsedEscalation = (db: Db | Tx, now: Date) =>
   and(
     eq(questions.status, "pending"),
     isNotNull(questions.runId),
+    // About someone's own account: nobody else's to answer.
+    eq(questions.apart, false),
     or(lte(questions.answerBy, now), and(goneAddressee(db), ne(questions.kind, "consult"), or(isNotNull(questions.rootId), not(inConversation)))),
   );
 const conversation = alias(runs, "left_conversation");

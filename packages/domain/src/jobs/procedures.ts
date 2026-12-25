@@ -154,7 +154,8 @@ const list = memberProcedure
         ? await db
             .select({ id: questions.id, runId: questions.runId })
             .from(questions)
-            .where(and(inArray(questions.runId, ids), eq(questions.status, "pending")))
+            // One asked apart isn't its Job's to wait for: it is in its person's Inbox (`tools/ask-later.ts`).
+            .where(and(inArray(questions.runId, ids), eq(questions.status, "pending"), eq(questions.apart, false)))
             .orderBy(asc(questions.createdAt))
         : [];
       const readable = await readableCauses(asReader(reader), rows);
@@ -198,9 +199,11 @@ const get = signedInProcedure
         const [total] = await db.select({ n: count() }).from(messages).where(eq(messages.runId, run.id));
         const asked = await db.select().from(questions).where(eq(questions.runId, run.id)).orderBy(asc(questions.createdAt));
         const steps = await db.select().from(stepRuns).where(eq(stepRuns.runId, run.id));
+        // What its person is asked apart is about their own account: told to them alone.
+        const theirs = context.ownerId === run.ownerId && !context.job;
         // Each with its step, as `runs.get` reads it: an answer's consent says whether its Job ended.
         const views = [];
-        for (const q of asked.filter(isRunBound))
+        for (const q of asked.filter(isRunBound).filter((q) => theirs || !q.apart))
           views.push(
             await runQuestion(
               db,

@@ -16,6 +16,7 @@ import { refusedListing, type ToolConnector } from "./mcp.ts";
 import { clientDocumentUrl, clientMetadata, fixedDiscovery } from "./oauth-provider.ts";
 import { oauthStep, oauthStore, openState, personStore, sealOwn, sealState, stateHash } from "./oauth-store.ts";
 import { find, maySignIn, refreshActions, refreshOwn, toolTarget } from "./store.ts";
+import { endAskedApart } from "./ask-later.ts";
 import { renewChats } from "./sign-in-for.ts";
 import type { Engine } from "../engine/engine.ts";
 import { blocksSetup } from "../platform/readiness.ts";
@@ -116,6 +117,7 @@ async function finishFlow(
   const connectMine = async (tx: Tx) => {
     // Another sign-in, made now, under an id of its own: no agent has used it, and nothing remembered of the last one covers it.
     await tx.delete(toolSignInAgents).where(eq(toolSignInAgents.signInId, mine!.id));
+    await endAskedApart(tx, { signIns: [mine!.id] });
     await tx
       .update(toolSignIns)
       .set({ id: newId("signin"), oauthStatus: "connected", createdAt: (app.now ?? (() => new Date()))() })

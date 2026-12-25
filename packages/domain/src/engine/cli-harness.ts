@@ -515,7 +515,7 @@ export type EngineDeps = {
  * installed tools through `deps.connector` (none: they fail).
  */
 export function createEngine(db: Db, hub: RunnerHub, secrets: SecretBox, dataEvents: DataEvents, deps: EngineDeps = {}): Engine {
-  const installed = deps.connector ? new InstalledTools(db, secrets, deps.connector) : undefined;
+  const installed = deps.connector ? new InstalledTools(db, secrets, deps.connector, (workspaceId) => engine.questionChanged(workspaceId)) : undefined;
   // A cloud session's tools: the caller's (Dispand's own, in the app) and its agent's HTTP tools, called through the connector.
   const tools = installed ? combineToolCallers(deps.tools ?? noTools, installedToolCaller(db, secrets, installed, deps.files)) : (deps.tools ?? noTools);
   // A cloud session's turns and events run in its run's scope, whoever woke the session (`inRunScope`).

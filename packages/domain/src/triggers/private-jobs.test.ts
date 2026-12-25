@@ -49,7 +49,7 @@ test.each(KINDS)("the Jobs of a private %s trigger are its owner's private conve
   const { id } = await s.make(s.pat, s.CONFIGS[kind]);
   const job = await s.fire(kind, id);
   expect(job).toMatchObject({ conversationId: job.id, ownerId: "pat" });
-  expect(await ownWork(s.db, job.id)).toEqual({ person: "pat", shared: false });
+  expect(await ownWork(s.db, job.id)).toEqual({ person: "pat", shared: false, fired: true });
   expect(await accountOf(s, job)).toBe("pat");
 });
 
@@ -75,7 +75,7 @@ test("a trigger's Job everyone reads, made before its owner made it private, use
   expect(await s.row(id)).toMatchObject({ access: "private", privateOpenedBy: "pat" });
   expect(await ownWork(s.db, job.id)).toEqual({ person: null, shared: false });
   await s.update(s.pat, id, { access: "workspace" });
-  expect(await ownWork(s.db, job.id)).toEqual({ person: "pat", shared: false });
+  expect(await ownWork(s.db, job.id)).toEqual({ person: "pat", shared: false, fired: true });
 });
 
 test("what a trigger's Job consults is its owner's own work too; a deleted trigger's Job is nobody's, and one whose owner left has no account", async () => {

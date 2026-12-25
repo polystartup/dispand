@@ -1744,6 +1744,9 @@ export const questions = pgTable(
     // As a message's (`messages.input`, `carried_in`), in its session.
     input: integer("input"),
     carriedIn: integer("carried_in"),
+    // The first use of its person's own account by an agent in a trigger's Job (`tools/ask-later.ts`): asked beside the run, whose
+    // steps, status and end neither wait for it nor close it.
+    apart: boolean("apart").notNull().default(false),
     // Asked by a session the runner lost and resumed since: its answer goes as a chat message.
     orphaned: boolean("orphaned").notNull().default(false),
     // A checkpoint's Approval: the root cause it pauses. No session waits on it.
@@ -2380,7 +2383,11 @@ export const toolSignIns = pgTable(
   ],
 );
 
-/** The agents a person allowed to use their own sign-in, each as they approved its first call (`tools/sign-in-for.ts`), until they remove it. */
+/**
+ * What a person answered about an agent using their own sign-in (`tools/sign-in-for.ts`): it is allowed, as they approved its first
+ * call, unless they `removed` it since, which its triggers' polls stop at too, or `declined` it as a trigger's Job asked
+ * (`tools/ask-later.ts`), which no such Job then asks again. Allowed again, it is neither.
+ */
 export const toolSignInAgents = pgTable(
   "tool_sign_in_agents",
   {
@@ -2390,6 +2397,8 @@ export const toolSignInAgents = pgTable(
     agentId: text("agent_id")
       .notNull()
       .references(() => agents.id, { onDelete: "cascade" }),
+    removed: boolean("removed").notNull().default(false),
+    declined: boolean("declined").notNull().default(false),
   },
   (t) => [primaryKey({ columns: [t.signInId, t.agentId] })],
 );

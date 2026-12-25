@@ -502,6 +502,9 @@ async function snapshot(reader: RunReader, run: typeof runsTable.$inferSelect) {
   // A workflow run keeps no def: its version's says whether its chat can continue.
   const def = await definitionOf(db, run);
   const hidden = await hiddenJobs(reader, [run.trigger]);
+  // What its person is asked apart is about their own account: told to them alone.
+  const theirs = ownerId === run.ownerId && !reader.job;
+  const told = asked.filter(isRunBound).filter((q) => theirs || !q.apart);
   return {
     run: shownRun(runView(run, def), hidden),
     steps: steps.map((s) => shownStep(stepView(s), hidden)),
@@ -509,7 +512,7 @@ async function snapshot(reader: RunReader, run: typeof runsTable.$inferSelect) {
     queue: queued.map(queuedView),
     // Each with its step's state (`recovery`), and, for the reader, read now, whether it is theirs to consent to.
     questions: await Promise.all(
-      asked.filter(isRunBound).map((q) => {
+      told.map((q) => {
         const step = steps.find((s) => s.id === q.stepRunId);
         return runQuestion(db, ownerId, { ...questionView(q, step), ...(awaitsConsentOf(q, step, ownerId) ? { yoursToConsent: true as const } : {}) });
       }),
@@ -868,7 +871,7 @@ const stream = signedInProcedure.input(runInput).handler(async function* ({ inpu
         const out = await scoped(async ({ view }) => {
           if (!view?.readable) throw runNotFound();
           const others = view.ownerId !== context.ownerId;
-          if (change.type === "queued" && others) return null;
+          if (others && (change.type === "queued" || (change.type === "question" && change.question.apart))) return null;
           if (change.type === "question") return { ...change, question: await runQuestion(context.db, context.ownerId, change.question) };
           if (change.type === "run") return { ...change, run: shownRun(change.run, await hiddenJobs(context, [trigger])) };
           if (change.type === "step") return { ...change, step: shownStep(change.step, await hiddenJobs(context, [trigger])) };

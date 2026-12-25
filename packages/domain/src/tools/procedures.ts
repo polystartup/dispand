@@ -14,12 +14,14 @@ import {
   tools as toolsTable,
   toolSignInAgents,
   toolSignIns,
+  triggers,
   user,
 } from "../db/schema.ts";
 import type { AuditDetails } from "../audit/model.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
 import { recordSignedIn } from "../audit/tool-call.ts";
 import type { Tx } from "../db/client.ts";
+import { lockAgents, lockTriggers } from "../engine/step-rows.ts";
 import { newId } from "../ids.ts";
 import { logError } from "../log.ts";
 import { external, message, type MessageKey, SayError } from "../messages/index.ts";
@@ -50,6 +52,7 @@ import {
 } from "./oauth-store.ts";
 import { refreshTurn } from "./oauth-provider.ts";
 import { pollableActions, pollableNames } from "./pollable.ts";
+import { endAskedApart } from "./ask-later.ts";
 import { renewChats } from "./sign-in-for.ts";
 import type { Admitted, InitialContext } from "../rpc/context.ts";
 import type { SecretBox } from "../secrets.ts";
@@ -796,7 +799,8 @@ const disconnectMine = memberProcedure.input(z.object({ id: z.string() })).handl
       const [ended] = await tx
         .delete(toolSignIns)
         .where(and(eq(toolSignIns.toolId, row.id), eq(toolSignIns.userId, context.actorId)))
-        .returning({ status: toolSignIns.oauthStatus });
+        .returning({ id: toolSignIns.id, status: toolSignIns.oauthStatus });
+      if (ended) await endAskedApart(tx, { signIns: [ended.id] });
       if (ended && ended.status !== "authorize") await recordToolUpdated(tx, context, row.id, { operation: "signed-out", userId: context.actorId });
       return row;
     });
@@ -816,11 +820,16 @@ const allowedAgents = memberProcedure
       .from(toolSignInAgents)
       .innerJoin(toolSignIns, eq(toolSignIns.id, toolSignInAgents.signInId))
       .innerJoin(agents, eq(agents.id, toolSignInAgents.agentId))
-      .where(and(eq(toolSignIns.toolId, row.id), eq(toolSignIns.userId, context.actorId)))
+      .where(
+        and(eq(toolSignIns.toolId, row.id), eq(toolSignIns.userId, context.actorId), eq(toolSignInAgents.removed, false), eq(toolSignInAgents.declined, false)),
+      )
       .orderBy(asc(agents.name), asc(agents.id));
   });
 
-/** Takes back what the caller allowed an agent with their private account: its next call with it asks them again. */
+/**
+ * Takes back what the caller allowed an agent with their private account: its next call with it asks them again, and until they allow it
+ * the polls of its triggers read nothing there (`pollSignIn`, `engine/scheduler.ts`). They then start from the present.
+ */
 const removeAllowedAgent = memberProcedure
   .use(notJob)
   .input(z.object({ id: z.string(), agentId: z.string().max(100) }))
@@ -828,10 +837,14 @@ const removeAllowedAgent = memberProcedure
     signInChange("remove-agent", input.id, async () => {
       const removed = await context.db.transaction(async (tx) => {
         const row = await find(tx, context.access.workspaceId, input.id);
+        // The agent before what names it, as its deletion takes them.
+        await lockAgents(tx, eq(agents.id, input.agentId), "share");
         const mine = tx
           .select({ id: toolSignIns.id })
           .from(toolSignIns)
           .where(and(eq(toolSignIns.toolId, row.id), eq(toolSignIns.userId, context.actorId)));
+        // What a trigger's Job asked and still waits goes, to be asked anew.
+        await endAskedApart(tx, { signIns: (await mine).map((s) => s.id), agents: [input.agentId] });
         // What was asked or approved before allows nothing after. First: an approval taken meanwhile (`takeApproval`) has kept its row by then.
         await tx
           .update(questions)
@@ -851,11 +864,31 @@ const removeAllowedAgent = memberProcedure
             ),
           );
         const gone = await tx
-          .delete(toolSignInAgents)
-          .where(and(inArray(toolSignInAgents.signInId, mine), eq(toolSignInAgents.agentId, input.agentId)))
+          .update(toolSignInAgents)
+          .set({ removed: true })
+          .where(
+            and(
+              inArray(toolSignInAgents.signInId, mine),
+              eq(toolSignInAgents.agentId, input.agentId),
+              eq(toolSignInAgents.removed, false),
+              eq(toolSignInAgents.declined, false),
+            ),
+          )
           .returning({ agentId: toolSignInAgents.agentId });
         // Managers read the Audit: it says that one was removed, never which.
         if (gone.length) await recordToolUpdated(tx, context, row.id, { operation: "agent-removed", userId: context.actorId });
+        // A poll of theirs that records meanwhile holds its trigger, and is let finish; any later one reads this.
+        const polls = and(
+          eq(triggers.agentId, input.agentId),
+          eq(triggers.ownerId, context.actorId),
+          eq(triggers.kind, "poll"),
+          sql`${triggers.config} ->> 'toolId' = ${row.id}`,
+        );
+        if (gone.length)
+          await tx
+            .update(triggers)
+            .set({ pollCursor: null, lastCheckedAt: null })
+            .where(inArray(triggers.id, lockTriggers(tx, polls, "no key update")));
         return gone.length > 0;
       });
       // A CLI session under way can't ask for it (its calls are refused): that person's next message starts one that does.
@@ -886,6 +919,7 @@ async function shareSignIn(tx: Tx, context: Pick<InitialContext, "secrets" | "jo
     .returning();
   if (mine?.oauthStatus === "reauthorize") bad("tools.fail.reauthorize");
   if (mine?.oauthStatus !== "connected") bad("tools.fail.notConnected", { name: from.name });
+  await endAskedApart(tx, { signIns: [mine.id] });
   const made = await toolLike(tx, context, from, name, "shared");
   const { failed: _failed, ...state } = openState(context.secrets, from.id, mine.oauthSealed, context.actorId);
   newSignIn(state);

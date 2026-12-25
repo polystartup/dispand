@@ -177,6 +177,8 @@ async function permittedTooling(
     // A person's private account they haven't allowed the agent to use, or haven't connected yet (a CLI session gets its list once, and may
     // still be there when they do): asked as a steered Job's (`asksAlways`), for this tool alone.
     const asks = "refused" in signIn ? signIn.kind === "missing" : signIn.asks === true;
+    // A trigger's Job waits for nobody to allow it: the call goes, and is told that the account's person is asked apart (`tools/ask-later.ts`).
+    const goesOn = asks && signIn.later === true;
     const target = toolPermissionTarget(tool);
     const own = saved.get(tool.id)!;
     const matches = (s: RememberedPermissions["allow"][number]): s is Extract<RememberedPermissions["allow"][number], { kind: "tool" }> =>
@@ -191,7 +193,11 @@ async function permittedTooling(
     return {
       ...tool,
       actions: tool.actions.filter((a) => !denied.includes(a.name)),
-      unasked: asks ? [] : [...new Set([...own.unasked, ...runUnasked])].filter((name) => !denied.includes(name)),
+      unasked: goesOn
+        ? tool.actions.map((a) => a.name).filter((name) => !denied.includes(name))
+        : asks
+          ? []
+          : [...new Set([...own.unasked, ...runUnasked])].filter((name) => !denied.includes(name)),
       denied,
       runUnasked,
       chosen: own.chosen && !asks,
@@ -452,7 +458,8 @@ export async function steerByCommunity(db: Db, runId: string, nodeId?: string): 
 function asksAlways(tooling: Tooling): Tooling {
   return {
     ...tooling,
-    httpTools: tooling.httpTools.map((t) => ({ ...t, unasked: [], chosen: false })),
+    // But one whose call only tells the Job to go on without it (`permittedTooling`).
+    httpTools: tooling.httpTools.map((t) => (t.signIn.later && ("refused" in t.signIn || t.signIn.asks) ? t : { ...t, unasked: [], chosen: false })),
     runnerTools: tooling.runnerTools.map((t) => ({ ...t, unasked: [], runUnasked: [] })),
   };
 }

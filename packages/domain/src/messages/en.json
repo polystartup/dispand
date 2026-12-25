@@ -154,6 +154,8 @@
       "ownSharedDuring": "This conversation was shared while {{name}} was being called with your account, so its result isn't given here. The action may have been carried out.",
       "ownNobody": "{{name}} uses each person's own account, only in their own conversations, and this work isn't one.",
       "ownAsks": "{{name}} uses a person's own account: this agent asks them before its next call.",
+      "ownAskedLater": "{{name}} uses a person's own account, which they haven't allowed this agent to use. They are asked once, in their Inbox. Go on without {{name}} in this Job, without waiting or trying again: once they allow it, later Jobs use it.",
+      "ownPollEnded": "This trigger doesn't read {{name}} now: it needs the consent of the person whose account it reads. If that's you, ask its agent to use {{name}} in a chat, and allow it when it asks.",
       "ownLacksAction": "The action “{{action}}” isn't available with the {{name}} account of the person this work is for.",
       "ownMissing": "{{name}} needs your own sign-in: open Tools › {{name}} and select Connect my account.",
       "ownMissingOf": "{{name}} needs {{person}}'s own sign-in: they open Tools › {{name}} and select Connect my account.",
@@ -344,6 +346,8 @@
       "changed": "You changed it.",
       "changedTrigger": "You changed its trigger “{{name}}”.",
       "ownTrigger": "It has a trigger of yours, “{{name}}”.",
+      "privateTrigger": "It has someone's private trigger.",
+      "privatelyUsed": "Someone's private trigger uses something this removes.",
       "dashboardTrigger": "A dashboard starts its trigger “{{name}}”.",
       "job": "It has a Job running or waiting.",
       "memory": "It has memory entries.",
@@ -377,6 +381,7 @@
   "questions": {
     "notFound": "This question doesn't exist.",
     "ownAccount": "You haven't allowed this agent to use your {{name}} account yet. If you allow this call, it can use the account from now on, in your own conversations.",
+    "ownAccountLater": "This agent tried to use your {{name}} account in a Job of one of your triggers. You haven't allowed that, so the Job goes on without it. If you allow it, the agent can use the account from now on, in your own conversations and in the Jobs of your triggers. If you don't, your triggers' Jobs won't ask again.",
     "answer": {
       "mismatch": "The answer doesn't match the question.",
       "notAsked": "The answer names a question that wasn't asked.",
@@ -480,6 +485,7 @@
     "ownOnly": "Only the person themselves can take this over or take it off the workspace's model key: an agent can propose it, for that person to approve.",
     "ownAccess": "Only the trigger's owner can change who sees it.",
     "ownAccount": "Only the trigger's owner can have it read their private account.",
+    "sharedUse": "People in the workspace can change what it reads with your account.",
     "invalid": {
       "operations": "These changes aren't ones of what the trigger watches.",
       "interaction": "Questions and Approvals no longer start Jobs.",

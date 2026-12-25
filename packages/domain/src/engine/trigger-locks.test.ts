@@ -185,7 +185,7 @@ const LISTED: Record<string, string[]> = {
   // Its trigger never waited on (`skipLocked`), then its own item after its run: a runner's move holds it only after its trigger.
   "engine/poll-retry.ts": ["lock pollItems update", "lock triggers key share skip locked", "update pollItems"],
   // An answer that remembers (`lockAsker`): its agent before its run.
-  "engine/question-flow.ts": ["lockAgents"],
+  "engine/question-flow.ts": ["lockAgents", "lockAgents"],
   // A checkpoint's Approval: a question naming no agent.
   "engine/roots.ts": ["insert questions"],
   // The tick: each trigger's claim, and each event's, in a transaction of its own. Its agents first, shared
@@ -314,14 +314,20 @@ const LISTED: Record<string, string[]> = {
   ],
   // Other tables: a tool's row, and a person's sign-in on it, held as its sealed state changes.
   "tools/oauth-store.ts": ["lock ? update", "lock ? update"],
-  // An approved call with a person's own sign-in names its agent, in a statement of its own, holding nothing.
-  "tools/sign-in-for.ts": ["insert toolSignInAgents"],
+  // A question about a person's sign-in, naming no agent, under the sign-in's row alone.
+  "tools/ask-later.ts": ["insert questions"],
+  // A person removes an agent from their sign-in: the agent, then the polls of its triggers through the helper.
+  "tools/procedures.ts": ["lockAgents", "lockTriggers", "update triggers"],
+  // An answer about a person's own sign-in names its agent, held first: with no run, or as `QuestionFlow.lockAsker` holds it before the question's.
+  "tools/sign-in-for.ts": ["insert toolSignInAgents", "lock agents key share"],
   // Another table: a tool's row, held by its save.
   "tools/store.ts": ["lock ? no key update"],
   // A trigger's creation names its agent, holding nothing. A trigger's edit: its row first, then its waiting items through `lockFires`, then the row's write.
   // A webhook URL's replacement, and its signature check's: its row, then its write.
   // The triggers of who gives an agent its first private tool, by id, their agent held by its edit (`agents/procedures.ts`).
   "triggers/private-use.ts": ["lockTriggers", "update triggers"],
+  // A test helper: rows made a plugin's elements.
+  "triggers/test-support-private.ts": ["update agents", "update triggers"],
   "triggers/procedures.ts": [
     "insert triggers",
     "lock triggers update",

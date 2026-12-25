@@ -1,6 +1,7 @@
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import { questions, runs } from "../db/schema.ts";
+import { endAskedApart } from "../tools/ask-later.ts";
 import { keepApproved, type SignIn } from "../tools/sign-in-for.ts";
 import type { JobIdentity } from "./call.ts";
 import { createHash } from "node:crypto";
@@ -47,7 +48,11 @@ const useUp = (db: Db, questionId: string, signIn?: SignIn): Promise<boolean> =>
       .set({ consumedAt: new Date() })
       .where(and(eq(questions.id, questionId), isNull(questions.consumedAt)))
       .returning({ id: questions.id });
-    if (taken && signIn) await keepApproved(tx, signIn);
+    if (taken && signIn?.asks) {
+      await keepApproved(tx, signIn);
+      // Nor is it asked of them apart any more, for a trigger's Job.
+      await endAskedApart(tx, { signIns: [signIn.mine.id], agents: [signIn.agentId] });
+    }
     return !!taken;
   });
 

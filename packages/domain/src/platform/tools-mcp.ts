@@ -37,7 +37,7 @@ const handlers = new WeakMap<PlatformApp, ReturnType<typeof createMcpHandler>>()
 function toolsHandler(app: PlatformApp) {
   let handler = handlers.get(app);
   if (!handler) {
-    const installed = new InstalledTools(app.db, app.secrets, app.tools);
+    const installed = new InstalledTools(app.db, app.secrets, app.tools, (workspaceId) => app.engine.questionChanged(workspaceId));
     handler = createMcpHandler(
       (ctx) => {
         // The low-level server: a tool's own JSON Schema is shown as it is and never compiled here

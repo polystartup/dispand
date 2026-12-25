@@ -1,7 +1,7 @@
 import { MAX_GRANT_TTL_MS, type Grant } from "@dispand/runner-protocol";
 import { ORPCError } from "@orpc/server";
-import { and, eq, inArray, type SQL } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
+import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
+import { alias, type AnyPgColumn } from "drizzle-orm/pg-core";
 import type { Db, Tx } from "../db/client.ts";
 import type { Paused } from "../db/jsonb.ts";
 import {
@@ -53,6 +53,10 @@ export type { Paused };
 export type GrantEnd = "superseded" | "paused" | "ended" | "turn-end" | "revoked" | "expired" | "denied";
 
 const counts = meter("runners");
+
+/** Whether a conversation is a chat (an AI host's, which has no definition, included), not a private trigger's Job. */
+export const isChatRun = (run: { def: AnyPgColumn }) =>
+  sql<boolean>`${run.def} -> 'trigger' -> 'field' ->> 'type' is not distinct from 'chat' or ${run.def} is null`;
 
 type RunFacts = {
   id?: string;
@@ -131,18 +135,21 @@ async function ofOwnTrigger(db: Db | Tx, first: RunFacts): Promise<boolean> {
  * Whose own work the run is, private to them, read now: that of a conversation of theirs they haven't shared, held in Dispand or
  * in a connected AI app, or of a Job of their trigger whose private use holds (`ofOwnTrigger`), or of a consult whose every Job up
  * its chain is theirs, from one of these. Else null, with `shared` when only the sharing made it so. It alone may use their private account on a tool (`tools/sign-in-for.ts`).
+ * `fired`: it comes from a trigger's Job, a button's that they pressed included, which waits for nobody to allow that account.
  */
-export async function ownWork(db: Db | Tx, runId: string): Promise<{ person: string | null; shared: boolean }> {
+export async function ownWork(db: Db | Tx, runId: string): Promise<{ person: string | null; shared: boolean; fired?: true }> {
   const conversation = alias(runs, "conversation");
   const [found] = await db
-    .select({ run: RUN_FACTS, sharedAt: conversation.sharedAt })
+    .select({ run: RUN_FACTS, sharedAt: conversation.sharedAt, chat: isChatRun(conversation) })
     .from(runs)
     .leftJoin(conversation, eq(conversation.id, runs.conversationId))
     .where(eq(runs.id, runId));
   const first = found && (await firstOf(db, found.run));
   // A Job in no conversation is the workspace's to read, whoever started it: its person's own only by their trigger.
-  if (!first || !((byHand(first) && first.id === found.run.conversationId) || (await ofOwnTrigger(db, first)))) return { person: null, shared: false };
-  return found.sharedAt ? { person: null, shared: true } : { person: found.run.ownerId, shared: false };
+  const own = !!first && byHand(first) && first.id === found.run.conversationId;
+  if (!first || !(own || (await ofOwnTrigger(db, first)))) return { person: null, shared: false };
+  if (found.sharedAt) return { person: null, shared: true };
+  return { person: found.run.ownerId, shared: false, ...(own && found.chat ? {} : { fired: true as const }) };
 }
 
 /**

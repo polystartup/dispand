@@ -133,6 +133,7 @@ import { recordReached, type ResumedWhy } from "../spending/audit.ts";
 import type { Gate, HeldCall } from "../spending/reservations.ts";
 import type { Applying } from "../spending/scopes.ts";
 import { CATALOG } from "../models/catalog.ts";
+import { endAskedApart } from "../tools/ask-later.ts";
 import { recordedName, stands } from "../triggers/access.ts";
 
 const traces = tracer("engine");
@@ -1179,6 +1180,7 @@ export class Engine {
         details: { agentName, memories: erased(id, "agent"), privateMemories: erased(id, "person") },
       });
     await tx.delete(agents).where(inArray(agents.id, ids));
+    await endAskedApart(tx, { agents: ids });
     out.push(...(await this.consults.endConsults(tx, workspaceId, ids)));
     spanEvent("engine.agents.deleted", { "dispand.agents.count": ids.length, "dispand.jobs.count": going.length });
     return out;
@@ -2488,8 +2490,8 @@ export class Engine {
         : [];
       if (loop) out.push({ type: "step", step: stepView(loop) });
     }
-    // A checkpoint's Approval asked on this run is its root's: it stays.
-    await this.consults.expire(tx, eq(questions.runId, step.runId), out, stop);
+    // A checkpoint's Approval asked on this run is its root's: it stays, and so does what its person is asked apart, about their account.
+    await this.consults.expire(tx, and(eq(questions.runId, step.runId), eq(questions.apart, false))!, out, stop);
     await this.finishRun(tx, step.runId, "failed", error, out, stop);
     // Nothing more of the run starts or resumes: its steps queued (to start, for an answer or a
     // message, or to resume) or handed a slot leave the queue, and one still holding a slot gives it back.
@@ -2582,14 +2584,14 @@ export class Engine {
     }
   }
 
-  /** A step, and its run, wait while one of their questions is pending (a checkpoint's is its root's); a step waiting holds no slot. */
+  /** A step, and its run, wait while one of their questions is pending (a checkpoint's is its root's, and one asked apart holds nothing, `tools/ask-later.ts`); a step waiting holds no slot. */
   private async syncWaiting(tx: Tx, stepId: string, runId: string, out: Out[]) {
     expectRunLocked(tx, runId);
     const pending = async (column: typeof questions.stepRunId | typeof questions.runId, id: string) => {
       const [row] = await tx
         .select({ n: count() })
         .from(questions)
-        .where(and(eq(column, id), eq(questions.status, "pending"), isNull(questions.rootId)));
+        .where(and(eq(column, id), eq(questions.status, "pending"), isNull(questions.rootId), eq(questions.apart, false)));
       return (row?.n ?? 0) > 0;
     };
     const stepStatus = (await pending(questions.stepRunId, stepId)) ? "waiting" : "running";
@@ -2618,7 +2620,7 @@ export class Engine {
       const [asked] = await tx
         .select({ id: questions.id })
         .from(questions)
-        .where(and(eq(questions.runId, runId), eq(questions.status, "pending"), isNull(questions.rootId)))
+        .where(and(eq(questions.runId, runId), eq(questions.status, "pending"), isNull(questions.rootId), eq(questions.apart, false)))
         .orderBy(desc(questions.createdAt))
         .limit(1);
       await recordAudit(tx, {

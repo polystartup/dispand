@@ -188,6 +188,8 @@ export function questionView(q: QuestionRow, step?: Pick<StepRow, "status" | "pe
     about,
     proposalId,
     rootId,
+    // About its person's own account, told to them alone; nothing of the run waits for it.
+    ...(q.apart ? { apart: true as const } : {}),
     ...(replied ? { replied } : {}),
     ...(recovery ? { recovery } : {}),
     ...(q.consent ? { consent: q.consent.state === "awaiting" && step && !going(step) ? ("ended" as const) : q.consent.state } : {}),

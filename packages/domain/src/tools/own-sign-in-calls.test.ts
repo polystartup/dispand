@@ -1,6 +1,6 @@
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { call, ORPCError } from "@orpc/server";
-import { desc, eq } from "drizzle-orm";
+import { desc, eq, sql } from "drizzle-orm";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import { givePermissions } from "../agents/test-support.ts";
 import {
@@ -83,11 +83,20 @@ async function setup({ unasked = true, known = true } = {}) {
   );
   const start = async (by: typeof context = pat) => {
     const { runId } = await call(router.jobs.start, { triggerId: button.id }, { context: by });
-    await db.update(runs).set({ conversationId: runId }).where(eq(runs.id, runId));
+    // A chat's own Job, but for its first message.
+    await db
+      .update(runs)
+      .set({ conversationId: runId, def: sql`jsonb_set(${runs.def}, '{trigger,field,type}', '"chat"')` })
+      .where(eq(runs.id, runId));
     return runId;
   };
   const runId = await start();
-  const change = (values: Partial<typeof runs.$inferInsert>, id = runId) => db.update(runs).set(values).where(eq(runs.id, id));
+  const change = (values: Partial<typeof runs.$inferInsert>, id = runId) =>
+    db
+      .update(runs)
+      // In no conversation, it is no chat's.
+      .set({ ...values, ...(values.conversationId === null ? { def: sql`jsonb_set(${runs.def}, '{trigger,field,type}', '"manual"')` } : {}) })
+      .where(eq(runs.id, id));
   const installed = new InstalledTools(db, secrets, context.tools);
 
   const endpoint = async (id = runId, args = {}) => {
@@ -479,7 +488,7 @@ const listed = async (s: Setup, runId = s.runId) => {
   const [spec] = await s.caller.specs(sessionId!);
   return { asks: spec!.ask !== false, always: spec!.always === true };
 };
-const allowed = (s: Setup) => s.context.db.select().from(toolSignInAgents);
+const allowed = (s: Setup) => s.context.db.select().from(toolSignInAgents).where(eq(toolSignInAgents.removed, false));
 
 test("an agent's first call with a person's private account asks them, whatever its settings, with no always; approved, it asks no more", async () => {
   const s = await setup({ known: false });

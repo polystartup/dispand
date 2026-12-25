@@ -154,6 +154,8 @@
       "ownSharedDuring": "Cette conversation a été partagée pendant un appel de {{name}} avec votre compte : son résultat n’est pas donné ici. L’action a peut-être été effectuée.",
       "ownNobody": "{{name}} utilise le compte de chaque personne, seulement dans ses propres conversations, et ce travail n’en est pas une.",
       "ownAsks": "{{name}} utilise le compte d’une personne : cet agent lui demande avant son prochain appel.",
+      "ownAskedLater": "{{name}} utilise le compte d’une personne, qui n’a pas autorisé cet agent à s’en servir. La demande lui est faite une seule fois, dans sa boîte de réception. Continuez ce Job sans {{name}}, sans attendre ni réessayer : une fois l’autorisation donnée, les Jobs suivants l’utiliseront.",
+      "ownPollEnded": "Ce déclencheur ne lit pas {{name}} pour l’instant : il lui faut l’accord de la personne dont il lit le compte. S’il s’agit de vous, demandez à son agent d’utiliser {{name}} dans une discussion, et autorisez-le quand il le demande.",
       "ownLacksAction": "L’action « {{action}} » n’est pas disponible avec le compte {{name}} de la personne pour qui ce travail est fait.",
       "ownMissing": "{{name}} a besoin de votre propre connexion : ouvrez Outils › {{name}} et sélectionnez Connecter mon compte.",
       "ownMissingOf": "{{name}} a besoin de la connexion de {{person}} : cette personne ouvre Outils › {{name}} et sélectionne Connecter mon compte.",
@@ -344,6 +346,8 @@
       "changed": "Vous l’avez modifié.",
       "changedTrigger": "Vous avez modifié son déclencheur « {{name}} ».",
       "ownTrigger": "Il a un déclencheur à vous, « {{name}} ».",
+      "privateTrigger": "Il a le déclencheur privé de quelqu’un.",
+      "privatelyUsed": "Le déclencheur privé de quelqu’un utilise un élément que cette opération supprime.",
       "dashboardTrigger": "Un tableau de bord lance son déclencheur « {{name}} ».",
       "job": "Il a un Job en cours ou en attente.",
       "memory": "Il a des entrées de mémoire.",
@@ -377,6 +381,7 @@
   "questions": {
     "notFound": "Cette question n’existe pas.",
     "ownAccount": "Vous n’avez pas encore autorisé cet agent à utiliser votre compte {{name}}. Si vous autorisez cet appel, il pourra utiliser le compte désormais, dans vos propres conversations.",
+    "ownAccountLater": "Cet agent a essayé d’utiliser votre compte {{name}} dans un Job d’un de vos déclencheurs. Vous ne l’y avez pas autorisé : le Job continue sans lui. Si vous l’autorisez, l’agent pourra utiliser le compte désormais, dans vos propres conversations et dans les Jobs de vos déclencheurs. Sinon, les Jobs de vos déclencheurs ne vous le demanderont plus.",
     "answer": {
       "mismatch": "La réponse ne correspond pas à la question.",
       "notAsked": "La réponse cite une question qui n’a pas été posée.",
@@ -480,6 +485,7 @@
     "ownOnly": "Seule la personne elle-même peut reprendre ceci ou le retirer de la clé de modèle de l’espace de travail : un agent peut le proposer, pour que cette personne l’approuve.",
     "ownAccess": "Seul le propriétaire du déclencheur peut changer qui le voit.",
     "ownAccount": "Seul le propriétaire du déclencheur peut lui faire lire son compte privé.",
+    "sharedUse": "Les membres de l’espace de travail peuvent changer ce qu’il lit avec votre compte.",
     "invalid": {
       "operations": "Ces changements ne sont pas de ceux de ce que le déclencheur surveille.",
       "interaction": "Les Questions et les Approbations ne lancent plus de Jobs.",

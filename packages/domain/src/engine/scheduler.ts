@@ -32,7 +32,7 @@ import { annotate, meter, recordError, spanEvent, tracer } from "../telemetry/in
 import { fillLastPoll, itemsOf, MAX_ITEM_BYTES, nextToken, noPolls, type PollCaller } from "../tools/poll.ts";
 import { pollProblemText } from "../tools/pollable.ts";
 import { signInOf } from "../tools/catalog.ts";
-import { signInFor } from "../tools/sign-in-for.ts";
+import { removedFrom, signInFor } from "../tools/sign-in-for.ts";
 import { signInBy } from "../tools/store.ts";
 import { ownTrigger } from "../runners/grants.ts";
 import { recordedName, standing, stands } from "../triggers/access.ts";
@@ -217,7 +217,7 @@ async function signInProblem(db: Db | Tx, tool: typeof tools.$inferSelect, trigg
 /**
  * Which OAuth sign-in the trigger's polls of a tool read with now, its tokens refreshed or not: the tool's own, another once someone
  * signs in, ends it, or has the tool sign in otherwise; on a tool of private accounts, that of the trigger's owner while its private
- * use holds (`ownTrigger`), another once they connect anew. `since`: when it was made; `none`: it has none.
+ * use holds (`ownTrigger`), another once they connect anew, none while they removed its agent from it. `since`: when it was made; `none`: it has none.
  */
 async function pollSignIn(db: Db | Tx, tool: typeof tools.$inferSelect, triggerId: string): Promise<{ key: string; none: boolean; since: Date | null }> {
   if (tool.signInMode !== "private") {
@@ -226,7 +226,7 @@ async function pollSignIn(db: Db | Tx, tool: typeof tools.$inferSelect, triggerI
   }
   const own = await ownTrigger(db, triggerId);
   const mine = own && (await signInBy(db, tool.id, own.person));
-  const made = mine && mine.oauthStatus !== "authorize" ? mine : null;
+  const made = mine && mine.oauthStatus !== "authorize" && !(await removedFrom(db, mine.id, own.agentId)) ? mine : null;
   return { key: canonicalJson(["private", made?.id ?? null]), none: !made, since: made?.createdAt ?? null };
 }
 
