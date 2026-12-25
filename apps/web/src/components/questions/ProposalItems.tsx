@@ -9,6 +9,7 @@ import { useText } from "../../lib/message.ts";
 import { LineDiff } from "./LineDiff.tsx";
 import { PagePowers, PagePreview } from "./PageProposal.tsx";
 import { PluginInstallItem } from "./PluginInstallItem.tsx";
+import { DropLines, opensItems } from "../agents/TriggerAccess.tsx";
 import { useFieldTypeLabel } from "../data/field-types.ts";
 import { useDescribeSchedule } from "../workflow/panels/ScheduleTriggerPanel.tsx";
 import type { FieldType } from "@dispand/domain/data/fields";
@@ -37,6 +38,7 @@ export type ProposalView = {
     shown?: unknown;
     /** Retention removed the row values or the memory entry it held: its input is only where it wrote. */ contentRemoved?: boolean;
     /** A page to build: the code being approved, for the person deciding. */ code?: string;
+    /** What it deletes of a trigger's private period now, while it waits for an answer. */ drops?: { waiting: number; polls: boolean };
     /** An agent update's fields as they are now. */ before?: Record<string, unknown>;
     /** The names the fields it names by id have once the items before it are made, where they aren't their names now. */ fieldNames?: Record<string, string>;
     /** A row's values by the names of their fields: `field` null for one deleted since, `text` what a choice, a row or a file is called (null once gone, or for a file the reader may not open). */
@@ -705,6 +707,16 @@ export function DeletionHolds({ item }: { item: Items[number] }) {
   ));
 }
 
+/** Whether the item, not decided yet, opens a private trigger whose items the Audit counted. */
+export const opensTrigger = (item: Items[number], { status }: ProposalView) =>
+  (status === "draft" || status === "asked") && item.tool === "triggers_update" && opensItems(item.before, (item.input as { access?: unknown } | null)?.access);
+
+/** What the card said its items drop, sent with its answer: approved, they drop no more. */
+export function dropsRead(proposal: ProposalView | null | undefined) {
+  const drops = (proposal?.items ?? []).flatMap((item, index) => (item.drops ? [{ item: index, ...item.drops }] : []));
+  return drops.length ? { drops } : {};
+}
+
 /** The settings of an agent kept as a draft that a draft can't hold, by their keys. */
 const notKept = (item: Items[number]) => (item.shown as { notKept?: string[] } | undefined)?.notKept ?? [];
 
@@ -741,6 +753,9 @@ export function ProposalItems({ proposal, only, label }: { proposal: ProposalVie
               </p>
               {SPENDING.has(item.tool) ? <SpendingLine item={item} /> : <Sentence item={item} items={proposal.items} names={names} />}
               {(item.tool === "triggers_delete" || item.tool === "agents_delete") && <DeletionHolds item={item} />}
+              <div className="mt-1 text-[13px] font-medium empty:hidden">
+                <DropLines drops={item.drops} opens={opensTrigger(item, proposal)} />
+              </div>
               {item.tool === "agents_draft" && notKept(item).length > 0 && (
                 <p className="mt-1 text-[13px] text-muted">
                   {t("proposal.notKept", { fields: format.list(notKept(item).map((key) => word(`proposal.labels.${key}`, key))) })}

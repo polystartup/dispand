@@ -12,6 +12,7 @@ import { qualifies } from "../engine/routing.ts";
 import { message } from "../messages/index.ts";
 import { managerNames } from "../platform/proposals.ts";
 import { isFor } from "../spending/items.ts";
+import { type Drops, dropsMore, itemDrops } from "../triggers/drops.ts";
 import { manages } from "../workspace/authorize.ts";
 
 // The one way a person answers an item of their Inbox (an Approval, a question), from the Inbox or a chat alike: every
@@ -63,14 +64,18 @@ export function check(payload: QuestionPayload, answer: Answer): Answer {
   return delivered;
 }
 
+/** What a proposal's card said an item of it, by its index, drops of a trigger (`triggers/drops.ts`). */
+export type DropsRead = ({ item: number } & Drops)[];
+
 /** Who answers, and where: their Inbox in that workspace. */
 export type Answerer = { userId: string; workspaceId: string };
 
 /**
  * `answer`, given by `answerer` to the item `questionId` of their Inbox. Throws an ORPCError for a refusal. An approved
- * manager's step is then made (`applyManagerStep`), whatever that gives: the answer stands.
+ * manager's step is then made (`applyManagerStep`), whatever that gives: the answer stands. `read`: what the proposal's
+ * card said its items drop.
  */
-export async function answerItem(app: PlatformApp, { userId, workspaceId }: Answerer, questionId: string, answer: Answer): Promise<void> {
+export async function answerItem(app: PlatformApp, { userId, workspaceId }: Answerer, questionId: string, answer: Answer, read: DropsRead = []): Promise<void> {
   const { db, engine } = app;
   const [q] = await db
     .select()
@@ -96,7 +101,10 @@ export async function answerItem(app: PlatformApp, { userId, workspaceId }: Answ
   }
   // The engine's pending → answered update is the atomic step: a second answer finds nothing pending.
   await engine
-    .answer(q.id, delivered, { type: "user", userId }, (tx, locked) => managingAnswerer(tx, locked, delivered, userId, workspaceId))
+    .answer(q.id, delivered, { type: "user", userId }, async (tx, locked) => {
+      await managingAnswerer(tx, locked, delivered, userId, workspaceId);
+      await droppingAsRead(tx, locked, delivered, { userId, workspaceId }, read);
+    })
     .catch((err: unknown) => {
       // The engine's errors on this path all carry their message's key (`data`).
       if (err instanceof EngineError && err.code === "INVALID") throw new ORPCError("BAD_REQUEST", passOn(err));
@@ -128,4 +136,20 @@ async function managingAnswerer(tx: Tx, q: QuestionRow, answer: Answer, userId: 
   const managerOnly = new Set(ALL_TOOLS.filter((t) => t.manager).map((t) => t.name));
   if (!asked?.items.some((item) => managerOnly.has(item.tool)) || (await manages(tx, workspaceId, userId))) return;
   throw new EngineError("FORBIDDEN", message("questions.answer.managerOnly", { managers: (await managerNames(tx, q.runId)).join(", ") }));
+}
+
+/**
+ * Refuses `userId`'s approval of a proposal, read in its transaction, when an item of it would now drop more of a trigger than the card
+ * said (`read`); else keeps with each item what it said, which its change checks again with the trigger locked (`triggers.update`).
+ */
+async function droppingAsRead(tx: Tx, q: QuestionRow, answer: Answer, { userId, workspaceId }: Answerer, read: DropsRead): Promise<void> {
+  if (!q.proposalId || answer.kind !== "permission" || answer.decision === "deny") return;
+  const [asked] = await tx.select({ items: proposals.items }).from(proposals).where(eq(proposals.id, q.proposalId)).for("update");
+  if (!asked) return;
+  const said = new Map(read.map(({ item, waiting, polls }) => [item, { waiting, polls }]));
+  const now = await itemDrops({ db: tx, ownerId: userId }, workspaceId, asked.items);
+  if ([...now].some(([index, drops]) => dropsMore(drops, said.get(index)))) throw new EngineError("INVALID", message("questions.answer.dropsMore"));
+  if (!said.size) return;
+  const items = asked.items.map((item, index) => (said.has(index) ? { ...item, drops: said.get(index)! } : item));
+  await tx.update(proposals).set({ items }).where(eq(proposals.id, q.proposalId));
 }

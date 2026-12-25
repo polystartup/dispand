@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, expect, test, vi } from "vitest";
 import { createI18n } from "../../lib/i18n.ts";
@@ -11,6 +11,7 @@ vi.mock("@tanstack/react-router", () => ({
   // `lib/workspace.tsx`'s search middleware is made as it loads.
   retainSearchParams: () => () => ({}),
 }));
+const { fake } = await import("../../test/fake-api.ts");
 const { InboxItem } = await import("./InboxItem.tsx");
 
 afterEach(() => {
@@ -358,4 +359,50 @@ test("an item of a Job the reader can't open, answered by one they can't either,
   mount({ ...base, runId: null, run: { id: null }, kind: "question", status: "answered", payload: choice, answer, answeredAt: at, answeredBy });
   expect(screen.getByText(/Answered by the agent Answerer/)).toBeTruthy();
   expect(screen.queryByRole("link")).toBeNull();
+});
+
+test("an approval sends what its card said would go; refused as more would, it says so and reads the counts again", async () => {
+  const opens = (waiting: number) => ({
+    ...proposal,
+    items: [{ tool: "triggers_update", used: false, refs: ["id"], input: { id: "trg_1", access: "workspace" }, drops: { waiting, polls: true } }],
+    names: { trg_1: { kind: "trigger", name: "Morning" } },
+  });
+  const item = (waiting: number) => ({ ...approval, payload: asking, proposalId: "prop_1", proposal: opens(waiting) });
+  const said = "More would be dropped now than this proposal said. Look at it again, then decide.";
+  fake.questions.answer.mockRejectedValueOnce(Object.assign(new Error(said), { code: "BAD_REQUEST" }));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const reads = vi.spyOn(client, "invalidateQueries");
+  const view = (waiting: number) => (
+    <QueryClientProvider client={client}>
+      <InboxItem item={item(waiting) as never} />
+    </QueryClientProvider>
+  );
+  const { rerender } = render(view(1));
+  expect(screen.getByText("1 waiting item will be dropped.")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+  expect(await screen.findByText(said)).toBeTruthy();
+  expect(fake.questions.answer.mock.calls[0]![0]).toMatchObject({ drops: [{ item: 0, waiting: 1, polls: true }] });
+  expect(reads).toHaveBeenCalled();
+  rerender(view(3));
+  expect(screen.getByText("3 waiting items will be dropped.")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+  await waitFor(() => expect(fake.questions.answer.mock.calls[1]?.[0]).toMatchObject({ drops: [{ item: 0, waiting: 3, polls: true }] }));
+});
+
+test("what goes and what the Audit keeps are in French", () => {
+  const items = [
+    {
+      ...{ tool: "triggers_update", used: false, refs: ["id"], input: { id: "trg_1", access: "workspace" }, drops: { waiting: 2, polls: true } },
+      before: { access: "private", config: { kind: "webhook" } },
+    },
+  ];
+  render(
+    <I18nextProvider i18n={createI18n("fr")}>
+      <QueryClientProvider client={new QueryClient()}>
+        <InboxItem item={{ ...approval, payload: asking, proposalId: "prop_1", proposal: { ...proposal, items, names: {} } } as never} />
+      </QueryClientProvider>
+    </I18nextProvider>,
+  );
+  expect(screen.getByText("2 éléments en attente seront supprimés.")).toBeTruthy();
+  expect(screen.getByText("L’Audit garde le nombre d’éléments reçus et leur taille, jamais leur contenu.")).toBeTruthy();
 });

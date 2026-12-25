@@ -9,7 +9,7 @@ import { attentionKey, failureItemsOf } from "../jobs/failures.ts";
 import { awaitsConsentOf, isRunBound, questionView } from "../engine/views.ts";
 import { jobAgentNameSql } from "../jobs/agent-name.ts";
 import { consultsAbove } from "../jobs/consults.ts";
-import { proposalView } from "../platform/proposals.ts";
+import { MAX_ITEMS, proposalView } from "../platform/proposals.ts";
 import { setupsWaiting } from "../platform/setup-inbox.ts";
 import { acknowledgeNotice, alreadyAnswered, answererOf, closeRelieved, hiddenSource, isNotice, muteNotice, noticeView } from "../spending/items.ts";
 import { itemReads } from "../spending/item-reads.ts";
@@ -367,10 +367,21 @@ const stream = memberProcedure.handler(async function* ({ context, signal }) {
   }
 });
 
-/** The Inbox's answer, through the one answer path (`questions/answer.ts`). */
+/** The Inbox's answer, through the one answer path (`questions/answer.ts`). `drops`: what the proposal's card said its items drop, as the person read it. */
 const answer = memberProcedure
-  .input(z.object({ questionId: z.string(), answer: Answer }))
-  .handler(({ input, context }) => answerItem(context, { userId: context.actorId, workspaceId: context.access.workspaceId }, input.questionId, input.answer));
+  .input(
+    z.object({
+      questionId: z.string(),
+      answer: Answer,
+      drops: z
+        .array(z.object({ item: z.int().nonnegative(), waiting: z.int().nonnegative(), polls: z.boolean() }))
+        .max(MAX_ITEMS)
+        .optional(),
+    }),
+  )
+  .handler(({ input, context }) =>
+    answerItem(context, { userId: context.actorId, workspaceId: context.access.workspaceId }, input.questionId, input.answer, input.drops),
+  );
 
 /**
  * A personal action's subscriber consents to continue it with the answer another person gave

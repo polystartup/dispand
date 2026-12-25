@@ -617,6 +617,28 @@ test("a pending proposal offers approval outside the composer", async () => {
   expect(fake.runs.sendChat).not.toHaveBeenCalled();
 });
 
+test("a proposal in the chat sends what its card said would go; refused as more would, its card reads the counts again", async () => {
+  const opening = (waiting: number) => {
+    const q = proposalQuestion();
+    const item = { ...q.proposal!.items[0]!, tool: "triggers_update", input: { id: "trg_1", access: "workspace" }, creates: null };
+    return { ...q, proposal: { ...q.proposal!, items: [{ ...item, drops: { waiting, polls: true } }] } } as never;
+  };
+  fake.runs.stream.mockImplementation(streamOf(snapshot([opening(1)])));
+  fake.runs.get.mockResolvedValue(snapshot([opening(3)]) as never);
+  const said = "More would be dropped now than this proposal said. Look at it again, then decide.";
+  fake.questions.answer.mockRejectedValueOnce(Object.assign(new Error(said), { code: "BAD_REQUEST" }));
+  const user = mount("run_1");
+  await user.click(await screen.findByRole("button", { name: "Approve" }));
+  expect(await screen.findByText("3 waiting items will be dropped.")).toBeTruthy();
+  expect(screen.getByText(said)).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Approve" }));
+  await waitFor(() => expect(fake.questions.answer).toHaveBeenCalledTimes(2));
+  expect(fake.questions.answer.mock.calls.map(([sent]) => (sent as { drops?: unknown }).drops)).toEqual([
+    [{ item: 0, waiting: 1, polls: true }],
+    [{ item: 0, waiting: 3, polls: true }],
+  ]);
+});
+
 test.each([
   { who: "a member", waitsFor: "user_mia", hint: "Waiting for Mia to answer the question above." },
   { who: "someone no longer in the workspace", waitsFor: "user_gone", hint: "Waiting for an answer from someone else." },

@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import { and, asc, count, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
 import {
@@ -33,6 +33,7 @@ import type { AuditAction } from "../audit/model.ts";
 import { pages, user, widgets, workspaces } from "../db/schema.ts";
 import { authorize } from "../workspace/authorize.ts";
 import { closedTriggers, openTrigger, recordedName, triggerReader } from "./access.ts";
+import { dropsMore, dropsOf, endedPolls } from "./drops.ts";
 import { canonicalJson, Concurrency, configChecked, JOB, needsPrimitive, RateCap, TriggerConfig, TriggerFields } from "./model.ts";
 import { holdsPrivate, isChat, openedNow, openedTo, privatePolled, privateUse, privateUseAfter, sharedUse, unopenedUse } from "./private-use.ts";
 import { replaceWebhookSecret } from "./webhooks.ts";
@@ -256,7 +257,7 @@ async function view(context: Caller, row: Row) {
   const uses = await privateUse(db, row);
   const reader = { ownerId: context.actorId, job: context.job };
   const shared = sharedUse(reader, row, uses);
-  const drops = await dropsOf(context, row);
+  const drops = context.job ? null : await dropsOf(db, row, context.actorId);
   return {
     id,
     /** The plugin it is a trigger of, and the fields its owner changed. */
@@ -272,7 +273,7 @@ async function view(context: Caller, row: Row) {
     ...(shared ? { information: shared } : {}),
     // To its owner: that it runs without their account until they allow it (`allowAccount`).
     ...(unopenedUse(reader, row, uses) ? { withoutAccount: true as const } : {}),
-    // What opening it, or taking it over, drops.
+    // What opening it, or taking it over, drops: never to a Job.
     ...(drops ? { drops } : {}),
     instructions,
     concurrency,
@@ -466,22 +467,6 @@ async function leavePrivatePeriod(tx: Tx, triggerId: string, now: Date): Promise
   await tx.update(pollItems).set({ status: "baseline", content: "", message: null, heldBy: null, contentRemovedAt: now }).where(items);
   await tx.delete(polls).where(endedPolls(triggerId));
 }
-const endedPolls = (triggerId: string) => and(eq(polls.triggerId, triggerId), ne(polls.status, "calling"));
-
-/**
- * What a person's save drops of the trigger, for its form to say first: of a private one, as its owner opens it, what waits and its polls
- * (`leavePrivatePeriod`); of a poll of a private account, as someone else takes it over, what waits (`dropWaiting`). Null when nothing would go, and to a Job.
- */
-async function dropsOf({ db, job, actorId }: Caller, row: Row): Promise<{ waiting: number; polls: boolean } | null> {
-  const opening = row.access === "private";
-  if (job || !(opening || (row.ownerId !== actorId && (await privatePolled(db, row.config)) !== null))) return null;
-  const [waiting] = await db
-    .select({ n: count() })
-    .from(pollItems)
-    .where(and(eq(pollItems.triggerId, row.id), eq(pollItems.status, "deferred")));
-  const polled = opening && (await db.select({ id: polls.id }).from(polls).where(endedPolls(row.id)).limit(1)).length > 0;
-  return waiting!.n || polled ? { waiting: waiting!.n, polls: polled } : null;
-}
 
 const update = memberProcedure
   .input(
@@ -528,12 +513,16 @@ const update = memberProcedure
         asked: input.access,
       });
       const { access } = use;
+      const opens = previous.access === "private" && access === "workspace";
+      // An approved item drops no more than its card said as it was approved.
+      if (context.job && (opens || owned.ownerId !== previous.ownerId) && dropsMore(await dropsOf(tx, previous, owned.ownerId), context.approvedDrops))
+        throw new ORPCError("CONFLICT", message("triggers.dropsMore"));
       // A poll of a private account starts from the present once whose it reads changes, or it reads it again, as one that reads something else.
       const polled = await privatePolled(tx, config);
       const pollTaken =
         polled !== null &&
         (owned.ownerId !== previous.ownerId || (await openedTo(tx, previous, polled)) !== (await openedTo(tx, { ownerId: owned.ownerId, ...use }, polled)));
-      if (previous.access === "private" && (access === "workspace" || owned.ownerId !== previous.ownerId)) {
+      if (opens || (previous.access === "private" && owned.ownerId !== previous.ownerId)) {
         await leavePrivatePeriod(tx, previous.id, now);
       } else if (pollTaken || rebaselines(previous, config, enabled)) {
         // Items a poll found waiting under the trigger's old source are never told under the new one.

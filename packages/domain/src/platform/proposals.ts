@@ -49,6 +49,7 @@ import { FieldWalk, madeId, type Shape } from "./proposal-fields.ts";
 import { tableScope } from "./rights.ts";
 import { splitSecretUrl } from "../tools/store.ts";
 import { jobReader, nameFor, openTrigger, recordedNameSql, type TriggerReader } from "../triggers/access.ts";
+import { type Drops, itemDrops } from "../triggers/drops.ts";
 import { configChecked, needsPrimitive, type TriggerConfig } from "../triggers/model.ts";
 import { heldPrivate, holdsPrivate, isChat } from "../triggers/private-use.ts";
 import { tableIdsOf } from "../workflows/data-steps.ts";
@@ -753,6 +754,7 @@ export type ItemAt = {
   index: number;
   toolPermissions?: { toolId: string; unasked: string[]; target: string; strictTarget?: string }[];
   shown?: unknown;
+  /** What they had read that it drops (`triggers/drops.ts`). */ drops?: Drops;
   /** For a row whose values are keyed by field names: the fields they stand for (`rowNames`). */ named?: Map<string, string | undefined>;
 };
 
@@ -848,12 +850,13 @@ export async function takeItem(db: Db, job: JobIdentity, tool: string, input: un
           // Pending until its call ends (`recordOutcome`): an apply doesn't go past it meanwhile.
           const items = proposal.items.map((it, i) => (i === index ? { ...it, usedAt: new Date().toISOString(), pending: true as const } : it));
           await tx.update(proposals).set({ items }).where(eq(proposals.id, proposal.id));
-          const { toolPermissions: permissions, shown } = item;
+          const { toolPermissions: permissions, shown, drops } = item;
           return {
             proposalId: proposal.id,
             index,
             ...(permissions ? { toolPermissions: resolveRefs(proposal.items, permissions) as ItemAt["toolPermissions"] } : {}),
             ...(shown !== undefined ? { shown } : {}),
+            ...(drops ? { drops } : {}),
             ...(named ? { named } : {}),
           };
         }
@@ -1164,7 +1167,10 @@ export async function proposalView(db: Db, reader: string | Pick<JobIdentity, "r
     ).map((a) => [a.id, a.code]),
   );
   // The tables it changes, as they are now, until it is decided: once made, they hold its changes already.
-  const now = person && (row.status === "draft" || row.status === "asked") ? await tablesOf(db, workspaceId, row.items) : null;
+  const undecided = row.status === "draft" || row.status === "asked";
+  const now = person && undecided ? await tablesOf(db, workspaceId, row.items) : null;
+  // What it deletes of a trigger's private period, as the trigger's form says it: a person's to read, never a Job's.
+  const drops = typeof reader === "string" && undecided ? await itemDrops({ db, ownerId: reader }, workspaceId, row.items) : new Map<number, Drops>();
   // A manager's step is asked in the member's name: the card says whose, to a reader who isn't them.
   const [asker] =
     typeof reader === "string" && ownerId && ownerId !== readerId && (await heldByStep(db, proposalId))
@@ -1181,9 +1187,11 @@ export async function proposalView(db: Db, reader: string | Pick<JobIdentity, "r
     groups: row.groups,
     ...view,
     ...(now ? { tables: now.tables, names: { ...view.names, ...now.names } } : {}),
-    items: view.items.map((item) => {
+    consequences: [...view.consequences, ...[...drops.keys()].map((item) => ({ item, kind: "loss" as const }))],
+    items: view.items.map((item, index) => {
       const code = codes.get(pageOf(item)[0] ?? "");
-      return code === undefined ? item : { ...item, code };
+      const dropped = drops.get(index);
+      return { ...item, ...(code === undefined ? {} : { code }), ...(dropped ? { drops: dropped } : {}) };
     }),
   };
 }

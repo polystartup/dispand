@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import type { ProposalView } from "./ProposalItems.tsx";
+import { ProposalItems, type ProposalView } from "./ProposalItems.tsx";
 import { ProposalSummary } from "./ProposalSummary.tsx";
 
 /** The reader's, which a schedule's words leave out. */
@@ -658,4 +658,44 @@ test("a manager's step says whose setup it is, and without a setup's name, only 
   cleanup();
   render(<ProposalSummary proposal={{ ...step, from: null }} />);
   expect(screen.getByText(/^The agent asks you to approve these changes/)).toBeTruthy();
+});
+
+/** An item that opens a private poll, as the server gives it to its owner: `drops`, what goes. */
+const opening = (drops?: { waiting: number; polls: boolean }) => ({
+  tool: "triggers_update",
+  input: { id: "trigger_1", access: "workspace" },
+  before: { access: "private", enabled: true, config: { kind: "poll", toolId: "tool_1", action: "list" } },
+  refs: ["id"],
+  used: false,
+  ...(drops ? { drops } : {}),
+});
+const LINES = [
+  "2 waiting items will be dropped.",
+  "Its poll history will be cleared.",
+  "The Audit keeps how many items it received and their size, never their content.",
+];
+
+test("a proposal that opens a private trigger says what goes as its form does, alone or before any group of several is opened", () => {
+  const drops = { waiting: 2, polls: true };
+  const other = { tool: "triggers_update", input: { id: "trigger_1", name: "Mail" }, refs: ["id"], used: false };
+  const names = { trigger_1: { kind: "trigger", name: "Morning" } };
+  const consequences = [
+    { item: 0, kind: "information" as const },
+    { item: 0, kind: "loss" as const },
+  ];
+  const one: ProposalView = { id: "prop_open", status: "asked", items: [opening(drops)], names, consequences };
+  const { unmount } = render(<ProposalSummary proposal={one} />);
+  for (const line of LINES) expect(screen.getAllByText(line)).toHaveLength(1);
+  unmount();
+  const several = render(<ProposalSummary proposal={{ ...one, items: [opening(drops), other] }} />);
+  for (const line of LINES) expect(screen.getByText(line).closest("details")).toBeNull();
+  several.unmount();
+  // Nothing goes: what the Audit keeps, still.
+  render(<ProposalSummary proposal={{ ...one, items: [opening(), other], consequences: consequences.slice(0, 1) }} />);
+  expect(screen.getByText(LINES[2]!).closest("details")).toBeNull();
+  expect(screen.queryByText(/will be/)).toBeNull();
+  cleanup();
+  // Decided: nothing is to come.
+  render(<ProposalItems proposal={{ ...one, status: "declined", items: [opening()] }} />);
+  for (const line of LINES) expect(screen.queryByText(line)).toBeNull();
 });

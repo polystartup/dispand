@@ -396,7 +396,8 @@
       "notPending": "This question is no longer waiting for an answer.",
       "answeredBy": "Already answered by {{name}}.",
       "managerOnly": "Only a person who manages the workspace can approve this. Ask one who does ({{managers}}) to make the change, or decline it.",
-      "itemByItem": "Answer this Approval item by item, in the Inbox."
+      "itemByItem": "Answer this Approval item by item, in the Inbox.",
+      "dropsMore": "More would be dropped now than this proposal said. Look at it again, then decide."
     }
   },
   "data": {
@@ -482,6 +483,7 @@
     "fieldNotInTable": "A watched field isn't one of the table's.",
     "cantReadTable": "The agent can't read this table: give it data on the table first.",
     "fieldChanged": "This field changed meanwhile.",
+    "dropsMore": "More would be dropped now than the proposal said when it was approved: propose it again, so that its person reads how much.",
     "kindFixed": "A trigger's kind can't change.",
     "ownOnly": "Only the person themselves can take this over or take it off the workspace's model key: an agent can propose it, for that person to approve.",
     "ownAccess": "Only the trigger's owner can change who sees it.",

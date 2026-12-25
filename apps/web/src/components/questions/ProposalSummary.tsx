@@ -6,6 +6,7 @@ import { Trans, useTranslation } from "react-i18next";
 import { useFormat } from "../../lib/format.ts";
 import { useWorkspaces } from "../../lib/workspace.tsx";
 import { Button } from "../ui/button.tsx";
+import { DropLines } from "../agents/TriggerAccess.tsx";
 import { useDescribeSchedule } from "../workflow/panels/ScheduleTriggerPanel.tsx";
 import { pageOf, PageProposal } from "./PageProposal.tsx";
 import { PluginInstallItem } from "./PluginInstallItem.tsx";
@@ -20,6 +21,7 @@ import {
   Id,
   IRREVERSIBLE,
   nameOf,
+  opensTrigger,
   namesAt,
   namesForeign,
   PlainRefs,
@@ -96,8 +98,12 @@ function Consequences({ proposal, brief }: { proposal: ProposalView; brief: bool
   const { t } = useTranslation("questions");
   const list = proposal.consequences ?? [];
   if (list.length === 0) return null;
-  // What can't be taken back or acts with nobody asked stays in view; the rest is told by the overview and folded.
-  const open = (c: (typeof list)[number]) => brief || !FOLDED.has(c.kind) || proposal.items[c.item]!.tool === "workflows_save";
+  // What can't be taken back or acts with nobody asked stays in view, as what the Audit keeps of a trigger being opened; the rest is told by the overview and folded.
+  const open = (c: (typeof list)[number]) =>
+    brief ||
+    !FOLDED.has(c.kind) ||
+    proposal.items[c.item]!.tool === "workflows_save" ||
+    (c.kind === "information" && opensTrigger(proposal.items[c.item]!, proposal));
   // The Schedules section above says when these start.
   const folded = list.filter((c) => !open(c) && !(c.kind === "running" && isSchedule(proposal.items[c.item]!)));
   const grants = list.flatMap((c) => (c.kind === "access" ? [grantOf(proposal.items[c.item]!, c.item)] : [])).filter((g) => g !== null);
@@ -279,8 +285,16 @@ function Consequence({ kind, item, proposal, brief }: { kind: Kind; item: Item; 
       {kind === "loss" && !brief && (
         <>
           <DeletionHolds item={item} />
+          <div className="mt-1 font-medium empty:hidden">
+            <DropLines drops={item.drops} opens={false} />
+          </div>
           {IRREVERSIBLE.has(item.tool) && <p className="mt-1 font-medium text-danger">{t("proposal.undone")}</p>}
         </>
+      )}
+      {kind === "information" && !brief && (
+        <div className="mt-1 empty:hidden">
+          <DropLines opens={opensTrigger(item, proposal)} />
+        </div>
       )}
       {/* The rights its agents get, as the server reviewed them. */}
       {kind === "access" && item.tool === "plugins_install" && !brief && <PluginInstallItem input={item.input as never} shown={item.shown as never} />}

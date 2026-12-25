@@ -300,6 +300,7 @@ async function attempt(app: PlatformApp, job: JobIdentity, tool: PlatformTool, i
         auditCall,
         approvedBy: taken ? await approverOf(app.db, taken.proposalId) : undefined,
         approvedOver: (taken?.shown as { current?: InitialContext["approvedOver"] } | undefined)?.current,
+        approvedDrops: taken?.drops,
         approvedToolTargets: taken?.toolPermissions?.map((p) => ({
           toolId: p.toolId,
           target: p.target,
