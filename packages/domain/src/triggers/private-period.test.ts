@@ -1,6 +1,7 @@
 import { call } from "@orpc/server";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { expect, test, vi } from "vitest";
+import type { Tx } from "../db/client.ts";
 import { audit, pollItems, polls, triggers, workspaceMembers } from "../db/schema.ts";
 import { forced, settled, waitingSessions } from "../db/test-support.ts";
 import type { JobIdentity } from "../platform/call.ts";
@@ -213,21 +214,46 @@ function gated() {
   return { promise, resolve };
 }
 
-/** What comes in as the trigger is opened: each is let finish by `end`. */
+type Hold = (tx: Tx, triggerId: string) => Promise<unknown>;
+/**
+ * Holds what records item `itemId` at its insert, the trigger's row left alone: an insert of the same item, never kept, for which it waits.
+ * With no foreign key checked, as that would hold the trigger.
+ */
+const atInsert =
+  (itemId: string): Hold =>
+  async (tx, triggerId) => {
+    await tx.execute(sql`set local session_replication_role = replica`);
+    await tx.insert(pollItems).values({ id: "held", triggerId, itemId, content: "", firstSeen: new Date(), status: "baseline" });
+    await tx.delete(pollItems).where(eq(pollItems.id, "held"));
+  };
+/** Holds what records a poll that found nothing at its row. */
+const atPoll: Hold = (tx, triggerId) =>
+  tx
+    .select()
+    .from(polls)
+    .where(and(eq(polls.triggerId, triggerId), eq(polls.status, "calling")))
+    .for("update");
+
+/** What comes in as the trigger is opened: each is let finish by `end`, and `hold` holds it inside the transaction that records it. */
 const INTAKES = {
   "a delivery": async (s: PrivateMail) => {
     const { id } = await s.make(s.pat, s.CONFIGS.webhook);
     const { path } = await call(router.triggers.replaceUrl, { id }, { context: s.pat });
     await receive(s, path, "before");
-    return { id, end: () => receive(s, path, WORD) };
+    return { id, end: () => receive(s, path, WORD), hold: atInsert(`key:${WORD}`) };
   },
-  "a poll's result": (s: PrivateMail) => underWay(s, () => {}),
+  "a poll's result": (s: PrivateMail) => underWay(s, () => {}, atInsert(WORD)),
+  "a poll whose call was refused": (s: PrivateMail) => underWay(s, () => (s.during.answer = () => ({ ok: false, error: "refused" })), atPoll),
   "a poll whose call broke": (s: PrivateMail) =>
-    underWay(s, () => {
-      throw new Error("broke");
-    }),
+    underWay(
+      s,
+      () => {
+        throw new Error("broke");
+      },
+      atPoll,
+    ),
 };
-async function underWay(s: PrivateMail, ends: () => void) {
+async function underWay(s: PrivateMail, ends: () => void, hold: Hold) {
   const { id } = await s.make(s.pat, s.poll("mail"));
   await s.scheduler.tick();
   await s.update(s.pat, id, { rateCap: 1 });
@@ -252,6 +278,7 @@ async function underWay(s: PrivateMail, ends: () => void) {
       gate.resolve();
       return ticking;
     },
+    hold,
   };
 }
 
@@ -259,18 +286,18 @@ test.each(Object.keys(INTAKES).flatMap((intake) => (["the opening", "the intake"
   "%s as the trigger is opened, %s first: dropped with the rest, or the workspace's",
   async (intake, first) => {
     const s = await privateMail();
-    const { id, end } = await INTAKES[intake as keyof typeof INTAKES](s);
+    const { id, end, hold: held } = await INTAKES[intake as keyof typeof INTAKES](s);
     const opening = () => s.update(s.pat, id, { access: "workspace", rateCap: 60 });
     const [a, b] = first === "the opening" ? [opening, end] : [end, opening];
-    // The opening held between its trigger's lock and its deletion, or both waiting for that lock.
-    const hold = (tx: Parameters<Parameters<typeof forced>[1]>[0]) =>
+    // Each held once it has its trigger's lock, for which the other waits: the opening before its deletion, the intake at what it writes.
+    const hold = (tx: Tx) =>
       first === "the opening"
         ? tx
             .select()
             .from(pollItems)
             .where(and(eq(pollItems.triggerId, id), eq(pollItems.status, "deferred")))
             .for("update")
-        : tx.select().from(triggers).where(eq(triggers.id, id)).for("update");
+        : held(tx, id);
     expect(onPostgres ? await forced(s.db, hold, a, b) : [await settled(a()), await settled(b())]).toEqual([null, null]);
     const { lastPolls, lastDeliveries = [] } = await call(router.triggers.get, { id }, { context: s.sam });
     const after = first === "the opening";
@@ -278,7 +305,7 @@ test.each(Object.keys(INTAKES).flatMap((intake) => (["the opening", "the intake"
     await s.scheduler.tick();
     const items = await s.itemsOf(id);
     const [mine] = Object.keys(items).filter((key) => key.endsWith(WORD));
-    if (intake !== "a poll whose call broke") expect(items[mine!]).toBe(after ? "started" : "baseline");
+    if (!/refused|broke/.test(intake)) expect(items[mine!]).toBe(after ? "started" : "baseline");
     expect(Object.entries(items).filter(([key]) => key !== mine)).toEqual(Object.keys(items).flatMap((key) => (key === mine ? [] : [[key, "baseline"]])));
     expect((await s.jobsOf(id)).filter((r) => r.conversationId === null)).toHaveLength(after && mine ? 1 : 0);
   },
@@ -297,7 +324,7 @@ test("a tick as the trigger is being opened leaves its poll to the next one, who
   const calls = s.calls.length;
   const open = () => s.update(s.pat, id, { access: "workspace", rateCap: 60 });
   if (onPostgres) {
-    const items = (tx: Parameters<Parameters<typeof forced>[1]>[0]) => tx.select().from(pollItems).where(eq(pollItems.triggerId, id)).for("update");
+    const items = (tx: Tx) => tx.select().from(pollItems).where(eq(pollItems.triggerId, id)).for("update");
     // The tick waits for nothing: it ends while the opening is held.
     const held = gated();
     const release = gated();

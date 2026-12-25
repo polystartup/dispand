@@ -4,7 +4,7 @@ import { agents, pluginConflicts, plugins, pollItems, polls, runs, tables, toolS
 import { Scheduler } from "../engine/scheduler.ts";
 import { router } from "../rpc/router.ts";
 import { harnessIn, ownerContext, personContext } from "../runners/test-support.ts";
-import type { PollCaller } from "../tools/poll.ts";
+import type { PollCall, PollCaller } from "../tools/poll.ts";
 import { signInOwn } from "../tools/test-support-own.ts";
 import type { TriggerConfig } from "./model.ts";
 import { receiveDelivery } from "./webhooks.ts";
@@ -69,15 +69,15 @@ export async function privateMail(holds: ("mail" | "shared")[] = ["mail", "share
   const row = async (id: string) => (await db.select().from(triggers).where(eq(triggers.id, id)))[0]!;
 
   const mailbox: { id: string }[] = [];
-  /** The tool and trigger of each poll's call, and what happens while it is under way. */
+  /** The tool and trigger of each poll's call, what happens while it is under way, and what it answers in place of `mailbox`. */
   const calls: { toolId: string; work: unknown }[] = [];
-  const during: { call?: () => Promise<unknown> } = {};
+  const during: { call?: () => Promise<unknown>; answer?: (args: Record<string, unknown>) => PollCall } = {};
   const caller: PollCaller = {
-    call: async (tool, work) => {
+    call: async (tool, work, _action, args) => {
       calls.push({ toolId: tool.id, work });
       const data = { items: [...mailbox] };
       await during.call?.();
-      return { ok: true, data, hasMore: false };
+      return during.answer?.(args) ?? { ok: true, data, hasMore: false };
     },
   };
   const scheduler = new Scheduler(db, owner.engine, { now: time.now, polls: caller });
