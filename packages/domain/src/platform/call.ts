@@ -22,9 +22,12 @@ import {
   proposeCall,
   recordInPlugin,
   recordOutcome,
+  checkStillMaking,
+  closeJobCutItems,
   resolveRefs,
   takeItem,
   type ItemAt,
+  type TakenItem,
   type ManagerStepMade,
 } from "./proposals.ts";
 import type { TableScope } from "./bundles.ts";
@@ -219,7 +222,7 @@ async function attempt(app: PlatformApp, job: JobIdentity, tool: PlatformTool, i
     else seen.reason ??= "refused";
     return result;
   };
-  let taken: ItemAt | null = null;
+  let taken: TakenItem | null = null;
   try {
     const rights = await rightsOf(app.db, job);
     if (!rights) return refuse("over", OVER);
@@ -267,6 +270,7 @@ async function attempt(app: PlatformApp, job: JobIdentity, tool: PlatformTool, i
     if (tool === SKILLS_SEARCH && !app.skillsDirectory) return refuse("off", DIRECTORY_OFF);
     // What changes what agents may do: only as a person approved it for this Job, and once. Any
     // other write uses a matching item too, so what it creates is what later items name.
+    if (at || tool.grant || tool.write) await closeJobCutItems(app.db, job.runId);
     const take = at || tool.grant || tool.write ? await takeItem(app.db, job, tool.name, parsed.data, at) : null;
     // An approved item this call is, which can't be made yet, or any more: never made as a call of its own instead.
     if (take && "error" in take) return refuse("item-order", take.error);
@@ -311,6 +315,7 @@ async function attempt(app: PlatformApp, job: JobIdentity, tool: PlatformTool, i
     // `id`: what the change made or changed, as its output would name it.
     // `counts`: how many it changed, when that isn't one (the rows a delete removed).
     const auditCall = async (tx: Tx, id?: string, counts?: { items: number }) => {
+      if (taken) await checkStillMaking(tx, taken);
       const details = counts ? { ...seen.details, ...counts } : seen.details;
       await recordAudit(tx, auditEntry(job, tool, input, { ...seen, details, output: id === undefined ? undefined : { id } }));
       seen.written = true;
@@ -404,6 +409,7 @@ export function applyProposal(app: PlatformApp, job: JobIdentity, proposalId: st
   return traces.startActiveSpan("platform.proposal_apply", { attributes: { "dispand.job.id": job.runId } }, async (span): Promise<ToolResult> => {
     let result = "refused";
     try {
+      await closeJobCutItems(app.db, job.runId);
       const first = await approvedItems(app.db, job, proposalId);
       if (typeof first === "string") return { ok: false, error: first };
       // Only once it names a proposal of the Job's: never an id the agent made up.

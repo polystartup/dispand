@@ -35,7 +35,19 @@ import type { Bundle } from "./bundles.ts";
 import { callPlatformTool, toolsOf, type JobIdentity } from "./call.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
 import { PLATFORM_TOOLS } from "./tools.ts";
-import { closeInterruptedItems, CONSEQUENCES, consequencesOf, harnessDetail, itemsView, proposable, proposalView } from "./proposals.ts";
+import {
+  checkStillMaking,
+  closeInterruptedItems,
+  CONSEQUENCES,
+  consequencesOf,
+  harnessDetail,
+  itemsView,
+  MAKING_MS,
+  proposable,
+  proposalView,
+  recordOutcome,
+  takeItem,
+} from "./proposals.ts";
 import { ALL_TOOLS } from "./call.ts";
 import { sweepContent } from "../retention/sweep.ts";
 import { retarget } from "../tools/store.ts";
@@ -2015,14 +2027,61 @@ test("apply waits for an item another call is still making: what comes after it 
   expect(await s.context.db.select().from(tablesTable)).toHaveLength(0);
 });
 
-/** Item `index` as a process that ended during its call leaves it: taken, its outcome never recorded. */
+/** Item `index` as a process that ended during its call leaves it: taken an hour ago, its outcome never recorded. */
 async function cut(s: Awaited<ReturnType<typeof setup>>, id: string, index: number) {
   const [row] = await s.context.db.select().from(proposals).where(eq(proposals.id, id));
-  const items = row!.items.map((item, i) => (i === index ? { ...item, usedAt: new Date().toISOString(), pending: true as const } : item));
+  const items = row!.items.map((item, i) => (i === index ? { ...item, usedAt: new Date(Date.now() - 3600_000).toISOString(), pending: true as const } : item));
   delete items[index]!.createdId;
   delete items[index]!.nameFieldId;
   await s.context.db.update(proposals).set({ items }).where(eq(proposals.id, id));
 }
+
+/** The sweep's clock once every item taken now is past the longest call. */
+const pastMaking = () => new Date(Date.now() + MAKING_MS + 1_000);
+
+test("the sweep leaves an item being made to its call, and closes it past the longest call whatever process runs it", async () => {
+  const s = await setup();
+  const { db } = s.context;
+  const id = await approve(s, [{ tool: "tables_create", input: { name: "Clients" } }]);
+  const taken = await takeItem(db, s.job, "tables_create", { name: "Clients" });
+  if (!taken || "error" in taken) throw new Error("not taken");
+  await closeInterruptedItems(db);
+  expect((await proposalView(db, s.context.ownerId, id))!.items[0]).toMatchObject({ used: true, pending: true });
+  await closeInterruptedItems(db, pastMaking());
+  // Nothing says it was made: free to be made again, as after a restart.
+  expect((await proposalView(db, s.context.ownerId, id))!.items[0]).toMatchObject({ used: false, pending: false });
+  expect(outcomes(await s.tool("proposal_apply", { proposalId: id }))).toEqual(["made"]);
+  // Its first call comes back late: its write is refused in its own transaction, and its outcome changes nothing.
+  await expect(db.transaction((tx) => checkStillMaking(tx, taken))).rejects.toThrow(/closed as cut short/);
+  await recordOutcome(db, taken, { failed: true });
+  expect((await proposalView(db, s.context.ownerId, id))!.items[0]).toMatchObject({ used: true, pending: false, failed: false });
+  expect(await db.select().from(tablesTable)).toHaveLength(1);
+});
+
+test("an item closed as interrupted stays so when its call's outcome comes late", async () => {
+  const s = await setup();
+  const { db } = s.context;
+  const id = await approve(s, [{ tool: "agents_create", input: s.newAgent }]);
+  const taken = await takeItem(db, s.job, "agents_create", s.newAgent);
+  if (!taken || "error" in taken) throw new Error("not taken");
+  await closeInterruptedItems(db, pastMaking());
+  await expect(db.transaction((tx) => checkStillMaking(tx, taken))).rejects.toThrow(/closed as cut short/);
+  await recordOutcome(db, taken, { createdId: "agent-late" });
+  const item = (await proposalView(db, s.context.ownerId, id))!.items[0]!;
+  expect(item).toMatchObject({ used: true, pending: false, failed: true, interrupted: true });
+  expect(item.createdId).toBeNull();
+});
+
+test("a Job's next apply closes its own item cut short, without waiting for the sweep", async () => {
+  const s = await setup();
+  const id = await approve(s, [
+    { tool: "tables_create", input: { name: "Clients" } },
+    { tool: "tables_create", input: { name: "Orders" } },
+  ]);
+  await cut(s, id, 0);
+  expect(outcomes(await s.tool("proposal_apply", { proposalId: id }))).toEqual(["made", "made"]);
+  expect((await s.context.db.select({ name: tablesTable.name }).from(tablesTable)).map((t) => t.name).sort()).toEqual(["Clients", "Orders"]);
+});
 
 test("an item a restart cut before it made anything is made by the next apply, with those after it", async () => {
   const s = await setup();

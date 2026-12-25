@@ -1609,7 +1609,7 @@ export type ProposalItem = {
   /** The Name field a table starts with, once `tables_create` made it: what a later row's “Name” stands for. */
   nameFieldId?: string;
   failed?: true;
-  /** With `failed`: a restart cut its call, which may have made it all the same (`closeInterruptedItems`). */
+  /** With `failed`: its call was cut short (a restart, `MAKING_MS`), and may have made it all the same (`closeInterruptedItems`). */
   interrupted?: true;
   /** Its row values or memory entry went with its run's content (`retention/runs.ts`): `input` holds only ids and a memory's scope. */
   contentRemoved?: true;

@@ -283,6 +283,8 @@ async function startBackground(app: App): Promise<void> {
       .then(() => sweepConversations(app, new Date()))
       .catch((err: unknown) => logError("connector.sweep failed", err));
     void followPlugins(app, new Date()).catch((err: unknown) => logError("plugins.follow failed", err));
+    // Approved items still being made longer than any call takes: their process ended, or their call never came back.
+    void closeInterruptedItems(db, new Date()).catch((err: unknown) => logError("proposals.closeInterrupted failed", err));
   };
   sweep();
   setInterval(sweep, SWEEP_EVERY_MS).unref();
@@ -317,8 +319,6 @@ async function start(): Promise<App> {
       // Development only (`DISPAND_UNLIMITED_WORKSPACES`): e2e tests of several workspaces.
       if (config.unlimitedWorkspaces) await db.execute("alter table workspaces disable trigger workspaces_limit");
       // Development only (`DISPAND_DEV_PLUGIN_SCANS`): a stand-in scanner, never loaded otherwise.
-      // Once per process, never on a retried start: Jobs that one took up may be making items by then.
-      if (!lock.refusal) await inScope(SYSTEM, () => closeInterruptedItems(db)).catch((err: unknown) => logError("proposals.closeInterrupted failed", err));
       return buildApp(db, config, config.devPluginScans ? { pluginScans: (await import("./dev-plugin-scans.ts")).devPluginScans() } : {});
     })
     .catch((error: unknown) => {
