@@ -81,6 +81,8 @@
     "enterClient": "Saisir un identifiant client",
     "providedClient": "Utilise le client Google que fournit cette installation. Si Google refuse votre compte, saisissez plutôt votre propre client.",
     "providedMicrosoft": "Utilise le client Microsoft que fournit cette installation. Avec un compte professionnel ou scolaire, l’administrateur de votre organisation doit peut-être d’abord approuver Dispand ; un compte Outlook.com personnel n’a besoin d’aucune approbation.",
+    "clientEnds": "Changer de client met fin à la connexion de chacun.",
+    "saveClient": "Enregistrer le client et connecter mon compte",
     "needed": "{{tool}} a besoin que vous vous connectiez",
     "signInTo": "Se connecter à {{tool}}"
   },
@@ -190,5 +192,75 @@
     "user": "Nom d’utilisateur",
     "ports": "Ports 993 ou 143 pour IMAP, 465 ou 587 pour SMTP. La connexion est toujours chiffrée.",
     "connect": "Connecter"
+  },
+  "own": {
+    "title": "Votre compte",
+    "accounts": "Comptes",
+    "sharedEmpty": "Aucun compte partagé pour le moment.",
+    "status": {
+      "none": "Non connecté",
+      "connecting": "Connexion…",
+      "connected": "Connecté",
+      "reauthorize": "La connexion ne fonctionne plus"
+    },
+    "newAddress": "Un responsable doit d'abord donner à cet outil sa nouvelle adresse.",
+    "connect": "Connecter mon compte",
+    "again": "Me reconnecter",
+    "disconnect": "Déconnecter mon compte",
+    "share": "Partager ce compte",
+    "connectShared": "Connecter un compte partagé",
+    "disconnectShared": "Déconnecter",
+    "sharedAgain": "Se reconnecter",
+    "agents": {
+      "title": "Agents autorisés à l'utiliser",
+      "empty": "Aucun agent ne l'a encore utilisé.",
+      "remove": "Retirer",
+      "removeNamed": "Retirer {{agent}}",
+      "removed": "{{agent}} retiré.",
+      "failed": "Impossible de retirer {{agent}}. Réessayez."
+    },
+    "shareDialog": {
+      "title": "Partager votre compte {{tool}} avec l'espace de travail ?",
+      "body": "Il devient un compte partagé. Chaque agent qui le reçoit le lit, quelle que soit la personne qui lance cet agent, et tout l'espace de travail lit ce qu'il rapporte. Vous ne pourrez pas le rendre privé de nouveau.",
+      "confirm": "Partager ce compte",
+      "keep": "Le garder privé",
+      "failed": "Impossible de partager ce compte. Réessayez."
+    },
+    "connectDialog": {
+      "title": "Connecter {{tool}}",
+      "question": "Privé ou partagé ?",
+      "private": "Privé : seulement pour votre propre travail",
+      "privateText": "Les agents ne l'utilisent que dans vos conversations et vos déclencheurs privés. Personne d'autre ne voit ce qu'il rapporte.",
+      "shared": "Partagé avec l'espace de travail",
+      "sharedText": "Les agents que vous autorisez l'utilisent pour le travail de chacun, et tout l'espace de travail lit ce qu'il rapporte.",
+      "name": "Nom de ce compte",
+      "go": "Connecter",
+      "cancel": "Annuler",
+      "failed": "Impossible de lancer la connexion. Réessayez."
+    },
+    "peopleTitle": "Qui s'est connecté",
+    "connectedNames": "Connectés :",
+    "notYetNames": "Pas encore connectés :",
+    "showAll": "Tout afficher",
+    "showLess": "Afficher moins",
+    "refresh": {
+      "title": "Actualiser les actions avec votre compte ?",
+      "body": "Les actions sont listées avec votre propre compte. Tout l'espace de travail verra leurs noms et descriptions.",
+      "confirm": "Actualiser avec mon compte",
+      "keep": "Garder la liste actuelle",
+      "works": "Votre compte fonctionne."
+    },
+    "access": {
+      "label": "Qui y a accès",
+      "private": "Privé",
+      "workspace": "Espace de travail",
+      "privateText": "Vous seul voyez ce déclencheur et ses Jobs.",
+      "workspaceText": "Tout l'espace de travail lira ce que ses Jobs rapportent de votre compte {{tool}}.",
+      "workspacePlain": "Tout l'espace de travail voit ce déclencheur et ses Jobs.",
+      "theirs": "Seule la personne concernée, {{person}}, peut rendre ce déclencheur visible à l'espace de travail, car il utilise son compte privé.",
+      "someone": "quelqu'un",
+      "managerRow": "Privé, de {{person}}"
+    },
+    "connectAnother": "Connecter un compte"
   }
 }

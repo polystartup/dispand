@@ -29,6 +29,8 @@ function Tools() {
   );
   const [browsing, setBrowsing] = useState(false);
   const refresh = useMutation(orpc.tools.refresh.mutationOptions());
+  // The workspace's one private tool of a server holds each person's own account: it shows in the page of the server's tool, as "Your account".
+  const listed = (tools.data ?? []).filter((tool) => tool.signInMode !== "private");
   const { tool: back } = Route.useSearch();
   const navigate = Route.useNavigate();
   useEffect(() => {
@@ -76,7 +78,7 @@ function Tools() {
       )}
       {tools.data && tools.data.length > 0 && (
         <List>
-          {tools.data.map((tool) => (
+          {listed.map((tool) => (
             <li key={tool.id} className="flex items-center gap-2 pr-3">
               <button
                 type="button"

@@ -81,6 +81,8 @@
     "enterClient": "Enter a client id",
     "providedClient": "Uses the Google client this install provides. If Google refuses your account, enter your own client instead.",
     "providedMicrosoft": "Uses the Microsoft client this install provides. With a work or school account, your organization's administrator may have to approve Dispand first; a personal Outlook.com account needs no approval.",
+    "clientEnds": "Changing the client ends everyone's sign-in.",
+    "saveClient": "Save the client and connect my account",
     "needed": "{{tool}} needs you to sign in",
     "signInTo": "Sign in to {{tool}}"
   },
@@ -190,5 +192,75 @@
     "user": "User name",
     "ports": "Ports 993 or 143 for IMAP, 465 or 587 for SMTP. The connection is always encrypted.",
     "connect": "Connect"
+  },
+  "own": {
+    "title": "Your account",
+    "accounts": "Accounts",
+    "sharedEmpty": "No shared account yet.",
+    "status": {
+      "none": "Not connected",
+      "connecting": "Connecting…",
+      "connected": "Connected",
+      "reauthorize": "Sign-in stopped working"
+    },
+    "newAddress": "A manager must give this tool its new address first.",
+    "connect": "Connect my account",
+    "again": "Sign in again",
+    "disconnect": "Disconnect my account",
+    "share": "Share this account",
+    "connectShared": "Connect a shared account",
+    "disconnectShared": "Disconnect",
+    "sharedAgain": "Sign in again",
+    "agents": {
+      "title": "Agents allowed to use it",
+      "empty": "No agent has used it yet.",
+      "remove": "Remove",
+      "removeNamed": "Remove {{agent}}",
+      "removed": "{{agent}} removed.",
+      "failed": "Could not remove {{agent}}. Try again."
+    },
+    "shareDialog": {
+      "title": "Share your {{tool}} account with the workspace?",
+      "body": "It becomes a shared account. Every agent given it reads it, whoever runs that agent, and everyone in the workspace reads what it brings back. You can't make it private again.",
+      "confirm": "Share this account",
+      "keep": "Keep it private",
+      "failed": "Could not share this account. Try again."
+    },
+    "connectDialog": {
+      "title": "Connect {{tool}}",
+      "question": "Private or shared?",
+      "private": "Private: only for your own work",
+      "privateText": "Agents use it only in your own chats and your private triggers. Nobody else sees what it brings back.",
+      "shared": "Shared with the workspace",
+      "sharedText": "Agents you allow use it for anyone's work, and everyone in the workspace reads what it brings back.",
+      "name": "Name of this account",
+      "go": "Connect",
+      "cancel": "Cancel",
+      "failed": "Could not start the sign-in. Try again."
+    },
+    "peopleTitle": "Who connected",
+    "connectedNames": "Connected:",
+    "notYetNames": "Not connected yet:",
+    "showAll": "Show all",
+    "showLess": "Show less",
+    "refresh": {
+      "title": "Refresh the actions with your account?",
+      "body": "The actions are listed with your own account. Everyone in the workspace will see their names and descriptions.",
+      "confirm": "Refresh with my account",
+      "keep": "Keep the current list",
+      "works": "Your account works."
+    },
+    "access": {
+      "label": "Who has access",
+      "private": "Private",
+      "workspace": "Workspace",
+      "privateText": "Only you see this trigger and its Jobs.",
+      "workspaceText": "Everyone in the workspace will read what its Jobs bring back from your {{tool}} account.",
+      "workspacePlain": "Everyone in the workspace sees this trigger and its Jobs.",
+      "theirs": "Only {{person}} can make this trigger visible to the workspace, because it uses their private account.",
+      "someone": "someone",
+      "managerRow": "Private, {{person}}'s"
+    },
+    "connectAnother": "Connect an account"
   }
 }
