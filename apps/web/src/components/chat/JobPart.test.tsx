@@ -187,6 +187,7 @@ test("an ended Job's card says the rows it changed, summed over its tables, or t
     questions: { asked: 0, answered: 0 },
     approvals: { asked: 0, allowed: 0, denied: 0 },
     memoryWrites: 0,
+    handed: 0,
     consults: 0,
     refused: 0,
     changed: false,

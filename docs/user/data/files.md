@@ -49,6 +49,17 @@ Any other file, of another Job, of a table outside its agent's or of a private c
 
 Stem doesn't have the tool, so neither has an AI app connected to the workspace.
 
+## Files agents hand over
+
+An agent hands you a file it made with its `files_save` tool: a file with a name and text it wrote (CSV, Markdown, HTML, JSON, plain text), or a file its Job already holds, such as a mail's attachment a tool returned to it. The file shows as a card in the conversation, with its name, its size and **Download**. The browser always saves the file: Dispand never opens it, even an HTML file.
+
+- Whoever can read the conversation can download the file. A file made in your private conversation stays yours until you share the conversation.
+- The file counts in the Job's limits (100 files and 200 MiB a Job, 10 MiB a file) and in the organization's.
+- It stays as long as the conversation's content, unless a table takes it: the agent can also put its attachment id in a **Files** cell.
+- Agents on Claude Code or Codex hand over text files the same way. A file they made in their run folder, such as a PDF, can't be handed over yet.
+
+Stem doesn't have the tool, so neither has an AI app connected to the workspace.
+
 When a conversation's content passes the organization's content retention, its messages lose their files too, except the files a table took. See [Data retention](../workspace/retention.md).
 
 ## Where you open files

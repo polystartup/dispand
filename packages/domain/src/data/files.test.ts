@@ -327,6 +327,11 @@ test("workspace readers can download human-published chat files and the workspac
     .insert(messages)
     .values({ id: "output", ownerId, runId: "job", stepRunId: "step", role: "tool", text: file.id, files: [{ id: file.id, name: file.name }] });
   expect(await get("reader")).toBeNull();
+  // Handed over by the Job (`files_save`), the run's readers download it.
+  const handed = { kind: "file" as const, attachmentId: file.id, name: file.name, size: file.size };
+  await db.update(messages).set({ result: handed }).where(eq(messages.id, "output"));
+  expect(await get("reader")).not.toBeNull();
+  await db.update(messages).set({ result: null }).where(eq(messages.id, "output"));
   await db
     .insert(messages)
     .values({ id: "published", ownerId, runId: "job", stepRunId: "step", role: "user", text: "Result", files: [{ id: file.id, name: file.name }] });

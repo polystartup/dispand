@@ -31,6 +31,7 @@ import {
   ARTIFACT_TOOL,
   CONSULT_TOOL,
   JOB_TOOL,
+  FILE_TOOL,
   SETUP_TOOL,
   EVENT_TOOL,
   heldAttachments,
@@ -57,6 +58,7 @@ import { ChatSpending } from "./ChatSpending.tsx";
 import { DraftPrompt } from "../ArtifactFrame.tsx";
 import { ArtifactPart } from "./ArtifactPart.tsx";
 import { JobPart } from "./JobPart.tsx";
+import { FilePart } from "./FilePart.tsx";
 import { SetupPart } from "./SetupPart.tsx";
 import { EventPart } from "./EventPart.tsx";
 import { StemTurn, WorkPart } from "./WorkPart.tsx";
@@ -465,6 +467,7 @@ const toolConfig = AuiConfig({
       [RECORD_TOOL]: { type: "backend", display: "standalone", render: RecordPart },
       [ARTIFACT_TOOL]: { type: "backend", display: "standalone", render: ArtifactPart },
       [JOB_TOOL]: { type: "backend", display: "standalone", render: JobPart },
+      [FILE_TOOL]: { type: "backend", display: "standalone", render: FilePart },
       [SETUP_TOOL]: { type: "backend", display: "standalone", render: SetupPart },
       [EVENT_TOOL]: { type: "backend", display: "standalone", render: EventPart },
       [QUESTION_TOOL]: { type: "backend", display: "standalone", render: QuestionPart },

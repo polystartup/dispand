@@ -22,6 +22,7 @@ const did = (extra: Partial<Did> = {}): Did => ({
   questions: { asked: 0, answered: 0 },
   approvals: { asked: 0, allowed: 0, denied: 0 },
   memoryWrites: 0,
+  handed: 0,
   consults: 0,
   refused: 0,
   changed: false,
@@ -45,6 +46,7 @@ test("it lists the rows per table, each tool action with how it ended, and what 
       actions: [{ name: "Mail", action: "send", ok: 4, failed: 1, refused: 0 }],
       approvals: { asked: 2, allowed: 1, denied: 1 },
       memoryWrites: 1,
+      handed: 2,
       refused: 1,
     }),
   );
@@ -54,6 +56,7 @@ test("it lists the rows per table, each tool action with how it ended, and what 
   expect(within(section).getByText("Mail · send: 4 done, 1 failed")).toBeTruthy();
   expect(within(section).getByText("Asked 2 approvals: 1 allowed, 1 denied")).toBeTruthy();
   expect(within(section).getByText("Wrote to memory 1 time")).toBeTruthy();
+  expect(within(section).getByText("Handed over 2 files")).toBeTruthy();
   expect(within(section).getByText("1 call refused")).toBeTruthy();
   expect(within(section).queryByText("Finished without changing anything.")).toBeNull();
   expect(fake.jobs.did.mock.calls[0]![0]).toEqual({ runId: "run_1" });
