@@ -3,6 +3,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { z } from "zod";
 import { Tabs as TabsPrimitive } from "radix-ui";
 import { type ComponentProps, useState } from "react";
+import { CaseList } from "../components/cases/CaseList.tsx";
 import { JobList } from "../components/agents/JobList.tsx";
 import { TriggerList } from "../components/agents/TriggerList.tsx";
 import { RecordTab } from "../components/agents/RecordTab.tsx";
@@ -14,7 +15,7 @@ import { orpc } from "../lib/api.ts";
 import { useTranslation } from "react-i18next";
 import { qualifiedName } from "@dispand/domain/plugins/names";
 
-const TABS = ["settings", "triggers", "jobs", "record", "memory"] as const;
+const TABS = ["settings", "triggers", "jobs", "record", "cases", "memory"] as const;
 
 /** How a Job ended, as the Record tab counts them. */
 const ENDS = ["finished", "failed", "stopped"] as const;
@@ -94,6 +95,9 @@ function EditAgent() {
             </TabsPrimitive.Content>
             <TabsPrimitive.Content value="record">
               <RecordTab agentId={agent.data.id} />
+            </TabsPrimitive.Content>
+            <TabsPrimitive.Content value="cases">
+              <CaseList agent={agent.data} />
             </TabsPrimitive.Content>
             <TabsPrimitive.Content value="memory">
               <MemoryPanel
