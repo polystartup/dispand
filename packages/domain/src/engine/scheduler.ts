@@ -234,7 +234,7 @@ async function pollSignIn(db: Db | Tx, tool: typeof tools.$inferSelect, triggerI
   }
   const own = await ownTrigger(db, triggerId);
   const mine = own && (await signInBy(db, tool.id, own.person));
-  const made = mine && covers(own.openedFor, mine) && mine.oauthStatus !== "authorize" && !(await removedFrom(db, mine.id, own.agentId)) ? mine : null;
+  const made = mine && covers(own.openedFor, tool.id, mine) && mine.oauthStatus !== "authorize" && !(await removedFrom(db, mine.id, own.agentId)) ? mine : null;
   return { key: canonicalJson(["private", made?.id ?? null]), none: !made, since: made?.createdAt ?? null };
 }
 

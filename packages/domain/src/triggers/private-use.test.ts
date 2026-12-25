@@ -79,7 +79,7 @@ test("the owner alone is told that a trigger runs without their account, and all
   await s.update(s.sam, id, { takeOver: true });
   await s.update(s.pat, id, { takeOver: true });
   expect(await use(s, id)).toEqual(["workspace", null]);
-  expect(await told(s.pat)).toBe(true);
+  expect(await told(s.pat)).toEqual([s.toolIds.mail]);
   for (const context of [s.sam, s.mia, s.owner]) {
     expect(await told(context)).toBeUndefined();
     await expect(call(router.triggers.allowAccount, { id }, { context })).rejects.toMatchObject(forbidden("triggers.ownAccount"));

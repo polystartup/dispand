@@ -71,8 +71,8 @@ export async function signInFor(db: Db | Tx, tool: ToolRow, work: Work): Promise
     .leftJoin(toolSignInAgents, and(eq(toolSignInAgents.signInId, toolSignIns.id), eq(toolSignInAgents.agentId, agentId)))
     .where(eq(workspaces.id, tool.workspaceId));
   const mine = found?.mine;
-  // Their trigger was opened for another of theirs, which ended: this one isn't its to use.
-  if (mine && own.openedFor && !covers(own.openedFor, mine)) return none("refused", "tools.fail.ownNobody");
+  // Their trigger was opened for other tools, or for another of theirs here, which ended: this one isn't its to use.
+  if (own.openedFor && !covers(own.openedFor, tool.id, mine)) return none("refused", "tools.fail.ownNobody");
   // One who may no longer open the workspace has none there, whatever row is left.
   if (!mine || mine.oauthStatus === "authorize" || !(await authorize(db, own.person, found.organizationId, tool.workspaceId)))
     // Said to its person in their conversation; by a consulted agent, to the one that asked it.

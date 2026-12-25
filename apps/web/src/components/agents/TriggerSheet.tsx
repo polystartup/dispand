@@ -12,7 +12,6 @@ import { StemMarks } from "../settings/StemMarks.tsx";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { orpc } from "../../lib/api.ts";
-import { useFormat } from "../../lib/format.ts";
 import { useScheduleTimezone } from "../../lib/timezone.ts";
 import { FormField } from "../settings/parts.tsx";
 import { ScheduleTriggerPanel } from "../workflow/panels/ScheduleTriggerPanel.tsx";
@@ -106,7 +105,6 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
   // Who has access: asked only of a trigger that uses a private account, and sent only once chosen.
   const polls = starts === "poll" && poll.toolId ? poll.toolId : undefined;
   const { used, polled } = usePrivateTools(agentId, polls);
-  const format = useFormat();
   const [picksAccess, setAccess] = useState<Access | null>(null);
   const usesPrivate = used.length > 0 && starts !== "chat";
   const was = trigger?.config;
@@ -292,7 +290,7 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
               {error}
             </p>
           )}
-          {usesPrivate && <TriggerAccess tool={format.list(used.map((u) => u.serverName))} trigger={trigger} value={access} onChange={setAccess} />}
+          {usesPrivate && <TriggerAccess used={used} trigger={trigger} value={access} onChange={setAccess} />}
           {starts !== "chat" && starts !== "button" && (
             <Recipient trigger={trigger} takeOver={takeOver || (runsOn === "mine" && theirs)} onTakeOver={takeItOver} />
           )}

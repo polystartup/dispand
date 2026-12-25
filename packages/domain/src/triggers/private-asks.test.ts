@@ -114,7 +114,7 @@ test("a session of a trigger's Job calls the tool without asking, whatever the a
 });
 
 test.each(["by itself", "with a skill package"])(
-  "another private tool someone else gives the agent %s is asked for once and ends nothing; nor does a change of its words",
+  "another private tool someone else gives the agent %s ends nothing, nor does a change of its words; the trigger runs without it, asking nothing, until its owner allows the trigger, then it is asked for once",
   async (how) => {
     const s = await asking("workspace");
     await s.says((await s.fire()).id);
@@ -139,10 +139,16 @@ test.each(["by itself", "with a skill package"])(
     expect(await s.says(job.id)).toBe("read");
     const installed = new InstalledTools(s.db, s.owner.secrets, s.owner.tools);
     const [row] = await s.db.select().from(tools).where(eq(tools.id, diary));
-    for (let i = 0; i < 2; i++)
-      expect(await installed.call(row!, { runId: job.id, agentId: s.agent.id }, "list", {}, { signal: AbortSignal.timeout(5000) })).toMatchObject({
-        ok: false,
-      });
+    const refused = async () => {
+      const called = await installed.call(row!, { runId: job.id, agentId: s.agent.id }, "list", {}, { signal: AbortSignal.timeout(5000) });
+      return called.ok ? undefined : storedSentence(called.error);
+    };
+    // Pat's first sign-in there, but the trigger was opened for Mail alone.
+    expect(await refused()).toMatch(/this work isn't one/);
+    expect(await s.pending()).toEqual([]);
+    expect((await call(router.triggers.get, { id: s.id }, { context: s.pat })).withoutAccount).toEqual([diary]);
+    await call(router.triggers.allowAccount, { id: s.id }, { context: s.pat });
+    for (let i = 0; i < 2; i++) expect(await refused()).toMatch(/Go on without Diary in this Job/);
     expect((await s.pending()).map((q) => q.about!.tool)).toEqual(["Diary"]);
     await s.db.update(runs).set({ status: "succeeded" });
     expect(await s.fire()).toBeDefined();

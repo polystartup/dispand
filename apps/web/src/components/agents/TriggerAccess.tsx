@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { useText } from "@/lib/message";
 import { orpc } from "../../lib/api.ts";
+import { useFormat } from "../../lib/format.ts";
 import type { Trigger } from "./TriggerList.tsx";
 
 export type Access = "private" | "workspace";
@@ -54,19 +55,21 @@ export const isYours = (trigger: Trigger | undefined) => !trigger || ownerOf(tri
  * is, as its owner, can choose; anyone else reads whose it is. `value` is the choice shown; `trigger` absent: a new one (yours).
  */
 export function TriggerAccess({
-  tool,
+  used,
   trigger,
   value,
   onChange,
 }: {
-  /** The servers of the private accounts it uses, by name. */
-  tool: string;
+  /** The tools of the private accounts it uses. */
+  used: { id: string; serverName: string }[];
   trigger?: Trigger;
   value: Access;
   onChange: (access: Access) => void;
 }) {
   const { t } = useTranslation("tools");
   const text = useText();
+  const format = useFormat();
+  const named = (tools: typeof used) => format.list(tools.map((u) => u.serverName));
   const id = useId();
   const owner = ownerOf(trigger);
   const yours = isYours(trigger);
@@ -78,7 +81,7 @@ export function TriggerAccess({
     { key: "private" as const, hint: t("own.access.privateText") },
     {
       key: "workspace" as const,
-      hint: yours ? t("own.access.workspaceText", { tool }) : t("own.access.theirs", { person: owner?.name ?? t("own.access.someone") }),
+      hint: yours ? t("own.access.workspaceText", { tool: named(used) }) : t("own.access.theirs", { person: owner?.name ?? t("own.access.someone") }),
     },
   ];
   return (
@@ -113,7 +116,7 @@ export function TriggerAccess({
         {now?.information && <p>{text(now.information)}</p>}
         {now?.withoutAccount && (
           <>
-            <p>{t("own.access.without", { tool })}</p>
+            <p>{t("own.access.without", { tool: named(used.filter((u) => now.withoutAccount?.includes(u.id))) })}</p>
             <Button
               type="button"
               variant="outline"

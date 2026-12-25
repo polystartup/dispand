@@ -56,38 +56,40 @@ async function privateUsed(tx: Db | Tx, agentId: string, config: TriggerConfig):
 /** Whether a trigger uses a private account. */
 export const usesPrivate = async (tx: Db | Tx, agentId: string, config: TriggerConfig): Promise<boolean> => (await privateUsed(tx, agentId, config)).length > 0;
 
-/** Whether the trigger is opened to its owner's private account on the tool: to the one they have there (`covers`), or the first they will. */
+/** Whether the trigger is opened to its owner's private account on the tool (`covers`): to the one they have there, or the first they will. */
 export async function openedTo(tx: Db | Tx, t: Opened, toolId: string): Promise<boolean> {
   if (!t.ownerId || t.privateOpenedBy !== t.ownerId) return false;
   const [mine] = await tx
     .select({ id: toolSignIns.id, replaces: toolSignIns.replaces })
     .from(toolSignIns)
     .where(and(eq(toolSignIns.toolId, toolId), eq(toolSignIns.userId, t.ownerId)));
-  return !mine || covers(t.privateOpenedFor, mine);
+  return covers(t.privateOpenedFor, toolId, mine);
 }
 
-/** Of the private accounts the trigger uses, whether it uses `any`, whether it is opened to one (`some`) and to each of them (`all`). */
+/** Of the private accounts the trigger uses, whether it uses `any`, whether it is opened to one (`some`), and the tools of those it isn't (`without`). */
 export async function privateUse(tx: Db | Tx, t: Opened & { agentId: string; config: TriggerConfig }): Promise<Uses> {
-  const opened: boolean[] = [];
-  for (const id of await privateUsed(tx, t.agentId, t.config)) opened.push(await openedTo(tx, t, id));
-  return { any: opened.length > 0, some: opened.includes(true), all: !opened.includes(false) };
+  const used = [...new Set(await privateUsed(tx, t.agentId, t.config))];
+  const without: string[] = [];
+  for (const id of used) if (!(await openedTo(tx, t, id))) without.push(id);
+  return { any: used.length > 0, some: without.length < used.length, without };
 }
-type Uses = { any: boolean; some: boolean; all: boolean };
+type Uses = { any: boolean; some: boolean; without: string[] };
 
-/** The person's sign-ins on the tools the trigger uses now: what it is opened for as they open it. */
-async function signInsNow(tx: Tx, agentId: string, config: TriggerConfig, person: string): Promise<string[]> {
+/** The private tools the trigger uses now, and the person's sign-ins on them: what it is opened for as they open it. */
+async function usedNow(tx: Tx, agentId: string, config: TriggerConfig, person: string): Promise<string[]> {
+  const used = [...new Set(await privateUsed(tx, agentId, config))];
   const rows = await tx
     .select({ id: toolSignIns.id })
     .from(toolSignIns)
-    .where(and(inArray(toolSignIns.toolId, await privateUsed(tx, agentId, config)), eq(toolSignIns.userId, person)))
+    .where(and(inArray(toolSignIns.toolId, used), eq(toolSignIns.userId, person)))
     .orderBy(toolSignIns.id);
-  return rows.map((s) => s.id);
+  return [...used, ...rows.map((s) => s.id)];
 }
 
 /** The columns that open a trigger, on the agent and with this config, to `person`'s private accounts, in their name. */
 export const openedNow = async (tx: Tx, agentId: string, config: TriggerConfig, person: string) => ({
   privateOpenedBy: person,
-  privateOpenedFor: await signInsNow(tx, agentId, config, person),
+  privateOpenedFor: await usedNow(tx, agentId, config, person),
 });
 
 /**
@@ -99,9 +101,9 @@ export function sharedUse(reader: { ownerId: string; job?: unknown }, t: { acces
   return say("triggers.sharedUse");
 }
 
-/** Whether it runs without a private account of its owner's, whose use they haven't opened: told to them alone, never to a Job, as only they open it (`triggers.allowAccount`). */
-export const unopenedUse = (reader: { ownerId: string; job?: unknown }, t: { ownerId: string | null }, uses: Uses): boolean =>
-  !uses.all && !reader.job && t.ownerId === reader.ownerId;
+/** The tools whose private account of its owner's it runs without, as they haven't opened that use: told to them alone, never to a Job, as only they open it (`triggers.allowAccount`). */
+export const unopenedUse = (reader: { ownerId: string; job?: unknown }, t: { ownerId: string | null }, uses: Uses): string[] =>
+  reader.job || t.ownerId !== reader.ownerId ? [] : uses.without;
 
 /** A chat's Jobs are whoever writes there, each with their own account: the trigger uses none. */
 export const isChat = (config: TriggerConfig) => config.kind === "manual" && config.placement === "chat";
@@ -113,7 +115,7 @@ type Opened = Omit<Use, "access"> & { ownerId: string | null };
  * A trigger's access and private use after a save, in the save's transaction (`previous`: as stored, null for a new one). It uses a
  * private account when it polls one or its agent has a tool of them. As it starts to, by its owner's own save (`person`: the caller, or
  * who approved a Job's item), the use is opened in their name and it is private, unless they ask for the workspace; asking for
- * `private` opens it too, after it ended. It ends here as the owner changes or as it polls another account, and is for the sign-ins they had then (`covers`): never ended as its agent changes, whose
+ * `private` opens it too, after it ended. It ends here as the owner changes or as it polls another account, and is for the tools it used and the sign-ins they had then (`covers`): never ended as its agent changes, whose
  * calls their owner allows apart (`tools/ask-later.ts`). Only its owner
  * changes its access, or points it at a private account: refused to anyone else, from every door.
  */

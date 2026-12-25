@@ -256,7 +256,7 @@ async function view(context: Caller, row: Row) {
   const { id, agentId, name, kind, enabled, instructions, concurrency, rateCap, config, nextFireAt, overridden } = row;
   const uses = await privateUse(db, row);
   const reader = { ownerId: context.actorId, job: context.job };
-  const shared = sharedUse(reader, row, uses);
+  const [shared, without] = [sharedUse(reader, row, uses), unopenedUse(reader, row, uses)];
   const drops = context.job ? null : await dropsOf(db, row, context.actorId);
   return {
     id,
@@ -271,8 +271,8 @@ async function view(context: Caller, row: Row) {
     ...({ access: row.access } as { access?: Row["access"] }),
     // To its owner: that people here can change what it reads with their account.
     ...(shared ? { information: shared } : {}),
-    // To its owner: that it runs without their account until they allow it (`allowAccount`).
-    ...(unopenedUse(reader, row, uses) ? { withoutAccount: true as const } : {}),
+    // To its owner: the tools it runs without their account on until they allow it (`allowAccount`).
+    ...(without.length ? { withoutAccount: without } : {}),
     // What opening it, or taking it over, drops: never to a Job.
     ...(drops ? { drops } : {}),
     instructions,
@@ -585,7 +585,7 @@ const allowAccount = memberProcedure
       if (!previous) throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
       const uses = await privateUse(tx, previous);
       if (previous.ownerId !== context.actorId || !uses.any) throw new ORPCError("FORBIDDEN", message("triggers.ownAccount"));
-      if (uses.all) return previous;
+      if (!uses.without.length) return previous;
       // As in `update`: a poll that didn't read their account does from the present.
       const polled = await privatePolled(tx, previous.config);
       const polls = polled !== null && !(await openedTo(tx, previous, polled));

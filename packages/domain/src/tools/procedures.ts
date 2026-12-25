@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import { and, asc, eq, exists, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import { and, asc, eq, exists, inArray, isNull, ne, or, sql, type SQLWrapper } from "drizzle-orm";
 import { z } from "zod";
 import { askAgain } from "../agents/tool-ask.ts";
 import { toolHolder } from "../agents/usage.ts";
@@ -860,7 +860,8 @@ const openedPolls = (toolId: string, userId: string) =>
 /** The caller's polls of the tool that read their private account, while the use they opened holds (`ownTrigger`), on or off. */
 const ownPolls = (db: InitialContext["db"] | Tx, toolId: string, userId: string) => {
   // As `covers`, in SQL.
-  const covered = or(eq(toolSignIns.replaces, false), sql`${triggers.privateOpenedFor} @> to_jsonb(${toolSignIns.id})`);
+  const names = (id: SQLWrapper) => sql`${triggers.privateOpenedFor} @> to_jsonb(${id})`;
+  const covered = and(names(toolSignIns.toolId), or(eq(toolSignIns.replaces, false), names(toolSignIns.id)));
   const signIn = db
     .select({ id: toolSignIns.id })
     .from(toolSignIns)

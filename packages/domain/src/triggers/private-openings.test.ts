@@ -19,31 +19,31 @@ import { MINUTE, privateMail, type PrivateMail } from "./test-support-private.ts
 
 const NOBODY = /this work isn't one/;
 
-/** What a trigger's Job is told as it calls Mail, whose server answers "read". */
+/** What a trigger's Job is told as it calls Mail, or another tool, whose server answers "read". */
 async function calling() {
   const s = await privateMail();
   vi.spyOn(s.owner.tools, "callAction").mockResolvedValue({ text: "read", isError: false } as never);
   const installed = new InstalledTools(s.db, s.owner.secrets, s.owner.tools);
-  const says = async (triggerId: string) => {
+  const says = async (triggerId: string, toolId = s.toolIds.mail) => {
     s.time.add(MINUTE);
     await s.scheduler.tick();
     await s.owner.engine.idle();
     const job = (await s.jobsOf(triggerId)).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime()).at(-1)!;
-    const [mail] = await s.db.select().from(tools).where(eq(tools.id, s.toolIds.mail));
-    const called = await installed.call(mail!, { runId: job.id, agentId: s.agent.id }, "list", {}, { signal: AbortSignal.timeout(5000) });
+    const [tool] = await s.db.select().from(tools).where(eq(tools.id, toolId));
+    const called = await installed.call(tool!, { runId: job.id, agentId: s.agent.id }, "list", {}, { signal: AbortSignal.timeout(5000) });
     return called.ok ? called.result.text : storedSentence(called.error);
   };
   /** As its person's Allow in a chat keeps it (`keepApproved`). */
-  const allowAgent = async (userId = "pat") => {
+  const allowAgent = async (userId = "pat", toolId = s.toolIds.mail) => {
     const [mine] = await s.db
       .select()
       .from(toolSignIns)
-      .where(and(eq(toolSignIns.toolId, s.toolIds.mail), eq(toolSignIns.userId, userId)));
+      .where(and(eq(toolSignIns.toolId, toolId), eq(toolSignIns.userId, userId)));
     await s.db.transaction((tx) => keepAnswer(tx, mine!.id, s.agent.id, true));
   };
   const disconnect = (context = s.pat) => call(router.tools.disconnectMine, { id: s.toolIds.mail }, { context });
   const allow = (id: string, context = s.pat) => call(router.triggers.allowAccount, { id }, { context });
-  const without = async (id: string, context = s.pat) => (await call(router.triggers.get, { id }, { context })).withoutAccount === true;
+  const without = async (id: string, context = s.pat) => (await call(router.triggers.get, { id }, { context })).withoutAccount !== undefined;
   return { ...s, says, allowAgent, disconnect, allow, without };
 }
 
@@ -260,22 +260,56 @@ async function withDiary(s: PrivateMail) {
 test("allowing a trigger covers the accounts of the tools it uses then, not those of a tool its agent is given later", async () => {
   const s = await calling();
   const diary = await withDiary(s);
-  // Not the first there, which any trigger opened before uses.
-  await diary.connect();
   const mine = async (toolId: string) => (await s.db.select().from(toolSignIns).where(eq(toolSignIns.toolId, toolId)))[0]!.id;
   const made = await s.make(s.pat, s.CONFIGS.schedule);
   const poll = await s.make(s.pat, s.poll("mail"));
-  const mail = [await mine(s.toolIds.mail)];
+  const mail = [s.toolIds.mail, await mine(s.toolIds.mail)];
   for (const { id } of [made, poll]) expect((await s.row(id)).privateOpenedFor).toEqual(mail);
   // As by Allow, once the one it was opened for ended.
   await s.signIn("pat");
   await s.allow(made.id);
-  expect((await s.row(made.id)).privateOpenedFor).toEqual([await mine(s.toolIds.mail)]);
+  expect((await s.row(made.id)).privateOpenedFor).toEqual([s.toolIds.mail, await mine(s.toolIds.mail)]);
   await diary.give(s.toolIds.mail, diary.id);
-  expect(await s.without(made.id)).toBe(true);
+  // Neither the first they made there, though they allow the agent on it, nor one after it.
+  for (const signIn of ["the first", "another"]) {
+    if (signIn === "another") await diary.connect();
+    await s.allowAgent("pat", diary.id);
+    expect([await s.without(made.id), await s.says(made.id, diary.id)], signIn).toEqual([true, expect.stringMatching(NOBODY)]);
+  }
+  // The tool it was opened for serves on.
+  await s.allowAgent();
+  expect(await s.says(made.id)).toBe("read");
   await s.allow(made.id);
   expect(await s.without(made.id)).toBe(false);
-  expect((await s.row(made.id)).privateOpenedFor.toSorted()).toEqual([await mine(s.toolIds.mail), await mine(diary.id)].sort());
+  expect((await s.row(made.id)).privateOpenedFor.toSorted()).toEqual([s.toolIds.mail, diary.id, await mine(s.toolIds.mail), await mine(diary.id)].sort());
+  expect(await s.says(made.id, diary.id)).toBe("read");
+});
+
+test("a tool given to the agent after its trigger was opened isn't covered before its owner connects there either: the first they connect waits for them to allow it", async () => {
+  const s = await calling();
+  const diary = await withDiary(s);
+  await s.db.delete(toolSignIns).where(eq(toolSignIns.toolId, diary.id));
+  const { id } = await s.make(s.pat, s.CONFIGS.schedule, { access: "workspace" });
+  await diary.give(s.toolIds.mail, diary.id);
+  expect([await s.without(id), await s.says(id, diary.id)]).toEqual([true, expect.stringMatching(NOBODY)]);
+  await diary.connect();
+  await s.allowAgent("pat", diary.id);
+  expect([await s.without(id), await s.says(id, diary.id)]).toEqual([true, expect.stringMatching(NOBODY)]);
+  await s.allow(id);
+  expect([await s.without(id), await s.says(id, diary.id)]).toEqual([false, "read"]);
+});
+
+test("the agents that use an account by a poll leave out one whose trigger was opened for other tools, though it is its owner's first there", async () => {
+  const s = await calling();
+  const { id } = await s.make(s.sam, s.poll("mail"), { access: "workspace" });
+  const listed = async () => (await call(router.tools.allowedAgents, { id: s.toolIds.mail }, { context: s.sam })).map((a) => a.id);
+  await s.signIn("sam");
+  expect(await listed()).toEqual([s.agent.id]);
+  // As a trigger opened for other tools only.
+  await s.db.update(triggers).set({ privateOpenedFor: [] }).where(eq(triggers.id, id));
+  expect([await listed(), await s.without(id, s.sam)]).toEqual([[], true]);
+  await s.allow(id, s.sam);
+  expect([await listed(), await s.without(id, s.sam)]).toEqual([[s.agent.id], false]);
 });
 
 test("giving an agent its first private tool opens each trigger of who gave it for what that one uses", async () => {
@@ -289,8 +323,8 @@ test("giving an agent its first private tool opens each trigger of who gave it f
     .set({ kind: "poll", config: s.poll("mail"), enabled: false })
     .where(eq(triggers.id, polling.id));
   await call(router.agents.update, { ...s.clerk, id: s.agent.id, toolIds: [diary.id] }, { context: s.pat });
-  expect((await s.row(made.id)).privateOpenedFor).toEqual([await mine(diary.id)]);
-  expect((await s.row(polling.id)).privateOpenedFor.toSorted()).toEqual([await mine(diary.id), await mine(s.toolIds.mail)].sort());
+  expect((await s.row(made.id)).privateOpenedFor).toEqual([diary.id, await mine(diary.id)]);
+  expect((await s.row(polling.id)).privateOpenedFor.toSorted()).toEqual([diary.id, s.toolIds.mail, await mine(diary.id), await mine(s.toolIds.mail)].sort());
 });
 
 const leave = async (s: PrivateMail, userId: string) => {
@@ -371,7 +405,7 @@ test("allowing a trigger another of its accounts leaves its poll of one it still
   await diary.give(s.toolIds.mail, diary.id);
   const before = await s.row(s.id);
   expect(before.lastCheckedAt).not.toBeNull();
-  expect((await call(router.triggers.get, { id: s.id }, { context: s.pat })).withoutAccount).toBe(true);
+  expect((await call(router.triggers.get, { id: s.id }, { context: s.pat })).withoutAccount).toEqual([diary.id]);
   s.mailbox.push({ id: "m4" });
   await call(router.triggers.allowAccount, { id: s.id }, { context: s.pat });
   expect((await call(router.triggers.get, { id: s.id }, { context: s.pat })).withoutAccount).toBeUndefined();

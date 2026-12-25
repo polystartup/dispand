@@ -85,7 +85,7 @@ test("0236 ends the openings of who has no sign-in on a private tool the trigger
   await trigger("f_all", "both", "bo", "mail");
   await trigger("g_begun", "mails", "cy");
 
-  await migrateDb(db);
+  await migrateTo(db, "0236_end_unknown_openings");
 
   const { rows } = (await db.execute(sql`select id, private_opened_by as by, private_opened_for as "for", access from triggers order by id`)) as {
     rows: unknown[];
@@ -129,4 +129,45 @@ test("0237 leaves nothing of what a trigger took in before it was last opened bu
       sql`select id, item_id as key, status, content, message, held_by is not null as held, content_removed_at is not null as removed from poll_items order by id`,
     ),
   ).toEqual(["a1", "a3", "b1", "b3", "c1", "c3"].map((id) => ({ id, key: `key${id[1]}`, ...(id === "a1" || id === "b1" ? left : whole) })));
+});
+
+test("0238 adds to what a trigger was opened for the private tools it uses now, polled, its agent's or a skill's, and leaves one not opened", async () => {
+  const db = await openDb("pglite://memory");
+  onTestFinished(() => closeDb(db));
+  await migrateTo(db, "0237_private_period_left");
+  await db.execute(sql`insert into organizations (id) values ('org')`);
+  await db.execute(sql`insert into workspaces (id, organization_id) values ('ws', 'org')`);
+  await db.execute(sql`insert into "user" (id, name, email) values ('ana', 'Ana', 'ana@example.com')`);
+  await db.execute(sql`insert into tools (id, workspace_id, name, kind, url, transport, auth, sign_in_mode)
+    select id, 'ws', id, 'http', 'https://' || id || '.example/mcp', 'streamable-http', 'oauth', mode
+    from (values ('mail', 'private'), ('diary', 'private'), ('unused', 'private'), ('shared', 'shared')) v (id, mode)`);
+  await db.execute(sql`insert into harnesses (id, workspace_id, name, type, kind) values ('h', 'ws', 'H', 'cloud', 'anthropic')`);
+  await db.execute(
+    sql`insert into agents (id, workspace_id, name, harness_id, system_prompt) select id, 'ws', id, 'h', '' from (values ('clerk'), ('none')) v (id)`,
+  );
+  await db.execute(sql`insert into agent_tools (agent_id, tool_id) values ('clerk', 'mail'), ('clerk', 'shared'), ('none', 'shared')`);
+  await db.execute(sql`insert into skill_packages (id, workspace_id, name, description) values ('pack', 'ws', 'pack', '')`);
+  await db.execute(sql`insert into skill_package_tools (package_id, tool_id) values ('pack', 'diary')`);
+  await db.execute(sql`insert into agent_skills (agent_id, package_id) values ('clerk', 'pack')`);
+  const trigger = (id: string, agent: string, by: string | null, config: { kind: string; toolId?: string; placement?: string }) =>
+    db.execute(sql`insert into triggers (id, agent_id, owner_id, kind, name, config, access, private_opened_by, private_opened_for)
+      values (${id}, ${agent}, 'ana', ${config.kind}, ${id}, ${JSON.stringify(config)}::jsonb, 'private', ${by}, ${by ? '["was"]' : "[]"}::jsonb)`);
+  await trigger("a_agents", "clerk", "ana", { kind: "webhook" });
+  await trigger("b_polled", "none", "ana", { kind: "poll", toolId: "mail" });
+  await trigger("c_both", "clerk", "ana", { kind: "poll", toolId: "mail" });
+  await trigger("d_none", "none", "ana", { kind: "webhook" });
+  await trigger("e_closed", "clerk", null, { kind: "webhook" });
+  await trigger("f_chat", "clerk", "ana", { kind: "manual", placement: "chat" });
+
+  await migrateDb(db);
+
+  const { rows } = (await db.execute(sql`select id, private_opened_for as "for" from triggers order by id`)) as { rows: unknown[] };
+  expect(rows).toEqual([
+    { id: "a_agents", for: ["was", "diary", "mail"] },
+    { id: "b_polled", for: ["was", "mail"] },
+    { id: "c_both", for: ["was", "diary", "mail"] },
+    { id: "d_none", for: ["was"] },
+    { id: "e_closed", for: [] },
+    { id: "f_chat", for: ["was"] },
+  ]);
 });

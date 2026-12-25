@@ -223,12 +223,12 @@ async function ownViews(db: Db, caller: OwnReader, rows: Row[]): Promise<Map<str
     .from(toolSignIns)
     .where(and(inArray(toolSignIns.toolId, ids), manages ? undefined : eq(toolSignIns.userId, actorId)));
   const members = manages ? await workspacePeopleRows(db, access) : [];
+  const signInOn = (id: string, userId: string) => found.find((s) => s.toolId === id && s.userId === userId);
   // One their trigger wasn't opened for is no part of its Job's work.
-  const apart = new Set(found.filter((s) => own?.openedFor && !covers(own.openedFor, s)).map((s) => s.toolId));
-  const told = ids.filter((id) => !apart.has(id));
+  const told = ids.filter((id) => !own?.openedFor || covers(own.openedFor, id, signInOn(id, actorId)));
   return new Map(
     told.map((id) => {
-      const of = (userId: string) => found.find((s) => s.toolId === id && s.userId === userId);
+      const of = (userId: string) => signInOn(id, userId);
       const mine = of(actorId);
       const people = members.map(({ userId, name }) => ({ name, connected: of(userId)?.status === "connected" }));
       return [
