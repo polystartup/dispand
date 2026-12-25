@@ -403,7 +403,7 @@ function packer(g: Ground) {
   const { tx, names } = g;
   const made: ArchiveFile[] = [];
   /** The files of `owner`, each one's content read as its turn comes. */
-  const packaged = async (table: typeof db.skillFiles | typeof db.skillFileUpstream | typeof db.pluginFiles | typeof db.pluginNativeFiles, owner: string) => {
+  const packaged = async (table: typeof db.skillFiles | typeof db.skillFileUpstream | typeof db.pluginNativeFiles, owner: string) => {
     const key = "packageId" in table ? table.packageId : table.pluginId;
     const listed = await tx
       .select({
@@ -470,7 +470,10 @@ async function pluginsOf(g: Ground, { packaged, keep }: ReturnType<typeof packer
       ...{ contentDigest: p.contentDigest, autoUpdateById: its("people", p.autoUpdateBy), updatedAt: p.updatedAt },
     };
     if (marketplace.kind === "well-known") {
-      found.push({ ...installed, source: "site", files: keep(await packaged(db.pluginFiles, p.id)) });
+      // As a session mounts them: its skills' package keeps the site's own (`skill_file_upstream`), and the plugin itself none.
+      const files = [];
+      for (const s of g.rows.packages) if (s.pluginId === p.id) files.push(...(await packaged(db.skillFileUpstream, s.id)));
+      found.push({ ...installed, source: "site", files: keep(files) });
       continue;
     }
     const { skills, manifest } = marketplace.entries.find((e) => e.name === p.entryName) ?? {};

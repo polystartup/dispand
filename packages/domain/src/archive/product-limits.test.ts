@@ -504,7 +504,6 @@ test("a plugin's files are ones the product keeps: a skill site's as packages, a
   const at = (record: string, path: string) => ({ key: "archive.record", values: { record, at: path } });
   const file = (path: string, fileId = "a1") => ({ path, fileId });
   for (const files of [
-    [],
     [file("x/notes.txt")],
     [file("x/SKILL.md"), file("x/notes.txt", "a2"), file("x/NOTES.txt", "a2")],
     [file("greet/SKILL.md"), file("other/notes.txt", "a2")],
@@ -514,7 +513,8 @@ test("a plugin's files are ones the product keeps: a skill site's as packages, a
   const [git, site] = setup().plugins;
   const large = known(() => MAX_FILE_BYTES);
   const files = ["a", "b"].flatMap((folder) => ["SKILL.md", "1", "2", "3"].map((name) => file(`${folder}/${name}`)));
-  expect(productProblem("plugins", { ...site!, files } as never, large)).toBeUndefined();
+  // One installed for none of its skills has none.
+  for (const kept of [files, []]) expect(productProblem("plugins", { ...site!, files: kept } as never, large)).toBeUndefined();
   expect(productProblem("plugins", { ...site!, files: [...files, file("b/4")] } as never, large)).toEqual({ at: "files" });
   const native = (count: number, size: number) => {
     const files = Array.from({ length: count }, (_, i) => file(`${i}.bin`));

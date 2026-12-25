@@ -1,7 +1,7 @@
 import { createHash, generateKeyPairSync } from "node:crypto";
 import { call } from "@orpc/server";
 import { and, asc, eq, sql } from "drizzle-orm";
-import { expect, onTestFinished, test } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 import { fakeModel, type Script } from "../cloud/test-model.ts";
 import { createAuth } from "../auth.ts";
 import { beginConnect, pressConnect } from "../connector/connect.ts";
@@ -24,7 +24,7 @@ import { shapeProblem } from "../plugins/definition-shape.ts";
 import { buildPage } from "../pages/build.ts";
 import { hasPlaceholder } from "../plugins/components.ts";
 import { followPlugins } from "../plugins/follow.ts";
-import { fixtureRepo, installReviewed, lawFirm, lawFirmMarket, updatePlugin } from "../plugins/test-support.ts";
+import { fakeSite, fixtureRepo, installReviewed, lawFirm, lawFirmMarket, skillMd, updatePlugin } from "../plugins/test-support.ts";
 import { platformToolCaller } from "../platform/cloud.ts";
 import { callPlatformTool, type JobIdentity } from "../platform/call.ts";
 import { removeRunContent } from "../retention/runs.ts";
@@ -125,6 +125,41 @@ test("a webhook's delivery that came while the workspace was held goes with it a
       content: JSON.stringify({ contentType: "application/json", body }),
     },
   ]);
+});
+
+test("a skill site's plugin goes with the files the site gave, whichever its owner changed, and one installed for none of its skills with none", async () => {
+  onTestFinished(() => void vi.unstubAllGlobals());
+  const { context } = await workspace();
+  const site = "https://skills.example";
+  const given = { "greet/SKILL.md": skillMd("greet"), "greet/references/tone.md": "Warm.", "part/SKILL.md": skillMd("part") };
+  fakeSite({
+    [`${site}/.well-known/skills/index.json`]: JSON.stringify({
+      skills: [
+        { name: "greet", files: ["SKILL.md", "references/tone.md"] },
+        { name: "part", files: ["SKILL.md"] },
+      ],
+    }),
+    ...Object.fromEntries(Object.entries(given).map(([path, text]) => [`${site}/.well-known/skills/${path}`, text])),
+  });
+  const market = await call(router.marketplaces.add, { url: site, kind: "well-known" }, { context });
+  const entry = { marketplaceId: market.id, entryName: "skills.example" };
+  await installReviewed(context, { ...entry, skills: ["greet", "part"] });
+  await context.db
+    .update(db.skillFiles)
+    .set({ content: Buffer.from("Cold.") })
+    .where(eq(db.skillFiles.path, "greet/references/tone.md"));
+  const { plugins, skills, bytes } = await exported(context);
+  const textsOf = async (files: { path: string; fileId: string }[]) =>
+    Object.fromEntries(await Promise.all(files.map(async (f) => [f.path, (await bytes(f.fileId)).toString()] as const)));
+  const [plugin] = plugins;
+  if (plugin?.source !== "site") throw new Error("No plugin of a site");
+  expect(await textsOf(plugin.files)).toEqual(given);
+  expect(await textsOf(skills.find((s) => s.pluginId === plugin.id)!.files)).toEqual({ ...given, "greet/references/tone.md": "Cold." });
+
+  await context.db.delete(db.skillPackages);
+  await context.db.delete(db.plugins);
+  await installReviewed(context, { ...entry, skills: [], nativeInstall: true });
+  expect((await exported(context)).plugins).toMatchObject([{ source: "site", files: [] }]);
 });
 
 test("a field edited, a row deleted and a file swept while changes of rows still wait for a trigger", async () => {
@@ -1429,7 +1464,7 @@ const REFUSED: Record<string, string | ((context: Context, agentId: string) => P
   "marketplaces.fields": "The one procedure that adds one parses its address with it, and no other changes it",
   "plugins.address": "It is an address its marketplace's file gave, held to 2,000 characters as it is read (`gitUrl`), or its site's own",
   "plugins.drafts": "A draft is made of an approved item its schema parsed, and `plugins/drafts.ts` keeps at most as many",
-  "plugins.site": "`readWellKnownSkills` keeps only the skills `validatePackage` takes, and one of no skill has nothing to install",
+  "plugins.site": "`readWellKnownSkills` keeps only the skills `validatePackage` takes, and one installed for none of its skills has no file",
   "plugins.native": "`readRunnerFiles` gives none past the size, and the plugin is installed without them",
   "pluginTables.definition": "A file's definition is held to it as it is read, and `definitionAfter` makes its fields of two that were, each once",
   "tools.actions": "A server that lists more is refused whole, before what is too large is left out",
