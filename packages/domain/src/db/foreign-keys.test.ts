@@ -102,6 +102,7 @@ const LISTED: Record<string, [Kind, string]> = {
   "spending_reservations.spending_id → spending": ["written", "decide: the step's workspace's spending row"],
   "step_runs.harness_id → harnesses": ["checked", "agentHarnesses, sessionHarness"],
   "step_runs.run_id → runs": ["child", "the run's steps"],
+  "team_members.team_id → teams": ["child", "the team's people"],
   "tables.parent_field_id → fields": ["written", "a field of the table itself"],
   "tables.plugin_id → plugins": ["one workspace", "plugins/setup.ts"],
   "tools.plugin_id → plugins": ["one workspace", "plugins/setup.ts"],

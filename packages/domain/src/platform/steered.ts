@@ -15,6 +15,7 @@ const READS = [
   "agents_record",
   "harnesses_limits",
   "workspace_checkpoint",
+  "workspace_teams",
   "spending_month",
   "spending_agent",
   "spending_trigger",

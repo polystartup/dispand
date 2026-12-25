@@ -80,7 +80,7 @@ const Entry = z.object({
 
 /** The details as stored: strings cut, any value equal to an opened secret dropped, the whole within `MAX_DETAILS`. */
 function cutDetails(details: AuditDetails): AuditDetails {
-  const out: Record<string, string | number> = {};
+  const out: Record<string, string | number | string[]> = {};
   for (const [key, value] of Object.entries(details)) {
     if (value === undefined) continue;
     if (typeof value === "string") {

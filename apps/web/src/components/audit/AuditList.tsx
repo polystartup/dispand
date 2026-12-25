@@ -20,9 +20,10 @@ const shownAt = (at: string) => new Date(`${at.slice(0, 23)}Z`);
 const CENTS = new Set<string>(AUDIT_CENTS);
 const PRICES = new Set<string>(AUDIT_PRICES);
 
-/** Which words a row's action takes: a pause says what paused it, strict permissions what they were switched to. */
+/** Which words a row's action takes: a pause says what paused it, a workspace team's change whether it was renamed, strict permissions what they were switched to. */
 function wordsFor({ action, details }: Row) {
   if (action === "job.paused") return details.reason === "planLimit" && details.scope === "runner" ? "runnerPlanLimit" : details.reason;
+  if (action === "team.updated") return details.previousName === undefined ? undefined : "renamed";
   return action === "workspace.strictPermissionsSwitched" ? details.status : undefined;
 }
 
@@ -138,7 +139,7 @@ export function AuditList({ filter = {}, live = false }: { filter?: Filter; live
         {rows.map((row) => (
           <li key={row.id} className="rounded-xl px-4 py-3 text-[14px] even:bg-stripe">
             <div className="flex flex-wrap items-baseline gap-x-2">
-              <span className="font-medium">{t(`action.${row.action}`, { context: wordsFor(row), ...valuesFor(row, t, number) })}</span>
+              <span className="font-medium">{t(`action.${row.action}`, { ...row.details, context: wordsFor(row), ...valuesFor(row, t, number) })}</span>
               {row.result !== "ok" && <Status status={row.result} />}
               <span className="text-muted">
                 {t(`resource.${row.resourceType}`)}

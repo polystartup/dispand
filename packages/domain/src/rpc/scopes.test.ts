@@ -236,7 +236,7 @@ test("the procedures a reader may call are those of READER_PROCEDURES, no more a
 
 /** What gives a reader, by its module: the variant of `authorize`, the listings of the workspaces a person can open with the query behind them, and the people directory. */
 const READER_VARIANTS: Record<string, string[]> = {
-  "workspace/authorize.ts": ["authorizeReading", "mine", "listMine", "openable"],
+  "workspace/authorize.ts": ["authorizeReading", "canRead", "mine", "listMine", "openable"],
   "workspace/people.ts": ["workspacePeopleRows"],
 };
 
@@ -337,6 +337,7 @@ test("every use of a reader variant and every direct read of workspace_members i
     "workspace/authorize.ts#authorize authorizeReading",
     "workspace/authorize.ts#authorizeReading openable",
     // Whether the person has a role, or manages: a reader's row counts for neither.
+    "workspace/authorize.ts#canRead workspaceMembers",
     "workspace/authorize.ts#hasOne workspaceMembers",
     "workspace/authorize.ts#hasRole workspaceMembers",
     "workspace/authorize.ts#inWorkspace workspaceMembers",
@@ -368,6 +369,9 @@ test("every use of a reader variant and every direct read of workspace_members i
     "workspace/people.ts#workspacePeopleRows workspaceMembers",
     // As the password reset.
     "workspace/profile.ts#auditPerson mine",
+    "workspace/teams.ts#add canRead",
+    "workspace/teams.ts#add workspaceMembers",
+    "workspace/teams.ts#teamPeople canRead",
   ]);
 });
 

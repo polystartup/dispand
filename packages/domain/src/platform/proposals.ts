@@ -24,6 +24,7 @@ import {
   setupSteps,
   skillPackages,
   tables,
+  teams,
   tools as toolsTable,
   triggers,
   user,
@@ -45,6 +46,7 @@ import { inSpan, tracer } from "../telemetry/index.ts";
 import { recordCreated } from "../plugins/created.ts";
 import { declared, destroys, type PageShown, type Powers } from "../pages/powers.ts";
 import { english, isMessageKey, message, type Message, type MessageValues, say, sentence, type Text } from "../messages/index.ts";
+import { keptTeamName } from "../workspace/teams.ts";
 import { canonical } from "./approvals.ts";
 import { catalogEntry, defaultDisabled, defaultUnasked } from "../tools/catalog.ts";
 import { FROZEN_REVISION, savedPermissions, strictTargets, toolPermissionTarget } from "../agents/tool-ask.ts";
@@ -440,6 +442,7 @@ async function unwatchable(db: Db, workspaceId: string, items: ProposalItem[], i
 async function guardedItem(db: Db, workspaceId: string, tool: string, input: unknown): Promise<Message | null> {
   // Parsed by the tool's own schema: these keys have these types.
   const { id, name } = input as { id: string; name: string };
+  if ((tool === "workspace_create_team" || tool === "workspace_update_team") && name !== undefined && keptTeamName(name)) return say("workspace.teamNameKept");
   if (tool === "agents_update") return assistantGuard(db, workspaceId, id, { name });
   return tool === "agents_delete" ? assistantGuard(db, workspaceId, id, "delete") : null;
 }
@@ -1256,7 +1259,7 @@ export const harnessDetail = (kind: string, runner: string | null, mode: string 
       : { text: kind };
 
 export type ProposalName = {
-  kind: "agent" | "harness" | "tool" | "skill" | "table" | "field" | "row" | "trigger" | "workflow" | "catalog" | "plugin" | "page" | "person";
+  kind: "agent" | "harness" | "tool" | "skill" | "table" | "field" | "row" | "trigger" | "workflow" | "catalog" | "plugin" | "page" | "person" | "team";
   /** A row's is its first field, as text: empty when that is. */ name: string;
   detail?: Text;
   /** A row's table, where the person opens it: two rows may be called the same. */ tableId?: string;
@@ -1272,6 +1275,9 @@ const REFS: Record<string, Record<string, ProposalName["kind"]>> = {
   agents_delete: { id: "agent" },
   agents_set_tool_permission: { agentId: "agent", toolId: "tool" },
   harnesses_set_limit: { id: "harness" },
+  workspace_create_team: { people: "person" },
+  workspace_update_team: { id: "team", add: "person", remove: "person" },
+  workspace_delete_team: { id: "team" },
   tables_rename: { id: "table" },
   tables_set_primitive: { id: "table" },
   tables_delete: { id: "table" },
@@ -1533,6 +1539,10 @@ export const CONSEQUENCES: Record<string, (input: Input, before: Input) => (Cons
   agents_draft: () => [],
   harnesses_set_limit: () => ["costs"],
   workspace_set_checkpoint: () => ["costs"],
+  // A team gives no right.
+  workspace_create_team: () => [],
+  workspace_update_team: () => [],
+  workspace_delete_team: () => ["loss"],
   // A Job's trigger that starts by itself is made off unless the item turns it on (`triggers.create`).
   triggers_create: (input) => (starts(input.config) && input.enabled === true ? ["running"] : []),
   // As it will be: its enabled state and config, where the item doesn't give them, as they are now.
@@ -2032,6 +2042,15 @@ export async function itemsView(db: Db, workspaceId: string, items: ProposalItem
           .where(and(inArray(user.id, w), memberOf(workspaceId))),
       (r) => ({ name: r.name }),
     );
+  await found(
+    "team",
+    (w) =>
+      db
+        .select({ id: teams.id, name: teams.name })
+        .from(teams)
+        .where(and(inArray(teams.id, w), eq(teams.workspaceId, workspaceId))),
+    (r) => ({ name: r.name }),
+  );
   await found(
     "workflow",
     (w) =>

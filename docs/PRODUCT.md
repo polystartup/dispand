@@ -373,6 +373,7 @@ Status: Prototype
   agent's Jobs tab and Runs mark it; not a conversation, nor a Job on Claude Code or Codex, whose own shell Dispand doesn't
   see (its page says "No row changed and no tool action through Dispand"). A Job card in a chat says the rows it changed.
   Agents with `configure` read it too (`jobs_did`), of their own tables.
+- **Workspace teams** (no screen yet): named lists of a workspace's people, which its managers make and change, or an agent through a proposal one of them approves; every member reads them, and a team gives no right by itself.
 - **Audit** (sidebar, and a section of the page of a Job you started; only for the workspace's managers): what the agents' work did and met,
   newest first, 50 at a time. Today a Job's life: created (who or what made it), queued for its
   harness, started (on which harness and runner, or resumed), waiting for an answer, finished or

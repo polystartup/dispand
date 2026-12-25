@@ -76,6 +76,11 @@ export function hasRole(db: Db | Tx, userId: string | Column, workspaceId: strin
   return hasOne(db, userId, workspaceId, ne(workspaceMembers.role, "reader"), organizationId);
 }
 
+/** `authorizeReading` as a condition another statement embeds: `hasRole`, a reader too. Only for what a reader may be in. */
+export function canRead(db: Db | Tx, userId: string | Column, workspaceId: string | Column | SQL) {
+  return hasOne(db, userId, workspaceId, isNotNull(workspaceMembers.role));
+}
+
 /** `manages` as a condition another statement embeds, as `hasRole`. */
 export const isManager = (db: Db | Tx, userId: string | Column, workspaceId: string | Column | SQL) =>
   hasOne(db, userId, workspaceId, eq(workspaceMembers.role, "manager"));

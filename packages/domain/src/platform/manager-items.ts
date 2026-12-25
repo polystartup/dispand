@@ -84,6 +84,12 @@ function labelOf(item: { tool: string; input: unknown }): string {
       return "a harness's limit";
     case "workspace_set_checkpoint":
       return "the checkpoint";
+    case "workspace_create_team":
+      return "a workspace team";
+    case "workspace_update_team":
+      return "a workspace team's change";
+    case "workspace_delete_team":
+      return "a workspace team's removal";
     case "spending_set_budget":
       return "a budget";
     case "spending_set_job_limit":

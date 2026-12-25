@@ -16,6 +16,7 @@ import { managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
 import { limitsOf } from "../spending/limits.ts";
 import { manages } from "./authorize.ts";
 import { auditedEverywhere } from "./organization.ts";
+import { createTeam, deleteTeam, teams, updateTeam } from "./teams.ts";
 
 /** How many Jobs of one root cause go before a person is asked to let them go on. */
 export const Checkpoint = z.number().int().min(1).max(100_000);
@@ -156,6 +157,10 @@ export const workspace = {
   contacts,
   people,
   removePerson,
+  teams,
+  createTeam,
+  updateTeam,
+  deleteTeam,
   checkpoint,
   setCheckpoint,
   filesLimit,

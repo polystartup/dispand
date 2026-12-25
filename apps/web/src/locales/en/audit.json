@@ -187,6 +187,12 @@
       "releaseNotesOn": "Stem set to read release notes",
       "releaseNotesOff": "Stem no longer reads release notes"
     },
+    "team": {
+      "created": "Created the workspace team {{teamName}}",
+      "updated": "Changed the workspace team {{teamName}} ({{peopleAdded}} added, {{peopleRemoved}} removed)",
+      "updated_renamed": "Renamed the workspace team {{previousName}} to {{teamName}}",
+      "deleted": "Deleted the workspace team {{teamName}}"
+    },
     "profile": {
       "updated": "Profile updated",
       "passwordReset": "Password reset with the setup code",
@@ -243,7 +249,8 @@
     "user": "Person",
     "budget": "Budget",
     "connector": "Connected app",
-    "workflow": "Workflow"
+    "workflow": "Workflow",
+    "team": "Workspace team"
   },
   "detail": {
     "agentId": "Agent id",
@@ -366,6 +373,12 @@
     "period": "Period",
     "timeZone": "Time zone",
     "timeZoneBefore": "Time zone before",
+    "teamName": "Workspace team",
+    "previousName": "Former name",
+    "peopleAdded": "People added",
+    "peopleRemoved": "People removed",
+    "addedUserIds": "User IDs added",
+    "removedUserIds": "User IDs removed",
     "by": "By",
     "why": "Went on after",
     "answer": "Answer",
@@ -428,6 +441,7 @@
     "plugin": "Plugin changes",
     "setup": "Setup exports",
     "workspace": "Workspace access",
+    "team": "Workspace teams",
     "profile": "Profile",
     "budget": "Budgets",
     "connector": "Connected apps",

@@ -40,6 +40,11 @@ export const RESOURCE_OF: Record<string, AuditResource> = {
   setup: "job",
   // `setup_propose`, by its whole name: the proposal it makes, as `propose`'s.
   setup_propose: "proposal",
+  // The workspace's teams, by the tools' whole names.
+  workspace_teams: "team",
+  workspace_create_team: "team",
+  workspace_update_team: "team",
+  workspace_delete_team: "team",
   // `skills_search`: a search of the skill directory, outside the workspace: no row of its own.
   skills: "workspace",
   // `files_read`: a file the Job read, named in its details.

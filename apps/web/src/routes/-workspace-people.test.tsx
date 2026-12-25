@@ -22,8 +22,8 @@ const { forgetHandover, useHandover } = await import("../lib/handover-notice.ts"
 const { Route } = await import("./_app.settings.people.tsx");
 const scope = { workspaceId: "w", organizationId: "o" };
 const managedScope = { ...scope, workspaceName: "Engineering", organizationName: "Northwind" };
-const owner = { userId: "owner", name: "Ada", email: "ada@example.com", twoFactor: false, role: "owner" as const };
-const member = { userId: "member", name: "Sam", email: "sam@example.com", twoFactor: false, role: "member" as const };
+const owner = { userId: "owner", name: "Ada", email: "ada@example.com", twoFactor: false, teams: [], role: "owner" as const };
+const member = { userId: "member", name: "Sam", email: "sam@example.com", twoFactor: false, teams: [], role: "member" as const };
 /** The owner's organization, whose list says who belongs to another one too. */
 const directoryOf = (...people: { userId: string; name: string; email: string; role: "owner" | "manager" | "member"; elsewhere?: boolean }[]) => ({
   workspaces: [],

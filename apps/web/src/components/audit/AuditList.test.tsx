@@ -207,7 +207,13 @@ test("every action, resource and detail has its words in English and French", ()
       for (const key of keys) expect((words(l).action as Record<string, Record<string, string>>)[family]?.[key], `${l} ${a}`).toBeTruthy();
     }
     // Words that depend on the row: what paused a Job, what strict permissions were switched to.
-    for (const a of ["job.paused_budget", "job.paused_jobLimit", "workspace.strictPermissionsSwitched_on", "workspace.strictPermissionsSwitched_off"]) {
+    for (const a of [
+      "job.paused_budget",
+      "job.paused_jobLimit",
+      "workspace.strictPermissionsSwitched_on",
+      "workspace.strictPermissionsSwitched_off",
+      "team.updated_renamed",
+    ]) {
       const [family, name] = a.split(".") as [string, string];
       expect((words(l).action as Record<string, Record<string, string>>)[family]?.[name], `${l} ${a}`).toBeTruthy();
     }
@@ -327,6 +333,46 @@ test("the checkpoint and the files limit show their values before and after as p
   for (const n of ["100", "250"]) expect(within(checkpoint!).getByText(n)).toBeTruthy();
   expect(within(files!).getByText("Files limit changed from 10,240 MiB to 500 MiB")).toBeTruthy();
   for (const n of ["10,240", "500"]) expect(within(files!).getByText(n)).toBeTruthy();
+});
+
+test.each([
+  [
+    "en",
+    [
+      "Created the workspace team Support",
+      "Changed the workspace team Support (2 added, 1 removed)",
+      "Renamed the workspace team Support to Care",
+      "Deleted the workspace team Care",
+    ],
+  ],
+  [
+    "fr",
+    [
+      "Équipe de l’espace de travail Support créée",
+      "Équipe de l’espace de travail Support modifiée (2 de plus, 1 de moins)",
+      "Équipe de l’espace de travail Support renommée en Care",
+      "Équipe de l’espace de travail Care supprimée",
+    ],
+  ],
+] as const)("a workspace team's rows name it, who changed it and what changed (%s)", async (language, texts) => {
+  fake.audit.traceUrl.mockResolvedValue({ traceUrl: null });
+  const team = { actor: { type: "user", userId: "user_1" }, actorName: "Ada", jobId: null, resourceType: "team", resourceId: "team_1" } as const;
+  fake.audit.list.mockResolvedValue({
+    rows: [
+      row("aud_1", { ...team, action: "team.created", details: { teamName: "Support", peopleAdded: 0 } }),
+      row("aud_2", { ...team, action: "team.updated", details: { teamName: "Support", peopleAdded: 2, peopleRemoved: 1 } }),
+      row("aud_3", { ...team, action: "team.updated", details: { teamName: "Care", previousName: "Support", peopleAdded: 0, peopleRemoved: 0 } }),
+      row("aud_4", { ...team, action: "team.deleted", details: { teamName: "Care" } }),
+    ],
+    next: null,
+  });
+  mount(
+    <I18nextProvider i18n={createI18n(language)}>
+      <AuditList />
+    </I18nextProvider>,
+  );
+  const items = await screen.findAllByRole("listitem");
+  for (const [i, text] of texts.entries()) expect(within(items[i]!).getByText(text)).toBeTruthy();
 });
 
 test("a budget's amounts in French", async () => {

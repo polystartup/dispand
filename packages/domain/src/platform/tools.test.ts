@@ -111,10 +111,14 @@ test("the tools are exactly the data and configure ones, on tables, fields, rows
     "workflows_list",
     "workflows_save",
     "workspace_checkpoint",
+    "workspace_create_team",
+    "workspace_delete_team",
     "workspace_review",
     "workspace_set_checkpoint",
+    "workspace_teams",
+    "workspace_update_team",
   ]);
-  expect(PLATFORM_TOOLS).toHaveLength(62);
+  expect(PLATFORM_TOOLS).toHaveLength(66);
   expect(
     PLATFORM_TOOLS.every((t) =>
       [
@@ -181,7 +185,10 @@ test("the tools are exactly the data and configure ones, on tables, fields, rows
     "triggers_release",
     "triggers_update",
     "workflows_save",
+    "workspace_create_team",
+    "workspace_delete_team",
     "workspace_set_checkpoint",
+    "workspace_update_team",
   ]);
   // What needs a person, and what agents never touch, are named as not tools. Audit retention is
   // the owner's only, not even a grant: shortening it erases the trail of what agents did.
