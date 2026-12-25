@@ -1653,6 +1653,13 @@
       "when": 1798194176457,
       "tag": "0235_trigger_opened_for",
       "breakpoints": true
+    },
+    {
+      "idx": 236,
+      "version": "7",
+      "when": 1798204539470,
+      "tag": "0236_end_unknown_openings",
+      "breakpoints": true
     }
   ]
 }

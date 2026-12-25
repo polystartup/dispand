@@ -48,3 +48,55 @@ test("0235 names the sign-ins of a trigger opened already, and hides what one op
   ]);
   expect((await db.execute(sql`select bool_and(replaces) as all from tool_sign_ins`)) as { rows: unknown[] }).toMatchObject({ rows: [{ all: true }] });
 });
+
+test("0236 ends the openings of who has no sign-in on a private tool the trigger uses, polled, its agent's or a skill's", async () => {
+  const db = await openDb("pglite://memory");
+  onTestFinished(() => closeDb(db));
+  await migrateTo(db, "0235_trigger_opened_for");
+  await db.execute(sql`insert into organizations (id) values ('org')`);
+  await db.execute(sql`insert into workspaces (id, organization_id) values ('ws', 'org')`);
+  await db.execute(
+    sql`insert into "user" (id, name, email) values ('ana', 'Ana', 'ana@example.com'), ('bo', 'Bo', 'bo@example.com'), ('cy', 'Cy', 'cy@example.com')`,
+  );
+  await db.execute(sql`insert into tools (id, workspace_id, name, kind, url, transport, auth, sign_in_mode)
+    select id, 'ws', id, 'http', 'https://' || id || '.example/mcp', 'streamable-http', 'oauth', mode
+    from (values ('mail', 'private'), ('diary', 'private'), ('shared', 'shared')) v (id, mode)`);
+  // Ana has Mail alone; Bo both, one to sign in to again; Cy began one and never finished.
+  await db.execute(sql`insert into tool_sign_ins (id, workspace_id, tool_id, user_id, oauth_sealed, oauth_status, replaces) values
+    ('ana_mail', 'ws', 'mail', 'ana', 'x', 'connected', true), ('bo_mail', 'ws', 'mail', 'bo', 'x', 'connected', true),
+    ('bo_diary', 'ws', 'diary', 'bo', 'x', 'reauthorize', true), ('cy_mail', 'ws', 'mail', 'cy', 'x', 'authorize', true)`);
+  await db.execute(sql`insert into harnesses (id, workspace_id, name, type, kind) values ('h', 'ws', 'H', 'cloud', 'anthropic')`);
+  await db.execute(sql`insert into agents (id, workspace_id, name, harness_id, system_prompt)
+    select id, 'ws', id, 'h', '' from (values ('mails'), ('both'), ('skilled'), ('none')) v (id)`);
+  await db.execute(
+    sql`insert into agent_tools (agent_id, tool_id) values ('mails', 'mail'), ('mails', 'shared'), ('both', 'mail'), ('both', 'diary'), ('none', 'shared')`,
+  );
+  await db.execute(sql`insert into skill_packages (id, workspace_id, name, description) values ('pack', 'ws', 'pack', '')`);
+  await db.execute(sql`insert into skill_package_tools (package_id, tool_id) values ('pack', 'diary')`);
+  await db.execute(sql`insert into agent_skills (agent_id, package_id) values ('skilled', 'pack')`);
+  const trigger = (id: string, agent: string, by: string, polls: string | null = null) =>
+    db.execute(sql`insert into triggers (id, agent_id, owner_id, kind, name, config, access, private_opened_by, private_opened_for)
+      values (${id}, ${agent}, ${by}, ${polls ? "poll" : "webhook"}, ${id}, ${JSON.stringify(polls ? { kind: "poll", toolId: polls } : { kind: "webhook" })}::jsonb, 'private', ${by}, '["was"]')`);
+  await trigger("a_mail", "mails", "ana");
+  await trigger("b_agents", "both", "ana");
+  await trigger("c_skills", "skilled", "ana");
+  await trigger("d_polled", "none", "ana", "diary");
+  await trigger("e_unused", "none", "ana", "shared");
+  await trigger("f_all", "both", "bo", "mail");
+  await trigger("g_begun", "mails", "cy");
+
+  await migrateDb(db);
+
+  const { rows } = (await db.execute(sql`select id, private_opened_by as by, private_opened_for as "for", access from triggers order by id`)) as {
+    rows: unknown[];
+  };
+  const kept = (id: string, by: string) => ({ id, by, for: ["was"], access: "private" });
+  const ended = (id: string) => ({ id, by: null, for: [], access: "private" });
+  expect(rows).toEqual([
+    kept("a_mail", "ana"),
+    ...["b_agents", "c_skills", "d_polled"].map(ended),
+    kept("e_unused", "ana"),
+    kept("f_all", "bo"),
+    ended("g_begun"),
+  ]);
+});
