@@ -173,6 +173,7 @@ export async function jobSpending(db: Db | Tx, workspaceId: string, runId: strin
     if (paused !== "budget" && paused !== "jobLimit") continue;
     const own: JobHold[] = [];
     const by = await heldBy(db, s.id, now);
+    if (by?.hold === "planLimit") continue;
     if (by?.hold === "jobLimit") {
       const limit = await jobLimitOf(db, s.id);
       if (limit) own.push({ scope: "jobLimit", cents: limit.limitMicros / MICROS_PER_CENT });

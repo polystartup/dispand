@@ -214,6 +214,34 @@ test("every action, resource and detail has its words in English and French", ()
   }
 });
 
+test("a plan-limit hold names its window as Your usage does, not its key", async () => {
+  fake.audit.traceUrl.mockResolvedValue({ traceUrl: null });
+  fake.audit.list.mockResolvedValue({
+    rows: [
+      row("aud_1", { action: "job.paused", details: { reason: "planLimit", window: "300" } }),
+      row("aud_2", { action: "job.paused", details: { reason: "planLimit", window: "10080:Opus" } }),
+      row("aud_3", { action: "job.paused", details: { reason: "planLimit", window: "10080" } }),
+    ],
+    next: null,
+  });
+  mount(<AuditList />);
+  const [five, opus, week] = await screen.findAllByRole("listitem");
+  expect(within(five!).getByText("5-hour")).toBeTruthy();
+  expect(within(opus!).getByText("Weekly · Opus")).toBeTruthy();
+  expect(within(week!).getByText("Weekly")).toBeTruthy();
+  expect(document.body.textContent).not.toMatch(/300|10080/);
+});
+
+test("a hold at the limit on a runner's login doesn't say it is its person's", async () => {
+  fake.audit.traceUrl.mockResolvedValue({ traceUrl: null });
+  fake.audit.list.mockResolvedValue({
+    rows: [row("aud_1", { action: "job.paused", details: { reason: "planLimit", scope: "runner", runnerId: "runner_1", window: "300" } })],
+    next: null,
+  });
+  mount(<AuditList />);
+  expect(await screen.findByText("Job paused at the plan limit on its runner's login")).toBeTruthy();
+});
+
 test("a pause says what paused it, and a budget's amounts and prices read as money", async () => {
   fake.audit.traceUrl.mockResolvedValue({ traceUrl: null });
   fake.audit.list.mockResolvedValue({

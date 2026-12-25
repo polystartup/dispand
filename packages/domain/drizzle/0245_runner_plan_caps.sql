@@ -1,0 +1,1 @@
+ALTER TABLE "runners" ADD COLUMN "plan_caps" jsonb DEFAULT '{}'::jsonb NOT NULL;

@@ -1,25 +1,14 @@
-import type { PlanWindow } from "@dispand/runner-protocol";
 import { ORPCError } from "@orpc/server";
 import { and, eq, gte, inArray, isNotNull, isNull, lt, or, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
-import {
-  type BudgetPeriod,
-  harnesses,
-  organizations,
-  runners,
-  spending,
-  spendingCalls,
-  subscriptionEnrollments,
-  subscriptionLimits,
-  user,
-  workspaces,
-} from "../db/schema.ts";
+import { type BudgetPeriod, harnesses, organizations, runners, spending, spendingCalls, subscriptionEnrollments, user, workspaces } from "../db/schema.ts";
 import { message } from "../messages/index.ts";
 import { liveEnrollments } from "../runners/enrollments.ts";
 import { authorize } from "../workspace/authorize.ts";
 import { limitsOf } from "./limits.ts";
 import { periodOf } from "./periods.ts";
+import { type AccountLimits, type PlanCaps, planAccounts } from "./plan-holds.ts";
 
 // Usage over a date range, for a person's own subscriptions (`mine`) and for the workspace (`usage`,
 // `shares`), and a budget's current day and month (`periodTotals`). Amounts are in millionths of a
@@ -63,9 +52,6 @@ export type Coverage = {
   keptFrom: string;
 };
 
-/** A plan window of the person's own subscription, as its runner last reported it. */
-export type OwnLimits = { windows: PlanWindow[]; reached: boolean; reportedAt: string };
-
 /** One of my enrollments in this workspace: a live one, or one I removed that still has calls in the range. */
 export type MyEnrollment = {
   enrollmentId: string;
@@ -76,8 +62,10 @@ export type MyEnrollment = {
   runnerName: string | null;
   live: boolean;
   signInNeeded: boolean;
-  /** Its provider's windows, mine alone: they may count use outside Dispand. Null until its runner reports them. */
-  limits: OwnLimits | null;
+  /** Its account's windows, whichever of my runners reported them last, mine alone: they may count use outside Dispand. Null until one does. */
+  limits: AccountLimits | null;
+  /** My limits on its CLI's windows, the same on all my subscriptions of it (`plan-holds.ts`): window key to share. */
+  caps: PlanCaps;
 };
 
 /** My calls of one day, enrollment and model. */
@@ -265,29 +253,17 @@ export async function myUsage(db: Db | Tx, place: Place, userId: string, range: 
     return { day: r.day, enrollmentId: r.enrollmentId!, provider: r.provider as Provider, model: r.model, ...part };
   });
   const live = await enrollmentsOf(db, place, eq(subscriptionEnrollments.userId, userId));
-  const limits = new Map(
-    live.size
-      ? (
-          await db
-            .select()
-            .from(subscriptionLimits)
-            .where(and(eq(subscriptionLimits.userId, userId), inArray(subscriptionLimits.enrollmentId, [...live.keys()])))
-        ).map((l) => [l.enrollmentId, l])
-      : [],
-  );
-  const enrollments: MyEnrollment[] = [...live.values()].map((e) => {
-    const l = limits.get(e.id);
-    return {
-      enrollmentId: e.id,
-      harness: e.harness,
-      provider: PROVIDER_OF[e.harness],
-      runnerId: e.runnerId,
-      runnerName: e.runnerName,
-      live: true,
-      signInNeeded: e.signInNeeded,
-      limits: l ? { windows: l.limits.windows, reached: l.limits.reached, reportedAt: l.reportedAt.toISOString() } : null,
-    };
-  });
+  const account = await planAccounts(db, place.workspaceId, userId, [...live.values()]);
+  const enrollments: MyEnrollment[] = [...live.values()].map((e) => ({
+    enrollmentId: e.id,
+    harness: e.harness,
+    provider: PROVIDER_OF[e.harness],
+    runnerId: e.runnerId,
+    runnerName: e.runnerName,
+    live: true,
+    signInNeeded: e.signInNeeded,
+    ...account(e),
+  }));
   // A removed or replaced one, by the calls it served: never another person's.
   for (const r of rows)
     if (!enrollments.some((e) => e.enrollmentId === r.enrollmentId))
@@ -300,6 +276,7 @@ export async function myUsage(db: Db | Tx, place: Place, userId: string, range: 
         live: false,
         signInNeeded: false,
         limits: null,
+        caps: {},
       });
   return { ...cover, enrollments, rows };
 }

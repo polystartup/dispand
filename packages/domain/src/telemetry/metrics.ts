@@ -220,7 +220,7 @@ export const METRICS = {
   "dispand.spending.cost": ["dispand.harness.kind"],
   // Ledger rows and past periods' spending rows the Audit's sweep deleted (`audit/sweep.ts`).
   "dispand.spending.swept": [],
-  // Steps a budget held, newly (`spending/audit.ts`); budgets reached, once per period and again once a top-up or a raise let their item go; Jobs released, by why (`reset`, `raise`, `removal`, `top-up`).
+  // Steps a budget held, newly (`spending/audit.ts`); budgets reached, once per period and again once a top-up or a raise let their item go; Jobs released, by why (`reset`, `raise`, `removal`, `top-up`, `continue`).
   "dispand.spending.pauses": ["dispand.pause.reason"],
   "dispand.spending.reached": ["dispand.spending.scope"],
   "dispand.spending.resumed": ["dispand.spending.why"],
@@ -234,8 +234,12 @@ export const METRICS = {
   // Workspaces their organization's owner deleted (`workspace/organization.ts`).
   "dispand.workspace.deleted": [],
   "dispand.spending.dropped": [],
-  // A spending setting a person changed (`spending/settings.ts`): `budget`, `jobLimit`, `agentBudget`, `agentJobLimit`, `triggerBudget`, `triggerJobLimit`, `timeZone` or `price`.
+  // A spending setting a person changed (`spending/settings.ts`): `budget`, `jobLimit`, `agentBudget`, `agentJobLimit`, `triggerBudget`, `triggerJobLimit`, `timeZone`, `price` or `runnerPlanLimit`.
   "dispand.spending.set": ["dispand.spending.setting"],
+  // A person's limit on a window of their own subscription (`spending.setPlanLimit`): set or removed (ok), or not their live enrollment (refused).
+  "dispand.plan_limit.set": ["dispand.result"],
+  // Steps such a limit, or a manager's on a runner's login, held before a turn (`held`), and those that went on: at a reset, a raise or a removal (`released`), or as their person continued past it (`overridden`).
+  "dispand.plan_limit.holds": ["dispand.harness.kind", "dispand.result"],
   // An idle pool connection the database ended (`db/client.ts`): the error's class and SQLSTATE, never its message.
   "dispand.db.connections.lost": ["error.type", "db.response.status_code"],
   // The instrumentations' own (`apps/web/telemetry-preload.mjs`): methods, codes and peers, never a path or a query.

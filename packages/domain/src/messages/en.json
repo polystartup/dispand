@@ -46,7 +46,8 @@
     "guard": {
       "delete": "Stem can't be deleted.",
       "rename": "Stem can't be renamed."
-    }
+    },
+    "itemCutShort": "This item took too long and was closed as cut short: nothing was made by this call. Call proposal_apply to see where the proposal stands."
   },
   "tools": {
     "notFound": "This tool doesn't exist.",
@@ -147,7 +148,7 @@
       "notConnected": "{{name}} isn't connected yet: connect it on its page in Plugins › Tools.",
       "listFailed": "Couldn't list the tool's actions.",
       "signInRefused": "The sign-in was refused or cancelled: connect the tool again.",
-      "providedClientRefused": "Google refused the sign-in with the client this install provides, or it was cancelled. If Google doesn't let your account use it, enter your own Google Cloud OAuth client on the tool's page, then connect again.",
+      "providedClientRefused": "The vendor refused the sign-in with the client this install provides, or it was cancelled. If the vendor doesn't let your account use it, enter your own OAuth client on the tool's page, then connect again.",
       "microsoftRefused": "Microsoft refused the sign-in, or it was cancelled. With a work or school account, your organization's administrator may have to approve Dispand first: ask them, then connect again. A personal Outlook.com account needs no approval.",
       "signInUnfinished": "The sign-in couldn't be finished: connect the tool again.",
       "runnerNoActions": "The runner listed no actions.",
@@ -448,6 +449,7 @@
       "noFilesFromText": "Files can't be set from text in “{{field}}”.",
       "got": {
         "number": "“{{field}}”: expected a number, got “{{value}}”.",
+        "commaNumber": "“{{field}}”: “{{value}}” can be read two ways. Write it without the comma, or with a point for decimals.",
         "checkbox": "“{{field}}”: expected true or false, got “{{value}}”.",
         "date": "“{{field}}”: expected a date, YYYY-MM-DD, got “{{value}}”.",
         "url": "“{{field}}”: expected an http(s) URL, got “{{value}}”.",
@@ -806,7 +808,8 @@
     "rerunTaken": "Its item was handled again by another Job since: this Job can't run again.",
     "rerunCheckpoint": "Its chain waits for an Approval at a checkpoint, or was declined there: this Job can't run again.",
     "rerunHeld": "A budget holds this trigger's new Jobs: this Job can't run again now.",
-    "rerunNoRoom": "This trigger can't start another Job now: it reached its Jobs per hour, or it runs one at a time and a Job is running. Try again later."
+    "rerunNoRoom": "This trigger can't start another Job now: it reached its Jobs per hour, or it runs one at a time and a Job is running. Try again later.",
+    "notAtPlanLimit": "Nothing you started by hand waits here for your plan limit."
   },
   "notes": {
     "notFound": "This note doesn't exist."

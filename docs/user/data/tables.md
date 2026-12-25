@@ -30,7 +30,7 @@ Click the plus button at the right end of the field headers, type a **Field name
 | --- | --- | --- |
 | **Text** | A short text | Up to 10,000 characters. |
 | **Long text** | A long text | Up to 100,000 characters. |
-| **Number** | A number | |
+| **Number** | A number | Decimals take a point or a comma. A number such as `1,234` is refused, because it can be read two ways: type `1234` or `1.234`. |
 | **Checkbox** | Checked or not | |
 | **Date** | A day | Stored as `YYYY-MM-DD`. |
 | **URL** | A web address | Must start with `http://` or `https://`. Up to 2,000 characters. |
@@ -43,7 +43,7 @@ A table has at most 200 fields. Field names are unique in their table, ignoring 
 Open a field's menu (the arrow next to its name) for these actions:
 
 - **Rename**.
-- **Change type**. The dialog counts how many values will be converted and how many cannot be and will be cleared. Values that fit the new type are converted, the others are cleared. On a large table the change takes a while: the table's rows can't be edited until it is done, and if it fails, nothing changes. Counting for the dialog doesn't hold up edits. You cannot change a field into a **Link to a row**: create a link field instead.
+- **Change type**. The dialog counts how many values will be converted and how many cannot be and will be cleared. Values that fit the new type are converted, the others are cleared. On a large table the change takes a while: the table's rows can't be edited until it is done, and if it fails, nothing changes. Counting for the dialog doesn't hold up edits. When you change a **Files** field, the dialog also counts the files that will be deleted for good: at most their names stay, as text. You cannot change a field into a **Link to a row**: create a link field instead.
 - **Edit choices**, for a **Single select**: rename, add and remove choices, then click **Save choices**. Rows keep a renamed choice. Rows that hold a removed choice lose that value. If someone added a choice while the dialog was open, nothing is saved and a message says so: open **Edit choices** again.
 - **Move left** and **Move right**.
 - **Delete field**. Its values are deleted from every row. A table keeps at least one field, so **Delete field** is off when only one is left. While a [trigger](../automate/triggers.md) that is on starts at a change to this field, you cannot delete it: the error names the trigger and its agent. Change what it watches or turn it off first.
@@ -55,7 +55,7 @@ A single select gets its choices when you create it, or from its values when you
 The grid shows 100 rows at a time. Click **Load more** for the next ones.
 
 - Click a cell to select it. Click it again, double-click it or press Enter or F2 to edit it. The keys that move between cells are in [Read a table](../workspace/read-a-table.md). Typing on a selected text, number or URL cell starts editing with that character. A click on a checkbox cell checks or unchecks it. Editing a **Files** cell opens its row. Backspace or Delete clears the selected cell, except a **Files** cell.
-- While editing, Enter saves, Tab saves and moves to the next cell, Escape cancels. In a **Long text** cell, Enter starts a new line: press Cmd or Ctrl and Enter to save. A value that does not fit its field (a bad date, a number that is not a number) shows a message naming the field and is not saved.
+- While editing, Enter saves, Tab saves and moves to the next cell, Escape cancels. In a **Long text** cell, Enter starts a new line: press Cmd or Ctrl and Enter to save. A value that does not fit its field (a bad date, a number that is not a number) shows a message naming the field and is not saved: the cell stays open, wherever you click in the grid or on **Filter** and **Sort**, until you correct the value or press Escape.
 - In a list of choices or rows, the up and down arrows, Home, End or a letter move to an option, and Enter or Space chooses it. Moving alone chooses nothing.
 - **New row** opens a dialog. Fill at least one field and click **Create row**. The row exists only once you click it. You add files from the row afterwards, because files need an existing row.
 - The expand button next to a row's checkbox opens the row in full, with its creation and update times and **Delete row**. Each field is saved when you leave it. Changes made by other people or agents show there as they happen, except in a field you have typed in and not saved yet.
@@ -69,7 +69,7 @@ Changes made by other people or agents reach the grid as they happen, except whi
 
 Use **Filter** and **Sort** above the grid.
 
-- A filter is a field, a condition and a value. Add up to 20 filters; a row must match all of them.
+- A filter is a field, a condition and a value. Add up to 20 filters; a row must match all of them. A filter whose value does not fit its field shows why under it and does not apply.
 - Add up to 3 sorts, each **Ascending** or **Descending**. Without sort, rows show in the order they were added.
 - Conditions depend on the field type: text, long text and URL fields offer **contains**, **doesn't contain**, **is**, **is not**, **is empty**, **is not empty**. Numbers offer `=`, `≠`, `<`, `≤`, `>`, `≥` and the empty checks. Dates offer **is**, **is before**, **is after** and the empty checks. Checkboxes offer **is checked** and **is not checked**. Single selects and links offer **is**, **is not** and the empty checks. Files fields offer only **is empty** and **is not empty**, and cannot be sorted.
 - Empty values sort last.

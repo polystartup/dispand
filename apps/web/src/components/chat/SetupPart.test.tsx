@@ -666,3 +666,34 @@ test("SetupPart › asking about a step adds to the draft and takes the person t
   expect(input.value).toContain("About “Sign in to Gmail”: ");
   expect(onSend).not.toHaveBeenCalled();
 });
+
+test("SetupPart › a keyless catalog tool that refused its listing says why and lets the person try again", async () => {
+  const exa = toolRow({
+    id: "tool_exa",
+    name: "Exa",
+    auth: "none",
+    catalogId: "exa",
+    signIn: "none",
+    actionsError: JSON.stringify({ key: "tools.fail.refusedHeaders", values: { host: "mcp.exa.ai", status: 403 } }),
+  });
+  fake.tools.setupReadiness.mockResolvedValue({
+    made: true,
+    title: "Research desk",
+    steps: [step(exa)],
+    done: [],
+    asked: [],
+    waiting: 0,
+    ready: false,
+    startsAlone: false,
+  });
+  const { user } = mount("owner");
+  fake.tools.get.mockImplementation(async () => exa);
+  fake.tools.catalog.mockResolvedValue([{ id: "exa", name: "Exa", kind: "http", settings: [] }] as never);
+  fake.tools.refresh.mockResolvedValue({ ...exa, actionsError: null } as never);
+  expect(await within(card()).findByText(/mcp\.exa\.ai refused the request \(403\)/)).toBeTruthy();
+  // Nothing to fill in here: no field, and its page stays one click away.
+  expect(within(card()).queryByRole("textbox")).toBeNull();
+  expect(within(card()).getByRole("link", { name: "Open its settings" }).getAttribute("href")).toBe("/settings/tools?tool=tool_exa");
+  await user.click(within(card()).getByRole("button", { name: "Try again" }));
+  expect(fake.tools.refresh).toHaveBeenCalledWith({ id: "tool_exa" }, expect.anything());
+});

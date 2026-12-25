@@ -1,7 +1,9 @@
 import { type ReactNode, useSyncExternalStore } from "react";
+import { usePageTitle } from "../../lib/page-title.ts";
 import { DispandWordmark } from "../shell/DispandWordmark.tsx";
 
 export function AuthCard({ title, subtitle, children }: { title: string; subtitle: string; children: ReactNode }) {
+  usePageTitle(title);
   return (
     <main className="grid min-h-dvh place-items-center px-4 py-10 short-auth:py-3">
       <div className="w-full max-w-[380px] motion-safe:animate-[pop_0.3s_ease-out]">

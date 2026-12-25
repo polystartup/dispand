@@ -101,12 +101,12 @@ export const use = memberProcedure
 
 /**
  * What a change answers: the id of what it made, changed or deleted, and how many cells a new type converts and
- * clears, as the rest may be data the page doesn't read. A table it made holds nothing else.
+ * clears and files it deletes, as the rest may be data the page doesn't read. A table it made holds nothing else.
  */
 function answerOf(name: string, input: unknown, output: unknown): unknown {
   if (name === "tables_create") return output;
-  const { id, converted, cleared } = (output ?? {}) as { id?: string; converted?: number; cleared?: number };
-  return { id: id ?? (input as { id?: string }).id, converted, cleared };
+  const { id, converted, cleared, files } = (output ?? {}) as { id?: string; converted?: number; cleared?: number; files?: number };
+  return { id: id ?? (input as { id?: string }).id, converted, cleared, files };
 }
 
 /**

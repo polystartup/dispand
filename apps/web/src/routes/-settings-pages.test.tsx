@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { ORPCError } from "@orpc/client";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -9,20 +10,29 @@ import { createI18n } from "../lib/i18n.ts";
 import { createQueryClient } from "../lib/query-client.ts";
 import { ChatSessionsContext } from "../lib/chat-sessions-context.ts";
 import type { ChatSessions } from "../lib/chat-sessions.tsx";
-import { agentRow } from "../test/fixtures.ts";
+import { agentRow, tableView } from "../test/fixtures.ts";
 
 const navigate = vi.hoisted(() => vi.fn());
 vi.mock("../lib/api.ts", async () => (await import("../test/fake-api.ts")).apiModule());
 const { fake } = await import("../test/fake-api.ts");
+vi.mock("../components/data/Grid.tsx", () => ({ Grid: () => null }));
 vi.mock("@tanstack/react-router", async (original) => ({
   ...(await original<object>()),
-  createFileRoute: () => (options: { component: () => unknown }) => ({ options, useParams: () => ({ pageId: "page_1" }) }),
+  createFileRoute: () => (options: { component: () => unknown }) => ({
+    options,
+    useParams: () => ({ pageId: "page_1", tableId: "table_1" }),
+    useSearch: () => ({}),
+  }),
   Link: ({ to, params, children }: { to: string; params?: { pageId: string }; children: React.ReactNode }) => (
     <a href={to.replace("$pageId", params?.pageId ?? "")}>{children}</a>
   ),
   useNavigate: () => navigate,
 }));
+const { failedRead } = await import("../test/failed-read.ts");
+const { orpc } = await import("../lib/api.ts");
 const { Route } = await import("./_app.settings.pages.tsx");
+const { Route: Help } = await import("./_app.help.tsx");
+const { Route: Table } = await import("./_app.settings.data.$tableId.tsx");
 const { Route: OnePage } = await import("./_app.p.$pageId.tsx");
 
 type Page = Awaited<ReturnType<typeof fake.pages.list>>[number];
@@ -57,6 +67,34 @@ function show(language: "en" | "fr" = "en", route: unknown = Route) {
   );
   return userEvent.setup();
 }
+
+test("a page's tab is named after its heading, in the reader's language, and only while it is open", async () => {
+  show();
+  expect(document.title).toBe("Pages · Dispand");
+  cleanup();
+  expect(document.title).toBe("Dispand");
+  show("fr", Help);
+  expect(document.title).toBe("Aide · Dispand");
+});
+
+test("a table's tab drops its name once the table can't be read anymore", async () => {
+  fake.tables.get.mockResolvedValueOnce(tableView({ name: "Customers" })).mockRejectedValue(new ORPCError("NOT_FOUND", { message: "Not found" }));
+  show("en", Table);
+  await screen.findByDisplayValue("Customers");
+  expect(document.title).toBe("Customers · Dispand");
+  await client.invalidateQueries();
+  expect((await screen.findByRole("alert")).textContent).toBe("Could not load this table.");
+  expect(document.title).toBe("Dispand");
+});
+
+test("a table's tab keeps its name while a failed read leaves the table on the page", async () => {
+  fake.tables.get.mockResolvedValueOnce(tableView({ name: "Customers" })).mockRejectedValue(new Error("offline"));
+  show("en", Table);
+  await screen.findByDisplayValue("Customers");
+  await failedRead(client, orpc.tables.get.key());
+  expect(screen.getByDisplayValue("Customers")).toBeTruthy();
+  expect(document.title).toBe("Customers · Dispand");
+});
 
 test("lists the person's pages, and pins one", async () => {
   const user = show();

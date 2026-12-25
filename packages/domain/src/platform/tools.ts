@@ -21,7 +21,8 @@ import {
 } from "../db/schema.ts";
 import { addresseeOf } from "../engine/addressee.ts";
 import { authorize } from "../workspace/authorize.ts";
-import { loadTableSchemas } from "../data/tables.ts";
+import type { FieldType } from "../data/fields.ts";
+import { filesLostBy, loadTableSchemas } from "../data/tables.ts";
 import { tableIdsOf } from "../workflows/data-steps.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
 import { definitionProblem } from "../workflows/procedures.ts";
@@ -252,7 +253,7 @@ async function deletedTriggerBudget(app: PlatformApp, job: JobIdentity, input: u
   };
 }
 
-/** How many of an agent's Jobs a budget or their limit per Job pauses now, among the runs `readable` names: deleting the agent stops them. */
+/** How many of an agent's Jobs a budget, their limit per Job or their person's plan limit pauses now, among the runs `readable` names: deleting the agent stops them. */
 async function pausedJobsOf(db: Db, workspaceId: string, agentId: string, readable: SQL | undefined): Promise<number> {
   const [row] = await db
     .select({ n: countDistinct(runs.id) })
@@ -263,7 +264,7 @@ async function pausedJobsOf(db: Db, workspaceId: string, agentId: string, readab
         eq(runs.workspaceId, workspaceId),
         eq(runs.agentId, agentId),
         inArray(runs.status, ACTIVE_RUN),
-        sql`${stepRuns.pendingAction}->>'paused' in ('budget', 'jobLimit')`,
+        sql`${stepRuns.pendingAction}->>'paused' in ('budget', 'jobLimit', 'planLimit')`,
         readable,
       ),
     );
@@ -432,13 +433,13 @@ async function runsOnShown(app: PlatformApp, job: JobIdentity, input: unknown, o
   return { runsOn: { owner, workspaceKey: row.workspaceKey } };
 }
 
-const NEEDS_PROPOSAL = "Needs the owner's approval first: list the call with propose, ask with request_approval, then make it exactly as listed.";
+export const NEEDS_PROPOSAL = "Needs the owner's approval first: list the call with propose, ask with request_approval, then make it exactly as listed.";
 /** The value each field type takes in a row's write, as an agent must send it. */
 const CELL_VALUES =
   'Each value as its field\'s type takes it: text, long-text and url a string; number a number; checkbox true or false; date "YYYY-MM-DD"; single-select the id of one of its choices (tables_get lists them), not its label; reference the id of one row of the table it refers to, as a string such as "row_01JFZ3K8Q9V5X2N7M4B6C8D0EF" (rows_list gives the ids): one row, never a list, an object or the row\'s name; attachment the whole list of attachment ids, such as ["att_01JFZ3K8Q9V5X2N7M4B6C8D0EF"]; null empties a field.';
 /** What spending_month says of the figures every spending read gives: once, as each tool's text goes with every call. */
 const SPENDING =
-  "Amounts ending in Micros are millionths of a dollar, cents are cents. estimatedMicros is estimated from the models' prices (list prices, or a manager's; a model with no price counts at fallback rates, the dearest its provider lists, and spending_month marks it notSet); subscriptionMicros is what calls through a subscription would cost at those prices, never charged. Counts of paused Jobs cover only the Jobs you may read. Only reads: a person who manages the workspace changes these, in Spending or by approving a proposal (spending_set_budget, spending_set_job_limit, spending_set_price, spending_set_time_zone).";
+  "Amounts ending in Micros are millionths of a dollar, cents are cents. estimatedMicros is estimated from the models' prices (list prices, or a manager's; a model with no price counts at fallback rates, the dearest its provider lists, and spending_month marks it notSet); subscriptionMicros is what calls through a subscription would cost at those prices, never charged. Counts of paused Jobs cover only the Jobs you may read. Only reads: a person who manages the workspace changes these, in Spending or by approving a proposal (spending_set_budget, spending_set_job_limit, spending_set_price, spending_set_time_zone, spending_set_runner_plan_limit).";
 const SPENDING_SAME = "Figures as spending_month says. Only reads.";
 
 /** The id of what a create returned: its view's `id`. */
@@ -647,7 +648,7 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
   tool(
     "tables.setPrimitive",
     "configure",
-    "Makes a table primitive (each change of its rows is an event that can start agents' Jobs) or not, and sets its parent table.",
+    "Makes a table primitive (each change of its rows is an event that can start agents' Jobs) or not, and sets its parent table: left out, the parent stays as it is; null removes it.",
     {
       tables: async (_db, _workspaceId, input) => {
         const parent = (input as { parent?: { tableId?: unknown } | null } | null)?.parent;
@@ -744,16 +745,18 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
   tool(
     "fields.retype",
     "configure",
-    `Changes a field's type, the field given by its id (tables_get lists them), and converts its value in every row; a value the new type can't hold is cleared, and that can't be undone. With dryRun: true it only counts (converted, cleared), changes nothing and runs at once: call it so first, and give the counts when you ask. With dryRun: false: ${NEEDS_PROPOSAL}`,
+    `Changes a field's type, the field given by its id (tables_get lists them), and converts its value in every row; a value the new type can't hold is cleared, a files field's files are deleted, and that can't be undone. With dryRun: true it only counts (converted, cleared, and files, those deleted), changes nothing and runs at once: call it so first, and give the counts when you ask. With dryRun: false: ${NEEDS_PROPOSAL}`,
     {
       tables: tableOfField,
       grant: true,
       // A dry run only reads.
       direct: async (_db, _job, input) => (input as { dryRun: boolean }).dryRun,
-      shown: async (_app, _job, input) =>
-        (input as { dryRun: boolean }).dryRun
-          ? "A dry run changes nothing and needs no approval: call fields_retype with dryRun: true directly, and propose dryRun: false"
-          : undefined,
+      shown: async (app, job, input) => {
+        const { id, type, dryRun } = input as { id: string; type: FieldType; dryRun: boolean };
+        if (dryRun) return "A dry run changes nothing and needs no approval: call fields_retype with dryRun: true directly, and propose dryRun: false";
+        const files = await filesLostBy(app.db, job.workspaceId, id, type);
+        return files > 0 ? { files } : undefined;
+      },
     },
   ),
   tool(
@@ -1391,6 +1394,7 @@ export const NOT_TOOLS: string[] = [
   "runners.move",
   "runners.work",
   "runners.installUpdate",
+  "runners.setPlanLimit",
   // A person's own subscription enrollment: theirs alone, never a Job's.
   "runners.startEnrollment",
   "runners.subscriptions",
@@ -1502,6 +1506,8 @@ export const NOT_TOOLS: string[] = [
   "runs.removeQueued",
   "runs.interruptChat",
   "runs.stop",
+  // Past the limit a person set on their own subscription: theirs to decide, never an agent's.
+  "jobs.continuePastPlanLimit",
   // Who reads a conversation: its person's own act, never an agent's.
   "runs.share",
   "runs.unshare",
@@ -1600,8 +1606,10 @@ export const NOT_TOOLS: string[] = [
   "spending.setTimeZone",
   "spending.setPrice",
   "spending.topUp",
-  // Usage pages: a person's own subscriptions and who used which plan are read by people, not agents.
+  // Usage pages: a person's own subscriptions and who used which plan are read by people, not agents, and a limit on
+  // one's own is set by its person, or by the item of theirs they approved (`platform/plan-limit.ts`).
   "spending.mine",
+  "spending.setPlanLimit",
   "spending.usage",
   "spending.shares",
   "spending.periodTotals",

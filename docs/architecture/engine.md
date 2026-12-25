@@ -546,11 +546,41 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   and `ends_at`, which a time-zone change moves), and writes its limit per Job onto its running Jobs
   (`runs.job_limit_cents`). Deleting an agent stops its Jobs and drops its and its triggers' budgets;
   its spend stays.
+- **A person's limit on their own subscription** (`spending/plan-holds.ts`): per window its provider reports, the share (1 to 99)
+  at which Dispand is to start no new turn on it. A window's key is its length in minutes, with a model's name for one model's
+  own (`300`, `10080:Opus`). It is the person's per CLI (`subscription_plan_caps`: workspace, person and CLI), whatever
+  the account: it holds on every runner of theirs and after a new sign-in, and two accounts of one CLI share it. The figures are
+  the account's, by the enrollments' identity digest: per window, the latest report among its enrollments. Codex's digest names
+  the ChatGPT account, so its runners share their figures; Claude's names the sign-in, so each sign-in keeps its own. A window
+  holds while it is at or past its share and its reset is ahead; one with no reset, or with no limit, never does.
+  `enrollmentHolds` answers for an enrollment, `planHold` for a run on it. `spending.setPlanLimit` sets it, then
+  releases what it no longer holds; an agent's `spending_set_plan_limit`, once its subscriber approved the proposal
+  (`platform/plan-limit.ts`), sets it too, and the next scheduler pass releases. A personal step waits for it before a turn (`heldBy`; the check points are in
+  [Runners and harnesses](runners-and-harnesses.md)), held as at a budget: no slot, out of the queue, `pending_action` marked
+  `paused: planLimit` with `plan` (CLI, window, reset; never the figures), told once by its Job's `job.paused`, and let go by
+  `releaseBudgets` at the reset. A Job or chat its person started by hand may go on past it (`jobs.continuePastPlanLimit`):
+  when the limit holds it or a consult whose chain goes up to it (the chat itself may be mid-turn), `runs.plan_override_until`
+  is set to the latest reset among them, and until then the check passes for that run and for those consults. Everything else
+  waits. `runs.access`, which the open page polls, says what such a consult waits for (`consultPlan`: its mark, never the
+  figures), since nothing of the asking run changes. What going on past it releases is told as `continue`, anything else found
+  released then as `reset`. A Match tags rule passes a subscription held so over for its next candidate (`models/match.ts`,
+  `planLimit`), as one waiting on a sign-in; with none free, it waits on them all and takes the first a slot, a raised budget or a reset
+  frees, and pauses on the first only when plan limits hold every one. Counted by `dispand.plan_limit.holds`.
+- **A manager's limit on a runner's own login** (`spending/plan-holds.ts`): the same shares per window, per runner and CLI
+  (`runners.plan_caps`), on the windows the runner reports for that login (`runners.plan_limits`). `runners.setPlanLimit`, or an agent's
+  `spending_set_runner_plan_limit` that a manager approved, writes it as any other spending setting (`changing`), and what it no longer
+  holds goes on at once. `runnerHold` asks it for a step on the workspace's credential whose runner has no model key for the CLI's
+  provider, after the budgets, and only before a turn: such a step has no grant to say that a turn is under way, so it is asked of a
+  start not sent yet, of a caller about to start a turn (`starting`) and of a step it already holds. It keeps the rest for people, so it
+  holds only work nobody waits for (`nobodyWaits`): neither the run nor a Job up its chain of consults is in a conversation or was
+  started by hand. The mark is the personal limit's, with `runnerId`; nobody continues past it. A Match tags rule passes such a login over
+  for that work (`loginHeld`), as a subscription at its person's limit.
 - **Usage reads** (`spending/usage.ts`): over a range of days in the budget time zone (both ends included, at
   most 400), grouped by the day each call started on in that zone, daylight saving changes included. Days
   before the first whole day the retention keeps (`keptFrom`; the day it cuts into is partial) are
   unavailable, not zero. `spending.mine` is a person's own subscriptions (never a Job's read): each live
-  enrollment with its plan limits (`subscription_limits`), and their calls by day, enrollment and model.
+  enrollment with its account's plan limits (`subscription_limits`) and the person's own limits for its CLI (`caps`),
+  and their calls by day, enrollment and model.
   `spending.usage` is the workspace's calls by day, harness, model and credential (`key`, `shared`,
   `personal`, `unknown`), cost toward budgets and list-price value apart. `spending.shares` is the
   subscription use (runners' plan logins and people's own subscriptions) as shares of its list-price
@@ -725,10 +755,10 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   `spending/holds.test.ts`) read that folder's files, not its subfolders. `Checkpoints` (`checkpoints.ts`) keeps the checkpoint Approvals
   `createJob` asks until their transaction is known to have committed (`announceCheckpoints`), and
   settles a person's answer to one (`settleRoot`, from `QuestionFlow.answer`). `BudgetHolds`
-  (`budget-holds.ts`) holds a step where a budget or a limit per Job has no room (`hold`),
+  (`budget-holds.ts`) holds a step where a budget or a limit per Job has no room, or at a plan limit (`hold`),
   reserves a cloud session's model call at its gate or holds its step (`reserveCall`), and lets
   what they held go on once none holds it (`releaseBudgets`, at once after a budget's change:
-  `budgetChanged`). `PersonalGrants` (`personal-grants.ts`) pauses a personal action that can't
+  `budgetChanged`) or their person lets them past a plan limit (`continuePastPlanLimit`). `PersonalGrants` (`personal-grants.ts`) pauses a personal action that can't
   spend its subscription now (`pausePersonal`), checks it again before it takes an input or an
   answer (`personalUse`, `personalAnswer`), keeps another person's answer waiting for its
   subscriber's consent (`consent`), and writes its Audit rows (`auditPersonal`). `ToolCalls`

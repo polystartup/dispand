@@ -63,6 +63,7 @@ export const RUN_ROWS = [
       "agentPrint",
       "setupWakeAt",
       "setupPostponedAt",
+      "planOverrideUntil",
     ],
   ),
   rows(

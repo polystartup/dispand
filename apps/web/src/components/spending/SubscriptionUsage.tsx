@@ -24,7 +24,7 @@ const tokensOf = (p: Part) => p.inputTokens + p.outputTokens;
  * None of it is charged; only shared plans count toward the budget. The server names people
  * only to whoever may see them: a member gets their own row and the rest as one.
  */
-export function SubscriptionUsage({ timeZone }: { timeZone: string }) {
+export function SubscriptionUsage({ timeZone, manages }: { timeZone: string; manages: boolean }) {
   const { t } = useTranslation("spending");
   const format = useFormat();
   const [range, setRange] = useState<Range>("month");
@@ -73,7 +73,7 @@ export function SubscriptionUsage({ timeZone }: { timeZone: string }) {
       ) : (
         <p className="text-[14px] text-muted">{t("shares.reading")}</p>
       )}
-      <PlanLimits />
+      <PlanLimits manages={manages} />
     </SpendingFold>
   );
 }

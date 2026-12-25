@@ -3,7 +3,19 @@ import { join } from "node:path";
 import { type HarnessEvent, SESSION_NOT_RUNNING, TEXT } from "@dispand/runner-protocol";
 import { and, eq, sql } from "drizzle-orm";
 import { expect, test, vi } from "vitest";
-import { attachments, messages, questions, roots, runners, runs, skillPackages, stepRuns } from "../db/schema.ts";
+import {
+  attachments,
+  messages,
+  personalGrants,
+  questions,
+  roots,
+  runners,
+  runs,
+  skillPackages,
+  stepRuns,
+  subscriptionLimits,
+  subscriptionPlanCaps,
+} from "../db/schema.ts";
 import { pendingQuestion } from "../runners/test-support.ts";
 import { type Numbered, type ScriptedRunner, startedJob, waitFor } from "../runners/test-support-runner.ts";
 import { packageForRunner } from "../skills/runner-access.ts";
@@ -663,6 +675,40 @@ test("a replacement's start numbered and never written waits while its root is p
   await (s.context.engine as unknown as { goOn(rootId: string): Promise<void> }).goOn(run!.rootId!);
   await waitFor(() => expect(s.machine.took.slice(mark).map((m) => [m.type, m.n])).toEqual([["session.start", 2]]));
   await waitFor(async () => expect(await s.row()).toMatchObject({ resumeAfterSession: null, pendingAction: null }));
+});
+
+test.each([false, true])("a replacement's start numbered and never received goes once on one grant, held at a plan limit first: %s", async (held) => {
+  const s = await startedJob({ personal: true });
+  const { db, workspaceId, ownerId } = s.context;
+  if (held) {
+    await db.insert(subscriptionPlanCaps).values({ workspaceId, userId: ownerId, harness: "claude-code", caps: { "300": 80 } });
+    const windows = [{ minutes: 300, usedPercent: 95, resetsAt: Date.now() + 3_600_000 }];
+    await db
+      .insert(subscriptionLimits)
+      .values({ enrollmentId: "enr_1", workspaceId, userId: ownerId, limits: { windows, reached: false }, reportedAt: new Date() });
+  }
+  await db
+    .update(stepRuns)
+    .set({ resumeAfterSession: { sessionId: s.sessionId, ended: true }, inputsNumbered: 2, startInput: 2, startDeliveredAt: null, carryFrom: null })
+    .where(eq(stepRuns.id, s.stepId));
+  const mark = s.machine.took.length;
+  await s.reconnect([]);
+  if (held) {
+    await waitFor(async () => expect(await s.row()).toMatchObject({ working: false, pendingAction: { kind: "resume", paused: "planLimit" } }));
+    expect(s.machine.took.slice(mark)).toEqual([]);
+    await db.delete(subscriptionPlanCaps);
+    await s.context.engine.releaseBudgets();
+  }
+  await waitFor(async () => expect((await s.row()).startDeliveredAt).not.toBeNull());
+  await s.context.engine.idle();
+  expect(await s.row()).toMatchObject({ working: true, resumeAfterSession: null, pendingAction: null });
+  const grants = await db.select({ id: personalGrants.id }).from(personalGrants);
+  expect(grants).toHaveLength(1);
+  await s.context.engine.deliver(s.stepId);
+  await s.context.engine.idle();
+  await within(() => s.machine.took.slice(mark).length > 1, 500);
+  expect(s.machine.took.slice(mark).map((m) => [m.type, m.n])).toEqual([["session.start", 2]]);
+  expect(await db.select({ id: personalGrants.id }).from(personalGrants)).toEqual(grants);
 });
 
 // A start never written (its runner was away), decided by the holder's pass while its session's write turn is

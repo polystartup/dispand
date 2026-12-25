@@ -63,6 +63,7 @@ export async function start(dir: string): Promise<{ url: string; signIn: string 
     gitFileUrls: false,
     skillsDirectory: null,
     mailSmtp: true,
+    providedClients: {},
   };
   // Migrated when it was built (`snapshot`): opening it skips most of the migrations' time.
   const db = await openDb(config.databaseUrl, { pgliteData: new Blob([readFileSync(here("./db.tar.gz"))]) });

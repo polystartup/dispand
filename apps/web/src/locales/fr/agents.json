@@ -653,7 +653,8 @@
       "busy": "Occupé",
       "offline": "Hors ligne",
       "signIn": "Reconnexion requise",
-      "budget": "Budget atteint"
+      "budget": "Budget atteint",
+      "planLimit": "Limite dépassée"
     },
     "emptySave": "Choisissez au moins une étiquette avant d’enregistrer."
   }

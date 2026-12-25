@@ -15,6 +15,18 @@ import { errorMessage, type Tool } from "./ToolSheet.tsx";
 
 type Entry = Awaited<ReturnType<typeof api.tools.catalog>>[number];
 
+/** The order of the list's groups; every group the catalog uses must be here. */
+const GROUP_ORDER: Record<Entry["group"], true> = {
+  mail: true,
+  chat: true,
+  files: true,
+  projects: true,
+  customers: true,
+  code: true,
+  web: true,
+  automation: true,
+};
+
 type Props = {
   onClose: () => void;
   /** An HTTP entry was installed: the new tool. */
@@ -29,18 +41,27 @@ export function ToolCatalog({ onClose, onInstalled, onPickRunner }: Props) {
   const [query, setQuery] = useState("");
   // "mail" is the "Connect your mail" chooser, "imap" its form for other providers.
   const [entry, setEntry] = useState<Entry | "mail" | "imap" | null>(null);
-  const entries = useQuery(orpc.tools.catalog.queryOptions({ input: { query } }));
-  const all = useQuery(orpc.tools.catalog.queryOptions({ input: {} }));
-  const listed = entries.data?.filter((e) => !MAIL_ENTRIES.includes(e.id));
+  // The whole catalog once: the search covers the summaries and group names in the person's language.
+  const entries = useQuery(orpc.tools.catalog.queryOptions({ input: {} }));
+  const summary = (e: Entry) => t(`catalog.summaries.${e.id}` as never, { defaultValue: e.description });
+  const words = query.trim().toLocaleLowerCase();
+  const shown = (entries.data ?? []).filter(
+    (e) => !words || [e.name, summary(e), t(`catalog.groups.${e.group}`), e.description].some((text) => text.toLocaleLowerCase().includes(words)),
+  );
+  // The mail entries are reached through the Mail card's chooser, at the top of the mail group.
+  const listed = shown.filter((e) => !MAIL_ENTRIES.includes(e.id));
   const mail = { name: t("mail.card"), description: t("mail.cardDetail") };
-  const q = query.trim().toLowerCase();
   const mailListed =
-    !q ||
-    entries.data?.some((e) => MAIL_ENTRIES.includes(e.id)) ||
-    `${mail.name} ${mail.description} gmail google imap outlook microsoft`.toLowerCase().includes(q);
+    !!entries.data &&
+    (!words ||
+      shown.some((e) => MAIL_ENTRIES.includes(e.id)) ||
+      `${mail.name} ${mail.description} gmail google imap outlook microsoft`.toLocaleLowerCase().includes(words));
+  const groups = Object.keys(GROUP_ORDER)
+    .map((group) => ({ group: group as Entry["group"], items: listed.filter((e) => e.group === group) }))
+    .filter((g) => g.items.length > 0 || (g.group === "mail" && mailListed));
   const title = entry === "mail" ? t("mail.title") : entry === "imap" ? t("mail.otherTitle") : entry ? entry.name : t("catalog.title");
   const description = entry === "mail" ? t("mail.lede") : entry === "imap" ? t("mail.otherLede") : entry ? entry.description : t("catalog.description");
-  const microsoft = all.data?.find((e) => e.id === "microsoft-mail");
+  const microsoft = entries.data?.find((e) => e.id === "microsoft-mail");
 
   return (
     <Sheet open onOpenChange={(open) => !open && onClose()}>
@@ -55,7 +76,7 @@ export function ToolCatalog({ onClose, onInstalled, onPickRunner }: Props) {
               <Button type="button" variant="ghost" size="sm" onClick={() => setEntry(null)}>
                 <ArrowLeft /> {t("catalog.all")}
               </Button>
-              <MailChooser entries={all.data ?? []} onPick={setEntry} onOther={() => setEntry("imap")} />
+              <MailChooser entries={entries.data ?? []} onPick={setEntry} onOther={() => setEntry("imap")} />
             </div>
           ) : entry === "imap" ? (
             <ImapForm {...(microsoft ? { microsoft } : {})} onPick={setEntry} onBack={() => setEntry("mail")} onInstalled={onInstalled} />
@@ -72,7 +93,7 @@ export function ToolCatalog({ onClose, onInstalled, onPickRunner }: Props) {
               )}
             </div>
           ) : (
-            <div className="space-y-4">
+            <div className="space-y-5">
               <div className="relative">
                 <Search aria-hidden className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-faint" />
                 <Input
@@ -84,28 +105,40 @@ export function ToolCatalog({ onClose, onInstalled, onPickRunner }: Props) {
                   className="pl-9"
                 />
               </div>
-              <ul className="space-y-0.5 rounded-xl bg-stripe p-1">
-                {mailListed && (
-                  <li>
-                    <button type="button" onClick={() => setEntry("mail")} className="w-full px-4 py-3 text-left transition hover:bg-hover">
-                      <span className="block text-[15px] font-medium">{mail.name}</span>
-                      <span className="block text-[13px] text-muted">{mail.description}</span>
-                      <span className="mt-1 block text-[12px] text-faint">{t("catalog.http")}</span>
-                    </button>
-                  </li>
-                )}
-                {/* The mail entries are reached through the Mail card's chooser. */}
-                {listed?.map((e) => (
-                  <li key={e.id}>
-                    <button type="button" onClick={() => setEntry(e)} className="w-full px-4 py-3 text-left transition hover:bg-hover">
-                      <span className="block text-[15px] font-medium">{e.name}</span>
-                      <span className="block text-[13px] text-muted">{e.description}</span>
-                      <span className="mt-1 block text-[12px] text-faint">{e.kind === "http" ? t("catalog.http") : t("catalog.onRunner")}</span>
-                    </button>
-                  </li>
-                ))}
-                {listed?.length === 0 && !mailListed && <li className="px-4 py-3 text-[13px] text-muted">{t("catalog.noMatch", { query })}</li>}
-              </ul>
+              {groups.map(({ group, items }) => (
+                <section key={group} aria-labelledby={`catalog-group-${group}`} className="space-y-1.5">
+                  <h3 id={`catalog-group-${group}`} className="px-1 text-[13px] font-medium text-muted">
+                    {t(`catalog.groups.${group}`)}
+                  </h3>
+                  <ul className="space-y-1 rounded-xl bg-stripe p-1">
+                    {group === "mail" && mailListed && (
+                      <li>
+                        <button
+                          type="button"
+                          onClick={() => setEntry("mail")}
+                          className="min-h-11 w-full rounded-lg px-4 py-2.5 text-left transition hover:bg-hover"
+                        >
+                          <span className="block text-[15px] font-medium">{mail.name}</span>
+                          <span className="block text-[13px] text-muted">{mail.description}</span>
+                        </button>
+                      </li>
+                    )}
+                    {items.map((e) => (
+                      <li key={e.id}>
+                        <button
+                          type="button"
+                          onClick={() => setEntry(e)}
+                          className="min-h-11 w-full rounded-lg px-4 py-2.5 text-left transition hover:bg-hover"
+                        >
+                          <span className="block text-[15px] font-medium">{e.name}</span>
+                          <span className="block text-[13px] text-muted">{summary(e)}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ))}
+              {entries.data && listed.length === 0 && !mailListed && <p className="px-1 text-[13px] text-muted">{t("catalog.noMatch", { query })}</p>}
               {entries.error && (
                 <p role="alert" className="text-[13px] text-danger">
                   {t("catalog.failed")}
@@ -137,6 +170,7 @@ function InstallHttp({ entry, onInstalled }: { entry: Extract<Entry, { kind: "ht
     }
   }
 
+  const client = entry.oauth?.client;
   return (
     <form
       className="space-y-5"
@@ -161,7 +195,15 @@ function InstallHttp({ entry, onInstalled }: { entry: Extract<Entry, { kind: "ht
           />
         </FormField>
       ))}
-      {entry.oauth && <p className="text-[14px]">{t("catalog.oauth", { scopes: list(entry.oauth.scopes.map((s) => s.split("/").at(-1)!)) })}</p>}
+      {entry.oauth && (
+        <p className="text-[14px]">
+          {client === "registers" || client === "own" || client === "google" || client === "microsoft"
+            ? t(`catalog.oauth.${client}`)
+            : t("catalog.oauth.provided", { vendor: entry.name })}
+          {entry.oauth.scopes.length > 0 && ` ${t("catalog.oauthScopes", { scopes: list(entry.oauth.scopes.map((s) => s.split("/").at(-1)!)) })}`}
+        </p>
+      )}
+      <p className="text-[13px] text-muted">{t(entry.inProcess ? "catalog.inProcess" : "catalog.http")}</p>
       <p className="break-all text-[12px] text-faint">{t("catalog.calls", { url: entry.url })}</p>
       {error && (
         <p role="alert" className="text-[13px] text-danger">

@@ -260,3 +260,23 @@ test("a personal session's plan limits go out under its enrollment, sparse per e
     ["claude-code", { windows: [five], reached: false }],
   ]);
 });
+
+test("a plan report that couldn't go out isn't kept, so a later sparse one never sends its figure as new", async () => {
+  const sent: unknown[] = [];
+  let online = false;
+  const { sessions } = await setup({ planLimits: (...args) => (online ? void sent.push(args) : false) });
+  type Report = { planLimits: (limits: { windows: { minutes: number; usedPercent: number }[]; reached: boolean } | null) => void };
+  const reporter = (harness: "codex" | "claude-code", enrollmentId?: string) =>
+    (sessions as unknown as { planLimits: (h: string, e?: string) => Report }).planLimits(harness, enrollmentId);
+  const five = { minutes: 300, usedPercent: 20 };
+  const week = { minutes: 10080, usedPercent: 50 };
+  reporter("codex", "enr_a").planLimits({ windows: [week], reached: false });
+  reporter("codex").planLimits({ windows: [week], reached: false });
+  online = true;
+  reporter("codex", "enr_a").planLimits({ windows: [five], reached: false });
+  reporter("codex").planLimits({ windows: [five], reached: false });
+  expect(sent).toEqual([
+    ["codex", { windows: [five], reached: false }, "enr_a"],
+    ["codex", { windows: [five], reached: false }],
+  ]);
+});

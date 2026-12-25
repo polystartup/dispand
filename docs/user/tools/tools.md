@@ -113,19 +113,53 @@ The server sends you back to `https://app.dispand.com/oauth/callback`. Register 
 
 ## Pick a tool from the catalog
 
-1. Click **Browse catalog**. The "Tool catalog" lists ready-made MCP servers, each tagged **Over HTTP** or **On a runner**. Type in the search box to filter.
-2. Click an entry.
-3. For an HTTP entry, enter its **Name** and the setting it asks for (a token or an API key, stored encrypted), then click **Install**. An entry that signs in with OAuth shows "It signs in with OAuth. Once it is installed, enter your OAuth client's id and secret on its page, then Connect."
+1. Click **Browse catalog**. The "Tool catalog" lists ready-made MCP servers by kind (**Mail and calendar**, **Chat and meetings**, **Files and documents**, **Projects and tasks**, **Customers and sales**, **Code**, **Web search**, **Automation**), each with a line on what it does. Type in the search box to filter: it searches names, those lines and the kinds.
+2. Click an entry. Its page says how it signs in, what it costs, what asks first, and whether it runs on the vendor's server or on your machine through a runner.
+3. For an HTTP entry, enter its **Name** and the setting it asks for (a token or an API key, stored encrypted), then click **Install**. An entry that signs in with OAuth says what its sign-in needs:
+   - "with no client to enter": once it is installed, select **Connect** on its page.
+   - "with a client you register with its vendor": register an OAuth client with the vendor, with Dispand's callback address as its redirect URI (see [Connect a tool with OAuth](#connect-a-tool-with-oauth)), then enter its id and secret on the tool's page and select **Connect**.
+   - "with the Google client this install provides, if any": select **Connect**. Without one, enter your own Google Cloud OAuth client first. See [Gmail](gmail.md).
+   - "with the Slack client this install provides, if any" (or HubSpot, Asana, Dropbox, Box, Zoom, DocuSign): select **Connect**. Without one, create your own client at the vendor as described below and enter its id and secret first. See [A client the install provides](#a-client-the-install-provides).
 4. For a runner entry, follow [Run a tool on a runner](#run-a-tool-on-a-runner).
 5. Give the tool to an agent: open the account menu, then **Agents**, then the agent, then the **Settings** tab. Under **Tools**, choose **Add a tool**, pick the tool, then choose **Save**. See [What an agent may do with a tool](#what-an-agent-may-do-with-a-tool).
 
-An HTTP catalog tool added without its key (for example one an agent proposed) shows "Needs sign-in: enter its settings" until a manager opens it, fills the setting and clicks **Save settings**. Nothing lists, calls or polls it before that.
+An HTTP catalog tool added without its key (for example one an agent proposed) shows "Needs sign-in: enter its settings" until a manager opens it, fills the setting and clicks **Save settings**. Nothing lists, calls or polls it before that. A catalog tool with nothing to enter whose server refuses its first listing, such as Exa from an IPv6 address, shows the reason in the conversation's setup card, with **Try again** and **Open its settings**. If it keeps refusing, take the tool off the agents that hold it, then remove it, and the setup no longer waits for it.
 
 | Entry | Kind | What it does | Needs |
 | --- | --- | --- | --- |
 | GitHub | HTTP | Repositories, issues, pull requests and code search, as the account of the token | A personal access token |
 | Firecrawl | HTTP | Scrape, crawl, map and search the web | An API key (`fc-…`) |
+| Tavily | HTTP, OAuth | Web search, extract, crawl and map | A Tavily account: sign in with **Connect** |
+| Exa | HTTP | Web search and page fetch, at a free rate limit | Nothing. From an IPv6 address or through a proxy, Exa refuses keyless calls |
+| Slack | HTTP, OAuth | Messages, channels and people, as the person who signs in | A Slack app you create, internal to your Slack workspace: see below |
+| Notion | HTTP, OAuth | Pages and databases | A Notion account: sign in with **Connect** |
+| Linear | HTTP, OAuth | Issues, projects and comments | A Linear account: sign in with **Connect**, once per Linear workspace |
+| HubSpot | HTTP, OAuth | CRM records, customer conversations, marketing and sales content, as the person who signs in | An MCP connector you create in HubSpot: see below |
+| Airtable | HTTP, OAuth | Bases, tables, records and automations | An Airtable account: sign in with **Connect** |
+| Asana | HTTP, OAuth | Tasks, projects and portfolios | An MCP app you create in Asana: see below |
+| ClickUp | HTTP, OAuth | Tasks, docs, chat and time entries | A ClickUp account: sign in with **Connect**, and again when the tool asks |
+| monday.com | HTTP, OAuth | Boards, items, updates and docs | A monday.com account, and its admin's approval the first time |
+| Todoist | HTTP, OAuth | Tasks, projects, comments and activity | A Todoist account: sign in with **Connect** |
+| Stripe | HTTP, OAuth | Your Stripe data, its API and documentation; writes and money movements ask | A Stripe account: sign in with **Connect**, again every 14 days |
+| Intercom | HTTP, OAuth | Conversations, contacts and help articles, for US-hosted workspaces | An Intercom workspace: sign in with **Connect**. See below |
+| Intercom (EU) | HTTP, OAuth | The same, for EU-hosted workspaces | An Intercom workspace hosted in the EU. See below |
+| Zapier | HTTP, OAuth | The actions you enable in Zapier, across its apps | A Zapier account: sign in with **Connect** |
+| GitLab | HTTP, OAuth | Projects, issues, merge requests and pipelines on GitLab.com | A GitLab.com account, in a top-level group whose owner allowed the MCP server |
+| Sentry | HTTP, OAuth | Issues, events, traces, releases and monitors | A Sentry account: sign in with **Connect** |
+| Context7 | HTTP | Library documentation and code examples, at a free rate limit | Nothing |
+| Supabase | HTTP, OAuth | Tables, migrations, logs and edge functions, with read-only SQL | A Supabase account: sign in with **Connect** and pick the organization |
+| Salesforce | HTTP, OAuth | Records of your org, read only | An agent your Salesforce admin registers: see below |
+| Dropbox | HTTP, OAuth | Files, folders, shared links and file requests | A Dropbox app you create: see below |
+| Box | HTTP, OAuth | Files, folders, comments, tasks and hubs | Integration credentials a Box admin creates: see below |
+| Zoom | HTTP, OAuth | Meetings, recordings, notes and docs | A Zoom General app you build: see below |
+| Calendly | HTTP, OAuth | Event types, bookings, availability and contacts | A Calendly account: sign in with **Connect** |
+| Fireflies | HTTP, OAuth | Meeting transcripts, summaries and soundbites | A Fireflies account: sign in with **Connect** |
+| DocuSign | HTTP, OAuth | Envelopes, templates and workflows | An integration key DocuSign has allowed for its MCP server: see below |
 | Gmail | HTTP, OAuth | Mail through Google's hosted server, for Google Workspace accounts. Under **Mail**, **Google** | Your own Google client. See [Gmail](gmail.md) |
+| Google Calendar | HTTP, OAuth | Events and calendars | The install's Google client, or your own. See [Google Calendar, Drive, Docs and Sheets](google-workspace.md) |
+| Google Drive | HTTP, OAuth | Files: search, read, create, share | The install's Google client, or your own. See [Google Calendar, Drive, Docs and Sheets](google-workspace.md) |
+| Google Docs | HTTP, OAuth | Read and update documents | The install's Google client, or your own. See [Google Calendar, Drive, Docs and Sheets](google-workspace.md) |
+| Google Sheets | HTTP, OAuth | Read and update spreadsheets | The install's Google client, or your own. See [Google Calendar, Drive, Docs and Sheets](google-workspace.md) |
 | Gmail (on a runner) | Runner | Mail for any Google account | Your own Google client. See [Gmail](gmail.md) |
 | Microsoft mail | HTTP, OAuth | Outlook.com and Microsoft 365 mail through Microsoft Graph, called by Dispand; sending asks first. Under **Mail**, **Microsoft** | The install's Microsoft client, or your own Entra app. See [Microsoft mail](microsoft-mail.md) |
 | Microsoft calendar | HTTP, OAuth | Outlook.com and Microsoft 365 calendars through Microsoft Graph, called by Dispand; changes ask first | The install's Microsoft client, or your own Entra app. See [Microsoft calendar](microsoft-calendar.md) |
@@ -134,7 +168,45 @@ An HTTP catalog tool added without its key (for example one an agent proposed) s
 | Fetch | Runner | Fetches a web page as Markdown | A bare-install runner with `uv` (it runs `uvx`, which the container runner's image doesn't have) |
 | Brave Search | Runner | Web, news, image and local search | A runner and a `BRAVE_API_KEY` |
 
-GitHub acts as the token's account, with the token's permissions, for every agent you give the tool to. Give the token access only to the repositories and with the permissions those agents need: read access for what they read, write access for what they change, such as labels or comments on issues. See GitHub's [documentation on personal access tokens](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens).
+Firecrawl and Tavily spend the credits of your account with them at every call. What Firecrawl, Tavily and Exa fetch can carry what the Job read, so an agent asks before each of their calls.
+
+Slack doesn't publish which of its actions only read, so every Slack action asks until a person sets it to run without asking. Notion's and Linear's reads, the actions their servers mark read-only, run without asking; their other actions ask.
+
+For **Slack**, create an app at [api.slack.com/apps](https://api.slack.com/apps) in your Slack workspace, internal to it. Under **OAuth & Permissions**, add Dispand's callback as a redirect URL (see [Connect a tool with OAuth](#connect-a-tool-with-oauth)) and the user token scopes the install screen lists. Under **Agents**, switch on **Enable Slack MCP Server**: without it, the sign-in works but Slack refuses every call. Then enter the app's client ID and client secret on the tool's page and click **Connect**. Slack lets only apps internal to a workspace, or listed on its Marketplace, use its server.
+
+For **HubSpot**, in your HubSpot account go to **Development**, then **MCP Connectors**, and click **Create MCP connector**, with Dispand's callback as its redirect URL. Enter its client ID and client secret on the tool's page and click **Connect**. Until HubSpot verifies the connector, it asks you to type "I accept the risk" before it connects. HubSpot says its server isn't designed for integrations that run without a signed-in person, so HubSpot has no poll preset, and Jobs that run on a schedule use the sign-in of whoever connected it.
+
+For **Asana**, create an app of type **MCP app** in Asana's [developer console](https://app.asana.com/0/my-apps), add Dispand's callback as its redirect URL, and under **Manage distribution** allow your workspace. Enter its client ID and client secret on the tool's page and click **Connect**. Asana always gives an MCP app full access to what the person who signs in can see and do: no narrower sign-in exists, so only the actions you turn off or set to ask limit what agents may do.
+
+**ClickUp** gives no refresh token: when its sign-in expires, the tool asks you to re-authorize, and you sign in again. ClickUp also caps the calls each person makes in a day, by plan. Its reads run without asking, except ClickUp Brain (`clickup_get_brain_response`), which asks: it hands ClickUp's AI a prompt. **monday.com** asks an admin of the account to approve Dispand the first time someone connects it: nothing connects while the request waits. Its reads run without asking, except the ones that start an AI planner, a workflow agent, a Vibe app or onboarding (`invoke_process_planner`, `invoke_workflow_reader`, `vibe_ask`, `onboard_to_monday`), which ask. Airtable publishes no read-only marks: every Airtable action asks. HubSpot's reads, the actions its server marks read-only (customer conversations included), run without asking; its other actions ask.
+
+**Stripe** ends its sign-in 14 days after you connect, even when it renews it: the tool then asks you to re-authorize. A Stripe admin may have to allow MCP access first, in the Stripe Dashboard, separately for live mode and sandboxes. Its reads (data, API methods, documentation, account) run without asking; writing to the API, refunds, transfers and every other action ask.
+
+**Intercom** has one entry per region: pick **Intercom (EU)** for a workspace hosted in the EU. Intercom accepts a sign-in only from addresses it allows: Dispand on `localhost` works as is, and any other Dispand install needs Intercom's support to add its callback address first. Every Intercom action asks but the two Fin Operator reads.
+
+**Zapier** offers the actions you enable in your Zapier account, so its tools depend on your Zapier setup. What only reads your Zapier setup (its actions, connections, workflows and runs) runs without asking. Running one of your actions asks, a read action against one of your apps included, and may use Zapier tasks.
+
+**GitLab** answers only once an owner of your top-level group on GitLab.com has allowed its MCP server. Its tools publish no read-only marks, so every GitLab action asks. **Supabase** runs SQL as a read-only database user (Supabase's `read_only` mode): to let an agent change a database, add Supabase's address without `?read_only=true` as your own MCP server. Sentry's and Supabase's reads run without asking, except their documentation searches, which send the agent's question; their changes ask. **Context7** sends the agent's question to Context7, so both its actions ask.
+
+These ask for a client of your own, created at the vendor with Dispand's callback as its redirect address (see [Connect a tool with OAuth](#connect-a-tool-with-oauth)); enter its client ID and secret on the tool's page, then click **Connect**:
+
+- **Salesforce**: a Salesforce admin turns on the `platform/sobject-reads` server (Setup, then **API Catalog**, then **MCP Servers**), then registers Dispand as an agent in the **Headless Toolkit** app (**Register an agent**, with Dispand's callback as its **Redirect URL**; a production org registers agents only with usage-based billing on): Salesforce no longer accepts the MCP scope on an External Client App made by hand. The consumer key and secret under **Agent Identity**, then the agent, then **View in Setup**, are the client ID and secret. The server only reads, yet each of its actions asks until you let it run without asking. An org that turned off sign-in through `login.salesforce.com` needs its My Domain address instead: add it as your own MCP server.
+- **Dropbox**: create an app in the Dropbox App Console (scoped access, full Dropbox) with the permissions the install screen lists. Its app key and app secret are the client ID and secret.
+- **Box**: a Box admin turns on the Box MCP server in the Admin Console, under **Integrations**, and adds integration credentials for Dispand.
+- **Zoom**: build a **General app** in the Zoom App Marketplace, with the scopes of the tools you want.
+- **DocuSign**: create an integration key with a secret key, then submit DocuSign's [MCP allowlisting form](https://docusign.co1.qualtrics.com/jfe/form/SV_7ZGKu320DhPkPrw) for it: until DocuSign approves it, every call fails. The entry uses DocuSign's production server, which also needs the key taken through DocuSign's Go-Live; with a free developer account, add `https://mcp-d.docusign.com/mcp` as your own MCP server instead. Dispand asks for the `signature`, `adm_store_unified_repo_read` and `aow_manage` scopes, so the integration key must allow them. Its agreement actions and `startClmWorkflow` need scopes Dispand doesn't ask for, so they start turned off workspace-wide.
+
+### A client the install provides
+
+The person who runs the install may provide one OAuth client per vendor for Slack, HubSpot, Asana, Dropbox, Box, Zoom and DocuSign, as for Google. The tool's page then says "Uses the client this install provides", and **Connect** works without entering a client. A client someone enters on the tool's page is used instead. The vendor decides who may sign in with the client: a Slack app internal to one Slack workspace serves only that workspace, and one for other workspaces needs Slack's Marketplace approval.
+
+:::self-hosted
+To provide one, create it at the vendor as described above, with Dispand's callback as its redirect address, then set its id and secret in `.env`, such as `SLACK_OAUTH_CLIENT_ID` and `SLACK_OAUTH_CLIENT_SECRET`. See [Environment variables](../self-hosting/configuration.md).
+:::
+
+Dropbox, Zoom, Calendly and DocuSign publish no read-only marks for their actions, so every action of theirs asks.
+
+GitHub acts as the token's account, with the token's permissions, for every agent you give the tool to. Give the token access only to the repositories and with the permissions those agents need: read access for what they read, write access for what they change, such as labels or comments on issues. See GitHub's [documentation on personal access tokens](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens). Besides GitHub's default tools, the entry turns on its label tools, so agents can list a repository's labels without asking; creating, changing or deleting a label asks. A GitHub tool installed before this gets the label tools once a manager opens it, enters the token again and clicks **Save settings**.
 
 A tool you later point at another URL, transport or runner server stops being a catalog tool, and the catalog's defaults no longer apply to it.
 
@@ -167,7 +239,7 @@ In a Codex session, and in any session on a container runner, one call of a runn
 Give a tool to an agent on the agent's page under **Tools**, with **Add a tool**. See [Create and edit agents](../agents/agents.md). Each action then has its own permission: off, ask before use, or run without asking. The defaults depend on how the tool was added:
 
 - A tool added by URL: actions the server marks read-only run without asking; the others ask. An action the server also marks as reaching the open internet (`openWorldHint`), such as a web fetch, asks: what it sends out can carry what the agent read. A tool listed by an earlier version of Dispand keeps its earlier marks until you click **Refresh** on it; a runner tool counts no marks until its runner is updated.
-- A catalog tool: only the actions its entry lists run without asking. Gmail, for example, runs search, read and draft without asking, and asks before sending. GitHub runs its reads (issues, pull requests, repositories, code search) without asking, and asks before every write, such as creating or updating an issue, or adding a label or a comment.
+- A catalog tool: only the actions its entry lists run without asking. Gmail, for example, runs search, read and draft without asking, and asks before sending. GitHub runs its reads (issues, pull requests, repositories, code search, labels) without asking, and asks before every write, such as creating or updating an issue, or adding a label or a comment.
 - An action that appears later asks.
 
 An agent that works on a schedule stops at an Approval for each action that asks, such as each write of a GitHub triage agent. On the first Approval of each action you accept, choose **Remember this for this and all future runs**, or turn **Ask before use** off for those actions on the agent's **Settings** tab, under **Tools**. Keep it on for an action whose server asks for its own confirmation, such as sending mail with Gmail (below).

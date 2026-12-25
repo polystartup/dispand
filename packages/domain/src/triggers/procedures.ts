@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
 import {
@@ -216,7 +216,8 @@ async function pollView(context: Caller, triggerId: string) {
   const items = await db
     .select({ itemId: pollItems.itemId, firstSeen: pollItems.firstSeen, status: pollItems.status, runId: pollItems.runId, message: pollItems.message })
     .from(pollItems)
-    .where(eq(pollItems.triggerId, triggerId))
+    // A Job's own items belong to no poll: they mustn't take the latest ones' places.
+    .where(and(eq(pollItems.triggerId, triggerId), ne(pollItems.status, "own")))
     .orderBy(desc(pollItems.firstSeen), desc(pollItems.id))
     .limit(20);
   const open = await opens(context, items);
@@ -742,7 +743,7 @@ export async function readPoll(
     action,
     fillLastPoll(args, since.toISOString()) as Record<string, unknown>,
   );
-  const polled = called.ok ? itemsOf(called.data, itemsPath, idPath) : { error: called.error };
+  const polled = called.ok ? itemsOf(called.data, itemsPath, idPath, continuation) : { error: called.error };
   if ("error" in polled) return { ok: false as const, tool, refused: false, message: polled.error };
   const next = called.ok && continuation ? nextToken(called.data, continuation) : { token: null };
   // A continuation the result doesn't fit fails every real poll that reaches it: a check or a trial fails too.

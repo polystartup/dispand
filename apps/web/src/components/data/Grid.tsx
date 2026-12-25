@@ -156,6 +156,13 @@ function ConfirmedTint({ tint, cell }: Readonly<{ tint: ReturnType<typeof useCon
   return <span key={tint.shown.edit} aria-hidden data-confirmed="" className="pointer-events-none absolute inset-0.5" onAnimationEnd={tint.ended} />;
 }
 
+/** Whether an open editor holds a value that doesn't fit: the focus goes back to it, so nothing else closes it and loses the text. */
+function heldByEditor(grid: HTMLElement | null) {
+  const editor = grid?.querySelector<HTMLElement>("[role=gridcell] [aria-invalid=true], [role=rowheader] [aria-invalid=true]");
+  editor?.focus();
+  return !!editor;
+}
+
 /** Every row the filter and sort show, read again from the server so rows not loaded yet count too, saved as a CSV file. */
 async function downloadCsv(tableId: string, name: string, fields: FieldSchema[], query: RowQuery) {
   const rows: Row[] = [];
@@ -257,6 +264,28 @@ function DeleteRowsDialog({
   );
 }
 
+/**
+ * Changes made elsewhere (another tab, a workflow) reach the grid, but never while the owner is on
+ * a cell: rows don't move under the cursor. What came meanwhile is read once the cell is left.
+ */
+function useReadWhenLeft(tableId: string, busy: boolean) {
+  const queryClient = useQueryClient();
+  const [stale, setStale] = useState(false);
+  const refresh = () => {
+    void queryClient.invalidateQueries({ queryKey: orpc.rows.list.key({ input: { tableId } }) });
+    void queryClient.invalidateQueries({ queryKey: orpc.tables.get.key({ input: { id: tableId } }) });
+  };
+  useTableWatch(tableId, () => (busy ? setStale(true) : refresh()));
+  const readStale = useEffectEvent(() => {
+    setStale(false);
+    refresh();
+  });
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (!busy && stale) readStale();
+  }, [busy, stale]);
+}
+
 export function Grid({ tableId, name, fields, selectedField, onSchemaChanged, query, onQueryChange, onOpenRow, requiredParent }: Props) {
   const { t } = useTranslation(["data", "common"]);
   const typeLabel = useFieldTypeLabel();
@@ -285,22 +314,7 @@ export function Grid({ tableId, name, fields, selectedField, onSchemaChanged, qu
   const [confirmDelete, setConfirmDelete] = useState(false);
   const gridRef = useRef<HTMLTableElement>(null);
 
-  // Changes made elsewhere (another tab, a workflow) reach the grid, but never while the owner is on
-  // a cell: rows don't move under the cursor. What came meanwhile is read once the cell is left.
-  const [stale, setStale] = useState(false);
-  const refresh = () => {
-    void queryClient.invalidateQueries({ queryKey: listKey });
-    void queryClient.invalidateQueries({ queryKey: orpc.tables.get.key({ input: { id: tableId } }) });
-  };
-  useTableWatch(tableId, () => (busy ? setStale(true) : refresh()));
-  const readStale = useEffectEvent(() => {
-    setStale(false);
-    refresh();
-  });
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (!busy && stale) readStale();
-  }, [busy, stale]);
+  useReadWhenLeft(tableId, busy);
 
   const tint = useConfirmedTint(tableId);
 
@@ -348,6 +362,7 @@ export function Grid({ tableId, name, fields, selectedField, onSchemaChanged, qu
     },
   });
   const startAdding = () => {
+    if (heldByEditor(gridRef.current)) return;
     create.reset();
     setActive(null);
     setEditing(null);
@@ -368,7 +383,8 @@ export function Grid({ tableId, name, fields, selectedField, onSchemaChanged, qu
     onSuccess: () => {
       setSelection({});
       setConfirmDelete(false);
-      setActive(null);
+      // An editor held on a value that doesn't fit stays, on its own row.
+      if (!heldByEditor(gridRef.current)) setActive(null);
     },
   });
 
@@ -468,7 +484,10 @@ export function Grid({ tableId, name, fields, selectedField, onSchemaChanged, qu
         </p>
       )}
       <div className="flex min-h-9 flex-wrap items-center gap-3">
-        <ViewBar fields={fields} query={query} onChange={onQueryChange} shown={total} total={filtered ? (all.data?.total ?? total) : total} />
+        {/* Sorting or filtering reads the rows again, which would lose the text of an editor held open. */}
+        <div className="contents" onClickCapture={(e) => heldByEditor(gridRef.current) && e.stopPropagation()}>
+          <ViewBar fields={fields} query={query} onChange={onQueryChange} shown={total} total={filtered ? (all.data?.total ?? total) : total} />
+        </div>
         <DownloadButton tableId={tableId} name={name} fields={fields} query={query} onMessage={setError} />
         <ImportButton tableId={tableId} name={name} fields={fields} />
         {selectedIds.length > 0 && (
@@ -568,13 +587,14 @@ export function Grid({ tableId, name, fields, selectedField, onSchemaChanged, qu
                       onClick={(e) => {
                         // A click inside the open editor (caret, text, a choice) stays there.
                         if (e.target instanceof Element && e.target.closest("input, textarea, [role=listbox], button")) return;
+                        if (heldByEditor(gridRef.current)) return;
                         if (isActive && !editing) startEdit({ row: r, col: c });
                         else if (field.type === "checkbox") commit({ row: r, col: c }, value !== true);
                         setActive({ row: r, col: c });
                         if (!isActive) setEditing(null);
                         focusGrid();
                       }}
-                      onDoubleClick={() => startEdit({ row: r, col: c })}
+                      onDoubleClick={() => !heldByEditor(gridRef.current) && startEdit({ row: r, col: c })}
                       className={cn(
                         "relative h-12 max-w-60 bg-inherit px-2",
                         c === 0 && "@xl:sticky @xl:left-[6.5rem] @xl:z-[5]",

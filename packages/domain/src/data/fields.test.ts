@@ -40,6 +40,26 @@ test("parseCellText accepts what an agent writes and refuses what doesn't fit", 
   expect(parseCellText(text, "a\u0000b").ok).toBe(false);
 });
 
+test("parseCellText refuses a comma that may group thousands, and reads one that can't", () => {
+  for (const value of ["1,234", "-12,500", "+950,000", " 1,234 "])
+    expect(parseCellText(num, value)).toEqual({ ok: false, reason: say("data.cell.got.commaNumber", { field: "number", value: value.trim() }) });
+  for (const [value, n] of [
+    ["1234,5", 1234.5],
+    ["1,5", 1.5],
+    ["1,2345", 1.2345],
+    ["0,125", 0.125],
+    ["1234,567", 1234.567],
+    ["1 234,567", 1234.567],
+    ["1.234", 1.234],
+  ] as const)
+    expect(parseCellText(num, value)).toEqual({ ok: true, value: n });
+  expect(convertCells(["1,234", "950", "12,500", "1,234,567", "1,234.50"], text, num, ids())).toEqual({
+    cells: [null, 950, null, null, null],
+    cleared: 4,
+    choices: [],
+  });
+});
+
 test("cellText writes each type the way parseCellText reads it back", () => {
   const cases: [FieldSchema, Cell][] = [
     [text, "hello"],

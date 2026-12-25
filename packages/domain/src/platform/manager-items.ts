@@ -92,6 +92,8 @@ function labelOf(item: { tool: string; input: unknown }): string {
       return "a model's price";
     case "spending_set_time_zone":
       return "the budgets' time zone";
+    case "spending_set_runner_plan_limit":
+      return "a runner's plan limit";
     default:
       return item.tool;
   }

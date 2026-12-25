@@ -2,7 +2,9 @@
 import { say } from "@dispand/domain/messages/index.ts";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
+import { I18nextProvider } from "react-i18next";
 import { afterEach, expect, test, vi } from "vitest";
+import { createI18n } from "../../lib/i18n.ts";
 import { ProposalItems, type ProposalView, shownProposal } from "./ProposalItems.tsx";
 
 vi.mock("@tanstack/react-router", () => ({
@@ -138,7 +140,7 @@ test("deleting an agent and changing a field's type say they can't be undone, wi
   expect(within(agent!).getByText("Delete an agent, with its triggers: its Jobs still going stop")).toBeTruthy();
   expect(within(agent!).getByText("This can't be undone.")).toBeTruthy();
   expect(agent!.textContent).toContain("Clerk");
-  expect(within(field!).getByText("Change a field's type: a value the new type can't hold is cleared")).toBeTruthy();
+  expect(within(field!).getByText("Change a field's type: a value the new type can't hold is cleared, and a Files field's files are deleted")).toBeTruthy();
   expect(within(field!).getByText("This can't be undone.")).toBeTruthy();
   expect(within(field!).getByText("New type")).toBeTruthy();
   expect(field!.textContent).toContain("Amount");
@@ -920,7 +922,7 @@ test("a field's sentences carry its type in words", () => {
   );
   const [create, retype] = [...container.querySelectorAll("li")].map((li) => li.querySelectorAll(":scope > p")[1]?.textContent);
   expect(create).toMatch(/^Add the field Owner, of type .+, to Clients, naming rows of Orders\.$/);
-  expect(retype).toMatch(/^Change the type of the field Phone to .+; a value the new type can't hold is cleared\.$/);
+  expect(retype).toMatch(/^Change the type of the field Phone to .+; a value the new type can't hold is cleared, and a Files field's files are deleted\.$/);
 });
 
 test("an agent's instruction change marks only its changed lines, other changed fields read was and becomes", () => {
@@ -1085,6 +1087,13 @@ test("ProposalItems › before and after lines", () => {
             { change: { harnessId: "h_local", model: "llama-4", price: { free: true } }, before: null },
             { name: "Local", at: "openai-compatible, https://llm.test/v1", endpoint: "binding" },
           ),
+          ...[80, null].map((percent) =>
+            item(
+              "spending_set_runner_plan_limit",
+              { change: { runnerId: "runner_1", harness: "codex", window: "10080:gpt", percent }, before: percent ? null : 80 },
+              { name: "Workstation" },
+            ),
+          ),
         ],
       }}
     />,
@@ -1111,8 +1120,48 @@ test("ProposalItems › before and after lines", () => {
     "Set the price of llama-4 on Local (openai-compatible, https://llm.test/v1) to nothing: this endpoint doesn't charge (now the list price).",
   );
   expect(rows[7]).not.toContain("binding");
+  expect(rows[8]).toContain("On Workstation's ChatGPT login, stop work nobody waits for at 80% of the Weekly · gpt window (now none). Chats go on.");
+  expect(rows[9]).toContain("Remove the limit on the Weekly · gpt window of Workstation's ChatGPT login (now 80%).");
   // The change's raw input is never shown as a row of its own.
   expect(rows[0]).not.toContain("agent_mail");
+});
+
+test("a limit on one's own subscription reads as one line, its window named as Your usage names it, in English and French", () => {
+  const item = (harness: string, window: string, percent: number | null): ProposalView["items"][number] => ({
+    tool: "spending_set_plan_limit",
+    used: false,
+    refs: [],
+    input: { harness, window, percent },
+  });
+  const view: ProposalView = {
+    id: "prop_limit",
+    status: "asked",
+    names: {},
+    items: [
+      item("claude-code", "300", 80),
+      item("codex", "10080", 50),
+      item("claude-code", "10080:Opus", null),
+      // A model's name may hold a colon.
+      item("claude-code", "10080:Claude 5: Opus", 99),
+    ],
+  };
+  const lines = () => screen.getAllByRole("listitem").map((li) => li.textContent);
+  render(<ProposalItems proposal={view} />);
+  // The line says the whole item: its raw input is never shown as rows of its own.
+  expect(lines()).toEqual([
+    "1.Change the limit on your own subscriptionStop using your Claude subscription at 80% of its 5-hour window.",
+    "2.Change the limit on your own subscriptionStop using your ChatGPT subscription at 50% of its Weekly window.",
+    "3.Change the limit on your own subscriptionRemove the limit on your Claude subscription's Weekly · Opus window.",
+    "4.Change the limit on your own subscriptionStop using your Claude subscription at 99% of its Weekly · Claude 5: Opus window.",
+  ]);
+  cleanup();
+  render(
+    <I18nextProvider i18n={createI18n("fr")}>
+      <ProposalItems proposal={view} />
+    </I18nextProvider>,
+  );
+  expect(lines()[0]).toMatch(/Ne plus utiliser votre abonnement Claude dès 80\s%\sde sa fenêtre «\s5 heures\s»\.$/);
+  expect(lines()[2]).toMatch(/Retirer la limite de la fenêtre «\sSemaine · Opus\s» de votre abonnement Claude\.$/);
 });
 
 test("a row reads by the names of its table, its fields and what its values point at, never by their ids", () => {

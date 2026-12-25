@@ -8,7 +8,9 @@ import { isOpenedSecret, stopTelemetry } from "../telemetry/index.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
 import { createMcpConnector } from "./mcp.ts";
 import { finishToolAuthorization } from "./oauth.ts";
-import { GMAIL_URL, GOOGLE_ISSUER, providesClient, type ProvidedClient } from "./oauth-provider.ts";
+import { CATALOG, providedClass } from "./catalog.ts";
+import { PROVIDED_CLIENTS } from "./provided.ts";
+import { GMAIL_URL, GOOGLE_ISSUER, type ProvidedClient } from "./oauth-provider.ts";
 import { openState } from "./oauth-store.ts";
 import { storedText } from "../messages/index.ts";
 
@@ -110,7 +112,7 @@ type Google = ReturnType<typeof fakeGoogle>;
 async function setup(provided: ProvidedClient | null = OPERATOR) {
   const google = fakeGoogle();
   const base = await ownerContext();
-  const ctx = { ...base, tools: createMcpConnector({ appUrl: APP, fetch: google.fetch, ...(provided ? { providedClient: provided } : {}) }) };
+  const ctx = { ...base, tools: createMcpConnector({ appUrl: APP, fetch: google.fetch, ...(provided ? { providedClients: { google: provided } } : {}) }) };
   const installed = await call(router.tools.installFromCatalog, { catalogId: "gmail", settings: {} }, { context: ctx });
   if (!("tool" in installed)) throw new Error("expected a tool");
   return { google, ctx, id: installed.tool.id, view: installed.tool };
@@ -152,10 +154,37 @@ afterEach(() => {
 });
 const watchConsole = () => (warned = (["log", "warn", "error", "info"] as const).map((m) => vi.spyOn(console, m).mockImplementation(() => undefined)));
 
+test("the binding: each Google entry at its own address, exactly, and nothing else", () => {
+  const google = CATALOG.filter((e) => e.kind === "http" && e.oauth?.client === "google");
+  expect(google.map((e) => e.id).sort()).toEqual(["gmail", "google-calendar", "google-docs", "google-drive", "google-sheets"]);
+  for (const e of google) if (e.kind === "http") expect(providedClass({ catalogId: e.id, url: e.url })).toBe("google");
+  expect(providedClass({ catalogId: "google-calendar", url: GMAIL_URL })).toBeUndefined();
+  for (const e of CATALOG) if (e.kind === "http" && e.oauth?.client !== "google") expect(providedClass({ catalogId: e.id, url: e.url })).not.toBe("google");
+});
+
+test("every vendor's client is offered to that vendor's entries alone, and each goes to an https issuer", () => {
+  const vendors = Object.keys(PROVIDED_CLIENTS) as (keyof typeof PROVIDED_CLIENTS)[];
+  const clients = Object.fromEntries(vendors.map((v) => [v, { client_id: `${v}-id`, client_secret: `${v}-secret` }]));
+  for (const v of vendors) {
+    expect(new URL(PROVIDED_CLIENTS[v].issuer).protocol).toBe("https:");
+    const entries = CATALOG.filter((e) => e.kind === "http" && e.oauth?.client === v);
+    expect(entries.length, v).toBeGreaterThan(0);
+    for (const e of entries) {
+      const tool = { catalogId: e.id, url: e.kind === "http" ? e.url : null };
+      expect(createMcpConnector({ providedClients: { [v]: clients[v] } }).providesClient!(tool), e.id).toBe(true);
+      // Every other vendor's client, and a moved or look-alike address, get none.
+      const others = Object.fromEntries(Object.entries(clients).filter(([k]) => k !== v));
+      expect(createMcpConnector({ providedClients: others }).providesClient!(tool), e.id).toBe(false);
+      for (const url of [`${tool.url}?x=1`, tool.url!.replace("://", "://evil.example/"), tool.url!.replace(/^(https:\/\/[^/]+)/, "$1.evil.example")])
+        expect(createMcpConnector({ providedClients: clients }).providesClient!({ ...tool, url }), `${e.id} ${url}`).toBe(false);
+    }
+  }
+});
+
 test("the binding: the catalog's Gmail entry at Google's address, exactly, and nothing else", () => {
   expect(GMAIL_URL).toBe("https://gmailmcp.googleapis.com/mcp/v1");
   expect(GOOGLE_ISSUER).toBe("https://accounts.google.com");
-  expect(providesClient({ catalogId: "gmail", url: GMAIL_URL })).toBe(true);
+  expect(providedClass({ catalogId: "gmail", url: GMAIL_URL })).toBe("google");
   for (const tool of [
     { catalogId: null, url: GMAIL_URL },
     { catalogId: "gmail-runner", url: GMAIL_URL },
@@ -164,7 +193,7 @@ test("the binding: the catalog's Gmail entry at Google's address, exactly, and n
     { catalogId: "gmail", url: "http://gmailmcp.googleapis.com/mcp/v1" },
     { catalogId: "gmail", url: null },
   ])
-    expect(providesClient(tool)).toBe(false);
+    expect(providedClass(tool)).toBeUndefined();
 });
 
 test("with the install's client, Gmail connects without one entered; its secret goes to Google's token endpoint alone, and nowhere a workspace reads", async () => {
@@ -236,7 +265,7 @@ test.each([
   const s = await setup();
   await connect(s);
   const before = s.google.seen.length;
-  const ctx = { ...s.ctx, tools: createMcpConnector({ appUrl: APP, fetch: s.google.fetch, ...(next ? { providedClient: next } : {}) }) };
+  const ctx = { ...s.ctx, tools: createMcpConnector({ appUrl: APP, fetch: s.google.fetch, ...(next ? { providedClients: { google: next } } : {}) }) };
   s.google.expire();
   await call(router.tools.refresh, { id: s.id }, { context: ctx });
   expect((await sealedState(s)).row.oauthStatus).toBe("reauthorize");
@@ -253,7 +282,7 @@ test.each([
 test("the install's client changed while a sign-in is under way: its callback sends no code and no secret", async () => {
   const s = await setup();
   const { url } = await call(router.tools.authorize, { id: s.id }, { context: s.ctx });
-  const ctx = { ...s.ctx, tools: createMcpConnector({ appUrl: APP, fetch: s.google.fetch, providedClient: OTHER }) };
+  const ctx = { ...s.ctx, tools: createMcpConnector({ appUrl: APP, fetch: s.google.fetch, providedClients: { google: OTHER } }) };
   expect(await finishToolAuthorization(ctx, ctx.ownerId, s.google.signIn(url))).toMatchObject({ ok: false });
   expect(s.google.seen.filter((r) => r.url === TOKEN_ENDPOINT)).toEqual([]);
 });

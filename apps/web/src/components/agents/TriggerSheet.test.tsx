@@ -682,7 +682,15 @@ test("TriggerSheet fills a poll from the catalog preset of the tool picked, cont
     continuation: { path: "@odata.nextLink", argument: "skiptoken" },
   };
   fake.tools.catalog.mockResolvedValue([
-    { id: "microsoft-365", name: "Microsoft 365 mail", description: "", kind: "runner", server: { command: "npx", args: [], env: [] }, poll: preset },
+    {
+      id: "microsoft-365",
+      group: "mail",
+      name: "Microsoft 365 mail",
+      description: "",
+      kind: "runner",
+      server: { command: "npx", args: [], env: [] },
+      poll: preset,
+    },
   ]);
   const { user } = mount();
   await user.type(screen.getByLabelText("Name"), "New mail");
@@ -1085,4 +1093,14 @@ test("TriggerSheet › Keep it theirs undoes picking your subscription, and Make
 test("replacing a webhook's URL asks from the keyboard too: the question gets the focus, and gives it back", async () => {
   mount(triggerRow({ id: "trigger_w", kind: "webhook", config: { kind: "webhook" }, webhookUrlAt: new Date("2026-12-01T10:00:00Z") }));
   await keyboardConfirm("Replace URL", "Keep it");
+});
+
+test("the arrow keys move through what starts a trigger and pick one", async () => {
+  const { user } = mount();
+  screen.getByRole("radio", { name: "Chat" }).focus();
+  await user.keyboard("{ArrowRight>}");
+  const next = screen.getByRole("radio", { name: "Button" });
+  // Held until the focus has moved, as a key press is.
+  await waitFor(() => expect(document.activeElement).toBe(next));
+  expect(next.getAttribute("aria-checked")).toBe("true");
 });

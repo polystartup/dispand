@@ -400,8 +400,8 @@ export class SessionResumes {
       this.host.publish(moved);
       if (followed) return () => this.host.advance(step.runId);
     }
-    // Its root paused at a checkpoint: it resumes once the root goes on (`goOn`).
-    if (!(await rootGoing(this.db, step.runId, this.refused, step.id))) {
+    // Its root paused at a checkpoint: it resumes once the root goes on (`goOn`). A resume is a new turn, whatever its lost worker left.
+    if (!(await rootGoing(this.db, step.runId, this.refused, step.id, true))) {
       await this.db.transaction((tx) => this.host.hold(tx, step.id, { kind: "resume" }, out));
       return this.host.publish(out);
     }
@@ -422,6 +422,11 @@ export class SessionResumes {
     }
     if (stranded) {
       if (await this.starts.refusedForScope(step)) return;
+      // What held it, or its slot, is over: left on a working step, the next delivery would read it as another resume.
+      await this.db
+        .update(stepRuns)
+        .set({ pendingAction: null })
+        .where(and(eq(stepRuns.id, step.id), eq(stepRuns.sessionId, sessionId), eq(stepRuns.working, true)));
       // Once written, the step has replaced its session: the hold it waited under is over, as after any resume.
       await this.starts.launchHere(step.harness!, step.start!, step, {
         written: async () => {

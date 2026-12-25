@@ -127,7 +127,7 @@ function Out({ href, children, button }: { href: string; children: string; butto
       target="_blank"
       rel="noreferrer"
       referrerPolicy="no-referrer"
-      className={button ? undefined : "inline-flex items-center gap-1 text-[14px] underline"}
+      className={button ? undefined : "inline-flex min-h-11 items-center gap-1 text-[14px] underline"}
     >
       {children}
       <ExternalLink size={button ? 15 : 13} aria-hidden />

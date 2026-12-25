@@ -27,6 +27,8 @@ export { openAttachment, sweepAttachments, type AttachmentView } from "./data/fi
 export { localFiles, type FileStore, type StoredFile } from "./data/file-store.ts";
 export { sweepAudit } from "./audit/sweep.ts";
 export { closeInterruptedItems } from "./platform/proposals.ts";
+export { setGuideEdition } from "./assistant/skill.ts";
+export type { Edition } from "./assistant/guide.ts";
 export { openUpgradeNotices } from "./spending/items.ts";
 export { releaseReservationsOf } from "./spending/reservations.ts";
 export { sweepContent } from "./retention/sweep.ts";
@@ -51,7 +53,7 @@ export {
   type Text,
 } from "./messages/index.ts";
 export { syncPlatformSkills } from "./assistant/skill.ts";
-export { createMcpConnector, type InProcessContext, type InProcessServer, type ToolConnector, type ToolTarget } from "./tools/mcp.ts";
+export { createMcpConnector, type InProcessContext, type InProcessServer, type ProvidedClients, type ToolConnector, type ToolTarget } from "./tools/mcp.ts";
 export { graphMailServer } from "./tools/graph-mail.ts";
 export { graphCalendarServer } from "./tools/graph-calendar.ts";
 export { InstalledTools } from "./tools/executor.ts";

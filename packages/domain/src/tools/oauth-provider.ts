@@ -9,6 +9,7 @@ import type {
 } from "@modelcontextprotocol/client";
 import { isLoopback } from "../harnesses/model.ts";
 import { ToolError } from "./errors.ts";
+import { GOOGLE_ISSUER, MICROSOFT_ISSUER } from "./provided.ts";
 import { countOAuth, newSignIn } from "./oauth-store.ts";
 import { rememberSecret } from "../telemetry/index.ts";
 
@@ -214,24 +215,21 @@ function authorizationUrl(url: URL): URL {
 }
 
 /**
- * The OAuth client an install's operator provides (`GOOGLE_OAUTH_CLIENT_ID` and `_SECRET`): the
- * client of the catalog's Gmail server when the workspace entered none. The connector hands it only
- * to a connection to that server's address (`providesClient`), and the provider only to Google's
- * issuer, checked as the SDK asks for it; never saved in a tool's state.
+ * An OAuth client an install's operator provides for a vendor (`<prefix>_OAUTH_CLIENT_ID` and `_SECRET`,
+ * `PROVIDED_CLIENTS` in `catalog.ts`): the client of that vendor's catalog entries when the workspace
+ * entered none. The connector hands it only to a connection to such an entry's address (`providedClass`),
+ * with the vendor's issuer, and the provider only to that issuer, checked as the SDK asks for it; never
+ * saved in a tool's state.
  */
 export type ProvidedClient = { client_id: string; client_secret: string };
 
-/** A provided client with the issuer it is bound to (`providedIssuer`). */
+/** A provided client with the issuer of its vendor, the only one it goes to. */
 export type BoundClient = ProvidedClient & { issuer: string };
 
-/** Google's authorization server, the only one the provided client is ever sent to. */
-export const GOOGLE_ISSUER = "https://accounts.google.com";
+export { GOOGLE_ISSUER, MICROSOFT_ISSUER };
 
-/** The address of the catalog's Gmail server (`catalog.ts`), the only server whose sign-in is offered the provided client. */
+/** The address of the catalog's Gmail server (`catalog.ts`). */
 export const GMAIL_URL = "https://gmailmcp.googleapis.com/mcp/v1";
-
-/** Microsoft's authorization server for every account (work, school and personal): its `common` endpoints. */
-export const MICROSOFT_ISSUER = "https://login.microsoftonline.com/common/v2.0";
 
 /** The address of the catalog's Microsoft mail entry: Microsoft Graph for the signed-in person, served in process (`graph-mail.ts`). */
 export const GRAPH_URL = "https://graph.microsoft.com/v1.0/me";
@@ -271,9 +269,6 @@ export function providedKind(tool: { catalogId?: string | null; url: string | nu
 /** The issuer an entry's provided client is bound to. */
 export const providedIssuer = (kind: keyof typeof PROVIDED_FOR) => PROVIDED_FOR[kind].issuer;
 
-/** Whether a tool's sign-in is offered Google's provided client: the catalog's Gmail entry at its address, exactly. */
-export const providesClient = (tool: { catalogId?: string | null; url: string | null }) => providedKind(tool) === "gmail";
-
 /** The catalog's Microsoft entries at their address sign in at Microsoft's fixed endpoints, whatever client they use; any other tool discovers. */
 export function fixedDiscovery(tool: { catalogId?: string | null; url: string | null }) {
   const kind = providedKind(tool);
@@ -306,7 +301,7 @@ function discard(
 }
 
 /**
- * The provided client, for a tool with no entered client: to Google's issuer only. A sign-in
+ * The provided client, for a tool with no entered client: to its vendor's issuer only. A sign-in
  * starts with it; a callback finishes with it only when its flow started with this one; a refresh
  * uses it only when the tokens were obtained with this one, and otherwise the tool asks to sign in
  * again (the setting was changed or removed since). Stamped with its issuer, so the SDK neither
@@ -359,7 +354,8 @@ export type ProviderOptions = { provided?: BoundClient; fixed?: OAuthDiscoverySt
 
 export function createOAuthProvider(store: OAuthStore, mode: OAuthMode, appUrl: string, secrets: Set<string>, { provided, fixed }: ProviderOptions = {}) {
   const request = mode.kind === "authorize" ? mode.request : undefined;
-  const metadata = { ...clientMetadata(appUrl), ...(request ? { scope: request.scopes.join(" ") } : {}) };
+  // An entry with no scope to ask for (the server decides) registers none, rather than an empty one.
+  const metadata = { ...clientMetadata(appUrl), ...(request?.scopes.length ? { scope: request.scopes.join(" ") } : {}) };
   // The SDK refuses a metadata document's URL that isn't https: it registers instead (development).
   const documentUrl = new URL(appUrl).protocol === "https:" ? clientDocumentUrl(appUrl) : undefined;
   const keep = (tokens: StoredOAuthTokens | undefined) => {

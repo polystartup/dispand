@@ -6,7 +6,7 @@ import { orpc } from "../../lib/api.ts";
 import { invalidatePaths, PLUGIN_WORK } from "../../lib/query-client.ts";
 import { refusal } from "../../lib/refusal.ts";
 import { label, says, type UpdateTableChange } from "../settings/PluginUpdate.tsx";
-import type { InboxEntry } from "./InboxItem.tsx";
+import type { InboxEntry, OnActed } from "./InboxItem.tsx";
 import { useText } from "../../lib/message.ts";
 
 /** A value as plain text: a text as it is, anything else as JSON. */
@@ -52,9 +52,11 @@ function TableRemovals({ item }: { item: Item }) {
 export function PluginUpdateItem({
   update: askedUpdate,
   onNotices,
+  onActed,
 }: {
   update: NonNullable<InboxEntry["update"]>;
   /** What an answer couldn't make, said by the Inbox item, which outlives this. */ onNotices?: (notices: string[]) => void;
+  onActed?: OnActed;
 }) {
   // Shown with its hidden characters written out (`visibleText`).
   const update = visibleDeep(askedUpdate);
@@ -78,6 +80,8 @@ export function PluginUpdateItem({
           ...(result.refused ?? []).map((r) => t("update.refusedChange", { change: named(r.key), reason: text(r.reason) })),
           ...(result.stale ?? []).map((key) => t("update.staleChange", { change: named(key) })),
         ]);
+        const more = update.items.some((i) => i.id !== input.id);
+        onActed?.(more ? t("answered") : t("update.answered"), more);
       },
     }),
   );

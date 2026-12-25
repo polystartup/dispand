@@ -7,9 +7,8 @@ import { type SkillFile, splitSkillMd } from "../skills/package.ts";
 // The user guide (`docs/user`), shipped with the build: the Help page reads it, and Stem holds it as a
 // second skill of its platform package (`dispand-guide`), its index in SKILL.md and each page read on demand.
 
-/** The edition this build's guide is for: a page or block of the other one is left out. */
-// shortcut: the public build is the self-hosted edition; the hosted edition adds its own pages through a seam, later.
-export const EDITION = "self-hosted";
+/** The guide's editions: a page or block of the other one is left out. */
+export type Edition = "self-hosted" | "hosted";
 export const GUIDE_SKILL = "dispand-guide";
 
 /** A page of the guide: `path` is its file's path without `.md` (`agents/stem`), `text` its Markdown body for this edition. */
@@ -135,12 +134,16 @@ export function guideSkillFiles(pages: GuidePage[]): SkillFile[] {
 // The package's tarball and the demo carry the guide in `./guide/`, beside this module; in the repository it is docs/user.
 const guideDirectory = ["./guide/", "../../../../docs/user/"].map((path) => fileURLToPath(new URL(path, import.meta.url))).find((dir) => existsSync(dir))!;
 
-/** This build's guide. */
-export const GUIDE: GuidePage[] = readGuide(
-  globSync("**/*.md", { cwd: guideDirectory }).map((path) => ({
-    path: path.split(sep).join("/"),
-    text: readFileSync(join(guideDirectory, path), "utf8"),
-  })),
-  JSON.parse(readFileSync(join(guideDirectory, "_sidebar.json"), "utf8")) as { label: string; directory: string }[],
-  EDITION,
-);
+const sources = globSync("**/*.md", { cwd: guideDirectory }).map((path) => ({
+  path: path.split(sep).join("/"),
+  text: readFileSync(join(guideDirectory, path), "utf8"),
+}));
+const sidebar = JSON.parse(readFileSync(join(guideDirectory, "_sidebar.json"), "utf8")) as { label: string; directory: string }[];
+
+/** This build's guide, in the edition the install serves (`setGuideEdition`): self-hosted unless it says otherwise. */
+export let GUIDE: GuidePage[] = readGuide(sources, sidebar, "self-hosted");
+
+/** Reads this build's guide again for `edition`; `assistant/skill.ts`'s `setGuideEdition` calls it, before anything reads the guide. */
+export function readGuideFor(edition: Edition): void {
+  GUIDE = readGuide(sources, sidebar, edition);
+}

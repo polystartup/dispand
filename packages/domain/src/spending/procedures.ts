@@ -7,7 +7,7 @@ import { activeRun } from "../engine/discovery.ts";
 import { CloudFields } from "../harnesses/model.ts";
 import { message } from "../messages/index.ts";
 import { type Admitted, type InitialContext, managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
-import type { Tx } from "../db/client.ts";
+import type { Db, Tx } from "../db/client.ts";
 import { emitLog, meter } from "../telemetry/index.ts";
 import { readableRun, stillReadable } from "../workspace/access.ts";
 import { type HeldBy, heldByMark } from "./audit.ts";
@@ -27,7 +27,9 @@ import {
   setAgentBudget,
   setAgentJobLimit,
   setJobLimit as putJobLimit,
+  setPlanLimit as putPlanLimit,
   setPrice as putPrice,
+  setRunnerPlanLimit,
   setTimeZone as putTimeZone,
   setTriggerBudget,
   setTriggerJobLimit,
@@ -40,7 +42,9 @@ import {
 // changes it, from their own session. Every write refuses a Job (`notJob`), whoever it acts for, and
 // releases what a budget held once it commits (`Engine.budgetChanged`). The one other writer is an
 // agent applying an item such a person approved (`platform/spending-proposals.ts`), through the same
-// functions.
+// functions. A person's limit on their own subscription (`setPlanLimit`) isn't the workspace's: only
+// its subscriber sets it, manager or not, or approves an agent's item of it (`platform/plan-limit.ts`), no budget
+// changes with it, and what it no longer holds goes on at once.
 
 /** An amount in cents: up to a million dollars. */
 export const Cents = z.number().int().min(0).max(100_000_000);
@@ -90,8 +94,10 @@ async function changing(w: Writer, write: (tx: Tx, at: Setter) => Promise<Change
     if (change.setting === "agentBudget" && change.after) await claimDecided(tx, at.workspaceId, { scope: "agent", agentId: change.agentId }, change.after);
     if (change.setting === "triggerBudget" && change.after)
       await claimDecided(tx, at.workspaceId, { scope: "trigger", triggerId: change.triggerId, name: change.triggerName }, change.after);
-    // Why held work goes on, for its `budget.resumed`: a budget removed, else raised (or another limit changed).
-    const removed = (change.setting === "budget" || change.setting === "agentBudget" || change.setting === "triggerBudget") && change.after === null;
+    // Why held work goes on, for its `budget.resumed`: a budget or a runner's plan limit removed, else raised (or another limit changed).
+    const removed =
+      (change.setting === "budget" || change.setting === "agentBudget" || change.setting === "triggerBudget" || change.setting === "runnerPlanLimit") &&
+      change.after === null;
     return w.engine.budgetChanged(tx, w.at.workspaceId, removed ? "removal" : "raise");
   });
   // Its items close first in the release, letting what they still hold be told reached again (`Engine.budgetChanged`).
@@ -293,6 +299,46 @@ const setPrice = managerProcedure
     await changePrice(person(context), input);
   });
 
+/** A person's limit on a window of their own subscription: the window's key (`windowKey`), and a share, or null to remove it. */
+export const PlanLimitInput = z.object({
+  enrollmentId: z.string(),
+  window: z.string().regex(/^[1-9]\d{0,5}(:[^\p{Cc}\p{Cs}]{1,100})?$/u),
+  percent: z.int().min(1).max(99).nullable(),
+});
+
+/** A manager's limit on a window of a runner's own login for a CLI (`runners.setPlanLimit`): a share, or null to remove it. */
+export const RunnerPlanLimitInput = z.object({
+  runnerId: z.string(),
+  harness: z.enum(["claude-code", "codex"]),
+  // A refine, not the pattern: a model's provider may refuse a tool's schema with Unicode properties.
+  window: z
+    .string()
+    .refine((window) => PlanLimitInput.shape.window.safeParse(window).success, "a window's length in minutes, with a model's name for one model's own"),
+  percent: PlanLimitInput.shape.percent,
+});
+
+export const changeRunnerPlanLimit = (w: Writer, input: z.infer<typeof RunnerPlanLimitInput>): Promise<Change> =>
+  changing(w, (tx, at) => setRunnerPlanLimit(tx, at, input));
+
+/** Sets it as `at.by`, the subscriber: one same refusal for any other enrollment, so nobody learns whose it is. */
+export async function changePlanLimit(db: Db | Tx, at: Setter, input: z.infer<typeof PlanLimitInput>): Promise<void> {
+  const set = await db.transaction((tx) => putPlanLimit(tx, at, input));
+  const result = set ? "ok" : "refused";
+  counts.counter("dispand.plan_limit.set", { description: "Limits people set on their own subscriptions" }).add(1, { "dispand.result": result });
+  emitLog("spending", "info", "plan limit set", { "dispand.result": result, ...(set ? { "dispand.enrollment.id": input.enrollmentId } : {}) });
+  if (!set) throw new ORPCError("NOT_FOUND", message("runners.subscriptionNotFound"));
+}
+
+/** The caller's own subscription's: a member's, never a Job's, and nobody's on someone else's, a manager included. */
+const setPlanLimit = memberProcedure
+  .use(notJob)
+  .input(PlanLimitInput)
+  .handler(async ({ input, context }) => {
+    const { workspaceId } = context.access;
+    await changePlanLimit(context.db, { workspaceId, by: context.actorId }, input);
+    await context.engine.releaseBudgets(workspaceId, input.percent === null ? "removal" : "raise");
+  });
+
 /** Whose budget, as "What waits" names it: the workspace's, an agent's or a trigger's. */
 const WaitsSubject = z.discriminatedUnion("scope", [
   z.object({ scope: z.literal("workspace") }),
@@ -460,5 +506,6 @@ export const spending = {
   setJobLimit,
   setTimeZone,
   setPrice,
+  setPlanLimit,
   topUp,
 };

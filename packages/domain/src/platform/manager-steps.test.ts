@@ -318,7 +318,7 @@ test("manager steps › an item a restart cut stops the step, which its person c
   // Its item claimed, the process gone before its outcome.
   await w.db
     .update(proposals)
-    .set({ items: [{ ...GMAIL, usedAt: new Date().toISOString(), pending: true }] })
+    .set({ items: [{ ...GMAIL, usedAt: new Date(Date.now() - 3600_000).toISOString(), pending: true }] })
     .where(eq(proposals.id, approval!.proposalId!));
   await closeInterruptedItems(w.db);
   expect(await w.tool("setup_steps", { send: { stepId, to: "mia" } })).toMatchObject({ ok: true });
@@ -337,7 +337,7 @@ test.each([true, false])("manager steps › an item a restart cut, settled as ma
   if (made) await call(router.questions.answer, { questionId: approval!.id, answer: { kind: "permission", decision: "allow" } }, { context: w.mia });
   else await w.mia.engine.answer(approval!.id, { kind: "permission", decision: "allow" }, { type: "user", userId: "mia" });
   // Its item claimed, the process gone before its outcome.
-  const claimed = { items: [{ ...GMAIL, usedAt: new Date().toISOString(), pending: true as const }] };
+  const claimed = { items: [{ ...GMAIL, usedAt: new Date(Date.now() - 3600_000).toISOString(), pending: true as const }] };
   await w.db.update(proposals).set(claimed).where(eq(proposals.id, approval!.proposalId!));
   await w.db.update(setupSteps).set({ state: "open" }).where(eq(setupSteps.id, stepId));
   await closeInterruptedItems(w.db);

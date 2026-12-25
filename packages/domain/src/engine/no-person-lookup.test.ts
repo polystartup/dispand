@@ -70,10 +70,12 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "workflows/procedures.ts",
     "access",
-    "return { workspaceId: place.workspaceId, canManage: run.ownerId === context.ownerId, canStop: await mayStopRun(context.db, { id: context.ownerId, manages: manages(context, role) }, run.id), startedBy: starter?.name ?? null, acknowledged: may && failure?.at ? { at: failure.at, by: failure.by } : null, canAcknowledge: may && !!failure?.open, rerun: await rerunLinks(context, run, may), conversation: await sharingOf(context.db, run, context.ownerId), };",
+    "return { workspaceId: place.workspaceId, canManage: run.ownerId === context.ownerId, canStop: await mayStopRun(context.db, { id: context.ownerId, manages: manages(context, role) }, run.id), startedBy: starter?.name ?? null, acknowledged: may && failure?.at ? { at: failure.at, by: failure.by } : null, canAcknowledge: may && !!failure?.open, rerun: await rerunLinks(context, run, may), conversation: await sharingOf(context.db, run, context.ownerId), ...(consultPlan ? { consultPlan } : {}), };",
     1,
     "caller",
   ],
+  // The run's own person continues it past their own plan limit: nobody else may.
+  ["engine/budget-holds.ts", "BudgetHolds.continuePastPlanLimit", "if (!run || run.ownerId !== userId || !byHand(run)) return null;", 1, "caller"],
   // The name of the run's person, on its page.
   [
     "workflows/procedures.ts",
@@ -133,6 +135,9 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     1,
     "identity",
   ],
+  // Whose subscription a limit is on: the Job's own person's, asked in their private conversation, and only their approval applies it.
+  ["platform/plan-limit.ts", "shown", "const person = job.ownerId;", 1, "identity"],
+  ["platform/plan-limit.ts", "applied", "const subscriber = by === job.ownerId ? by : null;", 1, "identity"],
   ["platform/token.ts", "jobOfToken", "if (!run?.agentId || !run.tokenHash || !run.ownerId) return null;", 1, "identity"],
   ["platform/cloud.ts", "jobOfSession", "return row?.agentId && row.ownerId ? { ...row, ownerId: row.ownerId, agentId: row.agentId } : null;", 1, "identity"],
   [
@@ -464,7 +469,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   // A Job held at a budget: its `job.paused` names the Job's person, as a personal pause's does.
   [
     "spending/audit.ts",
-    "recordPaused",
+    "pausedRow",
     'await recordAudit(tx, { workspaceId: run.workspaceId, ownerId: run.ownerId, actor: { type: "job", runId: run.id }, agentId: run.agentId, jobId: run.id, action: "job.paused", resource: { type: "job", id: run.id }, details });',
     1,
     "identity",

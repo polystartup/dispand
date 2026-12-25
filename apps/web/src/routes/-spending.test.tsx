@@ -946,7 +946,62 @@ test("Shared plan limits › each runner's CLI plan, the harnesses on it, each w
   expect(await screen.findByRole("heading", { name: "Codex on Workstation" })).toBeTruthy();
   expect(screen.getByText("Used by Codex builder · updated 5 minutes ago")).toBeTruthy();
   expect(screen.getByText("Limit reached: the CLI refuses work on this plan until a window resets.")).toBeTruthy();
-  expect(await tableRows("Codex on Workstation")).toEqual([["Weekly", "92%", "in 3 hours"]]);
+  expect((await tableRows("Codex on Workstation"))[0]).toEqual(["Weekly", "92%", "in 3 hours"]);
+});
+
+/** Workstation's Codex login: its 5-hour window 86% used with a limit of 80%, its week 40% used with none. */
+async function sharedLogin(role: "manager" | "member") {
+  const { runnerRow } = await import("../test/fixtures.ts");
+  const now = Date.now();
+  const runner = (caps: Record<string, number>) => ({
+    ...runnerRow({ name: "Workstation" }),
+    planLimits: {
+      codex: {
+        windows: [
+          { minutes: 300, usedPercent: 86, resetsAt: now + 82 * 60_000 },
+          { minutes: 10_080, usedPercent: 40, resetsAt: now + 3 * 86_400_000 },
+        ],
+        reached: false,
+        reportedAt: new Date(now).toISOString(),
+      },
+    },
+    planCaps: { codex: caps },
+  });
+  fake.runners.list.mockResolvedValue([runner({ "300": 80 })]);
+  open(spendingOf(), role);
+  return { table: await screen.findByRole("table", { name: "Codex on Workstation" }), runner };
+}
+
+test("Shared plan limits › a manager sets where each window stops, keeping focus, and hears that it is saved", async () => {
+  const user = userEvent.setup();
+  const { table, runner } = await sharedLogin("manager");
+  const five = within(table).getByRole<HTMLSelectElement>("combobox", { name: "Dispand stops at, 5-hour" });
+  const week = within(table).getByRole<HTMLSelectElement>("combobox", { name: "Dispand stops at, Weekly" });
+  expect([five.value, week.value]).toEqual(["80", ""]);
+  expect([...week.options].map((o) => o.textContent)).toEqual(["Off", "50% used", "60% used", "70% used", "80% used", "90% used"]);
+  // The table says what is used, so its bar does too, with the limit at its share.
+  expect(within(table).getByRole("img", { name: "Dispand stops at 80% used" }).style.left).toBe("80%");
+  expect(within(table).getAllByText(/^Past this limit: work nobody waits for is held until/)).toHaveLength(1);
+  expect(screen.getByText("Work nobody waits for stops at this share. Chats go on.")).toBeTruthy();
+  fake.runners.setPlanLimit.mockResolvedValue(undefined);
+  fake.runners.list.mockResolvedValue([runner({ "300": 80, "10080": 70 })]);
+  await user.selectOptions(week, "70");
+  expect(fake.runners.setPlanLimit.mock.calls[0]![0]).toEqual({ runnerId: "runner_1", harness: "codex", window: "10080", percent: 70 });
+  expect((await screen.findByText("Limit saved.")).getAttribute("role")).toBe("status");
+  expect([week.value, document.activeElement]).toEqual(["70", week]);
+  await user.selectOptions(week, "");
+  expect(fake.runners.setPlanLimit.mock.calls[1]![0]).toMatchObject({ window: "10080", percent: null });
+  expect(await screen.findByText("Limit removed.")).toBeTruthy();
+});
+
+test("Shared plan limits › a member reads each window's limit and changes none", async () => {
+  const { table } = await sharedLogin("member");
+  expect(within(table).queryByRole("combobox")).toBeNull();
+  expect(within(table).getByText("Dispand stops at: 80% used")).toBeTruthy();
+  expect(within(table).getByText("Dispand stops at: Off")).toBeTruthy();
+  expect(within(table).getByRole("img", { name: "Dispand stops at 80% used" })).toBeTruthy();
+  expect(within(table).getAllByText(/^Past the limit: work nobody waits for is held until/)).toHaveLength(1);
+  expect(screen.getByText("Work nobody waits for stops at this share. Chats go on.")).toBeTruthy();
 });
 
 test("Shared plan limits › none when no runner reported a plan", async () => {

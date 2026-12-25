@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { orpc } from "../../lib/api.ts";
 import { conversationTarget, type Conversation as Row } from "../../lib/conversation-link.ts";
+import { usePageTitle } from "../../lib/page-title.ts";
 import { forgetRun } from "../../lib/query-client.ts";
 import { useRunWatch } from "../../lib/run-watch.ts";
 import { useWorkspaces } from "../../lib/workspace.tsx";
@@ -313,6 +314,7 @@ function Frame({
   children: ReactNode;
 }) {
   const { t } = useTranslation("assistant");
+  usePageTitle(title);
   const [expanded, setExpanded] = useState(false);
   useEffect(() => {
     if (!expanded) return;
@@ -379,6 +381,7 @@ function ReadConversation({ row, onNew }: { row: Row; onNew: () => void }) {
  */
 function Unavailable({ run, onNew }: { run: string; onNew: () => void }) {
   const { t } = useTranslation(["assistant", "chat"]);
+  usePageTitle(t("unavailableTitle"));
   const client = useQueryClient();
   const sentence = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
@@ -404,6 +407,7 @@ function Unavailable({ run, onNew }: { run: string; onNew: () => void }) {
 
 /** The page before Stem's chat, laid out as that chat: its header, the greeting, and in the composer's place what is still missing. */
 function FirstMeeting({ title, actions, greeting, children }: { title: string; actions?: ReactNode; greeting?: ReactNode; children?: ReactNode }) {
+  usePageTitle(title);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <header className={bar}>

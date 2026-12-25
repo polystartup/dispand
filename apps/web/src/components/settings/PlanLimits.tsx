@@ -12,6 +12,24 @@ const DAY = 24 * HOUR;
 /** Past this, a report says how old it is wherever it shows. */
 export const OLD_REPORT_MS = HOUR;
 
+/** A window's name: "5-hour", "Weekly · Opus". */
+export function useWindowName() {
+  const { t } = useTranslation("harnesses");
+  return (w: Pick<PlanWindow, "minutes" | "model">) => {
+    const length =
+      w.minutes === 300
+        ? t("planLimits.fiveHour")
+        : w.minutes === 10_080
+          ? t("planLimits.weekly")
+          : w.minutes % 1440 === 0
+            ? t("planLimits.days", { count: w.minutes / 1440 })
+            : w.minutes % 60 === 0
+              ? t("planLimits.hours", { count: w.minutes / 60 })
+              : t("planLimits.minutes", { count: w.minutes });
+    return w.model ? t("planLimits.ofModel", { window: length, model: w.model }) : length;
+  };
+}
+
 /**
  * A plan's windows in words: each one's name ("5-hour", "Weekly · Opus"), how much is used and when it resets ("in 3
  * hours", "Fri 25 Dec, 23:00"). A window whose reset passed since the report says so instead of its old percent.
@@ -31,19 +49,7 @@ export function usePlanText() {
     if (Math.abs(ms) < DAY) return format.relative(Math.round(ms / HOUR), "hour");
     return format.relative(Math.round(ms / DAY), "day");
   };
-  const name = (w: PlanWindow) => {
-    const length =
-      w.minutes === 300
-        ? t("planLimits.fiveHour")
-        : w.minutes === 10_080
-          ? t("planLimits.weekly")
-          : w.minutes % 1440 === 0
-            ? t("planLimits.days", { count: w.minutes / 1440 })
-            : w.minutes % 60 === 0
-              ? t("planLimits.hours", { count: w.minutes / 60 })
-              : t("planLimits.minutes", { count: w.minutes });
-    return w.model ? t("planLimits.ofModel", { window: length, model: w.model }) : length;
-  };
+  const name = useWindowName();
   /** When `w` resets: relative within a day, else its date and time; undefined when the CLI didn't say. */
   const resets = (w: PlanWindow) => {
     if (w.resetsAt === undefined) return undefined;

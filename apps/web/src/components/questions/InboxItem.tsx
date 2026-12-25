@@ -48,6 +48,9 @@ function CauseLine({ cause }: { cause: NonNullable<InboxEntry["cause"]> }) {
   return <p className="text-[13px] text-muted wrap-anywhere">{t(`cause.${op}`, { at, table: cause.table ?? t("cause.deletedTable") })}</p>;
 }
 
+/** Hears what an answer did, for the Inbox to say, and whether the item still waits (`stays`: a plugin update's next value). */
+export type OnActed = (said: string, stays?: boolean) => void;
+
 /** An approval an agent asked for with `request_approval`, also once retention removed its words (`approvalWords` gives null then). */
 const askedInWords = (payload: QuestionPayload) => payload.kind === "permission" && payload.toolName === "request_approval";
 
@@ -127,25 +130,14 @@ function AnsweredBy({ item }: { item: InboxEntry }) {
   );
 }
 
-/** One Question or Approval of the Inbox: answerable while it waits, then shown with its answer, who gave it and when. */
-export function InboxItem({
-  item: askedItem,
-  notices = [],
-  onNotices,
-}: {
-  item: InboxEntry;
-  /** What an answer to a plugin update's item couldn't make: kept by the Inbox, since this item moves to Done once answered. */ notices?: string[];
-  onNotices?: (notices: string[]) => void;
-}) {
-  const item = visibleDeep(askedItem); // shown; the forms below get it as asked, and show it their own way
-  const { t } = useTranslation("questions");
-  const { t: tm } = useTranslation("messages");
-  const { askedText, answerLine } = useInboxText();
+/** Answers a Question, and whether it was already answered elsewhere. */
+function useAnswer(onAnswered: (answer: Answer) => void) {
   const queryClient = useQueryClient();
   const [conflict, setConflict] = useState(false);
   const refresh = () => void queryClient.invalidateQueries({ queryKey: orpc.questions.key() });
   const answer = useMutation(
     orpc.questions.answer.mutationOptions({
+      onSuccess: (_, input) => onAnswered(input.answer as Answer),
       onError: (error) => {
         const code = (error as { code?: string }).code;
         if (code === "NOT_FOUND") return refresh();
@@ -156,6 +148,26 @@ export function InboxItem({
       },
     }),
   );
+  return { answer, conflict };
+}
+
+/** One Question or Approval of the Inbox: answerable while it waits, then shown with its answer, who gave it and when. */
+export function InboxItem({
+  item: askedItem,
+  notices = [],
+  onNotices,
+  onActed,
+}: {
+  item: InboxEntry;
+  /** What an answer to a plugin update's item couldn't make: kept by the Inbox, since this item moves to Done once answered. */ notices?: string[];
+  onNotices?: (notices: string[]) => void;
+  onActed?: OnActed;
+}) {
+  const item = visibleDeep(askedItem); // shown; the forms below get it as asked, and show it their own way
+  const { t } = useTranslation("questions");
+  const { t: tm } = useTranslation("messages");
+  const { askedText, answerLine } = useInboxText();
+  const { answer, conflict } = useAnswer((given) => onActed?.(answerLine(given, item.payload, item.rootId)));
   // A workflow run's item names its workflow, a Job's its agent and its trigger.
   const from = (item.workflow ?? item.agent)?.name ?? t("run");
   const open = item.status === "pending";
@@ -224,7 +236,7 @@ export function InboxItem({
           {t("answeredElsewhere")}
         </p>
       ) : open && item.update ? (
-        <PluginUpdateItem update={askedItem.update!} onNotices={onNotices} />
+        <PluginUpdateItem update={askedItem.update!} onNotices={onNotices} onActed={onActed} />
       ) : open && consult ? (
         <div className="space-y-2 text-[14px]">
           <p className="whitespace-pre-wrap break-words text-muted">{askedText(item.payload)}</p>
@@ -256,7 +268,7 @@ export function InboxItem({
             <p className="text-[13px] text-faint">{item.update ? t("update.expired") : item.orphaned ? t("expiredRestarted") : t("expiredEnded")}</p>
           )}
           {askedItem.proposal && <RecordedProposalScope proposal={askedItem.proposal} />}
-          <ConsentPrompt question={item} />
+          <ConsentPrompt question={item} onContinued={() => onActed?.(t("answered"))} />
         </div>
       )}
       {notices.map((n) => (

@@ -12,6 +12,7 @@ import { newId } from "../ids.ts";
 import { errorKind, logError } from "../log.ts";
 import { stored } from "../messages/index.ts";
 import { issueGrant, type Paused } from "../runners/grants.ts";
+import { budgetHolds } from "../spending/holds.ts";
 import { annotate, inJobTrace, meter, recordError, tracer, withJob } from "../telemetry/index.ts";
 import { loadToolSchemas } from "../tools/executor.ts";
 import { tableIdsOf } from "../workflows/data-steps.ts";
@@ -216,8 +217,9 @@ export class SessionStarts {
       // that read no pin and finds one now goes no further (`models/resolve.ts`).
       if (matched) {
         if (open.matched) return [];
-        await tx.update(stepRuns).set({ matched, placement }).where(eq(stepRuns.id, step.id));
-      } else if (!open.placement) await tx.update(stepRuns).set({ placement }).where(eq(stepRuns.id, step.id));
+        // Its harness too, before `rootGoing`: a hold on a runner's login is read from the harness the step will run on.
+        await tx.update(stepRuns).set({ matched, placement, harnessId: h.id }).where(eq(stepRuns.id, step.id));
+      } else if (!open.placement) await tx.update(stepRuns).set({ placement, harnessId: h.id }).where(eq(stepRuns.id, step.id));
       // Its root paused at a checkpoint: it starts once the root goes on (`goOn`).
       if (!(await rootGoing(tx, run.id, this.refused, step.id))) {
         await this.host.hold(tx, step.id, { kind: "start" }, held);
@@ -286,7 +288,8 @@ export class SessionStarts {
       if (!open) return [];
       await tx
         .update(stepRuns)
-        .set({ harnessId: first.harnessId, candidates, queuedAt: new Date(), queueClass: cls, pendingAction: { kind: "start" } })
+        // No placement left from an earlier hold: a candidate handed a slot writes its own (`availableNow`).
+        .set({ harnessId: first.harnessId, candidates, placement: null, queuedAt: new Date(), queueClass: cls, pendingAction: { kind: "start" } })
         .where(eq(stepRuns.id, step.id));
       if (run.source === "agent") {
         const [h] = await tx.select({ name: harnesses.name }).from(harnesses).where(eq(harnesses.id, first.harnessId));
@@ -406,6 +409,9 @@ export class SessionStarts {
     // after the start, on the same connection.
     const [now] = await this.db.select({ status: stepRuns.status, placement: stepRuns.placement }).from(stepRuns).where(eq(stepRuns.id, step.id));
     if (!now || !ACTIVE_STEP.includes(now.status)) return;
+    const wait: PendingAction = { kind: step.startDeliveredAt ? "resume" : "start" };
+    // The last check before a CLI's turn, whichever path starts it: past the limit on the subscription it runs on, it waits.
+    if (!isCloud(harness) && (await budgetHolds(this.db, step.id, undefined, true)) === "planLimit") return await this.host.holdNow(step.id, wait);
     // A personal action gets a grant of its own for this start, after its checks; or it pauses.
     const issued =
       now.placement?.kind === "personal"
@@ -418,7 +424,7 @@ export class SessionStarts {
           )
         : null;
     if (issued && "paused" in issued) {
-      await this.host.pausePersonal(step.id, { kind: step.startDeliveredAt ? "resume" : "start" }, issued.paused);
+      await this.host.pausePersonal(step.id, wait, issued.paused);
       return;
     }
     await this.dispatch(harness, sent, step, issued?.grant, { written, renumber, handed });

@@ -45,6 +45,7 @@ export const runnerRow = (
   clis: { sandboxed: true },
   tools: [],
   planLimits: {},
+  planCaps: {},
   ...given,
 });
 

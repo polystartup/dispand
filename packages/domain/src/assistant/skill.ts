@@ -8,7 +8,7 @@ import { workspaceScopes } from "../engine/discovery.ts";
 import { organizationMembers, skillFiles, skillPackages, workspaces } from "../db/schema.ts";
 import { newId } from "../ids.ts";
 import { errorKind, logError } from "../log.ts";
-import { GUIDE, guideSkillFiles } from "./guide.ts";
+import { type Edition, GUIDE, guideSkillFiles, readGuideFor } from "./guide.ts";
 import messages from "../messages/en.json" with { type: "json" };
 import { PLATFORM_SKILL, type SkillFile, validatePackage } from "../skills/package.ts";
 import { store } from "../skills/procedures.ts";
@@ -41,8 +41,7 @@ const STEM_ONLY_MARK = /<!-- \/?stem-only -->/g;
 /** The text without what only Stem may read, as the plugin ships it. */
 export const withoutStemOnly = (text: string) => text.replace(/<!-- stem-only -->[\s\S]*?<!-- \/stem-only -->/g, "").replace(/\n{3,}/g, "\n\n");
 
-/** The build's files of the platform skill, as `<skill>/<path>`, and the user guide's as its second skill (`guide.ts`). */
-export const PLATFORM_SKILL_FILES: SkillFile[] = [
+const platformFiles = (): SkillFile[] => [
   ...PLATFORM_SKILL_SOURCE.map((f) => ({
     path: f.path,
     content: new TextEncoder().encode(f.text.replace(STEM_ONLY_MARK, "")),
@@ -50,7 +49,20 @@ export const PLATFORM_SKILL_FILES: SkillFile[] = [
   ...guideSkillFiles(GUIDE),
 ];
 
-const { skills: SKILLS } = validatePackage(PLATFORM_SKILL_FILES);
+/** The build's files of the platform skill, as `<skill>/<path>`, and the user guide's as its second skill (`guide.ts`). */
+export let PLATFORM_SKILL_FILES: SkillFile[] = platformFiles();
+
+let { skills: SKILLS } = validatePackage(PLATFORM_SKILL_FILES);
+
+/**
+ * Which edition of the user guide the Help page and Stem read, for an install that serves another than the default
+ * self-hosted one (`buildApp`'s `guideEdition`). Called once, before anything reads the guide or writes the platform skill.
+ */
+export function setGuideEdition(edition: Edition): void {
+  readGuideFor(edition);
+  PLATFORM_SKILL_FILES = platformFiles();
+  ({ skills: SKILLS } = validatePackage(PLATFORM_SKILL_FILES));
+}
 
 const same = (a: Uint8Array, b: Uint8Array) => Buffer.from(a).equals(b);
 

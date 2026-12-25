@@ -1,3 +1,4 @@
+import { ORPCError } from "@orpc/server";
 import { JOB_SERVER_NAME, storable } from "@dispand/runner-protocol";
 import { randomBytes } from "node:crypto";
 import { and, asc, eq, getTableColumns, gt, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
@@ -37,10 +38,11 @@ import { lockRun } from "../engine/step-rows.ts";
 import { eachScope } from "../db/scope.ts";
 import { workspaceScopes } from "../engine/discovery.ts";
 import { newId } from "../ids.ts";
-import { logError } from "../log.ts";
+import { errorKind, logError } from "../log.ts";
+import { inSpan, tracer } from "../telemetry/index.ts";
 import { recordCreated } from "../plugins/created.ts";
 import { declared, destroys, type PageShown, type Powers } from "../pages/powers.ts";
-import { english, isMessageKey, type Message, type MessageValues, say, sentence, type Text } from "../messages/index.ts";
+import { english, isMessageKey, message, type Message, type MessageValues, say, sentence, type Text } from "../messages/index.ts";
 import { canonical } from "./approvals.ts";
 import { catalogEntry, defaultDisabled, defaultUnasked } from "../tools/catalog.ts";
 import { FROZEN_REVISION, savedPermissions, strictTargets, toolPermissionTarget } from "../agents/tool-ask.ts";
@@ -768,6 +770,9 @@ export type ItemAt = {
   /** For a row whose values are keyed by field names: the fields they stand for (`rowNames`). */ named?: Map<string, string | undefined>;
 };
 
+/** An item a call took (`takeItem`), with when: a later take of the same item, once this one was closed as cut short, has another. */
+export type TakenItem = ItemAt & { usedAt: string };
+
 /**
  * For a row of a table the proposal makes, keyed by the names its fields have by then (`walk`, as the items before it leave
  * them): the id each stands for, once its item made it. Null for any other item.
@@ -816,7 +821,7 @@ function notTakeable(walk: FieldWalk, items: ProposalItem[], i: number): string 
  * taken gives why. One row lock per proposal, so of two calls that match the same item one takes it. Used, the item stays
  * used whatever its call does next.
  */
-export async function takeItem(db: Db, job: JobIdentity, tool: string, input: unknown, at?: ItemAt): Promise<ItemAt | { error: string } | null> {
+export async function takeItem(db: Db, job: JobIdentity, tool: string, input: unknown, at?: ItemAt): Promise<TakenItem | { error: string } | null> {
   const wanted = canonical(input);
   return db.transaction(async (tx) => {
     const approved = await tx
@@ -858,12 +863,14 @@ export async function takeItem(db: Db, job: JobIdentity, tool: string, input: un
         const why = matches ? notTakeable(walk, proposal.items, index) : null;
         if (matches && !why) {
           // Pending until its call ends (`recordOutcome`): an apply doesn't go past it meanwhile.
-          const items = proposal.items.map((it, i) => (i === index ? { ...it, usedAt: new Date().toISOString(), pending: true as const } : it));
+          const usedAt = new Date().toISOString();
+          const items = proposal.items.map((it, i) => (i === index ? { ...it, usedAt, pending: true as const } : it));
           await tx.update(proposals).set({ items }).where(eq(proposals.id, proposal.id));
           const { toolPermissions: permissions, shown } = item;
           return {
             proposalId: proposal.id,
             index,
+            usedAt,
             ...(permissions ? { toolPermissions: resolveRefs(proposal.items, permissions) as ItemAt["toolPermissions"] } : {}),
             ...(shown !== undefined ? { shown } : {}),
             ...(named ? { named } : {}),
@@ -887,15 +894,25 @@ export async function approverOf(db: Db, proposalId: string): Promise<string | u
   return row?.by?.type === "user" ? row.by.userId : undefined;
 }
 
-/** Records how a used item's call ended: made (with what it created, for the items that name it), or failed. */
-export async function recordOutcome(db: Db, at: ItemAt, outcome: { createdId?: string; nameFieldId?: string } | { failed: true }): Promise<void> {
+/** Whether `item` is still the one `at` took, being made: not closed as cut short meanwhile (`closeCut`), nor taken again since. */
+const stillMaking = (item: ProposalItem | undefined, at: TakenItem) => item?.pending === true && item.usedAt === at.usedAt;
+
+/**
+ * Records how a used item's call ended: made (with what it created, for the items that name it), or failed. Once the item
+ * was closed as cut short (`closeCut`): nothing, except for one closed as `interrupted` and neither settled nor taken again
+ * since, whose call (one `checkStillMaking` can't refuse) came back after all: it is recorded as made, or failed.
+ */
+export async function recordOutcome(db: Db, at: TakenItem, outcome: { createdId?: string; nameFieldId?: string } | { failed: true }): Promise<void> {
   await db.transaction(async (tx) => {
     const [row] = await tx.select({ items: proposals.items }).from(proposals).where(eq(proposals.id, at.proposalId)).for("update");
-    if (!row) return;
+    const taken = row?.items[at.index];
+    if (!row || !(stillMaking(taken, at) || (taken?.interrupted && taken.usedAt === at.usedAt))) return;
     const items = row.items.map((item, i) => {
       if (i !== at.index) return item;
       const ended = { ...item, ...outcome };
       delete ended.pending;
+      delete ended.interrupted;
+      if (!("failed" in outcome)) delete ended.failed;
       return ended;
     });
     await tx.update(proposals).set({ items }).where(eq(proposals.id, at.proposalId));
@@ -906,33 +923,77 @@ export async function recordOutcome(db: Db, at: ItemAt, outcome: { createdId?: s
 const ROW_WITH_CHANGE = /^(tables|fields|rows)_/;
 
 /**
- * On boot, before anything calls a tool: the items still `pending` were being made by the process that ended, whose
- * outcome nobody records any more. Each is closed: made, or free to be made again, as its Audit row says; for a tool
- * whose row doesn't commit with its change, `interrupted`, as it may have been made. Only for the one process of a
- * database: another's calls would be closed under it.
+ * Longer than any item's call takes: the longest wait one can meet is a tool server's call (`CALL_TIMEOUT_MS`, 5 minutes),
+ * three times over. An item still being made past it was cut short: its process ended, or its call never came back.
  */
-export async function closeInterruptedItems(db: Db): Promise<void> {
-  await eachScope(db, workspaceScopes, async () => {
-    const cut = await db
-      .select({ id: proposals.id, runId: proposals.runId })
-      .from(proposals)
-      .where(sql`${proposals.items} @> '[{"pending": true}]'::jsonb`);
-    for (const { id, runId } of cut) {
-      // One that fails is logged: the others are closed all the same.
-      try {
-        await db.transaction(async (tx) => {
-          const [row] = await tx.select({ items: proposals.items }).from(proposals).where(eq(proposals.id, id)).for("update");
-          const items: ProposalItem[] = [];
-          for (const [index, item] of (row?.items ?? []).entries())
-            items.push(item.pending ? await closedItem(tx, { proposalId: id, runId, index }, item) : item);
-          await tx.update(proposals).set({ items }).where(eq(proposals.id, id));
-        });
-        await recordInPlugin(db, runId, id).catch((e: unknown) => logError("generated plugin not recorded", e, { ref: id }));
-      } catch (e) {
-        logError("interrupted items not closed", e, { ref: id });
-      }
-    }
+export const MAKING_MS = 15 * 60_000;
+
+const traces = tracer("platform");
+
+const beingMade = sql`${proposals.items} @> '[{"pending": true}]'::jsonb`;
+
+/**
+ * Closes the items of a proposal still being made past `MAKING_MS` at `now`: made, or free to be made again, as its Audit
+ * row says; for a tool whose row doesn't commit with its change, `interrupted`, as it may have been made. Safe whatever
+ * process runs it: a call still under way that late finds its item closed and fails (`checkStillMaking`), so what is
+ * recorded here stands.
+ */
+async function closeCut(db: Db, id: string, runId: string, now: Date): Promise<void> {
+  const before = now.getTime() - MAKING_MS;
+  const closed = await db.transaction(async (tx) => {
+    const [row] = await tx.select({ items: proposals.items }).from(proposals).where(eq(proposals.id, id)).for("update");
+    if (!row?.items.some((item) => item.pending && Date.parse(item.usedAt!) < before)) return false;
+    const items: ProposalItem[] = [];
+    for (const [index, item] of row.items.entries())
+      items.push(item.pending && Date.parse(item.usedAt!) < before ? await closedItem(tx, { proposalId: id, runId, index }, item) : item);
+    await tx.update(proposals).set({ items }).where(eq(proposals.id, id));
+    return true;
   });
+  if (closed) await recordInPlugin(db, runId, id).catch((e: unknown) => logError("generated plugin not recorded", e, { ref: id }));
+}
+
+/**
+ * The hourly sweep (`startBackground`), under SYSTEM, before the Audit sweep removes the rows it reads: every proposal's
+ * items cut short (`closeCut`), workspace by workspace. Traced with how many proposals it looked at.
+ */
+export async function closeInterruptedItems(db: Db, now = new Date()): Promise<void> {
+  await inSpan(traces, "platform.proposals_close_cut", {}, errorKind, async (span) => {
+    let looked = 0;
+    let failed = 0;
+    await eachScope(db, workspaceScopes, async () => {
+      const cut = await db.select({ id: proposals.id, runId: proposals.runId }).from(proposals).where(beingMade);
+      looked += cut.length;
+      for (const { id, runId } of cut) {
+        // One that fails is logged: the others are closed all the same.
+        await closeCut(db, id, runId, now).catch((e: unknown) => {
+          failed++;
+          logError("interrupted items not closed", e, { ref: id });
+        });
+      }
+    });
+    span.setAttribute("dispand.proposals.pending", looked);
+    // The Audit sweep, which waits for this one, then keeps the rows a later closing reads.
+    if (failed) throw new Error(`${failed} proposals' items cut short not closed`);
+  });
+}
+
+/** The Job's items cut short (`closeCut`), before it takes or applies one: it needn't wait for the sweep. */
+export async function closeJobCutItems(db: Db, runId: string, now = new Date()): Promise<void> {
+  const cut = await db
+    .select({ id: proposals.id })
+    .from(proposals)
+    .where(and(eq(proposals.runId, runId), beingMade));
+  for (const { id } of cut) await closeCut(db, id, runId, now);
+}
+
+/**
+ * In the transaction of a write made as item `at`, before it commits: refused once the item was closed as cut short
+ * (`closeCut`), so a call that late makes nothing. The row stays shared until that transaction ends, so a close waits for
+ * it and then reads its Audit row.
+ */
+export async function checkStillMaking(tx: Tx, at: TakenItem): Promise<void> {
+  const [row] = await tx.select({ items: proposals.items }).from(proposals).where(eq(proposals.id, at.proposalId)).for("share");
+  if (!stillMaking(row?.items[at.index], at)) throw new ORPCError("CONFLICT", message("agent.itemCutShort"));
 }
 
 async function closedItem(tx: Tx, at: { proposalId: string; runId: string; index: number }, taken: ProposalItem): Promise<ProposalItem> {
@@ -1446,6 +1507,9 @@ export const CONSEQUENCES: Record<string, (input: Input, before: Input) => (Cons
   spending_set_job_limit: () => ["costs"],
   spending_set_price: () => ["costs"],
   spending_set_time_zone: () => ["costs"],
+  spending_set_runner_plan_limit: () => ["costs"],
+  // On the approver's own subscription, which the workspace never pays for.
+  spending_set_plan_limit: () => [],
   // It runs with nobody asked at each step: its classes are its nodes', from one table (`WORKFLOW_EFFECTS`).
   workflows_save: (input) => {
     // As the tool parsed it, `{ "$item": n }` kept where an id goes: read as it is, not parsed again.

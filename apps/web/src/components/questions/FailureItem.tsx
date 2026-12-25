@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { type api, orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
 import { useStored } from "../../lib/message.ts";
+import type { OnDone } from "../../lib/refusal.ts";
 import { RunAgain } from "../runs/RunAgain.tsx";
 
 export type FailureEntry = Awaited<ReturnType<typeof api.runs.failures>>[number];
@@ -16,13 +17,13 @@ export type FailureEntry = Awaited<ReturnType<typeof api.runs.failures>>[number]
  * Acknowledge, which takes every failure the item shows out of the Inbox and the bell and leaves
  * the runs failed; and Run again, for an item of one Job's failure that can run again (`RunAgain`).
  */
-export function FailureItem({ failure: askedFailure }: { failure: FailureEntry }) {
+export function FailureItem({ failure: askedFailure, onDone }: { failure: FailureEntry; onDone?: OnDone }) {
   // Shown with its hidden characters written out (`visibleText`).
   const failure = visibleDeep(askedFailure);
   const { t } = useTranslation("questions");
   const format = useFormat();
   const stored = useStored();
-  const acknowledge = useMutation(orpc.runs.acknowledge.mutationOptions());
+  const acknowledge = useMutation(orpc.runs.acknowledge.mutationOptions({ onSuccess: () => onDone?.(t("notice.acknowledged")) }));
   // A workflow run is named by its workflow, a Job by its agent.
   const from = failure.workflow?.name ?? failure.agent?.name ?? t("run");
   return (

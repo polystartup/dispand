@@ -12,7 +12,7 @@ type Consenting = { id: string; runId: string | null; consent?: "awaiting" | "gi
  * own (`questions.consent`), without answering again; anyone else sees it wait; a paused action's answer
  * waits for its recovery; once the Job ended without it, everyone reads that. Nothing for any other question.
  */
-export function ConsentPrompt({ question: askedQuestion }: { question: Consenting }) {
+export function ConsentPrompt({ question: askedQuestion, onContinued }: { question: Consenting; onContinued?: () => void }) {
   // Shown with its hidden characters written out (`visibleText`).
   const question = visibleDeep(askedQuestion);
   const { t } = useTranslation("questions");
@@ -22,7 +22,7 @@ export function ConsentPrompt({ question: askedQuestion }: { question: Consentin
         {t("consent.recovery")}
       </p>
     );
-  if (question.yoursToConsent) return <Continue question={question} />;
+  if (question.yoursToConsent) return <Continue question={question} onContinued={onContinued} />;
   if (question.consent === "ended")
     return (
       <p role="status" className="text-[13px] text-muted">
@@ -37,12 +37,13 @@ export function ConsentPrompt({ question: askedQuestion }: { question: Consentin
 }
 
 /** Its own component, so only the subscriber's prompt needs the query client. */
-function Continue({ question }: { question: Consenting }) {
+function Continue({ question, onContinued }: { question: Consenting; onContinued?: () => void }) {
   const { t } = useTranslation("questions");
   const queryClient = useQueryClient();
   const consent = useMutation(
     orpc.questions.consent.mutationOptions({
       // A success reads the questions in `lib/query-client.ts`.
+      onSuccess: () => onContinued?.(),
       onError: () => void queryClient.invalidateQueries({ queryKey: orpc.questions.key() }),
       onSettled: () => void (question.runId && refreshRun(question.runId).catch(() => undefined)),
     }),

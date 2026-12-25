@@ -292,7 +292,9 @@
   that item, and `questions_answer` and `plugin_decide` are refused. One of those asking tools writes
   rows, `setup_steps`: only the conversation's own list of what its person is asked to do, shown as
   the agent's words, which grants nothing and which only that person ticks. Its `settle` records what became of an
-  item of the Job's own approved proposals that a restart cut, and of no other: not made, the item is made once more
+  item of the Job's own approved proposals that was cut short, and of no other: a restart cut it, or it was still being
+  made past `MAKING_MS` (three times the longest wait a call meets), whose call, should it come back after all, is recorded as it
+  ended unless settled or taken again first, and whose write, where its Audit row commits with it, is then refused (`checkStillMaking`): not made, the item is made once more
   as approved; made, it stands for an element the later items act on, so only one this item could have made is
   taken (`couldHaveMade`, `platform/proposals.ts`: a tool or trigger this Job's Audit row created, an agent of the
   Job's owner under the item's name or a page this agent first made with the item's code, newer than the proposal, and none
@@ -406,8 +408,8 @@
   nothing and needs no role. At the write, a spending change reads its approver's role again; another manager-only
   procedure passes for a Job whose person manages the workspace, or whose approver does (`manager`, `approvedBy`).
 - **An agent changes what the workspace may spend only as a person who manages it approved.** Its monthly budget, its limit per Job, each
-  agent's (Stem's included) and trigger's budget and limit per Job, the budget time zone and its models' prices are written by a person who manages the
-  workspace, from their own session: every procedure of `spending/procedures.ts` refuses a Job
+  agent's (Stem's included) and trigger's budget and limit per Job, the budget time zone, its models' prices and the limit on a runner's own plan login are written by a person who manages the
+  workspace, from their own session: every procedure of `spending/procedures.ts`, and `runners.setPlanLimit`, refuses a Job
   (`notJob`), even one whose person manages it. Only the $5 a day Stem starts with is nobody's: the platform writes it
   as it makes Stem (`ensureAssistant`), and never again, so a budget a person changed or removed stays so. The one way for an agent is its spending tools
   (`platform/spending-proposals.ts`), which any agent with `configure` has: each is a grant, so it
@@ -437,6 +439,18 @@
   holds ids, names and counts, never a conversation's text, and opens no run to who may not read
   it. A proposal lists these
   changes and the checkpoint before any other write, so a raise is never one line among many.
+- **An agent sets a limit on a person's own subscription only as that person approved.** `spending_set_plan_limit`
+  (`platform/plan-limit.ts`), which any agent with `configure` has, is a grant, but no manager's: the limit and the windows it
+  is on are the subscriber's alone. It is refused when proposed unless the Job is in a private conversation of its person's
+  (`privacyOf`: their chat, not shared, or what it consults, any depth down), whose Approvals go to them alone, and they have a
+  live enrollment on that CLI in the workspace, which tells the agent whether they have one. At apply, the conversation must
+  still be private and the approver that same person, their enrollments read in the transaction that writes, as
+  `spending.setPlanLimit` writes; a manager's approval, anyone else's and none at all set nothing. A window none of their
+  accounts on that CLI reported is refused then and at apply, with the names of those they did (a limit on one would never
+  hold), except to remove its limit. The tool returns no figure of the windows. The limit's own Audit row is that person's
+  alone, while the Job's `platform.call` row names only the tool. The proposal and the refusals hold the window and the share it
+  asks for and the windows' names, so its person alone reads them, unless they share the conversation later, as anything else it
+  says.
 - **What can't be undone, what removes a question and what starts Jobs are grants too.**
   Deleting a table, a field or an agent, changing a field's type, changing an action's asking flag, and creating, changing or
   deleting a trigger (what starts an agent's Jobs, and what the agent is told then) are in the registry with the same mark as

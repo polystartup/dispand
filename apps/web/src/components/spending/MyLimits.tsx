@@ -1,15 +1,14 @@
 import { useTranslation } from "react-i18next";
-import type { api } from "../../lib/api.ts";
+import { api, orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
 import { cliLabels } from "../settings/parts.tsx";
 import { usePlanText } from "../settings/PlanLimits.tsx";
+import { EXACT, isPast, LimitSelect, useLimitSave, WHOLE, WindowBar, windowKey } from "./LimitControl.tsx";
 
 type Mine = Awaited<ReturnType<typeof api.spending.mine>>;
 export type Enrollment = Mine["enrollments"][number];
+type Vars = { enrollmentId: string; window: string; percent: number | null };
 type Window = NonNullable<Enrollment["limits"]>["windows"][number];
-
-const EXACT: Intl.DateTimeFormatOptions = { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZoneName: "short" };
-const WHOLE: Intl.NumberFormatOptions = { style: "percent", maximumFractionDigits: 0 };
 
 /** "Claude Code on Workstation", or the CLI alone once the enrollment was removed. */
 export function useEnrollmentName() {
@@ -23,6 +22,7 @@ export function MyLimits({ enrollments }: { enrollments: Enrollment[] }) {
   const { t } = useTranslation("spending");
   const text = usePlanText();
   const name = useEnrollmentName();
+  const { save, status, pick } = useLimitSave((v: Vars) => api.spending.setPlanLimit(v), orpc.spending.mine.key());
   if (enrollments.length === 0) return <p className="text-[14px] text-muted">{t("mine.noSubscriptions")}</p>;
   return (
     <div className="space-y-5">
@@ -52,7 +52,14 @@ export function MyLimits({ enrollments }: { enrollments: Enrollment[] }) {
                     {e.limits.windows.length === 0 && !text.reached(e.limits) && <p className="mt-2 text-[14px] text-muted">{t("mine.noWindows")}</p>}
                     <ul className="mt-2 divide-y divide-[var(--line)]">
                       {e.limits.windows.map((w) => (
-                        <WindowRow key={`${w.minutes}:${w.model ?? ""}`} w={w} reportedAt={e.limits!.reportedAt} />
+                        <WindowRow
+                          key={`${w.minutes}:${w.model ?? ""}`}
+                          w={w}
+                          enrollmentId={e.enrollmentId}
+                          cap={e.caps[windowKey(w)]}
+                          save={save}
+                          pick={pick}
+                        />
                       ))}
                     </ul>
                   </>
@@ -62,12 +69,26 @@ export function MyLimits({ enrollments }: { enrollments: Enrollment[] }) {
           </section>
         );
       })}
+      {enrollments.some((e) => e.live && e.limits) && <p className="text-[13px] text-muted">{t("mine.limit.note")}</p>}
+      {status}
     </div>
   );
 }
 
-/** One window: what is left, a bar with the even-pace mark, and when it resets; its exact times on expand. */
-function WindowRow({ w, reportedAt }: { w: Window; reportedAt: string }) {
+/** One window: what is left, a bar with the even-pace mark, and when it resets; on expand its exact times, its own report's included. */
+function WindowRow({
+  w,
+  enrollmentId,
+  cap,
+  save,
+  pick,
+}: {
+  w: Window;
+  enrollmentId: string;
+  cap: number | undefined;
+  save: { mutate: (v: Vars) => void };
+  pick: (match: (v: Vars) => boolean) => Vars | undefined;
+}) {
   const { t } = useTranslation("spending");
   const format = useFormat();
   const text = usePlanText();
@@ -78,6 +99,7 @@ function WindowRow({ w, reportedAt }: { w: Window; reportedAt: string }) {
   // Only a reset ahead, inside the window, says how far through it we are.
   const pace = ahead !== undefined && ahead <= w.minutes * 60_000 ? (100 * ahead) / (w.minutes * 60_000) : undefined;
   const percent = (n: number) => format.number(n / 100, WHOLE);
+  const pending = pick((v) => v.enrollmentId === enrollmentId && v.window === windowKey(w));
   return (
     <li>
       <details className="group py-2">
@@ -86,12 +108,14 @@ function WindowRow({ w, reportedAt }: { w: Window; reportedAt: string }) {
           <span className="text-right text-[14px] font-medium sm:text-left">
             {shown.percent === undefined ? <span className="font-normal text-muted">{shown.text}</span> : t("mine.left", { percent: percent(left) })}
           </span>
-          <span aria-hidden className="relative col-span-2 h-2 rounded-full bg-active sm:col-span-1" data-slot="window-bar">
-            {shown.percent !== undefined && <span className="absolute inset-y-0 left-0 rounded-full bg-[var(--accent)]" style={{ width: `${left}%` }} />}
-            {shown.percent !== undefined && pace !== undefined && (
-              <span data-slot="even-pace" className="absolute -inset-y-1 w-0.5 rounded-full bg-fg" style={{ left: `${pace}%` }} />
-            )}
-          </span>
+          {/* The bar shows what is left: a limit at 80% used stands at 20%. */}
+          <WindowBar
+            fill={shown.percent === undefined ? undefined : left}
+            cap={cap}
+            at={cap === undefined ? undefined : 100 - cap}
+            pace={pace}
+            className="col-span-2 sm:col-span-1"
+          />
           <span className="col-span-2 text-[13px] text-muted sm:col-span-1 sm:text-right">
             {shown.percent !== undefined && ahead !== undefined && t("mine.resets", { when: text.resets(w) })}
           </span>
@@ -105,10 +129,19 @@ function WindowRow({ w, reportedAt }: { w: Window; reportedAt: string }) {
             </p>
           )}
           {w.resetsAt !== undefined && <p>{t("mine.resetsAt", { time: format.dateTime(w.resetsAt, EXACT) })}</p>}
-          <p>{t("mine.reportedAt", { time: format.dateTime(reportedAt, EXACT) })}</p>
+          <p>{t("mine.reportedAt", { time: format.dateTime(w.reportedAt, EXACT) })}</p>
           <p>{t("mine.outside")}</p>
         </div>
       </details>
+      <LimitSelect
+        id={`limit-${enrollmentId}-${windowKey(w)}`}
+        w={w}
+        name={shown.name}
+        cap={cap}
+        pending={pending}
+        onPick={(share) => save.mutate({ enrollmentId, window: windowKey(w), percent: share })}
+        past={isPast(w, cap, now) && t("mine.limit.past", { reset: format.dateTime(w.resetsAt!, EXACT) })}
+      />
     </li>
   );
 }

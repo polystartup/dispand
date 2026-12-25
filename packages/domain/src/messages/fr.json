@@ -46,7 +46,8 @@
     "guard": {
       "delete": "Stem ne peut pas être supprimé.",
       "rename": "Stem ne peut pas être renommé."
-    }
+    },
+    "itemCutShort": "Cet élément a pris trop de temps et a été clos comme interrompu : cet appel n’a rien créé. Appelez proposal_apply pour voir où en est la proposition."
   },
   "tools": {
     "notFound": "Cet outil n’existe pas.",
@@ -147,7 +148,7 @@
       "notConnected": "{{name}} n’est pas encore connecté : connectez-le sur sa page, dans Plugins › Outils.",
       "listFailed": "Impossible de lister les actions de l’outil.",
       "signInRefused": "La connexion a été refusée ou annulée : connectez de nouveau l’outil.",
-      "providedClientRefused": "Google a refusé la connexion avec le client que fournit cette installation, ou elle a été annulée. Si Google n’autorise pas votre compte à l’utiliser, saisissez votre propre client OAuth Google Cloud sur la page de l’outil, puis connectez de nouveau l’outil.",
+      "providedClientRefused": "L’éditeur a refusé la connexion avec le client que fournit cette installation, ou elle a été annulée. S’il n’autorise pas votre compte à l’utiliser, saisissez votre propre client OAuth sur la page de l’outil, puis connectez de nouveau l’outil.",
       "microsoftRefused": "Microsoft a refusé la connexion, ou elle a été annulée. Avec un compte professionnel ou scolaire, l’administrateur de votre organisation doit peut-être d’abord approuver Dispand : demandez-le-lui, puis connectez de nouveau l’outil. Un compte Outlook.com personnel n’a besoin d’aucune approbation.",
       "signInUnfinished": "La connexion n’a pas pu être terminée : connectez de nouveau l’outil.",
       "runnerNoActions": "Le runner n’a listé aucune action.",
@@ -448,6 +449,7 @@
       "noFilesFromText": "Les fichiers de « {{field}} » ne peuvent pas venir d’un texte.",
       "got": {
         "number": "« {{field}} » : un nombre était attendu, pas « {{value}} ».",
+        "commaNumber": "« {{field}} » : « {{value}} » peut se lire de deux façons. Écrivez-le sans la virgule, ou avec un point pour les décimales.",
         "checkbox": "« {{field}} » : true ou false était attendu, pas « {{value}} ».",
         "date": "« {{field}} » : une date AAAA-MM-JJ était attendue, pas « {{value}} ».",
         "url": "« {{field}} » : une URL http(s) était attendue, pas « {{value}} ».",
@@ -806,7 +808,8 @@
     "rerunTaken": "Son élément a été repris par un autre Job depuis : ce Job ne peut pas être relancé.",
     "rerunCheckpoint": "Sa chaîne attend une approbation à un point de contrôle, ou y a été refusée : ce Job ne peut pas être relancé.",
     "rerunHeld": "Un budget retient les nouveaux Jobs de ce déclencheur : ce Job ne peut pas être relancé maintenant.",
-    "rerunNoRoom": "Ce déclencheur ne peut pas lancer un autre Job maintenant : il a atteint ses Jobs par heure, ou il lance un Job à la fois et un Job est en cours. Réessayez plus tard."
+    "rerunNoRoom": "Ce déclencheur ne peut pas lancer un autre Job maintenant : il a atteint ses Jobs par heure, ou il lance un Job à la fois et un Job est en cours. Réessayez plus tard.",
+    "notAtPlanLimit": "Rien de ce que vous avez lancé à la main n’attend ici à cause de votre limite d’abonnement."
   },
   "notes": {
     "notFound": "Cette note n'existe pas."

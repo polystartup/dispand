@@ -1,11 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { BuiltPage } from "../components/dashboard/BuiltPage.tsx";
 import { PageTitle } from "../components/dashboard/PageTitle.tsx";
 import { PageView } from "../components/dashboard/PageView.tsx";
 import { api, orpc } from "../lib/api.ts";
+import { usePageTitle } from "../lib/page-title.ts";
 
 export const Route = createFileRoute("/_app/p/$pageId")({ component: Page });
 
@@ -35,10 +35,7 @@ function Page() {
 type LoadedPage = Awaited<ReturnType<typeof api.pages.get>>;
 
 function Loaded({ page }: { page: LoadedPage }) {
-  useEffect(() => {
-    document.title = `${page.title} · Dispand`;
-    return () => void (document.title = "Dispand");
-  }, [page.title]);
+  usePageTitle(page.title);
   // On a phone the app's top bar holds a built page's menu, beside the search, and the title is a compact line under the bar (the title input, while renamed, covers the bar).
   if (page.built)
     return (

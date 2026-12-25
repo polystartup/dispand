@@ -10,14 +10,16 @@ vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts"))
 const { fake } = await import("../../test/fake-api.ts");
 const { ToolCatalog } = await import("./ToolCatalog.tsx");
 const { createI18n } = await import("../../lib/i18n.ts");
+type Entry = Awaited<ReturnType<typeof fake.tools.catalog>>[number];
 
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
 });
 
-const http = (id: string, name: string, description: string) => ({
+const http = (id: string, name: string, description: string, group: "mail" | "web" = "mail") => ({
   id,
+  group,
   name,
   description,
   kind: "http" as const,
@@ -30,7 +32,7 @@ const http = (id: string, name: string, description: string) => ({
 });
 const gmail = http("gmail", "Gmail", "Mail through Google's hosted server");
 const imap = http("imap", "Mail (IMAP)", "Search and read a mailbox by IMAP");
-const firecrawl = http("firecrawl", "Firecrawl", "Scrape the web");
+const firecrawl = http("firecrawl", "Firecrawl", "Scrape the web", "web");
 const microsoft = http("microsoft-mail", "Microsoft mail", "Outlook.com and Microsoft 365");
 
 function mount(entries: ReturnType<typeof http>[] = [gmail, imap, firecrawl]) {
@@ -137,4 +139,98 @@ test("another provider: known servers, an Outlook address, a domain change that 
 
   await user.click(screen.getByRole("button", { name: "Back" }));
   expect(screen.getByText("Connect your mail")).toBeTruthy();
+});
+
+const oauthEntry = (name: string, client: "registers" | "own" | "google" | "slack", scopes: string[]) =>
+  ({
+    id: name.toLowerCase(),
+    group: "files",
+    name,
+    description: `${name} tools`,
+    kind: "http",
+    url: `https://mcp.${name.toLowerCase()}.example/mcp`,
+    transport: "streamable-http",
+    headers: [],
+    settings: [],
+    oauth: { scopes, params: {}, client },
+    actions: [],
+  }) as unknown as Entry;
+
+/** Opens the catalog on `shown` alone, then that entry's install screen; returns the paragraph that says `says`. */
+async function open(shown: Entry, says: string) {
+  fake.tools.catalog.mockResolvedValue([shown]);
+  render(
+    <I18nextProvider i18n={createI18n("en")}>
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <ToolCatalog onClose={() => {}} onInstalled={() => {}} onPickRunner={() => {}} />
+      </QueryClientProvider>
+    </I18nextProvider>,
+  );
+  await userEvent.setup().click(await screen.findByRole("button", { name: (n) => n.startsWith(shown.name) }));
+  return (await screen.findByText((content) => content.includes(says))).textContent;
+}
+
+test.each([
+  ["Vendor", "registers", "with no client to enter"],
+  ["Crm", "own", "with a client you register with its vendor"],
+  ["Calendar", "google", "with the Google client this install provides, if any"],
+  ["Slack", "slack", "with the Slack client this install provides, if any"],
+] as const)("an OAuth entry's install text says whose client %s signs in with, and the scopes it asks for", async (name, client, says) => {
+  const text = await open(oauthEntry(name, client, ["https://scopes.example/auth/read"]), says);
+  expect(text).toContain("The sign-in asks for read only.");
+});
+
+test("an OAuth entry that asks for no scope names none", async () => {
+  const text = await open(oauthEntry("Crm", "own", []), "with a client you register with its vendor");
+  expect(text).not.toContain("The sign-in asks for");
+});
+
+const list = (entries: Entry[], lang: "en" | "fr" = "en") => {
+  fake.tools.catalog.mockResolvedValue(entries);
+  render(
+    <I18nextProvider i18n={createI18n(lang)}>
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <ToolCatalog onClose={() => {}} onInstalled={() => {}} onPickRunner={() => {}} />
+      </QueryClientProvider>
+    </I18nextProvider>,
+  );
+};
+const real = (id: string, name: string, group: string, description: string) =>
+  ({ ...oauthEntry(name, "registers", []), id, group, description }) as unknown as Entry;
+const SLACK = real("slack", "Slack", "chat", "Signs in with the Slack app this install provides.");
+const GMAIL = real("gmail", "Gmail", "mail", "Signs in with the Google client your install provides.");
+const GITHUB = real("github", "GitHub", "code", "As the account of the token.");
+
+test("the list groups its entries in order, each with its one-line summary and nothing about set-up", async () => {
+  list([GITHUB, SLACK, GMAIL]);
+  const headings = await screen.findAllByRole("heading", { level: 3 });
+  expect(headings.map((h) => h.textContent)).toEqual(["Mail and calendar", "Chat and meetings", "Code"]);
+  expect(screen.getByRole("region", { name: "Chat and meetings" }).textContent).toContain("Search and read conversations, and post messages.");
+  expect(screen.queryByText(/Signs in with/)).toBeNull();
+  expect(screen.queryByText(/over HTTP/i)).toBeNull();
+});
+
+test("the search covers summaries and group names in the person's language, and says when nothing matches", async () => {
+  list([GITHUB, SLACK, GMAIL], "fr");
+  const search = await screen.findByRole("textbox");
+  await screen.findByText("Slack");
+  const user = userEvent.setup();
+  await user.type(search, "discussions");
+  expect(screen.queryByText("GitHub")).toBeNull();
+  expect(screen.getByText("Slack")).toBeTruthy();
+  await user.clear(search);
+  await user.type(search, "courrier");
+  // Gmail's summary matches: the Mail card that leads to it stays.
+  expect(screen.getByRole("button", { name: /^Mail\s*Gmail/ })).toBeTruthy();
+  expect(screen.queryByText("Slack")).toBeNull();
+  await user.clear(search);
+  await user.type(search, "zzz");
+  expect(screen.getByText(/Aucun outil ne correspond/)).toBeTruthy();
+});
+
+test("the install sheet keeps the whole description and says how the tool runs", async () => {
+  list([SLACK]);
+  await userEvent.setup().click(await screen.findByRole("button", { name: /^Slack/ }));
+  expect(await screen.findByText("Signs in with the Slack app this install provides.")).toBeTruthy();
+  expect(screen.getByText("Runs on the vendor's server, over HTTP.")).toBeTruthy();
 });

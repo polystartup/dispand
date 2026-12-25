@@ -335,6 +335,9 @@ test("every item tool marks whether its procedure is a manager's, as the procedu
     spending_set_job_limit: true,
     spending_set_price: true,
     spending_set_time_zone: true,
+    spending_set_runner_plan_limit: true,
+    // Its subscriber's alone, manager or not: checked at apply too.
+    spending_set_plan_limit: false,
   };
   expect(items.filter((tool) => tool.run).map((tool) => tool.name)).toEqual(Object.keys(RUN_HERE));
   const managers = (tool: (typeof items)[number]) => (tool.run ? RUN_HERE[tool.name] : middlewares(tool.path).includes(manager));

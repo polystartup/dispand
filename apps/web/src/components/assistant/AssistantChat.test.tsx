@@ -375,6 +375,7 @@ test("a colleague opens a shared conversation on the chat page: everything in it
   tell();
   expect(await screen.findByText("Here is a reply.")).toBeTruthy();
   expect(screen.getByRole("heading", { name: "Late supplier" })).toBeTruthy();
+  expect(document.title).toBe("Late supplier · Dispand");
   expect(screen.getByText("Shared by Ada").tagName).toBe("SPAN");
   // Once above a group of messages.
   expect(screen.getAllByText("Ada")).toHaveLength(1);
@@ -398,6 +399,7 @@ test("a colleague opens a shared conversation on the chat page: everything in it
   const gone = await screen.findByText(/^This conversation isn't available/);
   expect(document.activeElement).toBe(gone);
   expect(screen.getByRole("heading").textContent).toBe("Conversation");
+  expect(document.title).toBe("Conversation · Dispand");
   for (const left of [/Late supplier/, /Here is a reply/, /Write to the supplier/, /Ada/, /Clerk/]) expect(document.body.textContent).not.toMatch(left);
   await waitFor(() =>
     expect(
