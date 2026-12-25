@@ -83,7 +83,7 @@ async function machine(keepRunsDays: number | undefined, runs: Record<string, nu
   const release: (() => void)[] = [];
   const fake = ({ prompt, options }: { prompt: AsyncIterable<SDKUserMessage>; options?: Options }) => {
     async function* script(): AsyncGenerator<SDKMessage> {
-      await prompt[Symbol.asyncIterator]().next();
+      for await (const _ of prompt) break;
       yield { type: "system", subtype: "init", session_id: options!.resume ?? "cli-new" } as SDKMessage;
       await new Promise<void>((done) => release.push(done));
       yield { type: "result", subtype: "success", result: "ok", session_id: "cli-new" } as SDKMessage;
