@@ -41,7 +41,10 @@ async function setup() {
     { agentId: agent.id, name: "Daily", instructions: "Sort.", config: { kind: "schedule", cron: "0 9 * * *", timezone: "UTC" } },
     { context: mia },
   );
-  const limit = async (percent: number | null, { window = "300", harness = "codex" as Harness, person = max as object, id = runnerId } = {}) => {
+  const limit = async (
+    percent: number | null,
+    { window = "300", harness = "codex", person = max, id = runnerId }: { window?: string; harness?: Harness; person?: object; id?: string } = {},
+  ) => {
     await call(router.runners.setPlanLimit, { runnerId: id, harness, window, percent }, { context: as(person) as never });
     await engine.idle();
   };
@@ -137,7 +140,7 @@ async function setup() {
 test("a schedule's Job on the runner's login waits at its start while a window is past the manager's share, and goes on at the reset", async () => {
   const s = await setup();
   await s.limit(80);
-  const until = (await s.report(80))!;
+  const until = await s.report(80);
   const runId = await s.scheduled();
   expect(await s.step(runId)).toMatchObject({ status: "pending", placement: { kind: "workspace" }, ...s.waits(until) });
   expect(s.startsOf(runId)).toBe(0);
@@ -194,7 +197,7 @@ test("a chat, a Job started by hand and what they consult are never held; a sche
   const s = await setup();
   const timer = await s.scheduled();
   await s.limit(80);
-  const until = (await s.report(95))!;
+  const until = await s.report(95);
   const chat = await s.byHand("chat");
   const button = await s.byHand("button");
   for (const runId of [chat, button, await s.consult(chat), await s.consult(button)]) {
@@ -213,7 +216,7 @@ test("a chat, a Job started by hand and what they consult are never held; a sche
 test("a workflow's step waits, whoever pressed its button; a workflow opened by its chat is a conversation, and goes on", async () => {
   const s = await setup();
   await s.limit(80);
-  const until = (await s.report(95))!;
+  const until = await s.report(95);
   const run = async (def: object) => {
     const flow = await call(router.workflows.create, { name: "Ship" }, { context: s.context });
     await call(router.workflows.update, { id: flow.id, name: "Ship", def } as never, { context: s.context });
@@ -238,7 +241,7 @@ test("a turn under way on the runner's login is never cut: only its lost session
   const runId = await s.scheduled();
   await s.on(runId, { type: "cli-session", cliSessionId: "cli_1" });
   await s.on(runId, { type: "turn-start", turnId: "t1", interruptible: true });
-  const until = (await s.report(95))!;
+  const until = await s.report(95);
   await s.engine.deliver((await s.step(runId)).id);
   expect(await s.tick()).toBe(0);
   expect(await s.step(runId)).toMatchObject({ status: "running", working: true, pendingAction: null });
