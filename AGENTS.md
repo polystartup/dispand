@@ -30,7 +30,8 @@ pull request runs only the quick checks and the merge queue the rest). Pull requ
 check (`.github/scrub.sh`, run by `.github/workflows/scrub.yml` from `ci.yml`; a legitimate match is listed
 in `.github/scrub-allow.txt`) and dependency review (`.github/workflows/dependency-review.yml`),
 and their description follows the sections of `.github/pull_request_template.md`. `All checks`
-(`ci.yml`) is the one result the merge queue needs from every CI job: a new job goes in its `needs`.
+(`ci.yml`) is the one result the merge queue needs from every CI job: a new job goes in its `needs`,
+except `test-results` (the upload to Mergify Test Engine), which must never hold a merge.
 
 ## Standing rules
 
