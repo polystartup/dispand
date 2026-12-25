@@ -276,11 +276,12 @@ async function startBackground(app: App): Promise<void> {
   // Removes files no cell uses any more, Audit rows past their retention and content past its own, ends connector grants gone stale and their conversations, and follows installed plugins' new versions (each at most daily): on boot, then hourly. The timer never keeps the process alive.
   const sweep = () => {
     void sweepAttachments(db, files, new Date()).catch((err: unknown) => logError("files.sweep failed", err));
-    // Approved items still being made longer than any call takes are closed first: their Audit rows say whether they were made.
-    void closeInterruptedItems(db, new Date())
-      .catch((err: unknown) => logError("proposals.closeInterrupted failed", err))
-      .then(() => sweepAudit(db, new Date()))
-      .catch((err: unknown) => logError("audit.sweep failed", err));
+    // Approved items still being made longer than any call takes are closed first: their Audit rows say whether they were
+    // made, so the Audit sweep waits for this hour's closing to succeed.
+    void closeInterruptedItems(db, new Date()).then(
+      () => sweepAudit(db, new Date()).catch((err: unknown) => logError("audit.sweep failed", err)),
+      (err: unknown) => logError("proposals.closeInterrupted failed", err),
+    );
     void sweepContent(db, new Date()).catch((err: unknown) => logError("retention.sweep failed", err));
     // Conversations end after their grant, in the same pass.
     void sweepGrants(app, new Date())
