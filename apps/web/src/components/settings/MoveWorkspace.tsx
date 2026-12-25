@@ -136,9 +136,11 @@ function ExportForm({ workspace, onCut }: { workspace: Space; onCut: () => void 
   const confirmation = useConfirmation();
   const leaving = useRef(new AbortController());
   const { workspaceId } = workspace;
-  /** Set while the workspace gets ready to move: until when what runs is given to end, and what does. */
-  const [waiting, setWaiting] = useState<{ until: Date; atWork: AtWork } | null>(null);
+  /** Set while the workspace gets ready to move: until when what runs is given to end, when getting ready ends by itself, and what still runs. */
+  const [waiting, setWaiting] = useState<{ until: Date; endsAt: Date; atWork: AtWork } | null>(null);
+  const [lapsed, setLapsed] = useState(false);
   const readying = useRef(false);
+  const endsAt = useRef<Date | null>(null);
   const cancel = async () => {
     setWaiting(null);
     if (!readying.current) return;
@@ -156,8 +158,10 @@ function ExportForm({ workspace, onCut }: { workspace: Space; onCut: () => void 
   }, [workspaceId]);
   const getReady = async () => {
     readying.current = true;
-    const { until, atWork } = await api.organization.readyWorkspace({ workspaceId });
-    setWaiting(atWork.length > 0 ? { until, atWork } : null);
+    const { atWork, ...times } = await api.organization.readyWorkspace({ workspaceId });
+    endsAt.current = times.endsAt;
+    setLapsed(false);
+    setWaiting(atWork.length > 0 ? { ...times, atWork } : null);
     return atWork.length === 0;
   };
   const download = useMutation({
@@ -171,7 +175,7 @@ function ExportForm({ workspace, onCut }: { workspace: Space; onCut: () => void 
     },
     onError: async (error) => {
       const atWork = busyWith(error);
-      if (atWork) return setWaiting({ until: new Date(), atWork });
+      if (atWork) return setWaiting({ until: new Date(), endsAt: endsAt.current ?? new Date(), atWork });
       await cancel().catch(() => {});
       if (!(error instanceof ORPCError) && !leaving.current.signal.aborted) onCut();
     },
@@ -190,6 +194,10 @@ function ExportForm({ workspace, onCut }: { workspace: Space; onCut: () => void 
         {...{ workspace, getReady, cancel, moving: busy }}
         onWork={(atWork) => setWaiting({ ...waiting, atWork })}
         onOver={() => download.mutate()}
+        onLapsed={() => {
+          setLapsed(true);
+          void cancel().catch(() => {});
+        }}
       />
     );
   if (download.data === true)
@@ -223,6 +231,7 @@ function ExportForm({ workspace, onCut }: { workspace: Space; onCut: () => void 
           </label>
         ))}
       </fieldset>
+      {purpose === "move" && <IdleChats workspaceId={workspaceId} />}
       <PassphraseFields value={passphrase} onChange={setPassphrase} problem={asked ? problem : null} disabled={busy} />
       <ConfirmationField confirmation={confirmation} disabled={busy} />
       {download.isError && !busyWith(download.error) && (
@@ -231,7 +240,7 @@ function ExportForm({ workspace, onCut }: { workspace: Space; onCut: () => void 
         </p>
       )}
       <p role="status" className="text-[13px] text-muted empty:hidden">
-        {busy && t("exportCopy.downloading")}
+        {busy ? t("exportCopy.downloading") : lapsed && t("exportCopy.atWork.lapsed")}
       </p>
       <div className={actions}>
         <Button type="submit" className={control} disabled={busy || !confirmation.ready}>
@@ -247,6 +256,29 @@ function ExportForm({ workspace, onCut }: { workspace: Space; onCut: () => void 
   );
 }
 
+/** What getting ready does to idle chats, said before the owner starts it: which of them may lose something, as far as their runners said. */
+function IdleChats({ workspaceId }: { workspaceId: string }) {
+  const { t } = useTranslation("settings");
+  const { data } = useQuery({ ...orpc.organization.workLeft.queryOptions({ input: { workspaceId } }), gcTime: 0 });
+  const background = data?.idle.background ?? [];
+  return (
+    <div className="space-y-1 text-[13px] text-muted">
+      <p>{t("exportCopy.idle.ends")}</p>
+      {background.length > 0 && (
+        <section aria-labelledby="idle-background">
+          <h3 id="idle-background">{t("exportCopy.idle.background", { count: background.length, idle: data!.idle.count })}</h3>
+          {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a long list scrolls, by keyboard too */}
+          <ul tabIndex={0} aria-labelledby="idle-background" className="max-h-40 list-disc overflow-y-auto pl-5 wrap-anywhere">
+            {background.map((chat, i) => (
+              <li key={i}>{t("exportCopy.idle.chat", chat)}</li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
+  );
+}
+
 /**
  * What keeps the workspace from being held, asked again until nothing does: then the move goes on by itself. The owner waits,
  * stops it, or cancels; no new Job starts meanwhile.
@@ -254,51 +286,61 @@ function ExportForm({ workspace, onCut }: { workspace: Space; onCut: () => void 
 function StillAtWork({
   workspace,
   until,
+  endsAt,
   atWork,
   moving,
   getReady,
   cancel,
   onWork,
   onOver,
+  onLapsed,
 }: {
   workspace: Space;
   until: Date;
+  endsAt: Date;
   atWork: AtWork;
   moving: boolean;
   getReady: () => Promise<boolean>;
   cancel: () => Promise<void>;
   onWork: (atWork: AtWork) => void;
   onOver: () => void;
+  /** Getting ready ended by itself: new Jobs start again. */
+  onLapsed: () => void;
 }) {
   const { t } = useTranslation(["settings", "common"]);
   const { workspaceId } = workspace;
   const [late, setLate] = useState(false);
+  const minutesLeft = () => Math.max(1, Math.ceil((endsAt.getTime() - Date.now()) / 60_000));
+  const [left, setLeft] = useState(minutesLeft);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), []);
-  const latest = useRef({ onWork, onOver });
+  const latest = useRef({ onWork, onOver, onLapsed, minutesLeft });
   useEffect(() => {
-    latest.current = { onWork, onOver };
+    latest.current = { onWork, onOver, onLapsed, minutesLeft };
   });
   useEffect(() => {
     if (moving) return;
-    let left = false;
+    let gone = false;
     const ask = async () => {
+      if (Date.now() >= endsAt.getTime()) return latest.current.onLapsed();
+      setLeft(latest.current.minutesLeft());
       setLate(Date.now() >= until.getTime());
       // One that fails is asked again.
       const now = await api.organization.workLeft({ workspaceId }).catch(() => null);
-      if (left || !now) return;
+      if (gone || !now) return;
       if (now.atWork.length > 0) latest.current.onWork(now.atWork);
       else latest.current.onOver();
     };
     const timer = setInterval(() => void ask(), ASK_AGAIN_MS);
     return () => {
-      left = true;
+      gone = true;
       clearInterval(timer);
     };
-  }, [workspaceId, until, moving]);
+  }, [workspaceId, until, endsAt, moving]);
   const stop = useMutation({ mutationFn: () => api.organization.stopAtWork({ workspaceId }) });
   const wait = useMutation({ mutationFn: async () => (await getReady()) && onOver(), onSuccess: () => setLate(false) });
   const jobs = atWork.filter((work) => work.kind === "job").length;
+  const sessions = atWork.filter((work) => work.kind === "session").length;
   return (
     <>
       <section aria-labelledby="still-at-work" className="space-y-2 text-[14px]">
@@ -308,14 +350,13 @@ function StillAtWork({
         {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a long list scrolls, by keyboard too */}
         <ul tabIndex={0} aria-labelledby="still-at-work" className="max-h-40 list-disc overflow-y-auto pl-5 text-muted wrap-anywhere">
           {atWork.map((work, i) => (
-            <li key={i}>
-              {work.kind === "delivery" ? t("exportCopy.atWork.delivery", { count: work.count }) : t(`exportCopy.atWork.${work.kind}`, { name: work.name })}
-            </li>
+            <li key={i}>{work.kind === "delivery" ? t("exportCopy.atWork.delivery", { count: work.count }) : t(`exportCopy.atWork.${work.kind}`, work)}</li>
           ))}
         </ul>
         <p role="status" className="text-[13px] text-muted">
           {t(late ? "exportCopy.atWork.choose" : "exportCopy.atWork.waiting")}
         </p>
+        <p className="text-[13px] text-muted">{t("exportCopy.atWork.left", { count: left })}</p>
       </section>
       {(stop.isError || wait.isError) && (
         <p role="alert" className="text-[13px] text-danger">
@@ -328,9 +369,9 @@ function StillAtWork({
             {t("exportCopy.atWork.wait")}
           </Button>
         )}
-        {jobs > 0 && (
+        {jobs + sessions > 0 && (
           <Button variant={late ? "outline" : "default"} className={control} disabled={stop.isPending || moving} onClick={() => stop.mutate()}>
-            {t("exportCopy.atWork.stop", { count: jobs })}
+            {sessions > 0 ? t("exportCopy.atWork.stopAll", { count: jobs + sessions }) : t("exportCopy.atWork.stop", { count: jobs })}
           </Button>
         )}
         <Button variant="outline" className={control} disabled={moving} onClick={() => void cancel()}>

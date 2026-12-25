@@ -21,6 +21,7 @@ import { ORGANIZATION_HEADER, WORKSPACE_HEADER } from "../workspace/authorize.ts
 import { jobIdentity, ownerContext, personContext, setHeld } from "../runners/test-support.ts";
 import { onPostgres } from "../runners/test-tags.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
+import { MAX_WAITING_DELIVERIES, receiveDelivery, replayDeliveries } from "../triggers/webhooks.ts";
 import { markHeld } from "../workspace/hold.ts";
 import { fileName, startExport } from "./start.ts";
 import { withWorkspace } from "./workspace.ts";
@@ -322,7 +323,7 @@ test("to move, the workspace is held first and stays so until its owner, confirm
   const read = await opened(await bytesOf((await start(context, "move")).body));
   expect(read).toMatchObject({ ok: true, model: { purpose: "move" } });
   const held = () => call(router.workspace.held, undefined, { context: context.member });
-  expect(await held()).toEqual({ held: true, readying: false, exportedAt: expect.any(Date) as Date });
+  expect(await held()).toEqual({ held: true, readying: false, exportedAt: expect.any(Date) as Date, late: 0 });
   await expect(call(router.tables.create, { name: "Late" }, { context })).rejects.toMatchObject({ data: { key: "workspace.held" } });
   expect((await auditOf(context, "workspace.held")).length).toBe(1);
   // Told once all of it could go in, held by then; it is closed once the workspace takes changes again.
@@ -346,7 +347,7 @@ test("to move, the workspace is held first and stays so until its owner, confirm
   expect((await held()).held).toBe(true);
   await confirmed(context);
   await call(router.organization.releaseWorkspace, { workspaceId }, { context });
-  expect(await held()).toEqual({ held: false, readying: false, exportedAt: null });
+  expect(await held()).toEqual({ held: false, readying: false, exportedAt: null, late: 0 });
   expect((await auditOf(context, "workspace.released")).length).toBe(1);
   await close();
   await call(router.tables.create, { name: "Late" }, { context });
@@ -360,7 +361,7 @@ test("to move while a Job is at work, nothing is held, and nobody is told of a c
     code: "CONFLICT",
     data: { key: "workspace.atWork", atWork: [{ kind: "job", runId, name: "Job agent" }] },
   });
-  expect(await call(router.workspace.held, undefined, { context })).toEqual({ held: false, readying: false, exportedAt: null });
+  expect(await call(router.workspace.held, undefined, { context })).toEqual({ held: false, readying: false, exportedAt: null, late: 0 });
   expect(await auditOf(context, "workspace.held")).toEqual([]);
   expect(await auditOf(context, "workspace.exported")).toEqual([]);
   expect(await call(router.questions.notices, { status: "pending" }, { context })).toEqual([]);
@@ -368,6 +369,60 @@ test("to move while a Job is at work, nothing is held, and nobody is told of a c
   await context.db.update(db.runs).set({ status: "succeeded", finishedAt: new Date() }).where(eq(db.runs.id, runId));
   await bytesOf((await start(context, "move")).body);
   expect(await auditOf(context, "workspace.exported")).toHaveLength(1);
+});
+
+/** A webhook of the workspace, sent a delivery of each key. */
+async function webhook() {
+  const input = { agentId: context.agentId, name: "Hook", instructions: "Go.", concurrency: "parallel", config: { kind: "webhook" } } as const;
+  const { id } = await call(router.triggers.create, input, { context });
+  const { path } = await call(router.triggers.replaceUrl, { id }, { context });
+  return async (key: string) => {
+    const body = JSON.stringify({ key });
+    const sent = { body, raw: Buffer.from(body), bytes: body.length, contentType: "application/json", key };
+    const { result } = await receiveDelivery(context.db, context.secrets, {
+      ...{ secret: path.slice("/hooks/".length), signatures: { github: null, stripe: null, hmac: null } },
+      ...sent,
+    });
+    return result;
+  };
+}
+
+test("deliveries sent around a release never go past what an export takes: it passes before they are handed over, and after", async () => {
+  const send = await webhook();
+  await setHeld(context, true);
+  for (let i = 0; i < MAX_WAITING_DELIVERIES - 1; i++) expect(await send(`held${i}`)).toBe("stored");
+  await setHeld(context, false);
+  const results = [];
+  for (let i = 0; i < MAX_WAITING_DELIVERIES; i++) results.push(await send(`after${i}`));
+  expect(results.filter((r) => r === "stored")).toHaveLength(1);
+  expect(await planOf(context)).toMatchObject({ more: 0 });
+  await replayDeliveries(context.db);
+  expect(await planOf(context)).toMatchObject({ more: 0 });
+  expect(await context.db.select().from(db.pollItems).where(eq(db.pollItems.status, "deferred"))).toHaveLength(MAX_WAITING_DELIVERIES);
+});
+
+test("a delivery that comes after a move's file was made is kept here and counted, and starts its Job after a release", async () => {
+  await confirmed(context);
+  const send = await webhook();
+  const held = () => call(router.workspace.held, undefined, { context: context.member });
+  await setHeld(context, true);
+  expect(await send("in the file")).toBe("stored");
+  expect(await held()).toMatchObject({ exportedAt: null, late: 0 });
+  const later = { ...context, now: () => new Date(Date.now() + 5) };
+  const read = await opened(
+    await bytesOf((await call(startExport, { workspaceId: context.workspaceId, purpose: "move", passphrase: PASSPHRASE }, { context: later })).body),
+  );
+  if (!read.ok) throw new Error(JSON.stringify(read.problems));
+  expect(await held()).toMatchObject({ exportedAt: expect.any(Date) as Date, late: 0 });
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  for (const key of ["late 1", "late 2", "late 1"]) await send(key);
+  expect(await held()).toMatchObject({ held: true, late: 2 });
+  expect((await context.db.select().from(db.heldDeliveries)).map((d) => d.itemId)).toEqual(["key:in the file", "key:late 1", "key:late 2"]);
+
+  await call(router.organization.releaseWorkspace, { workspaceId: context.workspaceId }, { context });
+  expect(await held()).toMatchObject({ exportedAt: null, late: 0 });
+  await replayDeliveries(context.db);
+  expect((await context.db.select().from(db.pollItems)).map((d) => d.itemId)).toEqual(["key:in the file", "key:late 1", "key:late 2"]);
 });
 
 test("one export at a time, and one nobody reads any more ends by itself", async () => {
@@ -579,7 +634,7 @@ test.skipIf(!onPostgres)(
         },
       };
       await expect((async () => bytesOf((await start({ ...context, files }, "move")).body))()).rejects.toThrow();
-      expect(await call(router.workspace.held, undefined, { context })).toEqual({ held: heldAgain, readying: false, exportedAt: null });
+      expect(await call(router.workspace.held, undefined, { context })).toEqual({ held: heldAgain, readying: false, exportedAt: null, late: 0 });
       expect(await auditOf(context, "workspace.exported")).toEqual([]);
       expect(await call(router.questions.notices, { status: "pending" }, { context })).toEqual([]);
     }
