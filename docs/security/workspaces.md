@@ -83,7 +83,7 @@
   A manager's stop is recorded as any stop: the Job's own `job.failed`, its reason `stopped`, which doesn't name who stopped it.
   A Job's failure (not a workflow run's) is acknowledged, or the Job run again, by its person or a person who manages the workspace
   (`mayAcknowledge`; `jobs.rerun`, `jobs/rerun.ts`): the new Job is the failed one's person's, started from the input the failed one
-  was given, only while its trigger is on and of the same source (the same poll tool and action, or the same table) and its
+  was given, only while its trigger is on and of the same source (the same poll tool, action and source, or the same table) and its
   agent may still read that input (what a Table change trigger watches and its conditions aren't read again), on the workspace's credential when someone else pressed, never
   that person's subscription (`byOther`, `ownActor`); the failure is acknowledged in the same transaction, and one `job.rerun`
   Audit row names both Jobs and who pressed.
