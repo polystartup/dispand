@@ -32,7 +32,7 @@ import { pages, user, widgets, workspaces } from "../db/schema.ts";
 import { authorize } from "../workspace/authorize.ts";
 import { closedTriggers, openTrigger, recordedName, triggerReader } from "./access.ts";
 import { canonicalJson, Concurrency, configChecked, JOB, needsPrimitive, RateCap, TriggerConfig, TriggerFields } from "./model.ts";
-import { privatePolled, privateUseAfter, sharedUse } from "./private-use.ts";
+import { privatePolled, privateUseAfter, sharedUse, unopenedUse, usesPrivate } from "./private-use.ts";
 import { replaceWebhookSecret } from "./webhooks.ts";
 import { signingSecretAad } from "./signatures.ts";
 import { ownershipAfter, ownershipChanges, personOfCall } from "../runners/grants.ts";
@@ -249,7 +249,9 @@ async function view(context: Caller, row: Row) {
       : [];
   const open = await opens(context, [...events, ...fires]);
   const { id, agentId, name, kind, enabled, instructions, concurrency, rateCap, config, nextFireAt, overridden } = row;
-  const shared = await sharedUse(db, { ownerId: context.actorId, job: context.job }, row);
+  const uses = await usesPrivate(db, agentId, config);
+  const reader = { ownerId: context.actorId, job: context.job };
+  const shared = sharedUse(reader, row, uses);
   return {
     id,
     /** The plugin it is a trigger of, and the fields its owner changed. */
@@ -263,14 +265,16 @@ async function view(context: Caller, row: Row) {
     ...({ access: row.access } as { access?: Row["access"] }),
     // To its owner: that people here can change what it reads with their account.
     ...(shared ? { information: shared } : {}),
+    // To its owner: that it runs without their account until they allow it (`allowAccount`).
+    ...(unopenedUse(reader, row, uses) ? { withoutAccount: true as const } : {}),
     instructions,
     concurrency,
     rateCap,
     config,
     ...(nextFireAt ? { nextFireAt } : {}),
     // Who its Jobs are, so who gets their approval requests first: its owner, whoever edits it (`ownershipAfter`). A chat's or
-    // a button's are whoever starts them, so none is named.
-    ...(kind === "manual" ? {} : { owner: await ownerOf(context, row) }),
+    // a button's are whoever starts them, so none is named, but for a button that uses a private account: only its owner says who may open it.
+    ...(kind === "manual" && !uses ? {} : { owner: await ownerOf(context, row) }),
     // A schedule kept on the workspace's model key: its Jobs never use its owner's subscription.
     ...(kind === "schedule" ? { workspaceKey: row.workspaceKey } : {}),
     // Someone other than its owner changed it last: who, and when.
@@ -425,6 +429,17 @@ const create = memberProcedure
     return view(context, row);
   });
 
+/** Refuses the items a poll of the trigger, held locked, found waiting under another source or account. */
+async function dropWaiting(tx: Tx, triggerId: string): Promise<void> {
+  const waiting = and(eq(pollItems.triggerId, triggerId), eq(pollItems.status, "deferred"));
+  // By id first, as every path that locks several takes them (`lockFires`).
+  await lockFires(tx, { items: waiting }, "no key update");
+  await tx
+    .update(pollItems)
+    .set({ status: "refused", message: stored("engine.fire.changed") })
+    .where(waiting);
+}
+
 const update = memberProcedure
   .input(
     z.object({
@@ -472,13 +487,7 @@ const update = memberProcedure
       const pollTaken = (owned.ownerId !== previous.ownerId || privateOpenedBy !== previous.privateOpenedBy) && (await privatePolled(tx, config)) !== null;
       // Items a poll found waiting under the trigger's old source are never told under the new one.
       if (pollTaken || rebaselines(previous, config, enabled)) {
-        const waiting = and(eq(pollItems.triggerId, previous.id), eq(pollItems.status, "deferred"));
-        // By id first, as every path that locks several takes them (`lockFires`).
-        await lockFires(tx, { items: waiting }, "no key update");
-        await tx
-          .update(pollItems)
-          .set({ status: "refused", message: stored("engine.fire.changed") })
-          .where(waiting);
+        await dropWaiting(tx, previous.id);
       }
       const [updated] = await tx
         .update(triggersTable)
@@ -514,6 +523,41 @@ const update = memberProcedure
         owned: ownershipChanges(previous, owned),
         ...(access === previous.access ? {} : { access }),
       });
+      return updated!;
+    });
+    return view(context, row);
+  });
+
+/**
+ * Opens the trigger's private use in its owner's name, who may open it to nobody else by it: its Jobs then use their account, and who sees
+ * it stays as it was. A person's own act on their own trigger, never a Job's.
+ */
+const allowAccount = memberProcedure
+  .use(notJob)
+  .input(z.object({ id: z.string() }))
+  .handler(async ({ input, context }) => {
+    const now = (context.now ?? (() => new Date()))();
+    const row = await context.db.transaction(async (tx) => {
+      const seen = and(eq(triggersTable.id, input.id), inWorkspace(tx, context.access.workspaceId), openTrigger({ ...triggerReader(context), db: tx }));
+      const [previous] = await tx.select().from(triggersTable).where(seen).for("update");
+      if (!previous) throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
+      if (previous.ownerId !== context.actorId || !(await usesPrivate(tx, previous.agentId, previous.config)))
+        throw new ORPCError("FORBIDDEN", message("triggers.ownAccount"));
+      if (previous.privateOpenedBy === context.actorId) return previous;
+      // As in `update`: a poll reads their account from the present.
+      const polls = (await privatePolled(tx, previous.config)) !== null;
+      if (polls) await dropWaiting(tx, previous.id);
+      const [updated] = await tx
+        .update(triggersTable)
+        .set({
+          privateOpenedBy: context.actorId,
+          changedBy: context.actorId,
+          updatedAt: now,
+          ...(polls ? { pollCursor: null, lastCheckedAt: null } : {}),
+        })
+        .where(eq(triggersTable.id, previous.id))
+        .returning();
+      await recordTrigger(tx, context, "trigger.updated", updated!);
       return updated!;
     });
     return view(context, row);
@@ -634,4 +678,4 @@ const forms = memberProcedure.input(z.object({ id: z.string() })).handler(async 
   return triggerForms(context.db, context.access.workspaceId, input.id, context.actorId);
 });
 
-export const triggers = { create, update, delete: remove, list, get, closed, replaceUrl, setSignature, forms };
+export const triggers = { create, update, allowAccount, delete: remove, list, get, closed, replaceUrl, setSignature, forms };

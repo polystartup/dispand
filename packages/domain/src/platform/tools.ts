@@ -1187,6 +1187,8 @@ export const NOT_TOOLS: string[] = [
   "triggers.replaceUrl",
   // That other people have private triggers: a manager's to know, never a Job's.
   "triggers.closed",
+  // Its use of its owner's private account: opened by them, never by an agent.
+  "triggers.allowAccount",
   // Its signature check: a person's only, so no agent turns it off.
   "triggers.setSignature",
   // A person's own profile: written by them, never by an agent.

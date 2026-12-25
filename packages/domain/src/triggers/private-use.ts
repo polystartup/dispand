@@ -43,18 +43,22 @@ export async function heldPrivate(tx: Db | Tx, had: { toolIds: string[]; skillPa
   return !!held;
 }
 
+/** Whether a trigger uses a private account: it polls one, or its agent has a tool of them. A chat's Jobs are whoever writes there, each with their own. */
+export const usesPrivate = async (tx: Db | Tx, agentId: string, config: TriggerConfig): Promise<boolean> =>
+  !isChat(config) && ((await privatePolled(tx, config)) !== null || (await holdsPrivate(tx, agentId)));
+
 /**
  * What a trigger's owner alone is told of one that uses their private account and is open to the workspace: that others may change
  * what it reads there. Null for anyone else, a Job included, and for any other trigger.
  */
-export async function sharedUse(
-  db: Db,
-  reader: { ownerId: string; job?: unknown },
-  t: Use & { agentId: string; ownerId: string | null; config: TriggerConfig },
-): Promise<Message | null> {
-  if (reader.job || t.access !== "workspace" || t.ownerId !== reader.ownerId || t.privateOpenedBy !== t.ownerId) return null;
-  return (await privatePolled(db, t.config)) !== null || (await holdsPrivate(db, t.agentId)) ? say("triggers.sharedUse") : null;
+export function sharedUse(reader: { ownerId: string; job?: unknown }, t: Use & { ownerId: string | null }, uses: boolean): Message | null {
+  if (!uses || reader.job || t.access !== "workspace" || t.ownerId !== reader.ownerId || t.privateOpenedBy !== t.ownerId) return null;
+  return say("triggers.sharedUse");
 }
+
+/** Whether it runs without its owner's private account, whose use they haven't opened: told to them alone, never to a Job, as only they open it (`triggers.allowAccount`). */
+export const unopenedUse = (reader: { ownerId: string; job?: unknown }, t: Use & { ownerId: string | null }, uses: boolean): boolean =>
+  uses && !reader.job && t.ownerId === reader.ownerId && t.privateOpenedBy !== t.ownerId;
 
 /** A chat's Jobs are whoever writes there, each with their own account: the trigger uses none. */
 export const isChat = (config: TriggerConfig) => config.kind === "manual" && config.placement === "chat";
@@ -79,7 +83,7 @@ export async function privateUseAfter(
   const polled = await privatePolled(tx, config);
   const moved = previous !== null && polled !== (await privatePolled(tx, previous.config));
   if (moved && polled !== null && !owns) throw new ORPCError("FORBIDDEN", message("triggers.ownAccount"));
-  const uses = !isChat(config) && (polled !== null || (await holdsPrivate(tx, agentId)));
+  const uses = await usesPrivate(tx, agentId, config);
   const starts = uses && (!previous || moved || isChat(previous.config));
   const now = previous?.access ?? (uses ? "private" : "workspace");
   if (asked !== undefined && asked !== now && !owns) throw new ORPCError("FORBIDDEN", message("triggers.ownAccess"));
