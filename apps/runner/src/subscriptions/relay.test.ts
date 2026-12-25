@@ -114,8 +114,8 @@ describe("relay ›", () => {
     const { checks } = dispand();
     const onLapse = vi.fn();
     const { relay, url } = await relayFor({ checks, upstream: up.url, read: async () => undefined, onLapse });
-    // Its own request never reaches the provider, nor answers with words the CLI would show.
-    await post(url, { [GRANT_HEADER]: relay.token }).catch(() => undefined);
+    // Its own request never reaches the provider: a bare refusal, before the grant ends.
+    expect((await post(url, { [GRANT_HEADER]: relay.token })).status).toBe(403);
     expect(onLapse).toHaveBeenCalledTimes(1);
     expect(relay.revoked).toBe(true);
     expect((await post(url, { [GRANT_HEADER]: relay.token })).status).toBe(403);

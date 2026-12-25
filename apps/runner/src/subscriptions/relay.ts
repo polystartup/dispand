@@ -283,8 +283,10 @@ export class GrantRelay {
     // Nothing serves it (its sign-in must be done again, or another is signed in): its grant ends, so its session stops
     // as on `grant.end` and Dispand pauses the action and says why, never the CLI's words on a refused request.
     if (!credential) {
-      this.lapse();
-      return deny();
+      // Refused, and left out of the requests that ending the grant closes, so its 403 gets out whole.
+      this.streams.delete(close);
+      deny();
+      return this.lapse();
     }
     if (!live()) return deny();
     try {
