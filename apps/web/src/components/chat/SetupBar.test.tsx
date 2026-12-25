@@ -21,7 +21,8 @@ afterEach(() => {
   window.location.hash = "";
 });
 
-const gmail = toolRow({ id: "tool_gmail", name: "Gmail", auth: "oauth", oauthStatus: "authorize", signIn: "needed" });
+// Of private accounts: its sign-in is the person's own, so nothing is asked first.
+const gmail = toolRow({ id: "tool_gmail", name: "Gmail", auth: "oauth", oauthStatus: "authorize", signInMode: "private", signIn: "needed" });
 const github = toolRow({ id: "tool_github", name: "GitHub", auth: "none", catalogId: "github", signIn: "needed" });
 const signIn = { kind: "tool-sign-in" as const, toolId: gmail.id, name: "Gmail" };
 const settings = { kind: "tool-settings" as const, toolId: github.id, name: "GitHub" };
@@ -111,6 +112,16 @@ test("SetupBar › a sign-in that needs a client id opens its fields in the row,
   await user.click(region.getByRole("button", { name: "Sign in" }));
   expect(await region.findByLabelText("Client id")).toBeTruthy();
   expect(screen.getAllByRole("alert").map((a) => a.textContent)).toEqual(["Enter the client id it gave you"]);
+});
+
+test("SetupBar › a sign-in that shares an account opens its row, which asks or says so first", async () => {
+  fake.tools.setupReadiness.mockResolvedValue(setup({ steps: [signIn] }));
+  const user = mount();
+  fake.tools.get.mockResolvedValue({ ...gmail, signInMode: "shared", everConnected: true });
+  await user.click(within(await bar()).getByRole("button", { name: "Sign in" }));
+  expect((document.activeElement as HTMLElement).dataset.row).toBe("tool-sign-in:tool_gmail");
+  expect((await within(await bar()).findAllByText(/It becomes a shared account\. Every agent given it reads it/)).length).toBe(1);
+  expect(fake.tools.authorize).not.toHaveBeenCalled();
 });
 
 test("SetupBar › an action entered in its row opens the list there", async () => {

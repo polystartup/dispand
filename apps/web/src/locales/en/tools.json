@@ -196,7 +196,6 @@
   "own": {
     "title": "Your account",
     "accounts": "Accounts",
-    "sharedEmpty": "No shared account yet.",
     "status": {
       "none": "Not connected",
       "connecting": "Connecting…",
@@ -208,7 +207,6 @@
     "again": "Sign in again",
     "disconnect": "Disconnect my account",
     "share": "Share this account",
-    "connectShared": "Connect a shared account",
     "disconnectShared": "Disconnect",
     "sharedAgain": "Sign in again",
     "agents": {
@@ -217,7 +215,8 @@
       "remove": "Remove",
       "removeNamed": "Remove {{agent}}",
       "removed": "{{agent}} removed.",
-      "failed": "Could not remove {{agent}}. Try again."
+      "failed": "Could not remove {{agent}}. Try again.",
+      "loadFailed": "Could not load the agents allowed. Reload the page to try again."
     },
     "shareDialog": {
       "title": "Share your {{tool}} account with the workspace?",
@@ -239,8 +238,8 @@
       "failed": "Could not start the sign-in. Try again."
     },
     "peopleTitle": "Who connected",
-    "connectedNames": "Connected:",
-    "notYetNames": "Not connected yet:",
+    "connectedNames": "Connected: {{names}}",
+    "notYetNames": "Not connected yet: {{names}}",
     "showAll": "Show all",
     "showLess": "Show less",
     "refresh": {
@@ -256,11 +255,16 @@
       "workspace": "Workspace",
       "privateText": "Only you see this trigger and its Jobs.",
       "workspaceText": "Everyone in the workspace will read what its Jobs bring back from your {{tool}} account.",
-      "workspacePlain": "Everyone in the workspace sees this trigger and its Jobs.",
       "theirs": "Only {{person}} can make this trigger visible to the workspace, because it uses their private account.",
       "someone": "someone",
-      "managerRow": "Private, {{person}}'s"
+      "managerRow": "Private, {{person}}'s",
+      "without": "This trigger runs without your {{tool}} account until you allow it.",
+      "allow": "Allow it to use my account"
     },
-    "connectAnother": "Connect an account"
+    "connectAnother": "Connect an account",
+    "againDialog": {
+      "title": "Sign in to {{account}} again?"
+    },
+    "disconnectFailed": "Could not disconnect this account. Try again."
   }
 }

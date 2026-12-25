@@ -8,6 +8,7 @@ import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useText } from "@/lib/message";
 import { type api, orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
 import { rereadAfter } from "../../lib/waiting-setups.ts";
@@ -18,6 +19,7 @@ import { CatalogSettings } from "../settings/CatalogSettings.tsx";
 import { CloudConnect } from "../settings/CloudConnect.tsx";
 import { HarnessSheet } from "../settings/HarnessSheet.tsx";
 import { PluginSetupSheet } from "../settings/PluginSetupSheet.tsx";
+import { ConnectDialog, neverConnected, startsSharing, type TypedClient } from "../settings/OwnAccount.tsx";
 import { ToolSignIn } from "../settings/ToolSignIn.tsx";
 import { errorMessage } from "../settings/ToolSheet.tsx";
 import { AgentMarkdown } from "./AgentText.tsx";
@@ -575,19 +577,25 @@ export function useSignIn(id: string | undefined, runId: string | undefined, whe
   };
 }
 
+const wantsClient = (key: string | null | undefined) => ["tools.fail.needsClient", "tools.fail.otherAuthServer"].includes(key ?? "");
 const keyOf = (e: unknown) => (e as { data?: { key?: string } }).data?.key ?? "";
 
 /** A tool's step and its action: a sign-in for any member, settings for a manager (the line saying so for anyone else). */
 function ToolStep({ step, runId, where }: { step: Extract<Step, { toolId: string }>; runId: string | undefined; where: Where }) {
-  const { t } = useTranslation("chat");
+  const { t } = useTranslation(["chat", "tools"]);
   const read = useQuery(orpc.tools.get.queryOptions({ input: { id: step.toolId } }));
   const manages = useManages();
   const { signIn, error, key, busy } = useSignIn(step.toolId, runId, where);
   const [askClient, setAskClient] = useState(false);
   // A server that wants a client id its owner was given: its fields open, for a manager only, and stay open.
-  if (!askClient && manages && ["tools.fail.needsClient", "tools.fail.otherAuthServer"].includes(key ?? "")) setAskClient(true);
+  if (!askClient && manages && wantsClient(key)) setAskClient(true);
 
-  function connect(client?: { clientId: string; clientSecret?: string } | null) {
+  const text = useText();
+  // The question asked before a first sign-in, with the client typed for it, if any.
+  const button = useRef<HTMLButtonElement>(null);
+  const [asking, setAsking] = useState<{ client: TypedClient } | null>(null);
+  function connect(client?: TypedClient) {
+    if (read.data && neverConnected(read.data)) return setAsking({ client });
     void signIn(client === undefined ? undefined : { client, reviewed: read.data?.reviewed });
   }
 
@@ -605,15 +613,31 @@ function ToolStep({ step, runId, where }: { step: Extract<Step, { toolId: string
         </p>
       )}
       {step.kind === "tool-sign-in" ? (
-        <ToolSignIn
-          key={tool.reviewed}
-          name={step.name}
-          status={tool.oauthStatus ?? "authorize"}
-          clientId={tool.enteredClientId}
-          busy={busy}
-          askClient={askClient}
-          onConnect={connect}
-        />
+        <>
+          {/* One disconnected is shared again as it is signed in to: said before. */}
+          {startsSharing(tool) && !neverConnected(tool) && !tool.askToSignIn && <p className="mb-2 text-muted">{t("tools:own.shareDialog.body")}</p>}
+          <ToolSignIn
+            key={tool.reviewed}
+            name={step.name}
+            status={tool.oauthStatus ?? "authorize"}
+            clientId={tool.enteredClientId}
+            busy={busy}
+            askClient={askClient}
+            ask={tool.askToSignIn && text(tool.askToSignIn)}
+            onConnect={connect}
+            opener={button}
+          />
+          {asking && (
+            <ConnectDialog
+              tool={tool}
+              client={asking.client}
+              runId={runId}
+              opener={button}
+              onNotStarted={(e) => manages && wantsClient(keyOf(e)) && setAskClient(true)}
+              onClose={() => setAsking(null)}
+            />
+          )}
+        </>
       ) : inForm ? (
         <>
           <CatalogSettings tool={tool} title={t("setup.settings", { tool: step.name })} refused={refused} runId={runId} onSaved={() => {}} />

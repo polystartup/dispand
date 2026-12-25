@@ -23,6 +23,8 @@ type Props = {
   name?: string;
   /** Where each person signs in: only the tool's client, which ends everyone's sign-in; Connect is then the caller's own. */
   clientOnly?: boolean;
+  /** Why the reader may not sign in to it, and whom to ask (the tool's `askToSignIn`): said in place of the button, nothing on one that works. */
+  ask?: string | null;
   /** The Connect button, for a dialog it opens to return focus to. */
   opener?: RefObject<HTMLButtonElement | null>;
 };
@@ -35,7 +37,7 @@ const tones: Record<OAuthStatus, string> = { authorize: "text-muted", connected:
  * an authorization server gave the owner, for one that supports neither metadata documents nor
  * registration.
  */
-export function ToolSignIn({ status, clientId, busy, providedClient, catalogId, askClient, onConnect, name, clientOnly, opener }: Props) {
+export function ToolSignIn({ status, clientId, busy, providedClient, catalogId, askClient, onConnect, name, clientOnly, ask, opener }: Props) {
   const { t } = useTranslation("tools");
   // Several sign-ins may share a page (a setup card's rows): each its own ids.
   const id_ = useId();
@@ -64,12 +66,13 @@ export function ToolSignIn({ status, clientId, busy, providedClient, catalogId, 
           {t(`signIn.${status}.text`)}
         </p>
       )}
-      {providedClient && name === undefined && !open && (
+      {ask && status !== "connected" && <p className="text-[13px] text-muted">{ask}</p>}
+      {!ask && providedClient && name === undefined && !open && (
         <p className="text-[13px] text-muted">
           {t(catalogId === "microsoft-mail" || catalogId === "microsoft-calendar" ? "signIn.providedMicrosoft" : "signIn.providedClient")}
         </p>
       )}
-      {open ? (
+      {ask ? null : open ? (
         <div className="space-y-3">
           <FormField label={t("signIn.clientId")} htmlFor={`${id_}-client-id`} hint={t("signIn.clientIdHint")}>
             <Input id={`${id_}-client-id`} disabled={busy} value={id} onChange={(e) => setId(e.target.value)} maxLength={500} autoComplete="off" />
@@ -85,7 +88,7 @@ export function ToolSignIn({ status, clientId, busy, providedClient, catalogId, 
               autoComplete="off"
             />
           </FormField>
-          {clientOnly && <p className="text-[13px] text-muted">{t("signIn.clientEnds")}</p>}
+          <p className="text-[13px] text-muted">{t("signIn.clientEnds")}</p>
         </div>
       ) : (
         name === undefined && (
@@ -94,9 +97,11 @@ export function ToolSignIn({ status, clientId, busy, providedClient, catalogId, 
           </Button>
         )
       )}
-      <Button ref={opener} type="button" disabled={busy} onClick={connect}>
-        {clientOnly ? t("signIn.saveClient") : name === undefined ? t(`signIn.${status}.action`) : t("signIn.signInTo", { tool: name })}
-      </Button>
+      {!ask && (
+        <Button ref={opener} type="button" disabled={busy} onClick={connect}>
+          {clientOnly ? t("signIn.saveClient") : name === undefined ? t(`signIn.${status}.action`) : t("signIn.signInTo", { tool: name })}
+        </Button>
+      )}
     </section>
   );
 }

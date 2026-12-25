@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { say } from "@dispand/domain/messages/index.ts";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -26,7 +27,8 @@ afterEach(() => {
   window.location.hash = "";
 });
 
-const gmail = toolRow({ id: "tool_gmail", name: "Gmail", auth: "oauth", oauthStatus: "authorize", signIn: "needed" });
+// Of private accounts: its sign-in is the person's own, so nothing is asked first.
+const gmail = toolRow({ id: "tool_gmail", name: "Gmail", auth: "oauth", oauthStatus: "authorize", signInMode: "private", signIn: "needed" });
 const github = toolRow({ id: "tool_github", name: "GitHub", auth: "none", catalogId: "github", signIn: "needed" });
 const relay = toolRow({ id: "tool_relay", name: "Relay", auth: "none", signIn: "needed" });
 const step = (tool: typeof gmail) => ({
@@ -95,6 +97,38 @@ test("SetupPart › shows the server's steps, and a sign-in leaves with the conv
   await user.click(await within(card()).findByRole("button", { name: "Sign in to Gmail" }));
   expect(fake.tools.authorize).toHaveBeenCalledWith({ id: "tool_gmail", runId: "run_1" }, expect.anything());
   await waitFor(() => expect(window.location.hash).toBe("#signed-in"));
+});
+
+const one = (tool: typeof gmail) => {
+  fake.tools.setupReadiness.mockResolvedValue({ made: true, title: "Mail", steps: [step(tool)], done: [], asked: [], waiting: 0, ready: false });
+  const mounted = mount("member");
+  fake.tools.get.mockResolvedValue(tool);
+  return mounted;
+};
+
+test("SetupPart › a shared tool never connected asks Private or shared?, and either answer comes back to the conversation", async () => {
+  fake.tools.authorize.mockResolvedValue({ url: "#signed-in" });
+  fake.tools.connect.mockResolvedValue({ toolId: "tool_x", url: "#signed-in" });
+  const { user } = one({ ...gmail, signInMode: "shared", catalogId: "gmail" });
+  await user.click(await within(card()).findByRole("button", { name: "Sign in to Gmail" }));
+  expect(fake.tools.authorize).not.toHaveBeenCalled();
+  const dialog = within(screen.getByRole("dialog", { name: "Connect Gmail" }));
+  await user.click(dialog.getByRole("button", { name: "Connect" }));
+  expect(fake.tools.connect.mock.calls[0]![0]).toEqual({ id: "tool_gmail", account: "private", runId: "run_1" });
+  await user.click(dialog.getByRole("radio", { name: /Shared with the workspace/ }));
+  await user.click(dialog.getByRole("button", { name: "Connect" }));
+  expect(fake.tools.authorize.mock.calls[0]![0]).toEqual({ id: "tool_gmail", runId: "run_1" });
+});
+
+test("SetupPart › a disconnected shared account says what signing in shares; somebody else's says whom to ask instead", async () => {
+  one({ ...gmail, signInMode: "shared", everConnected: true });
+  expect(await within(card()).findByText(/It becomes a shared account\. Every agent given it reads it/)).toBeTruthy();
+  expect(within(card()).getByRole("button", { name: "Sign in to Gmail" })).toBeTruthy();
+  cleanup();
+  one({ ...gmail, signInMode: "shared", everConnected: true, askToSignIn: say("tools.askToReconnect", { name: "Ana" }) });
+  expect(await within(card()).findByText("Ask Ana or a manager to reconnect it.")).toBeTruthy();
+  expect(within(card()).queryByRole("button", { name: "Sign in to Gmail" })).toBeNull();
+  expect(within(card()).queryByText(/It becomes a shared account/)).toBeNull();
 });
 
 test("SetupPart › a later proposal's tool shows up without a reload, as the conversation goes on", async () => {

@@ -1,10 +1,11 @@
 import type { NextStep } from "@dispand/domain/platform/setup-next";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { orpc } from "../../lib/api.ts";
+import { startsSharing } from "../settings/OwnAccount.tsx";
 import { errorMessage } from "../settings/ToolSheet.tsx";
 import { progress, rowOf, type Setup, useSignIn, wordsOf } from "./SetupPart.tsx";
 
@@ -18,7 +19,9 @@ export function useNextStep(data: Setup, runId: string, next: NextStep) {
   const root = useRef<HTMLElement>(null);
   const titleId = useId();
   const tick = useMutation(orpc.tools.tickSetupStep.mutationOptions());
-  const signIn = useSignIn("detected" in next && next.detected.kind === "tool-sign-in" ? next.detected.toolId : undefined, runId, "bar");
+  const toSignIn = "detected" in next && next.detected.kind === "tool-sign-in" ? next.detected.toolId : undefined;
+  const signIn = useSignIn(toSignIn, runId, "bar");
+  const tool = useQuery({ ...orpc.tools.get.queryOptions({ input: { id: toSignIn ?? "" } }), enabled: toSignIn !== undefined }).data;
 
   async function act() {
     // A manager's step is sent from its row, to the manager picked there: nobody ticks it.
@@ -26,8 +29,10 @@ export function useNextStep(data: Setup, runId: string, next: NextStep) {
       if (!tick.isPending) tick.mutate({ runId, stepId: next.asked.id, state: "done" });
       return;
     }
-    // Refused, the list opens on its row, which says why and asks for what else it needs (a client id).
-    if ("detected" in next && next.detected.kind === "tool-sign-in" && (signIn.busy || (await signIn.signIn()) === undefined)) return;
+    // Its row asks whose account it is, or says that it becomes shared or whom to ask, before a sign-in: the list opens on it. So it does
+    // once refused, which says why and asks for what else it needs (a client id).
+    const asks = !tool || startsSharing(tool) || tool.askToSignIn;
+    if (toSignIn && !asks && (signIn.busy || (await signIn.signIn()) === undefined)) return;
     flushSync(() => setOpen(true));
     const row = "asked" in next ? `manager:${next.asked.id}` : rowOf(next.detected);
     const shown = [...(root.current?.querySelectorAll<HTMLElement>("[data-row]") ?? [])].find((li) => li.dataset.row === row);

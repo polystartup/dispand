@@ -15,10 +15,10 @@ import { FormField } from "./parts.tsx";
 import { PollableActions } from "./PollableActions.tsx";
 import { CatalogSettings } from "./CatalogSettings.tsx";
 import { ToolSignIn } from "./ToolSignIn.tsx";
-import { Accounts, ConnectDialog, RefreshDialog } from "./OwnAccount.tsx";
+import { Accounts, ConnectDialog, neverConnected, RefreshDialog, type TypedClient } from "./OwnAccount.tsx";
 import { Overridden } from "./Overridden.tsx";
 import { StemMarks } from "./StemMarks.tsx";
-import { useStored } from "@/lib/message";
+import { useStored, useText } from "@/lib/message";
 import { useWorkspaces } from "../../lib/workspace.tsx";
 
 export type Tool = Awaited<ReturnType<typeof api.tools.list>>[number];
@@ -144,23 +144,27 @@ export function ToolSheet({ tool, onClose, onSaved }: Props) {
   }
 
   /** Connect or Re-authorize: the page leaves for the server's sign-in, which comes back to the tool. */
-  async function connect(client?: { clientId: string; clientSecret?: string } | null, id = current?.id) {
+  async function connect(client?: TypedClient, id = current?.id) {
     if (!current || !id || unsavedTarget) return;
     setError(null);
     try {
       const { url: to } = await authorize.mutateAsync({ id, ...(client !== undefined ? { client, reviewed: current.reviewed } : {}) });
       window.location.assign(to);
     } catch (e) {
-      const message = errorMessage(e, t("sheet.connectFailed"));
-      setError(message);
-      // The server's authorization server wants a client id it gave the owner: its fields open.
-      const { key = "", reviewed } = (e as { data?: { key?: string; reviewed?: string } }).data ?? {};
-      if (["tools.fail.needsClient", "tools.fail.otherAuthServer"].includes(key)) setAskClient(true);
-      if (!reviewed) return;
-      // The client was saved, which ended the last sign-in, before the new one failed: what this page sends next goes with its own write.
-      setCurrent({ ...current, oauthStatus: "authorize", reviewed, enteredClientId: client?.clientId ?? null });
-      if (opened?.reviewed === current.reviewed) setOpened({ ...opened, reviewed });
+      setError(errorMessage(e, t("sheet.connectFailed")));
+      notStarted(e, client);
     }
+  }
+
+  /** A sign-in that couldn't start, here or from the "Private or shared?" dialog, which says why itself. */
+  function notStarted(e: unknown, client: TypedClient) {
+    // The server's authorization server wants a client id it gave the owner: its fields open.
+    const { key = "", reviewed } = (e as { data?: { key?: string; reviewed?: string } }).data ?? {};
+    if (["tools.fail.needsClient", "tools.fail.otherAuthServer"].includes(key)) setAskClient(true);
+    if (!current || !reviewed) return;
+    // The client was saved, which ended the last sign-in, before the new one failed: what this page sends next goes with its own write.
+    setCurrent({ ...current, oauthStatus: "authorize", reviewed, enteredClientId: client?.clientId ?? null });
+    if (opened?.reviewed === current.reviewed) setOpened({ ...opened, reviewed });
   }
 
   async function remove() {
@@ -338,6 +342,8 @@ export function ToolSheet({ tool, onClose, onSaved }: Props) {
               askClient={askClient}
               onConnect={(client) => void connect(client)}
               onSignInTo={(account) => void connect(undefined, account.id)}
+              onNotStarted={notStarted}
+              onFresh={setCurrent}
             />
           )}
 
@@ -379,19 +385,26 @@ function SignInSection({
   askClient,
   onConnect,
   onSignInTo,
+  onNotStarted,
+  onFresh,
 }: {
   tool: Tool;
   unsavedTarget: boolean;
   busy: boolean;
   askClient: boolean;
-  onConnect: (client?: { clientId: string; clientSecret?: string } | null) => void;
+  onConnect: (client?: TypedClient) => void;
   onSignInTo: (account: Tool) => void;
+  onNotStarted: (error: unknown, client: TypedClient) => void;
+  /** The tool as the server has it once one of its accounts changed. */
+  onFresh: (tool: Tool) => void;
 }) {
   const { t } = useTranslation("tools");
+  const text = useText();
   const { current } = useWorkspaces();
   const manages = !!current && current.role !== "member";
   const asking = useRef<HTMLButtonElement>(null);
-  const [connecting, setConnecting] = useState(false);
+  // The question asked before a first sign-in, with the client typed for it, if any.
+  const [connecting, setConnecting] = useState<{ client: TypedClient } | null>(null);
   if (!tool.oauthStatus) return null;
   // A sign-in is for the saved server: an address or transport not saved yet would get it (and the client entered for it).
   if (unsavedTarget)
@@ -400,9 +413,9 @@ function SignInSection({
         {t("sheet.saveAddress")}
       </p>
     );
-  // A shared account listed once has been connected: signing in to it again is for who connected it, or a manager.
-  const again = tool.signInMode === "shared" && tool.oauthStatus === "authorize" && tool.refreshedAt !== null;
-  const fresh = tool.signInMode === "shared" && tool.oauthStatus === "authorize" && !again;
+  const fresh = neverConnected(tool);
+  // One disconnected is shared again as it is signed in to: said before.
+  const again = tool.signInMode === "shared" && tool.oauthStatus === "authorize" && !fresh && !tool.askToSignIn;
   const onlyClient = tool.signInMode === "private";
   return (
     <>
@@ -418,14 +431,23 @@ function SignInSection({
             catalogId={tool.catalogId}
             busy={busy}
             askClient={askClient}
-            // Nothing typed, and never connected: the person says whose account it is first.
-            onConnect={(client) => (fresh && !client ? setConnecting(true) : onConnect(client))}
+            ask={tool.askToSignIn && text(tool.askToSignIn)}
+            // Never connected: the person says whose account it is first, before a client they typed is sent.
+            onConnect={(client) => (fresh ? setConnecting({ client }) : onConnect(client))}
             opener={asking}
           />
-          {connecting && <ConnectDialog tool={tool} opener={asking} onClose={() => setConnecting(false)} />}
+          {connecting && (
+            <ConnectDialog
+              tool={tool}
+              client={connecting.client}
+              opener={asking}
+              onNotStarted={(e) => onNotStarted(e, connecting.client)}
+              onClose={() => setConnecting(null)}
+            />
+          )}
         </div>
       )}
-      <Accounts tool={tool} busy={busy} onSignIn={onSignInTo} />
+      <Accounts tool={tool} busy={busy} onSignIn={onSignInTo} onFresh={onFresh} />
     </>
   );
 }

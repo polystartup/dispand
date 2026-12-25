@@ -5,8 +5,9 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { useStored } from "@/lib/message";
+import { useStored, useText } from "@/lib/message";
 import { orpc } from "../../lib/api.ts";
+import { useFormat } from "../../lib/format.ts";
 import { refusal } from "../../lib/refusal.ts";
 import { FormField } from "./parts.tsx";
 import type { Tool } from "./ToolSheet.tsx";
@@ -21,11 +22,20 @@ const FEW = 8;
 const PRIVATE_BY_DEFAULT = ["gmail", "microsoft-mail", "microsoft-calendar"];
 
 /** Whether two tools call the same server: of one catalog entry, or at one address. */
-const sameServer = (a: Tool, b: Tool) =>
+export const sameServer = (a: Tool, b: Tool) =>
   a.catalogId !== null ? a.catalogId === b.catalogId : b.catalogId === null && a.url === b.url && a.transport === b.transport;
 
+/** A client id (and secret) typed for a sign-in; null: the one entered is removed; undefined: nothing typed. */
+export type TypedClient = { clientId: string; clientSecret?: string } | null | undefined;
+
+/** Whether signing in to the tool shares an account with the workspace from then on: it asks, or says so, first. */
+export const startsSharing = (tool: Tool) => tool.signInMode === "shared" && tool.oauthStatus === "authorize";
+
+/** Whether nobody ever signed in to the shared tool: whose account it gets is asked first. */
+export const neverConnected = (tool: Tool) => startsSharing(tool) && !tool.everConnected;
+
 /** The accounts of the server `tool` calls: the shared ones, and the workspace's one private tool, which holds each person's own sign-in. */
-function useAccounts(tool: Tool) {
+function useAccounts(tool: Tool, onFresh: (tool: Tool) => void) {
   const list = useQuery(orpc.tools.list.queryOptions());
   // The opened tool as the page holds it, which is newer than the list's copy.
   const all = [tool, ...(list.data ?? []).filter((t) => t.id !== tool.id && sameServer(tool, t))];
@@ -33,7 +43,12 @@ function useAccounts(tool: Tool) {
   return {
     shared: all.filter((t) => t.signInMode === "shared"),
     mine: all.find((t) => t.signInMode === "private"),
-    changed: () => client.invalidateQueries({ queryKey: orpc.tools.list.key() }),
+    /** Reads the accounts again after one changed, the opened tool's own row included. */
+    changed: async () => {
+      await client.invalidateQueries({ queryKey: orpc.tools.list.key() });
+      const now = client.getQueryData(orpc.tools.list.queryKey())?.find((t) => t.id === tool.id);
+      if (now) onFresh(now);
+    },
   };
 }
 
@@ -78,26 +93,57 @@ function AccountDialog({
   );
 }
 
-/** Connect: "Private or shared?", then the sign-in, which the page leaves for. Mail and calendars start on private. */
-export function ConnectDialog({ tool, opener, onClose }: { tool: Tool; opener: RefObject<HTMLButtonElement | null>; onClose: () => void }) {
+/**
+ * Connect: "Private or shared?", then the sign-in, which the page leaves for. Mail and calendars start on private. `client`: the one a
+ * manager typed for it, sent with the answer; `runId`: the conversation it starts from, which it comes back to.
+ */
+export function ConnectDialog({
+  tool,
+  client,
+  runId,
+  opener,
+  onNotStarted,
+  onClose,
+}: {
+  tool: Tool;
+  client?: TypedClient;
+  runId?: string | undefined;
+  opener: RefObject<HTMLButtonElement | null>;
+  onNotStarted?: (error: unknown) => void;
+  onClose: () => void;
+}) {
   const { t } = useTranslation("tools");
   const id = useId();
   const [account, setAccount] = useState<"private" | "shared">(tool.catalogId && PRIVATE_BY_DEFAULT.includes(tool.catalogId) ? "private" : "shared");
-  // The account a manager began and never connected is the one named after the tool.
-  const [name, setName] = useState(tool.signInMode === "shared" && tool.oauthStatus === "authorize" ? tool.name : "");
-  const connect = useMutation(orpc.tools.connect.mutationOptions({ onSuccess: ({ url }) => window.location.assign(url) }));
+  // A tool nobody ever connected gets the shared account itself, under its name: under another, the account is a tool of its own.
+  const itself = neverConnected(tool) && !tool.askToSignIn;
+  const [name, setName] = useState(itself ? tool.name : "");
+  const leaves = { onSuccess: ({ url }: { url: string }) => window.location.assign(url), onError: (e: unknown) => onNotStarted?.(e) };
+  const connect = useMutation(orpc.tools.connect.mutationOptions(leaves));
+  const authorize = useMutation(orpc.tools.authorize.mutationOptions(leaves));
+  const busy = connect.isPending || authorize.isPending;
+  const failed = connect.error ?? authorize.error;
+  function start() {
+    const shared = name.trim();
+    if (account === "shared" && !shared) return;
+    connect.reset();
+    authorize.reset();
+    const input = { id: tool.id, ...(client === undefined ? {} : { client, reviewed: tool.reviewed }), ...(runId ? { runId } : {}) };
+    if (account === "private") connect.mutate({ ...input, account });
+    else if (itself && shared === tool.name) authorize.mutate(input);
+    else connect.mutate({ ...input, account, name: shared });
+  }
   const options = [
     { key: "private", text: t("own.connectDialog.private"), hint: t("own.connectDialog.privateText") },
     { key: "shared", text: t("own.connectDialog.shared"), hint: t("own.connectDialog.sharedText") },
   ] as const;
   return (
-    <AccountDialog title={t("own.connectDialog.title", { tool: tool.name })} opener={opener} onClose={onClose} busy={connect.isPending}>
+    <AccountDialog title={t("own.connectDialog.title", { tool: tool.name })} opener={opener} onClose={onClose} busy={busy}>
       <form
         className="space-y-4"
         onSubmit={(e) => {
           e.preventDefault();
-          if (account === "shared" && !name.trim()) return;
-          connect.mutate(account === "private" ? { id: tool.id, account } : { id: tool.id, account, name: name.trim() });
+          start();
         }}
       >
         <fieldset className="space-y-1">
@@ -127,16 +173,16 @@ export function ConnectDialog({ tool, opener, onClose }: { tool: Tool; opener: R
             <Input id={`${id}-name`} value={name} maxLength={100} required autoComplete="off" onChange={(e) => setName(e.target.value)} />
           </FormField>
         )}
-        {connect.isError && (
+        {failed && (
           <p role="alert" className="text-[13px] text-danger">
-            {errorMessage(connect.error, t("own.connectDialog.failed"))}
+            {errorMessage(failed, t("own.connectDialog.failed"))}
           </p>
         )}
         <div className="flex flex-wrap justify-end gap-2">
-          <Button type="button" variant="outline" disabled={connect.isPending} onClick={onClose}>
+          <Button type="button" variant="outline" disabled={busy} onClick={onClose}>
             {t("own.connectDialog.cancel")}
           </Button>
-          <Button type="submit" disabled={connect.isPending}>
+          <Button type="submit" disabled={busy}>
             {t("own.connectDialog.go")}
           </Button>
         </div>
@@ -150,22 +196,25 @@ export function Accounts({
   tool,
   busy,
   onSignIn,
+  onFresh,
 }: {
   tool: Tool;
   busy: boolean;
   /** Signs in again to a shared account of the server (the person who connected it, or a manager). */
   onSignIn: (account: Tool) => void;
+  /** The opened tool as the server has it once an account changed. */
+  onFresh: (tool: Tool) => void;
 }) {
   const { t } = useTranslation("tools");
   const id = useId();
-  const accounts = useAccounts(tool);
+  const accounts = useAccounts(tool, onFresh);
+  const heading = useRef<HTMLHeadingElement>(null);
   const connectButton = useRef<HTMLButtonElement>(null);
   const [connecting, setConnecting] = useState(false);
-  const others = accounts.shared.filter((a) => a.id !== tool.id);
   return (
     <section aria-labelledby={`${id}-title`} className="space-y-4">
       <div className="flex items-center justify-between gap-2">
-        <h2 id={`${id}-title`} className="text-[15px] font-medium">
+        <h2 ref={heading} tabIndex={-1} id={`${id}-title`} className="text-[15px] font-medium outline-none">
           {t("own.accounts")}
         </h2>
         <Button ref={connectButton} type="button" variant="outline" size="sm" disabled={busy} onClick={() => setConnecting(true)}>
@@ -173,21 +222,48 @@ export function Accounts({
         </Button>
       </div>
       {connecting && <ConnectDialog tool={tool} opener={connectButton} onClose={() => setConnecting(false)} />}
-      {others.length > 0 && (
+      {accounts.shared.length > 0 && (
         <ul aria-labelledby={`${id}-title`} className="space-y-1">
-          {others.map((a) => (
-            <SharedAccount key={a.id} account={a} busy={busy} onSignIn={() => onSignIn(a)} onChanged={() => void accounts.changed()} />
+          {accounts.shared.map((a) => (
+            <SharedAccount
+              key={a.id}
+              account={a}
+              opened={a.id === tool.id}
+              busy={busy}
+              onSignIn={() => onSignIn(a)}
+              onChanged={async () => {
+                await accounts.changed();
+                // The button pressed is gone.
+                heading.current?.focus();
+              }}
+            />
           ))}
         </ul>
       )}
-      <YourAccount tool={tool} row={accounts.mine} busy={busy} onChanged={() => void accounts.changed()} />
+      <YourAccount tool={tool} row={accounts.mine} busy={busy} onChanged={accounts.changed} />
     </section>
   );
 }
 
-/** A shared account's status in words, and what its person or a manager does with it. */
-function SharedAccount({ account, busy, onSignIn, onChanged }: { account: Tool; busy: boolean; onSignIn: () => void; onChanged: () => void }) {
+/** A shared account's status in words, and what its person or a manager does with it. The `opened` tool's is signed in to above. */
+function SharedAccount({
+  account,
+  opened,
+  busy,
+  onSignIn,
+  onChanged,
+}: {
+  account: Tool;
+  opened: boolean;
+  busy: boolean;
+  onSignIn: () => void;
+  onChanged: () => Promise<void>;
+}) {
   const { t } = useTranslation("tools");
+  const text = useText();
+  const button = useRef<HTMLButtonElement>(null);
+  const [asking, setAsking] = useState(false);
+  const fresh = neverConnected(account);
   const status = account.oauthStatus ?? "authorize";
   const disconnect = useMutation(orpc.tools.disconnectMine.mutationOptions({ onSuccess: onChanged }));
   return (
@@ -199,9 +275,17 @@ function SharedAccount({ account, busy, onSignIn, onChanged }: { account: Tool; 
         </span>
       </span>
       <span className="flex flex-wrap gap-2">
-        {status !== "connected" && (
-          <Button type="button" variant="outline" size="sm" disabled={busy} onClick={onSignIn}>
-            {t("own.sharedAgain")}
+        {status !== "connected" && !opened && account.askToSignIn && <span className="text-[13px] text-muted">{text(account.askToSignIn)}</span>}
+        {status !== "connected" && !opened && !account.askToSignIn && (
+          <Button
+            ref={button}
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={busy}
+            onClick={() => (startsSharing(account) ? setAsking(true) : onSignIn())}
+          >
+            {t(fresh ? "signIn.authorize.action" : "own.sharedAgain")}
           </Button>
         )}
         {account.connectedByMe && (
@@ -210,27 +294,68 @@ function SharedAccount({ account, busy, onSignIn, onChanged }: { account: Tool; 
           </Button>
         )}
       </span>
+      {disconnect.isError && <DisconnectFailed error={disconnect.error} />}
+      {asking && fresh && <ConnectDialog tool={account} opener={button} onClose={() => setAsking(false)} />}
+      {asking && !fresh && (
+        <AccountDialog
+          title={t("own.againDialog.title", { account: account.name })}
+          description={t("own.shareDialog.body")}
+          opener={button}
+          onClose={() => setAsking(false)}
+        >
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setAsking(false);
+                onSignIn();
+              }}
+            >
+              {t("own.sharedAgain")}
+            </Button>
+            <Button type="button" onClick={() => setAsking(false)}>
+              {t("own.connectDialog.cancel")}
+            </Button>
+          </div>
+        </AccountDialog>
+      )}
     </li>
   );
 }
 
+function DisconnectFailed({ error }: { error: unknown }) {
+  const { t } = useTranslation("tools");
+  return (
+    <p role="alert" className="w-full text-[13px] text-danger">
+      {errorMessage(error, t("own.disconnectFailed"))}
+    </p>
+  );
+}
+
 /** What the person sees of their own account on a server: its state, Connect, Share, the agents allowed, and for a manager who connected. */
-function YourAccount({ tool, row, busy, onChanged }: { tool: Tool; row: Tool | undefined; busy: boolean; onChanged: () => void }) {
+function YourAccount({ tool, row, busy, onChanged }: { tool: Tool; row: Tool | undefined; busy: boolean; onChanged: () => Promise<void> }) {
   const { t } = useTranslation("tools");
   const id = useId();
   const stored = useStored();
   const mine = row?.mine ?? null;
-  // The private tool's own `reauthorize`, with no sign-in of the person's that stopped, is its address to replace: only a manager can.
-  const address = row?.oauthStatus === "reauthorize" && mine?.status !== "reauthorize";
+  // Only a manager can replace it: until then nobody signs in.
+  const address = row?.needsAddress === true;
+  const heading = useRef<HTMLHeadingElement>(null);
+  const changed = async () => {
+    await onChanged();
+    // The button pressed is gone.
+    heading.current?.focus();
+  };
   const connect = useMutation(orpc.tools.connect.mutationOptions({ onSuccess: ({ url }) => window.location.assign(url) }));
-  const disconnect = useMutation(orpc.tools.disconnectMine.mutationOptions({ onSuccess: onChanged }));
+  const disconnect = useMutation(orpc.tools.disconnectMine.mutationOptions());
   const status = connect.isPending ? "connecting" : mine?.status === "connected" || mine?.status === "reauthorize" ? mine.status : "none";
   const signedIn = status === "connected" || status === "reauthorize";
   const shareButton = useRef<HTMLButtonElement>(null);
   const [sharing, setSharing] = useState(false);
   return (
     <div role="group" aria-labelledby={`${id}-title`} className="space-y-3">
-      <h3 id={`${id}-title`} className="text-[14px] font-medium">
+      <h3 ref={heading} tabIndex={-1} id={`${id}-title`} className="text-[14px] font-medium outline-none">
         {t("own.title")}
       </h3>
       <div role="status" aria-live="polite" className="space-y-1">
@@ -248,13 +373,14 @@ function YourAccount({ tool, row, busy, onChanged }: { tool: Tool; row: Tool | u
           {errorMessage(connect.error, t("own.connectDialog.failed"))}
         </p>
       )}
+      {disconnect.isError && <DisconnectFailed error={disconnect.error} />}
       {!address && (
         <div className="flex flex-wrap gap-2">
           <Button type="button" disabled={busy || connect.isPending} onClick={() => connect.mutate({ id: tool.id, account: "private" })}>
             {t(status === "reauthorize" || mine?.error ? "own.again" : "own.connect")}
           </Button>
           {signedIn && row && (
-            <Button type="button" variant="outline" disabled={disconnect.isPending} onClick={() => disconnect.mutate({ id: row.id })}>
+            <Button type="button" variant="outline" disabled={disconnect.isPending} onClick={() => disconnect.mutate({ id: row.id }, { onSuccess: changed })}>
               {t("own.disconnect")}
             </Button>
           )}
@@ -265,7 +391,7 @@ function YourAccount({ tool, row, busy, onChanged }: { tool: Tool; row: Tool | u
           )}
         </div>
       )}
-      {sharing && row && <ShareDialog tool={row} opener={shareButton} onClose={() => setSharing(false)} onShared={onChanged} />}
+      {sharing && row && <ShareDialog tool={row} opener={shareButton} onClose={() => setSharing(false)} onShared={() => void changed()} />}
       {row && signedIn && <AgentsAllowed row={row} />}
       {row?.people && <WhoConnected people={row.people} />}
     </div>
@@ -297,7 +423,7 @@ function ShareDialog({
   );
   return (
     <AccountDialog
-      title={t("own.shareDialog.title", { tool: tool.name })}
+      title={t("own.shareDialog.title", { tool: tool.serverName })}
       description={t("own.shareDialog.body")}
       opener={opener}
       onClose={onClose}
@@ -308,7 +434,7 @@ function ShareDialog({
       </FormField>
       {share.isError && (
         <p role="alert" className="text-[13px] text-danger">
-          {t("own.shareDialog.failed")}
+          {errorMessage(share.error, t("own.shareDialog.failed"))}
         </p>
       )}
       <div className="flex flex-wrap justify-end gap-2">
@@ -328,6 +454,7 @@ function AgentsAllowed({ row }: { row: Tool }) {
   const { t } = useTranslation("tools");
   const id = useId();
   const client = useQueryClient();
+  const heading = useRef<HTMLHeadingElement>(null);
   const agents = useQuery(orpc.tools.allowedAgents.queryOptions({ input: { id: row.id } }));
   const remove = useMutation(
     orpc.tools.removeAllowedAgent.mutationOptions({ onSuccess: () => client.invalidateQueries({ queryKey: orpc.tools.allowedAgents.key() }) }),
@@ -336,13 +463,23 @@ function AgentsAllowed({ row }: { row: Tool }) {
   const gone = (name: string) =>
     remove.mutate(
       { id: row.id, agentId: agents.data!.find((a) => a.name === name)!.id },
-      { onSuccess: () => setSaid(t("own.agents.removed", { agent: name })) },
+      {
+        onSuccess: () => {
+          setSaid(t("own.agents.removed", { agent: name }));
+          heading.current?.focus();
+        },
+      },
     );
   return (
     <div className="space-y-1">
-      <h4 id={`${id}-title`} className="text-[13px] font-medium text-muted">
+      <h4 ref={heading} tabIndex={-1} id={`${id}-title`} className="text-[13px] font-medium text-muted outline-none">
         {t("own.agents.title")}
       </h4>
+      {agents.isError && !agents.data && (
+        <p role="alert" className="text-[13px] text-danger">
+          {t("own.agents.loadFailed")}
+        </p>
+      )}
       {agents.data?.length === 0 && <p className="text-[13px] text-faint">{t("own.agents.empty")}</p>}
       {agents.data && agents.data.length > 0 && (
         <ul aria-labelledby={`${id}-title`} className="space-y-0.5">
@@ -378,10 +515,11 @@ function AgentsAllowed({ row }: { row: Tool }) {
   );
 }
 
-/** Names only, in two lists: connected and not yet. Past a few names, one row and "Show all". */
+/** Names only, in two lines: connected and not yet. Past a few names, one row and "Show all". */
 function WhoConnected({ people }: { people: NonNullable<Tool["people"]> }) {
   const { t } = useTranslation("tools");
   const id = useId();
+  const { list } = useFormat();
   const [all, setAll] = useState(false);
   const many = people.length > FEW;
   const groups = [
@@ -395,17 +533,7 @@ function WhoConnected({ people }: { people: NonNullable<Tool["people"]> }) {
       </h4>
       <div id={`${id}-names`} className={`flex flex-wrap gap-x-3 text-[13px] ${many && !all ? "max-h-6 overflow-hidden" : ""}`}>
         {groups.map((g) => (
-          <div key={g.key} className="flex flex-wrap gap-x-1">
-            <span id={`${id}-${g.key}`}>{t(`own.${g.key}`)}</span>
-            <ul aria-labelledby={`${id}-${g.key}`} className="flex flex-wrap gap-x-1">
-              {g.names.map((name, i) => (
-                <li key={`${name}-${i}`}>
-                  {name}
-                  {i < g.names.length - 1 && <span aria-hidden>,</span>}
-                </li>
-              ))}
-            </ul>
-          </div>
+          <p key={g.key}>{t(`own.${g.key}`, { names: list(g.names) })}</p>
         ))}
       </div>
       {many && (
