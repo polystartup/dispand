@@ -1,5 +1,6 @@
 import type { Message, Text } from "@dispand/domain";
 import { storedText } from "@dispand/domain/messages/index.ts";
+import { visibleText } from "@dispand/domain/visible-text";
 import type { i18n } from "i18next";
 import { useTranslation } from "react-i18next";
 import { formatters } from "./format.ts";
@@ -11,6 +12,11 @@ import { formatters } from "./format.ts";
  * caller has the server's own sentence for it.
  */
 export function messageText(t: i18n, text: Text | Message, unknown = t.t("errors.generic")): string {
+  // Its values and words may come from an agent or a plugin: their hidden characters written out.
+  return visibleText(translated(t, text, unknown));
+}
+
+function translated(t: i18n, text: Text | Message, unknown: string): string {
   if ("text" in text) return text.text;
   const { list } = formatters(t.language);
   const replace = Object.fromEntries(Object.entries(text.values ?? {}).map(([name, value]) => [name, Array.isArray(value) ? list(value) : value]));

@@ -14,7 +14,7 @@ import { recordInteractions } from "./interactions.ts";
 import { consultOutputs } from "./job-def.ts";
 import { refusedRun } from "./roots.ts";
 import { type firstHop, REFUSED_TEXT } from "./routing.ts";
-import { refusedOf, type Refused } from "./slots.ts";
+import { REFUSES_NONE, refusedOf, type Refused } from "./slots.ts";
 import { markSteered, takesSteering } from "./steering.ts";
 import { lockAgents, lockRoot, lockRun, lockRuns, rootGoingLocked } from "./step-rows.ts";
 import { isRunBound, type Out, type QuestionRow, questionView, runBound, type RunRow, type StepRow } from "./views.ts";
@@ -22,7 +22,8 @@ import { isRunBound, type Out, type QuestionRow, questionView, runBound, type Ru
 const counts = meter("engine");
 
 /** Why a Job was stopped, as its `job.failed` Audit row says: a person, a declined checkpoint, a consult taken back, its conversation's person gone. */
-export type StopReason = "stopped" | "stopped-checkpoint" | "consult-revoked" | "stopped-left";
+/** Why a Job ended failed, in its Audit row; `result-missing`: it ended without what its trigger's check asks for (`done-when.ts`). */
+export type StopReason = "stopped" | "stopped-checkpoint" | "consult-revoked" | "stopped-left" | "result-missing";
 
 /** What consults call on the engine and its parts, looked up when called. */
 type Host = {
@@ -441,7 +442,7 @@ export class Consulting {
           .where(eq(questions.id, id));
         if (asked) {
           const { runId } = runBound(asked);
-          await rootGoingLocked(tx, runId, null);
+          await rootGoingLocked(tx, runId, REFUSES_NONE);
           if (asked.payload.kind === "consult") await lockAgents(tx, and(eq(agents.id, asked.payload.agentId), eq(agents.workspaceId, workspaceId)), "share");
           await lockRun(tx, runId);
         }

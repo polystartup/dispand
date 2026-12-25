@@ -4,6 +4,7 @@
 // own key, which the worker never holds. It closes, with every connection through it,
 // when the worker ends.
 import { type ChildProcessWithoutNullStreams, execFile, spawn } from "node:child_process";
+import { randomInt } from "node:crypto";
 import { lookup as dnsLookup } from "node:dns";
 import { lookup } from "node:dns/promises";
 import { Agent, fetch as undiciFetch } from "undici";
@@ -56,9 +57,11 @@ const DROPPED = new Set([
  * host-only credential endpoints, loopback and link-local, the host (`hostAddresses`, which a
  * supervisor in a container can't see), and every network the supervisor itself is on (its
  * host's bridge, other containers, every other worker's network). Read at each connection.
+ * `publicOnly`: the public internet only, every private and special-purpose range refused too (`PUBLIC_ONLY`).
  */
-export function blockList(hostAddresses: string[] = []): BlockList {
+export function blockList(hostAddresses: string[] = [], publicOnly = false): BlockList {
   const list = new BlockList();
+  if (publicOnly) addSubnets(list, PUBLIC_ONLY);
   for (const [net, prefix] of [
     ["0.0.0.0", 8],
     ["127.0.0.0", 8],
@@ -86,6 +89,52 @@ export function blockList(hostAddresses: string[] = []): BlockList {
   return list;
 }
 
+function addSubnets(list: BlockList, subnets: readonly (readonly [string, number])[]) {
+  for (const [net, prefix] of subnets) list.addSubnet(net, prefix, isIP(net) === 6 ? "ipv6" : "ipv4");
+}
+
+/**
+ * What a public-only route refuses on top of the rest: IANA's special-purpose ranges (private,
+ * shared, benchmarking, documentation, multicast, reserved), and every IPv6 address outside global
+ * unicast (2000::/3) or in one of its ranges that carries an IPv4 address or isn't routed (Teredo, 6to4,
+ * AS112, documentation). An IPv4-mapped address is checked as its IPv4 address (`refused`). Left out, as no
+ * name resolves there: the unassigned rest of 0000::/8.
+ */
+export const PUBLIC_ONLY: readonly (readonly [string, number])[] = [
+  ["10.0.0.0", 8],
+  ["100.64.0.0", 10],
+  ["172.16.0.0", 12],
+  ["192.0.0.0", 24],
+  ["192.0.2.0", 24],
+  ["192.31.196.0", 24],
+  ["192.52.193.0", 24],
+  ["192.88.99.0", 24],
+  ["192.168.0.0", 16],
+  ["192.175.48.0", 24],
+  ["198.18.0.0", 15],
+  ["198.51.100.0", 24],
+  ["203.0.113.0", 24],
+  ["224.0.0.0", 4],
+  ["240.0.0.0", 4],
+  // Everything but 2000::/3, without covering ::ffff:0:0/96, through which BlockList checks IPv4 addresses
+  // too: IPv4-compatible, NAT64, discard, the rest of ::/3, then ULA (fc00::/7), site-local, multicast.
+  ["::", 96],
+  ["64:ff9b::", 96],
+  ["64:ff9b:1::", 48],
+  ["100::", 8],
+  ["200::", 7],
+  ["400::", 6],
+  ["800::", 5],
+  ["1000::", 4],
+  ["4000::", 2],
+  ["8000::", 1],
+  ["2001::", 23],
+  ["2001:db8::", 32],
+  ["2002::", 16],
+  ["2620:4f:8000::", 48],
+  ["3fff::", 20],
+];
+
 /** Whether `address` is refused, an IPv4-mapped IPv6 address (any notation) checked as the IPv4 address it is. */
 export function refused(list: BlockList, address: string): boolean {
   if (isIP(address) !== 6) return list.check(address, "ipv4");
@@ -98,6 +147,22 @@ export function refused(list: BlockList, address: string): boolean {
   }
   return list.check(address, "ipv6");
 }
+
+/**
+ * How long one tool call of a session may take: above Dispand's own 5 minutes (`CALL_TIMEOUT_MS`,
+ * `packages/domain/src/tools/mcp.ts`), whose answer then comes first. Without it Claude Code cuts a
+ * call over HTTP at 60 s, as the MCP client does, and Codex cuts any at its own default.
+ */
+export const SESSION_CALL_TIMEOUT_MS = 6 * 60_000;
+
+/** Above a call's own limit, which says how it ended: undici's default (5 minutes) would cut a call as Dispand answers it. */
+const WAIT = { headersTimeout: SESSION_CALL_TIMEOUT_MS + 60_000, bodyTimeout: SESSION_CALL_TIMEOUT_MS + 60_000 };
+
+const fetchOver = (dispatcher: Agent) =>
+  ((input: Parameters<typeof fetch>[0], init?: RequestInit) => undiciFetch(input, { ...(init as object), dispatcher })) as unknown as typeof fetch;
+
+/** A `fetch` for tool calls to Dispand itself. */
+export const dispandFetch = fetchOver(new Agent(WAIT));
 
 /**
  * A `fetch` for destinations the supervisor is sent to (a tool's URL): every address a socket
@@ -122,9 +187,7 @@ export function guardedFetch(hostAddresses: HostAddresses): typeof fetch {
       );
     });
   };
-  const agent = new Agent({ connect: { lookup } });
-  return ((input: Parameters<typeof fetch>[0], init?: RequestInit) =>
-    undiciFetch(input, { ...(init as object), dispatcher: agent })) as unknown as typeof fetch;
+  return fetchOver(new Agent({ connect: { lookup }, ...WAIT }));
 }
 
 /** The host's own addresses now; rejects when they can't be read (every check then refuses). */
@@ -254,8 +317,34 @@ export async function checkDestination(url: URL, hostAddresses: HostAddresses): 
     throw new Told(`the address of the MCP server at ${url.host} is refused on this runner`);
 }
 
-/** The session's side of its forwarder: whether a limit holds it, and where each call's report goes. */
-export type Meter = { held(): boolean; used(report: Extract<HarnessEvent, { type: "usage" }> | undefined): void };
+/** The session's side of its forwarder: whether a limit holds it, where each call's report goes, and a provider's refusal of the runner's key (401). */
+export type Meter = { held(): boolean; used(report: Extract<HarnessEvent, { type: "usage" }> | undefined): void; keyRefused(provider: Provider): void };
+
+/**
+ * Where a worker's CONNECT to `host` goes: every address the name has is checked, and the first,
+ * connected to, is one of them (no second lookup, so a name that changes meanwhile reaches nothing
+ * refused). The host's addresses as they are now: one it gained after start is refused too.
+ * Refused, the status to answer: a 502 when the name or the host's addresses can't be read. `publicOnly`: port 443 only, and `PUBLIC_ONLY` refused too.
+ */
+export async function tunnelAddress(
+  host: string,
+  port: number,
+  hostAddresses: HostAddresses,
+  publicOnly = false,
+): Promise<{ address: string }[] | "403 Forbidden" | "502 Bad Gateway"> {
+  // A public-only route carries https (and wss) only: whatever else a worker would send has no port.
+  if (publicOnly && port !== 443) return "403 Forbidden";
+  let addresses: { address: string }[];
+  let list: BlockList;
+  try {
+    addresses = await lookup(host, { all: true, order: "verbatim" });
+    list = blockList(await hostAddresses(), publicOnly);
+  } catch {
+    return "502 Bad Gateway";
+  }
+  if (addresses.length === 0 || addresses.some((a) => refused(list, a.address))) return "403 Forbidden";
+  return addresses;
+}
 
 export type EgressOptions = {
   /** The worker's network name: created here, removed at close. */
@@ -265,6 +354,8 @@ export type EgressOptions = {
   keys: ModelKeys;
   /** The host's own addresses, read at each check (`hostAddressesFrom`). */
   hostAddresses: HostAddresses;
+  /** The public internet over https only: port 443, private and special-purpose ranges refused too (`PUBLIC_ONLY`). */
+  publicOnly?: boolean;
   /** Tests only: where each provider's operations go instead of its own origin. */
   origins?: Partial<Record<Provider, string>>;
   /**
@@ -354,6 +445,8 @@ export function modelForwarder(keys: ModelKeys, aborts: Set<AbortController>, or
         res.writeHead(502).end();
         return;
       }
+      // The CLI would send it again for minutes: no retry changes the key.
+      if (upstream.status === 401) meter?.keyRefused(name as Provider);
       const out: Record<string, string> = {};
       upstream.headers.forEach((v, k) => {
         if (!DROPPED.has(k) && k !== "content-encoding") out[k] = v;
@@ -399,6 +492,22 @@ export async function selfContainer(): Promise<string> {
   return id;
 }
 
+/**
+ * Creates a network on a /29 of 198.19.0.0/17 (a range no real network uses, RFC 2544): Docker's own
+ * pools hold about 30 networks. Picked at random, and again when another network has it.
+ */
+export async function createNetwork(docker: string, args: string[], env: NodeJS.ProcessEnv): Promise<void> {
+  for (let tries = 1; ; tries++) {
+    const start = randomInt(4096) * 8;
+    try {
+      await run(docker, ["network", "create", "--subnet", `198.19.${start >> 8}.${start & 255}/29`, ...args], { env });
+      return;
+    } catch (err) {
+      if (tries === 20 || !String((err as { stderr?: string }).stderr).includes("Pool overlaps")) throw err;
+    }
+  }
+}
+
 export async function openEgress(o: EgressOptions): Promise<Egress> {
   const docker = o.docker ?? "docker";
   // Without the host's addresses, the host would be reachable: no route opens until they can be read.
@@ -411,21 +520,10 @@ export async function openEgress(o: EgressOptions): Promise<Egress> {
   };
   const self = await selfContainer();
   // Internal (no route out) and with no address of the host on it: only the supervisor and the worker.
-  await run(
+  await createNetwork(
     docker,
-    [
-      "network",
-      "create",
-      "--internal",
-      "-o",
-      "com.docker.network.bridge.inhibit_ipv4=true",
-      "--label",
-      `${NETWORK_LABEL}=1`,
-      "--label",
-      `${OWNER_LABEL}=${o.owner}`,
-      o.network,
-    ],
-    { env: dockerEnv },
+    ["--internal", "-o", "com.docker.network.bridge.inhibit_ipv4=true", "--label", `${NETWORK_LABEL}=1`, "--label", `${OWNER_LABEL}=${o.owner}`, o.network],
+    dockerEnv,
   );
   const sockets = new Set<Socket>();
   const aborts = new Set<AbortController>();
@@ -462,21 +560,8 @@ export async function openEgress(o: EgressOptions): Promise<Egress> {
     const host = target?.[1] ?? target?.[2];
     const port = Number(target?.[3]);
     if (!host || !(port > 0 && port < 65536)) return deny("400 Bad Request");
-    let addresses: { address: string }[];
-    try {
-      addresses = await lookup(host, { all: true, order: "verbatim" });
-    } catch {
-      return deny("502 Bad Gateway");
-    }
-    // Every address the name has is checked, and the one connected to is one of them: no second lookup.
-    // The host's addresses as they are now: an address it gained after start is refused too.
-    let list: BlockList;
-    try {
-      list = blockList(await o.hostAddresses());
-    } catch {
-      return deny("502 Bad Gateway");
-    }
-    if (addresses.length === 0 || addresses.some((a) => refused(list, a.address))) return deny("403 Forbidden");
+    const addresses = await tunnelAddress(host, port, o.hostAddresses, o.publicOnly);
+    if (typeof addresses === "string") return deny(addresses);
     const upstream = connect({ host: addresses[0]!.address, port });
     track(upstream);
     const end = () => {

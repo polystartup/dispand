@@ -453,3 +453,65 @@ test("a step inserted on a link makes room along it, never on load, and at once 
   await expect(card("Step 4")).toBeVisible();
   await expect(page.locator(".react-flow__node[style*='opacity']")).toHaveCount(0);
 });
+
+test("the keyboard opens a step's settings and removes a link", async ({ page }) => {
+  await openApp(page);
+  await page.goto("/settings/workflows");
+  await hydrated(page);
+  await page.getByRole("button", { name: "New workflow" }).click();
+  await expect(page).toHaveURL(/\/settings\/workflows\/wf_/);
+  const panel = page.getByRole("complementary", { name: "Step settings" });
+  await page.getByRole("button", { name: "Add a step after Start" }).click();
+  await page.getByRole("menuitem", { name: "Agent" }).click();
+  await panel.getByLabel("Name").fill("Plan");
+
+  // Its "+" and what is in the menu keep their own Enter.
+  const start = page.getByRole("group", { name: "Start", exact: true });
+  const add = start.getByRole("button", { name: "Add a step after Start" });
+  await add.press("Enter");
+  await page.keyboard.press("Escape");
+  // The menu gives the focus back to its "+" in a timer: once there, it can't take it from the step below.
+  await expect(add).toBeFocused();
+  await expect(panel.getByLabel("Name")).toHaveValue("Plan");
+
+  await start.press("Enter");
+  await expect(panel.getByRole("radio", { name: "Button" })).toBeVisible();
+  await expect(start).toHaveCSS("outline-style", "solid");
+  await expect(start).toHaveAccessibleDescription("Press Enter or Space to open this step's settings.");
+  await page.getByRole("group", { name: "Plan", exact: true }).press("Space");
+  await expect(panel.getByLabel("Name")).toHaveValue("Plan");
+
+  const link = page.getByRole("group", { name: "Link from Start to Plan" });
+  await expect(link).toHaveAccessibleDescription("Press Enter or Space to select this link, then Delete to remove it.");
+  await link.press("Enter");
+  await expect(page.getByRole("button", { name: "Remove the link from Start to Plan" })).toBeVisible();
+  await link.press("Delete");
+  await expect(link).toHaveCount(0);
+});
+
+test("an edit made after a save whose answer was lost is saved", async ({ page }) => {
+  await openApp(page);
+  await page.goto("/settings/workflows");
+  await hydrated(page);
+  await page.getByRole("button", { name: "New workflow" }).click();
+  await expect(page).toHaveURL(/\/settings\/workflows\/wf_/);
+  const name = page.getByRole("complementary", { name: "Step settings" }).getByLabel("Name");
+  const status = page.getByRole("status");
+  // The server saves the first edit, but its answer never arrives.
+  await page.route(
+    "**/api/rpc/workflows/update",
+    async (route) => {
+      expect((await route.fetch()).status()).toBe(200);
+      await route.abort("connectionreset");
+    },
+    { times: 1 },
+  );
+  await page.getByRole("button", { name: "Add a step after Start" }).click();
+  await page.getByRole("menuitem", { name: "Agent" }).click();
+  await expect(status).toHaveText("Couldn't save");
+
+  await name.fill("Plan");
+  await expect(status).toHaveText(/^Saved/);
+  await page.reload();
+  await expect(page.getByRole("group", { name: "Plan", exact: true })).toBeVisible();
+});

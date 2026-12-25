@@ -1,11 +1,9 @@
 name: Runner sandbox
 
-# The runner's sandbox tests on real gVisor (`runsc`), on a GitHub-hosted VM.
+# The runner's sandbox tests on real gVisor (`runsc`), on a GitHub-hosted VM. Called from ci.yml, whose
+# "All checks" needs it.
 on:
-  pull_request:
-  merge_group:
-  push:
-    branches: [main]
+  workflow_call:
 
 permissions:
   contents: read
@@ -41,7 +39,8 @@ jobs:
         run: docker build -q -f apps/runner/Dockerfile --build-arg "WORKER_IMAGE=${DISPAND_SANDBOX_COLD_IMAGE}" -t dispand-runner:sandbox .
       # Run as the supervisor runs: in its image, its state on a named volume (bound into
       # workers from the volume's host folder), the Docker socket with its group, joining each worker's
-      # network. A host service and the host's addresses stand for what workers must not reach.
+      # network. A host service and the host's addresses stand for what workers must not reach, and
+      # private.test a name resolving to a private address (the Browser tool's public-only route).
       - name: The sandbox contract, two conversations and the worker's route, on gVisor, in the supervisor
         run: |
           python3 -m http.server 8099 --bind 0.0.0.0 >/dev/null 2>&1 &
@@ -54,6 +53,7 @@ jobs:
             -v dispand-sandbox-state:/var/lib/dispand-runner \
             -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" -w "$GITHUB_WORKSPACE/apps/runner" \
             --add-host metadata.test:169.254.169.254 \
+            --add-host private.test:10.0.0.1 \
             -e HOME=/tmp \
             -e DISPAND_SANDBOX_RUNTIME=runsc \
             -e DISPAND_SANDBOX_IMAGE=localhost:5000/dispand-runner-worker:sandbox \
@@ -62,5 +62,6 @@ jobs:
             -e DISPAND_SANDBOX_STATE=/var/lib/dispand-runner \
             -e DISPAND_HOST_ADDRESSES="$(hostname -I)" \
             -e DISPAND_TEST_HOST_PORT=8099 \
+            -e DISPAND_TEST_PRIVATE_NAME=private.test \
             --entrypoint node dispand-runner:sandbox \
             node_modules/vitest/vitest.mjs run --no-file-parallelism test/sandbox

@@ -59,6 +59,9 @@ test("a fresh install: the files, secrets made here and never shown, the stack w
   const everything = JSON.stringify({ runs, said, opened });
   for (const secret of secrets) expect(everything).not.toContain(secret);
   expect(said.join("\n")).toContain("DISPAND_SETUP_CODE in");
+  // No container or VM reaches this machine's loopback: HTTPS comes first, never `npx dispand runner` alone. A bare runner does.
+  expect(said.join("\n")).toMatch(/runners\/bare-install\.md/);
+  expect(said.join("\n")).toMatch(/container or VM runner needs an https:\/\/ address first[^\n]*reverse-proxy\.md\n[^\n]*npx dispand runner --server https:/);
 });
 
 test("a rerun keeps the install as it is, with its own port and project, and opens it", async () => {
@@ -74,6 +77,28 @@ test("a rerun keeps the install as it is, with its own port and project, and ope
   expect(readFileSync(join(dir, "compose.override.yaml"), "utf8")).toBe("# mine\n");
   expect(opened).toEqual(["http://127.0.0.1:3080/setup"]);
   expect(said.join(" ").replace(/\s+/g, " ")).toContain("keeps its port 3080 and project dispand-test");
+});
+
+test.each([`"3080"`, `'3080'`, "3080 # mine"])("a rerun reads DISPAND_PORT=%s as Compose does", async (value) => {
+  const dir = newDir();
+  await selfHost(fake().io, options(dir));
+  const path = join(dir, ".env");
+  writeFileSync(path, readFileSync(path, "utf8").replace("DISPAND_PORT=3080", `DISPAND_PORT=${value}`));
+
+  const { io, opened } = fake();
+  await selfHost(io, options(dir));
+  expect(opened).toEqual(["http://127.0.0.1:3080/setup"]);
+});
+
+test.each([" ", "\t", " \r"])("a rerun reads the line after an emptied setting that ends in %j", async (blank) => {
+  const dir = newDir();
+  await selfHost(fake().io, options(dir));
+  const path = join(dir, ".env");
+  writeFileSync(path, readFileSync(path, "utf8").replace("DISPAND_PORT=", `DISPAND_SKILLS_DIRECTORY=${blank}\nDISPAND_PORT=`));
+
+  const { io, opened } = fake();
+  await selfHost(io, options(dir));
+  expect(opened).toEqual(["http://127.0.0.1:3080/setup"]);
 });
 
 test("a stopped install is started after asking; a run cut short before its compose files gets them", async () => {

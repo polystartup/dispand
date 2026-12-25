@@ -326,7 +326,7 @@ async function repointed(tx: Tx, context: Parameters<typeof calledBy>[0], toolId
  */
 async function updateRunnerTool(
   tx: Tx,
-  context: Pick<InitialContext, "job"> & Admitted,
+  context: Pick<InitialContext, "job" | "pluginUpstream"> & Admitted,
   current: Row,
   input: { name?: string; runnerId?: string; runnerTool?: string },
 ) {
@@ -348,6 +348,7 @@ async function updateRunnerTool(
       name: input.name ?? current.name,
       runnerId,
       runnerTool,
+      upstream: context.pluginUpstream ?? current.upstream,
       ...(moved ? { actions: [], actionsLeftOut: [], refreshedAt: null, catalogId: null, permissionRevision: sql`${toolsTable.permissionRevision} + 1` } : {}),
     })
     .where(eq(toolsTable.id, current.id))
@@ -415,6 +416,7 @@ const update = managerProcedure
         const was = current.urlSealed === null ? current.url : openedUrl(current, context.secrets);
         const moved = target !== was || transport !== current.transport;
         // A sign-in is for the server it was made with: another server, or another way, starts over.
+        const upstream = context.pluginUpstream ?? current.upstream;
         const oauthColumns = !oauth ? NO_OAUTH : current.auth !== "oauth" || moved ? noSignIn(context.secrets, current.id) : {};
         const [row] = await tx
           .update(toolsTable)
@@ -424,7 +426,8 @@ const update = managerProcedure
             urlSealed,
             transport,
             // A plugin's tool: what now differs from the plugin's values is the owner's override.
-            overridden: overriddenAfter("tool", current, { name: input.name ?? current.name, url, transport }),
+            upstream,
+            overridden: overriddenAfter("tool", { ...current, upstream }, { name: input.name ?? current.name, url, transport }),
             headersSealed,
             auth: authOf(oauth, headersSealed),
             ...oauthColumns,

@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import { eq } from "drizzle-orm";
 import { agentSkills, attachments, fields, plugins, rows, skillPackages, skillPackageTools, tables, tools, workspaces } from "./schema.ts";
 import { ownTables } from "../agents/procedures.ts";
-import { recordCreated } from "../platform/proposals.ts";
+import { recordCreated } from "../plugins/created.ts";
 import { requireTools } from "../skills/procedures.ts";
 import { skillsAndTools } from "../agents/skills-and-tools.ts";
 import { takeChatFiles } from "../data/files.ts";

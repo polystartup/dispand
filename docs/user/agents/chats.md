@@ -11,7 +11,7 @@ Any member can chat with any agent of the workspace. Nothing to set up first: if
 
 1. Choose **New conversation** in the sidebar. It opens a conversation with Stem.
 2. To talk to another agent, choose the button by the message box that shows the agent, model and effort, and pick the agent in its **Agents** column. When that agent has more than one chat trigger, a list in the conversation header picks which one to use.
-3. Type in the message box and press Enter.
+3. Type in the message box and press Enter. On a phone or a tablet, tap the send button (the arrow).
 
 The harness, model and effort you pick there apply to this conversation only. A new conversation starts from the agent's defaults.
 
@@ -21,7 +21,7 @@ Every conversation starts private. See [Private and shared conversations](conver
 
 ## The message box
 
-- **Enter** sends. **Shift+Enter** makes a new line.
+- **Enter** sends. **Shift+Enter** makes a new line. On a phone or a tablet with no mouse or trackpad, the Return key makes a new line and the send button (the arrow) sends.
 - The placeholder is **Message**. In a shared conversation it reads "Message · everyone in the workspace can read it". In a finished one that can't go on it reads "This conversation is over".
 - When you can't send, the box says why, for example:
   - "Answer the question above to continue."
@@ -73,14 +73,14 @@ A message you send while the agent is working is queued ("Sends when the agent f
 - on Claude Code, **Interrupt and send** stops the running tool and sends the message into the turn;
 - on Codex and cloud harnesses, **Send now** sends it into the turn without stopping anything.
 
-If the message was sent before your edit, the thread says so and your edit goes back to the message box.
+If the message is sent before you save your edit, even while you are still typing it, the thread says so and your edit goes back to the message box.
 
 ## What you see in the thread
 
 - A copy button under each text message (**Copy message**). Scroll up in a conversation with messages to see the down arrow (**Jump to latest message**).
 - The agent's work in short summaries, such as "ran 3 commands" or "read 2 files". Expand them to see details.
 - **Record result**: table rows the agent read, shown inline.
-- A card for each Job the agent started, with **Open**.
+- A card for each Job the agent started, with **Open**. Once the Job ends, it says the rows the Job changed.
 - Artifacts: code the agent generated, such as a chart or a small app. See below.
 - Consults, such as "Consulting Ops…", "Ops is waiting for an answer." and **See what Ops did**. See [When agents ask agents or people](asking.md).
 - **Proposal** cards with **Approve** and **Decline**. See [The Inbox](../inbox/inbox.md).

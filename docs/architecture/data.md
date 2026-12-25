@@ -39,7 +39,7 @@
   (`data/events.ts`, one per app) as `schema` after its commit, plus
   `rows` with the changed row ids when cells changed. A retype converts every cell in that
   transaction (`dryRun` only counts what converts and what clears); removing a choice clears its
-  cells; deleting a field removes its key from every row. Bounds: table and field names
+  cells (`fields.update` with `choicesBefore`, the ids the list was made from, refuses with `CONFLICT` once the field has others); deleting a field removes its key from every row. Bounds: table and field names
   1-100 characters, unique case-insensitively per owner (tables) and per table (fields); 200
   fields per table; 100 choices per single select (labels 1-100, distinct ids and labels); text
   10 000 characters, long text 100 000, URL 2 000 (`http:`/`https:`). A table always keeps at
@@ -47,8 +47,8 @@
   `Name` text field. A `reference` field names a table (`fields.references_table_id`, set when it
   is created, never by a retype) and its cell holds the id of one of that table's rows.
   `writeRow` checks the row exists in that table, the owner's, and holds it `FOR KEY SHARE`;
-  deleting rows clears the references to them through `writeRow` in the same transaction
-  (`clearReferences`), one delete at a time in a workspace; a table another table's reference field names can't be deleted.
+  deleting rows clears the references to them in the same transaction, all the references of a
+  field in one statement (`clearReferences`), one delete at a time in a workspace; a table another table's reference field names can't be deleted.
   `rows.list` and `rows.get` give `references`, each named row's first field as text. A
   table can be `primitive` (its row writes become events, node C) with a parent:
   `tables.setPrimitive` sets `tables.parent_field_id` (its reference field naming the parent
@@ -57,7 +57,7 @@
   children is a `CONFLICT` with their count, and the parent field can't be deleted or retyped.
   A call that leaves `parent` out keeps it while the table stays primitive; null removes it.
   Each write of a primitive table's row appends one row to the `events` outbox in the write's
-  transaction (`recordEvent`, a rollback leaves none): `created` with the values set,
+  transaction (`recordEvents`, a rollback leaves none): `created` with the values set,
   `updated` with the fields that changed and their values before and after (a write that
   changes nothing makes none), `deleted` with every field's last value, and the `actor`: the
   signed-in user, the Job whose tool wrote it, or the Data step (`writeRow` requires it;
@@ -129,7 +129,8 @@
   to the cell as stored, holding the row, never a list read earlier (`apps/web/src/components/data/row-writes.ts`). An edited row
   stays where it is, even when the edit changes its place under the sort or takes it out of the
   filter, until the list is loaded again (a reload, a change of sort or filter): rows never
-  move under the owner's cursor, so a keyboard edit can't land on another row. No edit re-asks
+  move under the owner's cursor. The selected cell is kept by its row's and field's ids, so an edit
+  can't land on another row even when the list is read again. No edit re-asks
   the list: every one (the grid's, the detail's, deletes) patches its own rows in the cached
   pages (`setListCell`, `patchListRows`). A new row is the exception: "New row" opens a form
   (`NewRowDialog.tsx`) with the table's fields (a required parent among them, files left to the
@@ -159,8 +160,10 @@
   and replaces with the reply's text. A relay rather than the SDK's `Client` and `Server`: those
   answer only what the proxy implements, and the relay keeps resources, prompts, progress and the
   server's own requests as they were. Lines reach the CLI in the order the server sent them, so
-  while a result's files are being kept (up to 120 s), the server's later lines wait. Its spec (the command, args, `env` and folder from the
-  runner's config, and the files URL) is the `DISPAND_PROXY` variable, the Job's token
+  while a result's files are being kept (up to 120 s), the server's later lines wait. On a bare
+  install's Codex session it also answers a call itself just before Codex would cut it, saying that
+  its action may have completed. Its spec (the command, args, `env` and folder from the
+  runner's config, the files URL and that limit) is the `DISPAND_PROXY` variable, the Job's token
   `DISPAND_JOB_TOKEN` (Codex: `env_vars`); outside a Job it relays results untouched. A
   plugin's stdio server can start from the same spec (`plugin-servers.ts` `Launch`).
   `keepJobFiles` keeps a result whole or refuses it whole, with the reason as its text: a file

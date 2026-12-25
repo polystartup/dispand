@@ -58,6 +58,11 @@ const ALSO = new Set([
   "step_runs.pending_kind", // a kind, `pending_action`'s
   "step_runs.pending_paused", // a kind: why `pending_action` is paused
   "step_runs.resume_ended", // a flag, `resume_after_session`'s
+  "notification_settings.waiting", // a flag
+  "notification_settings.job_failed", // a flag
+  "notification_settings.push", // a flag
+  "notification_settings.email", // a flag
+  "notification_settings.note", // a flag
 ]);
 /** Whether SYSTEM may read `table.column`. */
 const allowed = (table: string, column: string) => ALLOWED.test(column) || ALSO.has(`${table}.${column}`);
@@ -77,6 +82,7 @@ test("SYSTEM may read no JSON column", () => {
 /** [file, the work it runs under SYSTEM, why the reads it hands on keep to ids]. */
 const HANDED_ON: [string, string, string][] = [
   ["apps/web/src/server/app.ts", "() => startBackground(app)", "startup: each background routine splits its work by workspace (`eachScope`)"],
+  ["apps/web/src/server/app.ts", "() => closeInterruptedItems(db)", "startup: it splits its work by workspace (`eachScope`)"],
   ["packages/domain/src/audit/sweep.ts", "listing", "the sweep's listings: replayed below with the other listings"],
   ["packages/domain/src/db/client.ts", "() => db.execute(sql`select 1`)", "the connection check reads no table"],
   ["packages/domain/src/db/client.ts", "async () => {", "migrations: they run before any workspace exists to split by"],
@@ -240,7 +246,7 @@ test("the check refuses content read through a fragment, a whole row and a write
 
 const NOW = new Date("2026-06-01T12:00:00Z");
 /** Every exported listing of scopes or organizations in the domain: a new one is replayed too. */
-const LISTING = /export (?:async )?function (\w+Scopes|claimOrganizations|pushTargets)\(/g;
+const LISTING = /export (?:async )?function (\w+Scopes|claimOrganizations|pushTargets|emailTargets)\(/g;
 
 const splitting: Tenancy = {
   async each(db, scopes, work) {

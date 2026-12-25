@@ -30,11 +30,26 @@ A trigger keeps its kind for life: to change it, create another trigger. A **Cha
 4. Under **Starts with**, pick **Chat**, **Button**, **Schedule**, **Table change**, **Poll** or **Webhook**. A line under the choice describes it.
 5. Write the **Instructions**: what the agent is asked to do each time the trigger fires (up to 100,000 characters). They are required for every kind except **Chat**. A **Chat** trigger starts with the person's own words.
 6. Fill in the settings of the kind, below.
-7. Select **Create trigger**.
+7. Select **Create trigger**. For a trigger that starts by itself (any kind but **Chat** and **Button**), you can select **Create, off** instead: it starts nothing until you turn it on ("Off, it starts nothing until you turn it on: try it first."). To turn it on, open it and turn off **Paused** (a schedule) or turn on **Enabled** (the other kinds).
+
+A **Table change** trigger can also be created from the table: its **Triggers** tab lists every agent's triggers on it, and its **New trigger** asks for the agent, then opens this form on that table (see [Triggers of a table](../data/tables.md#triggers-of-a-table)).
+
+To try a schedule, a poll or a table change, saved and on or off, open it and select **Try it now** (a schedule), **Try it on this item** after a **Check** that found an item (a poll), or pick a change under **Try it on a recorded change** and select **Try it on this change** (a table change). One Job starts now, from the trigger as saved, and its page opens. A poll's trial reads the poll again and starts on that item; it counts toward the checks' limit below, and the button shows only while the sheet's settings are the saved ones. The Job is yours and marked a trial. A trial is not a rehearsal: nothing changes unless you approve it, and what you approve happens for real (the button's hint says so: "Starts one trial Job now, from the trigger as saved. Nothing changes unless you approve it, and what you approve happens for real. The trigger stays as it is."). It runs on the workspace's credential, never on a personal subscription, and it asks no other agent. A table change's list holds the latest changes of its table that the trigger watches and whose row meets its **Only if** conditions now; a change its conditions refuse isn't listed and can't be tried. A trigger on other agents' Jobs can't be tried. The trigger stays as it is: nothing of its schedule, polls or limits changes. Where the agent runs only on a personal subscription, or on a runner too old for it, **Try it now** is off and says why.
+
+A trial is tagged **Trial** in the agent's **Jobs** tab and in **Runs**. Its page opens with a banner, "This Job is a trial": each change it wants waits for your approval in the Inbox, what you approve happens for real, and what you skip doesn't happen. While the trigger is off, the banner also says "Its trigger is still off: nothing starts it on its own until you turn it on."
+
+Each Approval a trial asks, in the Inbox, is tagged **Trial** and says "Nothing happens unless you choose Do it for real, and then it really happens. If you skip it, the agent goes on without it." The notice on your phone says "*agent*'s trial needs your decision. Nothing happens unless you approve, and what you approve happens for real." Its buttons are **Do it for real** and **Skip** instead of **Approve** (or **Allow**) and **Deny**. After **Skip**, the agent goes on without that change.
+
+On the banner, you who tried it can:
+
+- Select **Turn it on**, while the trigger is off. It starts from now: a schedule runs at its next time, a poll records what exists and starts no Job for it, this trial's item included, and changes made to a table while the trigger was off start no Job, except one made in the last few seconds. If the trigger was changed since the trial, the page asks you to try it once more first.
+- Select **Try once more**, on the same input: now for a schedule, the same item for a poll (if the poll no longer finds it, the page says so), the same change for a table change (if it no longer fits, for example once the trial changed that row, pick another change in the trigger's sheet).
+
+A trigger that an agent proposes, Stem included, and that starts by itself is made off, unless the proposal says otherwise: its approval card says "Off until you turn it on." Turn it on once you are ready.
 
 To edit a trigger, select it in the list, change it and select **Save**. A trigger that comes from a [plugin](../tools/plugins.md) can be edited but not deleted from here.
 
-To delete one, select **Delete trigger**. Dispand asks first, and says how many forms on [pages](../data/pages.md) start the trigger, everyone's pages included, and how many of them are on other people's pages, without naming them: those forms are deleted with the trigger. **Cancel** keeps everything. While the trigger is on, **Turn off instead** only switches it off, so it starts nothing and its forms stay. Deleting can't be undone. When an agent proposes deleting a trigger, its approval card counts these forms the same way.
+To delete one, select **Delete trigger**. Dispand asks first, and says how many forms on [pages](../data/pages.md) start the trigger, everyone's pages included, and how many of them are on other people's pages, without naming them: those forms are deleted with the trigger. It also says how many pages built by agents start it: those pages stay, but their button for it stops working. **Cancel** keeps everything. While the trigger is on, **Turn off instead** only switches it off, so it starts nothing and its forms stay. Deleting can't be undone. When an agent proposes deleting a trigger, its approval card counts these forms and pages the same way.
 
 Every member can create and edit triggers. Only managers set the trigger's budget (see [Budgets and spending](budgets.md)).
 
@@ -50,7 +65,14 @@ Any member can chat with any agent: if the agent has no enabled **Chat** trigger
 - **One at a time**, for a **Schedule**, a **Table change**, a **Poll** or a **Webhook**: a Job from this trigger never starts while another Job from it is still going. What happens to the fire differs by kind:
   - **Schedule**: the time is skipped.
   - **Table change**, **Poll** and **Webhook**: the change, item or delivery waits until the Job ends.
+- **Done when**, for every kind but a **Chat**: what each Job must leave behind, checked by Dispand when the Job ends, never by an AI. A Job that ends without it is **failed**, with the reason "Finished, but its result isn't there" and the check it missed, so it reaches your Inbox like any failure. There are two checks, and you can set one or both:
+  - **It added or changed a row in**: pick a table. The Job must have added or changed at least one row of that table itself, a row it imported from a CSV file included (its dry run adds none).
+  - **The row that started it**, for a **Table change** of created or changed rows: select **Add a check on the row** and set a field, a condition and a value, as in a table's **Filter** (up to five, all of which must hold). They are read on the row as it is when the Job ends. With **Status is Sent**, a Job that ends before it sets Status to Sent fails.
+
+  An agent, Stem included, can propose a check with a trigger, but only where every Job should leave a row: its approval card shows it under **Done when**. A plugin's trigger can come with its check, and a plugin update that changes it shows the change under **Done when** for you to review. A Job keeps the check its trigger had when it started. If the table or a field the check names is deleted, the check is skipped: no Job fails because of it, and the sheet says "This check is skipped until you fix it."
 - A **Spending** section, once the trigger exists, with the trigger's own budget and limit per Job. See [Budgets and spending](budgets.md).
+
+A signing secret and spending limits have their own buttons (**Save secret**, **Apply spending limits**). While one is typed but not yet saved, the sheet's **Save** refuses and says which, so nothing you typed is lost when the sheet closes.
 
 The list of triggers shows a line for each one: its kind, and for a schedule its next time and its last fire as "Last: {when}, {status}". The status is **started**, **skipped, a Job was still going** or **refused** (with the reason). **Waiting for a budget** shows while a budget holds the trigger.
 
@@ -77,7 +99,7 @@ The Job starts by itself, on a schedule.
 
 A cron expression or time zone that can't fire is shown but never saved: the sheet says "Fix the schedule first".
 
-After downtime, the times a schedule missed collapse into one fire, for the latest of them. If a schedule reaches a budget, it waits and then fires once for its latest time.
+After downtime, the times a schedule missed collapse into one fire, for the latest of them. If a schedule reaches a budget, it waits and then fires once for its latest time, unless its Jobs run on its owner's own subscription or on a model that doesn't charge: no budget holds those. A subscription that needs signing in again doesn't count until its owner signs in: a schedule with no other way to run waits for the budget.
 
 A schedule's Jobs run on its owner's [subscription](../runners/subscriptions.md) when they have one enrolled on the runner, even after someone else edits the schedule, its agent or its instructions; the sheet says who changed it last. Otherwise, and when **Runs on** is **Workspace model key**, they run on the runner's model key, or on a bare install on the machine's own CLI login: see [Model keys and machine logins](../runners/credentials.md). Anyone who can edit the schedule can put it on the model key; only its owner takes it back. Picking **Your subscription** on someone else's schedule makes it yours when you save: its future Jobs and their approval requests come to you. **Make it mine**, next to the owner's name above **Save**, does the same for any trigger that starts by itself, without changing what it runs on. An agent such as Stem may propose either change: the approval card shows **Runs on** before and after, and only you can approve putting a schedule on your own subscription. Taking over a trigger that isn't a schedule shows **Its Jobs** instead: only whose they become, since only a schedule's Jobs use a subscription. The runner must also be online at the scheduled time. A Job for a runner that is off, such as a laptop that sleeps, waits and starts when the runner reconnects, so for work on a schedule, use a machine that stays on. See [Runners](../runners/index.md).
 
@@ -87,10 +109,15 @@ The Job starts when a row of a table changes, and is told the change.
 
 1. Under **Table**, pick the table. Only **primitive** tables are listed, plus **Another agent's Job**.
 2. Under **Starts when**, tick **A row is created**, **A row is changed** and **A row is deleted** as needed (at least one).
-3. For changes, **A change to** lets you tick **Any field** or only some fields.
-4. Set **At most, Jobs an hour**: a whole number from 1 to 1000, default 60. Past it, changes wait their turn and none is lost.
+3. For changes, **A change to** lets you tick **Any field** or only some fields. A field ticked here can't be deleted from its table while the trigger is on.
+4. Under **Only if**, select **Add condition** to start a Job only when the row's values say so: a field, a condition and a value, as in a table's **Filter** (up to five, all of which must hold). With **A change to: Status** and **Status is Approved**, the trigger starts when Status becomes Approved. A sentence at the top of the trigger's settings says when it starts, built from them, for example "Starts a Job when a row of Leads is created, but only if Stage is New." A row created with Stage Lost then starts nothing.
+5. Set **At most, Jobs an hour**: a whole number from 1 to 1000, default 60. Past it, changes wait their turn and none is lost.
+
+Conditions are read on the row as the change left it, whenever Dispand matches it, a few seconds later: a new row's first values, a deleted row's last ones, and for a changed row, its values now with that change's own over them. So two changes in a few seconds are each read as they were: setting Status to Draft and back to Approved starts one Job, and a row added blank then approved starts one, from its change. A change that doesn't meet them starts nothing and leaves no line under **Recent**. A change that waits its turn (the hour's cap, **One at a time**) isn't checked again when its Job starts. Renaming a choice renames it in the conditions too. If a field a condition uses is deleted, or changes type so that the condition no longer applies to it, or the choice a condition names is removed, the trigger starts nothing and its sheet says "A condition no longer fits the table: this trigger starts nothing until you fix it." Conditions aren't offered for **Another agent's Job**. An agent, Stem included, can propose a trigger with conditions: its approval card lists them under "Only if every one of these holds:".
 
 A table is primitive when someone turns on **Changes to its rows are events** in its menu, under **Events and parent** (see [Tables](../data/tables.md)). If no table is primitive yet, the list says "No table's changes are events yet: open a table's menu, Events and parent."
+
+While the trigger is on, its table can't be deleted, and **Changes to its rows are events** can't be turned off. Turn the trigger off or change its table first.
 
 The agent must be able to read the table. If it can't, saving fails with "The agent can't read this table: give it data on the table first." If the table isn't primitive: "Only a primitive table's changes start Jobs: make the table primitive first." A change made by this same agent's own Job doesn't fire it again: it shows "Skipped: this agent's own Job made the change".
 
@@ -104,11 +131,13 @@ A tool is asked for its list every few minutes. Each new item starts a Job, and 
 
 1. Under **Tool**, pick one of the agent's tools. A catalog tool with a poll preset (the mail tools below) fills in the rest for you ("Filled in from the tool's catalog entry: change what you need.").
 2. Under **Action**, pick an action. Only actions that polls may read are listed: read-only, and no agent asks before using them. If there is none, the sheet says "No action of this tool may be read by a poll: let polls read one on the tool's page."
-3. Set **Arguments (JSON)**: a JSON object, at most 16 KiB. In a value, `{{lastPoll}}` stands for when the newest item was found, and `{{lastPollEpoch}}` for that time in seconds since 1970.
+3. Set **Arguments (JSON)**: a JSON object, at most 16 KiB. In a value, `{{lastPoll}}` stands for when the newest item was found, `{{lastPollEpoch}}` for that time in seconds since 1970, and `{{lastPollDay}}` for the day before it (`2026-11-11`), for a search that lists new items late.
 4. Set **Items at**: where the list is in the result, keys separated by dots (`value`, `data.items`). Leave it empty when the result is the list.
 5. Set **Item id at**: what identifies an item within it (`id` by default).
 6. Set **Every (minutes)**: from 1 to 1440, default 5.
 7. Set **At most, Jobs an hour**: from 1 to 1000, default 60. Past it, new items wait their turn and none is lost.
+
+To see what the poll would find before you save, press **Check** under **Item id at**. Dispand calls the action once with the settings as they are on the sheet, asking for items since a day ago (`{{lastPoll}}` is a day back), and reads the first page only. It says how many items it found, how many have no id (those would start nothing), and shows one item as its Job would be told it, or says what is wrong: no list at **Items at**, an action polls may not read, a tool waiting for its sign-in. A check saves nothing, starts no Job and doesn't change what the first poll records. You can check ten times every ten minutes ("Too many checks: try again in a few minutes.").
 
 The first poll only records what exists: the trigger shows "First poll: {n} item(s) recorded, no Job". The same happens after you change the tool, the action, the arguments, **Items at** or **Item id at**, or turn the trigger back on. Later polls start a Job for each item whose id is new. An item bigger than 256 KiB is refused ("The item is larger than 256 KiB."). A walk reads at most 20 pages of a result; the rest comes at the next poll. While a tool waits for a sign-in, its polls are skipped until its owner signs in on the tool's page.
 
@@ -130,7 +159,7 @@ Another service (GitHub, Stripe, a form on a site, a script) calls a URL, and ea
 3. Select **Copy** and paste the URL in the service's webhook settings. Dispand shows it only this once. Anyone with the URL can start this agent's Jobs with text they choose: keep it like a password.
 4. Send a test from the service, or run the `curl` command the sheet shows. **Latest deliveries** lists it with what it did.
 
-The service must send a `POST` whose body is text (JSON, a form, plain text), at most 256 KiB. Dispand answers `202` at once and starts the Job within about 15 seconds. The agent gets the body, its content type and the delivery's id, and nothing of the headers. It treats the body as data, never as instructions; still, whoever can call the URL can steer that Job within what the agent may do.
+The service must send a `POST` whose body is text (JSON, a form, plain text), at most 256 KiB, all of it within 10 seconds: past that, Dispand closes the connection. Dispand answers `202` at once and starts the Job within about 15 seconds. The agent gets the body, its content type and the delivery's id, and nothing of the headers. It treats the body as data, never as instructions; still, whoever can call the URL can steer that Job within what the agent may do.
 
 What the service gets back:
 
@@ -145,7 +174,7 @@ What the service gets back:
 
 A delivery sent again with the same id starts no second Job. Dispand reads the id from GitHub's `X-GitHub-Delivery` header, else from an `Idempotency-Key` header. Without either, every call is a new event, even with the same body: a service that sends the same body each time (a deploy hook, a ping) starts a Job each time. Such a service that retries after a lost answer can start a second Job for one event; to avoid it, have it send an `Idempotency-Key` header that stays the same across its retries of one event.
 
-**Check signatures** makes the trigger take only deliveries signed with a secret you share with the service, so a leaked URL alone starts nothing. Pick the service, type its **Signing secret**, and select **Save**:
+**Check signatures** makes the trigger take only deliveries signed with a secret you share with the service, so a leaked URL alone starts nothing. Pick the service, type its **Signing secret**, and select **Save secret**:
 
 - **GitHub**: the secret you typed in GitHub's webhook settings. GitHub signs each delivery in `X-Hub-Signature-256`.
 - **Stripe**: the endpoint's signing secret, starting with `whsec_`. A signature older or newer than 5 minutes is refused, and a delivery sent again with the same event id starts no second Job.
@@ -174,6 +203,9 @@ If Dispand's address can't be reached from the internet (a computer at home, a p
 | The arguments aren't JSON / The arguments are a JSON object: { … } | Fix **Arguments (JSON)**. |
 | Say where an item's id is | Fill in **Item id at**. |
 | A poll runs every 1 to 1440 minutes | Correct **Every (minutes)**. |
+| A chat has no check on its result. | Remove **Done when**, or pick another kind. |
+| Only a Table change trigger checks the row that started it, and not when a row is deleted. | Remove the checks on the row, or untick **Deleted**. |
+| The agent can't change this table, so the check would fail every Job. | Pick another table, or give the agent **data** on it. |
 | A trigger's kind can't change. | Create a new trigger. |
 | This trigger is disabled. | Turn **Enabled** on. |
 

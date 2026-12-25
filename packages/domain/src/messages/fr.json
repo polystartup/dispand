@@ -2,8 +2,8 @@
   "workspace": {
     "invitationNotFound": "Invitation indisponible.",
     "membershipNotFound": "Espace de travail ou adhésion introuvable.",
-    "managerOnly": "Seul un responsable de cet espace de travail peut faire cela.",
-    "approverOnly": "Seul un responsable de l’espace de travail peut approuver ceci, et la personne qui l’a approuvé ne l’est plus : proposez à nouveau, et vous saurez qui l’est.",
+    "managerOnly": "Seul un gestionnaire de cet espace de travail peut faire cela.",
+    "approverOnly": "Seul un gestionnaire de l’espace de travail peut approuver ceci, et la personne qui l’a approuvé ne l’est plus : proposez à nouveau, et vous saurez qui l’est.",
     "jobOnly": "Seul le Job d’un agent peut faire cela, par une proposition qu’il a faite.",
     "checkpointBefore": "Donnez before : le point de contrôle actuel (workspace_checkpoint).",
     "checkpointMoved": "Le point de contrôle vaut maintenant {{checkpoint}}, pas la valeur que la proposition modifie : proposez à nouveau.",
@@ -26,6 +26,7 @@
     "harnessNotFound": "Ce harnais n’existe pas.",
     "skillNotFound": "Cette compétence n’existe pas.",
     "toolNotFound": "Cet outil n’existe pas.",
+    "changedSinceRead": "Cet agent a changé depuis que vous l’avez ouvert, et rien n’a été enregistré : relisez-le, puis refaites votre modification.",
     "workflowUses": "Un workflow utilise cet agent.",
     "toolChanged": "Un outil a changé depuis la relecture de cette configuration : proposez-la ou relisez-la à nouveau.",
     "permissionTool": "Chaque permission d’outil doit désigner un outil choisi.",
@@ -118,10 +119,14 @@
     "fail": {
       "ownAddress": "{{host}} est l’une des adresses propres de Dispand.",
       "timeout": "{{host}} n’a pas répondu à temps.",
-      "refusedHeaders": "{{host}} a refusé la requête ({{status}}) : vérifiez les en-têtes.",
+      "callTimeout": "{{host}} n’a pas répondu à temps : l’action a peut-être abouti. Vérifiez avant de réessayer.",
+      "refusedHeaders": "{{host}} a refusé la requête ({{status}}) : vérifiez les en-têtes, ou choisissez la connexion OAuth.",
+      "needsScope": "{{host}} a refusé la requête ({{status}}) : il manque à la connexion une autorisation nécessaire. Réautorisez l’outil et accordez-la.",
       "redirected": "{{host}} a redirigé la requête ailleurs : saisissez l’adresse vers laquelle il pointe.",
       "answered": "{{host}} a répondu {{status}}.",
+      "answeredSaying": "{{host}} a répondu {{status}} en disant : « {{said}} »",
       "signInFailed": "La connexion à {{host}} a échoué.",
+      "signInAsked": "{{host}} vous demande de vous connecter : choisissez la connexion OAuth, puis Connecter.",
       "unreachable": "Impossible de joindre {{host}}.",
       "cancelled": "L’appel a été annulé.",
       "notHttps": "{{host}} n’est pas joint en https : sa connexion est refusée.",
@@ -150,7 +155,7 @@
       "runnerOffline": "Le runner est hors ligne.",
       "notOnRunner": "Cet outil n’est pas encore sur un runner.",
       "pollNeedsSignIn": "L’outil a besoin d’une connexion : son propriétaire saisit ses réglages, ou le connecte, sur sa page, dans Plugins › Outils.",
-      "confirmUnasked": "{{host}} a demandé une confirmation pendant cet appel. Dispand n’en donne que pour un appel qu’une personne a approuvé : il l’a refusée. Faites demander cette action avant usage sur la page de l’agent, puis relancez-la. L’étape Outil d’un flux ne peut pas utiliser cette action.",
+      "confirmUnasked": "{{host}} a demandé une confirmation pendant cet appel. Dispand n’en donne que pour un appel qu’une personne a approuvé : il l’a refusée. Faites demander cette action avant usage sur la page de l’agent, puis relancez-la. L’étape Outil d’un workflow ne peut pas utiliser cette action.",
       "confirmRefused": "{{host}} a demandé plus qu’un oui pendant cet appel (des informations à remplir, un lien à ouvrir ou une deuxième confirmation). Seule une personne peut le donner, sur {{host}} directement : Dispand l’a refusé.",
       "needsCapability": "{{host}} demande pour cet appel quelque chose que Dispand ne propose pas, comme un lien qu’une personne doit ouvrir : faites-le directement sur {{host}}.",
       "mailSignIn": "{{host}} a refusé la connexion. Vérifiez le nom d’utilisateur et le mot de passe d’application, puis réessayez.",
@@ -160,8 +165,11 @@
       "messageNotFound": "Ce message n’est plus dans le dossier.",
       "attachmentNotFound": "Ce message n’a pas cette pièce jointe.",
       "mailTooLarge": "Cela dépasse {{max}}, le maximum qu’un appel mail lit.",
+      "mailTooMuch": "Le serveur mail a envoyé plus de {{max}} pour un seul appel : affinez la recherche avec des mots ou une date, ou demandez un message à la fois.",
       "mailBadDate": "La date n’est pas une heure ISO 8601 valide.",
-      "mailNoRecipient": "Le message n’a aucun destinataire que le serveur accepte."
+      "mailNoRecipient": "Le message n’a aucun destinataire que le serveur accepte.",
+      "mailBadAddress": "Pas une adresse e-mail : {{addresses}}. Rien n’a été envoyé ni enregistré.",
+      "mailNoMessageId": "Le message auquel il répond n’a pas de Message-ID : une réponse ne peut pas rejoindre sa conversation. Rien n’a été envoyé ni enregistré : écrivez plutôt un nouveau message, sans `replyToMessageId`."
     },
     "call": {
       "gone": "L’outil n’existe plus.",
@@ -178,11 +186,12 @@
       "answeredNothing": "L’outil a répondu par une erreur."
     },
     "managerStep": {
-      "notFound": "Aucune étape de responsable de cette conversation n’attend avec cet identifiant.",
-      "sent": "Elle a déjà été envoyée, et attend la réponse de ce responsable.",
-      "notManager": "Envoyez-la à un responsable de l’espace de travail : {{managers}}.",
+      "notFound": "Aucune étape de gestionnaire de cette conversation n’attend avec cet identifiant.",
+      "sent": "Elle a déjà été envoyée, et attend la réponse de ce gestionnaire.",
+      "notManager": "Envoyez-la à un gestionnaire de l’espace de travail : {{managers}}.",
       "needsSetup": "Elle a besoin de ce que fait la proposition de la configuration : approuvez-la et appliquez-la d’abord, puis envoyez-la.",
-      "over": "Cette conversation est terminée."
+      "over": "Cette conversation est terminée. Envoyez-y un message pour la reprendre, puis envoyez cette étape.",
+      "overInHost": "Cette conversation est terminée."
     },
     "mail": {
       "address": "Saisissez une adresse e-mail valide.",
@@ -203,10 +212,10 @@
     "notFound": "Ce plugin n’existe pas.",
     "ownerSession": "Cette action demande une session de propriétaire.",
     "marketplace": {
-      "notFound": "Cette place de marché n’existe pas.",
+      "notFound": "Cette marketplace n’existe pas.",
       "noPlugin": "{{marketplace}} ne propose aucun plugin nommé « {{plugin}} ».",
-      "duplicate": "Cette place de marché est déjà ajoutée.",
-      "builtIn": "Les places de marché intégrées ne peuvent pas être retirées.",
+      "duplicate": "Cette marketplace est déjà ajoutée.",
+      "builtIn": "Les marketplaces intégrées ne peuvent pas être retirées.",
       "removeFirst": "Retirez d’abord ses plugins : {{plugins}}."
     },
     "install": {
@@ -302,11 +311,12 @@
         "noWorkspaceTable": "Aucune table de l’espace de travail ne s’appelle « {{table}} ».",
         "onMachine": "{{name}} s’exécute sur votre machine : ajoutez-le dans Plugins › Outils.",
         "notInCatalog": "Il n’est pas dans le catalogue.",
-        "notTicked": "Il n’a pas été coché à l’installation : ajoutez-le depuis Configurer, où son adresse est affichée.",
-        "onRunner": "Il s’exécute sur un runner : choisissez son runner dans Configurer pour l’ajouter comme outil de runner, puis autorisez-le sur cette machine comme l’indique la page de l’outil.",
+        "notTicked": "Il n’a pas été coché à l’installation : ajoutez-le depuis Mettre en place, où son adresse est affichée.",
+        "onRunner": "Il s’exécute sur un runner : choisissez son runner dans Mettre en place pour l’ajouter comme outil de runner, puis autorisez-le sur cette machine comme l’indique la page de l’outil.",
         "needsSetting": "Son URL demande un réglage : ajoutez-le depuis la page du plugin.",
         "updateToAdd": "Mettez le plugin à jour pour l’ajouter.",
         "noTable": "Aucune table « {{table}} » n’est configurée ni dans l’espace de travail : choisissez-la aussi, ou créez-la.",
+        "tableUnread": "Le fichier {{file}} du plugin, qui définit peut-être la table « {{table}} », n’a pas été lu : rien n’est créé sur une table à vous de ce nom. Mettez le plugin à jour une fois son fichier corrigé.",
         "noSkill": "Sa compétence « {{skill}} » n’a pas été installée avec le plugin : l’agent est créé sans elle.",
         "noTool": "« {{tool}} » n’est pas encore ajouté comme outil : l’agent est créé sans lui, et l’obtient à la prochaine mise à jour une fois l’outil ajouté.",
         "noCatalogTool": "L’outil du catalogue « {{tool}} » n’est pas encore ajouté : l’agent est créé sans lui, et l’obtient à la prochaine mise à jour une fois l’outil ajouté dans Plugins › Outils.",
@@ -323,7 +333,7 @@
       "changed": "Vous l’avez modifié.",
       "changedTrigger": "Vous avez modifié son déclencheur « {{name}} ».",
       "ownTrigger": "Il a un déclencheur à vous, « {{name}} ».",
-      "dashboardTrigger": "Un tableau de bord lance son déclencheur « {{name}} ».",
+      "pageTrigger": "Une page lance son déclencheur « {{name}} ».",
       "job": "Il a un Job en cours ou en attente.",
       "memory": "Il a des entrées de mémoire.",
       "consulted": "L’agent « {{agent}} » peut le consulter.",
@@ -341,12 +351,25 @@
       "fieldNamesFirst": "Le champ « {{field}} » de votre table « {{table}} » désigne ses lignes : supprimez d’abord ce champ pour supprimer cette table.",
       "agentWorks": "L’agent « {{agent}} » travaille dessus.",
       "triggerWatches": "Le déclencheur « {{trigger}} » la surveille.",
-      "dashboardShows": "Un tableau de bord l’affiche.",
+      "pageUses": "Une page l’utilise.",
       "workflowTable": "Un workflow utilise cette table.",
       "triggerJob": "Un Job qu’il a lancé est en cours ou en attente.",
       "held_one": "Il a {{count}} changement mis en attente de son tour.",
       "held_other": "Il a {{count}} changements mis en attente de leur tour.",
-      "dashboardStarts": "Un tableau de bord le lance."
+      "pageStarts": "Une page le lance."
+    },
+    "auto": {
+      "moved": "{{plugin}} a changé pendant sa mise à jour automatique : elle sera retentée.",
+      "site": "{{plugin}} vient d'un site de compétences, qui n'a pas de versions à suivre : mettez-le à jour vous-même.",
+      "needsScan": "{{plugin}} pourra se mettre à jour automatiquement une fois sa version installée analysée, sans logiciel malveillant."
+    },
+    "scan": {
+      "changed": "L’analyse de {{plugin}} a changé depuis que vous l’avez vue : regardez-la à nouveau.",
+      "blocked": "{{plugin}} a été reconnu comme un logiciel malveillant : il ne peut pas être installé.",
+      "wait": "L’analyse de {{plugin}} n’est pas encore terminée : un manager peut l’installer lui-même en attendant.",
+      "jobUnscanned": "Seul un manager peut installer ou mettre à jour {{plugin}} sans analyse.",
+      "notOffered": "Cette version de {{plugin}} n'est plus celle proposée : regardez-la à nouveau.",
+      "noVersions": "{{plugin}} vient d'un site de skills, qui n'a pas de versions antérieures à prendre."
     },
     "native": {
       "moved": "{{plugin}} a changé depuis : mettez-le à jour pour exécuter sa dernière révision en natif.",
@@ -367,7 +390,7 @@
       "cannotRemember": "Cette décision ne peut pas être retenue : l’outil ou son autorisation a changé depuis. Choisissez Autoriser ou Refuser sans la retenir ; l’agent pourra alors demander à nouveau.",
       "notPending": "Cette question n’attend plus de réponse.",
       "answeredBy": "{{name}} a déjà répondu.",
-      "managerOnly": "Seul un responsable de l’espace de travail peut approuver ceci. Demandez à l’un d’eux ({{managers}}) de faire ce changement, ou refusez-le.",
+      "managerOnly": "Seul un gestionnaire de l’espace de travail peut approuver ceci. Demandez à l’un d’eux ({{managers}}) de faire ce changement, ou refusez-le.",
       "itemByItem": "Répondez à cette approbation élément par élément, dans la boîte de réception."
     }
   },
@@ -376,6 +399,8 @@
       "notFound": "Cette table n’existe pas.",
       "nameTaken": "Une table s’appelle déjà « {{name}} ».",
       "usedByWorkflow": "Un workflow utilise cette table.",
+      "watched_one": "« {{table}} » est surveillée par le déclencheur {{triggers}}. Changez d’abord ce qu’il surveille, ou désactivez-le.",
+      "watched_other": "« {{table}} » est surveillée par ces déclencheurs : {{triggers}}. Changez d’abord ce qu’ils surveillent, ou désactivez-les.",
       "referredBy": "Le champ « {{field}} » de la table « {{table}} » fait référence à cette table : supprimez-le d’abord.",
       "referredByOther": "Un champ d’une autre table fait référence à cette table : il doit d’abord être supprimé.",
       "parentNeedsPrimitive": "Seule une table primitive a un parent.",
@@ -391,9 +416,12 @@
       "nameTaken": "Un champ s’appelle déjà « {{name}} ».",
       "choicesOnlySelect": "Seul un champ à choix unique a des choix.",
       "referenceOnly": "Seul un champ de référence nomme la table dont il contient les lignes, et il doit en nommer une.",
+      "choicesChanged": "Les choix de « {{field}} » ont changé entre-temps, et rien n’a été enregistré. Rouvrez-les pour modifier les choix actuels.",
       "choiceRemoval": "Retirer un choix vide les lignes qui l’utilisent : seul le propriétaire peut le faire.",
       "retypeToReference": "Créez plutôt un champ de référence : il nomme la table à laquelle il renvoie.",
       "isParent": "« {{field}} » est le parent de la table : changez d’abord le parent.",
+      "watched_one": "« {{field}} » est surveillé par le déclencheur {{triggers}}. Changez d’abord ce qu’il surveille, ou désactivez-le.",
+      "watched_other": "« {{field}} » est surveillé par ces déclencheurs : {{triggers}}. Changez d’abord ce qu’ils surveillent, ou désactivez-les.",
       "ofTable": "de la table {{table}}"
     },
     "row": {
@@ -421,7 +449,7 @@
       "got": {
         "number": "« {{field}} » : un nombre était attendu, pas « {{value}} ».",
         "commaNumber": "« {{field}} » : « {{value}} » peut se lire de deux façons. Écrivez-le sans la virgule, ou avec un point pour les décimales.",
-        "checkbox": "« {{field}} » : vrai ou faux était attendu, pas « {{value}} ».",
+        "checkbox": "« {{field}} » : true ou false était attendu, pas « {{value}} ».",
         "date": "« {{field}} » : une date AAAA-MM-JJ était attendue, pas « {{value}} ».",
         "url": "« {{field}} » : une URL http(s) était attendue, pas « {{value}} ».",
         "choice": "« {{field}} » : un des choix du champ était attendu, pas « {{value}} ».",
@@ -443,6 +471,19 @@
       "notFilterable": "« {{field}} » ne peut pas être filtré par « {{op}} ».",
       "valueNeeded": "« {{field}} » : une valeur est nécessaire.",
       "notSortable": "« {{field}} » contient des fichiers et ne peut pas être trié."
+    },
+    "import": {
+      "noFile": "Aucun fichier à importer ne porte cet identifiant.",
+      "tooLarge": "Le fichier dépasse 10 Mio.",
+      "empty": "Le fichier n’a aucune ligne sous son en-tête.",
+      "quotes": "La ligne {{row}} du fichier ouvre des guillemets qui ne se ferment jamais.",
+      "tooManyRows": "Une importation prend au plus {{max}} lignes : coupez le fichier.",
+      "tooManyColumns": "Le fichier a plus de {{max}} colonnes.",
+      "columns": "Indiquez pour chacune des {{count}} colonnes du fichier le champ qu’elle remplit, ou aucun.",
+      "badField": "Chaque colonne remplit un champ différent de la table, que l’on peut remplir depuis un fichier.",
+      "parentRequired": "Chaque ligne de cette table a besoin de son « {{field}} », qu’une importation ne sait pas encore remplir.",
+      "unreadableNew": "« {{column}} » a {{count}} cellules qu’un champ texte ne peut pas contenir (plus de 10 000 caractères, ou un caractère qu’un texte ne peut pas stocker), la première ligne {{row}} : rien n’a été importé.",
+      "wider": "La ligne {{row}} du fichier a plus de cellules que ses {{count}} colonnes : vérifiez son séparateur et ses guillemets."
     }
   },
   "triggers": {
@@ -460,14 +501,29 @@
       "operations": "Ces changements ne sont pas de ceux de ce que le déclencheur surveille.",
       "interaction": "Les Questions et les Approbations ne lancent plus de Jobs.",
       "noFields": "Un Job n’a pas de champs.",
+      "noConditions": "Un Job n’a pas de valeurs sur lesquelles poser des conditions.",
       "argumentsTooLarge": "Les arguments dépassent 16 Kio.",
-      "pollSource": "Une interrogation nomme un serveur ou une entrée du catalogue, pas les deux."
+      "pollSource": "Une interrogation nomme un serveur ou une entrée du catalogue, pas les deux.",
+      "agentOrTable": "Indiquez un agent ou une table, pas les deux.",
+      "doneWhenEmpty": "Une vérification nomme une table, des conditions sur la ligne, ou les deux.",
+      "doneWhenChat": "Une conversation n’a pas de vérification de son résultat.",
+      "doneWhenRow": "Seul un déclencheur sur un changement de table vérifie la ligne qui l’a lancé, et pas quand une ligne est supprimée.",
+      "doneWhenTable": "L’agent ne peut pas modifier cette table : la vérification ferait échouer chaque Job."
     },
-    "notWebhook": "Seul un déclencheur Webhook a une URL."
+    "notWebhook": "Seul un déclencheur Webhook a une URL.",
+    "checkThrottled": "Trop de vérifications : réessayez dans quelques minutes.",
+    "try": {
+      "personalOnly": "Cet agent ne fonctionne que sur un abonnement personnel, et un essai utilise l’identifiant de l’espace de travail : ajoutez une clé de l’espace de travail pour sa CLI sur le runner pour l’essayer.",
+      "oldRunner": "Le runner de cet agent est trop ancien pour un essai : mettez le runner à jour pour l’essayer."
+    },
+    "doneWhen": {
+      "tableGone": "Sa table a été supprimée."
+    }
   },
   "workflows": {
     "notFound": "Ce workflow n’existe pas.",
     "versionNotFound": "Cette version du workflow n’existe pas.",
+    "moved": "Ce workflow a changé depuis que cette modification a été proposée : relisez-le, puis proposez-la à nouveau.",
     "runNotFound": "Cette exécution n’existe pas.",
     "triggerNotFound": "Ce déclencheur n’existe pas.",
     "agentNotFound": "Cet agent n’existe pas.",
@@ -475,6 +531,7 @@
     "toolNotFound": "Cet outil n’existe pas.",
     "noSchedule": "Ce workflow n’a pas de planification.",
     "runGoing": "Une exécution de ce workflow est encore en cours.",
+    "changed": "Ce workflow a changé entre-temps.",
     "ownerSkill": "Seul le propriétaire invoque une compétence dans une conversation.",
     "schedule": {
       "fields": "Utilisez 5 champs : minute heure jour mois jour de la semaine.",
@@ -571,7 +628,13 @@
     "question_one": "{{agent}} a une question pour vous.",
     "question_other": "{{agent}} a une question pour vous, et {{count}} éléments attendent en tout.",
     "approval_one": "{{agent}} attend votre décision.",
-    "approval_other": "{{agent}} attend votre décision, et {{count}} éléments attendent en tout."
+    "approval_other": "{{agent}} attend votre décision, et {{count}} éléments attendent en tout.",
+    "trialApproval_one": "L’essai de {{agent}} attend votre décision. Rien ne se passe sans votre approbation, et ce que vous approuvez se fait pour de vrai.",
+    "trialApproval_other": "L’essai de {{agent}} attend votre décision, et {{count}} éléments attendent en tout. Ce que vous approuvez se fait pour de vrai.",
+    "failed_one": "Un Job de {{agent}} a échoué.",
+    "failed_other": "Un Job de {{agent}} a échoué, et {{count}} Jobs ont échoué en tout.",
+    "note_one": "{{agent}} vous a laissé une note.",
+    "note_other": "{{agent}} vous a laissé une note, et {{count}} nouvelles notes en tout."
   },
   "engine": {
     "selectionSteered": "Cette conversation a reçu le texte d’un agent qui ne peut pas modifier l’espace de travail : elle ne continue que sur un harnais cloud, ou sur un runner mis à jour depuis.",
@@ -617,6 +680,7 @@
       "cliTooOld": "{{cli}} sur {{runner}} est trop ancien : mettez-le à jour en version {{min}} ou ultérieure là-bas, puis actualisez les CLI dans Harnais › Runners.",
       "personalOnly": "La CLI de {{runner}} n'exécute que le travail de la personne qui y a inscrit son abonnement : pour le reste, définissez la clé de modèle du runner sur ce runner, avec `dispand-runner model-key anthropic` pour Claude Code ou `dispand-runner model-key openai` pour Codex.",
       "codexSignIn": "Connectez-vous à Codex sur {{runner}} : lancez `codex login` là-bas, puis actualisez les CLI dans Harnais › Runners.",
+      "modelKeyRefused": "L’API {{provider}} a refusé la clé de modèle de {{runner}} : sur sa machine, redéfinissez-la avec `sudo docker exec -it dispand-runner dispand-runner model-key {{provider}}`, puis lancez `sudo docker restart dispand-runner`. Si `npx dispand runner` a créé ce runner dans une VM, lancez les deux dans cette VM : la page « Add a runner on a Mac » de la documentation donne les commandes.",
       "modelKeyMissing": "{{runner}} n’a pas de clé de modèle {{provider}}, nécessaire à toute exécution sur ce runner, sauf au travail d’une personne qu’elle y exécute sur son propre abonnement : définissez-la avec `dispand-runner model-key {{provider}}` sur ce runner.",
       "scope": {
         "poll": "L’agent ne peut plus lire l’action de l’outil qui a trouvé cet élément.",
@@ -635,7 +699,12 @@
       "notNumber": "« {{text}} » n’est pas un nombre.",
       "loopNotList": "« {{list}} » n’est pas une liste (un tableau JSON).",
       "loopTooLong": "Les résultats de la boucle dépassent {{max}} caractères.",
-      "loopTooMany": "La liste compte {{items}} éléments ; cette boucle en traite {{max}} au plus."
+      "loopTooMany": "La liste compte {{items}} éléments ; cette boucle en traite {{max}} au plus.",
+      "doneWhen": {
+        "noRow": "Terminé, mais son résultat n’est pas là : il n’a ajouté ni modifié aucune ligne dans {{table}}.",
+        "rowUnmet": "Terminé, mais son résultat n’est pas là : la ligne qui l’a lancé ne répond pas à la vérification du déclencheur.",
+        "rowGone": "Terminé, mais son résultat n’est pas là : la ligne qui l’a lancé a été supprimée."
+      }
     },
     "poll": {
       "failed": "L’interrogation a échoué.",
@@ -674,6 +743,9 @@
     },
     "models": {
       "unreachable": "Impossible de joindre {{host}}.",
+      "notFound": "{{host}} a répondu 404 : vérifiez le chemin de l’URL de base, souvent /v1.",
+      "answered": "{{host}} a répondu {{status}} au lieu de sa liste de modèles.",
+      "notList": "{{host}} n’a pas répondu avec une liste de modèles : vérifiez le chemin de l’URL de base, souvent /v1.",
       "keyRefused": "Le fournisseur a refusé la clé.",
       "keyNoAccess": "Le fournisseur accepte la clé mais refuse ses appels."
     }
@@ -681,7 +753,7 @@
   "auth": {
     "signIn": "Connectez-vous pour continuer.",
     "setupRefused": "La configuration initiale n’est pas autorisée.",
-    "setupThrottled": "Trop de codes de configuration erronés : patientez quelques minutes et réessayez.",
+    "setupThrottled": "Trop de codes d’installation erronés : patientez quelques minutes et réessayez.",
     "ownerOnly": "Seul le propriétaire peut faire cela.",
     "personOnly": "Seule une personne peut faire cela, pas un agent."
   },
@@ -700,7 +772,8 @@
     "removed": "Cette entrée est déjà supprimée.",
     "acceptOnly": "Seule une entrée d’agent, non supprimée, peut être acceptée.",
     "notRemoved": "Cette entrée n’est pas supprimée.",
-    "changed": "Cette entrée a changé depuis que vous l’avez ouverte. Rien n’a été déplacé : fermez cette fenêtre et relisez-la d’abord.",
+    "changed": "Cette entrée a changé depuis que vous l’avez ouverte, et rien n’a été fait : fermez cette fenêtre et relisez-la d’abord.",
+    "editChanged": "Cette entrée a changé depuis que vous avez commencé à la modifier. Rien n’a été enregistré : copiez votre texte, puis choisissez Annuler et de nouveau Modifier.",
     "entry": {
       "pathRule": "Le chemin doit être un chemin relatif se terminant par .md, de 120 caractères au plus, sans .., . ni partie vide, sans \\ ni dossier .claude ou .mcp.json, et ne pas être MEMORY.md, CLAUDE.md, AGENTS.md ou AGENTS.override.md.",
       "nameEmpty": "Le nom ne peut pas être vide.",
@@ -714,9 +787,30 @@
   },
   "jobs": {
     "manualOnly": "Seul un déclencheur manuel peut être lancé à la main.",
-    "disabled": "Ce déclencheur est désactivé."
+    "tryKinds": "Seul un déclencheur Planification, Interrogation ou Changement de table sur l’une de vos tables peut être essayé.",
+    "tryNoItem": "L’interrogation n’a trouvé aucun élément sur lequel l’essayer : appuyez sur Vérifier pour voir ce qu’elle trouve.",
+    "tryNoChange": "Ce changement n’est pas de ceux pour lesquels le déclencheur lance un Job maintenant : choisissez-en un autre dans les réglages du déclencheur.",
+    "disabled": "Ce déclencheur est désactivé.",
+    "rerunNotFailed": "Seul un Job en échec peut être relancé.",
+    "rerunKinds": "Seul un Job d’une planification, d’un bouton, d’une interrogation, d’un webhook ou d’un changement de table peut être relancé.",
+    "rerunGone": "Son déclencheur, son agent ou sa personne a été supprimé depuis : ce Job ne peut pas être relancé.",
+    "rerunOff": "Son déclencheur est désactivé : activez-le pour relancer ce Job.",
+    "rerunChanged": "Son déclencheur a changé depuis : ce Job ne peut pas être relancé sur la même entrée.",
+    "rerunRemoved": "Ce qui a lancé ce Job a été supprimé après la durée de conservation : il ne peut pas être relancé.",
+    "rerunAccess": "Son agent ne peut plus lire ce qui a lancé ce Job : il ne peut pas être relancé.",
+    "rerunDone": "Ce Job a déjà été relancé.",
+    "rerunRetrying": "Son élément est retenté tout seul : ce Job ne peut pas aussi être relancé.",
+    "rerunTaken": "Son élément a été repris par un autre Job depuis : ce Job ne peut pas être relancé.",
+    "rerunCheckpoint": "Sa chaîne attend une approbation à un point de contrôle, ou y a été refusée : ce Job ne peut pas être relancé.",
+    "rerunHeld": "Un budget retient les nouveaux Jobs de ce déclencheur : ce Job ne peut pas être relancé maintenant.",
+    "rerunNoRoom": "Ce déclencheur ne peut pas lancer un autre Job maintenant : il a atteint ses Jobs par heure, ou il lance un Job à la fois et un Job est en cours. Réessayez plus tard."
+  },
+  "notes": {
+    "notFound": "Cette note n'existe pas."
   },
   "skills": {
+    "changed": "Cette compétence a changé depuis que vous l’avez ouverte. Rien n’a été enregistré : copiez votre texte, puis fermez cette fenêtre et rouvrez la compétence.",
+    "agentFull": "Votre agent a déjà {{max}} compétences : rien n'a été enregistré.",
     "toolsUnavailable": "Cette compétence exige des outils indisponibles sur ce harnais.",
     "tooMany": "Une conversation peut charger au plus {{max}} paquets de compétences.",
     "nameTaken": "Une compétence s’appelle déjà « {{name}} ».",
@@ -741,6 +835,7 @@
       "notUtf8": "« {{path}} » n’est pas du texte UTF-8.",
       "noFrontmatter": "« {{path}} » doit commencer par un frontmatter YAML entre deux lignes ---.",
       "badYaml": "Le frontmatter de « {{path}} » n’est pas du YAML valide.",
+      "frontmatterLarge": "Le frontmatter de « {{path}} » dépasse {{max}} caractères, ou les frontmatters du paquet sont trop longs ensemble.",
       "notMapping": "Le frontmatter de « {{path}} » doit être un mapping YAML.",
       "nameMismatch": "Le nom du frontmatter de « {{path}} » doit être « {{folder}} », son dossier.",
       "noDescription": "Le frontmatter de « {{path}} » a besoin d’une description.",
@@ -898,6 +993,7 @@
     "notJsonObject": "Pas un objet JSON",
     "noFrontmatter": "Il n’a pas d’en-tête (frontmatter)",
     "yamlInvalid": "Son en-tête n’est pas du YAML valide sans alias",
+    "frontmatterLarge": "Son en-tête est trop long",
     "frontmatterNotMapping": "Son en-tête n’est pas un objet",
     "unknownField": "Il a un champ qu’il n’accepte pas",
     "unknownFieldIn": "Il a un champ qu’il n’accepte pas dans {{path}}",
@@ -990,8 +1086,27 @@
   },
   "connector": {
     "notFound": "Cette connexion n’existe pas, ou ce n’est pas à vous d’y mettre fin.",
-    "noStem": "Cet espace de travail n’a pas de Stem avec qui parler. Demandez à un responsable de l’espace de le configurer dans Dispand.",
+    "noStem": "Cet espace de travail n’a pas de Stem avec qui parler. Demandez à un gestionnaire de l’espace de le configurer dans Dispand.",
     "failed": "Dispand n’a pas pu le faire pour l’instant. Réessayez dans un moment.",
     "slowDown": "Dispand reçoit trop d’appels de cette connexion. Réessayez dans {{seconds}} secondes."
+  },
+  "assistant": {
+    "starterNotFound": "Aucune configuration prête à l’emploi ne porte ce nom : starters_get sans id les liste."
+  },
+  "help": {
+    "pageNotFound": "Cette page n'est pas dans le guide de cette version."
+  },
+  "notifications": {
+    "noEmail": "Les e-mails ne peuvent pas vous joindre ici : cette installation n’en envoie pas, ou votre adresse n’est pas vérifiée."
+  },
+  "email": {
+    "subject_one": "Dispand : quelque chose vous attend",
+    "subject_other": "Dispand : {{count}} éléments vous attendent",
+    "waiting_one": "1 élément vous attend dans cet espace de travail de Dispand :",
+    "waiting_other": "{{count}} éléments vous attendent dans cet espace de travail de Dispand :",
+    "off": "Vous recevez cet e-mail car les notifications par e-mail sont activées dans Votre profil. Désactivez-les là :",
+    "noReply": "Les réponses à cette adresse ne sont pas lues.",
+    "noteSubject": "Dispand : un agent vous a laissé une note",
+    "noteOnly": "Lisez-la dans Dispand :"
   }
 }

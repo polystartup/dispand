@@ -3,6 +3,7 @@ import { recordAudit } from "../audit/record.ts";
 import type { Tx } from "../db/client.ts";
 import { proposals, questions, runs, setupSteps, type ManagerStep } from "../db/schema.ts";
 import { recordInteraction } from "../engine/interactions.ts";
+import { heldInHost } from "../engine/steering.ts";
 import { lockRun, oweSetupWake } from "../engine/step-rows.ts";
 import { runBound } from "../engine/views.ts";
 import { newId } from "../ids.ts";
@@ -63,6 +64,9 @@ export function sendManagerStep(
     if (!held) return say("tools.managerStep.notFound");
     const out = await stateOf(app.db, held, job.workspaceId);
     if (out.state === "waiting") return say("tools.managerStep.sent");
+    // Before an approval already given is applied: a chat that completed would refuse its items, and use it up.
+    const rights = await rightsOf(app.db, job);
+    if (!rights) return say((await heldInHost(app.db, runId)) ? "tools.managerStep.overInHost" : "tools.managerStep.over");
     // Approved, its items unmade (an apply cut short, or one still going): made now, through the same path.
     if (out.state === "approved" && out.questionId) {
       await applyManagerStep(app, out.questionId);
@@ -71,14 +75,12 @@ export function sendManagerStep(
     if (!(await manages(app.db, job.workspaceId, to))) return say("tools.managerStep.notManager", { managers: (await managerNames(app.db, runId)).join(", ") });
     const items = await resolved(app.db, held);
     if (!items) return say("tools.managerStep.needsSetup");
-    const rights = await rightsOf(app.db, job);
-    if (!rights) return say("tools.managerStep.over");
     const made = await createProposal(
       app,
       job,
       { tools: ALL_TOOLS.filter((t) => allowed(t, rights)), scope: rights.tables },
       { items, ...(held.plugin ? { plugin: held.plugin } : {}) },
-      { to },
+      { to, over: items.map((i) => i.current) },
     );
     if ("error" in made) return { text: made.error };
     const proposalId = made.proposalId!;
@@ -167,7 +169,7 @@ async function resolved(db: PlatformApp["db"], held: ManagerStep): Promise<Manag
     }
     return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, resolve(v)]));
   };
-  const items = left.map((i) => ({ tool: held.items[i]!.tool, input: resolve(held.items[i]!.input) }));
+  const items = left.map((i) => ({ ...held.items[i]!, input: resolve(held.items[i]!.input) }));
   return missing ? null : items;
 }
 
@@ -177,9 +179,8 @@ async function resolved(db: PlatformApp["db"], held: ManagerStep): Promise<Manag
  * woken to tell its person. Never throws: the answer stands whatever happens here.
  */
 export async function applyManagerStep(app: PlatformApp, questionId: string): Promise<void> {
-  // A process crash between the answer and the end of this leaves the items unmade: sending the step again makes them.
-  // shortcut: an item a crash left claimed reads "being made" for good, as it does for any proposal_apply; a claim with
-  // an age would let it be taken again, once one is seen.
+  // A process crash between the answer and the end of this leaves the items unmade: sending the step again makes them,
+  // once the next start closed the one it cut: freed to be made again, or left for the agent to settle (`closeInterruptedItems`).
   await inSpan(traces, "platform.manager_step_apply", {}, errorKind, async (span) => {
     const [found] = await app.db
       .select({ stepId: setupSteps.id, runId: setupSteps.runId, proposalId: proposals.id, status: proposals.status })

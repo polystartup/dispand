@@ -42,6 +42,8 @@ export type HeldSession = { id: string; received: number };
  * `hello` retries.
  */
 type CaughtUpHandler = (runnerId: string, sessions: HeldSession[], connection: string) => Promise<void>;
+/** A runner's subscription became usable (enrolled, or signed in again): work waiting on it may go. */
+type SubscribedHandler = (runnerId: string) => Promise<void>;
 
 /** A session's numbered input (protocol 43): its start, a chat message or an answer. */
 export type NumberedInput = Extract<ServerToRunner, { n: number }>;
@@ -85,6 +87,8 @@ const replies = {
   "plugin.request": "plugin.replied",
   "tool.call": "tool.called",
   "tool.discover": "tool.discovered",
+  "files.fetch": "files.fetched",
+  "files.send": "files.sent",
 } as const satisfies Record<Request["type"], Reply["type"]>;
 
 type CommandsRequest = Extract<ServerToRunner, { type: "commands.request" }>;
@@ -95,6 +99,10 @@ type Discover = Extract<ServerToRunner, { type: "tool.discover" }>;
 type Discovered = Extract<RunnerToServer, { type: "tool.discovered" }>;
 type Call = Extract<ServerToRunner, { type: "tool.call" }>;
 type Called = Extract<RunnerToServer, { type: "tool.called" }>;
+type FilesFetch = Extract<ServerToRunner, { type: "files.fetch" }>;
+type FilesFetched = Extract<RunnerToServer, { type: "files.fetched" }>;
+type FilesSend = Extract<ServerToRunner, { type: "files.send" }>;
+type FilesSent = Extract<RunnerToServer, { type: "files.sent" }>;
 /** A `request` waiting for its reply, from that runner only. */
 type Waiting = { runnerId: string; type: Reply["type"]; resolve: (reply: Reply) => void; reject: (err: Error) => void };
 
@@ -180,8 +188,11 @@ export class RunnerHub {
   private closing = false;
   private handler: EventHandler = async () => {};
   private caughtUpHandler: CaughtUpHandler = async () => {};
+  private subscribedHandler: SubscribedHandler = async () => {};
   /** `request`s waiting for their reply, by request id. */
   private readonly waiting = new Map<string, Waiting>();
+  /** The bytes a runner uploaded for its `files.send` still waiting (`takeUpload`), until `handBackFile` settles. */
+  private readonly uploads = new Map<string, Buffer>();
   /** Last-seen writes of ended connections, until they settle: `close()` waits for them. */
   private readonly lastSeenWrites = new Set<Promise<unknown>>();
 
@@ -370,6 +381,71 @@ export class RunnerHub {
     });
   }
 
+  /**
+   * Has the runner copy a file a session's agent read into that session's run folder (`files.fetch`, protocol 58): as
+   * `request`. Traced and counted by outcome (`ok`, `refused` when the runner says why not, `failed` offline or timed out).
+   */
+  fetchFiles(runnerId: string, msg: FilesFetch, timeoutMs = 75_000): Promise<FilesFetched> {
+    return traces.startActiveSpan(
+      "runner.files_fetch",
+      { attributes: { "dispand.runner.id": runnerId, "dispand.session.id": msg.sessionId } },
+      async (span) => {
+        let result = "failed";
+        try {
+          const reply = (await this.ask(runnerId, msg, timeoutMs)) as FilesFetched;
+          result = reply.error === undefined ? "ok" : "refused";
+          return reply;
+        } catch (err) {
+          recordError(span, errorKind(err));
+          logError("runner file fetch failed", err, { runnerId });
+          throw err;
+        } finally {
+          span.setAttribute("dispand.result", result);
+          span.end();
+          counts.counter("dispand.runner.file_fetches").add(1, { "dispand.result": result });
+        }
+      },
+    );
+  }
+
+  /**
+   * Asks the runner for a file in a session's run folder (`files.send`): its bytes, uploaded to `RUNNER_FILES_PATH/<requestId>`
+   * while the request waits, or the runner's reason for the agent. The request id is this server's, minted for one session.
+   */
+  handBackFile(runnerId: string, msg: FilesSend, timeoutMs = 75_000): Promise<{ bytes: Buffer } | { error: string }> {
+    return traces.startActiveSpan("runner.files_send", { attributes: { "dispand.runner.id": runnerId, "dispand.session.id": msg.sessionId } }, async (span) => {
+      let result = "failed";
+      try {
+        const reply = (await this.ask(runnerId, msg, timeoutMs)) as FilesSent;
+        const bytes = this.uploads.get(msg.requestId);
+        result = reply.error === undefined && bytes ? "ok" : "refused";
+        return bytes && reply.error === undefined ? { bytes } : { error: reply.error ?? "The runner didn't hand over the file." };
+      } catch (err) {
+        recordError(span, errorKind(err));
+        logError("runner file send failed", err, { runnerId });
+        throw err;
+      } finally {
+        this.uploads.delete(msg.requestId);
+        span.setAttribute("dispand.result", result);
+        span.end();
+        counts.counter("dispand.runner.file_sends").add(1, { "dispand.result": result });
+      }
+    });
+  }
+
+  /** Whether a `files.send` of this runner's still waits for its upload. */
+  awaitsUpload(runnerId: string, requestId: string): boolean {
+    const waiting = this.waiting.get(requestId);
+    return waiting?.runnerId === runnerId && waiting.type === "files.sent" && !this.uploads.has(requestId);
+  }
+
+  /** Keeps a runner's upload for its own `files.send` that is still waiting, once; false for anything else. */
+  takeUpload(runnerId: string, requestId: string, bytes: Buffer): boolean {
+    if (!this.awaitsUpload(runnerId, requestId)) return false;
+    this.uploads.set(requestId, bytes);
+    return true;
+  }
+
   refreshClis(runnerId: string, requestId: string): Promise<CliReply> {
     return this.ask(runnerId, { type: "clis.request", requestId }, 45_000) as Promise<CliReply>;
   }
@@ -442,6 +518,10 @@ export class RunnerHub {
 
   onCaughtUp(handler: CaughtUpHandler): void {
     this.caughtUpHandler = handler;
+  }
+
+  onSubscribed(handler: SubscribedHandler): void {
+    this.subscribedHandler = handler;
   }
 
   isOnline(runnerId: string): boolean {
@@ -776,6 +856,7 @@ export class RunnerHub {
       ? { type: "subscription.enrolled", askId: msg.askId, enrollmentId }
       : { type: "subscription.enrolled", askId: msg.askId, error: "This enrollment code is unknown, used or expired. Start a new enrollment in Dispand." };
     if (conn.ws.readyState === WebSocket.OPEN) await this.write(conn.ws, reply);
+    if (enrollmentId) await this.subscribedHandler(conn.runnerId);
   }
 
   private async hello(conn: Connection, msg: Extract<RunnerToServer, { type: "hello" }>) {
@@ -815,7 +896,8 @@ export class RunnerHub {
   private async reply(conn: Connection, msg: Reply) {
     const w = this.waiting.get(msg.requestId);
     if (w?.runnerId !== conn.runnerId || w.type !== msg.type) {
-      if (!w && msg.type === "clis.replied" && msg.clis?.subscriptions) await reportedSubscriptions(this.db, conn.runnerId, msg.clis.subscriptions);
+      if (!w && msg.type === "clis.replied" && msg.clis?.subscriptions && (await reportedSubscriptions(this.db, conn.runnerId, msg.clis.subscriptions)))
+        await this.subscribedHandler(conn.runnerId);
       return;
     }
     // Serialize inventory writes with hello on this runner's drain loop, including across reconnects.
@@ -824,7 +906,7 @@ export class RunnerHub {
         .update(runners)
         .set({ clis: sharedClis(msg.clis) })
         .where(eq(runners.id, conn.runnerId));
-      await reportedSubscriptions(this.db, conn.runnerId, msg.clis.subscriptions ?? []);
+      if (await reportedSubscriptions(this.db, conn.runnerId, msg.clis.subscriptions ?? [])) await this.subscribedHandler(conn.runnerId);
     }
     w.resolve(msg);
   }

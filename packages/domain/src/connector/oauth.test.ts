@@ -7,7 +7,7 @@ import { ensureAssistant } from "../agents/builtin.ts";
 import { harnessIn, ownerContext } from "../runners/test-support.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
 import { sweepGrants } from "./grants.ts";
-import { memoryRateLimits } from "./limits.ts";
+import { ADDRESS_LIMIT, memoryRateLimits } from "./limits.ts";
 import { handleConnectorMcp, protectedResourceMetadataResponse } from "./mcp.ts";
 import { clientLabel } from "./model.ts";
 import { authServerMetadataResponse, connectorAuthHandler, PLUGIN_PREFIXES, SERVED } from "./oauth.ts";
@@ -49,9 +49,9 @@ async function install() {
   });
   // The workspace's Stem, whose conversations a connection holds.
   await ensureAssistant(owner.db, owner.ownerId, (await harnessIn(owner.db, owner.workspaceId, owner.ownerId)).harnessId, owner.workspaceId);
-  const stores = { db: owner.db, authDb: owner.db };
+  const stores = { db: owner.db, authDb: owner.db, rateLimits: memoryRateLimits() };
   const http = connectorAuthHandler((request) => auth.handler(request), stores);
-  return { ...owner, auth, http, fetched, stores, app: { ...owner, ...stores, rateLimits: memoryRateLimits(), appUrl: APP_URL } };
+  return { ...owner, auth, http, fetched, stores, app: { ...owner, ...stores, appUrl: APP_URL } };
 }
 type Installed = Awaited<ReturnType<typeof install>>;
 
@@ -163,6 +163,24 @@ test("a JSON body, a repeated field or a token with a scheme is refused before t
   // The token was never touched: it still refreshes.
   expect((await refresh(app, refresh_token)).status).toBe(200);
   expect(await endOf(app, "g1")).toEqual({ endedAt: null, endReason: null });
+});
+
+test("an address past its minute gets 429 at the token and revocation endpoints, before the client is looked up; /mcp's sign-in counts apart", async () => {
+  const app = await install();
+  // A flood of `/mcp`'s sign-in answers from the address leaves the token endpoint's count alone.
+  for (let i = 0; i < ADDRESS_LIMIT.max + 1; i++)
+    await handleConnectorMcp(new Request(MCP, { method: "POST", headers: { "x-real-ip": "198.51.100.9" } }), app.app);
+  const unknown = (path: string) => {
+    const request = form(path, { grant_type: "refresh_token", refresh_token: "x", token: "x", client_id: "https://unknown.example/client" });
+    request.headers.set("x-real-ip", "198.51.100.9");
+    return request;
+  };
+  for (let i = 0; i < ADDRESS_LIMIT.max; i++) expect((await app.http(unknown(i % 2 ? "/oauth2/token" : "/oauth2/revoke"))).status).toBe(401);
+  for (const path of ["/oauth2/token", "/oauth2/revoke"]) {
+    const limited = await app.http(unknown(path));
+    expect(limited.status).toBe(429);
+    expect(Number(limited.headers.get("retry-after"))).toBeGreaterThan(0);
+  }
 });
 
 test("the plugin resumes a signed authorization at consent only, never from a sign-in", async () => {

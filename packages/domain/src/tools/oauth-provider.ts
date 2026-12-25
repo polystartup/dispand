@@ -116,6 +116,66 @@ async function turn(key: string): Promise<() => void> {
   };
 }
 
+/** How long an ended connection keeps its turn for a refresh already sent. */
+export const REFRESH_LIMIT_MS = 30_000;
+
+/** One connection's turn to refresh its tool, held from the SDK's token read until the refresh saves or fails, or the connection ends. */
+function connectionTurn(key: string) {
+  let held: (() => void) | undefined;
+  /** Whether the refresh was sent, and neither saved nor failed yet: the server may have used up the token. */
+  let sent = false;
+  let ended = false;
+  const release = () => {
+    held?.();
+    held = undefined;
+    sent = false;
+  };
+  return {
+    release,
+    ended: () => ended,
+    /** Waits for the turn; one that comes after the connection ended is given back at once, and that SDK attempt stops there. */
+    async take() {
+      if (held) return;
+      const mine = await turn(key);
+      if (ended) {
+        mine();
+        throw new ToolError("tools.fail.callEnded");
+      }
+      held = mine;
+    },
+    /** The connection's fetch, which follows its refresh: never sent once the connection ended, over when it fails or its tokens are saved. */
+    refreshing:
+      (inner: typeof fetch): typeof fetch =>
+      async (input, init) => {
+        if (!(init?.body instanceof URLSearchParams) || init.body.get("grant_type") !== "refresh_token") return inner(input, init);
+        if (ended) throw new ToolError("tools.fail.callEnded");
+        sent = true;
+        let renewed = false;
+        try {
+          const response = await inner(input, init);
+          const answer = response.clone().json() as Promise<{ access_token?: unknown } | null>;
+          const body = await answer.catch(() => null);
+          renewed = response.ok && typeof body?.access_token === "string";
+          return response;
+        } finally {
+          if (!renewed) {
+            sent = false;
+            if (ended) release();
+          }
+        }
+      },
+    /**
+     * The connection ended: its turn is given back, but after the refresh it sent, if any
+     * (`REFRESH_LIMIT_MS` at most): a waiter would send the same token.
+     */
+    end() {
+      ended = true;
+      if (sent) setTimeout(release, REFRESH_LIMIT_MS).unref();
+      else release();
+    },
+  };
+}
+
 /** Refreshes under way or waiting, all tools together (tests). */
 export const refreshTurns = () => refreshes.size;
 
@@ -316,18 +376,7 @@ export function createOAuthProvider(store: OAuthStore, mode: OAuthMode, appUrl: 
   if (provided) redactProvided(provided, secrets);
   let discovered = fixed !== undefined;
   let client = false;
-  /** Use only: this connection's turn to refresh, held from the SDK's token read until it saves or gives up. */
-  let held: (() => void) | undefined;
-  const release = () => {
-    held?.();
-    held = undefined;
-  };
-  /**
-   * Set once the connection ended. A turn is only ever held by a connection still open, which
-   * gives it back as it ends: one that comes after the end is given back at once, and that SDK
-   * attempt stops there.
-   */
-  let closed = false;
+  const own = connectionTurn(store.key);
 
   const provider: OAuthClientProvider = {
     get redirectUrl() {
@@ -387,14 +436,7 @@ export function createOAuthProvider(store: OAuthStore, mode: OAuthMode, appUrl: 
       // Connect and Re-authorize start over: no stored token is sent or refreshed.
       if (mode.kind === "authorize") return undefined;
       // With `ctx`, the SDK is about to refresh: after any refresh under way, with what it saved.
-      if (ctx && mode.kind === "use" && !held) {
-        const mine = await turn(store.key);
-        if (closed) {
-          mine();
-          throw new ToolError("tools.fail.callEnded");
-        }
-        held = mine;
-      }
+      if (ctx && mode.kind === "use") await own.take();
       const state = await store.read();
       const tokens = keep(state.issuers[issuerOf(state, ctx) ?? ""]?.tokens);
       used = tokens?.refresh_token;
@@ -404,10 +446,10 @@ export function createOAuthProvider(store: OAuthStore, mode: OAuthMode, appUrl: 
       keep(tokens);
       if (mode.kind === "use") countOAuth("refresh", "ok");
       used = tokens.refresh_token;
-      await store.change((state) => {
+      const saved = store.change((state) => {
         const issuer = issuerOf(state, ctx) ?? tokens.issuer;
         // A callback whose deadline passed was told as failed: it connects nothing. A refresh always saves, as its token is used up.
-        if (!issuer || (closed && mode.kind === "finish")) return;
+        if (!issuer || (own.ended() && mode.kind === "finish")) return;
         state.issuers[issuer] = { ...state.issuers[issuer], tokens };
         state.current = issuer;
         if (mode.kind !== "finish") return;
@@ -416,10 +458,10 @@ export function createOAuthProvider(store: OAuthStore, mode: OAuthMode, appUrl: 
         state.provided = handed ? provided!.client_id : undefined;
         if (mode.pending.discovery) state.discovery = mode.pending.discovery;
       });
-      release();
+      await saved.finally(own.release);
     },
     async redirectToAuthorization(url) {
-      release();
+      own.release();
       if (mode.kind === "authorize") {
         flow.url = authorizationUrl(url);
         for (const [name, value] of Object.entries(request?.params ?? {})) flow.url.searchParams.set(name, value);
@@ -473,10 +515,8 @@ export function createOAuthProvider(store: OAuthStore, mode: OAuthMode, appUrl: 
     started: () => startedFlow(flow, handed ? provided?.client_id : undefined),
     /** Discovery succeeded but no client could be had: the server supports neither metadata documents nor registration. */
     needsClient: () => discovered && !client,
-    /** The connection ended: its refresh turn is given back, now or as soon as it comes. */
-    release: () => {
-      closed = true;
-      release();
-    },
+    refreshing: own.refreshing,
+    /** The connection ended (`connectionTurn`). */
+    release: () => own.end(),
   };
 }

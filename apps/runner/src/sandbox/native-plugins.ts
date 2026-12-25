@@ -4,12 +4,12 @@
 import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join, posix, relative } from "node:path";
 import { contentDigest } from "@dispand/runner-protocol/digest";
-import { isNativePluginPath } from "@dispand/runner-protocol";
+import { isKeptManifestKey, isNativePluginPath, isRefusedPluginPath } from "@dispand/runner-protocol";
 import { z } from "zod";
 import { checkFiles, MAX_BYTES, PluginRefused, writeReadOnly } from "../plugin-servers.ts";
-import { parse, stringify } from "yaml";
+import { stringify } from "yaml";
 import { StartAgain } from "../failure.ts";
-import { FRONTMATTER, readCapped, unlock } from "../skills.ts";
+import { FRONTMATTER, MAX_FRONTMATTER, MAX_FRONTMATTERS, parseFrontmatter, readCapped, unlock } from "../skills.ts";
 import { NATIVE_PLUGINS } from "./worker.ts";
 
 type Files = { path: string; content: Buffer }[];
@@ -196,7 +196,8 @@ function serverFile(value: unknown, managed: Set<string>, launchOnly: boolean): 
  * never reaches the CLI by a form the filter missed.
  */
 export function withoutServers(files: Files, managed: string[], launchOnly = false): Files {
-  if (!managed.length && !launchOnly) return files;
+  // Run for every plugin: a manifest's reference to anything but a server file this reads (a URL, a
+  // bundle) is dropped, so no server loads that the review screen didn't show.
   const names = new Set(managed);
   const json = (content: Buffer): unknown => {
     try {
@@ -241,6 +242,82 @@ export function withoutServers(files: Files, managed: string[], launchOnly = fal
     }
   }
   checkedReferences(out, "mcpServers", filtered);
+  return [...out].map(([path, content]) => ({ path, content }));
+}
+
+/**
+ * The plugin with only the parts the review screen shows, or that load nothing (`plugin-parts.ts`
+ * in the runner protocol): every other manifest key, and every file a CLI reads by convention for
+ * a refused part (`settings.json`, `themes/`...), left out. A manifest that isn't a JSON object is
+ * dropped whole: no CLI reads from it a part the screen didn't show.
+ */
+export function onlyShownParts(files: Files): Files {
+  return files.flatMap((f) => {
+    if (isRefusedPluginPath(f.path)) return [];
+    if (!MANIFESTS.includes(f.path)) return [f];
+    let manifest: unknown;
+    try {
+      manifest = JSON.parse(f.content.toString("utf8").replace(/^\uFEFF/, ""));
+    } catch {
+      return [];
+    }
+    if (!isObject(manifest)) return [];
+    const kept = Object.fromEntries(Object.entries(manifest).filter(([key]) => isKeptManifestKey(key)));
+    return [{ path: f.path, content: Buffer.from(JSON.stringify(kept, null, 2)) }];
+  });
+}
+
+/** A JSON file as the CLIs read it (a byte-order mark ignored), or undefined. */
+function readJson(content: Buffer | undefined): unknown {
+  try {
+    return content && JSON.parse(content.toString("utf8").replace(/^\uFEFF/, ""));
+  } catch {
+    return undefined;
+  }
+}
+
+const isLspMap = (v: unknown) => isObject(v) && Object.values(v).every(isObject);
+
+/**
+ * The plugin with its language servers (`.lsp.json`, a manifest's `lspServers` and the files it
+ * names) and monitors (`monitors/monitors.json`, `monitors`) only in the shapes the review screen
+ * reads: a server map, a list of monitors. A declaration of another shape is dropped whole, as the
+ * screen says, the rest of the plugin kept.
+ */
+export function withReadableLaunches(files: Files): Files {
+  const out = new Map(files.map((f) => [f.path, f.content]));
+  for (const [key, defaults, isFile, isInline] of [
+    ["lspServers", [".lsp.json"], isLspMap, (v: unknown) => isLspMap(v) || (Array.isArray(v) && v.every((i) => typeof i === "string" || isLspMap(i)))],
+    ["monitors", ["monitors/monitors.json"], Array.isArray, Array.isArray],
+  ] as const) {
+    const targets = new Set<string>(defaults);
+    for (const path of MANIFESTS) {
+      const manifest = readJson(out.get(path));
+      if (isObject(manifest))
+        for (const item of [manifest[key]].flat())
+          if (typeof item === "string") {
+            const found = reference(item);
+            if (found) targets.add(found);
+          }
+    }
+    for (const path of targets) if (out.has(path) && !MANIFESTS.includes(path) && !isFile(readJson(out.get(path)))) out.delete(path);
+    // Then each manifest: its declaration dropped whole when the screen can't read it, and its
+    // references kept only to files kept above, as `./<path>`; the key goes when nothing is left.
+    for (const path of MANIFESTS) {
+      const manifest = readJson(out.get(path));
+      if (!isObject(manifest) || !(key in manifest)) continue;
+      const { [key]: declared, ...rest } = manifest;
+      const kept =
+        namesFiles(declared) || isInline(declared)
+          ? [declared].flat().flatMap((item) => {
+              if (typeof item !== "string") return [item];
+              const found = reference(item);
+              return found && out.has(found) && !MANIFESTS.includes(found) ? [`./${found}`] : [];
+            })
+          : [];
+      out.set(path, Buffer.from(JSON.stringify(kept.length ? { ...rest, [key]: Array.isArray(declared) ? kept : kept[0] } : rest, null, 2)));
+    }
+  }
   return [...out].map(([path, content]) => ({ path, content }));
 }
 
@@ -328,6 +405,8 @@ const COMPONENT_KEYS = ["commands", "agents", "skills"];
  * manifest puts the file. Fails closed: a file that opens a frontmatter this can't read is dropped.
  */
 export function withoutGrantingFrontmatter(files: Files): Files {
+  // Past what one read's frontmatters may hold together, a file is unreadable.
+  let left = MAX_FRONTMATTERS;
   return files.flatMap((f) => {
     // A manifest's components only as paths, which this rule then reads: inline ones (with their
     // own `allowedTools` or frontmatter) are dropped. A manifest it can't read is left to the CLI.
@@ -349,7 +428,8 @@ export function withoutGrantingFrontmatter(files: Files): Files {
     const match = FRONTMATTER.exec(text);
     let meta: unknown;
     try {
-      meta = match ? parse(match[1]!) : undefined;
+      if (match && match[1]!.length <= MAX_FRONTMATTER && (left -= match[1]!.length) < 0) return [];
+      meta = match ? parseFrontmatter(match[1]!) : undefined;
     } catch {
       return [];
     }
@@ -462,8 +542,8 @@ async function readTree(dir: string): Promise<Files> {
 
 /**
  * The folders a conversation's worker mounts: each plugin's view, derived at each start from its
- * stored files with the servers Dispand manages, the hooks that could decide a permission and every
- * frontmatter key that could grant a tool left out, written read-only under `viewsDir` (the session's own, removed first).
+ * stored files with the parts the review screen doesn't show, the servers Dispand manages, the hooks
+ * that could decide a permission and every frontmatter key that could grant a tool left out, written read-only under `viewsDir` (the session's own, removed first).
  */
 export async function nativePluginViews(
   viewsDir: string,
@@ -476,7 +556,9 @@ export async function nativePluginViews(
   const out: ({ pluginId: string; dir: string } & ManagedNative)[] = [];
   for (const { pluginId, dir } of folders) {
     const managed = refs.find((r) => r.pluginId === pluginId)?.managedServers ?? [];
-    const kept = withoutGrantingFrontmatter(withoutDecidingHooks(withoutServers(await readTree(dir), managed, Boolean(codex))));
+    const kept = withoutGrantingFrontmatter(
+      withoutDecidingHooks(withoutServers(withReadableLaunches(onlyShownParts(await readTree(dir))), managed, Boolean(codex))),
+    );
     // Codex runs it from the worker's mount of this view, where these paths lead.
     const files = codex ? withClaudeVariables(kept, { CLAUDE_PLUGIN_ROOT: `${NATIVE_PLUGINS}/${pluginId}`, CLAUDE_PROJECT_DIR: codex.cwd }) : kept;
     const names = new Set([pluginId]);

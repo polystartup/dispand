@@ -20,17 +20,20 @@ import { agents } from "../agents/procedures.ts";
 import { fields, tables } from "../data/tables.ts";
 import { logError } from "../log.ts";
 import { message, type MessageKey, type MessageValues, reasonOf, say, type Text } from "../messages/index.ts";
-import { CREATES, parseWithRefs, recordCreated, resolveRefs, snapshotToolPermissions } from "../platform/proposals.ts";
+import { CREATES, parseWithRefs, resolveRefs, snapshotToolPermissions } from "../platform/proposals.ts";
 import { emitLog, meter, recordError, tracer } from "../telemetry/index.ts";
 import { catalogEntry } from "../tools/catalog.ts";
 import { tools } from "../tools/procedures.ts";
 import { pollProblem, toolPollProblem } from "../tools/pollable.ts";
 import { triggers as triggerProcedures } from "../triggers/procedures.ts";
 import type { AgentDefinition, PluginDefinitions, PrimitiveDefinition, TriggerDefinition } from "./definitions.ts";
+import { unreadTable } from "./fs.ts";
+import { fieldNamed } from "./table-merge.ts";
 import { definedConsultMode } from "../agents/consults.ts";
 import { definedEscalateMode } from "../agents/escalations.ts";
 import type { PluginComponents } from "./read-plugin.ts";
 import { addServer } from "./servers.ts";
+import { byFieldIds, checkByIds, fieldNames } from "./trigger-fields.ts";
 
 // Setting a workspace up from a plugin's definitions: `setupItems` turns the definitions picked
 // into the items a proposal lists (`{ "$item": n }` where an id goes), and `runItemsAsOwner` makes
@@ -79,6 +82,15 @@ const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 const canonicalRef = (ref: string | { $item: number }) => (typeof ref === "string" ? ref : `$item:${ref.$item}`);
 type Ref = string | { $item: number };
 
+/** The owner's own tables of these names (in lower case): another plugin's table of that name isn't the workspace's. */
+async function ownTables(db: Db | Tx, workspaceId: string, names: string[]) {
+  if (!names.length) return [];
+  return db
+    .select({ id: tablesTable.id, name: tablesTable.name })
+    .from(tablesTable)
+    .where(and(eq(tablesTable.workspaceId, workspaceId), isNull(tablesTable.pluginId), inArray(sql`lower(${tablesTable.name})`, names)));
+}
+
 /**
  * The items that set up the definitions picked, in order: every table first, then every field,
  * then what makes a table primitive, so a reference or a parent always names a table already
@@ -103,6 +115,7 @@ export async function setupItems(
       digest: plugins.digest,
       workspaceId: plugins.workspaceId,
       source: plugins.source,
+      notImported: plugins.notImported,
     })
     .from(plugins)
     .where(and(eq(plugins.id, pluginId), eq(plugins.workspaceId, workspaceId)));
@@ -131,6 +144,11 @@ export async function setupItems(
   const { primitives } = plugin.definitions;
   const from = plugin.created.from ?? {};
   const waiting: Waiting[] = [];
+  /** Why what names a table waits, when the plugin's own file of that table may be one that wasn't read. */
+  const unread = (table: string) => {
+    const file = unreadTable(plugin, table);
+    return file ? say("plugins.setup.waiting.tableUnread", { table, file }) : undefined;
+  };
 
   const picked: PrimitiveDefinition[] = [];
   for (const name of pick.primitives ?? []) {
@@ -183,13 +201,7 @@ export async function setupItems(
       ),
     ),
   ];
-  const workspace = outside.length
-    ? await db
-        .select({ id: tablesTable.id, name: tablesTable.name })
-        .from(tablesTable)
-        // The owner's own tables: another plugin's table of that name isn't the workspace's.
-        .where(and(eq(tablesTable.workspaceId, workspaceId), isNull(tablesTable.pluginId), inArray(sql`lower(${tablesTable.name})`, outside)))
-    : [];
+  const workspace = await ownTables(db, workspaceId, outside);
 
   for (const p of picked) {
     const table = tableOf.get(p.name.toLowerCase())!;
@@ -207,9 +219,10 @@ export async function setupItems(
         if (primitives.some((d) => same(d.name, f.references!))) {
           references = pluginTable(f.references, p);
         } else {
-          references = workspace.find((t) => same(t.name, f.references!))?.id;
+          const why = unread(f.references);
+          references = why ? undefined : workspace.find((t) => same(t.name, f.references!))?.id;
           if (!references) {
-            waiting.push({ definition: key, reason: say("plugins.setup.waiting.noWorkspaceTable", { table: f.references }) });
+            waiting.push({ definition: key, reason: why ?? say("plugins.setup.waiting.noWorkspaceTable", { table: f.references }) });
             continue;
           }
         }
@@ -242,6 +255,7 @@ export async function setupItems(
     workspaceId: plugin.workspaceId,
     pluginId,
     definitions: plugin.definitions,
+    unread,
     servers: plugin.components.mcpServers,
     digest: plugin.digest,
     from,
@@ -283,6 +297,7 @@ async function agentSetup(
     workspaceId,
     pluginId,
     definitions: { agents: definitions, triggers: triggerDefinitions },
+    unread,
     servers,
     digest,
     from,
@@ -294,6 +309,7 @@ async function agentSetup(
     workspaceId: string;
     pluginId: string;
     definitions: PluginDefinitions;
+    unread: (table: string) => Text | undefined;
     servers: PluginComponents["mcpServers"];
     /** The digest of the plugin's kept files: what a stdio server's runner tool is added with. */
     digest: string | null;
@@ -346,16 +362,13 @@ async function agentSetup(
   const named = [
     ...picked.flatMap((a) => (Array.isArray(a.definition.tables) ? a.definition.tables : [])),
     ...triggers.flatMap((t) => (t.config.kind === "primitive" ? [t.config.table] : [])),
+    ...triggers.flatMap((t) => (t.doneWhen?.wroteIn === undefined ? [] : [t.doneWhen.wroteIn])),
   ];
   const outside = [...new Set(named.map((n) => n.toLowerCase()).filter((n) => !tableOf.has(n)))];
-  const workspace = outside.length
-    ? await db
-        .select({ id: tablesTable.id, name: tablesTable.name })
-        .from(tablesTable)
-        // The owner's own tables: another plugin's table of that name isn't the workspace's.
-        .where(and(eq(tablesTable.workspaceId, workspaceId), isNull(tablesTable.pluginId), inArray(sql`lower(${tablesTable.name})`, outside)))
-    : [];
-  const tableNamed = (name: string): Ref | undefined => tableOf.get(name.toLowerCase()) ?? workspace.find((t) => same(t.name, name))?.id;
+  const workspace = await ownTables(db, workspaceId, outside);
+  const tableNamed = (name: string): Ref | undefined =>
+    tableOf.get(name.toLowerCase()) ?? (unread(name) ? undefined : workspace.find((t) => same(t.name, name))?.id);
+  const noTable = (table: string) => unread(table) ?? say("plugins.setup.waiting.noTable", { table });
 
   // An agent comes after the ones it consults, so it can name them; in a loop, the first one placed waits for its consult.
   const pending = picked.filter((a) => !agentOf.has(a.definition.name.toLowerCase()));
@@ -440,7 +453,7 @@ async function agentSetup(
     if (Array.isArray(d.tables)) {
       const missing = d.tables.filter((n) => tableNamed(n) === undefined);
       if (missing.length) {
-        waiting.push({ definition: key, reason: say("plugins.setup.waiting.noTable", { table: missing[0]! }) });
+        waiting.push({ definition: key, reason: noTable(missing[0]!) });
         continue;
       }
       dataTables = d.tables.map((n) => tableNamed(n)!);
@@ -508,49 +521,27 @@ async function agentSetup(
       wait(say("plugins.setup.waiting.noAgent", { agent: t.agent }));
       continue;
     }
+    // Its check's table, by name: the plugin's as made here, else the workspace's.
+    const wroteIn = t.doneWhen?.wroteIn === undefined ? undefined : tableNamed(t.doneWhen.wroteIn);
+    if (t.doneWhen?.wroteIn !== undefined && wroteIn === undefined) {
+      wait(say("plugins.setup.waiting.noTable", { table: t.doneWhen.wroteIn }));
+      continue;
+    }
+    let fieldIds: Ref[] = [];
     let config: Record<string, unknown>;
     if (t.config.kind === "primitive") {
-      const { table, fields, ...rest } = t.config;
-      const tableId = tableNamed(table);
+      const tableId = tableNamed(t.config.table);
       if (tableId === undefined) {
-        wait(say("plugins.setup.waiting.noTable", { table }));
+        wait(noTable(t.config.table));
         continue;
       }
-      const fieldIds: Ref[] = [];
-      const missing = await (async () => {
-        if (!fields) return null;
-        const rows =
-          typeof tableId === "string"
-            ? await db
-                .select({ id: fieldsTable.id, name: fieldsTable.name })
-                .from(fieldsTable)
-                .where(
-                  and(
-                    eq(fieldsTable.tableId, tableId),
-                    inArray(fieldsTable.tableId, db.select({ id: tablesTable.id }).from(tablesTable).where(eq(tablesTable.workspaceId, workspaceId))),
-                  ),
-                )
-            : [];
-        for (const name of fields) {
-          const row = rows.find((r) => same(r.name, name));
-          // A field this setup makes is named by its item.
-          const item = prior.findIndex(
-            (i) =>
-              i.tool === "fields_create" &&
-              same((i.input as { name: string }).name, name) &&
-              canonicalRef((i.input as { tableId: Ref }).tableId) === canonicalRef(tableId),
-          );
-          if (row) fieldIds.push(row.id);
-          else if (item >= 0) fieldIds.push({ $item: item });
-          else return name;
-        }
-        return null;
-      })();
-      if (missing !== null) {
-        wait(say("plugins.setup.waiting.noField", { field: missing }));
+      const found = await fieldRefs(db, workspaceId, prior, tableId, fieldNames(t.config, t.doneWhen));
+      if (!Array.isArray(found)) {
+        wait(say("plugins.setup.waiting.noField", { field: found.missing }));
         continue;
       }
-      config = { ...rest, tableId, ...(fields ? { fields: fieldIds } : {}) };
+      fieldIds = found;
+      config = byFieldIds(t.config, tableId, fieldIds);
     } else if (t.config.kind === "poll") {
       const { server, catalog, ...rest } = t.config;
       const name = server ?? `catalog:${catalog}`;
@@ -583,10 +574,46 @@ async function agentSetup(
       }
       config = { ...rest, toolId };
     } else config = t.config;
-    const { name, instructions, concurrency, rateCap } = t;
-    items.push({ tool: "triggers_create", input: { agentId, name, instructions, concurrency, rateCap, config }, from: key });
+    const { agent: _agent, config: _config, doneWhen, ...fields } = t;
+    const check = doneWhen && checkByIds(doneWhen, t.config.kind === "primitive" ? t.config : {}, wroteIn, fieldIds);
+    items.push({ tool: "triggers_create", input: { agentId, ...fields, config, ...(check ? { doneWhen: check } : {}) }, from: key });
   }
   return { items, waiting };
+}
+
+/**
+ * The ids of a table's fields by name, in order: the workspace's field, else the item of this setup that makes it.
+ * The first name that is neither, when one isn't.
+ */
+async function fieldRefs(db: Db | Tx, workspaceId: string, prior: ProposalItem[], tableId: Ref, named: string[]): Promise<Ref[] | { missing: string }> {
+  if (named.length === 0) return [];
+  const rows =
+    typeof tableId === "string"
+      ? await db
+          .select({ id: fieldsTable.id, name: fieldsTable.name, pluginField: fieldsTable.pluginField })
+          .from(fieldsTable)
+          .where(
+            and(
+              eq(fieldsTable.tableId, tableId),
+              inArray(fieldsTable.tableId, db.select({ id: tablesTable.id }).from(tablesTable).where(eq(tablesTable.workspaceId, workspaceId))),
+            ),
+          )
+      : [];
+  const ids: Ref[] = [];
+  for (const name of named) {
+    const row = fieldNamed(rows, name);
+    // A field this setup makes is named by its item.
+    const item = prior.findIndex(
+      (i) =>
+        i.tool === "fields_create" &&
+        same((i.input as { name: string }).name, name) &&
+        canonicalRef((i.input as { tableId: Ref }).tableId) === canonicalRef(tableId),
+    );
+    if (row) ids.push(row.id);
+    else if (item >= 0) ids.push({ $item: item });
+    else return { missing: name };
+  }
+  return ids;
 }
 
 /** How each item of a setup ended. */
@@ -639,7 +666,12 @@ export function runItemsAsOwner(context: PluginContext, pluginId: string, items:
               : undefined;
             const pluginElement = elementOf(item);
             output = await call(procedure as never, input as never, {
-              context: { ...context, approvedToolTargets: permissions, ...(pluginElement ? { pluginElement } : {}) } as never,
+              context: {
+                ...context,
+                approvedToolTargets: permissions,
+                ...(pluginElement ? { pluginElement } : {}),
+                ...(item.from ? { pluginRecord: { pluginId, from: item.from } } : {}),
+              } as never,
               path: [...path],
             });
           } catch (err) {
@@ -658,7 +690,6 @@ export function runItemsAsOwner(context: PluginContext, pluginId: string, items:
         }
         const kind = CREATES[item.tool];
         const id = kind ? idOf(output) : null;
-        if (kind && id) await recordCreated(context.db, pluginId, kind, id, item.from);
         made.push(id ? { ...item, createdId: id } : item);
         outcomes.push({ ...at, outcome: "made", ...(id ? { id } : {}) });
       }

@@ -5,7 +5,8 @@ import { inScope, setTenancy, shared, SYSTEM } from "../db/scope.ts";
 import { audit, events, memories, organizations, user, workspaces } from "../db/schema.ts";
 import { ORGANIZATION_HEADER } from "../workspace/authorize.ts";
 import { router } from "../rpc/router.ts";
-import { ownerContext, recordScopes } from "../runners/test-support.ts";
+import { pgliteClient } from "../db/test-support.ts";
+import { ownerContext, recordingDb, recordScopes } from "../runners/test-support.ts";
 import { auditSweepScopes, SWEEP_BATCH, sweepAudit } from "./sweep.ts";
 
 const DAY = 24 * 60 * 60_000;
@@ -139,4 +140,22 @@ test("a sweep deletes in batches until none is left past the retention", async (
   await db.insert(audit).values(row(ownerId, "new", daysAgo(0.5), workspaceId));
   expect(await sweepAudit(db, now)).toEqual({ removed: past });
   expect(await db.select({ id: audit.id }).from(audit).where(eq(audit.ownerId, ownerId))).toEqual([{ id: "new" }]);
+});
+
+test("the sweep reads only the rows past the shortest retention, by an index", { tags: ["pglite-only"] }, async () => {
+  const { db } = await ownerContext();
+  const recorder = await recordingDb(db);
+  await auditSweepScopes(recorder.db, now);
+  await sweepAudit(recorder.db, now);
+  const reads = recorder.bound.filter(({ query }) => /from "(audit|spending_calls)"/.test(query));
+  // The listing and the sweep's own listing or deletion, of each table.
+  expect(reads).toHaveLength(4);
+  const plans = await pgliteClient(db).transaction(async (tx) => {
+    // The tables are empty here: a scan of them would always be the cheapest.
+    await tx.exec("set local enable_seqscan = off; set local enable_bitmapscan = off");
+    const found: string[] = [];
+    for (const { query, params } of reads) found.push(JSON.stringify((await tx.query(`explain ${query}`, params)).rows));
+    return found;
+  });
+  for (const plan of plans) expect(plan).toMatch(/Index Cond: \(at < /);
 });

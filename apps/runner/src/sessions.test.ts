@@ -3,7 +3,15 @@ import { mkdtemp, readdir, readFile, realpath, rm, stat } from "node:fs/promises
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import type { Options, query, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
-import { type HarnessEvent, MAX_LIVE_SESSIONS, SESSION_ALREADY_RUNNING, SESSION_NOT_RUNNING, type SessionStart, consultAnswer } from "@dispand/runner-protocol";
+import {
+  type HarnessEvent,
+  MAX_LIVE_SESSIONS,
+  MODEL_KEY_REFUSED,
+  SESSION_ALREADY_RUNNING,
+  SESSION_NOT_RUNNING,
+  type SessionStart,
+  consultAnswer,
+} from "@dispand/runner-protocol";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import { outgoing, TOKEN_SHOWN, RUNNER_REVOKED, Sessions, type SessionsOptions, withCleanup } from "./sessions.ts";
 import { StartAgain } from "./failure.ts";
@@ -16,7 +24,7 @@ import { fakeCodex } from "./fixtures/fake-codex-bin.ts";
 import { ownCodex } from "./fixtures/npm-codex.ts";
 import { CODEX_DENIAL_UNSUPPORTED } from "./native-permissions.ts";
 import { TOOL_UNCONFIRMED } from "./tool-policy.ts";
-import type { Sandbox, Worker } from "./sandbox/worker.ts";
+import { type Sandbox, TOOL_NEEDS_GVISOR, type Worker } from "./sandbox/worker.ts";
 
 /** `text` with each data block's random tag masked by order of first use (`@dispand/runner-protocol`'s `data-block.ts`): a block closed by another tag differs. */
 function untagged(text: string): string {
@@ -506,6 +514,15 @@ test.each([
   const { base, events, fake, sessions } = await setup();
   await sessions.handle({ type: "session.start", start: { ...start("ses_1", "run_a"), ...extra } });
   expect(events).toEqual([["ses_1", { type: "error", message }]]);
+  expect(fake.calls).toHaveLength(0);
+  await expect(stat(join(base, "root", "runs", "run_a"))).rejects.toThrow();
+});
+
+test("a runner tool with its own image ends the start on a runner without gVisor, before the CLI starts or any folder is made", async () => {
+  const image = `mcr.example/playwright/mcp@sha256:${"a".repeat(64)}`;
+  const { base, events, fake, sessions } = await setup(undefined, undefined, undefined, { mcpServers: { browser: { command: "node", sandbox: { image } } } });
+  await sessions.handle({ type: "session.start", start: { ...start("ses_1", "run_a"), mcpServers: [{ name: "browser", type: "runner", tool: "browser" }] } });
+  expect(events).toEqual([["ses_1", { type: "error", message: TOOL_NEEDS_GVISOR }]]);
   expect(fake.calls).toHaveLength(0);
   await expect(stat(join(base, "root", "runs", "run_a"))).rejects.toThrow();
 });
@@ -1585,6 +1602,29 @@ test("hello lists a session from the moment its start is taken; a refused start 
   // A message of a session the runner doesn't run: not taken, and told "not running", which resumes it.
   await sessions.receive({ type: "session.send", sessionId: "ses_3", n: 3, text: "Hello" });
   expect(events.filter(([id]) => id === "ses_3")).toEqual([["ses_3", SESSION_NOT_RUNNING]]);
+});
+
+test("a session whose provider refuses the runner's key ends at once, saying so, not after its CLI's own retries", async () => {
+  const { events, sessions } = await setup();
+  // A CLI that keeps retrying: it ends only when its session is stopped.
+  const query = (({ prompt, options }: { prompt: AsyncIterable<SDKUserMessage>; options: { abortController: AbortController } }) => {
+    async function* script(): AsyncGenerator<SDKMessage> {
+      await prompt[Symbol.asyncIterator]().next();
+      yield { type: "system", subtype: "init", session_id: "cli-1" } as SDKMessage;
+      await new Promise((r) => options.abortController.signal.addEventListener("abort", r));
+    }
+    return Object.assign(script(), { interrupt: vi.fn(async () => undefined), setMcpServers: vi.fn(async () => ({ added: [], removed: [], errors: {} })) });
+  }) as unknown as typeof import("@anthropic-ai/claude-agent-sdk").query;
+  (sessions as unknown as { options: SessionsOptions }).options.claude = { query };
+  const worker = vi.fn(async () => ({ claudeConfigDir: "/c", codexHome: "/x", launch: vi.fn(), probe: vi.fn(), command: vi.fn(), remove: async () => {} }));
+  (sessions as unknown as { options: SessionsOptions }).options.sandbox = { runtime: "runsc", worker } as unknown as Sandbox;
+  void sessions.handle({ type: "session.start", start: start("ses_1", "run_a") });
+  await waitFor(() => expect(events).toContainEqual(["ses_1", { type: "cli-session", cliSessionId: "cli-1" }]));
+  const { meter } = (worker.mock.calls[0] as unknown[])[3] as { meter: import("./sandbox/egress.ts").Meter };
+  meter.keyRefused("anthropic");
+  meter.keyRefused("anthropic");
+  await ended(events, "ses_1");
+  expect(events.filter(([, e]) => e.type === "error")).toEqual([["ses_1", { type: "error", message: MODEL_KEY_REFUSED.anthropic }]]);
 });
 
 test("a worker's forwarder reports its calls in place of the CLI's own reports, and a hold makes it refuse", async () => {

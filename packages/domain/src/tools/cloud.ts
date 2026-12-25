@@ -64,14 +64,15 @@ export function installedToolCaller(db: Db, secrets: SecretBox, installed: Insta
       const refused = await workspaceRefusal(db, tool.workspaceId, "job_call");
       if (refused) return { text: refused.message, isError: true };
       if (typeof args !== "object" || args === null || Array.isArray(args)) return { text: "The arguments must be an object.", isError: true };
-      const called =
-        mark === toolMark(secrets, tool)
-          ? await installed.call(tool, actionName, args as Record<string, unknown>, signal, approved)
-          : { ok: false as const, error: stored("tools.changed") };
+      const current = mark === toolMark(secrets, tool);
+      const called = current
+        ? await installed.call(tool, actionName, args as Record<string, unknown>, signal, approved)
+        : { ok: false as const, error: stored("tools.changed") };
       // A Job's call leaves its Audit row; a workflow run's session writes none.
       if (jobId) await recordToolCall(db, { ownerId: jobOwnerId ?? null, runId: jobId, agentId }, tool, actionName, called);
-      if (!called.ok) return { text: storedSentence(called.error), isError: true };
-      if (!jobId || !filesOwnerId || !files) return { text: called.result.text, isError: called.result.isError };
+      // Refused before calling (the tool changed), it surely didn't act.
+      if (!called.ok) return { text: storedSentence(called.error), isError: true, ...(current ? { unanswered: true as const } : {}) };
+      if (!jobId || !filesOwnerId || !files) return { text: called.result.agentText ?? called.result.text, isError: called.result.isError };
       const result = await keepJobFiles(db, files, { ownerId: filesOwnerId, runId: jobId }, called.result).catch((err: unknown) => {
         logError("tool files not kept", err, { ref: jobId });
         return null;

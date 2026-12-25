@@ -2,5 +2,11 @@
   "agent": "Matter upkeep",
   "name": "Matter changed",
   "instructions": "Update the conclusions.",
-  "config": { "kind": "primitive", "table": "Matters", "operations": ["updated"] }
+  "config": {
+    "kind": "primitive",
+    "table": "Matters",
+    "operations": ["updated"],
+    "conditions": [{ "fieldId": "Conclusions", "op": "not-empty" }]
+  },
+  "doneWhen": { "wroteIn": "Matters", "rowMeets": [{ "fieldId": "Conclusions", "op": "not-empty" }] }
 }

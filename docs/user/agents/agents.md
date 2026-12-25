@@ -30,7 +30,7 @@ The **Settings** tab shows these fields in this order.
 | --- | --- | --- |
 | **Name** | The agent's name. | 100 characters |
 | **Description** | What it is for and when to consult it. Agents that may consult it read this. | 2,000 characters |
-| **Model** | The harness, model and reasoning effort that run it. See below. | |
+| **Model** | **Fixed**: the harness, model and reasoning effort that run it. **Match tags**: the models it may run on. See below. | |
 | **Skills** | Skill packages the agent can use. | |
 | **Tools** | The tools it may call. | |
 | **Native plugins** | Marketplace plugins that run whole for this agent. Shown once the agent exists. | |
@@ -43,7 +43,7 @@ The **Settings** tab shows these fields in this order.
 | **Prefer to ask agents over humans** | Shown only when it may both consult and escalate. | |
 | **System prompt** | What the agent is and how it works, sent at the start of every session. | 100,000 characters |
 
-Choose **Save** to apply your changes.
+Choose **Save** to apply your changes. Only what you changed is saved. If something you changed was also changed since you opened the page (by an approved proposal, for example), **Save** is refused and nothing is saved: open the agent again and redo your change.
 
 :::note
 Proposals and plugin views call the system prompt **Instructions**. It is the same field.
@@ -51,7 +51,20 @@ Proposals and plugin views call the system prompt **Instructions**. It is the sa
 
 ### Model
 
-Choose **Model** to pick what runs the agent, in three columns: **Harness**, **Models** and **Reasoning**. A model the list doesn't have goes in with **Custom model…**. Without a model of its own, the agent uses the harness's default model. Changing the harness clears the model and effort you chose. **Reasoning** is **Low**, **Medium** or **High**, or the harness's default. An OpenAI-compatible harness has no reasoning setting.
+Choose **Model** to pick what runs the agent, in three columns: **Harness**, **Models** and **Reasoning**. A model the list doesn't have goes in with **Custom model…**. Without a model of its own, the agent uses the harness's default model. Changing the harness clears the model and effort you chose. An agent's proposal that moves an agent to another harness shows this too: its card reads "the harness's default" for the model and effort. A proposal that leaves the model out keeps it. **Reasoning** is **Low**, **Medium** or **High**, or the harness's default. An OpenAI-compatible harness has no reasoning setting.
+
+**Model** has two modes: **Fixed**, described above, and **Match tags**. With **Match tags**, the agent runs on any model that matches its tags, in four groups:
+
+- **Class**: **Frontier**, **Premium**, **Standard**, **Economy** or **Lightweight**. Dispand keeps the list of models in each class, and updates it with each release.
+- **Provider**: **Anthropic** or **OpenAI**.
+- **Billing**: **User subscription** (the subscription of the person whose work it is, enrolled on a runner: whoever starts it, or a schedule's owner unless its **Runs on** is **Workspace model key**; see [Triggers](../automate/triggers.md#schedule)) or **Workspace API** (the workspace's API keys, within its budgets).
+- **Harness**: the workspace's harnesses, by name. An OpenAI-compatible harness, or one that skips approvals, matches only when you select it here.
+
+A model must match at least one tag in each group you use. A group left empty allows any option. Tick **Frontier** and **Premium** with **Anthropic**, for example, and the agent may run on Anthropic's Frontier and Premium models only.
+
+Under the tags, the page counts the matches and how many are available now. Choose the count to list them: each says its model, harness, who pays and whether it is available. The list is yours: it shows your own subscriptions only. When the tags match only a subscription you haven't enrolled, the page says **Connect your subscription on a runner** and links to the runner. **Clear tags** removes every tag, and you can't save an agent with no tag. **Reasoning** applies to every match. **Preview chat** says where a conversation started now would run. If the page can't check the matches, it says so: choose **Try again**.
+
+Each Job or conversation takes the first available match when it starts, your subscriptions first, and keeps it to the end. When no match can take it (busy, offline or signed out), it waits for the first one that can. See [Sessions at once](harnesses.md#sessions-at-once). To go back to one model, choose **Fixed**.
 
 ### Skills
 

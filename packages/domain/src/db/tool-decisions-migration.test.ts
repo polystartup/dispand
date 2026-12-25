@@ -1,7 +1,8 @@
 import { sql } from "drizzle-orm";
-import { expect, onTestFinished, test } from "vitest";
+import { expect, test } from "vitest";
 import { toolPermissionTarget } from "../agents/tool-ask.ts";
-import { closeDb, migrateDb, openDb } from "./client.ts";
+import { migrateDb } from "./client.ts";
+import { emptyDb } from "../runners/test-support.ts";
 import { migrateTo } from "./upgrade-fixture.ts";
 
 // What each agent could do with its tools' actions, saved as lists in two tables, becomes one decision per action (0189).
@@ -11,8 +12,7 @@ test.each([
   ["the old lists dropped by a later upgrade", true],
   ["both migrations in one upgrade", false],
 ])("each saved permission keeps what it was, and the stricter one where two meet: %s", async (_, stop) => {
-  const db = await openDb("pglite://memory");
-  onTestFinished(() => closeDb(db));
+  const db = await emptyDb();
   await migrateTo(db, "0186_one_stem_per_workspace");
   const json = (value: unknown) => sql`${JSON.stringify(value)}::jsonb`;
   const named = (names: string[]) => json(names.map((name) => ({ name, description: "", inputSchema: {} })));
@@ -101,8 +101,7 @@ test.each([
 });
 
 test("0062 gives a runner's catalog tool its defaults where nothing was chosen, and changes no other", async () => {
-  const db = await openDb("pglite://memory");
-  onTestFinished(() => closeDb(db));
+  const db = await emptyDb();
   await migrateTo(db, "0061_plugin_definitions");
   await db.execute(sql`insert into "user" (id, name, email) values ('u', 'Ada', 'ada@example.com')`);
   await db.execute(sql`insert into harnesses (id, owner_id, name, type, kind) values ('h', 'u', 'API', 'cloud', 'anthropic')`);

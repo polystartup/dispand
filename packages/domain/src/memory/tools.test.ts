@@ -6,8 +6,9 @@ import { router } from "../rpc/router.ts";
 import { runnerWithClis, asCli, ownerContext } from "../runners/test-support.ts";
 import { stopTelemetry } from "../telemetry/index.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
-import { MAX_MEMORY_ENTRIES, type MemoryTarget, PATH_RULE } from "./model.ts";
+import { MAX_MEMORY_ENTRIES, memoryPlace, type MemoryScope, type MemoryTarget, PATH_RULE } from "./model.ts";
 import { listMemory, memoryRevisionsOf } from "./store.ts";
+import { refuseProposedWrite } from "./tools.ts";
 
 const entry = (path: string, body = "Body") => ({ path, name: `Name of ${path}`, description: `About ${path}`, type: "fact", body });
 const notFound = { ok: false, error: "Not found" };
@@ -66,6 +67,48 @@ test("a Job writes each scope its targets name, and the write records its agent,
   expect((await listMemory(configurer.context.db, configurer.context.workspaceId, { scope: "workspace" }))[0]!.author).toMatchObject({ configure: true });
 });
 
+test("each memory tool writes exactly the place its card names (memoryPlace), and a scope its ids contradict is refused before any card", async () => {
+  const { context, agent, job, t1, tool } = await setup();
+  const places: Record<string, MemoryScope> = {
+    workspace: { scope: "workspace" },
+    agent: { scope: "agent", agentId: agent.id },
+    table: { scope: "table", tableId: t1.id },
+  };
+  const paths = async (): Promise<Record<string, string[]>> =>
+    Object.fromEntries(
+      await Promise.all(Object.entries(places).map(async ([k, where]) => [k, (await listMemory(context.db, context.workspaceId, where)).map((e) => e.path)])),
+    );
+  for (const scope of ["workspace", "agent", "table"] as const) {
+    const input = { scope, ...(scope === "table" ? { tableId: t1.id } : {}) };
+    const card = memoryPlace(input);
+    expect(card).toEqual(scope === "table" ? { scope, tableId: t1.id } : { scope });
+    if ("error" in card) throw new Error(card.error);
+    const path = `${scope}.md`;
+    await tool("memory_add", { ...input, ...entry(path) });
+    await tool("memory_update", { ...input, ...entry(path, "Changed") });
+    // Only the place the card names holds it, rewritten.
+    for (const [k, list] of Object.entries(await paths())) expect(list.includes(path), `${scope} in ${k}`).toBe(k === card.scope);
+    expect((await listMemory(context.db, context.workspaceId, places[scope]!)).find((e) => e.path === path)!.body).toBe("Changed");
+    expect(await tool("memory_remove", { ...input, path })).toMatchObject({ ok: true });
+    expect((await paths())[scope]).not.toContain(path);
+  }
+  const before = await paths();
+  for (const name of ["memory_add", "memory_update", "memory_remove"]) {
+    for (const input of [{ scope: "workspace", tableId: t1.id }, { scope: "agent", tableId: t1.id }, { scope: "person", tableId: t1.id }, { scope: "table" }]) {
+      const why = memoryPlace(input);
+      expect(why).toHaveProperty("error");
+      const call = { ...input, ...entry("rules.md") };
+      // Refused by name when proposed (no card is made), and when called.
+      expect(await refuseProposedWrite(context, job, call as never)).toBe((why as { error: string }).error);
+      expect(await tool(name, name === "memory_remove" ? { ...input, path: "rules.md" } : call)).toMatchObject({
+        ok: false,
+        error: expect.stringContaining((why as { error: string }).error),
+      });
+    }
+  }
+  expect(await paths()).toEqual(before);
+});
+
 test("a write outside the Job's targets is refused with the target named", async () => {
   const { t1, tool } = await setup(["data"], ["agent"]);
   expect(await tool("memory_add", { scope: "workspace", ...entry("a.md") })).toEqual({
@@ -107,6 +150,11 @@ test("a Job that learns nothing reads memory but has no write tool", async () =>
     "questions_answer",
     "memory_read",
     "artifact_show",
+    "files_read",
+    "files_save",
+    "skills_read",
+    "skills_write",
+    "notes_leave",
   ]);
   expect(await bare.tool("memory_read", { scope: "workspace" })).toEqual({ ok: true, output: { entries: 0, index: "" } });
 });
@@ -144,8 +192,12 @@ test("memory_read gives another agent's memory only to a Job that configures the
     output: { body: "Secret sauce", author: { type: "person" }, accepted: true },
   });
   expect(await configurer.tool("memory_read", { scope: "agent", agentId: "agent_nobody" })).toEqual(notFound);
-  // Writes to the agent scope always land in the Job's own agent's memory.
-  await configurer.tool("memory_add", { scope: "agent", agentId: configurer.other.id, ...entry("mine.md") });
+  // Writes to the agent scope always land in the Job's own agent's memory: naming another's is refused, not dropped.
+  expect(await configurer.tool("memory_add", { scope: "agent", agentId: configurer.other.id, ...entry("theirs.md") })).toEqual({
+    ok: false,
+    error: 'input: Unrecognized key: "agentId"',
+  });
+  await configurer.tool("memory_add", { scope: "agent", ...entry("mine.md") });
   expect(
     (await listMemory(configurer.context.db, configurer.context.workspaceId, { scope: "agent", agentId: configurer.agent.id })).map((e) => e.path),
   ).toEqual(["mine.md"]);

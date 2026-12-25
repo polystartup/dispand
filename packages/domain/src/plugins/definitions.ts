@@ -1,15 +1,17 @@
 import { english, isMessageKey, type Message, type MessageKey, say } from "../messages/index.ts";
 import { storable } from "@dispand/runner-protocol";
-import { parse } from "yaml";
 import { z } from "zod";
 import { AgentFields } from "../agents/procedures.ts";
 import { FieldInput } from "../data/tables.ts";
-import { MAX_FILE_BYTES, SKILL_NAME, splitSkillMd } from "../skills/package.ts";
+import { FrontmatterTooLarge, MAX_FILE_BYTES, parseFrontmatter, SKILL_NAME, splitSkillMd } from "../skills/package.ts";
 import { StorableText } from "../text.ts";
 import { catalogEntry } from "../tools/catalog.ts";
-import { INTERACTION, ROW_OPERATIONS, TriggerConfig, TriggerFields } from "../triggers/model.ts";
-import { kindAt, list, Notes, PluginError, readRegular } from "./fs.ts";
+import { INTERACTION, MAX_CONDITIONS, ROW_OPERATIONS, TriggerConfig, TriggerFields } from "../triggers/model.ts";
+import { FOLDER, kindAt, list, Notes, PluginError, readRegular } from "./fs.ts";
+import { Filter } from "../data/query.ts";
 import { allStorable } from "./marketplace.ts";
+import { widensWhenAbsent } from "../platform/strict-input.ts";
+import { fieldNames } from "./trigger-fields.ts";
 
 /**
  * The `com.dispand` extension of an Agent Plugins plugin: definitions of primitives (tables),
@@ -19,7 +21,6 @@ import { allStorable } from "./marketplace.ts";
  * Each file is read and checked alone: a bad one is listed as not imported and its siblings load.
  */
 
-export const FOLDER = "com.dispand";
 /** Definitions of each kind one plugin may hold. */
 const MAX_DEFINITIONS = 100;
 const MAX_NAMES = 100;
@@ -57,7 +58,7 @@ export const AgentFrontmatter = AgentFields.pick({ name: true, bundles: true, se
     /** Names of servers of the plugin's `mcp.json`, or `catalog:<id>` for an entry of Dispand's catalog. */
     tools: Names.default([]),
     /** The tables its Jobs may work on: all, or these, by name (the plugin's or the workspace's). */
-    tables: z.union([z.literal("all"), Names]).optional(),
+    tables: widensWhenAbsent(z.union([z.literal("all"), Names]).optional()),
     /** The plugin's other agents it may consult, by definition name. `ask` is read and ignored: marketplaces still publish it. */
     consults: z
       .array(z.object({ agent: Name, ask: z.boolean().optional() }).strict())
@@ -76,6 +77,12 @@ const PrimitiveConfig = z
       .min(1)
       .max(3),
     fields: Names.min(1).optional(),
+    /** Its conditions on the row's values (`triggers/model.ts`), each field by name. */
+    conditions: z
+      .array(Filter.extend({ fieldId: Name.describe("The name of a field of the watched table.") }).strict())
+      .min(1)
+      .max(MAX_CONDITIONS)
+      .optional(),
   })
   .strict()
   .refine((c) => retiredTable(c.table) || c.operations.every((o) => ROW_OPERATIONS.includes(o as never)), {
@@ -90,8 +97,21 @@ const PollConfig = Poll.omit({ toolId: true })
   .strict()
   .refine((c) => (c.server === undefined) !== (c.catalog === undefined), { error: "triggers.invalid.pollSource" satisfies MessageKey, path: ["server"] });
 
-export const TriggerDefinition = TriggerFields.omit({ config: true })
-  .extend({ agent: Name, config: z.union([Manual.strict(), Schedule.strict(), PrimitiveConfig, PollConfig]) })
+/** A trigger's check (`triggers/model.ts`, `DoneWhen`) with names in place of ids: set when the trigger is made, its owner's then. */
+const DoneWhenByName = z
+  .object({
+    wroteIn: Name.describe("The name of a table: each Job must add or change at least one row of it.").optional(),
+    rowMeets: z
+      .array(Filter.extend({ fieldId: Name.describe("The name of a field of the watched table.") }).strict())
+      .min(1)
+      .max(MAX_CONDITIONS)
+      .optional(),
+  })
+  .strict()
+  .refine((d) => d.wroteIn !== undefined || d.rowMeets !== undefined, { error: "triggers.invalid.doneWhenEmpty" satisfies MessageKey });
+
+export const TriggerDefinition = TriggerFields.omit({ config: true, doneWhen: true })
+  .extend({ agent: Name, config: z.union([Manual.strict(), Schedule.strict(), PrimitiveConfig, PollConfig]), doneWhen: DoneWhenByName.optional() })
   .strict();
 
 export type FieldDefinition = z.infer<typeof FieldDefinition>;
@@ -159,14 +179,24 @@ async function readFiles(root: string, kind: string, extension: string, notImpor
   return files;
 }
 
+/** The name a JSON definition that didn't read gives itself, when it can be read. */
+function nameIn(text: string): { defines?: string } {
+  try {
+    const name = Name.safeParse((JSON.parse(text) as { name?: unknown } | null)?.name);
+    return name.success ? { defines: name.data } : {};
+  } catch {
+    return {};
+  }
+}
+
 /** Parses each file with `parse`, skipping (and listing) one that fails or reuses a name. */
 function parseAll<T extends { name: string }>(files: { file: string; text: string }[], notImported: Notes, parseOne: (text: string) => T | Bad): Read<T>[] {
   const read: Read<T>[] = [];
   for (const { file, text } of files) {
     const value = storable(text) ? parseOne(text) : bad("notImported.unstorable");
-    if (value instanceof Bad) notImported.push({ component: "definition", name: file, reason: value.reason });
+    if (value instanceof Bad) notImported.push({ component: "definition", name: file, reason: value.reason, ...nameIn(text) });
     else if (read.some((r) => r.value.name.toLowerCase() === value.name.toLowerCase())) {
-      notImported.push({ component: "definition", name: file, reason: say("notImported.definitionDuplicate", { name: value.name }) });
+      notImported.push({ component: "definition", name: file, reason: say("notImported.definitionDuplicate", { name: value.name }), defines: value.name });
     } else read.push({ file, value });
   }
   return read;
@@ -191,9 +221,9 @@ function parseAgent(text: string): AgentDefinition | Bad {
   let meta: unknown;
   try {
     // No alias at all: one can make a value that holds itself, or one that doubles at each level.
-    meta = parse(parts.frontmatter, { maxAliasCount: 0 });
-  } catch {
-    return bad("notImported.yamlInvalid");
+    meta = parseFrontmatter(parts.frontmatter, { maxAliasCount: 0 });
+  } catch (e) {
+    return bad(e instanceof FrontmatterTooLarge ? "notImported.frontmatterLarge" : "notImported.yamlInvalid");
   }
   if (!isObject(meta)) return bad("notImported.frontmatterNotMapping");
   if (!allStorable(meta)) return bad("notImported.unstorable");
@@ -208,12 +238,12 @@ function parseAgent(text: string): AgentDefinition | Bad {
  * Drops, until none is left, each item `problemOf` finds a problem with among those still kept:
  * a definition naming one that was skipped is skipped too, with its own reason.
  */
-function prune<T>(items: Read<T>[], notImported: Notes, problemOf: (item: T, kept: Read<T>[]) => Message | null): Read<T>[] {
+function prune<T extends { name: string }>(items: Read<T>[], notImported: Notes, problemOf: (item: T, kept: Read<T>[]) => Message | null): Read<T>[] {
   let kept = items;
   for (;;) {
     const next = kept.filter((item) => {
       const reason = problemOf(item.value, kept);
-      if (reason) notImported.push({ component: "definition", name: item.file, reason });
+      if (reason) notImported.push({ component: "definition", name: item.file, reason, defines: item.value.name });
       return !reason;
     });
     if (next.length === kept.length) return kept;
@@ -276,9 +306,14 @@ function triggerProblem(
     if (skipped.some((name) => same(name, config.table))) return say("notImported.tableSkipped", { table: config.table });
     const table = primitives.find((p) => same(p.value.name, config.table))?.value;
     if (table && !table.primitive) return say("notImported.tableNotPrimitive", { table: table.name });
-    const field = table && config.fields?.find((f) => !table.fields.some((tf) => same(tf.name, f)));
+    const field = table && fieldNames(config, t.doneWhen).find((f) => !table.fields.some((tf) => same(tf.name, f)));
     if (field) return say("notImported.notTableField", { field, table: table.name });
   }
+  // A check on the row needs a Table change of created or changed rows; its table, one the plugin doesn't skip.
+  if (t.doneWhen?.rowMeets && (config.kind !== "primitive" || config.operations.includes("deleted"))) return say("triggers.invalid.doneWhenRow");
+  if (config.kind === "manual" && config.placement === "chat" && t.doneWhen) return say("triggers.invalid.doneWhenChat");
+  const wroteIn = t.doneWhen?.wroteIn;
+  if (wroteIn !== undefined && skipped.some((name) => same(name, wroteIn))) return say("notImported.tableSkipped", { table: wroteIn });
   if (config.kind === "poll") return toolProblem(config.server ?? `catalog:${config.catalog}`, names);
   return null;
 }

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { BlockList } from "node:net";
 import {
   closeDb,
+  closeInterruptedItems,
   createAuth,
   createDb,
   createEngine,
@@ -13,6 +14,7 @@ import {
   DataEvents,
   guardedFetch,
   imapServer,
+  type MailServerOptions,
   inScope,
   InstalledTools,
   localFiles,
@@ -39,10 +41,12 @@ import {
   sweepConversations,
   sweepGrants,
   purgeArchivedPeople,
+  followPlugins,
   syncPlatformSkills,
   SYSTEM,
   type Auth,
   type AuthOptions,
+  type NoticeEmail,
   type DatabaseLock,
   type Db,
   type Engine,
@@ -51,6 +55,7 @@ import {
   type RunnerAdmission,
   type SecretBox,
   type SkillsDirectory,
+  type PluginScans,
   type ToolConnector,
 } from "@dispand/domain";
 import type { BetterAuthRateLimitStorage } from "better-auth";
@@ -79,14 +84,18 @@ export type App = {
   traceUrl?: string;
   /** The skill directory Stem searches, with the fetch that reaches it; absent when the setting turns it off. */
   skillsDirectory?: SkillsDirectory;
+  /** What plugin content was found to do (`buildApp`'s `pluginScans`); absent, plugins install as without scans. */
+  pluginScans?: PluginScans;
   /** The commit this build was made from, if it recorded one: Settings names the runner image built from it. */
   commit?: string;
   /** The app's public URL: OAuth tools' callback and client metadata document are there. */
   appUrl: string;
   /** Fires schedules and polls (`engine/scheduler.ts`). */
   scheduler: Scheduler;
-  /** Sends Web Push for new Inbox items (`push/sender.ts`). */
+  /** Sends Web Push for new Inbox items (`push/sender.ts`), and notices by e-mail where `noticeEmail` is given. */
   push: PushSender;
+  /** How a notice goes by e-mail (`buildApp`'s `noticeEmail`); absent, Your profile offers no e-mail. */
+  noticeEmail?: NoticeEmail;
 };
 
 const SWEEP_EVERY_MS = 3600_000;
@@ -114,16 +123,25 @@ export type BuildOptions = {
    * where an organization holds several. Off by default: an install of one workspace never offers it.
    */
   deleteWorkspaces?: boolean;
+  /**
+   * Scans of plugin content: previews show the scan of what they read, and installs, updates and native approvals check the
+   * scan of what they store (`plugins/scans.ts`). By default none: plugins install as they always have.
+   */
+  pluginScans?: PluginScans;
   /** Where sign-in throttling counts attempts, for processes that share them; by default Better Auth's memory store. */
   rateLimitStorage?: BetterAuthRateLimitStorage;
   /** Password reset by e-mail, for an edition that sends mail (`AuthOptions.resetEmail`); by default reset requests are refused. */
   resetEmail?: AuthOptions["resetEmail"];
+  /** Notices by e-mail (an Inbox item waits, a Job failed), for an edition that sends mail; by default none is sent nor offered. */
+  noticeEmail?: NoticeEmail;
   /** Asked before the engine works on a step's place, for processes that share one database; by default nothing is asked. */
   gate?: PlaceGate;
   /** Asked before a runner's connection is upgraded, for processes that share one database; by default every runner is admitted. */
   runnerAdmission?: RunnerAdmission;
   /** Where attachment files' bytes live, for processes on several hosts; by default `DISPAND_FILES_DIR` on local disk. */
   files?: FileStore;
+  /** How mailboxes connected by IMAP reach their SMTP server, for an install whose network blocks SMTP's ports (`MailServerOptions.openSmtp`); by default directly. */
+  openSmtp?: MailServerOptions["openSmtp"];
   /**
    * The cloud runner's connection, which its calls reserve on (a process's lease, for processes that share one
    * database): once that process is gone, `releaseReservationsOf` frees what it held. By default a new one.
@@ -167,7 +185,11 @@ export function buildApp(db: Db, config: ServerConfig, options: BuildOptions = {
     inProcess: [
       graphMailServer(),
       graphCalendarServer(),
-      imapServer({ blocked: config.mode === "production" ? ownAddresses() : new BlockList(), smtp: config.mailSmtp }),
+      imapServer({
+        blocked: config.mode === "production" ? ownAddresses() : new BlockList(),
+        smtp: config.mailSmtp,
+        ...(options.openSmtp ? { openSmtp: options.openSmtp } : {}),
+      }),
     ],
   });
   // Tool steps call installed tools through the same connector as Settings → Tools. A cloud
@@ -181,6 +203,7 @@ export function buildApp(db: Db, config: ServerConfig, options: BuildOptions = {
     files,
     gate: options.gate,
     ...(options.connection ? { connection: options.connection } : {}),
+    ...(options.pluginScans ? { pluginScans: options.pluginScans } : {}),
   });
   // Filled before anything can call a tool: recovery in `startApp` may already need it.
   return Object.assign(app, {
@@ -195,6 +218,7 @@ export function buildApp(db: Db, config: ServerConfig, options: BuildOptions = {
     setupCode: config.setupCode,
     setup: options.setup ?? true,
     deleteWorkspaces: options.deleteWorkspaces ?? false,
+    ...(options.pluginScans ? { pluginScans: options.pluginScans } : {}),
     rateLimits: options.rateLimitStorage ?? memoryRateLimits(),
     files,
     gitFileUrls: config.gitFileUrls,
@@ -212,7 +236,9 @@ export function buildApp(db: Db, config: ServerConfig, options: BuildOptions = {
     push: new PushSender(db, engine, secrets, {
       subject: config.baseURL.startsWith("https:") ? config.baseURL : "mailto:dispand@localhost",
       send: pushVia(config.mode === "production" ? guardedFetch(ownAddresses()) : fetch),
+      ...(options.noticeEmail ? { email: { send: options.noticeEmail, appUrl: config.baseURL } } : {}),
     }),
+    ...(options.noticeEmail ? { noticeEmail: options.noticeEmail } : {}),
   });
 }
 
@@ -243,7 +269,7 @@ async function startBackground(app: App): Promise<void> {
   // Fires what fell due while the app was down (once per schedule, for the latest time), then every 15 s.
   // Runs fired now start their sessions when their runner says hello (the engine's reconcile).
   app.scheduler.start();
-  // Removes files no cell uses any more, Audit rows past their retention and content past its own, and ends connector grants gone stale and their conversations: on boot, then hourly. The timer never keeps the process alive.
+  // Removes files no cell uses any more, Audit rows past their retention and content past its own, ends connector grants gone stale and their conversations, and follows installed plugins' new versions (each at most daily): on boot, then hourly. The timer never keeps the process alive.
   const sweep = () => {
     void sweepAttachments(db, files, new Date()).catch((err: unknown) => logError("files.sweep failed", err));
     void sweepAudit(db, new Date()).catch((err: unknown) => logError("audit.sweep failed", err));
@@ -252,6 +278,7 @@ async function startBackground(app: App): Promise<void> {
     void sweepGrants(app, new Date())
       .then(() => sweepConversations(app, new Date()))
       .catch((err: unknown) => logError("connector.sweep failed", err));
+    void followPlugins(app, new Date()).catch((err: unknown) => logError("plugins.follow failed", err));
   };
   sweep();
   setInterval(sweep, SWEEP_EVERY_MS).unref();
@@ -285,7 +312,10 @@ async function start(): Promise<App> {
     .then(async (db) => {
       // Development only (`DISPAND_UNLIMITED_WORKSPACES`): e2e tests of several workspaces.
       if (config.unlimitedWorkspaces) await db.execute("alter table workspaces disable trigger workspaces_limit");
-      return buildApp(db, config);
+      // Development only (`DISPAND_DEV_PLUGIN_SCANS`): a stand-in scanner, never loaded otherwise.
+      // Once per process, never on a retried start: Jobs that one took up may be making items by then.
+      if (!lock.refusal) await inScope(SYSTEM, () => closeInterruptedItems(db)).catch((err: unknown) => logError("proposals.closeInterrupted failed", err));
+      return buildApp(db, config, config.devPluginScans ? { pluginScans: (await import("./dev-plugin-scans.ts")).devPluginScans() } : {});
     })
     .catch((error: unknown) => {
       delete globalForApp.__dispandBuilt;

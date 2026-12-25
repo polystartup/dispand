@@ -87,7 +87,7 @@ export type DeliveryResult = "stored" | "duplicate" | "not-found" | "full" | "bu
 const sha256 = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
 
 /** Counted and logged: ids, the result and the size, never the secret, the key or the body. */
-export function countDelivery(result: DeliveryResult | "too-large" | "not-text" | "limited", bytes = 0, triggerId?: string) {
+export function countDelivery(result: DeliveryResult | "too-large" | "late" | "not-text" | "limited", bytes = 0, triggerId?: string) {
   counts.counter("dispand.webhook.deliveries").add(1, { "dispand.result": result });
   if (bytes) counts.histogram("dispand.webhook.bytes").record(bytes);
   emitLog("triggers", "info", "webhook delivery", { "dispand.result": result, ...(triggerId ? { "dispand.trigger.id": triggerId } : {}) });

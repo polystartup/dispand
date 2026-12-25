@@ -1,8 +1,20 @@
 import { ORPCError } from "@orpc/server";
-import { and, asc, count, eq, inArray, isNull, sql, ne } from "drizzle-orm";
+import { and, asc, count, eq, inArray, isNull, type SQL, sql, ne } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
-import { agentTables, attachments, fields as fieldsTable, rows as rowsTable, runs, tables as tablesTable, workflows, workflowVersions } from "../db/schema.ts";
+import {
+  agents,
+  agentTables,
+  attachments,
+  fields as fieldsTable,
+  rows as rowsTable,
+  runs,
+  tables as tablesTable,
+  triggers,
+  workflows,
+  workflowVersions,
+} from "../db/schema.ts";
+
 import { beforeRemoval } from "../agents/audit.ts";
 import { calledBy } from "../audit/record.ts";
 import { newId } from "../ids.ts";
@@ -12,7 +24,8 @@ import { tableIdsOf, type TableSchema } from "../workflows/data-steps.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
 import { StorableText } from "../workflows/model.ts";
 import type { DataEvent } from "./events.ts";
-import { inMessage } from "./files.ts";
+import { inMessage, returnAttachments } from "./files.ts";
+import { holdPlugin, recordCreated } from "../plugins/created.ts";
 import { refuseOwnDelete } from "../plugins/overrides.ts";
 import { joinCreatedTable, tablesOfCaller } from "../platform/rights.ts";
 import { type Cell, Choice, convertCells, FIELD_TYPES, type FieldSchema, type FieldType, MAX_CHOICES } from "./fields.ts";
@@ -87,12 +100,12 @@ async function lockNaming(tx: Tx, workspaceId: string, id: string, named: string
 }
 
 /** Locks the field's table, then reads the field again (it may have gone meanwhile). */
-async function lockField(tx: Tx, workspaceId: string, id: string) {
+async function lockField(tx: Tx, workspaceId: string, id: string, mode: "update" | "key share" = "update") {
   // A field is its table's: the table's workspace decides.
   const mine = eq(fieldsTable.id, id);
   const [found] = await tx.select({ tableId: fieldsTable.tableId }).from(fieldsTable).where(mine);
   if (!found) throw new ORPCError("NOT_FOUND", message("data.field.notFound"));
-  await lockTable(tx, workspaceId, found.tableId);
+  await lockTable(tx, workspaceId, found.tableId, mode);
   const [field] = await tx.select().from(fieldsTable).where(mine);
   if (!field) throw new ORPCError("NOT_FOUND", message("data.field.notFound"));
   return field;
@@ -176,6 +189,7 @@ const create = memberProcedure.input(z.object({ name: Name })).handler(async ({ 
   const workspaceId = context.access.workspaceId;
   const table = await context.db
     .transaction(async (tx) => {
+      if (context.pluginRecord) await holdPlugin(tx, context.pluginRecord.pluginId);
       const element = context.pluginElement;
       const [table] = await tx
         .insert(tablesTable)
@@ -190,6 +204,7 @@ const create = memberProcedure.input(z.object({ name: Name })).handler(async ({ 
       await tx.insert(fieldsTable).values({ id: newId("fld"), ownerId: context.actorId, tableId: table!.id, name: "Name", type: "text", position: 0 });
       // Made by a Job: the table joins its rights in the same transaction, or isn't made.
       if (context.job) await joinCreatedTable(tx, context.job, table!.id);
+      if (context.pluginRecord) await recordCreated(tx, context.pluginRecord.pluginId, "table", table!.id, context.pluginRecord.from);
       const view = await tableView(tx, table!);
       await context.auditCall?.(tx, view.id);
       return view;
@@ -245,13 +260,41 @@ const rename = memberProcedure.input(z.object({ id: z.string(), name: Name })).h
   return table;
 });
 
-/** Deletes the table, its fields and rows; refused while a workflow uses it. */
+/** Triggers as a refusal names them, each with its agent: the web app lists them per agent, and two may share a name. */
+export const namedTriggers = (list: { name: string; agent: string }[]) => ({
+  count: list.length,
+  triggers: list.map((t) => `${t.name} (${t.agent})`).join(", "),
+});
+
+/** The triggers that are on and match `where`, each with its agent's name. */
+const triggersOn = (tx: Tx, where: SQL) =>
+  tx
+    .select({ name: triggers.name, agent: agents.name })
+    .from(triggers)
+    .innerJoin(agents, eq(agents.id, triggers.agentId))
+    .where(and(eq(triggers.enabled, true), where))
+    .orderBy(asc(triggers.createdAt), asc(triggers.id));
+
+/**
+ * Refuses deleting these tables, or turning off their row events, while a trigger that is on watches one: it would stay on
+ * and start nothing. Called under the tables' locks by every path that does either, but a whole workspace's deletion.
+ */
+export async function refuseIfTablesWatched(tx: Tx, tableIds: string[]) {
+  const watched = await tx.select({ id: tablesTable.id, name: tablesTable.name }).from(tablesTable).where(inArray(tablesTable.id, tableIds));
+  for (const { id, name } of watched) {
+    const watching = await triggersOn(tx, and(eq(triggers.kind, "primitive"), sql`${triggers.config} ->> 'tableId' = ${id}`)!);
+    if (watching.length > 0) throw new ORPCError("CONFLICT", message("data.table.watched", { ...namedTriggers(watching), table: name }));
+  }
+}
+
+/** Deletes the table, its fields and rows; refused while a workflow uses it or a trigger that is on watches it. */
 const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
   await context.db.transaction(async (tx) => {
     await lockTable(tx, context.access.workspaceId, input.id);
     const [own] = await tx.select({ pluginId: tablesTable.pluginId }).from(tablesTable).where(eq(tablesTable.id, input.id));
     await refuseOwnDelete(tx, own?.pluginId ?? null);
     if (await tableInUse(tx, context.access.workspaceId, input.id)) throw new ORPCError("CONFLICT", message("data.table.usedByWorkflow"));
+    await refuseIfTablesWatched(tx, [input.id]);
     // A reference field of another table names its rows: that field goes first.
     const [referring] = await tx
       .select({ field: fieldsTable.name, table: tablesTable.name, tableId: tablesTable.id })
@@ -269,6 +312,7 @@ const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async
     // cascade reaches its files' organization row. No agent is locked.
     const recordLoss = await beforeRemoval(tx, { tables: [input.id] });
     await tx.delete(agentTables).where(eq(agentTables.tableId, input.id));
+    await returnAttachments(tx, [input.id]);
     await tx.delete(tablesTable).where(eq(tablesTable.id, input.id));
     await recordLoss(calledBy(context));
     await context.auditCall?.(tx);
@@ -316,6 +360,7 @@ const setPrimitive = memberProcedure
         ? await lockNaming(tx, context.access.workspaceId, input.id, input.parent.tableId)
         : { table: await lockTable(tx, context.access.workspaceId, input.id), named: null };
       const table = locked.table;
+      if (!input.primitive) await refuseIfTablesWatched(tx, [table.id]);
       // Left out, the parent stays while the table is primitive; only null removes it.
       const kept = input.primitive && input.parent === undefined;
       let parentFieldId = kept ? table.parentFieldId : null;
@@ -390,6 +435,7 @@ const createField = memberProcedure.input(FieldInput).handler(async ({ input, co
   }
   const field = await context.db
     .transaction(async (tx) => {
+      if (context.pluginRecord) await holdPlugin(tx, context.pluginRecord.pluginId);
       // The table it names: the owner's, and kept from being deleted meanwhile.
       if (input.referencesTableId !== undefined && input.referencesTableId !== input.tableId)
         await lockNaming(tx, context.access.workspaceId, input.tableId, input.referencesTableId);
@@ -411,6 +457,7 @@ const createField = memberProcedure.input(FieldInput).handler(async ({ input, co
         })
         .returning();
       await touch(tx, input.tableId);
+      if (context.pluginRecord) await recordCreated(tx, context.pluginRecord.pluginId, "field", field!.id, context.pluginRecord.from);
       await context.auditCall?.(tx, field!.id);
       return field!;
     })
@@ -423,10 +470,52 @@ const createField = memberProcedure.input(FieldInput).handler(async ({ input, co
  * `fields.update`'s change of a field already read under its table's lock, in the caller's
  * transaction (a plugin's approved table change runs it so, `plugins/resolve.ts`).
  */
-export async function updateFieldIn(tx: Tx, field: FieldRow, input: { name?: string; choices?: { id: string; label: string }[] }, byJob = false) {
+/**
+ * A choice renamed, in the conditions of the Table change triggers on its field: a condition names a choice by its label (as
+ * a view's filter does), and one left on the old label would match nothing from then on. In the rename's transaction.
+ */
+async function renameInConditions(tx: Tx, field: FieldRow, choices: { id: string; label: string }[]) {
+  const renamed = new Map<string, string>();
+  for (const c of field.choices) {
+    const label = choices.find((n) => n.id === c.id)?.label;
+    if (label !== undefined && label !== c.label) renamed.set(c.label.toLowerCase(), label);
+  }
+  if (renamed.size === 0) return;
+  const watching = await tx
+    .select({ id: triggers.id, config: triggers.config })
+    .from(triggers)
+    .where(and(sql`${triggers.config}->>'kind' = 'primitive'`, sql`${triggers.config}->>'tableId' = ${field.tableId}`, sql`${triggers.config} ? 'conditions'`))
+    // By id, as `lockTriggers` takes them (`engine/step-rows.ts`).
+    .orderBy(sql`${triggers.id} collate "C"`)
+    .for("update");
+  for (const { id, config } of watching) {
+    if (config.kind !== "primitive" || !config.conditions) continue;
+    const was = config.conditions;
+    const conditions = was.map((c) => {
+      const label = c.fieldId === field.id && c.value !== undefined ? renamed.get(c.value.trim().toLowerCase()) : undefined;
+      return label === undefined ? c : { ...c, value: label };
+    });
+    if (conditions.some((c, i) => c !== was[i]))
+      await tx
+        .update(triggers)
+        .set({ config: { ...config, conditions } })
+        .where(eq(triggers.id, id));
+  }
+}
+
+export async function updateFieldIn(
+  tx: Tx,
+  field: FieldRow,
+  input: { name?: string; choices?: { id: string; label: string }[]; choicesBefore?: string[] },
+  byJob = false,
+) {
   let cleared: string[] = [];
   if (input.choices) {
     if (field.type !== "single-select") throw new ORPCError("BAD_REQUEST", message("data.field.choicesOnlySelect"));
+    // A choice added since the caller read the list isn't one they removed.
+    const { choicesBefore } = input;
+    if (choicesBefore && field.choices.some((c) => !choicesBefore.includes(c.id)))
+      throw new ORPCError("CONFLICT", message("data.field.choicesChanged", { field: field.name }));
     const kept = new Set(input.choices.map((c) => c.id));
     const removed = field.choices.filter((c) => !kept.has(c.id)).map((c) => c.id);
     if (removed.length > 0) {
@@ -440,6 +529,7 @@ export async function updateFieldIn(tx: Tx, field: FieldRow, input: { name?: str
       cleared = changed.map((r) => r.id);
     }
   }
+  if (input.choices) await renameInConditions(tx, field, input.choices);
   const [updated] = await tx
     .update(fieldsTable)
     .set({ name: input.name ?? field.name, choices: input.choices ?? field.choices })
@@ -451,7 +541,18 @@ export async function updateFieldIn(tx: Tx, field: FieldRow, input: { name?: str
 
 /** Renames, or replaces a single select's choices; cells holding a removed choice are cleared. */
 const updateField = memberProcedure
-  .input(z.object({ id: z.string(), name: Name.optional(), choices: Choices.optional() }))
+  .input(
+    z.object({
+      id: z.string(),
+      name: Name.optional(),
+      choices: Choices.optional(),
+      choicesBefore: z
+        .array(Choice.shape.id)
+        .max(MAX_CHOICES)
+        .optional()
+        .describe("The ids of the choices the new list was made from: refused if the field has others by now, which it would remove"),
+    }),
+  )
   .handler(async ({ input, context }) => {
     const { field, cleared } = await context.db
       .transaction(async (tx) => {
@@ -506,7 +607,9 @@ const retype = memberProcedure.input(z.object({ id: z.string(), type: z.enum(FIE
   // A reference names a table, which a retype can't say: a reference field is created as one.
   if (input.type === "reference") throw new ORPCError("BAD_REQUEST", message("data.field.retypeToReference"));
   const result = await context.db.transaction(async (tx) => {
-    const retyped = await retypeIn(tx, await lockField(tx, context.access.workspaceId, input.id), input.type, input.dryRun);
+    // A dry run only counts: the table stays open to row writes meanwhile.
+    const field = await lockField(tx, context.access.workspaceId, input.id, input.dryRun ? "key share" : "update");
+    const retyped = await retypeIn(tx, field, input.type, input.dryRun, context.pluginChoices);
     await context.auditCall?.(tx);
     return retyped;
   });
@@ -514,53 +617,97 @@ const retype = memberProcedure.input(z.object({ id: z.string(), type: z.enum(FIE
   return { converted: result.converted, cleared: result.cleared, files: result.files, field: fieldView(result.field) };
 });
 
-/** `fields.retype`'s change of a field already read under its table's lock, in the caller's transaction. */
-export async function retypeIn(tx: Tx, field: FieldRow, type: (typeof FIELD_TYPES)[number], dryRun: boolean) {
+/** Rows a retype reads at once: only their id and the field's cell, a long text's at most 100,000 characters. */
+const RETYPE_BATCH = 250;
+
+/**
+ * `fields.retype`'s change of a field already read under its table's lock, in the caller's transaction.
+ * Reads the field's cells in batches, in the rows' order. A dry run locks no row; the change locks
+ * each batch it writes until the transaction ends, so it lands whole or not at all. `initial`: the choices
+ * a field made a single select starts with (a plugin's), which its cells take by label.
+ */
+export async function retypeIn(tx: Tx, field: FieldRow, type: (typeof FIELD_TYPES)[number], dryRun: boolean, initial: Choice[] = []) {
   await refuseIfParent(tx, field);
-  const stored = await tx
-    .select({ id: rowsTable.id, values: rowsTable.values })
-    .from(rowsTable)
-    .where(eq(rowsTable.tableId, field.tableId))
-    .orderBy(asc(rowsTable.createdAt), asc(rowsTable.id))
-    // Not `update`, which a write naming two of these rows, holding one, would wait on.
-    .for("no key update");
   const from = schemaOf(field);
-  const to: FieldSchema = { ...from, type: type, choices: type === "single-select" && field.type === "single-select" ? field.choices : [] };
-  const cells = stored.map((r) => r.values[field.id] ?? null);
+  // The files a cell holds are named by the table's files; the ones a change deletes are counted below.
   const files = from.type === "attachment" && type !== "attachment" ? await filesOf(tx, field.tableId) : [];
-  const converted = convertCells(cells, from, to, () => newId("choice"), Object.fromEntries(files.map((f) => [f.id, f.name])));
-  // Only a files cell holds a list: a file another field holds too is kept.
-  const held = new Set(cells.flat());
-  const elsewhere = new Set(stored.flatMap((r) => Object.entries(r.values).flatMap(([id, v]) => (id !== field.id && Array.isArray(v) ? v : []))));
-  const counts = {
-    converted: cells.filter((c) => !isEmpty(c)).length - converted.cleared,
-    cleared: converted.cleared,
-    files: files.filter((f) => held.has(f.id) && !elsewhere.has(f.id) && !f.inMessage).length,
-  };
-  if (dryRun) return { ...counts, field, rowIds: [] as string[] };
-  const changes = stored
-    .map((r, i) => ({ id: r.id, before: r.values[field.id], v: converted.cells[i]! }))
-    .filter((c) => c.before !== undefined && JSON.stringify(c.before) !== JSON.stringify(c.v));
-  if (changes.length > 0) {
-    // One statement for every changed cell; a JSON null in the record set is SQL NULL, hence the coalesce.
+  const names = Object.fromEntries(files.map((f) => [f.id, f.name]));
+  const held = new Set<unknown>();
+  let choices = type !== "single-select" ? [] : field.type === "single-select" ? field.choices : initial;
+  const counts = { converted: 0, cleared: 0, files: 0 };
+  const rowIds: string[] = [];
+  // created_at as text: a Date would lose its microseconds, and the next batch would skip or repeat rows.
+  let after: { at: string; id: string } | null = null;
+  for (;;) {
+    // The page's ids first, then their cells: sorting the cells would read every row's values at each batch.
+    const page = tx
+      .select({ id: rowsTable.id, at: sql<string>`${rowsTable.createdAt}::text` })
+      .from(rowsTable)
+      .where(
+        and(eq(rowsTable.tableId, field.tableId), after ? sql`(${rowsTable.createdAt}, ${rowsTable.id}) > (${after.at}::timestamptz, ${after.id})` : undefined),
+      )
+      .orderBy(asc(rowsTable.createdAt), asc(rowsTable.id))
+      .limit(RETYPE_BATCH);
+    // Not `update`, which a write naming two of these rows, holding one, would wait on.
+    const ids: { id: string; at: string }[] = dryRun ? await page : await page.for("no key update");
+    if (ids.length === 0) break;
+    const read = await tx
+      .select({ id: rowsTable.id, cell: sql<Cell | null>`${rowsTable.values} -> ${field.id}::text` })
+      .from(rowsTable)
+      .where(
+        inArray(
+          rowsTable.id,
+          ids.map((r) => r.id),
+        ),
+      );
+    const cellOf = new Map(read.map((r) => [r.id, r.cell]));
+    const batch = ids.map((r) => ({ id: r.id, at: r.at, cell: cellOf.get(r.id) ?? null }));
+    after = { at: batch.at(-1)!.at, id: batch.at(-1)!.id };
+    const cells = batch.map((r) => r.cell ?? null);
+    const converted = convertCells(cells, from, { ...from, type, choices }, () => newId("choice"), names);
+    choices = converted.choices;
+    counts.converted += cells.filter((c) => !isEmpty(c)).length - converted.cleared;
+    counts.cleared += converted.cleared;
+    if (files.length) for (const id of cells.flat()) held.add(id);
+    if (dryRun) continue;
+    const changes = batch
+      .map((r, i) => ({ id: r.id, before: r.cell, v: converted.cells[i]! }))
+      .filter((c) => c.before !== null && JSON.stringify(c.before) !== JSON.stringify(c.v));
+    if (changes.length === 0) continue;
+    // One statement per batch; a JSON null in the record set is SQL NULL, hence the coalesce.
     await tx.execute(sql`
       update ${rowsTable} set "values" = jsonb_set(${rowsTable}."values", array[${field.id}]::text[], coalesce(c.v, 'null'::jsonb)), "updated_at" = now()
       from jsonb_to_recordset(${JSON.stringify(changes.map(({ id, v }) => ({ id, v })))}::jsonb) as c(id text, v jsonb)
       where ${rowsTable}."id" = c.id`);
+    rowIds.push(...changes.map((c) => c.id));
   }
+  if (held.size) {
+    // Only a files cell holds a list: a file another field holds too is kept. Read once, as distinct ids.
+    const elsewhere = new Set(
+      (
+        await tx
+          .selectDistinct({ id: sql<string>`cell.id #>> '{}'` })
+          .from(rowsTable)
+          .crossJoinLateral(sql`jsonb_path_query(${rowsTable.values} - ${field.id}::text, 'strict $.* ? (@.type() == "array")[*]') as cell(id)`)
+          .where(eq(rowsTable.tableId, field.tableId))
+      ).map((r) => r.id),
+    );
+    counts.files = files.filter((f) => held.has(f.id) && !elsewhere.has(f.id) && !f.inMessage).length;
+  }
+  if (dryRun) return { ...counts, field, rowIds };
   const [updated] = await tx
     .update(fieldsTable)
-    .set({ type: type, choices: type === "single-select" ? converted.choices : [], referencesTableId: null })
+    .set({ type: type, choices: type === "single-select" ? choices : [], referencesTableId: null })
     .where(eq(fieldsTable.id, field.id))
     .returning();
   await touch(tx, field.tableId);
-  return { ...counts, field: updated!, rowIds: changes.map((c) => c.id) };
+  return { ...counts, field: updated!, rowIds };
 }
 
 /** How many files changing the field's type deletes, as a dry run counts them. */
 export const filesLostBy = (db: Db, workspaceId: string, id: string, type: (typeof FIELD_TYPES)[number]) =>
   db.transaction(async (tx) => {
-    const field = await lockField(tx, workspaceId, id);
+    const field = await lockField(tx, workspaceId, id, "key share");
     return field.type === "attachment" ? (await retypeIn(tx, field, type, true)).files : 0;
   });
 
@@ -569,6 +716,13 @@ export const filesLostBy = (db: Db, workspaceId: string, id: string, type: (type
 async function refuseIfParent(tx: Tx, field: FieldRow) {
   const [table] = await tx.select({ parentFieldId: tablesTable.parentFieldId }).from(tablesTable).where(eq(tablesTable.id, field.tableId));
   if (table?.parentFieldId === field.id) throw new ORPCError("CONFLICT", message("data.field.isParent", { field: field.name }));
+}
+
+/** A field can't go while a trigger that is on names it among those it watches: the trigger would stay on and start nothing. */
+async function refuseIfWatched(tx: Tx, field: FieldRow) {
+  // Its fields count for changed rows only: a trigger saved before they were dropped may still hold some.
+  const watching = await triggersOn(tx, sql`${triggers.config} @> ${JSON.stringify({ operations: ["updated"], fields: [field.id] })}::jsonb`);
+  if (watching.length > 0) throw new ORPCError("CONFLICT", message("data.field.watched", { ...namedTriggers(watching), field: field.name }));
 }
 
 const removeField = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
@@ -583,6 +737,7 @@ const removeField = memberProcedure.input(z.object({ id: z.string() })).handler(
 /** `fields.delete`'s change of a field already read under its table's lock, in the caller's transaction. */
 export async function removeFieldIn(tx: Tx, field: FieldRow): Promise<string> {
   await refuseIfParent(tx, field);
+  await refuseIfWatched(tx, field);
   const rest = (await fieldsOf(tx, field.tableId)).filter((f) => f.id !== field.id);
   if (rest.length === 0) throw new ORPCError("BAD_REQUEST", message("data.table.lastField"));
   await tx.delete(fieldsTable).where(eq(fieldsTable.id, field.id));

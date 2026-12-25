@@ -1,3 +1,4 @@
+import { TURN_LIMIT } from "../cloud/builtins.ts";
 import type { ChatSelection } from "../harnesses/model.ts";
 import { endStepGrants } from "../runners/grants.ts";
 import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
@@ -52,6 +53,7 @@ const NEW_SESSION = {
   working: false,
   queuedAt: null,
   queueClass: null,
+  candidates: null,
 };
 
 /** The step's chat messages keep no input number of a session it no longer has (protocol 43): numbers belong to a session id. */
@@ -157,7 +159,10 @@ export async function movedRunner(tx: Tx, step: StepRow): Promise<string | null>
   return h?.runnerId && h.runnerId !== step.runnerId ? h.runnerId : null;
 }
 
-/** Whether the step's session still owes what only its transcript can take: a pending question, or an answer given after the agent's last message. */
+/**
+ * Whether the step's session still owes what only its transcript can take: a pending question, or an answer given after the agent's last message.
+ * Not a Stop at the bound of model calls (`TURN_LIMIT`): it ends the turn, and the session has nothing left to do with it.
+ */
 export async function owesAnswer(tx: Tx, step: StepRow): Promise<boolean> {
   const [last] = await tx
     .select({ at: messages.createdAt })
@@ -173,7 +178,13 @@ export async function owesAnswer(tx: Tx, step: StepRow): Promise<boolean> {
         eq(questions.sessionId, step.sessionId!),
         or(
           eq(questions.status, "pending"),
-          and(eq(questions.status, "answered"), isNull(questions.deliveredAt), last ? gt(questions.answeredAt, last.at) : undefined),
+          and(
+            eq(questions.status, "answered"),
+            isNull(questions.deliveredAt),
+            last ? gt(questions.answeredAt, last.at) : undefined,
+            // A choice's or a consult's answer has neither field: only a turn limit's Stop is no answer owed.
+            sql`(${questions.payload}->>'toolName' = ${TURN_LIMIT} and ${questions.answer}->>'decision' = 'deny') is not true`,
+          ),
         ),
       ),
     )
@@ -324,11 +335,17 @@ export async function reopen(
       if ("key" in reason) throw new EngineError("CLOSED", message(reason.key, reason.values));
       throw new EngineError("CLOSED", message("engine.chatRunnerGone"));
     }
-    harness = current.harness;
-    placement = current.placement;
-    // A rule's first choice is kept with the placement it says (`models/resolve.ts`).
-    matched = current.matched ?? matched;
-    sameHarness = harness.id === step.harness?.id && harness.kind === step.harness.kind && (isCloud(harness) || harness.runnerId === step.runnerId);
+    if ("waiting" in current) {
+      // A rule step never pinned, everything it matches taken now: its fresh start waits on them all (`openSession`).
+      placement = null;
+      sameHarness = false;
+    } else {
+      harness = current.harness;
+      placement = current.placement;
+      // A rule's first choice is kept with the placement it says (`models/resolve.ts`).
+      matched = current.matched ?? matched;
+      sameHarness = harness.id === step.harness?.id && harness.kind === step.harness.kind && (isCloud(harness) || harness.runnerId === step.runnerId);
+    }
   } else {
     // Its harness was moved to another runner: it continues there, fresh, whatever became of the old one.
     moved = await movedRunner(tx, step);
@@ -389,7 +406,7 @@ export async function reopen(
       ? []
       : await tx
           .update(stepRuns)
-          .set({ status: "pending", error: null, finishedAt: null, queuedAt: null, queueClass: null, pendingAction: null })
+          .set({ status: "pending", error: null, finishedAt: null, queuedAt: null, queueClass: null, pendingAction: null, candidates: null })
           .where(and(eq(stepRuns.runId, run.id), ne(stepRuns.id, step.id), isNull(stepRuns.startedAt), inArray(stepRuns.status, ["failed", "skipped"])))
           .returning();
   // They run on what is there now, checked as a start checks it: what they use may have been deleted once the run was over.

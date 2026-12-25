@@ -7,9 +7,12 @@ import {
   type HarnessEvent,
   JOB_FILES_PATH,
   JOB_SERVER_NAME,
+  type McpServerRef,
   MAX_LIVE_SESSIONS,
   MIN_CLAUDE,
+  MODEL_KEY_REFUSED,
   ReceivedInputs,
+  type RunnerToServer,
   type ServerToRunner,
   type PlanLimits,
   SESSION_ALREADY_RUNNING,
@@ -34,11 +37,11 @@ import type { NativePlugins } from "./plugins.ts";
 import { removeMemoryFiles, writeMemoryFiles } from "./memory.ts";
 import { usageStore } from "./usage.ts";
 import { withKeptWindows } from "./plan-limits.ts";
-import { copyAttachments } from "./attachments.ts";
-import type { Meter } from "./sandbox/egress.ts";
-import { NATIVE_PLUGINS, type Sandbox, type Worker } from "./sandbox/worker.ts";
+import { AttachmentsRefused, copyAttachments, readRunFile, uploadRunFile } from "./attachments.ts";
+import { dispandFetch, type Meter } from "./sandbox/egress.ts";
+import { NATIVE_PLUGINS, type Sandbox, TOOL_NEEDS_GVISOR, type Worker } from "./sandbox/worker.ts";
 import { connectTools, type SessionTools } from "./sandbox/tools.ts";
-import { serveInWorker } from "./sandbox/plugins.ts";
+import { type SandboxedTool, serveInWorker, serveToolInWorker } from "./sandbox/plugins.ts";
 import {
   CODEX_MARKETPLACE,
   codexMarketplace,
@@ -61,6 +64,8 @@ type SessionMessage = Exclude<
       | "clis.request"
       | "tool.discover"
       | "tool.call"
+      | "files.fetch"
+      | "files.send"
       | "plugin.request"
       | "models.request"
       | "commands.request"
@@ -83,7 +88,7 @@ export type SessionsOptions = {
   forbidden?: string[];
   /** Where each CLI session id's run folder is kept (mode 0600): only a known pair resumes. */
   resumeMap: string;
-  /** False while Dispand can't take more events (the connection's backlog is full): no session starts. */
+  /** False while the connection can keep no more events (its backlog, or the disk, is full): no session starts. */
   accepting?: () => boolean;
   /** An input came past the next number a session lacks (a gap, `ReceivedInputs`): the connection is closed, so its catch-up resends them in order. */
   onGap?: () => void;
@@ -164,7 +169,7 @@ export const STOPPED = "Stopped";
 export const RUNNER_REVOKED = "This runner was revoked in Dispand";
 
 /** Retries until the runtime confirms the worker is gone: until then, its session hasn't ended. */
-async function removed(worker: Worker, named: string): Promise<void> {
+async function removed(worker: Pick<Worker, "remove">, named: string): Promise<void> {
   for (;;) {
     try {
       return await worker.remove();
@@ -475,6 +480,18 @@ export class Sessions {
   }
 
   /** Whether another session of this run is starting, or live until its worker is confirmed gone. */
+  /** The runner tool with its own image (`sandbox.image`) a ref names: in a worker of its own under gVisor, or the session doesn't start. */
+  private ownImage(ref: McpServerRef): SandboxedTool | undefined {
+    const server = ref.type === "runner" && Object.hasOwn(this.config.mcpServers ?? {}, ref.tool) ? this.config.mcpServers![ref.tool] : undefined;
+    return server?.sandbox ? (server as SandboxedTool) : undefined;
+  }
+
+  /** Why a start that names a runner tool with its own image can't run here: no gVisor sandbox. */
+  private needsGvisor(start: SessionStart): string | undefined {
+    const tools = start.restricted ? [] : start.mcpServers.filter((r) => this.ownImage(r));
+    return tools.length > 0 && this.options.sandbox?.runtime !== "runsc" ? TOOL_NEEDS_GVISOR : undefined;
+  }
+
   private runInUse(runKey: string, sessionId: string): boolean {
     for (const [id, other] of this.starting) if (id !== sessionId && other.cwd.runKey === runKey) return true;
     for (const [id, folder] of this.folders) if (id !== sessionId && basename(folder) === runKey) return true;
@@ -563,9 +580,54 @@ export class Sessions {
     } else await session.interrupt();
   }
 
-  /** A session's side of its worker's model forwarder: refused while held, and each call's report sent as the session's. */
+  /** A session's side of its worker's model forwarder: refused while held, each call's report sent as the session's, and its end when the provider refuses the runner's key. */
   private meter(sessionId: string, emit: (event: HarnessEvent) => void): Meter {
-    return { held: () => this.held.has(sessionId), used: (report) => void (report && emit(report)) };
+    return {
+      held: () => this.held.has(sessionId),
+      used: (report) => void (report && emit(report)),
+      keyRefused: (provider) => this.live.get(sessionId)?.stop(MODEL_KEY_REFUSED[provider]),
+    };
+  }
+
+  /**
+   * A file the session's agent read (`files.fetch`), copied into its run folder as a chat message's are, and the reply:
+   * with why not, for the agent, when it isn't there.
+   */
+  async fetchFiles(msg: Extract<ServerToRunner, { type: "files.fetch" }>): Promise<Extract<RunnerToServer, { type: "files.fetched" }>> {
+    const session = this.live.get(msg.sessionId);
+    const cwd = this.folders.get(msg.sessionId);
+    const gone = () => this.live.get(msg.sessionId) !== session || this.stopping.has(msg.sessionId);
+    const skills = this.options.skills;
+    const failed = !session || !cwd || (await copyAttachments(cwd, msg.files, skills && { ...skills, sessionId: msg.sessionId }, gone, this.closing.signal));
+    // A fixed reason, never `copyAttachments`' own words: they can name the runner's folders.
+    const error = !session || !cwd || gone() ? "This session isn't running on its runner any more." : failed ? "The runner couldn't copy the file." : undefined;
+    return { type: "files.fetched", requestId: msg.requestId, ...(error ? { error } : {}) };
+  }
+
+  /**
+   * Hands Dispand the file a session's agent made in its run folder (`files.send`, protocol 59): read anchored there
+   * (`readRunFile`: a regular file, reached without a link), then uploaded for this request. Refused in a fixed sentence
+   * with a fixed reason, never the error's own words.
+   */
+  async handBackFile(msg: Extract<ServerToRunner, { type: "files.send" }>): Promise<Extract<RunnerToServer, { type: "files.sent" }>> {
+    const session = this.live.get(msg.sessionId);
+    const gone = () => this.live.get(msg.sessionId) !== session || this.stopping.has(msg.sessionId);
+    const cwd = session && !gone() ? this.folders.get(msg.sessionId) : undefined;
+    const skills = this.options.skills;
+    const ended = "This session isn't running on its runner any more.";
+    let error: string | undefined;
+    if (!cwd) error = ended;
+    else if (!skills) error = "This runner has no way to send files to Dispand.";
+    else
+      try {
+        const bytes = await readRunFile(cwd, msg.path);
+        // Not for a session that ended while its file was read.
+        if (gone()) error = ended;
+        else await uploadRunFile(skills.server, skills.token, msg.requestId, bytes, this.closing.signal);
+      } catch (err) {
+        error = `The runner couldn't hand over the file: ${err instanceof AttachmentsRefused ? err.message : "it couldn't be read or sent"}.`;
+      }
+    return { type: "files.sent", requestId: msg.requestId, ...(error ? { error } : {}) };
   }
 
   /** Fetches a plugin's server, checked against this machine's record, ready to start. */
@@ -632,7 +694,7 @@ export class Sessions {
     if (this.live.size + this.starting.size >= MAX_LIVE_SESSIONS) {
       return emit({ type: "error", message: `this runner already runs ${MAX_LIVE_SESSIONS} sessions, at most ${MAX_LIVE_SESSIONS} at once` });
     }
-    const refusal = "Dispand unreachable: the runner's backlog is full, try again once it has caught up";
+    const refusal = "this runner can't keep a new session's events: its disk is full, or Dispand was unreachable and its backlog is full. Try again later";
     if (this.options.accepting && !this.options.accepting()) return emit({ type: "error", message: refusal });
     if (start.skills.length > 0 && !this.options.skills) return emit({ type: "error", message: "this runner can't load skills" });
     // Keep the checked executable for this start if a CLI refresh finishes while staging files.
@@ -681,8 +743,8 @@ export class Sessions {
     if (sandbox && this.runInUse(start.cwd.runKey, start.sessionId)) {
       return emit({ type: "error", message: "this run's previous session is still running on this runner: try again once it has ended" });
     }
-    // A mode not verified on this host's runtime: refused before its worker starts, never retried in bypass.
-    const notVerified = sandbox ? unverified(sandbox.runtime, start) : undefined;
+    // A mode not verified on this host's runtime, or a tool with its own image off gVisor: refused before its worker starts, never retried in bypass.
+    const notVerified = (sandbox ? unverified(sandbox.runtime, start) : undefined) ?? this.needsGvisor(start);
     if (notVerified) return emit({ type: "error", message: notVerified });
     // A plugin's stdio servers, launched once the start is registered (in the `try` below): until then they are left out of the checks.
     const launches = new Map<string, Launch>();
@@ -697,7 +759,7 @@ export class Sessions {
       const refs = start.restricted
         ? withJobServer([], this.config.server, start.jobToken).filter((r) => r.name === JOB_SERVER_NAME)
         : withJobServer(
-            start.mcpServers.filter((r) => launched || r.type !== "plugin"),
+            start.mcpServers.filter((r) => launched || (r.type !== "plugin" && !this.ownImage(r))),
             this.config.server,
             start.jobToken,
           );
@@ -749,7 +811,8 @@ export class Sessions {
       void sessionTools?.close();
       // A start cancelled after its worker was set up: its route and network go too, and its plugin servers' workers.
       const own = worker && (confirm ? removed(worker, `session ${start.sessionId} of run ${start.cwd.runKey}`) : worker.remove().catch(() => undefined));
-      const served = pluginWorkers.splice(0).map((w) => w.remove().catch(() => undefined));
+      // Retried until the runtime confirms each gone, whether or not the caller waits.
+      const served = pluginWorkers.splice(0).map((w) => removed(w, `session ${start.sessionId}`));
       if (created && !recorded) rmSync(created, { recursive: true, force: true });
       const memory = !(created && !recorded) && memoryIn ? removeMemoryFiles(memoryIn).catch(() => undefined) : undefined;
       return Promise.all([memory, dropSkills(), program?.done().catch(() => undefined), ...(confirm ? [own, ...served] : [])]).then(() => undefined);
@@ -770,13 +833,14 @@ export class Sessions {
       if (this.shuttingDown || stopped()) return await halt(); // Stopped while it waited (queued, or for its run's last worker): nothing is fetched.
       // Fetched, checked against this machine's record and written before the run folder exists, the start registered meanwhile.
       for (const ref of start.restricted ? [] : start.mcpServers) {
-        if (ref.type !== "plugin") continue;
-        const launch = await this.pluginServer(ref);
-        if (!sandbox) launches.set(ref.name, launch);
+        const tool = this.ownImage(ref);
+        if (ref.type !== "plugin" && !tool) continue;
+        const launch = ref.type === "plugin" ? await this.pluginServer(ref) : undefined;
+        if (!sandbox) launches.set(ref.name, launch!);
         else {
           if (this.shuttingDown || stopped()) return await halt();
-          // Its code runs in a worker of its own, which goes with the session.
-          const served = await serveInWorker(sandbox, launch, this.config.roots[0]!);
+          // Its code, or its image, runs in a worker of its own, which goes with the session.
+          const served = await (tool ? serveToolInWorker(sandbox, tool, this.config.roots[0]!) : serveInWorker(sandbox, launch!, this.config.roots[0]!));
           pluginWorkers.push(served);
           launches.set(ref.name, served.launch);
         }
@@ -849,7 +913,7 @@ export class Sessions {
       // A sandboxed session's tools: connected here, offered over the CLI's own channel, never to the worker.
       if (sandbox) {
         const own = new URL(this.config.server).origin;
-        sessionTools = await connectTools(claudeMcp, (url) => (url.origin === own ? Promise.resolve(fetch) : sandbox.fetchFor(url)), stopped);
+        sessionTools = await connectTools(claudeMcp, (url) => (url.origin === own ? Promise.resolve(dispandFetch) : sandbox.fetchFor(url)), stopped);
         // A narrowing that came while they connected counts, and so do stops.
         prepareMcp();
         sessionTools.keep(Object.keys(claudeMcp));
@@ -955,7 +1019,8 @@ export class Sessions {
         } finally {
           // Ended only once the runtime confirms its worker, and every process in it, is gone.
           if (worker) await removed(worker, named);
-          await cleanUp();
+          // Its tool and plugin servers' workers too: a browser never outlives its session.
+          await Promise.all([...pluginWorkers.splice(0).map((w) => removed(w, named)), cleanUp()]);
         }
       })
         .catch(() => undefined)

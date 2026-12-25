@@ -2,6 +2,7 @@ import { ORPCError } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import type { Tx } from "../db/client.ts";
 import { skillPackages } from "../db/schema.ts";
+import { PLATFORM_SKILL } from "../skills/package.ts";
 import { Headers, Url, type ToolFields } from "../tools/store.ts";
 import type { PluginMcpServer } from "./read-plugin.ts";
 import { message, type MessageKey, type MessageValues } from "../messages/index.ts";
@@ -21,7 +22,7 @@ export const URL_SECRET = /^[A-Za-z0-9._~-]+$/;
  */
 export function placeholdersInPathOrQuery(template: string): boolean {
   const markers: string[] = [];
-  const marked = template.replace(PLACEHOLDER, () => {
+  const marked = replacePlaceholders(template, () => {
     const marker = `dispandsetting${markers.length}x`;
     markers.push(marker);
     return marker;
@@ -36,7 +37,18 @@ export function placeholdersInPathOrQuery(template: string): boolean {
 /** `${VAR}` and `${VAR:-default}`, as Claude Code expands them in `.mcp.json`. */
 const PLACEHOLDER = /\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}/g;
 
-export const hasPlaceholder = (text: string) => text.search(PLACEHOLDER) !== -1;
+/**
+ * `text` up to its last `}`: no placeholder ends past it. Matching only there keeps the search
+ * linear: on the whole text, each `${a:-` of a long run with no `}` after it would scan to the end.
+ */
+export const throughLastBrace = (text: string) => text.slice(0, text.lastIndexOf("}") + 1);
+
+const replacePlaceholders = (text: string, replace: (name: string, fallback: string | undefined) => string) => {
+  const head = throughLastBrace(text);
+  return head.replace(PLACEHOLDER, (_, name: string, fallback: string | undefined) => replace(name, fallback)) + text.slice(head.length);
+};
+
+export const hasPlaceholder = (text: string) => throughLastBrace(text).search(PLACEHOLDER) !== -1;
 
 function bad(key: MessageKey, values?: MessageValues): never {
   throw new ORPCError("BAD_REQUEST", message(key, values));
@@ -47,7 +59,7 @@ function bad(key: MessageKey, values?: MessageValues): never {
  * from the plugin); each setting used is added to `used`. Values never reach an error.
  */
 function fill(text: string, values: Record<string, string>, server: string, used: string[] = []): string {
-  return text.replace(PLACEHOLDER, (_, name: string, fallback: string | undefined) => {
+  return replacePlaceholders(text, (name, fallback) => {
     const value = values[name];
     if (value) {
       used.push(value);
@@ -90,11 +102,10 @@ export function httpTool(server: Extract<PluginMcpServer, { type: "http" }>, val
 /** The server's name as its tool's: a plugin's tools share no name with the owner's own. */
 export const toolName = (server: string): string => cut(server.trim() || "server", 100);
 
-/** Retained workspace skills keep their names and agent links when a plugin is reinstalled. */
+/** Retained workspace skills keep their names and agent links when a plugin is reinstalled; the platform skill's name stays free for it. */
 export async function skillPackageName(tx: Tx, workspaceId: string, base: string): Promise<string> {
-  const taken = new Set(
-    (await tx.select({ name: skillPackages.name }).from(skillPackages).where(eq(skillPackages.workspaceId, workspaceId))).map((p) => p.name),
-  );
+  const packages = await tx.select({ name: skillPackages.name }).from(skillPackages).where(eq(skillPackages.workspaceId, workspaceId));
+  const taken = new Set([PLATFORM_SKILL, ...packages.map((p) => p.name)]);
   let name = base;
   for (let n = 2; taken.has(name); n++) {
     const suffix = `-${n}`;

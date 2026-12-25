@@ -1,16 +1,29 @@
-import { expect, test, vi } from "vitest";
-import { blockList, checkDestination, MAX_MODEL_REQUEST, modelForwarder, openEgress, refused } from "./egress.ts";
+import { expect, onTestFinished, test, vi } from "vitest";
+import { blockList, checkDestination, createNetwork, MAX_MODEL_REQUEST, modelForwarder, openEgress, PUBLIC_ONLY, refused, tunnelAddress } from "./egress.ts";
 
 /** Names for IPv6 metadata services, and a public one: what a name resolves to is checked, not the name. */
 const NAMES: Record<string, string> = {
   "oracle.metadata.test": "fd00:c1::a9fe:a9fe",
   "linode.metadata.test": "fd00:a9fe:a9fe::1",
   "public.test": "2606:2800:21f:cb07:6820:80da:af6b:8b2c",
+  "lan.test": "10.213.7.9",
+  "ula.test": "fd12:3456::1",
 };
+// The machine's own networks are refused too (`blockList`): none here, so no test depends on where it runs.
+vi.mock("node:os", async (actual) => ({ ...(await actual<typeof import("node:os")>()), networkInterfaces: () => ({}) }));
+// A supervisor in a container, for `openEgress` with a fake docker.
+vi.mock("node:fs/promises", async (actual) => {
+  const fs = await actual<typeof import("node:fs/promises")>();
+  const readFile = ((...args: Parameters<typeof fs.readFile>) =>
+    args[0] === "/proc/self/mountinfo"
+      ? Promise.resolve(`1 0 0:1 /var/lib/docker/containers/${"a".repeat(64)}/hosts /etc/hosts`)
+      : fs.readFile(...args)) as typeof fs.readFile;
+  return { ...fs, readFile };
+});
 vi.mock("node:dns/promises", async (actual) => {
   const dns = await actual<typeof import("node:dns/promises")>();
   const lookup = ((host: string, options: object) =>
-    host in NAMES ? Promise.resolve([{ address: NAMES[host]!, family: 6 }]) : dns.lookup(host, options)) as typeof dns.lookup;
+    host in NAMES ? Promise.resolve([{ address: NAMES[host]!, family: NAMES[host]!.includes(":") ? 6 : 4 }]) : dns.lookup(host, options)) as typeof dns.lookup;
   return { ...dns, lookup };
 });
 
@@ -142,7 +155,12 @@ test("each charged call through the forwarder is reported by its provider's coun
   let held = false;
   const reports: unknown[] = [];
   const forwarder = createServer(
-    modelForwarder({ anthropic: "k" }, new Set(), { anthropic: await listen(provider) }, { held: () => held, used: (r) => reports.push(r) }),
+    modelForwarder(
+      { anthropic: "k" },
+      new Set(),
+      { anthropic: await listen(provider) },
+      { held: () => held, used: (r) => reports.push(r), keyRefused: () => {} },
+    ),
   );
   const base = await listen(forwarder);
   const post = (path: string) => fetch(`${base}/anthropic${path}`, { method: "POST", body: "{}" });
@@ -176,12 +194,42 @@ test("each charged call through the forwarder is reported by its provider's coun
   }
 });
 
+test("a provider's 401 on the runner's key is told to the session, no other refusal is", async () => {
+  const { createServer } = await import("node:http");
+  const listen = async (s: import("node:http").Server) => {
+    await new Promise<void>((r) => s.listen(0, "127.0.0.1", r));
+    return `http://127.0.0.1:${(s.address() as { port: number }).port}`;
+  };
+  const provider = createServer((req, res) => void (req.resume(), res.writeHead(Number(req.headers["x-status"])).end("{}")));
+  const refusals: string[] = [];
+  const forwarder = createServer(
+    modelForwarder(
+      { anthropic: "k" },
+      new Set(),
+      { anthropic: await listen(provider) },
+      { held: () => false, used: () => {}, keyRefused: (name) => refusals.push(name) },
+    ),
+  );
+  const base = await listen(forwarder);
+  const post = async (status: number) =>
+    (await fetch(`${base}/anthropic/v1/messages`, { method: "POST", body: "{}", headers: { "x-status": String(status) } })).status;
+  try {
+    for (const status of [200, 400, 403, 429, 529]) expect(await post(status)).toBe(status);
+    expect(refusals).toEqual([]);
+    expect(await post(401)).toBe(401);
+    expect(refusals).toEqual(["anthropic"]);
+  } finally {
+    forwarder.close();
+    provider.close();
+  }
+});
+
 test("the forwarder refuses an OpenAI response asked to run in the background, which it couldn't count or stop, and a request past 32 MiB", async () => {
   const { createServer } = await import("node:http");
   const provider = createServer((_req, res) => res.end("{}"));
   await new Promise<void>((r) => provider.listen(0, "127.0.0.1", r));
   const origin = `http://127.0.0.1:${(provider.address() as { port: number }).port}`;
-  const forwarder = createServer(modelForwarder({ openai: "k" }, new Set(), { openai: origin }, { held: () => false, used: () => {} }));
+  const forwarder = createServer(modelForwarder({ openai: "k" }, new Set(), { openai: origin }, { held: () => false, used: () => {}, keyRefused: () => {} }));
   await new Promise<void>((r) => forwarder.listen(0, "127.0.0.1", r));
   const base = `http://127.0.0.1:${(forwarder.address() as { port: number }).port}/openai/v1/responses`;
   try {
@@ -192,5 +240,143 @@ test("the forwarder refuses an OpenAI response asked to run in the background, w
   } finally {
     forwarder.close();
     provider.close();
+  }
+});
+
+/** One address inside each range a public-only route refuses on top of the rest, and IPv4-mapped forms of private ones. */
+const PRIVATE = [
+  "10.1.2.3",
+  "100.64.0.1",
+  "172.16.0.1",
+  "172.31.255.254",
+  "192.0.0.8",
+  "192.0.2.1",
+  "192.31.196.1",
+  "192.52.193.1",
+  "192.88.99.1",
+  "192.168.1.1",
+  "192.175.48.1",
+  "198.18.0.1",
+  "198.19.255.1",
+  "198.51.100.1",
+  "203.0.113.1",
+  "224.0.0.251",
+  "239.255.255.250",
+  "240.0.0.1",
+  "255.255.255.255",
+  "::ffff:10.0.0.1",
+  "::ffff:c0a8:101",
+  "0:0:0:0:0:ffff:ac10:1",
+  "64:ff9b::a00:1",
+  "100::1",
+  "fc00::1",
+  "fd12:3456::1",
+  "fec0::1",
+  "ff02::1",
+  "2001::1",
+  "2001:db8::1",
+  "2002:a00:1::1",
+  "2620:4f:8000::1",
+  "3fff::1",
+  "::a00:1",
+];
+
+test("a public-only list refuses every private and special-purpose range, in every form, and still lets public addresses through", () => {
+  const open = blockList([]);
+  const publicOnly = blockList([], true);
+  for (const address of PRIVATE) {
+    expect(refused(publicOnly, address), address).toBe(true);
+  }
+  // Without the mode, private ranges stay reachable as before (sessions reach the LAN).
+  for (const address of ["10.213.7.9", "192.168.213.7", "fd12:3456::1"]) expect(refused(open, address), address).toBe(false);
+  for (const address of ["93.184.215.14", "1.1.1.1", "2606:2800:21f:cb07:6820:80da:af6b:8b2c", "2a00:1450:4007::64"])
+    expect(refused(publicOnly, address), address).toBe(false);
+  // Every range listed is refused at its first address: none is malformed or of the wrong family.
+  for (const [net] of PUBLIC_ONLY) expect(refused(publicOnly, net), net).toBe(true);
+  // The default list is in it too.
+  expect(refused(publicOnly, "169.254.169.254")).toBe(true);
+});
+
+test("a CONNECT to a name resolving to a private address, or to a port but https's, is refused on a public-only route, not on another", async () => {
+  const none = async () => [];
+  for (const name of ["lan.test", "ula.test"]) {
+    await expect(tunnelAddress(name, 443, none, true), name).resolves.toBe("403 Forbidden");
+    await expect(tunnelAddress(name, 443, none), name).resolves.toEqual([{ address: NAMES[name], family: expect.any(Number) }]);
+  }
+  await expect(tunnelAddress("public.test", 443, none, true)).resolves.toEqual([{ address: NAMES["public.test"], family: expect.any(Number) }]);
+  await expect(tunnelAddress("oracle.metadata.test", 443, none, true)).resolves.toBe("403 Forbidden");
+  for (const port of [80, 22, 8443]) await expect(tunnelAddress("public.test", port, none, true), String(port)).resolves.toBe("403 Forbidden");
+  await expect(tunnelAddress("public.test", 80, none)).resolves.toEqual([{ address: NAMES["public.test"], family: expect.any(Number) }]);
+  await expect(tunnelAddress("public.test", 443, () => Promise.reject(new Error("no answer")), true)).resolves.toBe("502 Bad Gateway");
+});
+
+test("a public-only route's proxy answers 403 to a CONNECT to a private address or to a port but 443", async () => {
+  const { mkdtemp, rm, writeFile } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { connect } = await import("node:net");
+  // Docker's part (the network, the supervisor's address on it) faked: the proxy listens on loopback.
+  const dir = await mkdtemp(`${tmpdir()}/egress-`);
+  onTestFinished(() => rm(dir, { recursive: true, force: true }));
+  const docker = `${dir}/docker`;
+  await writeFile(docker, '#!/bin/sh\n[ "$1" = inspect ] && echo 127.0.0.1\nexit 0\n', { mode: 0o755 });
+  const egress = await openEgress({ network: "n", owner: "t", keys: {}, hostAddresses: async () => [], publicOnly: true, docker });
+  const status = (target: string) =>
+    new Promise<string>((done) => {
+      const s = connect(3128, "127.0.0.1", () => s.write(`CONNECT ${target} HTTP/1.1\r\nHost: ${target}\r\n\r\n`));
+      let out = "";
+      s.on("data", (d) => (out += d.toString())).on("close", () => done(out.split("\r\n")[0]!));
+    });
+  try {
+    expect(await status("lan.test:443")).toBe("HTTP/1.1 403 Forbidden");
+    expect(await status("public.test:80")).toBe("HTTP/1.1 403 Forbidden");
+  } finally {
+    await egress.close();
+  }
+});
+
+test("a route with no model key (a plugin's or a tool's worker) answers 403 to a model operation", async () => {
+  const { createServer } = await import("node:http");
+  const server = createServer(modelForwarder({}, new Set()));
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const { port } = server.address() as { port: number };
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/anthropic/v1/messages`, { method: "POST", body: "{}" });
+    expect(res.status).toBe(403);
+  } finally {
+    server.close();
+  }
+});
+
+test("a worker's network has a small subnet of the runner's own range, another one when Docker says it is taken", async () => {
+  const { mkdtemp, readFile, rm, writeFile } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = await mkdtemp(join(tmpdir(), "dispand-network-"));
+  try {
+    // A docker client that refuses the first subnet as taken, and every network named `broken` for another reason.
+    const docker = join(dir, "docker");
+    const log = join(dir, "log");
+    await writeFile(
+      docker,
+      `#!/bin/sh
+echo "$*" >> ${log}
+case "$*" in *broken) echo "Error response from daemon: no" >&2; exit 1 ;; esac
+[ "$(wc -l < ${log})" -gt 1 ] || { echo "Error response from daemon: invalid pool request: Pool overlaps with other one on this address space" >&2; exit 1; }
+`,
+      { mode: 0o755 },
+    );
+    await createNetwork(docker, ["--internal", "net"], { PATH: process.env.PATH });
+    const calls = (await readFile(log, "utf8")).trim().split("\n");
+    expect(calls).toHaveLength(2);
+    for (const call of calls) {
+      const [, third, last] = /^network create --subnet 198\.19\.(\d+)\.(\d+)\/29 --internal net$/.exec(call)!.map(Number);
+      expect(third).toBeLessThan(128);
+      expect(last! % 8).toBe(0);
+    }
+    // Any other refusal isn't tried again.
+    await expect(createNetwork(docker, ["broken"], { PATH: process.env.PATH })).rejects.toThrow("from daemon: no");
+    expect((await readFile(log, "utf8")).trim().split("\n")).toHaveLength(3);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
   }
 });

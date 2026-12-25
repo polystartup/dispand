@@ -1,11 +1,10 @@
 import { sql } from "drizzle-orm";
-import { expect, onTestFinished, test } from "vitest";
-import { closeDb, openDb } from "./client.ts";
+import { expect, test } from "vitest";
+import { emptyDb } from "../runners/test-support.ts";
 import { migrateTo } from "./upgrade-fixture.ts";
 
 test("0179 says of each conversation with an agent already there that what it read wasn't kept, and of no other run", async () => {
-  const db = await openDb("pglite://memory");
-  onTestFinished(() => closeDb(db));
+  const db = await emptyDb();
   await migrateTo(db, "0178_run_entrance");
   await db.execute(sql`insert into "user" (id, name, email) values ('ana', 'Ana', 'ana@example.com')`);
   await db.execute(sql`insert into organizations (id) values ('org')`);

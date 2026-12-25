@@ -1,10 +1,11 @@
 import type { ChatSelection } from "../harnesses/model.ts";
+import { missedCheck } from "./done-when.ts";
 import { checkChatSelection } from "./chat-selection.ts";
 import { invokedSnapshot } from "../assistant/invoke.ts";
 import type { CloudEvent, SetupEvent } from "../messages/record-result.ts";
 import { offerForQuestion } from "../agents/remember.ts";
 import { EventPublisher } from "@orpc/server";
-import { type Answer, cutToolArgs, GRANT_ENDED, type HarnessEvent, type QuestionPayload, toolArgs } from "@dispand/runner-protocol";
+import { type Answer, cutToolArgs, GRANT_ENDED, type HarnessEvent, MODEL_KEY_REFUSED, type QuestionPayload, toolArgs } from "@dispand/runner-protocol";
 import { and, count, desc, eq, gte, inArray, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { prepared } from "../db/prepared.ts";
@@ -38,6 +39,7 @@ import {
   pollItems,
   questions,
   roots,
+  runners,
   runs,
   schedules,
   spendingLimits,
@@ -72,13 +74,15 @@ import { scopeOf } from "../platform/rights.ts";
 import { issueJobToken } from "../platform/token.ts";
 import type { SecretBox } from "../secrets.ts";
 import { jobDef } from "./job-def.ts";
+import { type KeptInput, startOf } from "./kept-input.ts";
+import { markSteered } from "./steering.ts";
 import { closeStemJob } from "../plugins/resolve.ts";
 import { consultProblem, lockConsults } from "./consults.ts";
 import { nextActions, outputsFor } from "./next-actions.ts";
 import { consultRights } from "../agents/consults.ts";
 import { escalationRights } from "../agents/escalations.ts";
 import { skillsAndTools } from "../agents/skills-and-tools.ts";
-import { next, refusedOf, take, type Refused } from "./slots.ts";
+import { next, refusedOf, seesRunners, take, type Refused } from "./slots.ts";
 import { BudgetHolds } from "./budget-holds.ts";
 import { type ChatMessage, Chats } from "./chats.ts";
 import { type AnswerCheck, QuestionFlow } from "./question-flow.ts";
@@ -155,10 +159,13 @@ async function conversationOf(tx: Tx, runId: string, def: WorkflowDef, cause: Jo
   return { id: def.trigger.field.type === "chat" ? runId : null, shareVersion: 0 };
 }
 
-/** Who made a Job, for its `job.created` row: the person who started it, from a page too, the asking Job of a consult, else its agent, fired unattended. */
-function creatorOf(ownerId: string | null, agentId: string, cause: JobCause): AuditActor {
+/**
+ * Who made a Job, for its `job.created` row: the person who started it, from a page or as a trial too, the asking Job of a
+ * consult, else its agent, fired unattended.
+ */
+function creatorOf(ownerId: string | null, agentId: string, cause: JobCause, firing: RunTrigger): AuditActor {
   if (cause.kind === "consult") return { type: "job", runId: cause.jobId };
-  if ((startedByHand(cause) || cause.kind === "page") && ownerId) return { type: "user", userId: ownerId };
+  if ((startedByHand(cause) || cause.kind === "page" || ("trial" in firing && firing.trial)) && ownerId) return { type: "user", userId: ownerId };
   return { type: "agent", agentId };
 }
 
@@ -237,7 +244,7 @@ export class Engine {
    * Pings whenever a question is asked, answered or moves on, published only by `questionChanged`:
    * under its workspace's id for that workspace's `questions.stream`, and under `ANY_WORKSPACE` for
    * the push sender, whose flush spans every workspace. `attentionChanged` pings one person's
-   * streams alone, under `attentionKey`, when a failure of theirs comes or is acknowledged.
+   * streams alone, under `attentionKey`, when a failure of theirs comes or is acknowledged, and the push sender.
    */
   readonly questionChanges = new EventPublisher<Record<string | typeof ANY_WORKSPACE, true>>({ maxBufferedEvents: 1 });
   /** Starts and deliveries running without being awaited, until they settle: `stop()` waits for them. */
@@ -292,6 +299,8 @@ export class Engine {
     /** Asked before work on a step's place (`PlaceGate`); without one, nothing is asked. */
     private readonly gate?: PlaceGate,
   ) {
+    // A rule step is handed a harness only on a runner this process sees connected (`slots.ts`).
+    seesRunners(db, (runnerId) => this.adapter.runnerOnline?.(runnerId) ?? true);
     this.checkpoints = new Checkpoints(db, { publish: (out) => this.publish(out), stopIn: (tx, runId, out, reason) => this.stopIn(tx, runId, out, reason) });
     this.budgets = new BudgetHolds(db, {
       publish: (out) => this.publish(out),
@@ -347,6 +356,7 @@ export class Engine {
         syncWaiting: (tx, stepId, runId, out) => this.syncWaiting(tx, stepId, runId, out),
         hold: (tx, stepId, action, out) => this.budgets.hold(tx, stepId, action, out),
         settleRoot: (tx, q, answer, actor) => this.checkpoints.settleRoot(tx, q, answer, actor),
+        stopIn: (tx, runId, out) => this.stopIn(tx, runId, out),
       },
     );
     this.consults = new Consulting(db, {
@@ -585,6 +595,44 @@ export class Engine {
     return runId;
   }
 
+  /**
+   * Starts one Job of a trigger from `input` (`kept-input.ts`), for `ownerId`: no fire, item or event is recorded or
+   * changed, and neither the hour's cap nor "one at a time" holds it (a failed Job run again counts toward the cap
+   * after, `rerunsSince`; its caller checks both). A `trial` may start while its trigger is off; it is
+   * marked steered as it is made, so every change it wants waits for its person, and it runs on the workspace's credential
+   * (`ownActor`). Its caller checked who may start it. `inTx` runs in the transaction that makes it, the trigger held.
+   */
+  async startFromInput(
+    triggerId: string,
+    ownerId: string,
+    input: KeptInput,
+    {
+      trial,
+      byOther = false,
+      before,
+      inTx,
+    }: { trial: boolean; byOther?: boolean; before?: (tx: Tx) => Promise<void>; inTx?: (tx: Tx, runId: string) => Promise<void> },
+  ): Promise<string> {
+    const runId = await this.db.transaction(async (tx) => {
+      // What its caller checks first, in its transaction (`jobs/rerun.ts`).
+      await before?.(tx);
+      const [trigger] = await tx
+        .select({ id: triggers.id, agentId: triggers.agentId, config: triggers.config })
+        .from(triggers)
+        .where(eq(triggers.id, triggerId));
+      const start = trigger && startOf(trigger, input, trial, byOther);
+      if (!start) throw new EngineError("NOT_FOUND", message("triggers.notFound"));
+      const id = await this.createJob(tx, { ownerId, agentId: trigger.agentId, triggerId, ...start });
+      if (trial) await markSteered(tx, id, "trial");
+      // What its caller writes with the Job, in its transaction (`jobs/rerun.ts`).
+      await inTx?.(tx, id);
+      return id;
+    });
+    await this.announceCheckpoints();
+    await this.continueRun(runId);
+    return runId;
+  }
+
   /** Asks again about each checkpoint nobody is asked about (`Checkpoints.askAgain`). */
   askCheckpointsAgain(): Promise<void> {
     return this.checkpoints.askAgain();
@@ -635,7 +683,15 @@ export class Engine {
     if (!agent || (given && given.workspaceId !== agent.workspaceId)) throw new EngineError("NOT_FOUND", message("agent.notFound"));
     // A consult's and a Stem Job's firing is no trigger: the consult's root is the asking Job's; a Stem Job's, the owner's hand-off.
     // A connector conversation is Stem's chat, from its chat trigger.
-    if (firing.type === "consult" ? triggerId || !given : firing.type === "stem" ? !!triggerId : !trigger || (!trigger.enabled && firing.type !== "connector"))
+    // A trial of a trigger that is off is how a person tries it before turning it on.
+    const trial = "trial" in firing && firing.trial === true;
+    if (
+      firing.type === "consult"
+        ? triggerId || !given
+        : firing.type === "stem"
+          ? !!triggerId
+          : !trigger || (!trigger.enabled && firing.type !== "connector" && !trial)
+    )
       throw new EngineError("NOT_FOUND", message("triggers.notFound"));
     const root =
       given ??
@@ -695,7 +751,8 @@ export class Engine {
       cause,
       rootId,
       status: "running",
-      trigger: firing,
+      // A Job keeps the check its trigger had when it started (`done-when.ts`).
+      trigger: trigger?.doneWhen ? { ...firing, doneWhen: trigger.doneWhen } : firing,
       traceId: span?.traceId ?? null,
       spanId: span?.spanId ?? null,
     });
@@ -705,7 +762,7 @@ export class Engine {
       { id: runId, workspaceId: agent.workspaceId, ownerId, agentId, triggerId: triggerId ?? null, cause, status: "running", rootId },
       "created",
     );
-    const creator = creatorOf(ownerId, agentId, cause);
+    const creator = creatorOf(ownerId, agentId, cause, firing);
     // In the Job's trace, which is a new one when nothing was traced around its creation (a recovery).
     await inJobTrace(span ?? {}, () =>
       recordAudit(tx, {
@@ -722,7 +779,8 @@ export class Engine {
           agentName: agent.name,
           ...(trigger ? { triggerId: trigger.id, triggerName: trigger.name } : {}),
           rootId,
-          causeKind: cause.kind,
+          // A trial is a person's start, though its cause is its trigger's (`startOf`).
+          causeKind: "trial" in firing && firing.trial ? "trial" : cause.kind,
           firing: firing.type,
           ...(cause.kind === "event" ? { eventId: cause.eventId } : {}),
           ...(firing.type === "connector" ? { grantId: firing.grantId } : {}),
@@ -1178,10 +1236,16 @@ export class Engine {
   /**
    * Tells `userId`'s streams of `workspaceId`, and theirs only, that what needs them changed with no
    * question changing (a run of theirs failed, or its failure was acknowledged, or a setup of theirs changed): another member
-   * learns nothing of it, and no push goes (`jobs/failures.ts`).
+   * learns nothing of it (`jobs/failures.ts`). The push sender, which only ever hears that something changed, flushes: a failure is pushed.
    */
   attentionChanged(workspaceId: string, userId: string): void {
     this.questionChanges.publish(attentionKey(workspaceId, userId), true);
+    this.pushChanged();
+  }
+
+  /** Wakes the push sender alone (`push/sender.ts`): it only ever hears that something may be sent, never what nor to whom. */
+  pushChanged(): void {
+    this.questionChanges.publish(ANY_WORKSPACE, true);
   }
 
   /**
@@ -1277,13 +1341,21 @@ export class Engine {
   }
 
   /** What budgets held goes on once none holds it (`BudgetHolds.releaseBudgets`). */
-  releaseBudgets(workspaceId?: string, why?: ResumedWhy): Promise<number> {
-    return this.budgets.releaseBudgets(workspaceId, why);
+  async releaseBudgets(workspaceId?: string, why?: ResumedWhy): Promise<number> {
+    const resumed = await this.budgets.releaseBudgets(workspaceId, why);
+    // A rule step waiting on harnesses some of whose connections a budget held.
+    await this.wakeWaiting(workspaceId ? { workspaceId } : {});
+    return resumed;
   }
 
   /** A budget of `workspaceId` changed in `tx`: returns what releases its work once `tx` commits (`BudgetHolds.budgetChanged`). */
-  budgetChanged(tx: Tx, workspaceId: string, why?: Exclude<ResumedWhy, "reset">): Promise<() => Promise<void>> {
-    return this.budgets.budgetChanged(tx, workspaceId, why);
+  async budgetChanged(tx: Tx, workspaceId: string, why?: Exclude<ResumedWhy, "reset">): Promise<() => Promise<void>> {
+    const release = await this.budgets.budgetChanged(tx, workspaceId, why);
+    // And the rule steps waiting on harnesses some of whose connections a budget held.
+    return async () => {
+      await release();
+      await this.wakeWaiting({ workspaceId });
+    };
   }
 
   /** One event of a session, from the runner `from.runnerId` (events for another runner's session are ignored). */
@@ -1544,6 +1616,8 @@ export class Engine {
     // just before the process stopped (`pending_action`), start as their runs advance below.
     const queuedOn = await this.db.selectDistinct({ harnessId: stepRuns.harnessId }).from(stepRuns).where(queuedStep);
     for (const { harnessId } of queuedOn) if (harnessId) await this.db.transaction((tx) => next(tx, harnessId, this.refused));
+    // And the other harnesses rule steps wait on (`SessionStarts.wait`).
+    await this.wakeWaiting();
     const active = await this.db.select({ id: runs.id }).from(runs).where(activeRun);
     // Each run's work in its own scope (`inRunScope`).
     for (const { id } of active) {
@@ -1605,6 +1679,35 @@ export class Engine {
       if (record && was) await record(tx, was);
       return next(tx, harnessId, this.refused);
     });
+    await this.handedOn(handed);
+  }
+
+  /**
+   * Rule steps waiting on several harnesses (`SessionStarts.wait`) are offered those harnesses' free slots again, after
+   * what may have made one of their connections available: their runner back (`reconcile`), an enrollment made or
+   * signed in again (`runners/subscriptions.ts`), budgets released. Only that runner's harnesses, or that workspace's.
+   */
+  async wakeWaiting(only: { runnerId?: string; workspaceId?: string } = {}): Promise<void> {
+    // A runner's own harnesses only: what waits elsewhere is never read for it.
+    if (only.runnerId) {
+      const own = await this.db.select({ id: harnesses.id }).from(harnesses).where(eq(harnesses.runnerId, only.runnerId));
+      for (const { id } of own) await this.handedOn(await this.db.transaction((tx) => next(tx, id, this.refused)));
+      return;
+    }
+    const waiting = await this.db
+      .select({ candidates: stepRuns.candidates })
+      .from(stepRuns)
+      .innerJoin(runs, eq(runs.id, stepRuns.runId))
+      .where(and(isNotNull(stepRuns.candidates), isNotNull(stepRuns.queuedAt), only.workspaceId ? eq(runs.workspaceId, only.workspaceId) : undefined));
+    const ids = [...new Set(waiting.flatMap((w) => (w.candidates ?? []).map((c) => c.harnessId)))];
+    if (!ids.length) return;
+    // Those of a runner this process doesn't see are passed over there (`slots.ts`).
+    const rooms = await this.db.select({ id: harnesses.id }).from(harnesses).where(inArray(harnesses.id, ids));
+    for (const { id } of rooms) await this.handedOn(await this.db.transaction((tx) => next(tx, id, this.refused)));
+  }
+
+  /** Steps just handed a slot do what they waited to do (`handOver`). */
+  private async handedOn(handed: string[]) {
     if (handed.length === 0) return;
     const rows = await this.db.select({ id: stepRuns.id, runId: stepRuns.runId }).from(stepRuns).where(inArray(stepRuns.id, handed));
     for (const r of rows) this.publish([{ type: "slot", runId: r.runId, stepId: r.id }]);
@@ -1714,8 +1817,10 @@ export class Engine {
   }
 
   /** A runner is back, its earlier events handled: each session still open on it is decided; throws on failure (`SessionResumes.reconcile`). */
-  reconcile(runnerId: string, listed: readonly (string | HeldSession)[], connection?: string): Promise<void> {
-    return this.resumes.reconcile(runnerId, listed, connection);
+  async reconcile(runnerId: string, listed: readonly (string | HeldSession)[], connection?: string): Promise<void> {
+    await this.resumes.reconcile(runnerId, listed, connection);
+    // Its harnesses' free slots, for the rule steps waiting on them: it reported its subscriptions just before.
+    if (runnerId !== CLOUD_SOURCE) await this.wakeWaiting({ runnerId });
   }
 
   /** Execution reports own activity; receiving work or holding a slot does not prove a turn started. */
@@ -1944,6 +2049,35 @@ export class Engine {
    * "limits": a CLI session's limits are asked once it commits (`enforceCli`); "stop": a held CLI
    * session's turn ended (`heldTurnEnded`).
    */
+  /**
+   * A call the session reports ended: its oldest open line of that name is done, and denied when an Approval for it was
+   * refused since it started (a CLI reports a refused call's end too). Calls carry no id: same-named calls end in turn.
+   */
+  private async toolDone(tx: Tx, step: StepRow, name: string): Promise<null> {
+    const text = step.sessionId ? await traceName(tx, step.sessionId, step.harness?.kind, name) : name;
+    const [open] = await tx
+      .select({ id: messages.id, createdAt: messages.createdAt })
+      .from(messages)
+      .where(and(eq(messages.stepRunId, step.id), eq(messages.role, "tool"), eq(messages.text, text), isNull(messages.doneAt), isNull(messages.result)))
+      .orderBy(messages.position)
+      .limit(1);
+    if (!open) return null;
+    const [refused] = await tx
+      .select({ id: questions.id })
+      .from(questions)
+      .where(
+        and(
+          eq(questions.stepRunId, step.id),
+          eq(questions.status, "answered"),
+          gte(questions.answeredAt, open.createdAt),
+          sql`${questions.payload}->>'toolName' = ${name} and ${questions.answer}->>'decision' = 'deny'`,
+        ),
+      )
+      .limit(1);
+    await tx.update(messages).set({ doneAt: new Date(), denied: !!refused }).where(eq(messages.id, open.id));
+    return null;
+  }
+
   /** `own`: the event is Dispand's own (the cloud runner's), so its error message may be a stored one; a runner's words are stored as they came. */
   private async apply(tx: Tx, step: StepRow, event: CloudEvent, out: Out[], own = false): Promise<"advance" | "resume" | "wake" | "limits" | "stop" | null> {
     // What a session's calls used counts whatever became of its step: its outputs may have completed it first.
@@ -1975,7 +2109,7 @@ export class Engine {
         const { toolCallId, turnId, args, record } = event;
         const [row] = await tx
           .update(messages)
-          .set({ result: { toolCallId, turnId, args, record } })
+          .set({ result: { toolCallId, turnId, args, record }, doneAt: new Date() })
           .where(
             and(
               eq(messages.stepRunId, step.id),
@@ -2049,7 +2183,7 @@ export class Engine {
         await this.text(tx, step, event, out);
         return null;
       case "tool": {
-        if (event.status !== "started") return null;
+        if (event.status === "done") return this.toolDone(tx, step, event.name);
         // What the call was given (protocol 48), kept storable whatever its runner sent.
         const args = event.args?.length ? cutToolArgs(event.args) : null;
         const [row] = await tx
@@ -2116,7 +2250,7 @@ export class Engine {
           await transcriptGone(tx, step);
           spanEvent("engine.transcript", { "dispand.transcript.action": "gone", "dispand.step.id": step.id });
         }
-        await this.fail(tx, step, own ? event.message : plainText(event.message), out);
+        await this.fail(tx, step, own ? event.message : ((await keyRefused(tx, step, event.message)) ?? plainText(event.message)), out);
         return null;
     }
   }
@@ -2489,6 +2623,16 @@ export class Engine {
    */
   private async finishRun(tx: Tx, runId: string, status: "succeeded" | "failed", error: string | null, out: Out[], stop?: StopReason) {
     expectRunLocked(tx, runId);
+    // A Job that ended well without leaving what its trigger's check asks for is failed, with why.
+    if (status === "succeeded") {
+      const [run] = await tx.select({ id: runs.id, workspaceId: runs.workspaceId, trigger: runs.trigger }).from(runs).where(eq(runs.id, runId));
+      const missed = run && (await missedCheck(tx, run));
+      if (missed) {
+        status = "failed";
+        error = missed;
+        stop = "result-missing";
+      }
+    }
     const [row] = await tx
       .update(runs)
       .set({ status, error, finishedAt: new Date() })
@@ -2625,6 +2769,14 @@ export class Engine {
       .catch((err: unknown) => logError("question change lost", err));
     this.keep(told);
   }
+}
+
+/** What a runner's `MODEL_KEY_REFUSED` says to people, with the runner's name; null for any other error. */
+async function keyRefused(tx: Tx, step: StepRow, said: string): Promise<string | null> {
+  const provider = (["anthropic", "openai"] as const).find((p) => MODEL_KEY_REFUSED[p] === said);
+  if (!provider || !step.runnerId) return null;
+  const [runner] = await tx.select({ name: runners.name }).from(runners).where(eq(runners.id, step.runnerId));
+  return runner ? stored("engine.fail.modelKeyRefused", { runner: runner.name, provider }) : null;
 }
 
 /**

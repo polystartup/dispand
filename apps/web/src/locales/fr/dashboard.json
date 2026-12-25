@@ -1,11 +1,18 @@
 {
-  "placeholder": {
-    "soon": "Bientôt disponible",
-    "soonText": "Bientôt disponible."
-  },
   "help": {
     "title": "Aide",
-    "subtitle": "Les réponses sur Dispand seront ici. En attendant, demandez à Stem."
+    "subtitle": "Le guide d'utilisation de la version installée. Cherchez-y, ou demandez à Stem.",
+    "ask": "Demander à Stem",
+    "askAbout": "À propos de la page du guide « {{title}} » : ",
+    "search": "Chercher dans le guide",
+    "count_one": "{{count}} page",
+    "count_other": "{{count}} pages",
+    "english": "Le guide est en anglais.",
+    "emptyTitle": "Aucune page du guide ne mentionne « {{query}} »",
+    "emptyText": "Essayez un autre mot, ou demandez à Stem.",
+    "failed": "Le guide n'a pas pu être chargé.",
+    "retry": "Réessayer",
+    "back": "Aide"
   },
   "pages": {
     "title": "Pages",
@@ -119,6 +126,8 @@
   "widget": {
     "titleLabel": "Titre du widget",
     "delete": "Supprimer {{title}}",
+    "renameFailed": "Impossible de renommer le widget. Réessayez.",
+    "deleteFailed": "Impossible de supprimer le widget. Réessayez.",
     "rowsFailed": "Impossible de charger les lignes.",
     "noRows": "Aucune ligne pour l’instant.",
     "untitled": "Sans titre",

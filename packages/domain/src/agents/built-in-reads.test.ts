@@ -24,12 +24,25 @@ const LISTED: [string, string, number, string][] = [
   ["packages/domain/src/assistant/skill.ts", "syncPlatformSkill", 1, "a skill's"],
   ["packages/domain/src/db/schema.ts", "agents", 2, "one per workspace"],
   ["packages/domain/src/db/schema.ts", "skillPackages", 1, "a skill's"],
+  [
+    "packages/domain/src/platform/rights.ts",
+    "agentRights",
+    1,
+    "its tools, which a connected AI app holds too, leave out files_read: no model call of ours carries the file",
+  ],
+  [
+    "packages/domain/src/platform/rights.ts",
+    "rightsOf",
+    2,
+    "its tools, which a connected AI app holds too, leave out files_read: no model call of ours carries the file",
+  ],
   ["packages/domain/src/plugins/marketplace-procedures.ts", "listMarketplaces", 1, "a marketplace's"],
   ["packages/domain/src/plugins/marketplace-procedures.ts", "marketplaceView", 1, "a marketplace's"],
   ["packages/domain/src/plugins/marketplace-procedures.ts", "removeMarketplace", 1, "a marketplace's"],
   ["packages/domain/src/skills/procedures.ts", "pluginPackage", 1, "a skill's"],
   ["packages/domain/src/skills/procedures.ts", "refuseReadOnly", 1, "a skill's"],
   ["packages/domain/src/skills/procedures.ts", "views", 1, "a skill's"],
+  ["packages/domain/src/skills/proposed.ts", "ownSkill", 1, "a skill's"],
 ];
 /** Where a read stands beside the row's person and decides nothing by it: the table's definition, and the row as it is shown. */
 const WHOLE_ROW = ["packages/domain/src/db/schema.ts", "packages/domain/src/agents/procedures.ts"];

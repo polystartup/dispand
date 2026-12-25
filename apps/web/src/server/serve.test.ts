@@ -46,3 +46,16 @@ test("serve keeps an idle connection longer than a reverse proxy does, so none i
   // Caddy's 2 minutes are the longest of the usual proxies.
   expect(Number(/timeout=(\d+)/.exec(answer.headers.get("keep-alive")!)![1])).toBeGreaterThan(120);
 });
+
+test("a body is capped by its path: a file a runner hands back and an upload get 11 MiB, a runner tool's result more, the rest 1 MiB", async () => {
+  const server = await served({} as App);
+  // the test's own server on the loopback (a Semgrep SSRF false positive)
+  const status = async (path: string, mib: number) =>
+    // nosemgrep
+    (await fetch(new URL(path, server.url), { method: "POST", body: Buffer.alloc(mib * 1024 * 1024) })).status;
+  expect(await status("/api/rpc/tables/list", 2)).toBe(413);
+  expect(await status("/runner/files/req_1", 2)).not.toBe(413);
+  expect(await status("/runner/files/req_1", 12)).toBe(413);
+  expect(await status("/api/rpc/files/upload", 2)).not.toBe(413);
+  expect(await status("/mcp/job/files", 12)).not.toBe(413);
+});

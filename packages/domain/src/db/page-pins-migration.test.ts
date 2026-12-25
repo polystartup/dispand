@@ -1,12 +1,12 @@
 import { sql } from "drizzle-orm";
-import { expect, onTestFinished, test } from "vitest";
-import { closeDb, migrateDb, openDb } from "./client.ts";
+import { expect, test } from "vitest";
+import { migrateDb } from "./client.ts";
+import { emptyDb } from "../runners/test-support.ts";
 import { pagePins } from "./schema.ts";
 import { migrateTo } from "./upgrade-fixture.ts";
 
 test("every page a person had in their sidebar stays there, in its order, and Home isn't a pin", async () => {
-  const db = await openDb("pglite://memory");
-  onTestFinished(() => closeDb(db));
+  const db = await emptyDb();
   await migrateTo(db, "0186_one_stem_per_workspace");
   await db.execute(sql`insert into "user" (id, name, email) values ('ana', 'Ana', 'ana@example.com'), ('bo', 'Bo', 'bo@example.com')`);
   await db.execute(sql`insert into organizations (id) values ('org')`);

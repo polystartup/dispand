@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2, LockKeyhole, Maximize2, Minimize2, MessageSquarePlus } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link, Navigate, useNavigate } from "@tanstack/react-router";
 import { qualifiedName } from "@dispand/domain/plugins/names";
 import { useTranslation } from "react-i18next";
@@ -243,6 +243,10 @@ function Conversation({
   useEffect(() => {
     if (jobs.data && !unconfirmed) setChosen(runId);
   }, [jobs.data, unconfirmed, runId, setChosen]);
+  // Before its composer attaches: a chat started here earlier, then left, isn't the new one the URL names.
+  useLayoutEffect(() => {
+    if (run === NEW_CONVERSATION) sessions.keepNew(surfaceKey);
+  }, [run, sessions, surfaceKey]);
   if ((jobs.error && !jobs.data) || (unconfirmed && failed))
     return (
       <div>

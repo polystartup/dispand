@@ -10,6 +10,7 @@ import {
   SuggestionPrimitive,
   Tools,
   groupPartByType,
+  useAui,
   useAuiEvent,
   useAuiState,
   type AppendMessage,
@@ -31,6 +32,7 @@ import {
   ARTIFACT_TOOL,
   CONSULT_TOOL,
   JOB_TOOL,
+  FILE_TOOL,
   SETUP_TOOL,
   EVENT_TOOL,
   heldAttachments,
@@ -48,6 +50,9 @@ import { ProposalSummary } from "../questions/ProposalSummary.tsx";
 import { pageOf, PageReady } from "../questions/PageProposal.tsx";
 import { ConsentPrompt } from "../questions/ConsentPrompt.tsx";
 import { approvalWords, QuestionForm } from "../questions/QuestionForm.tsx";
+import type { ProposalView } from "../questions/ProposalItems.tsx";
+import { NO_GATE, ProposalScanGate, type ScanGate, scannedInstalls } from "../questions/ProposalScan.tsx";
+import { isTrial } from "../runs/RunTrial.tsx";
 import { Button } from "../ui/button.tsx";
 import { AgentText } from "./AgentText.tsx";
 import { ChatLine, ChatMoved, pickedIn } from "./ChatMoved.tsx";
@@ -55,6 +60,7 @@ import { ChatSpending } from "./ChatSpending.tsx";
 import { DraftPrompt } from "../ArtifactFrame.tsx";
 import { ArtifactPart } from "./ArtifactPart.tsx";
 import { JobPart } from "./JobPart.tsx";
+import { FilePart } from "./FilePart.tsx";
 import { SetupPart } from "./SetupPart.tsx";
 import { EventPart } from "./EventPart.tsx";
 import { StemTurn, WorkPart } from "./WorkPart.tsx";
@@ -63,8 +69,9 @@ import { ConversationPerson, useConversationPerson } from "./reader.ts";
 import { StemGreeting } from "../assistant/StemGreeting.tsx";
 import { StemMark } from "../assistant/StemMark.tsx";
 import { ReadAloud } from "./ReadAloud.tsx";
+import { readyMade } from "../../lib/ready-made.ts";
 
-type Question = RunSnapshot["questions"][number];
+type Question = RunSnapshot["questions"][number] & { trial?: boolean };
 
 /** Stop can withdraw a proposal in the same conversation. */
 export const turnActionKey = (runId: string | null | undefined, action: "stop" | "proposal") => ["chat-turn", runId, action];
@@ -251,7 +258,7 @@ const QuestionPart: ToolCallMessagePartComponent<{ questionId: string }> = ({ ar
             <p role="status">{t("conflict")}</p>
           ) : (
             <>
-              <ProposalDecisions busy={stopping || answer.isPending || answer.isSuccess} onAnswer={onAnswer} />
+              <ProposalDecisions proposal={q.proposal} busy={stopping || answer.isPending || answer.isSuccess} onAnswer={onAnswer} />
               {answer.error && (
                 <p role="alert" className="text-[13px] text-danger">
                   {answer.error.message}
@@ -352,18 +359,22 @@ function ProposalCard({ question, children, ref }: { question: Question; childre
 }
 
 /** A change is asked for by writing in the conversation, which approves nothing (`ChatComposer`). */
-function ProposalDecisions({ busy, onAnswer }: { busy: boolean; onAnswer: (value: Answer) => void }) {
+function ProposalDecisions({ proposal, busy, onAnswer }: { proposal: ProposalView; busy: boolean; onAnswer: (value: Answer) => void }) {
   const { t } = useTranslation("questions");
-  return (
+  // A plugin it installs: Approve waits for its scan, and malware leaves only Decline (`ProposalScanGate`).
+  const decisions = (gate: ScanGate = NO_GATE) => (
     <div className="flex flex-wrap gap-2">
-      <Button disabled={busy} onClick={() => onAnswer({ kind: "permission", decision: "allow" })}>
-        {t("approve")}
-      </Button>
+      {!gate.blocked && (
+        <Button disabled={busy || gate.waiting} onClick={() => onAnswer({ kind: "permission", decision: "allow" })}>
+          {t("approve")}
+        </Button>
+      )}
       <Button variant="secondary" disabled={busy} onClick={() => onAnswer({ kind: "permission", decision: "deny" })}>
         {t("proposal.decline")}
       </Button>
     </div>
   );
+  return scannedInstalls(proposal) ? <ProposalScanGate proposal={proposal}>{decisions}</ProposalScanGate> : decisions();
 }
 
 /** Copy and read aloud only text messages: tool traces and questions have their own controls. */
@@ -391,9 +402,12 @@ function MessageActions() {
   );
 }
 
-/** Standard composer input; the runtime owns text, quotes, files and submission. */
+/** The library's own way to make Return a newline on a touch-only device, as `touchOnly` tests it (marked experimental there). */
+const TOUCH_RETURN = { unstable_insertNewlineOnTouchEnter: true };
+
+/** Standard composer input; the runtime owns text, quotes, files and submission. On a touch-only device Return adds a line. */
 export function ChatInput(props: Omit<ComponentProps<typeof ComposerPrimitive.Input>, "submitOnEnter" | "submitMode">) {
-  return <ComposerPrimitive.Input maxRows={6} submitMode="enter" cancelOnEscape={false} addAttachmentOnPaste {...props} />;
+  return <ComposerPrimitive.Input maxRows={6} submitMode="enter" {...TOUCH_RETURN} cancelOnEscape={false} addAttachmentOnPaste {...props} />;
 }
 
 export function ComposerQuote() {
@@ -456,6 +470,7 @@ const toolConfig = AuiConfig({
       [RECORD_TOOL]: { type: "backend", display: "standalone", render: RecordPart },
       [ARTIFACT_TOOL]: { type: "backend", display: "standalone", render: ArtifactPart },
       [JOB_TOOL]: { type: "backend", display: "standalone", render: JobPart },
+      [FILE_TOOL]: { type: "backend", display: "standalone", render: FilePart },
       [SETUP_TOOL]: { type: "backend", display: "standalone", render: SetupPart },
       [EVENT_TOOL]: { type: "backend", display: "standalone", render: EventPart },
       [QUESTION_TOOL]: { type: "backend", display: "standalone", render: QuestionPart },
@@ -561,14 +576,31 @@ function Starters({ disabled }: { disabled: boolean }) {
     <div inert={hidden} aria-hidden={hidden} className="flex flex-wrap justify-center gap-2 px-4 inert:invisible short-chat:px-0">
       <ThreadPrimitive.Suggestions>
         {() => (
-          <SuggestionPrimitive.Trigger
-            send={false}
-            className="min-h-11 rounded-2xl bg-paper px-4 py-2 text-sm font-medium text-fg shadow-card hover:bg-soft focus-visible:outline-2 focus-visible:outline-accent short-chat:px-2"
-          >
+          <SuggestionPrimitive.Trigger send={false} className={STARTER}>
             <SuggestionPrimitive.Title />
           </SuggestionPrimitive.Trigger>
         )}
       </ThreadPrimitive.Suggestions>
+      <ReadyMadeStarters />
+    </div>
+  );
+}
+
+const STARTER =
+  "min-h-11 rounded-2xl bg-paper px-4 py-2 text-sm font-medium text-fg shadow-card hover:bg-soft focus-visible:outline-2 focus-visible:outline-accent short-chat:px-2";
+
+/** The ready-made setups, where there is room (`ready-room`): each fills the message box, never sends. Elsewhere the composer's button lists them. */
+function ReadyMadeStarters() {
+  const { t } = useTranslation("chat");
+  const aui = useAui();
+  return (
+    <div className="hidden basis-full flex-wrap justify-center gap-2 ready-room:flex">
+      <p className="basis-full pt-2 text-[13px] text-muted">{t("readyMadeHeading")}</p>
+      {readyMade(t).map((setup) => (
+        <button key={setup.id} type="button" className={STARTER} onClick={() => aui.composer.setText(setup.prompt)}>
+          {setup.title}
+        </button>
+      ))}
     </div>
   );
 }
@@ -638,7 +670,9 @@ function ChatThreadView({
   const step = run?.steps.find((s) => s.id === chatStepId);
   const empty = !!removed || (messages.length === 0 && step?.status !== "failed");
   const stemTurn = useStemTurn(stem && run?.run.status === "running" ? step : undefined, stoppedTurn);
-  const questions = new Map((run?.questions ?? []).map((q) => [q.id, q]));
+  // A trial's Approvals say that what is approved happens for real.
+  const trial = !!run && isTrial(run.run.trigger);
+  const questions = new Map((run?.questions ?? []).map((q) => [q.id, { ...q, trial }]));
   const stacks = proposalStacks(messages, (id) => !!questions.get(id)?.proposalId);
   const root = useRef<HTMLDivElement>(null);
   // Stem's first send: once the message shows, its greeting fades where it was as the message fades in (the

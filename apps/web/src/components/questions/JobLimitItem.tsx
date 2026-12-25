@@ -1,3 +1,4 @@
+import { visibleDeep } from "@dispand/domain/visible-text";
 import { useMutation } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useId, useRef, useState } from "react";
@@ -24,7 +25,9 @@ const control = "min-h-11 w-full sm:min-h-0 sm:w-auto";
  * stopped here (`mayLetGoOn`), by its starter alone; a Job another person's conversation consulted is only let go on
  * (`mayStop`), and not shown when that conversation is private.
  */
-export function JobLimitItem({ questionId, notice, jobs, mayLetGoOn, onDone }: Jobs & { questionId: string; notice: JobLimit; onDone?: OnDone }) {
+export function JobLimitItem({ questionId, notice: askedNotice, jobs, mayLetGoOn, onDone }: Jobs & { questionId: string; notice: JobLimit; onDone?: OnDone }) {
+  // Shown with its hidden characters written out (`visibleText`).
+  const notice = visibleDeep(askedNotice);
   const { t, i18n } = useTranslation("questions");
   const format = useFormat();
   const id = useId();

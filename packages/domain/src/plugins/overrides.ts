@@ -61,6 +61,7 @@ export const ELEMENT_FIELDS = {
       "actionsLeftOut",
       "refreshedAt",
       "signedInAt",
+      "signedInBy",
       "catalogId",
       "pluginId",
       "pluginComponent",
@@ -70,7 +71,7 @@ export const ELEMENT_FIELDS = {
     ],
   },
   trigger: {
-    overridable: ["name", "instructions", "config", "concurrency", "rateCap"],
+    overridable: ["name", "instructions", "config", "concurrency", "rateCap", "doneWhen"],
     // A webhook's URL is made by a person on this install, never a plugin's.
     local: ["enabled", "workspaceKey", "webhookSecretHash", "webhookUrlAt", "webhookSignature", "webhookSigningSecretSealed"],
     system: [
@@ -95,6 +96,16 @@ export const ELEMENT_FIELDS = {
 export type Upstream = Record<string, unknown>;
 /** What every plugin's element stores: null and empty for a local one. */
 export type Overrides = { upstream: Upstream | null; overridden: string[] };
+
+/** The plugin's values of an element without the elements that went (`gone`, their ids): a list that still named one couldn't be written back. */
+export const withoutGone = <T extends Upstream | null>(values: T, gone: Set<string>): T =>
+  values &&
+  (Object.fromEntries(
+    Object.entries(values).map(([field, value]) => [
+      field,
+      Array.isArray(value) ? value.filter((v: string | { agentId: string }) => !gone.has(typeof v === "string" ? v : v.agentId)) : value,
+    ]),
+  ) as T);
 
 /** A list whose order says nothing (ids, bundles, consult entries), in one order. */
 const unordered = (value: unknown): unknown => (Array.isArray(value) ? value.map((v) => canonical(v)).sort() : value);

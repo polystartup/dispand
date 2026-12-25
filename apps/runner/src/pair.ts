@@ -51,17 +51,11 @@ export async function pairCommand(
   await requestAndCollect({ server, dir, pairing, machine, ...o });
 }
 
-/** What a re-pair keeps of the machine's config: what its owner set by hand. */
-export function keptConfig(dir: string): Pick<RunnerConfig, "allowBypass" | "mcpServers" | "pluginTargets" | "allowedPlugins" | "modelKeys"> {
+/** What a re-pair keeps of the machine's config: what its owner set by hand, so all but what pairing writes. */
+export function keptConfig(dir: string): Omit<RunnerConfig, "server" | "roots" | "token" | "runnerId"> {
   try {
-    const { allowBypass, mcpServers, pluginTargets, allowedPlugins, modelKeys } = loadConfig(join(dir, "config.json"));
-    return {
-      allowBypass,
-      ...(pluginTargets ? { pluginTargets } : {}),
-      ...(mcpServers ? { mcpServers } : {}),
-      ...(allowedPlugins ? { allowedPlugins } : {}),
-      ...(modelKeys ? { modelKeys } : {}),
-    };
+    const { server: _server, roots: _roots, token: _token, runnerId: _runnerId, ...kept } = loadConfig(join(dir, "config.json"));
+    return kept;
   } catch {
     return { allowBypass: false }; // First pairing.
   }

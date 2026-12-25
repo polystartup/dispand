@@ -69,7 +69,10 @@ export const use = memberProcedure
       if (!given || !tool) throw notAllowed();
       // Creating tables names none of them.
       const scope = given === true ? [] : given;
-      const parsed = tool.input.safeParse(input.input);
+      const starts = START_CALLS.includes(tool);
+      // By the procedure's own input, never the tool's stricter one (`strictInput`): a published page may send fields it ignores.
+      const own = starts ? undefined : procedureOf(router, tool.path)["~orpc"].inputSchema;
+      const parsed = (own ?? tool.input).safeParse(input.input);
       if (!parsed.success) {
         const { key, values } = validationKey(parsed.error.issues[0] as Parameters<typeof validationKey>[0]);
         throw new ORPCError("BAD_REQUEST", message(key, values));
@@ -77,7 +80,6 @@ export const use = memberProcedure
       const touched = await tool.tables(db, access.workspaceId, parsed.data);
       // A table that is gone and one the page doesn't declare: the same answer.
       if (touched.some((id) => id === null || (scope !== "all" && !scope.includes(id)))) throw notAllowed();
-      const starts = START_CALLS.includes(tool);
       // `id`: what the change made or changed, a start's run.
       const auditCall = async (tx: Tx, id?: string) => {
         await recordAudit(tx, starts ? entry("ok", {}, id ?? null) : entry("ok", changedBy(tool as PlatformTool, parsed.data, id, touched[0])));

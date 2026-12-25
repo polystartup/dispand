@@ -76,7 +76,7 @@ The other settings (skills, tools, what its Jobs may do with tables, memory, who
 
 1. In the sidebar, choose **New conversation**.
 2. Choose the button by the message box that shows the agent and model (Stem at first), then pick your agent in its **Agents** column. See [Chat with agents](../agents/chats.md#start-a-conversation).
-3. Type a message in the **Message** box. **Enter** sends it, **Shift+Enter** makes a new line.
+3. Type a message in the **Message** box. **Enter** sends it, **Shift+Enter** makes a new line. On a phone or a tablet with no mouse or trackpad, the Return key makes a new line: tap the send button (the arrow).
 
 The agent answers in the conversation. If you send a message while it is working, the message is queued and sends when it finishes its turn. The stop button, a square beside the message box, interrupts the current turn. More in [Chat with agents](../agents/chats.md).
 
@@ -93,7 +93,7 @@ A chat is one trigger. To make the agent work on its own, add another.
 5. In **Instructions**, write what the agent is asked to do each time the trigger fires, for example "Summarize this week's activity."
 6. Choose **Create trigger**.
 
-The other choices are **Chat**, **Button**, **Table change** and **Poll**. See [Triggers](../automate/triggers.md). The schedule fires at its next time. To try it now, add a **Button** trigger as well and choose **Start** next to it in the list. On a CLI harness, a Job you start by hand can run on your own enrolled subscription, while the schedule uses the runner's model key: set that key before you rely on the test. See [Model keys and machine logins](../runners/credentials.md).
+The other choices are **Chat**, **Button**, **Table change**, **Poll** and **Webhook**. See [Triggers](../automate/triggers.md). The schedule fires at its next time. To try it now, add a **Button** trigger as well and choose **Start** next to it in the list. On a CLI harness, a Job you start by hand and the Jobs of a schedule you saved run on your own subscription when you enrolled one on that runner, and on the runner's model key otherwise. See [Model keys and machine logins](../runners/credentials.md).
 
 A runner must also be online at the scheduled time. A Job for a runner that is off, such as a laptop that sleeps, waits and starts when the runner reconnects: for work on a schedule, use a machine that stays on.
 
@@ -117,7 +117,7 @@ Open the Inbox:
 - For an Approval of a tool action, choose **Allow** or **Deny**, and decide how long your answer lasts.
 - For a proposal, choose **Approve** or **Deny** (in the chat: **Approve** or **Decline**).
 
-See [The Inbox](../inbox/inbox.md). To get a notification when something waits, turn on browser notifications in the Inbox: [Notifications](../inbox/notifications.md).
+See [The Inbox](../inbox/inbox.md). To get a notification when something waits, turn on browser notifications in **Your profile**: [Notifications](../inbox/notifications.md).
 
 ## Next
 

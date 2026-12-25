@@ -139,8 +139,7 @@
   session's rows have no number: what a cloud resume carries is marked delivered in the turn that
   wrote its start, before any row's write that comes after it. On boot `recover()`
   continues active runs; on every runner `hello`, once caught up (a session that ended meanwhile
-  is closed by then), `reconcile` handles each open session on it. A runner's session (protocol
-  43) is decided from the input numbers its runner's `hello` lists and the receipts: listed → what
+  is closed by then), `reconcile` handles each open session on it. A runner's session (protocol 43) is decided from the input numbers its runner's `hello` lists and the receipts: listed → what
   it hasn't taken goes now, in number order; absent with its start received → resumed from its CLI
   session id, under a new number, with a prompt carrying again what the lost session's start
   carried and every input numbered after it (the CLI may have read some of them, so it may get
@@ -271,8 +270,15 @@ scheduled_for)`, so a time never fires twice: `skipped-overlap` while a run of t
   `skipped-overlap` when the trigger is one at a time and one of its Jobs is going, `refused`
   with the engine's message, otherwise `started` with the Job. A third claim takes the
   outbox: first, for each trigger with `deferred` fires in `event_fires`, as many of its
-  oldest as it has room for (so one trigger's backlog never holds up another's), then up to 100
-  unprocessed `events` (`FOR UPDATE SKIP LOCKED`), each matched against the owner's enabled
+  oldest as it has room for (so one trigger's backlog never holds up another's), then the
+  unprocessed `events` (`FOR UPDATE SKIP LOCKED`), up to 100 of each workspace, oldest first (so one
+  workspace's backlog never holds up another's), then, once the Jobs started so far went on, the rest
+  of those that waited as the claim began, 100 of each workspace in turn, until none is left or
+  10 s are spent (`drainEvents`; the workspaces left with some are the tick's
+  `dispand.scheduler.backlogs`). A batch that leaves an event due (its claim failed, or another
+  transaction holds its root) is its workspace's last of the tick, so the next tick tries that event
+  before the later batches. A batch marks the events no trigger watches processed in one
+  statement; each other one is matched against its workspace's enabled
   `primitive` triggers (`{ tableId, operations, fields? }`: an update fires only when one of
   `fields` changed). Each match is one `event_fires` row (unique on `(trigger_id, event_id)`)
   and the event is marked processed in the same transaction, so two schedulers never make an
@@ -288,7 +294,7 @@ scheduled_for)`, so a time never fires twice: `skipped-overlap` while a run of t
   watches the change, `skipped-same-agent` when the write was by a Job of the trigger's own
   agent, `out-of-scope` when the agent no longer has `data` on the event's table (a
   table that stopped being primitive, or was deleted, makes no more events), `deferred`
-  while the trigger has started `rate_cap` Jobs in the last hour (default 60, set on the
+  while the trigger's fire for an earlier change of the same row is, while the trigger has started `rate_cap` Jobs in the last hour (default 60, set on the
   trigger) or, one at a time, has a Job going, and otherwise `started`. The Job's cause is
   `event` with its depth (the writing Job's plus one, 0 for a person or a workflow) and the
   chain's first Job (`rootJobId`). The trigger node's outputs are the change (`operation`, `table_id`,
@@ -324,7 +330,8 @@ interval }`, interval in seconds, 60 to a day, default 300; migration 0045) make
   there, `pollProblem`), as it may have waited for another (`tools/poll.ts`: an HTTP tool through `InstalledTools` and the connector, a runner tool
   through `hub.call`), with `{{lastPoll}}` in its arguments' strings filled with the newest
   `first_seen` of the trigger's items (the trigger's creation before any), never a call's time
-  (`{{lastPollEpoch}}`: the same time in seconds since 1970, rounded down, for Gmail's `after:`),
+  (`{{lastPollEpoch}}`: the same time in seconds since 1970, rounded down, for Gmail's `after:`; `{{lastPollDay}}`: the UTC day before it, for GitHub's
+  `created:>=`, whose search index lists issues late),
   so a poll that recorded nothing never moves it. Its data is the result's structured content,
   else its text as JSON; its items are the list at `itemsPath` (keys between dots, empty: the
   result), each identified by a string or a number at `idPath` (items without one are counted
@@ -434,7 +441,7 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   when `jobs - counted_from` reaches the workspace's `checkpoint` (`workspace_settings` of the agent's workspace, default 100) pauses the root and asks one Approval: a `permission` question with no session, its
   `root_id` set and `toolName` `checkpoint` (its input: what the root is, the Jobs made, the
   agents involved and since when), on the Job that reached it, or, for a chat message, in the chat.
-  A Job's write keeps its run's root on its event (`events.root_id`, in `recordEvent`); a person's
+  A Job's write keeps its run's root on its event (`events.root_id`, in `recordEvents`); a person's
   or a workflow's write gets a root of its own when the scheduler first claims it. The scheduler
   reads each event's root once, at its claim, locked (`lockRoot`, `SKIP LOCKED`) until the
   event's claim commits (another scheduler holding it leaves the event for a later tick): a paused root's events
@@ -489,7 +496,8 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   harness's, else Anthropic's 64,000 or the answer room `contextBudget` keeps, sent with every call)
   at the output rate; nothing on an endpoint that doesn't charge. Reservations are rows on the month's
   spending row, summed at use under its lock, so calls of several processes reserve in turn; each
-  settles to the call's real cost as it is recorded, or is given back as its call ends. A call that
+  settles to the call's real cost as it is recorded, or is given back as its call ends (before the
+  wait of a call to be made again, which reserves anew). A call that
   only other calls' reservations keep out waits a second, or until a call of its process ends, and is
   made again from the session's loop (its harness read again). One whose worst case doesn't fit after
   the settled spend is held: its turn stops before it, gives its slot back and keeps its transcript.
@@ -500,7 +508,8 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   the limit by that difference only. A call whose prompt and default cap together pass the model's
   context is asked once more without the cap, for that call only: what it may write is then less
   than the cap. A step on its person's own subscription costs nothing and is
-  never held, nor is a step with no harness. Each call also keeps its value at list prices
+  never held, nor is a step with no harness; and no budget holds a step whose model a manager marked as not
+  charging, before its first call too (`callsFree`). Each call also keeps its value at list prices
   (`value_micros`, whoever paid) and, on a person's own subscription, the subscriber and enrollment its
   step was placed on (`user_id`, `enrollment_id`): placed once, so a late report still names the one that
   served it. A call recorded before migration 0217 has no person (unknown), and a deleted person's loses
@@ -569,8 +578,12 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   naming the first budget in lock order that holds it (`held_by`, and `spending.waitingAt.<scope>` in
   its message, written by `markWaiting` under the trigger's lock, re-marked when another budget holds
   it, cleared once none does), and a
-  schedule moves to the hold's end, taking no claim meanwhile, then fires once for its latest time;
-  `budgetChanged` brings the workspace's schedules back at once. A button's or a person's start
+  schedule moves to its next time, or the hold's end if sooner, and is checked again there (its work may
+  cost nothing by then), then fires once for its latest time;
+  `budgetChanged` brings the workspace's schedules back at once. A schedule whose Jobs run on its owner's
+  own subscription is held by none, nor is any trigger whose agent's model doesn't charge
+  (`spending/trigger-hold.ts` asks `placementFor`, the model's price, or a "Match tags" agent's rule, as the
+  Job's start will). A button's or a person's start
   still makes its Job, held at its start, and so does a consult, whose asker waits.
   `spending/waits.ts` counts what a reached budget holds (held Jobs, chats, consults and workflow
   runs, by their steps' marks; waiting items and changes, by their `held_by`), naming none. A

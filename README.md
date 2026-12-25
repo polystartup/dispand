@@ -32,6 +32,10 @@ CI also runs `pnpm run lint:types`, the type-aware lint (`oxlint --type-aware`),
 minute and up to 4 GB of memory: run it when it fails. Why Oxlint: [Linting](docs/architecture/linting.md).
 Pull requests are squash-merged through a merge queue, which runs the checks again on top of
 `main`: a pull request needn't be up to date with `main`, only free of conflicts.
+In a stack of pull requests, the lower ones run only the quick checks (lint, typecheck, build,
+scrub, dependency review). The one on top runs the unit, end-to-end, installer, image and sandbox
+tests on a head that holds them all, and the merge queue runs everything on each one. The
+`full-ci` label runs everything on a lower one too.
 
 CI sends Vitest coverage to [SonarQube Cloud](https://sonarcloud.io/project/overview?id=polystartup_dispand)
 on pushes to `main` and same-repository pull requests with GitHub OIDC access. Enable secretless

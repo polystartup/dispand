@@ -1,5 +1,5 @@
 import { MAX_CHOICES, type FieldSchema } from "@dispand/domain/data/fields";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Plus, X } from "lucide-react";
 import { type SubmitEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -37,18 +37,33 @@ export function choicesToSave(rows: Row[], existing: Row[]) {
 
 /**
  * A single select's choices: rename (the cells keep theirs), remove (the cells that hold it are cleared), add.
- * Mounted only while open, so each opening starts from the field as it is.
+ * Mounted only while open, so each opening starts from the field as it is, and stays on that list:
+ * the server refuses the save if a colleague added a choice since.
  */
 export function ChoicesDialog({ field, onClose, onDone }: { field: FieldSchema; onClose: () => void; onDone: () => void }) {
   const { t } = useTranslation("data");
-  const [rows, setRows] = useState<Row[]>(field.choices);
-  const save = useMutation(orpc.fields.update.mutationOptions({ onSuccess: () => (onClose(), onDone()) }));
-  const { choices, invalid, removed } = choicesToSave(rows, field.choices);
-  const unchanged = choices.length === field.choices.length && choices.every((c, i) => c.id === field.choices[i]!.id && c.label === field.choices[i]!.label);
+  const [before] = useState<Row[]>(field.choices);
+  const [rows, setRows] = useState(before);
+  const queryClient = useQueryClient();
+  const save = useMutation(
+    orpc.fields.update.mutationOptions({
+      onSuccess: () => {
+        onClose();
+        onDone();
+      },
+      // A colleague changed the choices: opened again, the dialog starts from those there are now. Any other
+      // failure reads nothing: the page shows this query, and a failed read would replace it, this dialog included.
+      onError: (err) => {
+        if ((err as { code?: string }).code === "CONFLICT") void queryClient.invalidateQueries({ queryKey: orpc.tables.get.key() });
+      },
+    }),
+  );
+  const { choices, invalid, removed } = choicesToSave(rows, before);
+  const unchanged = choices.length === before.length && choices.every((c, i) => c.id === before[i]!.id && c.label === before[i]!.label);
   const edit = (id: string, label: string) => setRows(rows.map((r) => (r.id === id ? { ...r, label } : r)));
   const submit = (e: SubmitEvent) => {
     e.preventDefault();
-    save.mutate({ id: field.id, choices });
+    save.mutate({ id: field.id, choices, choicesBefore: before.map((c) => c.id) });
   };
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>

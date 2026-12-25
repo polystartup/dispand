@@ -3,6 +3,13 @@
 @import "./styles/tokens.css";
 @import "./styles/stem.css";
 
+/* Room for the ready-made setups under Stem's greeting; with less, they sit behind the composer's button. */
+@custom-variant ready-room {
+  @media (width >= 48rem) and (height >= 40rem) {
+    @slot;
+  }
+}
+
 @custom-variant short-auth {
   @media (height < 47rem) {
     @slot;
@@ -197,7 +204,14 @@ html:has([data-fills-screen]) {
 .react-flow {
   --xy-background-color: transparent;
   --xy-edge-stroke: var(--faint);
+  --xy-edge-stroke-selected: var(--accent);
   --xy-attribution-background-color: transparent;
+}
+/* React Flow hides which step has the focus. */
+.react-flow .react-flow__node.selectable:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: 1rem;
 }
 .react-flow__attribution a {
   color: var(--faint);

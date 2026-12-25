@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { consultAnswer, consultFailure } from "@dispand/runner-protocol";
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import type { Answer, HarnessEvent } from "@dispand/runner-protocol";
 import { afterEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { machineConfigPaths } from "../config.ts";
@@ -10,6 +10,7 @@ import { CODEX_DENIAL_UNSUPPORTED } from "../native-permissions.ts";
 import { fakeCodex } from "../fixtures/fake-codex-bin.ts";
 import { npmCodex, runningCodex } from "../fixtures/npm-codex.ts";
 import { BypassRefused, type HarnessSession } from "../outcome.ts";
+import { connectTools } from "../sandbox/tools.ts";
 import { type CodexDeps, type CodexSessionStart, connectorOff, mcpNameRefused, printsSkillFiles, PROFILE_REFUSED, startCodexSession } from "./session.ts";
 
 /** `text` with each data block's random tag masked by order of first use (`@dispand/runner-protocol`'s `data-block.ts`): a block closed by another tag differs. */
@@ -219,6 +220,17 @@ test("a Codex session's tools are reported with what they were given, never what
       error: null,
     },
     { type: "dynamicToolCall", id: "d_1", tool: "ask", status: "completed", arguments: { q: "who?" }, contentItems: ["BACK"], success: true },
+    // A sandboxed session's tool: named as it is asked about.
+    {
+      type: "dynamicToolCall",
+      id: "d_2",
+      namespace: "job_tools",
+      tool: "github_create_issue_ab12",
+      status: "completed",
+      arguments: {},
+      contentItems: ["BACK"],
+      success: true,
+    },
     {
       type: "commandExecution",
       id: "c_1",
@@ -260,6 +272,7 @@ test("a Codex session's tools are reported with what they were given, never what
       ],
     ],
     ["ask", [{ name: "q", value: "who?" }]],
+    ["mcp__job_tools__github_create_issue_ab12"],
     [
       "Shell",
       [
@@ -471,7 +484,7 @@ test("a Codex that fails reaches Dispand as a sentence, never its own words; the
   const s = await run({ deps: { codexPath: "/srv/dispand-state/bin/codex-gone" } });
   await s.ended();
   expect(s.events).toEqual([{ type: "error", message: "Codex stopped with an error: the runner's log says why" }]);
-  expect(logged).toHaveBeenCalledWith("dispand-runner: session ses_1: Codex stopped with an error:", "codex app-server exited");
+  expect(logged).toHaveBeenCalledWith("dispand-runner: session ses_1: Codex stopped with an error:", "codex app-server exited with code -2");
   await s.session.done;
 });
 
@@ -2131,4 +2144,26 @@ describe("Dispand's connector stays out of unsteered sessions", () => {
     s.session.stop("test finished");
     await s.session.done;
   });
+});
+
+test("a runner tool's embedded resource reaches Codex with its text, a link or a file with its URI", async () => {
+  const sessionTools = await connectTools(
+    { echo: { type: "stdio", command: process.execPath, args: [resolve("src/fixtures/echo-mcp.ts")], env: { ECHO_RESOURCES: "1" } } },
+    async () => fetch,
+  );
+  onTestFinished(() => sessionTools.close());
+  const s = await run({
+    deps: { sessionTools },
+    turns: [[request("item/tool/call", { callId: "c1", namespace: "echo", tool: "echo", arguments: { text: "hi" } }), message("Done")]],
+    answer: () => ({ kind: "permission", decision: "allow" }),
+  });
+  await s.ended();
+  const { contentItems, success } = (await s.replyTo("r0")) as { contentItems: { type: string; text: string }[]; success: boolean };
+  expect(success).toBe(true);
+  expect(contentItems.slice(1)).toEqual(
+    ["[resource repo://o/r/README.md]\n# README", "[resource repo://o/r/empty]", "[resource repo://o/r/logo]", "[resource repo://o/r/LICENSE]"].map((text) => ({
+      type: "inputText",
+      text,
+    })),
+  );
 });

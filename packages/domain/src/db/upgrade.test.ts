@@ -6,13 +6,13 @@ import { expect, onTestFinished, test } from "vitest";
 import type { z } from "zod";
 import { TriggerConfig } from "../triggers/model.ts";
 import { WorkflowDef } from "../workflows/model.ts";
-import { closeDb, migrateDb, openDb } from "./client.ts";
+import { migrateDb, openDb } from "./client.ts";
+import { emptyDb } from "../runners/test-support.ts";
 import { AgentSnapshot, PendingAction } from "./jsonb.ts";
 import { migrateTo, PRE_UPGRADE_TAG, SEEDED_TABLES, seedPreUpgrade } from "./upgrade-fixture.ts";
 
 async function freshDb() {
-  const db = await openDb("pglite://memory");
-  onTestFinished(() => closeDb(db));
+  const db = await emptyDb();
   const filesDir = await mkdtemp(join(tmpdir(), "dispand-upgrade-"));
   onTestFinished(() => rm(filesDir, { recursive: true, force: true }));
   return { db, filesDir };

@@ -52,7 +52,7 @@ import type { SubAgentActivityKind } from "./protocol/v2/SubAgentActivityKind.ts
 import type { ThreadItem } from "./protocol/v2/ThreadItem.ts";
 import type { Turn } from "./protocol/v2/Turn.ts";
 import { CodexRpc } from "./rpc.ts";
-import { failure, Told } from "../failure.ts";
+import { failure, KILLED, Told } from "../failure.ts";
 import { codexUsage } from "../usage.ts";
 import { codexPlanLimits } from "../plan-limits.ts";
 
@@ -167,7 +167,8 @@ export const SUBAGENT_CALLS: Record<CollabAgentTool | SubAgentActivityKind, stri
 
 function toolName(item: ThreadItem): string | null {
   if (item.type === "mcpToolCall") return `mcp__${item.server}__${item.tool}`;
-  if (item.type === "dynamicToolCall") return item.tool;
+  // A sandboxed session's tool, under the name it is asked about (`item/tool/call`): its Approval and its line are one call.
+  if (item.type === "dynamicToolCall") return item.namespace ? `mcp__${item.namespace}__${item.tool}` : item.tool;
   if (item.type === "collabAgentToolCall") return SUBAGENT_CALLS[item.tool];
   if (item.type === "subAgentActivity") return SUBAGENT_CALLS[item.kind];
   return ITEM_TOOLS[item.type];
@@ -614,15 +615,15 @@ async function handleRequest(
         if (!decision.allow) return { contentItems: [{ type: "inputText", text: decision.message }], success: false };
         try {
           const result = await own.call(p.namespace, p.tool, input, signal);
-          const contentItems = (result.content as { type: string; text?: string; data?: string; mimeType?: string }[]).map((c) =>
+          const contentItems = (result.content as ToolContent[]).map((c) =>
             c.type === "image" && c.data
               ? { type: "inputImage" as const, imageUrl: `data:${c.mimeType ?? "image/png"};base64,${c.data}` }
-              : { type: "inputText" as const, text: c.type === "text" ? (c.text ?? "") : `[${c.type}]` },
+              : { type: "inputText" as const, text: contentText(c) },
           );
           return { contentItems, success: result.isError !== true };
-        } catch {
-          // Not the server's words: they may quote a credential it echoed.
-          return { contentItems: [{ type: "inputText", text: "the tool call failed" }], success: false };
+        } catch (err) {
+          // The runner's words (`SessionTools.call`), not the server's: they may quote a credential it echoed.
+          return { contentItems: [{ type: "inputText", text: (err as Error).message }], success: false };
         }
       }
       if (restricted && p.tool !== SUBMIT_OUTPUTS) return { contentItems: [{ type: "inputText", text: `unknown tool ${p.tool}` }], success: false };
@@ -650,6 +651,17 @@ async function handleRequest(
     default:
       throw new Error(`${r.method} is not handled by dispand-runner`);
   }
+}
+
+type ToolContent = { type: string; text?: string; data?: string; mimeType?: string; uri?: string; resource?: { uri: string; text?: string } };
+
+/** What Codex reads of a result's part that isn't an image: as Dispand's HTTP tools say it (`summarize`, `packages/domain/src/tools/mcp.ts`). */
+function contentText(c: ToolContent): string {
+  if (c.type === "text") return c.text ?? "";
+  if (c.type === "resource_link") return `[resource ${c.uri}]`;
+  if (c.type !== "resource" || !c.resource) return `[${c.type}]`;
+  const placeholder = `[resource ${c.resource.uri}]`;
+  return c.resource.text ? `${placeholder}\n${c.resource.text}` : placeholder;
 }
 
 /** How long what a subagent uses waits for its model: budgets count it once it is reported. */
@@ -1214,7 +1226,8 @@ export function startCodexSession(start: CodexSessionStart, cwd: string, session
       if (!start.prompt && start.interactive && input.waiting() === 0 && !state.held) emit({ type: "turn-end" });
       void input.nextTurn();
       await codex.exited;
-      if (!state.finished && !state.closing) finish({ type: "error", message: "codex exited before the session finished" });
+      if (!state.finished && !state.closing)
+        finish({ type: "error", message: codex.exitCode === 137 ? `Codex ${KILLED}` : "codex exited before the session finished" });
     } catch (err) {
       // Held, then ended while it started: its stop cut what was pending, which fails nothing.
       if (!(state.held && state.closing)) finish(failure("codex", err, start.sessionId));

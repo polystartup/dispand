@@ -24,6 +24,8 @@ export const ASK_USER = "ask_user";
 export const SUBMIT_OUTPUTS = "submit_outputs";
 export { REQUEST_APPROVAL };
 export const READ_SKILL = "read_skill";
+/** The tool name of the Approval a cloud session asks at `MAX_CALLS_PER_TURN` (a `permission` question with no tool call). */
+export const TURN_LIMIT = "turn_limit";
 
 const strictObject = (properties: Record<string, unknown>) => ({
   type: "object",
@@ -153,8 +155,11 @@ export function askPayload(args: unknown, start: AskStart): { payload: QuestionP
 /** What the cloud loop answers the model: the texts every harness shares (`TOOL_TEXTS`), and its own. */
 export const TEXTS = {
   ...TOOL_TEXTS,
+  wentOn: "The person let you go on: continue the task.",
   restarted: "Dispand restarted while this call was running: it may or may not have run. Check before retrying.",
   invalidArgs: (name: string) => `The arguments for ${name} weren't valid JSON: call it again with valid JSON.`,
+  cutArgs: (name: string) =>
+    `Your answer was cut off before this call to ${name} was surely complete, so it didn't run. Call it again with shorter arguments: split the work into several smaller calls.`,
   unknownTool: (name: string) => `There is no tool named ${name}.`,
   changedTool: (name: string) =>
     `${name} wasn't called: its address, account or tool changed since the owner was asked. Call it again if it is still needed: the owner is asked again.`,

@@ -1,5 +1,6 @@
 {
   "consults": "Consultations",
+  "files": "Fichiers",
   "consultedBy": "Consulté par {{agent}}",
   "consulted": "Agent consulté : {{agent}}",
   "openJob": "Ouvrir son Job",
@@ -13,7 +14,7 @@
   "iterations": "Itérations",
   "iteration": "Itération {{i}}",
   "iterationOf": "Itération {{i}} sur {{total}}",
-  "since": "depuis {{when}}",
+  "since": "depuis le {{when}}",
   "stillGoing": "toujours en cours",
   "outputs": "Sorties",
   "systemPrompt": "Prompt système",
@@ -34,7 +35,7 @@
     "agent": "Agent",
     "run": "Exécution",
     "version": "Version {{version}}",
-    "started": "Démarrée {{when}}",
+    "started": "Démarrée le {{when}}",
     "took": "a duré {{duration}}",
     "contentRemoved": "La conservation des données a effacé le contenu de cette exécution le {{when}}. Ce qui s’est passé reste : ses étapes, ses heures, qui ou quoi l’a lancée et ses jetons."
   },
@@ -46,7 +47,8 @@
     "job": "Job",
     "loadMore": "Charger plus",
     "contentRemoved": "Contenu effacé",
-    "pausedCheckpoint": "En pause à un point de contrôle"
+    "pausedCheckpoint": "En pause à un point de contrôle",
+    "unchanged": "N'a rien changé"
   },
   "trigger": {
     "consult": "Consulté par un autre agent",
@@ -71,12 +73,12 @@
   "usage": "Jetons du modèle : {{input}} en entrée, {{output}} en sortie · cache : {{read}} lus, {{written}} écrits",
   "credential": {
     "personal": "Abonnement personnel",
-    "workspace": "Identifiant de l’espace de travail"
+    "workspace": "Clé de l’espace de travail"
   },
   "paused": {
     "off": "En pause : les abonnements personnels sont désactivés",
     "actor": "En pause : elle n’agit plus pour son titulaire",
-    "enrollment": "En pause : son enregistrement a pris fin ou a été remplacé",
+    "enrollment": "En pause : son inscription a pris fin ou a été remplacée",
     "access": "En pause : son titulaire n’a plus accès",
     "ended": "En pause : son action est terminée",
     "approver": "En pause : la personne qui a répondu ne peut plus répondre",
@@ -105,6 +107,16 @@
     "emptyTitle": "Rien n’a encore été lancé",
     "emptyText": "Vos exécutions de workflows, vos Jobs et vos conversations apparaissent ici dès qu’ils démarrent.",
     "link": "Toutes vos exécutions, vos Jobs et vos conversations sont dans Votre travail."
+  },
+  "again": {
+    "run": "Relancer",
+    "hint": "Un nouveau Job de son déclencheur démarre sur la même entrée, avec l’agent tel qu’il est maintenant.",
+    "twice": "Le relancer peut refaire ceci une deuxième fois :",
+    "confirm": "Le relancer",
+    "keep": "Ne rien faire",
+    "unknown": "Ce qu’il a fait n’est pas entièrement connu : le relancer peut en refaire une partie.",
+    "of": "Relance un Job en échec : l’ouvrir",
+    "by": "Relancé : ouvrir le nouveau Job"
   },
   "failure": {
     "acknowledgedBy": "Échec pris en compte par {{name}} le {{when}}.",
@@ -141,9 +153,9 @@
     "trigger_month": "En pause : il reste trop peu du budget mensuel de son déclencheur {{name}} ({{amount}}) pour le prochain appel."
   },
   "goesOn": {
-    "manager": "Ce Job reprend {{reset}}, ou dès qu’un responsable laisse le budget dépenser davantage.",
-    "member": "Ce Job reprend {{reset}}, ou plus tôt si un responsable laisse le budget dépenser davantage.",
-    "jobLimit": "Ce Job reprend dès qu’un responsable relève sa limite par Job."
+    "manager": "Ce Job reprend {{reset}}, ou dès qu’un gestionnaire laisse le budget dépenser davantage.",
+    "member": "Ce Job reprend {{reset}}, ou plus tôt si un gestionnaire laisse le budget dépenser davantage.",
+    "jobLimit": "Ce Job reprend dès qu’un gestionnaire relève sa limite par Job."
   },
   "reset": {
     "midnight": "à minuit",
@@ -151,13 +163,72 @@
     "on": "le {{date}}"
   },
   "goesOnStep": {
-    "manager": "Elle reprend {{reset}}, ou dès qu’un responsable laisse le budget dépenser davantage.",
-    "member": "Elle reprend {{reset}}, ou plus tôt si un responsable laisse le budget dépenser davantage.",
-    "jobLimit": "Elle reprend dès qu’un responsable relève sa limite par Job."
+    "manager": "Elle reprend {{reset}}, ou dès qu’un gestionnaire laisse le budget dépenser davantage.",
+    "member": "Elle reprend {{reset}}, ou plus tôt si un gestionnaire laisse le budget dépenser davantage.",
+    "jobLimit": "Elle reprend dès qu’un gestionnaire relève sa limite par Job."
   },
   "unpriced": {
     "why": "Ce modèle n’a pas de prix défini : il compte au tarif le plus élevé de la liste.",
     "setIt": "Définir son prix",
-    "ask": "Demandez à un responsable de définir son prix."
+    "ask": "Demandez à un gestionnaire de définir son prix."
+  },
+  "did": {
+    "title": "Ce qu'il a fait",
+    "deletedTable": "Une table supprimée",
+    "rows": {
+      "created_one": "{{count}} ligne créée",
+      "created_other": "{{count}} lignes créées",
+      "changed_one": "{{count}} modifiée",
+      "changed_other": "{{count}} modifiées",
+      "deleted_one": "{{count}} supprimée",
+      "deleted_other": "{{count}} supprimées",
+      "refused_one": "{{count}} refusée",
+      "refused_other": "{{count}} refusées",
+      "failed_one": "{{count}} en échec",
+      "failed_other": "{{count}} en échec"
+    },
+    "calls": {
+      "ok_one": "{{count}} faite",
+      "ok_other": "{{count}} faites",
+      "failed_one": "{{count}} en échec",
+      "failed_other": "{{count}} en échec",
+      "refused_one": "{{count}} refusée",
+      "refused_other": "{{count}} refusées"
+    },
+    "questions_one": "{{count}} question posée, {{answered}} avec réponse",
+    "questions_other": "{{count}} questions posées, {{answered}} avec réponse",
+    "approvals_one": "{{count}} approbation demandée (accordées : {{allowed}}, refusées : {{denied}})",
+    "approvals_other": "{{count}} approbations demandées (accordées : {{allowed}}, refusées : {{denied}})",
+    "memory_one": "A écrit {{count}} fois en mémoire",
+    "memory_other": "A écrit {{count}} fois en mémoire",
+    "handed_one": "A remis {{count}} fichier",
+    "handed_other": "A remis {{count}} fichiers",
+    "consults_one": "A consulté un autre agent {{count}} fois",
+    "consults_other": "A consulté d'autres agents {{count}} fois",
+    "refused_one": "{{count}} appel refusé",
+    "refused_other": "{{count}} appels refusés",
+    "nothing": "Terminé sans rien changer.",
+    "nothingSeen": "Aucune ligne modifiée et aucune action d'outil passée par Dispand.",
+    "notKept": "Une partie de ce Job est plus ancienne que la période de l'Audit : tout ce qu'il a fait n'est pas conservé.",
+    "outside": "Ce qu'un outil a fait hors de Dispand apparaît ici comme un appel, pas comme son effet.",
+    "cli": "Ce que le CLI a fait dans son propre terminal n'est pas visible.",
+    "line": "{{subject}} : {{counts}}"
+  },
+  "trial": {
+    "tag": "Essai",
+    "turnOn": "L’activer",
+    "on": "Le déclencheur est activé.",
+    "again": "Essayer encore",
+    "from": {
+      "schedule": "Il s’exécute à sa prochaine heure planifiée.",
+      "poll": "L’interrogation part de maintenant : les éléments arrivés depuis, celui-ci compris, ne lancent aucun Job.",
+      "change": "Les changements faits pendant qu’il était désactivé ne lancent aucun Job, sauf ceux des dernières secondes : seuls les suivants le font."
+    },
+    "changed": "Il a été modifié depuis cet essai : essayez-le encore avant de l’activer.",
+    "banner": {
+      "title": "Ce Job est un essai",
+      "body": "Chaque modification qu’il veut faire attend votre approbation dans la Boîte de réception. Ce que vous approuvez se fait pour de vrai ; ce que vous passez ne se fait pas.",
+      "off": "Son déclencheur est toujours désactivé : rien ne le lance tout seul tant que vous ne l’activez pas."
+    }
   }
 }

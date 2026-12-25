@@ -32,6 +32,25 @@ test("choice renders options with descriptions and returns the label", async () 
   expect(onAnswer).toHaveBeenCalledWith({ kind: "choice", answers: { "Which tone?": "Formal" } });
 });
 
+test("invisible characters are written out and said, and the answer keeps the label as it came", async () => {
+  const hidden = "Formal\u200B\u{E0041}";
+  const { onAnswer, user } = setup({
+    kind: "choice",
+    questions: [{ question: "Which\u202E tone?", header: "Tone", options: [{ label: hidden }, { label: "Casual" }], multiSelect: false }],
+  });
+  expect(screen.getByText("Which⟨U+202E⟩ tone?")).toBeTruthy();
+  expect(screen.getByRole("note").textContent).toMatch(/characters that show as nothing/);
+  await user.click(screen.getByRole("radio", { name: /Formal⟨U\+200B⟩⟨U\+E0041⟩/ }));
+  await user.click(screen.getByRole("button", { name: "Send answer" }));
+  expect(onAnswer).toHaveBeenCalledWith({ kind: "choice", answers: { "Which\u202E tone?": hidden } });
+});
+
+test("permission input with invisible characters shows them written out", () => {
+  setup({ kind: "permission", toolName: "Bash", input: { command: "ls\u2066 -la" }, canAlwaysAllow: false });
+  expect(document.body.textContent).toContain("ls⟨U+2066⟩ -la");
+  expect(document.body.textContent).not.toContain("\u2066");
+});
+
 test("choice: free text is the Other answer, multi-select returns a list", async () => {
   const first = setup(choice);
   await first.user.type(screen.getByLabelText("Other: Which tone?"), "Playful");
@@ -59,6 +78,23 @@ test("permission shows the tool and offers Always allow only when it can", async
   cleanup();
   setup({ kind: "permission", toolName: "Bash", input: "ls", canAlwaysAllow: false });
   expect(screen.queryByRole("button", { name: "Always allow" })).toBeNull();
+});
+
+test("a trial's approval is tagged Trial, says a yes happens for real, and answers with Do it for real or Skip", async () => {
+  const onAnswer = vi.fn<(a: Answer) => void>();
+  const payload: QuestionPayload = { kind: "permission", toolName: "request_approval", input: { message: "Add the lead." }, canAlwaysAllow: false };
+  render(<QuestionForm question={{ payload, trial: true }} onAnswer={onAnswer} />);
+  expect(screen.getByText("Trial")).toBeTruthy();
+  const doIt = screen.getByRole("button", { name: "Do it for real" });
+  expect(document.getElementById(doIt.getAttribute("aria-describedby")!)!.textContent).toContain(
+    "Nothing happens unless you choose Do it for real, and then it really happens. If you skip it, the agent goes on without it.",
+  );
+  expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Skip" }));
+  expect(onAnswer).toHaveBeenCalledWith({ kind: "permission", decision: "deny" });
+  await user.click(doIt);
+  expect(onAnswer).toHaveBeenLastCalledWith({ kind: "permission", decision: "allow" });
 });
 
 test("an approval with no words of its own says who asks and never a tool's name, and Approve answers it", async () => {
@@ -140,6 +176,31 @@ test("a checkpoint names its root, Jobs and agents, and answers go on, don't ask
   render(<QuestionForm question={{ payload }} onAnswer={onAnswer} />);
   expect(screen.queryByRole("button", { name: "Go on" })).toBeNull();
   expect(screen.getByRole("button", { name: "Allow" })).toBeTruthy();
+});
+
+test("the bound of model calls says the calls and the spend, and answers go on or stop: the Job's, or a chat's turn", async () => {
+  const payload: QuestionPayload = {
+    kind: "permission",
+    toolName: "turn_limit",
+    input: { calls: 50, spentMicros: 840_000, chat: false },
+    canAlwaysAllow: false,
+  };
+  const { onAnswer, user } = setup(payload);
+  expect(screen.getByText(/^The agent has made/).textContent).toBe(
+    "The agent has made 50 model calls in this turn and spent $0.84 so far. It waits until you say whether it goes on.",
+  );
+  await user.click(screen.getByRole("button", { name: "Go on" }));
+  await user.click(screen.getByRole("button", { name: "Stop this Job" }));
+  expect(onAnswer.mock.calls.map(([a]) => a)).toEqual([
+    { kind: "permission", decision: "allow" },
+    { kind: "permission", decision: "deny" },
+  ]);
+  cleanup();
+  // Nothing spent (an endpoint that doesn't charge): no amount; in a chat, Stop ends the turn.
+  setup({ ...payload, input: { calls: 50, spentMicros: 0, chat: true } });
+  expect(screen.getByText(/^The agent has made/).textContent).not.toContain("spent");
+  expect(screen.getByRole("button", { name: "Stop this turn" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Allow" })).toBeNull();
 });
 
 test.each(["allow", "deny"] as const)("a scoped %s sends the selected owner choice, and Just this call sends none", async (decision) => {
@@ -226,7 +287,7 @@ test("a checkpoint is one whole French sentence per root kind, the generic one f
         <QuestionForm question={{ payload, rootId: "root_1" }} onAnswer={() => {}} />
       </I18nextProvider>,
     );
-    expect(screen.getByText(new RegExp(`^${start}`)).textContent).toMatch(/1 Job depuis 11 nov\. 2026/);
+    expect(screen.getByText(new RegExp(`^${start}`)).textContent).toMatch(/1 Job depuis le 11 nov\. 2026/);
     expect(screen.getByText("Agents : Clerk et Auditor")).toBeTruthy();
     cleanup();
   }

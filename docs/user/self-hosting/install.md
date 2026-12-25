@@ -74,8 +74,10 @@ may reach it; the command warns about an older Engine. To reach it from other ma
    shows for where your proxy runs.
 3. Run `docker compose up -d`, and sign in at the `https://` address.
 
-Runners in a VM or on another machine need that HTTPS address too: add one with
-`npx dispand runner` ([Add a runner on a Mac](../runners/add-a-runner-on-a-mac.md)).
+A container or VM runner, on this machine too, needs that HTTPS address: until Dispand has it, **Add runner** says so
+instead of showing its steps. Then add one with `npx dispand runner` ([Add a runner on a Mac](../runners/add-a-runner-on-a-mac.md)).
+On Linux, a bare runner on this same machine doesn't need it: it pairs over `http://127.0.0.1:3000` (the install's port, if you chose another with `--port`), but runs agents
+without a sandbox. See [Bare install](../runners/bare-install.md).
 
 ## Install by hand
 
@@ -93,6 +95,7 @@ To install by hand, on a server, you need Docker with the Compose plugin (2.24.4
    serve Dispand at, without `https://`:
 
    ```sh
+   (
    umask 077
    [ -e .env ] || cat > .env <<EOF
    DISPAND_HOST=dispand.example.com
@@ -101,6 +104,7 @@ To install by hand, on a server, you need Docker with the Compose plugin (2.24.4
    DISPAND_SETUP_CODE=$(openssl rand -base64 24)
    DISPAND_POSTGRES_PASSWORD=$(openssl rand -hex 24)
    EOF
+   )
    chmod 600 .env
    ```
 
@@ -200,8 +204,11 @@ What to know about this screen:
   last until 15 minutes have passed since the first wrong code. The counts live in the app's
   memory, so a restart clears them. The client address comes from the `X-Real-IP` header your
   proxy sets.
-- `DISPAND_SETUP_CODE` stays required at every start, even after setup. It does nothing once the
-  owner exists.
+- `DISPAND_SETUP_CODE` stays required at every start, even after setup: with it, **Forgot
+  password?** on the sign-in page sets a new password for any account, the owner's included (see
+  [Your account](../workspace/account.md#what-an-account-cant-do)). Keep it as secret as the
+  owner's password; if it may have leaked, change it in `.env` and run `docker compose up -d`,
+  which recreates the app with it (a restart keeps the old one).
 
 ## Next steps
 

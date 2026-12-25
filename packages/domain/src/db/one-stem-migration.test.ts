@@ -1,14 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { call } from "@orpc/server";
 import { asc, eq, sql } from "drizzle-orm";
-import { expect, onTestFinished, test } from "vitest";
+import { expect, test } from "vitest";
 import { Scheduler } from "../engine/scheduler.ts";
 import { type JobIdentity } from "../platform/call.ts";
 import { router } from "../rpc/router.ts";
 import { type Ids, readBy, readByJob, telling } from "../rpc/test-support.ts";
-import { emptyContext, firedBySchedule, signedInAs } from "../runners/test-support.ts";
+import { emptyContext, emptyDb, firedBySchedule, signedInAs } from "../runners/test-support.ts";
 import { readableIds } from "../workspace/access.ts";
-import { closeDb, type Db, migrateDb, openDb } from "./client.ts";
+import { type Db, migrateDb } from "./client.ts";
 import { agents, audit, conversationReads, eventFires, memories, memoryRevisions, questions, runs, spending, spendingCalls, spendingLimits } from "./schema.ts";
 import { migrateTo } from "./upgrade-fixture.ts";
 
@@ -54,8 +54,7 @@ async function put(db: Db, table: string, ...rows: Row[]) {
 const read = async <T>(db: Db, query: ReturnType<typeof sql>) => ((await db.execute(query)) as unknown as { rows: T[] }).rows;
 
 async function old() {
-  const db = await openDb("pglite://memory");
-  onTestFinished(() => closeDb(db));
+  const db = await emptyDb();
   await migrateTo(db, BEFORE);
   await db.execute(sql`alter table workspaces disable trigger workspaces_limit`);
   return db;
@@ -546,11 +545,17 @@ test("on upgrade one Stem stays, the organization owner's, and every person read
       "audit": 34,
       "connector_grants": 0,
       "conversation_reads": 42,
+      "email_deliveries": 0,
+      "email_failure_deliveries": 0,
+      "email_sends": 0,
       "event_fires": -5,
       "memories": -3,
       "memory_revisions": -6,
       "message_parts": -6,
       "messages": -4,
+      "note_push_deliveries": 0,
+      "notes": 0,
+      "notification_settings": 0,
       "oauth_access_token": 0,
       "oauth_client": 0,
       "oauth_client_assertion": 0,
@@ -564,6 +569,7 @@ test("on upgrade one Stem stays, the organization owner's, and every person read
       "plugin_conflicts": -1,
       "polls": -5,
       "proposals": -1,
+      "push_failure_deliveries": 0,
       "questions": -3,
       "runner_pair_requests": 0,
       "runs": -2,

@@ -8,10 +8,14 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 const { fake } = await import("../../test/fake-api.ts");
 const { agentDetail, pollAction, tableRow, tableView, toolEntry, toolRow, triggerRow } = await import("../../test/fixtures.ts");
+const { orpc } = await import("../../lib/api.ts");
 const workspace = { role: "manager" };
 vi.mock("../../lib/workspace.tsx", () => ({
   useWorkspaces: () => ({ workspaces: [], current: { organizationId: "o", workspaceId: "w", name: "W", role: workspace.role } }),
 }));
+const navigate = vi.hoisted(() => vi.fn());
+vi.mock("@tanstack/react-router", async (original) => ({ ...(await original<typeof import("@tanstack/react-router")>()), useNavigate: () => navigate }));
+const { keyboardConfirm } = await import("../../test/keyboard-confirm.ts");
 const { TriggerSheet } = await import("./TriggerSheet.tsx");
 
 afterEach(() => {
@@ -34,12 +38,13 @@ function spendingRead(over: Record<string, unknown> = {}) {
 
 function mount(trigger?: unknown) {
   const onClose = vi.fn();
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       <TriggerSheet agentId="agent_1" trigger={trigger as never} onClose={onClose} />
     </QueryClientProvider>,
   );
-  return { user: userEvent.setup(), onClose };
+  return { user: userEvent.setup(), onClose, client };
 }
 
 test("TriggerSheet refuses an empty name and saves a chat trigger", async () => {
@@ -77,6 +82,19 @@ test("TriggerSheet creates a schedule trigger, one at a time", async () => {
   });
 });
 
+test("TriggerSheet creates a trigger that starts by itself off, to try it first; a chat has no such choice", async () => {
+  fake.triggers.create.mockResolvedValue(triggerRow());
+  const { user } = mount();
+  expect(screen.queryByRole("button", { name: "Create, off" })).toBeNull();
+  await user.type(screen.getByLabelText("Name"), "Morning mail");
+  await user.type(screen.getByLabelText("Instructions"), "File the mail.");
+  await user.click(screen.getByRole("radio", { name: "Schedule" }));
+  const off = screen.getByRole("button", { name: "Create, off" });
+  expect(off.getAttribute("aria-describedby")).toBe("trigger-create-off-hint");
+  await user.click(off);
+  expect(fake.triggers.create.mock.calls[0]![0]).toMatchObject({ name: "Morning mail", enabled: false, config: { kind: "schedule" } });
+});
+
 test("TriggerSheet edits a trigger without changing its kind, and deletes it", async () => {
   fake.triggers.update.mockResolvedValue(triggerRow());
   fake.triggers.delete.mockResolvedValue(undefined);
@@ -105,12 +123,13 @@ test("TriggerSheet edits a trigger without changing its kind, and deletes it", a
     config: { kind: "manual", placement: "button" },
   });
   // Deleting asks first, with the forms that go with it, whoever's pages they are on.
-  fake.triggers.forms.mockResolvedValue({ forms: 2, others: 1 });
+  fake.triggers.forms.mockResolvedValue({ forms: 2, others: 1, built: 1 });
   await user.click(screen.getByRole("button", { name: "Delete trigger" }));
   const dialog = await screen.findByRole("dialog", { name: "Delete Go?" });
   expect(fake.triggers.delete).not.toHaveBeenCalled();
   expect(fake.triggers.forms.mock.calls[0]![0]).toEqual({ id: "trigger_1" });
   expect(await within(dialog).findByText("2 forms on pages start it, and are deleted with it. 1 of them is on someone else's page.")).toBeTruthy();
+  expect(within(dialog).getByText("1 page built by an agent starts it: its button stops working.")).toBeTruthy();
   // The safe choice comes first and has the focus.
   const buttons = within(dialog).getAllByRole("button");
   expect(buttons.map((b) => b.textContent)).toEqual(["Cancel", "Turn off instead", "Delete trigger"]);
@@ -120,7 +139,7 @@ test("TriggerSheet edits a trigger without changing its kind, and deletes it", a
 });
 
 test("TriggerSheet › the delete confirmation cancels, or turns the trigger off with nothing else of the form", async () => {
-  fake.triggers.forms.mockResolvedValue({ forms: 0, others: 0 });
+  fake.triggers.forms.mockResolvedValue({ forms: 0, others: 0, built: 0 });
   fake.triggers.update.mockResolvedValue(triggerRow());
   const trigger = triggerRow({ id: "trigger_1", name: "Go", enabled: true, config: { kind: "manual", placement: "button" } });
   const { user, onClose } = mount(trigger);
@@ -144,7 +163,7 @@ test("TriggerSheet › the delete confirmation cancels, or turns the trigger off
 });
 
 test("TriggerSheet › a trigger already off offers no turning off, and deleting waits for the count", async () => {
-  let counted: (value: { forms: number; others: number }) => void = () => {};
+  let counted: (value: { forms: number; others: number; built: number }) => void = () => {};
   fake.triggers.forms.mockReturnValue(new Promise((resolve) => (counted = resolve)) as never);
   const trigger = triggerRow({ id: "trigger_1", name: "Go", enabled: false, config: { kind: "manual", placement: "button" } });
   const { user } = mount(trigger);
@@ -153,7 +172,7 @@ test("TriggerSheet › a trigger already off offers no turning off, and deleting
   expect(within(dialog).getByText("Checking which pages use it…")).toBeTruthy();
   expect(within(dialog).getByRole("button", { name: "Delete trigger" }).hasAttribute("disabled")).toBe(true);
   expect(within(dialog).queryByRole("button", { name: "Turn off instead" })).toBeNull();
-  counted({ forms: 1, others: 0 });
+  counted({ forms: 1, others: 0, built: 0 });
   expect(await within(dialog).findByText("1 form on a page starts it, and is deleted with it.")).toBeTruthy();
   expect(within(dialog).getByRole("button", { name: "Delete trigger" }).hasAttribute("disabled")).toBe(false);
 });
@@ -216,6 +235,90 @@ const clients = tableRow({ id: "tbl_1", name: "Clients", primitive: true, rowCou
 const field = (id: string, name: string) => ({ id, tableId: "tbl_1", name, type: "text" as const, choices: [], position: 0, referencesTableId: null });
 const clientFields = tableView({ id: "tbl_1", name: "Clients", fields: [field("fld_name", "Name"), field("fld_city", "City")] });
 
+test("TriggerSheet adds conditions to a table-change trigger, says in one sentence when it starts, and shows one that broke", async () => {
+  fake.jobs.tryChanges.mockResolvedValue([]);
+  fake.triggers.create.mockResolvedValue(triggerRow());
+  fake.tables.list.mockResolvedValue([clients]);
+  const status = { ...field("fld_status", "Status"), type: "single-select" as const, choices: [{ id: "ok", label: "Approved", color: "green" }] };
+  fake.tables.get.mockResolvedValue(tableView({ id: "tbl_1", name: "Clients", fields: [field("fld_name", "Name"), status] }) as never);
+  const { user } = mount();
+  await user.type(screen.getByLabelText("Name"), "Approved");
+  await user.type(screen.getByLabelText("Instructions"), "Pay it.");
+  await user.click(screen.getByRole("radio", { name: "Table change" }));
+  await user.selectOptions(screen.getByLabelText("Table"), "tbl_1");
+  await user.click(await screen.findByRole("checkbox", { name: "Any field" }));
+  await user.click(screen.getByRole("checkbox", { name: "Status" }));
+  expect(screen.getByText("No condition: every change above starts a Job.")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Add condition" }));
+  expect(fake.triggers.create).not.toHaveBeenCalled();
+  await user.selectOptions(screen.getByLabelText("Filter field"), "fld_status");
+  await user.selectOptions(screen.getByLabelText("Filter value"), "Approved");
+  expect(screen.getByText("Starts a Job when a row of Clients is changed (a change to Status), but only if Status is Approved.")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Create trigger" }));
+  expect(fake.triggers.create.mock.calls[0]![0]).toMatchObject({
+    config: {
+      kind: "primitive",
+      tableId: "tbl_1",
+      operations: ["updated"],
+      fields: ["fld_status"],
+      conditions: [{ fieldId: "fld_status", op: "is", value: "Approved" }],
+    },
+  });
+  cleanup();
+
+  const broken = JSON.stringify({ key: "data.query.fieldGone" });
+  mount(
+    triggerRow({
+      kind: "primitive",
+      config: { kind: "primitive", tableId: "tbl_1", operations: ["updated"], conditions: [{ fieldId: "fld_gone", op: "empty" }] },
+      conditionProblem: broken,
+    } as never),
+  );
+  expect((await screen.findByRole("alert")).textContent).toContain("A condition no longer fits the table");
+  // The deleted field is said, never shown as another of the table's.
+  expect(screen.getByText("A deleted field")).toBeTruthy();
+});
+
+test("TriggerSheet sets what a Job must leave behind: a row in a table, the row that started it; one that broke says so", async () => {
+  fake.triggers.create.mockResolvedValue(triggerRow());
+  const reminders = tableRow({ id: "tbl_r", name: "Reminders" });
+  fake.tables.list.mockResolvedValue([clients, reminders]);
+  const status = { ...field("fld_status", "Status"), type: "single-select" as const, choices: [{ id: "ok", label: "Sent", color: "green" }] };
+  fake.tables.get.mockResolvedValue(tableView({ id: "tbl_1", name: "Clients", fields: [field("fld_name", "Name"), status] }) as never);
+  const { user } = mount();
+  await user.type(screen.getByLabelText("Name"), "Remind");
+  await user.type(screen.getByLabelText("Instructions"), "Add a reminder.");
+  // A chat has no check.
+  expect(screen.queryByRole("group", { name: "Done when" })).toBeNull();
+  await user.click(screen.getByRole("radio", { name: "Table change" }));
+  await user.selectOptions(screen.getByLabelText("Table"), "tbl_1");
+  const check = screen.getByRole("group", { name: "Done when" });
+  expect(check.getAttribute("aria-describedby")).toBe("trigger-done-when-hint");
+  await user.selectOptions(within(check).getByLabelText("It added or changed a row in"), "tbl_r");
+  await user.click(await within(check).findByRole("button", { name: "Add a check on the row" }));
+  await user.selectOptions(within(check).getByLabelText("Filter field"), "fld_status");
+  await user.selectOptions(within(check).getByLabelText("Filter value"), "Sent");
+  await user.click(screen.getByRole("button", { name: "Create trigger" }));
+  expect(fake.triggers.create.mock.calls[0]![0]).toMatchObject({
+    doneWhen: { wroteIn: "tbl_r", rowMeets: [{ fieldId: "fld_status", op: "is", value: "Sent" }] },
+  });
+  cleanup();
+
+  // A button's Jobs have no row: only the table is checked; a check a deletion broke is said, and kept as it is when saving.
+  fake.triggers.update.mockResolvedValue(triggerRow());
+  const saved = triggerRow({ doneWhen: { wroteIn: "tbl_gone" }, doneWhenProblem: JSON.stringify({ key: "triggers.doneWhen.tableGone" }) } as never);
+  const { user: again } = mount(saved);
+  expect((await screen.findByRole("alert")).textContent).toBe("This check is skipped until you fix it. Its table was deleted.");
+  await again.click(screen.getByRole("button", { name: "Save" }));
+  expect(fake.triggers.update.mock.calls[0]![0]).not.toHaveProperty("doneWhen");
+  // The deleted table is listed as such, so that "No table to check" clears the check.
+  const wrote = within(screen.getByRole("group", { name: "Done when" })).getByLabelText<HTMLSelectElement>("It added or changed a row in");
+  expect(wrote.selectedOptions[0]!.textContent).toBe("A deleted table");
+  await again.selectOptions(wrote, "");
+  await again.click(screen.getByRole("button", { name: "Save" }));
+  expect(fake.triggers.update.mock.calls[1]![0]).toMatchObject({ doneWhen: null });
+});
+
 test("TriggerSheet creates a table-change trigger on a primitive table: its changes, its fields and its hour's cap", async () => {
   fake.triggers.create.mockResolvedValue(triggerRow());
   fake.tables.list.mockResolvedValue([clients, { ...clients, id: "tbl_2", name: "Notes", primitive: false }]);
@@ -225,7 +328,11 @@ test("TriggerSheet creates a table-change trigger on a primitive table: its chan
   await user.type(screen.getByLabelText("Instructions"), "Welcome them.");
   await user.click(screen.getByRole("radio", { name: "Table change" }));
   // Only primitive tables are offered, and Questions and Approvals.
-  expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["Pick a table", "Another agent's Job", "Clients"]);
+  expect(
+    within(screen.getByLabelText("Table"))
+      .getAllByRole("option")
+      .map((o) => o.textContent),
+  ).toEqual(["Pick a table", "Another agent's Job", "Clients"]);
   await user.click(screen.getByRole("button", { name: "Create trigger" }));
   expect(screen.getByRole("alert").textContent).toBe("Pick the table whose changes start the Job");
   await user.selectOptions(screen.getByLabelText("Table"), "tbl_1");
@@ -423,6 +530,136 @@ test("TriggerSheet edits a poll trigger as one, and shows what its latest polls 
   expect(fake.triggers.update.mock.calls[0]![0]).toMatchObject({ id: "trigger_1", rateCap: 5, enabled: true, config });
 });
 
+test("TriggerSheet checks a poll's settings as they stand: what it found and one item, gone once a setting changes, or what is wrong", async () => {
+  fake.agents.get.mockResolvedValue(agentDetail({ id: "agent_1", tools: [toolEntry()] }));
+  fake.tools.pollable.mockResolvedValue([pollAction({ name: "list_mail", readOnly: true, allowed: true, pollable: true })]);
+  const since = new Date("2026-11-11T09:00:00Z");
+  fake.triggers.checkPoll.mockResolvedValueOnce({
+    since,
+    ok: true,
+    found: 2,
+    noId: 1,
+    tooLarge: 1,
+    more: true,
+    item: '{"id":"m1","subject":"Invoice 12"}',
+    itemId: "m1",
+  });
+  fake.triggers.checkPoll.mockResolvedValueOnce({ since, ok: false, message: JSON.stringify({ key: "tools.poll.noList", values: { path: "items" } }) });
+  const config = { kind: "poll", toolId: "tool_mail", action: "list_mail", arguments: { top: 10 }, itemsPath: "value", idPath: "id", interval: 300 };
+  const { user } = mount({ ...(triggerRow() as object), id: "trigger_1", kind: "poll", config, lastPolls: [] });
+  await screen.findByRole("option", { name: "list_mail" });
+  await user.click(screen.getByRole("button", { name: "Check" }));
+  expect(fake.triggers.checkPoll.mock.calls[0]![0]).toEqual({ agentId: "agent_1", triggerId: "trigger_1", config });
+  const status = screen.getByRole("status", { name: "Check result" });
+  await waitFor(() => expect(status.textContent).toContain("2 items since"));
+  expect(status.textContent).toContain("1 more has no id and would start nothing.");
+  expect(status.textContent).toContain("1 of them is over 256 KiB: it would start no Job.");
+  expect(status.textContent).toContain("The check reads the first page only");
+  expect(status.textContent).toContain('"subject": "Invoice 12"');
+  await user.clear(screen.getByLabelText("Items at"));
+  expect(status.textContent).toBe("");
+  await user.type(screen.getByLabelText("Items at"), "items");
+  await user.click(screen.getByRole("button", { name: "Check" }));
+  await waitFor(() => expect(status.textContent).toContain("The result has no list at “items”."));
+  // Arguments that aren't a JSON object are refused here, and the server isn't called.
+  const args = screen.getByLabelText("Arguments (JSON)");
+  for (const typed of ["{{not json", "[[1]"]) {
+    await user.clear(args);
+    await user.type(args, typed);
+    await user.click(screen.getByRole("button", { name: "Check" }));
+    expect(status.textContent).toBe("The arguments are a JSON object: { … }");
+  }
+  expect(fake.triggers.checkPoll).toHaveBeenCalledTimes(2);
+  expect(fake.triggers.create).not.toHaveBeenCalled();
+});
+
+test("TriggerSheet tries a saved schedule now, and a poll on the item a check showed, then opens the Job", async () => {
+  fake.jobs.try.mockResolvedValue({ runId: "run_9" });
+  const schedule = triggerRow({
+    kind: "schedule",
+    enabled: false,
+    tryRefused: null,
+    config: { kind: "schedule", cron: "0 9 * * *", timezone: "UTC" },
+  } as never);
+  const { user } = mount(schedule);
+  const tryNow = screen.getByRole("button", { name: "Try it now" });
+  expect(tryNow.getAttribute("aria-describedby")).toBeTruthy();
+  await user.click(tryNow);
+  expect(fake.jobs.try.mock.calls[0]![0]).toEqual({ triggerId: "trigger_1" });
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/settings/workflows/runs/$runId", params: { runId: "run_9" } }));
+  cleanup();
+
+  fake.agents.get.mockResolvedValue(agentDetail({ id: "agent_1", tools: [toolEntry()] }));
+  fake.tools.pollable.mockResolvedValue([pollAction({ name: "list_mail", readOnly: true, allowed: true, pollable: true })]);
+  fake.triggers.checkPoll.mockResolvedValueOnce({
+    since: new Date(),
+    ok: true,
+    found: 1,
+    noId: 0,
+    tooLarge: 0,
+    more: false,
+    item: '{"id":"m2"}',
+    itemId: "m2",
+  });
+  const config = { kind: "poll", toolId: "tool_mail", action: "list_mail", arguments: {}, itemsPath: "value", idPath: "id", interval: 300 };
+  const again = mount({ ...(triggerRow() as object), kind: "poll", enabled: false, tryRefused: null, config, lastPolls: [] });
+  await screen.findByRole("option", { name: "list_mail" });
+  expect(screen.queryByRole("button", { name: "Try it on this item" })).toBeNull();
+  await again.user.click(screen.getByRole("button", { name: "Check" }));
+  await again.user.click(await screen.findByRole("button", { name: "Try it on this item" }));
+  expect(fake.jobs.try.mock.calls[1]![0]).toEqual({ triggerId: "trigger_1", itemId: "m2" });
+  // Settings changed and not saved: the check shows them, and a trial, which reads the saved poll, isn't offered.
+  fake.triggers.checkPoll.mockResolvedValueOnce({
+    since: new Date(),
+    ok: true,
+    found: 1,
+    noId: 0,
+    tooLarge: 0,
+    more: false,
+    item: '{"id":"m3"}',
+    itemId: "m3",
+  });
+  await again.user.type(screen.getByLabelText("Items at"), "s");
+  await again.user.click(screen.getByRole("button", { name: "Check" }));
+  await waitFor(() => expect(screen.getByRole("status", { name: "Check result" }).textContent).toContain('"m3"'));
+  expect(screen.queryByRole("button", { name: "Try it on this item" })).toBeNull();
+});
+
+test("TriggerSheet tries a saved Table change on a recorded change picked from those it would start a Job for", async () => {
+  fake.jobs.try.mockResolvedValue({ runId: "run_9" });
+  fake.tables.list.mockResolvedValue([clients]);
+  fake.tables.get.mockResolvedValue(clientFields as never);
+  const at = new Date("2026-12-20T10:00:00Z");
+  fake.jobs.tryChanges.mockResolvedValue([
+    { eventId: "evt_2", at, operation: "updated", row: "Acme", fields: ["City"] },
+    { eventId: "evt_1", at, operation: "created", row: null, fields: [] },
+  ]);
+  const config = { kind: "primitive", tableId: "tbl_1", operations: ["created", "updated"] };
+  const { user } = mount(triggerRow({ kind: "primitive", enabled: false, tryRefused: null, config } as never));
+  const change = await screen.findByLabelText("Change");
+  expect(screen.getByRole("option", { name: /Changed · Acme \(City\)/ })).toBeTruthy();
+  expect(screen.getByRole("option", { name: /Added · a row now deleted or unnamed/ })).toBeTruthy();
+  expect(document.getElementById(change.getAttribute("aria-describedby")!)!.textContent).toContain("meets its conditions now");
+  await user.selectOptions(change, "evt_1");
+  await user.click(screen.getByRole("button", { name: "Try it on this change" }));
+  expect(fake.jobs.try.mock.calls[0]![0]).toEqual({ triggerId: "trigger_1", eventId: "evt_1" });
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/settings/workflows/runs/$runId", params: { runId: "run_9" } }));
+  cleanup();
+
+  fake.jobs.tryChanges.mockResolvedValue([]);
+  mount(triggerRow({ kind: "primitive", enabled: false, tryRefused: null, config } as never));
+  expect(await screen.findByText(/No recorded change of this table fits this trigger yet/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Try it on this change" })).toBeNull();
+});
+
+test("TriggerSheet shows Try it off, with the reason, where the agent can't run a trial", async () => {
+  const refused = JSON.stringify({ key: "triggers.try.personalOnly" });
+  mount(triggerRow({ kind: "schedule", tryRefused: refused, config: { kind: "schedule", cron: "0 9 * * *", timezone: "UTC" } } as never));
+  const tryNow = screen.getByRole("button", { name: "Try it now" });
+  expect((tryNow as HTMLButtonElement).disabled).toBe(true);
+  expect(document.getElementById(tryNow.getAttribute("aria-describedby")!)!.textContent).toContain("personal subscription");
+});
+
 test("TriggerSheet fills a poll from the catalog preset of the tool picked, continuation included", async () => {
   fake.triggers.create.mockResolvedValue(triggerRow());
   fake.agents.get.mockResolvedValue(agentDetail({ id: "agent_1", tools: [toolEntry({ toolId: "tool_outlook", name: "Outlook", kind: "runner" })] }));
@@ -466,14 +703,43 @@ test("a plugin's trigger has no Delete, and a reset that fails says so", async (
     lastEvents: [],
     lastPolls: [],
     plugin: { id: "plugin_1", name: "law-firm" },
-    overridden: ["instructions"],
+    overridden: ["instructions", "doneWhen"],
   };
   const { user } = mount(trigger);
   expect(screen.getByText(/It is law-firm's/)).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Reset Done when to the plugin's" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Delete trigger" })).toBeNull();
   await user.click(screen.getByRole("button", { name: "Reset What the agent is told to the plugin's" }));
   expect(fake.plugins.resetOverride.mock.calls[0]![0]).toEqual({ kind: "trigger", id: "trigger_1", field: "instructions" });
   expect((await screen.findByRole("alert")).textContent).toContain("Could not reset the field");
+});
+
+test("a plugin's trigger › a field reset to the plugin's value changes alone, and the sheet stays with what is typed", async () => {
+  const mine = {
+    ...triggerRow({ id: "trigger_1", name: "Go", instructions: "Short.", rateCap: 5, config: { kind: "schedule", cron: "30 7 * * *", timezone: "UTC" } }),
+    kind: "schedule",
+    plugin: { id: "plugin_1", name: "law-firm" },
+    overridden: ["name", "config"],
+  };
+  const { user, onClose, client } = mount(mine);
+  await user.type(screen.getByLabelText("Instructions"), " And long.");
+  let saved = mine;
+  // The list reads its triggers again before the reset answers.
+  const reset = (change: object) => {
+    saved = { ...saved, ...change };
+    fake.plugins.resetOverride.mockImplementation(async () => {
+      client.setQueryData(orpc.triggers.list.queryKey({ input: { agentId: "agent_1" } }), [saved] as never);
+      return { overridden: [] };
+    });
+  };
+  reset({ name: "The plugin's" });
+  await user.click(screen.getByRole("button", { name: "Reset Name to the plugin's" }));
+  await waitFor(() => expect(screen.getByLabelText<HTMLInputElement>("Name").value).toBe("The plugin's"));
+  reset({ config: { kind: "schedule", cron: "15 6 * * *", timezone: "UTC" } });
+  await user.click(screen.getByRole("button", { name: /^Reset (?!Name).* to the plugin's$/ }));
+  await waitFor(() => expect(screen.getByLabelText<HTMLInputElement>("Time").value).toBe("06:15"));
+  expect(screen.getByLabelText<HTMLTextAreaElement>("Instructions").value).toBe("Short. And long.");
+  expect(onClose).not.toHaveBeenCalled();
 });
 
 test("TriggerSheet › an existing trigger's Spending section comes after its common fields, and says it applies at once", async () => {
@@ -577,6 +843,23 @@ test("TriggerSheet creates a webhook trigger and shows its URL once, then lists 
   expect(fake.triggers.replaceUrl).toHaveBeenCalledTimes(1);
 });
 
+test("TriggerSheet keeps a webhook created off as it was made: shown off, and saved off", async () => {
+  const created = triggerRow({ id: "trigger_w", kind: "webhook", config: { kind: "webhook" }, enabled: false, webhookUrlAt: null, lastDeliveries: [] });
+  fake.triggers.create.mockResolvedValue(created);
+  fake.triggers.replaceUrl.mockResolvedValue({ path: "/hooks/Jq3bWm0x5wqfQhY1yXnP2rT8kLz4vA6sE9dG7cB0uIo" });
+  fake.triggers.update.mockResolvedValue(created);
+  const { user } = mount();
+  await user.type(screen.getByLabelText("Name"), "Issues");
+  await user.click(screen.getByRole("radio", { name: "Webhook" }));
+  await user.type(screen.getByLabelText("Instructions"), "Triage the issue.");
+  await user.click(screen.getByRole("button", { name: "Create, off" }));
+  await screen.findByLabelText("Webhook URL");
+  expect(screen.getByRole<HTMLInputElement>("switch", { name: "Enabled" }).checked).toBe(false);
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(fake.triggers.update).toHaveBeenCalled());
+  expect(fake.triggers.update.mock.calls[0]![0]).toMatchObject({ id: "trigger_w", enabled: false });
+});
+
 test("TriggerSheet shows an existing webhook's URL only as when it was made, and its deliveries", async () => {
   mount(
     triggerRow({
@@ -646,6 +929,60 @@ test("TriggerSheet sets a webhook's signature check without submitting the sheet
   expect(screen.queryByLabelText("Signing secret")).toBeNull();
   await again.user.click(screen.getByRole("button", { name: "Remove check" }));
   expect(fake.triggers.setSignature.mock.calls[1]![0]).toEqual({ id: expect.any(String), preset: null });
+});
+
+test("TriggerSheet › its Save refuses while a signing secret or a spending limit is typed but not saved, and says which", async () => {
+  const webhook = { kind: "webhook" as const, config: { kind: "webhook" } as never, webhookUrlAt: new Date("2026-12-01T10:00:00Z"), lastDeliveries: [] };
+  fake.triggers.update.mockResolvedValue(triggerRow());
+  const { user, onClose } = mount(triggerRow({ id: "trigger_1", ...webhook, webhookSignature: null }));
+  await user.click(screen.getByRole("radio", { name: "GitHub" }));
+  await user.type(screen.getByLabelText("Signing secret"), "s3cret");
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(screen.getByText("The signing secret isn't saved: choose Save secret, or clear it.")).toBeTruthy();
+  expect(fake.triggers.update).not.toHaveBeenCalled();
+  expect(onClose).not.toHaveBeenCalled();
+  await user.click(within(screen.getByRole("radiogroup", { name: "Check signatures" })).getByRole("radio", { name: "None" }));
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
+  cleanup();
+  vi.clearAllMocks();
+
+  fake.triggers.setSignature.mockResolvedValue({ ok: true });
+  const removed = mount(triggerRow({ id: "trigger_1", ...webhook, webhookSignature: "github" }));
+  await removed.user.click(screen.getByRole("button", { name: "Remove check" }));
+  expect(
+    within(await screen.findByRole("radiogroup", { name: "Check signatures" }))
+      .getByRole("radio", { name: "None" })
+      .getAttribute("aria-checked"),
+  ).toBe("true");
+  await removed.user.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(removed.onClose).toHaveBeenCalled());
+  cleanup();
+  vi.clearAllMocks();
+
+  const again = mount(triggerRow({ id: "trigger_1", name: "New mail" }));
+  await screen.findByRole("group", { name: "Spending" });
+  await again.user.click(screen.getByRole("radio", { name: "Per day" }));
+  await again.user.click(screen.getByRole("button", { name: "Save" }));
+  expect(screen.getByText("The spending limits aren't applied: choose Apply spending limits, or put them back.")).toBeTruthy();
+  expect(fake.triggers.update).not.toHaveBeenCalled();
+  expect(again.onClose).not.toHaveBeenCalled();
+});
+
+test("TriggerSheet › a webhook just created says its signing secret is set once saved", async () => {
+  const created = triggerRow({ id: "trigger_w", kind: "webhook", config: { kind: "webhook" }, webhookUrlAt: null, lastDeliveries: [], webhookSignature: null });
+  fake.triggers.create.mockResolvedValue(created);
+  fake.triggers.replaceUrl.mockResolvedValue({ path: "/hooks/Jq3bWm0x5wqfQhY1yXnP2rT8kLz4vA6sE9dG7cB0uIo" });
+  fake.triggers.setSignature.mockResolvedValue({ ok: true });
+  const { user } = mount();
+  await user.type(screen.getByLabelText("Name"), "Issues");
+  await user.click(screen.getByRole("radio", { name: "Webhook" }));
+  await user.click(screen.getByRole("button", { name: "Create trigger" }));
+  await screen.findByLabelText("Webhook URL");
+  await user.click(screen.getByRole("radio", { name: "GitHub" }));
+  await user.type(screen.getByLabelText("Signing secret"), "s3cret");
+  await user.click(screen.getByRole("button", { name: "Save secret" }));
+  expect(await screen.findByText("Checks GitHub signatures. Signing secret: set.")).toBeTruthy();
 });
 
 test("TriggerSheet › an automatic trigger says whose its Jobs are, and that saving makes them yours; a button says nothing", async () => {
@@ -734,4 +1071,9 @@ test("TriggerSheet › Keep it theirs undoes picking your subscription, and Make
   await user.click(screen.getByRole("button", { name: "Keep it theirs" }));
   await user.click(screen.getByRole("button", { name: "Save" }));
   expect(fake.triggers.update.mock.calls[0]![0]).not.toHaveProperty("takeOver");
+});
+
+test("replacing a webhook's URL asks from the keyboard too: the question gets the focus, and gives it back", async () => {
+  mount(triggerRow({ id: "trigger_w", kind: "webhook", config: { kind: "webhook" }, webhookUrlAt: new Date("2026-12-01T10:00:00Z") }));
+  await keyboardConfirm("Replace URL", "Keep it");
 });

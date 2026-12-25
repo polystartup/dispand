@@ -79,14 +79,14 @@ test("every card of one Job shows the same live state from one watch, and an upd
   box.focus();
   await waitFor(() => expect(screen.getAllByRole("region", { name: "Job by Clerk" })).toHaveLength(2));
   for (const card of cards()) {
-    expect(within(card).getByRole("status").textContent).toContain("running");
+    expect(within(card).getByRole("status").textContent).toContain("Running");
     expect(within(card).getByRole("link", { name: "Open" }).getAttribute("href")).toBe("/settings/workflows/runs/run_j");
     expect(within(card).getByText(/^Last activity /)).toBeTruthy();
     expect(within(card).getByText("Sort today's mail")).toBeTruthy();
   }
   expect(fake.runs.stream).toHaveBeenCalledTimes(1);
   await act(async () => finish());
-  await waitFor(() => cards().forEach((card) => expect(within(card).getByRole("status").textContent).toContain("succeeded")));
+  await waitFor(() => cards().forEach((card) => expect(within(card).getByRole("status").textContent).toContain("Succeeded")));
   for (const card of cards()) expect(within(card).getByText(/^Ended /)).toBeTruthy();
   expect(document.activeElement).toBe(box);
 });
@@ -103,7 +103,7 @@ test("a lost connection keeps the last state and labels it stale, with the time 
   mount("run_j");
   const card = await screen.findByRole("region", { name: "Job by Clerk" });
   await waitFor(() => expect(within(card).getByRole("status").textContent).toMatch(/Not up to date: last received at /));
-  expect(within(card).getByRole("status").textContent).toContain("running");
+  expect(within(card).getByRole("status").textContent).toContain("Running");
 });
 
 test("a Job its reader may not read shows one line and nothing of it, whether it was shown before or never", async () => {
@@ -175,4 +175,44 @@ test("the last activity is the latest thing recorded, a question asked after the
   mount("run_j");
   const when = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" }).format(asked);
   expect(await screen.findByText(`Last activity ${when}`)).toBeTruthy();
+});
+
+test("an ended Job's card says the rows it changed, summed over its tables, or that it changed nothing", async () => {
+  const did = (extra: object) => ({
+    kept: true,
+    conversation: false,
+    ranOn: "api" as const,
+    tables: [],
+    actions: [],
+    questions: { asked: 0, answered: 0 },
+    approvals: { asked: 0, allowed: 0, denied: 0 },
+    memoryWrites: 0,
+    handed: 0,
+    consults: 0,
+    refused: 0,
+    changed: false,
+    ...extra,
+  });
+  fake.runs.stream.mockImplementation(async (_input, options) =>
+    (async function* () {
+      yield { type: "snapshot" as const, ...snap("succeeded") };
+      await new Promise((resolve) => options!.signal!.addEventListener("abort", resolve));
+    })(),
+  );
+  fake.jobs.did.mockResolvedValue(
+    did({
+      changed: true,
+      tables: [
+        { tableId: "t1", name: "Leads", created: 2, changed: 4, deleted: 0, refused: 0, failed: 0 },
+        { tableId: "t2", name: "Notes", created: 1, changed: 8, deleted: 0, refused: 0, failed: 0 },
+      ],
+    }),
+  );
+  mount("run_j");
+  expect(await screen.findByText("3 rows created, 12 changed")).toBeTruthy();
+  expect(fake.jobs.did.mock.calls[0]![0]).toEqual({ runId: "run_j" });
+  cleanup();
+  fake.jobs.did.mockResolvedValue(did({}));
+  mount("run_j");
+  expect(await screen.findByText("Changed nothing")).toBeTruthy();
 });

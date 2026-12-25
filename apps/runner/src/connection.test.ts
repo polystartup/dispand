@@ -1,6 +1,7 @@
 import { appendFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
-import { readFileSync } from "node:fs";
+import fs, { readFileSync } from "node:fs";
 import { createServer, type IncomingMessage } from "node:http";
+import { syncBuiltinESMExports } from "node:module";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -36,6 +37,21 @@ const random = (value: number) => {
   const spy = vi.spyOn(Math, "random").mockReturnValue(value);
   cleanup.push(() => spy.mockRestore());
 };
+
+/** Every write fails as on a full disk, until the function it returns frees it. */
+function fillDisk() {
+  const { writeSync } = fs;
+  fs.writeSync = () => {
+    throw Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" });
+  };
+  syncBuiltinESMExports();
+  const free = () => {
+    fs.writeSync = writeSync;
+    syncBuiltinESMExports();
+  };
+  cleanup.push(free);
+  return free;
+}
 
 function connect(server: string, seqPath: string, onMessage: (m: ServerToRunner) => void = () => {}) {
   const conn = new Connection({ server, token: "tok", seqPath, hello, onMessage, backoff: { initialMs: 10, maxMs: 50 } });
@@ -164,12 +180,13 @@ async function holdingServer() {
   const wss = new WebSocketServer({ port: 0, host: "127.0.0.1", maxPayload: 1024 * 1024 });
   await new Promise((resolve) => wss.once("listening", resolve));
   cleanup.push(() => new Promise((resolve) => wss.close(resolve)));
-  const sockets: { received: RunnerToServer[]; ack: (seq: number) => void; drop: () => void }[] = [];
+  const sockets: { received: RunnerToServer[]; ack: (seq: number) => void; drop: () => void; ping: () => Promise<unknown> }[] = [];
   wss.on("connection", (ws) => {
     const socket = {
       received: [] as RunnerToServer[],
       ack: (seq: number) => ws.send(JSON.stringify({ type: "ack", seq })),
       drop: () => ws.terminate(),
+      ping: () => new Promise((resolve) => (ws.once("pong", resolve), ws.ping())),
     };
     sockets.push(socket);
     // parseRunnerMessage throws on anything the protocol refuses: the test fails then.
@@ -660,18 +677,65 @@ describe("the backlog on disk", () => {
     expect(seen.at(-1)![0]).toBeGreaterThan(1500);
   });
 
-  test("a seq checkpoint that fails to write is written by the next event, before it goes out", async () => {
+  test("a full disk cuts no session: its events still go out, no session starts, and the file has them once there is room", async () => {
+    const { server, sockets } = await holdingServer();
+    const p = await paths();
+    const conn = open(server, p);
+    conn.start();
+    conn.emit("ses_1", { type: "turn-end" });
+    await vi.waitFor(() => expect(seqs(sockets[0]?.received ?? [])).toEqual([1]));
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const free = fillDisk();
+    conn.emit("ses_1", { type: "turn-end" });
+    conn.emit("ses_2", { type: "result", text: "done" });
+    expect(conn.backlogFull).toBe(true);
+    expect(error.mock.calls.filter(([line]) => String(line).includes("ENOSPC"))).toHaveLength(1);
+    await vi.waitFor(() => expect(seqs(sockets[0]!.received)).toEqual([1, 2, 3]));
+    sockets[0]!.ack(2);
+    await vi.waitFor(() => expect(conn.unackedCount).toBe(1));
+    free();
+    await vi.waitFor(() => expect(conn.backlogFull).toBe(false), { timeout: 10_000 });
+    conn.close();
+    const again = open(server, p);
+    again.start();
+    await vi.waitFor(() => expect(seqs(sockets[1]?.received ?? [])).toEqual([3]));
+  });
+
+  test("a runner restarted on a full disk connects and sends what the file holds", async () => {
+    const { server, sockets } = await holdingServer();
+    const p = await paths();
+    const first = open(server, p);
+    first.emit("ses_1", { type: "turn-end" });
+    first.close();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const free = fillDisk();
+    const second = open(server, p);
+    expect(second.backlogFull).toBe(true);
+    second.start();
+    await vi.waitFor(() => expect(seqs(sockets[0]?.received ?? [])).toEqual([1]));
+    free();
+    await vi.waitFor(() => expect(second.backlogFull).toBe(false), { timeout: 10_000 });
+  });
+
+  test("a seq checkpoint that fails to write is written by the next event, and nothing goes out before", async () => {
     const { server, sockets } = await holdingServer();
     const p = await paths();
     await writeFile(p.seqPath, JSON.stringify({ seq: 5 }));
     const conn = open(server, p);
     // A directory where the checkpoint's temp file goes: the write fails, as on a full disk.
     await mkdir(`${p.seqPath}.tmp`);
-    expect(() => conn.emit("ses_1", { type: "turn-end" })).toThrow();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    conn.start();
+    await vi.waitFor(() => expect(sockets[0]?.received).toHaveLength(1));
+    conn.emit("ses_1", { type: "turn-end" });
+    expect(conn.backlogFull).toBe(true);
+    // The answer to a ping comes after anything the runner sent before it.
+    await sockets[0]!.ping();
+    expect(seqs(sockets[0]!.received)).toEqual([]);
     await rm(`${p.seqPath}.tmp`, { recursive: true });
     conn.emit("ses_1", { type: "result", text: "done" });
-    conn.start();
-    await vi.waitFor(() => expect(seqs(sockets[0]?.received ?? [])).toHaveLength(1));
+    expect(conn.backlogFull).toBe(false);
+    await vi.waitFor(() => expect(seqs(sockets[0]!.received)).toEqual([6, 7]));
     expect((JSON.parse(await readFile(p.seqPath, "utf8")) as { seq: number }).seq).toBeGreaterThanOrEqual(seqs(sockets[0]!.received)[0]!);
   });
 

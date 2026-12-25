@@ -8,7 +8,7 @@ import { expect, onTestFinished, test, vi } from "vitest";
 import { Engine } from "../engine/engine.ts";
 import { answerText } from "../engine/answers.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
-import { organizationMembers, questions, roots, runs, stepRuns, user, workspaces } from "../db/schema.ts";
+import { events, messages, organizationMembers, pollItems, questions, roots, runs, stepRuns, tables, user, workspaces } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { callOf, match, named, optional, owner, parse, shape, statement, statementOf, where } from "../test-support-source.ts";
 import { runnerWithClis, ownerContext, personContext } from "../runners/test-support.ts";
@@ -142,6 +142,8 @@ const PUBLISHED: [string, string, string][] = [
   ["engine/engine.ts", "Engine.questionChanged", "this.questionChanges.publish(ANY_WORKSPACE, true);"],
   // One person's streams alone, when a failure of theirs comes or is acknowledged (`jobs/failures.ts`).
   ["engine/engine.ts", "Engine.attentionChanged", "this.questionChanges.publish(attentionKey(workspaceId, userId), true);"],
+  // The push sender alone, as a failure comes or Notifications settings change: it hears no workspace's stream.
+  ["engine/engine.ts", "Engine.pushChanged", "this.questionChanges.publish(ANY_WORKSPACE, true);"],
 ];
 
 test("every question change is published through `questionChanged`, with its workspace", () => {
@@ -440,6 +442,168 @@ test("a Job's item names its trigger, and stays listed without one when the trig
   expect((await all(context)).find((q) => q.run.id !== runId)).toMatchObject({ trigger: null });
   await call(router.triggers.delete, { id: trigger.id }, { context });
   expect(await mine()).toMatchObject({ agent: { name: "Writer" }, trigger: null });
+});
+
+test("an unattended Job's item says what started it and when, never the item or the row", async () => {
+  const { context, adapter } = await asked(choice);
+  const [agent] = await call(router.agents.list, undefined, { context });
+  const trigger = await call(
+    router.triggers.create,
+    { agentId: agent!.id, name: "Mail", instructions: "Sort.", config: { kind: "manual", placement: "button" } },
+    { context },
+  );
+  const { runId } = await call(router.jobs.start, { triggerId: trigger.id }, { context });
+  const [runner] = await call(router.runners.list, undefined, { context });
+  await context.engine.onHarnessEvent(
+    adapter.starts[1]!.start.sessionId,
+    { type: "question", questionId: "rq_job", payload: permission },
+    { runnerId: runner!.id, seq: 1 },
+  );
+  const cause = async () => (await all(context)).find((q) => q.run.id === runId)!.cause;
+  const started = (c: NonNullable<(typeof runs.$inferSelect)["cause"]>) => context.db.update(runs).set({ cause: c }).where(eq(runs.id, runId));
+  // Started by hand: nothing to add to the card.
+  expect(await cause()).toBeNull();
+  await started({ kind: "schedule", scheduledFor: "2026-12-23T09:00:00.000Z", depth: 0 });
+  expect(await cause()).toEqual({ kind: "schedule", at: new Date("2026-12-23T09:00:00.000Z") });
+  // A trial of the schedule: a person started it, nothing to add either.
+  await context.db
+    .update(runs)
+    .set({ trigger: { type: "schedule", scheduledFor: "2026-12-23T09:00:00.000Z", trial: true } })
+    .where(eq(runs.id, runId));
+  expect(await cause()).toBeNull();
+  // It says it is a trial, so what is approved is known to happen for real.
+  expect((await all(context)).find((q) => q.run.id === runId)!.trial).toBe(true);
+  await context.db
+    .update(runs)
+    .set({ trigger: { type: "manual" } })
+    .where(eq(runs.id, runId));
+  const firstSeen = new Date("2026-01-05T14:02:00.000Z");
+  await context.db
+    .insert(pollItems)
+    .values({ id: "pi_cause", triggerId: trigger.id, itemId: "m_1", content: '{"subject":"Invoice"}', firstSeen, status: "started", runId });
+  await started({ kind: "poll", triggerId: trigger.id, itemId: "m_1", depth: 0 });
+  expect(await cause()).toEqual({ kind: "poll", at: firstSeen });
+  // Found again after its poll restarted: a later item, so the Job's own start stands in.
+  await context.db
+    .update(pollItems)
+    .set({ firstSeen: new Date(Date.now() + 60_000) })
+    .where(eq(pollItems.id, "pi_cause"));
+  const [made] = await context.db.select({ at: runs.createdAt }).from(runs).where(eq(runs.id, runId));
+  expect(await cause()).toEqual({ kind: "poll", at: made!.at });
+  const [run] = await context.db.select({ workspaceId: runs.workspaceId }).from(runs).where(eq(runs.id, runId));
+  await context.db.insert(tables).values({ id: "t_cause", workspaceId: run!.workspaceId, name: "Clients" });
+  const changedAt = new Date("2026-12-23T15:30:00.000Z");
+  await context.db.insert(events).values({
+    id: "ev_cause",
+    workspaceId: run!.workspaceId,
+    tableId: "t_cause",
+    rowId: "r_1",
+    operation: "updated",
+    changedFieldIds: [],
+    before: {},
+    after: {},
+    actor: { type: "user", userId: "someone" },
+    createdAt: changedAt,
+  });
+  await started({ kind: "event", eventId: "ev_cause", depth: 0 });
+  expect(await cause()).toEqual({ kind: "event", at: changedAt, table: "Clients", operation: "updated" });
+  // Another Job's end: no table to name.
+  await context.db.insert(events).values({
+    id: "ev_job",
+    workspaceId: run!.workspaceId,
+    tableId: "job",
+    rowId: "run_other",
+    operation: "failed",
+    changedFieldIds: [],
+    before: {},
+    after: {},
+    actor: { type: "user", userId: "someone" },
+    createdAt: changedAt,
+  });
+  await started({ kind: "event", eventId: "ev_job", depth: 0 });
+  expect(await cause()).toEqual({ kind: "job", at: changedAt, operation: "failed" });
+});
+
+test("an allowed CLI command says only whether the answer reached the agent, or that the Job ended first", async () => {
+  const { context, question, runId } = await asked(permission);
+  const outcome = async () => (await all(context)).find((q) => q.id === question.id)!.outcome;
+  // Waiting: nothing came of it yet.
+  expect(await outcome()).toBeNull();
+  await call(router.questions.answer, { questionId: question.id, answer: { kind: "permission", decision: "allow" } }, { context });
+  const at = (deliveredAt: Date | null) => context.db.update(questions).set({ deliveredAt }).where(eq(questions.id, question.id));
+  await at(new Date());
+  expect(await outcome()).toBe("reached");
+  await at(null);
+  await context.db.update(runs).set({ status: "failed" }).where(eq(runs.id, runId));
+  expect(await outcome()).toBe("ended");
+  // A denial says nothing of the sort.
+  await context.db
+    .update(questions)
+    .set({ answer: { kind: "permission", decision: "deny" } })
+    .where(eq(questions.id, question.id));
+  expect(await outcome()).toBeNull();
+});
+
+test("an Approval says what its Job did before asking: the calls that ended and ran, by name, most used first", async () => {
+  const { context, question } = await asked(permission);
+  const soFar = async () => (await call(router.questions.list, { status: "pending" }, { context })).find((q) => q.id === question.id)!.soFar;
+  expect(await soFar()).toEqual({ tools: [], others: 0 });
+  const [step] = await context.db.select().from(stepRuns).where(eq(stepRuns.id, question.stepRunId!));
+  const at = (seconds: number) => new Date(question.createdAt.getTime() - seconds * 1000);
+  const rows: [string, string, number | null, boolean?][] = [
+    ["m_1", "Read", 5],
+    ["m_2", "Bash", 4],
+    ["m_3", "Read", 3],
+    ["m_4", "", 2],
+    // One of Dispand's own tools, as a CLI calls it; its card is a line of its own, which no session ends.
+    ["m_9", "mcp__job__artifact_show", 2],
+    ["m_10", "artifact_show", null],
+    // Refused by its Approval: it never ran.
+    ["m_5", "Edit", 2, true],
+    // Still going when it asked: one made beside it, and the call it asks about.
+    ["m_6", "Write", null],
+    ["m_7", "Bash", null],
+    // Ended after it asked: not what led to it.
+    ["m_8", "Grep", -5],
+  ];
+  for (const [id, text, done, denied = false] of rows)
+    await context.db.insert(messages).values({
+      id,
+      runId: question.runId!,
+      stepRunId: step!.id,
+      role: "tool",
+      text,
+      createdAt: at(6),
+      doneAt: done === null ? null : at(done),
+      denied,
+    });
+  expect(await soFar()).toEqual({
+    tools: [
+      { name: "Read", count: 2 },
+      { name: "artifact_show", count: 1 },
+      { name: "Bash", count: 1 },
+    ],
+    others: 0,
+  });
+});
+
+test("a call's end is recorded on its line, the oldest of its name first, and a call its Approval refused ends denied", async () => {
+  const { context, question, emit } = await asked(permission);
+  const lines = async () =>
+    (await context.db.select().from(messages).where(eq(messages.runId, question.runId!)).orderBy(messages.position))
+      .filter((m) => m.role === "tool")
+      .map((m) => [m.text, !!m.doneAt, m.denied]);
+  await emit({ type: "tool", name: "Bash", status: "started" });
+  await emit({ type: "tool", name: "Read", status: "started" });
+  await emit({ type: "tool", name: "Read", status: "started" });
+  await call(router.questions.answer, { questionId: question.id, answer: { kind: "permission", decision: "deny" } }, { context });
+  await emit({ type: "tool", name: "Bash", status: "done" });
+  await emit({ type: "tool", name: "Read", status: "done" });
+  expect(await lines()).toEqual([
+    ["Bash", true, true],
+    ["Read", true, false],
+    ["Read", false, false],
+  ]);
 });
 
 test("an approval asked in words is told back in words to a session that was restarted", () => {

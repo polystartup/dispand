@@ -73,8 +73,9 @@ export async function endRunnerSubscriptions(tx: Tx, runnerId: string, by: strin
 /**
  * The runner reported its signed-in subscriptions (`hello`, `clis.replied`): an enrollment whose
  * harness now reports another identity, or none, ends. A fresh sign-in needs a fresh enrollment.
+ * Whether one was signed in again.
  */
-export async function reportedSubscriptions(db: Db, runnerId: string, reported: SubscriptionStatus[]) {
+export async function reportedSubscriptions(db: Db, runnerId: string, reported: SubscriptionStatus[]): Promise<boolean> {
   const held = await db
     .select({
       id: subscriptionEnrollments.id,
@@ -88,13 +89,16 @@ export async function reportedSubscriptions(db: Db, runnerId: string, reported: 
   const changed = held.filter((e) => !same(e)).map((e) => e.id);
   if (changed.length) await db.transaction((tx) => endEnrollments(tx, inArray(subscriptionEnrollments.id, changed), "identity-changed"));
   // The ones that hold keep the runner's word on whether their login must be signed in again.
+  let renewed = false;
   for (const e of held) {
     const signInNeeded = same(e)?.signInNeeded;
     if (signInNeeded === undefined || signInNeeded === e.signInNeeded) continue;
     await db.update(subscriptionEnrollments).set({ signInNeeded }).where(eq(subscriptionEnrollments.id, e.id));
     counts.counter("dispand.runner.subscription_sign_ins").add(1, { "dispand.result": signInNeeded ? "needed" : "ok" });
     emitLog("runners", "info", "personal subscription sign-in state", { "dispand.runner.id": runnerId, "dispand.result": signInNeeded ? "needed" : "ok" });
+    renewed ||= !signInNeeded;
   }
+  return renewed;
 }
 
 /**

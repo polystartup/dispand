@@ -18,21 +18,32 @@ async function readLimited(request: Request, max: number): Promise<string | null
   return bytes && new TextDecoder().decode(bytes);
 }
 
-/** Reads at most `max` bytes of the body (chunked or not), as sent, or null once it has more. */
-export async function readLimitedBytes(request: Request, max: number): Promise<Buffer | null> {
+/** Thrown by `readLimitedBytes` when the body hasn't all come by its deadline. */
+export class LateBody extends Error {}
+
+/** Reads at most `max` bytes of the body (chunked or not), as sent, or null once it has more; with `ms`, throws `LateBody` once that has passed. */
+export async function readLimitedBytes(request: Request, max: number, ms?: number): Promise<Buffer | null> {
   if (Number(request.headers.get("content-length") ?? 0) > max) return null;
   if (!request.body) return Buffer.alloc(0);
   const reader = request.body.getReader();
+  let late = false;
+  // Cancelling ends the pending read as done (`late` tells that end from the body's own) and, on a real request, closes its socket.
+  const timer = ms === undefined ? undefined : setTimeout(() => ((late = true), void reader.cancel().catch(() => {})), ms);
   const chunks: Uint8Array[] = [];
   let size = 0;
-  for (let read = await reader.read(); !read.done; read = await reader.read()) {
-    size += read.value.byteLength;
-    if (size > max) {
-      await reader.cancel();
-      return null;
+  try {
+    for (let read = await reader.read(); !read.done; read = await reader.read()) {
+      size += read.value.byteLength;
+      if (size > max) {
+        await reader.cancel();
+        return null;
+      }
+      chunks.push(read.value);
     }
-    chunks.push(read.value);
+  } finally {
+    clearTimeout(timer);
   }
+  if (late) throw new LateBody();
   return Buffer.concat(chunks);
 }
 

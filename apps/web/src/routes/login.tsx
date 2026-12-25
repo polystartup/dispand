@@ -4,6 +4,7 @@ import { z } from "zod";
 import { AuthCard } from "../components/auth/AuthCard.tsx";
 import { SignInForm } from "../components/auth/SignInForm.tsx";
 import { returnPath } from "../lib/return-path.ts";
+import { useHydratedMark } from "../lib/hydrated-mark.ts";
 
 /** The page sign-in came from (`?redirect`, set by the app's guard) when it is one of this app's, else a new conversation: `href` wins over `to`. */
 const back = (from: string | undefined) => ({ to: "/" as const, href: returnPath(from) });
@@ -19,6 +20,7 @@ export const Route = createFileRoute("/login")({
 });
 
 function Login() {
+  useHydratedMark();
   const { t } = useTranslation("auth");
   const navigate = useNavigate();
   const to = Route.useSearch({ select: (search) => search.redirect });

@@ -5,7 +5,10 @@ import { expect, onTestFinished, test } from "vitest";
 import * as schema from "../db/schema.ts";
 import { forced } from "../db/test-support.ts";
 import { Scheduler } from "../engine/scheduler.ts";
-import { say } from "../messages/index.ts";
+import { rendered, say } from "../messages/index.ts";
+import { buildPage } from "../pages/build.ts";
+import type { Powers } from "../pages/powers.ts";
+import { addVersion } from "../pages/versions.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, recordingDb } from "../runners/test-support.ts";
 import { onPostgres } from "../runners/test-tags.ts";
@@ -237,6 +240,97 @@ test("an uninstall applies only what was shown: a stale review is refused and no
       code: "CONFLICT",
     });
     expect(await ctx.db.select().from(schema.tables).where(eq(schema.tables.id, matters.id))).toHaveLength(1);
+  } finally {
+    remove();
+  }
+});
+
+test("deleting a plugin's table with it keeps the files a conversation carries", async () => {
+  const { ctx, named, uninstall, remove } = await setUp();
+  try {
+    const { db, ownerId, workspaceId } = ctx;
+    const matters = await named("Matters");
+    const receipt = await call(router.files.hold, { file: new File(["x"], "receipt.txt") }, { context: ctx });
+    await db.insert(schema.runs).values({ id: "chat", workspaceId, ownerId, version: 0, status: "succeeded", source: "agent" });
+    await db.insert(schema.stepRuns).values({ id: "step", runId: "chat", nodeId: "chat", status: "succeeded" });
+    await db
+      .insert(schema.messages)
+      .values({ id: "m", ownerId, runId: "chat", stepRunId: "step", role: "user", text: "", files: [{ id: receipt.id, name: receipt.name }] });
+    await db.update(schema.attachments).set({ jobId: "chat", tableId: matters.id }).where(eq(schema.attachments.id, receipt.id));
+    await uninstall();
+    expect(await db.select().from(schema.tables).where(eq(schema.tables.id, matters.id))).toEqual([]);
+    expect(await db.select({ id: schema.attachments.id, tableId: schema.attachments.tableId }).from(schema.attachments)).toEqual([
+      { id: receipt.id, tableId: null },
+    ]);
+  } finally {
+    remove();
+  }
+});
+
+test("a built page that reads a plugin's table or presses its agent's button is a reason to ask, its latest version only", async () => {
+  const { ctx, pluginId, named, uninstall, remove } = await setUp();
+  try {
+    const [upkeep, matters, clients] = [await named("Matter upkeep"), await named("Matters"), await named("Clients")];
+    const [trigger] = await ctx.db.select().from(schema.triggers).where(eq(schema.triggers.name, "Matter changed"));
+    const build = (powers: Powers) =>
+      ctx.db.transaction((tx) =>
+        buildPage(tx, { workspaceId: ctx.workspaceId, title: "Desk", code: "<p>Desk</p>", powers, agentId: upkeep.id, approvedBy: ctx.ownerId }),
+      );
+    const page = await build({ read: [matters.id], startAgents: [trigger!.id] });
+    expect((await named("Matter upkeep")).reasons).toEqual([say("plugins.reason.pageTrigger", { name: "Matter changed" })]);
+    expect((await named("Matters")).reasons).toEqual([say("plugins.reason.pageUses")]);
+    expect((await named("Clients")).reasons).toEqual([]);
+    // Called a page, as the web app calls it: said of the agent, of the table, and of the trigger when an update drops it alone.
+    const [dropped] = await inUse(ctx.db, ctx.workspaceId, pluginId, new Set([`trigger:${trigger!.id}`]));
+    const reasons = [...(await named("Matter upkeep")).reasons, ...(await named("Matters")).reasons, ...dropped!.reasons];
+    const said = (language: "en" | "fr") => reasons.map((r) => rendered(language, r.key, r.values));
+    expect(said("en")).toEqual(["A page starts its trigger “Matter changed”.", "A page uses it.", "A page starts it."]);
+    expect(said("fr")).toEqual(["Une page lance son déclencheur « Matter changed ».", "Une page l’utilise.", "Une page le lance."]);
+    await expect(uninstall()).rejects.toMatchObject({ code: "BAD_REQUEST" });
+
+    // Its next version uses neither.
+    await ctx.db.transaction((tx) =>
+      addVersion(tx, { pageId: page.id, version: 2, code: "<p>Desk</p>", powers: { addRows: [clients.id] }, agentId: null, approvedBy: ctx.ownerId }),
+    );
+    expect((await named("Matter upkeep")).reasons).toEqual([]);
+    expect((await named("Matters")).reasons).toEqual([]);
+    expect((await named("Clients")).reasons).toEqual([say("plugins.reason.pageUses")]);
+
+    await build({ read: "all" });
+    expect((await named("Matters")).reasons).toEqual([say("plugins.reason.pageUses")]);
+  } finally {
+    remove();
+  }
+});
+
+test("a table a trigger that stays on watches can only be kept, one turned off holds nothing back, and a kept agent's trigger counts too", async () => {
+  const { ctx, harness, named, uninstall, remove } = await setUp();
+  try {
+    const [clients, matters, upkeep] = [await named("Clients"), await named("Matters"), await named("Matter upkeep")];
+    const mine = await call(router.agents.create, { name: "Mine", harnessId: harness.id, systemPrompt: "", bundles: ["data"] }, { context: ctx });
+    const trigger = await call(
+      router.triggers.create,
+      { agentId: mine.id, name: "New client", instructions: "Welcome them.", config: { kind: "primitive", tableId: clients.id, operations: ["created"] } },
+      { context: ctx },
+    );
+    const refusal = say("data.table.watched", { count: 1, table: "Clients", triggers: "New client (Mine)" });
+    expect(await named("Clients")).toMatchObject({ reasons: [refusal], keepOnly: refusal });
+    await expect(uninstall({ [clients.key]: "delete" })).rejects.toMatchObject({
+      message: "“Clients” is watched by the trigger New client (Mine). Change what it watches or turn it off first.",
+    });
+    await call(router.triggers.update, { id: trigger.id, enabled: false }, { context: ctx });
+    expect(await named("Clients")).toMatchObject({ reasons: [say("plugins.reason.triggerWatches", { trigger: "New client" })], keepOnly: null });
+    // The plugin's own agent, kept with its trigger on, needs the table that trigger watches.
+    const choices = { [clients.key]: "delete", [upkeep.key]: "keep" } as const;
+    await expect(uninstall({ ...choices, [matters.key]: "delete" })).rejects.toMatchObject({
+      code: "CONFLICT",
+      message: "“Matters” is watched by the trigger Matter changed (Matter upkeep). Change what it watches or turn it off first.",
+    });
+    expect(await ctx.db.select().from(schema.tables).where(eq(schema.tables.id, clients.id))).toHaveLength(1);
+    const [changed] = await ctx.db.select().from(schema.triggers).where(eq(schema.triggers.name, "Matter changed"));
+    await call(router.triggers.update, { id: changed!.id, enabled: false }, { context: ctx });
+    await uninstall({ ...choices, [matters.key]: "delete" });
+    expect(await ctx.db.select().from(schema.tables)).toEqual([]);
   } finally {
     remove();
   }

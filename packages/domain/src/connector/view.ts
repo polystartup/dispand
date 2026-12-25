@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
 import { type ConnectorApp, resourceUrl } from "./mcp.ts";
+import { visibleTextScript } from "../visible-text.ts";
 
 // The shell of Dispand's MCP Apps views: one static page per view, the MCP Apps client and the
 // view's script inline, no outside domain. The shell's rules hold for every view built on it:
@@ -47,7 +48,7 @@ export function viewHtml(title: string, script: string): string {
   // Function replacements: `$` in the scripts stays as written.
   return read("shell.html")
     .replace("<!-- title -->", () => escaped)
-    .replace("<!-- script -->", () => `<script type="module">\n${client}${script}\n${read("shell.js")}</script>`);
+    .replace("<!-- script -->", () => `<script type="module">\n${client}${visibleTextScript}${script}\n${read("shell.js")}</script>`);
 }
 
 /** A view as the resource `uri` serves it: no connect, resource, frame or base domain, and the origin Claude gives `/mcp`'s views. */

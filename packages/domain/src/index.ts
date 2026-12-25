@@ -26,11 +26,13 @@ export { DataEvents, type DataEvent } from "./data/events.ts";
 export { openAttachment, sweepAttachments, type AttachmentView } from "./data/files.ts";
 export { localFiles, type FileStore, type StoredFile } from "./data/file-store.ts";
 export { sweepAudit } from "./audit/sweep.ts";
+export { closeInterruptedItems } from "./platform/proposals.ts";
 export { openUpgradeNotices } from "./spending/items.ts";
 export { releaseReservationsOf } from "./spending/reservations.ts";
 export { sweepContent } from "./retention/sweep.ts";
 export { purgeArchivedPeople } from "./workspace/purge.ts";
 export { PushSender, pushVia } from "./push/sender.ts";
+export type { NoticeEmail } from "./notifications/settings.ts";
 export { logError } from "./log.ts";
 export {
   external,
@@ -57,8 +59,29 @@ export { pollCaller } from "./tools/poll.ts";
 export { resealToolHeaders, sealToolUrls } from "./tools/reseal.ts";
 export { resealSecrets } from "./secrets-reseal.ts";
 export { guardedFetch, ownAddresses } from "./tools/network.ts";
-export { imapServer } from "./tools/mail/imap.ts";
+export { imapServer, type MailServerOptions } from "./tools/mail/imap.ts";
 export type { SkillsDirectory } from "./plugins/skills-directory.ts";
+export { readDigest, forJob, SCAN_KINDS } from "./plugins/scans.ts";
+export { pluginScanNotice } from "./plugins/scan-notices.ts";
+export { BUILT_IN_MARKETPLACES } from "./plugins/marketplace.ts";
+export { readAt, readMarketplace } from "./plugins/marketplace-procedures.ts";
+export { quietUpdate, type AutoOutcome, type AutoStep, type AutoWait } from "./plugins/auto-update.ts";
+export { followPlugins } from "./plugins/follow.ts";
+export type {
+  EntryRead,
+  NotChecked,
+  PluginScans,
+  ScanAccepted,
+  ScanArea,
+  ScanAsk,
+  ScanFacts,
+  ScanFinding,
+  ScanKind,
+  ScanReport,
+  ScanSeverity,
+  ScanState,
+  ScanVerdict,
+} from "./plugins/scans.ts";
 export { clientDocument, handleToolOAuthCallback } from "./tools/oauth.ts";
 export { setRefreshLock, type RefreshLock } from "./tools/oauth-provider.ts";
 export { packageForRunner } from "./skills/runner-access.ts";
@@ -75,7 +98,7 @@ export { sweepGrants } from "./connector/grants.ts";
 export { viewHtml, viewResource } from "./connector/view.ts";
 export { handleJobToolsMcp } from "./platform/tools-mcp.ts";
 export { handleJobFiles } from "./platform/job-files.ts";
-export { handleRunnerAttachment } from "./runners/attachments.ts";
+export { handleRunnerAttachment, handleRunnerFile } from "./runners/attachments.ts";
 
 export { flushTelemetry, startTelemetry, stopTelemetry } from "./telemetry/index.ts";
 export { bootstrapOrganization } from "./workspace/lifecycle.ts";

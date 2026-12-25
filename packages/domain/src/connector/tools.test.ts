@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { ensureAssistant } from "../agents/builtin.ts";
 import { inScope } from "../db/scope.ts";
-import { audit, connectorGrants, oauthAccessToken, oauthClient, oauthRefreshToken, proposals, questions, runs, tables } from "../db/schema.ts";
+import { audit, connectorGrants, oauthAccessToken, oauthClient, oauthRefreshToken, proposals, questions, runs, skillPackages, tables } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { harnessIn, ownerContext } from "../runners/test-support.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
@@ -73,6 +73,21 @@ test("a workspace tool runs in the person's conversation as Stem's Job, and give
       .where(and(eq(audit.action, "platform.call"), eq(audit.jobId, conversation))),
   );
   expect(calls.map((c) => (c.details as { tool: string }).tool)).toEqual(["tables_create", "tables_list", "tables_list"]);
+});
+
+test("a connected app's write with a field its tool doesn't have is refused by name; one written from an older tool list goes on", async () => {
+  const s = await connected();
+  const refused = await s.tool("tables_create", { name: "Leads", colour: "red" });
+  expect(refused.isError).toBe(true);
+  expect(refused.content[0]!.text).toContain('Unrecognized key: "colour"');
+  expect(await s.db.select().from(tables).where(eq(tables.name, "Leads"))).toEqual([]);
+  // No write tool lost a field since apps connect: an older list only lacks the newer, optional ones. Its handle is no unknown field.
+  const { conversation } = (await s.tool("stem_start")).structuredContent!;
+  expect((await s.tool("tables_create", { name: "Leads", conversation })).isError).toBeUndefined();
+  // A null for an optional field is that field left out, here too.
+  const [table] = await s.db.select({ id: tables.id }).from(tables).where(eq(tables.name, "Leads"));
+  const field = await s.tool("fields_create", { tableId: table!.id, name: "Email", type: "text", choices: null, referencesTableId: null, conversation });
+  expect(field.isError, field.content[0]!.text).toBeUndefined();
 });
 
 test("steered by what it read from outside, a direct write asks instead, as in Stem's chat", async () => {
@@ -216,4 +231,19 @@ test("approved after its connection ended, before the hourly pass expires it, no
   await s.db.update(connectorGrants).set({ endedAt: new Date(), endReason: "person" }).where(eq(connectorGrants.id, "g1"));
   await call(router.questions.answer, { questionId: approval, answer: { kind: "permission", decision: "allow" } }, { context: s });
   expect(await s.db.select().from(tables).where(eq(tables.name, "Leads"))).toEqual([]);
+});
+
+test("a skill a connected app writes is saved only once its person approved it", async () => {
+  const s = await connected();
+  const input = { kind: "create", name: "layout", description: "The quote layout", instructions: "Logo top left." };
+  const direct = await s.tool("skills_write", input);
+  expect(direct.isError).toBe(true);
+  expect(direct.content[0]!.text).toContain("approval");
+  const saved = await inScope({ workspaceId: s.workspaceId }, () =>
+    s.db
+      .select()
+      .from(skillPackages)
+      .where(and(eq(skillPackages.workspaceId, s.workspaceId), eq(skillPackages.name, "layout"))),
+  );
+  expect(saved).toEqual([]);
 });

@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { orpc } from "../../lib/api.ts";
+import { refusal } from "../../lib/refusal.ts";
 
 /** The title of a widget; in edit mode it renames the widget, deletes it, and carries `extra`. */
 export function WidgetHeader({ widget, editing, extra }: { widget: { id: string; title: string }; editing: boolean; extra?: ReactNode }) {
@@ -25,33 +26,40 @@ export function WidgetHeader({ widget, editing, extra }: { widget: { id: string;
     else if (next !== widget.title) rename.mutate({ id: widget.id, title: next });
   };
   return (
-    <header className={cn("flex items-center gap-2 px-5 pb-2 pt-4", editing && "widget-drag cursor-grab")}>
-      {editing ? (
-        <Input
-          aria-label={t("widget.titleLabel")}
-          value={title}
-          maxLength={100}
-          onChange={(e) => setTitle(e.target.value)}
-          onBlur={save}
-          onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-          className="h-8 flex-1 text-[15px] font-semibold"
-        />
-      ) : (
-        <h2 className="flex-1 truncate text-[17px] font-semibold tracking-tight">{widget.title}</h2>
+    <>
+      <header className={cn("flex items-center gap-2 px-5 pb-2 pt-4", editing && "widget-drag cursor-grab")}>
+        {editing ? (
+          <Input
+            aria-label={t("widget.titleLabel")}
+            value={title}
+            maxLength={100}
+            onChange={(e) => setTitle(e.target.value)}
+            onBlur={save}
+            onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+            className="h-8 flex-1 text-[15px] font-semibold"
+          />
+        ) : (
+          <h2 className="flex-1 truncate text-[17px] font-semibold tracking-tight">{widget.title}</h2>
+        )}
+        {editing && extra}
+        {editing && (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={t("widget.delete", { title: widget.title })}
+            className="rounded-full text-muted"
+            disabled={remove.isPending}
+            onClick={() => remove.mutate({ id: widget.id })}
+          >
+            <X aria-hidden />
+          </Button>
+        )}
+      </header>
+      {(remove.error || rename.error) && (
+        <p role="alert" className="px-5 pb-2 text-[13px] text-danger">
+          {remove.error ? refusal(remove.error, t("widget.deleteFailed")) : refusal(rename.error, t("widget.renameFailed"))}
+        </p>
       )}
-      {editing && extra}
-      {editing && (
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label={t("widget.delete", { title: widget.title })}
-          className="rounded-full text-muted"
-          disabled={remove.isPending}
-          onClick={() => remove.mutate({ id: widget.id })}
-        >
-          <X aria-hidden />
-        </Button>
-      )}
-    </header>
+    </>
   );
 }

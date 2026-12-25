@@ -59,7 +59,9 @@
   "profile": {
     "title": "Votre profil",
     "hint": "Ce que vous savez et pouvez répondre. Les agents de tous les espaces de travail auxquels vous appartenez le lisent pour décider s’il faut vous demander.",
-    "counter": "{{used}} / {{max}}"
+    "counter": "{{used}} / {{max}}",
+    "description": "Description du profil",
+    "saved": "Enregistré."
   },
   "workspace": {
     "current": "Espace de travail actuel",
@@ -120,5 +122,22 @@
     "save": "Enregistrer le mot de passe",
     "wrong": "Votre mot de passe actuel est incorrect.",
     "done": "Mot de passe changé. Vos autres appareils ont été déconnectés."
+  },
+  "notifications": {
+    "title": "Notifications",
+    "intro": "Dispand vous prévient quand quelque chose a besoin de vous, même sans onglet ouvert.",
+    "when": "Me prévenir quand",
+    "waiting": "Une approbation ou une question m’attend",
+    "jobFailed": "Un de mes Jobs échoue",
+    "note": "Un agent me laisse une note",
+    "by": "Me prévenir par",
+    "push": "Notifications sur mes appareils",
+    "email": "E-mail à {{email}}",
+    "noMail": "Ce Dispand n’envoie pas d’e-mails. Activez plutôt les notifications sur vos appareils.",
+    "unverified": "Votre adresse e-mail n’est pas vérifiée : rien n’y est envoyé.",
+    "noDevice": "Aucun appareil ne reçoit de notifications. Activez-les ici, sur chaque téléphone ou ordinateur que vous utilisez.",
+    "saved": "Enregistré.",
+    "failed": "Ce n’est pas enregistré. Réessayez.",
+    "loadFailed": "Vos réglages de notifications n’ont pas pu être chargés. Rechargez la page."
   }
 }

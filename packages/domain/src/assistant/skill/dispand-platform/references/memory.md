@@ -36,7 +36,8 @@ when the fact changes (`memory_update`); remove it once it is wrong (`memory_rem
 
 Memory is not a log: what happened, when, and what a Job did are in the Jobs (`jobs_list`,
 `jobs_get`) and the data. Write a fact once it will hold for the Jobs that come next, never a
-diary of a Job.
+diary of a Job. How to do a kind of work (steps, a layout, a template, a rule the person keeps
+correcting) is a skill, not memory: propose it with `skills_write` ([concepts.md](concepts.md)).
 
 ## The agents you create
 
@@ -53,5 +54,5 @@ diary of a Job.
 An older workspace may hold the business in your own instructions while its workspace memory
 is empty. Leave it there until the owner asks you for a change of setup; only then propose the
 move, in the same proposal: a `memory_add` of the business to the workspace's memory, and an
-`agents_update` of yourself (`agents_get` gives your current input) with the business taken
-out of your instructions. Never propose it on your own.
+`agents_update` of yourself (`agents_get` gives the current value of each field it takes) with
+the business taken out of your instructions. Never propose it on your own.

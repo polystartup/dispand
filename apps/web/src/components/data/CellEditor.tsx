@@ -13,7 +13,8 @@ export type CommitMove = "Tab" | "ShiftTab" | "Enter";
 type Props = {
   field: FieldSchema;
   value: Cell;
-  onCommit: (value: Cell, move?: CommitMove) => void;
+  /** May answer whether the value was saved: a text box takes back a text that was refused. */
+  onCommit: (value: Cell, move?: CommitMove) => void | Promise<boolean>;
   onCancel: () => void;
   /** In the grid, the editor sits over the cell; in the row detail it is a plain form control. */
   inline?: boolean;
@@ -56,20 +57,38 @@ function TextEditor({ field, value, onCommit, onCancel, inline, initialText }: P
   const long = field.type === "long-text";
   // Set once the editor committed or cancelled, so the blur that follows doesn't do it again.
   const done = useRef(false);
+  // Counts commits and changes: a refusal gives its text back only when nothing came after it.
+  const turn = useRef(0);
   // In the row detail, only a value the owner changed is saved: the editor never sends back
   // what it was given, so it can't overwrite a newer value with an older one.
-  const edited = useRef(initialText !== undefined);
+  const [edited, setEdited] = useState(initialText !== undefined);
+  // A newer value read while the box is as it was given shows in it: a word added then keeps it.
+  const [given, setGiven] = useState(value);
+  if (value !== given) {
+    setGiven(value);
+    if (!edited) {
+      setText(cellText(field, value));
+      setProblem(null);
+    }
+  }
 
-  const commit = (move?: CommitMove) => {
-    if (!inline && !edited.current) return;
+  const commit = async (move?: CommitMove) => {
+    if (!inline && !edited) return;
     const parsed = parseCellText(field, text);
     if (!parsed.ok) {
       setProblem(reasonText(parsed.reason));
       return;
     }
     done.current = true;
-    edited.current = false;
-    onCommit(parsed.value, move);
+    setEdited(false);
+    const mine = ++turn.current;
+    const typed = text;
+    const saved = await onCommit(parsed.value, move);
+    if (saved !== false || turn.current !== mine) return;
+    done.current = false;
+    setEdited(true);
+    // Newer text may have been read while the save ran.
+    setText(typed);
   };
   const cancel = () => {
     done.current = true;
@@ -86,11 +105,11 @@ function TextEditor({ field, value, onCommit, onCancel, inline, initialText }: P
       cancel();
     } else if (e.key === "Enter" && (!long || e.metaKey || e.ctrlKey)) {
       e.preventDefault();
-      commit(long ? undefined : "Enter");
+      void commit(long ? undefined : "Enter");
     } else if (e.key === "Tab" && inline) {
       // In the grid, Tab moves to the next cell; in the row detail it moves focus as usual.
       e.preventDefault();
-      commit(e.shiftKey ? "ShiftTab" : "Tab");
+      void commit(e.shiftKey ? "ShiftTab" : "Tab");
     }
   };
 
@@ -115,12 +134,13 @@ function TextEditor({ field, value, onCommit, onCancel, inline, initialText }: P
     onBlur: () => {
       if (done.current) return;
       const parsed = parseCellText(field, text);
-      if (parsed.ok) commit();
+      if (parsed.ok) void commit();
       else setProblem(reasonText(parsed.reason));
     },
     onChange: (e: { target: { value: string } }) => {
       done.current = false;
-      edited.current = true;
+      turn.current++;
+      setEdited(true);
       setText(e.target.value);
       setProblem(null);
     },
@@ -164,6 +184,32 @@ function ReferenceEditor({ field, ...rest }: Props) {
 
 function SelectEditor({ field, value, onCommit, onCancel, inline }: Props) {
   const { t } = useTranslation("data");
+  const { choices } = field;
+  // The list is one Tab stop: the option last focused, else the chosen one, else the first.
+  const [focused, setFocused] = useState<string | null>(null);
+  const stop = (choices.find((c) => c.id === focused) ?? choices.find((c) => c.id === value) ?? choices[0])?.id;
+
+  // Moving never chooses: a choice is saved at once, so it takes Enter or Space.
+  const onOptionKeyDown = (e: KeyboardEvent<HTMLLIElement>, i: number) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    let to: number;
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      void onCommit(choices[i]!.id);
+      return;
+    } else if (e.key === "ArrowDown") to = Math.min(i + 1, choices.length - 1);
+    else if (e.key === "ArrowUp") to = Math.max(i - 1, 0);
+    else if (e.key === "Home") to = 0;
+    else if (e.key === "End") to = choices.length - 1;
+    else if (e.key.length === 1) {
+      // shortcut: one letter at a time, gather letters typed quickly when lists grow past 100 options.
+      const starts = (c: { label: string }) => c.label.toLowerCase().startsWith(e.key.toLowerCase());
+      const next = choices.findIndex((c, n) => n > i && starts(c));
+      to = next >= 0 ? next : choices.findIndex(starts);
+    } else return;
+    e.preventDefault();
+    (e.currentTarget.parentElement?.children[to] as HTMLElement | undefined)?.focus();
+  };
   return (
     // eslint-disable-next-line jsx-a11y/no-static-element-interactions -- Escape from any option closes the inline editor
     <div
@@ -176,18 +222,19 @@ function SelectEditor({ field, value, onCommit, onCancel, inline }: Props) {
       }}
     >
       <ul role="listbox" aria-label={field.name}>
-        {field.choices.map((c, i) => (
+        {choices.map((c, i) => (
           <li
             key={c.id}
             role="option"
             aria-selected={c.id === value}
-            tabIndex={0}
+            tabIndex={c.id === stop ? 0 : -1}
             // `autoFocus` does nothing on an <li>: focus it here, so the keyboard reaches the list.
             ref={(el) => {
-              if (el && inline && (c.id === value || (value === null && i === 0)) && !el.parentElement?.contains(document.activeElement)) el.focus();
+              if (el && inline && c.id === stop && !el.parentElement?.contains(document.activeElement)) el.focus();
             }}
             onClick={() => onCommit(c.id)}
-            onKeyDown={(e) => e.key === "Enter" && onCommit(c.id)}
+            onFocus={() => setFocused(c.id)}
+            onKeyDown={(e) => onOptionKeyDown(e, i)}
             className="flex min-h-11 cursor-pointer items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-[14px] hover:bg-hover focus:bg-hover focus-visible:outline-offset-[-2px]"
           >
             {c.label}
@@ -195,7 +242,7 @@ function SelectEditor({ field, value, onCommit, onCancel, inline }: Props) {
           </li>
         ))}
       </ul>
-      {field.choices.length === 0 && <p className="px-2 py-1.5 text-[13px] text-muted">{t(field.type === "reference" ? "cell.noRows" : "cell.noChoices")}</p>}
+      {choices.length === 0 && <p className="px-2 py-1.5 text-[13px] text-muted">{t(field.type === "reference" ? "cell.noRows" : "cell.noChoices")}</p>}
       <button
         type="button"
         onClick={() => onCommit(null)}

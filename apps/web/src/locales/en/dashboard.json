@@ -1,11 +1,18 @@
 {
-  "placeholder": {
-    "soon": "Coming soon",
-    "soonText": "Coming soon."
-  },
   "help": {
     "title": "Help",
-    "subtitle": "Answers about Dispand will live here. Meanwhile, ask Stem."
+    "subtitle": "The user guide of the version you run. Search it, or ask Stem.",
+    "ask": "Ask Stem",
+    "askAbout": "About the guide's page \"{{title}}\": ",
+    "search": "Search the guide",
+    "count_one": "{{count}} page",
+    "count_other": "{{count}} pages",
+    "english": "The guide is in English.",
+    "emptyTitle": "No page of the guide mentions \"{{query}}\"",
+    "emptyText": "Try another word, or ask Stem.",
+    "failed": "The guide couldn't be loaded.",
+    "retry": "Try again",
+    "back": "Help"
   },
   "pages": {
     "title": "Pages",
@@ -119,6 +126,8 @@
   "widget": {
     "titleLabel": "Widget title",
     "delete": "Delete {{title}}",
+    "renameFailed": "Could not rename the widget. Try again.",
+    "deleteFailed": "Could not delete the widget. Try again.",
     "rowsFailed": "Could not load the rows.",
     "noRows": "No rows yet.",
     "untitled": "Untitled",

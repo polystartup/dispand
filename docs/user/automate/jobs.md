@@ -21,9 +21,9 @@ A Job has a person: who wrote in the chat or pressed the button, or, for a sched
 ## Where to see Jobs
 
 - **Your work** (open the account menu, then **Your work**): every run of yours in this workspace, newest first, including the Jobs of the triggers you own. It lists workflow runs, Jobs and chats, each with its status, its spend, when it started and how long it took. Select **Load more** for older ones.
-- The agent's **Jobs** tab: each Job of the agent you may read, with the trigger that started it and, when it isn't yours, whose it is. A Job waiting on a consult shows "waiting on {agent}". The tab says "No Job yet" until a trigger fires.
+- The agent's **Jobs** tab: each Job of the agent you may read, with the trigger that started it (**Manual**, **Scheduled for** a time, **Table change**, **Poll**, **Webhook**, **Consulted by another agent**, **Plugin changes** or **AI app**) and, when it isn't yours, whose it is. A Job waiting on a consult shows "waiting on {agent}". The tab says "No Job yet" until a trigger fires.
 - The account menu, then **Workflows**, then the **Runs** tab: the workspace's latest runs you may read, workflow runs and Jobs, whoever started them. See [Workflows](workflows.md).
-- A Job card inside a chat, with **Open**.
+- A Job card inside a chat, with **Open**. Once the Job ends, the card says the rows it changed ("3 rows created, 12 changed"), or "Changed nothing".
 
 ## The Job page
 
@@ -33,11 +33,23 @@ Select a Job to open its page. It shows:
 - who can read the conversation, when the Job is a conversation. **Continue in the chat** opens it again, or **Open in the chat** when you can read it but not continue it;
 - the spend so far, its limit per Job and what holds it, if anything. See [Budgets and spending](budgets.md);
 - **Stop**, on a Job that is yours, while it runs or waits;
-- on a failure, the reason and **Acknowledge**;
+- on a failure, the reason, **Acknowledge** and **Run again**. See [Run a failed Job again](#run-a-failed-job-again);
+- **What it did**: in each table, the rows created, changed and deleted, each tool action with how often it ran and how it ended, the questions and approvals it asked and how they were answered, memory written, files handed over in its chat, consults and refused calls. See [What it did](#what-it-did);
 - **Consults** and **Consulted by**, each with **Open its Job**;
+- **Files**, the files the Job handed over, each with **Download**. See [Files agents hand over](../data/files.md#files-agents-hand-over);
 - the steps, each with **Outputs**, **System prompt**, a **Transcript** and **Questions**. A step that asked a person shows who it asked, and how many hops it went through.
 
 On a manager's own Jobs, the page also shows the Job's [Audit](../workspace/audit.md) trail.
+
+### What it did
+
+Everyone who can read a Job sees **What it did**, read from the Job's own [Audit](../workspace/audit.md) rows. A change the Job had to ask its person for first, as a trial's changes do, counts under its approvals, not as a refused call, though Audit lists it as refused. What a tool did outside Dispand, such as a mail it sent, shows as a call, not as its effect. A write to your private memory shows only to you.
+
+When a Job finishes having changed nothing (a file it handed over counts as a change), the block says "Finished without changing anything." This is not a warning: a poll item that needed nothing is normal. Your work, the agent's **Jobs** tab and **Runs** mark such a Job "Changed nothing". Conversations don't get this line. On Claude Code or Codex it says "No row changed and no tool action through Dispand." instead, because Dispand doesn't see what the CLI did in its own shell or through its runner's own tools.
+
+In a chat, you can ask Stem what a Job did, such as "what did last night's Job do": it reads the same counts.
+
+A Job that started before the Audit period of your [retention](../workspace/retention.md) settings says that not all of what it did is kept.
 
 A Job that belongs to someone else opens read-only: "Read-only: this run belongs to {name}."
 
@@ -54,7 +66,9 @@ When your [retention](../workspace/retention.md) settings remove a Job's content
 | queued | It waits for a free session on its harness. See [Harnesses](../agents/harnesses.md). |
 | paused | A budget, a limit per Job or a [checkpoint](checkpoints.md) holds it. The page says which. |
 | succeeded | It finished. |
-| failed | It ended with an error, or was stopped. The page shows the reason. |
+| failed | It ended with an error, was stopped, or finished without what its trigger's **Done when** asks for ("Finished, but its result isn't there"). The page shows the reason. |
+
+A Job started by **Try it** on a trigger is tagged **Trial** in every list, and its page opens with a banner saying it is a trial and that what you approve happens for real. See [Triggers](triggers.md).
 
 In the sidebar's **Conversations**, chats show finer states, such as **Needs approval** or **Stopped**. See [Getting around](../get-started/navigation.md).
 
@@ -75,8 +89,19 @@ To stop a trigger from starting more Jobs, turn **Enabled** off in the trigger's
 
 A failed Job shows its reason on its page. A failure of your own Job also reaches your Inbox; repeated failures of one schedule, table change or poll trigger show as one item. A stopped Job doesn't reach it. Select **Acknowledge** to clear it: it leaves your Inbox and the Job stays failed. The Job's person can always acknowledge it. The organization owner and managers can also acknowledge failed Jobs of agents that they can read: not of workflows, and not of another person's private conversation.
 
+### Run a failed Job again
+
+A failed Job of a schedule, a button, a poll, a webhook or a table change can run again once. Whoever can acknowledge it can run it again. Select **Run again** on its page:
+
+1. If the failed Job already changed something, the page lists it under "Running it again may do this twice:". When what it did can't all be shown (its oldest Audit rows are gone, it can't be read now, it ran on a CLI, whose own shell isn't seen, or it consulted another agent, whose changes are that agent's Job's), the page says so instead. Select **Run it again** to go on, or **Keep it as it is**.
+2. A new Job of the same trigger starts from the same input: the same scheduled time, poll item, webhook delivery or table change. It uses the agent as it is now. Its page opens.
+
+The failure is acknowledged at the same time. The new Job is the failed Job's person's. It uses their own subscription only when they select **Run again** themselves. Each Job links to the other: **Run again: open the new Job** and **Runs again a failed Job: open it**.
+
+It counts toward the trigger's Jobs per hour. It isn't one of a poll item's automatic tries. A Job can't run again when it was stopped, when it is a chat or a trial, when its trigger is off, deleted or now takes another input, when its agent can no longer read that input, when retention removed it, while a budget holds its trigger, or when its poll item is tried again by itself or was handled by another Job since. The page says which.
+
 Frequent reasons are the ones a runner reports, such as a CLI that is too old or not signed in. They come with the command to run. See [Troubleshooting runners](../runners/troubleshooting.md).
 
 ## Limits
 
-A Job's spend is capped by its limit per Job ($5 by default; none for a chat) and by budgets, and a chain of Jobs pauses at a checkpoint. Every limit that applies to a Job, with where to change it, is in [Checkpoints and limits](checkpoints.md#every-limit-that-applies-to-a-job).
+A Job's spend is capped by its limit per Job ($5 by default; none for a chat) and by budgets, a chain of Jobs pauses at a checkpoint, and an agent on a model API asks before it goes past 50 model calls in one turn. Every limit that applies to a Job, with where to change it, is in [Checkpoints and limits](checkpoints.md#every-limit-that-applies-to-a-job).

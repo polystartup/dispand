@@ -4,14 +4,15 @@
 // mounted, nothing of the supervisor's environment, and teardown confirmed by the runtime.
 import { type ChildProcessWithoutNullStreams, execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdir, realpath } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import { BlockList, isIP } from "node:net";
 import { basename, isAbsolute, join, relative } from "node:path";
 import { promisify } from "node:util";
 import { claudeCodeDir, WORKER_CLAUDE_CODE } from "../claude-code.ts";
+import { PINNED_IMAGE, type RunnerConfig } from "../config.ts";
 import {
   checkDestination,
   type EgressOptions,
@@ -24,6 +25,7 @@ import {
   type ModelKeys,
   openEgress,
 } from "./egress.ts";
+import { writeDurable } from "../durable.ts";
 import { Told } from "../failure.ts";
 
 const run = promisify(execFile);
@@ -89,28 +91,65 @@ const LOOPBACK = new BlockList();
 LOOPBACK.addSubnet("127.0.0.0", 8);
 LOOPBACK.addAddress("::1", "ipv6");
 
+/** How many times a start asks for gVisor before it takes a failure for the host's own. */
+const RUNTIME_TRIES = 5;
+
 /**
  * Whether this host runs gVisor: registered with Docker, and a probe actually runs under it.
- * Otherwise runc, whose sessions are only the verified ones (`verified.ts`).
+ * Otherwise runc, whose sessions are only the verified ones (`verified.ts`). Asked again when Docker
+ * or the probe fails: runc for this whole run ends every subscription enrolled on the runner. A
+ * full disk says nothing of the host, so it is waited out, however long.
  */
-export async function detectRuntime(image: string, docker = "docker"): Promise<"runsc" | "runc"> {
+export async function detectRuntime(image: string, docker = "docker", waitMs = 2000): Promise<"runsc" | "runc"> {
   const env = { PATH: process.env.PATH, ...dockerEnv() };
-  const runtimes = await run(docker, ["info", "--format", "{{json .Runtimes}}"], { env }).then(
-    ({ stdout }) => JSON.parse(stdout || "{}") as Record<string, unknown>,
-    () => ({}),
-  );
-  if (!Object.hasOwn(runtimes, "runsc")) return "runc";
-  const runs = await run(docker, ["run", "--rm", "--runtime", "runsc", "--network", "none", "--read-only", image, "true"], { env }).then(
-    () => true,
-    () => false,
-  );
-  return runs ? "runsc" : "runc";
+  let told = false;
+  for (let tries = 1; ;) {
+    try {
+      const { stdout } = await run(docker, ["info", "--format", "{{json .Runtimes}}"], { env });
+      if (!Object.hasOwn(JSON.parse(stdout || "{}") as Record<string, unknown>, "runsc")) return "runc";
+      await run(docker, ["run", "--rm", "--runtime", "runsc", "--network", "none", "--read-only", image, "true"], { env });
+      return "runsc";
+    } catch (err) {
+      // Docker's words, in its client's stderr, which the error's message holds.
+      if (/no space left on device/i.test((err as Error).message)) {
+        if (!told) console.error("dispand-runner: this machine's disk is full, no room to start a worker under gVisor: connecting once there is");
+        told = true;
+      } else if (tries++ === RUNTIME_TRIES) return "runc";
+      await new Promise((r) => setTimeout(r, waitMs));
+    }
+  }
 }
+
+/** What `Sandbox.selfTest` names when it couldn't run its checks, not when the host failed one. */
+export const NOT_RUN = { hosts: "host-addresses", worker: "probe-worker" };
 
 /** Every worker carries it. */
 export const WORKER_LABEL = "dispand.runner.worker";
 /** Each CLI's home in a worker: a tmpfs of its own at each launch, with only its transcripts bound in. */
 export const CLI_HOMES = { claude: "/run/cli/claude", codex: "/run/cli/codex" } as const;
+
+/**
+ * Each worker's limits unless the runner's config (`workerLimits`) sets them: room for Claude Code
+ * or Codex and an ordinary build. Its memory covers its tmpfs too; each tmpfs also has its own size.
+ */
+export const WORKER_LIMITS = { memory: "4g", cpus: 2, pids: 4096, tmpfs: "1g" };
+
+/** `docker run`'s flags for a worker's limits and its tmpfs mounts; CPUs never past the host's, which Docker refuses. */
+export function limitFlags(own: Partial<typeof WORKER_LIMITS> = {}, hostCpus = availableParallelism()): string[] {
+  const { memory, cpus, pids, tmpfs } = { ...WORKER_LIMITS, ...own };
+  return [
+    // Swap equal to memory: the limit is the memory it may use, not twice that.
+    ...["--memory", memory, "--memory-swap", memory, "--cpus", String(Math.min(cpus, hostCpus)), "--pids-limit", String(pids)],
+    ...["--tmpfs", `/tmp:size=${tmpfs}`],
+    ...Object.values(CLI_HOMES).flatMap((dst) => ["--mount", `type=tmpfs,dst=${dst},tmpfs-mode=1777,tmpfs-size=${tmpfs}`]),
+  ];
+}
+
+/**
+ * A runner tool's own worker (`sandbox.image` in the runner's config): a browser, or any server
+ * that reads what the internet sends it. Fixed by the runner, never by its config or the server.
+ */
+export const TOOL_LIMITS = { memory: "1536m", pids: 512, scratch: "256m", tmpfs: "512m" };
 
 export type SandboxOptions = {
   /** The worker image, by digest (`DISPAND_WORKER_IMAGE`). */
@@ -131,6 +170,8 @@ export type SandboxOptions = {
    * network reads at each check: needed only where Docker's network isn't the machine's.
    */
   hostAddresses?: string[];
+  /** The runner's config `workerLimits`, over `WORKER_LIMITS`. */
+  limits?: RunnerConfig["workerLimits"];
   /** Tests only: an existing network instead of the worker's own route through the supervisor. */
   network?: string;
   /** Tests only: where each provider's operations go. */
@@ -160,6 +201,14 @@ export type Worker = {
   /** Removes the container and waits until the runtime says it is gone, with every process it held. */
   remove(): Promise<void>;
 };
+
+/** Why a runner tool with its own image doesn't start: said before any session starts. */
+export const TOOL_NEEDS_GVISOR =
+  "this runner tool runs only in a worker of its own under gVisor, on the container runner: this runner doesn't run gVisor, so it can't offer it";
+
+/** Added to each failed result of a runner tool with its own image: what its public-only route refuses, for the agent to tell the person. */
+export const PUBLIC_ONLY_NOTE =
+  "If this failed to reach an address: this tool runs on Dispand's runner, which lets it reach only public websites over https (port 443). Addresses on a private or local network, the runner's own machine, and plain http pages are refused by design, and show up as a connection or name resolution error such as net::ERR_TUNNEL_CONNECTION_FAILED or net::ERR_NAME_NOT_RESOLVED.";
 
 /** Where a worker finds each of its conversation's native plugins: `<this>/<plugin id>`, read-only. */
 export const NATIVE_PLUGINS = "/run/plugins";
@@ -191,10 +240,16 @@ export class Sandbox {
       marketplace,
       requirements,
       meter,
+      tool,
     }: {
       model?: boolean;
       /** The session's: refusals while it is held, and a report for each call its forwarder sends on the runner's key. */
       meter?: Meter;
+      /**
+       * A runner tool's own worker (`toolWorker`): from `image`, with `workspace` its only folder (no
+       * transcripts, no Claude Code), the public internet only, `argv[0]` its entrypoint, and `TOOL_LIMITS`.
+       */
+      tool?: { image: string };
       relay?: (req: IncomingMessage, res: ServerResponse) => void;
       plugins?: { pluginId: string; dir: string }[];
       marketplace?: string;
@@ -206,13 +261,12 @@ export class Sandbox {
     // only each CLI's transcripts are kept, in the conversation's storage.
     const { claude: claudeConfigDir, codex: codexHome } = CLI_HOMES;
     const transcripts = { claude: join(cliHome, "claude-projects"), codex: join(cliHome, "codex-sessions") };
-    await Promise.all(Object.values(transcripts).map((dir) => mkdir(dir, { recursive: true, mode: 0o700 })));
-    const claudeCode = await this.claudeCode();
+    if (!tool) await Promise.all(Object.values(transcripts).map((dir) => mkdir(dir, { recursive: true, mode: 0o700 })));
+    const claudeCode = tool ? [] : await this.claudeCode();
     // A symlink anywhere on these paths would mount another folder: each must be its own real path.
     for (const dir of [
       workspace,
-      transcripts.claude,
-      transcripts.codex,
+      ...(tool ? [] : [transcripts.claude, transcripts.codex]),
       ...readOnly,
       ...plugins.map((p) => p.dir),
       ...(marketplace ? [marketplace] : []),
@@ -246,8 +300,9 @@ export class Sandbox {
       : await openEgress({
           network: name,
           owner,
-          keys: model && !relay ? (this.options.keys ?? {}) : {},
+          keys: model && !relay && !tool ? (this.options.keys ?? {}) : {},
           hostAddresses: this.hostAddresses(),
+          ...(tool ? { publicOnly: true } : {}),
           ...(relay ? { relay } : meter ? { meter } : {}),
           ...(this.options.origins ? { origins: this.options.origins } : {}),
           ...(this.options.docker ? { docker: this.options.docker } : {}),
@@ -296,15 +351,8 @@ export class Sandbox {
         `${process.getuid!()}:${process.getgid!()}`,
         "--network",
         this.options.network ?? name,
-        "--tmpfs",
-        "/tmp",
-        ...Object.values(CLI_HOMES).flatMap((dst) => ["--mount", `type=tmpfs,dst=${dst},tmpfs-mode=1777`]),
-        "--mount",
-        this.mount(workspace, hostState),
-        "--mount",
-        this.mount(transcripts.claude, hostState, `${CLI_HOMES.claude}/projects`),
-        "--mount",
-        this.mount(transcripts.codex, hostState, `${CLI_HOMES.codex}/sessions`),
+        ...limitFlags(tool ? { ...this.options.limits, memory: TOOL_LIMITS.memory, pids: TOOL_LIMITS.pids, tmpfs: TOOL_LIMITS.tmpfs } : this.options.limits),
+        ...this.ownFlags(tool, argv, workspace, transcripts, hostState),
         ...readOnly.flatMap((dir) => ["--mount", `${this.mount(dir, hostState)},readonly`]),
         // The conversation's native plugins, each read-only at a fixed path: nothing else of the store.
         ...plugins.flatMap(({ pluginId, dir }) => ["--mount", `${this.mount(dir, hostState, `${NATIVE_PLUGINS}/${pluginId}`)},readonly`]),
@@ -320,8 +368,7 @@ export class Sandbox {
         envFile,
         // The worker's own, last: no launch variable replaces its route or paths.
         ...Object.entries(own).flatMap(([key, value]) => ["-e", `${key}=${value}`]),
-        this.options.image,
-        ...argv,
+        ...(tool ? [tool.image, ...argv.slice(1)] : [this.options.image, ...argv]),
       ];
       return { command: docker, args: flags, env: { ...(process.env.PATH ? { PATH: process.env.PATH } : {}), ...dockerEnv() } };
     };
@@ -356,6 +403,101 @@ export class Sandbox {
     };
   }
 
+  /**
+   * A runner tool's own worker, from its pinned `image`, with `scratch` (an empty folder of the
+   * state directory) its only folder: no run folder, no runner home, no model route, the public
+   * internet only. Only under gVisor: the server inside may run what any page sends it, and under
+   * runc it would share the host's kernel. Its image must be pulled already (`pull`).
+   */
+  async toolWorker(image: string, scratch: string): Promise<Worker> {
+    if (this.options.runtime !== "runsc") throw new Told(TOOL_NEEDS_GVISOR);
+    if (!PINNED_IMAGE.test(image)) throw new Told("a runner tool's image must be pinned by its digest (name@sha256:…)");
+    const held = await this.pulled(image);
+    if (held === undefined) throw new Told("this runner tool's image isn't ready yet: the runner is pulling it, try again in a few minutes");
+    // Docker backs an image's declared volume with the host's disk, past every limit of the worker's.
+    if (held) throw new Told("this runner tool's image declares a volume: the runner runs only images without one");
+    return this.worker(scratch, scratch, [], { model: false, tool: { image } });
+  }
+
+  /**
+   * The images of the runner's tools that run in a worker of their own, pulled at its start (a config change needs a
+   * restart anyway) once the host passed the self-test; under runc, the owner is told those tools can't run.
+   */
+  pullTools(servers: { sandbox?: { image: string } }[], verified: boolean): void {
+    const images = [...new Set(servers.flatMap((server) => (server.sandbox ? [server.sandbox.image] : [])))];
+    if (images.length === 0) return;
+    if (this.options.runtime !== "runsc") console.error(`dispand-runner: ${TOOL_NEEDS_GVISOR}`);
+    else if (verified) void this.pull(images);
+  }
+
+  /** The images of the runner's tools, pulled one after the other; a failed one is pulled again at its next use. */
+  pull(images: string[]): Promise<void> {
+    return images.reduce<Promise<void>>((done, image) => done.then(() => this.pulling(image)), Promise.resolve());
+  }
+
+  private readonly pulls = new Map<string, Promise<void>>();
+
+  private pulling(image: string): Promise<void> {
+    let pull = this.pulls.get(image);
+    if (!pull) {
+      const env = { PATH: process.env.PATH, ...dockerEnv() };
+      pull = run(this.options.docker ?? "docker", ["pull", "-q", image], { env, maxBuffer: 1 << 20 }).then(
+        () => console.log(`dispand-runner: a runner tool's image is ready: ${image}`),
+        (err: { stderr?: string }) => console.error(`dispand-runner: a runner tool's image couldn't be pulled: ${(err.stderr ?? "").trim().slice(0, 300)}`),
+      );
+      void pull.finally(() => this.pulls.delete(image));
+      this.pulls.set(image, pull);
+    }
+    return pull;
+  }
+
+  /** Whether the image declares a volume, once Docker holds it; until then, a pull starts. */
+  private async pulled(image: string): Promise<boolean | undefined> {
+    const env = { PATH: process.env.PATH, ...dockerEnv() };
+    const volumes = await run(this.options.docker ?? "docker", ["image", "inspect", "-f", "{{len .Config.Volumes}}", image], { env }).then(
+      ({ stdout }) => stdout.trim() !== "0",
+      () => undefined,
+    );
+    if (volumes === undefined) void this.pulling(image);
+    return volumes;
+  }
+
+  /**
+   * A session worker's run folder and transcripts, bound from the state. A tool's worker instead gets
+   * its scratch folder as a tmpfs of its own, bounded and nothing of the state's disk, never pulls,
+   * and runs its command as entrypoint.
+   */
+  private ownFlags(
+    tool: { image: string } | undefined,
+    argv: string[],
+    workspace: string,
+    transcripts: { claude: string; codex: string },
+    hostState: string,
+  ): string[] {
+    const bound = this.mount(workspace, hostState);
+    // Pulled at the runner's start (`pull`): a session never waits on a registry. No log on the host's disk: what
+    // it writes reaches the supervisor through the attached streams only.
+    if (tool)
+      return [
+        "--mount",
+        `type=tmpfs,dst=${workspace},tmpfs-mode=1777,tmpfs-size=${TOOL_LIMITS.scratch}`,
+        "--pull",
+        "never",
+        "--log-driver",
+        "none",
+        "--entrypoint",
+        argv[0]!,
+      ];
+    return [
+      "--mount",
+      bound,
+      "--mount",
+      this.mount(transcripts.claude, hostState, `${CLI_HOMES.claude}/projects`),
+      "--mount",
+      this.mount(transcripts.codex, hostState, `${CLI_HOMES.codex}/sessions`),
+    ];
+  }
+
   /** The runtime every launch names: a missing one fails the launch, never downgrades it. */
   get runtime(): string {
     return this.options.runtime;
@@ -372,7 +514,7 @@ export class Sandbox {
       (list) => list.filter((a) => !LOOPBACK.check(a, isIP(a) === 6 ? "ipv6" : "ipv4")).map((a) => `${a}:22`),
       () => undefined,
     );
-    if (!hosts) return ["host-addresses"];
+    if (!hosts) return [NOT_RUN.hosts];
     const script = `
       [ "$(id -u)" != 0 ] && echo pass:non-root
       [ "$(awk '/CapEff/{print $2}' /proc/self/status)" = 0000000000000000 ] && echo pass:no-capability
@@ -399,14 +541,15 @@ export class Sandbox {
       const child = worker.probe(["sh", "-c", script]);
       child.stdout.on("data", (d: Buffer) => (out += d.toString()));
       child.stderr.resume();
-      await new Promise((resolve) => child.once("exit", resolve));
+      await new Promise((resolve) => child.once("close", resolve));
     } catch {
-      return ["probe-worker"];
+      return [NOT_RUN.worker];
     } finally {
       await worker?.remove().catch(() => undefined);
     }
     const passed = new Set([...out.matchAll(/^pass:(\S+)$/gm)].map((m) => m[1]));
-    return expected.filter((check) => !passed.has(check));
+    // Not one line: the worker didn't start (a full disk), which says nothing of the host.
+    return passed.size === 0 ? [NOT_RUN.worker] : expected.filter((check) => !passed.has(check));
   }
 
   /** A tool URL the supervisor would connect to: refused as a worker's CONNECT would be, then fetched only through checked sockets. */
@@ -447,11 +590,11 @@ export class Sandbox {
   private async owner(): Promise<string> {
     if (this.options.owner) return this.options.owner;
     const path = join(this.options.stateDir, ".supervisor-id");
-    // Created once, exclusively; one that isn't an id stops every worker (its workers couldn't be swept).
-    await writeFile(path, `${randomUUID()}\n`, { mode: 0o600, flag: "wx" }).catch((err: NodeJS.ErrnoException) => {
-      if (err.code !== "EEXIST") throw err;
-    });
-    const id = (await readFile(path, "utf8")).trim();
+    // Read and made with no await between, so concurrent callers get one id. An empty file is one a
+    // full disk or a kill left before its id was written: made again. Anything else that isn't an
+    // id stops every worker (its workers couldn't be swept).
+    if (!existsSync(path) || statSync(path).size === 0) writeDurable(path, `${randomUUID()}\n`);
+    const id = readFileSync(path, "utf8").trim();
     if (!/^[0-9a-f-]{36}$/.test(id)) throw new Error(`${path} isn't a supervisor id: no worker starts until it is fixed or removed`);
     return id;
   }

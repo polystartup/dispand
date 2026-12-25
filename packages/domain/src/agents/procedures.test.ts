@@ -48,7 +48,9 @@ test("agent create, get, list, update, delete", async () => {
   expect(withModel).toEqual({ ...updated, model: "sonnet" });
   expect(await call(router.agents.get, { id: created.id }, { context })).toEqual({ ...withModel, skills: [], tools: [], consults: [], escalations: [] });
   const { id, name, harnessId, systemPrompt } = withModel;
-  expect(await call(router.agents.update, { id, name, harnessId, systemPrompt }, { context })).toEqual(updated);
+  // Left out, the model stays; null clears it.
+  expect(await call(router.agents.update, { id, name, harnessId, systemPrompt }, { context })).toEqual(withModel);
+  expect(await call(router.agents.update, { id, name, harnessId, systemPrompt, model: null }, { context })).toEqual(updated);
 
   await call(router.agents.delete, { id: created.id }, { context });
   expect(await call(router.agents.list, undefined, { context })).toEqual([]);
@@ -76,6 +78,57 @@ test("an agent retains its effort across unrelated edits and clears it when swit
   );
   await expect(call(router.agents.update, { ...edit, harnessId: endpoint.id, effort: "high" }, { context })).rejects.toMatchObject({ code: "BAD_REQUEST" });
   expect((await call(router.agents.update, { ...edit, harnessId: endpoint.id }, { context })).effort).toBeUndefined();
+});
+
+test("an agent keeps its model across edits that leave it out, and loses it with its harness", async () => {
+  const { context, harness } = await setup();
+  const fields = { name: "Writer", harnessId: harness.id, systemPrompt: "" };
+  const agent = await call(router.agents.create, { ...fields, model: "haiku" }, { context });
+  expect((await call(router.agents.update, { ...fields, id: agent.id, systemPrompt: "New" }, { context })).model).toBe("haiku");
+  const other = asCli(
+    await call(router.harnesses.create, { name: "Other", runnerId: harness.runnerId, kind: "claude-code", permissionMode: "default" }, { context }),
+  );
+  expect((await call(router.agents.update, { ...fields, id: agent.id, harnessId: other.id }, { context })).model).toBeUndefined();
+});
+
+test("a save names the values it was made from: one whose field moved since is refused, the fields it leaves out stay", async () => {
+  const { context, harness } = await setup();
+  const fields = { name: "Writer", harnessId: harness.id, systemPrompt: "Old" };
+  const agent = await call(router.agents.create, { ...fields, bundles: ["data", "configure"] }, { context });
+  // An approval meanwhile: new instructions, configure taken away.
+  await call(router.agents.update, { ...fields, id: agent.id, systemPrompt: "Approved", bundles: ["data"] }, { context });
+  // The page opened before it: its instructions as read are refused; leaving the rights out keeps them.
+  const stale = { ...fields, id: agent.id, description: "New", read: { systemPrompt: "Old", description: "" } };
+  await expect(call(router.agents.update, stale, { context })).rejects.toMatchObject({ code: "CONFLICT" });
+  const read = { name: "Writer", harnessId: harness.id, systemPrompt: "Approved", description: "", skillPackageIds: [], toolIds: [] };
+  const saved = await call(router.agents.update, { ...read, id: agent.id, description: "New", read }, { context });
+  expect(saved).toMatchObject({ description: "New", systemPrompt: "Approved", bundles: ["data"] });
+  // Who it may ask, as read before someone was taken off, is refused too.
+  await call(router.agents.update, { ...read, id: agent.id, escalations: [{ userId: context.ownerId }] }, { context });
+  await call(router.agents.update, { ...read, id: agent.id, escalations: [] }, { context });
+  const back = { ...read, id: agent.id, escalations: [{ userId: context.ownerId }], read: { escalations: [{ userId: context.ownerId }] } };
+  await expect(call(router.agents.update, back, { context })).rejects.toMatchObject({ code: "CONFLICT" });
+});
+
+test("two people who change the same agent's tags from one read: the second save is refused, not written over the first", async () => {
+  const { context, harness } = await setup();
+  const fields = { name: "Writer", harnessId: harness.id, systemPrompt: "" };
+  const agent = await call(router.agents.create, { ...fields, modelRule: { v: 1, class: ["economy"] } }, { context });
+  const read = { modelRule: agent.modelRule };
+  const first = await call(router.agents.update, { ...fields, id: agent.id, modelRule: { v: 1, class: ["frontier"] }, read }, { context });
+  const second = call(router.agents.update, { ...fields, id: agent.id, modelRule: { v: 1, class: ["premium"] }, read }, { context });
+  await expect(second).rejects.toMatchObject({ code: "CONFLICT" });
+  // Switching to Fixed from the rule as read is refused too.
+  await expect(call(router.agents.update, { ...fields, id: agent.id, modelRule: null, read }, { context })).rejects.toMatchObject({ code: "CONFLICT" });
+  expect((await call(router.agents.get, { id: agent.id }, { context })).modelRule).toEqual(first.modelRule);
+});
+
+test("a save from an agent with no rule (Fixed) read as none goes through", async () => {
+  const { context, harness } = await setup();
+  const fields = { name: "Writer", harnessId: harness.id, systemPrompt: "" };
+  const agent = await call(router.agents.create, { ...fields, modelRule: null }, { context });
+  const saved = await call(router.agents.update, { ...fields, id: agent.id, modelRule: { v: 1, class: ["economy"] }, read: { modelRule: null } }, { context });
+  expect(saved.modelRule).toMatchObject({ class: ["economy"] });
 });
 
 test("cannot reference another workspace's harness", async () => {

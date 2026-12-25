@@ -5,6 +5,7 @@ import { SaveButton } from "@/components/ui/save";
 import { api, orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
 import { refusal } from "../../lib/refusal.ts";
+import { refused } from "../../lib/run-watch.ts";
 import { useWorkspaces } from "../../lib/workspace.tsx";
 import { Choice } from "../spending/Choice.tsx";
 import { amountText, MAX_CENTS, MoneyInput, parseCents } from "../spending/MoneyInput.tsx";
@@ -44,7 +45,7 @@ export function SpendingLimits({ subject, name }: { subject: SpendingSubject; na
   const { current } = useWorkspaces();
   const manages = current !== undefined && current.role !== "member";
   const [outcome, setOutcome] = useState<Outcome>(null);
-  if (read.error)
+  if (refused(read.error) || (read.error && !read.data))
     return (
       <p role="alert" className="text-[13px] text-danger">
         {t("spending.failed")}
@@ -154,7 +155,7 @@ function Others({ others }: { others: Other[] }) {
       limit: format.money.limit(o.limitMicros / 10_000),
     };
     const state = o.reached ? t("spending.otherReached", values) : t("spending.otherLeft", values);
-    return `${t(`spending.other_${o.scope}_${o.period}`, values)}: ${state}`;
+    return t("spending.otherLine", { name: t(`spending.other_${o.scope}_${o.period}`, values), state });
   };
   return (
     <div className="text-[14px]">
@@ -251,7 +252,8 @@ function Fields({ subject, name, read, onOutcome }: { subject: SpendingSubject; 
     if (ready) save.mutate();
   };
   return (
-    <div className="space-y-3">
+    // Changed but not applied: a form around it (a trigger's sheet) refuses its own Save, and says so.
+    <div className="space-y-3" data-unsaved={changed.budget || changed.limit ? "budget" : undefined}>
       <div>
         <p id={`budget-${id}`} className="text-[14px]">
           {t("spending.budget")}

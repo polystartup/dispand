@@ -1,8 +1,9 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { isSafeRelativePath, storable } from "@dispand/runner-protocol";
-import { parse, stringify } from "yaml";
+import { parse, stringify, type DocumentOptions, type ParseOptions, type SchemaOptions, type ToJSOptions } from "yaml";
 import { type MessageKey, type MessageValues, SayError } from "../messages/index.ts";
 
-/** The platform skill's package name, and its one skill's (`assistant/skill.ts`). */
+/** The platform skill's package name, and its first skill's; the user guide is its second (`assistant/skill.ts`). */
 export const PLATFORM_SKILL = "dispand-platform";
 /** A skill's name, which is also its folder in a package; package names follow it too. */
 export const SKILL_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
@@ -11,6 +12,13 @@ export const MAX_FILE_BYTES = 2 * 1024 * 1024;
 export const MAX_PACKAGE_BYTES = 8 * 1024 * 1024;
 /** Claude Code's limit on a skill's description. */
 export const MAX_DESCRIPTION = 1024;
+/**
+ * A frontmatter read at most, in characters, and all of one read's together (a package, or a
+ * plugin with its skills and agents). Some YAML takes a few microseconds a character, and
+ * duplicate keys quadratic time: these bound how long one read holds the event loop.
+ */
+export const MAX_FRONTMATTER = 8 * 1024;
+export const MAX_FRONTMATTERS = 128 * 1024;
 
 /** A file of a skill package: `path` is `<skill>/<path inside the skill>`. */
 export type SkillFile = { path: string; content: Uint8Array };
@@ -35,6 +43,26 @@ export function splitSkillMd(text: string): { frontmatter: string; body: string 
   return match ? { frontmatter: match[1]!, body: text.slice(match[0].length) } : null;
 }
 
+/** A frontmatter past `MAX_FRONTMATTER`, or past what is left of its read's `MAX_FRONTMATTERS`: never parsed. */
+export class FrontmatterTooLarge extends Error {
+  override name = "FrontmatterTooLarge";
+}
+
+const frontmatterBudget = new AsyncLocalStorage<{ left: number }>();
+
+/** Runs `read` under a fresh frontmatter budget, or within the one already running (a plugin's read, its skills' checks included). */
+export function withFrontmatterBudget<T>(read: () => T): T {
+  return frontmatterBudget.getStore() ? read() : frontmatterBudget.run({ left: MAX_FRONTMATTERS }, read);
+}
+
+/** A frontmatter's YAML, charged to the running budget; throws `FrontmatterTooLarge` past it, else as `parse` does. */
+export function parseFrontmatter(frontmatter: string, options: ParseOptions & DocumentOptions & SchemaOptions & ToJSOptions = {}): unknown {
+  const budget = frontmatterBudget.getStore();
+  if (frontmatter.length > MAX_FRONTMATTER || (budget && (budget.left -= frontmatter.length) < 0)) throw new FrontmatterTooLarge();
+  // Warnings (an unknown tag...) would print one line each.
+  return parse(frontmatter, { logLevel: "error", ...options });
+}
+
 /** A `SKILL.md` for a user-made skill: its frontmatter (`name`, `description`) then the instructions. */
 export function skillMd(name: string, description: string, instructions: string): Uint8Array {
   return new TextEncoder().encode(`---\n${stringify({ name, description })}---\n\n${instructions.trimEnd()}\n`);
@@ -53,8 +81,9 @@ function readSkill(folder: string, file: SkillFile): { name: string; description
   const parts = splitSkillMd(text) ?? fail("skills.package.noFrontmatter");
   let meta: unknown;
   try {
-    meta = parse(parts.frontmatter);
-  } catch {
+    meta = parseFrontmatter(parts.frontmatter);
+  } catch (e) {
+    if (e instanceof FrontmatterTooLarge) fail("skills.package.frontmatterLarge", { max: MAX_FRONTMATTER });
     fail("skills.package.badYaml");
   }
   if (typeof meta !== "object" || meta === null || Array.isArray(meta)) return fail("skills.package.notMapping");
@@ -69,7 +98,7 @@ function readSkill(folder: string, file: SkillFile): { name: string; description
  * Checks a skill package and lists its skills. Every top-level folder is one skill, with a
  * `SKILL.md` whose frontmatter names it; every path passes `isSafeRelativePath` and no two collide
  * (case ignored, as on macOS; nor is a file where another path needs a folder). At most 500 files,
- * 2 MiB per file and 8 MiB in all. Throws `PackageError`.
+ * 2 MiB per file and 8 MiB in all, frontmatters within `MAX_FRONTMATTER` and `MAX_FRONTMATTERS`. Throws `PackageError`.
  */
 export function validatePackage(files: SkillFile[]): { skills: { name: string; description: string }[] } {
   if (files.length === 0) throw new PackageError("skills.package.empty");
@@ -100,10 +129,12 @@ export function validatePackage(files: SkillFile[]): { skills: { name: string; d
   }
   const names = [...new Set(files.map((f) => f.path.split("/")[0]!))].sort();
   return {
-    skills: names.map((name) => {
-      const md = skillMds.get(name);
-      if (!md) throw new PackageError("skills.package.noSkillMd", `${name}/SKILL.md`);
-      return readSkill(name, md);
-    }),
+    skills: withFrontmatterBudget(() =>
+      names.map((name) => {
+        const md = skillMds.get(name);
+        if (!md) throw new PackageError("skills.package.noSkillMd", `${name}/SKILL.md`);
+        return readSkill(name, md);
+      }),
+    ),
   };
 }

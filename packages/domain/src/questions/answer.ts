@@ -2,7 +2,7 @@ import { ORPCError } from "@orpc/server";
 import { type Answer, type QuestionPayload, storable, TEXT } from "@dispand/runner-protocol";
 import { and, eq, inArray, ne, or } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { proposals, questions, runs, spending } from "../db/schema.ts";
+import { proposals, questions, runs } from "../db/schema.ts";
 import type { PlatformApp } from "../platform/call.ts";
 import { answerText } from "../engine/answers.ts";
 import { EngineError, passOn } from "../engine/errors.ts";
@@ -11,7 +11,7 @@ import { isRunBound } from "../engine/views.ts";
 import { qualifies } from "../engine/routing.ts";
 import { message } from "../messages/index.ts";
 import { managerNames } from "../platform/proposals.ts";
-import { isFor } from "../spending/items.ts";
+import { isFor, itemsOf } from "../spending/items.ts";
 import { manages } from "../workspace/authorize.ts";
 
 // The one way a person answers an item of their Inbox (an Approval, a question), from the Inbox or a chat alike: every
@@ -19,12 +19,9 @@ import { manages } from "../workspace/authorize.ts";
 // (the first answer settles it; a later one is a CONFLICT), and an Approval of a proposal holding an item only a manager
 // may make (`PlatformTool.manager`) is approved only by someone who manages the workspace now, or refused naming who does.
 
-/** Questions of the workspace's runs, and its items about spending, which hang on its spending rows instead (`spending/items.ts`). */
+/** Questions of the workspace's runs, and its notices, which hang on its spending rows or its plugins instead (`spending/items.ts`). */
 export const ofWorkspace = (db: Db | Tx, workspaceId: string) =>
-  or(
-    inArray(questions.runId, db.select({ id: runs.id }).from(runs).where(eq(runs.workspaceId, workspaceId))),
-    inArray(questions.spendingId, db.select({ id: spending.id }).from(spending).where(eq(spending.workspaceId, workspaceId))),
-  );
+  or(inArray(questions.runId, db.select({ id: runs.id }).from(runs).where(eq(runs.workspaceId, workspaceId))), itemsOf(db, workspaceId));
 
 /**
  * A person's Inbox items in a workspace: every Question and Approval addressed to them, and, while they manage it, every

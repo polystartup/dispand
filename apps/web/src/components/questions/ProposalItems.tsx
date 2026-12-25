@@ -1,4 +1,6 @@
+import { visibleDeep } from "@dispand/domain/visible-text";
 import type { Text } from "@dispand/domain";
+import { type FilterOp, takesValue } from "@dispand/domain/data/query";
 import { Link } from "@tanstack/react-router";
 import { createContext, use } from "react";
 import type { TFunction } from "i18next";
@@ -9,9 +11,11 @@ import { useText } from "../../lib/message.ts";
 import { LineDiff } from "./LineDiff.tsx";
 import { PagePowers, PagePreview } from "./PageProposal.tsx";
 import { PluginInstallItem } from "./PluginInstallItem.tsx";
+import { SkillProposal } from "./SkillProposal.tsx";
 import { useFieldTypeLabel } from "../data/field-types.ts";
 import { useDescribeSchedule } from "../workflow/panels/ScheduleTriggerPanel.tsx";
 import type { FieldType } from "@dispand/domain/data/fields";
+import { memoryPlace } from "@dispand/domain/memory/model";
 
 /** A proposal as the server gives it to its owner: every write, and a name for each id a write points at. */
 export type ProposalView = {
@@ -33,6 +37,7 @@ export type ProposalView = {
     createdId?: string | null;
     nameFieldId?: string;
     failed?: boolean;
+    /** With `failed`: a restart cut its call, which may have made it all the same. */ interrupted?: boolean;
     tools?: { toolId: string | { $item: number }; runs: string[] }[];
     shown?: unknown;
     /** Retention removed the row values or the memory entry it held: its input is only where it wrote. */ contentRemoved?: boolean;
@@ -261,7 +266,7 @@ export function ChangeConfig({
   items,
   names,
 }: {
-  config: { tableId?: unknown; operations?: unknown; fields?: unknown };
+  config: { tableId?: unknown; operations?: unknown; fields?: unknown; conditions?: unknown };
   items: Items;
   names: ProposalView["names"];
 }) {
@@ -272,6 +277,7 @@ export function ChangeConfig({
   const words = job ? "jobOperations" : "operations";
   const operations = Array.isArray(config.operations) ? config.operations.map((o) => word(`proposal.${words}.${String(o)}`, String(o))) : [];
   const fields = Array.isArray(config.fields) ? config.fields.filter((f) => typeof f === "string" || isItemRef(f)) : null;
+  const conditions = conditionsOf(config.conditions);
   return (
     <span className="flex flex-col gap-1">
       <span>
@@ -295,6 +301,49 @@ export function ChangeConfig({
           ))}
         </span>
       )}
+      {conditions.length > 0 && <ConditionList title={t("proposal.onlyIf")} conditions={conditions} items={items} names={names} />}
+    </span>
+  );
+}
+
+type Condition = { fieldId?: unknown; op?: unknown; value?: unknown };
+const conditionsOf = (list: unknown): Condition[] => (Array.isArray(list) ? (list as Condition[]).filter((c) => typeof c?.op === "string") : []);
+
+/** Conditions on a row's values under their title, each field by name, its operator, and its value where it counts. */
+function ConditionList({ title, conditions, items, names }: { title: string; conditions: Condition[]; items: Items; names: ProposalView["names"] }) {
+  const { t } = useTranslation("questions");
+  const { t: td, i18n } = useTranslation("data");
+  return (
+    <span className="flex flex-col">
+      {title}
+      {conditions.map((c, i) => (
+        <span key={i}>
+          <Id value={c.fieldId} items={items} names={names} />{" "}
+          {i18n.exists(`data:view.op.${String(c.op)}`) ? td(`view.op.${String(c.op) as "is"}`) : String(c.op)}
+          {takesValue(c.op as FilterOp) && typeof c.value === "string" && (
+            // Quoted, its spaces kept: a trailing space changes what the condition matches.
+            <span className="whitespace-pre-wrap">{t("proposal.quoted", { value: c.value })}</span>
+          )}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/** A trigger's check on what each Job leaves behind: the table it must add or change a row in, the conditions on its row. */
+function DoneWhenView({ value, items, names }: { value: unknown; items: Items; names: ProposalView["names"] }) {
+  const { t } = useTranslation("questions");
+  const check = value as { wroteIn?: unknown; rowMeets?: unknown } | null;
+  const rowMeets = conditionsOf(check?.rowMeets);
+  if (!check || (check.wroteIn === undefined && rowMeets.length === 0)) return <span className="text-faint">{t("proposal.doneWhen.none")}</span>;
+  return (
+    <span className="flex flex-col gap-1">
+      {check.wroteIn !== undefined && (
+        <span>
+          <Trans t={t} i18nKey="proposal.doneWhen.wrote" components={[<Id value={check.wroteIn} items={items} names={names} />]} />
+        </span>
+      )}
+      {rowMeets.length > 0 && <ConditionList title={t("proposal.doneWhen.row")} conditions={rowMeets} items={items} names={names} />}
     </span>
   );
 }
@@ -307,7 +356,13 @@ function variantOf(item: Items[number]): string {
   if (item.tool === "fields_create") return input.referencesTableId ? "_names" : "";
   if (item.tool === "plugins_add_server") return input.url ? "" : "_runner";
   if (item.tool === "workflows_save") return input.id ? "_version" : "";
-  if (item.tool === "memory_add" || item.tool === "memory_update" || item.tool === "memory_remove") return input.tableId ? "_table" : "";
+  if (item.tool === "skills_write") return input.kind === "change" ? "_change" : "_create";
+  // The place the write lands, from the same function (`memoryPlace`): none when scope and table contradict (refused when proposed).
+  if (item.tool === "memory_add" || item.tool === "memory_update" || item.tool === "memory_remove") {
+    const place = memoryPlace(input);
+    return "error" in place ? "" : `_${place.scope}`;
+  }
+
   return "";
 }
 
@@ -350,8 +405,10 @@ export const namesForeign = (proposal: ProposalView, index: number) => {
   // Every place an id is read by name: the item's refs, consulted agents, a parent table, a trigger's table, fields and tool.
   const consulted = Array.isArray(input.consults) ? input.consults.map((e) => (e as { agentId?: unknown } | null)?.agentId) : [];
   const parent = (input.parent as { tableId?: unknown } | null | undefined)?.tableId;
-  const config = (input.config ?? {}) as { kind?: unknown; tableId?: unknown; fields?: unknown; toolId?: unknown };
-  const watched = config.kind === "primitive" && config.tableId !== "job" ? [config.tableId, config.fields] : config.kind === "poll" ? [config.toolId] : [];
+  const config = (input.config ?? {}) as { kind?: unknown; tableId?: unknown; fields?: unknown; conditions?: unknown; toolId?: unknown };
+  const conditioned = Array.isArray(config.conditions) ? config.conditions.map((c) => (c as { fieldId?: unknown } | null)?.fieldId) : [];
+  const watched =
+    config.kind === "primitive" && config.tableId !== "job" ? [config.tableId, config.fields, ...conditioned] : config.kind === "poll" ? [config.toolId] : [];
   return [...item.refs.map((key) => input[key]), ...consulted, parent, ...watched]
     .flat()
     .some((v) => typeof v === "string" && v !== "all" && !proposal.names[v]);
@@ -391,6 +448,28 @@ function Cells({ cells, items, names }: { cells: NonNullable<Items[number]["cell
 
 /** Who a schedule's Jobs and subscription are: the item's ownership asks, shown as their own line when the card can say it. */
 const OWNERSHIP = new Set(["takeOver", "workspaceKey"]);
+
+/** The settings of a trigger that do nothing on each kind of it, as the engine reads them (`engine/scheduler.ts`). */
+const UNUSED: Record<string, string[]> = {
+  manual: ["concurrency", "rateCap", "workspaceKey"],
+  schedule: ["rateCap"],
+  primitive: ["workspaceKey"],
+  poll: ["workspaceKey"],
+  webhook: ["workspaceKey"],
+};
+
+/** The settings an item gives that do nothing for what starts it; none when the card can't tell what does. */
+function unusedOf(item: Items[number], items: Items): string[] {
+  type Input = { id?: unknown; config?: { kind?: string }; def?: { trigger?: { type?: string } } } | null;
+  const input = item.input as Input;
+  // Whose a workflow is, and its key, are its schedule's.
+  if (item.tool === "workflows_save") return input?.def?.trigger?.type === "manual" ? [...OWNERSHIP] : [];
+  if (item.tool !== "triggers_create" && item.tool !== "triggers_update") return [];
+  // A change that leaves its config out: the trigger's as it is now, or as the item that creates it gives it.
+  const made = isItemRef(input?.id) ? (items[input.id.$item]?.input as Input) : null;
+  const config = input?.config ?? (item.before as Input | undefined)?.config ?? made?.config;
+  return UNUSED[config?.kind ?? ""] ?? [];
+}
 
 type Shown = { runsOn?: { owner: string | null; workspaceKey: boolean }; owner?: string | null; newSchedule?: true };
 type RunsOnWords = { label: "label" | "whose"; before: string | null; after: string; takesOver: boolean };
@@ -437,11 +516,25 @@ function RunsOnLine({ words }: { words: RunsOnWords }) {
 }
 
 /** A field of an agent that an update gives, as it is now and as it becomes (kept visible when equal: nothing is hidden by comparing with the live row). */
-function Change({ before, after, ...rest }: { before: unknown; after: unknown; name: string; items: Items; names: ProposalView["names"]; isRef: boolean }) {
+function Change({
+  before,
+  after,
+  diffOf: [was, now],
+  ...rest
+}: {
+  before: unknown;
+  after: unknown;
+  /** The two values as they came, which the diff compares (`LineDiff` writes out its lines). */
+  diffOf: [unknown, unknown];
+  name: string;
+  items: Items;
+  names: ProposalView["names"];
+  isRef: boolean;
+}) {
   const { t } = useTranslation("questions");
   const diff =
-    typeof before === "string" && typeof after === "string" && (before.includes("\n") || after.includes("\n") || before.length > 80 || after.length > 80)
-      ? lineDiff(before, after)
+    typeof was === "string" && typeof now === "string" && (was.includes("\n") || now.includes("\n") || was.length > 80 || now.length > 80)
+      ? lineDiff(was, now)
       : null;
   if (diff) return <LineDiff lines={diff} />;
   const show = (value: unknown) =>
@@ -542,6 +635,7 @@ export function Value({
       </span>
     );
   }
+  if (name === "doneWhen") return <DoneWhenView value={value} items={items} names={names} />;
   if (name === "rateCap" && typeof value === "number") return <span>{t("proposal.rateCap", { value: format.number(value) })}</span>;
   if (name === "concurrency" && typeof value === "string") return <span>{word(`proposal.concurrency.${value}`, value)}</span>;
   if (name === "kind" && typeof value === "string") return <span>{word(`proposal.marketKinds.${value}`, value)}</span>;
@@ -569,6 +663,8 @@ export function Value({
       <span>{value === "" ? <span className="text-faint">{t("proposal.empty")}</span> : value}</span>
     );
   }
+  // A model or an effort cleared: the harness's own applies.
+  if (value === null && (name === "model" || name === "effort")) return <span className="text-faint">{t("proposal.harnessDefault")}</span>;
   if (typeof value === "boolean") return <span>{value ? t("proposal.yes") : t("proposal.no")}</span>;
   if (list && list.every((v) => typeof v === "string"))
     return <span>{list.length ? format.list(list) : <span className="text-faint">{t("proposal.none")}</span>}</span>;
@@ -684,9 +780,11 @@ export function Losses({ item }: { item: Items[number] }) {
     pausedJobs?: number;
     forms?: number;
     files?: number;
+    built?: number;
   };
   const lines: string[] = [];
   if (item.tool === "triggers_delete" && shown.forms) lines.push(say("deletedForms", { count: shown.forms }));
+  if (item.tool === "triggers_delete" && shown.built) lines.push(say("deletedBuilt", { count: shown.built }));
   const b = shown.budget;
   if (item.tool === "triggers_delete" && b) {
     const values = { budget: say(`amount_${b.period}`, { amount: format.money.limit(b.cents) }), date: format.dateTime(b.resetsAt) };
@@ -705,11 +803,63 @@ export function Losses({ item }: { item: Items[number] }) {
   ));
 }
 
+/** The settings of an agent kept as a draft that a draft can't hold, by their keys. */
+const notKept = (item: Items[number]) => (item.shown as { notKept?: string[] } | undefined)?.notKept ?? [];
+
+/**
+ * `proposal` with its hidden characters written out (`visibleDeep`), but for what the components it reaches compare or run, and
+ * write out themselves: a page's code (the preview runs it as approved) and a plugin's native files (`RunsNatively`).
+ */
+export const shownProposal = (proposal: ProposalView): ProposalView => {
+  // Already a shown copy (a card handing it to another): as it is, so nothing is written out twice.
+  if (originals.has(proposal)) return proposal;
+  const shown = visibleDeep(proposal);
+  const copy: ProposalView = {
+    ...shown,
+    items: shown.items.map((item, i) => {
+      const { code, shown: extra } = proposal.items[i]!;
+      const native = (extra as { runsNatively?: unknown } | undefined)?.runsNatively;
+      return {
+        ...item,
+        ...(code === undefined ? {} : { code }),
+        ...(native === undefined ? {} : { shown: { ...(item.shown as object), runsNatively: native } }),
+      };
+    }),
+  };
+  originals.set(copy, proposal);
+  return copy;
+};
+
+/** Each shown copy's proposal as it came: what is compared (an instruction's diff) is compared as it came. */
+const originals = new WeakMap<ProposalView, ProposalView>();
+export const originalOf = (proposal: ProposalView) => originals.get(proposal) ?? proposal;
+
 /**
  * The writes of a proposal, each whole: what the owner approves, read from the server and not
  * from the agent's words. `only`: the indexes of one group's items, numbered as in the proposal.
  */
-export function ProposalItems({ proposal, only, label }: { proposal: ProposalView; only?: number[]; label?: string }) {
+/** A trigger a Job makes that starts by itself, made off unless its item turns it on (`triggers.create`). */
+export const madeOff = (item: { tool: string; input?: unknown }): boolean => {
+  const input = (item.input ?? {}) as { enabled?: unknown; config?: { kind?: unknown } };
+  return item.tool === "triggers_create" && input.config?.kind !== "manual" && input.enabled !== true;
+};
+
+/** `byPerson`: the items a person's own setup makes (a plugin they install), where a trigger is on unless its item says off. */
+export function ProposalItems({
+  proposal: askedProposal,
+  only,
+  label: askedLabel,
+  byPerson = false,
+}: {
+  proposal: ProposalView;
+  only?: number[];
+  label?: string;
+  byPerson?: boolean;
+}) {
+  // Shown with its hidden characters written out (`visibleText`).
+  const proposal = shownProposal(askedProposal);
+  const asked = originalOf(proposal);
+  const label = visibleDeep(askedLabel);
   const { t } = useTranslation("questions");
   const word = useWord();
   const format = useFormat();
@@ -724,7 +874,8 @@ export function ProposalItems({ proposal, only, label }: { proposal: ProposalVie
       <ol aria-label={label ?? t("proposal.label")} className="@container min-w-0 space-y-4 [overflow-wrap:anywhere]">
         {proposal.items.map((item, i) => {
           const names = namesAt(proposal.names, item);
-          const runsOn = item.tool.startsWith("triggers_") || item.tool === "workflows_save" ? runsOnOf(item, t) : null;
+          const unused = unusedOf(item, proposal.items);
+          const runsOn = item.tool.startsWith("triggers_") || (item.tool === "workflows_save" && !unused.length) ? runsOnOf(item, t) : null;
           return only && !only.includes(i) ? null : (
             <li key={i} className="rounded-2xl bg-row p-3 @md:p-4">
               <p className="font-heading text-base font-semibold tracking-tight">
@@ -732,15 +883,25 @@ export function ProposalItems({ proposal, only, label }: { proposal: ProposalVie
                 {word(`proposal.titles.${item.tool}`, item.tool)}
                 {item.used && !item.pending && (
                   <span className={`ml-2 text-[12px] font-normal ${item.failed ? "text-danger" : "text-faint"}`}>
-                    {item.failed ? t("proposal.refused") : t("proposal.done")}
+                    {item.interrupted ? t("proposal.interrupted") : item.failed ? t("proposal.refused") : t("proposal.done")}
                   </span>
                 )}
               </p>
               {SPENDING.has(item.tool) ? <SpendingLine item={item} /> : <Sentence item={item} items={proposal.items} names={names} />}
               <Losses item={item} />
+              {item.tool === "agents_draft" && notKept(item).length > 0 && (
+                <p className="mt-1 text-[13px] text-muted">
+                  {t("proposal.notKept", { fields: format.list(notKept(item).map((key) => word(`proposal.labels.${key}`, key))) })}
+                </p>
+              )}
+              {(byPerson ? (item.input as { enabled?: unknown } | undefined)?.enabled === false : madeOff(item)) && (
+                <p className="mt-1 text-[13px] font-medium">{t("proposal.offUntil")}</p>
+              )}
               {IRREVERSIBLE.has(item.tool) && <p className="mt-1 text-[13px] font-medium text-danger">{t("proposal.undone")}</p>}
               {SPENDING.has(item.tool) ? null : item.tool === "plugins_install" ? (
-                <PluginInstallItem input={item.input as never} shown={item.shown as never} />
+                <PluginInstallItem input={asked.items[i]!.input as never} shown={asked.items[i]!.shown as never} />
+              ) : item.tool === "skills_write" ? (
+                <SkillProposal input={asked.items[i]!.input as never} shown={asked.items[i]!.shown as never} />
               ) : item.tool === "pages_build" ? (
                 <div className="mt-2 flex flex-col gap-2">
                   <PagePowers page={item} names={names} />
@@ -755,7 +916,8 @@ export function ProposalItems({ proposal, only, label }: { proposal: ProposalVie
                         !(item.tool === "fields_retype" && name === "dryRun") &&
                         // Shown as the checkpoint's before.
                         !(item.tool === "workspace_set_checkpoint" && name === "before") &&
-                        !(runsOn && OWNERSHIP.has(name)),
+                        !(runsOn && OWNERSHIP.has(name)) &&
+                        !unused.includes(name),
                     )
                     .map(([name, value]) => (
                       <div key={name} className="contents">
@@ -769,6 +931,7 @@ export function ProposalItems({ proposal, only, label }: { proposal: ProposalVie
                               name={name}
                               before={item.before[name]}
                               after={value}
+                              diffOf={[asked.items[i]!.before?.[name], (asked.items[i]!.input as Record<string, unknown>)[name]]}
                               items={proposal.items}
                               names={names}
                               isRef={item.refs.includes(name)}

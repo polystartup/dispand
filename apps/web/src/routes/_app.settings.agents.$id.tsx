@@ -1,8 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { z } from "zod";
-import { useState } from "react";
 import { Tabs as TabsPrimitive } from "radix-ui";
+import { type ComponentProps, useState } from "react";
 import { JobList } from "../components/agents/JobList.tsx";
 import { TriggerList } from "../components/agents/TriggerList.tsx";
 import { MemoryPanel } from "../components/memory/MemoryPanel.tsx";
@@ -20,14 +20,19 @@ export const Route = createFileRoute("/_app/settings/agents/$id")({
   validateSearch: z.object({ tab: z.enum(TABS).optional(), memory: z.string().optional() }),
 });
 
+/** The form, from its first successful read (never from what an earlier visit left in the cache), then kept: a later failed read must not drop the draft. */
+function EditorOnceRead({ agent, read }: ComponentProps<typeof AgentEditor> & { read: boolean }) {
+  const [started, setStarted] = useState(read);
+  if (read && !started) setStarted(true);
+  return started && <AgentEditor agent={agent} />;
+}
+
 function EditAgent() {
   const { t } = useTranslation("agents");
   const { id } = Route.useParams();
   const { tab, memory } = Route.useSearch();
   const navigate = Route.useNavigate();
   const agent = useQuery(orpc.agents.get.queryOptions({ input: { id } }));
-  // Bumped when a field goes back to its plugin's value: the form starts again from the agent as it is now.
-  const [resets, setResets] = useState(0);
   return (
     <>
       <PageHeader
@@ -54,7 +59,7 @@ function EditAgent() {
           >
             {/* Kept mounted: switching tabs must not drop an unsaved draft. Keyed: moving between two agents (history) must not keep the previous one's. */}
             <TabsPrimitive.Content value="settings" forceMount className="data-[state=inactive]:hidden">
-              <AgentEditor key={`${agent.data.id}:${resets}`} agent={agent.data} onReset={() => setResets((n) => n + 1)} />
+              <EditorOnceRead key={agent.data.id} agent={agent.data} read={agent.isFetchedAfterMount && agent.isSuccess} />
             </TabsPrimitive.Content>
             <TabsPrimitive.Content value="triggers">
               <TriggerList agentId={agent.data.id} />

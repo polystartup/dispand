@@ -39,6 +39,7 @@ export const RECORD_TOOL = "rows_get";
 export const ARTIFACT_TOOL = "artifact_show";
 /** A Job shown in the chat (`jobs_show`): its id only; each reader reads the Job itself. */
 export const JOB_TOOL = "jobs_show";
+export const FILE_TOOL = "files_save";
 /** A conversation's setup card: its run's id only; its reader reads what the setup still needs. */
 export const SETUP_TOOL = "dispand_setup";
 /** A step of the setup done, which woke the agent: Dispand's line, never the owner's words. */
@@ -76,6 +77,8 @@ function converting(m: Message): ThreadMessageLike {
     // By the message's id: the same Job may be shown more than once.
     if (m.result && "kind" in m.result && m.result.kind === "job")
       return { id: m.id, role: "assistant", createdAt, content: [{ type: "tool-call", toolCallId: m.id, toolName: JOB_TOOL, args: {}, result: m.result }] };
+    if (m.result && "kind" in m.result && m.result.kind === "file")
+      return { id: m.id, role: "assistant", createdAt, content: [{ type: "tool-call", toolCallId: m.id, toolName: FILE_TOOL, args: {}, result: m.result }] };
     if (m.result && "kind" in m.result && m.result.kind === "setup")
       return { id: m.id, role: "assistant", createdAt, content: [{ type: "tool-call", toolCallId: m.id, toolName: SETUP_TOOL, args: {}, result: m.result }] };
     if (m.result && "record" in m.result)
@@ -155,6 +158,7 @@ const SHOW_TRACES = new Map(
     [
       [ARTIFACT_TOOL, "artifact"],
       [JOB_TOOL, "job"],
+      [FILE_TOOL, "file"],
     ] as const
   ).flatMap(([tool, kind]) => [
     [tool, kind],
@@ -252,6 +256,11 @@ export function proposalStacks(messages: ThreadMessageLike[], isProposal: (quest
   return stacks;
 }
 
+// One message per group of rows, by its first row, kept while all it is made of is the same: the
+// library renders a message again when its object changes, so a streamed piece renders only its own turn.
+type Group = { rows: ThreadMessageLike[]; since: number | null; active: boolean; running: boolean; message: ThreadMessageLike };
+const grouped = new WeakMap<ThreadMessageLike, Group>();
+
 /**
  * A turn's agent rows (its words and tool traces, never a card or a question: those stay whole in
  * the thread) become one message: the work (its interim words and traces, one tool part holding
@@ -278,6 +287,18 @@ function groupWork(messages: ThreadMessageLike[], live: boolean, startedAt: numb
     const first = rows[0]!;
     const last = rows.at(-1)!;
     const running = tail && live;
+    const known = grouped.get(first);
+    if (
+      known?.since === since &&
+      known.active === active &&
+      known.running === running &&
+      known.rows.length === rows.length &&
+      known.rows.every((m, i) => m === rows[i])
+    ) {
+      out.push(known.message);
+      rows = [];
+      return;
+    }
     // The answer is the last words, even when a tool call follows them (submit_outputs): never hidden in the work. While the turn runs, only the last row can be it.
     const answer = active ? (isText(last) ? last : null) : (rows.findLast(isText) ?? null);
     const steps = rows
@@ -296,13 +317,15 @@ function groupWork(messages: ThreadMessageLike[], live: boolean, startedAt: numb
         workPart(String(first.id), { from: since ?? timeOf(first), to: ended ?? timeOf(last), live: running, steps }),
         ...(answer ? partsOf(answer) : []),
       ];
-      out.push({
+      const message: ThreadMessageLike = {
         id: first.id,
         role: "assistant",
         createdAt: first.createdAt,
         content: content as never,
         ...(ended === undefined ? {} : { metadata: { custom: { endedAt: ended } } }),
-      });
+      };
+      grouped.set(first, { rows, since, active, running, message });
+      out.push(message);
     }
     rows = [];
   };

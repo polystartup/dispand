@@ -1,9 +1,9 @@
-import { mkdtempSync, readdirSync, statSync } from "node:fs";
+import { mkdtempSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { HarnessEvent } from "@dispand/runner-protocol";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { cutTurn, mainCall, resultWith, resumedTurn, subagentCall, subagentTurn, threeCalls } from "./fixtures/claude-usage.ts";
 import { claudeUsage, codexUsage, usageStore } from "./usage.ts";
 
@@ -318,6 +318,29 @@ test("codex › a cut response is reported as an estimate, also on a thread cut 
   ]);
 });
 
+test("codex › a turn that fails mid-answer counts what had streamed; one refused before it, nothing", () => {
+  const reports: Usage[] = [];
+  const meter = codexUsage(
+    (e) => reports.push(e),
+    () => "key",
+  );
+  meter.opened("thr_main", "gpt-5-nano-failing", true);
+  meter.sent("x".repeat(3000));
+  meter.ended("thr_main", "failed");
+  expect(reports).toEqual([]);
+  meter.streamed("thr_main", "y".repeat(90_000));
+  meter.ended("thr_main", "failed");
+  meter.ended("thr_main", "failed");
+  expect(reports).toEqual([
+    {
+      type: "usage",
+      login: "key",
+      estimated: true,
+      models: [{ model: "gpt-5-nano-failing", input: 1000, cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, output: 30_000 }],
+    },
+  ]);
+});
+
 test("codex › a thread cut before its first update counts at least the first input this runner saw for its model (Codex's own instructions and tools)", () => {
   const seen = codexUsage(
     () => {},
@@ -381,4 +404,13 @@ test("a forwarded call: OpenAI's JSON usage takes its cached input out of the in
   const early = forwardedCall("openai");
   early.sent(3000);
   expect(early.end()!.models[0]).toMatchObject({ model: "unknown", input: 1000, output: 0 });
+});
+
+test("totals that can't be written, as on a full disk, end no session", () => {
+  const file = join(mkdtempSync(join(tmpdir(), "usage-")), "file");
+  writeFileSync(file, "");
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  usageStore(join(file, "usage")).save("0b6e3c2a-1d4f-4e8a-9c7b-5a2f8e1d3c90", {});
+  expect(error).toHaveBeenCalledWith(expect.stringContaining("ENOTDIR"));
+  error.mockRestore();
 });

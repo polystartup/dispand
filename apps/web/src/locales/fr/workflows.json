@@ -16,7 +16,8 @@
       "saved": "Enregistré",
       "unsaved": "Modifié",
       "saving": "Enregistrement…",
-      "error": "Échec de l’enregistrement"
+      "error": "Échec de l’enregistrement",
+      "conflict": "Non enregistré : ce workflow a changé ailleurs. Rechargez la page pour modifier sa dernière version."
     },
     "back": "Workflows",
     "saved": "Workflow enregistré.",
@@ -25,11 +26,12 @@
     "issues_one": "{{status}} · {{count}} problème à corriger avant de pouvoir le lancer",
     "issues_other": "{{status}} · {{count}} problèmes à corriger avant de pouvoir le lancer",
     "agentsFailed": "Impossible de charger les agents : aucune étape ne peut en recevoir un avant de recharger la page.",
+    "pauseFailed": "Impossible de mettre la planification en pause ou de la reprendre. Réessayez.",
     "stepSettings": "Réglages de l’étape",
     "menu": "Menu du workflow",
     "delete": "Supprimer le workflow",
     "confirm": "Supprimer « {{name}} » ?",
-    "confirmText": "Sa planification et ses widgets sur toutes les pages sont supprimés avec lui. Ses exécutions passées restent dans Exécutions. Un workflow ne peut pas être supprimé tant qu’une de ses exécutions est en cours.",
+    "confirmText": "Sa planification et ses widgets sur toutes les pages sont supprimés avec lui. Sur une page créée par un agent, un bouton qui le lance ne marchera plus. Ses exécutions passées restent dans Exécutions. Un workflow ne peut pas être supprimé tant qu’une de ses exécutions est en cours.",
     "cancel": "Annuler"
   },
   "schedule": {
@@ -42,13 +44,13 @@
       "custom": "Personnalisé"
     },
     "weekday": {
-      "1": "Lundi",
-      "2": "Mardi",
-      "3": "Mercredi",
-      "4": "Jeudi",
-      "5": "Vendredi",
-      "6": "Samedi",
-      "0": "Dimanche"
+      "1": "lundi",
+      "2": "mardi",
+      "3": "mercredi",
+      "4": "jeudi",
+      "5": "vendredi",
+      "6": "samedi",
+      "0": "dimanche"
     },
     "repeat": "Répéter",
     "minute": "Minute",
@@ -82,11 +84,14 @@
     "daily": "Tous les jours à {{time}}",
     "weekdays": "Chaque jour de semaine à {{time}}",
     "weekly": "Chaque {{weekday}} à {{time}}",
-    "monthly": "Chaque mois le {{day}} à {{time}}",
+    "monthly": "Chaque mois, jour {{day}}, à {{time}}",
     "zone": "{{text}} ({{timezone}})"
   },
   "canvas": {
     "label": "Canevas du workflow",
+    "stepHelp": "Appuyez sur Entrée ou Espace pour ouvrir les réglages de cette étape.",
+    "link": "Lien de {{from}} vers {{to}}",
+    "linkHelp": "Appuyez sur Entrée ou Espace pour sélectionner ce lien, puis sur Suppr pour le retirer.",
     "issues_one": "{{count}} problème",
     "issues_other": "{{count}} problèmes",
     "then": "Alors",

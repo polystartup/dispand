@@ -1,6 +1,6 @@
 {
-  "id": "9acfdec4-4fde-4823-8687-dd5fd96836f8",
-  "prevId": "a2a7e029-f134-4607-87e1-e03c5192a891",
+  "id": "61070f51-e107-4658-b28a-d6a46ed0641d",
+  "prevId": "fcc90e99-00de-4bda-b7dd-0cb8c7b715f2",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1522,11 +1522,11 @@
       "checkConstraints": {
         "audit_action_check": {
           "name": "audit_action_check",
-          "value": "\"audit\".\"action\" in ('job.created', 'job.queued', 'job.started', 'job.grantIssued', 'job.paused', 'job.turn', 'job.turnInterrupt', 'job.reopened', 'job.chatSelection', 'job.woken', 'job.steered', 'job.waiting', 'job.finished', 'job.failed', 'job.skipped', 'job.failureAcknowledged', 'checkpoint.reached', 'checkpoint.answered', 'question.asked', 'question.answered', 'question.awaitingConsent', 'question.consented', 'question.expired', 'question.refused', 'question.rerouted', 'question.unanswered', 'consult.asked', 'consult.ended', 'conversation.shared', 'conversation.unshared', 'conversation.stepTicked', 'conversation.stepUnticked', 'conversation.stepDeclined', 'conversation.setupPostponed', 'platform.call', 'tool.call', 'tool.moved', 'poll.run', 'poll.itemRetried', 'event.recorded', 'memory.written', 'agent.updated', 'agent.deleted', 'harness.created', 'harness.updated', 'harness.deleted', 'skill.created', 'skill.updated', 'skill.deleted', 'tool.created', 'tool.updated', 'tool.deleted', 'tool.signedIn', 'trigger.created', 'trigger.updated', 'trigger.deleted', 'trigger.urlReplaced', 'webhook.received', 'page.renamed', 'page.deleted', 'page.used', 'page.restored', 'plugin.installed', 'plugin.updated', 'plugin.uninstalled', 'plugin.decided', 'plugin.nativeGranted', 'plugin.nativeApproved', 'plugin.nativeWanted', 'plugin.nativeDeclined', 'plugin.nativeDeclineCleared', 'workspace.created', 'workspace.renamed', 'workspace.runnerRegistered', 'workspace.runnerRevoked', 'workspace.runnerPairingRefused', 'workspace.harnessMoved', 'workspace.subscriptionEnrolled', 'workspace.subscriptionEnded', 'workspace.memberRemoved', 'workspace.memberAssigned', 'workspace.organizationMemberRemoved', 'workspace.ownershipTransferred', 'workspace.personArchived', 'workspace.personPurged', 'workspace.personRestored', 'workspace.retentionChanged', 'workspace.organizationRenamed', 'workspace.deleted', 'workspace.strictPermissionsSwitched', 'workspace.contentRemoved', 'workspace.invited', 'workspace.invitationRevoked', 'workspace.invitationAccepted', 'profile.updated', 'profile.passwordReset', 'budget.set', 'budget.warned', 'budget.reached', 'budget.answered', 'budget.stopped', 'budget.resumed', 'budget.jobLimitReached', 'budget.jobLimitAnswered', 'connector.granted', 'connector.revoked')"
+          "value": "\"audit\".\"action\" in ('job.created', 'job.queued', 'job.started', 'job.grantIssued', 'job.paused', 'job.turn', 'job.turnInterrupt', 'job.reopened', 'job.chatSelection', 'job.woken', 'job.steered', 'job.waiting', 'job.finished', 'job.failed', 'job.skipped', 'job.failureAcknowledged', 'job.rerun', 'checkpoint.reached', 'checkpoint.answered', 'question.asked', 'question.answered', 'question.awaitingConsent', 'question.consented', 'question.expired', 'question.refused', 'question.rerouted', 'question.unanswered', 'consult.asked', 'consult.ended', 'conversation.shared', 'conversation.unshared', 'conversation.stepTicked', 'conversation.stepUnticked', 'conversation.stepDeclined', 'conversation.setupPostponed', 'platform.call', 'tool.call', 'tool.moved', 'poll.run', 'poll.itemRetried', 'event.recorded', 'table.imported', 'memory.written', 'agent.updated', 'agent.deleted', 'harness.created', 'harness.updated', 'harness.deleted', 'skill.created', 'skill.updated', 'skill.deleted', 'tool.created', 'tool.updated', 'tool.deleted', 'tool.signedIn', 'trigger.created', 'trigger.updated', 'trigger.deleted', 'trigger.urlReplaced', 'trigger.workflowSchedule', 'webhook.received', 'page.renamed', 'page.deleted', 'page.used', 'page.restored', 'plugin.installed', 'plugin.updated', 'plugin.uninstalled', 'plugin.decided', 'plugin.nativeGranted', 'plugin.nativeApproved', 'plugin.nativeWanted', 'plugin.nativeDeclined', 'plugin.nativeDeclineCleared', 'plugin.unscanned', 'plugin.autoUpdated', 'plugin.autoOn', 'plugin.autoOff', 'workspace.created', 'workspace.renamed', 'workspace.runnerRegistered', 'workspace.runnerRevoked', 'workspace.runnerPairingRefused', 'workspace.harnessMoved', 'workspace.subscriptionEnrolled', 'workspace.subscriptionEnded', 'workspace.memberRemoved', 'workspace.memberAssigned', 'workspace.organizationMemberRemoved', 'workspace.ownershipTransferred', 'workspace.personArchived', 'workspace.personPurged', 'workspace.personRestored', 'workspace.retentionChanged', 'workspace.organizationRenamed', 'workspace.deleted', 'workspace.strictPermissionsSwitched', 'workspace.contentRemoved', 'workspace.invited', 'workspace.invitationRevoked', 'workspace.invitationAccepted', 'profile.updated', 'profile.passwordReset', 'budget.set', 'budget.warned', 'budget.reached', 'budget.answered', 'budget.stopped', 'budget.resumed', 'budget.jobLimitReached', 'budget.jobLimitAnswered', 'connector.granted', 'connector.revoked')"
         },
         "audit_resource_type_check": {
           "name": "audit_resource_type_check",
-          "value": "\"audit\".\"resource_type\" in ('job', 'root', 'question', 'consult', 'tool', 'skill', 'trigger', 'poll', 'table', 'row', 'field', 'agent', 'harness', 'proposal', 'plugin', 'marketplace', 'memory', 'artifact', 'page', 'workspace', 'user', 'budget', 'connector')"
+          "value": "\"audit\".\"resource_type\" in ('job', 'root', 'question', 'consult', 'tool', 'skill', 'trigger', 'poll', 'table', 'row', 'field', 'agent', 'harness', 'proposal', 'plugin', 'marketplace', 'memory', 'artifact', 'page', 'workspace', 'user', 'budget', 'connector', 'workflow')"
         },
         "audit_result_check": {
           "name": "audit_result_check",
@@ -2192,6 +2192,254 @@
           "columns": [
             "workspace_id",
             "skill_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.email_deliveries": {
+      "name": "email_deliveries",
+      "schema": "",
+      "columns": {
+        "question_id": {
+          "name": "question_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sent_at": {
+          "name": "sent_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "email_deliveries_user_idx": {
+          "name": "email_deliveries_user_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "email_deliveries_question_id_questions_id_fk": {
+          "name": "email_deliveries_question_id_questions_id_fk",
+          "tableFrom": "email_deliveries",
+          "tableTo": "questions",
+          "columnsFrom": [
+            "question_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "email_deliveries_user_id_user_id_fk": {
+          "name": "email_deliveries_user_id_user_id_fk",
+          "tableFrom": "email_deliveries",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "email_deliveries_question_id_user_id_pk": {
+          "name": "email_deliveries_question_id_user_id_pk",
+          "columns": [
+            "question_id",
+            "user_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.email_failure_deliveries": {
+      "name": "email_failure_deliveries",
+      "schema": "",
+      "columns": {
+        "run_id": {
+          "name": "run_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sent_at": {
+          "name": "sent_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "email_failure_deliveries_user_idx": {
+          "name": "email_failure_deliveries_user_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "email_failure_deliveries_run_id_runs_id_fk": {
+          "name": "email_failure_deliveries_run_id_runs_id_fk",
+          "tableFrom": "email_failure_deliveries",
+          "tableTo": "runs",
+          "columnsFrom": [
+            "run_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "email_failure_deliveries_user_id_user_id_fk": {
+          "name": "email_failure_deliveries_user_id_user_id_fk",
+          "tableFrom": "email_failure_deliveries",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "email_failure_deliveries_run_id_user_id_pk": {
+          "name": "email_failure_deliveries_run_id_user_id_pk",
+          "columns": [
+            "run_id",
+            "user_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.email_sends": {
+      "name": "email_sends",
+      "schema": "",
+      "columns": {
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sent_at": {
+          "name": "sent_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "email_sends_workspace_idx": {
+          "name": "email_sends_workspace_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "email_sends_user_id_user_id_fk": {
+          "name": "email_sends_user_id_user_id_fk",
+          "tableFrom": "email_sends",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "email_sends_workspace_id_workspaces_id_fk": {
+          "name": "email_sends_workspace_id_workspaces_id_fk",
+          "tableFrom": "email_sends",
+          "tableTo": "workspaces",
+          "columnsFrom": [
+            "workspace_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "email_sends_user_id_workspace_id_pk": {
+          "name": "email_sends_user_id_workspace_id_pk",
+          "columns": [
+            "user_id",
+            "workspace_id"
           ]
         }
       },
@@ -3609,6 +3857,19 @@
           "primaryKey": false,
           "notNull": false
         },
+        "done_at": {
+          "name": "done_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "denied": {
+          "name": "denied",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "result": {
           "name": "result",
           "type": "jsonb",
@@ -3871,6 +4132,80 @@
           "value": "\"model_prices\".\"free\" or coalesce(\"model_prices\".\"input_micros\" >= 0 and \"model_prices\".\"output_micros\" >= 0 and \"model_prices\".\"cache_read_micros\" >= 0 and \"model_prices\".\"cache_write_micros\" >= 0, false)"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.notification_settings": {
+      "name": "notification_settings",
+      "schema": "",
+      "columns": {
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "waiting": {
+          "name": "waiting",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "job_failed": {
+          "name": "job_failed",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "push": {
+          "name": "push",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "email": {
+          "name": "email",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "email_on_at": {
+          "name": "email_on_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "notification_settings_user_id_user_id_fk": {
+          "name": "notification_settings_user_id_user_id_fk",
+          "tableFrom": "notification_settings",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.oauth_access_token": {
@@ -5777,6 +6112,36 @@
           "primaryKey": false,
           "notNull": false
         },
+        "content_digest": {
+          "name": "content_digest",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "auto_update_by": {
+          "name": "auto_update_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "available_sha": {
+          "name": "available_sha",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "checked_at": {
+          "name": "checked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "native_scan_digest": {
+          "name": "native_scan_digest",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "native_digest": {
           "name": "native_digest",
           "type": "text",
@@ -5887,6 +6252,19 @@
             "id"
           ],
           "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "plugins_auto_update_by_user_id_fk": {
+          "name": "plugins_auto_update_by_user_id_fk",
+          "tableFrom": "plugins",
+          "tableTo": "user",
+          "columnsFrom": [
+            "auto_update_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },
@@ -6486,6 +6864,89 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.push_failure_deliveries": {
+      "name": "push_failure_deliveries",
+      "schema": "",
+      "columns": {
+        "run_id": {
+          "name": "run_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "subscription_id": {
+          "name": "subscription_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sent_at": {
+          "name": "sent_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "push_failure_deliveries_subscription_idx": {
+          "name": "push_failure_deliveries_subscription_idx",
+          "columns": [
+            {
+              "expression": "subscription_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "push_failure_deliveries_run_id_runs_id_fk": {
+          "name": "push_failure_deliveries_run_id_runs_id_fk",
+          "tableFrom": "push_failure_deliveries",
+          "tableTo": "runs",
+          "columnsFrom": [
+            "run_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "push_failure_deliveries_subscription_id_push_subscriptions_id_fk": {
+          "name": "push_failure_deliveries_subscription_id_push_subscriptions_id_fk",
+          "tableFrom": "push_failure_deliveries",
+          "tableTo": "push_subscriptions",
+          "columnsFrom": [
+            "subscription_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "push_failure_deliveries_run_id_subscription_id_pk": {
+          "name": "push_failure_deliveries_run_id_subscription_id_pk",
+          "columns": [
+            "run_id",
+            "subscription_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.push_keys": {
       "name": "push_keys",
       "schema": "",
@@ -6635,6 +7096,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "plugin_id": {
+          "name": "plugin_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "step_run_id": {
           "name": "step_run_id",
           "type": "text",
@@ -6730,6 +7197,12 @@
         "delivered_at": {
           "name": "delivered_at",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "outcome": {
+          "name": "outcome",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         },
@@ -6845,6 +7318,22 @@
           ],
           "isUnique": false,
           "where": "\"questions\".\"spending_id\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "questions_plugin_idx": {
+          "name": "questions_plugin_idx",
+          "columns": [
+            {
+              "expression": "plugin_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"questions\".\"plugin_id\" is not null",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -6967,6 +7456,19 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
+        "questions_plugin_id_plugins_id_fk": {
+          "name": "questions_plugin_id_plugins_id_fk",
+          "tableFrom": "questions",
+          "tableTo": "plugins",
+          "columnsFrom": [
+            "plugin_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
         "questions_step_run_id_step_runs_id_fk": {
           "name": "questions_step_run_id_step_runs_id_fk",
           "tableFrom": "questions",
@@ -7048,7 +7550,7 @@
       "checkConstraints": {
         "questions_run_or_spending": {
           "name": "questions_run_or_spending",
-          "value": "(\"questions\".\"run_id\" is not null or \"questions\".\"spending_id\" is not null) and (\"questions\".\"kind\" <> 'notice' or \"questions\".\"run_id\" is null)"
+          "value": "(\"questions\".\"run_id\" is not null or \"questions\".\"spending_id\" is not null or \"questions\".\"plugin_id\" is not null) and (\"questions\".\"kind\" <> 'notice' or \"questions\".\"run_id\" is null)"
         },
         "questions_placement_check": {
           "name": "questions_placement_check",
@@ -7061,6 +7563,10 @@
         "questions_status_check": {
           "name": "questions_status_check",
           "value": "\"questions\".\"status\" in ('pending', 'answered', 'expired')"
+        },
+        "questions_outcome_check": {
+          "name": "questions_outcome_check",
+          "value": "\"questions\".\"outcome\" in ('done', 'failed')"
         }
       },
       "isRLSEnabled": false
@@ -7843,9 +8349,52 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "rerun_of": {
+          "name": "rerun_of",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
+        "runs_rerun_of_idx": {
+          "name": "runs_rerun_of_idx",
+          "columns": [
+            {
+              "expression": "rerun_of",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "runs_reruns_idx": {
+          "name": "runs_reruns_idx",
+          "columns": [
+            {
+              "expression": "trigger_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"runs\".\"rerun_of\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "runs_setup_wake_idx": {
           "name": "runs_setup_wake_idx",
           "columns": [
@@ -8162,6 +8711,19 @@
           ],
           "onDelete": "cascade",
           "onUpdate": "no action"
+        },
+        "runs_rerun_of_runs_id_fk": {
+          "name": "runs_rerun_of_runs_id_fk",
+          "tableFrom": "runs",
+          "tableTo": "runs",
+          "columnsFrom": [
+            "rerun_of"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -8189,25 +8751,6 @@
           "value": "\"runs\".\"status\" in ('running', 'waiting', 'succeeded', 'failed')"
         }
       },
-      "isRLSEnabled": false
-    },
-    "public.schedule_edits": {
-      "name": "schedule_edits",
-      "schema": "",
-      "columns": {
-        "trigger_id": {
-          "name": "trigger_id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.schedule_fires": {
@@ -8365,8 +8908,8 @@
           "primaryKey": false,
           "notNull": true
         },
-        "others_edited": {
-          "name": "others_edited",
+        "workspace_key": {
+          "name": "workspace_key",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,
@@ -9915,6 +10458,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "candidates": {
+          "name": "candidates",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "working": {
           "name": "working",
           "type": "boolean",
@@ -10062,6 +10611,23 @@
           "where": "\"step_runs\".\"queued_at\" is not null",
           "concurrently": false,
           "method": "btree",
+          "with": {}
+        },
+        "step_runs_candidates_idx": {
+          "name": "step_runs_candidates_idx",
+          "columns": [
+            {
+              "expression": "candidates",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last",
+              "opclass": "jsonb_path_ops"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"step_runs\".\"queued_at\" is not null",
+          "concurrently": false,
+          "method": "gin",
           "with": {}
         },
         "step_runs_idle_idx": {
@@ -10850,6 +11416,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "signed_in_by": {
+          "name": "signed_in_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -10953,6 +11525,19 @@
             "id"
           ],
           "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "tools_signed_in_by_user_id_fk": {
+          "name": "tools_signed_in_by_user_id_fk",
+          "tableFrom": "tools",
+          "tableTo": "user",
+          "columnsFrom": [
+            "signed_in_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },
@@ -11180,6 +11765,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "done_when": {
+          "name": "done_when",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "next_fire_at": {
           "name": "next_fire_at",
           "type": "timestamp with time zone",
@@ -11243,6 +11834,19 @@
         },
         "webhook_signing_secret_sealed": {
           "name": "webhook_signing_secret_sealed",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "workspace_key": {
+          "name": "workspace_key",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "changed_by": {
+          "name": "changed_by",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -11328,6 +11932,19 @@
           "tableTo": "plugins",
           "columnsFrom": [
             "plugin_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "triggers_changed_by_user_id_fk": {
+          "name": "triggers_changed_by_user_id_fk",
+          "tableFrom": "triggers",
+          "tableTo": "user",
+          "columnsFrom": [
+            "changed_by"
           ],
           "columnsTo": [
             "id"

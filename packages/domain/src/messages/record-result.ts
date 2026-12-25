@@ -49,8 +49,14 @@ export type SetupEvent =
   /** Every step its agent asked of the person ticked, or a step done while its agent was busy (`Engine.wakeOwed`): which one isn't kept. */
   | { kind: "event"; event: "steps-changed"; name?: never };
 
-/** What a message may show: a record card, an artifact, a Job, a setup, or a setup's event. */
-export type ToolMessageResult = RecordToolResult | ArtifactRef | JobRef | SetupRef | SetupEvent;
+/**
+ * A file a Job handed over in its chat (`files_save`): its attachment id, name and size. The message's `files` carry it,
+ * which is what lets the run's readers download it. Only that tool writes one.
+ */
+export type FileRef = { kind: "file"; attachmentId: string; name: string; size: number };
+
+/** What a message may show: a record card, an artifact, a Job, a setup, a setup's event, or a file. */
+export type ToolMessageResult = RecordToolResult | ArtifactRef | JobRef | SetupRef | SetupEvent | FileRef;
 
 /** In-process cloud events only; never part of the runner's wire protocol. */
 export type CloudRecordEvent =

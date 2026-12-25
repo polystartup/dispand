@@ -3,7 +3,7 @@ import { say } from "@dispand/domain/messages/index.ts";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
-import { ProposalItems, type ProposalView } from "./ProposalItems.tsx";
+import { ProposalItems, type ProposalView, shownProposal } from "./ProposalItems.tsx";
 
 vi.mock("@tanstack/react-router", () => ({
   Link: ({ children, to, params, search }: { children: ReactNode; to: string; params: { tableId: string }; search: { row: string } }) => (
@@ -110,7 +110,7 @@ test("deletions and asking flags read as what they do, with names; a value that 
   };
   render(<ProposalItems proposal={more} />);
   const [table, field, flag] = screen.getAllByRole("listitem");
-  expect(within(table!).getByText("Delete a table, with its rows")).toBeTruthy();
+  expect(within(table!).getByText("Delete a table, with its rows and its memory")).toBeTruthy();
   expect(within(table!).getByText("This can't be undone.")).toBeTruthy();
   expect(within(flag!).queryByText("This can't be undone.")).toBeNull();
   expect(table!.textContent).toContain("Clients");
@@ -255,13 +255,25 @@ test("a table-change trigger's config is read in words, its table and fields by 
             input: {
               agentId: "agent_1",
               name: "On change",
-              config: { kind: "primitive", tableId: "table_1", operations: ["created", "updated"], fields: ["field_1", "field_gone"] },
+              enabled: true,
+              config: {
+                kind: "primitive",
+                tableId: "table_1",
+                operations: ["created", "updated"],
+                fields: ["field_1", "field_gone"],
+                conditions: [
+                  { fieldId: "field_1", op: "is", value: "Paris " },
+                  { fieldId: "field_1", op: "not-empty", value: "ignored" },
+                ],
+              },
+              doneWhen: { wroteIn: "table_2", rowMeets: [{ fieldId: "field_1", op: "is", value: "Sent" }] },
             },
           },
         ],
         names: {
           agent_1: { kind: "agent", name: "Builder" },
           table_1: { kind: "table", name: "Clients" },
+          table_2: { kind: "table", name: "Reminders" },
           field_1: { kind: "field", name: "City", detail: say("data.field.ofTable", { table: "Clients" }) },
         },
       }}
@@ -269,8 +281,14 @@ test("a table-change trigger's config is read in words, its table and fields by 
   );
   const item = screen.getByRole("listitem");
   expect(item.textContent).toContain("A change to the table Clients");
+  // What each Job must leave behind, its table and its row's fields by name.
+  expect(item.textContent).toContain(
+    "Done whenIt added or changed a row in RemindersThe row that started it, when the Job ends:City (of the table Clients) is “Sent”",
+  );
   expect(item.textContent).toContain("When a row is created or a row is changed");
+  expect(item.textContent).not.toContain("Off until you turn it on.");
   expect(item.textContent).toContain("A changed row only when one of these changed:City (of the table Clients)");
+  expect(item.textContent).toContain("Only if every one of these holds:City (of the table Clients) is “Paris ”City (of the table Clients) is not empty");
   expect(within(item).getByRole("alert").textContent).toBe("field_gone: not one of yours");
 });
 
@@ -295,6 +313,8 @@ test("a trigger on Jobs reads as another agent's Job and its operations in words
   const item = screen.getByRole("listitem");
   expect(item.textContent).toContain("A Job of another agent, in the workspace or a shared conversation");
   expect(item.textContent).toContain("When one finishes or one fails or is stopped");
+  // Made by a Job and not turned on in its item: off until the person turns it on.
+  expect(item.textContent).toContain("Off until you turn it on.");
 });
 
 test("an agent's consult entries read by name, with what a consult can do; a former flag reads as nothing", () => {
@@ -343,6 +363,29 @@ test("proposals › switching an agent to auto reads out as every agent it may c
   expect(within(item).getByText("Consult mode")).toBeTruthy();
   expect(item.textContent).toContain("Only the agents picked");
   expect(item.textContent).toContain("Every agent of the workspace it may consult");
+});
+
+test("proposals › an agent moved to another harness reads that its model and effort go back to the harness's", () => {
+  const view: ProposalView = {
+    id: "prop_5",
+    status: "asked",
+    items: [
+      {
+        tool: "agents_update",
+        used: false,
+        refs: ["id", "harnessId"],
+        input: { id: "agent_1", harnessId: "harness_2", model: null, effort: null },
+        before: { harnessId: "harness_1", model: "haiku", effort: "low" },
+      },
+    ],
+    names: { agent_1: { kind: "agent", name: "Builder" } },
+  };
+  render(<ProposalItems proposal={view} />);
+  const item = screen.getByRole("listitem");
+  expect(within(item).getByText("Model")).toBeTruthy();
+  expect(within(item).getByText("Effort")).toBeTruthy();
+  expect(within(item).getAllByText("the harness's default")).toHaveLength(2);
+  expect(item.textContent).toContain("haiku");
 });
 
 test("a reference to an earlier item reads as what that item creates, by name once made; a refused item says so", () => {
@@ -423,9 +466,9 @@ test("what an earlier item makes reads, until made, by the name that item gives 
   };
   render(<ProposalItems proposal={setup} />);
   const [, , , trigger, permission, , spare] = screen.getAllByRole("listitem");
-  // A direction mark in a name stays inside it: it can't move the number of the item that makes it.
+  // A direction mark in a name is written out and stays inside it: it can't move the number of the item that makes it.
   expect(spare!.textContent).toContain("” (item 6)");
-  expect(spare!.querySelector("bdi")!.textContent).toBe("Spare\u2069\u202E)1 meti(");
+  expect(spare!.querySelector("bdi")!.textContent).toBe("Spare⟨U+2069⟩⟨U+202E⟩)1 meti(");
   expect(trigger!.textContent).toContain("Create a trigger that starts Jobs of the new agent “Planner” (item 1).");
   expect(trigger!.textContent).toContain("Polls the new tool “GitHub” (item 2)");
   // A catalog entry no longer listed gives no name: read by its number.
@@ -590,6 +633,51 @@ test("a trigger's rate cap and concurrency read in words, and a field's choices 
   expect(trigger!.textContent).not.toContain("one-at-a-time");
 });
 
+test("a trigger or a workflow shows only the settings that do something for what starts it", () => {
+  const settings = { concurrency: "one-at-a-time", rateCap: 1, workspaceKey: true };
+  const item = (tool: string, input: object, more: object = {}) => ({ tool, used: false, refs: [], creates: null, createdId: null, input, ...more });
+  const create = (config: object) => item("triggers_create", { name: "T", ...settings, config }, { creates: "trigger" });
+  const button = { kind: "manual", placement: "button" };
+  const schedule = { kind: "schedule", cron: "0 9 * * 1", timezone: "UTC" };
+  const def = (type: string) => ({ trigger: { type, field: { id: "n1", type: type === "schedule" ? type : "button" } }, steps: [], edges: [] });
+  const setup: ProposalView = {
+    id: "prop_9",
+    status: "asked",
+    items: [
+      create(button),
+      create(schedule),
+      create({ kind: "primitive", tableId: "job", operations: ["failed"] }),
+      create({ kind: "poll", toolId: "tool_1", action: "search" }),
+      create({ kind: "webhook" }),
+      // An update that leaves its config out: read from the trigger as it is now, or as the item that creates it has it.
+      item("triggers_update", { id: "trg_1", ...settings }, { before: { config: button, enabled: true, concurrency: "parallel", rateCap: 60 } }),
+      item("triggers_update", { id: { $item: 0 }, ...settings }),
+      item("workflows_save", { name: "W", def: def("manual"), workspaceKey: true, takeOver: true }),
+      // Its schedule goes with this save, so what it ran on does too.
+      item("workflows_save", { id: "wf_1", name: "W", def: def("manual"), workspaceKey: true }, { shown: { runsOn: { owner: "Ada", workspaceKey: false } } }),
+      item("workflows_save", { name: "W", def: def("schedule"), workspaceKey: true }, { shown: { newSchedule: true } }),
+    ],
+    names: { tool_1: { kind: "tool", name: "Gmail" }, trg_1: { kind: "trigger", name: "Go" } },
+  };
+  render(<ProposalItems proposal={setup} />);
+  const shown = screen
+    .getAllByRole("listitem")
+    .map((li) => [/one at a time/i, /at most 1 an hour/i, /workspaceKey|takeOver|Runs on/].map((what) => what.test(li.textContent)));
+  const [ONE, CAP, KEY] = [true, true, true];
+  expect(shown).toEqual([
+    [false, false, false],
+    [ONE, false, KEY],
+    [ONE, CAP, false],
+    [ONE, CAP, false],
+    [ONE, CAP, false],
+    [false, false, false],
+    [false, false, false],
+    [false, false, false],
+    [false, false, false],
+    [false, false, KEY],
+  ]);
+});
+
 test("a schedule's Runs on reads plainly, before and after, and taking it over says it becomes yours", () => {
   const schedule = { kind: "schedule", cron: "0 9 * * 1-5", timezone: "UTC" };
   const update = (input: Record<string, unknown>, runsOn: { owner: string | null; workspaceKey: boolean }) => ({
@@ -711,7 +799,7 @@ const sentences: [string, Record<string, unknown>, string[], string][] = [
   ["tables_rename", { id: "t1", name: "People" }, ["id"], "Rename Clients to People."],
   ["tables_set_primitive", { id: "t1", primitive: true }, ["id"], "Make Clients a primitive table."],
   ["tables_set_primitive", { id: "t1", primitive: false }, ["id"], "Stop Clients being a primitive table."],
-  ["tables_delete", { id: "t1" }, ["id"], "Delete the table Clients and its rows."],
+  ["tables_delete", { id: "t1" }, ["id"], "Delete the table Clients, its rows and its memory."],
   ["fields_update", { id: "f1", name: "Mobile" }, ["id"], "Change the field Phone."],
   ["fields_reorder", { tableId: "t1", fieldIds: ["f1"] }, ["tableId", "fieldIds"], "Reorder the fields of Clients."],
   ["fields_delete", { id: "f1" }, ["id"], "Delete the field Phone and its values."],
@@ -767,12 +855,25 @@ const sentences: [string, Record<string, unknown>, string[], string][] = [
     ["pluginId"],
     "Add the server api of Pack p1 as a tool that runs on a runner.",
   ],
-  ["memory_add", { scope: "workspace", path: "rules.md" }, [], "Add the memory entry rules.md."],
-  ["memory_add", { scope: "data", tableId: "t1", path: "rules.md" }, ["tableId"], "Add the memory entry rules.md of Clients."],
-  ["memory_update", { scope: "workspace", path: "rules.md" }, [], "Rewrite the memory entry rules.md."],
-  ["memory_update", { scope: "data", tableId: "t1", path: "rules.md" }, ["tableId"], "Rewrite the memory entry rules.md of Clients."],
-  ["memory_remove", { scope: "workspace", path: "rules.md" }, [], "Remove the memory entry rules.md."],
-  ["memory_remove", { scope: "data", tableId: "t1", path: "rules.md" }, ["tableId"], "Remove the memory entry rules.md of Clients."],
+  ["memory_add", { scope: "workspace", path: "rules.md" }, [], "Add the memory entry rules.md in the workspace's memory, which every agent reads."],
+  ["memory_add", { scope: "agent", path: "rules.md" }, [], "Add the memory entry rules.md in the proposing agent's own memory."],
+  ["memory_add", { scope: "person", path: "rules.md" }, [], "Add the memory entry rules.md in your private memory with this agent."],
+  ["memory_add", { scope: "table", tableId: "t1", path: "rules.md" }, ["tableId"], "Add the memory entry rules.md of Clients."],
+  ["memory_add", { scope: "table", tableId: { $item: 0 }, path: "rules.md" }, ["tableId"], "Add the memory entry rules.md of the thing item 1 creates."],
+  // A table named with another scope is refused when proposed; a recorded one never reads as the table's.
+  ["memory_add", { scope: "workspace", tableId: "t1", path: "rules.md" }, ["tableId"], "Add the memory entry rules.md."],
+  ["memory_update", { scope: "workspace", path: "rules.md" }, [], "Rewrite the memory entry rules.md in the workspace's memory, which every agent reads."],
+  ["memory_update", { scope: "agent", path: "rules.md" }, [], "Rewrite the memory entry rules.md in the proposing agent's own memory."],
+  ["memory_update", { scope: "person", path: "rules.md" }, [], "Rewrite the memory entry rules.md in your private memory with this agent."],
+  ["memory_update", { scope: "table", tableId: "t1", path: "rules.md" }, ["tableId"], "Rewrite the memory entry rules.md of Clients."],
+  // A table named with another scope is refused when proposed; a recorded one never reads as the table's.
+  ["memory_update", { scope: "workspace", tableId: "t1", path: "rules.md" }, ["tableId"], "Rewrite the memory entry rules.md."],
+  ["memory_remove", { scope: "workspace", path: "rules.md" }, [], "Remove the memory entry rules.md from the workspace's memory, which every agent reads."],
+  ["memory_remove", { scope: "agent", path: "rules.md" }, [], "Remove the memory entry rules.md from the proposing agent's own memory."],
+  ["memory_remove", { scope: "person", path: "rules.md" }, [], "Remove the memory entry rules.md from your private memory with this agent."],
+  ["memory_remove", { scope: "table", tableId: "t1", path: "rules.md" }, ["tableId"], "Remove the memory entry rules.md of Clients."],
+  // A table named with another scope is refused when proposed; a recorded one never reads as the table's.
+  ["memory_remove", { scope: "workspace", tableId: "t1", path: "rules.md" }, ["tableId"], "Remove the memory entry rules.md."],
   ["rows_create", { tableId: "t1", values: {} }, ["tableId"], "Add a row to Clients."],
   ["rows_update", { id: "r1", values: {} }, ["id"], "Change values of the row Ada."],
   ["rows_delete", { ids: ["r1"] }, ["ids"], "Delete these rows."],
@@ -860,6 +961,23 @@ test("agent-authored instructions render as text, never HTML", () => {
   expect(container.textContent).toContain("<img src=x onerror=alert(1)>");
 });
 
+test("an instruction changed only by a hidden character still reads as changed, through the summary card too", () => {
+  const proposal: ProposalView = {
+    id: "p",
+    status: "asked",
+    names: named,
+    items: [
+      { tool: "agents_update", input: { id: "a1", systemPrompt: "A⟨U+200B⟩\nKeep" }, before: { systemPrompt: "A\u200B\nKeep" }, refs: ["id"], used: false },
+    ],
+  };
+  // Handed on already shown, as the summary card does.
+  for (const given of [proposal, shownProposal(proposal)]) {
+    const { container, unmount } = render(<ProposalItems proposal={given} />);
+    expect([...container.querySelectorAll(".line-through")].map((l) => l.textContent)).toEqual(["Removed:A⟨U+200B⟩"]);
+    unmount();
+  }
+});
+
 test("a self-learning change keeps the words and the workspace warning", () => {
   const { container } = render(
     <ProposalItems
@@ -873,6 +991,17 @@ test("a self-learning change keeps the words and the workspace warning", () => {
   );
   expect(container.textContent).toContain("The workspace's memory");
   expect(container.textContent).toContain("What it writes steers every agent of the workspace.");
+});
+
+test("a drafted agent's card names the settings its draft can't hold", () => {
+  const input = { plugin: "Mail desk", name: "Mailer", harness: "cli", systemPrompt: "Answer mail." };
+  const draft = (shown?: unknown) => (
+    <ProposalItems proposal={{ id: "p", status: "asked", names: {}, items: [{ tool: "agents_draft", input, shown, refs: [], used: false }] }} />
+  );
+  const { container, rerender } = render(draft({ notKept: ["model", "skillPackageIds"] }));
+  expect(container.textContent).toContain("The draft doesn't keep: Model and Skills. Add them once the agent is made.");
+  rerender(draft());
+  expect(container.textContent).not.toContain("The draft doesn't keep");
 });
 
 test("an in-flight item does not claim completion", () => {
@@ -944,7 +1073,7 @@ test("ProposalItems › before and after lines", () => {
           item(
             "triggers_delete",
             { id: "trg_new" },
-            { forms: 3, budget: { period: "day", cents: 4000, reached: true, resetsAt: "2026-12-05T00:00:00Z", jobs: 2, items: 5 } },
+            { forms: 3, built: 2, budget: { period: "day", cents: 4000, reached: true, resetsAt: "2026-12-05T00:00:00Z", jobs: 2, items: 5 } },
           ),
           item(
             "spending_set_job_limit",
@@ -971,6 +1100,7 @@ test("ProposalItems › before and after lines", () => {
   expect(rows[5]).toMatch(/Its \$40 a day budget is reached: its 2 paused Jobs stay paused until .+\./);
   expect(rows[5]).toContain("5 items waiting for it go with it.");
   expect(rows[5]).toContain("3 forms on pages start it, and are deleted with it.");
+  expect(rows[5]).toContain("2 pages built by agents start it: their buttons stop working.");
   // A removed override says the limit its Jobs go from and to, and what that pauses.
   expect(rows[6]).toContain(
     "Remove the limit per Job of the trigger New invoice of the agent Mail triage: its Jobs' limit goes from $20 to $5, the one they inherit. trg_new",

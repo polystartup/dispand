@@ -75,6 +75,8 @@ const makesStale: Partial<Record<OrpcPath, OrpcPath[]>> = {
   // What went with the acknowledged failure: its run's access, the failures and the Inbox's count, and its Audit row (which a
   // run's own list, stopped polling once the run ended, reads).
   "runs.acknowledge": ["runs.access", "runs.failures", "questions.count", "audit.list"],
+  // A note marked read: the Updates, and its Audit row.
+  "notes.markRead": ["notes.list", "audit.list"],
   // A Job started: its trigger's next fire, and the runs a trigger's widget lists.
   "jobs.start": ["jobs", "triggers", "runs.list", "runs.conversations"],
   // A limit set lets held work go on: the trigger list says "Waiting for a budget".
@@ -128,7 +130,13 @@ const staleOnFailure: Partial<Record<OrpcPath, OrpcPath[]>> = {
   // A manager's step sent from another window, or done meanwhile.
   "tools.sendSetupStep": ["tools.setupReadiness", "questions.setups"],
   "plugins.resetOverride": ["tools.list"],
+  // An entry an agent rewrote since it was opened: opened again, it shows the words Accept would take.
+  "memories.accept": ["memories.list"],
   "workspace.revokeInvitation": ["workspace.invitations"],
+  // An entry rewritten since its edit started: Cancel then shows it as it is now.
+  "memories.write": ["memories.list"],
+  // A skill changed since its file was opened: Cancel then shows its files as they are now.
+  "skills.setFile": ["skills.get"],
   // A write of a set that went out in part, or that found a budget already changed.
   "spending.setBudget": ["spending", "triggers"],
   "spending.setJobLimit": ["spending", "triggers"],

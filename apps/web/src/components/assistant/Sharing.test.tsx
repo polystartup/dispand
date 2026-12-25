@@ -34,6 +34,7 @@ const told = (given: Partial<Conversation> = {}) =>
     startedBy: null,
     acknowledged: null,
     canAcknowledge: false,
+    rerun: { of: null, by: null, can: false },
     conversation: { id: "run_1", workspaceId: "w_1", ...server, mine: true, person: "Ada", ...given },
   }));
 type Runners = NonNullable<Extract<Outputs["runs"]["get"], { runners?: unknown }>["runners"]>;
@@ -274,6 +275,7 @@ test("nothing is said before it is known, and whoever may not change it reads pl
     startedBy: null,
     acknowledged: null,
     canAcknowledge: false,
+    rerun: { of: null, by: null, can: false },
     conversation: { id: "run_1", workspaceId: "w_1", shared: true, version: 1, mine: false, person: "Nadia Berger", ...given },
   });
   fake.runs.access.mockReturnValueOnce(new Promise((resolve) => (known = resolve)) as never);

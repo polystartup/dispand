@@ -9,6 +9,8 @@ type Options = {
   registration?: boolean;
   /** A client it was given out of band, as an owner enters it. */
   client?: { id: string; secret: string };
+  /** It gives no refresh token. */
+  withoutRefreshToken?: boolean;
   /** A refresh is answered `invalid_grant` (a revoked grant). */
   refusesRefresh?: boolean;
   /** Its metadata, or its token endpoint, redirects there instead of answering. */
@@ -78,7 +80,7 @@ export async function startFakeAuthServer(options: Options = {}): Promise<FakeAu
     const rt = `rt-${issued}-${randomBytes(8).toString("hex")}`;
     access.add(at);
     refresh.set(rt, clientId);
-    return { access_token: at, refresh_token: rt, token_type: "Bearer", expires_in: 3600 };
+    return { access_token: at, ...(options.withoutRefreshToken ? {} : { refresh_token: rt }), token_type: "Bearer", expires_in: 3600 };
   };
 
   /** The client id of the request, checking the entered client's secret (basic or post). */

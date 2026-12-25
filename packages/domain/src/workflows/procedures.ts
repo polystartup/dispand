@@ -1,3 +1,4 @@
+import { unchangedJobs } from "../jobs/did.ts";
 import { ChatSelection } from "../harnesses/model.ts";
 import { ORPCError } from "@orpc/server";
 import { and, asc, count, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
@@ -43,6 +44,7 @@ import { loadToolSchemas } from "../tools/executor.ts";
 import { newId } from "../ids.ts";
 import { message, type Message } from "../messages/index.ts";
 import { acknowledgeFailure, failureOf, failuresOf, mayAcknowledge } from "../jobs/failures.ts";
+import { rerunLinks } from "../jobs/rerun.ts";
 import { type InitialContext, inStreamScope, untilRefused, memberProcedure, signedInProcedure, notJob } from "../rpc/context.ts";
 import { prepared } from "../db/prepared.ts";
 import { inScope } from "../db/scope.ts";
@@ -239,8 +241,11 @@ export const SaveInput = z.object({
  * an id, a new workflow at version 1. The editor's save and an agent's approved `workflows_save`.
  */
 async function save(
-  context: Pick<InitialContext, "db" | "job" | "now" | "approvedBy"> & { actorId: string; access: { organizationId: string; workspaceId: string } },
-  input: z.infer<typeof SaveInput>,
+  context: Pick<InitialContext, "db" | "job" | "now" | "approvedBy" | "approvedOver"> & {
+    actorId: string;
+    access: { organizationId: string; workspaceId: string };
+  },
+  input: z.infer<typeof SaveInput> & { version?: number },
 ) {
   const workflow = input.id === undefined ? null : await find(context, input.id);
   const now = (context.now ?? (() => new Date()))();
@@ -267,12 +272,15 @@ async function save(
     const [current] = await tx.select().from(workflowsTable).where(eq(workflowsTable.id, workflow.id)).for("update");
     // Deleted meanwhile (an autosave racing the delete): nothing more is saved.
     if (current!.archivedAt) throw new ORPCError("NOT_FOUND", message("workflows.notFound"));
+    const over = context.approvedOver;
+    if (over && (over.version !== current!.currentVersion || over.name !== current!.name)) throw new ORPCError("CONFLICT", message("workflows.moved"));
     const [stored] = await tx
       .select({ def: workflowVersions.def })
       .from(workflowVersions)
       .where(and(eq(workflowVersions.workflowId, workflow.id), eq(workflowVersions.version, current!.currentVersion)));
     let version = current!.currentVersion;
     if (canonical(stored!.def) !== canonical(input.def)) {
+      if (input.version !== undefined && input.version !== version) throw new ORPCError("CONFLICT", message("workflows.changed"));
       version += 1;
       await tx.insert(workflowVersions).values({ workflowId: workflow.id, version, ownerId: saver, def: input.def });
     }
@@ -288,7 +296,9 @@ async function save(
   return withSchedule(asReader(context), toWorkflow(row, input.def));
 }
 
-const update = memberProcedure.input(SaveInput.required({ id: true })).handler(({ input, context }) => save(context, input));
+/** `version`: the one the steps were edited from; the save is refused once a newer one holds other steps. */
+const UpdateInput = SaveInput.required({ id: true }).extend({ version: z.number().int().min(1).optional() });
+const update = memberProcedure.input(UpdateInput).handler(({ input, context }) => save(context, input));
 
 /** An agent's save, made only as an item of a proposal a person approved (`workflows_save`). */
 const saveProcedure = memberProcedure.input(SaveInput).handler(({ input, context }) => save(context, input));
@@ -676,7 +686,7 @@ const runInput = z.object({ runId: z.string() });
 /**
  * What the reader may do on the run: manage it (its person: its chat, its Audit), stop it (`canStop`, as `stop`
  * checks: its person, or a person who manages its workspace, `mayStopRun`), and see to its failure (`jobs/failures.ts`): when it was acknowledged and by whom, and
- * whether they may acknowledge it now (`mayAcknowledge`). `startedBy`: the name of its person to anyone else,
+ * whether they may acknowledge it now (`mayAcknowledge`), and its links to its run again (`rerunLinks`). `startedBy`: the name of its person to anyone else,
  * null once they may no longer open its workspace.
  * With who reads the conversation it is in (`sharingOf`). Polled by the run page and the chat page, so what changed
  * elsewhere shows there. `workspaceId`: the run's own, which the page that opened it may not be in.
@@ -702,6 +712,7 @@ const access = signedInProcedure.input(runInput).handler(async ({ input, context
       startedBy: starter?.name ?? null,
       acknowledged: may && failure?.at ? { at: failure.at, by: failure.by } : null,
       canAcknowledge: may && !!failure?.open,
+      rerun: await rerunLinks(context, run, may),
       conversation: await sharingOf(context.db, run, context.ownerId),
     };
   });
@@ -953,7 +964,7 @@ const listRuns = memberProcedure
     // waits for a slot of its harness (`engine/slots.ts`), and its owner's first message, cut in the database (a message
     // can be long), in one statement.
     // With its marks under one snapshot: a person who stops sharing meanwhile leaves nothing said since in it, and no page cut short.
-    const { found, marks, spent } = await inSnapshot(context.db, async (tx) => {
+    const { found, marks, spent, unchanged } = await inSnapshot(context.db, async (tx) => {
       const reader = { ...asReader(context), db: tx };
       const found = await tx
         .select({
@@ -992,6 +1003,8 @@ const listRuns = memberProcedure
           tx,
           rows.map((r) => r.id),
         ),
+        // The Jobs that finished having changed nothing, as their pages say (`jobs/did.ts`).
+        unchanged: await unchangedJobs(tx, { id: context.actorId, job: context.job }, context.access.workspaceId, rows),
       };
     });
     const last = found.length > RUNS_PAGE ? found[RUNS_PAGE - 1]! : null;
@@ -1000,12 +1013,15 @@ const listRuns = memberProcedure
       ...runView(r),
       // What started it, without what that firing gave: an event's or a consult's may name a run its reader can't open.
       trigger: r.trigger.type === "schedule" ? r.trigger : { type: r.trigger.type },
+      // Started by a person's Try it (`jobs.try`): its lists tag it.
+      trial: "trial" in r.trigger && r.trigger.trial === true,
       workflowName: r.workflowId ? workflowName : null,
       startedBy,
       queued,
       ...spent.get(r.id)!,
       title: title?.replace(/\s+/g, " ").trim() || null,
       ...marks.get(r.id)!,
+      unchanged: unchanged.has(r.id),
       ...(next && r.id === last!.run.id ? { next } : {}),
     }));
   });

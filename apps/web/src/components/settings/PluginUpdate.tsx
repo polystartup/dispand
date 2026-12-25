@@ -1,3 +1,4 @@
+import { visibleDeep } from "@dispand/domain/visible-text";
 import type { TFunction } from "i18next";
 import type { Text as Said } from "@dispand/domain";
 import { useTranslation } from "react-i18next";
@@ -10,6 +11,7 @@ export type UpdateChange = At & {
   before: unknown;
   after: unknown;
   reaches?: string[];
+  removed?: boolean;
   gained?: { name: string; files: { path: string; text: string | null }[] }[];
 };
 export type UpdateConflict = At & { old: unknown; mine: unknown; next: unknown; reaches?: string[] };
@@ -36,8 +38,16 @@ export const needsReview = (plan: {
 
 type T = TFunction<"plugins">;
 
-/** A field as its form names it (`plugins:update.field.<field>`), a file by its path. */
-export const label = (t: T, field: string) => (field.startsWith("file:") ? field.slice("file:".length) : t(`update.field.${field}`, { defaultValue: field }));
+/** Whether a conflict is a whole skill the plugin drops: kept or not, with nothing for Stem to merge. */
+const isSkill = (field: string) => field.startsWith("folder:");
+
+/** A field as its form names it (`plugins:update.field.<field>`), a file by its path, a skill by its name. */
+export const label = (t: T, field: string) =>
+  field.startsWith("file:")
+    ? field.slice("file:".length)
+    : isSkill(field)
+      ? t("update.wholeSkill", { name: field.slice("folder:".length) })
+      : t(`update.field.${field}`, { defaultValue: field });
 
 /** A value as plain text: ids read by name, lists by their entries, a config as its JSON. Never markup. */
 function shown(t: T, value: unknown, names: Names): string {
@@ -67,6 +77,9 @@ function Text({ title, value, names }: { title: string; value: unknown; names: N
 const CHOICES = ["mine", "plugin"] as const;
 const STEM = ["stem"] as const;
 
+/** `items` shown (`visibleDeep`), each keeping the key the screen sends back as it came. */
+const keyed = <T extends { key: string }>(items: T[]): T[] => visibleDeep(items).map((item, i) => ({ ...item, key: items[i]!.key }));
+
 /**
  * What an update of a plugin changes, for its owner to see before it is applied: the fields they
  * changed that the plugin changed too, each kept as theirs unless they take the plugin's; the
@@ -74,16 +87,16 @@ const STEM = ["stem"] as const;
  * that opens; and how many others simply follow. Every value is shown as plain text.
  */
 export function UpdatePlan({
-  conflicts,
-  changes,
-  names,
+  conflicts: askedConflicts,
+  changes: askedChanges,
+  names: askedNames,
   take,
   busy,
   onTake,
   stem = [],
   onStem,
-  additions = [],
-  later = [],
+  additions: askedAdditions = [],
+  later: askedLater = [],
 }: {
   conflicts: UpdateConflict[];
   changes: UpdateChange[];
@@ -99,6 +112,9 @@ export function UpdatePlan({
   /** What a definition names that only arrives at a later update. */
   later?: Said[];
 }) {
+  // Shown with their hidden characters written out (`visibleText`).
+  const [conflicts, changes, additions] = [keyed(askedConflicts), keyed(askedChanges), keyed(askedAdditions)];
+  const [names, later] = [visibleDeep(askedNames), visibleDeep(askedLater)];
   const { t } = useTranslation(["plugins", "messages"]);
   const { list } = useFormat();
   const text = useText();
@@ -118,11 +134,12 @@ export function UpdatePlan({
                 <span className="font-medium text-fg">{c.name}</span> <span className="text-faint">{t("update.dotField", { field: label(t, c.field) })}</span>
               </p>
               {c.reaches && <p className="text-muted">{c.reaches.length ? t("update.reaches", { agents: list(c.reaches) }) : t("update.noAgent")}</p>}
+              {isSkill(c.field) && <p>{t("update.skillDropped")}</p>}
               <Text title={t("update.before")} value={c.old} names={names} />
               <Text title={t("update.yours")} value={c.mine} names={names} />
               <Text title={t("update.now")} value={c.next} names={names} />
               <div className="flex flex-wrap gap-x-4 gap-y-2">
-                {[...CHOICES, ...(onStem ? STEM : [])].map((choice) => (
+                {[...CHOICES, ...(onStem && !isSkill(c.field) ? STEM : [])].map((choice) => (
                   <label key={choice} className="flex items-center gap-2">
                     <input
                       type="radio"
@@ -205,7 +222,11 @@ export function UpdatePlan({
                 <p>
                   <span className="font-medium text-fg">{c.name}</span> <span className="text-faint">{t("update.dotField", { field: label(t, c.field) })}</span>
                 </p>
-                {c.reaches && <p className="text-muted">{c.reaches.length ? t("update.reaches", { agents: list(c.reaches) }) : t("update.noAgent")}</p>}
+                {c.reaches && (
+                  <p className="text-muted">
+                    {c.removed ? t("update.skillRemoved") : c.reaches.length ? t("update.reaches", { agents: list(c.reaches) }) : t("update.noAgent")}
+                  </p>
+                )}
                 <Text title={t("update.wordingBefore")} value={c.before} names={names} />
                 <Text title={t("update.wordingAfter")} value={c.after} names={names} />
               </div>
@@ -221,7 +242,9 @@ export function UpdatePlan({
 export type UpdateReleaseNotes = { from: string | null; to: string; version: string | null; text: string | null };
 
 /** What the plugin says of the version it goes to, from its changelog, as plain text; the two commits when it says nothing. */
-export function ReleaseNotes({ notes }: { notes: UpdateReleaseNotes }) {
+export function ReleaseNotes({ notes: askedNotes }: { notes: UpdateReleaseNotes }) {
+  // Shown with its hidden characters written out (`visibleText`).
+  const notes = visibleDeep(askedNotes);
   const { t } = useTranslation("plugins");
   if (!notes.text) {
     return (
@@ -264,7 +287,7 @@ export const startingTicks = (tables: UpdateTable[]) =>
  * Stem instead: its boxes are then left to it.
  */
 export function TableChanges({
-  tables,
+  tables: askedTables,
   ticked,
   busy,
   onTick,
@@ -278,6 +301,8 @@ export function TableChanges({
   /** The tables handed to Stem, as `table:<id>`. */ stem?: string[];
   onStem?: (tableId: string, handed: boolean) => void;
 }) {
+  // Shown with its hidden characters written out (`visibleText`).
+  const tables = askedTables.map((table) => ({ ...visibleDeep(table), tableId: table.tableId, changes: keyed(table.changes) }));
   const { t } = useTranslation(["plugins", "messages"]);
   const assistant = t("messages:agent.assistant.name");
   const { list } = useFormat();

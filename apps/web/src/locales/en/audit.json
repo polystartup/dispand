@@ -39,7 +39,11 @@
       "finished": "Job finished",
       "failed": "Job failed",
       "skipped": "No Job started",
-      "failureAcknowledged": "Failure acknowledged"
+      "failureAcknowledged": "Failure acknowledged",
+      "rerun": "Failed Job run again"
+    },
+    "note": {
+      "read": "Note marked as read"
     },
     "checkpoint": {
       "reached": "Checkpoint reached",
@@ -85,6 +89,9 @@
     "event": {
       "recorded": "Row change recorded"
     },
+    "table": {
+      "imported": "Rows imported"
+    },
     "memory": {
       "written": "Memory written"
     },
@@ -124,7 +131,11 @@
       "nativeApproved": "Native revision of a plugin approved",
       "nativeWanted": "Native install of a plugin requested",
       "nativeDeclined": "Native plugin removed from a CLI: no longer ticked there",
-      "nativeDeclineCleared": "Native plugin installed again on a CLI it was removed from"
+      "nativeDeclineCleared": "Native plugin installed again on a CLI it was removed from",
+      "unscanned": "Plugin installed or updated before its scan finished",
+      "autoUpdated": "Plugin updated by itself",
+      "autoOn": "Plugin set to update by itself",
+      "autoOff": "Plugin no longer updates by itself"
     },
     "workspace": {
       "created": "Workspace created",
@@ -209,12 +220,15 @@
     "rootId": "Root cause",
     "questionId": "Question",
     "consultedJobId": "Consulted Job",
+    "rerunOfJobId": "Job run again",
+    "noteId": "Note",
     "proposalId": "Proposal",
     "toolId": "Tool id",
     "tableId": "Table id",
     "rowId": "Row",
     "eventId": "Event",
     "memoryId": "Memory",
+    "attachmentId": "File",
     "setupStepId": "Setup step",
     "grantId": "Grant",
     "enrollmentId": "Subscription enrollment",
@@ -276,6 +290,7 @@
     "events": "Events",
     "found": "Found",
     "queries": "Searches",
+    "files": "Files",
     "bytes": "Bytes",
     "tool": "Dispand tool",
     "action": "Action",
@@ -329,6 +344,7 @@
   },
   "family": {
     "job": "Jobs",
+    "note": "Notes",
     "checkpoint": "Checkpoints",
     "question": "Questions and Approvals",
     "consult": "Consults",
@@ -338,6 +354,7 @@
     "poll": "Polls",
     "webhook": "Webhook deliveries",
     "event": "Row changes",
+    "table": "Table imports",
     "memory": "Memory writes",
     "agent": "Agents",
     "harness": "Harnesses",

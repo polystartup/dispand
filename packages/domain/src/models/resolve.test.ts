@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { agents, audit, harnesses, runners, runs, stepRuns, subscriptionEnrollments } from "../db/schema.ts";
+import { agents, audit, harnesses, modelPrices, runners, runs, spendingLimits, stepRuns, subscriptionEnrollments } from "../db/schema.ts";
 import { Engine } from "../engine/engine.ts";
 import { JOB_STEP } from "../engine/job-def.ts";
 import { CliHarnessAdapter } from "../engine/cli-harness.ts";
@@ -20,7 +20,7 @@ const rule = (r: Partial<ModelRule>): ModelRule => ({ v: 1, class: [], provider:
 
 async function setup() {
   const context = await ownerContext();
-  await personContext(context, "mia", "member");
+  const mia = await personContext(context, "mia", "member");
   const { runnerId } = await runnerWithClis(context);
   await context.db
     .update(runners)
@@ -59,7 +59,7 @@ async function setup() {
         .where(and(eq(stepRuns.runId, runId), eq(stepRuns.nodeId, JOB_STEP)))
     )[0]!;
   };
-  return { context, codex, api, setRule, job };
+  return { context, mia, codex, api, setRule, job, adapter };
 }
 
 test("a broad rule takes the requester's subscription first, and the workspace's key while that harness is busy", async () => {
@@ -84,7 +84,9 @@ test("a subscription-only rule waits for its busy subscription, never takes the 
   await setRule(rule({ billing: ["user"] }));
   expect((await job("mia")).status).toBe("running");
   const waiting = await job("mia");
-  expect(waiting.matched).toMatchObject({ harnessId: codex.id, billing: "user" });
+  expect(waiting.matched).toBeNull();
+  expect(waiting.candidates?.[0]).toMatchObject({ harnessId: codex.id, billing: "user" });
+  expect(waiting.candidates!.every((c) => c.billing === "user")).toBe(true);
   expect(waiting.queuedAt).not.toBeNull();
   const owners = await job(context.ownerId);
   expect(owners.status).toBe("failed");
@@ -100,6 +102,55 @@ test("a subscription that must be signed in again is passed over for the key, an
   const nobody = await job(null);
   expect(nobody.status).toBe("failed");
   expect(nobody.error).toContain("engine.fail.noMatch.noRequester");
+});
+
+test("with the budget spent, a rule takes the endpoint that doesn't charge, and waits for its slot rather than for the budget", async () => {
+  const { context, api, setRule, job } = await setup();
+  const local = await call(
+    router.harnesses.create,
+    { type: "cloud", name: "Local", kind: "openai-compatible", baseUrl: "https://llm.test/v1", model: "m", systemPrompt: "" } as never,
+    { context },
+  );
+  await context.db.insert(modelPrices).values({ harnessId: local.id, model: "m", free: true });
+  await context.db.update(harnesses).set({ maxWorking: 1 }).where(eq(harnesses.id, local.id));
+  await context.db
+    .insert(spendingLimits)
+    .values({ id: "lim", workspaceId: context.workspaceId, kind: "budget", scope: "workspace", period: "month", amountCents: 0 });
+  await setRule(rule({ harness: [api.id, local.id] }));
+  const first = await job(null);
+  expect(first).toMatchObject({ matched: { harnessId: local.id }, status: "running", pendingAction: null });
+  const second = await job(null);
+  // Busy: it waits on every connection for the first slot, and the budget holds none of them for a model that doesn't charge.
+  expect(second).toMatchObject({ matched: null, status: "pending", pendingAction: { kind: "start" } });
+  expect(second.candidates!.map((c) => c.harnessId)).toContain(local.id);
+  expect(second.queuedAt).not.toBeNull();
+  // Only a harness that charges: held at the budget.
+  await setRule(rule({ harness: [api.id] }));
+  expect((await job(null)).pendingAction).toMatchObject({ paused: "budget" });
+});
+
+test("with the budget spent, a Job waits for the busy endpoint that doesn't charge, never on a subscription to sign in to again, its runner connected or not", async () => {
+  const { context, codex, setRule, job, adapter } = await setup();
+  await context.db.update(subscriptionEnrollments).set({ signInNeeded: true }).where(eq(subscriptionEnrollments.id, "enr_1"));
+  const local = await call(
+    router.harnesses.create,
+    { type: "cloud", name: "Local", kind: "openai-compatible", baseUrl: "https://llm.test/v1", model: "m", systemPrompt: "" } as never,
+    { context },
+  );
+  await context.db.insert(modelPrices).values({ harnessId: local.id, model: "m", free: true });
+  await context.db.update(harnesses).set({ maxWorking: 1 }).where(eq(harnesses.id, local.id));
+  await context.db
+    .insert(spendingLimits)
+    .values({ id: "lim", workspaceId: context.workspaceId, kind: "budget", scope: "workspace", period: "month", amountCents: 0 });
+  await setRule(rule({ harness: [codex.id, local.id] }));
+  expect(await job("mia")).toMatchObject({ matched: { harnessId: local.id }, status: "running" });
+  for (const online of [true, false]) {
+    adapter.runnerOnline = () => online;
+    const waiting = await job("mia");
+    expect(waiting).toMatchObject({ matched: null, status: "pending", pendingAction: { kind: "start" } });
+    expect(waiting.candidates!.map((c) => c.harnessId)).toContain(local.id);
+    expect(waiting.queuedAt).not.toBeNull();
+  }
 });
 
 test("a step keeps its choice once made: a Job holds the rule it started with, and a new rule fails only new Jobs", async () => {
@@ -155,4 +206,20 @@ test("the match sees a runner as connected as this process's hub does", () => {
   const hub = { isOnline: (runnerId: string) => runnerId === "here" } as unknown as RunnerHub;
   const routing = new RoutingAdapter(null as never, new CliHarnessAdapter(null as never, hub, null as never), new FakeAdapter() as never);
   expect([routing.runnerOnline("here"), routing.runnerOnline("away")]).toEqual([true, false]);
+});
+
+test("a rule's preview lists only the viewer's own subscriptions, and where enrolling theirs would add a match", async () => {
+  const { context, mia, codex, api } = await setup();
+  const openai = rule({ provider: ["openai"] });
+  const hers = await call(router.agents.previewRule, { rule: openai }, { context: mia });
+  expect(hers.rows[0]).toMatchObject({ harnessId: codex.id, harnessName: "Codex", billing: "user", model: null });
+  expect(hers.rows.some((r) => r.harnessId === api.id && r.billing === "workspace")).toBe(true);
+  expect(hers.connect).toEqual([]);
+  const owners = await call(router.agents.previewRule, { rule: openai }, { context });
+  expect(owners.rows.some((r) => r.billing === "user")).toBe(false);
+  expect(owners.connect).toEqual([{ harnessId: codex.id, harnessName: "Codex", runnerId: codex.runnerId }]);
+  // A subscription-only rule matches nothing for the owner, but says where to connect.
+  const theirs = await call(router.agents.previewRule, { rule: rule({ billing: ["user"] }) }, { context });
+  expect(theirs.rows).toEqual([]);
+  expect(theirs.connect.map((c) => c.harnessId)).toEqual([codex.id]);
 });

@@ -49,18 +49,48 @@ export type HarnessCommand = z.infer<typeof HarnessCommands>[number];
  * Sent by the runner as the `Dispand-Protocol` header when it connects. Bumped by every change to
  * the messages; the hub turns away runners older than `OLDEST_PROTOCOL_VERSION`.
  */
-export const PROTOCOL_VERSION = 56;
+export const PROTOCOL_VERSION = 59;
 /**
  * The oldest runner the hub still takes: every message the server sends is one it parses and honors,
  * and what it sends lacks only fields the server can do without (48 added a call's `args`, 49 a command's
  * `enabled`, 50 a usage report's `calls`, 51 the runner's `plan.limits`; 52 pairs through browser approval, `/runner/pair` and
- * `/runner/pair-collect`, which an already paired runner never calls; 53 a personal subscription's `plan.limits`, which the server sends nothing for; 56 `marksReadOnly`, whose marks from an older runner the server drops). A change an older runner can't parse or honor raises it to `PROTOCOL_VERSION`.
+ * `/runner/pair-collect`, which an already paired runner never calls; 53 a personal subscription's `plan.limits`, which the server sends nothing for; 56 `marksReadOnly`, whose marks from an older runner the server drops; 58 `files.fetch`, sent only to a runner on 58 or later, `FILES_FETCH_PROTOCOL`; 59 `files.send`, likewise, `FILES_SEND_PROTOCOL`). A change an older runner can't parse or honor raises it to `PROTOCOL_VERSION`.
  */
 export const OLDEST_PROTOCOL_VERSION = 47;
 /** Whether the hub takes a runner that connects with protocol `version`. */
 export const servedProtocol = (version: number) => version >= OLDEST_PROTOCOL_VERSION && version <= PROTOCOL_VERSION;
 /** The first version whose runners mark an action read-only only as `marksReadOnly` does: an older runner's marks count for nothing. */
 export const OPEN_WORLD_PROTOCOL = 56;
+/**
+ * The first version whose runners load from a native plugin only the parts its review screen lists (`plugin-parts.ts`):
+ * the server names native plugins only in a start to one. An older runner would load parts the screen leaves out.
+ */
+export const NATIVE_VIEW_PROTOCOL = 57;
+/** The first version whose runners take `files.fetch`: the server asks an older one for no file, and its agent is told to update it. */
+export const FILES_FETCH_PROTOCOL = 58;
+/** The first version whose runners take `files.send`: the server asks an older one for no file, and its agent is told to update it. */
+export const FILES_SEND_PROTOCOL = 59;
+
+/**
+ * A file's path in a session's run folder, as its agent names it to hand the file over (`files.send`): relative, its
+ * folders and name plain (no empty, `.` or `..` part, no backslash or NUL), and never in `.dispand`, the runner's own, nor
+ * in a CLI's config its sessions may not touch (`.claude`, `.codex`, `.mcp.json`, at any depth), in any case as a
+ * case-insensitive file system finds them.
+ */
+export const RunFilePath = string(1024).refine(
+  (path) => {
+    const parts = path.toLowerCase().split("/");
+    return (
+      parts.every((part) => part !== "" && part !== "." && part !== ".." && !part.includes("\\") && ![".claude", ".codex", ".mcp.json"].includes(part)) &&
+      parts[0] !== ".dispand"
+    );
+  },
+  // What the agent reads when it gave an absolute or `./` path, as Claude Code often does.
+  {
+    message:
+      "Give a path relative to your working folder, such as out/report.pdf: no leading / or ./, no .., and not in .dispand, .claude, .codex or .mcp.json.",
+  },
+);
 /** The first version whose runners take a steered start (`steered`): the server sends steering text only to a session on one. */
 export const STEERED_START_PROTOCOL = 46;
 /**
@@ -68,7 +98,7 @@ export const STEERED_START_PROTOCOL = 46;
  * test until this is set again, so whoever makes one bumps `PROTOCOL_VERSION`, and decides here
  * whether `OLDEST_PROTOCOL_VERSION` goes up with it (a runner before it can't parse or honor the change).
  */
-export const PROTOCOL_DIGEST = "sha256:119e2d25e892d07a11d727eedf913121eb88823215c38d2af4e5db5273cf83e9";
+export const PROTOCOL_DIGEST = "sha256:05bde7509fde41d8522da0fe4213735c519bd31c2b02c31935af9e87d4824321";
 
 /** A message that isn't valid JSON or doesn't match the protocol. */
 export class ProtocolError extends Error {
@@ -404,6 +434,18 @@ export const ServerToRunner = z.discriminatedUnion("type", [
     action: id(),
     arguments: jsonObject(64 * 1024),
   }),
+  /**
+   * Copies a file a session's agent read (`files_read`) into its run folder, where a chat message's go (protocol 58): the
+   * runner fetches it from `RUNNER_ATTACHMENTS_PATH` naming the session, which Dispand checks the Job may read now. Not
+   * numbered, not acked: a lost reply times out on the server, and the agent may ask again.
+   */
+  z.object({ type: z.literal("files.fetch"), requestId: id().min(1), sessionId: id(), files: z.array(SessionFile).min(1).max(1) }),
+  /**
+   * Hands Dispand a file a session's agent made in its run folder (`files_save`, protocol 59): the runner reads it there,
+   * a regular file only, reached without a link, and uploads it to `RUNNER_FILES_PATH/<requestId>`, which Dispand takes
+   * only for this request's runner and session. Not numbered, not acked, like `files.fetch`.
+   */
+  z.object({ type: z.literal("files.send"), requestId: id().min(1), sessionId: id(), path: RunFilePath }),
   ...SubscriptionServerToRunner,
 ]);
 export type ServerToRunner = z.infer<typeof ServerToRunner>;
@@ -445,6 +487,10 @@ export const RunnerToServer = z.discriminatedUnion("type", [
     hasMore: z.boolean().optional(),
     error: short().optional(),
   }),
+  /** The reply to `files.fetch`: its file is in place, or why not (in English, for the agent). */
+  z.object({ type: z.literal("files.fetched"), requestId: id().min(1), error: short().optional() }),
+  /** The reply to `files.send`, once its upload is done: or why not (in English, for the agent). */
+  z.object({ type: z.literal("files.sent"), requestId: id().min(1), error: short().optional() }),
   /** A CLI's plan limits after a turn (protocol 51, `limits.ts`): the server keeps the latest per CLI. Not acked. */
   PlanLimitsMessage,
   ...SubscriptionRunnerToServer,

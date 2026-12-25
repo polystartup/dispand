@@ -131,6 +131,20 @@ test("a removed budget releases at once, and a run started under a reached budge
     await vi.waitFor(async () => expect((await engine.db.select({ status: runs.status }).from(runs).where(eq(runs.id, runId)))[0]!.status).toBe("succeeded"));
 });
 
+test("work held at a spent budget goes on once its model is marked as not charging, and new work on it starts", async () => {
+  const model = fakeModel(paid, say("Done."), say("Second."));
+  const { engine, workflow, context, agent } = await setup(model, 5);
+  const succeeds = (runId: string) =>
+    vi.waitFor(async () => expect((await engine.db.select({ status: runs.status }).from(runs).where(eq(runs.id, runId)))[0]!.status).toBe("succeeded"));
+  const first = await engine.startRun(workflow.id);
+  await vi.waitFor(async () => expect((await noteStep(engine, first)).pendingAction?.paused).toBe("budget"));
+  await call(router.spending.setPrice, { harnessId: agent.harnessId, model: "m", price: { free: true } }, { context });
+  await succeeds(first);
+  await succeeds(await engine.startRun(workflow.id));
+  // The budget is as spent as it was.
+  expect(await workspaceMonth(engine.db, context.workspaceId)).toMatchObject({ spent: true, settledMicros: 100_000 });
+});
+
 test("a Job held at a budget writes job.paused once, with its reason", async () => {
   const model = fakeModel(paid, paid, say("Done."));
   const { context, engine, agent } = await setup(model, 5);
@@ -272,9 +286,9 @@ test("every check of whether a run may work asks about its step's budget, but se
   // Without a step: the two that hold nothing (the organization gate is off for them too), a cloud turn's claim, which asks the
   // budget itself under its step's lock, and the cloud recovery, whose model calls are each checked.
   expect(calls.filter(({ args }) => args.length < 4).map(({ file, args }) => [file, args.join(", ")])).toEqual([
-    ["chats.ts", "tx, runId, null"],
+    ["chats.ts", "tx, runId, REFUSES_NONE"],
     ["chats.ts", "tx, step.runId, this.refused"],
-    ["consulting.ts", "tx, runId, null"],
+    ["consulting.ts", "tx, runId, REFUSES_NONE"],
     ["engine.ts", "this.db, runId, this.refused"],
   ]);
 });

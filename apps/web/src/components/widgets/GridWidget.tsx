@@ -9,10 +9,11 @@ import { type DataWidget, DataWidgetFrame, dataNotice, OpenInData, useDataWidget
 const LIMIT = 100;
 
 /** A card's title: its first field as plain text. */
-export function titleOf(field: FieldSchema, value: Cell | undefined, checked: string): string {
+export function titleOf(field: FieldSchema, value: Cell | undefined, checked: string, references: Record<string, { label: string }>): string {
   if (value === undefined || value === null || Array.isArray(value)) return "";
   if (field.type === "single-select") return field.choices.find((c) => c.id === value)?.label ?? "";
   if (field.type === "checkbox") return value === true ? checked : "";
+  if (field.type === "reference") return references[String(value)]?.label ?? String(value);
   return String(value).split("\n")[0]!;
 }
 
@@ -52,7 +53,7 @@ function Cards({ tableId, title, rest, cover }: { tableId: string; title: FieldS
               {image && <img src={fileUrl(image)} alt={data.attachments[image]?.name ?? ""} className="aspect-video w-full object-cover" />}
               <div className="grid gap-1.5 p-3 text-[14px]">
                 <p className="truncate font-medium">
-                  {titleOf(title, row.values[title.id], t("data:cell.checked")) || <span className="text-faint">{t("widget.untitled")}</span>}
+                  {titleOf(title, row.values[title.id], t("data:cell.checked"), data.references) || <span className="text-faint">{t("widget.untitled")}</span>}
                 </p>
                 {rest.map((field) => {
                   const value = row.values[field.id] ?? null;
@@ -61,7 +62,7 @@ function Cards({ tableId, title, rest, cover }: { tableId: string; title: FieldS
                     <div key={field.id} className="grid gap-0.5">
                       <span className="text-[12px] text-muted">{field.name}</span>
                       <div className="line-clamp-3 break-words">
-                        <WidgetCell field={field} value={value} files={data.attachments} />
+                        <WidgetCell field={field} value={value} files={data.attachments} references={data.references} />
                       </div>
                     </div>
                   );

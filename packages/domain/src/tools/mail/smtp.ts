@@ -7,9 +7,17 @@ import { checkedAddress, MAIL_DEADLINE_MS, mailReason, type MailServerOptions } 
 /** A built message and who it goes to, as nodemailer's stream transport gives them. */
 export type Built = { raw: Buffer; envelope: { from: string; to: string[] } };
 
-/** A message built as nodemailer would send it, without sending it. */
+/** A message built as nodemailer would send it, without sending it. An address nodemailer would leave out refuses the whole message. */
 export async function compose(message: Parameters<ReturnType<typeof createTransport>["sendMail"]>[0]): Promise<Built> {
-  const built = await createTransport({ streamTransport: true, buffer: true }).sendMail(message); // NOSONAR: builds the message in memory, connects to nothing
+  const refuse = (addresses: unknown[]) => new ToolError("tools.fail.mailBadAddress", { addresses: addresses.map(String).join(", ").slice(0, 200) });
+  const built = await createTransport({ streamTransport: true, buffer: true }) // NOSONAR: builds the message in memory, connects to nothing
+    .sendMail(message)
+    // Every address refused: nodemailer throws, with the same list.
+    .catch((error: unknown) => {
+      const { rejected } = error as { rejected?: unknown[] };
+      throw rejected?.length ? refuse(rejected) : error;
+    });
+  if (built.rejected?.length) throw refuse(built.rejected);
   // Its sender is always set: every message here has a From.
   return { raw: built.message as Buffer, envelope: built.envelope as Built["envelope"] };
 }
@@ -44,7 +52,15 @@ export async function sendSmtp(
   const ip = await checkedAddress(server.host, options);
   // A lookup that outlived the call's deadline sends nothing.
   if (signal.aborted) throw new ToolError("tools.fail.timeout", { host: server.host });
+  // The install's own way there, if it has one: a byte stream to the checked IP, over which TLS runs as on a direct connection.
+  const connection = options.openSmtp
+    ? await options.openSmtp({ host: server.host, ip, port: server.port }, signal).catch(() => {
+        // The opener's own failure (its relay's certificate included) is not the mail server's: it was never reached.
+        throw new ToolError(signal.aborted ? "tools.fail.timeout" : "tools.fail.unreachable", { host: server.host });
+      })
+    : undefined;
   const transport = createTransport({
+    ...(connection ? { connection } : {}),
     host: ip,
     port: options.ports?.[server.port] ?? server.port,
     secure: server.port === 465,
@@ -61,8 +77,14 @@ export async function sendSmtp(
     const info = await transport.sendMail({ envelope: built.envelope, raw: built.raw, signal });
     return info.rejected.map(String);
   } catch (error) {
-    throw signal.aborted ? new ToolError("tools.fail.timeout", { host: server.host }) : smtpReason(error, server.host);
+    if (signal.aborted) throw new ToolError("tools.fail.timeout", { host: server.host });
+    const reason = smtpReason(error, server.host);
+    // Over a given connection nodemailer runs 465's TLS as an upgrade, so a close there reads as a refused STARTTLS.
+    throw connection && server.port === 465 && reason.say.key === "tools.fail.mailNoTls"
+      ? new ToolError("tools.fail.unreachable", { host: server.host })
+      : reason;
   } finally {
     transport.close();
+    connection?.destroy();
   }
 }

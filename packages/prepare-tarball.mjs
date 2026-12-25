@@ -7,8 +7,10 @@ import { argv } from "node:process";
 rmSync("dist", { recursive: true, force: true });
 mkdirSync("dist");
 cpSync("../../NOTICE", "dist/NOTICE");
+// An asset is a path under src, or `<path in dist>=<source>` for one kept elsewhere in the repository.
 for (const asset of argv.slice(2)) {
-  cpSync(join("src", asset), join("dist", asset), {
+  const [to, from = join("src", to)] = asset.split("=");
+  cpSync(from, join("dist", to), {
     recursive: true,
     filter: (path) => !basename(path).startsWith("."),
   });

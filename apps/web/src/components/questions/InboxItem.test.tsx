@@ -29,6 +29,7 @@ const base = {
   workflow: null,
   agent: { id: "agent_1", name: "Clerk" },
   trigger: { id: "trigger_1", name: "Mail" },
+  soFar: { tools: [], others: 0 },
   run: { id: "run_abcdef" },
   step: { name: "Clerk" },
   answer: null,
@@ -62,6 +63,83 @@ test("an open approval shows its tag, where it comes from and its form", () => {
   expect(screen.getByText("Mail")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Allow" })).toBeTruthy();
   expect(screen.getByRole("link", { name: /Open the run/ }).getAttribute("href")).toBe("/runs/run_abcdef");
+});
+
+test("an approval says what started its Job and when, and nothing for a start by hand", () => {
+  mount({ ...approval, cause: { kind: "poll", at } });
+  expect(screen.getByText(/^Started by a new item its poll found, /)).toBeTruthy();
+  cleanup();
+  mount({ ...approval, cause: { kind: "event", at, table: "Clients", operation: "updated" } });
+  expect(screen.getByText(/^Started by a row changed in Clients, /)).toBeTruthy();
+  cleanup();
+  // The table is gone: the line still reads.
+  mount({ ...approval, cause: { kind: "event", at, table: null, operation: "created" } });
+  expect(screen.getByText(/^Started by a row added to a deleted table, /)).toBeTruthy();
+  cleanup();
+  mount({ ...approval, cause: { kind: "job", at, operation: "failed" } });
+  expect(screen.getByText(/^Started when another Job failed, /)).toBeTruthy();
+  cleanup();
+  mount({ ...approval, cause: null });
+  expect(screen.queryByText(/^Started by/)).toBeNull();
+});
+
+test("a done Approval says what came of the answer", () => {
+  const allowed = {
+    ...approval,
+    status: "answered",
+    answer: { kind: "permission", decision: "allow" },
+    answeredAt: at,
+    answeredBy: { type: "user", userId: "u" },
+  };
+  for (const [outcome, words] of [
+    ["done", "Done."],
+    ["failed", "The tool answered with an error."],
+    ["reached", "The answer reached the agent."],
+    ["ended", "The Job ended before the answer reached it."],
+  ]) {
+    mount({ ...allowed, outcome });
+    expect(screen.getByText(words!)).toBeTruthy();
+    cleanup();
+  }
+  mount({ ...allowed, outcome: null });
+  expect(screen.queryByText(/^Done\.|reached/)).toBeNull();
+});
+
+test("a waiting Approval says what its Job did so far, by tool, and counts the other tools", () => {
+  const soFar = {
+    tools: [
+      { name: "Read", count: 3 },
+      { name: "Bash", count: 1 },
+    ],
+    others: 0,
+  };
+  mount({ ...approval, soFar });
+  expect(screen.getByText("So far the Job used Read 3 times and Bash once.")).toBeTruthy();
+  cleanup();
+  mount({ ...approval, soFar: { tools: ["A", "B", "C", "D", "E"].map((name) => ({ name, count: 2 })), others: 2 } });
+  expect(screen.getByText(/^So far the Job used A 2 times, .* E 2 times, and 2 other tools\.$/)).toBeTruthy();
+  cleanup();
+  // Once answered, the card shows the answer instead.
+  mount({ ...approval, status: "answered", answer: { kind: "permission", decision: "allow" }, answeredAt: at, soFar });
+  expect(screen.queryByText(/^So far/)).toBeNull();
+});
+
+test("a done Approval at the bound of model calls says how many, and no number once retention emptied it", () => {
+  const done = (input: object) => ({
+    ...approval,
+    status: "answered",
+    payload: { kind: "permission", toolName: "turn_limit", input, canAlwaysAllow: false },
+    answer: { kind: "permission", decision: "allow" },
+    answeredAt: at,
+    answeredBy: { type: "user", userId: "u" },
+  });
+  mount(done({ calls: 50, spentMicros: 0, chat: false }));
+  expect(screen.getByText("Asked to go on after 50 model calls")).toBeTruthy();
+  expect(screen.getByText("Went on")).toBeTruthy();
+  cleanup();
+  mount(done({}));
+  expect(screen.getByText("Asked to go on")).toBeTruthy();
+  expect(screen.queryByText(/0 model calls/)).toBeNull();
 });
 
 test("an open question is tagged a question", () => {

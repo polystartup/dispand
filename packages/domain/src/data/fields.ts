@@ -10,6 +10,9 @@ import { StorableText } from "../text.ts";
 export const FIELD_TYPES = ["text", "long-text", "number", "checkbox", "date", "url", "attachment", "single-select", "reference"] as const;
 export type FieldType = (typeof FIELD_TYPES)[number];
 
+/** Types a CSV column can fill (`data/import.ts`): files come only from uploads, and a link names a row by its id. */
+export const IMPORTABLE_TYPES: ReadonlySet<FieldType> = new Set(["text", "long-text", "number", "checkbox", "date", "url", "single-select"]);
+
 export const CELL_LIMITS = { text: 10_000, "long-text": 100_000, url: 2_000, attachments: 20 } as const;
 export const MAX_CHOICES = 100;
 const MAX_HINT = 3000;

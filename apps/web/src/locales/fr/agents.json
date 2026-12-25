@@ -44,6 +44,7 @@
     "saveFailed": "Impossible d’enregistrer l’agent. Vérifiez les détails et réessayez.",
     "builtIn": "{{assistant}} est l’agent intégré de l’espace de travail : il ne peut être ni renommé ni supprimé.",
     "resetFailed": "Impossible de rétablir le champ. Réessayez.",
+    "permissionFailed": "Impossible de modifier « {{action}} » : elle fonctionne toujours comme affiché. Réessayez.",
     "name": "Nom",
     "description": "Description",
     "descriptionHint": "À quoi il sert et quand le consulter : les agents qui peuvent le consulter lisent ceci.",
@@ -247,8 +248,10 @@
     "forms_other": "{{count}} formulaires sur des pages le lancent : ils sont supprimés avec lui.",
     "others_one": "{{count}} d’entre eux est sur la page de quelqu’un d’autre.",
     "others_other": "{{count}} d’entre eux sont sur les pages d’autres personnes.",
+    "built_one": "{{count}} page créée par un agent le lance : son bouton ne marchera plus.",
+    "built_other": "{{count}} pages créées par des agents le lancent : leurs boutons ne marcheront plus.",
     "counting": "Recherche des pages qui l’utilisent…",
-    "countFailed": "Dispand n’a pas pu vérifier quelles pages l’utilisent. Ses formulaires sur les pages, de tout le monde, sont supprimés avec lui.",
+    "countFailed": "Dispand n’a pas pu vérifier quelles pages l’utilisent. Ses formulaires sur les pages, de tout le monde, sont supprimés avec lui, et un bouton d’une page construite par un agent cesse de fonctionner.",
     "turnOffText": "Pour l’arrêter un moment, désactivez-le plutôt : il ne lance plus rien jusqu’à ce qu’on le réactive, et ses formulaires restent.",
     "turnOff": "Désactiver plutôt",
     "cancel": "Annuler",
@@ -296,14 +299,19 @@
       "json": "Les arguments ne sont pas du JSON",
       "jsonObject": "Les arguments sont un objet JSON : { … }",
       "idPath": "Indiquez où se trouve l’identifiant d’un élément",
-      "interval": "Une interrogation s’exécute toutes les 1 à 1440 minutes"
+      "interval": "Une interrogation s’exécute toutes les 1 à 1440 minutes",
+      "unsaved": {
+        "signature": "Le secret de signature n’est pas enregistré : choisissez Enregistrer le secret, ou effacez-le.",
+        "budget": "Les limites de dépenses ne sont pas appliquées : choisissez Appliquer les limites de dépenses, ou remettez-les comme avant."
+      }
     },
     "overridden": {
       "name": "Nom",
       "instructions": "Ce qu’on dit à l’agent",
       "config": "Quand il se déclenche",
       "concurrency": "Jobs simultanés",
-      "rateCap": "Jobs par heure"
+      "rateCap": "Jobs par heure",
+      "doneWhen": "Terminé quand"
     },
     "resetFailed": "Impossible de réinitialiser le champ : la valeur du plugin n’est peut-être plus autorisée. Modifiez-le à la main.",
     "name": "Nom",
@@ -316,8 +324,30 @@
     "enabled": "Activé",
     "save": "Enregistrer",
     "createButton": "Créer le déclencheur",
+    "createOff": "Créer, désactivé",
+    "createOffHint": "Désactivé, il ne lance rien tant que vous ne l’activez pas : essayez-le d’abord.",
     "delete": "Supprimer le déclencheur",
     "oneAtATimeWebhook": "Une livraison qui arrive pendant que le Job de ce déclencheur tourne encore attend qu’il se termine."
+  },
+  "try": {
+    "now": "Essayer maintenant",
+    "item": "Essayer sur cet élément",
+    "running": "Démarrage…",
+    "hint": "Lance un Job d’essai maintenant, à partir du déclencheur tel qu’enregistré. Rien ne change sans votre approbation, et ce que vous approuvez se fait pour de vrai. Le déclencheur reste tel quel.",
+    "change": {
+      "legend": "Essayer sur un changement enregistré",
+      "label": "Changement",
+      "loading": "Chargement des changements…",
+      "none": "Aucun changement enregistré de cette table ne correspond encore à ce déclencheur. Modifiez une ligne, puis revenez.",
+      "option": "{{when}} · {{operation}} · {{row}}",
+      "fields": " ({{fields}})",
+      "created": "Ajoutée",
+      "updated": "Modifiée",
+      "deleted": "Supprimée",
+      "noLabel": "une ligne supprimée depuis ou sans nom",
+      "note": "Seuls sont listés les changements que ce déclencheur surveille et dont la ligne remplit ses conditions maintenant.",
+      "button": "Essayer sur ce changement"
+    }
   },
   "poll": {
     "calling": "Appel de l’outil…",
@@ -341,7 +371,7 @@
     "action": "Action",
     "pickAction": "Choisir une action",
     "actionNone": "Aucune action de cet outil ne peut être lue par une interrogation : autorisez-en une sur la page de l’outil.",
-    "actionHint": "Seulement les actions que les interrogations peuvent lire : en lecture seule, et qu’aucun agent n’utilise après demande.",
+    "actionHint": "Seulement les actions que les interrogations peuvent lire : en lecture seule, et qu’aucun agent ne doit demander avant d’utiliser.",
     "preset": "Rempli d’après la fiche de l’outil dans le catalogue : modifiez ce qu’il vous faut.",
     "arguments": "Arguments (JSON)",
     "argumentsHint": "{{lastPoll}} dans une valeur désigne le moment où l’élément le plus récent a été trouvé ; {{lastPollEpoch}} ce moment en secondes depuis 1970.",
@@ -353,7 +383,21 @@
     "every": "Toutes les (minutes)",
     "cap": "Au plus, Jobs par heure",
     "capHint": "Au-delà, les nouveaux éléments attendent leur tour : aucun n’est perdu.",
-    "latest": "Dernières interrogations"
+    "latest": "Dernières interrogations",
+    "check": {
+      "button": "Vérifier",
+      "running": "Vérification…",
+      "found_one": "{{found}} élément depuis le {{since}}, avec un identifiant.",
+      "found_other": "{{found}} éléments depuis le {{since}}, chacun avec un identifiant.",
+      "noId_one": "{{noId}} autre n’a pas d’identifiant et ne lancerait rien.",
+      "noId_other": "{{noId}} autres n’ont pas d’identifiant et ne lanceraient rien.",
+      "tooLarge_one": "{{tooLarge}} d’entre eux dépasse 256 Kio : il ne lancerait aucun Job.",
+      "tooLarge_other": "{{tooLarge}} d’entre eux dépassent 256 Kio : ils ne lanceraient aucun Job.",
+      "none": "Aucun élément depuis le {{since}}. S’il en est arrivé ce dernier jour, vérifiez les arguments et « Éléments à ».",
+      "more": "La vérification ne lit que la première page ; une interrogation les lit toutes.",
+      "item": "Un élément, tel que son Job le reçoit",
+      "result": "Résultat de la vérification"
+    }
   },
   "change": {
     "op": {
@@ -377,7 +421,30 @@
     "anyField": "N’importe quel champ",
     "cap": "Au plus, Jobs par heure",
     "capHint": "Au-delà, les changements attendent leur tour : aucun n’est perdu.",
+    "onlyWhen": "Seulement si",
+    "onlyWhenHint": "Toutes doivent être vraies, sur la ligne telle qu’elle est quand la modification est prise en compte (les dernières valeurs d’une ligne supprimée). Une modification qui ne correspond pas ne lance rien.",
+    "noCondition": "Aucune condition : chaque modification ci-dessus lance un Job.",
+    "addCondition": "Ajouter une condition",
+    "conditionBroken": "Une condition ne correspond plus à la table : ce déclencheur ne lance rien tant que vous ne la corrigez pas. {{reason}}",
+    "sentence": {
+      "starts": "Lance un Job quand une ligne de {{table}} est {{what}}{{touched}}{{only}}.",
+      "created": "créée",
+      "updated": "modifiée",
+      "deleted": "supprimée",
+      "fields": " (modification de {{fields}})",
+      "conditions": ", mais seulement si {{conditions}}"
+    },
     "recent": "Récents"
+  },
+  "doneWhen": {
+    "legend": "Terminé quand",
+    "hint": "Vérifié à la fin de chaque Job. Un Job qui se termine sans cela échoue : « Terminé, mais son résultat n’est pas là ».",
+    "wrote": "Il a ajouté ou modifié une ligne dans",
+    "anyTable": "Aucune table à vérifier",
+    "deletedTable": "Une table supprimée",
+    "row": "La ligne qui l’a lancé",
+    "addCondition": "Ajouter une vérification sur la ligne",
+    "broken": "Cette vérification est ignorée tant que vous ne la corrigez pas. {{reason}}"
   },
   "escalations": {
     "title": "Peut solliciter",
@@ -441,6 +508,7 @@
     "shortAt_day": "Il reste trop peu du budget quotidien de {{name}} pour le prochain appel, depuis {{time}}",
     "shortAt_month": "Il reste trop peu du budget mensuel de {{name}} pour le prochain appel, depuis {{time}}",
     "alsoLimited": "Aussi limité par :",
+    "otherLine": "{{name}} : {{state}}",
     "other_workspace_month": "Le budget mensuel de cet espace de travail",
     "other_agent_day": "Le budget quotidien de {{name}}",
     "other_agent_month": "Le budget mensuel de {{name}}",
@@ -450,7 +518,7 @@
     "other_trigger_day": "Le budget quotidien de {{name}}",
     "other_trigger_month": "Le budget mensuel de {{name}}",
     "atOnce": "Ces réglages s’appliquent tout de suite, aux Jobs déjà en cours.",
-    "scheduleHint": "Une fois atteint, sa planification attend, puis se déclenche une fois, pour sa dernière heure prévue.",
+    "scheduleHint": "Une fois atteint, sa planification attend, puis se déclenche une fois, pour sa dernière heure prévue. Une planification qui ne coûte rien à cet espace de travail continue.",
     "agentDefault": "Limite de l’agent ({{amount}}, la valeur par défaut de l’espace)",
     "agentLimit": "Limite de l’agent ({{amount}})",
     "lowered_day": "{{name}} a dépensé {{spent}} aujourd’hui. À {{limit}}, son travail est mis en pause jusqu’à minuit.",
@@ -482,13 +550,13 @@
     "manual": "Sélectionnez l’URL et copiez-la.",
     "once": "Copiez-la maintenant : Dispand ne l’affiche qu’une fois. Quiconque a cette URL peut démarrer les Jobs de cet agent avec le texte de son choix : gardez-la comme un mot de passe.",
     "try": "Essayez :",
-    "madeAt": "Créée {{when}}.",
+    "madeAt": "Créée le {{when}}.",
     "none": "Pas encore d’URL.",
     "make": "Créer l’URL",
     "replace": "Remplacer l’URL",
     "keep": "La garder",
     "replaceConfirm": "Remplacer l’URL ? L’URL actuelle cesse de fonctionner aussitôt. Mettez à jour chaque service qui l’appelle.",
-    "notPublic": "Cette adresse n’est joignable que depuis votre réseau : un service sur internet ne peut pas l’appeler. Donnez une adresse publique à Dispand, ou utilisez un Poll.",
+    "notPublic": "Cette adresse n’est joignable que depuis votre réseau : un service sur internet ne peut pas l’appeler. Donnez une adresse publique à Dispand, ou utilisez une interrogation.",
     "latest": "Dernières livraisons",
     "noDelivery": "Aucune livraison pour l’instant. Envoyez-en une depuis le service, ou avec la commande ci-dessus.",
     "signature": {
@@ -501,7 +569,7 @@
       "replace": "Remplacer le secret",
       "remove": "Retirer la vérification",
       "secret": "Secret de signature",
-      "save": "Enregistrer",
+      "save": "Enregistrer le secret",
       "cancel": "Annuler",
       "hint": {
         "github": "Le secret saisi dans les réglages du webhook sur GitHub.",
@@ -528,5 +596,65 @@
     "nobody": "Son propriétaire est parti : une fois modifié par vous, ses exécutions sont les vôtres.",
     "apply": "Appliquer",
     "failed": "Impossible de le modifier. Réessayez."
+  },
+  "rule": {
+    "modes": "Choix du modèle",
+    "fixed": "Fixe",
+    "tags": "Par étiquettes",
+    "hint": "Correspond à au moins une étiquette de chaque groupe utilisé. Laissez un groupe vide pour tout autoriser.",
+    "groups": {
+      "class": "Classe",
+      "provider": "Fournisseur",
+      "billing": "Facturation",
+      "harness": "Harnais"
+    },
+    "classes": {
+      "frontier": "Frontier",
+      "premium": "Premium",
+      "standard": "Standard",
+      "economy": "Économique",
+      "lightweight": "Léger"
+    },
+    "providers": {
+      "anthropic": "Anthropic",
+      "openai": "OpenAI"
+    },
+    "billings": {
+      "user": "Abonnement personnel",
+      "workspace": "API de l’espace"
+    },
+    "budgetFallback": "Une API correspondante peut utiliser le budget de l’espace si aucun abonnement n’est disponible.",
+    "budgetOnly": "Les appels d’API comptent dans le budget de l’espace.",
+    "subscriptionsOnly": "Ce que vous lancez utilise vos propres abonnements, et une planification ceux de son propriétaire ; une planification qui s’exécute sur la clé de modèle de l’espace de travail ne correspond à rien. S’ils sont tous occupés, l’exécution attend.",
+    "previewFailed": "Impossible de vérifier ce que ces étiquettes trouvent.",
+    "retry": "Réessayer",
+    "pickTag": "Choisissez une étiquette pour trouver des modèles.",
+    "noMatch": "Aucun modèle ne correspond. Changez un groupe ou retirez une étiquette.",
+    "connectTitle": "Connectez votre abonnement sur un runner",
+    "connectText": "Connectez-vous sur le runner et inscrivez-le une fois pour tous les agents compatibles.",
+    "connectOn": "Configurer sur {{harness}}",
+    "matches_one": "{{count}} correspondance",
+    "matches_other": "{{count}} correspondances",
+    "available_one": "{{count}} disponible",
+    "available_other": "{{count}} disponibles",
+    "via": "{{model}} via {{harness}}",
+    "waiting": "En attente d’une correspondance",
+    "reasoning": "Raisonnement",
+    "clear": "Effacer les étiquettes",
+    "previewChat": "Aperçu de la conversation",
+    "chatTitle": "Conversation avec {{agent}}",
+    "thisAgent": "cet agent",
+    "chatStays": "Une conversation lancée maintenant resterait sur {{model}} via {{harness}}.",
+    "chatWaits": "Aucune connexion correspondante ne peut la prendre maintenant : occupée, hors ligne ou déconnectée. Une conversation lancée maintenant attendrait qu’une le puisse.",
+    "yourSubscription": "Votre abonnement",
+    "workspaceBudget": "Budget de l’espace",
+    "ready": "Disponible",
+    "blocked": {
+      "busy": "Occupé",
+      "offline": "Hors ligne",
+      "signIn": "Reconnexion requise",
+      "budget": "Budget atteint"
+    },
+    "emptySave": "Choisissez au moins une étiquette avant d’enregistrer."
   }
 }

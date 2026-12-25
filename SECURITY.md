@@ -366,6 +366,7 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "refusals › a server announcing more than a message's budget in one answer is cut off before it is read",
   "refusals › a custom tool naming the reserved address, or another entry, gets no server",
   "sending › SMTP is refused like IMAP: no STARTTLS on 587 (the password never sent), a certificate for another name, Dispand's own addresses",
+  "sending › an install's own way to the SMTP server carries bytes only: the checked IP and the real port go to it, and TLS, the certificate and STARTTLS stay Dispand's",
   "as a catalog tool › installed with an address and an app password; agents can't add one, and a custom address of its scheme is refused";
   [`address.test.ts`](packages/domain/src/tools/mail/address.test.ts): "%o is refused" (ports other than 993, 143, 465 and 587, and anything but a host name),
   "its settings are sealed to the whole address, both servers: any other mailbox address can't open them";
@@ -410,6 +411,27 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`plugin-servers.test.ts`](apps/runner/src/plugin-servers.test.ts): "a plugin reference the record doesn't hold is refused before anything is fetched; files under another name are refused".
   On the bare install, Dispand installs a native plugin only where the runner's own config opted in. In the container runner, it runs instead on its agent's grant:
   [`native-plugins.test.ts`](packages/domain/src/agents/native-plugins.test.ts): "a member, a Job, another workspace's or a generated plugin can't be granted; nothing is saved".
+- **With plugin scans, every write checks the scan of the content it stores; without them, nothing changes.**
+  [`scans.test.ts`](packages/domain/src/plugins/scans.test.ts): "an install stores the digest of its own read, and needs that read's scan as shown",
+  "updates check the scan of the read they store, a silent one included; a native approval needs a finished scan",
+  "a Job's write never carries unscanned, and passes only with a finished scan that isn't malware",
+  "without plugin scans, previews show no scan and every write goes on as before".
+- **A plugin is read only at the commit its listing says, or at the latest scanned version offered now; an update never goes back.**
+  [`scanned-version.test.ts`](packages/domain/src/plugins/scanned-version.test.ts): "without plugin scans, no version is offered and no commit can be asked for",
+  "install at a scanned commit stores that commit and checks its digest",
+  "a commit that reads as another digest under today's listing is unscanned",
+  "an update offers only a later descendant of the installed commit, and checks it again when it applies".
+- **An update by itself acts as the manager who turned it on, and moves only what needs no decision: under a scan no worse than the installed one's, or, without plugin scans, never code that runs on runners.**
+  [`auto-update.test.ts`](packages/domain/src/plugins/auto-update.test.ts): "without plugin scans it follows the listed commit: skill text moves, runner code, rights and instructions wait",
+  "quietUpdate waits when an agent's or a trigger's instructions change, on a new definition, and on a worse scan",
+  "a newer scan is worse with more findings of a kind and severity, a file not read, or a file not scanned whose bytes are new",
+  "quietUpdate turns auto-update off when its manager left; setAutoUpdate needs a person, a finished scan and versions".
+- **With plugin scans, a native revision pinned from a read found malicious reaches no new session, read at each start; without them, every revision is delivered.**
+  [`native-withheld.test.ts`](packages/domain/src/plugins/native-withheld.test.ts): "a native revision whose read is malicious isn't delivered to a new session; its skills still are; a cleared scan delivers it again",
+  "without plugin scans every native revision is delivered".
+  Out of scope: a pin made before the read's digest was kept that isn't at the installed commit carries none and isn't
+  withheld until its next pin (every pin since carries it); a pin that moves between a start's read and its check fails that
+  start at the runner's fetch, which serves only the current revision.
 - **Skill files never name a path outside their skill.**
   [`package.test.ts`](packages/domain/src/skills/package.test.ts): "refuses unsafe paths";
   [`skills.test.ts`](apps/runner/src/skills.test.ts): "an unsafe path is refused before anything is written".
@@ -438,12 +460,21 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`mcp.test.ts`](apps/runner/src/mcp.test.ts): "isConnectorUrl: its own /mcp and /mcp/chatgpt, whatever the host's case, an explicit default port, a trailing slash or a query".
 - **The runner's container image runs each session's CLI in a worker of its own.**
   [`contract.test.ts`](apps/runner/test/sandbox/contract.test.ts): "non-root, read-only image, no capability, no network, only its own storage and its own variables";
+  [`limits.test.ts`](apps/runner/src/sandbox/limits.test.ts): "every worker has memory, CPU, process and tmpfs limits, the defaults unless the runner's config sets them";
   [`launch-sites.test.ts`](apps/runner/src/sandbox/launch-sites.test.ts): "every process the runner starts is classified, and each worker site passes a worker's launch";
   [`claude-code.test.ts`](apps/runner/src/claude-code.test.ts): "a package that doesn't match the lockfile's integrity hash is never installed".
 - **A worker's only route is its supervisor.**
   [`egress.test.ts`](apps/runner/test/sandbox/egress.test.ts): "reaches no metadata, host, supervisor or other worker address, by any form or name; a public host, and the model forwarder".
 - **Every charged call a worker sends on the runner's model key is counted, and none goes out once a limit holds its session.**
   [`egress.test.ts`](apps/runner/src/sandbox/egress.test.ts): "each charged call through the forwarder is reported by its provider's counts, and none goes out once held".
+- **A runner tool with its own image (`sandbox.image`) runs only in a worker of its own under gVisor, on the public internet only.**
+  It holds an empty scratch folder in memory and nothing of the runner's, reaches port 443 only, gets no model route and no polls, and is refused under runc and on the bare install.
+  [`browser.test.ts`](apps/runner/test/sandbox/browser.test.ts): "holds no runner file or login, no Docker socket and no capability; a screenshot's path can't reach the runner's config",
+  "reaches no local network, by address or by a name resolving to one, nor plain http; the public internet only", "a page can't use the supervisor's model forwarder",
+  "sees no other session, and each worker is gone once its session ends", "a runner tool with its own image is refused under runc";
+  [`egress.test.ts`](apps/runner/src/sandbox/egress.test.ts): "a public-only list refuses every private and special-purpose range, in every form, and still lets public addresses through",
+  "a CONNECT to a name resolving to a private address is refused on a public-only route, not on another";
+  [`sessions.test.ts`](apps/runner/src/sessions.test.ts): "a runner tool with its own image ends the start on a runner without gVisor, before the CLI starts or any folder is made".
 - **A personal subscription is spent only on its subscriber's own work, and never enters a worker.** Their own work: a Job
   or chat they start by hand, a workflow run they start themselves (not a page's code or a Job), a consult whose
   every Job up its chain is theirs, the first one started by hand, and the Jobs and runs of a schedule they own unless it

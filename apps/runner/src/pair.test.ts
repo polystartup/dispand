@@ -101,8 +101,12 @@ test("a re-pair keeps what the owner set by hand; a first pairing keeps nothing"
   expect(keptConfig(dir)).toEqual({ allowBypass: false });
   const root = mkdtempSync(join(tmpdir(), "root-"));
   const modelKeys = { anthropic: "sk-ant-x" };
-  writeFileSync(join(dir, "config.json"), JSON.stringify({ server: "https://d.test", token: "t", runnerId: "r", roots: [root], allowBypass: true, modelKeys }));
-  expect(keptConfig(dir)).toEqual({ allowBypass: true, modelKeys });
+  const workerLimits = { memory: "2g", cpus: 1 };
+  writeFileSync(
+    join(dir, "config.json"),
+    JSON.stringify({ server: "https://d.test", token: "t", runnerId: "r", roots: [root], allowBypass: true, modelKeys, workerLimits }),
+  );
+  expect(keptConfig(dir)).toEqual({ allowBypass: true, modelKeys, workerLimits });
 });
 
 test("pair: the command pairs into the config dir, keeping what the owner set by hand", async () => {

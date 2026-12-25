@@ -1,20 +1,22 @@
-import type { Cell, FieldSchema } from "@dispand/domain/data/fields";
+import { type Cell, cellText, type FieldSchema } from "@dispand/domain/data/fields";
 import type { RowQuery } from "@dispand/domain/data/query";
 import { matchQuery, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ColumnDef, flexRender, type RowSelectionState, rowSelectionFeature, tableFeatures, useTable } from "@tanstack/react-table";
-import { Maximize2, Plus, Trash2 } from "lucide-react";
+import { Download, Maximize2, Plus, Trash2 } from "lucide-react";
 import { type KeyboardEvent, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { api, orpc } from "../../lib/api.ts";
+import { toCsv } from "../../lib/csv.ts";
 import { type GridKey, type GridPos, nextCell } from "../../lib/grid-keys.ts";
 import { useTableWatch } from "../../lib/table-watch.ts";
 import { AttachmentCell } from "./AttachmentCell.tsx";
 import { CellEditor, type CommitMove } from "./CellEditor.tsx";
 import { CellView } from "./CellView.tsx";
 import { FieldMenu } from "./FieldMenu.tsx";
+import { ImportButton } from "./ImportDialog.tsx";
 import { FIELD_TYPE_UI, useFieldTypeLabel } from "./field-types.ts";
 import { focusOnMount } from "../settings/parts.tsx";
 import { NewFieldPopover } from "./NewFieldPopover.tsx";
@@ -23,15 +25,23 @@ import { patchListRows, rowWrites, setListCell } from "./row-writes.ts";
 import { ViewBar } from "./ViewBar.tsx";
 
 const PAGE = 100;
+/** `rows.delete` takes this many ids. */
+const MAX_DELETE = 500;
+/** The most rows the list reads past (its offset stops at 100,000), in its largest pages. */
+const CSV_PAGE = 500;
+const CSV_MAX = 100_500;
 
 type Page = Awaited<ReturnType<typeof api.rows.list>>;
 type Row = Page["rows"][number];
 
-const MOVES: ReadonlySet<string> = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Tab"]);
+const MOVES: ReadonlySet<string> = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Tab", "Home", "End", "PageUp", "PageDown"]);
 /** Types whose editor is a text box, so typing a character starts editing with it. */
 const TYPED: ReadonlySet<FieldSchema["type"]> = new Set(["text", "long-text", "number", "url", "date"]);
 /** The only table feature the grid uses: the server sorts, filters and pages the rows. */
 const features = tableFeatures({ rowSelectionFeature });
+
+/** The cell's element, for the grid's `aria-activedescendant`. */
+const cellId = (rowId: string, fieldId: string) => `cell-${rowId}-${fieldId}`;
 
 const same = (a: Cell | undefined, b: Cell) => JSON.stringify(a ?? null) === JSON.stringify(b);
 
@@ -42,6 +52,8 @@ const same = (a: Cell | undefined, b: Cell) => JSON.stringify(a ?? null) === JSO
  */
 type Props = {
   tableId: string;
+  /** The table's name, for the downloaded file. */
+  name: string;
   fields: FieldSchema[];
   selectedField?: string;
   onSchemaChanged: () => void;
@@ -59,6 +71,41 @@ function SelectBox({ label, checked, onChange }: { label: string; checked: boole
     <label className="grid size-11 place-items-center">
       <input type="checkbox" aria-label={label} checked={checked} onChange={onChange} className="size-4 accent-[var(--accent)]" />
     </label>
+  );
+}
+
+/** What names a row in its controls: its first field's value, as the grid shows it (`CellView`). `unknownFile` names a file that is gone. */
+function rowName(row: Row, field: FieldSchema | undefined, files: Page["attachments"], references: Page["references"], unknownFile: string) {
+  const value = (field && row.values[field.id]) ?? null;
+  // A checkbox shows a tick or nothing: no words to name a row with.
+  if (!field || value === null || field.type === "checkbox") return "";
+  if (Array.isArray(value)) return value.map((id) => files[id]?.name ?? unknownFile).join(", ");
+  if (field.type === "long-text") return String(value).split("\n")[0];
+  // The label is the whole first field of the row it points to, a long text included.
+  if (field.type === "reference") return references[String(value)]?.label.trim().split("\n")[0] || String(value);
+  return cellText(field, value);
+}
+
+/** A row's checkbox and the button that opens it, both named after the row. */
+function RowControls({
+  name,
+  selected,
+  onSelect,
+  onOpen,
+}: Readonly<{ name: string; selected: boolean; onSelect: (event: unknown) => void; onOpen: () => void }>) {
+  const { t } = useTranslation("data");
+  return (
+    <span className="flex items-center gap-1">
+      <SelectBox label={t("grid.select", { name })} checked={selected} onChange={onSelect} />
+      <button
+        type="button"
+        aria-label={t("grid.open", { name })}
+        onClick={onOpen}
+        className="grid size-11 place-items-center rounded-md text-muted hover:bg-hover hover:text-fg"
+      >
+        <Maximize2 size={13} aria-hidden />
+      </button>
+    </span>
   );
 }
 
@@ -116,31 +163,54 @@ function heldByEditor(grid: HTMLElement | null) {
   return !!editor;
 }
 
-/**
- * The active cell and its open editor. `active` is a position, and a sort, a filter, a moved field
- * or a deleted row can put another cell there: the editor follows its own cell, and closes when
- * that cell is gone.
- */
-function useActiveCell(rows: Row[], fields: FieldSchema[]) {
-  const [active, setActive] = useState<GridPos | null>(null);
-  const [editing, setEditing] = useState<{ rowId: string; fieldId: string; initialText?: string } | null>(null);
-  if (editing) {
-    const row = rows.findIndex((r) => r.id === editing.rowId);
-    const col = fields.findIndex((f) => f.id === editing.fieldId);
-    if (row < 0 || col < 0) {
-      setEditing(null);
-      setActive(null);
-    } else if (active?.row !== row || active.col !== col) setActive({ row, col });
+/** Every row the filter and sort show, read again from the server so rows not loaded yet count too, saved as a CSV file. */
+async function downloadCsv(tableId: string, name: string, fields: FieldSchema[], query: RowQuery) {
+  const rows: Row[] = [];
+  const files: Record<string, string> = {};
+  const labels: Record<string, string> = {};
+  let total = Infinity;
+  while (rows.length < Math.min(total, CSV_MAX)) {
+    const page = await api.rows.list({ tableId, query, offset: rows.length, limit: CSV_PAGE });
+    total = page.total;
+    if (page.rows.length === 0) break;
+    rows.push(...page.rows);
+    for (const [id, file] of Object.entries(page.attachments)) files[id] = file.name;
+    for (const [id, ref] of Object.entries(page.references)) labels[id] = ref.label;
   }
-  return { active, setActive, editing, setEditing };
+  const url = URL.createObjectURL(new Blob([toCsv(fields, rows, { files, rows: labels })], { type: "text/csv;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `${name || tableId}.csv`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+  return { written: rows.length, total };
 }
 
-export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, onQueryChange, onOpenRow, requiredParent }: Props) {
-  const { t } = useTranslation(["data", "common"]);
-  const typeLabel = useFieldTypeLabel();
-  const [adding, setAdding] = useState(false);
-  const queryClient = useQueryClient();
-  const listKey = orpc.rows.list.key({ input: { tableId } });
+function DownloadButton({
+  onMessage,
+  ...table
+}: {
+  tableId: string;
+  name: string;
+  fields: FieldSchema[];
+  query: RowQuery;
+  onMessage: (message: string | null) => void;
+}) {
+  const { t } = useTranslation("data");
+  const download = useMutation({
+    mutationFn: () => downloadCsv(table.tableId, table.name, table.fields, table.query),
+    onSuccess: ({ written, total }) => onMessage(written < total ? t("grid.downloadCut", { count: written }) : null),
+    onError: (err) => onMessage(t("grid.downloadFailed", { message: err.message })),
+  });
+  return (
+    <Button variant="ghost" size="sm" disabled={download.isPending} onClick={() => download.mutate()}>
+      <Download /> {download.isPending ? t("grid.downloading") : t("grid.download")}
+    </Button>
+  );
+}
+
+/** The rows loaded so far, page by page, with the files and references their cells name. `busy`: the owner is on a cell. */
+function useRows(tableId: string, query: RowQuery, busy: boolean) {
   const rowsQuery = useInfiniteQuery(
     orpc.rows.list.infiniteOptions({
       input: (offset: number) => ({ tableId, query, offset, limit: PAGE }),
@@ -149,17 +219,74 @@ export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, o
         const loaded = all.reduce((n, p) => n + p.rows.length, 0);
         return loaded < last.total ? loaded : undefined;
       },
+      // While the owner is on a cell, rows don't move under the cursor: the grid's `useTableWatch` reads what came meanwhile.
+      refetchOnWindowFocus: () => !busy,
+      refetchOnReconnect: () => !busy,
     }),
   );
   const rows = useMemo(() => rowsQuery.data?.pages.flatMap((p) => p.rows) ?? [], [rowsQuery.data]);
   const total = rowsQuery.data?.pages.at(-1)?.total ?? 0;
   const files = useMemo(() => Object.assign({}, ...(rowsQuery.data?.pages.map((p) => p.attachments) ?? [])) as Page["attachments"], [rowsQuery.data]);
   const references = useMemo(() => Object.assign({}, ...(rowsQuery.data?.pages.map((p) => p.references) ?? [])) as Page["references"], [rowsQuery.data]);
+  return { rowsQuery, rows, total, files, references };
+}
+
+/** A deletion under way finishes in this dialog: closed meanwhile, it couldn't say why it was refused. */
+function DeleteRowsDialog({
+  open,
+  count,
+  pending,
+  error,
+  onOpenChange,
+  onDelete,
+}: Readonly<{ open: boolean; count: number; pending: boolean; error: Error | null; onOpenChange: (open: boolean) => void; onDelete: () => void }>) {
+  const { t } = useTranslation("data");
+  return (
+    <Dialog open={open} onOpenChange={(next) => !pending && onOpenChange(next)}>
+      <DialogContent>
+        <DialogTitle>{t("grid.deleteTitle", { count })}</DialogTitle>
+        <DialogDescription>{t("grid.irreversible")}</DialogDescription>
+        {error && (
+          <p role="alert" className="text-[13px] text-danger">
+            {t("grid.deleteFailed", { message: error.message })}
+          </p>
+        )}
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" disabled={pending} onClick={() => onOpenChange(false)}>
+            {t("grid.cancel")}
+          </Button>
+          <Button variant="destructive" disabled={pending} onClick={onDelete}>
+            {t("grid.delete")}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function Grid({ tableId, name, fields, selectedField, onSchemaChanged, query, onQueryChange, onOpenRow, requiredParent }: Props) {
+  const { t } = useTranslation(["data", "common"]);
+  const typeLabel = useFieldTypeLabel();
+  const [adding, setAdding] = useState(false);
+  const queryClient = useQueryClient();
+  // By ids, never by position: rows read again may have moved.
+  const [activeCell, setActiveCell] = useState<{ rowId: string; fieldId: string } | null>(null);
+  const [editing, setEditing] = useState<{ initialText?: string } | null>(null);
+  const busy = activeCell !== null || editing !== null;
+  const listKey = orpc.rows.list.key({ input: { tableId } });
+  const { rowsQuery, rows, total, files, references } = useRows(tableId, query, busy);
   const filtered = query.filters.length > 0;
   // Every row, for "N of M rows" while a filter hides some.
   const all = useQuery({ ...orpc.rows.list.queryOptions({ input: { tableId, limit: 1 } }), enabled: filtered });
 
-  const { active, setActive, editing, setEditing } = useActiveCell(rows, fields);
+  const position = activeCell && { row: rows.findIndex((r) => r.id === activeCell.rowId), col: fields.findIndex((f) => f.id === activeCell.fieldId) };
+  const active: GridPos | null = position && position.row >= 0 && position.col >= 0 ? position : null;
+  const setActive = (pos: GridPos | null) => setActiveCell(pos && { rowId: rows[pos.row]!.id, fieldId: fields[pos.col]!.id });
+  // Its row or field is gone (deleted, or out of the filter): the cell is left.
+  if (activeCell && !active) {
+    setActiveCell(null);
+    setEditing(null);
+  }
   const [error, setError] = useState<string | null>(null);
   const [selection, setSelection] = useState<RowSelectionState>({});
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -168,7 +295,6 @@ export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, o
   // Changes made elsewhere (another tab, a workflow) reach the grid, but never while the owner is on
   // a cell: rows don't move under the cursor. What came meanwhile is read once the cell is left.
   const [stale, setStale] = useState(false);
-  const busy = active !== null || editing !== null;
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: listKey });
     void queryClient.invalidateQueries({ queryKey: orpc.tables.get.key({ input: { id: tableId } }) });
@@ -238,15 +364,20 @@ export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, o
 
   const remove = useMutation({
     ...rowWrites(tableId),
-    mutationFn: (ids: string[]) => api.rows.delete({ ids }),
-    onSuccess: (_, ids) => {
+    mutationFn: async (ids: string[]) => {
+      for (let i = 0; i < ids.length; i += MAX_DELETE) {
+        const batch = ids.slice(i, i + MAX_DELETE);
+        await api.rows.delete({ ids: batch });
+        // Each batch leaves the grid once deleted, even when a later one is refused.
+        const gone = new Set(batch);
+        patchRows((list) => list.filter((r) => !gone.has(r.id)), -batch.length);
+      }
+    },
+    onSuccess: () => {
       setSelection({});
       setConfirmDelete(false);
       setActive(null);
-      const gone = new Set(ids);
-      patchRows((list) => list.filter((r) => !gone.has(r.id)), -ids.length);
     },
-    onError: (err) => setError(t("grid.deleteFailed", { message: err.message })),
   });
 
   const columns = useMemo<ColumnDef<typeof features, Row>[]>(
@@ -256,26 +387,13 @@ export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, o
         header: ({ table }) => (
           <SelectBox label={t("grid.selectAll")} checked={table.getIsAllRowsSelected()} onChange={table.getToggleAllRowsSelectedHandler()} />
         ),
-        cell: ({ row }) => (
-          <span className="flex items-center gap-1">
-            <SelectBox label={t("grid.select")} checked={row.getIsSelected()} onChange={row.getToggleSelectedHandler()} />
-            <button
-              type="button"
-              aria-label={t("grid.open")}
-              onClick={() => onOpenRow(row.original.id)}
-              className="grid size-11 place-items-center rounded-md text-muted hover:bg-hover hover:text-fg"
-            >
-              <Maximize2 size={13} aria-hidden />
-            </button>
-          </span>
-        ),
       },
       ...fields.map((field): ColumnDef<typeof features, Row> => ({
         id: field.id,
         accessorFn: (r) => r.values[field.id] ?? null,
       })),
     ],
-    [fields, onOpenRow, t],
+    [fields, t],
   );
 
   const table = useTable({
@@ -317,12 +435,20 @@ export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, o
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLTableElement>) => {
-    if (editing || !active || e.target !== e.currentTarget) return;
-    const key = e.key === "Tab" && e.shiftKey ? "ShiftTab" : e.key;
+    if (editing || e.target !== e.currentTarget) return;
+    if (!active) {
+      // The first key only shows where the grid starts. Tab still leaves it, and Alt or Cmd with an arrow stays the browser's.
+      const starts = (MOVES.has(e.key) && e.key !== "Tab" && !e.altKey && !e.metaKey) || e.key === "Enter" || e.key === "F2";
+      if (!starts || rows.length === 0) return;
+      e.preventDefault();
+      setActive({ row: 0, col: 0 });
+      return;
+    }
+    const key = e.key === "Tab" && e.shiftKey ? "ShiftTab" : e.ctrlKey && (e.key === "Home" || e.key === "End") ? `Ctrl${e.key}` : e.key;
     if (MOVES.has(e.key)) {
       e.preventDefault();
       setActive(nextCell(active, key as GridKey, { rows: rows.length, cols: fields.length }));
-    } else if (e.key === "Enter" || (e.key === " " && fields[active.col]?.type === "checkbox")) {
+    } else if (e.key === "Enter" || e.key === "F2" || (e.key === " " && fields[active.col]?.type === "checkbox")) {
       e.preventDefault();
       startEdit(active);
     } else if (e.key === "Backspace" || e.key === "Delete") {
@@ -338,9 +464,9 @@ export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, o
 
   // Keeps the active cell in view as the keyboard moves it.
   useEffect(() => {
-    if (!active) return;
-    gridRef.current?.querySelector(`[data-cell="${active.row}:${active.col}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [active]);
+    if (!activeCell) return;
+    gridRef.current?.querySelector("[data-field][aria-selected=true]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [activeCell]);
 
   return (
     <div className="@container grid min-w-0 gap-3">
@@ -354,8 +480,17 @@ export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, o
         <div className="contents" onClickCapture={(e) => heldByEditor(gridRef.current) && e.stopPropagation()}>
           <ViewBar fields={fields} query={query} onChange={onQueryChange} shown={total} total={filtered ? (all.data?.total ?? total) : total} />
         </div>
+        <DownloadButton tableId={tableId} name={name} fields={fields} query={query} onMessage={setError} />
+        <ImportButton tableId={tableId} name={name} fields={fields} />
         {selectedIds.length > 0 && (
-          <Button variant="outline" size="sm" onClick={() => setConfirmDelete(true)}>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              remove.reset();
+              setConfirmDelete(true);
+            }}
+          >
             <Trash2 /> {t("grid.deleteRows", { count: selectedIds.length })}
           </Button>
         )}
@@ -366,6 +501,7 @@ export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, o
           role="grid"
           aria-label={t("grid.rows")}
           aria-rowcount={total + 1}
+          aria-activedescendant={activeCell && active ? cellId(activeCell.rowId, activeCell.fieldId) : undefined}
           tabIndex={0}
           onKeyDown={onKeyDown}
           // The scrolling box around it shows the focus: it would clip the table's own outline.
@@ -398,7 +534,7 @@ export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, o
                           })()}
                           <span className="truncate text-fg">{field.name}</span>
                           <span className="ml-auto" />
-                          <FieldMenu field={field} fields={fields} tableId={tableId} onChanged={onSchemaChanged} />
+                          <FieldMenu field={field} fields={fields} tableId={tableId} onChanged={onSchemaChanged} onMoveFailed={setError} />
                         </div>
                       ) : (
                         flexRender(header.column.columnDef.header, header.getContext())
@@ -419,7 +555,13 @@ export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, o
                   if (i === 0) {
                     return (
                       <td key={cell.id} className="h-12 w-[6.5rem] bg-inherit px-2 @xl:sticky @xl:left-0 @xl:z-[5]">
-                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                        {/* Not a column's `cell`: a new function there would remount the controls and drop the focus. */}
+                        <RowControls
+                          name={rowName(row.original, fields[0], files, references, t("files.file"))?.trim() || t("row.untitled")}
+                          selected={row.getIsSelected()}
+                          onSelect={row.getToggleSelectedHandler()}
+                          onOpen={() => onOpenRow(row.id)}
+                        />
                       </td>
                     );
                   }
@@ -430,8 +572,8 @@ export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, o
                   return (
                     <td
                       key={cell.id}
-                      role="gridcell"
-                      data-cell={`${r}:${c}`}
+                      id={cellId(row.id, field.id)}
+                      role={c === 0 ? "rowheader" : "gridcell"}
                       data-field={field.name}
                       aria-selected={isActive}
                       onClick={(e) => {
@@ -506,20 +648,14 @@ export function Grid({ tableId, fields, selectedField, onSchemaChanged, query, o
         />
       )}
 
-      <Dialog open={confirmDelete} onOpenChange={setConfirmDelete}>
-        <DialogContent>
-          <DialogTitle>{t("grid.deleteTitle", { count: selectedIds.length })}</DialogTitle>
-          <DialogDescription>{t("grid.irreversible")}</DialogDescription>
-          <div className="flex justify-end gap-2">
-            <Button variant="ghost" onClick={() => setConfirmDelete(false)}>
-              {t("grid.cancel")}
-            </Button>
-            <Button variant="destructive" disabled={remove.isPending} onClick={() => remove.mutate(selectedIds)}>
-              {t("grid.delete")}
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
+      <DeleteRowsDialog
+        open={confirmDelete}
+        count={selectedIds.length}
+        pending={remove.isPending}
+        error={remove.error}
+        onOpenChange={setConfirmDelete}
+        onDelete={() => remove.mutate(selectedIds)}
+      />
     </div>
   );
 }

@@ -8,7 +8,7 @@ import { z } from "zod";
 import { type Db } from "../db/client.ts";
 import { marketplaces as marketplacesTable, plugins as pluginsTable } from "../db/schema.ts";
 import { newId } from "../ids.ts";
-import { external, message, say } from "../messages/index.ts";
+import { external, message, reasonOf, say, type Text } from "../messages/index.ts";
 import { SKILL_NAME } from "../skills/package.ts";
 import { type Tx } from "../skills/procedures.ts";
 import { readChangelog } from "./release-notes.ts";
@@ -23,7 +23,7 @@ import { marketplaceUrl } from "./names.ts";
 
 export { marketplaceUrl };
 
-type MarketplaceRow = typeof marketplacesTable.$inferSelect;
+export type MarketplaceRow = typeof marketplacesTable.$inferSelect;
 
 /** Gives a new owner the built-in marketplaces, unsynced. */
 export async function seedMarketplaces(tx: Tx, ownerId: string, workspaceId: string): Promise<void> {
@@ -99,11 +99,50 @@ async function nativeRead(root: string): Promise<PluginFile[] | null> {
   }
 }
 
-/** Fetches an entry's plugin (from its own repository, or its marketplace's for a relative path) and reads it. */
+/**
+ * Every entry of a Git marketplace at its tip, each read as a workspace's sync and `readEntry` read it (same fetch limits
+ * and refusals), with no database and no workspace: a server embedding Dispand can read the built-in marketplaces
+ * (`BUILT_IN_MARKETPLACES`). An entry that can't be read is said, and the others still are. Skill sites are not read here.
+ */
+export async function* readMarketplace(
+  url: string,
+  allowFile = false,
+): AsyncGenerator<{ entryName: string; sha: string; read: Awaited<ReturnType<typeof readEntry>> } | { entryName: string; failed: Text }> {
+  const { kind, entries } = await readSource("git", url, allowFile);
+  for (const entry of entries) {
+    try {
+      const read = await readEntry({ url, kind }, entry, allowFile);
+      yield { entryName: entry.name, sha: read.sha, read };
+    } catch (err) {
+      if (!(err instanceof Error)) throw err;
+      yield { entryName: entry.name, failed: reasonOf(err) };
+    }
+  }
+}
+
+/**
+ * One entry of a Git marketplace read at `sha`, under its listing at the tip, as `readEntry` reads it, with no database
+ * and no workspace; null when the listing no longer names it. The commit is the caller's: a server reading again what it
+ * read before.
+ */
+export async function readAt(url: string, entryName: string, sha: string, allowFile = false): Promise<Awaited<ReturnType<typeof readEntry>> | null> {
+  const { kind, entries } = await readSource("git", url, allowFile);
+  const entry = entries.find((e) => e.name === entryName);
+  return entry ? readEntry({ url, kind }, entry, allowFile, sha) : null;
+}
+
+/** Where an entry's plugin is fetched from: its own repository, or its marketplace's for a relative path (a skill site has none). */
+export const sourceUrl = (market: Pick<MarketplaceRow, "url">, entry: MarketplaceEntry) => (entry.source.type === "git" ? entry.source.url : market.url);
+
+/**
+ * Fetches an entry's plugin (from its own repository, or its marketplace's for a relative path) and reads it, as the
+ * listing says or at `sha`, a commit the server chose (`plugins/scan-check.ts`'s `atCommit`), under today's listing.
+ */
 export async function readEntry(
-  market: MarketplaceRow,
+  market: Pick<MarketplaceRow, "url" | "kind">,
   entry: MarketplaceEntry,
   allowFile: boolean,
+  sha?: string,
 ): Promise<{
   contents: PluginContents;
   files?: PluginFile[];
@@ -119,8 +158,8 @@ export async function readEntry(
     throw new ORPCError("BAD_REQUEST", message(source.reason.key, source.reason.values));
   }
   if (source.type === "well-known") return { ...(await readWellKnownSkills(source.url)), url: source.url };
-  const url = source.type === "git" ? source.url : market.url;
-  const checkout = await fetchGit(url, source.type === "git" ? { ref: source.ref, sha: source.sha, allowFile } : { allowFile });
+  const url = sourceUrl(market, entry);
+  const checkout = await fetchGit(url, sha ? { sha, allowFile } : source.type === "git" ? { ref: source.ref, sha: source.sha, allowFile } : { allowFile });
   try {
     const root = await resolvePluginRoot(checkout.dir, source.path);
     // The repository's links under the plugin, as paths from its root.
@@ -278,10 +317,20 @@ export const discover = memberProcedure.input(z.object({ query: z.string().max(2
     ),
   );
   const query = input.query?.trim().toLowerCase() ?? "";
-  return markets.flatMap((m) =>
-    m.entries
-      .filter((e) => !query || e.name.toLowerCase().includes(query) || (e.description ?? "").toLowerCase().includes(query))
-      .map((e) => ({ marketplaceId: m.id, marketplace: m.name, entry: entryView(e), installed: installed.has(`${m.id}\n${e.name}`) })),
+  const scans = context.pluginScans;
+  return Promise.all(
+    markets.flatMap((m) =>
+      m.entries
+        .filter((e) => !query || e.name.toLowerCase().includes(query) || (e.description ?? "").toLowerCase().includes(query))
+        .map(async (e) => ({
+          marketplaceId: m.id,
+          marketplace: m.name,
+          entry: entryView(e),
+          installed: installed.has(`${m.id}\n${e.name}`),
+          // Only where the install scans plugins: without it, the rows are today's.
+          ...(scans ? { blocked: await scans.blocked(m.url, e.name) } : {}),
+        })),
+    ),
   );
 });
 

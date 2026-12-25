@@ -18,12 +18,12 @@ export function StemMarks({
   kind,
   id,
   labels,
-  onResolved,
+  onTaken,
 }: {
   kind: "agent" | "tool" | "trigger" | "skill_file";
   id: string;
   labels: Record<string, string>;
-  /** The field may have changed: the page starts over from the saved element. */ onResolved: () => void;
+  /** `field` took the plugin's value, which its form shows from now on. */ onTaken: (field: string) => void;
 }) {
   const { t } = useTranslation("agents");
   const { t: tm } = useTranslation("messages");
@@ -36,15 +36,16 @@ export function StemMarks({
   });
   const resolve = useMutation(
     orpc.plugins.resolveConflict.mutationOptions({
-      // The saved element first (the mutation read it again), then the editor starts over from it.
-      onSuccess: () => onResolved(),
       onError: () => refreshPluginWork(queryClient),
     }),
   );
   if (!conflicts.data?.length) return null;
   const busy = resolve.isPending;
-  const choose = (conflictId: string, choice: "mine" | "plugin" | "stem") =>
-    resolve.mutate({ id: conflictId, choice, reviewed: conflicts.data.find((c) => c.id === conflictId)!.reviewed });
+  const choose = (conflictId: string, choice: "mine" | "plugin" | "stem") => {
+    const { field, reviewed } = conflicts.data.find((c) => c.id === conflictId)!;
+    // The saved element first (the mutation read it again), then its form takes the field from it. The other choices leave the field as it is.
+    resolve.mutate({ id: conflictId, choice, reviewed }, { onSuccess: () => choice === "plugin" && onTaken(field) });
+  };
   return (
     <ul aria-label={t("stem.label")} className="space-y-2 text-[13px]">
       {conflicts.data.map((c) => {

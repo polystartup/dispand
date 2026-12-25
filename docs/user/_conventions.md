@@ -101,7 +101,7 @@ An aside can carry a title: `:::caution[Back up first]`.
 - Quote UI labels exactly as the app shows them, in bold: **Add runner**. Put commands, file
   names, environment variables and values in code.
 - Every statement must hold for the code at the same commit. Describe what exists, not plans. Say
-  when something isn't possible (for example: there is no password reset).
+  when something isn't possible (for example: there is no screen to change your password).
 - Never claim Dispand is the only or first of anything. Don't write "simply" or "just", and
   don't use hype words, emoji or em dashes.
 - Use example names: `dispand.example.com`, `you@example.com`, Acme. Never use real people,

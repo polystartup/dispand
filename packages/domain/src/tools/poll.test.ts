@@ -1,6 +1,31 @@
-import { expect, test } from "vitest";
-import { fillLastPoll, itemsOf, MAX_ITEM_BYTES, MAX_TOKEN, nextToken } from "./poll.ts";
+import { call } from "@orpc/server";
+import { eq } from "drizzle-orm";
+import { expect, onTestFinished, test } from "vitest";
+import { tools } from "../db/schema.ts";
+import { router } from "../rpc/router.ts";
+import { ownerContext } from "../runners/test-support.ts";
+import { InstalledTools } from "./executor.ts";
+import { fillLastPoll, itemsOf, MAX_ITEM_BYTES, MAX_TOKEN, nextToken, pollCaller } from "./poll.ts";
+import { startFakeMcp } from "./test-server.ts";
 import { stored } from "../messages/index.ts";
+
+test("a poll reads a result's JSON text when its structured content is null or a list", async () => {
+  const content = [{ type: "text" as const, text: '{"items":[]}' }];
+  const actions = [
+    { name: "none", call: () => ({ content, structuredContent: null }) },
+    { name: "list", call: () => ({ content, structuredContent: [1] }) },
+  ];
+  // Only 2026-07-28 lets the structured content be anything but an object.
+  const server = await startFakeMcp(actions, "streamable-http", { serving: "modern" });
+  onTestFinished(() => server.close());
+  const context = await ownerContext();
+  const { id } = await call(router.tools.create, { name: "Mail", url: server.url, transport: "streamable-http", headers: {} }, { context });
+  const [tool] = await context.db.select().from(tools).where(eq(tools.id, id));
+  const polls = pollCaller(new InstalledTools(context.db, context.secrets, context.tools), { call: () => Promise.reject(new Error("no runner")) });
+  const data = { ok: true, data: { items: [] }, hasMore: false };
+  expect(await polls.call(tool!, "none", {})).toEqual(data);
+  expect(await polls.call(tool!, "list", {})).toEqual(data);
+});
 
 test("{{lastPoll}} is filled in every string, nested ones included, and keys are left as they are", () => {
   expect(fillLastPoll({ filter: "gt {{lastPoll}}", nested: [{ "{{lastPoll}}": "{{lastPoll}}" }], top: 10 }, "2026-11-12T09:00:00.000Z")).toEqual({
@@ -15,6 +40,10 @@ test("{{lastPollEpoch}} is the same time in whole seconds, rounded down", () => 
     query: "in:inbox after:1794474000",
     since: "2026-11-12T09:00:00.999Z",
   });
+});
+
+test("{{lastPollDay}} is the day before, so a search index that lists an item late still finds it", () => {
+  expect(fillLastPoll({ query: "created:>={{lastPollDay}}" }, "2026-11-12T00:30:00.000Z")).toEqual({ query: "created:>=2026-11-11" });
 });
 
 test("items are the list at the path, each with its id; without an id they are counted, twice kept once, too large kept without content", () => {

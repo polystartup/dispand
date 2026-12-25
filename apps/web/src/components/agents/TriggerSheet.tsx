@@ -1,4 +1,4 @@
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -17,6 +17,8 @@ import { FormField } from "../settings/parts.tsx";
 import { ScheduleTriggerPanel } from "../workflow/panels/ScheduleTriggerPanel.tsx";
 import { type PollForm, PollTriggerPanel } from "./PollTriggerPanel.tsx";
 import { type ChangeConfig, PrimitiveTriggerPanel } from "./PrimitiveTriggerPanel.tsx";
+import { TryChange, TryTrigger } from "./TryTrigger.tsx";
+import { type DoneWhen, doneWhenOf, DoneWhenPanel } from "./DoneWhenPanel.tsx";
 import { WebhookTriggerPanel } from "./WebhookTriggerPanel.tsx";
 import { firstChoice, type Ownership, ownershipAsk, RunsOn, type RunsOnChoice, useEnrolled } from "./RunsOn.tsx";
 import type { Trigger } from "./TriggerList.tsx";
@@ -28,17 +30,30 @@ const STARTS: Starts[] = ["chat", "button", "schedule", "change", "poll", "webho
 /** What a trigger's kind lets it become: a manual one moves between chat and button only. */
 const KINDS: Record<string, Starts[]> = { manual: ["chat", "button"], schedule: ["schedule"], primitive: ["change"], poll: ["poll"], webhook: ["webhook"] };
 
+type Config = Trigger["config"];
+const startsOf = (config?: Config, tableId?: string): Starts =>
+  !config ? (tableId ? "change" : "chat") : config.kind === "manual" ? config.placement : config.kind === "primitive" ? "change" : config.kind;
+const pollOf = (config?: Config): PollForm =>
+  config?.kind === "poll"
+    ? { ...config, arguments: JSON.stringify(config.arguments, null, 2) }
+    : { toolId: "", action: "", arguments: "{}", itemsPath: "", idPath: "id", interval: 300 };
+const changeOf = (config?: Config, tableId?: string): ChangeConfig =>
+  config?.kind === "primitive" ? config : { tableId: tableId ?? "", operations: ["updated"] };
+const scheduleOf = (config?: Config) => (config?.kind === "schedule" ? { cron: config.cron, timezone: config.timezone } : { cron: "0 9 * * *", timezone: "" });
+
 type Props = {
   agentId: string;
   /** The trigger being edited; absent when creating. */
   trigger?: Trigger;
+  /** A new trigger's table: it starts on Table change, this table chosen (from the table's Triggers tab). */
+  tableId?: string;
   onClose: () => void;
 };
 
 const segment = "min-h-11 rounded-lg py-1.5 text-[13px] font-medium transition";
 
 /** Creates or edits one of an agent's triggers. A trigger keeps its kind: manual (chat or button), schedule or table change. Mount it only while open. */
-export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
+export function TriggerSheet({ agentId, trigger: given, tableId, onClose }: Props) {
   const { t } = useTranslation("agents");
   const done = () => onClose();
   // A webhook trigger just created stays open, on its URL: it is shown once.
@@ -48,40 +63,39 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
   const update = useMutation(orpc.triggers.update.mutationOptions({ onSuccess: done }));
   const [deleting, setDeleting] = useState(false);
   const deleteButton = useRef<HTMLButtonElement>(null);
-  // Back to the plugin's value: the sheet closes, and opens again on the trigger as it is then.
-  const reset = useMutation(orpc.plugins.resetOverride.mutationOptions({ onSuccess: done }));
+  const reset = useMutation(orpc.plugins.resetOverride.mutationOptions({ onSuccess: (_done, { field }) => takePlugins(field) }));
   const [name, setName] = useState(trigger?.name ?? "");
   const [instructions, setInstructions] = useState(trigger?.instructions ?? "");
-  const [starts, setStarts] = useState<Starts>(
-    trigger
-      ? trigger.config.kind === "manual"
-        ? trigger.config.placement
-        : trigger.config.kind === "schedule"
-          ? "schedule"
-          : trigger.config.kind === "poll"
-            ? "poll"
-            : trigger.config.kind === "webhook"
-              ? "webhook"
-              : "change"
-      : "chat",
-  );
-  const [poll, setPoll] = useState<PollForm>(
-    trigger?.config.kind === "poll"
-      ? { ...trigger.config, arguments: JSON.stringify(trigger.config.arguments, null, 2) }
-      : { toolId: "", action: "", arguments: "{}", itemsPath: "", idPath: "id", interval: 300 },
-  );
-  const [change, setChange] = useState<ChangeConfig>(trigger?.config.kind === "primitive" ? trigger.config : { tableId: "", operations: ["updated"] });
+  const [starts, setStarts] = useState(startsOf(trigger?.config, tableId));
+  const [poll, setPoll] = useState(pollOf(trigger?.config));
+  const [change, setChange] = useState(changeOf(trigger?.config, tableId));
   const [rateCap, setRateCap] = useState(trigger?.rateCap ?? 60);
   const zone = useScheduleTimezone();
   // A new one's zone is taken when Schedule is picked, and kept from then on.
-  const [schedule, setSchedule] = useState(
-    trigger?.config.kind === "schedule" ? { cron: trigger.config.cron, timezone: trigger.config.timezone } : { cron: "0 9 * * *", timezone: "" },
-  );
+  const [schedule, setSchedule] = useState(scheduleOf(trigger?.config));
   function pickStart(s: Starts) {
     if (s === "schedule" && !schedule.timezone && zone) setSchedule({ ...schedule, timezone: zone });
     setStarts(s);
   }
   const [oneAtATime, setOneAtATime] = useState(trigger?.concurrency === "one-at-a-time");
+  // Counts the configurations taken from the plugin: the schedule panel holds what is typed in it, and starts again.
+  const [configsTaken, setConfigsTaken] = useState(0);
+  const queryClient = useQueryClient();
+  /** `field` went back to its plugin's value: the sheet takes it from the trigger just read again, and keeps the rest of what is typed. */
+  function takePlugins(field: string) {
+    const saved = queryClient.getQueryData(orpc.triggers.list.queryKey({ input: { agentId } }))?.find((row) => row.id === trigger?.id);
+    if (!saved) return done();
+    if (field === "name") setName(saved.name);
+    if (field === "instructions") setInstructions(saved.instructions);
+    if (field === "concurrency") setOneAtATime(saved.concurrency === "one-at-a-time");
+    if (field === "rateCap") setRateCap(saved.rateCap ?? 60);
+    if (field !== "config") return;
+    setStarts(startsOf(saved.config));
+    setPoll(pollOf(saved.config));
+    setChange(changeOf(saved.config));
+    setSchedule(scheduleOf(saved.config));
+    setConfigsTaken((n) => n + 1);
+  }
   // Whose it is and what a schedule runs on: changed only by these explicit choices, never by saving.
   const enrolled = useEnrolled();
   const current: Ownership | null =
@@ -100,7 +114,11 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
     setPicked(choice);
     if (choice === "owner") setTakeOver(false);
   };
-  const [enabled, setEnabled] = useState(trigger?.enabled ?? true);
+  const [switched, setEnabled] = useState<boolean | null>(null); // until switched, as the trigger is: one made off stays off
+  const enabled = switched ?? trigger?.enabled ?? true;
+  const [doneWhen, setDoneWhen] = useState<DoneWhen | null>(trigger?.doneWhen ?? null);
+  // The table whose row starts a Job: a Table change's, of rows that aren't deleted.
+  const rowTableId = starts === "change" && change.tableId && change.tableId !== "job" && !change.operations.includes("deleted") ? change.tableId : null;
   const [problem, setProblem] = useState<string | null>(null);
   const busy = create.isPending || update.isPending;
   const error = problem ?? create.error?.message ?? update.error?.message;
@@ -110,13 +128,17 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
     config: t("sheet.overridden.config"),
     concurrency: t("sheet.overridden.concurrency"),
     rateCap: t("sheet.overridden.rateCap"),
+    doneWhen: t("sheet.overridden.doneWhen"),
   };
   const choices = STARTS.filter((s) => !trigger || KINDS[trigger.kind]!.includes(s));
 
-  function save(form: HTMLFormElement) {
+  function save(form: HTMLFormElement, off = false) {
     if (!name.trim()) return setProblem(t("sheet.problem.name"));
     // The schedule panel keeps what is typed while it can't be saved: never save another schedule than the one shown.
     if (form.querySelector('[aria-invalid="true"]')) return setProblem(t("sheet.problem.schedule"));
+    // A signing secret or a spending limit typed in the sheet saves with its own button: never close on it unsaved.
+    const unsaved = form.querySelector<HTMLElement>("[data-unsaved]")?.dataset.unsaved;
+    if (unsaved === "signature" || unsaved === "budget") return setProblem(t(`sheet.problem.unsaved.${unsaved}`));
     if (starts === "webhook" && (!Number.isInteger(rateCap) || rateCap < 1 || rateCap > 1000)) return setProblem(t("sheet.problem.cap"));
     if (starts === "change") {
       if (!change.tableId) return setProblem(t("sheet.problem.table"));
@@ -155,8 +177,18 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
                 : { kind: "manual" as const, placement: starts },
     };
     const ask = starts === "schedule" ? ownershipAsk(current, runsOn, takeOver, enrolled) : takeOver ? { takeOver: true as const } : {};
-    if (trigger) update.mutate({ id: trigger.id, ...fields, enabled, ...ask });
-    else create.mutate({ agentId, ...fields, ...("workspaceKey" in ask ? { workspaceKey: ask.workspaceKey } : {}) });
+    const check = starts === "chat" ? null : doneWhenOf(doneWhen, rowTableId);
+    // Sent only when changed: a check a deletion broke since is kept as it is (and skipped) until it is changed.
+    const changed = JSON.stringify(check) !== JSON.stringify(trigger?.doneWhen ?? null);
+    if (trigger) update.mutate({ id: trigger.id, ...fields, enabled, ...ask, ...(changed ? { doneWhen: check } : {}) });
+    else
+      create.mutate({
+        agentId,
+        ...fields,
+        ...("workspaceKey" in ask ? { workspaceKey: ask.workspaceKey } : {}),
+        ...(off ? { enabled: false } : {}),
+        ...(check ? { doneWhen: check } : {}),
+      });
   }
 
   return (
@@ -175,7 +207,7 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
               busy={reset.isPending}
               onReset={(field) => reset.mutate({ kind: "trigger", id: trigger.id, field })}
             />
-            <StemMarks kind="trigger" id={trigger.id} labels={overriddenLabels} onResolved={() => void done()} />
+            <StemMarks kind="trigger" id={trigger.id} labels={overriddenLabels} onTaken={takePlugins} />
             {reset.error && (
               <p role="alert" className="mt-2 text-[13px] text-danger">
                 {t("sheet.resetFailed")}
@@ -188,7 +220,8 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
           noValidate
           onSubmit={(e) => {
             e.preventDefault();
-            save(e.currentTarget);
+            // "Create, off": the trigger is made off, to try it before it starts by itself.
+            save(e.currentTarget, e.nativeEvent.submitter?.dataset.off === "true");
           }}
         >
           <FormField label={t("sheet.name")} htmlFor="trigger-name">
@@ -199,8 +232,7 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
             <div
               role="radiogroup"
               aria-label={t("sheet.starts")}
-              className="grid gap-1 rounded-xl bg-active p-1"
-              style={{ gridTemplateColumns: `repeat(${choices.length}, minmax(0, 1fr))` }}
+              className={cn("grid gap-1 rounded-xl bg-active p-1", choices.length > 1 && "grid-cols-2", choices.length > 2 && "sm:grid-cols-3")}
             >
               {choices.map((s) => (
                 <button
@@ -239,19 +271,36 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
             </>
           ) : starts === "poll" ? (
             <>
-              <PollTriggerPanel agentId={agentId} config={poll} rateCap={rateCap} polls={trigger?.lastPolls ?? []} onChange={setPoll} onRateCap={setRateCap} />
+              <PollTriggerPanel
+                agentId={agentId}
+                trigger={trigger}
+                config={poll}
+                rateCap={rateCap}
+                polls={trigger?.lastPolls ?? []}
+                onChange={setPoll}
+                onRateCap={setRateCap}
+              />
               <OneAtATime checked={oneAtATime} onChange={setOneAtATime} hint="oneAtATimePoll" />
               {trigger && <Enabled enabled={enabled} onChange={setEnabled} />}
             </>
           ) : starts === "change" ? (
             <>
-              <PrimitiveTriggerPanel config={change} rateCap={rateCap} events={trigger?.lastEvents ?? []} onChange={setChange} onRateCap={setRateCap} />
+              <PrimitiveTriggerPanel
+                config={change}
+                rateCap={rateCap}
+                events={trigger?.lastEvents ?? []}
+                conditionProblem={trigger && "conditionProblem" in trigger ? trigger.conditionProblem : null}
+                onChange={setChange}
+                onRateCap={setRateCap}
+              />
+              {trigger?.config.kind === "primitive" && trigger.config.tableId !== "job" && <TryChange trigger={trigger} />}
               <OneAtATime checked={oneAtATime} onChange={setOneAtATime} hint="oneAtATimeChange" />
               {trigger && <Enabled enabled={enabled} onChange={setEnabled} />}
             </>
           ) : starts === "schedule" ? (
             <>
               <ScheduleTriggerPanel
+                key={configsTaken}
                 field={{ id: "trigger", key: "trigger", type: "schedule", label: name, ...schedule }}
                 schedule={trigger ? { enabled } : null}
                 fires={(trigger?.lastFires ?? []).map((f) => ({
@@ -263,12 +312,14 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
                 onChange={({ cron, timezone }) => setSchedule({ cron, timezone })}
                 onPause={setEnabled}
               />
+              {trigger && <TryTrigger trigger={trigger} label={t("try.now")} />}
               <OneAtATime checked={oneAtATime} onChange={setOneAtATime} hint="oneAtATimeSchedule" />
               <RunsOn id="trigger-runs-on" current={current} choice={runsOn} onChoice={pick} />
             </>
           ) : (
             trigger && <Enabled enabled={enabled} onChange={setEnabled} />
           )}
+          {starts !== "chat" && <DoneWhenPanel value={doneWhen} rowTableId={rowTableId} problem={trigger?.doneWhenProblem} onChange={setDoneWhen} />}
           {error && (
             <p role="alert" className="text-[13px] text-danger">
               {error}
@@ -277,12 +328,22 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
           {starts !== "chat" && starts !== "button" && (
             <Recipient trigger={trigger} takeOver={takeOver || (runsOn === "mine" && theirs)} onTakeOver={takeItOver} />
           )}
-          <div className="flex items-center justify-between gap-3">
+          {!trigger && starts !== "chat" && starts !== "button" && (
+            <p id="trigger-create-off-hint" className="text-[13px] text-muted">
+              {t("sheet.createOffHint")}
+            </p>
+          )}
+          <div className="flex flex-wrap items-center gap-3">
             <SaveButton pending={busy} disabled={busy}>
               {trigger ? t("sheet.save") : t("sheet.createButton")}
             </SaveButton>
+            {!trigger && starts !== "chat" && starts !== "button" && (
+              <SaveButton variant="outline" data-off="true" disabled={busy} aria-describedby="trigger-create-off-hint">
+                {t("sheet.createOff")}
+              </SaveButton>
+            )}
             {trigger && !trigger.plugin && (
-              <Button ref={deleteButton} type="button" variant="ghost" className="text-danger" disabled={busy} onClick={() => setDeleting(true)}>
+              <Button ref={deleteButton} type="button" variant="ghost" className="ml-auto text-danger" disabled={busy} onClick={() => setDeleting(true)}>
                 {t("sheet.delete")}
               </Button>
             )}

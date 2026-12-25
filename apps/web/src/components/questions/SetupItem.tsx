@@ -1,3 +1,4 @@
+import { visibleDeep } from "@dispand/domain/visible-text";
 import { type NextStep, nextStep } from "@dispand/domain/platform/setup-next";
 import { useMutation } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -23,7 +24,9 @@ type Props = {
  * A conversation's setup that waits for its person, in their Inbox: the next step and its action, as the bar above its
  * message box shows them, its whole list, and "Not now". It goes by itself once no required step is theirs to do.
  */
-export function SetupItem(props: Props) {
+export function SetupItem({ entry: askedEntry, ...rest }: Props) {
+  // Shown with its hidden characters written out (`visibleText`).
+  const props = { ...rest, entry: visibleDeep(askedEntry) };
   const next = nextStep(props.entry.setup, useManages());
   return next && <Item {...props} next={next} />;
 }

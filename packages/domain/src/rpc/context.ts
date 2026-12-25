@@ -7,9 +7,11 @@ import { organizationRefusal } from "../workspace/gate.ts";
 import { type Access, authorize, authorizeOrganization, ORGANIZATION_HEADER, placeOfRun, resolveWorkspace } from "../workspace/authorize.ts";
 import type { Auth } from "../auth.ts";
 import type { DataEvents } from "../data/events.ts";
+import type { Choice } from "../data/fields.ts";
 import type { FileStore } from "../data/file-store.ts";
 import type { Db, Tx } from "../db/client.ts";
 import type { Engine } from "../engine/engine.ts";
+import type { NoticeEmail } from "../notifications/settings.ts";
 import { startedByHand } from "../engine/routing.ts";
 import type { Scheduler } from "../engine/scheduler.ts";
 import { refuseOrganization } from "../workspace/gate.ts";
@@ -22,6 +24,7 @@ import type { ToolConnector } from "../tools/mcp.ts";
 import type { PrimitiveDefinition } from "../plugins/definitions.ts";
 import type { TableScope } from "../platform/bundles.ts";
 import type { SkillsDirectory } from "../plugins/skills-directory.ts";
+import type { PluginScans } from "../plugins/scans.ts";
 
 /** What the web server gives every request. */
 export type InitialContext = {
@@ -36,6 +39,10 @@ export type InitialContext = {
   setup?: boolean;
   /** True where the install offers deleting a workspace (`organization.deleteWorkspace`); off by default: an install of one workspace never does. */
   deleteWorkspaces?: boolean;
+  /** What plugin content was found to do (`plugins/scans.ts`); absent, nothing is asked or checked. */
+  pluginScans?: PluginScans;
+  /** How a notice goes by e-mail, where the install sends mail (`notifications/settings.ts`); absent, e-mail is not offered. */
+  noticeEmail?: NoticeEmail;
   engine: Engine;
   /** This process's scheduler, for how long ago it last ticked (`system.status`); absent where none is given. */
   scheduler?: Pick<Scheduler, "sinceTick">;
@@ -65,8 +72,18 @@ export type InitialContext = {
    * a request ever carries it.
    */
   job?: { runId: string; ownerId: string; workspaceId: string; agentId: string };
+  /**
+   * A plugin's update by itself (`plugins/auto-update.ts`): the call runs as `by`, the manager who turned it on, without a
+   * session, in the workspace `headers` name (set there); `member` reads their role there live. The update applies only
+   * while, under the plugin's lock, it is still set to update as `by` and still holds `contentDigest`, the installed
+   * content its preview was compared with, and only to `to`, the commit that preview read. Never a person's own act
+   * (`notJob` refuses it). Server-owned; never built from request input.
+   */
+  autoUpdate?: { by: string; contentDigest: string | null; to?: string };
   /** Server-owned bindings of a reviewed agent grant; never built from request input. */
   approvedToolTargets?: { toolId: string; target: string; strictTarget?: string }[];
+  /** The workflow as it was when the item that saves it was proposed (`workflows_save`): the save refuses one changed since. Server-owned. */
+  approvedOver?: { version: number; name: string };
   /**
    * The person who approved the proposal item a Job's call makes (`platform/call.ts`), from the
    * approval's answer: `manager` re-checks their role. Server-owned; never built from request input.
@@ -77,12 +94,24 @@ export type InitialContext = {
    * insert, under this name in it. Server-owned; never built from request input.
    */
   pluginElement?: { pluginId: string; component: string; definition?: PrimitiveDefinition };
+  /** The choices a plugin's update gives the field it makes a single select (`plugins/table-apply.ts`). Server-owned; never built from request input. */
+  pluginChoices?: Choice[];
+  /**
+   * The plugin that lists what a create makes, under its definition's key (`plugins/created.ts`): written in the
+   * transaction that makes it, so a setup cut in between finds it. Server-owned; never built from request input.
+   */
+  pluginRecord?: { pluginId: string; from: string };
   /**
    * A write that holds only while one field still has this value (a Stem decision,
    * `plugins/resolve.ts`): the element's update checks it under its row lock and refuses with
    * CONFLICT otherwise. Server-owned; never built from request input.
    */
   expectField?: { field: string; value: unknown };
+  /**
+   * The plugin's new values of the element an update changes (`plugins/update-procedures.ts`): kept underneath by that
+   * same write, which reads what differs from them as its owner's. Server-owned; never built from request input.
+   */
+  pluginUpstream?: Record<string, unknown>;
   /** The built page whose code makes the call (`pages/use.ts`): what it starts isn't started by hand. Server-owned; never built from request input. */
   fromPage?: string;
   /** The tables that page's approved version declares for the call (`pages/use.ts`): what it writes is checked against them as it writes (`tablesOfCaller`). Server-owned. */
@@ -93,7 +122,7 @@ export type InitialContext = {
    * the row commits with the change or not at all. Each procedure a page or a Job may call to change a table, a field or a
    * row, and each start a page may make, calls it as its transaction's last statement. Server-owned.
    */
-  auditCall?: (tx: Tx, id?: string) => Promise<void>;
+  auditCall?: (tx: Tx, id?: string, counts?: { items: number }) => Promise<void>;
   headers: Headers;
   /** Headers the web server adds to the response (refreshed session cookies). */
   resHeaders: Headers;
@@ -294,6 +323,10 @@ async function identify(context: InitialContext): Promise<{ ownerId: string; job
     if (placed?.workspaceId !== context.job.workspaceId) throw noWorkspace();
     return { ownerId: context.job.ownerId, jobPlace: placed };
   }
+  if (context.autoUpdate) {
+    annotate({ "dispand.owner.id": context.autoUpdate.by });
+    return { ownerId: context.autoUpdate.by, jobPlace: undefined };
+  }
   const { headers, response: session } = await context.auth.api.getSession({
     headers: context.headers,
     returnHeaders: true,
@@ -388,12 +421,13 @@ export const orgOwner = signedIn.concat(async ({ context, next }) => {
 });
 
 /**
- * Refuses a Job: what follows is a person's own act, from their own session, never an agent's.
+ * Refuses a Job: what follows is a person's own act, from their own session, never an agent's (nor an automatic one, `autoUpdate`).
  * It comes after the gate that admits the caller, so whoever may not call at all gets that gate's
  * answer first. The one way a procedure refuses a Job as such (`rpc/scopes.test.ts`).
  */
 export const notJob = os.$context<InitialContext>().middleware(({ context, next }) => {
   if (context.job) throw new ORPCError("FORBIDDEN", message("auth.personOnly"));
+  if (context.autoUpdate) throw new ORPCError("FORBIDDEN", message("auth.personOnly"));
   return next();
 });
 

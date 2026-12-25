@@ -59,11 +59,16 @@ export function bucketOf(realIp: string | null): { vendor: string } | { address:
   return { address: family === 6 ? prefix64(mapped) : mapped };
 }
 
-/** Counts one request without a valid token from `realIp` (`X-Real-IP`); the seconds to wait when it is over a limit, else null. */
-export async function signInRefused(storage: BetterAuthRateLimitStorage, realIp: string | null): Promise<number | null> {
+/**
+ * Counts one request without a valid token from `realIp` (`X-Real-IP`): `/mcp`'s sign-in answer, or a token or revocation
+ * request (`oauth`), each in buckets of their own, so a flood of either never refuses the other. The seconds to wait when it
+ * is over a limit, else null.
+ */
+export async function signInRefused(storage: BetterAuthRateLimitStorage, realIp: string | null, endpoint: "mcp" | "oauth" = "mcp"): Promise<number | null> {
   const bucket = bucketOf(realIp);
+  const prefix = endpoint === "mcp" ? "connector" : "connector:oauth";
   const counted = await storage.consume(
-    "vendor" in bucket ? `connector:vendor:${bucket.vendor}` : `connector:address:${bucket.address}`,
+    "vendor" in bucket ? `${prefix}:vendor:${bucket.vendor}` : `${prefix}:address:${bucket.address}`,
     "vendor" in bucket ? VENDOR_LIMIT : ADDRESS_LIMIT,
   );
   return counted.allowed ? null : Math.max(1, counted.retryAfter ?? 1);

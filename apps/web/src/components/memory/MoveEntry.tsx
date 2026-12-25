@@ -1,4 +1,5 @@
 import { qualifiedName } from "@dispand/domain/plugins/names";
+import { visibleText } from "@dispand/domain/visible-text";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -31,7 +32,7 @@ export function MoveEntry({ id, revision, onMoved }: { id: string; revision: num
   const targets = [
     { value: WORKSPACE, to: { scope: "workspace" as const }, label: t("move.workspace"), done: t("move.done.workspace") },
     ...(tables.data ?? []).map((table) => {
-      const name = qualifiedName(table.plugin?.name ?? null, table.name);
+      const name = visibleText(qualifiedName(table.plugin?.name ?? null, table.name));
       return {
         value: `table:${table.id}`,
         to: { scope: "table" as const, tableId: table.id },
@@ -40,7 +41,7 @@ export function MoveEntry({ id, revision, onMoved }: { id: string; revision: num
       };
     }),
     ...(agents.data ?? []).map((agent) => {
-      const name = qualifiedName(agent.plugin?.name ?? null, agent.name);
+      const name = visibleText(qualifiedName(agent.plugin?.name ?? null, agent.name));
       return {
         value: `agent:${agent.id}`,
         to: { scope: "agent" as const, agentId: agent.id },

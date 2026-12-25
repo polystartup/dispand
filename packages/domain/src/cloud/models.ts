@@ -17,7 +17,7 @@ export const DEFAULT_BASE_URLS: Record<Exclude<CloudKind, "openai-compatible">, 
  * and made again smaller (`contextTooLong`); set too low, a chat would forget for nothing.
  */
 const CONTEXT_LIMITS: [RegExp, number][] = [
-  [/claude-(?:fable|mythos)|claude-(?:opus|sonnet|haiku)-(?:4-[6-9]|[5-9])/i, 1_000_000],
+  [/claude-(?:fable|mythos)|claude-(?:opus|sonnet|haiku)-(?:4[-.][6-9]|[5-9])/i, 1_000_000],
   [/claude/i, 200_000],
   [/gpt-6|gpt-5\.(?:[4-9]|\d\d)(?!-(?:mini|nano))/i, 922_000],
   [/gpt-5/i, 272_000],
@@ -56,11 +56,14 @@ export function outputCap(h: { kind: CloudKind; model: string; maxTokens?: numbe
 /** The words of a provider's 400 for a prompt longer than the model takes (`contextTooLong`), which names no output cap. */
 export const CONTEXT_TOO_LONG = /prompt is too long|context(?:[ _](?:length|window|size))|maximum context|input token count/i;
 
+/** The start of a provider's message, all its words are read from: any server can be a provider, and `maximum.*` on a long one is quadratic. */
+const head = (message: string) => message.slice(0, 2000);
+
 type ProviderError = { status?: number | undefined; message: string; code?: string | null | undefined };
 
 /** Whether `err` is a provider refusing a request longer than the model's context, its prompt and its cap together. */
 export function promptTooLong(err: ProviderError): boolean {
-  return err.status === 400 && (err.code === "context_length_exceeded" || CONTEXT_TOO_LONG.test(err.message));
+  return err.status === 400 && (err.code === "context_length_exceeded" || CONTEXT_TOO_LONG.test(head(err.message)));
 }
 
 /**
@@ -68,7 +71,7 @@ export function promptTooLong(err: ProviderError): boolean {
  * A prompt too long is never one ("maximum context length is … tokens"): the runner shrinks it.
  */
 export function capRefused(err: ProviderError): boolean {
-  return err.status === 400 && !promptTooLong(err) && /max_(?:completion_|output_)?tokens|maximum.*(?:output|completion|tokens)/i.test(err.message);
+  return err.status === 400 && !promptTooLong(err) && /max_(?:completion_|output_)?tokens|maximum.*(?:output|completion|tokens)/i.test(head(err.message));
 }
 
 /** A short, safe reason: never the provider's body, which may echo the key. */
@@ -108,15 +111,16 @@ export async function listModels(
   }
   if (response.status === 401) throw new ModelListError("harness.models.keyRefused");
   if (response.status === 403) throw new ModelListError("harness.models.keyNoAccess");
-  if (!response.ok) throw new ModelListError("harness.models.unreachable", { host: url.host });
+  if (response.status === 404) throw new ModelListError("harness.models.notFound", { host: url.host });
+  if (!response.ok) throw new ModelListError("harness.models.answered", { host: url.host, status: response.status });
   let body: unknown;
   try {
     body = await response.json();
   } catch {
-    throw new ModelListError("harness.models.unreachable", { host: url.host });
+    throw new ModelListError("harness.models.notList", { host: url.host });
   }
   const parsed = Listing.safeParse(body);
-  if (!parsed.success) throw new ModelListError("harness.models.unreachable", { host: url.host });
+  if (!parsed.success) throw new ModelListError("harness.models.notList", { host: url.host });
   return parsed.data.data.map((m) => ({ id: m.id, label: m.display_name || m.id }));
 }
 

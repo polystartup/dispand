@@ -88,10 +88,19 @@
   (`ownAddresses`), and connects to the checked IP with the host name as TLS `servername`. Ports are
   993 (TLS) or 143 (STARTTLS required) for IMAP and 465 or 587 for SMTP, refused otherwise at save;
   TLS 1.2 or later, the certificate always checked against the host name, with no option to skip, and
-  no password before TLS. One connection per call, within 30 seconds; a message is read whole only when the server states it is at most 16 MiB. A
+  no password before TLS. An install whose network blocks SMTP's ports may give its own way to open the SMTP
+  connection (`imapServer({ openSmtp })`, through `buildApp`): it gets the already checked IP and the server's
+  port, and returns a byte stream over which the same TLS, certificate check and required STARTTLS run, so
+  what carries the bytes never sees a password or a message. One connection per call, within 30 seconds; a message is read whole only when the server states it is at most 16 MiB. A
   server's own text (banner, `NO`, `BAD`) reaches no person, agent or Audit row: the reasons are
   Dispand's. Mail it reads is content attackers write ([attackers.md](attackers.md)); Dispand keeps
   none of it beyond the Job's transcript and tool results.
+- **A server's address is untrusted when it asks for a sign-in.** A tool added by its address alone, with no
+  header and no secret URL, at an https address or this machine, becomes an OAuth tool waiting for Connect when
+  its first listing is refused with a 401 whose challenge names resource metadata. The challenge is read from
+  that listing's own answer, through the same screened, guarded fetch: nothing else is requested, and the
+  metadata it names is fetched only once a person presses Connect, under the rules below. A plugin's or a catalog
+  entry's tool is never changed this way.
 - **An OAuth tool's tokens, client secret and code verifier never leave the server.** They are
   sealed per tool, keyed by authorization server, and go only where the MCP SDK's flow sends
   them: the access token to the tool's URL, the rest to its authorization server's token
@@ -125,22 +134,32 @@
   (`tools.tickSetupStep`, their own conversation only) approves nothing and grants nothing. A tool whose refresh is refused is marked "re-authorize": its calls fail before
   any request until someone in the workspace signs in again; a call never starts a flow. The client metadata
   document (`/oauth/metadata`) is public on purpose: it holds the app's name and callback only.
-- **A Web Push carries the item's kind, the name of its agent or workflow when there is one, a count and the newest item's id, nothing else.** What
-  agents wait on reaches the browsers the item's addressee allowed (`push_subscriptions`, from the Inbox) through
-  the browser vendor's push service: the payload is exactly `{ text, count, itemId }`, `text` a
-  sentence saying the kind and, when there is one, the agent or workflow ("Drafting needs your decision.",
-  "Stem's budget is holding its work.", the same whether the budget is spent or only has too little left for
-  the next call: no amount, nor whether one was spent), `itemId` the newest item's opaque id (a ULID: its
+- **A Web Push carries the item's kind (an Approval of a trial says so), the name of its agent or workflow when there is one, a count, the newest item's id and the number of items waiting, nothing else.** What
+  agents wait on, a Job that failed by itself, and a note a Job left (only for a person who turned notes on, `notification_settings.note`), reach the browsers the item's addressee or the Job's person (`runs.owner_id`) allowed (`push_subscriptions`, from Your profile), as their Notifications settings let them (`notification_settings`), through
+  the browser vendor's push service: the payload is exactly `{ text, count, itemId, waiting }`, and a failure's or a note's `tag` (`dispand-failed`, `dispand-note`), `waiting` how many Inbox items wait for the addressee in that
+  workspace (a number, which the service worker shows as the app icon's badge; we decided this number may pass through that
+  service), `text` a
+  sentence saying the kind and, when there is one, the agent or workflow ("Drafting needs your decision.", "Drafting's trial needs your decision. …": we decided a trial's Approval says that what is approved happens for real,
+  "Stem's budget is holding its work.", "A Job of Drafting failed.", never the failure's words, "Drafting left you a note.", never the note's words, the same whether the budget is spent or only has too little left for
+  the next call: no amount, nor whether one was spent), `itemId` the newest item's opaque id, a failed Job's run id or a note's id (a ULID: its
   creation time and random bits), never a question's text, an answer or a proposal's items. We decided an agent's or workflow's
   name, which the owner may make business-specific, may pass through that service. The payload is
   encrypted to the browser's keys (RFC 8291) and signed with the install's VAPID key, generated
   once and sealed like the other secrets; a subscription's keys are sealed too, and `push.list`
   returns neither them nor its endpoint. The server posts only to an `https://` endpoint the
   addressee subscribed, in production never to its own addresses (the tools' guarded
-  fetch), reads only the answer's status and gives up after 15 seconds. Signing out deletes that browser's subscription (`push.unsubscribe` needs only a session, never a workspace, and deletes only the person's own rows), and one the push
+  fetch), reads only the answer's status and gives up after 15 seconds. Signing out deletes that browser's subscription (`push.unsubscribe` needs only a session, never a workspace, and deletes only the person's own rows),
+  another person subscribing the same browser (the same endpoint) replaces it, and one the push
   service answers 404 or 410 for is deleted. The page's only worker is its own service worker
-  (`worker-src 'self'`, `/sw.js`), which shows every push and opens `/inbox?item=<id>` on a
-  click. The push procedures are no tool.
+  (`worker-src 'self'`, `/sw.js`), which shows every push, sets the badge to its number, and opens `/inbox?item=<id>` on a
+  click. The push procedures, the Notifications settings (`notifications.get`, `notifications.update`) and the notes' (`notes.list`, `notes.markRead`) are no tool.
+- **A notice e-mail carries the push's sentence, a count and two links, nothing else.** Only where the install gives a mail
+  sender (`buildApp`'s `noticeEmail`; a self-hosted install has none, and Your profile offers no e-mail), only to a person who turned
+  **E-mail** on, only to their address once it is verified (`user.email_verified`), one e-mail per workspace and at most one an hour for each (`email_sends`,
+  claimed before it is sent, so two flushes never both send it; each item once, `email_deliveries`, `email_failure_deliveries` and a note's `emailed_at`):
+  the newest item's sentence as its push says it (a name in it as `mailLabel` writes it: letters, digits and spaces, so a member's
+  agent name makes no link nor line of its own), how many items wait for the person, a link to the Inbox and one to Your profile to turn it off. Never a question's text, an answer, a proposal, an
+  amount, why a Job failed or a note's words. The mail sender sees the person's address and that text.
 - A cloud harness's key is sent only to its base URL, which must be `https://` when a key is
   set (plain http only to loopback); listing its models follows no redirect, and a provider's
   error reaches the owner as a short reason, never its body.
@@ -179,9 +198,14 @@
   origin doesn't open and is never sent there. Headers sealed before this binding are sealed
   again once, at server start, with the origin their tool calls then (`tools/reseal.ts`); MCP calls follow a redirect only
   within the tool's origin, and a failure reaches the owner as a short reason made by
-  Dispand (host, status), never the server's answer. Whatever the server sends back (action
+  Dispand (host, status), never the server's answer as it came: when a listing or a call is refused
+  with a status, the reason may quote the message its body gives, as one line of plain text of at
+  most 300 characters, attributed to the server, redacted like what it returns (its secret headers,
+  URL secrets and the OAuth tokens the connection sent), and never a page nor a message longer than
+  4,096 characters. A sign-in's failure quotes nothing, and the Audit keeps only the failure's kind. Whatever the server sends back (action
   names and descriptions, results) has the header values, and each word of them but a scheme
-  name, replaced by "••••" before it is stored or shown. **Out of scope:** a server that sends
+  name, replaced by "••••" before it is stored or shown. The values of `x-mcp-toolsets` and
+  `x-mcp-readonly` are settings, not secrets, and aren't replaced; this exempts no other header. **Out of scope:** a server that sends
   them back transformed (encoded, split, reversed): it already holds them, and only the owner
   sees what it returns. A catalog entry that runs on the owner's machine (a runner entry) never
   takes a key in Dispand: the snippet it shows has placeholders, and the key stays in the

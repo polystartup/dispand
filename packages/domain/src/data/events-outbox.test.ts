@@ -1,9 +1,9 @@
 import { call } from "@orpc/server";
-import { asc } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { events } from "../db/schema.ts";
+import { audit, events, rows } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
-import { runnerWithClis, asCli, ownerContext } from "../runners/test-support.ts";
+import { runnerWithClis, asCli, ownerContext, recordingDb } from "../runners/test-support.ts";
 import { callPlatformTool } from "../platform/call.ts";
 import { writeRow } from "./rows.ts";
 
@@ -99,3 +99,60 @@ test("a Job's write says which Job; clearing a reference to a deleted row is an 
     ["updated", [client.id], { type: "job", runId }],
   ]);
 });
+
+test(
+  "deleting rows many others link to clears every link in a set number of statements, each an event and an Audit row",
+  { tags: ["pglite-only"] },
+  async () => {
+    const s = await setup();
+    const orders = await call(router.tables.create, { name: "Orders" }, { context: s.context });
+    const client = await call(
+      router.fields.create,
+      { tableId: orders.id, name: "Client", type: "reference", referencesTableId: s.clients.id },
+      { context: s.context },
+    );
+    await call(router.tables.setPrimitive, { id: orders.id, primitive: true }, { context: s.context });
+    const recorder = await recordingDb(s.context.db);
+    /** Deletes two clients, `linked` orders pointing at each: how many statements it sent, and what it changed. */
+    const remove = async (linked: number) => {
+      const ids: string[] = [];
+      for (const name of ["Ada", "Bob"]) {
+        const row = await call(router.rows.create, { tableId: s.clients.id, values: { [s.name.id]: name } }, { context: s.context });
+        ids.push(row.id);
+      }
+      const links = ids.flatMap((to) => Array.from({ length: linked }, (_, i) => ({ id: `row_${linked}_${i}_${to}`, to })));
+      await s.context.db
+        .insert(rows)
+        .values(links.map(({ id, to }) => ({ id, ownerId: s.context.ownerId, tableId: orders.id, values: { [client.id]: to, other: id } })));
+      await s.context.db.delete(events);
+      await s.context.db.delete(audit);
+      recorder.statements.length = 0;
+      await call(router.rows.delete, { ids }, { context: { ...s.context, db: recorder.db } });
+      const sent = recorder.statements.length;
+      const log = await s.log();
+      expect(
+        log
+          .filter((e) => e.operation === "deleted")
+          .map((e) => e.rowId)
+          .sort(),
+      ).toEqual([...ids].sort());
+      const cleared = log.filter((e) => e.tableId === orders.id);
+      expect(new Map(cleared.map((e) => [e.rowId, e.before]))).toEqual(new Map(links.map(({ id, to }) => [id, { [client.id]: to }])));
+      for (const e of cleared)
+        expect(e).toMatchObject({
+          operation: "updated",
+          changedFieldIds: [client.id],
+          after: { [client.id]: null },
+          actor: { type: "user" },
+          processedAt: null,
+        });
+      const recorded = await s.context.db.select().from(audit).where(eq(audit.action, "event.recorded"));
+      expect(recorded.map((a) => (a.details as { eventId: string }).eventId).sort()).toEqual(log.map((e) => e.id).sort());
+      // The other cells stay.
+      const left = await s.context.db.select().from(rows).where(eq(rows.tableId, orders.id));
+      for (const { id } of links) expect(left.find((r) => r.id === id)!.values).toEqual({ [client.id]: null, other: id });
+      return sent;
+    };
+    expect(await remove(40)).toBe(await remove(2));
+  },
+);

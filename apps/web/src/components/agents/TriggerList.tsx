@@ -5,6 +5,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { api, orpc } from "../../lib/api.ts";
+import { refused } from "../../lib/run-watch.ts";
 import { AddToPage } from "../dashboard/AddToPage.tsx";
 import { Empty, List } from "../settings/parts.tsx";
 import { useAt } from "../workflow/panels/ScheduleTriggerPanel.tsx";
@@ -27,6 +28,8 @@ export function TriggerList({ agentId }: { agentId: string }) {
     if (c.kind === "manual") return t(c.placement === "chat" ? "triggers.summary.chat" : "triggers.summary.button");
     if (c.kind === "primitive") {
       if (c.tableId === "job") return t(tr.enabled ? "jobTrigger.summary" : "jobTrigger.summaryPaused");
+      // On, it still starts nothing while a condition no longer fits its table.
+      if (tr.enabled && tr.conditionProblem) return t("change.conditionBroken", { reason: stored(tr.conditionProblem) ?? "" });
       return t(tr.enabled ? "triggers.summary.tableChange" : "triggers.summary.tableChangePaused");
     }
     if (c.kind === "webhook") return t(tr.enabled ? "triggers.summary.webhook" : "triggers.summary.webhookPaused");
@@ -42,7 +45,7 @@ export function TriggerList({ agentId }: { agentId: string }) {
   // undefined: closed; null: a new trigger.
   const [open, setOpen] = useState<Trigger | null | undefined>(undefined);
 
-  if (triggers.error)
+  if (refused(triggers.error) || (triggers.error && !triggers.data))
     return (
       <p role="alert" className="text-[14px] text-danger">
         {t("triggers.failed")}

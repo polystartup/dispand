@@ -89,6 +89,28 @@ test("model ids match their own version, dated or behind a gateway", () => {
   expect(input("openai", "o3-pro")).toBe(20);
 });
 
+test("a gateway that writes a Claude version with a dot gets that version's own row", () => {
+  const usd = (model: string) => {
+    const { rates, notSet } = listPrice("openai-compatible", model);
+    return notSet ? "not set" : `${rates.input / 1e6}/${rates.output / 1e6}`;
+  };
+  expect(usd("anthropic/claude-opus-4.8")).toBe("5/25");
+  expect(usd("anthropic/claude-opus-4.5")).toBe("5/25");
+  expect(usd("anthropic/claude-opus-4.1")).toBe("15/75");
+  expect(usd("anthropic/claude-opus-4")).toBe("15/75");
+  expect(usd("anthropic/claude-fable-5.2")).toBe("8/40");
+  expect(usd("anthropic/claude-opus-5.5")).toBe("4/20");
+  expect(usd("anthropic/claude-haiku-4.5")).toBe("1/5");
+  // A version the list doesn't have takes no other version's price.
+  expect(usd("anthropic/claude-opus-5.9")).toBe("not set");
+  expect(usd("openai/gpt-5.1")).toBe("1.25/10");
+});
+
+test("Opus 5.6 and Sonnet 5.6 have their own rows", () => {
+  expect(listPrice("anthropic", "claude-opus-5-6")).toEqual({ rates: { input: 4e6, output: 20e6, cacheRead: 2e5, cacheWrite: 5e6 } });
+  expect(listPrice("anthropic", "claude-sonnet-5-6")).toEqual({ rates: { input: 2e6, output: 10e6, cacheRead: 1e5, cacheWrite: 2.5e6 } });
+});
+
 test("an unpriced id counts at its provider's dearest rates, or the list's on an OpenAI-compatible harness, flagged", () => {
   expect(listPrice("anthropic", "claude-custom")).toEqual({ notSet: true, rates: { input: 15e6, output: 75e6, cacheRead: 1.5e6, cacheWrite: 18.75e6 } });
   expect(listPrice("openai", "my-tuned-model")).toEqual({ notSet: true, rates: { input: 30e6, output: 180e6, cacheRead: 30e6, cacheWrite: 30e6 } });

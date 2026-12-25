@@ -55,6 +55,9 @@ test("the service worker shows every push, and a click opens its item", async ()
   expect(hidden.shown).toEqual([["Dispand", { body: "Drafting needs your decision.", tag: "dispand-inbox", data: { itemId: "q_1" } }]]);
   await hidden.dispatch("notificationclick", { notification: { close: () => {}, data: { itemId: "q_1" } } });
   expect(hidden.opened).toEqual(["/inbox?item=q_1"]);
+  // A failure keeps its own notification: it doesn't replace the Approval's.
+  await hidden.dispatch("push", { data: { json: () => ({ text: "A Job of Drafting failed.", count: 1, itemId: "run_1", tag: "dispand-failed" }) } });
+  expect(hidden.shown[1]).toEqual(["Dispand", { body: "A Job of Drafting failed.", tag: "dispand-failed", data: { itemId: "run_1" } }]);
 });
 
 test("a new subscription the server refused is dropped, so the open tab keeps alerting; a known one stays", async () => {

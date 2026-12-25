@@ -1,8 +1,10 @@
 import { Server, type CallToolResult, type Tool } from "@modelcontextprotocol/server";
 import { ImapFlow } from "imapflow";
+import type { Readable, Writable } from "node:stream";
 import PostalMime from "postal-mime";
+import { z } from "zod";
 import { ToolError } from "../errors.ts";
-import type { InProcessContext, InProcessServer, ToolTarget } from "../mcp.ts";
+import { type InProcessContext, type InProcessServer, nullIsAbsent, type ToolTarget } from "../mcp.ts";
 import { IMAP_ENTRY, parseMailUrl, type Server as MailServerAddress } from "./address.ts";
 import { checkedAddress, MAIL_DEADLINE_MS, mailReason, type MailServerOptions } from "./net.ts";
 import { type Built, compose, sendSmtp } from "./smtp.ts";
@@ -13,6 +15,11 @@ export { checkedAddress, MAIL_DEADLINE_MS, mailReason, type MailServerOptions };
 export const MAIL_BUDGET_BYTES = 16 * 1024 * 1024;
 export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 export const PAGE_SIZE = 50;
+/** All one call reads from the server, every answer together: past it the connection is closed and the call fails. */
+export const MAIL_CALL_BYTES = 3 * MAIL_BUDGET_BYTES;
+/** What a search reads of its messages before it stops and returns those it has, with a `next` for the rest. */
+export const SEARCH_READ_BYTES = 4 * 1024 * 1024;
+const SEARCH_BATCH = 10;
 
 /** Runs `work` on one IMAP connection, signed in, then closes it. Any failure ends the call with a reason of Dispand's own. */
 async function withImap<T>(
@@ -24,6 +31,7 @@ async function withImap<T>(
 ): Promise<T> {
   const signal = AbortSignal.any([context.signal, AbortSignal.timeout(MAIL_DEADLINE_MS)]);
   let client: ImapFlow | undefined;
+  let tooMuch = false;
   const stop = () => client?.close();
   signal.addEventListener("abort", stop, { once: true });
   try {
@@ -50,11 +58,25 @@ async function withImap<T>(
     });
     // Its errors also arrive as events: the call's own catch reports them.
     client.on("error", () => undefined);
+    // Counted where the parser reads, after any decompression, whichever stream feeds it (plain, TLS after STARTTLS, inflate).
+    let read = 0;
+    const count = (chunk: Buffer) => {
+      read += chunk.length;
+      if (read <= MAIL_CALL_BYTES || tooMuch) return;
+      tooMuch = true;
+      client?.close();
+    };
+    (client as unknown as { streamer: Writable }).streamer
+      .on("pipe", (from: Readable) => from.on("data", count))
+      .on("unpipe", (from: Readable) => from.off("data", count));
     await client.connect();
     return await work(client, signal);
   } catch (error) {
-    const reason =
-      signal.aborted && !(error instanceof ToolError) ? new ToolError("tools.fail.timeout", { host: server.host }) : mailReason(error, server.host);
+    const reason = tooMuch
+      ? new ToolError("tools.fail.mailTooMuch", { max: "48 MiB" })
+      : signal.aborted && !(error instanceof ToolError)
+        ? new ToolError("tools.fail.timeout", { host: server.host })
+        : mailReason(error, server.host);
     context.fail(reason);
     throw reason;
   } finally {
@@ -142,7 +164,8 @@ const json = (value: Record<string, unknown>): CallToolResult => ({ content: [{ 
 
 const FOLDER = { type: "string", description: "The folder, INBOX by default." };
 const ID = { type: "string", description: "The message's id, as search_messages gives it." };
-const TOOLS: Tool[] = [
+// `additionalProperties: false` on the writes alone: a read ignores a field it doesn't have, as nothing was approved.
+export const TOOLS: Tool[] = [
   {
     name: "search_messages",
     description: `Search a folder's messages, newest first, ${PAGE_SIZE} a page. Give the page's \`next\` as \`cursor\` for the next one.`,
@@ -179,6 +202,7 @@ const TOOLS: Tool[] = [
       "Save a draft in the mailbox's Drafts folder, for the person to review and send from their mail app. With `replyToMessageId`, a reply: to its sender and with its subject unless given.",
     inputSchema: {
       type: "object",
+      additionalProperties: false,
       properties: {
         to: { type: "string", description: "Recipients, comma-separated." },
         cc: { type: "string", description: "Copy recipients, comma-separated." },
@@ -197,6 +221,7 @@ const TOOLS: Tool[] = [
       "Send a message now through the mailbox's SMTP server, and keep a copy in Sent. With `replyToMessageId`, a reply in that message's thread: give its recipients and subject all the same.",
     inputSchema: {
       type: "object",
+      additionalProperties: false,
       properties: {
         to: { type: "string", description: "Recipients, comma-separated." },
         cc: { type: "string", description: "Copy recipients, comma-separated." },
@@ -210,6 +235,16 @@ const TOOLS: Tool[] = [
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
   },
 ];
+
+const SCHEMAS = new Map(TOOLS.map((tool) => [tool.name, nullIsAbsent(z.fromJSONSchema(tool.inputSchema as z.core.JSONSchema.JSONSchema) as z.ZodObject)]));
+
+/** The arguments as the action takes them, or why it can't, naming each a write can't use: what a person approved is never dropped. */
+function checked(name: string, given: Record<string, unknown>): { args: Record<string, unknown> } | { refused: string } {
+  // An agent may give a page's `next`, a number as text, as a number.
+  const { data, error } = SCHEMAS.get(name)!.safeParse(typeof given.cursor === "number" ? { ...given, cursor: String(given.cursor) } : given);
+  // A write's `folder` without a reply is taken: it only says where the message replied to is, and nothing sent depends on it.
+  return error ? { refused: z.prettifyError(error) } : { args: data };
+}
 
 const text = (value: unknown, fallback = "") => (typeof value === "string" ? value : fallback);
 
@@ -236,26 +271,49 @@ async function search(client: ImapFlow, args: Record<string, unknown>) {
     .filter((uid) => uid < below)
     .sort((a, b) => b - a)
     .slice(0, PAGE_SIZE);
+  // Newest first, a batch at a time, each asked message once whatever else the server sends. Past SEARCH_READ_BYTES the page
+  // ends after its last whole batch, so `next` skips nothing; an asked message the server leaves out is gone (expunged).
   const messages: Record<string, unknown>[] = [];
-  if (uids.length > 0) {
-    for await (const message of client.fetch(uids.join(","), { uid: true, envelope: true, internalDate: true, size: true, flags: true }, { uid: true })) {
+  const start = client.stats().received;
+  let done = 0;
+  while (done < uids.length && (done === 0 || client.stats().received - start <= SEARCH_READ_BYTES)) {
+    const batch = uids.slice(done, done + SEARCH_BATCH);
+    const wanted = new Set(batch);
+    const rows = new Map<number, Record<string, unknown> | null>();
+    for await (const message of client.fetch(batch.join(","), { uid: true, envelope: true, internalDate: true, size: true, flags: true }, { uid: true })) {
+      if (!wanted.has(message.uid) || rows.has(message.uid)) continue;
       const received = message.internalDate ? new Date(message.internalDate) : undefined;
-      if (since && received && received < since) continue;
       const envelope = (message.envelope ?? {}) as Envelope;
-      messages.push({
-        id: messageId(mailbox.uidValidity, message.uid),
-        from: people(envelope.from).join(", "),
-        to: people(envelope.to).join(", "),
-        subject: envelope.subject ?? "",
-        date: received?.toISOString() ?? null,
-        size: message.size ?? 0,
-        seen: message.flags?.has("\\Seen") ?? false,
-      });
+      rows.set(
+        message.uid,
+        since && received && received < since
+          ? null
+          : {
+              id: messageId(mailbox.uidValidity, message.uid),
+              from: people(envelope.from).join(", "),
+              to: people(envelope.to).join(", "),
+              subject: envelope.subject ?? "",
+              date: received?.toISOString() ?? null,
+              size: message.size ?? 0,
+              seen: message.flags?.has("\\Seen") ?? false,
+            },
+      );
     }
+    for (const uid of batch) {
+      const row = rows.get(uid);
+      if (row) messages.push(row);
+    }
+    done += batch.length;
   }
-  messages.sort((a, b) => Number(String(b.id).split(":")[1]) - Number(String(a.id).split(":")[1]));
-  const more = (found || []).some((uid) => uid < (uids.at(-1) ?? 0));
-  return json({ messages, ...(uids.length === PAGE_SIZE && more ? { next: String(uids.at(-1)) } : {}) });
+  const last = uids[done - 1];
+  const more = done < uids.length || (found || []).some((uid) => uid < (uids.at(-1) ?? 0));
+  // The cursor first: a result cut at its text limit still shows it.
+  return json({
+    ...(more && last !== undefined
+      ? { next: String(last), note: "There are more: give `next` as `cursor` for the next page, or narrow the search with `query` or `since`." }
+      : {}),
+    messages,
+  });
 }
 
 async function read(client: ImapFlow, args: Record<string, unknown>) {
@@ -317,6 +375,8 @@ type Mailbox = { from: string; signal: AbortSignal; send: (built: Built, signal:
 /** A new message, or a reply in its thread (to its sender, with its subject, unless given), built within the budget. */
 async function outgoing(client: ImapFlow, args: Record<string, unknown>, from: string) {
   const original = args.replyToMessageId === undefined ? undefined : (await read(client, { id: args.replyToMessageId, folder: args.folder })).parsed;
+  // Without a Message-ID to name, the reply would go out as a message of its own, and say "sent".
+  if (original && !original.messageId) throw new ToolError("tools.fail.mailNoMessageId");
   const subject = text(args.subject, original ? `Re: ${(original.subject ?? "").replace(/^re:\s*/i, "")}` : "");
   const to = text(args.to, original ? (original.replyTo?.[0] ?? original.from)?.address : "");
   const built = await compose({
@@ -391,8 +451,10 @@ export function imapServer(options: MailServerOptions): InProcessServer {
         const { name } = request.params;
         const action = Object.hasOwn(ACTIONS, name) && listed.some((tool) => tool.name === name) ? ACTIONS[name] : undefined;
         if (!action) return { content: [{ type: "text", text: `No action ${name}.` }], isError: true };
+        const call = checked(name, request.params.arguments ?? {});
+        if ("refused" in call) return { content: [{ type: "text", text: call.refused }], isError: true };
         return withImap(address.imap, target, context, options, (client, signal) =>
-          action(client, request.params.arguments ?? {}, {
+          action(client, call.args, {
             from: target.headers.address ?? target.headers.user ?? "",
             signal,
             send: (built: Built, deadline: AbortSignal) => sendSmtp(address.smtp, target, options, deadline, built),

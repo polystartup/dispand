@@ -4,7 +4,7 @@ import { call, ORPCError } from "@orpc/server";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { type Db } from "../db/client.ts";
-import { managerProcedure, memberProcedure } from "../rpc/context.ts";
+import { type InitialContext, managerProcedure, memberProcedure } from "../rpc/context.ts";
 import {
   agents as agentsTable,
   agentSkills,
@@ -28,7 +28,7 @@ import { changelogSection } from "./release-notes.ts";
 import { applyTable, type TablePlan, tablePlan, tablesOf } from "./table-apply.ts";
 import { type PrimitiveDefinition } from "./definitions.ts";
 import { agentValues, type ChangeClass, elementPlans, type UpdatableKind } from "./update.ts";
-import { sameValue } from "./overrides.ts";
+import { sameValue, withoutGone } from "./overrides.ts";
 import { agents as agentProcedures } from "../agents/procedures.ts";
 import { recordToolUpdated, tools as toolProcedures } from "../tools/procedures.ts";
 import { triggers as triggerProcedures } from "../triggers/procedures.ts";
@@ -37,27 +37,61 @@ import { fileValue, forgetConflicts, type HandedTable, partsOf, reopenChanged, s
 import { STEM_PROMPT } from "../engine/job-def.ts";
 import { lockAgents, lockTriggers } from "../engine/step-rows.ts";
 import { DATA_OVERHEAD, TEXT } from "@dispand/runner-protocol";
+import { contentDigest } from "@dispand/runner-protocol/digest";
 import { findAssistant } from "../agents/builtin.ts";
 import { componentsOf, type PluginContents } from "./read-plugin.ts";
 import { movesNativePin, nativePin, pinnedFiles, pluginServers, storePluginFiles } from "./runner-servers.ts";
 import { nativeReview, shownFile } from "./native-code.ts";
-import { acted, Id, chosenSkills, PluginRow, findPlugin, recordPluginLife } from "./common.ts";
+import { acted, Id, chosenSkills, PluginRow, findPlugin, recordPluginLife, recordUnscanned } from "./common.ts";
 import { validatePackage } from "../skills/package.ts";
 import { readEntry, findMarketplace, syncMarketplace } from "./marketplace-procedures.ts";
 import { lockElements, removeElements, Choices } from "./uninstall-procedures.ts";
 import { fromDirectory } from "./community.ts";
 import { agentsWithTables } from "../platform/rights.ts";
+import { authorize } from "../workspace/authorize.ts";
+import { atCommit, checkScan, Commit, ScanChoice, type ScanContext, scannedVersion, shownScan } from "./scan-check.ts";
 
-/** The plugin as its marketplace lists it now: the entry's current commit, read. A failed sync keeps the entries. */
-async function latest(context: { db: Db; access: { workspaceId: string }; gitFileUrls?: boolean }, row: PluginRow) {
+type UpdateContext = ScanContext & { db: Db; access: { workspaceId: string } };
+
+/** What an update may move on from: the installed commit, and when it was installed or last updated. */
+const installedOf = (row: PluginRow) => ({ sha: row.sha, at: row.updatedAt });
+
+/**
+ * The plugin as its marketplace lists it now: the entry's current commit (or `sha`, once checked as the latest scanned
+ * version offered now, `atCommit`), read, and where it was read from for its scan (a skill site's read, or one at `sha`,
+ * is never listed). A failed sync keeps the entries.
+ */
+async function latest(context: UpdateContext, row: PluginRow, sha?: string) {
+  const { market, entry } = await listing(context, row);
+  const at = await atCommit(context, market, entry, sha, installedOf(row));
+  const read = await readEntry(market, entry, !!context.gitFileUrls, at);
+  return {
+    market,
+    entry,
+    read,
+    where: { marketplaceUrl: market.url, entryName: entry.name, sha: read.sha, listed: !at && entry.source.type !== "well-known" },
+  };
+}
+
+/** The plugin's marketplace, synced, and its entry there. A failed sync keeps the entries. */
+async function listing(context: UpdateContext, row: PluginRow) {
   if (row.source === "generated" || !row.marketplaceId || !row.entryName) {
     throw new ORPCError("BAD_REQUEST", message("plugins.update.generated", { plugin: row.name }));
   }
-  const allowFile = !!context.gitFileUrls;
-  const market = await syncMarketplace(context.db, await findMarketplace(context.db, context.access.workspaceId, row.marketplaceId), allowFile);
+  const market = await syncMarketplace(context.db, await findMarketplace(context.db, context.access.workspaceId, row.marketplaceId), !!context.gitFileUrls);
   const entry = market.entries.find((e) => e.name === row.entryName);
   if (!entry) throw new ORPCError("BAD_REQUEST", message("plugins.update.unlisted", { marketplace: market.name, plugin: row.name }));
-  return readEntry(market, entry, allowFile);
+  return { market, entry };
+}
+
+/**
+ * The plugin at its installed commit, under today's listing: what its native revision is approved from, whether the
+ * listing moved past it or not. Not listed for its scan: the installed commit may be one the listing no longer names.
+ */
+async function installedRead(context: UpdateContext, row: PluginRow) {
+  const { market, entry } = await listing(context, row);
+  const read = await readEntry(market, entry, !!context.gitFileUrls, row.sha ?? undefined);
+  return { read, where: { marketplaceUrl: market.url, entryName: entry.name, sha: read.sha, listed: false } };
 }
 
 type Shown = { key: string; kind: UpdatableKind | "skill"; id: string; name: string; field: string };
@@ -68,6 +102,7 @@ type ShownChange = Shown & {
   before: unknown;
   after: unknown;
   reaches?: string[];
+  /** A file of a skill the owner removed: kept for a reset only, it reaches no agent. */ removed?: boolean;
   /** For skills an agent gains: each package's files as text, since their text reaches the agent. */ gained?: {
     name: string;
     files: { path: string; text: string | null }[];
@@ -80,7 +115,9 @@ type ShownConflict = Shown & { old: unknown; mine: unknown; next: unknown; reach
  * The plugin's skill package under an update to `contents`: the files in effect afterwards, the
  * plugin's own, and what the owner must see. A file they left alone follows the plugin (wording);
  * one they changed, added or removed that the plugin changed too is a conflict, which stays
- * theirs unless its key is in `take`.
+ * theirs unless its key is in `take`. A skill they removed whole stays removed, the plugin's
+ * files of it kept underneath for a reset, and shown as they change since a reset brings them in. One the plugin drops where they have files is one
+ * conflict (`folder:<skill>`): it stays whole, their own, or goes with those files.
  */
 async function skillPlan(db: Db | Tx, row: PluginRow, contents: PluginContents, take: string[], lock = false) {
   const query = db.select().from(skillPackages).where(eq(skillPackages.pluginId, row.id));
@@ -88,14 +125,16 @@ async function skillPlan(db: Db | Tx, row: PluginRow, contents: PluginContents, 
   const [pkg] = lock ? await query.for("update") : await query;
   if (!pkg) return null;
   const current = await db.select({ name: skillsTable.name }).from(skillsTable).where(eq(skillsTable.packageId, pkg.id));
-  const kept = current.map((s) => s.name).filter((name) => contents.skills.some((s) => s.name === name));
-  if (kept.length === 0) throw new ORPCError("BAD_REQUEST", message("plugins.update.nothingLeft", { plugin: row.name }));
-  const next = chosenSkills(contents, kept).files;
+  const has = (name: string) => contents.skills.some((s) => s.name === name);
+  if (!current.some((s) => has(s.name))) throw new ORPCError("BAD_REQUEST", message("plugins.update.nothingLeft", { plugin: row.name }));
   const mine = await db.select({ path: skillFiles.path, content: skillFiles.content }).from(skillFiles).where(eq(skillFiles.packageId, pkg.id));
   const old = await db
     .select({ path: skillFileUpstream.path, content: skillFileUpstream.content })
     .from(skillFileUpstream)
     .where(eq(skillFileUpstream.packageId, pkg.id));
+  const skillOf = (path: string) => path.split("/")[0]!;
+  const mineOf = new Set(current.map((s) => s.name));
+  const next = chosenSkills(contents, [...new Set([...mineOf, ...old.map((f) => skillOf(f.path))])].filter(has)).files;
   const at = (files: { path: string; content: Uint8Array }[], path: string) => files.find((f) => f.path === path)?.content;
   const same = (a: Uint8Array | undefined, b: Uint8Array | undefined) => (a === undefined || b === undefined ? a === b : Buffer.from(a).equals(Buffer.from(b)));
   const changes: ShownChange[] = [];
@@ -112,13 +151,32 @@ async function skillPlan(db: Db | Tx, row: PluginRow, contents: PluginContents, 
       .where(eq(agentSkills.packageId, pkg.id))
       .orderBy(asc(agentsTable.name))
   ).map((a) => a.name);
-  let files = rebaseFiles(mine, old, next);
+  let files = rebaseFiles(mine, old, next).filter((f) => mineOf.has(skillOf(f.path)));
+  const inSkill = (name: string) => (f: { path: string }) => skillOf(f.path) === name;
+  const theirs = mine.filter((f) => !same(f.content, at(old, f.path)));
+  const dropped = [...new Set(old.map((f) => skillOf(f.path)))].filter((name) => !has(name) && theirs.some(inSkill(name))).sort((a, b) => a.localeCompare(b));
+  for (const name of dropped) {
+    const field = `folder:${name}`;
+    const key = `skill:${pkg.id}:${field}`;
+    files = files.filter((f) => !inSkill(name)(f));
+    if (take.includes(key)) continue;
+    files.push(...mine.filter(inSkill(name)));
+    const paths = (of: typeof mine) =>
+      of
+        .filter(inSkill(name))
+        .map((f) => f.path)
+        .sort();
+    conflicts.push({ key, kind: "skill", id: pkg.id, name: pkg.name, field, reaches, old: paths(old), mine: paths(theirs), next: null });
+  }
   for (const path of [...new Set([...old, ...next].map((f) => f.path))].sort()) {
     const [was, now, own] = [at(old, path), at(next, path), at(mine, path)];
     if (same(was, now)) continue;
     changed.push(path);
+    // Nothing to decide on this file: its skill was asked about whole, or the owner has the file as the plugin has it now.
+    if (dropped.includes(skillOf(path)) || same(own, now)) continue;
     const shown = { key: `skill:${pkg.id}:file:${path}`, kind: "skill" as const, id: pkg.id, name: pkg.name, field: `file:${path}`, reaches };
-    if (same(own, was)) changes.push({ ...shown, class: "wording", before: shownFile(was), after: shownFile(now) });
+    if (!mineOf.has(skillOf(path))) changes.push({ ...shown, class: "wording", before: shownFile(was), after: shownFile(now), reaches: [], removed: true });
+    else if (same(own, was)) changes.push({ ...shown, class: "wording", before: shownFile(was), after: shownFile(now) });
     else if (take.includes(shown.key)) files = [...files.filter((f) => f.path !== path), ...(now ? [{ path, content: now }] : [])];
     else {
       conflicts.push({ ...shown, old: shownFile(was), mine: shownFile(own), next: shownFile(now) });
@@ -210,7 +268,7 @@ async function leavingOf(db: Db | Tx, workspaceId: string, row: PluginRow, conte
  * only those with a difference.
  */
 async function tablePlans(db: Db | Tx, workspaceId: string, row: PluginRow, contents: PluginContents, leaving: Set<string>): Promise<TablePlan[]> {
-  const { rowsOf, tableExists } = await tablesOf(db, workspaceId, row);
+  const { rowsOf, tableExists } = await tablesOf(db, workspaceId, row, contents);
   const lower = (s: string | null) => (s ?? "").toLowerCase();
   const plans: TablePlan[] = [];
   for (const t of rowsOf) {
@@ -221,9 +279,9 @@ async function tablePlans(db: Db | Tx, workspaceId: string, row: PluginRow, cont
   return plans;
 }
 
-/** What an update to the plugin's current commit would do, for the owner to see: `reviewed` binds the update to it. */
-async function updatePlan(context: { db: Db; access: { workspaceId: string }; gitFileUrls?: boolean }, row: PluginRow) {
-  const read = await latest(context, row);
+/** What an update to the plugin's current commit (or the offered `sha`) would do, for the owner to see: `reviewed` binds the update to it. */
+async function updatePlan(context: UpdateContext, row: PluginRow, sha?: string) {
+  const { market, entry, read, where } = await latest(context, row, sha);
   const additions = additionsOf(row, read.contents);
   const elements = await elementPlans(
     context.db,
@@ -294,6 +352,10 @@ async function updatePlan(context: { db: Db; access: { workspaceId: string }; gi
   const releaseNotes = { from: row.sha, to: read.sha, version, text: version && read.changelog ? changelogSection(read.changelog, version) : null };
   return {
     ...read,
+    read,
+    market,
+    entry,
+    where: { ...where, ...(row.contentDigest ? { installed: row.contentDigest } : {}) },
     conflicts,
     changes,
     additions,
@@ -392,25 +454,51 @@ export const applyTableChange = managerProcedure
     }),
   );
 
+/**
+ * An update by itself (`context.autoUpdate`) applies only while, under the plugin's lock, it is still on as its manager,
+ * from the installed content and to the commit its preview read, and that person still manages the workspace, their role
+ * read in the transaction that writes: a demotion during the read stops it.
+ */
+async function checkAutoUpdate(tx: Tx, context: UpdateContext & Pick<InitialContext, "autoUpdate">, locked: PluginRow, sha: string) {
+  const auto = context.autoUpdate;
+  if (!auto) return;
+  if (locked.autoUpdateBy !== auto.by || locked.contentDigest !== auto.contentDigest || (auto.to && sha !== auto.to))
+    throw new ORPCError("CONFLICT", message("plugins.auto.moved", { plugin: locked.name }));
+  const role = await authorize(tx, auto.by, context.access.organizationId, context.access.workspaceId);
+  if (role !== "owner" && role !== "manager") throw new ORPCError("FORBIDDEN", message("workspace.managerOnly"));
+}
+
 const tableOf = (kind: UpdatableKind) => (kind === "agent" ? agentsTable : kind === "tool" ? toolsTable : triggersTable);
 
-export const updatePreview = memberProcedure.input(Id).handler(async ({ input, context }) => {
-  const row = await findPlugin(context.db, context.access.workspaceId, input.id);
-  const { sha, conflicts, changes, additions, later, removals, shownTables, reviewed, releaseNotes, runsNatively } = await updatePlan(context, row);
-  return {
-    sha,
-    conflicts,
-    changes,
-    additions,
-    later,
-    removals,
-    tables: shownTables,
-    reviewed,
-    releaseNotes,
-    runsNatively: { before: runsNatively.before, after: runsNatively.after, changed: runsNatively.changed },
-    names: await namesIn(context.db, context.access.workspaceId, [conflicts, changes]),
-  };
-});
+export const updatePreview = memberProcedure
+  .input(Id.extend({ scanAgain: z.boolean().default(false), /** The latest scanned version's commit, as a preview offered it. */ sha: Commit.optional() }))
+  .handler(async ({ input, context }) => {
+    const row = await findPlugin(context.db, context.access.workspaceId, input.id);
+    const plan = await updatePlan(context, row, input.sha);
+    const { sha, conflicts, changes, additions, later, removals, shownTables, reviewed, releaseNotes, runsNatively } = plan;
+    const shown = await shownScan(context, plan.read, { ...plan.where, ...(input.scanAgain ? { again: true } : {}) });
+    return {
+      ...shown,
+      ...(input.sha ? {} : await scannedVersion(context, plan.market, plan.entry, { sha: plan.read.sha, ...shown }, installedOf(row))),
+      sha,
+      conflicts,
+      changes,
+      additions,
+      later,
+      removals,
+      tables: shownTables,
+      reviewed,
+      releaseNotes,
+      runsNatively: {
+        before: runsNatively.before,
+        after: runsNatively.after,
+        changed: runsNatively.changed,
+        /** Whether code that runs on runners changes: the native revision beyond markdown no hook or server names, or its stdio servers' files (`plugins.digest`). */
+        code: runsNatively.code || (plan.files?.length ? contentDigest(plan.files) : null) !== row.digest,
+      },
+      names: await namesIn(context.db, context.access.workspaceId, [conflicts, changes]),
+    };
+  });
 
 /** A name for each id of the owner's agents, tools, tables, fields and skill packages found in `values`, so the screen reads names. */
 async function namesIn(db: Db, workspaceId: string, values: unknown): Promise<Record<string, string>> {
@@ -450,6 +538,29 @@ async function markCommunity(tx: Tx, row: PluginRow, url: string): Promise<void>
   await tx.update(skillPackages).set({ community: true }).where(eq(skillPackages.pluginId, row.id));
 }
 
+/** What the screen's choices hand to Stem, checked against the plan it showed: a table change, a conflict taken or handed that it didn't show is refused. */
+function handedToStem(shown: Awaited<ReturnType<typeof updatePlan>>, input: { tables: Record<string, string[]>; take: string[]; stem: string[] }) {
+  for (const [tableId, keys] of Object.entries(input.tables)) {
+    const plan = shown.tables.find((t) => t.tableId === tableId);
+    if (!plan || keys.some((k) => !plan.changes.some((c) => c.key === k && !c.stale && !c.waiting)))
+      throw new ORPCError("BAD_REQUEST", message("plugins.update.notApplicable"));
+  }
+  if (input.take.some((key) => !shown.conflicts.some((c) => c.key === key))) throw new ORPCError("BAD_REQUEST", message("plugins.update.notConflict"));
+  // Handed to Stem: a field of an agent, tool or trigger, or a skill's file, in conflict, not also taken; Stem decides it. A file is handed whole, or as its parts when its texts are too long for the Job's prompt.
+  const handed = shown.conflicts
+    .filter((c) => input.stem.includes(c.key) && !c.field.startsWith("folder:"))
+    .map((c) => ({ ...c, ...shown.skillValues[c.key] }));
+  // A table shown with changes, none of them ticked: Stem decides which apply.
+  const handedTables = shown.tables.filter((t) => t.changes.length && input.stem.includes(`table:${t.tableId}`));
+  if (
+    handed.length + handedTables.length !== input.stem.length ||
+    handed.some((c) => input.take.includes(c.key)) ||
+    handedTables.some((t) => input.tables[t.tableId]?.length)
+  )
+    throw new ORPCError("BAD_REQUEST", message("plugins.update.stemScope"));
+  return { handed, handedTables };
+}
+
 /**
  * Updates the plugin to its entry's current commit. What its owner left alone follows the
  * plugin; what they changed stays, with the plugin's new value underneath, unless its conflict's
@@ -461,6 +572,10 @@ export const update = managerProcedure
   .input(
     Id.extend({
       reviewed: z.string().length(64).optional(),
+      /** With plugin scans: the scan `updatePreview` showed, or the manager's choice to update without one; asked even of an update with no token. */
+      scan: ScanChoice.optional(),
+      /** The commit `updatePreview` was read at, when it offered the latest scanned version: checked again as the one offered now. */
+      sha: Commit.optional(),
       take: z.array(z.string().max(700)).max(1000).default([]),
       /** What becomes of each element the new version drops that was asked about. */ choices: Choices.default({}),
       /** The changes ticked of each table, by their keys. */ tables: z.record(z.string().max(64), z.array(z.string().max(200)).max(200)).default({}),
@@ -473,7 +588,7 @@ export const update = managerProcedure
   .handler(({ input, context }) =>
     acted("update", input.id, async () => {
       const row = await findPlugin(context.db, context.access.workspaceId, input.id);
-      const shown = await updatePlan(context, row);
+      const shown = await updatePlan(context, row, input.sha);
       const { contents, files, nativeFiles, url, sha, nativeRoot } = shown;
       if (
         (shown.runsNatively.changed ||
@@ -486,30 +601,25 @@ export const update = managerProcedure
       ) {
         throw new ORPCError("CONFLICT", message("plugins.update.review", { plugin: row.name }));
       }
-      for (const [tableId, keys] of Object.entries(input.tables)) {
-        const plan = shown.tables.find((t) => t.tableId === tableId);
-        if (!plan || keys.some((k) => !plan.changes.some((c) => c.key === k && !c.stale && !c.waiting)))
-          throw new ORPCError("BAD_REQUEST", message("plugins.update.notApplicable"));
-      }
-      if (input.take.some((key) => !shown.conflicts.some((c) => c.key === key))) throw new ORPCError("BAD_REQUEST", message("plugins.update.notConflict"));
-      // Handed to Stem: a field of an agent, tool or trigger, or a skill's file, in conflict, not also taken; Stem decides it. A file is handed whole, or as its parts when its texts are too long for the Job's prompt.
-      const handed = shown.conflicts.filter((c) => input.stem.includes(c.key)).map((c) => ({ ...c, ...shown.skillValues[c.key] }));
-      // A table shown with changes, none of them ticked: Stem decides which apply.
-      const handedTables = shown.tables.filter((t) => t.changes.length && input.stem.includes(`table:${t.tableId}`));
-      if (
-        handed.length + handedTables.length !== input.stem.length ||
-        handed.some((c) => input.take.includes(c.key)) ||
-        handedTables.some((t) => input.tables[t.tableId]?.length)
-      )
-        throw new ORPCError("BAD_REQUEST", message("plugins.update.stemScope"));
+      const scanned = await checkScan(context, shown.read, shown.where, input.scan, row.name);
+      const { handed, handedTables } = handedToStem(shown, input);
       const toStem = handed.length + handedTables.length > 0;
       const assistant = toStem ? await findAssistant(context.db, context.access.workspaceId) : null;
       if (toStem && !assistant) throw new ORPCError("BAD_REQUEST", message("plugins.update.assistantFirst"));
       const elements = (await elementPlans(context.db, context.access.workspaceId, row, contents, input.take)).filter(
         (e) => !shown.leaving.has(`${e.kind}:${e.id}`),
       );
+      // What the update deletes leaves the plugin's values kept underneath too: an imported agent's are its install's, which name every tool it came with.
+      const gone = new Set(shown.removals.filter((r) => input.choices[r.key] !== "keep").map((r) => r.id));
+      for (const e of elements) {
+        e.previous = withoutGone(e.previous, gone);
+        e.plan.upstream = withoutGone(e.plan.upstream, gone);
+      }
       const out = await context.db.transaction(async (tx) => {
         const locked = await findPlugin(tx, context.access.workspaceId, row.id, true);
+        // Offered as a descendant of the commit installed when it was read: another update since would be undone.
+        if (input.sha && locked.sha !== row.sha) throw new ORPCError("CONFLICT", message("plugins.scan.notOffered", { plugin: row.name }));
+        await checkAutoUpdate(tx, context, locked, sha);
         // What leaves, worked out again with the plugin's elements locked: removed only as the screen showed it.
         let out: Awaited<ReturnType<typeof removeElements>> = [];
         if (shown.leaving.size) {
@@ -519,10 +629,12 @@ export const update = managerProcedure
           checkChoices(removals, input.choices);
           out = await removeElements(tx, context, row, removals, input.choices);
         } else if (Object.keys(input.choices).length) throw new ORPCError("BAD_REQUEST", message("plugins.uninstall.notElement"));
-        // An element with nothing to write (its owner's values stay) only gets the plugin's new values underneath: its
-        // agents by id, then its triggers, as every path that locks several takes them (`lockAgents`, `lockTriggers`),
+        // An element with nothing to write (its owner's values stay) only gets the plugin's new values underneath. One with
+        // changes keeps the earlier ones, without what went, until its own write brings the new: refused, it names nothing gone.
+        // Agents by id, then its triggers, as every path that locks several takes them (`lockAgents`, `lockTriggers`),
         // before the skill package, as an agent's save takes its agent before its packages.
-        const underneath = elements.filter((e) => Object.keys(e.plan.set).length === 0);
+        const changes = (e: (typeof elements)[number]) => Object.keys(e.plan.set).length > 0;
+        const underneath = elements.filter((e) => !changes(e) || gone.size);
         const quiet = (kind: string) => underneath.filter((e) => e.kind === kind).map((e) => e.id);
         if (quiet("agent").length) await lockAgents(tx, inArray(agentsTable.id, quiet("agent")), "no key update");
         if (quiet("trigger").length) await lockTriggers(tx, inArray(triggersTable.id, quiet("trigger")), "no key update");
@@ -557,9 +669,9 @@ export const update = managerProcedure
         for (const e of underneath)
           await tx
             .update(tableOf(e.kind))
-            .set({ upstream: e.plan.upstream })
+            .set({ upstream: changes(e) ? e.previous : e.plan.upstream })
             .where(eq(tableOf(e.kind).id, e.id));
-        const pin = movesNativePin(context) ? await nativePin(tx, row.id, nativeFiles, sha) : undefined;
+        const pin = movesNativePin(context) ? await nativePin(tx, row.id, nativeFiles, sha, scanned.digest) : undefined;
         if (pin && pin.nativeDigest !== locked.nativeDigest) await recordNativeVersion(tx, context, row.id, nativeFiles ?? [], true);
         const servers = await pluginServers(tx, row.id);
         await tx
@@ -573,6 +685,8 @@ export const update = managerProcedure
             definitions: contents.definitions,
             notImported: contents.notImported,
             digest: await storePluginFiles(tx, row.id, files),
+            contentDigest: scanned.digest,
+            availableSha: null,
             ...pin,
             updatedAt: sql`now()`,
           })
@@ -580,8 +694,9 @@ export const update = managerProcedure
         for (const [toolId, now] of await pluginServers(tx, row.id))
           if (now !== servers.get(toolId)) await recordToolUpdated(tx, context, toolId, { content: "changed" });
         await markCommunity(tx, row, url);
-        // One row for the update: counts, never names or content (what it removes writes its own rows too).
-        await recordPluginLife(tx, context, "plugin.updated", row.id, {
+        if (scanned.unscanned) await recordUnscanned(tx, context, row.id, "update");
+        // One row for the update: counts, never names or content (what it removes writes its own rows); `plugin.autoUpdated` by itself.
+        await recordPluginLife(tx, context, context.autoUpdate ? "plugin.autoUpdated" : "plugin.updated", row.id, {
           added: shown.additions.length,
           dropped: shown.removals.filter((e) => input.choices[e.key] !== "keep").length,
           kept: shown.removals.filter((e) => input.choices[e.key] === "keep").length,
@@ -594,9 +709,6 @@ export const update = managerProcedure
       for (const kind of ["tool", "agent", "trigger"] as const) {
         for (const e of elements.filter((e) => e.kind === kind && Object.keys(e.plan.set).length)) {
           const procedure = kind === "tool" ? toolProcedures.update : kind === "agent" ? agentProcedures.update : triggerProcedures.update;
-          const table = tableOf(kind);
-          // The plugin's new values go underneath first: the element's own update then reads what differs from them as its owner's.
-          await context.db.update(table).set({ upstream: e.plan.upstream }).where(eq(table.id, e.id));
           try {
             // An agent is written whole: as it is now, not as it was when the plan was made, with the plugin's fields over it.
             const [agent] = kind === "agent" ? await agentsWithTables(context.db).where(eq(agentsTable.id, e.id)) : [];
@@ -606,11 +718,10 @@ export const update = managerProcedure
             const written = now
               ? { ...now, ...e.plan.set, id: e.id, ...(gained.length ? { toolPermissions: gained.map((toolId) => ({ toolId, unasked: [] })) } : {}) }
               : { ...e.plan.set, id: e.id };
-            await call(procedure as never, written as never, { context: context as never });
+            // The plugin's new values go underneath in the same write: refused or cut, the next update offers the change again.
+            await call(procedure as never, written as never, { context: { ...context, pluginUpstream: e.plan.upstream } as never });
           } catch (err) {
             if (!(err instanceof ORPCError)) throw err;
-            // Refused: what was underneath stays, so the next update offers the change again.
-            await context.db.update(table).set({ upstream: e.previous }).where(eq(table.id, e.id));
             failed.push({ name: e.name, reason: reasonOf(err) });
           }
         }
@@ -753,14 +864,19 @@ const recordNativeVersion = (tx: Tx, context: PluginContext, pluginId: string, f
 const approvalToken = (sha: string, digest: string | null) => canonicalHash({ sha, native: digest });
 
 /**
- * What approving the plugin's current commit for native execution would run, against its pinned
+ * What approving the plugin's installed commit for native execution would run, against its pinned
  * revision: shown before `approveNative`, whose `reviewed` must match it.
  */
-export const nativePreview = memberProcedure.input(Id).handler(async ({ input, context }) => {
+export const nativePreview = memberProcedure.input(Id.extend({ scanAgain: z.boolean().default(false) })).handler(async ({ input, context }) => {
   const row = await findPlugin(context.db, context.access.workspaceId, input.id);
-  const read = await latest(context, row);
+  const { read, where } = await installedRead(context, row);
   const runsNatively = nativeReview(await pinnedFiles(context.db, row.id), read.nativeFiles);
   return {
+    ...(await shownScan(context, read, {
+      ...where,
+      ...(row.contentDigest ? { installed: row.contentDigest } : {}),
+      ...(input.scanAgain ? { again: true } : {}),
+    })),
     sha: read.sha,
     runsNatively: { before: runsNatively.before, after: runsNatively.after, changed: runsNatively.changed },
     reviewed: approvalToken(read.sha, runsNatively.digest),
@@ -772,28 +888,31 @@ export const approveNative = managerProcedure
     Id.extend({
       /** The commit the manager was shown: approving pins only that one. */ sha: z.string().regex(/^[0-9a-f]{40}$/),
       /** `nativePreview`'s token: the native revision the manager saw. */ reviewed: z.string().length(64),
+      /** With plugin scans: the scan `nativePreview` showed (never `unscanned`: native code is approved only once scanned). */
+      scan: z.object({ scanId: z.string().max(64) }).optional(),
     }),
   )
   .handler(({ input, context }) =>
     acted("approveNative", input.id, async () => {
       if (!movesNativePin(context)) throw new ORPCError("FORBIDDEN", message("plugins.ownerSession"));
       const row = await findPlugin(context.db, context.access.workspaceId, input.id);
-      // The installed source, as read now: the same repository, plugin root and commit, or nothing is pinned.
+      // The installed source, read again at its commit: the same repository, plugin root and commit, or nothing is pinned.
       const same = (r: { url: string | null; nativeRoot?: string | null; sha: string | null }) =>
         r.sha === input.sha && r.url === row.url && (r.nativeRoot ?? null) === row.nativeRoot;
       if (!same(row)) throw new ORPCError("CONFLICT", message("plugins.native.moved", { plugin: row.name }));
-      const read = await latest(context, row);
+      const { read, where } = await installedRead(context, row);
       if (!same(read)) throw new ORPCError("CONFLICT", message("plugins.native.moved", { plugin: row.name }));
       const files = read.nativeFiles;
       if (!files?.length) throw new ORPCError("BAD_REQUEST", message("plugins.native.none", { plugin: row.name }));
       // What was on the screen: a revision that changed since is approved only once seen.
       if (approvalToken(input.sha, nativeReview(undefined, files).digest) !== input.reviewed)
         throw new ORPCError("CONFLICT", message("plugins.native.moved", { plugin: row.name }));
+      const { digest } = await checkScan(context, read, where, input.scan, row.name);
       await context.db.transaction(async (tx) => {
         // Checked again under the row's lock: an update since the read would pin the wrong source.
         const locked = await findPlugin(tx, context.access.workspaceId, row.id, true);
         if (!same(locked)) throw new ORPCError("CONFLICT", message("plugins.native.moved", { plugin: row.name }));
-        const pin = await nativePin(tx, row.id, files, input.sha);
+        const pin = await nativePin(tx, row.id, files, input.sha, digest);
         await tx.update(pluginsTable).set(pin).where(eq(pluginsTable.id, row.id));
         await markCommunity(tx, row, read.url);
         await recordNativeVersion(tx, context, row.id, files, pin.nativeDigest !== locked.nativeDigest);

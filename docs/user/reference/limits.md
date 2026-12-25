@@ -37,10 +37,12 @@ See [Budgets and spending](../automate/budgets.md) and [Checkpoints and limits](
 | A Question asked in the chat itself | Waits with no time limit | Fixed |
 | A Question from an agent that a conversation consulted | 72 hours, then it settles unanswered | Fixed |
 | An Approval | Waits with no time limit | Fixed |
+| Model calls in one turn of an agent on a model API | 50, then the agent asks whether it goes on (a consulted agent stops instead); Claude Code and Codex have no such count | Fixed |
 | A proposal holds at most | 60 changes and 64 KiB | Fixed |
 | Count on the **Inbox** row | Up to "99+" | Fixed |
 | **Done** in the Inbox | The latest 100 Questions and Approvals, and the latest 100 notices | Fixed |
 | Browser notifications | Items asked within 10 seconds of the first go out as one; a device that can't be reached is tried again after 1 minute, then twice as long each time, up to 1 hour | Fixed |
+| Notices by e-mail | At most one an hour per workspace; a mail service that doesn't accept one within 15 seconds is tried again later | Fixed |
 
 See [Chat with agents](../agents/chats.md), [Jobs](../automate/jobs.md), [Harnesses](../agents/harnesses.md), [When agents ask agents or people](../agents/asking.md), [The Inbox](../inbox/inbox.md) and [Notifications](../inbox/notifications.md).
 
@@ -74,7 +76,7 @@ See [Create and edit agents](../agents/agents.md), [When agents ask agents or pe
 | **Day of the month** of a schedule | Up to the 28th | Fixed |
 | Scheduler check | Every 15 seconds; the **System** page shows schedules and polls as stopped after 5 minutes without one | Fixed |
 | Poll interval (**Every (minutes)**) | 5 minutes, from 1 to 1,440 | The trigger, on its agent's **Triggers** tab |
-| Jobs a Table change or Poll trigger starts in an hour (**At most, Jobs an hour**) | 60, from 1 to 1,000; the rest wait their turn | The trigger, on its agent's **Triggers** tab |
+| Jobs a Table change, Poll or Webhook trigger starts in an hour (**At most, Jobs an hour**) | 60, from 1 to 1,000; the rest wait their turn | The trigger, on its agent's **Triggers** tab |
 | Poll **Arguments (JSON)** | 16 KiB | Fixed |
 | One item a poll finds | 256 KiB as JSON; a larger one is recorded and starts no Job | Fixed |
 | Pages one poll reads | 20; the rest comes at the next poll | Fixed |
@@ -91,6 +93,7 @@ See [Triggers](../automate/triggers.md), [Gmail](../tools/gmail.md) and [Microso
 | Steps in a workflow | 50 | Fixed |
 | Links between steps | 200 | Fixed |
 | An agent step's **Prompt** | 100,000 characters | Fixed |
+| An agent step's `result`, its last message | 200,000 characters, then cut, ending with "[truncated]" | Fixed |
 | Values one step may be asked for (**Expected outputs**) | 100 | Fixed |
 | Rows a **Find rows** data step takes | 20, from 1 to 100 | The step's **At most**, in the workflow editor |
 | Filters in a data step | 20 | Fixed |
@@ -111,6 +114,8 @@ See [Workflows](../automate/workflows.md).
 | URL field | 2,000 characters | Fixed |
 | Filters and sorts of a table view | 20 filters and 3 sorts | Fixed |
 | Rows shown in the grid | 100 at a time, then **Load more** | Fixed |
+| Rows in a CSV download | 100,500 | Fixed |
+| Rows and size of a CSV import | 5,000 rows, 10 MiB | Fixed |
 | Rows offered when you edit a **Link to a row** cell | The first 100 of the table | Fixed |
 | Rows an API read returns per page | 500 at most | Fixed |
 | Memory entries per scope | 100 | Fixed |
@@ -160,6 +165,7 @@ See [Files](../data/files.md).
 | Size of one action's schema | 64 KiB; a larger action is left out, named on the tool's page | Fixed |
 | Waiting for a tool server's list of actions | 30 seconds | Fixed |
 | Waiting for a tool call | 5 minutes | Fixed |
+| Waiting for Microsoft's answer to a send or a draft | 45 seconds | Fixed |
 | What a tool server may send in one listing or one call | 16 MiB | Fixed |
 | Text of a tool result | 200,000 characters, then cut with "[truncated]" | Fixed |
 | Finishing a tool's OAuth sign-in | 10 minutes after you start it | Fixed |
@@ -172,6 +178,7 @@ See [Files](../data/files.md).
 | One file of a skill package | 2 MiB | Fixed |
 | All files of a skill package | 8 MiB | Fixed |
 | A path in a skill package | 255 characters and 10 segments | Fixed |
+| A `SKILL.md` or agent file's frontmatter | 8,192 characters; 131,072 for all of a package's or a plugin's together | Fixed |
 | Skills a CLI session takes | 50; the others are left out with a warning | Fixed |
 | Skills a conversation may load | 50 | Fixed |
 | Runner tools a CLI session takes | 20 | Fixed |
@@ -272,4 +279,4 @@ No plan limits people, agents, runners or Jobs. The owner can ask for a refund o
 
 ## When a limit is reached
 
-Past a size or count limit on something you enter or upload, the app refuses it with a message that names the limit, for example "A message takes at most 20 files." A tool result's text is cut instead, and ends with "[truncated]". The rows that say "queue", "wait" or "left out" work as they say.
+Past a size or count limit on something you enter or upload, the app refuses it with a message that names the limit, for example "A message takes at most 20 files." A tool result's text and an agent step's `result` are cut instead, and end with "[truncated]". The rows that say "queue", "wait" or "left out" work as they say.

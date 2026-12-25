@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import "../../test/jsdom-shims.ts";
 import { ChatSessionsProvider, useChatSessions } from "../../lib/chat-sessions.tsx";
+import { runAfterTarget } from "../../lib/chat-sessions-context.ts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -47,7 +48,7 @@ function Url({ initial, seen }: { initial?: string; seen: (run: string | undefin
       {...target}
       onTarget={(agent, trigger) => {
         setTarget({ agent, trigger });
-        setRun(undefined);
+        setRun(runAfterTarget);
       }}
       run={run}
       onOpen={(next) => {
@@ -197,6 +198,65 @@ test("choosing an agent switches the conversation, defaults and start trigger to
   await waitFor(() => expect(screen.getByLabelText<HTMLTextAreaElement>("Message").value).toBe("Stem draft"));
 });
 
+test("a new conversation stays new when its agent or chat trigger changes; the target's latest one stays closed", async () => {
+  fake.agents.assistant.mockResolvedValue({ agentId: "agent_a", triggerId: "trigger_chat" });
+  fake.agents.list.mockResolvedValue([agentRow({ id: "agent_a", name: "Stem", harnessId: "h1" }), agentRow({ id: "clerk", name: "Clerk", harnessId: "h1" })]);
+  const clerks = [
+    triggerRow({ id: "cases", name: "Cases", config: { kind: "manual", placement: "chat" } }),
+    triggerRow({ id: "bills", name: "Bills", config: { kind: "manual", placement: "chat" } }),
+  ];
+  const stems = [triggerRow({ id: "trigger_chat", name: "Chat", config: { kind: "manual", placement: "chat" } })];
+  fake.triggers.list.mockImplementation(async ({ agentId }) => (agentId === "clerk" ? clerks : stems));
+  // The Clerk's latest conversation, on each of its triggers.
+  const clerkJob = (id: string, triggerId: string) => runRow({ id, agentId: "clerk", triggerId, status: "running", createdAt: new Date(3000), title: id });
+  fake.runs.list.mockResolvedValue([clerkJob("cases_run", "cases"), clerkJob("bills_run", "bills")]);
+  fake.jobs.def.mockImplementation(async () => chatDef("cases", "clerk"));
+  fake.runs.stream.mockImplementation(
+    streams({ cases_run: conversation("cases_run", "a", "Shared cases answer."), bills_run: conversation("bills_run", "b", "Shared bills answer.") }),
+  );
+  const { user, opened } = mount("new");
+  await user.click(await screen.findByRole("button", { name: /Stem settings/ }));
+  await user.click(await screen.findByRole("button", { name: "Clerk" }));
+  expect(await screen.findByRole("region", { name: "Clerk" })).toBeTruthy();
+  await user.selectOptions(await screen.findByLabelText("Chat trigger"), "bills");
+  expect(await screen.findByRole("region", { name: "Clerk" })).toBeTruthy();
+  expect(screen.queryByText("Shared cases answer.")).toBeNull();
+  expect(screen.queryByText("Shared bills answer.")).toBeNull();
+  expect(opened).not.toContain("cases_run");
+  expect(opened).not.toContain("bills_run");
+});
+
+test("back on an agent from a new conversation, the next message starts a new one, not the chat this tab started earlier", async () => {
+  fake.agents.assistant.mockResolvedValue({ agentId: "agent_a", triggerId: "trigger_chat" });
+  fake.agents.list.mockResolvedValue([agentRow({ id: "agent_a", name: "Stem", harnessId: "h1" }), agentRow({ id: "clerk", name: "Clerk", harnessId: "h1" })]);
+  const cases = triggerRow({ id: "cases", name: "Cases", config: { kind: "manual", placement: "chat" } });
+  fake.triggers.list.mockImplementation(async ({ agentId }) =>
+    agentId === "clerk" ? [cases] : [triggerRow({ id: "trigger_chat", name: "Chat", config: { kind: "manual", placement: "chat" } })],
+  );
+  const started = runRow({ id: "clerk_run", agentId: "clerk", triggerId: "cases", status: "running", createdAt: new Date(3000), title: "First" });
+  fake.runs.list.mockImplementation(async ({ triggerId }) => (triggerId === "cases" && fake.jobs.start.mock.calls.length ? [started] : []));
+  fake.jobs.start.mockResolvedValueOnce({ runId: "clerk_run" }).mockResolvedValue({ runId: "clerk_run_2" });
+  fake.jobs.def.mockImplementation(async () => chatDef("cases", "clerk"));
+  fake.runs.sendChat.mockResolvedValue({});
+  fake.runs.stream.mockImplementation(async () => (async function* () {})());
+  const { user } = mount("new");
+  const pick = async (name: string) => {
+    await user.click(await screen.findByRole("button", { name: /settings/ }));
+    await user.click(await screen.findByRole("button", { name }));
+    expect(await screen.findByRole("region", { name })).toBeTruthy();
+  };
+  await pick("Clerk");
+  await user.type(await screen.findByLabelText("Message"), "First{Enter}");
+  await waitFor(() => expect(fake.jobs.start).toHaveBeenCalledTimes(1));
+  await pick("Stem");
+  await user.click(screen.getByRole("button", { name: "New conversation" }));
+  await pick("Clerk");
+  expect(await screen.findByText("Private")).toBeTruthy();
+  await user.type(await screen.findByLabelText("Message"), "Second{Enter}");
+  await waitFor(() => expect(fake.jobs.start).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(fake.runs.sendChat.mock.calls.map((c) => c[0].runId)).toEqual(["clerk_run", "clerk_run_2"]));
+});
+
 test("an agent without a chat trigger is talked to straight away, in the chat the server opens for it", async () => {
   fake.agents.assistant.mockResolvedValue({ agentId: "agent_a", triggerId: "trigger_chat" });
   fake.agents.list.mockResolvedValue([
@@ -266,6 +326,7 @@ const access = (runId: string, conversation: { shared: boolean; mine: boolean })
   startedBy: conversation.mine ? null : "Ada",
   acknowledged: null,
   canAcknowledge: false,
+  rerun: { of: null, by: null, can: false },
   conversation: { id: runId, workspaceId: "w_1", version: 1, person: "Ada", ...conversation },
 });
 
@@ -616,6 +677,63 @@ test("first run: each refusal reads in the page's words, and a save the server r
   await connectSays("We couldn’t reach the provider.");
   await connectSays("This name is taken.");
   expect(fake.agents.ensureAssistant).not.toHaveBeenCalled();
+});
+
+test.each([
+  ["Anthropic", "sk-ant-api03-secret", "api.anthropic.com"],
+  ["OpenAI", "sk-proj-secret", "api.openai.com"],
+])("first run: %s answering with an error says to try again, not what its server said", async (provider, apiKey, host) => {
+  fake.agents.assistant.mockResolvedValue(null);
+  fake.harnesses.list.mockResolvedValue([]);
+  const { user } = mount(undefined, "owner");
+  await user.type(await screen.findByLabelText("API key"), apiKey);
+  if (provider === "OpenAI") {
+    await user.click(await screen.findByRole("combobox", { name: "Provider" }));
+    await user.click(await screen.findByRole("option", { name: "OpenAI" }));
+  }
+  for (const [key, message] of [
+    ["answered", `${host} answered 529 instead of its list of models.`],
+    ["notFound", `${host} answered 404: check the path of the base URL, often /v1.`],
+    ["notList", `${host} didn't answer with a list of models: check the path of the base URL, often /v1.`],
+  ] as const) {
+    fake.harnesses.detect.mockRejectedValueOnce(
+      new ORPCError("BAD_REQUEST", { message, data: { key: `harness.models.${key}`, values: { host, status: 529 } } }),
+    );
+    await user.click(await screen.findByRole("button", { name: "Connect" }));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe(`Could not reach ${provider}. Try again in a moment.`));
+  }
+});
+
+test("first run: a model server's own answer is shown as it is", async () => {
+  fake.agents.assistant.mockResolvedValue(null);
+  fake.harnesses.list.mockResolvedValue([]);
+  const message = "llm.test answered 529 instead of its list of models.";
+  fake.harnesses.detect.mockRejectedValue(
+    new ORPCError("BAD_REQUEST", { message, data: { key: "harness.models.answered", values: { host: "llm.test", status: 529 } } }),
+  );
+  const { user } = mount(undefined, "owner");
+  await user.click(await screen.findByRole("combobox", { name: "Provider" }));
+  await user.click(await screen.findByRole("option", { name: "OpenAI-compatible" }));
+  await user.type(screen.getByLabelText("Base URL"), "https://llm.test/v1");
+  await user.click(screen.getByRole("button", { name: "Connect" }));
+  expect((await screen.findByRole("alert")).textContent).toBe(message);
+});
+
+test("first run: a model server that can't be reached is named by its address, with no advice to wait", async () => {
+  fake.agents.assistant.mockResolvedValue(null);
+  fake.harnesses.list.mockResolvedValue([]);
+  fake.harnesses.detect.mockRejectedValue(
+    new ORPCError("BAD_REQUEST", {
+      message: "Couldn't reach localhost:11434.",
+      data: { key: "harness.models.unreachable", values: { host: "localhost:11434" } },
+    }),
+  );
+  const { user } = mount(undefined, "owner");
+  await user.click(await screen.findByRole("combobox", { name: "Provider" }));
+  await user.click(await screen.findByRole("option", { name: "OpenAI-compatible" }));
+  await user.type(screen.getByLabelText("Base URL"), "http://localhost:11434/v1");
+  await user.click(screen.getByRole("button", { name: "Connect" }));
+  expect((await screen.findByRole("alert")).textContent).toBe("Couldn't reach localhost:11434.");
 });
 
 test("first run: the models that fail to load can be asked for again, and the runner link opens the CLI harness sheet", async () => {

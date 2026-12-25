@@ -59,7 +59,11 @@ function Workflows() {
         <List>
           {workflows.data.map((w) => (
             <li key={w.id}>
-              <Link to="/settings/workflows/$id" params={{ id: w.id }} className="flex items-center justify-between gap-4 px-5 py-4 transition hover:bg-hover">
+              <Link
+                to="/settings/workflows/$id"
+                params={{ id: w.id }}
+                className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-5 py-4 transition hover:bg-hover"
+              >
                 <span className="truncate text-[15px] font-medium">{w.name}</span>
                 <span className="shrink-0 text-[13px] text-muted">{t("list.version", { version: w.version, when: format.dateTime(w.updatedAt) })}</span>
               </Link>

@@ -1,10 +1,11 @@
 import { tableIdsOf, validateDataSteps, type TableSchema } from "@dispand/domain/workflows/data-steps";
 import { deriveExpectedOutputs, validateAgents, validateWorkflow } from "@dispand/domain/workflows/derive";
 import { addStep, type AddAt, type StepType, type WorkflowDef } from "@dispand/domain/workflows/model";
-import { useMutation, useQueries, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
+import { hashKey, useMutation, useQueries, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { ChevronLeft, Ellipsis, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -14,24 +15,35 @@ import { BannerSlot } from "../components/settings/parts.tsx";
 import { Canvas } from "../components/workflow/Canvas.tsx";
 import { WorkflowTabs } from "../components/workflow/Runs.tsx";
 import { StepPanel } from "../components/workflow/StepPanel.tsx";
-import { Autosaver, saverFor, type SaveState } from "../components/workflow/autosave.ts";
+import { Autosaver, saverFor, unsaved, type SaveState } from "../components/workflow/autosave.ts";
 import { qualifiedName } from "@dispand/domain/plugins/names";
 import { api, orpc } from "../lib/api.ts";
+import { refused } from "../lib/run-watch.ts";
+import { refusal } from "../lib/refusal.ts";
 
-export const Route = createFileRoute("/_app/settings/workflows/$id")({ component: EditWorkflow });
+export const Route = createFileRoute("/_app/settings/workflows/$id")({ component: WorkflowPage });
 
-function EditWorkflow() {
-  const { t } = useTranslation("workflows");
+function WorkflowPage() {
   const { id } = Route.useParams();
-  const workflow = useQuery(orpc.workflows.get.queryOptions({ input: { id }, staleTime: Infinity }));
-  if (workflow.error)
-    return (
-      <p role="alert" className="text-[14px] text-danger">
-        {t("editor.failed")}
-      </p>
-    );
-  if (!workflow.data) return null;
-  return <Editor key={id} workflow={workflow.data} />;
+  return <EditWorkflow key={id} id={id} />;
+}
+
+function EditWorkflow({ id }: { id: string }) {
+  // Read again on every visit, except while edits of the last one wait to be saved: the cache holds them.
+  const [waiting] = useState(() => unsaved(id));
+  const workflow = useQuery(orpc.workflows.get.queryOptions({ input: { id }, staleTime: Infinity, refetchOnMount: waiting || "always" }));
+  if (workflow.error && !workflow.data) return <Failed />;
+  if (!workflow.data || !(waiting || workflow.isFetchedAfterMount)) return null;
+  return <Editor workflow={workflow.data} gone={refused(workflow.error)} />;
+}
+
+function Failed() {
+  const { t } = useTranslation("workflows");
+  return (
+    <p role="alert" className="text-[14px] text-danger">
+      {t("editor.failed")}
+    </p>
+  );
 }
 
 type Workflow = Awaited<ReturnType<typeof api.workflows.get>>;
@@ -48,18 +60,53 @@ const issuesOf = (def: WorkflowDef, agents: { id: string }[] | undefined, tables
 ];
 type Ask = { takeOver?: true; workspaceKey?: boolean };
 type SaveInput = { id: string; name: string; def: WorkflowDef } & Ask;
+/** The version each workflow's edits are made from: the one opened, then what each save made. */
+const editedFrom = new Map<string, number>();
+/** Each workflow's steps sent since its last answered save without hearing back, with the version they would have made: the server may hold any of them. */
+const unheard = new Map<string, Set<string>>();
+/** Equal for equal steps at one version, whatever their key order, which the database doesn't keep. Someone may bring old steps back as a later version. */
+const stepsKey = (def: WorkflowDef, version: number) => hashKey([def, version]);
+const refusedAsOlder = (error: unknown) => (error as { code?: string }).code === "CONFLICT";
+
+async function send(input: SaveInput): Promise<Workflow> {
+  try {
+    const saved = await api.workflows.update({ ...input, version: editedFrom.get(input.id) });
+    editedFrom.set(input.id, saved.version);
+    unheard.delete(input.id);
+    return saved;
+  } catch (error) {
+    if (!refusedAsOlder(error)) unheard.set(input.id, (unheard.get(input.id) ?? new Set()).add(stepsKey(input.def, editedFrom.get(input.id)! + 1)));
+    throw error;
+  }
+}
+/** Saves; refused over a newer version that is this page's own, from a save whose answer was lost, it goes on from that one. */
+async function save(input: SaveInput): Promise<Workflow> {
+  try {
+    return await send(input);
+  } catch (error) {
+    const own = unheard.get(input.id);
+    if (!own || !refusedAsOlder(error)) throw error;
+    const newest = await api.workflows.get({ id: input.id });
+    if (!own.has(stepsKey(newest.def, newest.version))) throw error;
+    editedFrom.set(input.id, newest.version);
+    return send(input);
+  }
+}
 /** What a save still waiting asks of the schedule's owner and key: an edit queued after it carries it on. */
 const askOf = (pending: SaveInput | null): Ask => ({
   ...(pending?.takeOver ? { takeOver: pending.takeOver } : {}),
   ...(pending?.workspaceKey !== undefined ? { workspaceKey: pending.workspaceKey } : {}),
 });
 
-function Editor({ workflow }: { workflow: Workflow }) {
+/** `gone`: the last read was refused, so the editor leaves the page, unless it holds edits that aren't saved: they would be lost with it. */
+function Editor({ workflow, gone }: { workflow: Workflow; gone: boolean }) {
   const { t } = useTranslation("workflows");
   const [name, setName] = useState(workflow.name);
   const [def, setDef] = useState<WorkflowDef>(workflow.def);
   const [selected, setSelected] = useState<string | null>(workflow.def.trigger.field.id);
-  const [state, setState] = useState<SaveState>("saved");
+  const [saving, setSaving] = useState<SaveState>("saved");
+  // The steps are saved under the last name while there is none, but the empty name isn't.
+  const state = saving === "saved" && !name.trim() ? "unsaved" : saving;
   const agents = useQuery(orpc.agents.list.queryOptions());
   const queryClient = useQueryClient();
   const [edited, setEdited] = useState(false);
@@ -74,10 +121,9 @@ function Editor({ workflow }: { workflow: Workflow }) {
   // Through the autosave queue, so no save of older steps lands after it; an edit made meanwhile carries it on.
   const own = useMutation({
     mutationFn: async (ask: Ask) => {
-      const { name: typed, def: now } = current.current;
-      saver.change({ ...askOf(saver.latest), id: workflow.id, name: typed.trim() || workflow.name, def: now, ...ask });
+      saver.change({ ...askOf(saver.latest), id: workflow.id, ...current.current, ...ask });
       await saver.flush();
-      if (saver.state === "error") throw new Error("not saved");
+      if (saver.state === "error" || saver.state === "conflict") throw new Error("not saved");
     },
   });
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -97,11 +143,17 @@ function Editor({ workflow }: { workflow: Workflow }) {
     queryClient.setQueryData(getKey, saved);
     void queryClient.invalidateQueries({ queryKey: orpc.workflows.list.key() });
   });
-  const [saver] = useState(() =>
-    saverFor(workflow.id, () => new Autosaver<SaveInput, Workflow>((input) => api.workflows.update(input), { state: () => {}, saved: cache })),
-  );
+  const [saver] = useState(() => {
+    if (!unsaved(workflow.id)) editedFrom.set(workflow.id, workflow.version);
+    return saverFor(workflow.id, () => new Autosaver<SaveInput, Workflow>(save, { state: () => {}, saved: cache }));
+  });
   // This editor hears the queue's state while mounted (a save left running by a previous mount included).
-  useEffect(() => saver.listen({ state: setState, saved: cache }), [saver, cache]);
+  useEffect(() => saver.listen({ state: setSaving, saved: cache }), [saver, cache]);
+  // What a save sends.
+  const current = useRef({ name, def });
+  useEffect(() => {
+    current.current = { name: name.trim() || workflow.name, def };
+  });
   const first = useRef(true);
   useEffect(() => {
     if (first.current) {
@@ -109,21 +161,16 @@ function Editor({ workflow }: { workflow: Workflow }) {
       return;
     }
     setEdited(true);
-    const trimmed = name.trim();
-    if (trimmed) saver.change({ ...askOf(saver.latest), id: workflow.id, name: trimmed, def });
-    // An edit with no name can't be saved: the autosave marks it "unsaved".
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    else setState("unsaved");
+    saver.change({ ...askOf(saver.latest), id: workflow.id, ...current.current });
   }, [name, def, workflow.id, saver]);
-  const current = useRef({ name, def });
-  useEffect(() => {
-    current.current = { name, def };
-  });
   useEffect(
     () => () => {
       // Coming back before the saves land must show these edits, not the cached older version.
-      const { name, def } = current.current;
-      queryClient.setQueryData(getKey, (old: Workflow | undefined) => old && { ...old, name: name.trim() || old.name, def });
+      const now = current.current;
+      // The data alone: a refused read stays refused.
+      const read = queryClient.getQueryCache().find<Workflow>({ queryKey: getKey });
+      const old = read?.state.data;
+      if (old) read.setState({ ...read.state, data: { ...old, ...now } });
       // Saves still queued go on without this editor; their results keep the cache current.
       saver.listen({ state: () => {}, saved: cache });
       void saver.flush();
@@ -147,14 +194,25 @@ function Editor({ workflow }: { workflow: Workflow }) {
     return counts;
   }, [issues]);
   const agentNames = useMemo(() => new Map(agents.data?.map((a) => [a.id, qualifiedName(a.plugin?.name ?? null, a.name)])), [agents.data]);
-  const onAdd = useCallback((at: AddAt, type: StepType) => {
-    const nodeId = `node_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
-    setDef((d) => addStep(d, at, nodeId, type));
-    setSelected(nodeId);
+  const panel = useRef<HTMLElement>(null);
+  /** Opens a step's settings. On a phone they are under the canvas, often off the screen: they come into view, for the step already selected too. */
+  const select = useCallback((nodeId: string) => {
+    flushSync(() => setSelected(nodeId));
+    if (window.matchMedia("(max-width: 767px)").matches) panel.current?.scrollIntoView({ block: "nearest" });
   }, []);
+  const onAdd = useCallback(
+    (at: AddAt, type: StepType) => {
+      const nodeId = `node_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+      setDef((d) => addStep(d, at, nodeId, type));
+      select(nodeId);
+    },
+    [select],
+  );
 
   const status = t(`editor.status.${state}`);
+  const failed = state === "error" || state === "conflict";
 
+  if (gone && state === "saved") return <Failed />;
   return (
     <>
       <Link to="/settings/workflows" className="mb-1 inline-flex min-h-11 items-center gap-1 text-[13px] text-muted transition hover:text-fg">
@@ -162,7 +220,7 @@ function Editor({ workflow }: { workflow: Workflow }) {
       </Link>
       {/* Not role="status" banners: the save state below is the page's one status. */}
       <BannerSlot>
-        {savedOnce && state !== "error" && issues.length === 0 && (
+        {savedOnce && !failed && issues.length === 0 && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-surface px-5 py-4 shadow-card">
             <p className="text-[15px] font-medium">{t("editor.saved")}</p>
             {/* The widget copies the saved workflow: wait for the edits to land. */}
@@ -181,8 +239,8 @@ function Editor({ workflow }: { workflow: Workflow }) {
           className="min-h-11 min-w-0 flex-1 rounded-lg bg-transparent text-[28px] font-semibold leading-tight tracking-tight placeholder:text-faint"
           placeholder={t("editor.namePlaceholder")}
         />
-        <span role="status" className={state === "error" ? "text-[13px] text-danger" : "text-[13px] text-muted"}>
-          {issues.length > 0 && state !== "error" ? t("editor.issues", { status, count: issues.length }) : status}
+        <span role="status" className={failed ? "text-[13px] text-danger" : "text-[13px] text-muted"}>
+          {issues.length > 0 && !failed ? t("editor.issues", { status, count: issues.length }) : status}
         </span>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -203,6 +261,11 @@ function Editor({ workflow }: { workflow: Workflow }) {
           {t("editor.agentsFailed")}
         </p>
       )}
+      {pause.error && (
+        <p role="alert" className="mb-4 text-[14px] text-danger">
+          {refusal(pause.error, t("editor.pauseFailed"))}
+        </p>
+      )}
       <div className="overflow-hidden rounded-2xl bg-surface/60 shadow-card md:flex md:h-[640px]">
         <div className="h-[420px] md:h-full md:min-w-0 md:flex-1">
           <Canvas
@@ -211,13 +274,17 @@ function Editor({ workflow }: { workflow: Workflow }) {
             tableNames={tableNames}
             selectedId={selected}
             issueCounts={issueCounts}
-            onSelect={setSelected}
+            onSelect={select}
             onAdd={onAdd}
             onChange={setDef}
           />
         </div>
         {selected && (
-          <aside aria-label={t("editor.stepSettings")} className="bg-surface p-5 md:w-[340px] md:shrink-0 md:overflow-y-auto">
+          <aside
+            ref={panel}
+            aria-label={t("editor.stepSettings")}
+            className="bg-surface p-5 max-md:scroll-mt-[calc(3rem+var(--top-gap))] md:w-[340px] md:shrink-0 md:overflow-y-auto"
+          >
             <StepPanel
               key={selected}
               def={def}

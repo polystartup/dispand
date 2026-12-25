@@ -10,7 +10,7 @@ import { callPlatformTool, type JobIdentity } from "../platform/call.ts";
 import { router } from "../rpc/router.ts";
 import { approveAs, harnessIn, ownerContext, personContext, recordingHub } from "../runners/test-support.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
-import { MAX_MEMORY_ENTRIES, type MemoryTarget } from "./model.ts";
+import { MAX_MEMORY_ENTRIES, memoryPlace, type MemoryTarget } from "./model.ts";
 import { jobMemoryFiles, jobMemoryPrompt } from "./read.ts";
 
 // A person's private memory with an agent (`docs/security/agents.md`): only their private conversations with it read it,
@@ -21,7 +21,6 @@ const SECRET = "nightingale";
 const entry = (path: string, text: string) => ({ path, name: `Name ${text}`, description: `About ${text}`, type: "fact", body: `Body ${text}` });
 const PRIVATE = entry(`${SECRET}.md`, SECRET);
 const proposal = (tool: string, input: object) => ({
-  summary: "Keep it",
   outcome: "Every agent knows it.",
   difference: "Today, none does. With this, all do.",
   items: [{ tool, input }],
@@ -82,6 +81,8 @@ async function setup(selfLearning: MemoryTarget[] = ["agent", "data", "workspace
 test("private memory › a private conversation writes its person's with its agent, and their next one with it reads it, recorded", async () => {
   const s = await setup();
   expect(s.row).toMatchObject({ scope: "person", personId: "ana", agentId: s.quill.id, tableId: null });
+  // Where a card of it would say it lands.
+  expect(memoryPlace({ scope: "person" })).toEqual({ scope: s.row.scope });
   // Its own entry is nothing it learned elsewhere.
   expect(await s.tool(s.chat, "memory_read", { scope: "person" })).toMatchObject({ ok: true, output: { entries: 1 } });
   // A model sends an empty path for none: the index, not "no entry".
@@ -255,6 +256,19 @@ test("private memory › an approved proposal writes to the shared memory it nam
   expect((await call(router.memories.list, { scope: "workspace" }, { context: s.bo })).entries.map((e) => e.path)).toEqual(["business.md"]);
 });
 
+test("private memory › a write proposed for a table an earlier item creates names that table; a scope its tableId contradicts is refused", async () => {
+  const s = await setup();
+  const items = (scope: string) => [
+    { tool: "tables_create", input: { name: "Matters" } },
+    { tool: "memory_add", input: { scope, tableId: { $item: 0 }, ...entry("matters.md", "ours") } },
+  ];
+  expect(await s.tool(s.chat, "propose", { ...proposal("tables_create", {}), items: items("table") })).toMatchObject({ ok: true });
+  expect(await s.tool(s.chat, "propose", { ...proposal("tables_create", {}), items: items("workspace") })).toMatchObject({
+    ok: false,
+    error: expect.stringContaining("A tableId names a table's memory"),
+  });
+});
+
 test("private memory › any self-learning target lets an agent write it, and none doesn't", async () => {
   const s = await setup(["data"]);
   expect(s.row.scope).toBe("person");
@@ -275,7 +289,7 @@ test("private memory › its person alone lists, finds, changes and is shown the
     expect(await call(router.memories.list, where, { context })).toEqual({ index: "", entries: [], removed: [] });
     expect(await call(router.memories.mine, undefined, { context })).toEqual([]);
     expect(await search(context)).toEqual([]);
-    for (const procedure of byId) await expect(call(procedure, { id: s.id }, { context })).rejects.toMatchObject(NOT_FOUND);
+    for (const procedure of byId) await expect(call(procedure, { id: s.id, revision: s.row.revision } as never, { context })).rejects.toMatchObject(NOT_FOUND);
     // The shared scopes don't list it either.
     for (const shared of [{ scope: "workspace" as const }, { scope: "agent" as const, agentId: s.quill.id }])
       expect(JSON.stringify(await call(router.memories.list, shared, { context }))).not.toContain(SECRET);
@@ -287,7 +301,7 @@ test("private memory › its person alone lists, finds, changes and is shown the
     await expect(call(router.memories.list, where, { context })).rejects.toMatchObject(NOT_FOUND);
     await expect(call(router.memories.write, { where, entry: PRIVATE as never }, { context })).rejects.toMatchObject(NOT_FOUND);
     await expect(call(router.memories.mine, undefined, { context })).rejects.toBeTruthy();
-    for (const procedure of byId) await expect(call(procedure, { id: s.id }, { context })).rejects.toMatchObject(NOT_FOUND);
+    for (const procedure of byId) await expect(call(procedure, { id: s.id, revision: s.row.revision } as never, { context })).rejects.toMatchObject(NOT_FOUND);
   }
   expect((await s.db.select().from(memories))[0]).toEqual(s.row);
 
@@ -296,8 +310,8 @@ test("private memory › its person alone lists, finds, changes and is shown the
   expect(await call(router.memories.mine, undefined, { context: s.ana })).toEqual([{ id: s.quill.id, name: "Quill" }]);
   const { entries } = await call(router.memories.list, where, { context: s.ana });
   expect(entries).toMatchObject([{ id: s.id, body: PRIVATE.body, author: { agentId: s.quill.id, runId: s.chat.runId, name: "Quill" } }]);
-  await call(router.memories.accept, { id: s.id }, { context: s.ana });
-  await call(router.memories.write, { where, entry: { ...PRIVATE, body: "Mine" } as never }, { context: s.ana });
+  await call(router.memories.accept, { id: s.id, revision: s.row.revision }, { context: s.ana });
+  await call(router.memories.write, { where, entry: { ...PRIVATE, body: "Mine" } as never, revision: 1 }, { context: s.ana });
   await call(router.memories.revert, { id: s.id }, { context: s.ana });
   await call(router.memories.remove, { id: s.id }, { context: s.ana });
   expect(await call(router.memories.mine, undefined, { context: s.ana })).toHaveLength(1);
@@ -316,7 +330,7 @@ test("private memory › its person moves an entry to a shared memory, Stem's ow
   const where = { scope: "person" as const, agentId: s.quill.id };
   const table = await call(router.tables.create, { name: "Clients" }, { context: s.owner });
   const body = "As it reads now";
-  await call(router.memories.write, { where, entry: { ...PRIVATE, body } as never }, { context: s.ana });
+  await call(router.memories.write, { where, entry: { ...PRIVATE, body } as never, revision: 1 }, { context: s.ana });
   const agent = (agentId: string) => ({ scope: "agent" as const, agentId });
   for (const to of [{ scope: "workspace" as const }, agent(s.clerk.id), agent(s.stem), { scope: "table" as const, tableId: table.id }]) {
     const { id } = await call(router.memories.move, { id: s.id, revision: await revisionOf(s, s.id), to }, { context: s.ana });

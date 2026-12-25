@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { agents, eventFires, events, harnesses, runs, workspaces } from "../db/schema.ts";
+import { agents, eventFires, events, harnesses, roots, runs, tables, triggers, workspaces } from "../db/schema.ts";
 import { forced, settled, waitingSessions } from "../db/test-support.ts";
 import { callPlatformTool } from "../platform/call.ts";
 import { tableScope } from "../platform/rights.ts";
@@ -10,6 +10,7 @@ import { runnerWithClis, asCli, ownerContext, inDataBlock } from "../runners/tes
 import { onPostgres } from "../runners/test-tags.ts";
 import { JOB, type TriggerConfig } from "../triggers/model.ts";
 import { Engine } from "./engine.ts";
+import { newRoot } from "./roots.ts";
 import { FakeAdapter } from "./test-support.ts";
 import { Scheduler } from "./scheduler.ts";
 import { stored } from "../messages/index.ts";
@@ -33,7 +34,11 @@ async function setup() {
   const engine = new Engine(context.db, adapter);
   onTestFinished(() => engine.stop());
   const scheduler = new Scheduler(context.db, engine, { now: time.now });
-  const watch = (agentId: string, config: Partial<Extract<TriggerConfig, { kind: "primitive" }>> = {}, extra: { rateCap?: number } = {}) =>
+  const watch = (
+    agentId: string,
+    config: Partial<Extract<TriggerConfig, { kind: "primitive" }>> = {},
+    extra: { rateCap?: number; concurrency?: "parallel" | "one-at-a-time" } = {},
+  ) =>
     call(
       router.triggers.create,
       {
@@ -133,6 +138,38 @@ test("a Job's write never fires its own agent's trigger; another agent's is the 
   expect(audits).toHaveLength(2);
   expect(audits[1]!.cause).toMatchObject({ kind: "event", jobId: first!.id, rootJobId: first!.id, depth: 1 });
   expect(seen!.cause).toMatchObject({ depth: 0 });
+});
+
+test("a table lists every agent's triggers that watch it, with the Job each last started; none other", async () => {
+  const s = await setup();
+  const own = await s.watch(s.clerk.id);
+  const auditor = await s.agent("Auditor");
+  const theirs = await s.watch(auditor.id, { operations: ["created"] });
+  // A button of the same agent, and a change of another table, start nothing when a client changes.
+  await call(
+    router.triggers.create,
+    { agentId: s.clerk.id, name: "Go", instructions: "Go.", config: { kind: "manual", placement: "button" } },
+    { context: s.context },
+  );
+  const other = await call(router.tables.create, { name: "Suppliers" }, { context: s.context });
+  await call(router.tables.setPrimitive, { id: other.id, primitive: true }, { context: s.context });
+  await call(
+    router.triggers.create,
+    { agentId: s.clerk.id, name: "Suppliers", instructions: "Look.", config: { kind: "primitive", tableId: other.id, operations: ["updated"] } },
+    { context: s.context },
+  );
+  const ada = await s.create({ [s.name.id]: "Ada" });
+  await s.update(ada.id, { [s.city.id]: "Paris" });
+  await s.scheduler.tick();
+  const listed = await call(router.triggers.list, { tableId: s.clients.id }, { context: s.context });
+  expect(listed.map((t) => t.id)).toEqual([own.id, theirs.id]);
+  const [job] = await s.jobsOf(own.id);
+  expect(listed[0]!.lastEvents[0]).toMatchObject({ status: "started", runId: job!.id, runStatus: job!.status });
+  // Another workspace's table, or both an agent and a table, are refused.
+  await expect(call(router.triggers.list, { tableId: "table_missing" }, { context: s.context })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await expect(call(router.triggers.list, { agentId: s.clerk.id, tableId: s.clients.id }, { context: s.context })).rejects.toMatchObject({
+    code: "BAD_REQUEST",
+  });
 });
 
 test("a trigger whose agent lost data on the table is skipped at dispatch, reported, and the event processed", async () => {
@@ -242,10 +279,80 @@ test("deferred fires are retried trigger by trigger: one trigger's backlog doesn
   expect(await s.jobsOf(b.id)).toHaveLength(2);
 });
 
+test("a field a trigger that is on watches can't be deleted: the refusal names those triggers with their agents", async () => {
+  const s = await setup();
+  const auditor = await s.agent("Auditor");
+  // Both are called "On change": only their agents tell them apart.
+  const [moved, relocated] = [await s.watch(s.clerk.id, { fields: [s.city.id] }), await s.watch(auditor.id, { fields: [s.name.id, s.city.id] })];
+  // One that watches every field, and one of another field, hold nothing back.
+  await s.watch(s.clerk.id);
+  await s.watch(s.clerk.id, { fields: [s.name.id] });
+  const remove = () => call(router.fields.delete, { id: s.city.id }, { context: s.context });
+  await expect(remove()).rejects.toMatchObject({
+    code: "CONFLICT",
+    message: "“City” is watched by these triggers: On change (Clerk), On change (Auditor). Change what they watch or turn them off first.",
+  });
+  await call(router.triggers.update, { id: relocated.id, config: { ...relocated.config, fields: [s.name.id] } as TriggerConfig }, { context: s.context });
+  await expect(remove()).rejects.toMatchObject({ message: "“City” is watched by the trigger On change (Clerk). Change what it watches or turn it off first." });
+  await call(router.triggers.update, { id: moved.id, enabled: false }, { context: s.context });
+  await remove();
+  expect((await call(router.tables.get, { id: s.clients.id }, { context: s.context })).fields.map((f) => f.name)).toEqual(["Name"]);
+});
+
+test("a trigger that doesn't start at changed rows keeps no fields, and holds back no field's deletion", async () => {
+  const s = await setup();
+  const config = { operations: ["created" as const], fields: [s.city.id] };
+  const made = await s.watch(s.clerk.id, config);
+  expect(made.config).toEqual({ kind: "primitive", tableId: s.clients.id, operations: ["created"] });
+  const edited = await call(
+    router.triggers.update,
+    { id: made.id, config: { kind: "primitive", tableId: s.clients.id, ...config, operations: ["deleted"] } },
+    { context: s.context },
+  );
+  expect(edited.config).toEqual({ kind: "primitive", tableId: s.clients.id, operations: ["deleted"] });
+  // One saved with its fields before they were dropped: nothing in its settings shows them.
+  await s.context.db
+    .update(triggers)
+    .set({ config: { kind: "primitive", tableId: s.clients.id, ...config } })
+    .where(eq(triggers.id, made.id));
+  await call(router.fields.delete, { id: s.city.id }, { context: s.context });
+  expect(await call(router.triggers.update, { id: made.id, name: "Renamed" }, { context: s.context })).toMatchObject({ name: "Renamed" });
+});
+
+test("a table a trigger that is on watches can't be deleted, nor its row events turned off: the refusal names those triggers with their agents", async () => {
+  const s = await setup();
+  const auditor = await s.agent("Auditor");
+  const [changed, created] = [await s.watch(s.clerk.id), await s.watch(auditor.id, { operations: ["created"] })];
+  // A trigger of another table holds nothing back.
+  const notes = await call(router.tables.create, { name: "Notes" }, { context: s.context });
+  await call(router.tables.setPrimitive, { id: notes.id, primitive: true }, { context: s.context });
+  await s.watch(s.clerk.id, { tableId: notes.id });
+  const remove = () => call(router.tables.delete, { id: s.clients.id }, { context: s.context });
+  const turnOff = () => call(router.tables.setPrimitive, { id: s.clients.id, primitive: false }, { context: s.context });
+  for (const act of [remove, turnOff])
+    await expect(act()).rejects.toMatchObject({
+      code: "CONFLICT",
+      message: "“Clients” is watched by these triggers: On change (Clerk), On change (Auditor). Change what they watch or turn them off first.",
+    });
+  await call(router.triggers.update, { id: changed.id, enabled: false }, { context: s.context });
+  for (const act of [remove, turnOff])
+    await expect(act()).rejects.toMatchObject({
+      message: "“Clients” is watched by the trigger On change (Auditor). Change what it watches or turn it off first.",
+    });
+  // Still a table whose changes are events, its other settings change.
+  await call(router.tables.setPrimitive, { id: s.clients.id, primitive: true, parent: { tableId: notes.id, required: false } }, { context: s.context });
+  await call(router.triggers.update, { id: created.id, enabled: false }, { context: s.context });
+  expect(await turnOff()).toMatchObject({ primitive: false });
+  await remove();
+  await expect(call(router.tables.get, { id: s.clients.id }, { context: s.context })).rejects.toMatchObject({ code: "NOT_FOUND" });
+});
+
 test("a trigger can be turned off once what it watches changed under it", async () => {
   const s = await setup();
   const trigger = await s.watch(s.clerk.id);
-  await call(router.tables.setPrimitive, { id: s.clients.id, primitive: false }, { context: s.context });
+  // Refused while the trigger is on; a table changed before that refusal existed is as this leaves it.
+  await expect(call(router.tables.setPrimitive, { id: s.clients.id, primitive: false }, { context: s.context })).rejects.toMatchObject({ code: "CONFLICT" });
+  await s.context.db.update(tables).set({ primitive: false }).where(eq(tables.id, s.clients.id));
   await expect(call(router.triggers.update, { id: trigger.id, name: "Renamed" }, { context: s.context })).rejects.toThrow("make the table primitive first");
   expect(await call(router.triggers.update, { id: trigger.id, enabled: false }, { context: s.context })).toMatchObject({ enabled: false });
   // The sheet sends the whole trigger: off, its config as it was is accepted too.
@@ -398,4 +505,186 @@ test.skipIf(!onPostgres)("a tick never deadlocks with the deletion of a table it
     .from(agents)
     .where(inArray(agents.id, [first!.id, second!.id]));
   expect(lists.map((a) => a.dataTables)).toEqual([[s.clients.id], [s.clients.id]]);
+});
+
+/** `count` changes of `tableId` waiting, oldest first and older than any write of the test: the `i`th is `rowOf(i)`'s. */
+async function backlog(s: Awaited<ReturnType<typeof setup>>, count: number, over: { tableId?: string; workspaceId?: string; rowOf?: (i: number) => string }) {
+  const from = Date.now() - 3_600_000;
+  const waiting = Array.from({ length: count }, (_, i) => ({
+    id: `evt_${String(i).padStart(5, "0")}`,
+    ownerId: s.context.ownerId,
+    workspaceId: over.workspaceId ?? s.context.workspaceId,
+    tableId: over.tableId ?? s.clients.id,
+    rowId: over.rowOf?.(i) ?? `row_${i}`,
+    operation: "updated" as const,
+    changedFieldIds: [s.city.id],
+    before: { [s.city.id]: null },
+    after: { [s.city.id]: `City ${i}` },
+    actor: { type: "user" as const, userId: s.context.ownerId },
+    createdAt: new Date(from + i),
+  }));
+  await s.context.db.insert(events).values(waiting);
+  return waiting.map((e) => e.id);
+}
+
+/** The events a trigger's Jobs were started by, in the order the Jobs were made. */
+const eventsOf = async (s: Awaited<ReturnType<typeof setup>>, triggerId: string) =>
+  (await s.jobsOf(triggerId)).map((job) => (job.cause as { eventId: string }).eventId);
+
+test("a bulk change nothing watches holds up no trigger: the next change's Job starts in the same tick", async () => {
+  const s = await setup();
+  const trigger = await s.watch(s.clerk.id, { operations: ["created"] });
+  await backlog(s, 1050, { tableId: "tbl_unwatched" });
+  await s.create({ [s.name.id]: "Ada" });
+  expect(await s.scheduler.tick()).toHaveLength(1);
+  expect(await s.jobsOf(trigger.id)).toHaveLength(1);
+  expect(await s.unprocessed()).toEqual([]);
+});
+
+test("a tick that drains several batches fires each row's changes in order, once each, and leaves what its own Jobs wrote to the next", async () => {
+  const s = await setup();
+  const trigger = await s.watch(s.clerk.id, {}, { rateCap: 1000 });
+  const ids = await backlog(s, 210, { rowOf: (i) => `row_${i % 3}` });
+  expect(await s.scheduler.tick()).toHaveLength(210);
+  expect(await eventsOf(s, trigger.id)).toEqual(ids);
+  expect(await s.unprocessed()).toEqual([]);
+  // So Jobs that start Jobs never keep one tick going.
+  const own = await s.context.db
+    .select({ processedAt: events.processedAt })
+    .from(events)
+    .where(and(eq(events.tableId, JOB), eq(events.operation, "created")));
+  expect(own.map((e) => e.processedAt)).toEqual(Array(210).fill(null));
+  await s.scheduler.tick();
+  expect(await s.firesOf(trigger.id)).toHaveLength(210);
+});
+
+test("a tick stops at its time budget, and the next goes on from there, in order and once each", async () => {
+  const s = await setup();
+  const trigger = await s.watch(s.clerk.id, {}, { rateCap: 1000 });
+  const ids = await backlog(s, 350, { rowOf: (i) => `row_${i % 3}` });
+  // Each batch takes more than the budget: the clock moves as its last change is matched.
+  const claims = s.scheduler as unknown as { claimEvent: (...args: unknown[]) => Promise<string[]> };
+  const claimEvent = claims.claimEvent.bind(s.scheduler);
+  let matched = 0;
+  vi.spyOn(claims, "claimEvent").mockImplementation(async (...args) => {
+    if (++matched % 100 === 0) s.time.add(10_000);
+    return claimEvent(...args);
+  });
+  // The first batch, always taken, then those begun within the budget: one.
+  expect(await s.scheduler.tick()).toHaveLength(200);
+  expect(await s.unprocessed()).toHaveLength(150);
+  expect(await s.scheduler.tick()).toHaveLength(150);
+  expect(await eventsOf(s, trigger.id)).toEqual(ids);
+  expect(await s.unprocessed()).toEqual([]);
+});
+
+test("a change whose claim fails is tried again before the batches after its own", async () => {
+  const s = await setup();
+  const trigger = await s.watch(s.clerk.id, {}, { rateCap: 1000 });
+  const ids = await backlog(s, 150, { rowOf: () => "row_1" });
+  const claims = s.scheduler as unknown as { claimEvent: (tx: unknown, id: string, ...rest: unknown[]) => Promise<string[]> };
+  const claimEvent = claims.claimEvent.bind(s.scheduler);
+  const failing = vi.spyOn(claims, "claimEvent").mockImplementation(async (tx, id, ...rest) => {
+    if (id === ids[99]) throw new Error("database hiccup");
+    return claimEvent(tx, id, ...rest);
+  });
+  await expect(s.scheduler.tick()).rejects.toThrow("1 claim(s) failed");
+  failing.mockRestore();
+  await s.scheduler.tick();
+  expect(await eventsOf(s, trigger.id)).toEqual(ids);
+});
+
+/** Gives the event a root of its own, as its first claim does. */
+async function rooted(s: Awaited<ReturnType<typeof setup>>, eventId: string) {
+  const rootId = await newRoot(s.context.db, s.context.ownerId, s.context.workspaceId, "event", null);
+  await s.context.db.update(events).set({ rootId }).where(eq(events.id, eventId));
+  return rootId;
+}
+
+// On PostgreSQL behind a pool only: PGlite's one connection never interleaves two transactions.
+test.skipIf(!onPostgres)("a change whose root another transaction holds is tried again before the batches after its own", async () => {
+  const s = await setup();
+  const trigger = await s.watch(s.clerk.id, {}, { rateCap: 1000 });
+  const ids = await backlog(s, 250, { rowOf: () => "row_1" });
+  const rootId = await rooted(s, ids[99]!);
+  await s.context.db.transaction(async (tx) => {
+    await tx.select({ id: roots.id }).from(roots).where(eq(roots.id, rootId)).for("no key update");
+    expect(await s.scheduler.tick()).toHaveLength(99);
+  });
+  await s.scheduler.tick();
+  expect(await eventsOf(s, trigger.id)).toEqual(ids);
+});
+
+test("a change whose root is paused as its batch is claimed holds up none of the batches after", async () => {
+  const s = await setup();
+  await s.watch(s.clerk.id, {}, { rateCap: 1000 });
+  const ids = await backlog(s, 150, {});
+  const rootId = await rooted(s, ids[99]!);
+  const claims = s.scheduler as unknown as { claimEvent: (...args: unknown[]) => Promise<string[]> };
+  const claimEvent = claims.claimEvent.bind(s.scheduler);
+  let claimed = 0;
+  vi.spyOn(claims, "claimEvent").mockImplementation(async (...args) => {
+    if (++claimed === 1) await (args[0] as typeof s.context.db).update(roots).set({ state: "paused" }).where(eq(roots.id, rootId));
+    return claimEvent(...args);
+  });
+  expect(await s.scheduler.tick()).toHaveLength(149);
+  expect((await s.unprocessed()).map((e) => e.id)).toEqual([ids[99]]);
+});
+
+test("a workspace's backlog doesn't hold up another workspace's trigger, whatever the time budget", async () => {
+  const s = await setup();
+  const trigger = await s.watch(s.clerk.id, { operations: ["created"] });
+  await s.create({ [s.name.id]: "Ada" });
+  await s.context.db.insert(workspaces).values({ id: "ws_busy", organizationId: s.context.organizationId });
+  await backlog(s, 300, { workspaceId: "ws_busy" });
+  // One pass of the claims, before any time budget counts.
+  expect(await s.scheduler.claim()).toHaveLength(1);
+  expect(await s.jobsOf(trigger.id)).toHaveLength(1);
+  expect(await s.unprocessed()).toHaveLength(200);
+});
+
+test("a row's later change waits for its earlier one, deferred, even once its trigger has room", async () => {
+  const s = await setup();
+  const trigger = await s.watch(s.clerk.id, {}, { rateCap: 1 });
+  const ada = await s.create({ [s.name.id]: "Ada" });
+  for (const city of ["Paris", "Rome", "Oslo"]) await s.update(ada.id, { [s.city.id]: city });
+  await s.scheduler.tick();
+  expect((await s.firesOf(trigger.id)).map((f) => f.status)).toEqual(["started", "deferred", "deferred"]);
+  await s.update(ada.id, { [s.city.id]: "Lima" });
+  // Its room comes after the pass tried what is deferred, before it matches the new change.
+  s.time.add(3_600_001);
+  vi.spyOn(s.scheduler as unknown as { room: () => Promise<number> }, "room").mockResolvedValueOnce(0);
+  await s.scheduler.tick();
+  expect((await s.firesOf(trigger.id)).map((f) => f.status)).toEqual(["started", "deferred", "deferred", "deferred"]);
+  await s.scheduler.tick();
+  expect((await s.firesOf(trigger.id)).map((f) => f.status)).toEqual(["started", "started", "deferred", "deferred"]);
+});
+
+test("an agent's own write is skipped, not left waiting, while earlier changes of its row wait", async () => {
+  const s = await setup();
+  const trigger = await s.watch(s.clerk.id, {}, { concurrency: "one-at-a-time" });
+  const ada = await s.create({ [s.name.id]: "Ada" });
+  await s.update(ada.id, { [s.city.id]: "Paris" });
+  await s.update(ada.id, { [s.city.id]: "Rome" });
+  const [runId] = await s.scheduler.tick();
+  await callPlatformTool(s.context, { runId: runId!, ownerId: s.context.ownerId, workspaceId: s.context.workspaceId, agentId: s.clerk.id }, "rows_update", {
+    id: ada.id,
+    values: { [s.city.id]: "Oslo" },
+  });
+  await s.scheduler.tick();
+  expect((await s.firesOf(trigger.id)).map((f) => f.status)).toEqual(["started", "deferred", "skipped-same-agent"]);
+});
+
+test("a deferred change is tried again even while an earlier one of its row waits on a paused root", async () => {
+  const s = await setup();
+  const trigger = await s.watch(s.clerk.id, {}, { rateCap: 1 });
+  const ada = await s.create({ [s.name.id]: "Ada" });
+  for (const city of ["Paris", "Rome", "Oslo"]) await s.update(ada.id, { [s.city.id]: city });
+  await s.scheduler.tick();
+  const [, second] = await s.firesOf(trigger.id);
+  const [event] = await s.context.db.select({ rootId: events.rootId }).from(events).where(eq(events.id, second!.eventId));
+  await s.context.db.update(roots).set({ state: "paused" }).where(eq(roots.id, event!.rootId!));
+  s.time.add(3_600_001);
+  await s.scheduler.claim();
+  expect((await s.firesOf(trigger.id)).map((f) => f.status)).toEqual(["started", "deferred", "started"]);
 });

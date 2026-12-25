@@ -35,6 +35,7 @@ const LISTED: Record<string, [Kind, string]> = {
   "attachments.job_id → runs": ["written", "keepJobFiles: the run's workspace"],
   "attachments.table_id → tables": ["checked", "lockAttachments"],
   "chat_queue.run_id → runs": ["child", "the run's queue"],
+  "notes.run_id → runs": ["child", "the Job's notes"],
   "chat_queue.step_run_id → step_runs": ["written", "Engine.sendChat: the run's chat step"],
   "cloud_sessions.step_run_id → step_runs": ["child", "the step's session"],
   "event_fires.event_id → events": ["checked", "Scheduler: events of the trigger's agent's workspace"],
@@ -66,6 +67,7 @@ const LISTED: Record<string, [Kind, string]> = {
   "questions.root_id → roots": ["written", "the run's root"],
   "questions.run_id → runs": ["child", "the run's questions"],
   "questions.spending_id → spending": ["child", "a run-less item's spending row"],
+  "questions.plugin_id → plugins": ["child", "a plugin scan's notice (pluginScanNotice checks the plugin is the workspace's)"],
   "questions.step_run_id → step_runs": ["written", "the run's own step"],
   "setup_steps.run_id → runs": ["child", "the conversation's steps"],
   "rows.table_id → tables": ["child", "the table's rows"],
@@ -76,6 +78,7 @@ const LISTED: Record<string, [Kind, string]> = {
   "personal_grants.runner_id → runners": ["written", "issueGrant: the step's runner, its enrollment's"],
   "personal_grants.step_run_id → step_runs": ["written", "issueGrant: the step, its run's workspace"],
   "runs.agent_id → agents": ["written", "Engine.createJob: the agent's workspace"],
+  "runs.rerun_of → runs": ["written", "jobs/rerun.ts: the failed Job, of the trigger the new Job is made from"],
   "runs.conversation_id → runs": ["written", "Engine.createJob, Engine.createRun: itself, or a consult's asking run, in the same workspace"],
   "runs.root_id → roots": ["checked", "Engine.createJob"],
   "runs.trigger_id → triggers": ["written", "Engine.createJob: the trigger of its agent"],
@@ -132,7 +135,12 @@ const OUTSIDE = new Set([
   "workspaces",
   "push_subscriptions",
   "push_deliveries",
+  "push_failure_deliveries",
+  "note_push_deliveries",
   "push_keys",
+  "notification_settings",
+  "email_deliveries",
+  "email_failure_deliveries",
 ]);
 
 test("every foreign key between workspace tables is listed with what keeps it in one workspace", async () => {

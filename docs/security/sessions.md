@@ -5,7 +5,12 @@
   logins, the permission broker and the path checks. Its workers are named by digest at build,
   started under gVisor (`runsc`, named on every launch: a missing runtime fails the launch), as
   the supervisor's own non-root user, on a read-only image, with no capability and no new
-  privileges. Under gVisor a worker gets no OCI seccomp profile (`seccomp=unconfined`): gVisor's
+  privileges, and within limits of memory (4 GiB, swap included, which covers its tmpfs too), CPUs (2,
+  at most the host's), processes (4096) and size of each tmpfs (1 GiB): one session can't take the
+  host's resources from the others. Only the runner's own config changes them (`workerLimits`),
+  never the server. Docker enforces them through the host's cgroups; a host that can't (rootless
+  Docker without cgroup v2 delegation) starts workers without them, which the runner doesn't check.
+  A worker's run folder and transcripts share the runner volume's disk, with no quota of their own. Under gVisor a worker gets no OCI seccomp profile (`seccomp=unconfined`): gVisor's
   own kernel is the boundary, its host-side filters stay, and runsc ignored that profile until
   release 20261123.1, whose default (Docker's) would stop Codex's sandbox (bubblewrap) from making
   its namespaces. Under runc, Docker's default profile stays. Each mounts only its session's run
@@ -28,8 +33,8 @@
   session counts as ended once the runtime confirms its worker, and every process in it, is
   gone.
 - **A worker's only route is its supervisor** (`apps/runner/src/sandbox/egress.ts`). Each worker
-  is alone on an internal Docker network with no host address on it (`inhibit_ipv4`), which the
-  supervisor joins and listens on. Through it, a worker reaches the network only by `CONNECT`:
+  is alone on an internal Docker network with no host address on it (`inhibit_ipv4`), a /29 of
+  `198.19.0.0/17`, which the supervisor joins and listens on. Through it, a worker reaches the network only by `CONNECT`:
   the supervisor resolves the name, refuses it if any address it resolves to is a metadata or
   other host-only credential endpoint (AWS, GCP, Azure, Alibaba, Oracle, Linode; in any IPv4 or IPv6 form),
   loopback, link-local, one of the host's addresses (read at each check by a
@@ -55,6 +60,32 @@
   plugin's server (code from Dispand, in a session or a poll) runs in a worker of its own, its
   files read-only and its data folder writable; only the docker client, the machine's own
   runner tools and CLIs' start-up checks run in the supervisor.
+- **A runner tool with its own image runs in a worker of its own** (`sandbox.image` in the
+  runner's config, pinned by digest: the Browser). Such a server reads what any site sends it, and
+  a browser runs with its own sandbox off, so a hostile page may get code execution in it: the
+  worker is what holds. Its listing and each session's use start a worker from that image
+  (`Sandbox.toolWorker`, `serveToolInWorker`), with the config's `command` as entrypoint, under
+  the sandbox contract, plus: an empty scratch folder of its own, a tmpfs of 256 MiB, as its only
+  writable folder (no bind mount at all: no run folder, no transcripts, no Claude Code, nothing of
+  the runner's home, config or state disk), only its own
+  `env`, no model forwarder (`model: false`: every request but a CONNECT gets 403), fixed limits
+  (`TOOL_LIMITS`: 1.5 GiB, which its tmpfs mounts count in, `/tmp` and the homes at 512 MiB each; 512
+  processes), and a **public-internet-only route**: on top of the
+  list above, the proxy refuses every private and special-purpose range (RFC 1918, shared,
+  benchmarking, documentation, multicast, reserved; IPv6 outside global unicast, NAT64, 6to4 and
+  Teredo, AS112; `PUBLIC_ONLY` in `egress.ts`), on every address the name resolves to, and connects to the
+  address it checked; it tunnels to port 443 only, so plain http and other services have no route.
+  A refused address fails in the tool as a bare network error, so `mcp-proxy` adds to each of its failed
+  results what this route refuses (`PUBLIC_ONLY_NOTE`), for the agent to tell the person why.
+  Its output can't grow anything outside it either: `mcp-proxy` reads it one message at a time (the rest waits in
+  its pipe) and stops a server whose message passes 64 Mi characters (`MAX_LINE`), Docker keeps no log of it
+  (`--log-driver none`), and an image that declares a volume, which Docker would back with the host's disk, is refused. One worker per session: the session ends only once the runtime confirms it is gone. It never polls, whatever its config says. It runs only under gVisor: under
+  runc, or on the bare install, a session that names it is refused before it starts, and its
+  listing too. The supervisor pulls the configured images at its start (a session never waits on
+  a registry: each start runs `--pull never`); until Docker holds one, the tool says it isn't
+  ready yet. Only the runner's own config names the image and the limits: the server only names
+  the tool. Out of scope: what any internet client can do, browsing public sites and sending them
+  what the agent typed (those actions ask, see the catalog's Browser entry).
 - **A worker's session reaches its tools only through the CLI's own channel**
   (`apps/runner/src/sandbox/tools.ts`). The supervisor connects to every MCP server the session
   gets (the Job's `job`, and `job_tools` unless the Job is restricted, with the Job's token; runner tools through `mcp-proxy`) and

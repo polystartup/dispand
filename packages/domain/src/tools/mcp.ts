@@ -1,6 +1,8 @@
+import { isDeepStrictEqual } from "node:util";
 import {
   Client,
   InMemoryTransport,
+  InsufficientScopeError,
   MissingRequiredClientCapabilityError,
   OAuthError,
   SdkError,
@@ -13,6 +15,7 @@ import {
   type Transport,
   UnauthorizedError,
   auth as startAuthorization,
+  extractWWWAuthenticateParams,
   type OAuthClientProvider,
 } from "@modelcontextprotocol/client";
 import type { Server } from "@modelcontextprotocol/server";
@@ -47,8 +50,17 @@ export const refusedListing = (actionsError: string | null) => {
   if (actionsError === null) return false;
   const text = storedText(actionsError);
   return "key" in text
-    ? text.key === "tools.fail.refusedHeaders" && [401, 403].includes(Number(text.values?.status))
+    ? text.key === "tools.fail.needsScope" ||
+        (text.key === "tools.fail.refusedHeaders" && [401, 403].includes(Number(text.values?.status))) ||
+        text.key === "tools.fail.signInAsked"
     : /refused the request \((?:401|403)\)/.test(actionsError);
+};
+
+/** Whether a listing was refused with a sign-in challenge that names the server's resource metadata (`tools.fail.signInAsked`). */
+export const signInAsked = (actionsError: string | null) => {
+  if (actionsError === null) return false;
+  const text = storedText(actionsError);
+  return "key" in text && text.key === "tools.fail.signInAsked";
 };
 
 export { AUTHS, TRANSPORTS, type ToolAuth, type ToolTransport } from "../db/schema.ts";
@@ -83,10 +95,20 @@ export type ToolAction = McpAction & { outputSchema?: Record<string, unknown>; r
 export type ToolFile = { name: string; bytes: Uint8Array };
 
 /**
+ * `text`: its parts' text, which Tool steps and polls read (an embedded file as its placeholder). `agentText`:
+ * what an agent reads instead, when that differs: the embedded files' text and the structured content too, as JSON.
  * `hasMore`: the server stopped at its own cap (`_meta.result_has_more`), with more to give.
  * `confirmed`: the server asked for a confirmation during the call, and Dispand gave it (`Confirming`).
  */
-export type ToolResult = { text: string; structured?: Record<string, unknown>; isError: boolean; files?: ToolFile[]; hasMore?: boolean; confirmed?: true };
+export type ToolResult = {
+  text: string;
+  agentText?: string;
+  structured?: Record<string, unknown>;
+  isError: boolean;
+  files?: ToolFile[];
+  hasMore?: boolean;
+  confirmed?: true;
+};
 
 /**
  * A call's server asked for a confirmation (MCP form elicitation) that Dispand declined: the call ends
@@ -137,6 +159,20 @@ export type InProcessServer = {
 
 export type InProcessContext = { signal: AbortSignal; fail(error: ToolError): void; fetch: typeof fetch; authProvider?: OAuthClientProvider };
 
+/** An action's arguments, an optional field given as `null` taken as left out: agents write one for a field they don't use. */
+export const nullIsAbsent = <S extends z.ZodObject>(fields: S) =>
+  z.preprocess(
+    (args) =>
+      typeof args === "object" && args !== null
+        ? Object.fromEntries(
+            Object.entries(args).filter(
+              ([key, value]) => value !== null || !Object.hasOwn(fields.shape, key) || !z.safeParse(fields.shape[key], undefined).success,
+            ),
+          )
+        : args,
+    fields,
+  );
+
 /** Each schema, as JSON. */
 export const MAX_SCHEMA_BYTES = 64 * 1024;
 export const LIST_TIMEOUT_MS = 30_000;
@@ -171,8 +207,43 @@ function causes(error: unknown): unknown[] {
   return chain;
 }
 
-/** The short reason of a failure: never the error's own message, which may quote the server's answer. */
-function reason(error: unknown, host: string, timedOut: boolean): ToolError {
+/** Of what a refusal's body says, the characters shown at most. */
+const MAX_SAID = 300;
+/** Of a refusal's message, the characters read at most: a longer one is quoted not at all. */
+const MAX_SAID_SCANNED = 4096;
+
+/**
+ * What a refusal's body says, as one line of plain words: its JSON-RPC or plain `message`, else the
+ * body itself, never a page. Only that string is redacted by `clean` (once parsed, so a secret escaped
+ * in JSON is found too), then cut. Undefined when it says nothing readable.
+ */
+function saidIn(body: unknown, clean: <T>(value: T) => T): string | undefined {
+  if (typeof body !== "string") return undefined;
+  let said: unknown = body;
+  try {
+    const parsed = JSON.parse(body) as { error?: { message?: unknown }; message?: unknown } | null;
+    said = typeof parsed === "string" ? parsed : typeof parsed === "object" ? (parsed?.error?.message ?? parsed?.message) : undefined;
+  } catch {
+    // plain words
+  }
+  // Longer than a message: not redacted at all (cutting first could split a secret), so not quoted.
+  if (typeof said !== "string" || said.length > MAX_SAID_SCANNED || /^\s*</.test(said)) return undefined;
+  const plain = clean(said)
+    .replace(/[\p{Cc}\p{Cf}\s]+/gu, " ")
+    .trim();
+  return plain ? storable(plain.length > MAX_SAID ? `${plain.slice(0, MAX_SAID)}…` : plain) : undefined;
+}
+
+/** A `403 insufficient_scope`: an OAuth tool has no headers to check, its sign-in needs the missing permission. */
+const scopeRefused = (host: string, oauth: boolean) => new ToolError(oauth ? "tools.fail.needsScope" : "tools.fail.refusedHeaders", { host, status: 403 });
+
+/**
+ * The short reason of a failure: never the error's own message, which may quote the server's answer.
+ * `oauth`: the connection has a sign-in. With `clean` (a listing's or a call's redaction, which knows
+ * every secret the connection sent), a status the server refused with also carries what its body says,
+ * redacted and bounded (`saidIn`).
+ */
+function reason(error: unknown, host: string, timedOut: boolean, oauth = false, clean?: <T>(value: T) => T): ToolError {
   const chain = causes(error);
   const own = chain.find((e) => e instanceof ToolError);
   if (own) return own;
@@ -181,12 +252,14 @@ function reason(error: unknown, host: string, timedOut: boolean): ToolError {
   if (timedOut) return new ToolError("tools.fail.timeout", { host });
   // A 2026-07-28 server refusing a call that needs what Dispand doesn't offer (a link for a person to open).
   if (chain.some((e) => e instanceof MissingRequiredClientCapabilityError)) return new ToolError("tools.fail.needsCapability", { host });
+  if (chain.some((e) => e instanceof InsufficientScopeError)) return scopeRefused(host, oauth);
   const http = chain.find((e) => e instanceof SdkHttpError);
   if (http) {
     const { status } = http;
     if (status === 401 || status === 403) return new ToolError("tools.fail.refusedHeaders", { host, status });
     if (status >= 300 && status < 400) return new ToolError("tools.fail.redirected", { host });
-    return new ToolError("tools.fail.answered", { host, status });
+    const said = clean && saidIn(http.data.text, clean);
+    return said ? new ToolError("tools.fail.answeredSaying", { host, status, said }) : new ToolError("tools.fail.answered", { host, status });
   }
   if (chain.some((e) => e instanceof SdkError && e.code === SdkErrorCode.RequestTimeout)) return new ToolError("tools.fail.timeout", { host });
   if (chain.some((e) => e instanceof OAuthError || e instanceof UnauthorizedError)) return new ToolError("tools.fail.signInFailed", { host });
@@ -203,6 +276,13 @@ function secretHeaders(target: ToolTarget, inProcess: readonly InProcessServer[]
 }
 
 /**
+ * An OAuth tool's provider, and how it gives back its refresh turn once the connection ends.
+ * `onInsufficientScope`: a listing or call that needs more scope than the sign-in has is refused
+ * alone; the SDK's own answer, a new sign-in, would mark the tool to re-authorize for everyone.
+ */
+type ConnectionAuth = Pick<ReturnType<typeof createOAuthProvider>, "provider" | "refreshing" | "release"> & { onInsufficientScope?: "throw" };
+
+/**
  * The transport for one connection, over `fetcher` (which screens every response). Requests the
  * server sends the client are dropped before the SDK sees them: Dispand offers no client
  * capability but a call's confirmations, and the SDK would answer each one with a request of its
@@ -214,15 +294,16 @@ function secretHeaders(target: ToolTarget, inProcess: readonly InProcessServer[]
 function transportFor(
   target: ToolTarget,
   fetcher: typeof fetch,
-  authProvider: OAuthClientProvider | undefined,
+  auth: ConnectionAuth | undefined,
   inProcess: readonly InProcessServer[],
   connection: Pick<InProcessContext, "signal" | "fail">,
   confirming?: Confirming,
 ): Transport {
   let confirmations = 0;
+  const authProvider = auth?.provider;
   const url = new URL(target.url);
   // An OAuth connection's requests (the flow's included) are https only, and its token refusals bare.
-  const fetch = authProvider ? httpsOnly(bareTokenErrors(fetcher)) : fetcher;
+  const fetch = auth ? httpsOnly(auth.refreshing(bareTokenErrors(fetcher))) : fetcher;
   const own = servedBy(target, inProcess);
   let inner: Transport;
   if (own) {
@@ -233,8 +314,23 @@ function transportFor(
   } else {
     // Only an in-process server answers an address that isn't http(s): a custom tool naming one reaches nothing.
     if (url.protocol !== "https:" && url.protocol !== "http:") throw new ToolError("tools.fail.unreachable", { host: url.host });
-    const options = { requestInit: { headers: target.headers }, fetch, redirectPolicy: "same-origin" as const, ...(authProvider ? { authProvider } : {}) };
-    inner = target.transport === "sse" ? new SSEClientTransport(url, options) : new StreamableHTTPClientTransport(url, options);
+    const options = {
+      requestInit: { headers: target.headers },
+      fetch,
+      redirectPolicy: "same-origin" as const,
+      ...(authProvider ? { authProvider } : {}),
+      ...(auth?.onInsufficientScope ? { onInsufficientScope: auth.onInsufficientScope } : {}),
+    };
+    // The SDK's SSE transport tells a refusal for more scope as any other failure: it ends the connection here, with its reason.
+    const sseFetch: typeof globalThis.fetch = async (input, init) => {
+      // The connection's own screened fetch, to the tool's address (a Semgrep SSRF false positive).
+      // nosemgrep
+      const response = await fetch(input, init);
+      if (response.status === 403 && extractWWWAuthenticateParams(response).error === "insufficient_scope")
+        connection.fail(scopeRefused(url.host, auth !== undefined));
+      return response;
+    };
+    inner = target.transport === "sse" ? new SSEClientTransport(url, { ...options, fetch: sseFetch }) : new StreamableHTTPClientTransport(url, options);
   }
   return new Proxy(inner, {
     set(t, property, value: unknown) {
@@ -318,15 +414,18 @@ async function withClient<T>(
   signal: AbortSignal | undefined,
   work: (client: Client, options: { signal: AbortSignal; timeout: number }) => Promise<T>,
   /**
-   * `auth`: an OAuth tool's provider, and how it gives back its refresh turn once the connection ends.
+   * `auth`: an OAuth tool's sign-in (`ConnectionAuth`).
    * `confirming`: a call's, the client offers form elicitation, answered as `Confirming` says.
+   * `clean`: the redaction of what the server sends back, so a refusal may say what its body said.
    */
   {
     auth,
     confirming,
     legacy = false,
+    clean,
   }: {
-    auth?: { provider: OAuthClientProvider; release(): void } | undefined;
+    clean?: <T>(value: T) => T;
+    auth?: ConnectionAuth | undefined;
     confirming?: Confirming;
     /** A call's second try, after its server failed the probe: the plain 2025 handshake. */
     legacy?: boolean;
@@ -353,6 +452,16 @@ async function withClient<T>(
   const stopped = new Promise<never>((_, reject) => (stop = reject));
   stopped.catch(() => undefined);
   const screen = screenedFetch(net.fetch, (error) => stop(error));
+  // Without a sign-in, a 401 whose challenge names the server's resource metadata says it wants an OAuth sign-in:
+  // read from the answer the connection already got, through the same screened fetch, never a request of its own.
+  // Only while connecting: a sign-in started from Connect meets the same challenge there, not one a later request gets.
+  let challenged = false;
+  let connected = false;
+  const watched: typeof fetch = async (input, init) => {
+    const response = await screen.fetch(input, init);
+    if (!connected && response.status === 401 && extractWWWAuthenticateParams(response).resourceMetadataUrl) challenged = true;
+    return response;
+  };
   const onAbort = () => stop(both.reason);
   both.addEventListener("abort", onAbort, { once: true });
   let transport: Transport | undefined;
@@ -360,11 +469,19 @@ async function withClient<T>(
   const ended = new AbortController();
   try {
     if (both.aborted) throw both.reason;
-    transport = transportFor(target, screen.fetch, auth?.provider, net.inProcess, { signal: AbortSignal.any([both, ended.signal]), fail: stop }, confirming);
+    transport = transportFor(
+      target,
+      auth ? screen.fetch : watched,
+      auth,
+      net.inProcess,
+      { signal: AbortSignal.any([both, ended.signal]), fail: stop },
+      confirming,
+    );
     const opened = transport;
     return await Promise.race([
       (async () => {
         await client.connect(opened, options);
+        connected = true;
         return work(client, options);
       })(),
       stopped,
@@ -374,7 +491,8 @@ async function withClient<T>(
     const refused = screen.refused();
     if (refused) throw new ToolError(refused.key, { host, ...refused.values });
     if (signal?.aborted) throw new ToolError("tools.fail.cancelled");
-    throw reason(error, host, deadline.aborted);
+    if (challenged && causes(error).some((e) => e instanceof SdkHttpError && e.status === 401)) throw new ToolError("tools.fail.signInAsked", { host });
+    throw reason(error, host, deadline.aborted, auth !== undefined, clean);
   } finally {
     ended.abort();
     both.removeEventListener("abort", onAbort);
@@ -409,25 +527,63 @@ function filesOf(result: CallToolResult, clean: (text: string) => string): ToolF
   return files;
 }
 
-function summarize(result: CallToolResult, clean: (text: string) => string): string {
-  const parts = result.content.map((part) => {
+const cut = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}\n[truncated]` : text);
+
+/** Whether a text of the result is its structured content already: as JSON, or alone in the `result` field some servers wrap it in. */
+function says(text: string, structured: unknown): boolean {
+  if (isDeepStrictEqual(structured, { result: text })) return true;
+  try {
+    return isDeepStrictEqual(JSON.parse(text), structured);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A result's texts. `text`, which Tool steps and polls read: its parts', an embedded resource as its
+ * placeholder only. For an agent, the same with each resource's own text under its placeholder (cut so
+ * what follows it stays), then the structured content as JSON unless a text already says it; set when it
+ * differs. Past `MAX_RESULT_TEXT` the agent's is cut in the parts' text first, to half of it at most, so
+ * a long text can't push the structured content out.
+ */
+function summarize(result: CallToolResult, clean: <T>(value: T) => T): Pick<ToolResult, "text" | "agentText"> {
+  const structured = result.structuredContent;
+  let said = structured === undefined || structured === null;
+  const files = result.content.filter((part) => part.type === "resource").length;
+  const parts = result.content.map((part): [string, string?] => {
     switch (part.type) {
       case "text":
-        return clean(part.text);
+        said ||= says(part.text, structured);
+        return [clean(part.text)];
       case "image":
-        return "[image]";
+        return ["[image]"];
       case "audio":
-        return "[audio]";
-      case "resource":
-        return `[resource ${clean(part.resource.uri)}]`;
+        return ["[audio]"];
+      case "resource": {
+        const placeholder = `[resource ${clean(part.resource.uri)}]`;
+        if (!("text" in part.resource) || !part.resource.text) return [placeholder];
+        said ||= says(part.resource.text, structured);
+        // Each file gets a share of the limit, so the text after it (a status line) still reaches the agent.
+        return [placeholder, `${placeholder}\n${cut(clean(part.resource.text), Math.floor(MAX_RESULT_TEXT / (files + 1)))}`];
+      }
       case "resource_link":
-        return `[resource ${clean(part.uri)}]`;
+        return [`[resource ${clean(part.uri)}]`];
       default:
-        return `[${clean((part as { type: string }).type)}]`;
+        return [`[${clean((part as { type: string }).type)}]`];
     }
   });
-  const text = parts.join("\n");
-  return text.length > MAX_RESULT_TEXT ? `${text.slice(0, MAX_RESULT_TEXT)}\n[truncated]` : text;
+  const text = storable(cut(parts.map(([step]) => step).join("\n"), MAX_RESULT_TEXT));
+  const all = parts.map(([step, agent]) => agent ?? step).join("\n");
+  let agentText: string;
+  if (said) agentText = storable(cut(all, MAX_RESULT_TEXT));
+  else {
+    // Redacted again as text: a number may spell a secret, and `clean` leaves numbers as they are.
+    const json = clean(JSON.stringify(clean(structured)));
+    const room = Math.max(MAX_RESULT_TEXT - json.length, MAX_RESULT_TEXT / 2);
+    const data = cut(json, MAX_RESULT_TEXT - Math.min(all.length, room));
+    agentText = storable(all ? `${cut(all, room)}\n${data}` : data);
+  }
+  return agentText === text ? { text } : { text, agentText };
 }
 
 /** An OAuth error code, as RFC 6749 spells them. */
@@ -522,10 +678,10 @@ export function createMcpConnector(opts: ConnectorOptions = {}): ToolConnector {
    * A listing's or call's provider: it may refresh, never starts a flow. `secrets` gets every
    * token and client secret the tool holds now, and those the connection gets later.
    */
-  async function using(target: ToolTarget, secrets: Set<string>) {
+  async function using(target: ToolTarget, secrets: Set<string>): Promise<ConnectionAuth | undefined> {
     if (!target.oauth) return undefined;
     for (const secret of stateSecrets(await target.oauth.read())) secrets.add(secret);
-    return provider(target, target.oauth, { kind: "use" }, secrets);
+    return { ...provider(target, target.oauth, { kind: "use" }, secrets), onInsufficientScope: "throw" };
   }
 
   async function authorize(target: ToolTarget & { oauth: OAuthStore }) {
@@ -605,6 +761,9 @@ export function createMcpConnector(opts: ConnectorOptions = {}): ToolConnector {
 
   async function listActions(target: ToolTarget): Promise<ToolAction[]> {
     const secrets = new Set<string>();
+    // The server got the headers and may send them back: each field the action keeps is redacted
+    // before anything reads or cuts it (fields one by one, so the result keeps its own shape).
+    const clean = <T>(value: T) => storable(redact(value, secretHeaders(target, net.inProcess), [...(target.urlSecrets ?? []), ...secrets]));
     const auth = await using(target, secrets);
     const tools = await withClient(
       target,
@@ -624,11 +783,8 @@ export function createMcpConnector(opts: ConnectorOptions = {}): ToolConnector {
         }
         throw new ToolError("tools.fail.tooManyPages", { max: MAX_PAGES });
       },
-      { auth },
+      { auth, clean },
     );
-    // The server got the headers and may send them back: each field the action keeps is redacted
-    // before anything reads or cuts it (fields one by one, so the result keeps its own shape).
-    const clean = <T>(value: T) => storable(redact(value, secretHeaders(target, net.inProcess), [...(target.urlSecrets ?? []), ...secrets]));
     return tools.map((tool) => {
       const candidate = {
         name: clean(tool.name),
@@ -651,10 +807,12 @@ export function createMcpConnector(opts: ConnectorOptions = {}): ToolConnector {
   async function callAction(target: ToolTarget, action: string, args: Record<string, unknown>, signal: AbortSignal, approved = false): Promise<ToolResult> {
     const secrets = new Set<string>();
     const confirming: Confirming = { approved };
+    // The server got the headers and may send them back: redacted before the text is cut.
+    const clean = <T>(value: T) => storable(redact(value, secretHeaders(target, net.inProcess), [...(target.urlSecrets ?? []), ...secrets]));
     const call = (client: Client, options: { signal: AbortSignal; timeout: number }) => client.callTool({ name: action, arguments: args }, options);
     const started = performance.now();
     const left = () => Math.ceil(CALL_TIMEOUT_MS - (performance.now() - started)); // a retry keeps the call's one deadline
-    const attempt = async (legacy: boolean) => withClient(target, net, left(), signal, call, { auth: await using(target, secrets), confirming, legacy });
+    const attempt = async (legacy: boolean) => withClient(target, net, left(), signal, call, { auth: await using(target, secrets), confirming, legacy, clean });
     const result = await attempt(false)
       .catch((error: unknown) => {
         // A 2025 server may answer the 2026-07-28 probe with a 500, a closed connection or anything but JSON, or never:
@@ -664,12 +822,13 @@ export function createMcpConnector(opts: ConnectorOptions = {}): ToolConnector {
         throw error;
       })
       .catch((error: unknown) => {
+        // Once sent, its action may have run: whoever called is told to check before calling again.
+        if (error instanceof ToolError && error.say.key === "tools.fail.timeout" && confirming.calling)
+          error = new ToolError("tools.fail.callTimeout", { host: new URL(target.url).host });
         // A server that fails the call once declined doesn't hide why, nor one that fails it once confirmed that it was.
         throw kept(confirming.declined ? declined(target, confirming.declined) : error, confirming);
       });
     if (confirming.declined) throw kept(declined(target, confirming.declined), confirming);
-    // The server got the headers and may send them back: redacted before the text is cut.
-    const clean = <T>(value: T) => storable(redact(value, secretHeaders(target, net.inProcess), [...(target.urlSecrets ?? []), ...secrets]));
     return { ...resultOf(result, clean), ...(confirming.confirmed ? { confirmed: true as const } : {}) };
   }
 }
@@ -679,7 +838,7 @@ function resultOf(result: CallToolResult, clean: <T>(value: T) => T): ToolResult
   const structured = result.structuredContent;
   const files = filesOf(result, clean);
   return {
-    text: storable(summarize(result, clean)),
+    ...summarize(result, clean),
     ...(structured && typeof structured === "object" && !Array.isArray(structured) ? { structured: clean(structured as Record<string, unknown>) } : {}),
     isError: result.isError === true,
     ...(files.length > 0 ? { files } : {}),

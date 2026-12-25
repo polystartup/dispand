@@ -18,7 +18,8 @@ per `X-Real-IP`. A pairing request is collected only with its machine's secret, 
 approved it; an invitation token is single-use or replaced on reissue; both expire. [browser.md](browser.md), [runner.md](runner.md), [workspaces.md](workspaces.md).
 
 `/mcp` without a valid connector token runs no tool and reads no workspace: it answers the 401 and the metadata, and costs
-Dispand one count in a bucket. A bearer not shaped as a connector token is never looked up. Those answers count per
+Dispand one count in a bucket. A bearer not shaped as a connector token is never looked up. The token and revocation
+endpoints count each well-formed request the same way, in buckets of their own, before they look its client up. Those answers count per
 minute against the caller's address (an IPv6 /64), with no budget shared across unrelated addresses, or against the published
 outbound range of a vendor whose hosts call `/mcp` (Anthropic's, kept in `connector/limits.ts`); past it, a 429.
 Every customer of that vendor calls from its range, so any of them can use that range's budget up, and the vendor's
@@ -56,7 +57,7 @@ never logged, traced (the request makes no HTTP span; its own span names the rou
 person replaces it at once if it leaks. Only a person makes it, from the trigger's settings: no agent's tool reaches it. An
 unknown, wrong, replaced or disabled URL gets the same empty 404 and stores nothing. Before the body is read, an address
 (`X-Real-IP`, an IPv6 /64 as one) gets 120 requests a minute (counted per server process); the body is capped at 256 KiB
-before it is parsed and must be text. A trigger keeps at most 100 deliveries waiting (past it, 429), starts at most its
+and 10 seconds before it is parsed and must be text. A trigger keeps at most 100 deliveries waiting (past it, 429), starts at most its
 hourly cap of Jobs and stops at its budgets, the agent's and the workspace's, so a flood fills neither the database nor the
 bill. A repeated delivery (the same `X-GitHub-Delivery` or `Idempotency-Key`) starts no second Job, across server
 replicas; without either, each delivery is a new event, so whoever holds the URL can start Jobs up to those limits. Every delivery to a known trigger has its Audit row (ids, size, result) and telemetry.
@@ -113,7 +114,7 @@ they were removed gets nothing more, and an organization's refusal tells them no
 an OAuth tool's entered client id and secret included (changing or removing them ends the tool's
 connection for everyone);
 registering, renaming, revoking or updating runners; plugins, marketplaces and native plugin grants;
-the workspace's settings, its Audit and its memberships; another person's widget pages and
+the workspace's settings, its Audit (what one Job did is counted from its rows for anyone who may read that Job, `jobs.did` and `jobs_did`: ids, names and counts, another person's private memory left out, and for an agent only its own tables) and its memberships; another person's widget pages and
 Inbox; any stored secret's value; other workspaces.
 A Job held at a budget tells whoever may read the Job whom the budget's Inbox item went to and
 whether they chose to wait (`spending.job`): so a member knows whom to ask. That is the item's
@@ -218,10 +219,11 @@ change. [agents.md](agents.md), [plugins.md](plugins.md), [sessions.md](sessions
 
 - **A tool server** sees the arguments and headers sent to it, and writes its actions' names,
   descriptions and results (an author above). Its headers go only to its origin, what it returns is
-  bounded and redacted of them, and its errors reach people as short reasons.
+  bounded and redacted of them, and its errors reach people as short reasons, quoting at most one
+  bounded, redacted line of what it said.
 - **A model provider** sees every prompt, tool result and attachment of the sessions sent to it.
 - **A push service** carries each notification, encrypted to the browser: a sentence saying the
-  item's kind and, when there is one, the agent or workflow it is for, a count and an item's id.
+  item's kind and, when there is one, the agent or workflow it is for, a count, an item's id and how many items wait.
 - **A plugin, marketplace or skill source** serves files, fetched over https within bounds; a plugin's
   code runs only as [plugins.md](plugins.md) says.
 - **The skill directory** (skills.sh unless the server names another) sees each search's keywords,

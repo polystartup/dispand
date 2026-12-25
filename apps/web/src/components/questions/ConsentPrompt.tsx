@@ -1,3 +1,4 @@
+import { visibleDeep } from "@dispand/domain/visible-text";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -11,7 +12,9 @@ type Consenting = { id: string; runId: string | null; consent?: "awaiting" | "gi
  * own (`questions.consent`), without answering again; anyone else sees it wait; a paused action's answer
  * waits for its recovery; once the Job ended without it, everyone reads that. Nothing for any other question.
  */
-export function ConsentPrompt({ question }: { question: Consenting }) {
+export function ConsentPrompt({ question: askedQuestion }: { question: Consenting }) {
+  // Shown with its hidden characters written out (`visibleText`).
+  const question = visibleDeep(askedQuestion);
   const { t } = useTranslation("questions");
   if (question.recovery)
     return (

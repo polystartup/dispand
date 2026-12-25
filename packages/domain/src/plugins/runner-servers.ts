@@ -28,9 +28,10 @@ export async function storePluginFiles(tx: Tx, pluginId: string, files: PluginFi
  * `manager` check passed on their role), or a Job's call that makes a proposal item a person
  * approved (`approvedBy`, whose role `manager` re-checks). A Job's own call never does, whatever
  * its person's role: the revision it leaves behind keeps running until a manager approves the new one.
+ * Nor does an update by itself without plugin scans (`autoUpdate`): nobody checked the new revision.
  */
-export function movesNativePin(context: { job?: unknown; approvedBy?: string }): boolean {
-  return !context.job || !!context.approvedBy;
+export function movesNativePin(context: { job?: unknown; approvedBy?: string; autoUpdate?: unknown; pluginScans?: unknown }): boolean {
+  return (!context.job || !!context.approvedBy) && !(context.autoUpdate && !context.pluginScans);
 }
 
 /**
@@ -52,10 +53,10 @@ export async function pinnedFiles(db: Db | Tx, pluginId: string): Promise<Plugin
     .where(eq(pluginNativeFiles.pluginId, pluginId));
 }
 
-/** The columns that pin the plugin's native revision to these files, read at `sha`. */
-export async function nativePin(tx: Tx, pluginId: string, files: PluginFile[] | undefined, sha: string) {
+/** The columns that pin the plugin's native revision to these files, read at `sha` in a read of content digest `readDigest`. */
+export async function nativePin(tx: Tx, pluginId: string, files: PluginFile[] | undefined, sha: string, readDigest: string) {
   const nativeDigest = await storeNativeFiles(tx, pluginId, files);
-  return { nativeDigest, nativeSha: nativeDigest ? sha : null };
+  return { nativeDigest, nativeSha: nativeDigest ? sha : null, nativeScanDigest: nativeDigest ? readDigest : null };
 }
 
 type ToolTarget = { id: string; runnerId: string | null; runnerTool: string | null; pluginId: string | null; pluginComponent: string | null };

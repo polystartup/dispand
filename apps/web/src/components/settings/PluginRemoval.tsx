@@ -1,3 +1,4 @@
+import { visibleDeep } from "@dispand/domain/visible-text";
 import type { Text } from "@dispand/domain";
 import { useTranslation } from "react-i18next";
 import { useText } from "../../lib/message.ts";
@@ -58,7 +59,7 @@ const CHOICES = ["keep", "delete"] as const;
 // Each kind is named by `plugins:removal.kind.<kind>`, and what deleting one takes with it, said
 // before the choice, by `removal.loses.<kind>`.
 function Choice({
-  element,
+  element: askedElement,
   why,
   choice,
   busy,
@@ -70,6 +71,8 @@ function Choice({
   busy: boolean;
   onChange: (key: string, choice: RemovalChoice) => void;
 }) {
+  // Shown with its hidden characters written out (`visibleText`).
+  const element = { ...visibleDeep(askedElement), key: askedElement.key };
   const { t } = useTranslation("plugins");
   const text = useText();
   return (

@@ -54,7 +54,11 @@ async function setup(script: Script[], confirms = false) {
         name: "create_repository",
         description: "Create a repository",
         inputSchema: { type: "object", properties: { name: { type: "string" } }, required: ["name"] },
-        call: (args, context) => confirmed(context, () => (calls.push(["create_repository", args]), text("created"))),
+        call: (args, context) => {
+          // "lost": it acts, then its reply never comes back (the connection drops).
+          if (args.name === "lost") return (calls.push(["create_repository", args]), void server.close(), new Promise<never>(() => {}));
+          return confirmed(context, () => (calls.push(["create_repository", args]), { ...text("created"), structuredContent: { id: 7 } }));
+        },
       },
       {
         name: "list_repos",
@@ -65,7 +69,10 @@ async function setup(script: Script[], confirms = false) {
       {
         name: "get_logo",
         annotations: { readOnlyHint: true },
-        call: () => ({ content: [{ type: "image" as const, data: Buffer.from(PNG).toString("base64"), mimeType: "image/png" }] }),
+        call: () => ({
+          content: [{ type: "image" as const, data: Buffer.from(PNG).toString("base64"), mimeType: "image/png" }],
+          structuredContent: { width: 1 },
+        }),
       },
     ],
     "streamable-http",
@@ -116,13 +123,25 @@ test("a cloud Job calls its agent's HTTP tool after the owner allows it; the hea
   await s.engine.answer(q.id, { kind: "permission", decision: "allow" });
   await s.until(runId, "succeeded");
   expect(s.calls).toEqual([["create_repository", { name: "acme" }]]);
-  expect(lastTool(s.model.inputs[1]!.items)).toMatchObject({ result: "created", isError: false });
+  expect(lastTool(s.model.inputs[1]!.items)).toMatchObject({ result: 'created\n{"id":7}', isError: false });
   // The model was offered both actions with their schemas, next to Dispand's own tools; the secret went to the tool only.
   const offered = s.model.inputs[0]!.tools;
   expect(offered.map((t) => t.name)).toEqual(expect.arrayContaining(["GitHub_create_repository", "GitHub_list_repos", "rows_list"]));
   expect(offered.find((t) => t.name === "GitHub_create_repository")).toMatchObject({ description: "Create a repository", inputSchema: { required: ["name"] } });
   expect(s.server.requests.some((h) => h.authorization === SECRET)).toBe(true);
   expect(JSON.stringify(s.model.inputs)).not.toContain("s3cret");
+});
+
+test("an allowed call whose reply never came back says nothing of what came of it: the tool may have acted", async () => {
+  const s = await setup([use("GitHub_create_repository", { name: "lost" }), say("Done.")]);
+  const runId = await s.start();
+  const q = await s.pending(runId);
+  await s.engine.answer(q.id, { kind: "permission", decision: "allow" });
+  await s.until(runId, "succeeded");
+  expect(s.calls).toEqual([["create_repository", { name: "lost" }]]);
+  expect(lastTool(s.model.inputs[1]!.items)).toMatchObject({ isError: true });
+  const [asked] = await s.context.db.select({ outcome: questions.outcome }).from(questions).where(eq(questions.id, q.id));
+  expect(asked!.outcome).toBeNull();
 });
 
 test("a cloud Job's tool call leaves one Audit row naming the tool and action, without its arguments or result; a denied one, none", async () => {
@@ -155,6 +174,7 @@ test("a file a cloud Job's tool returns is kept for the Job, and the model gets 
   const result = lastTool(s.model.inputs[1]!.items);
   expect(result.isError).toBe(false);
   expect(result.result).toContain(`attachment ${kept!.id}, image/png`);
+  expect(result.result).toContain('[image]\n{"width":1}\n');
 });
 
 test("a call the owner denies doesn't reach the tool", async () => {
@@ -251,7 +271,7 @@ test("the caller refuses, without calling the tool, a key it didn't make, a tool
 });
 
 test("a workflow step's cloud session gets its agent's HTTP tools, and none of Dispand's own", async () => {
-  const s = await setup([say("Here.")]);
+  const s = await setup([use("GitHub_get_logo", {}), say("Here.")]);
   const workflow = await call(router.workflows.create, { name: "Ship" }, { context: s.context });
   await call(
     router.workflows.update,
@@ -275,6 +295,7 @@ test("a workflow step's cloud session gets its agent's HTTP tools, and none of D
     "GitHub_list_repos",
     "GitHub_get_logo",
   ]);
+  expect(lastTool(s.model.inputs[1]!.items)).toMatchObject({ result: '[image]\n{"width":1}', isError: false });
 });
 
 test("Dispand's own tools run unasked next to the agent's, which ask", async () => {

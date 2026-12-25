@@ -1,15 +1,15 @@
 // @vitest-environment jsdom
 import "../../test/jsdom-shims.ts";
-import type { FieldSchema } from "@dispand/domain/data/fields";
+import type { Cell, FieldSchema, FieldType } from "@dispand/domain/data/fields";
 import type { RowQuery } from "@dispand/domain/data/query";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, configure, render, screen, waitFor } from "@testing-library/react";
+import { focusManager, onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, configure, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
-const { fake } = await import("../../test/fake-api.ts");
+const { fake, idleStream } = await import("../../test/fake-api.ts");
 type Outputs = import("../../test/fake-api.ts").Outputs;
 // The header's field menus have their own tests.
 vi.mock("./FieldMenu.tsx", () => ({ FieldMenu: () => null }));
@@ -30,6 +30,8 @@ afterEach(() => {
 
 const text = (id: string, name: string): FieldSchema => ({ id, name, type: "text", choices: [] });
 const project: FieldSchema = { id: "f_project", name: "Project", type: "single-select", choices: [{ id: "c_dispand", label: "Dispand" }] };
+/** Every field's cell: the first field's is its row's header, the others are grid cells. */
+const cells = () => [...document.querySelectorAll("td[data-field]")];
 const page = (rows: Outputs["rows"]["list"]["rows"]) => ({ rows, total: rows.length, attachments: {}, references: {} });
 const saved = { id: "row_1", tableId: "tbl_1", values: { f_name: "Dispand", f_note: "Agents" }, createdAt: new Date(), updatedAt: new Date() };
 
@@ -41,11 +43,13 @@ function setup(
   rows: Outputs["rows"]["list"]["rows"] = [],
 ) {
   fake.rows.list.mockResolvedValue(page(rows));
-  fake.rows.stream.mockResolvedValue((async function* () {})());
+  // A stream that ended would count as dropped: the grid would re-read the list on each reconnect and undo cached changes.
+  fake.rows.stream.mockImplementation(idleStream as never);
   render(
     <QueryClientProvider client={client}>
       <Grid
         tableId="tbl_1"
+        name="Projects"
         fields={fields}
         selectedField={selectedField}
         onSchemaChanged={() => {}}
@@ -82,7 +86,7 @@ test("New row creates nothing until the form is saved, then creates the row with
   expect(fake.rows.create).toHaveBeenCalledExactlyOnceWith({ tableId: "tbl_1", values: { f_name: "Dispand", f_note: "Agents" } });
   await waitFor(() => expect(form.isConnected).toBe(false));
   // The row comes from the list, once.
-  await waitFor(() => expect(screen.getAllByRole("gridcell").map((c) => c.textContent)).toEqual(["Dispand", "Agents"]));
+  await waitFor(() => expect(cells().map((c) => c.textContent)).toEqual(["Dispand", "Agents"]));
 });
 
 test("cancelling the form creates nothing", async () => {
@@ -147,7 +151,7 @@ test("the form stays open until the list holds the new row, and can't be closed 
 
   answer(page([saved]));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  expect(screen.getAllByRole("gridcell").map((c) => c.textContent)).toEqual(["Dispand"]);
+  expect(cells().map((c) => c.textContent)).toEqual(["Dispand"]);
 });
 
 test("a table of files only creates its row empty, to fill in its detail", async () => {
@@ -166,7 +170,7 @@ describe("a confirmed edit", () => {
     const promise = new Promise<typeof saved>((r) => (resolve = r));
     return { promise, resolve };
   };
-  const tinted = () => [...document.querySelectorAll("[data-confirmed]")].map((s) => s.closest("[role=gridcell]")?.getAttribute("data-field"));
+  const tinted = () => [...document.querySelectorAll("[data-confirmed]")].map((s) => s.closest("td")?.getAttribute("data-field"));
   const open = async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const user = setup([text("f_name", "Name"), text("f_note", "Note")], undefined, undefined, client, [listed]);
@@ -185,7 +189,7 @@ describe("a confirmed edit", () => {
     await edit(user, "Notes");
     await waitFor(() => expect(tinted()).toEqual(["Note"]));
     // The row stays where it is and keeps the keyboard.
-    expect(screen.getAllByRole("gridcell").map((c) => c.textContent)).toEqual(["Dispand", "Notes"]);
+    expect(cells().map((c) => c.textContent)).toEqual(["Dispand", "Notes"]);
     expect(document.activeElement).toBe(screen.getByRole("grid"));
   });
 
@@ -235,7 +239,7 @@ test("with reduced motion a confirmed edit gets no tint: the value is the confir
     await user.click(await screen.findByRole("gridcell", { name: "Agents" }));
     await user.keyboard("Notes{Enter}");
     await waitFor(() => expect(fake.rows.update).toHaveBeenCalledOnce());
-    await waitFor(() => expect(screen.getAllByRole("gridcell").map((c) => c.textContent)).toEqual(["Dispand", "Notes"]));
+    await waitFor(() => expect(cells().map((c) => c.textContent)).toEqual(["Dispand", "Notes"]));
     expect(document.querySelector("[data-confirmed]")).toBeNull();
   } finally {
     window.matchMedia = media;
@@ -351,4 +355,291 @@ describe("a value that doesn't fit, still in its editor", () => {
     await user.keyboard("1234{Enter}");
     expect(fake.rows.update.mock.calls.map(([input]) => input)).toEqual([{ id: "row_b", values: { f_amount: 1234 } }]);
   });
+});
+
+describe("rows read again while a cell is edited", () => {
+  const row = (id: string, name: string) => ({ ...saved, id, values: { f_name: name } });
+  const [first, second, third] = [row("row_1", "Zinc"), row("row_2", "Copper"), row("row_3", "Iron")];
+  const open = async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const user = setup([text("f_name", "Name")], undefined, undefined, client, [first, second, third]);
+    await user.click(await screen.findByRole("rowheader", { name: "Copper" }));
+    return { user, client };
+  };
+  const shown = () => cells().map((c) => c.getAttribute("aria-selected") + ":" + c.textContent);
+
+  test("the edit stays on its row when a row above it goes", async () => {
+    const { user, client } = await open();
+    await user.keyboard("T");
+    fake.rows.list.mockResolvedValue(page([second, third]));
+    await act(() => client.invalidateQueries());
+    await waitFor(() => expect(cells()).toHaveLength(2));
+    fake.rows.update.mockResolvedValue(row("row_2", "Tin"));
+    await user.keyboard("in{Enter}");
+    await waitFor(() => expect(fake.rows.update).toHaveBeenCalledExactlyOnceWith({ id: "row_2", values: { f_name: "Tin" } }));
+  });
+
+  test("the cell is left when its own row goes, so no other row takes its place", async () => {
+    const { user, client } = await open();
+    await user.keyboard("T");
+    fake.rows.list.mockResolvedValue(page([first, third]));
+    await act(() => client.invalidateQueries());
+    await waitFor(() => expect(shown()).toEqual(["false:Zinc", "false:Iron"]));
+    expect(screen.queryByRole("textbox", { name: "Name" })).toBeNull();
+    // Back in the list, the row isn't edited again from the first character typed.
+    fake.rows.list.mockResolvedValue(page([first, second, third]));
+    await act(() => client.invalidateQueries());
+    await waitFor(() => expect(shown()).toEqual(["false:Zinc", "false:Copper", "false:Iron"]));
+  });
+
+  test("coming back to the window or online reads nothing while a cell is selected, and reads the rows once it is left", async () => {
+    const { user } = await open();
+    const back = async () => {
+      await act(async () => {
+        focusManager.setFocused(false);
+        focusManager.setFocused(true);
+        onlineManager.setOnline(false);
+        onlineManager.setOnline(true);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    };
+    try {
+      const reads = fake.rows.list.mock.calls.length;
+      await back();
+      expect(fake.rows.list).toHaveBeenCalledTimes(reads);
+      await user.keyboard("{Escape}");
+      await back();
+      await waitFor(() => expect(fake.rows.list.mock.calls.length).toBeGreaterThan(reads));
+    } finally {
+      focusManager.setFocused(undefined);
+    }
+  });
+});
+
+describe("deleting more rows than one call takes", () => {
+  const many = Array.from({ length: 600 }, (_, i) => ({ ...saved, id: `row_${i}`, values: { f_name: `Row ${i}` } }));
+  const ids = many.map((r) => r.id);
+  const deleteAll = async () => {
+    const user = setup([text("f_name", "Name")], undefined, undefined, undefined, many);
+    await screen.findByText("Row 599");
+    await user.click(screen.getByLabelText("Select all rows"));
+    await user.click(screen.getByText("Delete 600 rows"));
+    return { user, dialog: within(await screen.findByRole("dialog")) };
+  };
+
+  test("sends them in batches of 500", async () => {
+    const { user, dialog } = await deleteAll();
+    fake.rows.delete.mockResolvedValue(undefined);
+    await user.click(dialog.getByText("Delete"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(fake.rows.delete.mock.calls.map(([input]) => input)).toEqual([{ ids: ids.slice(0, 500) }, { ids: ids.slice(500) }]);
+    await waitFor(() => expect(cells()).toEqual([]));
+  });
+
+  test("the dialog stays open while the rows are deleted, so a refusal is always seen", async () => {
+    const { user, dialog } = await deleteAll();
+    let refuse: () => void = () => {};
+    fake.rows.delete.mockReturnValueOnce(new Promise((_, reject) => (refuse = () => reject(new Error("a row has children")))) as never);
+    await user.click(dialog.getByText("Delete"));
+    await waitFor(() => expect(fake.rows.delete).toHaveBeenCalledOnce());
+    await user.click(dialog.getByText("Cancel"));
+    await user.keyboard("{Escape}");
+    await act(async () => refuse());
+    expect((await screen.findByRole("alert", {}, { timeout: 2_000 })).textContent).toBe("Could not delete the rows: a row has children");
+    await user.click(dialog.getByText("Cancel"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  test("a batch refused says why in the dialog, and the rows already deleted are gone", async () => {
+    const { user, dialog } = await deleteAll();
+    fake.rows.delete.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("a row has children"));
+    await user.click(dialog.getByText("Delete"));
+    expect((await dialog.findByRole("alert")).textContent).toBe("Could not delete the rows: a row has children");
+    expect(dialog.getByText("Delete 100 rows?")).toBeTruthy();
+    expect(cells()).toHaveLength(100);
+    // Opened again, it starts without the last reason.
+    await user.click(dialog.getByText("Cancel"));
+    await user.click(await screen.findByText("Delete 100 rows"));
+    expect(within(await screen.findByRole("dialog")).queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("from the keyboard and to a screen reader", () => {
+  const row = (id: string, name: string | null, note: string) => ({ ...saved, id, values: { f_name: name, f_note: note } });
+  const open = async (rows = [row("row_1", "Zinc", "Metal"), row("row_2", "Copper", "Wire"), row("row_3", null, "Blank")]) => {
+    const user = setup([text("f_name", "Name"), text("f_note", "Note")], undefined, undefined, undefined, rows);
+    if (rows.length > 0) await screen.findByText("Metal");
+    const grid = screen.getByRole("grid");
+    act(() => grid.focus());
+    return { user, grid };
+  };
+  /** The cell the grid tells a screen reader it is on, checked against the outlined one. */
+  const activeText = () => {
+    const id = screen.getByRole("grid").getAttribute("aria-activedescendant");
+    const active = id === null ? null : document.getElementById(id);
+    expect(cells().filter((c) => c.getAttribute("aria-selected") === "true")).toEqual(active ? [active] : []);
+    return active?.textContent;
+  };
+
+  test.each(["ArrowDown", "ArrowRight", "Home", "Enter", "F2"])("%s selects the first cell when none is, without editing it", async (key) => {
+    const { user } = await open();
+    expect(activeText()).toBeUndefined();
+    await user.keyboard(`{${key}}`);
+    expect(activeText()).toBe("Zinc");
+    expect(screen.queryByRole("textbox")).toBeNull();
+  });
+
+  test.each(["Enter", "F2"])("the active cell follows the keys, and %s edits it", async (edit) => {
+    const { user } = await open();
+    await user.keyboard("{ArrowDown}{ArrowDown}{End}");
+    expect(activeText()).toBe("Wire");
+    await user.keyboard("{Home}");
+    expect(activeText()).toBe("Copper");
+    await user.keyboard("{Control>}{End}{/Control}");
+    expect(activeText()).toBe("Blank");
+    await user.keyboard("{PageUp}");
+    expect(activeText()).toBe("Metal");
+    await user.keyboard(`{${edit}}`);
+    expect(screen.getByRole("textbox", { name: "Note" })).toHaveProperty("value", "Metal");
+    await user.keyboard("{Escape}{Escape}");
+    expect(activeText()).toBeUndefined();
+  });
+
+  test("Tab leaves the grid's cells alone until one is selected, and Alt+Left stays the browser's", async () => {
+    const { user, grid } = await open();
+    await user.keyboard("{Alt>}{ArrowLeft}{/Alt}");
+    expect(activeText()).toBeUndefined();
+    await user.tab();
+    expect(activeText()).toBeUndefined();
+    expect(document.activeElement).not.toBe(grid);
+  });
+
+  test("a grid without rows has no cell to select", async () => {
+    const { user } = await open([]);
+    await user.keyboard("{ArrowDown}{Enter}");
+    expect(activeText()).toBeUndefined();
+  });
+
+  test("each row is named by its first field, in its header and its controls", async () => {
+    await open();
+    expect(screen.getAllByRole("rowheader").map((c) => c.textContent)).toEqual(["Zinc", "Copper", ""]);
+    const names = ["Zinc", "Copper", "Untitled"];
+    expect(screen.getAllByRole("button", { name: /^Open row/ }).map((b) => b.getAttribute("aria-label"))).toEqual(names.map((n) => `Open row: ${n}`));
+    expect(screen.getAllByRole("checkbox", { name: /^Select row/ }).map((b) => b.getAttribute("aria-label"))).toEqual(names.map((n) => `Select row: ${n}`));
+  });
+
+  test.each([
+    ["checkbox", "Select row: Copper"],
+    ["button", "Open row: Copper"],
+  ])("the %s of a row keeps the focus when the rows are read again", async (role, name) => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    setup([text("f_name", "Name"), text("f_note", "Note")], undefined, undefined, client, [row("row_1", "Zinc", "Metal"), row("row_2", "Copper", "Wire")]);
+    const control = await screen.findByRole(role, { name });
+    act(() => control.focus());
+    fake.rows.list.mockResolvedValue(page([row("row_1", "Zinc", "Alloy"), row("row_2", "Copper", "Wire")]));
+    await act(() => client.invalidateQueries());
+    await screen.findByText("Alloy");
+    expect(document.activeElement).toBe(control);
+  });
+
+  test("a row whose first field is a long text is named by its first line, as the grid shows it", async () => {
+    const notes: FieldSchema = { id: "f_notes", name: "Notes", type: "long-text", choices: [] };
+    setup([notes], undefined, undefined, undefined, [{ ...saved, values: { f_notes: "Call Ada\nShe asked for a quote.\nThen write to her." } }]);
+    expect((await screen.findByRole("rowheader")).textContent).toBe("Call Ada");
+    expect(screen.getByRole("button", { name: /^Open row/ }).getAttribute("aria-label")).toBe("Open row: Call Ada");
+    expect(screen.getByRole("checkbox", { name: /^Select row/ }).getAttribute("aria-label")).toBe("Select row: Call Ada");
+  });
+
+  test("a row whose first field is a reference is named by the row it points to", async () => {
+    const client: FieldSchema = { id: "f_client", name: "Client", type: "reference", choices: [], referencesTableId: "tbl_clients" };
+    fake.rows.stream.mockResolvedValue((async function* () {})());
+    fake.rows.list.mockResolvedValue({
+      ...page([{ ...saved, values: { f_client: "row_ada" } }]),
+      references: { row_ada: { label: "Ada", tableId: "tbl_clients" } },
+    });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <Grid
+          tableId="tbl_1"
+          name="Projects"
+          fields={[client]}
+          onSchemaChanged={() => {}}
+          query={{ sort: [], filters: [] }}
+          onQueryChange={() => {}}
+          onOpenRow={() => {}}
+        />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByRole("button", { name: "Open row: Ada" })).toBeTruthy();
+  });
+
+  // Keyed by type, so a new field type doesn't compile until it says how it names a row.
+  const long = `Call Ada\n${"She asked for a quote. ".repeat(40)}`;
+  const firsts: Record<FieldType, { value: Cell; shown: string; name: string }[]> = {
+    text: [
+      { value: "Zinc", shown: "Zinc", name: "Zinc" },
+      { value: "   ", shown: "   ", name: "Untitled" },
+    ],
+    "long-text": [{ value: long, shown: "Call Ada", name: "Call Ada" }],
+    number: [{ value: 0, shown: "0", name: "0" }],
+    checkbox: [
+      { value: true, shown: "", name: "Untitled" },
+      { value: false, shown: "", name: "Untitled" },
+    ],
+    date: [{ value: "2026-03-01", shown: "2026-03-01", name: "2026-03-01" }],
+    url: [{ value: "https://example.com/a", shown: "https://example.com/a", name: "https://example.com/a" }],
+    attachment: [
+      { value: ["att_quote", "att_gone"], shown: "quote.pdfFile", name: "quote.pdf, File" },
+      { value: [], shown: "", name: "Untitled" },
+    ],
+    "single-select": [
+      { value: "c_dispand", shown: "Dispand", name: "Dispand" },
+      { value: "c_gone", shown: "", name: "Untitled" },
+    ],
+    reference: [
+      { value: "row_long", shown: long, name: "Call Ada" },
+      { value: "row_gone", shown: "row_gone", name: "row_gone" },
+    ],
+  };
+  test.each(Object.entries(firsts).flatMap(([type, cases]) => cases.map((c) => ({ type: type as FieldType, ...c }))))(
+    "a row whose first field is a $type holding $value is named as the grid shows it",
+    async ({ type, value, shown, name }) => {
+      const first: FieldSchema = { id: "f_first", name: "First", type, choices: type === "single-select" ? project.choices : [] };
+      fake.rows.list.mockResolvedValueOnce({
+        ...page([{ ...saved, values: { f_first: value } }]),
+        attachments: { att_quote: { id: "att_quote", name: "quote.pdf", mime: "application/pdf", size: 1, image: false } },
+        references: { row_long: { label: long, tableId: "tbl_clients" } },
+      });
+      setup([first]);
+      expect((await screen.findByRole("rowheader")).textContent).toBe(shown);
+      expect(screen.getByRole("button", { name: /^Open row/ }).getAttribute("aria-label")).toBe(`Open row: ${name}`);
+      expect(screen.getByRole("checkbox", { name: /^Select row/ }).getAttribute("aria-label")).toBe(`Select row: ${name}`);
+    },
+  );
+});
+
+test("Download CSV reads every row the view shows, page by page, and saves them as a file named after the table", async () => {
+  const rows = (from: number, n: number) => Array.from({ length: n }, (_, i) => ({ ...saved, id: `row_${from + i}`, values: { f_name: `R${from + i}` } }));
+  const user = setup([text("f_name", "Name")], undefined, undefined, undefined, rows(0, 2));
+  fake.rows.list.mockReset();
+  fake.rows.list
+    .mockResolvedValueOnce({ rows: rows(0, 500), total: 501, attachments: {}, references: {} })
+    .mockResolvedValueOnce({ rows: rows(500, 1), total: 501, attachments: {}, references: {} });
+  const blobs: Blob[] = [];
+  URL.createObjectURL = vi.fn((blob: Blob) => (blobs.push(blob), "blob:csv"));
+  URL.revokeObjectURL = vi.fn();
+  const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+    expect(this.download).toBe("Projects.csv");
+  });
+
+  await user.click(await screen.findByRole("button", { name: "Download CSV" }));
+
+  await waitFor(() => expect(click).toHaveBeenCalledOnce());
+  expect(fake.rows.list).toHaveBeenNthCalledWith(2, { tableId: "tbl_1", query: { sort: [], filters: [] }, offset: 500, limit: 500 });
+  // The byte order mark that tells Excel the file is UTF-8 (`text()` drops it when it decodes).
+  expect([...new Uint8Array(await blobs[0]!.arrayBuffer()).slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+  const lines = (await blobs[0]!.text()).split("\r\n");
+  expect(lines[0]).toBe("Name");
+  expect(lines).toHaveLength(503);
+  expect(lines[501]).toBe("R500");
 });

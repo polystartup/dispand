@@ -49,6 +49,9 @@ const env = {
   TMP: temp,
   npm_config_cache: cache,
   npm_config_update_notifier: "false",
+  // npx installs the local tarball, which bundles everything: online, npm first spends about 75 s on
+  // requests (the audit) that the unreachable proxy above never answers.
+  npm_config_offline: "true",
   TRY_GUARD_LOG: guardLog,
   NODE_OPTIONS: `--import=${pathToFileURL(resolve(import.meta.dirname, "no-network.mjs")).href}`,
 };

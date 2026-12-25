@@ -1,10 +1,10 @@
 import "react-grid-layout/css/styles.css";
-import { BREAKPOINTS, GRID } from "@dispand/domain/pages/layout";
+import { type Breakpoint, GRID } from "@dispand/domain/pages/layout";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { CatchBoundary } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { type Layout, type ResponsiveLayouts, Responsive, useContainerWidth } from "react-grid-layout";
+import { getBreakpointFromWidth, GridLayout, type Layout, useContainerWidth } from "react-grid-layout";
 import { Button } from "@/components/ui/button";
 import { orpc } from "../../lib/api.ts";
 import { GridWidget } from "../widgets/GridWidget.tsx";
@@ -14,9 +14,9 @@ import { type Widget, WorkflowFormWidget } from "../widgets/WorkflowFormWidget.t
 
 type Props = { pageId: string; widgets: Widget[]; editing: boolean };
 
-const same = (a: Layout, b: Layout | undefined) =>
+const same = (a: Layout, b: Layout) =>
   a.every((item) => {
-    const pos = b?.find((x) => x.i === item.i);
+    const pos = b.find((x) => x.i === item.i);
     return pos && pos.x === item.x && pos.y === item.y && pos.w === item.w && pos.h === item.h;
   });
 
@@ -40,20 +40,22 @@ export function Dashboard({ pageId, widgets, editing }: Props) {
     }),
   );
   // Positions the owner set in this visit win over what the server last sent: a refetch can't snap a widget back.
-  const [moved, setMoved] = useState<ResponsiveLayouts>({});
-  const layouts = useMemo<ResponsiveLayouts>(
+  const [moved, setMoved] = useState<Partial<Record<Breakpoint, Layout>>>({});
+  const bp = getBreakpointFromWidth(GRID.breakpoints, width);
+  const layout = useMemo<Layout>(
     () =>
-      Object.fromEntries(
-        BREAKPOINTS.map((bp) => [
-          bp,
-          widgets.map((w) => {
-            const pos = moved[bp]?.find((item) => item.i === w.id) ?? w.layout[bp];
-            return { i: w.id, x: pos.x, y: pos.y, w: pos.w, h: pos.h, minW: 1, minH: 3 };
-          }),
-        ]),
-      ),
-    [widgets, moved],
+      widgets.map((w) => {
+        const pos = moved[bp]?.find((item) => item.i === w.id) ?? w.layout[bp];
+        return { i: w.id, x: pos.x, y: pos.y, w: pos.w, h: pos.h, minW: 1, minH: 3 };
+      }),
+    [widgets, moved, bp],
   );
+  const keep = (next: Layout) => {
+    if (same(next, layout)) return;
+    const changed = { [bp]: next.map(({ i, x, y, w, h }) => ({ i, x, y, w, h })) };
+    setMoved((m) => ({ ...m, ...changed }));
+    save.mutate({ pageId, layouts: changed });
+  };
 
   return (
     <div ref={containerRef} className="-mx-2.5">
@@ -63,29 +65,17 @@ export function Dashboard({ pageId, widgets, editing }: Props) {
         </p>
       )}
       {mounted && (
-        <Responsive
+        // Not the library's `Responsive`: it and its grid each copy the other's layout, and two quick changes of
+        // breakpoint make them swap two layouts endlessly. For the same reason, no `onLayoutChange`: only a person moves widgets.
+        <GridLayout
           width={width}
-          layouts={layouts}
-          breakpoints={GRID.breakpoints}
-          cols={GRID.cols}
-          rowHeight={44}
-          margin={[20, 20]}
-          containerPadding={[10, 0]}
+          layout={layout}
+          gridConfig={{ cols: GRID.cols[bp], rowHeight: 44, margin: [20, 20], containerPadding: [10, 0] }}
           dragConfig={{ enabled: editing, handle: ".widget-drag", cancel: "input,button,textarea" }}
           resizeConfig={{ enabled: editing, handles: ["se"] }}
           className={editing ? "dashboard-editing" : undefined}
-          onLayoutChange={(_, all) => {
-            if (!editing) return;
-            const changed = Object.fromEntries(
-              BREAKPOINTS.flatMap((bp) => {
-                const items = all[bp];
-                return items && !same(items, layouts[bp]) ? [[bp, items.map(({ i, x, y, w, h }) => ({ i, x, y, w, h }))]] : [];
-              }),
-            );
-            if (Object.keys(changed).length === 0) return;
-            setMoved((m) => ({ ...m, ...changed }));
-            save.mutate({ pageId, layouts: changed });
-          }}
+          onDragStop={keep}
+          onResizeStop={keep}
         >
           {widgets.map((w) => (
             <div key={w.id}>
@@ -103,7 +93,7 @@ export function Dashboard({ pageId, widgets, editing }: Props) {
               </CatchBoundary>
             </div>
           ))}
-        </Responsive>
+        </GridLayout>
       )}
     </div>
   );

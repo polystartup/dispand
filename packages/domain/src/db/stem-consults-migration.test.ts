@@ -1,12 +1,11 @@
 import { sql } from "drizzle-orm";
-import { expect, onTestFinished, test } from "vitest";
-import { closeDb, openDb } from "./client.ts";
+import { expect, test } from "vitest";
+import { emptyDb } from "../runners/test-support.ts";
 import { agents } from "./schema.ts";
 import { migrateTo } from "./upgrade-fixture.ts";
 
 test("every existing Stem consults every agent and escalates to nobody on upgrade; other agents keep their modes", async () => {
-  const db = await openDb("pglite://memory");
-  onTestFinished(() => closeDb(db));
+  const db = await emptyDb();
   await migrateTo(db, "0163_conversation_selection");
   await db.execute(sql`insert into organizations (id) values ('org')`);
   await db.execute(sql`insert into workspaces (id, organization_id) values ('space', 'org')`);

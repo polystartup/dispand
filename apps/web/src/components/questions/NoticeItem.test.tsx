@@ -10,7 +10,11 @@ import { createI18n } from "../../lib/i18n.ts";
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 const { fake } = await import("../../test/fake-api.ts");
 type Notice = import("../../test/fake-api.ts").Outputs["questions"]["notices"][number];
-vi.mock("@tanstack/react-router", () => ({ Link: ({ children }: { children: unknown }) => <a href="/settings/spending">{children as never}</a> }));
+vi.mock("@tanstack/react-router", () => ({
+  Link: ({ children, to, search }: { children: unknown; to: string; search?: { plugin?: string } }) => (
+    <a href={search?.plugin ? `${to}?plugin=${search.plugin}` : to}>{children as never}</a>
+  ),
+}));
 const { NoticeItem, useChosen } = await import("./NoticeItem.tsx");
 
 afterEach(() => {
@@ -65,6 +69,40 @@ test("the upgrade notice names the budget and the limit per Job, links to them a
   expect(within(item).getByRole("link", { name: "Change the budget" })).toBeTruthy();
   await userEvent.click(within(item).getByRole("button", { name: "Acknowledge" }));
   expect(fake.questions.acknowledge).toHaveBeenCalledWith({ questionId: "q_notice" }, expect.anything());
+});
+
+test("a plugin scan's notice says what the scan found in fixed words, opens the plugin and is acknowledged", async () => {
+  fake.questions.acknowledge.mockResolvedValue(undefined);
+  const late = {
+    ...notice({ kind: "notice", notice: "pluginScan", scan: "lateWarnings", count: 2 }),
+    plugin: { id: "plugin_1", name: "Forge", by: { name: "Ada" }, withheld: false },
+  };
+  show(late);
+  const item = screen.getByRole("article", { name: "Notice: Forge's scan found 2 warnings" });
+  expect(within(item).getByText("Ada installed it before its scan finished. Read what the scan found and decide whether to keep it.")).toBeTruthy();
+  expect(within(item).getByRole("link", { name: "Open the plugin" }).getAttribute("href")).toBe("/settings/plugins/installed?plugin=plugin_1");
+  await userEvent.click(within(item).getByRole("button", { name: "Acknowledge" }));
+  expect(fake.questions.acknowledge).toHaveBeenCalledWith({ questionId: "q_notice" }, expect.anything());
+  cleanup();
+
+  const malware = {
+    ...late,
+    notice: { kind: "notice", notice: "pluginScan", scan: "malware", count: 1 } as const,
+    plugin: { id: "plugin_1", name: "Forge", by: null, withheld: false },
+  };
+  show(malware, undefined, "fr");
+  const item2 = screen.getByRole("article", { name: "Avis : Logiciel malveillant trouvé dans Forge" });
+  expect(within(item2).getByText(/Il est toujours installé\./)).toBeTruthy();
+  cleanup();
+
+  // Its native revision withheld from new sessions: it says so.
+  show({ ...malware, plugin: { ...malware.plugin, withheld: true } });
+  expect(screen.getByText(/Its native version no longer loads in new sessions\./)).toBeTruthy();
+  cleanup();
+
+  show({ ...malware, notice: { kind: "notice", notice: "pluginScan", scan: "autoOff", count: 0 } });
+  const off = screen.getByRole("article", { name: "Notice: Auto-update is off for Forge" });
+  expect(within(off).getByText(/no longer manages this workspace/)).toBeTruthy();
 });
 
 test("the 80% notice tells the month's amount by kind, once the subscription-use line, and when its work would pause", () => {

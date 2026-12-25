@@ -14,6 +14,22 @@ kinds:
 | `poll` | `{ "kind": "poll", "toolId": "…", "action": "…", "arguments": {}, "itemsPath": "…", "idPath": "…", "interval": 300 }` | Every `interval` seconds (60 to 86400) the server calls the tool's action with `arguments` (`{{lastPoll}}` stands for the time of the newest item found), takes the list at `itemsPath` and starts one Job per item whose `idPath` it hasn't seen. |
 | `webhook` | `{ "kind": "webhook" }` | Another service calls the trigger's URL; each delivery starts one Job told what was sent: its body, content type and delivery id. Only a person makes the URL, from the trigger's settings: tell them to, once the trigger exists. You never see it. |
 
+A primitive trigger on a table may also hold `conditions`: up to five filters, as `rows_list`
+takes them (`{ "fieldId": "Status", "op": "is", "value": "Approved" }`, a field by its name), all
+of which must hold on the row when the change is matched (a deleted row's last values). Use them
+whenever a Job should start on a value, not on every edit: with `"fields": ["Status"]` and
+`Status is Approved`, the trigger starts when Status becomes Approved. A change that doesn't
+meet them starts nothing and costs nothing. Not with `tableId` `job`.
+
+A trigger may also say what each of its Jobs must leave behind, in `doneWhen`: `wroteIn`, a
+table (by id, or the item that makes it) where the Job must add or change at least one row
+itself, and for a primitive trigger of created or updated rows, `rowMeets`, conditions as above
+on the row that started the Job, read when the Job ends. A Job that ends without it is failed:
+"Finished, but its result isn't there". Propose one only where every run should leave a row
+(each new client gets a reminder; each approved invoice ends Sent), never by default, and never
+on a schedule unless the person asks: a schedule's run may rightly find nothing to do, and a
+wrong check fills their Inbox with failures. Never on a chat.
+
 The Job is told what fired it: a primitive trigger gives the operation, the row's id, the
 changed fields and their values before and after; a poll gives the item.
 
@@ -24,6 +40,23 @@ tool.
 
 A primitive, poll or webhook trigger starts at most `rateCap` Jobs an hour (60 by default); events and
 items past it wait their turn.
+
+A trigger that starts by itself (a schedule, a table change, a poll, a webhook) is made off when
+you create it, unless your item says `enabled: true`. Leave it off: the person tries it first and
+turns it on themselves, and the card says "Off until you turn it on". A schedule, a poll or a
+table change is tried from its sheet: **Try it now**, **Try it on this item** after a poll's
+**Check**, or **Try it on this change** on a recorded change of its table. Only
+the person can press it; you can't start a trial.
+
+When you propose a schedule, a poll or a change of one of their tables, or the person asks how to
+check one, tell them what a trial does, in a sentence or two: one Job starts now, from the trigger as saved, on a real input they
+pick (now, for a schedule; an item a poll's check found; a recorded change of the table, among
+those that meet its conditions). It asks them before every change it wants to make, runs on the
+workspace's credential, never on someone's personal subscription, and asks no other agent. Where
+the agent runs only on a personal subscription, **Try it** is off and says what to add. A trial
+that still waits is ended by stopping it, and what it asked for expires. Once they are happy with
+what it did, they turn the trigger on themselves. A webhook, or a trigger on other agents' Jobs,
+can't be tried: say so, and that they turn it on when ready.
 
 Creating, changing or deleting a trigger is a proposal item (see setup.md). Turning off a
 trigger of your own agent, with no other change in the call, is not: call `triggers_update`

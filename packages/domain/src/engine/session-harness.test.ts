@@ -30,8 +30,8 @@ async function setup() {
 test("a member's Job runs on the workspace's harness and runner, whoever made them", async () => {
   const { context, runnerId, harnessId, run, step, node } = await setup();
   const resolved = await sessionHarness(context.db, run, node, step);
-  expect("problem" in resolved ? resolved.problem : resolved.h.id).toBe(harnessId);
-  expect("problem" in resolved ? undefined : resolved.runnerRow?.id).toBe(runnerId);
+  expect("h" in resolved && resolved.h.id).toBe(harnessId);
+  expect("h" in resolved && resolved.runnerRow?.id).toBe(runnerId);
   const [placed] = await context.db
     .select({ placed: runnerForRun(context.db, runnerId) })
     .from(runs)

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { ORPCError } from "@orpc/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
@@ -8,6 +9,8 @@ const { fake } = await import("../../test/fake-api.ts");
 const { runRow, triggerRow } = await import("../../test/fixtures.ts");
 type Run = import("../../test/fake-api.ts").Outputs["runs"]["list"][number];
 vi.mock("@tanstack/react-router", () => ({ Link: ({ children }: { children: unknown }) => children }));
+const { failedRead } = await import("../../test/failed-read.ts");
+const { orpc } = await import("../../lib/api.ts");
 const { JobList } = await import("./JobList.tsx");
 
 afterEach(() => {
@@ -25,9 +28,9 @@ const job = (id: string, triggerId: string | null, status: Run["status"], create
     title,
   });
 
-function mount() {
+function mount(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       <JobList agentId="agent_1" />
     </QueryClientProvider>,
   );
@@ -37,14 +40,16 @@ test("JobList shows the agent's Jobs newest first with their trigger name, and w
   // As `runs.list` gives them: newest first.
   fake.runs.list.mockResolvedValue([
     job("run_2", "trigger_1", "running", "2026-11-05T10:00:00Z"),
-    { ...job("run_1", null, "succeeded", "2026-11-05T09:00:00Z"), startedBy: "Ana" },
+    { ...job("run_1", null, "succeeded", "2026-11-05T09:00:00Z"), startedBy: "Ana", trial: true },
   ]);
   fake.triggers.list.mockResolvedValue([triggerRow({ id: "trigger_1", name: "Morning mail" })]);
   mount();
   const rows = await screen.findAllByRole("listitem");
   expect(rows.map((r) => r.textContent)).toEqual([expect.stringContaining("Morning mail"), expect.stringContaining("Deleted trigger")]);
-  expect(rows[0]!.textContent).toContain("running");
+  expect(rows[0]!.textContent).toContain("Running");
   expect(rows.map((r) => r.textContent.includes("Ana · "))).toEqual([false, true]);
+  // A Job started by Try it is tagged.
+  expect(rows.map((r) => r.textContent.includes("Trial"))).toEqual([false, true]);
   expect(fake.runs.list.mock.calls[0]![0]).toEqual({ agentId: "agent_1" });
 });
 
@@ -55,6 +60,18 @@ test("JobList names a chat Job by its first message", async () => {
   const [row] = await screen.findAllByRole("listitem");
   expect(row!.textContent).toContain("Chat");
   expect(row!.textContent).toContain("Which agents touch Matters?");
+});
+
+test("JobList marks a Job that finished having changed nothing", async () => {
+  fake.runs.list.mockResolvedValue([
+    { ...job("run_1", "trigger_1", "succeeded", "2026-11-05T10:00:00Z"), unchanged: true },
+    job("run_2", "trigger_1", "succeeded", "2026-11-05T09:00:00Z"),
+  ]);
+  fake.triggers.list.mockResolvedValue([triggerRow({ id: "trigger_1", name: "Morning mail" })]);
+  mount();
+  const [first, second] = await screen.findAllByRole("listitem");
+  expect(first!.textContent).toContain("Changed nothing");
+  expect(second!.textContent).not.toContain("Changed nothing");
 });
 
 test("JobList says when the agent has no Job yet", async () => {
@@ -89,8 +106,32 @@ test("JobList shows each Job's spend, and paused, at a step or at a checkpoint",
   mount();
   const rows = await screen.findAllByRole("listitem");
   expect(rows[0]!.textContent).toContain("Paused at a checkpoint");
-  expect(rows[1]!.textContent).toContain("paused");
+  expect(rows[1]!.textContent).toContain("Paused");
   expect(rows[1]!.textContent).toContain("Estimated cost: $0.19 · ");
   expect(rows[2]!.textContent).toContain("Subscription use: $0.02 · ");
-  expect(rows[2]!.textContent).toContain("succeeded");
+  expect(rows[2]!.textContent).toContain("Succeeded");
+});
+
+test("a later read that fails keeps the Jobs already shown", async () => {
+  fake.runs.list.mockResolvedValue([job("run_1", "trigger_1", "running", "2026-11-05T10:00:00Z")]);
+  fake.triggers.list.mockResolvedValue([triggerRow({ id: "trigger_1", name: "Chat" })]);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  mount(client);
+  await screen.findByText("Chat");
+  fake.runs.list.mockRejectedValue(new Error("offline"));
+  await failedRead(client, orpc.runs.list.key());
+  expect(screen.getByText("Chat")).toBeTruthy();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("a later read that is refused takes the Jobs off the page", async () => {
+  fake.runs.list.mockResolvedValue([job("run_1", "trigger_1", "running", "2026-11-05T10:00:00Z")]);
+  fake.triggers.list.mockResolvedValue([triggerRow({ id: "trigger_1", name: "Chat" })]);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  mount(client);
+  await screen.findByText("Chat");
+  fake.runs.list.mockRejectedValue(new ORPCError("NOT_FOUND", { message: "Not found" }));
+  await failedRead(client, orpc.runs.list.key());
+  expect(screen.queryByText("Chat")).toBeNull();
+  expect(screen.getByRole("alert")).toBeTruthy();
 });

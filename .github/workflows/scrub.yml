@@ -1,9 +1,8 @@
 name: Scrub
 
+# Called from ci.yml, whose "All checks" needs it: on pull requests, in the merge queue and on main.
 on:
-  pull_request:
-  push:
-    branches: [main]
+  workflow_call:
 
 permissions:
   contents: read

@@ -1,3 +1,4 @@
+import { visibleDeep } from "@dispand/domain/visible-text";
 import { useMutation } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useId, useState } from "react";
@@ -113,6 +114,37 @@ export function useChosen() {
   };
 }
 
+/** What a plugin scan's notice says: fixed words, its plugin and who installed it read now, a link to the plugin, acknowledged. */
+function usePluginScanWords() {
+  const { t } = useTranslation("questions");
+  return (entry: NoticeEntry, notice: Extract<NoticeEntry["notice"], { notice: "pluginScan" }>) => {
+    const plugin = entry.plugin?.name ?? "";
+    const by = entry.plugin?.by;
+    const late = notice.scan === "lateWarnings";
+    const off = notice.scan === "autoOff";
+    const title = late ? t("notice.lateScan.title", { plugin, count: notice.count }) : t(off ? "notice.autoOff.title" : "notice.malware.title", { plugin });
+    const text = late
+      ? by
+        ? t("notice.lateScan.text", { name: by.name })
+        : t("notice.lateScan.textSomeone")
+      : t(off ? "notice.autoOff.text" : entry.plugin?.withheld ? "notice.malware.textNative" : "notice.malware.text");
+    return {
+      title,
+      text: [text],
+      lines: [],
+      link: t("notice.openPlugin"),
+      plugin: entry.plugin?.id,
+      act: t("notice.acknowledge"),
+      acted: t("notice.acknowledged"),
+      mute: null,
+      others: [] as string[],
+      still: null,
+      failed: t("notice.acknowledgeFailed"),
+      done: t("notice.acknowledged"),
+    };
+  };
+}
+
 /** What an item of Jobs at their limit per Job says: which, what waits while it is open, and how it was closed. */
 function useJobLimitWords() {
   const { t } = useTranslation("questions");
@@ -154,6 +186,7 @@ function useNoticeWords() {
   const heldOf = useHeld();
   const othersOf = useOthers();
   const jobLimitOf = useJobLimitWords();
+  const pluginScanOf = usePluginScanWords();
   return (entry: NoticeEntry) => {
     const notice = entry.notice;
     // Once closed, it says what happened, and nothing of what waits now.
@@ -261,6 +294,9 @@ function useNoticeWords() {
           still: null,
           failed: t("jobLimit.failed"),
         };
+      // A scan that finished after its plugin was installed: fixed words, the plugin and who installed it read now.
+      case "pluginScan":
+        return pluginScanOf(entry, notice);
       // The upgrade notice (unnamed here: a web file naming that word is taken for a WebSocket upgrade, `server/upgrade-entries.test.ts`).
       default: {
         const values = { budget: format.money.limit(notice.budgetCents), jobLimit: format.money.limit(notice.jobLimitCents) };
@@ -380,7 +416,9 @@ function TopUp({
  * A notice of the Inbox: what it tells, a link to where its budget lives, and its actions while it
  * waits, the first answer settling it for everyone who manages the workspace; then how it was closed, by whom and when. `onDone` hears what an action did, for the Inbox to say.
  */
-export function NoticeItem({ notice, onDone }: { notice: NoticeEntry; onDone?: OnDone }) {
+export function NoticeItem({ notice: askedNotice, onDone }: { notice: NoticeEntry; onDone?: OnDone }) {
+  // Shown with its hidden characters written out (`visibleText`).
+  const notice = visibleDeep(askedNotice);
   const { t } = useTranslation("questions");
   const format = useFormat();
   const words = useNoticeWords()(notice);
@@ -450,7 +488,13 @@ export function NoticeItem({ notice, onDone }: { notice: NoticeEntry; onDone?: O
             )}
             {words.link && (
               <Button variant="outline" asChild className={control}>
-                <Link to="/settings/spending">{words.link}</Link>
+                {"plugin" in words && words.plugin ? (
+                  <Link to="/settings/plugins/installed" search={{ plugin: words.plugin }}>
+                    {words.link}
+                  </Link>
+                ) : (
+                  <Link to="/settings/spending">{words.link}</Link>
+                )}
               </Button>
             )}
           </div>

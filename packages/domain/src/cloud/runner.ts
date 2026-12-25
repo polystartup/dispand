@@ -1,16 +1,17 @@
-import { type Answer, ASK, cutToolArgs, ID, offersAsk, type QuestionPayload, SHORT, TEXT, toolArgs } from "@dispand/runner-protocol";
+import { type Answer, ASK, cutToolArgs, ID, offersAsk, type QuestionPayload, SHORT, TEXT, toolArgs, TRUNCATED } from "@dispand/runner-protocol";
 import type { CloudEvent } from "../messages/record-result.ts";
-import { isRecordTool, recordResultOf } from "./record-result.ts";
+import { isRecordTool, recordResultOf, toolFilesOf } from "./record-result.ts";
 import { setTimeout as sleep } from "node:timers/promises";
-import { and, eq, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import type { Db } from "../db/client.ts";
-import { cloudSessions, runs, stepRuns, type MessageFile } from "../db/schema.ts";
+import { cloudSessions, messages, questions, runs, stepRuns, type MessageFile } from "../db/schema.ts";
 import type { FileStore } from "../data/file-store.ts";
 import { attachmentBytes } from "../data/files.ts";
+import { toolFileBytes } from "../platform/files-read.ts";
 import { answerText } from "../engine/answers.ts";
 import { liveCloudStep } from "../engine/discovery.ts";
-import type { AgentAnswerer, CloudHarness, HarnessAdapter, InterruptOutcome, StartParams } from "../engine/harness.ts";
+import type { AgentAnswerer, CloudHarness, HarnessAdapter, InputRow, InterruptOutcome, StartParams } from "../engine/harness.ts";
 import type { CloudWork, PlaceGate } from "../engine/places.ts";
 import { loadCloudHarness } from "../harnesses/cloud.ts";
 import { newId } from "../ids.ts";
@@ -35,11 +36,13 @@ import {
   SUBMIT_OUTPUTS,
   submitOutputsSpec,
   TEXTS,
+  TURN_LIMIT,
 } from "./builtins.ts";
 import { contextTooLong, createModelClient, failureOf, retryDelay } from "./clients.ts";
 import {
   budgetContext,
   budgetFiles,
+  type ChatFile,
   type ChatItem,
   type ClientHarness,
   type ModelClient,
@@ -51,7 +54,8 @@ import {
 import { contextBudget, DEFAULT_BASE_URLS, outputCap } from "./models.ts";
 import { recordCall, tokensOfSize } from "../spending/ledger.ts";
 import { type Price, priceOf } from "../spending/prices.ts";
-import { type Gate, type HeldCall, releaseReservation, releaseStepReservations } from "../spending/reservations.ts";
+import { type Gate, type HeldCall, jobSpent, releaseReservation, releaseStepReservations } from "../spending/reservations.ts";
+import { STOPPED } from "../engine/errors.ts";
 import { readSkill, sessionSkills, skillsPrompt } from "../skills/cloud.ts";
 import { toolNames } from "./tool-names.ts";
 
@@ -67,7 +71,8 @@ export interface ToolCaller {
     sessionId: string,
   ): Promise<{ key: string; label: string; spec: ToolSpec; ask?: false; always?: true; trace?: (args: unknown) => string | undefined }[]>;
   /** `approved`: the owner allowed this very call when it asked (a plain confirmation its tool's server asks for is theirs). */
-  call(sessionId: string, key: string, args: unknown, signal: AbortSignal, approved?: boolean): Promise<{ text: string; isError: boolean }>;
+  /** `unanswered`: the tool gave no answer (timed out, its reply lost, never sent), so whether it acted is unknown. */
+  call(sessionId: string, key: string, args: unknown, signal: AbortSignal, approved?: boolean): Promise<{ text: string; isError: boolean; unanswered?: true }>;
   /** The owner answered "always allow" for this tool: the caller makes it `ask: false` from now on, where that is kept. */
   allowAlways?(sessionId: string, key: string): Promise<void>;
 }
@@ -140,6 +145,9 @@ export const noTools: ToolCaller = {
 };
 
 type Row = typeof cloudSessions.$inferSelect;
+/** The chat messages and answers given as words the session took, by id: queued, or in its transcript. */
+const takenBy = (row: Pick<Row, "queued" | "items">): string[] =>
+  [...row.queued, ...row.items].flatMap((x) => (typeof x !== "string" && "id" in x && x.id ? [x.id] : []));
 type Patch = Partial<Omit<Row, "id" | "seq" | "lastEvent">>;
 type Handler = (sessionId: string, event: CloudEvent, seq: number) => Promise<void>;
 /**
@@ -164,6 +172,9 @@ type Execution = {
 /** How long a model call waits for other calls' reservations before it asks again: a call settled on another replica wakes nothing here. */
 const ROOM_RETRY_MS = 1_000;
 
+/** How long a failed session waits before it tries again to write its end, when the database refused it. */
+const END_RETRY_MS = 1_000;
+
 /** A provider may finish after cancellation; its detached result cannot write into the next turn. */
 async function cancellable<T>(signal: AbortSignal, work: () => Promise<T>): Promise<T> {
   signal.throwIfAborted();
@@ -179,7 +190,7 @@ async function cancellable<T>(signal: AbortSignal, work: () => Promise<T>): Prom
   }
 }
 
-/** Model calls in one turn (from a user message to the model's answer), as a bound on runaway tool loops. */
+/** Model calls in one turn (from a user message to the model's answer), as a bound on runaway tool loops: at it, the person is asked whether it goes on. */
 export const MAX_CALLS_PER_TURN = 50;
 
 /** Why a model call failed, in a few words: never the provider's body or the key. */
@@ -204,6 +215,20 @@ export function providerError(err: unknown, h: { kind: ClientHarness["kind"]; ba
   }
 }
 
+/**
+ * An answer stopped at its output limit or by the provider's filter may stop inside any of its tool calls (a provider can
+ * stream them interleaved): each is kept as cut, answered so and never run on arguments it may not have finished.
+ * `cutAgain`: the answer before was cut too, so the turn ends.
+ */
+function cutCalls(turn: ModelTurn, items: ChatItem[]): { toolCalls: ToolCall[]; cutAgain: boolean } {
+  if (turn.stop !== "max_tokens" && turn.stop !== "refusal") return { toolCalls: turn.toolCalls, cutAgain: false };
+  const before = items.findLast((i) => i.role !== "tool");
+  return {
+    toolCalls: turn.toolCalls.map((c) => ({ ...c, cut: true as const })),
+    cutAgain: before?.role === "assistant" && before.toolCalls.some((c) => c.cut),
+  };
+}
+
 /** The first tool call of the last assistant item that has no result yet. */
 function nextCall(items: ChatItem[]): ToolCall | undefined {
   const i = items.findLastIndex((x) => x.role === "assistant");
@@ -213,7 +238,13 @@ function nextCall(items: ChatItem[]): ToolCall | undefined {
   return last.toolCalls.find((c) => !done.has(c.id));
 }
 
+/** What an answer cut midway had shown, as the transcript keeps it: a later turn's model reads what the person can. */
+const partial = (text: string | undefined): ChatItem[] => (text ? [{ role: "assistant", text, toolCalls: [] }] : []);
+
 const cut = (s: string, max: number) => storableText(s.slice(0, max));
+
+/** A step's result, marked when cut, as the runner does (`sanitize.ts`): a later step never takes it for whole. */
+const resultText = (s: string) => (s.length > TEXT ? cut(s, TEXT - TRUNCATED.length) + TRUNCATED : cut(s, TEXT));
 
 /** Whether the session has `submit_outputs`: in a chat, which ends with it, or when the step expects outputs. */
 const offersSubmit = (start: { interactive: boolean; expectedOutputs: unknown[] }) => start.interactive || start.expectedOutputs.length > 0;
@@ -368,8 +399,12 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
   async stop(sessionId: string): Promise<boolean> {
     if (this.gate && !(await this.drives("stop", sessionId))) return this.gate.carry.stop(sessionId);
     await this.locked(sessionId, async () => {
-      this.executions.get(sessionId)?.controller.abort();
-      await this.write(sessionId, { status: "done" });
+      const execution = this.executions.get(sessionId);
+      execution?.controller.abort();
+      const [row] = await this.db.select().from(cloudSessions).where(eq(cloudSessions.id, sessionId));
+      // Ended already, its transcript is written.
+      const items = row?.status === "running" ? { items: [...row.items, ...partial(execution?.text)] } : {};
+      await this.write(sessionId, { status: "done", ...items });
     });
     // A reopened session must not race the former model/tool loop on the same transcript.
     await this.driving.get(sessionId);
@@ -385,8 +420,7 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
       if (!row || row.turnId !== turnId || !["running", "waiting"].includes(row.status)) return "stale";
       const execution = this.executions.get(sessionId);
       execution?.controller.abort();
-      const items = [...row.items];
-      if (execution?.text) items.push({ role: "assistant", text: execution.text, toolCalls: [] });
+      const items = [...row.items, ...partial(execution?.text)];
       for (let call = nextCall(items); call; call = nextCall(items)) {
         items.push({
           role: "tool",
@@ -408,10 +442,10 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
     });
   }
 
-  async send(sessionId: string, text: string, files: MessageFile[] = []): Promise<boolean> {
+  async send(sessionId: string, text: string, files: MessageFile[] = [], input?: InputRow): Promise<boolean> {
     // Not sent: the engine keeps the message owed.
     if (this.gate && !(await this.drives("send", sessionId))) return false;
-    return this.queue(sessionId, text, files);
+    return this.queue(sessionId, text, files, input?.id);
   }
 
   /**
@@ -420,15 +454,19 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
    */
   async steer(sessionId: string, turnId: string, requestId: string, text: string, files: MessageFile[] = []): Promise<boolean> {
     if (this.gate && !(await this.drives("steer", sessionId))) return this.gate.carry.steer(sessionId, turnId, requestId, text, files);
-    return this.queue(sessionId, text, files, { turnId, requestId });
+    return this.queue(sessionId, text, files, requestId, { turnId, requestId });
   }
 
-  private async queue(sessionId: string, text: string, files: MessageFile[], steer?: { turnId: string; requestId: string }): Promise<boolean> {
+  /** `id`: the row the text is of, kept with it: one the session took, its delivery never recorded (a restart), isn't taken again. */
+  private async queue(sessionId: string, text: string, files: MessageFile[], id?: string, steer?: { turnId: string; requestId: string }): Promise<boolean> {
     const known = await this.locked(sessionId, async () => {
       const [row] = await this.db.select().from(cloudSessions).where(eq(cloudSessions.id, sessionId));
       if (!row) return false;
       if (row.status === "done") return true;
-      const patch: Patch = { queued: [...row.queued, files.length ? { text, files } : text], ...(row.status === "idle" ? { status: "running" as const } : {}) };
+      const taken = id !== undefined && takenBy(row).includes(id);
+      if (taken && !steer) return true;
+      const kept = { text, ...(files.length ? { files } : {}), ...(id === undefined ? {} : { id }) };
+      const patch: Patch = taken ? {} : { queued: [...row.queued, kept], ...(row.status === "idle" ? { status: "running" as const } : {}) };
       if (!steer) await this.write(sessionId, patch);
       else {
         const joins = row.turnId === steer.turnId && (row.status === "running" || row.status === "waiting");
@@ -448,6 +486,8 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
       if (!row) return false;
       // An answer to a question the session no longer waits on finds nothing to resolve.
       if (row.status !== "waiting" || row.pending?.questionId !== questionId) return true;
+      // Absent, not empty: an OpenAI-compatible endpoint may send a tool call with an empty id.
+      if (row.pending.callId === undefined) return (await this.resolveTurnLimit(row, answer), true);
       const call = nextCall(row.items);
       if (!call) return true;
       await this.resolve(row, call, row.pending.payload, answer, by);
@@ -489,6 +529,9 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
         // Read again under the lock: a loop that ran meanwhile may have settled the cut call.
         const [now] = await this.db.select().from(cloudSessions).where(eq(cloudSessions.id, s.id));
         if (!now) return false;
+        // Not what a former session of the step took: its chat's session now may be owed it (`retell`). Read under the lock: a reopened chat may have replaced the session while this waited.
+        const [step] = await this.db.select({ sessionId: stepRuns.sessionId }).from(stepRuns).where(eq(stepRuns.id, now.stepRunId));
+        if (step?.sessionId === s.id) await this.receive(takenBy(now));
         if (now.lastEvent) await this.deliver(s.id, now.lastEvent, now.seq);
         if (now.status === "done") return false;
         // A call cut by the restart is recorded as such either way: it never runs again by itself.
@@ -501,6 +544,20 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
       else if (s.status === "running" && !paused) this.kick(s.id);
     }
     return live;
+  }
+
+  /** Marks delivered what a session took before a restart kept that from being recorded: nothing sends it again, nor takes a slot to. */
+  private async receive(ids: string[]) {
+    if (!ids.length) return;
+    const at = new Date();
+    await this.db
+      .update(messages)
+      .set({ deliveredAt: at, writtenAt: sql`coalesce(${messages.writtenAt}, ${at})` })
+      .where(and(inArray(messages.id, ids), isNull(messages.deliveredAt)));
+    await this.db
+      .update(questions)
+      .set({ deliveredAt: at })
+      .where(and(inArray(questions.id, ids), isNull(questions.deliveredAt)));
   }
 
   /**
@@ -585,9 +642,30 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
       .catch(async (err: unknown) => {
         if (execution.controller.signal.aborted) return;
         logError("cloud session failed", err, { ref: id });
-        await this.active(id, execution, () => this.emit(id, { status: "done" }, { type: "error", message: stored("cloud.fail.internal") })).catch(
-          (e: unknown) => logError("cloud session failed", e, { ref: id }),
-        );
+        // Tried until the database takes it: nothing else would end the session, and its Job would stay running.
+        while (!execution.controller.signal.aborted) {
+          try {
+            // Another process may have taken the session over during the outage: its end is that one's to write.
+            if (this.gate && !(await this.drives("recover", id))) {
+              // A message queued meanwhile wakes nothing here: the session is that process's to drive now.
+              this.again.delete(id);
+              return;
+            }
+            await this.active(id, execution, async () => {
+              const [row] = await this.db.select().from(cloudSessions).where(eq(cloudSessions.id, id));
+              if (!row) return;
+              await this.emit(
+                id,
+                { items: [...row.items, ...partial(execution.text)], status: "done" },
+                { type: "error", message: stored("cloud.fail.internal") },
+              );
+            });
+            return;
+          } catch (e) {
+            logError("cloud session failed", e, { ref: id });
+          }
+          await sleep(END_RETRY_MS, undefined, { signal: execution.controller.signal }).catch(() => {});
+        }
       })
       .finally(() => {
         if (this.executions.get(id) === execution) this.executions.delete(id);
@@ -637,17 +715,32 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
     }
   }
 
-  /** The transcript with its attached files' bytes, read for this model call only: the stored items keep their ids. */
-  private async withFileBytes(workspaceId: string, items: ChatItem[], kind: ClientHarness["kind"]): Promise<ChatItem[]> {
-    const ids = items.flatMap((x) => (x.role === "user" ? (x.files ?? []).map((f) => f.id) : []));
-    if (ids.length === 0) return items;
-    const bytes = this.files ? await attachmentBytes(this.db, this.files, workspaceId, ids) : new Map<string, Uint8Array>();
+  /**
+   * The transcript with its attached files' bytes, read for this model call only: the stored items keep their ids, which no model
+   * reads. A file a tool read (`files_read`) is sent only while its Job may still read it, checked again for each call.
+   */
+  private async withFileBytes(sessionId: string, workspaceId: string, kept: ChatItem[], kind: ClientHarness["kind"]): Promise<ChatItem[]> {
+    const items = kept.map((x): ChatItem => (x.role === "user" && x.id ? { ...x, id: undefined } : x));
+    const idsOf = (role: "user" | "tool") => items.flatMap((x) => (x.role === role ? (x.files ?? []).map((f) => f.id) : []));
+    const userIds = idsOf("user");
+    // Newest first: the files read last are the ones a call carries when they can't all go.
+    const toolIds = idsOf("tool").reverse();
+    if (userIds.length === 0 && toolIds.length === 0) return items;
+    const none = new Map<string, Uint8Array>();
+    const userBytes = this.files ? await attachmentBytes(this.db, this.files, workspaceId, userIds) : none;
+    const tool = this.files ? await toolFileBytes(this.db, this.files, sessionId, toolIds) : { bytes: none, omitted: new Set<string>() };
+    const withBytes = (files: ChatFile[], bytes: Map<string, Uint8Array>, omitted = new Set<string>()): ChatFile[] =>
+      files.map((f) =>
+        omitted.has(f.id) ? { id: f.id, name: f.name, omitted: true } : { id: f.id, name: f.name, ...(bytes.has(f.id) ? { bytes: bytes.get(f.id) } : {}) },
+      );
     // OpenAI-compatible servers get no PDF (`openai-chat.ts`).
     return budgetFiles(
       items.map((x) =>
         x.role === "user" && x.files?.length
-          ? { ...x, files: x.files.map((f) => ({ id: f.id, name: f.name, ...(bytes.has(f.id) ? { bytes: bytes.get(f.id) } : {}) })) }
-          : x,
+          ? { ...x, files: withBytes(x.files, userBytes) }
+          : x.role === "tool" && x.files?.length
+            ? { ...x, files: withBytes(x.files, tool.bytes, tool.omitted) }
+            : x,
       ),
       { pdf: kind !== "openai-compatible" },
     );
@@ -670,15 +763,7 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
       try {
         return await this.modelCall(row, workspaceId, execution);
       } finally {
-        // Settled with its record, or the call never went (refused, cut, failed before it was sent): nothing is held for it any more,
-        // and the calls waiting for room ask again. A call that only waited frees nothing, and wakes none.
-        const reservation = execution.reservation;
-        execution.reservation = null;
-        if (reservation?.length) {
-          await releaseReservation(this.db, reservation).catch((err: unknown) => logError("spending.release failed", err, { ref: row.id }));
-          this.settled.abort();
-          this.settled = new AbortController();
-        }
+        await this.release(row.id, execution);
       }
     })();
     this.calls.set(call, row.id);
@@ -687,6 +772,29 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
     } finally {
       this.calls.delete(call);
     }
+  }
+
+  /**
+   * Gives back what the call reserved. Settled with its record, or the call never went (refused, cut, failed before it was sent):
+   * nothing is held for it any more, and the calls waiting for room ask again. A call that only waited frees nothing, and wakes none.
+   */
+  private async release(id: string, execution: Execution) {
+    const reservation = execution.reservation;
+    execution.reservation = null;
+    if (!reservation?.length) return;
+    await releaseReservation(this.db, reservation).catch((err: unknown) => logError("spending.release failed", err, { ref: id }));
+    this.settled.abort();
+    this.settled = new AbortController();
+  }
+
+  private async waitToRetry(id: string, execution: Execution, kind: ClientHarness["kind"], wait: number) {
+    execution.retries++;
+    counts
+      .counter("dispand.model.retries", { description: "Model calls of a cloud session set to be made again after a transient error" })
+      .add(1, { "dispand.harness.kind": kind });
+    // Other agents' calls take the room meanwhile: the call made again reserves its own.
+    await this.release(id, execution);
+    await sleep(wait, undefined, { signal: execution.controller.signal });
   }
 
   private async modelCall(row: Row, workspaceId: string | null, execution: Execution): Promise<"held" | undefined> {
@@ -698,19 +806,13 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
       execution.text = "";
       const [now] = await this.db.select({ queued: cloudSessions.queued }).from(cloudSessions).where(eq(cloudSessions.id, id));
       if (now && now.queued.length > 0) {
-        items = [
-          ...items,
-          ...now.queued.map((q): ChatItem => (typeof q === "string" ? { role: "user", text: q } : { role: "user", text: q.text, files: q.files })),
-        ];
+        items = [...items, ...now.queued.map((q): ChatItem => ({ role: "user", ...(typeof q === "string" ? { text: q } : q) }))];
         await this.write(id, { items, queued: [] });
       }
     });
     const sinceUser = items.length - 1 - items.findLastIndex((x) => x.role === "user");
     const calls = items.slice(-sinceUser || items.length).filter((x) => x.role === "assistant").length;
-    if (sinceUser > 0 && calls >= MAX_CALLS_PER_TURN) {
-      await this.active(id, execution, () => this.emit(id, { status: "done" }, { type: "error", message: stored("cloud.fail.tooManyCalls") }));
-      return;
-    }
+    if (sinceUser > 0 && calls >= MAX_CALLS_PER_TURN) return this.askToGoOn(row, execution, calls);
 
     let harness: ClientHarness & { systemPrompt: string };
     try {
@@ -733,6 +835,9 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
     let sentTokens = 0;
     // What the provider counted so far, and when the call started: it is recorded however it ends.
     let reported: Usage | undefined;
+    // The bytes the call streamed back (text, thinking, tool arguments): a cut call's output is sized from them.
+    let generated = 0;
+    let called = false;
     let at = new Date();
     try {
       const { specs, names } = await this.specs(row.id);
@@ -749,7 +854,7 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
         ...specs.map((s) => ({ ...s.spec, name: names.toName(s.key) })),
       ];
       const system = [harness.systemPrompt, start.systemPrompt, skillsPrompt(skills)].filter(Boolean).join("\n\n");
-      const fit = budgetContext(await this.withFileBytes(workspaceId ?? "", items, harness.kind), {
+      const fit = budgetContext(await this.withFileBytes(id, workspaceId ?? "", items, harness.kind), {
         budget: Math.min(contextBudget(harness), execution.contextCap ?? Infinity),
         system,
         tools,
@@ -791,29 +896,27 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
             signal: execution.controller.signal,
             onText: text.push,
             onUsage: (usage) => (reported = usage),
+            onGenerated: (bytes) => (generated += bytes),
+            onToolCall: () => (called = true),
           }),
         ),
       );
     } catch (err) {
-      await text.done();
-      // Billed for what the provider counted before it failed or was cut; with nothing counted, an
-      // answer that had begun to stream, or a call a stop cut once sent, is estimated from its size
-      // (so stopping a turn over and over never spends unseen), and a call refused before it, never.
-      if (reported) await this.record(row, execution, harness, at, { usage: reported });
-      else if (execution.text || (execution.controller.signal.aborted && sentTokens > 0))
-        await this.record(row, execution, harness, at, {
-          usage: { input: sentTokens, output: tokensOfSize(Buffer.byteLength(execution.text)) },
-          estimated: true,
-        });
+      try {
+        await text.done();
+      } finally {
+        // Billed for what the provider counted before it failed or was cut, or for what it streamed back
+        // when that is more (its counts may stop at the start), as the runner sizes a cut call
+        // (`forwardedCall`). A call that streamed anything, or that a stop cut once sent, is recorded
+        // (so stopping a turn over and over never spends unseen); a call refused before it, never.
+        const cut = cutCallUsage(reported, Math.max(generated, text.bytes()), sentTokens, execution.controller.signal.aborted);
+        if (cut) await this.record(row, execution, harness, at, cut);
+      }
       // Made again once the session's loop comes back here (a message queued meanwhile joins it,
-      // as at any model call), unless its answer had begun to stream: that text is shown already.
-      const wait = execution.text ? undefined : retryDelay(err, execution.retries);
+      // as at any model call), unless its answer had begun to stream, as text (shown already) or a tool call.
+      const wait = execution.text || called ? undefined : retryDelay(err, execution.retries);
       if (wait !== undefined) {
-        execution.retries++;
-        counts
-          .counter("dispand.model.retries", { description: "Model calls of a cloud session set to be made again after a transient error" })
-          .add(1, { "dispand.harness.kind": harness.kind });
-        await sleep(wait, undefined, { signal: execution.controller.signal });
+        await this.waitToRetry(id, execution, harness.kind, wait);
         return;
       }
       // Too long for the model: made again at once, once, with half of what was sent (the limit
@@ -828,29 +931,36 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
           .add(1, { "dispand.harness.kind": harness.kind });
         return;
       }
-      await this.active(id, execution, () => this.emit(id, { status: "done" }, { type: "error", message: providerError(err, harness) }));
+      await this.active(id, execution, () =>
+        this.emit(id, { items: [...items, ...partial(execution.text)], status: "done" }, { type: "error", message: providerError(err, harness) }),
+      );
       return;
     }
-    await text.done();
+    try {
+      await text.done();
+    } finally {
+      // The call was made, so it is counted even when its text couldn't be written.
+      await this.countUsage(row.stepRunId, turn.usage);
+      // A server that reports no usage: counted from what was sent and what came back, its streamed reasoning included.
+      const answered = Math.max(generated, Buffer.byteLength(turn.text + (turn.toolCalls.length > 0 ? JSON.stringify(turn.toolCalls) : "")));
+      await this.record(row, execution, harness, at, { usage: turn.usage ?? { input: sentTokens, output: tokensOfSize(answered) }, estimated: !turn.usage });
+    }
     execution.retries = 0;
     execution.shrunk = false;
-    await this.countUsage(row.stepRunId, turn.usage);
-    // A server that reports no usage: counted from what was sent and what came back.
-    const answered = Buffer.byteLength(turn.text + (turn.toolCalls.length > 0 ? JSON.stringify(turn.toolCalls) : ""));
-    await this.record(row, execution, harness, at, { usage: turn.usage ?? { input: sentTokens, output: tokensOfSize(answered) }, estimated: !turn.usage });
 
     await this.active(id, execution, async () => {
       const [now] = await this.db.select().from(cloudSessions).where(eq(cloudSessions.id, id));
       if (!now) return;
-      const after: ChatItem[] = [...items, { role: "assistant", text: turn.text, toolCalls: turn.toolCalls, raw: turn.raw }];
+      const { toolCalls, cutAgain } = cutCalls(turn, items);
+      const after: ChatItem[] = [...items, { role: "assistant", text: turn.text, toolCalls, raw: turn.raw }];
       execution.text = "";
-      if (turn.toolCalls.length > 0) return this.write(id, { items: after });
+      if (toolCalls.length > 0 && !cutAgain) return this.write(id, { items: after });
       if (turn.stop === "refusal") return this.emit(id, { items: after, status: "done" }, { type: "error", message: stored("cloud.fail.refused") });
       if (turn.stop === "max_tokens") return this.emit(id, { items: after, status: "done" }, { type: "error", message: stored("cloud.fail.tokenLimit") });
       // More messages came meanwhile: their turn runs next, so the session isn't waiting yet.
       if (now.queued.length > 0) return this.write(id, { items: after });
       const fields = start.expectedOutputs;
-      if (!start.interactive && fields.length === 0) return this.emit(id, { items: after, status: "done" }, { type: "result", text: cut(turn.text, TEXT) });
+      if (!start.interactive && fields.length === 0) return this.emit(id, { items: after, status: "done" }, { type: "result", text: resultText(turn.text) });
       if (start.interactive) return this.emit(id, { items: after, status: "idle", turnId: null }, { type: "turn-end", turnId: execution.turnId });
       if (now.reminded) return this.emit(id, { items: after, status: "done" }, { type: "error", message: stored("engine.fail.noOutputs") });
       return this.write(id, { items: [...after, { role: "user", text: TEXTS.reminder(fields) }], reminded: true });
@@ -898,7 +1008,10 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
   /** One tool call of the model's last answer: answered at once, asked about, or run. */
   private async handleCall(row: Row, call: ToolCall, execution: Execution) {
     const id = row.id;
-    const items = (text: string, isError: boolean): ChatItem[] => [...row.items, { role: "tool", callId: call.id, name: call.name, result: text, isError }];
+    const items = (text: string, isError: boolean, files?: ChatFile[]): ChatItem[] => [
+      ...row.items,
+      { role: "tool", callId: call.id, name: call.name, result: text, isError, ...(files ? { files } : {}) },
+    ];
     const offered = offersAsk(row.start);
     // `read_skill` is reserved (`tool-names.ts`): no other tool can take its name.
     const builtin =
@@ -945,6 +1058,10 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
         return this.emit(id, { status: "waiting", pending: { questionId, callId: call.id, payload, ...(askedKey ? { key: askedKey } : {}) } }, event);
       };
       const args = call.args;
+      if (call.cut) {
+        await done(TEXTS.cutArgs(call.name), true);
+        return null;
+      }
       if (typeof args === "object" && args !== null && "__invalid" in args) {
         await done(TEXTS.invalidArgs(call.name), true);
         return null;
@@ -1002,14 +1119,18 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
       return key;
     });
     if (run == null) return;
-    let outcome: { text: string; isError: boolean };
+    let outcome: { text: string; isError: boolean; unanswered?: true };
     try {
       outcome = await cancellable(execution.controller.signal, () => this.tools.call(id, run, call.args, execution.controller.signal, approved));
     } catch (err) {
       if (execution.controller.signal.aborted) return;
       logError("cloud tool call failed", err, { ref: id });
-      outcome = { text: "The tool call failed.", isError: true };
+      outcome = { text: "The tool call failed.", isError: true, unanswered: true };
     }
+    // Kept apart from the call: a failed write never stops its result reaching the session. Nothing is said of a call the
+    // tool never answered: it may still have acted.
+    if (approved && !outcome.unanswered)
+      await this.recordOutcome(id, !outcome.isError).catch((err: unknown) => logError("approval outcome not recorded", err, { ref: id }));
     // A stopped session keeps its state as the stop left it.
     await this.active(id, execution, async () => {
       const record = !outcome.isError && recordCall ? recordResultOf(outcome) : undefined;
@@ -1019,8 +1140,69 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
           { items: items(outcome.text, false), inFlight: null },
           { type: "record-result", ...recordCall, args: { id: record.rowId }, record },
         );
+      const files = outcome.isError ? undefined : toolFilesOf(outcome);
+      if (files) return this.emit(id, { items: items(outcome.text, false, files), inFlight: null }, { type: "tool", name: label, status: "done" });
       await done(outcome.text, outcome.isError, { inFlight: null });
     });
+  }
+
+  /**
+   * What came of a call the owner allowed, on the Approval it answered (`questions.outcome`): the session waits on one
+   * question at a time, so its latest answered Approval with no outcome yet is this call's.
+   */
+  private async recordOutcome(sessionId: string, ok: boolean) {
+    const [asked] = await this.db
+      .select({ id: questions.id })
+      .from(questions)
+      .where(and(eq(questions.sessionId, sessionId), eq(questions.kind, "approval"), eq(questions.status, "answered"), isNull(questions.outcome)))
+      .orderBy(desc(questions.answeredAt))
+      .limit(1);
+    if (asked)
+      await this.db
+        .update(questions)
+        .set({ outcome: ok ? "done" : "failed" })
+        .where(eq(questions.id, asked.id));
+  }
+
+  /**
+   * At `MAX_CALLS_PER_TURN`: the session waits on an Approval for its Job's person (`resolveTurnLimit`), with no time
+   * limit; nothing is lost meanwhile. A consulted Job doesn't ask: its asker waits on it, so it ends, and the asker goes
+   * on knowing why.
+   */
+  private async askToGoOn(row: Row, execution: Execution, calls: number): Promise<undefined> {
+    const id = row.id;
+    const [run] = await this.db
+      .select({ runId: runs.id, source: runs.source, cause: runs.cause })
+      .from(stepRuns)
+      .innerJoin(runs, eq(runs.id, stepRuns.runId))
+      .where(eq(stepRuns.id, row.stepRunId));
+    counts.counter("dispand.model.turn_limits", { description: "Turns of a cloud session that reached the bound of model calls" }).add(1);
+    if (!run || run.cause?.kind === "consult") {
+      await this.active(id, execution, () => this.emit(id, { status: "done" }, { type: "error", message: stored("cloud.fail.tooManyCalls") }));
+      return;
+    }
+    const spentMicros = await jobSpent(this.db, run, row.stepRunId);
+    const questionId = newId("cq");
+    const payload: QuestionPayload = {
+      kind: "permission",
+      toolName: TURN_LIMIT,
+      input: { calls, spentMicros, chat: row.start.interactive },
+      canAlwaysAllow: false,
+    };
+    await this.active(id, execution, () => this.emit(id, { status: "waiting", pending: { questionId, payload } }, questionEvent(questionId, payload)!));
+  }
+
+  /**
+   * The person answered the Approval asked at `MAX_CALLS_PER_TURN`. Go on: one user item starts the count again and the
+   * turn goes on. Stop: a Job ends as stopped by hand (no failure to tell them of), a chat's turn ends. Call it locked.
+   */
+  private async resolveTurnLimit(row: Row, answer: Answer) {
+    if (answer.kind === "permission" && answer.decision !== "deny")
+      return this.write(row.id, { items: [...row.items, { role: "user", text: TEXTS.wentOn, goOn: true }], pending: null, status: "running" });
+    // A message sent meanwhile (also one that answered this) starts the chat's next turn; without one, the chat waits for it.
+    if (row.start.interactive && row.queued.length > 0) return this.write(row.id, { pending: null, status: "running" });
+    if (row.start.interactive) return this.emit(row.id, { pending: null, status: "idle", turnId: null }, { type: "turn-end", turnId: row.turnId ?? undefined });
+    return this.emit(row.id, { pending: null, status: "done" }, { type: "error", message: STOPPED });
   }
 
   /** The owner (or, `by`, an agent) answered the question the session waits on, for `call`. Call it locked. */
@@ -1063,12 +1245,11 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
         result: TEXTS.deniedApproval(answer.message && cut(answer.message, SHORT)),
         isError: true,
       };
+      const items = [...row.items, denied];
       // The "no" covers what the model asked in the same turn: its other calls are not run.
-      const turn = row.items.findLast((x) => x.role === "assistant");
-      const answered = new Set(row.items.flatMap((x) => (x.role === "tool" ? [x.callId] : [])));
-      const others = (turn?.role === "assistant" ? turn.toolCalls : []).filter((c) => c.id !== call.id && !answered.has(c.id));
-      const skipped: ChatItem[] = others.map((c) => ({ role: "tool", callId: c.id, name: c.name, result: TEXTS.notRunAfterDenial, isError: true }));
-      return this.emit(id, { items: [...row.items, denied, ...skipped], pending: null, status: "running" }, { type: "tool", name: label, status: "done" });
+      for (let other = nextCall(items); other; other = nextCall(items))
+        items.push({ role: "tool", callId: other.id, name: other.name, result: TEXTS.notRunAfterDenial, isError: true });
+      return this.emit(id, { items, pending: null, status: "running" }, { type: "tool", name: label, status: "done" });
     }
     if (answer.kind !== "permission" || answer.decision === "deny") {
       return reply(cut((answer.kind === "permission" && answer.message) || TEXTS.denied, SHORT), true);
@@ -1088,12 +1269,26 @@ function sqlIncrement() {
 }
 
 /**
+ * What a call that failed or was cut is counted at: the provider's counts, its output raised to what
+ * streamed back (`streamedBytes`) when that is more; nothing for a call refused before it was sent.
+ */
+function cutCallUsage(reported: Usage | undefined, streamedBytes: number, sentTokens: number, stopped: boolean) {
+  const streamed = tokensOfSize(streamedBytes);
+  if (!reported && streamed === 0 && !(stopped && sentTokens > 0)) return undefined;
+  const output = Math.max(reported?.output ?? 0, streamed);
+  return { usage: { ...(reported ?? { input: sentTokens }), output }, estimated: !reported || output > reported.output };
+}
+/**
  * Text deltas as events, one at a time: what streams in while one is being written goes out as
  * the next one, so a fast model doesn't queue a write per token. Each is within the protocol's size.
+ * A write that fails is kept and thrown by `done` (left unhandled, it would end the process), and nothing is written after it.
+ * `bytes` is the size of all that streamed, written or not: the provider bills it either way.
  */
 export function textStream(emit: (delta: string) => Promise<void>) {
   let buffer = "";
+  let bytes = 0;
   let pumping: Promise<void> | null = null;
+  let failed: { error: unknown } | undefined;
   // Started only with text buffered, so it always awaits before ending; it ends in the same tick
   // as it finds the buffer empty, so a later push starts a new one.
   const pump = async () => {
@@ -1103,18 +1298,23 @@ export function textStream(emit: (delta: string) => Promise<void>) {
         buffer = buffer.slice(Math.min(buffer.length, TEXT));
         await emit(delta);
       }
+    } catch (error) {
+      failed = { error };
     } finally {
       pumping = null;
     }
   };
   return {
+    bytes: () => bytes,
     push: (delta: string) => {
-      if (!delta) return;
+      bytes += Buffer.byteLength(delta);
+      if (!delta || failed) return;
       buffer += delta;
       pumping ??= pump();
     },
     done: async () => {
       while (pumping) await pumping;
+      if (failed) throw failed.error;
     },
   };
 }

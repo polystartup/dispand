@@ -1,14 +1,14 @@
 import { sql } from "drizzle-orm";
-import { expect, onTestFinished, test } from "vitest";
-import { closeDb, openDb } from "./client.ts";
+import { expect, test } from "vitest";
+import { openDb } from "./client.ts";
+import { emptyDb } from "../runners/test-support.ts";
 import { migrateTo } from "./upgrade-fixture.ts";
 
 const rows = async (db: Awaited<ReturnType<typeof openDb>>, query: ReturnType<typeof sql>) =>
   (await db.execute(query)) as unknown as { rows: Record<string, unknown>[] };
 
 test("consult modes: listed agents become whitelist, flags and their Approvals go, and a profile is capped at 1,000 characters", async () => {
-  const db = await openDb("pglite://memory");
-  onTestFinished(() => closeDb(db));
+  const db = await emptyDb();
   await migrateTo(db, "0097_settings_workspace");
   await db.execute(sql`insert into "user" (id, name, email, description) values ('u1', 'Owner', 'owner@example.com', ${"x".repeat(1200)})`);
   await db.execute(sql`insert into organizations (id) values ('o1')`);

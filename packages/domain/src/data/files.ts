@@ -248,24 +248,18 @@ async function refusal(
 }
 
 /**
- * The files of a tool's result, kept as attachments of the Job that called it (with the same
- * sniffing as uploads), and the result's text telling the agent their ids in place of the bytes.
- * All or none: a result that passes a limit (a file over 10 MiB, more than 20 files, the Job's
- * totals or the organization's) keeps none of its files, and the text says why. The Job can then write
- * them in a file field (`writeRow`). `source` names where they came from, for the metrics.
+ * Stores files as attachments of the Job, all or none, within a result's limits, the Job's totals and the
+ * organization's (`keepJobFiles`, `files_save`): their rows, or why none were kept.
  */
-export async function keepJobFiles(
+export async function storeJobFiles(
   db: Db,
   store: FileStore,
   job: { ownerId: string; runId: string },
-  result: ToolResult,
-  source: "tool" | "runner-tool" = "tool",
-): Promise<ToolResult> {
-  const { files, ...rest } = result;
-  if (!files?.length) return rest;
+  files: { name: string; bytes: Uint8Array }[],
+): Promise<(typeof attachments.$inferSelect)[] | { limit: Limit; text: string }> {
   const [run] = await db.select({ workspaceId: runs.workspaceId }).from(runs).where(eq(runs.id, job.runId));
   const workspaceId = run!.workspaceId;
-  const outcome = await db
+  return db
     .transaction(async (tx) => {
       await lockJobFiles(tx, job.runId);
       const refused = await refusal(
@@ -288,6 +282,26 @@ export async function keepJobFiles(
         text: `None of the files in this result were kept: with them, Dispand's files would pass ${limit} MiB, the most this organization keeps (a setting of its owner).`,
       };
     });
+}
+
+/**
+ * The files of a tool's result, kept as attachments of the Job that called it (with the same
+ * sniffing as uploads), and as `text` what the agent reads (`agentText`), telling it their ids in place of the bytes.
+ * All or none: a result that passes a limit (a file over 10 MiB, more than 20 files, the Job's
+ * totals or the organization's) keeps none of its files, and the text says why. The Job can then write
+ * them in a file field (`writeRow`). `source` names where they came from, for the metrics.
+ */
+export async function keepJobFiles(
+  db: Db,
+  store: FileStore,
+  job: { ownerId: string; runId: string },
+  result: ToolResult,
+  source: "tool" | "runner-tool" = "tool",
+): Promise<ToolResult> {
+  const { files, agentText, ...others } = result;
+  const rest = { ...others, text: agentText ?? others.text };
+  if (!files?.length) return rest;
+  const outcome = await storeJobFiles(db, store, job, files);
   let note: string;
   if (Array.isArray(outcome)) {
     counts.counter("dispand.attachments.stored").add(outcome.length, { "dispand.attachment.source": source });
@@ -343,6 +357,17 @@ export async function adoptAttachments(tx: Tx, tableId: string, ids: string[]): 
 }
 
 /**
+ * Before these tables are deleted, whose files go by cascade: a Job's files are only the Job's again, so a conversation
+ * that carries one still opens it, and the sweep removes those no message carries.
+ */
+export async function returnAttachments(tx: Tx, tableIds: string[]): Promise<void> {
+  await tx
+    .update(attachments)
+    .set({ tableId: null })
+    .where(and(inArray(attachments.tableId, tableIds), isNotNull(attachments.jobId)));
+}
+
+/**
  * The views of these attachments of the workspace, by id. `runId`: only those any reader of a table may open, and that
  * run's own; left out, the ids come from a table's rows.
  */
@@ -363,7 +388,7 @@ export async function attachmentsById(db: Db, workspaceId: string, ids: string[]
 
 /**
  * A file sent in a chat is read through its run (`readableRun`): its uploader, and anyone else who may read the run
- * only from a person's committed message. One held or queued stays its uploader's. Once that person is purged, their
+ * only from a person's committed message or one the Job handed over (`files_save`). One held or queued stays its uploader's. Once that person is purged, their
  * shared conversation has no owner, and is read by all as by anyone else.
  */
 export async function openAttachment(db: Db, store: FileStore, userId: string, id: string) {
@@ -442,7 +467,8 @@ export async function attachmentBytes(db: Db, store: FileStore, workspaceId: str
 const carriesFile = sql`${messages.runId} = ${attachments.jobId}
   and ${messages.files} @> jsonb_build_array(jsonb_build_object('id', ${attachments.id}))`;
 export const inMessage = sql`exists (select 1 from ${messages} where ${carriesFile})`;
-const inUserMessage = sql`exists (select 1 from ${messages} where ${carriesFile} and ${messages.role} = 'user')`;
+/** A person's committed message carries it, or the Job handed it over (`files_save`, the only writer of a `file` result). */
+const inUserMessage = sql`exists (select 1 from ${messages} where ${carriesFile} and (${messages.role} = 'user' or ${messages.result}->>'kind' = 'file'))`;
 
 /**
  * What the sweep removes, `cutoff` being an hour ago and `heldCutoff` a day ago: a table's file no

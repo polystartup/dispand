@@ -16,7 +16,8 @@
       "saved": "Saved",
       "unsaved": "Edited",
       "saving": "Saving…",
-      "error": "Couldn't save"
+      "error": "Couldn't save",
+      "conflict": "Not saved: this workflow changed elsewhere. Reload the page to edit its newest version."
     },
     "back": "Workflows",
     "saved": "Workflow saved.",
@@ -25,11 +26,12 @@
     "issues_one": "{{status}} · {{count}} issue to fix before it can run",
     "issues_other": "{{status}} · {{count}} issues to fix before it can run",
     "agentsFailed": "Could not load the agents: steps can't be given one until the page is reloaded.",
+    "pauseFailed": "Could not pause or resume the schedule. Try again.",
     "stepSettings": "Step settings",
     "menu": "Workflow menu",
     "delete": "Delete workflow",
     "confirm": "Delete “{{name}}”?",
-    "confirmText": "Its schedule and its widgets on every page are deleted with it. Its past runs stay in Runs. A workflow can't be deleted while one of its runs is going.",
+    "confirmText": "Its schedule and its widgets on every page are deleted with it. On a page built by an agent, a button that starts it stops working. Its past runs stay in Runs. A workflow can't be deleted while one of its runs is going.",
     "cancel": "Cancel"
   },
   "schedule": {
@@ -87,6 +89,9 @@
   },
   "canvas": {
     "label": "Workflow canvas",
+    "stepHelp": "Press Enter or Space to open this step's settings.",
+    "link": "Link from {{from}} to {{to}}",
+    "linkHelp": "Press Enter or Space to select this link, then Delete to remove it.",
     "issues_one": "{{count}} issue",
     "issues_other": "{{count}} issues",
     "then": "Then",

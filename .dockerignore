@@ -7,5 +7,7 @@
 .superpowers
 deploy
 docs
+# The user guide ships with the app (packages/domain/src/assistant/guide.ts).
+!docs/user
 apps/web/e2e
 apps/web/public/runner

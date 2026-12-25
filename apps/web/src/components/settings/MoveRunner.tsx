@@ -48,7 +48,8 @@ export function MoveRunner({ runner }: { runner: Runner }) {
   const runners = useQuery(orpc.runners.list.queryOptions());
   const others = (runners.data ?? []).filter((r) => r.id !== runner.id);
   const [targetId, setTargetId] = useState("");
-  const [confirming, setConfirming] = useState(false);
+  // Null until it is first asked, so its button takes the focus back but never as the sheet opens.
+  const [confirming, setConfirming] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
   // The runner the harnesses went to: the receipt keeps naming it whatever is picked next.
   const [movedTo, setMovedTo] = useState("");
@@ -94,7 +95,7 @@ export function MoveRunner({ runner }: { runner: Runner }) {
           value={targetId}
           onValueChange={(v) => {
             setTargetId(v);
-            setConfirming(false);
+            setConfirming(null);
           }}
         >
           <SelectTrigger id="runner-move-target" className="w-full">
@@ -116,13 +117,26 @@ export function MoveRunner({ runner }: { runner: Runner }) {
             <Button type="button" disabled={move.isPending} onClick={() => void run(targetId)}>
               {t("move.button")}
             </Button>
-            <Button type="button" variant="ghost" onClick={() => setConfirming(false)}>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => setConfirming(false)}
+              // eslint-disable-next-line jsx-a11y/no-autofocus -- the question replaces the button that had the focus
+              autoFocus
+            >
               {t("move.keep")}
             </Button>
           </div>
         </div>
       ) : (
-        <Button type="button" variant="outline" disabled={!target || move.isPending} onClick={() => setConfirming(true)}>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={!target || move.isPending}
+          onClick={() => setConfirming(true)}
+          // eslint-disable-next-line jsx-a11y/no-autofocus -- the question closed: the focus comes back to its button
+          autoFocus={confirming === false}
+        >
           {t("move.button")}
         </Button>
       )}

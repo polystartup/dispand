@@ -16,19 +16,19 @@ For Gmail, use [Gmail](gmail.md). Outlook.com, Hotmail and Live addresses don't 
 
 | Action | Does | Asks first |
 | --- | --- | --- |
-| Search messages (`search_messages`) | Finds messages in a folder (the inbox by default) by words and by date, newest first, 50 a page | No |
+| Search messages (`search_messages`) | Finds messages in a folder (the inbox by default) by words and by date, newest first, 50 a page (fewer when their headers pass 4 MiB; the page then says how to get the rest) | No |
 | Read a message (`get_message`) | Gives its headers, its text, and the list of its attachments | No |
 | Read an attachment (`get_attachment`) | Gives one attachment as a file, up to 10 MiB | No |
 | Create a draft (`create_draft`) | Saves a new message, or a reply in its thread, in your Drafts folder: you review and send it from your mail app | No |
 | Send a message (`send_message`) | Sends a new message, or a reply in its thread (its recipients and subject always given, so the question shows them), through your provider's outgoing mail server, and keeps a copy in your Sent folder (Gmail keeps its own) | Yes |
 
-The question before a message goes out shows the whole message: its recipients, subject and text, as the agent will send it.
+The question before a message goes out shows the whole message: its recipients, subject and text, as the agent will send it. A draft or a message given something it can't use (a blind copy, an attachment, an address that isn't one) is refused, and the agent is told which: nothing is sent without it.
 
 :::self-hosted
 An install whose network blocks the outgoing mail ports turns sending off (`DISPAND_MAIL_SMTP=off`, see [Configuration](../self-hosting/configuration.md)): mail tools then don't offer **Send a message**, and you send drafts from your mail app.
 :::
 
-Each action is one connection to your mail server, closed right after it, for at most 30 seconds and 16 MiB. Dispand keeps no copy of your mail: what an agent reads stays in its Job, like any tool result. See [Tool permissions](../inbox/permissions.md).
+Each action is one connection to your mail server, closed right after it, for at most 30 seconds. It reads at most 16 MiB of one message, and 48 MiB from the server in all: past that it stops reading and the agent is told to narrow its search. Dispand keeps no copy of your mail: what an agent reads stays in its Job, like any tool result. See [Tool permissions](../inbox/permissions.md).
 
 ## Make an app password
 
@@ -71,6 +71,8 @@ On an agent, add a **Poll** trigger and pick the mailbox. The preset searches th
 - "The server's certificate isn't valid for `<server>`.": the server name is wrong, or the server's certificate is. Ask your IT team.
 - "`<server>` doesn't offer an encrypted connection on this port, so Dispand didn't send the password.": use port 993, or ask your IT team to turn on STARTTLS.
 - "`<server>` is one of Dispand's own addresses.": the server name leads to the Dispand server or its network. Dispand never connects there.
+- "Not an email address: `<address>`. Nothing was sent or saved.": one of the recipients isn't an address. The agent corrects it and tries again.
+- "The message it replies to has no Message-ID, so a reply can't join its conversation. Nothing was sent or saved: write a new message instead, without `replyToMessageId`.": the original lacks the identifier mail apps use to group a conversation. The agent can send a new message instead.
 - "Couldn't reach `<server>`.": the server name or the port is wrong, or the server is down.
 
 ## Remove access

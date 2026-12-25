@@ -1,7 +1,7 @@
 import { eq, sql } from "drizzle-orm";
-import { expect, onTestFinished, test } from "vitest";
+import { expect, test } from "vitest";
 import { limitsFor, periodState } from "../spending/scopes.ts";
-import { closeDb, openDb } from "./client.ts";
+import { emptyDb } from "../runners/test-support.ts";
 import { audit, eventFires, pollItems, proposals, questions, spending, spendingCalls, spendingLimits, spendingReservations, stepRuns } from "./schema.ts";
 import { migrateTo } from "./upgrade-fixture.ts";
 
@@ -11,8 +11,7 @@ const DAY = ["2026-12-16T00:00:00Z", "2026-12-17T00:00:00Z"] as const;
 const MONTH = ["2026-12-01T00:00:00Z", "2027-01-01T00:00:00Z"] as const;
 
 async function upgraded(stems = true) {
-  const db = await openDb("pglite://memory");
-  onTestFinished(() => closeDb(db));
+  const db = await emptyDb();
   await migrateTo(db, "0182_consults_any_configure");
   await db.execute(sql`alter table workspaces disable trigger workspaces_limit`);
   await db.execute(sql`insert into organizations (id) values ('org')`);

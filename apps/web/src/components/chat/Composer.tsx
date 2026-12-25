@@ -1,8 +1,11 @@
 import { ComposerPrimitive, useAui, useAuiState } from "@assistant-ui/react";
-import { ArrowUp, MessageSquarePlus, Paperclip, Square } from "lucide-react";
+import { ArrowUp, LayoutTemplate, MessageSquarePlus, Paperclip, Square } from "lucide-react";
 import { type ComponentProps, type ReactElement, type ReactNode, useEffect, useId, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { touchOnly } from "@/lib/touch";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { readyMade } from "../../lib/ready-made.ts";
 import { AssistantInput } from "../assistant/AssistantInput.tsx";
 import { ComposerAttachment } from "./Attachment.tsx";
 import { useDictation } from "./Dictation.tsx";
@@ -59,6 +62,36 @@ function useFirstMeetingFocus(firstMeeting: boolean | undefined, typing: boolean
   return field;
 }
 
+/** The ready-made setups, behind a button in the composer's row: it takes no height of its own on a small screen. Each fills the message box, never sends. */
+function ReadyMadeMenu({ draft }: Readonly<{ draft: boolean }>) {
+  const { t } = useTranslation("chat");
+  const aui = useAui();
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          aria-label={t("readyMadeMenu")}
+          title={t("readyMadeMenu")}
+          // Kept in place under a draft, so typing never moves the row: out of sight, of Tab and of screen readers.
+          className={`rounded-full text-muted ready-room:hidden ${draft ? "invisible" : ""}`}
+        >
+          <LayoutTemplate aria-hidden />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-64 rounded-xl border-0 p-2 shadow-pop">
+        {readyMade(t).map((setup) => (
+          <DropdownMenuItem key={setup.id} onSelect={() => aui.composer.setText(setup.prompt)} className="min-h-11 text-sm">
+            {setup.title}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 function StopResponse({ busy }: { busy: boolean }) {
   const { t } = useTranslation("chat");
   return (
@@ -94,6 +127,8 @@ export function ChatComposer({
   const aui = useAui();
   const text = useAuiState((s) => s.composer.text);
   const canSend = useAuiState((s) => s.composer.canSend);
+  // A new conversation that offers starters is Stem's: the ready-made setups are listed here where its greeting has no room, until a draft starts.
+  const offersReadyMade = useAuiState((s) => s.thread.suggestions.length > 0) && !runId;
   const running = useAuiState((s) => s.thread.isRunning);
   // Cancel also cancels local submission; our API only interrupts an established turn.
   const canStop = useAuiState((s) => s.thread.isRunning && s.thread.capabilities.cancel && s.composer.submission === undefined);
@@ -113,7 +148,7 @@ export function ChatComposer({
       placeholder={over ? t("over") : t(!shared ? "message" : window.matchMedia("(max-width: 639px)").matches ? "messageSharedShort" : "messageShared")}
       onKeyDown={(e) => {
         // The stock input blocks Enter during a turn without a queue; Dispand accepts steering.
-        if (running && canSend && e.key === "Enter" && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && !e.nativeEvent.isComposing) {
+        if (running && canSend && e.key === "Enter" && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && !e.nativeEvent.isComposing && !touchOnly()) {
           e.preventDefault();
           e.currentTarget.closest("form")?.requestSubmit();
         }
@@ -182,6 +217,7 @@ export function ChatComposer({
                 <MessageSquarePlus aria-hidden />
               </Button>
             )}
+            {offersReadyMade && open && <ReadyMadeMenu draft={!!text} />}
             {dictation.button}
             <ComposerPrimitive.AddAttachment
               multiple
@@ -208,7 +244,9 @@ export function ChatComposer({
           </div>
         </ComposerPrimitive.Root>
       </ComposerPrimitive.AttachmentDropzone>
-      {!waiting && !locked && <p className="mx-auto mt-2 hidden max-w-[50rem] px-1 text-xs text-faint md:block">{t("hintSend")}</p>}
+      {!waiting && !locked && (
+        <p className="mx-auto mt-2 hidden max-w-[50rem] px-1 text-xs text-faint md:block pointer-coarse:not-any-pointer-fine:hidden">{t("hintSend")}</p>
+      )}
     </div>
   );
 }

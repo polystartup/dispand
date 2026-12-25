@@ -1,5 +1,6 @@
 import {
   mcpActionName,
+  NATIVE_VIEW_PROTOCOL,
   parseRule,
   type Answer,
   type Grant,
@@ -13,7 +14,7 @@ import { and, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import type { DataEvents } from "../data/events.ts";
 import type { FileStore } from "../data/file-store.ts";
 import type { Db } from "../db/client.ts";
-import { agents, messages, plugins, questions, runs, stepRuns, type MessageFile } from "../db/schema.ts";
+import { agents, messages, plugins, questions, runners, runs, stepRuns, type MessageFile } from "../db/schema.ts";
 import { inRunScope, inScope, SYSTEM } from "../db/scope.ts";
 import { MAX_SESSION_SKILLS, runnerServers, sessionTooling, type Tooling } from "./tooling.ts";
 import { runnerForRun } from "./session-harness.ts";
@@ -22,7 +23,7 @@ import { exposedName } from "../platform/exposed.ts";
 import { jobTokenOf } from "../platform/token.ts";
 import { jobMemoryFiles } from "../memory/read.ts";
 import { logError } from "../log.ts";
-import { meter } from "../telemetry/index.ts";
+import { emitLog, meter } from "../telemetry/index.ts";
 import type { NumberedInput, RunnerHub } from "../runners/hub.ts";
 import { Engine } from "./engine.ts";
 import { attributed, chatFiles } from "./answers.ts";
@@ -39,9 +40,14 @@ import { newId } from "../ids.ts";
 import { RoutingAdapter } from "./routing-adapter.ts";
 import type { PlaceGate } from "./places.ts";
 import type { Gate } from "../spending/reservations.ts";
+import { withheldNative } from "../plugins/native-withheld.ts";
+import type { PluginScans } from "../plugins/scans.ts";
 
 /** A runner session's tool permissions, by outcome (`narrowPermissions`). */
 const narrowings = meter("engine").counter("dispand.sessions.narrowed", { description: "Runner sessions' permissions narrowed, by outcome" });
+const withheld = meter("engine").counter("dispand.plugins.native_withheld", {
+  description: "Native plugin revisions kept from a session start by a malicious scan",
+});
 
 type Granted = SessionToolPermissions[];
 
@@ -121,6 +127,8 @@ export class CliHarnessAdapter implements HarnessAdapter<CliHarness> {
     private readonly hub: RunnerHub,
     /** Opens a Job's token for its sessions' starts; without one, sessions get no Job server. */
     private readonly secrets?: SecretBox,
+    /** With plugin scans: a native revision pinned from a read found malicious goes to no new session (`plugins/native-withheld.ts`). */
+    private readonly pluginScans?: Pick<PluginScans, "malicious">,
   ) {}
 
   /** The token of the Job the session works for, read at each start (a resume gets it too): it is never kept with the step. */
@@ -147,11 +155,20 @@ export class CliHarnessAdapter implements HarnessAdapter<CliHarness> {
     read?: Tooling,
   ): Promise<Pick<SessionStart, "skills" | "mcpServers" | "nativePlugins"> & { unasked: string[] }> {
     const tooling = read ?? (await sessionTooling(db, sessionId));
+    // Only to a runner that loads from them the parts their review screen listed (`NATIVE_VIEW_PROTOCOL`).
+    const [runner] = tooling.nativePlugins.length ? await db.select({ protocol: runners.protocolVersion }).from(runners).where(eq(runners.id, runnerId)) : [];
+    const nativePlugins = (runner?.protocol ?? 0) >= NATIVE_VIEW_PROTOCOL ? tooling.nativePlugins : [];
+    if (nativePlugins.length < tooling.nativePlugins.length)
+      emitLog("engine", "warn", "native plugins left out for an older runner", {
+        "dispand.session.id": sessionId,
+        "dispand.runner.id": runnerId,
+        "dispand.plugin.count": tooling.nativePlugins.length,
+      });
     kind ??= (await db.select({ harness: stepRuns.harness }).from(stepRuns).where(eq(stepRuns.sessionId, sessionId)))[0]?.harness?.kind;
     // What the session's own run holds: the runner's fetch of each is served for this session (`skills/runner-access.ts`).
     return {
       skills: tooling.skills.slice(0, MAX_SESSION_SKILLS),
-      ...(tooling.nativePlugins.length ? { nativePlugins: tooling.nativePlugins } : {}),
+      ...(nativePlugins.length ? { nativePlugins } : {}),
       mcpServers: startServers(tooling, runnerId, kind),
       // The actions the agent lets run unasked, under the names the tools endpoint lists them:
       // the CLI doesn't prompt for these. As many as the protocol carries; it prompts for the
@@ -327,6 +344,18 @@ export class CliHarnessAdapter implements HarnessAdapter<CliHarness> {
     };
     if (rules.deny.length > 200) throw new Error("Too many native denial rules for one session");
     const { unasked, ...tooling } = await this.tooling(params.sessionId, harness.runnerId, this.db, harness.kind);
+    // A native revision whose read stands malicious goes to no new session: asked here only, not when permissions narrow.
+    const held = await withheldNative(
+      this.db,
+      this.pluginScans,
+      (tooling.nativePlugins ?? []).map((p) => p.pluginId),
+    );
+    if (held.size) {
+      withheld.add(held.size);
+      const kept = tooling.nativePlugins!.filter((p) => !held.has(p.pluginId));
+      if (kept.length) tooling.nativePlugins = kept;
+      else delete tooling.nativePlugins;
+    }
     // What this start names, kept on the step for the run view: ids and names only.
     const ids = (tooling.nativePlugins ?? []).map((p) => p.pluginId);
     const named = ids.length ? await this.db.select({ pluginId: plugins.id, name: plugins.name }).from(plugins).where(inArray(plugins.id, ids)) : [];
@@ -507,6 +536,8 @@ export type EngineDeps = {
   files?: FileStore;
   gate?: PlaceGate;
   connection?: string;
+  /** With plugin scans: what withholds a native revision found malicious from new sessions. */
+  pluginScans?: Pick<PluginScans, "malicious">;
 };
 
 /**
@@ -532,7 +563,7 @@ export function createEngine(db: Db, hub: RunnerHub, secrets: SecretBox, dataEve
     ...(deps.files ? { files: deps.files } : {}),
     ...(deps.connection ? { connection: deps.connection } : {}),
   });
-  const cli = new CliHarnessAdapter(db, hub, secrets);
+  const cli = new CliHarnessAdapter(db, hub, secrets, deps.pluginScans);
   const engine: Engine = new Engine(
     db,
     new RoutingAdapter(db, cli, cloud),
@@ -553,6 +584,8 @@ export function createEngine(db: Db, hub: RunnerHub, secrets: SecretBox, dataEve
     // A setup card that waited on this runner: its conversation carries on.
     void wakeSetupsOnRunner({ db, hub, engine }, runnerId).catch((err: unknown) => logError("setup wakes failed on connect", err, { runnerId }));
   });
+  // A subscription enrolled or signed in again: rule steps waiting on its runner's harnesses may take it.
+  hub.onSubscribed((runnerId) => engine.wakeWaiting({ runnerId }));
   cloud.onEvent((sessionId, event, seq) => inSessionRun(sessionId, () => engine.onCloudEvent(sessionId, event, seq)));
   return engine;
 }

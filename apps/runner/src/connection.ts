@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import type { Socket } from "node:net";
 import { type HarnessEvent, parseServerMessage, PROTOCOL_VERSION, RunnerToServer, type ServerToRunner } from "@dispand/runner-protocol";
 import { WebSocket } from "ws";
-import { BacklogFile } from "./backlog.ts";
+import { BacklogFile, RETRY_MS } from "./backlog.ts";
 import { writeDurable } from "./durable.ts";
 import { protocolEvents, TEXT_CHUNK } from "./sanitize.ts";
 
@@ -117,6 +117,7 @@ export class Connection {
   private seq: number;
   /** The checkpoint on disk: every seq up to it may have been handed out. */
   private reserved: number;
+  private reserveTimer: NodeJS.Timeout | undefined;
   /** Oldest first; the first `sent` of them went out on the current connection. */
   /** `everSent`: written to some socket once, so its seq may be handled already and it can't change. */
   private readonly unacked: { seq: number; sessionId: string; event: HarnessEvent; raw: string; bytes: number; everSent: boolean }[] = [];
@@ -171,6 +172,7 @@ export class Connection {
         this.backlogBytes += bytes;
         this.seq = Math.max(this.seq, msg.seq);
       }
+      this.reserve();
       // Full until it drains below half, as if it had filled in this run: no session starts meanwhile.
       this.full = !this.drained();
     }
@@ -184,9 +186,9 @@ export class Connection {
     return this.unacked.length;
   }
 
-  /** True from the moment the backlog filled until it drains below half: no new session should start. */
+  /** True from the moment the backlog filled until it drains below half, and while the runner can't write its state (a full disk): no new session should start. */
   get backlogFull(): boolean {
-    return this.full;
+    return this.full || !!this.file?.failing || this.seq > this.reserved;
   }
 
   start(): void {
@@ -360,20 +362,39 @@ export class Connection {
       this.fullErrors.add(sessionId);
     }
     this.seq += 1;
-    // Seqs are reserved in blocks: the checkpoint on disk always covers every seq handed out,
-    // durably, before its event can be sent; a restart goes on past it (gaps are fine).
-    if (this.seq > this.reserved) {
-      const reserved = this.seq + SEQ_BLOCK - 1;
-      writeDurable(this.options.seqPath, JSON.stringify({ seq: reserved }));
-      // Only once written: after a failed write, the next event writes it again instead of going out uncovered.
-      this.reserved = reserved;
-    }
+    this.reserve();
     // A new event seals the delta before it: on disk first, in order.
     this.flush();
     const entry = { seq: this.seq, sessionId, event, raw: "", bytes: 0, everSent: false };
     this.unacked.push(entry);
     this.store(entry, sessionId, event);
     if (event.type === "text") this.lastText.set(sessionId, entry);
+  }
+
+  /**
+   * Seqs are reserved in blocks: the checkpoint on disk always covers every seq handed out,
+   * durably, before its event can be sent (`pump`); a restart goes on past it (gaps are fine).
+   * After a failed write (a full disk), the next event writes it again, or a timer does.
+   */
+  private reserve() {
+    if (this.seq <= this.reserved) return;
+    const reserved = this.seq + SEQ_BLOCK - 1;
+    try {
+      writeDurable(this.options.seqPath, JSON.stringify({ seq: reserved }));
+      this.reserved = reserved;
+    } catch (err) {
+      if (this.reserveTimer) return;
+      console.error(
+        `dispand-runner: can't write ${this.options.seqPath}, new events wait in memory and no session starts meanwhile: ${(err as Error).message}`,
+      );
+      this.reserveTimer = setInterval(() => {
+        this.reserve();
+        this.pump();
+      }, RETRY_MS).unref();
+      return;
+    }
+    clearInterval(this.reserveTimer);
+    this.reserveTimer = undefined;
   }
 
   /** Sets an entry's event and its serialized form, keeping the backlog's byte count. */
@@ -418,6 +439,8 @@ export class Connection {
           | "plugin.replied"
           | "models.replied"
           | "commands.replied"
+          | "files.fetched"
+          | "files.sent"
           | "subscription.enroll"
           | "grant.check"
           | "plan.limits";
@@ -444,6 +467,7 @@ export class Connection {
     this.sealAll();
     this.flush();
     this.file?.close();
+    clearInterval(this.reserveTimer);
     this.closed = true;
     clearTimeout(this.timer);
     this.ws?.close();
@@ -486,6 +510,7 @@ export class Connection {
     if (!this.ready || !this.ws) return;
     while (this.sent < this.unacked.length && this.sent < WINDOW_MESSAGES) {
       const next = this.unacked[this.sent]!;
+      if (next.seq > this.reserved) break;
       if (this.sent > 0 && this.sentBytes + next.bytes > WINDOW_BYTES) break;
       next.everSent = true;
       this.write(this.ws, next.raw);

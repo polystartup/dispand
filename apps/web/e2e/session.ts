@@ -17,11 +17,21 @@ export async function accountMenu(page: Page) {
 
 type WorkspacePage = "People" | "Agents" | "Plugins" | "Skills" | "Data" | "Workflows" | "Pages";
 
-/** Opens a workspace page through the same account menu and resource tabs as the user. */
+/**
+ * Opens a workspace page through the same account menu and resource tabs as the user, and returns once it shows (its
+ * heading): the router keeps the previous page until the navigation's server call answers, and a click meanwhile lands
+ * on that page (its own "Options for …" menu, say).
+ */
 export async function openWorkspacePage(page: Page, name: WorkspacePage) {
+  const shown = (heading: string) => expect(page.getByRole("main").getByRole("heading", { level: 1, name: heading, exact: true })).toBeVisible();
   const menu = await accountMenu(page);
   await menu.getByRole("menuitem", { name: name === "Skills" ? "Plugins" : name, exact: true }).click();
-  if (name === "Skills") await page.getByRole("navigation", { name: "Tabs" }).getByRole("link", { name, exact: true }).click();
+  if (name === "Plugins" || name === "Skills") await shown("Discover");
+  else await shown(name);
+  if (name === "Skills") {
+    await page.getByRole("navigation", { name: "Tabs" }).getByRole("link", { name, exact: true }).click();
+    await shown(name);
+  }
 }
 
 /**

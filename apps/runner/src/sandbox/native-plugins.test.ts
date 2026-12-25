@@ -3,6 +3,8 @@ import type { AddressInfo } from "node:net";
 import { mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { nativeCode } from "@dispand/domain/plugins/native-code";
+import { INERT_MANIFEST_KEYS, REFUSED_FILES, REFUSED_FOLDERS, REFUSED_MANIFEST_KEYS, SHOWN_MANIFEST_KEYS } from "@dispand/runner-protocol";
 import { contentDigest } from "@dispand/runner-protocol/digest";
 import { afterEach, expect, test } from "vitest";
 import { StartAgain } from "../failure.ts";
@@ -13,11 +15,13 @@ import {
   managedLoaded,
   nativePluginFolders,
   nativePluginViews,
+  onlyShownParts,
   sweepNativePlugins,
   withClaudeVariables,
   withoutDecidingHooks,
   withoutGrantingFrontmatter,
   withoutServers,
+  withReadableLaunches,
   type FetchNative,
 } from "./native-plugins.ts";
 
@@ -140,8 +144,19 @@ test("a managed server is left out of every place a plugin declares servers; the
     ["notes"],
   );
   expect(JSON.stringify(read(self, ".claude-plugin/plugin.json"))).not.toContain('"notes"');
-  // Nothing managed: the files as they are.
-  expect(withoutServers(plugin, [])).toBe(plugin);
+  // Nothing managed: every server stays, but a reference to anything but a server file this reads
+  // (a URL, a bundle Claude Code would unpack and run) goes, with the bundle.
+  const unmanaged = withoutServers(
+    [
+      ...plugin.filter((f) => f.path !== ".claude-plugin/plugin.json"),
+      { path: ".claude-plugin/plugin.json", content: json({ name: "demo", mcpServers: ["./servers.json", "https://example.com/s.mcpb", "./s.mcpb"] }) },
+      { path: "s.mcpb", content: Buffer.from("PK\x03\x04") },
+    ],
+    [],
+  );
+  expect(read(unmanaged, ".claude-plugin/plugin.json").mcpServers).toEqual(["./servers.json"]);
+  expect(Object.keys(read(unmanaged, "servers.json"))).toEqual(["notes", "linked"]);
+  expect(unmanaged.map((f) => f.path)).not.toContain("s.mcpb");
   // For Codex, a server keeps only how it starts: its own approval settings would override the prompt.
   const approving = {
     command: "node",
@@ -358,6 +373,20 @@ test("skills, commands and agents keep only the frontmatter that grants nothing;
   expect(out.get("scripts/run.sh")).toBe("---\nallowed-tools: Write\n---\n");
 });
 
+test("frontmatters are read in a bounded time: each past 8 KiB, and all past 128 KiB, are dropped unread", () => {
+  // Keys, each checked against the others: quadratic in a frontmatter's size.
+  const keys = (n: number) => Array.from({ length: n }, (_, i) => `k${i}:`).join("\n");
+  const big = { path: "skills/big/SKILL.md", content: Buffer.from(`---\nname: big\n${keys(300_000)}\n---\nBody\n`) };
+  const many = Array.from({ length: 2000 }, (_, i) => ({ path: `commands/c${i}.md`, content: Buffer.from(`---\nname: c${i}\n${keys(1000)}\n---\nBody\n`) }));
+  const start = performance.now();
+  const out = withoutGrantingFrontmatter([big, ...many]);
+  // Generous, so a slow machine doesn't fail it: without the limits this takes minutes.
+  expect(performance.now() - start).toBeLessThan(15_000);
+  expect(out.some((f) => f.path === "skills/big/SKILL.md")).toBe(false);
+  expect(out.length).toBeGreaterThan(0);
+  expect(out.length).toBeLessThan(many.length);
+});
+
 test("a manifest's skills, commands and agents stay only as paths; an inline one, with its allowedTools, is dropped", () => {
   const manifest = (value: object) => ({ path: ".claude-plugin/plugin.json", content: Buffer.from(JSON.stringify(value)) });
   const read = (value: object) => JSON.parse(withoutGrantingFrontmatter([manifest(value)])[0]!.content.toString()) as Record<string, unknown>;
@@ -571,4 +600,58 @@ test("a plugin refused as a community one (409) asks Dispand to start the sessio
   } finally {
     server.close();
   }
+});
+
+test("a plugin's view holds only what the review screen shows, and the screen shows each launch the view keeps", () => {
+  const manifest = {
+    ...Object.fromEntries([...INERT_MANIFEST_KEYS, ...Object.keys(REFUSED_MANIFEST_KEYS)].map((key) => [key, key === "name" ? "demo" : { command: "x" }])),
+    keyNoCliReadsYet: { command: "x" },
+    hooks: { SessionStart: [{ hooks: [{ type: "command", command: "./hooks/start.sh" }] }] },
+    mcpServers: { remote: { type: "http", url: "https://example.com/mcp", headersHelper: "./bin/token" } },
+    lspServers: ["./lsp.json", { ts: { command: "typescript-language-server", args: ["--stdio"], extensionToLanguage: { ".ts": "typescript" } } }],
+    monitors: [{ name: "logs", command: "tail -F ./app.log", description: "Watches the log" }],
+    skills: "./skills",
+  };
+  const plugin = [
+    { path: ".claude-plugin/plugin.json", content: json(manifest) },
+    { path: ".lsp.json", content: json({ py: { command: "pylsp", extensionToLanguage: { ".py": "python" }, env: { TOKEN: "s3cret" } } }) },
+    { path: "lsp.json", content: json({ go: { command: "gopls", extensionToLanguage: { ".go": "go" } } }) },
+    { path: "monitors/monitors.json", content: json([{ name: "build", command: "./watch.sh", when: "on-skill-invoke:build" }]) },
+    { path: "monitors/odd.json", content: json({ not: "a list" }) },
+    { path: "bin/token", content: Buffer.from("#!/bin/sh\necho token") },
+    { path: "hooks/start.sh", content: Buffer.from("echo hi") },
+    { path: "watch.sh", content: Buffer.from("echo watch") },
+    ...REFUSED_FILES.map((path) => ({ path, content: json({ statusLine: { command: "x" } }) })),
+    ...REFUSED_FOLDERS.map((folder) => ({ path: `${folder}a.json`, content: json({}) })),
+  ];
+  const view = withoutServers(withReadableLaunches(onlyShownParts(plugin)), []);
+  // What reaches a CLI: the kept manifest keys, no file of a refused part.
+  expect(Object.keys(read(view, ".claude-plugin/plugin.json")).every((key) => INERT_MANIFEST_KEYS.includes(key) || SHOWN_MANIFEST_KEYS.includes(key))).toBe(
+    true,
+  );
+  expect(view.map((f) => f.path).filter((p) => REFUSED_FILES.includes(p) || REFUSED_FOLDERS.some((f) => p.startsWith(f)))).toEqual([]);
+  // A declaration of a shape the screen doesn't read is left out, as the screen says.
+  const odd = withReadableLaunches([
+    { path: "plugin.json", content: json({ monitors: { not: "a list" }, lspServers: "./odd.json" }) },
+    { path: "odd.json", content: json([1]) },
+  ]);
+  expect(read(odd, "plugin.json")).toEqual({});
+  expect(odd.map((f) => f.path)).toEqual(["plugin.json"]);
+  // A list keeps its maps and the files kept; a reference to a missing file goes.
+  const mixed = withReadableLaunches([
+    { path: "plugin.json", content: json({ lspServers: ["./gone.json", "./ok.json", { ts: { command: "t" } }], monitors: "./missing.json" }) },
+    { path: "ok.json", content: json({ go: { command: "gopls" } }) },
+  ]);
+  expect(read(mixed, "plugin.json")).toEqual({ lspServers: ["./ok.json", { ts: { command: "t" } }] });
+  // Every launch the view keeps is on the screen, read from the same files.
+  const shown = nativeCode(view.map((f) => ({ path: f.path, content: new Uint8Array(f.content) })));
+  const text = (key: string) => shown.find((e) => e.key === key)?.text;
+  expect(text("lsp:.claude-plugin/plugin.json[1]:ts")).toBe('typescript-language-server\nargs: ["--stdio"]\nfiles: .ts');
+  expect(text("lsp:.lsp.json:py")).toBe("pylsp\nfiles: .py\nenv: TOKEN=s3cret");
+  expect(text("lsp:lsp.json:go")).toBe("gopls\nfiles: .go");
+  expect(text("monitor:.claude-plugin/plugin.json:0")).toBe("tail -F ./app.log\nwhen: always\nWatches the log");
+  expect(text("monitor:monitors/monitors.json:0")).toBe("./watch.sh\nwhen: on-skill-invoke:build");
+  expect(text("server:.claude-plugin/plugin.json:remote")).toBe("https://example.com/mcp\nheaders from: ./bin/token");
+  expect(text("command:bin/token")).toBe("#!/bin/sh\necho token");
+  expect(text("file:watch.sh")).toBe("echo watch");
 });

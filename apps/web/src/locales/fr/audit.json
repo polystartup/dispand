@@ -39,7 +39,11 @@
       "finished": "Job terminé",
       "failed": "Job en échec",
       "skipped": "Aucun Job démarré",
-      "failureAcknowledged": "Échec pris en compte"
+      "failureAcknowledged": "Échec pris en compte",
+      "rerun": "Job en échec relancé"
+    },
+    "note": {
+      "read": "Note marquée comme lue"
     },
     "checkpoint": {
       "reached": "Point de contrôle atteint",
@@ -85,6 +89,9 @@
     "event": {
       "recorded": "Modification de ligne enregistrée"
     },
+    "table": {
+      "imported": "Lignes importées"
+    },
     "memory": {
       "written": "Mémoire écrite"
     },
@@ -124,7 +131,11 @@
       "nativeApproved": "Révision native d’un plugin approuvée",
       "nativeWanted": "Installation native d’un plugin demandée",
       "nativeDeclined": "Plugin natif retiré d’une CLI : il n’y est plus coché",
-      "nativeDeclineCleared": "Plugin natif réinstallé sur une CLI d’où il avait été retiré"
+      "nativeDeclineCleared": "Plugin natif réinstallé sur une CLI d’où il avait été retiré",
+      "unscanned": "Plugin installé ou mis à jour avant la fin de son analyse",
+      "autoUpdated": "Plugin mis à jour automatiquement",
+      "autoOn": "Mise à jour automatique activée pour un plugin",
+      "autoOff": "Mise à jour automatique désactivée pour un plugin"
     },
     "workspace": {
       "created": "Espace de travail créé",
@@ -133,7 +144,7 @@
       "runnerRevoked": "Runner révoqué",
       "runnerPairingRefused": "Appairage de runner refusé",
       "harnessMoved": "Harnais déplacé vers un autre runner",
-      "subscriptionEnrolled": "Abonnement personnel enrôlé",
+      "subscriptionEnrolled": "Abonnement personnel inscrit",
       "subscriptionEnded": "Abonnement personnel terminé",
       "invited": "Invitation à l’espace de travail créée",
       "invitationRevoked": "Invitation à l’espace de travail révoquée",
@@ -155,7 +166,7 @@
     },
     "profile": {
       "updated": "Profil mis à jour",
-      "passwordReset": "Mot de passe réinitialisé avec le code de configuration"
+      "passwordReset": "Mot de passe réinitialisé avec le code d’installation"
     },
     "budget": {
       "set": "Réglage des dépenses modifié",
@@ -209,12 +220,15 @@
     "rootId": "Cause racine",
     "questionId": "Question",
     "consultedJobId": "Job consulté",
+    "rerunOfJobId": "Job relancé",
+    "noteId": "Note",
     "proposalId": "Proposition",
     "toolId": "Id de l’outil",
     "tableId": "Id de la table",
     "rowId": "Ligne",
     "eventId": "Événement",
     "memoryId": "Mémoire",
+    "attachmentId": "Fichier",
     "setupStepId": "Étape de mise en place",
     "grantId": "Autorisation",
     "enrollmentId": "Inscription de l’abonnement",
@@ -276,6 +290,7 @@
     "events": "Événements",
     "found": "Trouvés",
     "queries": "Recherches",
+    "files": "Fichiers",
     "bytes": "Octets",
     "tool": "Outil Dispand",
     "action": "Action",
@@ -329,6 +344,7 @@
   },
   "family": {
     "job": "Jobs",
+    "note": "Notes",
     "checkpoint": "Points de contrôle",
     "question": "Questions et approbations",
     "consult": "Consultations",
@@ -338,6 +354,7 @@
     "poll": "Interrogations",
     "webhook": "Livraisons de webhook",
     "event": "Changements de lignes",
+    "table": "Importations de tables",
     "memory": "Écritures en mémoire",
     "agent": "Agents",
     "harness": "Harnais",

@@ -38,6 +38,21 @@ Status: Prototype
     real hour: twice in a repeated hour, never in a skipped one.
   - A schedule that falls due while a run of the same workflow is still going is **skipped**,
     and the skip shows in the workflow's recent fires.
+  - A trigger that starts by itself (a schedule, a table change, a poll, a webhook) that an agent proposes is made
+    **off**, unless its item says otherwise, and its approval card says so: a person turns it on. On the sheet a person
+    chooses: **Create trigger** makes it on, **Create, off** makes it off.
+  - A Table change trigger may hold up to five **conditions** on the row's values, a table view's filters, all of which
+    must hold: read on the row when the change is matched, so "Status is Approved" with a change to Status starts a Job
+    when Status becomes Approved. A change that doesn't meet them starts nothing and leaves no trace.
+  - A trigger may say what each Job must leave behind (**Done when**): a row it added or changed in a named table, read
+    from the Job's own Audit rows, and for a Table change, conditions on the row that started it, read when the Job
+    ends. The server checks it, never a model. A Job that ends well without it is failed with its own message; a check
+    whose table or field was deleted is skipped and the sheet says so. A Job keeps the check it started with.
+  - A person can **try** a saved schedule, poll or table change, on or off: one Job starts now for them, as the trigger
+    would start it (a poll's on an item a read finds now, a table change's on a recorded change it watches and whose row
+    meets its conditions now). It is a trial: steered from its start, so every change it wants waits for
+    their approval, run on the workspace's credential and never on a personal subscription. The trigger is unchanged.
+    A trial is tagged in every Job list and on its page, where its person turns the trigger on or tries it once more.
   - Any agent may have a trigger on **other agents' Jobs** (created, finished, or failed or
     stopped): its Job is told the other Job's id, agent and status, never its result or error,
     which it reads only through `jobs_get` if it may. It reacts to the workspace's Jobs and to shared conversations,
@@ -109,6 +124,13 @@ Status: Prototype
   - A run or a Job still going can be **stopped** from its page: its open steps fail with
     "Stopped", its questions expire and its sessions end at once, whatever they were doing. A
     stopped run is never resumed.
+  - A Job of a schedule, a button, a poll, a webhook or a table change that **failed** can be **run again**, once, by
+    its person or a person who manages the workspace: a new Job of its trigger starts from the input the failed one was
+    given (the same time, item, delivery or change), with the trigger and the agent as they are now, and the failure is
+    seen to. It stays the failed Job's person's, on their subscription only when they pressed. It counts toward the
+    trigger's Jobs per hour. A stopped Job, a chat, a trial, one whose trigger is off, deleted or now reads another input,
+    one whose input retention removed, one whose trigger a budget holds, or one whose poll item is tried again by itself or
+    was handled by another Job since, is not run again.
   - An agent's Jobs touch the workspace's data only if the agent was given a bundle: **Work on
     data** (rows of all tables, or of chosen ones) and **Change tables and fields**. Within a
     bundle a Job asks nothing; outside it, it is refused. Taking a bundle or a table back
@@ -287,7 +309,11 @@ Status: Prototype
     can be asked for in the chat.
   - The **platform skill** (`dispand-platform`, in Settings › Skills, built in and read-only)
     tells an agent how Dispand works and how to propose a setup. It comes with each version of
-    Dispand. Stem starts with it; any other agent may be given it, which grants nothing.
+    Dispand. Stem starts with it; any other agent may be given it, which grants nothing. Its
+    second skill, `dispand-guide`, is the user guide (`docs/user`) of that version: Stem answers
+    how-to questions from it, reading a page only when asked, and names the page it used.
+  - **Help** lists, searches and shows the same guide in the app, with no internet needed, and
+    finds its pages from the workspace search. Pages for the hosted edition only are left out.
   - Before writing an agent from scratch, Stem looks for **community skills** in the skill
     directory (skills.sh by default; a self-hosted install sets another address or turns it off,
     `DISPAND_SKILLS_DIRECTORY`). Stem searches it directly, with no approval, and every word it
@@ -306,6 +332,13 @@ Status: Prototype
     declines it, and it is made once, only once approved. Granting an agent a community plugin
     natively has the same effect, and its native version never runs: agents use the plugin's
     workspace copy, and it can't be installed natively on a CLI harness.
+  - An agent writes skills: corrected on how it does a kind of work, or walked through a task, it
+    proposes a new skill for itself or a change of one it holds (Stem and agents with `configure`:
+    of any of the workspace's own), text files only. Nothing is saved until a person approves it;
+    the card shows every file whole, a change before and after, the agents that follow it, and a
+    warning when the conversation had read outside text. A skill changed since is never
+    overwritten. Approved, it is the workspace's own, as one a person wrote. Built-in, plugin and
+    community skills are never changed this way.
   - A button or schedule trigger must say what the agent does (its instructions); a chat starts
     with the owner's words.
   - A Tool step cut by a restart **fails and is never called again**: the owner checks the tool
@@ -319,9 +352,17 @@ Status: Prototype
     used, a budget reached, Jobs at their limit per Job) is the workspace's: everyone who manages
     it sees it, with a notification where they allowed them once work is held, and the first answer
     settles it for all, with the name of who gave it; one about several Jobs stays open for the Jobs that answer left out. A workflow run at its limit per Job is also told to its starter, who alone can stop it. Steps on a person's own subscription cost
-    nothing and never pause. Agents with `configure` read the limits and the spend, and may
+    nothing and never pause, and a person's schedule that runs on it goes on firing; nor
+    does a budget hold a model marked as not charging. Agents with `configure` read the limits and the spend, and may
     propose a change of them; it is made only once a person who manages the workspace approves
     it. A proposal's spending changes come first, each with its before and after.
+- **What it did** (on every Job's page, for everyone who may read the Job): counted from the Job's own Audit rows, never
+  written for it: rows created, changed and deleted per table, each tool action with how often and how it ended, its
+  Questions and Approvals and their answers, memory written, consults and refused calls. A write to a person's private
+  memory counts for that person alone. A Job that finished having changed nothing says so, neutrally, and Your work, an
+  agent's Jobs tab and Runs mark it; not a conversation, nor a Job on Claude Code or Codex, whose own shell Dispand doesn't
+  see (its page says "No row changed and no tool action through Dispand"). A Job card in a chat says the rows it changed.
+  Agents with `configure` read it too (`jobs_did`), of their own tables.
 - **Audit** (sidebar, and a section of the page of a Job you started; only for the workspace's managers): what the agents' work did and met,
   newest first, 50 at a time. Today a Job's life: created (who or what made it), queued for its
   harness, started (on which harness and runner, or resumed), waiting for an answer, finished or
@@ -354,12 +395,14 @@ Status: Prototype
     single select, files, and links to a row of another table) with inline editing; a table
     can be made primitive, so changes to its rows can start agents' Jobs, and given a parent
     table its rows belong to, field management (add, rename, reorder, retype,
-    delete), sort and filter, a row detail and image upload. A retype shows how many cells
+    delete), sort and filter, a row detail and image upload, a CSV download of the rows
+    the filter and sort show, and a CSV import that matches columns to fields and says, before
+    anything is added, how many rows come in and which cells can't be read, or makes a new table from the file's header. A retype shows how many cells
     would be cleared before anything changes. Data steps in a workflow create, update and find
     rows, and what they take from upstream is added to the agents' expected outputs. Grid and
     Table widgets show a table's rows on any page and update live; pages are made, renamed, pinned
     to the sidebar and deleted in Settings › Pages.
-  - **What it leaves out:** charts, import and export, formulas and rollups, relations between
+  - **What it leaves out:** charts, import and export other than CSV, formulas and rollups, relations between
     tables, saved views, and files from workflows (a Data step can't set a file field; files are
     uploaded by hand). Agents never read or write tables themselves: data reaches an agent only
     as values a workflow wires into its prompt.

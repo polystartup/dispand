@@ -55,13 +55,13 @@ export async function rootGoing(db: Db | Tx, runId: string, refused: Refused, st
 
 /** Whether the install refuses the run's organization now; read only when it may refuse one. */
 export async function refusedRun(db: Db | Tx, runId: string, refused: Refused): Promise<boolean> {
-  if (!refused) return false;
+  if (!refused.organization) return false;
   const [row] = await db
     .select({ organizationId: workspaces.organizationId })
     .from(runs)
     .innerJoin(workspaces, eq(workspaces.id, runs.workspaceId))
     .where(eq(runs.id, runId));
-  return !!row && refused(row.organizationId);
+  return !!row && refused.organization(row.organizationId);
 }
 
 /**

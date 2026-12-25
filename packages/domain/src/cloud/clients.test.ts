@@ -1,6 +1,8 @@
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import Anthropic from "@anthropic-ai/sdk";
 import OpenAI from "openai";
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test } from "vitest";
 import { SecretError } from "../secrets.ts";
 import { stored } from "../messages/index.ts";
 import { contextTooLong, createModelClient, MAX_RETRY_WAIT_MS, MODEL_RETRIES, retryDelay } from "./clients.ts";
@@ -53,7 +55,7 @@ test("only what the SDKs retry is transient, unless the provider says otherwise"
   expect(retryDelay(streamed("invalid_request_error"), 0)).toBeUndefined();
   expect(retryDelay(new OpenAI.APIUserAbortError(), 0)).toBeUndefined();
   expect(retryDelay(new SecretError(), 0)).toBeUndefined();
-  expect(retryDelay(new Error("The model's stream ended before the response did"), 0)).toBeUndefined();
+  expect(retryDelay(new Error("anything else"), 0)).toBeUndefined();
   expect(retryDelay(undefined, 0)).toBeUndefined();
 });
 
@@ -142,6 +144,97 @@ test("an error a provider sends inside its stream is told and retried as the sam
   }
 });
 
+/** What each provider streams as it thinks, then as it starts a tool call. */
+const event = (data: { type: string }) => `event: ${data.type}\ndata: ${JSON.stringify(data)}\n\n`;
+const chunk = (delta: object) => `data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason: null }] })}\n\n`;
+const THINKING = {
+  anthropic:
+    event({ type: "message_start", message: { id: "msg_1", role: "assistant", content: [], usage: { input_tokens: 12, output_tokens: 1 } } } as never) +
+    event({ type: "content_block_start", index: 0, content_block: { type: "thinking", thinking: "", signature: "" } } as never) +
+    event({ type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: "Hmm." } } as never),
+  openai: event({ type: "response.reasoning_summary_text.delta", delta: "Hmm." } as never),
+  "openai-compatible": chunk({ reasoning_content: "Hmm." }),
+};
+const CALLING = {
+  anthropic: event({ type: "content_block_start", index: 1, content_block: { type: "tool_use", id: "t1", name: "search", input: {} } } as never),
+  openai: event({ type: "response.output_item.added", output_index: 0, item: { type: "function_call", id: "fc_1", call_id: "t1", name: "search" } } as never),
+  "openai-compatible": chunk({ tool_calls: [{ index: 0, id: "t1", function: { name: "search", arguments: "" } }] }),
+};
+
+test.each(
+  (["anthropic", "openai", "openai-compatible"] as const).flatMap((kind) => [
+    [kind, "reset"] as const,
+    [kind, "closed early"] as const,
+    [kind, "closed before anything"] as const,
+  ]),
+)("a connection to %s %s is one that was lost: asked again, and told as unreachable", async (kind, how) => {
+  const server = createServer((_req, res) => {
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    if (how === "closed before anything") return void res.end();
+    res.write(THINKING[kind] + CALLING[kind], () => (how === "reset" ? setTimeout(() => res.destroy(), 20) : res.end()));
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  onTestFinished(() => void server.close());
+  const host = `127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const baseUrl = `http://${host}`;
+  let generated = 0;
+  let called = 0;
+  const err = await createModelClient({ kind, model: "m", systemPrompt: "", apiKey: "sk-test", baseUrl })
+    .turn({
+      system: "",
+      items: [{ role: "user", text: "Hi" }],
+      tools: [],
+      ...collect(),
+      onGenerated: (bytes) => (generated += bytes),
+      onToolCall: () => called++,
+    })
+    .then(
+      () => expect.unreachable(),
+      (e: unknown) => e,
+    );
+  expect(retryDelay(err, 0)).toBeDefined();
+  expect(providerError(err, { kind, baseUrl })).toBe(stored("cloud.fail.unreachable", { host }));
+  if (how === "closed before anything") return;
+  expect(generated).toBeGreaterThan(0);
+  // The runner makes no call again once told of one.
+  expect(called).toBe(1);
+});
+
+test("a stream that isn't JSON is no lost connection: it isn't asked again", async () => {
+  for (const kind of ["anthropic", "openai", "openai-compatible"] as const) {
+    const err = await createModelClient(
+      { kind, model: "m", systemPrompt: "", apiKey: "sk-test", baseUrl: "https://llm.example.test/v1" },
+      { fetch: async () => new Response("event: x\ndata: {not json\n\n", { status: 200, headers: { "content-type": "text/event-stream" } }) },
+    )
+      .turn({ system: "", items: [{ role: "user", text: "Hi" }], tools: [], ...collect() })
+      .catch((e: unknown) => e);
+    expect(err, kind).toBeInstanceOf(Error);
+    expect(retryDelay(err, 0), kind).toBeUndefined();
+  }
+});
+
+test("an answer that ended for a reason no provider documents fails as the provider's error, never as an answer", async () => {
+  const anthropic = fixture("anthropic-end.sse").replace('"end_turn"', '"broken_off"');
+  const openai = `event: response.incomplete\ndata: ${JSON.stringify({
+    type: "response.incomplete",
+    sequence_number: 1,
+    response: { id: "resp_1", status: "incomplete", incomplete_details: { reason: "broken_off" }, output: [] },
+  })}\n\n`;
+  for (const [kind, sse] of [
+    ["anthropic", anthropic],
+    ["openai", openai],
+  ] as const) {
+    const err = await createModelClient(
+      { kind, model: "m", systemPrompt: "", apiKey: "sk-test" },
+      { fetch: async () => new Response(sse, { status: 200, headers: { "content-type": "text/event-stream" } }) },
+    )
+      .turn({ system: "", items: [{ role: "user", text: "Hi" }], tools: [], ...collect() })
+      .catch((e: unknown) => e);
+    expect(err, kind).toBeInstanceOf(Error);
+    expect(providerError(err, { kind }), kind).toBe(stored("cloud.fail.providerFailed"));
+  }
+});
+
 test("an account out of credit isn't asked again, however the provider says so, and a connection that failed still is", () => {
   const h = { kind: "openai" as const };
   const quota = OpenAI.APIError.generate(429, { error: { type: "insufficient_quota", code: "insufficient_quota" } }, undefined, new Headers());
@@ -150,4 +243,28 @@ test("an account out of credit isn't asked again, however the provider says so, 
   const cut = new OpenAI.APIConnectionError({ message: "reset" });
   expect(retryDelay(cut, 0)).toBeDefined();
   expect(providerError(cut, h)).toBe(stored("cloud.fail.unreachable", { host: "api.openai.com" }));
+});
+
+test.each([
+  ["anthropic", { kind: "anthropic" as const, model: "claude-opus-5-5", systemPrompt: "", apiKey: "k" }, "anthropic-tool-use.sse"],
+  ["openai", { kind: "openai" as const, model: "gpt-5.6", systemPrompt: "", apiKey: "k" }, "responses-tool-use.sse"],
+  [
+    "openai-compatible",
+    { kind: "openai-compatible" as const, model: "m", systemPrompt: "", apiKey: "k", baseUrl: "https://llm.example/v1" },
+    "chat-tool-use.sse",
+  ],
+] as const)("the %s client sizes every streamed delta, its tool arguments too, for a call cut before its counts", async (_kind, harness, name) => {
+  const fetch = async () => new Response(fixture(name), { status: 200, headers: { "content-type": "text/event-stream" } });
+  let generated = 0;
+  const tools = [{ name: "web_search", description: "Search", inputSchema: { type: "object" } }];
+  const turn = await createModelClient(harness, { fetch }).turn({
+    system: "",
+    items: [{ role: "user", text: "Find dispand" }],
+    tools,
+    ...collect(),
+    onGenerated: (bytes) => (generated += bytes),
+  });
+  // The text and the tool's arguments, as streamed: `{"query":"dispand","limit":3}`.
+  expect(turn.text).toBe("Let me search.");
+  expect(generated).toBeGreaterThanOrEqual(Buffer.byteLength(turn.text) + Buffer.byteLength(JSON.stringify(turn.toolCalls[0]!.args)));
 });

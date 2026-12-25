@@ -1,8 +1,10 @@
+import { execFile } from "node:child_process";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
+import { promisify } from "node:util";
 import type { Options, query, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { attachmentPath, type HarnessEvent } from "@dispand/runner-protocol";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
@@ -86,6 +88,23 @@ test("files named .mcp.json, CLAUDE.md or AGENTS.md land read-only under generat
   expect((await lstat(join(dir, ".dispand/attachments/att_2/file.md"))).mode & 0o777).toBe(0o444);
   // The same message again: what is there stays.
   await writeAttachments(dir, files);
+});
+
+test.each([
+  ["whose write failed", "trap '' XFSZ;"],
+  ["whose writer was killed", ""],
+])("a file %s part-way leaves nothing under its name, and is copied whole the next time", async (_name, trap) => {
+  const dir = await runDir();
+  const file = { attachmentId: "att_1", path: ".dispand/attachments/att_1/file.pdf" };
+  const bytes = Buffer.alloc(1024 * 1024, "x");
+  // A file size limit stops the write part-way, as a full disk does: an error, or the signal's end when nothing ignores it.
+  const script = `const { writeAttachments } = await import(${JSON.stringify(join(import.meta.dirname, "attachments.ts"))});
+    await writeAttachments(${JSON.stringify(dir)}, [{ file: ${JSON.stringify(file)}, bytes: Buffer.alloc(${bytes.length}, "x") }]).then(() => console.log("copied"), (err) => console.log(err.name));`;
+  const { stdout } = await promisify(execFile)("sh", ["-c", `${trap} ulimit -f 100; exec "$0" --input-type=module -e "$1"`, process.execPath, script]);
+  expect(stdout.trim()).toBe("AttachmentsRefused");
+  expect(await readdir(join(dir, ".dispand/attachments/att_1"))).not.toContain("file.pdf");
+  await writeAttachments(dir, [{ file, bytes }]);
+  expect(bytes.equals(await readFile(join(dir, file.path)))).toBe(true);
 });
 
 test("a crafted target path naming a control file is refused before anything is written", async () => {
@@ -377,5 +396,75 @@ test("a stop that comes while a resume's start fetches its files: its CLI never 
   expect(Date.now() - began).toBeLessThan(10_000);
   expect(launched).toBe(0);
   expect(events.map(([, e]) => e.type)).toEqual(["session-ended"]);
+  await sessions.shutdown();
+});
+
+test("a file a session's agent read is fetched naming that session, and lands in its run folder; a session not running gets none", async () => {
+  const base = await realpath(await mkdtemp(join(tmpdir(), "sessions-")));
+  made.push(base);
+  const asked: string[] = [];
+  const http = createServer((req, res) => {
+    asked.push(req.url ?? "");
+    // Dispand serves only a file the session's Job may read: any other is a 404.
+    if (req.url?.startsWith("/runner/attachments/att_7?")) res.writeHead(200, { "content-type": "application/octet-stream" }).end("%PDF-1.7");
+    else res.writeHead(404).end();
+  });
+  await new Promise<void>((r) => http.listen(0, "127.0.0.1", r));
+  onTestFinished(() => new Promise<void>((r) => http.close(() => r())));
+  const server = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+  let cwd = "";
+  const fake = (({ prompt, options }: { prompt: AsyncIterable<SDKUserMessage>; options?: Options }) => {
+    cwd = options!.cwd!;
+    async function* script(): AsyncGenerator<SDKMessage> {
+      yield { type: "system", subtype: "init", session_id: "cli-1" } as SDKMessage;
+      for await (const _ of prompt) yield { type: "result", subtype: "success", result: "ok", session_id: "cli-1" } as SDKMessage;
+    }
+    return Object.assign(script(), { interrupt: vi.fn(async () => undefined), setMcpServers: vi.fn(async () => ({ added: [], removed: [], errors: {} })) });
+  }) as unknown as typeof query;
+  const sessions = new Sessions({ server, roots: [join(base, "root")], allowBypass: false }, () => undefined, {
+    claude: { query: fake },
+    resumeMap: join(base, "state", "sessions.json"),
+    claudeVersion: "2.1.311",
+    skills: { server, token: "rt_1", stateDir: join(base, "state") },
+  });
+  await sessions.handle({
+    type: "session.start",
+    start: {
+      sessionId: "ses_1",
+      harness: "claude-code",
+      cwd: { mode: "per-run", runKey: "run_a" },
+      systemPrompt: "",
+      prompt: "",
+      expectedOutputs: [],
+      interactive: true,
+      permissionMode: "default",
+      skills: [],
+      mcpServers: [],
+    },
+  });
+  await vi.waitFor(() => expect(cwd).not.toBe(""), { timeout: 20_000 });
+  const file = { attachmentId: "att_7", path: attachmentPath("att_7", "invoice.pdf") };
+  expect(await sessions.fetchFiles({ type: "files.fetch", requestId: "q_1", sessionId: "ses_1", files: [file] })).toEqual({
+    type: "files.fetched",
+    requestId: "q_1",
+  });
+  expect(asked).toEqual(["/runner/attachments/att_7?session=ses_1"]);
+  expect(await readFile(join(cwd, file.path), "utf8")).toBe("%PDF-1.7");
+  expect(await sessions.fetchFiles({ type: "files.fetch", requestId: "q_2", sessionId: "ses_other", files: [file] })).toEqual({
+    type: "files.fetched",
+    requestId: "q_2",
+    error: "This session isn't running on its runner any more.",
+  });
+  expect(asked).toHaveLength(1);
+  // One Dispand refuses: the reply says so in a fixed sentence (never the runner's own words, which name its folders), and nothing lands.
+  const refused = { attachmentId: "att_8", path: attachmentPath("att_8", "salaries.pdf") };
+  expect(await sessions.fetchFiles({ type: "files.fetch", requestId: "q_3", sessionId: "ses_1", files: [refused] })).toEqual({
+    type: "files.fetched",
+    requestId: "q_3",
+    error: "The runner couldn't copy the file.",
+  });
+  expect(asked.at(-1)).toBe("/runner/attachments/att_8?session=ses_1");
+  await expect(readFile(join(cwd, refused.path))).rejects.toThrow();
+  sessions.stopAll("done");
   await sessions.shutdown();
 });

@@ -61,6 +61,20 @@ test("workflow create, get, list, update (new version only on change), delete", 
   await call(router.agents.delete, { id: agent.id }, { context });
 });
 
+test("a save made from an older version is refused, unless the steps it holds are the newest already", async () => {
+  const { context, agent } = await setup();
+  const opened = await call(router.workflows.create, { name: "Ship" }, { context });
+  const newer = withStep(opened.def, agent.id);
+  await call(router.workflows.update, { id: opened.id, name: "Ship", def: newer, version: 1 }, { context });
+
+  const renamed = { id: opened.id, name: "Renamed", def: opened.def, version: 1 };
+  await expect(call(router.workflows.update, renamed, { context })).rejects.toMatchObject({ code: "CONFLICT", data: { key: "workflows.changed" } });
+  expect(await call(router.workflows.get, { id: opened.id }, { context })).toMatchObject({ name: "Ship", version: 2, def: newer });
+
+  // A save sent again after its answer was lost.
+  expect(await call(router.workflows.update, { id: opened.id, name: "Ship", def: newer, version: 1 }, { context })).toMatchObject({ version: 2 });
+});
+
 test("a deleted workflow no longer lists, opens or runs, loses its schedule and widgets, and keeps its runs as history", async () => {
   const { context, agent } = await setup();
   const wf = await call(router.workflows.create, { name: "Ship" }, { context });
@@ -168,9 +182,11 @@ test("an agent used by a run still going cannot be deleted, even once the workfl
       ...got.run,
       // The list keeps a trigger's type only (`own` stays on the run).
       trigger: { type: "manual" },
+      trial: false,
       workflowName: "Ship",
       startedBy: null,
       queued: false,
+      unchanged: false,
       title: null,
       waitingOn: null,
       consultedBy: null,

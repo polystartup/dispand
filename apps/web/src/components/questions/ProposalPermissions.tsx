@@ -177,6 +177,10 @@ function AgentName({ grant, items, names }: { grant: Grant; items: Items; names:
 /** The agents given access that the overview tells apart: new or existing, with what they can do and where. */
 export type AccessGroup = { isNew: boolean; count: number; bundles: string[]; tables: "all" | unknown[] | undefined };
 
+/** Whether the overview's access lines tell this grant: something given, not taken away (an agent left with no table and no permission gains nothing). */
+export const tellsAccess = (g: Grant) =>
+  (g.bundles?.length ?? 0) > 0 || g.tables === "all" || (g.tables?.length ?? 0) > 0 || (g.learns?.length ?? 0) > 0 || g.runs.length > 0;
+
 /**
  * The grants as the overview says them, each as its item gives it (a bundle with the tables of the same item): the agents
  * alike in what they may do and where, counted once each; and how many more agents are given something the sentences leave to
@@ -196,8 +200,6 @@ export function accessGroups(grants: Grant[]): { groups: AccessGroup[]; others: 
     groups.set(key, group);
   }
   const told = new Set(grants.filter((g) => g.bundles?.length).map((g) => g.key));
-  // Something given, not taken away: an agent left with no table and no permission isn't one that gains.
-  const gains = (g: Grant) => g.tables === "all" || (g.tables?.length ?? 0) > 0 || (g.learns?.length ?? 0) > 0 || g.runs.length > 0;
-  const others = new Set(grants.filter((g) => gains(g) && !told.has(g.key)).map((g) => g.key));
+  const others = new Set(grants.filter((g) => tellsAccess(g) && !told.has(g.key)).map((g) => g.key));
   return { groups: [...groups.values()], others: others.size };
 }

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { QueryClientProvider } from "@tanstack/react-query";
+import { onlineManager, QueryClientProvider } from "@tanstack/react-query";
 import { createQueryClient } from "../../lib/query-client.ts";
 import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -25,6 +25,7 @@ function open() {
 
 afterEach(() => {
   cleanup();
+  onlineManager.setOnline(true);
   vi.resetAllMocks();
 });
 
@@ -116,6 +117,31 @@ test("a successful creation keeps its link when refreshing the pending list fail
   await user.type(screen.getByLabelText("Email address"), pending.email);
   await user.click(screen.getByRole("button", { name: "Create link" }));
   expect((await screen.findByLabelText<HTMLInputElement>("Invitation link")).value).toContain("#" + token);
+});
+
+test("a link shown once stays through a network loss, which hides only the list", async () => {
+  workspace.invitations.mockResolvedValue([]);
+  workspace.invite.mockImplementation(async () => {
+    workspace.invitations.mockResolvedValue([pending]);
+    return { id: pending.id, token, expiresAt: pending.expiresAt };
+  });
+  const client = open();
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Invite person" }));
+  await user.type(screen.getByLabelText("Email address"), pending.email);
+  await user.click(screen.getByRole("button", { name: "Create link" }));
+  const link = await screen.findByLabelText<HTMLInputElement>("Invitation link");
+  expect(await screen.findByText(pending.email)).toBeTruthy();
+  onlineManager.setOnline(false);
+  // The list's next poll, paused offline.
+  act(() => void client.invalidateQueries());
+  expect(await screen.findByText("Could not load invitations.")).toBeTruthy();
+  expect(screen.queryByText(pending.email)).toBeNull();
+  expect(screen.getByLabelText("Invitation link")).toBe(link);
+  act(() => onlineManager.setOnline(true));
+  expect(await screen.findByText(pending.email)).toBeTruthy();
+  expect(screen.getByLabelText("Invitation link")).toBe(link);
+  expect(link.value).toContain("#" + token);
 });
 
 test("replacing a link immediately updates the revocation target while the list refreshes", async () => {

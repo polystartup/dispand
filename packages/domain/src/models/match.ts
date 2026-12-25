@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { EFFORTS } from "../harnesses/model.ts";
 import { CATALOG, classOf, MODEL_CLASSES } from "./catalog.ts";
+import { widensWhenAbsent } from "../platform/strict-input.ts";
 
 // An agent's "Match tags" model rule, and which connections it matches for one requester. Pure: the caller reads
 // the facts (harnesses, the requester's enrollments, free slots, budget holds) at use and passes them in.
@@ -17,11 +18,11 @@ type Billing = (typeof BILLINGS)[number];
 export const ModelRule = z
   .object({
     v: z.literal(1),
-    class: z.array(z.enum(MODEL_CLASSES)).max(MODEL_CLASSES.length).default([]),
-    provider: z.array(z.enum(PROVIDERS)).max(PROVIDERS.length).default([]),
-    billing: z.array(z.enum(BILLINGS)).max(BILLINGS.length).default([]),
+    class: widensWhenAbsent(z.array(z.enum(MODEL_CLASSES)).max(MODEL_CLASSES.length).default([])),
+    provider: widensWhenAbsent(z.array(z.enum(PROVIDERS)).max(PROVIDERS.length).default([])),
+    billing: widensWhenAbsent(z.array(z.enum(BILLINGS)).max(BILLINGS.length).default([])),
     /** Harness ids: a rename keeps the tag. */
-    harness: z.array(z.string().min(1).max(100)).max(100).default([]),
+    harness: widensWhenAbsent(z.array(z.string().min(1).max(100)).max(100).default([])),
     effort: z.enum(EFFORTS).nullable().default(null),
   })
   .refine((r) => r.class.length + r.provider.length + r.billing.length + r.harness.length > 0, { message: "empty" });
@@ -42,7 +43,7 @@ export type HarnessFacts = {
   free: boolean;
   /** A metered key serves it: a cloud harness's key, or its runner's model key for its provider. An OpenAI-compatible endpoint is the workspace's, with a key or none. */
   key: boolean;
-  /** A budget holds metered work of this Job now. */
+  /** A budget holds this Job's metered work on it now: never on an endpoint that doesn't charge. */
   held: boolean;
   /** The requester's live enrollment on this CLI's runner: `ok`, or `signIn` when it must be signed in again; null: none. */
   enrollment: "ok" | "signIn" | null;
@@ -87,15 +88,17 @@ export function matches(rule: ModelRule, harnesses: readonly HarnessFacts[]): Ca
       if (rule.class.length && (!provider || !rule.class.includes(classOf(model ?? "") as never))) continue;
       for (const billing of billings) {
         if (rule.billing.length && !rule.billing.includes(billing)) continue;
-        const blocked = !h.online
-          ? "offline"
-          : billing === "user" && h.enrollment === "signIn"
-            ? "signIn"
-            : billing === "workspace" && h.held
-              ? "budget"
-              : !h.free
-                ? "busy"
-                : undefined;
+        // The sign-in before the runner: once connected, it still couldn't take the work.
+        const blocked =
+          billing === "workspace" && h.held
+            ? "budget"
+            : billing === "user" && h.enrollment === "signIn"
+              ? "signIn"
+              : !h.online
+                ? "offline"
+                : !h.free
+                  ? "busy"
+                  : undefined;
         const at = CATALOG.entries.findIndex((e) => e.model === model);
         ranked.push({
           c: { harnessId: h.id, model, billing, ...(blocked ? { blocked } : {}) },

@@ -131,16 +131,25 @@
   revision kept (too large, or imported before revisions were kept) is left out. The pin moves
   only after a screen that showed what the revision runs natively (`plugins/native-code.ts`): the
   install, update and approve-native screens, and a Job's proposal item that installs a plugin
-  (the install's token covers the revision it showed), list its hooks, its stdio servers' launches
-  (environment names, never values) and the files they run, and an update or approval shows them
+  (the install's token covers the revision it showed), list its hooks (each with what it runs or
+  sends: a command with its arguments, a URL with its header and environment names, a prompt, an
+  MCP tool call; a form no CLI reads is shown as such, by its type and key names, never left out;
+  masked are only the slots credentials go in: header values, a URL's user,
+  password and query values; the rest is shown whole, as a script's text is), its servers (a stdio
+  server's launch with its environment as the plugin's author wrote it, `NAME=value`, a long value cut with its length, since a value can change what runs and is the plugin's, not the workspace's; one reached by URL by its address, its
+  headers' names and the command that makes them, `headersHelper`), its language servers (launch, the
+  file types each starts for, its environment as written and its options' names), its monitors (shell command, when it
+  starts), every file of `bin/` as a command the agent can run by its name, and the files they run, and an update or approval shows them
   against the pinned revision with every other changed file (markdown no hook or server names by
   path only, since its text is on the screen's other sections). Any change to the native revision
   makes an update stop on its screen, and the screen's token covers the whole revision, so one
-  that moved since is refused. A runner gets
+  that moved since is refused. A revision pinned before the screen listed all of this stays pinned without a new
+  approval; its next update or native approval shows the full listing. A runner gets
   a revision's files (`GET /runner/native-plugins/<plugin id>?digest=`) only while a live session
   on that runner holds it: the agent of that session's run is granted the plugin, in the plugin's workspace,
   and that digest is still the pinned one (`sessionHolds`), checked at each request; 404 once the session has
-  ended. Where it may go follows the sessions; who moves the pin does not change. The supervisor keeps a revision under
+  ended. Where it may go follows the sessions; who moves the pin does not change. Approving a native revision reads
+  the plugin at its installed commit, under today's listing, whether the listing moved past it or not. The supervisor keeps a revision under
   its own state folder's `native-plugins/<digest>` only after checking its files against the digest the start
   named (caps, safe paths, then the digest), written whole and read-only. Its safe paths are a skill
   package's, plus the plugin root's own `.mcp.json` (`isNativePluginPath`): a native revision is
@@ -150,7 +159,16 @@
   servers Dispand manages as tools (protocol 39, `managedServers`): at each start the supervisor
   derives, from the unmodified stored files, the session's own read-only view of the plugin with
   those servers' declarations left out (`.mcp.json`, `mcp.json`, a manifest's `mcpServers` and the
-  files it names), and a manifest references only files the filter wrote. That filter is a first
+  files it names), and a manifest references only files the filter wrote, whether or not a server is
+  managed: a reference to anything else (a URL, an MCP bundle) is dropped, with the bundle. The view
+  keeps only the parts the screen shows, or that load nothing, classed once for both sides in the
+  runner protocol (`plugin-parts.ts`, `onlyShownParts`): any other manifest key (settings,
+  `experimental`, output styles, themes, workflows, channels, dependencies...) and the files a CLI
+  reads by convention for those (`settings.json`, `.app.json`, `output-styles/`, `themes/`,
+  `workflows/`, `hljs/`) never reach a CLI, and a manifest that isn't a JSON object is dropped whole.
+  A test holds what each pinned CLI reads from a plugin against that table, so a CLI update that
+  reads a new part fails until it is classed. A language-server or monitor declaration of a shape
+  the screen doesn't read is dropped whole (`withReadableLaunches`). A start names native plugins only to a runner that builds this view (protocol 57, `NATIVE_VIEW_PROTOCOL`): an older one gets none, so its sessions run without them until it is updated. The managed-server filter is a first
   layer; the guarantee is the check at use (`managedLoaded`): once a CLI has started a session
   (Claude Code's `mcpServerStatus` over the SDK's control channel, Codex's `mcpServerStatus/list`, before its first turn), a server
   it reports loaded from a native plugin that is one of that plugin's managed servers stops the
@@ -215,7 +233,10 @@
   `fetchGit` (`packages/domain/src/plugins/git.ts`): `https://` only (no credentials in the URL;
   `file://` only in a development build with `DISPAND_GIT_FILE_URLS=1`, for e2e fixtures),
   redirects not followed, no prompts, hooks, submodules, LFS or system and user git config,
-  60 s and 200 MiB on disk at most (a limit kills git's whole process group), into a temp folder removed afterwards. A plugin in the
+  60 s and 200 MiB on disk at most (a limit kills git's whole process group), into a temp folder removed afterwards. Reading
+  it is bounded too, since the server has one event loop for everyone: a frontmatter is parsed only up to 8 KiB, and one
+  read's frontmatters (a plugin's skills and agents, a package's skills) up to 128 KiB together; the regular expressions
+  run on its text are linear (`parse-time.test.ts`). A plugin in the
   Agent Plugins layout (a root `plugin.json`) is read with that standard's rules. A schema-less root object may use the Claude loader when a named Claude manifest exists; explicit schemas never fall back. Both loaders run under the same
   limits: its `$schema` ids are known, never fetched; a linked `plugin.json` rejects it; its
   stdio servers are read (a `./` command and `cwd` that stay inside the plugin, or a `cwd` in
@@ -287,6 +308,65 @@
   index, 2 MiB per file and 32 MiB and 60 s per read. A skill whose name isn't a skill name, or
   whose files include a path `isSafeRelativePath` refuses, is listed as not imported, and its
   files are never requested. Every other skill goes through `validatePackage`.
+- **With plugin scans, a write stores only content whose own scan it accepted; a scan grants
+  nothing.** An install may give `buildApp` a `pluginScans` option (`plugins/scans.ts`) that tells
+  what a read of a plugin's content was found to do. Without it nothing is asked or checked. With
+  it, a scan is of a content digest (`readDigest`: the contents as merged with the listing, the
+  stdio files and the native files, by path and hash; never the address or commit), and only the
+  server's own read gives one: no client sends files or a digest. `install`, `update` (one with
+  nothing to review included) and `approveNative` each compute the digest of the one read they
+  store, not the preview's, and `checkScan` (`plugins/scan-check.ts`) refuses it unless the write
+  names the scan shown and that scan is still the digest's, or a person chose `unscanned` while the
+  digest has no finished scan or one of notes at most. A Job's write never carries `unscanned`
+  and needs a finished scan; a scan found malicious is refused to everyone. What a Job reads of a
+  scan is its verdict and its findings' kinds, severities and places, never a quoted line
+  (`forJob`); an open card reads a digest's scan again with `plugins.scanOf`, which asks for
+  nothing and gives a Job the same view. The card shows finding kinds from a fixed list,
+  translated in the app, and the quoted line as code: no sentence a scanner wrote. A Job's proposed
+  install carries its digest and that Job's view of the scan; the card reads it again for the person,
+  and Approve stays off until it is finished. That is a convenience: the write's own check is what
+  holds. Discover marks an entry the option says is blocked, which only spares the person a sheet that
+  can't install it. Approvals, the runner's sandbox and community steering apply whatever a scan says.
+- **A client never chooses the commit a plugin is read at.** With plugin scans, a preview whose
+  read has no finished scan may offer the entry's latest scanned version (never when the newest
+  is malicious, never for a skill site), and `preview`, `install`, `updatePreview` and `update` take
+  its `sha`. Each read checks it again against `latestScanned` (`atCommit` in
+  `plugins/scan-check.ts`), else `CONFLICT`; without the option a `sha` is always refused. The option's
+  `latestScanned` gives none while the entry's newest seen commit is malicious, so a read at a commit
+  offered before is refused then too. For an
+  update, the offered commit must also have been first seen after the installed one and descend from
+  it (`isDescendant`, within 500 commits): nothing goes back or onto another line. The read at that
+  commit is under today's listing and checked on its own digest like any other: content that reads
+  differently from what was scanned is unscanned. Its scan is asked as not listed, so a commit a
+  client named never becomes a marketplace's listed version.
+- **An update by itself moves only what needs no decision, as the manager who turned it on.** A
+  manager may set an installed plugin to update by itself, off by default (`setAutoUpdate`, a
+  person's own act: never a Job). It is refused for a skill site or a generated plugin and, with
+  plugin scans, while the installed version has no finished scan or one found malicious. The
+  server's hourly sweep (`followPlugins`, `plugins/follow.ts`) looks at each installed plugin at most
+  once a day: it syncs its marketplace, records the version a person would update to
+  (`plugins.available_sha`), and moves those set to update by themselves. Each move
+  (`quietUpdate`, `plugins/auto-update.ts`) runs as that manager through `updatePreview` and
+  `update` themselves, under the server-owned `autoUpdate` identity (`rpc/context.ts`): no session,
+  the workspace given by the server, the person's role read live at each call, and `notJob`
+  refuses it, so it reaches nothing a person's own session alone may do. A manager who no longer
+  manages the workspace turns it off (`plugin.autoOff`). The update applies only while, under the
+  plugin's lock, it is still on as that manager and the installed content is the one its scan was
+  compared with. It moves only to the commit offered as the
+  latest scanned version after the installed one (checked again at use as above), with the preview's
+  token and its digest's scan, and only when that preview has no conflict with the workspace's
+  edits, no addition, removal, widening or table change, no change of an agent's or a trigger's
+  instructions, and a finished scan no worse than the installed one's (`worse`: malware, more
+  findings of any kind and severity, a file the model didn't read, or a file not scanned whose
+  bytes are new). Skill text, silent changes and the native revision move without anyone reading
+  them: that is what turning it on accepts. Without plugin scans it follows the commit its
+  marketplace lists, which nobody checked (the switch says so): only one built on the installed
+  commit (`isDescendant`), and the update applies only that commit, the one its preview read. The
+  same rules hold, but anything that runs on runners waits for a manager: a native revision that
+  changes more than markdown no hook or server names (hooks included), a stdio server's files, or a
+  server's definition. The native approval stays the gate there: such a move never moves the native
+  revision (`movesNativePin`), so a markdown file a hook reads runs as approved until a manager
+  approves the new one. Only skill text and silent changes move. Each move is a `plugin.autoUpdated` row.
 
 Native installation identity records the resolved Git root, and a subdirectory plugin's folder, at
 import and update. An import made before that must be updated before a native install. An explicit native-install intent requires the

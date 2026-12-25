@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import type { Db } from "@dispand/domain";
 import { upgradeRunner } from "@dispand/domain/upgrade";
 import { MAX_RESULT_BODY_BYTES } from "@dispand/runner-protocol";
-import handler, { createServerEntry } from "@tanstack/react-start/server-entry";
+import { createServerEntry, createStartHandler, defaultStreamHandler } from "@tanstack/react-start/server";
 import { serve as listen, type Server, type ServerMiddleware } from "srvx";
 
 // For the production entry, which reads its settings through the bundle like the rest of the server.
@@ -51,8 +51,8 @@ export async function closeApp(): Promise<void> {
   await (await import("./server/app.ts")).closeApp();
 }
 
-// No request needs more than 1 MiB but an upload (`files.upload` and `files.hold`, 10 MiB of file plus multipart
-// overhead; `skills.create` and `skills.update`, 8 MiB of files in base64) and a runner tool's
+// No request needs more than 1 MiB but an upload (`files.upload`, `files.hold` and `rows.import`, 10 MiB of file plus multipart
+// overhead; `skills.create` and `skills.update`, 8 MiB of files in base64; a file a runner hands back, `/runner/files/<id>`) and a runner tool's
 // result (`/mcp/job/files`, up to 20 files of 10 MiB in base64, kept or refused whole): the API
 // and auth take small JSON bodies. A body announced larger than its path's cap
 // gets a 413 at once, and one without a length (chunked) a 411, so no body runs past its cap;
@@ -61,11 +61,19 @@ const MAX_REQUEST_BODY_BYTES = 1024 * 1024;
 const MAX_UPLOAD_BODY_BYTES = 11 * 1024 * 1024;
 // `/mcp`'s largest legal call (the domain's `connector/mcp.ts`, where the SDK caps it again): kept here, as this entry loads no domain code.
 const MAX_CONNECTOR_BODY_BYTES = 1.25 * 1024 * 1024;
-const UPLOAD_PATHS = new Set(["/api/rpc/files/upload", "/api/rpc/files/hold", "/api/rpc/skills/create", "/api/rpc/skills/update"]);
+const UPLOAD_PATHS = new Set([
+  "/api/rpc/files/upload",
+  "/api/rpc/files/hold",
+  "/api/rpc/rows/import",
+  "/api/rpc/rows/importNew",
+  "/api/rpc/skills/create",
+  "/api/rpc/skills/update",
+]);
 const capOf = (request: Request) => {
   const path = URL.parse(request.url)?.pathname ?? "";
   if (path === "/mcp" || path === "/mcp/") return MAX_CONNECTOR_BODY_BYTES;
-  return path === "/mcp/job/files" ? MAX_RESULT_BODY_BYTES : UPLOAD_PATHS.has(path) ? MAX_UPLOAD_BODY_BYTES : MAX_REQUEST_BODY_BYTES;
+  if (path === "/mcp/job/files") return MAX_RESULT_BODY_BYTES;
+  return UPLOAD_PATHS.has(path) || path.startsWith("/runner/files/") ? MAX_UPLOAD_BODY_BYTES : MAX_REQUEST_BODY_BYTES;
 };
 const refuseLargeBodies = (request: Request, next: () => Response | Promise<Response>) => {
   if (request.headers.has("transfer-encoding") && !request.headers.has("content-length")) return new Response(null, { status: 411 });
@@ -135,5 +143,28 @@ export async function serve(
   return server;
 }
 
-const entry = createServerEntry({ fetch: async (...args) => withPageSecurity(await handler.fetch(...args)) });
+// Start's handler itself, not its default entry: that one is already wrapped in `createServerEntry`, whose catch
+// prints an unexpected error whole before any catch around it runs.
+const startHandler = createStartHandler(defaultStreamHandler);
+
+/** An HTTP status an error carries (Start answers with it and prints nothing), as Start reads it. */
+const httpStatus = (error: unknown): boolean =>
+  [error, (error as { cause?: unknown } | null)?.cause].some((e) => {
+    const status = Number((e as { status?: unknown; statusCode?: unknown } | null)?.status ?? (e as { statusCode?: unknown } | null)?.statusCode);
+    return status >= 400 && status <= 599;
+  });
+
+const entry = createServerEntry({
+  fetch: async (...args) => {
+    try {
+      return withPageSecurity(await startHandler(...args));
+    } catch (error) {
+      // Start would print an unexpected error whole (its message, cause and stack): a failed query's holds its
+      // parameters (session tokens, e-mails, password hashes). Logged here without them, and answered 500.
+      if (error instanceof Response || httpStatus(error) || error === null || typeof error !== "object") throw error;
+      (await import("@dispand/domain")).logError("request failed", error);
+      return withPageSecurity(new Response(null, { status: 500, statusText: "Internal Server Error" }));
+    }
+  },
+});
 export default entry;

@@ -59,7 +59,7 @@ The sandbox self-test failed, did not run, or the runner cannot learn the machin
 - `dispand-runner: the sandbox self-test didn't run, every session is refused: …`.
 - On rootless Docker or Docker Desktop, `DISPAND_HOST_ADDRESSES` is missing. See [Docker Compose](docker-compose.md).
 
-Dispand shows `this runner image starts no session, CLI or tool until its sandbox is available`. The check runs once at each start: after you fix its cause, restart the runner, or recreate its container if you changed its environment. See [Sandbox and what a runner may do](sandbox.md).
+Dispand shows `this runner image starts no session, CLI or tool until its sandbox is available`. The check runs at each start. When the names are `host-addresses` or `probe-worker`, or the disk is full, it couldn't run, and the runner tries again every 30 seconds. After you fix any other cause, restart the runner. If you changed its container's environment, recreate the container. See [Sandbox and what a runner may do](sandbox.md).
 
 ## A Codex session is refused under runc
 
@@ -80,6 +80,10 @@ Dispand shows `this runner image starts no session, CLI or tool until its sandbo
 ## Claude Code fails right after setting up a container runner
 
 The runner installs Claude Code at its first start, from the npm registry. Until that finishes, Claude Code sessions fail and Codex sessions run. The log says `dispand-runner: can't install Claude Code, its sessions will fail until it is: …` when it fails. Make sure the machine can reach the npm registry (or set `NPM_CONFIG_REGISTRY` to a mirror in the container's environment), then choose **Refresh CLIs** on the runner. The install is tried again at each refresh.
+
+## The model key is refused
+
+`The <provider> API refused the model key of <runner>: …`. The key is mistyped, revoked or for another provider. The step fails at the provider's first refusal, without retries. Set the key again with the command in the message, restart the runner, then start the work again. For a runner that `npx dispand runner` made in a VM, use [the commands that run inside it](add-a-runner-on-a-mac.md#set-or-change-the-model-key). See [Set a model key](credentials.md#container-runner-set-a-model-key).
 
 ## Codex says it is not signed in
 
@@ -102,6 +106,12 @@ On a bare install, `Sign in to Codex on <runner>: run codex login there, then re
 ## Dispand is unreachable for a long time
 
 The runner keeps events it could not send. Past 20,000 events or 32 MiB, every running session ends with `Dispand unreachable: the runner's backlog is full`, and none starts until the backlog drains below half. Restore the connection and the runner catches up.
+
+## The runner's disk is full
+
+The sessions already running go on: the runner keeps their events in memory, and sends them to Dispand as before. No session starts until the runner can write again: a new one ends with `this runner can't keep a new session's events: its disk is full, or Dispand was unreachable and its backlog is full. Try again later`. The runner's log says `can't write` with the file's name. Free space on the machine, for example by removing old run folders. The runner tries again every 5 seconds and needs no restart, but events Dispand hasn't received yet are lost if it stops before then.
+
+A container runner with gVisor that starts on a full disk stays offline until there is room. Its log says `no room to start a worker under gVisor`. Free space, and it connects by itself.
 
 ## The model list fails on a CLI harness
 

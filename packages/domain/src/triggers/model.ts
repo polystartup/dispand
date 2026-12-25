@@ -1,8 +1,13 @@
 import { z } from "zod";
+import { Filter } from "../data/query.ts";
 import type { MessageKey } from "../messages/index.ts";
 import { StorableText } from "../text.ts";
+import { widensWhenAbsent } from "../platform/strict-input.ts";
 
 // Pure: what a trigger is, for the procedures, the engine and the web app.
+
+/** The most conditions a Table change trigger holds. */
+export const MAX_CONDITIONS = 5;
 
 /** A poll's arguments as JSON, at most: well inside a runner message once `{{lastPoll}}` is filled. */
 export const MAX_POLL_ARGUMENTS = 16 * 1024;
@@ -16,7 +21,7 @@ export const ROW_OPERATIONS = ["created", "updated", "deleted"] as const;
 
 /**
  * Whether a write checks a trigger's config: a schedule's or a manual one's always; a primitive or poll one only when it is on
- * once written, so it can always be turned off, even once what it watches changed under it. Made, a trigger is on.
+ * once written, so it can always be turned off, even once what it watches changed under it.
  */
 export function configChecked(config: { kind: string }, enabled: boolean): boolean {
   return enabled || config.kind === "schedule" || config.kind === "manual";
@@ -52,6 +57,31 @@ export const PollContinuation = z.object({
 });
 export type PollContinuation = z.infer<typeof PollContinuation>;
 
+/**
+ * Fired by a poll: every `interval` seconds the scheduler calls `action` of the tool with
+ * `arguments` (where `{{lastPoll}}` stands for the time the newest recorded item was found, and
+ * `{{lastPollEpoch}}` for that time in seconds since 1970, `{{lastPollDay}}` for the day before it),
+ * takes the list at `itemsPath` of its result (dots between keys; empty: the result itself) and
+ * starts a Job for each item whose `idPath` it hasn't seen. With a `continuation`, it walks
+ * the result's pages; without one, each poll reads one call's result ("newer than" alone).
+ */
+export const PollConfig = z.object({
+  kind: z.literal("poll"),
+  toolId: z.string().max(100),
+  action: z.string().min(1).max(200),
+  arguments: widensWhenAbsent(
+    z
+      .record(z.string().max(200), z.unknown())
+      .refine((a) => JSON.stringify(a).length <= MAX_POLL_ARGUMENTS, "triggers.invalid.argumentsTooLarge" satisfies MessageKey)
+      .default({}),
+  ),
+  itemsPath: z.string().trim().max(200).default(""),
+  idPath: z.string().trim().min(1).max(200),
+  interval: z.number().int().min(60).max(86_400).default(300),
+  continuation: PollContinuation.optional(),
+});
+export type PollConfig = z.infer<typeof PollConfig>;
+
 export const TriggerConfig = z.discriminatedUnion("kind", [
   /** Started by the owner: a conversation with the agent, or a button. */
   z.object({ kind: z.literal("manual"), placement: z.enum(["chat", "button"]) }),
@@ -70,35 +100,22 @@ export const TriggerConfig = z.discriminatedUnion("kind", [
         .array(z.enum(["created", "updated", "deleted", "finished", "failed"]))
         .min(1)
         .max(3),
-      fields: z.array(z.string().max(100)).min(1).max(100).optional(),
+      fields: widensWhenAbsent(z.array(z.string().max(100)).min(1).max(100).optional()),
+      /** What the row's values must say, all of them, for a change to start a Job: a table view's filters, by field id. */
+      conditions: z.array(Filter).min(1).max(MAX_CONDITIONS).optional(),
     })
     .refine((c) => c.tableId !== INTERACTION, { error: "triggers.invalid.interaction" satisfies MessageKey, path: ["tableId"] })
     .refine((c) => c.operations.every((o) => operationsOf(c.tableId).includes(o)), {
       error: "triggers.invalid.operations" satisfies MessageKey,
       path: ["operations"],
     })
-    .refine((c) => c.tableId !== JOB || !c.fields, { error: "triggers.invalid.noFields" satisfies MessageKey, path: ["fields"] }),
-  /**
-   * Fired by a poll: every `interval` seconds the scheduler calls `action` of the tool with
-   * `arguments` (where `{{lastPoll}}` stands for the time the newest recorded item was found, and
-   * `{{lastPollEpoch}}` for that time in seconds since 1970),
-   * takes the list at `itemsPath` of its result (dots between keys; empty: the result itself) and
-   * starts a Job for each item whose `idPath` it hasn't seen. With a `continuation`, it walks
-   * the result's pages; without one, each poll reads one call's result ("newer than" alone).
-   */
-  z.object({
-    kind: z.literal("poll"),
-    toolId: z.string().max(100),
-    action: z.string().min(1).max(200),
-    arguments: z
-      .record(z.string().max(200), z.unknown())
-      .refine((a) => JSON.stringify(a).length <= MAX_POLL_ARGUMENTS, "triggers.invalid.argumentsTooLarge" satisfies MessageKey)
-      .default({}),
-    itemsPath: z.string().trim().max(200).default(""),
-    idPath: z.string().trim().min(1).max(200),
-    interval: z.number().int().min(60).max(86_400).default(300),
-    continuation: PollContinuation.optional(),
-  }),
+    .refine((c) => c.tableId !== JOB || !c.fields, { error: "triggers.invalid.noFields" satisfies MessageKey, path: ["fields"] })
+    .refine((c) => c.tableId !== JOB || !c.conditions, { error: "triggers.invalid.noConditions" satisfies MessageKey, path: ["conditions"] })
+    // Fields are for changed rows only: kept without them, they would matter to nothing and show nowhere.
+    .overwrite(({ fields, ...c }) => (fields && c.operations.includes("updated") ? { ...c, fields } : c)),
+
+  PollConfig,
+
   /** Fired by a call to its URL (`triggers/webhooks.ts`): one Job per delivery, told what was sent. Its URL is made by a person, never in its config. */
   z.object({ kind: z.literal("webhook") }),
 ]);
@@ -119,6 +136,19 @@ export const Concurrency = z.enum(["parallel", "one-at-a-time"]);
 
 export const RateCap = z.number().int().min(1).max(1000);
 
+/**
+ * What must hold when a Job of the trigger ends (`engine/done-when.ts`): its own Audit rows say it added or changed a
+ * row of `wroteIn`, and the row that started it (a Table change's) meets `rowMeets`. A Job that ends without it is failed.
+ */
+export const DoneWhen = z
+  .object({
+    wroteIn: z.string().max(100).optional(),
+    rowMeets: z.array(Filter).min(1).max(MAX_CONDITIONS).optional(),
+  })
+  .strict()
+  .refine((d) => d.wroteIn !== undefined || d.rowMeets !== undefined, { error: "triggers.invalid.doneWhenEmpty" satisfies MessageKey });
+export type DoneWhen = z.infer<typeof DoneWhen>;
+
 export const TriggerFields = z.object({
   name: StorableText(100).trim().min(1),
   /** Added to the Job's prompt for this trigger. */
@@ -127,4 +157,14 @@ export const TriggerFields = z.object({
   /** A primitive, poll or webhook trigger's most Jobs in an hour; past it, events and items wait their turn. */
   rateCap: RateCap.default(60),
   config: TriggerConfig,
+  /**
+   * Whether it is on once made: a person's choice on the sheet, on when left out. Made by a Job (an approved proposal, a drafted
+   * setup), a trigger that starts by itself is off when left out, until a person turns it on (`startsByItself`).
+   */
+  enabled: z.boolean().optional(),
+  /** Its check on what each Job leaves behind; none when null or left out. */
+  doneWhen: DoneWhen.nullable().optional(),
 });
+
+/** Whether a trigger's Jobs start without anyone pressing anything: every kind but a chat or a button. */
+export const startsByItself = (kind: string): boolean => kind !== "manual";

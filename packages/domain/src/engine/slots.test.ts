@@ -13,7 +13,7 @@ import { captureTelemetry } from "../telemetry/testing.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
 import { Engine } from "./engine.ts";
 import { RUN_ENDED } from "./errors.ts";
-import { take } from "./slots.ts";
+import { REFUSES_NONE, take } from "./slots.ts";
 import { FakeAdapter } from "./test-support.ts";
 import { JOB_STEP } from "./job-def.ts";
 
@@ -101,7 +101,7 @@ test("with a limit of 1, three Jobs of one harness start one after the other as 
   const metrics = await t.metrics();
   expect(metrics).toContainEqual({ name: "dispand.harness.working", attributes: { "dispand.harness.id": harness.id, "dispand.harness.kind": "claude-code" } });
   expect(metrics).toContainEqual({ name: "dispand.harness.queued", attributes: { "dispand.harness.id": harness.id, "dispand.harness.kind": "claude-code" } });
-  expect(metrics).toContainEqual({ name: "dispand.harness.queue_wait", attributes: { "dispand.queue.class": "new" } });
+  expect(metrics).toContainEqual({ name: "dispand.harness.queue_wait", attributes: { "dispand.queue.class": "new", "dispand.queue.rule": false } });
   expect(await t.all()).not.toContain("Sort the mail");
 });
 
@@ -447,7 +447,10 @@ test("with a limit of 1, a Job waiting on a Question lets the next Job run, and 
   expect(await working()).toBe(1);
   await engine.stop();
   expect(adapter.answers.map(([, id]) => id)).toEqual(["rq_1", "rq_2"]);
-  expect(await t.metrics()).toContainEqual({ name: "dispand.harness.queue_wait", attributes: { "dispand.queue.class": "resume" } });
+  expect(await t.metrics()).toContainEqual({
+    name: "dispand.harness.queue_wait",
+    attributes: { "dispand.queue.class": "resume", "dispand.queue.rule": false },
+  });
   const all = await t.all();
   expect(all).not.toContain("Which repo");
   expect(all).not.toContain("Sort the mail");
@@ -723,7 +726,7 @@ test("a step closed meanwhile takes no slot", async () => {
   const a = await job();
   await engine.stopRun(a);
   const stopped = await step(a);
-  expect(await context.db.transaction((tx) => take(tx, { id: stopped.id, harnessId: harness.id }, "person", null, { kind: "deliver" }))).toBe("queued");
+  expect(await context.db.transaction((tx) => take(tx, { id: stopped.id, harnessId: harness.id }, "person", REFUSES_NONE, { kind: "deliver" }))).toBe("queued");
   expect(await step(a)).toMatchObject({ status: "failed", working: false, queuedAt: null });
   expect(await working()).toBe(0);
 });

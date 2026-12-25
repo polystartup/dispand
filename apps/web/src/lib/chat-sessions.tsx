@@ -128,6 +128,10 @@ export class ChatSessions {
     this.draft = undefined;
     return text;
   }
+  /** Opened as a new conversation: one this tab already started there isn't it any more (an unsent draft stays). */
+  keepNew(surfaceKey: string) {
+    if (this.conversations.get(JSON.stringify([surfaceKey, null]))?.options.runId) this.newConversation(surfaceKey);
+  }
   newConversation(surfaceKey: string) {
     const key = JSON.stringify([surfaceKey, null]);
     const previous = this.conversations.get(key);

@@ -18,6 +18,10 @@ The table starts with one text field called Name. Names hold 1 to 100 characters
 
 The list shows each table with its number of rows.
 
+### Start from a CSV file
+
+To make a table from a spreadsheet, click **Import CSV** next to **New table**, choose the file and click **Import as a new table**. The table is named after the file; change the name before importing if you want. Each column of the file's first row becomes a text field, named after it (an empty name becomes "Column 3", a repeated one "Company 2"), and every other row becomes a row. The table opens once its rows are in, or nothing is made at all: a cell a text field can't hold (over 10,000 characters, or a character such as NUL) refuses the whole file, naming its column and row. Change a field's type afterwards, for example to Number: the cells it can't read are shown before anything changes. Only dates written like 2026-12-31 become a Date that way: for others, such as 31/12/2026, make the table with a Date field first and [import into it](#import-a-csv-file), choosing how the dates are written. The same limits apply as for [an import into a table](#import-a-csv-file).
+
 ## Fields
 
 Click the plus button at the right end of the field headers, type a **Field name**, pick a **Type** and click **Add field**.
@@ -39,24 +43,25 @@ A table has at most 200 fields. Field names are unique in their table, ignoring 
 Open a field's menu (the arrow next to its name) for these actions:
 
 - **Rename**.
-- **Change type**. The dialog counts how many values will be converted and how many cannot be and will be cleared. Values that fit the new type are converted, the others are cleared. When you change a **Files** field, the dialog also counts the files that will be deleted for good: at most their names stay, as text. You cannot change a field into a **Link to a row**: create a link field instead.
-- **Edit choices**, on a **Single select** only.
+- **Change type**. The dialog counts how many values will be converted and how many cannot be and will be cleared. Values that fit the new type are converted, the others are cleared. On a large table the change takes a while: the table's rows can't be edited until it is done, and if it fails, nothing changes. Counting for the dialog doesn't hold up edits. When you change a **Files** field, the dialog also counts the files that will be deleted for good: at most their names stay, as text. You cannot change a field into a **Link to a row**: create a link field instead.
+- **Edit choices**, for a **Single select**: rename, add and remove choices, then click **Save choices**. Rows keep a renamed choice. Rows that hold a removed choice lose that value. If someone added a choice while the dialog was open, nothing is saved and a message says so: open **Edit choices** again.
 - **Move left** and **Move right**.
-- **Delete field**. Its values are deleted from every row. A table keeps at least one field, so **Delete field** is off when only one is left.
+- **Delete field**. Its values are deleted from every row. A table keeps at least one field, so **Delete field** is off when only one is left. While a [trigger](../automate/triggers.md) that is on starts at a change to this field, you cannot delete it: the error names the trigger and its agent. Change what it watches or turn it off first.
 
-A single select gets its choices when you create it, or from its values when you change another field into a **Single select** (each distinct value becomes a choice, up to 100). To rename, add or remove choices afterwards, open the field's menu and choose **Edit choices**. Rows keep a renamed choice, and lose the value of a removed one. An agent that has **Change tables and fields** can rename and add choices, but cannot remove one.
+A single select gets its choices when you create it, or from its values when you change another field into a **Single select** (each distinct value becomes a choice, up to 100). Change them later with **Edit choices** in the field's menu. An agent that has **Change tables and fields** can add and rename choices, but cannot remove one.
 
 ## Rows and the grid
 
 The grid shows 100 rows at a time. Click **Load more** for the next ones.
 
-- Click a cell to select it. Click it again, double-click it or press Enter to edit it. Typing on a selected text, number or URL cell starts editing with that character. A click on a checkbox cell checks or unchecks it. Editing a **Files** cell opens its row. Backspace or Delete clears the selected cell, except a **Files** cell.
+- Click a cell to select it. Click it again, double-click it or press Enter or F2 to edit it. The keys that move between cells are in [Read a table](../workspace/read-a-table.md). Typing on a selected text, number or URL cell starts editing with that character. A click on a checkbox cell checks or unchecks it. Editing a **Files** cell opens its row. Backspace or Delete clears the selected cell, except a **Files** cell.
 - While editing, Enter saves, Tab saves and moves to the next cell, Escape cancels. In a **Long text** cell, Enter starts a new line: press Cmd or Ctrl and Enter to save. A value that does not fit its field (a bad date, a number that is not a number) shows a message naming the field and is not saved: the cell stays open, wherever you click in the grid or on **Filter** and **Sort**, until you correct the value or press Escape.
+- In a list of choices or rows, the up and down arrows, Home, End or a letter move to an option, and Enter or Space chooses it. Moving alone chooses nothing.
 - **New row** opens a dialog. Fill at least one field and click **Create row**. The row exists only once you click it. You add files from the row afterwards, because files need an existing row.
-- The expand button next to a row's checkbox opens the row in full, with its creation and update times and **Delete row**. Each field is saved when you leave it.
+- The expand button next to a row's checkbox opens the row in full, with its creation and update times and **Delete row**. Each field is saved when you leave it. Changes made by other people or agents show there as they happen, except in a field you have typed in and not saved yet.
 - Tick the box of each row to delete (the box in the header ticks every loaded row), then click **Delete N rows** and confirm. This cannot be undone.
 
-Edits show at once. If a save fails, the cell goes back to its previous value and you see "Could not save “Name”:" followed by the reason, where Name is the field.
+Edits show at once. If a save fails, the cell goes back to its previous value and you see "Could not save “Name”:" followed by the reason, where Name is the field. In a row opened in full, a text you typed stays in its box: leave the box again to retry.
 
 Changes made by other people or agents reach the grid as they happen, except while a cell is selected: then the grid holds still. A row you edit keeps its place, even if it no longer matches the filter or the sort. Press Escape to leave the cell, and the grid catches up.
 
@@ -78,19 +83,22 @@ A **Link to a row** field holds one row of a table, the same table included. The
 - Deleting a row clears the links that point to it.
 - You cannot delete a table while another table has a link field pointing at it. Delete that field first. The error names the field: "The field “Client” of the table “Orders” refers to this table: delete it first."
 - A workflow that uses a table also blocks its deletion: "A workflow uses this table."
+- So does a [trigger](../automate/triggers.md) that is on and watches the table: see [Delete a table](#delete-a-table).
 
 ## Events and parent
 
 Open the table's menu (the three dots beside its name), then choose **Events and parent**.
 
-- **Changes to its rows are events** makes the table primitive: each created, changed or deleted row is recorded and can start an agent's Job. Without it, a Table change trigger cannot watch this table.
+- **Changes to its rows are events** makes the table primitive: each created, changed or deleted row is recorded and can start an agent's Job. Without it, a Table change trigger cannot watch this table. You cannot turn it off while a trigger that is on watches the table: the error names the trigger and its agent. Change what it watches or turn it off first.
 - **Parent table** shows once the table is primitive. It links each row to a row of another table, through the table's link field to that table, or a new one named after it. Turn on **Every row belongs to one** to make the parent required: a new row without parent is refused, and you cannot delete a parent row that still has children ("2 rows of “Orders” belong to it: delete or move them first").
 
 When you turn on a required parent, rows with no parent block the change: fill them first. While a field is the table's parent, you cannot delete it or change its type: change the parent first.
 
 ## Delete a table
 
-In the table's menu, choose **Delete table**. The dialog warns: "Its fields, rows and files are deleted too. This can't be undone."
+In the table's menu, choose **Delete table**. The dialog warns: "Its fields, rows, files and memory are deleted too. This can't be undone." A file that a conversation also lists stays available there. Its [memory](../agents/memory.md) is everything people and agents recorded in its **Memory** tab, with its history.
+
+You cannot delete a table while a [trigger](../automate/triggers.md) that is on watches it. The error names each trigger and its agent: "“Clients” is watched by the trigger On change (Clerk). Change what it watches or turn it off first." A trigger that is off blocks nothing.
 
 ## Agents and tables
 
@@ -103,11 +111,53 @@ Both rights apply to the same tables: **All tables** or **Only these tables**, u
 
 Every table also has a **Memory** tab, which holds what agents learned about it (see [Memory](../agents/memory.md)).
 
+## Triggers of a table
+
+The **Triggers** tab, beside **Rows**, lists what a change to this table starts: every agent's **Table change** trigger that watches it, oldest first. Its name shows how many there are, for example **Triggers (3)**. Each line shows:
+
+- the trigger's name, its agent, and **On** or **Off**;
+- what it watches, in a sentence: "Starts a Job when a row of Orders is changed (a change to Status), but only if Status is Approved.";
+- why it starts nothing now, when it is so: "Waiting for a budget", or "A condition no longer fits the table" with the reason;
+- its last Job: when it started and how it ended (only a Job you may open). Without one, or when its last change started nothing because its agent may not or was refused, what that change did, for example "Last change: …, Skipped: the agent may not read this".
+
+Select a line to open the trigger, as from its agent's **Triggers** tab. Select **New trigger**, pick the agent, then **Continue**: the trigger form opens on **Table change** with this table chosen (see [Triggers](../automate/triggers.md)). Only agents with **Work on data** on this table are offered; if none has it, the dialog says so.
+
+A poll that writes into the table, or an agent that only has the table, is not listed: neither starts when a row changes. Workflows start only by hand or on a schedule, so none is listed either.
+
+While the table's changes aren't events, the tab says "Changes to this table aren't events yet, so no trigger can start from them." and offers **Events and parent**, the same setting as in the table's menu (see [Events and parent](#events-and-parent)). **New trigger** shows once they are.
+
+### Import a CSV file
+
+Press **Import CSV** above the grid to add rows from a CSV file, such as an export from Excel, Google Sheets or another tool.
+
+1. Choose the file. Commas, semicolons and tabs are recognized, and so are files saved by older versions of Excel.
+2. For each column of the file, choose the field it fills, or **Leave out**. Columns named like a field are matched already. A files field or a link to a row can't be filled from a file, and a single select takes only the labels of its existing choices.
+3. For a date field, say whether the file writes dates **Day first** (31/12/2026) or **Month first** (12/31/2026). A two-digit year is read as spreadsheets read it: 00 to 29 in the 2000s, 30 to 99 in the 1900s. For a number field, say whether the file writes **Dot for decimals** (1,234.5) or **Comma for decimals** (1.234,5): `1,200` is twelve hundred in the first and one point two in the second, so it is never guessed. Both follow your language at first.
+4. Read what will happen: how many rows will be added, and per column how many cells can't be read. Those cells are left empty.
+5. Press **Import**. Every row is added at once, or none if something fails.
+
+A file downloaded from Dispand imports back as it was: the apostrophe its download puts in front of `=`, `+`, `-` or `@` is taken away.
+
+If triggers start on new rows of this table, the dialog names them, and **Don't start Jobs for these rows** is ticked: imported rows then start no Job. Untick it to let each row start its Jobs, like a row added by hand.
+
+An import takes at most 5,000 rows, in a file of 10 MiB at most. A file whose rows hold more cells than its header has columns is refused: check its separator and quotes. A table whose rows must each have a parent can't be imported into yet. Each import leaves one row in the Audit, with the table and the counts.
+
+An agent that works on a table's data imports a CSV file the same way, with its `rows_import_file` tool: a file in a Files cell of a table it works on, or one a tool gave its Job. Its Jobs start no other Job unless it asks to. A steered Job asks your approval first, as for any other change.
+
+### Download as CSV
+
+Press **Download CSV** above the grid to save the rows the current filter and sort show, with every field, as a CSV file that Excel, Numbers and Google Sheets open. Rows the grid hasn't loaded yet are included.
+
+- Choices are written by their label, links to a row by that row's first field, and files by their name (the files themselves stay in Dispand).
+- A value that starts with `=`, `+`, `-` or `@` is written with an apostrophe in front, so a spreadsheet shows it as text instead of running it as a formula. Numbers are written as they are.
+- The file holds at most 100,500 rows. Past that, filter the table and download it in parts.
+- Rows added, changed or deleted by someone else while the file is prepared can be missing or written twice. Download again once the table is quiet.
+
 [Pages](pages.md) can show and change tables too, within the powers a person approved.
 
 ## Not available
 
-- There is no import or export of tables, CSV included. To load rows from a file, attach the file in a chat with an agent that has **Work on data**.
+- Import and export are CSV only: no `.xlsx`. An import adds rows; it doesn't update rows that exist.
 - There are no saved views.
 
 ## Limits
@@ -121,6 +171,8 @@ Every table also has a **Memory** tab, which holds what agents learned about it 
 | Files per cell, size per file | 20, 10 MiB |
 | Filters, sorts | 20, 3 |
 | Rows shown per page in the grid | 100 |
+| Rows in a CSV download | 100,500 |
+| Rows and size of a CSV import | 5,000, 10 MiB |
 | Tables an agent may be limited to | 100 |
 
 See [Limits and defaults](../reference/limits.md) for all limits.

@@ -1,6 +1,6 @@
 ---
 title: Your account
-description: Sign in and out, write the profile agents read to route questions to you, choose language and theme, and know what an account can't do.
+description: Sign in and out, write the profile agents read to route questions to you, choose your notifications, language and theme, and what an account can't do.
 sidebar:
   order: 2
 ---
@@ -14,7 +14,7 @@ Open `/login` on your Dispand address, enter your **Email** and **Password**, an
 
 | Message | What to do |
 | --- | --- |
-| Wrong email or password. | Check both. There is no password reset (see below). |
+| Wrong email or password. | Check both. A forgotten password is set again with the setup code (see below). |
 | Too many attempts. Wait a moment and try again. | Wait, then retry. Attempts are limited per client address. |
 | Could not reach the server. Try again. | Check your connection or whether the server is up. |
 | Something went wrong. Try again. | Retry. |
@@ -46,7 +46,9 @@ When an organization owner deletes you, your sessions end at once and you can't 
 
 ## Your profile
 
-Open the account menu, then **Your profile**. Write what you know and can answer, then **Save**.
+Open the account menu, then **Your profile**. The page holds, in order, your **Profile description**, **Notifications** (what you hear about and how, see [Notifications](../inbox/notifications.md#choose-what-you-hear-about)) and **Change password**.
+
+Under **Profile description**, write what you know and can answer, then **Save**. The page says "Saved.". When you belong to no workspace, or your organization is refused, **Your profile** opens in a window with the description and **Change password** only.
 
 - The text is limited to 1,000 characters (the counter shows `used / max`). Leave it empty and save to clear it.
 - It is stored on your account, so every workspace you belong to sees the same text. Saving it is recorded in Audit as "Profile updated" in each workspace you can open.
@@ -74,14 +76,14 @@ In the account menu, the theme button beside the globe (its tooltip starts with 
 
 ## Notifications
 
-Browser notifications are switched on from the Inbox. See [Notifications](../inbox/notifications.md).
+Browser notifications are switched on in **Your profile**. See [Notifications](../inbox/notifications.md).
 
 ## What an account can't do
 
-There is no screen to change your password, name or e-mail address, to reset a forgotten password, to set up two-factor authentication, to list your sessions, or to delete your own account.
+There is no screen to change your password, name or e-mail address, to set up two-factor authentication, to list your sessions, or to delete your own account.
 
 :::self-hosted
-Nothing in the app or the image resets a password, so a lost password, the owner's included, can't be recovered. Keep the owner's password in a password manager.
+Whoever runs the server sets a new password for any account, the owner's included: on the sign-in page, choose **Forgot password?**, then enter the account's **Email**, a **New password** and the **Setup code** (`DISPAND_SETUP_CODE` in the server's settings), and choose **Set new password**. The account's devices are signed out, and each workspace it can open records the change in its Audit. The answer is the same whether or not an account uses the address, and wrong codes are limited as at setup. A person who forgot their password asks whoever runs the server.
 :::
 
 :::hosted

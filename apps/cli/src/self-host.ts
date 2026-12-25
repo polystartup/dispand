@@ -8,7 +8,7 @@ import { closeSync, existsSync, linkSync, openSync, mkdirSync, readdirSync, read
 import { createServer } from "node:net";
 import { homedir, platform, userInfo } from "node:os";
 import { join, resolve } from "node:path";
-import { parseArgs } from "node:util";
+import { parseArgs, parseEnv } from "node:util";
 import { command, preflight, type Out, type Result } from "./check.ts";
 import { freeBytes, type Io, type Run } from "./io.ts";
 import { nodeCheck } from "./node.ts";
@@ -68,14 +68,8 @@ export function atLeast(version: string, min: string) {
   return true;
 }
 
-export function readEnv(text: string) {
-  const env: Record<string, string> = {};
-  for (const line of text.split(/\r?\n/)) {
-    const m = /^\s*([A-Z0-9_]+)=(.*)$/.exec(line);
-    if (m) env[m[1]!] = m[2]!.trim();
-  }
-  return env;
-}
+/** Quotes and comments are left out of the values, as Compose does. After `A= `, parseEnv takes the next line as the value. */
+export const readEnv = (text: string) => parseEnv(text.replace(/[ \t]+$/gm, "")) as Record<string, string>;
 
 /** Secrets as `install.md` makes them: the database password in hex (it goes in a URL), the key 32 bytes in base64. */
 function newEnv(project: string, port: number) {
@@ -374,7 +368,9 @@ export async function selfHost(io: HostIo, options: SelfHostOptions) {
       `  Back up: ${DOCS}/backup.md`,
       "  Remove:  docker compose down   (keeps the data; docker compose down --volumes deletes it for good)",
       `To reach it from other machines, put HTTPS in front of it: ${DOCS}/reverse-proxy.md`,
-      "Next, add a runner for agents that use Claude Code or Codex: npx dispand runner",
+      `Next, for agents that use Claude Code or Codex, add a runner. A container or VM runner needs an https:// address first: ${DOCS}/reverse-proxy.md`,
+      "  Then: npx dispand runner --server https://<your address>",
+      `  Without HTTPS, only a bare runner on this same machine (Linux, no sandbox) can connect: ${DOCS.replace("self-hosting", "runners")}/bare-install.md`,
     ].join("\n"),
   );
 }

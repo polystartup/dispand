@@ -27,6 +27,14 @@ export const METRICS = {
   "dispand.personal.workers_held": [],
   // A runner's fetch of a plugin runner tool's files (`plugins/runner-servers.ts`): sent, or not-found.
   "dispand.runner.plugin_files": ["dispand.result"],
+  // A Job's read of a file (`platform/files-read.ts`): ok (a model call carries it), cli (its runner copied it), not-found, no-session, old-runner, refused or unreached.
+  "dispand.files.read": ["dispand.result"],
+  // A Job's file handed over in its chat (`platform/files-save.ts`): ok, invalid, not-found, refused (a limit) or failed.
+  "dispand.files.saved": ["dispand.result"],
+  // A runner's copy of a file a session's agent read into its run folder (`files.fetch`): ok, refused or failed.
+  "dispand.runner.file_fetches": ["dispand.result"],
+  // A file a runner handed back from a session's run folder (`files.send`): ok, refused or failed.
+  "dispand.runner.file_sends": ["dispand.result"],
   "dispand.rpc.duration": ["rpc.method", "dispand.result"],
   // A use of an organization its install refuses (`workspace/gate.ts`), by where it was met: a request, a stream, a Job's call, background work.
   "dispand.organization.refusals": ["dispand.refusal.path"],
@@ -39,6 +47,8 @@ export const METRICS = {
   "dispand.scheduler.lag": ["dispand.fire.kind"],
   // An outbox row appended: a table's row write (`table`) or a Question's or an Approval's (`interaction`).
   "dispand.events.recorded": ["dispand.event.kind", "dispand.event.operation"],
+  // Rows a person's CSV import added (`rows.import`).
+  "dispand.rows.imported": [],
   // A Job event not recorded: its run is in a conversation that isn't shared (`engine/jobs-events.ts`).
   "dispand.events.skipped": ["dispand.event.operation"],
   // What a private conversation read for the first time of its person's others with the same agent (`workspace/private-reads.ts`), by kind, never which.
@@ -78,6 +88,10 @@ export const METRICS = {
   "dispand.skills.searches": ["dispand.result"],
   // A Web Push to one device (`push/sender.ts`): sent, gone (404 or 410: its subscription deleted) or failed (tried again).
   "dispand.push.sent": ["dispand.result"],
+  // A notice e-mail to one person (`notifications/email.ts`): sent, or failed (tried again).
+  "dispand.push.emailed": ["dispand.result"],
+  // A note a Job left its person (`notes/notes.ts`): left, or refused (in a conversation, past the cap).
+  "dispand.notes.left": ["dispand.result"],
   // The `inbox` bundle's tools (`questions/inbox.ts`).
   "dispand.inbox.calls": ["dispand.inbox.tool", "dispand.result"],
   // A request to `/mcp` (`connector/mcp.ts`): connected, sign_in (the 401) or limited (the 429).
@@ -104,6 +118,12 @@ export const METRICS = {
   "dispand.plugins.setups": ["dispand.result"],
   // A plugin's install, update, uninstall, table change or native approval applied from its row (`plugins/common.ts`, `acted`), and how it ended: done or failed.
   "dispand.plugins.actions": ["dispand.plugin.action", "dispand.result"],
+  // A plugin's update by itself (`plugins/auto-update.ts`), by outcome: moved, waits.<why>, current, off, stopped, failed.
+  "dispand.plugins.auto_updates": ["dispand.result"],
+  // A plugin looked at by the sweep for its newer version (`plugins/follow.ts`): newer, current or failed.
+  "dispand.plugins.available": ["dispand.result"],
+  // Native plugin revisions kept from a session start because the read they were pinned from was found malicious (`engine/cli-harness.ts`).
+  "dispand.plugins.native_withheld": [],
   // An Audit row written (`audit/record.ts`), by its action; `failed`: a write after the fact that didn't go through.
   "dispand.audit.rows": ["dispand.audit.action", "dispand.result"],
   // Audit rows past their owner's retention, deleted by `audit/sweep.ts`.
@@ -150,7 +170,8 @@ export const METRICS = {
   // Ids are the owner's few harnesses, never user content.
   "dispand.harness.working": ["dispand.harness.id", "dispand.harness.kind"],
   "dispand.harness.queued": ["dispand.harness.id", "dispand.harness.kind"],
-  "dispand.harness.queue_wait": ["dispand.queue.class"],
+  // `dispand.queue.rule`: a "Match tags" step, handed one of the harnesses it waited on.
+  "dispand.harness.queue_wait": ["dispand.queue.class", "dispand.queue.rule"],
   "dispand.runner.connections": ["dispand.result"],
   "dispand.runner.messages": ["dispand.message.type"],
   "dispand.runner.disconnects": [],
@@ -191,6 +212,8 @@ export const METRICS = {
   "dispand.model.trimmed_calls": ["dispand.harness.kind"],
   // A model call made again with less history after the provider found it too long (`contextTooLong`).
   "dispand.model.context_retries": ["dispand.harness.kind"],
+  // A turn of a cloud session that reached its bound of model calls (`MAX_CALLS_PER_TURN`): its person is asked, a consulted Job ends.
+  "dispand.model.turn_limits": [],
   // A model call recorded in the spending ledger (`spending/ledger.ts`): how it was priced (`priced`, `free`, `notSet`), whether its counts were estimated from its size, and its login (`key`, `plan`, `personal`).
   "dispand.spending.calls": ["dispand.harness.kind", "dispand.spending.price", "dispand.spending.estimated", "dispand.spending.login"],
   // What those calls cost, in millionths of a dollar.

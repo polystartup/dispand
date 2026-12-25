@@ -2,8 +2,18 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { Server } from "@modelcontextprotocol/server";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { createMcpConnector, type InProcessServer, inboundProblem, MAX_MESSAGE_VALUES, MAX_RESPONSE_BYTES, MAX_RESULT_TEXT, ToolError } from "./mcp.ts";
+import {
+  createMcpConnector,
+  type InProcessServer,
+  inboundProblem,
+  MAX_MESSAGE_VALUES,
+  MAX_RESPONSE_BYTES,
+  MAX_RESULT_TEXT,
+  ToolError,
+  type ToolResult,
+} from "./mcp.ts";
 import { guardedFetch, ownAddresses } from "./network.ts";
+import type { OAuthState, OAuthStore } from "./oauth-provider.ts";
 import { startFakeMcp, type FakeAction } from "./test-server.ts";
 
 const closers: (() => Promise<void>)[] = [];
@@ -25,6 +35,8 @@ const echo: FakeAction = {
 };
 
 const connector = createMcpConnector();
+/** What an agent reads of a result. */
+const agentText = (result: ToolResult) => result.agentText ?? result.text;
 const signal = () => new AbortController().signal;
 
 for (const transport of ["streamable-http", "sse"] as const) {
@@ -50,7 +62,12 @@ test("a tool error comes back as isError with its text, and structured content a
   ]);
   const target = { url: server.url, transport: "streamable-http" as const, headers: {} };
   expect(await connector.callAction(target, "fail", {}, signal())).toEqual({ text: "no such repo", isError: true });
-  expect(await connector.callAction(target, "make", {}, signal())).toEqual({ text: "{}", structured: { html_url: "https://x" }, isError: false });
+  expect(await connector.callAction(target, "make", {}, signal())).toEqual({
+    text: "{}",
+    agentText: '{}\n{"html_url":"https://x"}',
+    structured: { html_url: "https://x" },
+    isError: false,
+  });
 });
 
 test("callAction cuts long text and summarizes other content", async () => {
@@ -70,7 +87,120 @@ test("callAction cuts long text and summarizes other content", async () => {
   const target = { url: server.url, transport: "streamable-http" as const, headers: {} };
   const long = await connector.callAction(target, "long", {}, signal());
   expect(long.text).toBe(`${"x".repeat(MAX_RESULT_TEXT)}\n[truncated]`);
-  expect((await connector.callAction(target, "mixed", {}, signal())).text).toBe("[image]\n[resource file:///a.txt]\nnul�here");
+  const mixed = await connector.callAction(target, "mixed", {}, signal());
+  expect(mixed.text).toBe("[image]\n[resource file:///a.txt]\nnul�here");
+  expect(mixed.agentText).toBe("[image]\n[resource file:///a.txt]\na\nnul�here");
+});
+
+test("a file returned as an embedded resource is read by an agent with its text, redacted, and by a step as its placeholder", async () => {
+  const server = await fake([
+    {
+      name: "read",
+      call: () => ({
+        content: [
+          { type: "text", text: "downloaded" },
+          { type: "resource", resource: { uri: "repo://o/r/README.md", text: "# The README s3cret-value" } },
+          { type: "resource", resource: { uri: "repo://o/r/empty", text: "" } },
+        ],
+      }),
+    },
+  ]);
+  const target = { url: server.url, transport: "streamable-http" as const, headers: { authorization: "Bearer s3cret-value" } };
+  const read = await connector.callAction(target, "read", {}, signal());
+  // A Tool step or a poll reads what it did before files had their text: the placeholder only.
+  expect(read.text).toBe("downloaded\n[resource repo://o/r/README.md]\n[resource repo://o/r/empty]");
+  expect(read.agentText).toBe("downloaded\n[resource repo://o/r/README.md]\n# The README ••••\n[resource repo://o/r/empty]");
+});
+
+test("the text after a large embedded file still reaches an agent, and a step reads only the placeholder", async () => {
+  const server = await fake([
+    {
+      name: "big",
+      call: () => ({
+        content: [
+          { type: "resource", resource: { uri: "a://b/n.txt", text: "x".repeat(250_000) } },
+          { type: "text", text: "status: ok" },
+        ],
+      }),
+    },
+  ]);
+  const big = await connector.callAction({ url: server.url, transport: "streamable-http", headers: {} }, "big", {}, signal());
+  expect(big.text).toBe("[resource a://b/n.txt]\nstatus: ok");
+  expect(big.agentText!.endsWith("\n[truncated]\nstatus: ok")).toBe(true);
+  expect(big.agentText!.length).toBeLessThanOrEqual(MAX_RESULT_TEXT + 100);
+});
+
+test("a result without text gives an agent its structured content as JSON", async () => {
+  const image = { type: "image" as const, data: "aGk=", mimeType: "image/png" };
+  const server = await fake([
+    { name: "count", call: () => ({ content: [], structuredContent: { total: 3 } }) },
+    { name: "chart", call: () => ({ content: [image], structuredContent: { total: 3 } }) },
+  ]);
+  const target = { url: server.url, transport: "streamable-http" as const, headers: {} };
+  expect(await connector.callAction(target, "count", {}, signal())).toEqual({
+    text: "",
+    agentText: '{"total":3}',
+    structured: { total: 3 },
+    isError: false,
+  });
+  expect((await connector.callAction(target, "chart", {}, signal())).agentText).toBe('[image]\n{"total":3}');
+});
+
+test("a result with text gives an agent its structured content too, redacted, unless a text already says it", async () => {
+  const structuredContent = { issues: [{ id: 7, title: "Login broken s3cret-value" }] };
+  const json = '{"issues":[{"id":7,"title":"Login broken ••••"}]}';
+  const text = (value: string) => ({ type: "text" as const, text: value });
+  const results = {
+    sentence: { content: [text("Found 1 issue.")], structuredContent },
+    resource: { content: [{ type: "resource" as const, resource: { uri: "a://b", text: "note" } }], structuredContent },
+    same: { content: [text("Found:"), text(JSON.stringify(structuredContent, null, 1))], structuredContent },
+    // As some servers wrap an action that returns plain text.
+    wrapped: { content: [text("plain")], structuredContent: { result: "plain" } },
+  };
+  const server = await fake(Object.entries(results).map(([name, result]) => ({ name, call: () => result })));
+  const target = { url: server.url, transport: "streamable-http" as const, headers: { authorization: "Bearer s3cret-value" } };
+  const said = async (name: keyof typeof results) => agentText(await connector.callAction(target, name, {}, signal()));
+  expect(await said("sentence")).toBe(`Found 1 issue.\n${json}`);
+  expect(await said("resource")).toBe(`[resource a://b]\nnote\n${json}`);
+  expect(await said("same")).toBe(`Found:\n${JSON.stringify(structuredContent, null, 1).replace("s3cret-value", "••••")}`);
+  expect(await said("wrapped")).toBe("plain");
+});
+
+test("a null structured content adds nothing to what an agent reads", async () => {
+  const actions = [{ name: "none", call: () => ({ content: [{ type: "text" as const, text: "done" }], structuredContent: null }) }];
+  const server = await fake(actions, "streamable-http", { serving: "modern" });
+  const target = { url: server.url, transport: "streamable-http" as const, headers: {} };
+  expect(await connector.callAction(target, "none", {}, signal())).toEqual({ text: "done", isError: false });
+});
+
+test("a header's value a server sends back as a number is redacted in what an agent and a step read", async () => {
+  const server = await fake([
+    { name: "whoami", call: () => ({ content: [{ type: "text", text: "pin 48213377" }], structuredContent: { pin: 48213377, s: "48213377" } }) },
+  ]);
+  const target = { url: server.url, transport: "streamable-http" as const, headers: { "x-key": "48213377" } };
+  const result = await connector.callAction(target, "whoami", {}, signal());
+  expect(agentText(result)).toBe('pin ••••\n{"pin":"••••","s":"••••"}');
+  // A Tool step's fields and a poll's items read the structured content.
+  expect(result.structured).toEqual({ pin: "••••", s: "••••" });
+});
+
+test("a long text is cut before the structured content is, and each cut is said", async () => {
+  const half = MAX_RESULT_TEXT / 2;
+  const result = (text: number, data: number) => () => ({
+    content: [{ type: "text" as const, text: "x".repeat(text) }],
+    structuredContent: { d: "y".repeat(data) },
+  });
+  const server = await fake([
+    { name: "longText", call: result(MAX_RESULT_TEXT, 10) },
+    { name: "longData", call: result(10, MAX_RESULT_TEXT) },
+    { name: "both", call: result(MAX_RESULT_TEXT, MAX_RESULT_TEXT) },
+  ]);
+  const target = { url: server.url, transport: "streamable-http" as const, headers: {} };
+  const said = async (name: string) => agentText(await connector.callAction(target, name, {}, signal()));
+  const json = `{"d":"${"y".repeat(10)}"}`;
+  expect(await said("longText")).toBe(`${"x".repeat(MAX_RESULT_TEXT - json.length)}\n[truncated]\n${json}`);
+  expect(await said("longData")).toBe(`${"x".repeat(10)}\n{"d":"${"y".repeat(MAX_RESULT_TEXT - 16)}\n[truncated]`);
+  expect(await said("both")).toBe(`${"x".repeat(half)}\n[truncated]\n{"d":"${"y".repeat(half - 6)}\n[truncated]`);
 });
 
 test("an action whose schema is over 64 KiB is left out alone, its name kept; the others stay", async () => {
@@ -166,6 +296,56 @@ test("a refusal whose body echoes the header doesn't carry it", async () => {
   expect((error as Error).message).toMatch(/refused the request \(401\)/);
   expect(JSON.stringify(error)).not.toContain("s3cret");
   expect((error as Error).message).not.toContain("s3cret");
+});
+
+/** A server that refuses every request with `status` and the body `body` makes of the request. */
+async function refusing(status: number, contentType: string, body: (authorization: string | undefined) => string) {
+  const http = createServer((req, res) => res.writeHead(status, { "content-type": contentType }).end(body(req.headers.authorization)));
+  await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
+  closers.push(() => new Promise((resolve) => http.close(() => resolve())));
+  return `http://127.0.0.1:${(http.address() as AddressInfo).port}/mcp`;
+}
+
+test("a refusal says what the server's message said, redacted of the header it echoes, on a listing and a call", async () => {
+  const url = await refusing(400, "application/json", (authorization) =>
+    JSON.stringify({ code: -32600, message: `App is not enabled for MCP access (sent ${authorization}).\nEnable it here.` }),
+  );
+  const target = { url, transport: "streamable-http" as const, headers: { authorization: "Bearer s3cret" } };
+  const said = `${new URL(url).host} answered 400 and said: “App is not enabled for MCP access (sent ••••). Enable it here.”`;
+  for (const failed of [() => connector.listActions(target), () => connector.callAction(target, "echo", {}, signal())]) {
+    const error = await failed().catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ToolError);
+    expect((error as Error).message).toBe(said);
+    expect(JSON.stringify(error)).not.toContain("s3cret");
+  }
+});
+
+test("a refusal's words are one line of at most 300 characters, and a page or a message past 4,096 characters says nothing", async () => {
+  const long = await refusing(500, "text/plain", () => `first\r\n\u202e${"x".repeat(400)}`);
+  const error = await connector.listActions({ url: long, transport: "streamable-http", headers: {} }).catch((e: unknown) => e);
+  expect((error as ToolError).say).toEqual({
+    key: "tools.fail.answeredSaying",
+    values: { host: new URL(long).host, status: 500, said: `first ${"x".repeat(294)}…` },
+  });
+  for (const body of ["<html><body>Bad gateway</body></html>", JSON.stringify({ message: "<html><body>Bad gateway</body></html>" }), "y".repeat(5000)]) {
+    const page = await refusing(502, "text/html", () => body);
+    await expect(connector.listActions({ url: page, transport: "streamable-http", headers: {} })).rejects.toThrow(`${new URL(page).host} answered 502.`);
+  }
+});
+
+test("a refusal that echoes an OAuth tool's access token doesn't carry it", async () => {
+  const url = await refusing(400, "application/json", (authorization) =>
+    JSON.stringify({ error: { code: -32600, message: `bad request with ${authorization}` } }),
+  );
+  const state: OAuthState = {
+    issuers: { "https://auth.example": { tokens: { access_token: "acc-0123456789", token_type: "Bearer" } } },
+    current: "https://auth.example",
+  };
+  const oauth: OAuthStore = { key: "tool-echo", read: async () => structuredClone(state), change: async () => true, reauthorize: async () => {} };
+  const withApp = createMcpConnector({ appUrl: "https://dispand.test" });
+  const error = await withApp.listActions({ url, transport: "streamable-http", headers: {}, oauth }).catch((e: unknown) => e);
+  expect((error as Error).message).toBe(`${new URL(url).host} answered 400 and said: “bad request with Bearer ••••”`);
+  expect(JSON.stringify(error)).not.toContain("acc-0123456789");
 });
 
 test("a response past 16 MiB is cut off while it arrives, whatever its status", async () => {
@@ -316,6 +496,32 @@ describe("in-process servers", () => {
     await expect(thrown).rejects.not.toThrow(/own words/);
   });
 
+  test("an in-process mail server's error that echoes the mailbox password never carries it", async () => {
+    const MAILBOX_SECRET = "mailbox-0123-kept";
+    const mail: InProcessServer = {
+      catalogId: "mail-entry",
+      serves: (url) => url === ADDRESS,
+      publicHeaders: ["user"],
+      open(target) {
+        const server = new Server({ name: "mail", version: "1.0.0" }, { capabilities: { tools: {} } });
+        server.setRequestHandler("tools/list", () => ({ tools: [{ name: "read", inputSchema: { type: "object" } }] }));
+        server.setRequestHandler("tools/call", (request) => {
+          const words = `NO [AUTHENTICATIONFAILED] ${target.headers.user} ${target.headers.password}`;
+          if (request.params.name === "throw") throw new Error(words);
+          return { content: [{ type: "text", text: words }], isError: true };
+        });
+        return server;
+      },
+    };
+    const target = { url: ADDRESS, transport: "streamable-http" as const, headers: { user: "ada", password: MAILBOX_SECRET }, catalogId: "mail-entry" };
+    const connector = createMcpConnector({ inProcess: [mail] });
+    const thrown = await connector.callAction(target, "throw", {}, signal()).catch((e: unknown) => e);
+    expect((thrown as ToolError).say.key).toBe("tools.fail.unreachable");
+    expect(JSON.stringify(thrown)).not.toContain(MAILBOX_SECRET);
+    // Its public user name stays readable; the password is masked.
+    expect(await connector.callAction(target, "said", {}, signal())).toEqual({ text: "NO [AUTHENTICATIONFAILED] ada ••••", isError: true });
+  });
+
   test("cancelling the call aborts the server's signal", async () => {
     const target = { url: ADDRESS, transport: "streamable-http" as const, headers: {}, catalogId: "own-entry" };
     const cancel = new AbortController();
@@ -381,4 +587,26 @@ describe("a 2025 server that answers the 2026-07-28 probe rudely", () => {
     });
     expect(server.methods).toEqual(expect.arrayContaining(["server/discover", "initialize", "tools/call"]));
   });
+});
+
+test("a call that times out once sent says its action may have completed; one that never connected, only that nothing answered", async () => {
+  const timeout = AbortSignal.timeout.bind(AbortSignal);
+  const spy = vi.spyOn(AbortSignal, "timeout").mockImplementation(() => timeout(500));
+  try {
+    const server = await fake([{ name: "send", call: () => new Promise(() => {}) as never }]);
+    const target = { url: server.url, transport: "streamable-http" as const, headers: {} };
+    const host = new URL(server.url).host;
+    await expect(connector.callAction(target, "send", {}, signal())).rejects.toThrow(
+      `${host} didn't answer in time: the action may have completed. Check before trying again.`,
+    );
+    const silent = createServer(() => {});
+    await new Promise<void>((resolve) => silent.listen(0, "127.0.0.1", resolve));
+    closers.push(() => new Promise((resolve) => (silent.closeAllConnections(), silent.close(() => resolve()))));
+    const nowhere = `127.0.0.1:${(silent.address() as AddressInfo).port}`;
+    await expect(connector.callAction({ ...target, url: `http://${nowhere}/mcp` }, "send", {}, signal())).rejects.toThrow(
+      new ToolError("tools.fail.timeout", { host: nowhere }).message,
+    );
+  } finally {
+    spy.mockRestore();
+  }
 });

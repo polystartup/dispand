@@ -18,6 +18,7 @@ import {
   tables as tablesTable,
   tools as toolsTable,
   triggers as triggersTable,
+  user,
   CREATED_KINDS,
 } from "../db/schema.ts";
 import { newId } from "../ids.ts";
@@ -40,14 +41,19 @@ import { answerConflict, approvalOf, conflictView, elementTable, fieldNow, owner
 import { findAssistant } from "../agents/builtin.ts";
 import { componentsOf, type PluginContents } from "./read-plugin.ts";
 import { movesNativePin, nativePin, storePluginFiles } from "./runner-servers.ts";
+import { withheldNative } from "./native-withheld.ts";
 import { uniqueConstraint } from "../db/unique.ts";
 import { canonicalHash } from "../platform/approvals.ts";
-import { acted, recordPluginLife, chosenSkills, PluginRow } from "./common.ts";
-import { readEntry, packageName, EntryRef, findMarketplace, findEntry, discover } from "./marketplace-procedures.ts";
+import { acted, recordPluginLife, recordUnscanned, chosenSkills, PluginRow } from "./common.ts";
+import { readEntry, packageName, EntryRef, findMarketplace, findEntry, discover, type MarketplaceRow } from "./marketplace-procedures.ts";
+import type { MarketplaceEntry } from "./marketplace.ts";
 import { uninstallPreview, uninstall } from "./uninstall-procedures.ts";
 import { tableChangesOf, applyTableChange, updatePreview, update, handToStem, approveNative, nativePreview } from "./update-procedures.ts";
 import { nativeReview } from "./native-code.ts";
 import { fromDirectory } from "./community.ts";
+import { autoUpdateOf, setAutoUpdate } from "./auto-update.ts";
+import { forJob, type PluginScans, type ScanState } from "./scans.ts";
+import { atCommit, checkScan, Commit, ScanChoice, scannedVersion, shownScan } from "./scan-check.ts";
 
 /**
  * What the owner reviewed of a plugin at that commit: its MCP servers as read (the marketplace's
@@ -68,15 +74,24 @@ function reviewToken(read: { sha: string; url: string; nativeRoot?: string; cont
  * A marketplace entry read as installing it would: `preview`, what a person or a Job reads of it, and the read itself,
  * whose commit and files the preview's token binds (a proposed install's card, `communityCard`).
  */
-export async function readForReview(db: Db, workspaceId: string, input: z.infer<typeof EntryRef>, allowFile: boolean) {
+export async function readForReview(
+  db: Db,
+  workspaceId: string,
+  input: z.infer<typeof EntryRef>,
+  allowFile: boolean,
+  at?: (market: MarketplaceRow, entry: MarketplaceEntry) => Promise<string | undefined>,
+) {
   const market = await findMarketplace(db, workspaceId, input.marketplaceId);
-  const read = await readEntry(market, findEntry(market, input.entryName), allowFile);
+  const entry = findEntry(market, input.entryName);
+  // The commit asked for, checked on the same listing the read uses.
+  const read = await readEntry(market, entry, allowFile, await at?.(market, entry));
   const { contents, nativeRoot, nativeFiles } = read;
   // A community plugin is never installed whole (`plugins/community.ts`).
   const community = await fromDirectory(db, workspaceId, [market.url, read.url]);
   const runsNatively = nativeReview(undefined, nativeFiles);
   return {
     market,
+    entry,
     read,
     preview: {
       ...componentsOf(contents),
@@ -90,9 +105,27 @@ export async function readForReview(db: Db, workspaceId: string, input: z.infer<
   };
 }
 
+/** The scan of a digest a preview showed, asking nothing: what an open card reads while a scan runs. Without plugin scans, none. */
+const scanOf = memberProcedure.input(z.object({ digest: z.string().regex(/^[0-9a-f]{64}$/) })).handler(async ({ input, context }) => {
+  const scan = context.pluginScans ? await context.pluginScans.scanOf(input.digest) : null;
+  return { scan: scan && context.job ? forJob(scan) : scan, by: context.pluginScans?.by ?? null };
+});
+
 const preview = memberProcedure
-  .input(EntryRef)
-  .handler(async ({ input, context }) => (await readForReview(context.db, context.access.workspaceId, input, !!context.gitFileUrls)).preview);
+  .input(
+    EntryRef.extend({ scanAgain: z.boolean().default(false), /** The latest scanned version's commit, as a preview offered it. */ sha: Commit.optional() }),
+  )
+  .handler(async ({ input, context }) => {
+    const { sha } = input;
+    const at = sha ? (market: MarketplaceRow, entry: MarketplaceEntry) => atCommit(context, market, entry, sha) : undefined;
+    const { market, entry, read, preview } = await readForReview(context.db, context.access.workspaceId, input, !!context.gitFileUrls, at);
+    const where = { marketplaceUrl: market.url, entryName: entry.name, sha: read.sha, listed: listed(entry, sha), ...(input.scanAgain ? { again: true } : {}) };
+    const shown = await shownScan(context, read, where);
+    return { ...preview, ...shown, ...(sha ? {} : await scannedVersion(context, market, entry, { sha: read.sha, ...shown })) };
+  });
+
+/** A read's commit came from the marketplace's own listing (the stored one) or the tip of its ref: not a commit asked for, not a skill site. */
+const listed = (entry: { source: { type: string } }, sha: string | undefined) => !sha && entry.source.type !== "well-known";
 
 /** One MCP server's settings: `${VAR}` name → value. */
 const ServerSettings = z.record(z.string().max(100), HeaderValue).refine((s) => Object.keys(s).length <= 50, "At most 50 settings per MCP server");
@@ -107,6 +140,10 @@ const InstallInput = EntryRef.extend({
   harnessId: z.string().max(64).optional(),
   /** `preview`'s `reviewed`: the install makes what the owner saw at that commit, else `CONFLICT`. */
   reviewed: z.string().max(64).optional(),
+  /** With plugin scans: the scan `preview` showed, or the manager's choice to install without one (`plugins/scan-check.ts`). */
+  scan: ScanChoice.optional(),
+  /** The commit `preview` was read at, when it offered the latest scanned version: checked again as the one offered now. */
+  sha: Commit.optional(),
   /** The definitions to set up once installed, as `setUp` takes them; needs `reviewed`. */
   setup: SetupPick.optional(),
   /** MCP server name → its settings. */
@@ -144,7 +181,9 @@ export const install = managerProcedure.input(InstallInput).handler(({ input, co
     }
     const market = await findMarketplace(context.db, context.access.workspaceId, input.marketplaceId);
     const entry = findEntry(market, input.entryName);
-    const { contents, files, nativeFiles, url, sha, nativeRoot } = await readEntry(market, entry, !!context.gitFileUrls);
+    const at = await atCommit(context, market, entry, input.sha);
+    const read = await readEntry(market, entry, !!context.gitFileUrls, at);
+    const { contents, files, nativeFiles, url, sha, nativeRoot } = read;
     // A plugin with definitions is worth installing for them alone: they are registered, and set up later.
     const { agents: agentDefs, primitives, triggers } = contents.definitions;
     if (nothingPicked && !input.nativeInstall && !agentDefs.length && !primitives.length && !triggers.length) {
@@ -154,6 +193,13 @@ export const install = managerProcedure.input(InstallInput).handler(({ input, co
     if (reviewToken({ sha, url, contents, ...(nativeRoot ? { nativeRoot } : {}) }, nativeReview(undefined, nativeFiles).digest) !== input.reviewed) {
       throw new ORPCError("CONFLICT", message("plugins.install.changed", { plugin: entry.name }));
     }
+    const scanned = await checkScan(
+      context,
+      read,
+      { marketplaceUrl: market.url, entryName: entry.name, sha, listed: listed(entry, at) },
+      input.scan,
+      entry.name,
+    );
     const chosen = picked.skills.length ? chosenSkills(contents, picked.skills) : null;
     const community = await fromDirectory(context.db, context.access.workspaceId, [market.url, url]);
     const pluginId = newId("plugin");
@@ -192,7 +238,9 @@ export const install = managerProcedure.input(InstallInput).handler(({ input, co
           components: componentsOf(contents),
           definitions: contents.definitions,
           notImported: contents.notImported,
+          contentDigest: scanned.digest,
         });
+        if (scanned.unscanned) await recordUnscanned(tx, context, pluginId, "install");
         // The whole plugin was asked for, for its agents' CLI sessions.
         if (input.nativeInstall)
           await recordAudit(tx, {
@@ -205,7 +253,10 @@ export const install = managerProcedure.input(InstallInput).handler(({ input, co
         // A native revision only from a person's call or an approved proposal item (`movesNativePin`).
         await tx
           .update(pluginsTable)
-          .set({ digest: await storePluginFiles(tx, pluginId, files), ...(movesNativePin(context) ? await nativePin(tx, pluginId, nativeFiles, sha) : {}) })
+          .set({
+            digest: await storePluginFiles(tx, pluginId, files),
+            ...(movesNativePin(context) ? await nativePin(tx, pluginId, nativeFiles, sha, scanned.digest) : {}),
+          })
           .where(eq(pluginsTable.id, pluginId));
         const packageId = chosen ? newId("skillpkg") : null;
         if (chosen && packageId) {
@@ -365,6 +416,18 @@ function definitionsView(row: PluginRow, named: Record<CreatedKind, Named[]>) {
 /** `a` and then those of `b` it doesn't hold, by id. */
 export const merged = (a: Named[], b: Named[]) => [...a, ...b.filter((n) => !a.some((m) => m.id === n.id))];
 
+/** Each plugin's update by itself (`autoUpdateOf`), by plugin id. */
+async function autoUpdates(db: Db, scans: PluginScans | undefined, rows: PluginRow[], markets: { id: string; kind: string }[]) {
+  const ids = [...new Set(rows.flatMap((r) => (r.autoUpdateBy ? [r.autoUpdateBy] : [])))];
+  const names = new Map(
+    ids.length ? (await db.select({ id: user.id, name: user.name }).from(user).where(inArray(user.id, ids))).map((u) => [u.id, u.name]) : [],
+  );
+  const auto = new Map<string, Awaited<ReturnType<typeof autoUpdateOf>>>();
+  for (const r of rows)
+    auto.set(r.id, await autoUpdateOf(scans, r, r.source === "generated" || markets.find((m) => m.id === r.marketplaceId)?.kind === "well-known", names));
+  return auto;
+}
+
 export const list = memberProcedure.handler(async ({ context }) => {
   const rows = await context.db.select().from(pluginsTable).where(eq(pluginsTable.workspaceId, context.access.workspaceId)).orderBy(asc(pluginsTable.name));
   const ids = rows.map((r) => r.id);
@@ -397,6 +460,15 @@ export const list = memberProcedure.handler(async ({ context }) => {
         .orderBy(asc(agentsTable.name))
     : [];
   const created = await createdNames(context.db, context.access.workspaceId, rows);
+  const auto = await autoUpdates(context.db, context.pluginScans, rows, markets);
+  // With plugin scans: whose native revision no new session gets, its read found malicious (`plugins/native-withheld.ts`).
+  const withheld = await withheldNative(context.db, context.pluginScans, ids);
+  // With plugin scans, for a person: the installed version's scan, asking nothing (null: installed before scans), and who
+  // scans. A Job gets none: a finding's file name is the plugin author's text, which only a steering read may hand it.
+  const scans = context.job ? undefined : context.pluginScans;
+  const scanned = new Map(scans ? await Promise.all(rows.map(async (r) => [r.id, r.contentDigest ? await scans.scanOf(r.contentDigest) : null] as const)) : []);
+  const installedScan = (r: PluginRow): { scan?: ScanState | null; scannedBy?: PluginScans["by"] } =>
+    scans ? { scan: scanned.get(r.id) ?? null, scannedBy: scans.by } : {};
   return rows.map((r) => {
     const named = created.get(r.id)!;
     if (r.source === "generated") {
@@ -419,7 +491,10 @@ export const list = memberProcedure.handler(async ({ context }) => {
         definitions: definitionsView(r, named),
         available: { skills: [], mcpServers: [], agents: [] },
         notImported: [],
+        autoUpdate: auto.get(r.id)!,
+        availableSha: null,
         nativeBehind: false,
+        ...(context.pluginScans ? { nativeWithheld: false } : {}),
         community: false,
       };
     }
@@ -438,7 +513,12 @@ export const list = memberProcedure.handler(async ({ context }) => {
       marketplace: markets.find((m) => m.id === r.marketplaceId)?.name ?? "",
       url: r.url,
       sha: r.sha,
+      autoUpdate: auto.get(r.id)!,
       nativeBehind,
+      ...(context.pluginScans ? { nativeWithheld: withheld.has(r.id) } : {}),
+      ...installedScan(r),
+      // The newer version on offer (`plugins/follow.ts`): with plugin scans the latest scanned one, without the listed one.
+      availableSha: r.availableSha,
       community: r.community,
       updatedAt: r.updatedAt,
       // The package its skills were imported as: what an agent's skillPackageIds names.
@@ -655,6 +735,7 @@ const resolveConflict = managerProcedure
 export const plugins = {
   discover,
   preview,
+  scanOf,
   install,
   list,
   uninstallPreview,
@@ -671,4 +752,5 @@ export const plugins = {
   applyTableChange,
   approveNative,
   nativePreview,
+  setAutoUpdate,
 };

@@ -194,6 +194,13 @@ test("a polled email's Job, the Job its row fires, its memory write and its appr
       .toEqual([]);
 
     await page.goto(`/settings/workflows/runs/${jobId}`);
+    // What it did, counted from the same rows.
+    const did = page.getByRole("region", { name: "What it did" });
+    await expect(did.getByText("Audit matters: 1 row created")).toBeVisible();
+    await expect(did.getByText("Audit mail · create_draft: 1 done")).toBeVisible();
+    await expect(did.getByText("Asked 1 approval: 1 allowed, 0 denied")).toBeVisible();
+    await expect(did.getByText("Wrote to memory 1 time")).toBeVisible();
+    await expect(did.getByText("Finished without changing anything.")).toHaveCount(0);
     const section = page.getByRole("region", { name: "Audit" });
     await expect(section.getByText("Tool action called")).toBeVisible();
     await expect(section.getByRole("button", { name: "Copy the trace id" }).first()).toBeVisible();

@@ -1,4 +1,6 @@
+import { visibleText } from "@dispand/domain/visible-text";
 import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -6,8 +8,14 @@ import { api } from "../../lib/api.ts";
 import { refusal } from "../../lib/refusal.ts";
 import { lineDiff } from "../../lib/line-diff.ts";
 import { LineDiff } from "../questions/LineDiff.tsx";
+import { acceptedScan, asScan, PluginScan, restartScanPolls, useLiveScan } from "./PluginScan.tsx";
 
-export type NativeEntry = { key: string; kind: "hook" | "server" | "file" | "unreadable" | "declaration" | "instructions"; label: string; text: string | null };
+export type NativeEntry = {
+  key: string;
+  kind: "hook" | "server" | "lsp" | "monitor" | "command" | "file" | "unreadable" | "declaration" | "instructions";
+  label: string;
+  text: string | null;
+};
 
 /** Says a plugin, or a workspace skill, is a community one and what that means where its native version is granted or installed. */
 export function CommunityNote({
@@ -52,7 +60,7 @@ export function RunsNatively({ after, before }: { after: NativeEntry[]; before?:
             <li key={key} className="space-y-1">
               <p className="text-[13px]">
                 <span className="text-muted">{t(`native.kind.${entry.kind}`)} </span>
-                <span className="font-mono">{entry.label}</span>
+                <span className="font-mono">{visibleText(entry.label)}</span>
                 {(removed || added || changed) && (
                   <span className="ml-1.5 text-muted">({t(removed ? "native.removed" : added ? "native.added" : "native.changed")})</span>
                 )}
@@ -65,9 +73,17 @@ export function RunsNatively({ after, before }: { after: NativeEntry[]; before?:
                 <p className="text-[13px] text-muted">{t("native.instructionsChanged")}</p>
               ) : diff ? (
                 <LineDiff lines={diff} />
+              ) : changed ? (
+                // Too large to diff: both versions, the pinned one struck.
+                <>
+                  <pre className="overflow-x-auto whitespace-pre-wrap break-words rounded-lg bg-hover p-2 text-[12px] line-through">
+                    {visibleText(was.text ?? "")}
+                  </pre>
+                  <pre className="overflow-x-auto whitespace-pre-wrap break-words rounded-lg bg-hover p-2 text-[12px]">{visibleText(now.text ?? "")}</pre>
+                </>
               ) : (
                 <pre className={`overflow-x-auto whitespace-pre-wrap break-words rounded-lg bg-hover p-2 text-[12px] ${removed ? "line-through" : ""}`}>
-                  {(now ?? was)!.text ?? ""}
+                  {visibleText((now ?? was)!.text ?? "")}
                 </pre>
               )}
             </li>
@@ -80,44 +96,79 @@ export function RunsNatively({ after, before }: { after: NativeEntry[]; before?:
 
 export type NativePreview = Awaited<ReturnType<typeof api.plugins.nativePreview>>;
 
+/** A sheet's action: busy while it runs, and its refusal (or `fallback`) shown once it fails. */
+export function useRun(fallback: string) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function run(action: () => Promise<unknown>) {
+    setBusy(true);
+    setError(null);
+    try {
+      await action();
+    } catch (e) {
+      setError(refusal(e, fallback));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return { busy, error, setError, run };
+}
+
 /** Approving a plugin's current commit for native execution: what it runs, against the pinned revision, then Approve. Mount it only while open. */
 export function NativeApproveSheet({
-  id,
-  name,
-  preview,
+  plugin: { id, name, description },
+  preview: shownFirst,
   onClose,
   onApproved,
 }: {
-  id: string;
-  name: string;
+  /** Its description is quoted on the scan's card as its own words. */
+  plugin: { id: string; name: string; description?: string | null };
   preview: NativePreview;
   onClose: () => void;
   onApproved: () => void;
 }) {
   const { t } = useTranslation("plugins");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  async function approve() {
-    setBusy(true);
-    setError(null);
-    try {
-      await api.plugins.approveNative({ id, sha: preview.sha, reviewed: preview.reviewed });
+  const { busy, error, run } = useRun(t("approveNative.failed"));
+  // Read again by Scan again: the same files, scanned anew.
+  const [preview, setPreview] = useState(shownFirst);
+  const live = useLiveScan(preview.digest, asScan(preview.scan));
+  const scan = live.scan;
+  // Native code is approved only once scanned: no unscanned choice here.
+  const allowed = !scan || (scan.status === "scanned" && scan.verdict !== "malicious");
+  const approve = () =>
+    run(async () => {
+      await api.plugins.approveNative({ id, sha: preview.sha, reviewed: preview.reviewed, ...acceptedScan(scan) });
       onApproved();
       onClose();
-    } catch (e) {
-      setError(refusal(e, t("approveNative.failed")));
-    } finally {
-      setBusy(false);
-    }
-  }
+    });
+  const queryClient = useQueryClient();
+  const scanAgain = () =>
+    run(async () => {
+      setPreview(await api.plugins.nativePreview({ id, scanAgain: true }));
+      await restartScanPolls(queryClient);
+    });
   return (
     <Sheet open onOpenChange={(open) => !open && onClose()}>
       <SheetContent className="w-full overflow-y-auto bg-surface sm:max-w-lg">
         <SheetHeader className="px-6 pt-6">
-          <SheetTitle className="text-[20px] tracking-tight">{t("approveNative.title", { name })}</SheetTitle>
+          <SheetTitle className="text-[20px] tracking-tight">{t("approveNative.title", { name: visibleText(name) })}</SheetTitle>
           <SheetDescription>{t("approveNative.description")}</SheetDescription>
         </SheetHeader>
         <div className="space-y-5 px-6 pb-6">
+          {scan && preview.digest && preview.by && (
+            <PluginScan
+              scan={scan}
+              by={preview.by}
+              digest={preview.digest}
+              says={description}
+              action="native"
+              manages
+              runsCode
+              unknown={live.unknown}
+              busy={busy}
+              onScanAgain={() => void scanAgain()}
+            />
+          )}
           <RunsNatively before={preview.runsNatively.before} after={preview.runsNatively.after} />
           {error && (
             <p role="alert" className="text-[13px] text-danger">
@@ -125,7 +176,7 @@ export function NativeApproveSheet({
             </p>
           )}
           <div className="flex gap-2">
-            <Button type="button" disabled={busy} onClick={() => void approve()}>
+            <Button type="button" disabled={busy || !allowed} onClick={() => void approve()}>
               {busy ? t("approveNative.approving") : t("approveNative.submit")}
             </Button>
             <Button type="button" variant="ghost" disabled={busy} onClick={onClose}>

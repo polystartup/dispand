@@ -1,4 +1,4 @@
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useFormat } from "../../lib/format.ts";
 import { Plus, RefreshCw, X } from "lucide-react";
 import { useState } from "react";
@@ -71,10 +71,43 @@ const origin = (value: string) => {
   }
 };
 
+/** A plugin's tool: the fields its owner changed, each with the way back to the plugin's value. `onTaken`: `field` took it, on the tool just read again. */
+function PluginFields({ tool, plugin, onTaken }: { tool: Tool; plugin: string; onTaken: (field: string, saved?: Tool) => void }) {
+  const { t } = useTranslation("tools");
+  const labels = t("sheet.field", { returnObjects: true });
+  const queryClient = useQueryClient();
+  const taken = (field: string) =>
+    onTaken(
+      field,
+      queryClient.getQueryData(orpc.tools.list.queryKey())?.find((row) => row.id === tool.id),
+    );
+  const reset = useMutation(orpc.plugins.resetOverride.mutationOptions({ onSuccess: (_done, { field }) => taken(field) }));
+  return (
+    <>
+      <Overridden
+        plugin={plugin}
+        overridden={tool.overridden}
+        labels={labels}
+        busy={reset.isPending}
+        onReset={(field) => reset.mutate({ kind: "tool", id: tool.id, field, reviewed: tool.reviewed })}
+      />
+      <StemMarks kind="tool" id={tool.id} labels={labels} onTaken={taken} />
+      {reset.error && (
+        <p role="alert" className="text-[13px] text-danger">
+          {errorMessage(reset.error, t("sheet.resetFailed"))}
+        </p>
+      )}
+    </>
+  );
+}
+
 /** "Add MCP server", or the editor of a tool with its actions. Mount it only while open. */
+/** Waiting for its first sign-in (the server asked for one when it was added, or the owner chose it): what to do, and the way back. */
+const hintKey = (tool: Tool | undefined) =>
+  tool?.auth === "oauth" && tool.oauthStatus === "authorize" && !tool.catalogId ? "sheet.signInFound" : "sheet.oauthHint";
+
 export function ToolSheet({ tool, onClose, onSaved }: Props) {
   const { t } = useTranslation("tools");
-  const fieldLabels = t("sheet.field", { returnObjects: true });
   const [name, setName] = useState(tool?.name ?? "");
   const [url, setUrl] = useState(tool?.url ?? "");
   const [transport, setTransport] = useState<keyof typeof transportLabels>(tool?.transport ?? "streamable-http");
@@ -90,12 +123,26 @@ export function ToolSheet({ tool, onClose, onSaved }: Props) {
   const update = useMutation(orpc.tools.update.mutationOptions());
   const refresh = useMutation(orpc.tools.refresh.mutationOptions());
   const del = useMutation(orpc.tools.delete.mutationOptions());
-  // Back to the plugin's value: the sheet closes, and opens again on the tool as it is then.
-  const reset = useMutation(
-    orpc.plugins.resetOverride.mutationOptions({
-      onSuccess: () => onClose(),
-    }),
-  );
+  /** `field` went back to its plugin's value: the sheet takes it from the tool as it is now, and keeps the rest of what is typed. */
+  function takePlugins(field: string, saved?: Tool) {
+    if (!saved) return onClose();
+    setCurrent(saved);
+    if (field === "name") {
+      setName(saved.name);
+      setOpened((was) => was && { ...was, name: saved.name });
+      return;
+    }
+    if (field === "url") setUrl(saved.url ?? "");
+    else setTransport(saved.transport ?? "streamable-http");
+    setOpened((was) => was && { ...was, url: saved.url, transport: saved.transport, reviewed: saved.reviewed });
+    // Another address drops the headers saved for the one before; a new value typed for one stays, as a new header.
+    setHeaders((rows) =>
+      rows.flatMap((row) => {
+        if (!row.stored || saved.headerNames.includes(row.name)) return [row];
+        return row.value.trim() && !row.removed ? [{ ...row, stored: false }] : [];
+      }),
+    );
+  }
   const authorize = useMutation(orpc.tools.authorize.mutationOptions());
   const actionEnabled = useMutation(
     orpc.tools.setActionEnabled.mutationOptions({
@@ -179,23 +226,7 @@ export function ToolSheet({ tool, onClose, onSaved }: Props) {
           <SheetDescription>{t("sheet.description")}</SheetDescription>
         </SheetHeader>
         <div className="space-y-8 px-6 pb-6">
-          {current?.plugin && (
-            <>
-              <Overridden
-                plugin={current.plugin.name}
-                overridden={current.overridden}
-                labels={fieldLabels}
-                busy={reset.isPending}
-                onReset={(field) => reset.mutate({ kind: "tool", id: current.id, field, reviewed: current.reviewed })}
-              />
-              <StemMarks kind="tool" id={current.id} labels={fieldLabels} onResolved={onClose} />
-            </>
-          )}
-          {reset.error && (
-            <p role="alert" className="text-[13px] text-danger">
-              {errorMessage(reset.error, t("sheet.resetFailed"))}
-            </p>
-          )}
+          {current?.plugin && <PluginFields tool={current} plugin={current.plugin.name} onTaken={takePlugins} />}
           <form
             className="space-y-5"
             onSubmit={(e) => {
@@ -233,7 +264,7 @@ export function ToolSheet({ tool, onClose, onSaved }: Props) {
               </Select>
             </FormField>
 
-            <FormField label={t("sheet.signIn")} htmlFor="tool-sign-in-kind" hint={signIn === "oauth" ? t("sheet.oauthHint") : undefined}>
+            <FormField label={t("sheet.signIn")} htmlFor="tool-sign-in-kind" hint={signIn === "oauth" ? t(hintKey(current)) : undefined}>
               <Select value={signIn} onValueChange={(v) => setSignIn(v as (typeof SIGN_INS)[number])}>
                 <SelectTrigger id="tool-sign-in-kind" className="w-full">
                   <SelectValue />

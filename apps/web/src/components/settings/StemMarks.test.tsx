@@ -25,10 +25,10 @@ test("each field handed to Stem says where it is: Stem looking, its suggestion w
     { id: "c3", field: "name", status: "open", mine: "Mine", next: "Theirs", merged: null, reviewed: "r3", approvalId: null },
   ]);
   fake.plugins.resolveConflict.mockResolvedValue({ ok: true });
-  const onResolved = vi.fn();
+  const onTaken = vi.fn();
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <StemMarks kind="agent" id="agent_1" labels={{ systemPrompt: "Instructions", description: "Description", name: "Name" }} onResolved={onResolved} />
+      <StemMarks kind="agent" id="agent_1" labels={{ systemPrompt: "Instructions", description: "Description", name: "Name" }} onTaken={onTaken} />
     </QueryClientProvider>,
   );
   // Stem's value is answered in the Inbox, not here.
@@ -39,11 +39,12 @@ test("each field handed to Stem says where it is: Stem looking, its suggestion w
   expect(screen.getByText(/Stem is looking/)).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: "Take the plugin's" }));
   expect(fake.plugins.resolveConflict.mock.calls[0]![0]).toEqual({ id: "c3", choice: "plugin", reviewed: "r3" });
-  // The editor starts over from the saved element, read again first: its form can't write the old value back.
-  await vi.waitFor(() => expect(onResolved).toHaveBeenCalled());
-  expect(fake.plugins.conflicts.mock.invocationCallOrder.at(-1)!).toBeLessThan(onResolved.mock.invocationCallOrder[0]!);
+  // The form takes the field from the saved element, read again first: it can't write the old value back.
+  await vi.waitFor(() => expect(onTaken).toHaveBeenCalledWith("name"));
+  expect(fake.plugins.conflicts.mock.invocationCallOrder.at(-1)!).toBeLessThan(onTaken.mock.invocationCallOrder[0]!);
   await userEvent.click(screen.getByRole("button", { name: "Let Stem deal with it" }));
   expect(fake.plugins.resolveConflict.mock.calls[1]![0]).toEqual({ id: "c3", choice: "stem", reviewed: "r3" });
+  expect(onTaken).toHaveBeenCalledTimes(1);
 });
 
 test("before Stem's Job ends, its suggestion says its Approval is on the way, with no link yet", async () => {
@@ -52,7 +53,7 @@ test("before Stem's Job ends, its suggestion says its Approval is on the way, wi
   ]);
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <StemMarks kind="agent" id="agent_1" labels={{}} onResolved={vi.fn()} />
+      <StemMarks kind="agent" id="agent_1" labels={{}} onTaken={vi.fn()} />
     </QueryClientProvider>,
   );
   expect(await screen.findByText(/its Approval reaches the Inbox once Stem is done/)).toBeTruthy();

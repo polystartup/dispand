@@ -20,10 +20,11 @@ import {
   isConnectorUrl,
 } from "./mcp.ts";
 import { codexDenied } from "./boundary.ts";
+import { PUBLIC_ONLY_NOTE } from "./sandbox/worker.ts";
 
 const echo = { command: process.execPath, args: [resolve("src/fixtures/echo-mcp.ts")] };
 
-test("http server passed with its headers", () => {
+test("http server passed with its headers, and longer for a call than Dispand's own 5 minutes", () => {
   const config = mcpConfigFor(
     [
       { name: "github", type: "http", url: "https://api.example.test/mcp", transport: "streamable-http", headers: { authorization: "Bearer s3cret" } },
@@ -32,8 +33,8 @@ test("http server passed with its headers", () => {
     undefined,
   );
   expect(config).toEqual({
-    github: { type: "http", url: "https://api.example.test/mcp", headers: { authorization: "Bearer s3cret" } },
-    legacy: { type: "sse", url: "https://sse.example.test/sse", headers: {} },
+    github: { type: "http", url: "https://api.example.test/mcp", headers: { authorization: "Bearer s3cret" }, timeout: 360_000 },
+    legacy: { type: "sse", url: "https://sse.example.test/sse", headers: {}, timeout: 360_000 },
   });
 });
 
@@ -54,6 +55,17 @@ test("a runner tool is the machine's own server of that name, started behind the
     type: "stdio",
     ...entry,
     env: proxied(brave, "/opt/me", files),
+  });
+});
+
+test("a runner tool with its own image starts only from its worker's launch, never on the machine, its failed results noted with what its route refuses", () => {
+  const browser = { command: "node", sandbox: { image: `mcr.example/playwright/mcp@sha256:${"a".repeat(64)}` } };
+  const ref = { name: "web", type: "runner" as const, tool: "browser" };
+  expect(() => mcpConfigFor([ref], { browser }, { dir: "/opt/me", entry })).toThrow(ToolRefused);
+  expect(() => codexMcpServers([ref], { browser }, { dir: "/opt/me", entry })).toThrow(ToolRefused);
+  const launch = { command: "docker", args: ["run", "-i"], env: { PATH: "/usr/bin" }, cwd: "/state/cli/tool-1" };
+  expect(mcpConfigFor([ref], { browser }, { dir: "/opt/me", entry, launches: new Map([["web", launch]]) })).toEqual({
+    web: { type: "stdio", ...entry, env: { DISPAND_PROXY: JSON.stringify({ ...launch, note: PUBLIC_ONLY_NOTE }) } },
   });
 });
 
@@ -99,6 +111,7 @@ test("Codex gets header values by environment variable name only", () => {
       url: "https://api.example.test/mcp",
       env_http_headers: { authorization: "DISPAND_MCP_0_0", "x-org": "DISPAND_MCP_0_1" },
       default_tools_approval_mode: "prompt",
+      tool_timeout_sec: 360,
     },
     search: {
       ...entry,
@@ -109,11 +122,14 @@ test("Codex gets header values by environment variable name only", () => {
           env: { BRAVE_API_KEY: "k" },
           cwd: "/opt/me",
           files: "https://dispand.test/mcp/job/files",
+          // Just under `tool_timeout_sec`: the proxy's answer comes before Codex's cut.
+          callTimeoutMs: 355_000,
         }),
       },
       // The Job's token: by name, from the app-server's environment.
       env_vars: ["DISPAND_JOB_TOKEN"],
       default_tools_approval_mode: "prompt",
+      tool_timeout_sec: 360,
     },
   });
   expect(JSON.stringify(servers)).not.toContain("s3cret");

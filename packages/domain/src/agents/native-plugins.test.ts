@@ -1,6 +1,6 @@
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
-import type { ServerToRunner } from "@dispand/runner-protocol";
+import { NATIVE_VIEW_PROTOCOL, type ServerToRunner } from "@dispand/runner-protocol";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { audit, plugins, runners, stepRuns, tools, workspaces } from "../db/schema.ts";
 import { CliHarnessAdapter } from "../engine/cli-harness.ts";
@@ -17,6 +17,7 @@ const DIGEST = `sha256:${"a".repeat(64)}`;
 async function setup() {
   const context = await ownerContext();
   const { runnerId } = await runnerWithClis(context);
+  await context.db.update(runners).set({ protocolVersion: NATIVE_VIEW_PROTOCOL }).where(eq(runners.id, runnerId));
   const harness = asCli(await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context }));
   const agent = await call(router.agents.create, { name: "Clerk", harnessId: harness.id, systemPrompt: "" }, { context });
   const plugin = (id: string, extra: Partial<typeof plugins.$inferInsert> = {}) =>
@@ -139,13 +140,37 @@ test("a session's start keeps the native plugins it named on its step, by id and
   expect(stepView(step).nativePlugins).toEqual(["plugin_kept"]);
 });
 
+test("a runner older than the one that loads only what a plugin's review screen listed gets no native plugin", async () => {
+  const { context, agent } = await setup();
+  await context.db.update(runners).set({ protocolVersion: NATIVE_VIEW_PROTOCOL - 1 });
+  await call(router.agents.setNativePlugins, { agentId: agent.id, pluginIds: ["plugin_kept"] }, { context });
+  const sent: ServerToRunner[] = [];
+  const engine = new Engine(
+    context.db,
+    new CliHarnessAdapter(context.db, recordingHub(sent), context.secrets),
+    undefined,
+    undefined,
+    undefined,
+    context.secrets,
+  );
+  onTestFinished(() => engine.stop());
+  const trigger = await call(
+    router.triggers.create,
+    { agentId: agent.id, name: "Go", instructions: "Work.", config: { kind: "manual", placement: "button" } },
+    { context },
+  );
+  await engine.startJob(trigger.id, context.ownerId);
+  await vi.waitFor(() => expect(sent.some((m) => m.type === "session.start")).toBe(true));
+  expect(sent.flatMap((m) => (m.type === "session.start" ? [m.start] : []))[0]!.nativePlugins).toBeUndefined();
+});
+
 test("a chat switched to a harness on a runner where no agent is configured loads its agent's skill and plugin; a runner with no such session, or whose only one has ended, gets a 404 for both", async () => {
   const { context, agent, runnerId: origin } = await setup();
   const { runnerId } = await runnerWithClis(context, "Other");
   const { runnerId: idle } = await runnerWithClis(context, "Idle");
   await context.db
     .update(runners)
-    .set({ clis: { claude: "2.1.248", sandboxed: true, modelKeys: ["anthropic"] } })
+    .set({ protocolVersion: NATIVE_VIEW_PROTOCOL, clis: { claude: "2.1.248", sandboxed: true, modelKeys: ["anthropic"] } })
     .where(eq(runners.id, runnerId));
   const destination = await call(router.harnesses.create, { name: "Other", runnerId, kind: "claude-code", permissionMode: "default" }, { context });
   const { packageId } = await call(

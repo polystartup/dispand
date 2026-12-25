@@ -1597,6 +1597,111 @@
       "when": 1798053637561,
       "tag": "0227_schedule_owner_key",
       "breakpoints": true
+    },
+    {
+      "idx": 228,
+      "version": "7",
+      "when": 1798055548606,
+      "tag": "0228_rule_candidates",
+      "breakpoints": true
+    },
+    {
+      "idx": 229,
+      "version": "7",
+      "when": 1798101087763,
+      "tag": "0229_plugin_content_digest",
+      "breakpoints": true
+    },
+    {
+      "idx": 230,
+      "version": "7",
+      "when": 1798101112513,
+      "tag": "0230_plugin_auto_update",
+      "breakpoints": true
+    },
+    {
+      "idx": 231,
+      "version": "7",
+      "when": 1798101115380,
+      "tag": "0231_plugin_follow",
+      "breakpoints": true
+    },
+    {
+      "idx": 232,
+      "version": "7",
+      "when": 1798101118381,
+      "tag": "0232_plugin_notices",
+      "breakpoints": true
+    },
+    {
+      "idx": 233,
+      "version": "7",
+      "when": 1798101126758,
+      "tag": "0233_plugin_native_scan_digest",
+      "breakpoints": true
+    },
+    {
+      "idx": 234,
+      "version": "7",
+      "when": 1798111411462,
+      "tag": "0234_approval_outcome",
+      "breakpoints": true
+    },
+    {
+      "idx": 235,
+      "version": "7",
+      "when": 1798111413103,
+      "tag": "0235_message_done",
+      "breakpoints": true
+    },
+    {
+      "idx": 236,
+      "version": "7",
+      "when": 1798111413807,
+      "tag": "0236_tool_signed_in_by",
+      "breakpoints": true
+    },
+    {
+      "idx": 237,
+      "version": "7",
+      "when": 1798111419299,
+      "tag": "0237_table_imported",
+      "breakpoints": true
+    },
+    {
+      "idx": 238,
+      "version": "7",
+      "when": 1798111422575,
+      "tag": "0238_trigger_done_when",
+      "breakpoints": true
+    },
+    {
+      "idx": 239,
+      "version": "7",
+      "when": 1798111424758,
+      "tag": "0239_job_rerun",
+      "breakpoints": true
+    },
+    {
+      "idx": 240,
+      "version": "7",
+      "when": 1798111429137,
+      "tag": "0240_notification_settings",
+      "breakpoints": true
+    },
+    {
+      "idx": 241,
+      "version": "7",
+      "when": 1798111430901,
+      "tag": "0241_notification_email",
+      "breakpoints": true
+    },
+    {
+      "idx": 242,
+      "version": "7",
+      "when": 1798111431645,
+      "tag": "0242_agent_notes",
+      "breakpoints": true
     }
   ]
 }

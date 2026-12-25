@@ -32,7 +32,7 @@ const LEFT_OUT: Partial<Record<keyof typeof schema, Record<string, string>>> = {
   tools: {
     ...{ workspaceId: ROW, ownerId: ROW, name: NAME, kind: ROW, catalogId: ROW, pluginComponent: ROW, upstream: ROW, overridden: ROW, createdAt: ROW },
     ...{ refreshedAt: LISTED, pollable: WORK, actionsLeftOut: "actions too large to be called: those that can be are in" },
-    ...{ oauthSealed: SIGN_IN, oauthStatus: SIGN_IN, oauthStateHash: SIGN_IN },
+    ...{ oauthSealed: SIGN_IN, oauthStatus: SIGN_IN, oauthStateHash: SIGN_IN, signedInBy: SIGN_IN },
   },
   triggers: {
     ...{
@@ -48,6 +48,7 @@ const LEFT_OUT: Partial<Record<keyof typeof schema, Record<string, string>>> = {
     },
     ...{ lastCheckedAt: WORK, pollCursor: WORK, pluginId: ROW, pluginComponent: ROW, upstream: ROW, overridden: ROW, createdAt: ROW, updatedAt: ROW },
     ...{ webhookSecretHash: CALLER, webhookUrlAt: CALLER, webhookSignature: CALLER, webhookSigningSecretSealed: CALLER },
+    doneWhen: "a check the server runs on what a Job left once it ends, never told to the Job",
   },
   skillPackages: { workspaceId: ROW, ownerId: ROW, name: NAME, pluginId: ROW, builtIn: ROW, createdAt: ROW, updatedAt: ROW },
   plugins: {
@@ -63,7 +64,18 @@ const LEFT_OUT: Partial<Record<keyof typeof schema, Record<string, string>>> = {
       nativeRoot: ROW,
       layout: ROW,
     },
-    ...{ components: "what it offers: what was made of it is in", notImported: ROW, definitions: ROW, created: ROW, nativeSha: ROW },
+    ...{
+      components: "what it offers: what was made of it is in",
+      notImported: ROW,
+      definitions: ROW,
+      created: ROW,
+      nativeSha: ROW,
+      contentDigest: ROW,
+      autoUpdateBy: ROW,
+      availableSha: ROW,
+      checkedAt: ROW,
+      nativeScanDigest: ROW,
+    },
     ...{ nativeWanted: ROW, nativeDeclined: ROW, installedAt: ROW, updatedAt: ROW },
   },
   workspaceSettings: { checkpoint: WORK, budgetTimeZone: WORK },
@@ -123,7 +135,7 @@ async function quill() {
   };
   const start = async (context: As = carol) => (await call(router.jobs.start, { triggerId }, { context })).runId;
   const updated = async (runId: string, context: As = carol) => (await call(router.runs.agentUpdated, { runId }, { context })) !== null;
-  const save = (changes: Partial<typeof fields> & { model?: string; description?: string; dataTables?: string[] }, context: As = ben) =>
+  const save = (changes: Partial<typeof fields> & { model?: string | null; description?: string; dataTables?: string[] }, context: As = ben) =>
     call(router.agents.update, { ...fields, id: agent.id, ...changes }, { context });
   const ask = (permission: "run" | "ask" | "off", context: As = ben) =>
     call(router.agents.setToolPermission, { agentId: agent.id, toolId: tool.id, action: "post", permission }, { context });
@@ -179,7 +191,7 @@ test("what an agent is made of is said once changed, and no more once put back; 
   const changes: [string, () => Promise<unknown>, (() => Promise<unknown>) | "kept"][] = [
     ["its instructions", () => q.save({ systemPrompt: "Write, and tell Ben." }), () => q.save({})],
     ["its chat's instructions", () => chat("Greet."), () => chat("")],
-    ["its model", () => q.save({ model: "opus" }), () => q.save({})],
+    ["its model", () => q.save({ model: "opus" }), () => q.save({ model: null })],
     ["its harness's model", () => q.setHarness("default", q.ben, { model: "opus" }), () => q.setHarness("default")],
     ["its harness's permission mode", () => q.setHarness("plan"), () => q.setHarness("default")],
     ["a skill given", () => q.save({ skillPackageIds: [q.packageId, more.packageId] }), () => q.save({})],

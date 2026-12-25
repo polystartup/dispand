@@ -1,4 +1,5 @@
 import type { Answer, QuestionPayload } from "@dispand/runner-protocol";
+import { visibleDeep } from "@dispand/domain/visible-text";
 import { useId, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -8,6 +9,7 @@ import { useFormat } from "../../lib/format.ts";
 import { pageOf } from "./PageProposal.tsx";
 import type { ProposalView } from "./ProposalItems.tsx";
 import { ProposalSummary } from "./ProposalSummary.tsx";
+import { NO_GATE, ProposalScanGate, type ScanGate, scannedInstalls } from "./ProposalScan.tsx";
 
 /** For a call of one of an agent's tools: the tool and the action it is for, in full (the name it is asked under is cut short). */
 export type About = { tool: string; action: string; description: string };
@@ -25,6 +27,8 @@ export type QuestionFormProps = {
     proposalId?: string | null;
     proposal?: ProposalView | null;
     rootId?: string | null;
+    /** Its Job is a trial of a trigger (`jobs.try`): what is approved happens for real all the same. */
+    trial?: boolean;
   };
   /** Absent: the question is someone else's to answer, so it shows what is asked and no control. */
   onAnswer: ((answer: Answer) => void) | undefined;
@@ -38,22 +42,32 @@ export type QuestionFormProps = {
 /** Renders what an agent asks and hands back the owner's answer. Presentational: sending is the caller's. */
 export function QuestionForm({ question, onAnswer, busy, error, inChat }: QuestionFormProps) {
   const { t } = useTranslation("questions");
-  const { payload } = question;
+  // Shown with every hidden character written out; answered with what was asked, as it is.
+  const shown = visibleDeep(question);
+  const { payload } = shown;
+  const hidden = JSON.stringify(shown) !== JSON.stringify(question);
   return (
     <div className="flex flex-col gap-4">
       {question.orphaned && <p className="rounded-lg bg-hover px-3 py-2 text-[13px] text-muted">{t("orphaned")}</p>}
-      {payload.kind === "choice" && <Choice payload={payload} onAnswer={onAnswer} busy={busy} />}
+      {hidden && (
+        <p role="note" className="rounded-lg bg-hover px-3 py-2 text-[13px] text-danger">
+          {t("hiddenText")}
+        </p>
+      )}
+      {question.payload.kind === "choice" && <Choice payload={question.payload} onAnswer={onAnswer} busy={busy} />}
       {payload.kind === "permission" && question.rootId && <Checkpoint payload={payload} onAnswer={onAnswer} busy={busy} />}
-      {payload.kind === "permission" && !question.rootId && (
+      {payload.kind === "permission" && turnLimitInput(payload) && <TurnLimit limit={turnLimitInput(payload)!} onAnswer={onAnswer} busy={busy} />}
+      {payload.kind === "permission" && !question.rootId && !turnLimitInput(payload) && (
         <Permission
           payload={payload}
-          offer={question.remember}
-          about={question.about ?? null}
+          offer={shown.remember}
+          about={shown.about ?? null}
           proposalId={question.proposalId ?? null}
           proposal={question.proposal ?? null}
           onAnswer={onAnswer}
           busy={busy}
           inChat={inChat}
+          trial={!!question.trial}
         />
       )}
       {payload.kind === "confirm-outputs" && <Confirm payload={payload} onAnswer={onAnswer} busy={busy} />}
@@ -120,6 +134,49 @@ function Checkpoint({ payload, onAnswer, busy }: Part<Extract<QuestionPayload, {
   );
 }
 
+/** What the Approval a cloud Job asks at its bound of model calls in one turn says (`cloud/runner.ts`); null for any other question. */
+export type TurnLimitInput = { calls: number; spentMicros: number; chat: boolean };
+
+export function turnLimitInput(payload: QuestionPayload): TurnLimitInput | null {
+  if (payload.kind !== "permission" || payload.toolName !== "turn_limit") return null;
+  const input = payload.input as Partial<TurnLimitInput> | null;
+  return {
+    calls: typeof input?.calls === "number" ? input.calls : 0,
+    spentMicros: typeof input?.spentMicros === "number" ? input.spentMicros : 0,
+    chat: input?.chat === true,
+  };
+}
+
+/** The agent made this many model calls since the last message: go on (the count starts again), or stop. */
+function TurnLimit({ limit, onAnswer, busy }: { limit: TurnLimitInput; onAnswer: ((answer: Answer) => void) | undefined; busy?: boolean }) {
+  const { t } = useTranslation("questions");
+  const format = useFormat();
+  const send = (decision: "allow" | "deny") => onAnswer?.({ kind: "permission", decision });
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="text-[15px]">
+        <Trans
+          t={t}
+          i18nKey={limit.spentMicros > 0 ? "turnLimit.textSpent" : "turnLimit.text"}
+          count={limit.calls}
+          values={{ amount: format.money.spend(limit.spentMicros) }}
+          components={[<span className="font-medium" />]}
+        />
+      </p>
+      {onAnswer && (
+        <div className="flex flex-wrap gap-2">
+          <Button disabled={busy} onClick={() => send("allow")}>
+            {t("turnLimit.goOn")}
+          </Button>
+          <Button variant="secondary" disabled={busy} onClick={() => send("deny")}>
+            {t(limit.chat ? "turnLimit.stopTurn" : "turnLimit.stopJob")}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** The words of an approval an agent asked for with `request_approval`; null for any other question. */
 export function approvalWords(payload: QuestionPayload): string | null {
   if (payload.kind !== "permission" || payload.toolName !== "request_approval") return null;
@@ -143,14 +200,16 @@ function Choice({ payload, onAnswer, busy }: Part<Extract<QuestionPayload, { kin
     return [...p.labels, ...(p.other && p.text.trim() ? [p.text.trim()] : [])];
   };
   const ready = payload.questions.every((_, i) => given(i).length > 0);
+  // What is shown of each question and option; what is answered stays the asked text.
+  const seen = visibleDeep(payload).questions;
 
   if (!onAnswer)
-    return payload.questions.map((q, i) => (
+    return seen.map((q, i) => (
       <div key={i} className="flex flex-col gap-2">
         <p className="text-[15px] font-medium">{q.question}</p>
         <ul className="list-disc space-y-1 pl-5 text-[14px]">
-          {q.options.map((o) => (
-            <li key={o.label}>
+          {q.options.map((o, j) => (
+            <li key={j}>
               {o.label}
               {o.description && <span className="block text-[13px] text-muted">{o.description}</span>}
             </li>
@@ -183,9 +242,9 @@ function Choice({ payload, onAnswer, busy }: Part<Extract<QuestionPayload, { kin
           );
         return (
           <fieldset key={i} className="flex flex-col gap-2">
-            <legend className="mb-1 text-[15px] font-medium">{q.question}</legend>
-            {q.options.map((o) => (
-              <label key={o.label} className="flex cursor-pointer items-start gap-2.5 rounded-lg px-2 py-3 transition hover:bg-hover">
+            <legend className="mb-1 text-[15px] font-medium">{seen[i]!.question}</legend>
+            {q.options.map((o, j) => (
+              <label key={j} className="flex cursor-pointer items-start gap-2.5 rounded-lg px-2 py-3 transition hover:bg-hover">
                 <input
                   type={type}
                   name={name}
@@ -194,8 +253,8 @@ function Choice({ payload, onAnswer, busy }: Part<Extract<QuestionPayload, { kin
                   className="mt-0.5 size-4 accent-[var(--color-accent)]"
                 />
                 <span>
-                  <span className="block text-[14px]">{o.label}</span>
-                  {o.description && <span className="block text-[13px] text-muted">{o.description}</span>}
+                  <span className="block text-[14px]">{seen[i]!.options[j]!.label}</span>
+                  {o.description && <span className="block text-[13px] text-muted">{seen[i]!.options[j]!.description}</span>}
                 </span>
               </label>
             ))}
@@ -212,7 +271,7 @@ function Choice({ payload, onAnswer, busy }: Part<Extract<QuestionPayload, { kin
                 />
               </label>
               <Input
-                aria-label={t("otherFor", { question: q.question })}
+                aria-label={t("otherFor", { question: seen[i]!.question })}
                 placeholder={t("otherPlaceholder")}
                 value={p.text}
                 onChange={(e) => update(i, { text: e.target.value, other: true, ...(q.multiSelect ? {} : { labels: [] }) })}
@@ -245,16 +304,19 @@ function Permission({
   onAnswer,
   busy,
   inChat,
+  trial,
 }: Part<Extract<QuestionPayload, { kind: "permission" }>> & {
   about: About | null;
   proposalId: string | null;
   proposal: ProposalView | null;
   inChat?: boolean;
+  trial?: boolean;
   offer?: { scopes: ("run" | "always")[]; label: string; decisions?: ("allow" | "deny")[] };
 }) {
   const { t } = useTranslation("questions");
   const [scope, setScope] = useState<"run" | "always" | "">("");
   const radio = useId();
+  const trialNote = useId();
   const [message, setMessage] = useState("");
   const send = (decision: "allow" | "allow-always" | "deny") =>
     onAnswer?.({
@@ -281,6 +343,24 @@ function Permission({
   const page = proposal && pageOf(proposal);
   // The agent named a proposal, but none is attached to this request (not its own, already asked, or no such one).
   const unattached = asked !== null && !proposalId && (payload.input as { proposal?: unknown } | null)?.proposal !== undefined;
+  // A plugin it installs: Approve waits for its scan, and malware leaves only Decline (`ProposalScanGate`).
+  const actions = (gate: ScanGate = NO_GATE) => (
+    <div className="flex flex-wrap gap-2">
+      {!gate.blocked && (
+        <Button disabled={busy || gate.waiting} aria-describedby={trial ? trialNote : undefined} onClick={() => send("allow")}>
+          {trial ? t("trial.doIt") : approval ? t("approve") : t("allow")}
+        </Button>
+      )}
+      {payload.canAlwaysAllow && !offer && !gate.blocked && (
+        <Button variant="outline" disabled={busy || gate.waiting} onClick={() => send("allow-always")}>
+          {t("alwaysAllow")}
+        </Button>
+      )}
+      <Button variant="secondary" disabled={busy} aria-describedby={trial ? trialNote : undefined} onClick={() => send("deny")}>
+        {trial ? t("trial.skip") : t("deny")}
+      </Button>
+    </div>
+  );
   return (
     <div className="@container flex flex-col gap-3 [overflow-wrap:anywhere]">
       {proposal && <ProposalSummary proposal={proposal} />}
@@ -361,19 +441,8 @@ function Permission({
           {!inChat && (
             <Textarea aria-label={t("messageLabel")} placeholder={t("messagePlaceholder")} value={message} onChange={(e) => setMessage(e.target.value)} />
           )}
-          <div className="flex flex-wrap gap-2">
-            <Button disabled={busy} onClick={() => send("allow")}>
-              {approval ? t("approve") : t("allow")}
-            </Button>
-            {payload.canAlwaysAllow && !offer && (
-              <Button variant="outline" disabled={busy} onClick={() => send("allow-always")}>
-                {t("alwaysAllow")}
-              </Button>
-            )}
-            <Button variant="secondary" disabled={busy} onClick={() => send("deny")}>
-              {t("deny")}
-            </Button>
-          </div>
+          {trial && <TrialNote id={trialNote} />}
+          {proposal && scannedInstalls(proposal) ? <ProposalScanGate proposal={proposal}>{actions}</ProposalScanGate> : actions()}
         </>
       )}
     </div>
@@ -415,5 +484,16 @@ function Confirm({ payload, onAnswer, busy }: Part<Extract<QuestionPayload, { ki
         </>
       )}
     </div>
+  );
+}
+
+/** A trial is no rehearsal for what it asks: a yes makes the change. */
+function TrialNote({ id }: { id: string }) {
+  const { t } = useTranslation("questions");
+  return (
+    <p id={id} className="flex flex-wrap items-baseline gap-x-2 gap-y-1 rounded-lg bg-hover px-3 py-2 text-[14px]">
+      <span className="rounded-full bg-surface px-2 py-0.5 text-[12px] font-medium">{t("trial.tag")}</span>
+      <span>{t("trial.note")}</span>
+    </p>
   );
 }

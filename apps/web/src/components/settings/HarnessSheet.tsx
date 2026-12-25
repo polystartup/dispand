@@ -17,7 +17,7 @@ import { ModelEffortPicker } from "./HarnessModelPicker.tsx";
 import { PickerField } from "./PickerPopup.tsx";
 import { CloudHarnessForm } from "./CloudHarnessForm.tsx";
 import { type CloudKey, CloudKeyStep } from "./CloudKeyStep.tsx";
-import { cliLabels, FormField } from "./parts.tsx";
+import { cliLabels, FormField, missingKey } from "./parts.tsx";
 
 export type Runner = Awaited<ReturnType<typeof api.runners.list>>[number];
 
@@ -141,15 +141,24 @@ export function HarnessSheet({ harness, runners, type: chosen, runnerId, runId, 
   );
 }
 
-function cliStatus(t: TFunction<"harnesses">, kind: CliHarness["kind"], runner?: Runner): string | undefined {
-  if (!runner) return undefined;
+/** What keeps this CLI from running on `runner` for the workspace, and what to do; undefined when nothing does. */
+export function cliFault(t: TFunction<"harnesses">, kind: CliHarness["kind"], runner: Runner): string | undefined {
   if (!reportedVersion(kind, runner)) return t("sheet.cliNotReported", { cli: cliLabels[kind], runner: runner.name });
   const min = cliTooOld(kind, runner.clis);
   if (min) return t("sheet.cliTooOld", { cli: cliLabels[kind], version: reportedVersion(kind, runner), min, runner: runner.name });
+  const provider = missingKey(kind, runner.clis);
+  if (provider) return t("sheet.noKey", { cli: cliVersion(t, kind, runner), runner: runner.name, provider: t(`provider.${provider}`), key: provider });
   const codex = runner.clis.codex;
+  if (kind === "codex" && codex && !codex.signedIn && !runner.clis.modelKeys?.includes("openai"))
+    return t("sheet.codexSignedOut", { version: codex.version, runner: runner.name });
+}
+
+function cliStatus(t: TFunction<"harnesses">, kind: CliHarness["kind"], runner?: Runner): string | undefined {
+  const fault = runner && cliFault(t, kind, runner);
+  if (fault || kind !== "codex" || !runner?.clis.codex) return fault;
+  const { version } = runner.clis.codex;
   // The runner's own key, not a login: never called signed in.
-  if (kind === "codex" && codex && runner.clis.modelKeys?.includes("openai")) return t("sheet.codexKey", { version: codex.version, runner: runner.name });
-  if (kind === "codex" && codex) return t(codex.signedIn ? "sheet.codexSignedIn" : "sheet.codexSignedOut", { version: codex.version, runner: runner.name });
+  return runner.clis.modelKeys?.includes("openai") ? t("sheet.codexKey", { version, runner: runner.name }) : t("sheet.codexSignedIn", { version });
 }
 
 type CliProps = Omit<Props, "harness"> & {

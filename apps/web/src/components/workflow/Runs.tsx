@@ -10,7 +10,9 @@ import { Tabs } from "../settings/Tabs.tsx";
 import { useAmount } from "../spending/ThisMonth.tsx";
 import { type api, orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
+import { refused } from "../../lib/run-watch.ts";
 import { qualifiedName } from "@dispand/domain/plugins/names";
+import { TrialTag } from "../runs/RunTrial.tsx";
 
 type Run = Awaited<ReturnType<typeof api.runs.list>>[number];
 
@@ -61,10 +63,11 @@ export function jobAgent(run: Pick<Run, "agentId" | "deletedAgentName">, names: 
 /** A run, step or question status, coloured. */
 export function Status({ status }: { status: string }) {
   const { t, i18n } = useTranslation();
-  const word = i18n.exists(`common:status.${status}`) ? t(`status.${status}` as never) : status;
+  const text = i18n.exists(`common:status.${status}`) ? t(`status.${status}` as never) : status;
+  const word = text.charAt(0).toUpperCase() + text.slice(1);
   const Icon = icons[status];
   return (
-    <span className={cn("inline-flex items-center gap-1.5 text-[0.8125rem] font-semibold capitalize", tones[status] ?? "text-muted")}>
+    <span className={cn("inline-flex items-center gap-1.5 text-[0.8125rem] font-semibold", tones[status] ?? "text-muted")}>
       {Icon && <Icon aria-hidden size={15} className="shrink-0" />}
       {word}
     </span>
@@ -110,12 +113,12 @@ export function RunList({ workflowId, mine, empty }: { workflowId?: string; mine
     // Follows the runs still going.
     refetchInterval: (q) => (q.state.data?.pages.some((page) => page.some((r: Run) => !r.finishedAt)) ? 5000 : false),
   });
-  // A page that fails to load more keeps the pages already shown, and its button to try again.
+  // A page that fails to load more keeps the pages already shown, and its button to try again, unless it was refused.
   const runs = { error: pages.isFetchNextPageError ? null : pages.error, data: pages.data?.pages.flat() };
   const agents = useQuery({ ...orpc.agents.list.queryOptions(), enabled: !workflowId });
   const agentNames = new Map(agents.data?.map((a) => [a.id, qualifiedName(a.plugin?.name ?? null, a.name)]));
 
-  if (runs.error)
+  if (refused(pages.error) || (runs.error && !runs.data))
     return (
       <p role="alert" className="text-[14px] text-danger">
         {t("list.failed")}
@@ -149,7 +152,9 @@ export function RunList({ workflowId, mine, empty }: { workflowId?: string; mine
               )}
               {/* A conversation is named by its first message, as Stem's list names it. */}
               <span className="min-w-0 flex-1 basis-32 truncate text-sm">{r.title ?? triggerText(r.trigger)}</span>
+              {r.trial && <TrialTag />}
               {r.contentRemovedAt && <span className="text-[0.8125rem] text-muted tabular-nums wrap-anywhere">· {t("list.contentRemoved")}</span>}
+              {r.unchanged && <span className="text-[0.8125rem] text-muted wrap-anywhere">· {t("list.unchanged")}</span>}
             </span>
             <span className="text-[0.8125rem] text-muted tabular-nums wrap-anywhere">
               {r.startedBy && `${r.startedBy} · `}

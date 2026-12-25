@@ -6,6 +6,7 @@ import { z } from "zod";
 import { connectorPlugins, type ProviderOptions } from "./connector/provider.ts";
 import type { Db, Tx } from "./db/client.ts";
 import * as schema from "./db/schema.ts";
+import { logError } from "./log.ts";
 import { StorableText } from "./text.ts";
 
 /** The header a sign-out names the workspace the person leaves from in (`signOut` in the web app sends it). */
@@ -106,6 +107,19 @@ export function createAuth(db: Db, opts: AuthOptions) {
     plugins: connectorPlugins({ appUrl: opts.baseURL, ...(opts.fetchClientDocument && { fetchClientDocument: opts.fetchClientDocument }) }),
     rateLimit: { enabled: opts.rateLimit, ...(opts.rateLimitStorage ? { customStorage: opts.rateLimitStorage } : {}) },
     trustedOrigins: [opts.baseURL],
+    // Never Better Auth's own printing: a failed query's error holds its parameters (a session token, an e-mail, a
+    // password hash). An error a route doesn't answer goes up to the server entry, which logs it without them;
+    // what Better Auth logs itself goes through `logError`, its message left out.
+    onAPIError: { throw: true },
+    logger: {
+      log: (level, _message, ...args) => {
+        if (level === "error" || level === "warn")
+          logError(
+            `auth ${level}`,
+            args.find((a) => a instanceof Error),
+          );
+      },
+    },
     advanced: {
       useSecureCookies: opts.baseURL.startsWith("https://"),
       disableOriginCheck: false,

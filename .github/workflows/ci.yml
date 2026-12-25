@@ -9,14 +9,31 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels the run of its older commit; other events (merge queue, main,
+# a release) each get a group of their own, so nothing else is cancelled or held.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  # Whether this run takes the heavy jobs: not on a lower pull request of a stack (stack.yml).
+  stack:
+    uses: ./.github/workflows/stack.yml
+    permissions:
+      contents: read
+      pull-requests: read
+
   ci:
+    needs: [stack]
+    # Even when `stack` failed: its Check then fails, instead of the required check never reporting.
+    if: ${{ !cancelled() }}
     uses: ./.github/workflows/node-ci.yml
     permissions:
       contents: read
       id-token: write # nosemgrep (the OIDC permission, not a token)
     with:
       e2e: true
+      heavy: ${{ needs.stack.outputs.heavy }}
 
   # packages/domain's tests on a PostgreSQL server (DISPAND_TEST_DATABASE_URL: a database per
   # Vitest worker, behind a pool, `runners/test-support.ts`), where transactions interleave as they
@@ -24,6 +41,8 @@ jobs:
   # Tests tagged in `packages/domain/vitest.config.ts` are skipped there, each for its tag's reason.
   postgres:
     name: Domain tests on PostgreSQL (${{ matrix.shard }})
+    needs: [stack]
+    if: needs.stack.outputs.heavy == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -43,22 +62,27 @@ jobs:
           DISPAND_TEST_DATABASE_URL: postgres://dispand:dispand@localhost:5432/dispand
 
   # One name for the shards above, for the ruleset once they are a required check: it fails when one
-  # of them failed or was cancelled, and stays the same when the shards change.
+  # of them failed or was cancelled, and stays the same when the shards change. Skipped shards pass
+  # only on a lower pull request of a stack, as `stack` decided.
   postgres-check:
     name: Domain tests on PostgreSQL
-    needs: [postgres]
-    if: always()
+    needs: [stack, postgres]
+    if: ${{ github.event_name != 'pull_request' && always() || !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - env:
+          STACK: ${{ needs.stack.result }}
+          HEAVY: ${{ needs.stack.outputs.heavy }}
           RESULT: ${{ needs.postgres.result }}
-        run: '[ "$RESULT" = success ]'
+        run: '[ "$STACK" = success ] && { [ "$RESULT" = success ] || { [ "$HEAVY" = false ] && [ "$RESULT" = skipped ]; }; }'
 
   # `npx dispand self-host` from the packed CLI, as a person runs it without a terminal: a fresh install up to
   # the owner's sign-up page, then a rerun over it, which keeps its .env. It pulls the `latest` image.
   self-host:
     name: Self-host installer
+    needs: [stack]
+    if: needs.stack.outputs.heavy == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -85,6 +109,8 @@ jobs:
   # server installs them, then compiled and run there (apps/web/package-check/check.sh).
   packages:
     name: Packed packages
+    needs: [stack]
+    if: needs.stack.outputs.heavy == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -106,6 +132,8 @@ jobs:
   # (apps/cli/test/try-smoke.mjs).
   try:
     name: npx dispand try (${{ matrix.os }})
+    needs: [stack]
+    if: needs.stack.outputs.heavy == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
@@ -124,3 +152,46 @@ jobs:
         working-directory: apps/cli
       - run: node test/try-smoke.mjs dispand-*.tgz
         working-directory: apps/cli
+
+  # .github/scrub.sh over the tree: on pull requests, in the merge queue and on main.
+  scrub:
+    uses: ./.github/workflows/scrub.yml
+
+  # The runner's sandbox tests on real gVisor.
+  sandbox:
+    needs: [stack]
+    if: needs.stack.outputs.heavy == 'true'
+    uses: ./.github/workflows/runner-sandbox.yml
+
+  # The runner images, built and checked on both architectures (main publishes them: runner-images.yml).
+  runner-images:
+    needs: [stack]
+    if: needs.stack.outputs.heavy == 'true' && github.event_name != 'push'
+    uses: ./.github/workflows/runner-images-check.yml
+
+  # The one check the merge queue requires for everything above: it fails when any of them failed,
+  # was cancelled or didn't run, and lets a heavy job be skipped only where `stack` succeeded and
+  # said so (a lower pull request of a stack). Add a new job's name to `needs` and to the lists below.
+  # Like `postgres-check` and `ci / Check`, it doesn't run in a cancelled pull request run: a newer push
+  # replaced that run, and its failure would sit beside the newer run's result. The merge queue always runs it.
+  all:
+    name: All checks
+    needs: [stack, ci, postgres-check, self-host, packages, try, scrub, sandbox, runner-images]
+    if: ${{ github.event_name != 'pull_request' && always() || !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          NEEDS: ${{ toJSON(needs) }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          jq -e --arg event "$EVENT" '. as $n
+            | (.stack.outputs.heavy == "false") as $light
+            | ["stack", "ci", "postgres-check", "scrub"] as $always
+            | ["self-host", "packages", "try", "sandbox", "runner-images"] as $heavy
+            | (keys - $always - $heavy) == []
+            and all($always[]; $n[.].result == "success")
+            and all($heavy[]; $n[.].result == "success"
+              or ($light and $n[.].result == "skipped")
+              or (. == "runner-images" and $event == "push" and $n[.].result == "skipped"))
+          ' <<<"$NEEDS" || { echo "::error::A check failed, was cancelled or was skipped:"; jq -c 'map_values(.result)' <<<"$NEEDS"; exit 1; }

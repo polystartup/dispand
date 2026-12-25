@@ -20,7 +20,7 @@ Open the account menu, then **Plugins**, then the **Skills** tab: "Reusable know
    - **Required tools** (optional): tools the skill needs, at most 20. See [Skills and tools](#skills-and-tools).
 3. Click **Save**.
 
-To change a skill later, click **Edit** on its row.
+To change a skill later, click **Edit** on its row. If Stem or another person changes the skill while you edit it, **Save** is refused, so you don't overwrite their text: "This skill changed since you opened it. Nothing was saved: copy your text, then close this and open the skill again."
 
 ### Limits
 
@@ -30,6 +30,7 @@ To change a skill later, click **Edit** on its row.
 | One file | 2 MiB |
 | All files of a package | 8 MiB |
 | Path | relative, no `..`, no `.claude` or `.mcp.json` segment, at most 255 characters and 10 segments |
+| Frontmatter | 8,192 characters per `SKILL.md`, 131,072 for all of a package's (or a plugin's) together |
 
 The editor warns "`<path>` is larger than 2 MB." and "A skill's files are at most 8 MB in all."
 
@@ -50,10 +51,10 @@ Write short answers. Start with the fix, then the reason.
 - `description` is required.
 - The Markdown after the frontmatter is the instructions.
 
-When Dispand reads a package (from a plugin or a skill site) it refuses it with a message that names the file: "“`<path>`” is not a safe path.", "“`<path>`” is missing: every skill folder needs a SKILL.md.", "The frontmatter's name in “`<path>`” must be “`<folder>`”, its folder.", "The frontmatter of “`<path>`” needs a description." or "“`<path>`” isn't UTF-8 text."
+When Dispand reads a package (from a plugin or a skill site) it refuses it with a message that names the file: "“`<path>`” is not a safe path.", "“`<path>`” is missing: every skill folder needs a SKILL.md.", "The frontmatter's name in “`<path>`” must be “`<folder>`”, its folder.", "The frontmatter of “`<path>`” needs a description.", "The frontmatter of “`<path>`” is longer than 8192 characters, or the package's frontmatters are too long together." or "“`<path>`” isn't UTF-8 text."
 
 :::note[What reaches a Claude Code or Codex session]
-On a runner, only `name` and `description` of the frontmatter reach the CLI. Other keys such as `allowed-tools`, `hooks` and `model` are dropped, and every `@` in a `SKILL.md` is replaced by a look-alike character so no file mention expands. If you bring a skill written for Claude Code, expect these keys to have no effect here.
+On a runner, only `name` and `description` of the frontmatter reach the CLI. A session reads at most 131,072 characters of frontmatter across all its skills; past that, a skill reaches the CLI with an empty description. Other keys such as `allowed-tools`, `hooks` and `model` are dropped, and every `@` in a `SKILL.md` is replaced by a look-alike character so no file mention expands. If you bring a skill written for Claude Code, expect these keys to have no effect here.
 :::
 
 ## Give a skill to an agent
@@ -75,10 +76,25 @@ A skill can require tools. Every agent that has the skill gets those tools too, 
 
 Click **Edit** on the skill, then **Delete**. It is refused while an agent uses it ("The agent “`<name>`” uses this skill."): remove it from the agent first.
 
+## Skills an agent writes
+
+An agent can propose a new skill, or a change of a skill of the workspace's own, when you correct how it does a kind of work or walk it through a task ("make that a skill"). Nothing is saved until you approve it.
+
+- An agent that can't configure the workspace proposes only a new skill for itself, or a change of a skill it holds. Stem and agents with **Configure** may propose a change of any skill the workspace made, and a new skill for another agent.
+- Built-in, plugin and community skills are never changed this way, nor a skill kept from a plugin you uninstalled: change those in **Skills**.
+- Text files only. A change keeps the skill's name and the tools it requires.
+- A skill is a proposal of its own, so its card opens on it: two skills, or a skill and another change, are proposed one after the other.
+- The approval card shows every file in full: a new skill's text, or for a change each file before and after, with added lines and removed lines marked. It names the agents that will follow the skill. When the conversation had read text from outside the workspace first (a community skill, a skill directory, a marketplace), the card says so in red: read every line, as the skill becomes instructions agents follow.
+- A file that isn't text is shown as kept, removed, or replaced by the new text, which shows in full.
+- If the skill changed after the agent proposed its change, or another agent was given it since, approving saves nothing: the item reads "Refused" and the agent is told to propose again.
+- A new skill for an agent that already holds 50 skills is refused.
+- The whole card fits in 64 KiB, and a change shows the instructions before and after: a skill of about 20,000 characters or more can only be changed by a person, with **Edit**.
+- Once approved, the skill is the workspace's own: it is on the **Skills** tab and you edit or delete it like one you wrote. The Audit records who approved it, the skill's name and its number of files.
+
 ## Built-in and plugin skills
 
-- **dispand-platform** is built in and shows **Read-only**: nobody can edit or delete it. It tells an agent how Dispand works and how to propose a setup. Each Dispand version replaces it. Stem starts with it. It requires no tool.
-- A skill that came with a [plugin](plugins.md) shows "`<plugin>`'s" under its name, and a **Files** button in place of **Edit**: it is changed file by file. In **Files**, a file you edit, add or remove stays yours when the plugin is updated, the others follow the plugin, and **Reset** takes one back.
+- **dispand-platform** is built in and shows **Read-only**: nobody can edit or delete it. It tells an agent how Dispand works and how to propose a setup, and holds a second skill, `dispand-guide`: this user guide, which an agent reads to answer how-to questions. Each Dispand version replaces it. Stem starts with it. It requires no tool.
+- A skill that came with a [plugin](plugins.md) shows "`<plugin>`'s" under its name, and a **Files** button in place of **Edit**: it is changed file by file. In **Files**, a file you edit, add or remove stays yours when the plugin is updated, the others follow the plugin, and **Reset** takes one back. If the skill changes while you edit a file (another person, or an update of the plugin), **Save** is refused with the same message as above, and your text stays in the editor. A skill you remove whole stays removed through updates: reset its `SKILL.md` first to bring it back.
 
 ## Community skills from the skill directory
 

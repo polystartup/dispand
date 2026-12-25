@@ -1,15 +1,13 @@
 name: Runner images
 
 # The supervisor (apps/runner/Dockerfile) and the worker (apps/runner/worker/Dockerfile), for
-# amd64 and arm64. `check` (read-only token) builds both and runs the image exit check on pull
-# requests and in the merge queue, on a runner of each architecture; `publish` pushes `latest`
+# amd64 and arm64. runner-images-check.yml (read-only token, called from ci.yml) builds both and
+# runs the image exit check on pull requests and in the merge queue; `publish` pushes `latest`
 # and `sha-<sha>` from main, and `<version>` and `sha-<sha>` of the release's own commit for a
 # release (called from release-please.yml). `tart` then makes the runner's Tart image (Macs with
 # Apple silicon) with those images in it, `ghcr.io/<repository>-runner-vm`, tagged the same way
 # (deploy/runner/images/build-tart.sh; deploy-runner-images.yml checks it on pull requests).
 on:
-  pull_request:
-  merge_group:
   push:
     branches: [main]
   workflow_call:
@@ -31,49 +29,6 @@ permissions:
   contents: read
 
 jobs:
-  check-arch:
-    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
-    strategy:
-      matrix:
-        include:
-          - { arch: amd64, runs-on: ubuntu-latest }
-          - { arch: arm64, runs-on: ubuntu-24.04-arm }
-    name: check (${{ matrix.arch }})
-    runs-on: ${{ matrix.runs-on }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: .github/setup-buildx.sh
-      - id: worker
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: apps/runner/worker/Dockerfile
-          load: true
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: apps/runner/Dockerfile
-          build-args: WORKER_IMAGE=ghcr.io/${{ github.repository }}-runner-worker@${{ steps.worker.outputs.digest }}
-          load: true
-          tags: dispand-runner:check
-      - name: Exit check (waits unpaired, pairs in the container, connects without a restart)
-        run: apps/runner/test/image-exit-check.sh dispand-runner:check
-      # Claude Code isn't in either image: the exit check above sees the supervisor install it.
-      - name: The worker runs as non-root with the pinned Codex and its notices, on a read-only image
-        run: docker run --rm --read-only --network none "${{ steps.worker.outputs.imageid }}" sh -c 'test "$(id -u)" != 0 && codex --version && grep -q "^## @openai/codex " /usr/share/doc/dispand/THIRD_PARTY_NOTICES.md'
-      - name: The worker's document tools read and write a PDF, a spreadsheet and a Word file
-        run: apps/runner/test/worker-tools-check.sh "${{ steps.worker.outputs.imageid }}"
-
-  # The check the rulesets require: both architectures' passed.
-  check:
-    if: always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')
-    needs: check-arch
-    runs-on: ubuntu-latest
-    steps:
-      - run: test "$RESULT" = success
-        env:
-          RESULT: ${{ needs.check-arch.result }}
-
   publish:
     if: github.event_name == 'push' || inputs.tag != ''
     runs-on: ubuntu-latest

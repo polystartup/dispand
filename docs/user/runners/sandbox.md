@@ -40,7 +40,7 @@ So an agent can read and write PDFs, spreadsheets and Word files in its run fold
 
 ### Network
 
-A worker's only route out is its supervisor, through an HTTPS proxy. The supervisor refuses connections to:
+Each worker gets its own Docker network, a small subnet of `198.19.0.0/17`. Its only route out is its supervisor, through an HTTPS proxy. The supervisor refuses connections to:
 
 - cloud metadata endpoints (AWS, GCP, Azure, Alibaba, Oracle, Linode),
 - loopback and link-local addresses,
@@ -57,7 +57,7 @@ A session's tools (the Job's own tools, tools added by URL, runner tools) are co
 
 ### gVisor or runc
 
-At each start, the runner uses gVisor when Docker has `runsc` and a probe worker runs under it. Otherwise it uses Docker's default runtime (runc). Under runc:
+At each start, the runner uses gVisor when Docker has `runsc` and a probe worker runs under it. It asks up to 5 times, 2 seconds apart, when Docker or the probe fails. While the probe fails because the disk is full, it keeps asking, and connects to Dispand only once there is room. Otherwise it uses Docker's default runtime (runc). Under runc:
 
 - Claude Code runs in every permission mode, and restricted sessions run. A restricted session is a Job where Stem settles a plugin update's conflicts.
 - An ordinary Codex session is refused with `this runner's host has no gVisor: it runs only Claude Code and restricted Jobs there, not this Codex session`. Install gVisor and register it with Docker.
@@ -65,7 +65,7 @@ At each start, the runner uses gVisor when Docker has `runsc` and a probe worker
 
 ### The self-test
 
-After the runner starts, a probe worker checks the sandbox's guarantees on this host. Until it passes, the image starts nothing Dispand asks for, and every session is refused with `this runner image starts no session, CLI or tool until its sandbox is available`. The check runs once at each start: after you fix its cause, restart the runner (`sudo docker restart dispand-runner`), or recreate its container if you changed its environment. The runner's log (`sudo docker logs dispand-runner`) says which of these happened:
+After the runner starts, a probe worker checks the sandbox's guarantees on this host. Until it passes, the image starts nothing Dispand asks for, and every session is refused with `this runner image starts no session, CLI or tool until its sandbox is available`. The check runs at each start. When it couldn't run (`host-addresses` or `probe-worker` in the log, or a full disk), the runner tries again every 30 seconds. After you fix any other cause, restart the runner (`sudo docker restart dispand-runner`). If you changed its container's environment, recreate the container. The runner's log (`sudo docker logs dispand-runner`) says which of these happened:
 
 - `dispand-runner: sandbox self-test passed on runsc` (or `runc`)
 - `dispand-runner: this host failed the sandbox self-test (…): every session is refused`

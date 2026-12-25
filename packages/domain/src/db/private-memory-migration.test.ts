@@ -1,13 +1,12 @@
 import { asc, sql } from "drizzle-orm";
-import { expect, onTestFinished, test } from "vitest";
+import { expect, test } from "vitest";
 import { listMemory, revertMemory, restoreMemory, writeMemory } from "../memory/store.ts";
-import { closeDb, openDb } from "./client.ts";
+import { emptyDb } from "../runners/test-support.ts";
 import { memories, memoryRevisions } from "./schema.ts";
 import { migrateTo } from "./upgrade-fixture.ts";
 
 test("0181 makes each Stem's own memory its person's private memory with it, whatever state its rows are in, and moves nothing else", async () => {
-  const db = await openDb("pglite://memory");
-  onTestFinished(() => closeDb(db));
+  const db = await emptyDb();
   await migrateTo(db, "0179_conversation_reads");
   await db.execute(sql`insert into "user" (id, name, email, archived_at) values
     ('ana', 'Ana', 'ana@example.com', null), ('bo', 'Bo', 'bo@example.com', now()), ('cy', 'Cy', 'cy@example.com', null)`);

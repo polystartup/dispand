@@ -73,11 +73,9 @@ test("a runner pairs, a harness goes online and an agent is created", async ({ p
   await sheet.getByLabel("Runner").click();
   await page.getByRole("option", { name: "Add a runner…" }).click();
 
-  // No code to type: the pair command shows the machine a link to approve it here.
-  await expect(sheet.getByLabel("Pair command", { exact: true })).toHaveText(
-    /^sudo docker exec -it dispand-runner dispand-runner pair --server \S+ --root \/var\/lib\/dispand-runner\/work$/,
-  );
-  await expect(sheet.getByText("Waiting for a new runner to come online")).toBeVisible();
+  // This server is on plain HTTP: the sheet says what a runner needs first (its steps: AddRunner.test.tsx).
+  await expect(sheet.getByRole("heading", { name: "First, put Dispand on HTTPS" })).toBeVisible();
+  await expect(sheet.getByLabel("Pair command", { exact: true })).toHaveCount(0);
 
   // The machine asks; a manager approves it on the page its link opens, in another tab, typed in any case.
   const { code, secret } = await FakeRunner.request(page, "workstation.lan");
@@ -176,7 +174,7 @@ test("the Runners tab adds, renames and deletes runners, and keeps a runner a ha
   await page.keyboard.press("Escape");
 
   await page.getByRole("button", { name: "Add runner" }).click();
-  await expect(sheet.getByLabel("Pair command", { exact: true })).toBeVisible();
+  await expect(sheet.getByRole("heading", { name: "First, put Dispand on HTTPS" })).toBeVisible();
   const laptop = await FakeRunner.pair(page, "Laptop", {});
   try {
     // The sheet closes once the runner is online.
@@ -264,7 +262,7 @@ test("a Codex harness shows its runner's Codex version and sign-in, and only Cod
   await page.getByRole("option", { name: "Codex" }).click();
   await sheet.getByLabel("Runner").click();
   await page.getByRole("option", { name: "Add a runner…" }).click();
-  await expect(sheet.getByLabel("Pair command", { exact: true })).toBeVisible();
+  await expect(sheet.getByRole("heading", { name: "First, put Dispand on HTTPS" })).toBeVisible();
   const workstation = await FakeRunner.pair(page, "Workstation", { claude: "2.1.248", codex: { version: "0.166.0", signedIn: false } });
   try {
     await expect(sheet.getByLabel("Runner", { exact: true })).toContainText("Workstation", { timeout: 15_000 });

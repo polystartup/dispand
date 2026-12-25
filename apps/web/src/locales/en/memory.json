@@ -67,5 +67,6 @@
   "workspace": {
     "title": "Workspace memory",
     "description": "Everyone in the workspace reads it, and agents use it."
-  }
+  },
+  "hiddenText": "This entry holds characters that show as nothing; each is written out as ⟨U+…⟩."
 }

@@ -8,6 +8,7 @@ import {
   CONSULT_TOOL,
   EVENT_TOOL,
   JOB_TOOL,
+  FILE_TOOL,
   proposalStacks,
   QUESTION_TOOL,
   RECORD_TOOL,
@@ -113,6 +114,37 @@ test("an event adds or changes one message and leaves the others as they were", 
   expect(after[1]!.content).toEqual([{ type: "text", text: "Hello" }]);
   // Asked again with the same rows: the same objects.
   expect(threadMessages(next, "s_chat")[3]).toBe(after[3]);
+});
+
+test("a finished turn's work is the same object while a later reply streams, and a new one once a row of it changes", () => {
+  const run = {
+    ...snapshot(
+      [
+        message("m1", "user", "First", 1),
+        message("m2", "tool", "Read", 2),
+        message("m3", "assistant", "Done.", 3),
+        message("m4", "user", "Second", 4),
+        message("m5", "tool", "Bash", 5),
+        message("m6", "assistant", "Wor", 6),
+      ],
+      [],
+    ),
+    steps: [{ id: "s_chat", turnStatus: "running", startedAt: at(0) }],
+  } as unknown as RunSnapshot;
+  const before = threadMessages(run, "s_chat");
+  const change = (row: unknown) => threadMessages(applyRunEvent(run, { type: "message", message: row } as never), "s_chat");
+  const streamed = change(message("m6", "assistant", "Working", 6));
+  expect(before.map((m) => m.id)).toEqual(["m1", "m2", "m4", "m5"]);
+  expect(streamed[1]).toBe(before[1]);
+  expect(streamed[3]).not.toBe(before[3]);
+  expect(streamed[3]!.content).toContainEqual({ type: "text", text: "Working" });
+  // The turn's end reaches its last row after its words.
+  const ended = change({ ...message("m3", "assistant", "Done.", 3), endedAt: at(4) });
+  expect(ended[1]).not.toBe(before[1]);
+  expect(ended[1]!.metadata).toEqual({ custom: { endedAt: at(4).getTime() } });
+  // The running turn, once over, is no longer live though no row changed.
+  const over = threadMessages({ ...run, steps: [{ ...run.steps[0]!, turnStatus: "idle" }] }, "s_chat");
+  expect(over[3]!.content[0]).toMatchObject({ args: { live: false } });
 });
 
 test("two replies in a row stay two messages, the second one arriving live (#475)", () => {
@@ -306,6 +338,16 @@ test("a jobs_show call's own trace line is left out like an artifact's, each car
   // A Job's card never takes an artifact call's line, nor the reverse.
   expect(ids(message("t1", "tool", "artifact_show", 1), job("j1", 2))).toEqual(["t1", "j1"]);
   expect(ids(message("t1", "tool", "jobs_show", 1), message("t2", "tool", "artifact_show", 2), artifact("a1", 3), job("j1", 4))).toEqual(["a1", "j1"]);
+});
+
+test("a handed-over file becomes its own card, and takes its call's trace line, in the cloud or through the Job's server", () => {
+  const result = { kind: "file" as const, attachmentId: "att_1", name: "report.csv", size: 8 };
+  const file = (id: string, s: number) => ({ ...message(id, "tool", "files_save", s), result });
+  const thread = threadMessages(snapshot([file("f1", 1)], []), "s_chat");
+  expect(thread[0]!.content).toEqual([{ type: "tool-call", toolCallId: "f1", toolName: FILE_TOOL, args: {}, result }]);
+  const ids = (...messages: unknown[]) => threadMessages(snapshot(messages, []), "s_chat").map((item) => item.id);
+  expect(ids(message("t1", "tool", "files_save", 1), file("f1", 2))).toEqual(["f1"]);
+  expect(ids(file("f1", 1), message("t1", "tool", "mcp__job__files_save", 2))).toEqual(["f1"]);
 });
 
 test("provider call ids reused in later turns retain separate record identities", () => {

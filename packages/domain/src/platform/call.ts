@@ -42,7 +42,10 @@ import {
   allowed,
   APPLY,
   ARTIFACT_SHOW,
+  FILES_READ,
+  FILES_SAVE,
   INBOX_TOOLS,
+  NOTES_LEAVE,
   JOBS_SHOW,
   MEMORY_TOOLS,
   PAGES_BUILD,
@@ -57,6 +60,8 @@ import {
   SETUP_READINESS,
   SETUP_STEPS,
   SKILLS_SEARCH,
+  SKILLS_READ,
+  SKILLS_WRITE,
   DIRECTORY_OFF,
 } from "./tools.ts";
 
@@ -79,17 +84,25 @@ export const ALL_TOOLS = [
   ...MEMORY_TOOLS,
   PLUGIN_DECIDE,
   ARTIFACT_SHOW,
+  FILES_READ,
+  FILES_SAVE,
   PAGES_BUILD,
   ...PAGES_READS,
   JOBS_SHOW,
   SETUP_READINESS,
   SETUP_STEPS,
   SKILLS_SEARCH,
+  SKILLS_READ,
+  SKILLS_WRITE,
+  NOTES_LEAVE,
   ...SPENDING_PROPOSALS,
 ];
 const NEEDS_PROPOSAL =
   "This change needs the owner's approval: list it in a proposal (propose), ask for it (request_approval with the proposal's id), then have proposal_apply make it, or make the call exactly as listed, once.";
 const OVER = "This Job is over";
+/** What a Job that can't propose is told of a call stored for its person to approve (`PlatformTool.asksItself`). */
+const asksApproval = (proposalId: string) =>
+  `Nothing is saved yet: this waits for its person's approval. Ask for it: call request_approval (in Claude Code it is mcp__dispand__request_approval, not a tool of the job server) with a message saying why, and proposal: "${proposalId}"; the person sees this exact call. Once approved, make this same call again, exactly as you did: it runs once.`;
 const ITEM_USED = "This item was made already";
 const NOT_FOUND = "Not found";
 
@@ -103,6 +116,7 @@ const managerStepNext = (step: ManagerStepMade) =>
   [
     `Only a person who manages the workspace can approve some of it, and this person doesn't: those items are left out, on the setup card as the step "${step.title}" (id ${step.stepId}).`,
     step.drafted.length ? `Kept as drafts, since they need them: ${step.drafted.join(", ")}.` : "",
+    ...step.notKept.map(({ agent, fields }) => `A draft doesn't hold ${agent}'s ${fields.join(", ")}: give them again in its agents_create.`),
     step.dropped.length
       ? `Left out as they need those: ${step.dropped.join(", ")}: propose them again once the step is done (an agent's with agents_create under its draft's name).`
       : "",
@@ -262,12 +276,20 @@ async function attempt(app: PlatformApp, job: JobIdentity, tool: PlatformTool, i
     // A steered Job changes nothing without an approved item, whatever the tool (`platform/steered.ts`), read at each call: a
     // Job that proposes lists it; any other gets this exact call stored as one item, for its person to approve.
     if (!taken && !steeredFree(tool.name, parsed.data) && (await isSteered(app.db, job.runId))) {
-      if (allowed(PROPOSE, rights)) return refuse("steered", STEERED_NEEDS_PROPOSAL);
+      // Sent to ask first, unless no proposal can hold it: then refused (`jobs/did.ts` counts only those).
+      if (allowed(PROPOSE, rights)) return refuse(proposable(tool) ? "steered-propose" : "steered", STEERED_NEEDS_PROPOSAL);
       if (!proposable(tool)) return refuse("steered", STEERED_REFUSED);
       const asked = await proposeCall(app, job, { tools: ALL_TOOLS.filter((t) => allowed(t, rights)), scope }, tool.name, parsed.data);
       if ("error" in asked) return refuse("invalid", asked.error);
       seen.asked = asked.proposalId;
       return refuse("steered-asked", steeredAsks(asked.proposalId));
+    }
+    // A Job that can't propose has this exact call stored as one item, for its person to approve, as a steered Job's is.
+    if (!taken && tool.asksItself && !allowed(PROPOSE, rights)) {
+      const asked = await proposeCall(app, job, { tools: ALL_TOOLS.filter((t) => allowed(t, rights)), scope }, tool.name, parsed.data);
+      if ("error" in asked) return refuse("invalid", asked.error);
+      seen.asked = asked.proposalId;
+      return refuse("asked", asksApproval(asked.proposalId));
     }
     if (!taken && tool.grant && !(await tool.direct?.(app.db, job, parsed.data))) return refuse("needs-proposal", NEEDS_PROPOSAL);
     // Marked before the call runs: what it reads from outside never reaches an unmarked Job, and a failure to mark makes nothing.
@@ -287,8 +309,10 @@ async function attempt(app: PlatformApp, job: JobIdentity, tool: PlatformTool, i
     if (taken?.toolPermissions) approvedInput = { ...(parsed.data as object), toolPermissions: taken.toolPermissions };
     else if (taken?.named) approvedInput = await byFieldId(app.db, parsed.data as { tableId: string }, taken.named);
     // `id`: what the change made or changed, as its output would name it.
-    const auditCall = async (tx: Tx, id?: string) => {
-      await recordAudit(tx, auditEntry(job, tool, input, { ...seen, output: id === undefined ? undefined : { id } }));
+    // `counts`: how many it changed, when that isn't one (the rows a delete removed).
+    const auditCall = async (tx: Tx, id?: string, counts?: { items: number }) => {
+      const details = counts ? { ...seen.details, ...counts } : seen.details;
+      await recordAudit(tx, auditEntry(job, tool, input, { ...seen, details, output: id === undefined ? undefined : { id } }));
       seen.written = true;
     };
     const output: unknown = await call(procedureOf(router, tool.path) as never, approvedInput as never, {
@@ -297,6 +321,7 @@ async function attempt(app: PlatformApp, job: JobIdentity, tool: PlatformTool, i
         job,
         auditCall,
         approvedBy: taken ? await approverOf(app.db, taken.proposalId) : undefined,
+        approvedOver: (taken?.shown as { current?: InitialContext["approvedOver"] } | undefined)?.current,
         approvedToolTargets: taken?.toolPermissions?.map((p) => ({
           toolId: p.toolId,
           target: p.target,
@@ -348,8 +373,8 @@ async function steer(app: PlatformApp, job: JobIdentity, tool: PlatformTool): Pr
  * was made into a refusal.
  */
 async function setupCard(app: PlatformApp, job: JobIdentity, tool: PlatformTool): Promise<void> {
-  // A page works as soon as it is made.
-  if ((!tool.creates && !tool.grant) || tool.spending || tool === PAGES_BUILD) return;
+  // A page works as soon as it is made; a skill sets nothing up.
+  if ((!tool.creates && !tool.grant) || tool.spending || tool === PAGES_BUILD || tool === SKILLS_WRITE) return;
   await showSetup(app, job);
 }
 
@@ -364,7 +389,7 @@ async function showSetup(app: PlatformApp, job: JobIdentity): Promise<void> {
 type Outcome = {
   $item: number;
   tool: string;
-  outcome: "made" | "made before" | "being made" | "refused" | "refused before" | "not made";
+  outcome: "made" | "made before" | "being made" | "refused" | "refused before" | "interrupted" | "not made";
   id?: string;
   error?: string;
 };
@@ -400,7 +425,7 @@ export function applyProposal(app: PlatformApp, job: JobIdentity, proposalId: st
           outcomes.push({
             $item: index,
             tool: item.tool,
-            outcome: item.failed ? "refused before" : "made before",
+            outcome: item.interrupted ? "interrupted" : item.failed ? "refused before" : "made before",
             ...(item.createdId ? { id: item.createdId } : {}),
           });
           continue;
@@ -426,7 +451,12 @@ export function applyProposal(app: PlatformApp, job: JobIdentity, proposalId: st
       for (const [index, item] of first.entries()) if (index >= outcomes.length) outcomes.push({ $item: index, tool: item.tool, outcome: "not made" });
       const made = outcomes.filter((o) => o.outcome === "made" || o.outcome === "made before").length;
       const refusedBefore = outcomes.filter((o) => o.outcome === "refused before").map((o) => o.$item + 1);
-      result = stopped ? "stopped" : refusedBefore.length ? "partial" : "done";
+      const interrupted = outcomes.filter((o) => o.outcome === "interrupted").map((o) => o.$item + 1);
+      // Said however the apply ends: only the agent can find out whether it was made.
+      const check = interrupted.length
+        ? ` But item${interrupted.length > 1 ? "s" : ""} ${interrupted.join(", ")} ${interrupted.length > 1 ? "were" : "was"} cut short by a restart of Dispand and may have been made: check, then say what you found of each with setup_steps (settle, its $item as item). One you settle as not made is made by the next proposal_apply.`
+        : "";
+      result = stopped ? "stopped" : refusedBefore.length || check ? "partial" : "done";
       span.setAttributes({ "dispand.proposal.items": first.length, "dispand.proposal.made": made });
       if (stopped) {
         recordError(span, "stopped");
@@ -440,11 +470,15 @@ export function applyProposal(app: PlatformApp, job: JobIdentity, proposalId: st
         ok: true,
         output: {
           items: outcomes,
-          next: stopped
-            ? `${stopped}. The items after it weren't made. Tell the owner which were made and why it stopped; once the cause is fixed, call proposal_apply again to go on from the first item not made, or propose again what is left.`
-            : refusedBefore.length
-              ? `Every other item is made, but item${refusedBefore.length > 1 ? "s" : ""} ${refusedBefore.join(", ")} ${refusedBefore.length > 1 ? "were" : "was"} refused before and can't be made again: tell the owner, and propose again what is left.`
-              : "Every item is made.",
+          next: `${
+            stopped
+              ? `${stopped}. The items after it weren't made. Tell the owner which were made and why it stopped; once the cause is fixed, call proposal_apply again to go on from the first item not made, or propose again what is left.`
+              : refusedBefore.length
+                ? `Every other item is made, but item${refusedBefore.length > 1 ? "s" : ""} ${refusedBefore.join(", ")} ${refusedBefore.length > 1 ? "were" : "was"} refused before and can't be made again: tell the owner, and propose again what is left.`
+                : check
+                  ? "Every other item is made."
+                  : "Every item is made."
+          }${check}`,
           // What the conversation's setup still needs, as the card in the chat shows it: the done rule reads it.
           setup: await readSetup(app, job).catch((e: unknown) => {
             logError("setup readiness not read", e, { ref: job.runId });

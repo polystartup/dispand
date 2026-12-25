@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { createQueryClient } from "../../lib/query-client.ts";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, expect, test, vi } from "vitest";
@@ -51,11 +52,13 @@ const agents: Memories["entries"][number] = {
 
 function show(list: Memories, where: Where = { scope: "workspace" }) {
   fake.memories.list.mockResolvedValue(list);
+  const client = createQueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       <MemoryPanel where={where} />
     </QueryClientProvider>,
   );
+  return client;
 }
 
 test("the empty illustration stays out of the way of entries you can restore", async () => {
@@ -103,6 +106,41 @@ test("edits and removes an entry, and shows a refusal's reason", async () => {
   expect(fake.memories.remove.mock.calls[0]![0]).toEqual({ id: "mem_1" });
 });
 
+test("Edit opens on the entry as an agent rewrote it while its sheet was open", async () => {
+  const client = show({ index: "", entries: [mine], removed: [] });
+  fake.memories.write.mockResolvedValue({ id: "mem_1" });
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: /Billing/ }));
+  fake.memories.list.mockResolvedValue({ index: "", entries: [{ ...mine, body: "New from agent.", revision: 2 }], removed: [] });
+  await act(() => client.invalidateQueries());
+  expect(await screen.findByText("New from agent.")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Edit" }));
+  expect(screen.getByLabelText<HTMLTextAreaElement>("Body").value).toBe("New from agent.");
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(fake.memories.write.mock.calls[0]![0]).toMatchObject({ entry: { body: "New from agent." }, revision: 2 });
+});
+
+test("an edit under way when an agent rewrites the entry keeps what is typed, is sent as the revision it started from, and starts again on the new text", async () => {
+  const client = show({ index: "", entries: [mine], removed: [] });
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: /Billing/ }));
+  await user.click(screen.getByRole("button", { name: "Edit" }));
+  await user.type(screen.getByLabelText("Body"), " Mine.");
+  fake.memories.list.mockResolvedValue({ index: "", entries: [{ ...mine, body: "Rewritten.", revision: 2 }], removed: [] });
+  await act(() => client.invalidateQueries());
+  fake.memories.write.mockRejectedValue(Object.assign(new Error("This entry changed."), { code: "BAD_REQUEST" }));
+  // Rewritten once more, which only the refusal tells.
+  fake.memories.list.mockResolvedValue({ index: "", entries: [{ ...mine, body: "Rewritten twice.", revision: 3 }], removed: [] });
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(fake.memories.write.mock.calls[0]![0]).toMatchObject({ entry: { body: "Monthly. Mine." }, revision: 1 });
+  expect((await screen.findByRole("alert")).textContent).toBe("This entry changed.");
+  expect(screen.getByLabelText<HTMLTextAreaElement>("Body").value).toBe("Monthly. Mine.");
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.getByText("Rewritten twice.")).toBeTruthy());
+  await user.click(screen.getByRole("button", { name: "Edit" }));
+  expect(screen.getByLabelText<HTMLTextAreaElement>("Body").value).toBe("Rewritten twice.");
+});
+
 test("an agent's entry offers Accept and Revert with what accepting does; a person's doesn't", async () => {
   show({ index: "", entries: [mine, agents], removed: [] });
   fake.memories.accept.mockResolvedValue({ id: "mem_2" });
@@ -112,10 +150,21 @@ test("an agent's entry offers Accept and Revert with what accepting does; a pers
   expect(screen.getByText("Accepting lets this entry instruct agents that configure the workspace.")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Revert" })).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Accept" }));
-  expect(fake.memories.accept.mock.calls[0]![0]).toEqual({ id: "mem_2" });
+  expect(fake.memories.accept.mock.calls[0]![0]).toEqual({ id: "mem_2", revision: 1 });
   await user.click(await screen.findByRole("button", { name: /Billing/ }));
   expect(screen.queryByRole("button", { name: "Accept" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Revert" })).toBeNull();
+});
+
+test("Accept takes the revision the sheet opened on, whatever the list reads meanwhile", async () => {
+  const client = show({ index: "", entries: [mine, agents], removed: [] });
+  fake.memories.accept.mockResolvedValue({ id: "mem_2" });
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: /^Acme/ }));
+  fake.memories.list.mockResolvedValue({ index: "", entries: [mine, { ...agents, body: "Rewritten", revision: 2 }], removed: [] });
+  await client.invalidateQueries();
+  await user.click(screen.getByRole("button", { name: "Accept" }));
+  expect(fake.memories.accept.mock.calls[0]![0]).toEqual({ id: "mem_2", revision: 1 });
 });
 
 test("an entry whose agent is gone says a deleted agent wrote it", async () => {
@@ -165,7 +214,7 @@ test.each(scopes)("%s: lists its entries, and adds, edits, accepts, reverts and 
 
   await user.click(await screen.findByRole("button", { name: /^Acme/ }));
   await user.click(screen.getByRole("button", { name: "Accept" }));
-  expect(fake.memories.accept.mock.calls[0]![0]).toEqual({ id: "mem_2" });
+  expect(fake.memories.accept.mock.calls[0]![0]).toEqual({ id: "mem_2", revision: 1 });
   await user.click(await screen.findByRole("button", { name: /^Acme/ }));
   await user.click(screen.getByRole("button", { name: "Revert" }));
   expect(fake.memories.revert.mock.calls[0]![0]).toEqual({ id: "mem_2" });

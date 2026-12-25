@@ -103,7 +103,7 @@
   the trigger's agent, with the tool, the action, `status` `baseline`, `polled`, `skipped` or
   `failed`, and `found`, the new items it recorded; in the claim's transaction for a poll skipped
   before its call, after the call otherwise); and each event of a primitive table, when
-  `recordEvent` appends it, in the write's transaction (`event.recorded`, on the row, by the
+  `recordEvents` appends it, in the write's transaction (`event.recorded`, on the row, by the
   person or the Job that wrote it, with the table's id and name, the event's id, the operation
   and how many fields changed; never a value, and nothing for a workflow step's write); and
   each memory write (`memory.written`, see Memory): a Job's

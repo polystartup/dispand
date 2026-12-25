@@ -3,12 +3,12 @@ import { createHash } from "node:crypto";
 import { call, ORPCError } from "@orpc/server";
 import { and, asc, eq, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { fields as fieldsTable, rows as rowsTable, tables as tablesTable } from "../db/schema.ts";
+import { fields as fieldsTable, plugins as pluginsTable, rows as rowsTable, tables as tablesTable } from "../db/schema.ts";
 import { fields, tables, workflowsUsingField } from "../data/tables.ts";
 import { reasonOf, say, type Text } from "../messages/index.ts";
 import { canonical } from "../platform/approvals.ts";
-import { recordCreated } from "../platform/proposals.ts";
 import type { PrimitiveDefinition } from "./definitions.ts";
+import { namesOwnTable, type TableNames } from "./fs.ts";
 import { type ActualTable, type TableChange, tableChanges } from "./table-merge.ts";
 
 // How an update's table changes are planned against a table as it is now, and applied through
@@ -25,8 +25,14 @@ export type TablePlan = {
   fields: (ActualTable["fields"][number] & { referencesTableId: string | null })[];
   values: Record<string, string>;
 };
-/** The plugin's tables, and whether a definition's table name finds one (the plugin's, or one of the owner's own). */
-export async function tablesOf(db: Db | Tx, workspaceId: string, row: { id: string }) {
+/**
+ * The plugin's tables, and whether a definition's table name finds one (the plugin's, or one of the owner's own when the plugin defines none of that name).
+ * `read`: the version whose definitions name them, the one installed by default.
+ */
+export async function tablesOf(db: Db | Tx, workspaceId: string, row: { id: string }, read?: TableNames) {
+  const [installed] = read
+    ? [read]
+    : await db.select({ definitions: pluginsTable.definitions, notImported: pluginsTable.notImported }).from(pluginsTable).where(eq(pluginsTable.id, row.id));
   // In a fixed order: an update's token hashes the plans in this order.
   const rowsOf = await db.select().from(tablesTable).where(eq(tablesTable.pluginId, row.id)).orderBy(asc(tablesTable.id));
   const local = await db
@@ -34,7 +40,9 @@ export async function tablesOf(db: Db | Tx, workspaceId: string, row: { id: stri
     .from(tablesTable)
     .where(and(eq(tablesTable.workspaceId, workspaceId), sql`${tablesTable.pluginId} is null`));
   const lower = (s: string | null) => (s ?? "").toLowerCase();
-  const tableExists = (name: string) => rowsOf.some((t) => lower(t.pluginComponent) === lower(name)) || local.some((t) => lower(t.name) === lower(name));
+  const tableExists = (name: string) =>
+    rowsOf.some((t) => lower(t.pluginComponent) === lower(name)) ||
+    (!!installed && namesOwnTable(installed, name) && local.some((t) => lower(t.name) === lower(name)));
   /** A table's name as a definition says it: the plugin's component name, else its own. */
   const nameOf = (id: string) => rowsOf.find((t) => t.id === id)?.pluginComponent ?? local.find((t) => t.id === id)?.name ?? null;
   return { rowsOf, tableExists, nameOf };
@@ -72,16 +80,19 @@ export async function tablePlan(
   }
   // What a change that takes values away would take, as it is now: a value written after the screen was read changes the token, and the update is shown again.
   const losing = changes.filter((c) => c.loses !== undefined && c.field);
-  const rows = losing.length
-    ? await db.select({ id: rowsTable.id, values: rowsTable.values }).from(rowsTable).where(eq(rowsTable.tableId, t.id)).orderBy(asc(rowsTable.id))
-    : [];
+  // Each field's cells only, never whole rows: a large table's other long texts stay in the database.
   const values: Record<string, string> = {};
   for (const c of losing) {
     const field = fields.find((f) => lower(f.pluginField) === lower(c.field!));
-    if (field)
-      values[c.key] = createHash("sha256")
-        .update(canonical(rows.map((r) => [r.id, r.values[field.id] ?? null])))
-        .digest("hex");
+    if (!field) continue;
+    const cells = await db
+      .select({ id: rowsTable.id, cell: sql<unknown>`${rowsTable.values} -> ${field.id}::text` })
+      .from(rowsTable)
+      .where(eq(rowsTable.tableId, t.id))
+      .orderBy(asc(rowsTable.id));
+    values[c.key] = createHash("sha256")
+      .update(canonical(cells.map((r) => [r.id, r.cell ?? null])))
+      .digest("hex");
   }
   return { tableId: t.id, name: t.name, changes, kept, next, fields, values };
 }
@@ -104,9 +115,15 @@ export async function applyTable(
   const lower = (s: string | null) => (s ?? "").toLowerCase();
   // The keys of the changes that failed: their part of the definition stays as it was, so the next update offers them again.
   const refused = new Set<string>();
-  const run = async (key: string, path: string[], procedure: unknown, input: object, element?: { pluginId: string; component: string }): Promise<unknown> => {
+  const run = async (
+    key: string,
+    path: string[],
+    procedure: unknown,
+    input: object,
+    plugins: Pick<PluginContext, "pluginElement" | "pluginRecord" | "pluginChoices"> = {},
+  ): Promise<unknown> => {
     try {
-      return await call(procedure as never, input as never, { context: { ...context, ...(element ? { pluginElement: element } : {}) } as never, path });
+      return await call(procedure as never, input as never, { context: { ...context, ...plugins } as never, path });
     } catch (err) {
       if (!(err instanceof ORPCError)) throw err;
       refused.add(key);
@@ -129,7 +146,7 @@ export async function applyTable(
     const def = change.field ? plan.next.fields.find((f) => lower(f.name) === lower(change.field!)) : undefined;
     const field = change.field ? fieldOf(change.field) : undefined;
     if (change.kind === "add" && def) {
-      const made = await run(
+      await run(
         change.key,
         ["fields", "create"],
         fields.create,
@@ -140,14 +157,12 @@ export async function applyTable(
           ...(def.choices ? { choices: def.choices } : {}),
           ...(def.references ? { referencesTableId: tableNamed(def.references) } : {}),
         },
-        { pluginId: row.id, component: def.name },
+        // Recorded as a setup records it: a later setup finds it by id.
+        { pluginElement: { pluginId: row.id, component: def.name }, pluginRecord: { pluginId: row.id, from: `field:${plan.kept.name}.${def.name}` } },
       );
-      // Recorded as a setup records it: a later setup finds it by id.
-      const id = (made as { id?: string } | undefined)?.id;
-      if (id) await recordCreated(context.db, row.id, "field", id, `field:${plan.kept.name}.${def.name}`);
     } else if (change.kind === "remove" && field) await run(change.key, ["fields", "delete"], fields.delete, { id: field.id });
     else if (change.kind === "retype" && field && def)
-      await run(change.key, ["fields", "retype"], fields.retype, { id: field.id, type: def.type, dryRun: false });
+      await run(change.key, ["fields", "retype"], fields.retype, { id: field.id, type: def.type, dryRun: false }, { pluginChoices: def.choices });
     else if (change.kind === "choices" && field && def)
       await run(change.key, ["fields", "update"], fields.update, { id: field.id, choices: def.choices ?? [] });
     else if (change.kind === "move") {

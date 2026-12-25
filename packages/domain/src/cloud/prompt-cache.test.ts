@@ -29,7 +29,8 @@ test("two people's new conversations with Stem send the same tools and system pr
       kind: "openai-compatible",
       baseUrl: "https://llm.invalid/v1",
       apiKey: "unused",
-      model: "m",
+      // A listed price: an unpriced model is counted at the dearest rates, and two such calls would pass Stem's daily budget.
+      model: "claude-haiku-5-5",
       systemPrompt: "Be brief.",
     } as never,
     { context: owner },

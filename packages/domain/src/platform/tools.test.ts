@@ -28,7 +28,13 @@ test("a procedure nobody declared fails the walk", () => {
   expect([...toolPaths, ...NOT_TOOLS]).not.toContain("extra.thing");
 });
 
-test("tool names are unique, at most 64 characters, and their input is the procedure's own schema", () => {
+/** An input as an agent reads it, whether or not it takes a field it doesn't have. */
+const openJson = (input: z.ZodType) =>
+  JSON.parse(JSON.stringify(z.toJSONSchema(input, { io: "input" })), (key, value: unknown) =>
+    key === "additionalProperties" && value === false ? undefined : value,
+  ) as unknown;
+
+test("tool names are unique, at most 64 characters, and their input is the procedure's own schema, a write's refusing unknown fields", () => {
   expect(new Set(PLATFORM_TOOLS.map((t) => t.name)).size).toBe(PLATFORM_TOOLS.length);
   for (const tool of PLATFORM_TOOLS) {
     expect(tool.name).toBe(tool.path.replace(".", "_").replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`));
@@ -36,17 +42,19 @@ test("tool names are unique, at most 64 characters, and their input is the proce
     expect(tool.description.length).toBeGreaterThan(10);
     const own = (procedureOf(router, tool.path) as unknown as { "~orpc": { inputSchema?: unknown } })["~orpc"].inputSchema;
     // A procedure without input takes an empty object as a tool.
-    if (own) expect(tool.input).toBe(own);
+    // A write's, but that it refuses a field it doesn't have (`strictInput`).
+    if (own && (tool.write || tool.grant)) expect(openJson(tool.input), tool.name).toEqual(openJson(own as z.ZodType));
+    else if (own) expect(tool.input).toBe(own);
     else expect(tool.input.safeParse({}).success).toBe(true);
   }
 });
 
-test("the tools are exactly the data and configure ones, on tables, fields, rows, agents, harness limits, triggers, tools, plugins, Jobs, workflows, the checkpoint, spending, the review and Audit only", () => {
+test("the tools are exactly the data and configure ones, on tables, fields, rows, agents, harness limits, triggers, tools, plugins, Jobs, workflows, the checkpoint, spending, the review, Audit and the ready-made setups only", () => {
   const of = (bundle: string) =>
     PLATFORM_TOOLS.filter((t) => t.bundle === bundle)
       .map((t) => t.name)
       .sort();
-  expect(of("data")).toEqual(["rows_create", "rows_delete", "rows_get", "rows_list", "rows_update", "tables_get", "tables_list"]);
+  expect(of("data")).toEqual(["rows_create", "rows_delete", "rows_get", "rows_import_file", "rows_list", "rows_update", "tables_get", "tables_list"]);
   expect(of("configure")).toEqual([
     "agents_create",
     "agents_delete",
@@ -65,6 +73,7 @@ test("the tools are exactly the data and configure ones, on tables, fields, rows
     "harnesses_limits",
     "harnesses_set_limit",
     "jobs_def",
+    "jobs_did",
     "jobs_get",
     "jobs_list",
     "marketplaces_add",
@@ -76,6 +85,7 @@ test("the tools are exactly the data and configure ones, on tables, fields, rows
     "spending_job",
     "spending_month",
     "spending_trigger",
+    "starters_get",
     "tables_create",
     "tables_delete",
     "tables_rename",
@@ -98,7 +108,7 @@ test("the tools are exactly the data and configure ones, on tables, fields, rows
     "workspace_review",
     "workspace_set_checkpoint",
   ]);
-  expect(PLATFORM_TOOLS).toHaveLength(56);
+  expect(PLATFORM_TOOLS).toHaveLength(59);
   expect(
     PLATFORM_TOOLS.every((t) =>
       [
@@ -116,6 +126,7 @@ test("the tools are exactly the data and configure ones, on tables, fields, rows
         "plugins",
         "marketplaces",
         "spending",
+        "starters",
       ].includes(t.path.split(".")[0]!),
     ),
   ).toBe(true);
@@ -124,7 +135,7 @@ test("the tools are exactly the data and configure ones, on tables, fields, rows
     PLATFORM_TOOLS.filter((t) => t.path.startsWith("jobs.") || t.path.startsWith("workflows."))
       .map((t) => t.path)
       .sort(),
-  ).toEqual(["jobs.def", "jobs.get", "jobs.list", "workflows.get", "workflows.list", "workflows.save"]);
+  ).toEqual(["jobs.def", "jobs.did", "jobs.get", "jobs.list", "workflows.get", "workflows.list", "workflows.save"]);
   // Of harnesses, only their limits (with what each is, never its key): an agent never changes a harness's runner, model or key.
   expect(PLATFORM_TOOLS.filter((t) => t.path.startsWith("harnesses.")).map((t) => t.path)).toEqual(["harnesses.limits", "harnesses.setLimit"]);
   // Of spending's procedures, only these reads: an agent writes none, and changes what the workspace may spend through `SPENDING_PROPOSALS` alone.
@@ -312,12 +323,14 @@ test("every item tool marks whether its procedure is a manager's, as the procedu
   const items = ALL_TOOLS.filter(proposable);
   expect(items.length).toBeGreaterThan(10);
   // The item tools that run here, no procedure, each classified by hand: a new one fails until it is. A spending change
-  // is a manager's (it checks its approver at apply); a page and a memory write take any approver.
+  // is a manager's (it checks its approver at apply); a page, a memory write and a skill take any approver.
   const RUN_HERE: Record<string, boolean> = {
     memory_add: false,
     memory_update: false,
     memory_remove: false,
     pages_build: false,
+    // Any member may edit a skill today: any approver.
+    skills_write: false,
     spending_set_budget: true,
     spending_set_job_limit: true,
     spending_set_price: true,

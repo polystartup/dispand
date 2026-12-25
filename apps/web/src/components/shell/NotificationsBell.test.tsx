@@ -161,6 +161,15 @@ test("the open tab's notification names the newest item's agent and kind, under 
   });
   fake.questions.count.mockResolvedValue({ count: 0 });
   fake.questions.list.mockResolvedValue([]);
+  fake.notifications.get.mockResolvedValue({
+    waiting: true,
+    jobFailed: true,
+    note: false,
+    push: true,
+    email: false,
+    mail: "noMail",
+    address: "ada@example.com",
+  });
   const push = streamed();
   renderBell();
   push(0); // learns what already waits
@@ -168,6 +177,30 @@ test("the open tab's notification names the newest item's agent and kind, under 
   fake.questions.list.mockResolvedValue([questionRow({ id: "q2", kind: "approval", agent: { id: "a1", name: "Drafting" } })]);
   push(1);
   await waitFor(() => expect(shown).toEqual([["Dispand", { body: "Drafting needs your decision.", tag: "dispand-inbox" }]]));
+  // A trial's says that what is approved happens for real.
+  fake.questions.list.mockResolvedValue([questionRow({ id: "q3", kind: "approval", trial: true, agent: { id: "a1", name: "Drafting" } })]);
+  push(2);
+  await waitFor(() =>
+    expect(shown[1]).toEqual([
+      "Dispand",
+      { body: "Drafting's trial needs your decision. Nothing happens unless you approve, and what you approve happens for real.", tag: "dispand-inbox" },
+    ]),
+  );
+  // Your profile's switch off: no more alerts from the open tab.
+  fake.notifications.get.mockResolvedValue({
+    waiting: false,
+    jobFailed: true,
+    note: false,
+    push: true,
+    email: false,
+    mail: "noMail",
+    address: "ada@example.com",
+  });
+  fake.questions.list.mockResolvedValue([questionRow({ id: "q3", kind: "question", agent: { id: "a1", name: "Drafting" } })]);
+  push(2);
+  await waitFor(() => expect(fake.notifications.get).toHaveBeenCalledTimes(2));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(shown).toHaveLength(2);
 });
 
 test("a browser that gets pushes shows no second notification from the open tab", async () => {
@@ -233,4 +266,72 @@ test("the count shifts in place, up as it grows and down as it shrinks, but not 
   // Appearing from nothing, the badge shows without a shift.
   await waitFor(() => expect(badge()).toBe("4"));
   expect(el().dataset.shift).toBeUndefined();
+});
+
+test("a browser whose notifications were turned off shows none from the open tab either", async () => {
+  const shown: string[] = [];
+  vi.stubGlobal(
+    "Notification",
+    class {
+      static permission = "granted";
+      constructor(title: string) {
+        shown.push(title);
+      }
+    },
+  );
+  vi.stubGlobal("isSecureContext", true);
+  localStorage.setItem("dispand-push-off", "1");
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+    localStorage.removeItem("dispand-push-off");
+  });
+  fake.questions.count.mockResolvedValue({ count: 0 });
+  fake.questions.list.mockResolvedValue([]);
+  const push = streamed();
+  renderBell();
+  push(0);
+  await waitFor(() => expect(fake.questions.list).toHaveBeenCalledTimes(1));
+  fake.questions.list.mockResolvedValue([questionRow({ id: "q2", kind: "question", agent: { id: "a1", name: "Drafting" } })]);
+  push(1);
+  await waitFor(() => expect(fake.questions.list).toHaveBeenCalledTimes(2));
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(shown).toEqual([]);
+});
+
+test("the app icon's badge follows the count while the app is open, cleared at zero", async () => {
+  const set = vi.fn(async () => {});
+  const clear = vi.fn(async () => {});
+  Object.assign(navigator, { setAppBadge: set, clearAppBadge: clear });
+  vi.stubGlobal("Notification", { permission: "granted" });
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+    delete (navigator as { setAppBadge?: unknown }).setAppBadge;
+    delete (navigator as { clearAppBadge?: unknown }).clearAppBadge;
+  });
+  fake.questions.count.mockResolvedValue({ count: 0 });
+  fake.questions.list.mockResolvedValue([]);
+  const push = streamed();
+  renderBell();
+  push(2);
+  await waitFor(() => expect(set).toHaveBeenCalledWith(2));
+  push(0);
+  await waitFor(() => expect(clear).toHaveBeenCalled());
+});
+
+test("no badge on the app icon where notifications aren't allowed", async () => {
+  const set = vi.fn(async () => {});
+  Object.assign(navigator, { setAppBadge: set, clearAppBadge: vi.fn(async () => {}) });
+  vi.stubGlobal("Notification", { permission: "default" });
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+    delete (navigator as { setAppBadge?: unknown }).setAppBadge;
+    delete (navigator as { clearAppBadge?: unknown }).clearAppBadge;
+  });
+  fake.questions.count.mockResolvedValue({ count: 0 });
+  fake.questions.list.mockResolvedValue([]);
+  const push = streamed();
+  renderBell();
+  push(2);
+  await waitFor(() => expect(badge()).toBe("2"));
+  expect(set).not.toHaveBeenCalled();
 });

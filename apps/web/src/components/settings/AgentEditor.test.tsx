@@ -11,6 +11,7 @@ vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts"))
 const { fake } = await import("../../test/fake-api.ts");
 const { cliHarness } = await import("../../test/fixtures.ts");
 type Rules = import("../../test/fake-api.ts").Outputs["agents"]["cliRules"];
+type Asks = import("../../test/fake-api.ts").Outputs["agents"]["toolAsk"];
 vi.mock("@tanstack/react-router", () => ({
   Link: ({ children, to, target }: { children: React.ReactNode; to: string; target?: string }) => (
     <a href={to} target={target}>
@@ -62,7 +63,7 @@ const agent = {
   plugin: null,
 } as unknown as Agent;
 
-function mount(shown: Agent | undefined, rules: Rules = [], harness = cliHarness({ id: "harness_1" }), skills = [platform, writing]) {
+function mount(shown: Agent | undefined, rules: Rules = [], harness = cliHarness({ id: "harness_1" }), skills = [platform, writing], asks: Asks = []) {
   fake.harnesses.list.mockResolvedValue([harness]);
   fake.harnesses.models.mockResolvedValue([{ id: "sonnet", label: "Sonnet" }]);
   fake.skills.list.mockResolvedValue(skills);
@@ -70,7 +71,7 @@ function mount(shown: Agent | undefined, rules: Rules = [], harness = cliHarness
   fake.tables.list.mockResolvedValue([]);
   fake.agents.list.mockResolvedValue([]);
   fake.agents.people.mockResolvedValue([{ id: "user_ann", name: "Ann", profile: true }]);
-  fake.agents.toolAsk.mockResolvedValue([]);
+  fake.agents.toolAsk.mockResolvedValue(asks);
   fake.agents.cliRules.mockResolvedValue(rules);
   fake.agents.nativePlugins.mockResolvedValue([]);
   fake.plugins.list.mockResolvedValue([]);
@@ -109,6 +110,18 @@ test("a failed CLI removal keeps the rule visible and gives a retry message", as
   expect((await screen.findByRole("alert")).textContent).toBe("Could not remove the CLI permission. Try again.");
   expect(screen.getByRole("button", { name: "Remove Claude Code Deny Bash" })).toBeTruthy();
   expect(fake.agents.update).not.toHaveBeenCalled();
+});
+
+test("a refused change to Ask before use says so, by its tool, and leaves the switch as it is saved", async () => {
+  const asks: Asks = [{ toolId: "tool_mail", name: "Mail", actions: [{ name: "send", description: "", readOnly: false, permission: "run" }] }];
+  const mail = { ...agent, tools: [{ toolId: "tool_mail", name: "Mail", explicit: true }] } as unknown as Agent;
+  const user = mount(mail, undefined, undefined, undefined, asks);
+  fake.agents.setToolPermission.mockRejectedValue(new Error("private failure"));
+  const ask = () => screen.findByRole<HTMLInputElement>("switch", { name: "Ask before Mail send", hidden: true });
+  await user.click(await ask());
+  expect(fake.agents.setToolPermission.mock.calls[0]![0]).toEqual({ agentId: agent.id, toolId: "tool_mail", action: "send", permission: "ask" });
+  expect((await screen.findByRole("alert")).textContent).toBe("Could not change “send”: it still works as shown. Try again.");
+  expect((await ask()).checked).toBe(false);
 });
 
 test("Stem's page is an agent's, escalation and the prefer switch included, without renaming; what it changes is saved", async () => {
@@ -274,7 +287,8 @@ test("the shared picker saves the selected model and can restore the harness def
   await user.click(screen.getByRole("button", { name: "CLI default" }));
   await user.keyboard("{Escape}");
   await user.click(screen.getByRole("button", { name: "Save" }));
-  expect(fake.agents.update.mock.calls.at(-1)![0]).not.toHaveProperty("model");
+  // Said, not left out: an update that leaves the model out keeps it.
+  expect(fake.agents.update.mock.calls.at(-1)![0]).toMatchObject({ model: null });
 });
 
 test("the model button says the harness's default model by its label, and a model the list lacks by its id", async () => {
@@ -320,7 +334,9 @@ test("the prefer switch shows only when neither mode is disabled, keeps its valu
   await user.click(escalate.getByRole("radio", { name: /^Whitelist/ }));
   expect(screen.getByRole<HTMLInputElement>("switch", { name: "Prefer to ask agents over humans" }).checked).toBe(true);
   await user.click(screen.getByRole("button", { name: "Save" }));
-  expect(fake.agents.update.mock.calls[0]![0]).toMatchObject({ escalateMode: "whitelist", escalations: [], preferAgents: true });
+  // Only what changed, with its value as read: the hidden preference stays as it is.
+  expect(fake.agents.update.mock.calls[0]![0]).toMatchObject({ escalateMode: "whitelist", read: { escalateMode: "disabled" } });
+  expect(fake.agents.update.mock.calls[0]![0]).not.toHaveProperty("preferAgents");
 });
 
 test("the links to add a skill or an MCP server open a new tab, so a draft being written stays", async () => {
@@ -330,4 +346,27 @@ test("the links to add a skill or an MCP server open a new tab, so a draft being
   expect([skill.getAttribute("href"), skill.getAttribute("target")]).toEqual(["/settings/skills", "_blank"]);
   expect([tool.getAttribute("href"), tool.getAttribute("target")]).toEqual(["/settings/tools", "_blank"]);
   expect(skill.textContent).toContain("opens in a new tab");
+});
+
+test("a save sends what the person changed with its value as read, never the rights they left alone", async () => {
+  fake.agents.update.mockResolvedValue(agent);
+  const user = mount(agent);
+  await user.type(await screen.findByLabelText("Description"), "Helps.");
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  const sent = fake.agents.update.mock.calls[0]![0];
+  expect(sent).toMatchObject({ id: "agent_1", description: "Helps.", read: { description: "", systemPrompt: "", harnessId: "harness_1" } });
+  for (const left of ["bundles", "dataTables", "selfLearning", "consultMode", "consults", "escalations", "model"]) expect(sent, left).not.toHaveProperty(left);
+});
+
+test("after a save, the next one is read from what the server kept: a name it trimmed included", async () => {
+  fake.agents.update.mockResolvedValue(agent);
+  const user = mount({ ...agent, builtIn: undefined, name: "Writer" });
+  const name = await screen.findByLabelText("Name");
+  await user.clear(name);
+  await user.type(name, "Editor ");
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  await user.type(screen.getByLabelText("Description"), "Helps.");
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(fake.agents.update.mock.calls[0]![0]).toMatchObject({ name: "Editor", read: { name: "Writer" } });
+  expect(fake.agents.update.mock.calls[1]![0]).toMatchObject({ name: "Editor", read: { name: "Editor", description: "" } });
 });

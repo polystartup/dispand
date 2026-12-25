@@ -121,6 +121,21 @@ const WRITES: [string, string, string, number, string][] = [
   // A session its runner's adapter numbered (protocol 43) waits for its receipt.
   [SENDER, "Delivery.delivered", DELIVERED_ANSWER, 1, "a cloud session's answer"],
   [SENDER, "Delivery.delivered", DELIVERED_MESSAGE, 1, "a cloud session's chat message, keeping its first write"],
+  // On boot, before the engine decides on the session: what a cloud session holds by its id reached it, though a restart kept that from being recorded.
+  [
+    "cloud/runner.ts",
+    "CloudRunner.receive",
+    "await this.db.update(messages).set({ deliveredAt: at, writtenAt: sql`coalesce(${messages.writtenAt}, ${at})` }).where(and(inArray(messages.id, ids), isNull(messages.deliveredAt)));",
+    1,
+    "chat messages",
+  ],
+  [
+    "cloud/runner.ts",
+    "CloudRunner.receive",
+    "await this.db.update(questions).set({ deliveredAt: at }).where(and(inArray(questions.id, ids), isNull(questions.deliveredAt)));",
+    1,
+    "answers given as words",
+  ],
   // A session found lost: what was written to it since its start proves nothing, and goes again.
   [SENDER, "Delivery.unconfirm", LOST_MESSAGES, 1, "chat messages"],
   [SENDER, "Delivery.unconfirm", LOST_ANSWERS, 1, "answers, as words"],

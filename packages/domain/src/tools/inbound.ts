@@ -43,21 +43,44 @@ export function inboundProblem(message: unknown): Message | undefined {
 /** Authentication scheme names: the only words of a header value that may come back. */
 const SCHEMES = new Set(["bearer", "basic", "token", "digest", "apikey"]);
 
+/** Headers whose values are settings, not secrets (GitHub's MCP server's): "issues" or "true" hidden would break action names and JSON. */
+const SETTINGS_HEADERS = new Set(["x-mcp-toolsets", "x-mcp-readonly"]);
+
 /**
  * What of the headers must not come back: each value, and each word of it but a scheme name,
- * whatever their length (a short key is still a key); and each secret the URL holds.
+ * whatever their length (a short key is still a key), except of `SETTINGS_HEADERS`; and each secret the URL holds.
  */
 function secretsOf(headers: Record<string, string>, urlSecrets: string[]): string[] {
   const found = new Set<string>(urlSecrets.filter(Boolean));
-  for (const value of Object.values(headers)) {
+  for (const [name, value] of Object.entries(headers)) {
+    if (SETTINGS_HEADERS.has(name.toLowerCase())) continue;
     if (value) found.add(value);
     for (const word of value.split(/\s+/)) if (word && !SCHEMES.has(word.toLowerCase())) found.add(word);
+  }
+  // As a server may write each inside a JSON text it returns, which is parsed later (a poll's items): escaped, with any of
+  // what serializers escape besides, alone or together: `/`, what isn't ASCII, and `<`, `>`, `&` (HTML-safe output), in
+  // lower- or uppercase hex (.NET writes `\u003C`).
+  const unicode =
+    (pattern: RegExp, upper = false) =>
+    (text: string) =>
+      text.replace(pattern, (c) => {
+        const hex = c.charCodeAt(0).toString(16).padStart(4, "0");
+        return `\\u${upper ? hex.toUpperCase() : hex}`;
+      });
+  const escapes = [
+    (text: string) => text.replaceAll("/", "\\/"),
+    ...[false, true].flatMap((upper) => [unicode(/[\u007f-\uffff]/g, upper), unicode(/[<>&]/g, upper)]),
+  ];
+  for (const secret of [...found]) {
+    let spellings = [JSON.stringify(secret).slice(1, -1)];
+    for (const escape of escapes) spellings = spellings.flatMap((text) => [text, escape(text)]);
+    for (const text of spellings) found.add(text);
   }
   return [...found].sort((a, b) => b.length - a.length);
 }
 
 /**
- * `value` with every header value, and every secret the URL holds, replaced by "••••", in every
+ * `value` with every header value (but a settings header's), and every secret the URL holds, replaced by "••••", in every
  * string and key. The server got them, so anything it sends back (names, descriptions, results)
  * may hold them. URL secrets sit only in the path or query and hold only characters a URL keeps
  * as they are (`URL_SECRET`), so the server sees them spelled exactly so.
@@ -67,6 +90,8 @@ export function redact<T>(value: T, headers: Record<string, string>, urlSecrets:
   if (secrets.length === 0) return value;
   const clean = (v: unknown): unknown => {
     if (typeof v === "string") return secrets.reduce((text, secret) => text.replaceAll(secret, "••••"), v);
+    // A server may send a numeric header value back as a number: masked as a string would be.
+    if (typeof v === "number" && secrets.includes(String(v))) return "••••";
     if (Array.isArray(v)) return v.map(clean);
     if (typeof v === "object" && v !== null) return Object.fromEntries(Object.entries(v).map(([k, item]) => [clean(k), clean(item)]));
     return v;
@@ -106,6 +131,11 @@ function checkEvents() {
   };
   return {
     push(chunk: string, emit: Emit) {
+      // A chunk with no line end only grows the line: splitting all of it again at each chunk would be quadratic.
+      if (!/[\r\n]/.test(chunk)) {
+        pending += chunk;
+        return;
+      }
       const split = (pending + chunk).split(/\r\n|\r|\n/);
       pending = split.pop() ?? "";
       for (const text of split) line(text, emit);

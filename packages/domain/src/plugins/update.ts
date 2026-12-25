@@ -5,12 +5,16 @@ import { agentConsults, agents, agentSkills, agentTools, fields, skillPackages, 
 import { type AgentRow, agentsWithTables } from "../platform/rights.ts";
 import { say, type Text } from "../messages/index.ts";
 import { catalogEntry } from "../tools/catalog.ts";
-import { TriggerConfig } from "../triggers/model.ts";
+import { DoneWhen, TriggerConfig } from "../triggers/model.ts";
 import { hasPlaceholder } from "./components.ts";
+import { namesOwnTable, unreadTable } from "./fs.ts";
+import { fieldNamed } from "./table-merge.ts";
 import { definedConsultMode } from "../agents/consults.ts";
 import { definedEscalateMode } from "../agents/escalations.ts";
 import { ELEMENT_FIELDS, type Overrides, sameValue, type Upstream } from "./overrides.ts";
 import type { PluginContents } from "./read-plugin.ts";
+import type { PluginDefinitions } from "./definitions.ts";
+import { byFieldIds, checkByIds, fieldNames } from "./trigger-fields.ts";
 
 // What an update of a plugin does to one element, and what of it its owner must see first. A
 // field its owner left alone follows the plugin; how that reads depends on its class. A change
@@ -38,7 +42,7 @@ export const FIELD_CLASS: Record<UpdatableKind, Record<string, ChangeClass>> = {
     preferAgents: "widening",
   },
   tool: { name: "wording", url: "widening", transport: "widening" },
-  trigger: { name: "silent", instructions: "wording", config: "widening", concurrency: "widening", rateCap: "widening" },
+  trigger: { name: "silent", instructions: "wording", config: "widening", concurrency: "widening", rateCap: "widening", doneWhen: "widening" },
 };
 
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
@@ -145,6 +149,35 @@ export async function agentValues(db: Db | Tx, agent: AgentRow) {
 
 const lower = (s: string) => s.toLowerCase();
 
+const found = <T>(values: (T | undefined)[]) => values.filter((v): v is T => v !== undefined);
+
+/**
+ * An agent's tables for `names`, as found now. A name the installed version named too (`was`) that finds nothing may be the owner's
+ * table they renamed: the owner's tables the plugin's value held, still there and still on the agent, that none of the installed
+ * version's names finds now, stay with it. One the owner took off the agent, or the new version stops naming, doesn't come back.
+ */
+function tablesOf(
+  names: string[],
+  at: { tableNamed: (name: string) => string | undefined; ownTable: (name: string) => string | undefined; local: { id: string }[] },
+  was: unknown,
+  upstream: Upstream | null,
+  now: unknown,
+): string[] {
+  const named = found(names.map(at.tableNamed));
+  const before = list(was).filter((n): n is string => typeof n === "string");
+  if (!names.some((n) => !at.tableNamed(n) && before.some((b) => lower(b) === lower(n)))) return named;
+  const stillNamed = found(before.map((n) => at.tableNamed(n) ?? at.ownTable(n)));
+  const kept = list(upstream?.dataTables).filter(
+    (id): id is string =>
+      typeof id === "string" && !stillNamed.includes(id) && !named.includes(id) && at.local.some((t) => t.id === id) && list(now).includes(id),
+  );
+  return [...named, ...kept];
+}
+
+/** A table's fields, for `fieldNamed`. */
+const fieldsOf = (db: Db | Tx, tableId: string) =>
+  db.select({ id: fields.id, name: fields.name, pluginField: fields.pluginField }).from(fields).where(eq(fields.tableId, tableId));
+
 /**
  * The plan of every agent, tool and trigger of a plugin for an update to `contents`. A
  * definition's names are resolved to ids as a setup resolves them, by what the plugin's elements
@@ -155,7 +188,7 @@ const lower = (s: string) => s.toLowerCase();
 export async function elementPlans(
   db: Db | Tx,
   workspaceId: string,
-  plugin: { id: string; layout: string },
+  plugin: { id: string; layout: string; definitions: Pick<PluginDefinitions, "agents"> },
   contents: PluginContents,
   take: string[],
   added: string[] = [],
@@ -194,8 +227,13 @@ export async function elementPlans(
     .select({ id: tables.id, name: tables.name })
     .from(tables)
     .where(and(eq(tables.workspaceId, workspaceId), isNull(tables.pluginId)));
+  const ownTable = (name: string) => local.find((t) => lower(t.name) === lower(name))?.id;
   const tableNamed = (name: string) =>
-    tableRows.find((t) => t.component !== null && lower(t.component) === lower(name))?.id ?? local.find((t) => lower(t.name) === lower(name))?.id;
+    tableRows.find((t) => t.component !== null && lower(t.component) === lower(name))?.id ?? (namesOwnTable(contents, name) ? ownTable(name) : undefined);
+  // An agent's tables stay as they are, as a trigger's config does, while one named may be the table of a file that wasn't read,
+  // or is the plugin's, not set up yet, and the agent works on the owner's own of that name until then.
+  const waits = (name: string, now: unknown) =>
+    !tableNamed(name) && (unreadTable(contents, name) !== undefined || list(now).some((id) => id === ownTable(name)));
   const catalog = await db
     .select({ id: tools.id, catalogId: tools.catalogId })
     .from(tools)
@@ -216,8 +254,9 @@ export async function elementPlans(
     ...agentNames.filter((n) => !agentNamed(n) && adds.has(`agent:${lower(n)}`)).map((name) => say("plugins.update.laterAdded", { element, name })),
     ...tableNames.filter((n) => !tableNamed(n) && adds.has(`primitive:${lower(n)}`)).map((name) => say("plugins.update.laterAdded", { element, name })),
   ];
-  const found = <T>(values: (T | undefined)[]) => values.filter((v): v is T => v !== undefined);
 
+  const at = { tableNamed, ownTable, local };
+  const was = (name: string) => plugin.definitions.agents.find((a) => lower(a.name) === lower(name))?.tables;
   for (const agent of agentRows) {
     const current = await agentValues(db, agent);
     const imported = contents.agents.find((a) => a.name === agent.pluginComponent);
@@ -229,7 +268,9 @@ export async function elementPlans(
           systemPrompt: d.systemPrompt,
           bundles: d.bundles ?? [],
           selfLearning: d.selfLearning ?? [],
-          dataTables: Array.isArray(d.tables) ? found(d.tables.map(tableNamed)) : "all",
+          ...(Array.isArray(d.tables) && d.tables.some((n) => waits(n, current.dataTables))
+            ? {}
+            : { dataTables: Array.isArray(d.tables) ? tablesOf(d.tables, at, was(d.name), agent.upstream, current.dataTables) : "all" }),
           skillPackageIds: pkg && d.skills.some((s) => installed.includes(s)) ? [pkg.id] : [],
           toolIds: found(d.tools.map(toolNamed)),
           consults: d.consults.flatMap((c) => {
@@ -261,12 +302,19 @@ export async function elementPlans(
     if (!d || agentNamed(d.agent) !== trigger.agentId) continue;
     const next: Upstream = { name: d.name, instructions: d.instructions ?? "", concurrency: d.concurrency ?? "parallel", rateCap: d.rateCap ?? 60 };
     let config: unknown = d.config;
+    // Its check: none when the definition has none; what can't be resolved now leaves it as it is.
+    const wroteIn = d.doneWhen?.wroteIn === undefined ? undefined : tableNamed(d.doneWhen.wroteIn);
+    const resolves = d.doneWhen?.wroteIn === undefined || wroteIn !== undefined;
+    let check: unknown = !d.doneWhen ? null : resolves ? checkByIds(d.doneWhen, {}, wroteIn, []) : undefined;
     if (d.config.kind === "primitive") {
-      const { table, fields: names, ...rest } = d.config;
-      const tableId = tableNamed(table);
-      const rows = tableId && names ? await db.select({ id: fields.id, name: fields.name }).from(fields).where(eq(fields.tableId, tableId)) : [];
-      const ids = found((names ?? []).map((n) => rows.find((r) => lower(r.name) === lower(n))?.id));
-      config = tableId && ids.length === (names ?? []).length ? { ...rest, tableId, ...(names ? { fields: ids } : {}) } : undefined;
+      const tableId = tableNamed(d.config.table);
+      const named = fieldNames(d.config, d.doneWhen);
+      const rows = tableId && named.length ? await fieldsOf(db, tableId) : [];
+      const ids = named.map((n) => fieldNamed(rows, n)?.id);
+      // The config's own fields come first: a check's field not there yet holds back the check only.
+      const own = fieldNames(d.config).length;
+      config = tableId && found(ids.slice(0, own)).length === own ? byFieldIds(d.config, tableId, ids) : undefined;
+      if (d.doneWhen) check = config && resolves && found(ids).length === ids.length ? checkByIds(d.doneWhen, d.config, wroteIn, ids) : undefined;
     } else if (d.config.kind === "poll") {
       const { server, catalog: entry, ...rest } = d.config;
       const toolId = toolNamed(server ?? `catalog:${entry}`);
@@ -275,12 +323,17 @@ export async function elementPlans(
     // As `triggers.create` stored it: with its defaults. What can't be resolved now leaves the config as it is.
     const parsed = config === undefined ? undefined : TriggerConfig.safeParse(config);
     if (parsed?.success) next.config = parsed.data;
+    const parsedCheck = check === undefined ? undefined : DoneWhen.nullable().safeParse(check);
+    // A trigger made before plugins carried checks has none underneath: its own check, or none, stays its own.
+    if (parsedCheck?.success && ("doneWhen" in (trigger.upstream ?? {}) || (trigger.doneWhen === null && parsedCheck.data !== null)))
+      next.doneWhen = parsedCheck.data;
     const current = {
       name: trigger.name,
       instructions: trigger.instructions,
       concurrency: trigger.concurrency,
       rateCap: trigger.rateCap,
       config: trigger.config,
+      doneWhen: trigger.doneWhen,
     };
     plans.push({
       kind: "trigger",
@@ -292,7 +345,7 @@ export async function elementPlans(
         trigger.name,
         d.config.kind === "poll" ? [d.config.server ?? `catalog:${d.config.catalog}`] : [],
         [],
-        d.config.kind === "primitive" ? [d.config.table] : [],
+        [...(d.config.kind === "primitive" ? [d.config.table] : []), ...(d.doneWhen?.wroteIn === undefined ? [] : [d.doneWhen.wroteIn])],
       ),
       plan: planElement("trigger", trigger, trigger, current, next, taken("trigger", trigger.id)),
     });

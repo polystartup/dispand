@@ -54,7 +54,7 @@ test("the Job page's Audit lists its rows: the action in words, the agent and it
   await user.click(within(started!).getByRole("button", { name: "Copy the trace id" }));
   expect(copy).toHaveBeenCalledWith("0af7651916cd43dd8448eb211c80319c");
   expect(within(failed!).getByText("Job failed")).toBeTruthy();
-  expect(within(failed!).getByText("failed")).toBeTruthy();
+  expect(within(failed!).getByText("Failed")).toBeTruthy();
   expect(within(failed!).getByText("stopped")).toBeTruthy();
 });
 
