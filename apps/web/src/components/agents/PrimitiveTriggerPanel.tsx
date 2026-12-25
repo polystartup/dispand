@@ -9,6 +9,9 @@ import { qualifiedName } from "@dispand/domain/plugins/names";
 import { storedText } from "@dispand/domain/messages/index.ts";
 import { useStored } from "@/lib/message";
 import { waitsForBudget } from "../settings/AgentSpending.tsx";
+import type { Filter } from "@dispand/domain/data/query";
+import type { FieldSchema } from "@dispand/domain/data/fields";
+import { FilterRows } from "../data/ViewBar.tsx";
 
 /** A table change dropped from what a budget held, rather than declined at a checkpoint: both are `stopped`. */
 const droppedAtBudget = (message: string | undefined) => {
@@ -16,9 +19,26 @@ const droppedAtBudget = (message: string | undefined) => {
   return !!said && "key" in said && said.key === "spending.stoppedAtBudget";
 };
 
+/** What a table change did, in words, budgets included: the trigger's sheet and its table's Triggers tab say it alike. */
+export function useChangeWords() {
+  const { t, i18n } = useTranslation("agents");
+  const stored = useStored();
+  return (change: { status: string; message?: string | undefined }): string =>
+    change.status === "deferred" && waitsForBudget(change.message)
+      ? (stored(change.message) ?? "")
+      : change.status === "stopped" && droppedAtBudget(change.message)
+        ? t("poll.item.withMessage", { status: t("poll.item.stopped"), message: stored(change.message) })
+        : i18n.exists(`agents:change.status.${change.status}`)
+          ? t(`change.status.${change.status}` as never)
+          : t("change.refused", { message: stored(change.message) ?? "" });
+}
+
 export type Operation = "created" | "updated" | "deleted" | "finished" | "failed";
-export type ChangeConfig = { tableId: string; operations: Operation[]; fields?: string[] };
+export type ChangeConfig = { tableId: string; operations: Operation[]; fields?: string[]; conditions?: Filter[] };
 export type EventFire = { eventId: string; at: Date; status: string; runId?: string; message?: string };
+
+/** The most conditions a trigger holds (`MAX_CONDITIONS` on the server, which refuses more). */
+const MAX_CONDITIONS = 5;
 
 const OPERATIONS: Operation[] = ["created", "updated", "deleted"];
 
@@ -34,18 +54,21 @@ export function PrimitiveTriggerPanel({
   config,
   rateCap,
   events,
+  conditionProblem,
   onChange,
   onRateCap,
 }: {
   config: ChangeConfig;
   rateCap: number;
   events: EventFire[];
+  /** Why the saved conditions no longer fit the table, as the server stored it; it starts nothing meanwhile. */
+  conditionProblem?: string | null;
   onChange: (config: ChangeConfig) => void;
   onRateCap: (cap: number) => void;
 }) {
-  const { t, i18n } = useTranslation("agents");
+  const { t } = useTranslation("agents");
   const format = useFormat();
-  const stored = useStored();
+  const changeWords = useChangeWords();
   const when = (date: Date) => format.dateTime(date, { dateStyle: "short", timeStyle: "short" });
   const tables = useQuery(orpc.tables.list.queryOptions());
   // Jobs are no table: no fields to read.
@@ -56,8 +79,13 @@ export function PrimitiveTriggerPanel({
   const primitives = (tables.data ?? []).filter((tb) => tb.primitive || tb.id === config.tableId);
   const toggle = <T,>(list: T[], item: T, on: boolean) => (on ? [...list, item] : list.filter((x) => x !== item));
 
+  const picked = primitives.find((tb) => tb.id === config.tableId);
   return (
     <>
+      {/* What the settings below add up to, readable before any of them is opened. */}
+      {!builtIn && config.operations.length > 0 && table.data && picked && (
+        <StartsWhen config={config} table={qualifiedName(picked.plugin?.name ?? null, picked.name)} fields={table.data.fields} />
+      )}
       <FormField
         label={t("change.table")}
         htmlFor="trigger-table"
@@ -89,7 +117,8 @@ export function PrimitiveTriggerPanel({
                 onChange={(e) => {
                   const operations = toggle(config.operations, op, e.target.checked);
                   // The field filter is for changed rows: it goes with them.
-                  onChange(operations.includes("updated") ? { ...config, operations } : { tableId: config.tableId, operations });
+                  const { fields: _fields, ...rest } = config;
+                  onChange(operations.includes("updated") ? { ...config, operations } : { ...rest, operations });
                 }}
                 className="size-4 accent-[var(--color-accent)]"
               />
@@ -106,7 +135,10 @@ export function PrimitiveTriggerPanel({
               <input
                 type="checkbox"
                 checked={!config.fields}
-                onChange={(e) => onChange({ tableId: config.tableId, operations: config.operations, ...(e.target.checked ? {} : { fields: [] }) })}
+                onChange={(e) => {
+                  const { fields: _fields, ...rest } = config;
+                  onChange(e.target.checked ? rest : { ...rest, fields: [] });
+                }}
                 className="size-4 accent-[var(--color-accent)]"
               />
               {t("change.anyField")}
@@ -126,6 +158,7 @@ export function PrimitiveTriggerPanel({
           </div>
         </fieldset>
       )}
+      {!builtIn && table.data && <Conditions config={config} fields={table.data.fields} problem={conditionProblem} onChange={onChange} />}
       <FormField label={t("change.cap")} htmlFor="trigger-rate-cap" hint={t("change.capHint")}>
         <Input id="trigger-rate-cap" type="number" min={1} max={1000} value={rateCap} onChange={(e) => onRateCap(Number(e.target.value))} />
       </FormField>
@@ -137,17 +170,7 @@ export function PrimitiveTriggerPanel({
               <li key={f.eventId} className="flex flex-wrap justify-between gap-x-3">
                 <span className="text-muted">{when(f.at)}</span>
                 <span className={f.status === "refused" || f.status === "out-of-scope" || f.status === "stopped" ? "text-danger" : undefined}>
-                  {f.status === "deferred" && waitsForBudget(f.message) ? (
-                    stored(f.message)
-                  ) : f.status === "started" && f.runId ? (
-                    <a href={`/settings/workflows/runs/${f.runId}`}>{t("change.status.started")}</a>
-                  ) : f.status === "stopped" && droppedAtBudget(f.message) ? (
-                    t("poll.item.withMessage", { status: t("poll.item.stopped"), message: stored(f.message) })
-                  ) : i18n.exists(`agents:change.status.${f.status}`) ? (
-                    t(`change.status.${f.status}` as never)
-                  ) : (
-                    t("change.refused", { message: stored(f.message) ?? "" })
-                  )}
+                  {f.status === "started" && f.runId ? <a href={`/settings/workflows/runs/${f.runId}`}>{t("change.status.started")}</a> : changeWords(f)}
                 </span>
               </li>
             ))}
@@ -155,5 +178,70 @@ export function PrimitiveTriggerPanel({
         </div>
       )}
     </>
+  );
+}
+
+/** When a Table change trigger starts, in one sentence: its changes, the fields a change must touch, and its conditions. */
+export function StartsWhen({ config, table, fields }: { config: ChangeConfig; table: string; fields: FieldSchema[] }) {
+  const { t, i18n } = useTranslation("agents");
+  const { t: td } = useTranslation("data");
+  const list = (items: string[], type: "conjunction" | "disjunction") => new Intl.ListFormat(i18n.language, { type }).format(items);
+  const nameOf = (id: string) => fields.find((f) => f.id === id)?.name ?? td("view.deletedField");
+  const what = list(
+    config.operations.map((op) => t(`change.sentence.${op as "created"}`)),
+    "disjunction",
+  );
+  const touched =
+    config.fields?.length && config.operations.includes("updated")
+      ? t("change.sentence.fields", { fields: list(config.fields.map(nameOf), "disjunction") })
+      : "";
+  const only = config.conditions?.length
+    ? t("change.sentence.conditions", {
+        conditions: list(
+          config.conditions.map((c) => [nameOf(c.fieldId), td(`view.op.${c.op}`), c.value ?? ""].join(" ").trim()),
+          "conjunction",
+        ),
+      })
+    : "";
+  return <p className="rounded-lg bg-hover px-3 py-2 text-[14px]">{t("change.sentence.starts", { table, what, touched, only })}</p>;
+}
+
+/** A Table change trigger's conditions on the row's values: a view's filters, all of which must hold. */
+function Conditions({
+  config,
+  fields,
+  problem,
+  onChange,
+}: {
+  config: ChangeConfig;
+  fields: FieldSchema[];
+  problem?: string | null;
+  onChange: (config: ChangeConfig) => void;
+}) {
+  const { t } = useTranslation("agents");
+  const stored = useStored();
+  return (
+    <fieldset>
+      <legend className="mb-1 text-[13px] font-medium text-muted">{t("change.onlyWhen")}</legend>
+      <p className="mb-2 text-[12px] text-faint">{t("change.onlyWhenHint")}</p>
+      <div className="grid gap-2">
+        {!config.conditions && <p className="text-[13px] text-muted">{t("change.noCondition")}</p>}
+        <FilterRows
+          fields={fields}
+          filters={config.conditions ?? []}
+          max={MAX_CONDITIONS}
+          addLabel={t("change.addCondition")}
+          onChange={(conditions) => {
+            const { conditions: _conditions, ...rest } = config;
+            onChange(conditions.length > 0 ? { ...rest, conditions } : rest);
+          }}
+        />
+      </div>
+      {problem && (
+        <p role="alert" className="mt-2 text-[13px] text-danger">
+          {t("change.conditionBroken", { reason: stored(problem) })}
+        </p>
+      )}
+    </fieldset>
   );
 }

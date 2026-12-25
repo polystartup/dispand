@@ -14,6 +14,7 @@ import {
   workflows,
   workflowVersions,
 } from "../db/schema.ts";
+
 import { beforeRemoval } from "../agents/audit.ts";
 import { calledBy } from "../audit/record.ts";
 import { newId } from "../ids.ts";
@@ -24,6 +25,7 @@ import type { WorkflowDef } from "../workflows/model.ts";
 import { StorableText } from "../workflows/model.ts";
 import type { DataEvent } from "./events.ts";
 import { returnAttachments } from "./files.ts";
+import { holdPlugin, recordCreated } from "../plugins/created.ts";
 import { refuseOwnDelete } from "../plugins/overrides.ts";
 import { joinCreatedTable, tablesOfCaller } from "../platform/rights.ts";
 import { type Cell, Choice, convertCells, FIELD_TYPES, type FieldSchema, type FieldType, MAX_CHOICES } from "./fields.ts";
@@ -187,6 +189,7 @@ const create = memberProcedure.input(z.object({ name: Name })).handler(async ({ 
   const workspaceId = context.access.workspaceId;
   const table = await context.db
     .transaction(async (tx) => {
+      if (context.pluginRecord) await holdPlugin(tx, context.pluginRecord.pluginId);
       const element = context.pluginElement;
       const [table] = await tx
         .insert(tablesTable)
@@ -201,6 +204,7 @@ const create = memberProcedure.input(z.object({ name: Name })).handler(async ({ 
       await tx.insert(fieldsTable).values({ id: newId("fld"), ownerId: context.actorId, tableId: table!.id, name: "Name", type: "text", position: 0 });
       // Made by a Job: the table joins its rights in the same transaction, or isn't made.
       if (context.job) await joinCreatedTable(tx, context.job, table!.id);
+      if (context.pluginRecord) await recordCreated(tx, context.pluginRecord.pluginId, "table", table!.id, context.pluginRecord.from);
       const view = await tableView(tx, table!);
       await context.auditCall?.(tx, view.id);
       return view;
@@ -423,6 +427,7 @@ const createField = memberProcedure.input(FieldInput).handler(async ({ input, co
   }
   const field = await context.db
     .transaction(async (tx) => {
+      if (context.pluginRecord) await holdPlugin(tx, context.pluginRecord.pluginId);
       // The table it names: the owner's, and kept from being deleted meanwhile.
       if (input.referencesTableId !== undefined && input.referencesTableId !== input.tableId)
         await lockNaming(tx, context.access.workspaceId, input.tableId, input.referencesTableId);
@@ -444,6 +449,7 @@ const createField = memberProcedure.input(FieldInput).handler(async ({ input, co
         })
         .returning();
       await touch(tx, input.tableId);
+      if (context.pluginRecord) await recordCreated(tx, context.pluginRecord.pluginId, "field", field!.id, context.pluginRecord.from);
       await context.auditCall?.(tx, field!.id);
       return field!;
     })
@@ -456,6 +462,39 @@ const createField = memberProcedure.input(FieldInput).handler(async ({ input, co
  * `fields.update`'s change of a field already read under its table's lock, in the caller's
  * transaction (a plugin's approved table change runs it so, `plugins/resolve.ts`).
  */
+/**
+ * A choice renamed, in the conditions of the Table change triggers on its field: a condition names a choice by its label (as
+ * a view's filter does), and one left on the old label would match nothing from then on. In the rename's transaction.
+ */
+async function renameInConditions(tx: Tx, field: FieldRow, choices: { id: string; label: string }[]) {
+  const renamed = new Map<string, string>();
+  for (const c of field.choices) {
+    const label = choices.find((n) => n.id === c.id)?.label;
+    if (label !== undefined && label !== c.label) renamed.set(c.label.toLowerCase(), label);
+  }
+  if (renamed.size === 0) return;
+  const watching = await tx
+    .select({ id: triggers.id, config: triggers.config })
+    .from(triggers)
+    .where(and(sql`${triggers.config}->>'kind' = 'primitive'`, sql`${triggers.config}->>'tableId' = ${field.tableId}`, sql`${triggers.config} ? 'conditions'`))
+    // By id, as `lockTriggers` takes them (`engine/step-rows.ts`).
+    .orderBy(sql`${triggers.id} collate "C"`)
+    .for("update");
+  for (const { id, config } of watching) {
+    if (config.kind !== "primitive" || !config.conditions) continue;
+    const was = config.conditions;
+    const conditions = was.map((c) => {
+      const label = c.fieldId === field.id && c.value !== undefined ? renamed.get(c.value.trim().toLowerCase()) : undefined;
+      return label === undefined ? c : { ...c, value: label };
+    });
+    if (conditions.some((c, i) => c !== was[i]))
+      await tx
+        .update(triggers)
+        .set({ config: { ...config, conditions } })
+        .where(eq(triggers.id, id));
+  }
+}
+
 export async function updateFieldIn(
   tx: Tx,
   field: FieldRow,
@@ -482,6 +521,7 @@ export async function updateFieldIn(
       cleared = changed.map((r) => r.id);
     }
   }
+  if (input.choices) await renameInConditions(tx, field, input.choices);
   const [updated] = await tx
     .update(fieldsTable)
     .set({ name: input.name ?? field.name, choices: input.choices ?? field.choices })

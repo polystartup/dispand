@@ -27,7 +27,7 @@ import { CLOUD_KINDS, EFFORTS, type ChatSelection } from "../harnesses/model.ts"
 import { type Cell, type Choice, FIELD_TYPES } from "../data/fields.ts";
 import type { MemoryTarget } from "../memory/model.ts";
 import type { Bundle } from "../platform/bundles.ts";
-import type { TriggerConfig } from "../triggers/model.ts";
+import type { DoneWhen, TriggerConfig } from "../triggers/model.ts";
 import type { WidgetConfig } from "../pages/config.ts";
 import type { WidgetLayout } from "../pages/layout.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
@@ -644,15 +644,30 @@ export type RunStatus = (typeof RUN_STATUSES)[number];
  * What started a run: the owner (from a browser, in its `timezone`), or a schedule's fire for `scheduledFor` (ISO 8601, UTC).
  * A workflow run its person started themselves, not a page's code or a Job, has `own` (`runners/grants.ts`).
  */
-export type RunTrigger =
-  | { type: "manual"; timezone?: string; own?: true }
-  | { type: "schedule"; scheduledFor: string }
+/** `byOther`: a failed Job someone other than its person ran again (`jobs/rerun.ts`): on the workspace's credential, never their subscription. */
+type OthersRerun = { byOther?: true };
+export type RunTrigger = (
+  | ({ type: "manual"; timezone?: string; own?: true } & OthersRerun)
+  /** `trial`: a person tried the trigger (`Engine.startFromInput`); it runs steered, on the workspace's credential. */
+  | ({ type: "schedule"; scheduledFor: string; trial?: true } & OthersRerun)
   /** A primitive trigger's event, with what the trigger node gives the Job: the change. */
-  | { type: "event"; eventId: string; outputs: Record<string, string> }
-  /** A poll trigger's new item, with the action that found it and what the trigger node gives the Job: the item. */
-  | { type: "poll"; triggerId: string; itemId: string; toolId: string; action: string; outputs: Record<string, string> }
+  | ({ type: "event"; eventId: string; outputs: Record<string, string>; trial?: true } & OthersRerun)
+  /**
+   * A poll trigger's new item, with the action that found it and what the trigger node gives the Job: the item. `source`:
+   * the call that read it, as one hash (`pollSource`); absent on Jobs made before it was kept.
+   */
+  | ({
+      type: "poll";
+      triggerId: string;
+      itemId: string;
+      toolId: string;
+      action: string;
+      source?: string;
+      outputs: Record<string, string>;
+      trial?: true;
+    } & OthersRerun)
   /** A webhook trigger's delivery (`triggers/webhooks.ts`), with what the trigger node gives the Job: what was sent. */
-  | { type: "webhook"; triggerId: string; itemId: string; outputs: Record<string, string> }
+  | ({ type: "webhook"; triggerId: string; itemId: string; outputs: Record<string, string> } & OthersRerun)
   /** Another Job's consult (`engine/consults.ts`): its question row, and what the trigger node gives the Job (the question, who asks). */
   | { type: "consult"; questionId: string; outputs: Record<string, string> }
   /** An update's conflicts the owner handed to Stem (`plugins/resolve.ts`), as the trigger node gives them to the Job. */
@@ -661,7 +676,11 @@ export type RunTrigger =
    * A person's Stem conversation from an AI host (`connector/conversations.ts`), under one connector grant: made without
    * steps, as the host's model does the thinking. Nothing starts a session for it.
    */
-  | { type: "connector"; grantId: string };
+  | { type: "connector"; grantId: string }
+) & {
+  /** The check of its trigger it started with (`engine/done-when.ts`): a later change of the trigger's isn't this Job's. */
+  doneWhen?: DoneWhen;
+};
 export const STEP_STATUSES = ["pending", "running", "waiting", "succeeded", "failed", "skipped"] as const;
 export type StepStatus = (typeof STEP_STATUSES)[number];
 export const TURN_STATUSES = ["unknown", "idle", "running"] as const;
@@ -1015,8 +1034,15 @@ export const runs = pgTable(
     setupWakeAt: timestamp("setup_wake_at", { withTimezone: true }),
     // When its person took its setup out of their Inbox ("Not now"); gone once its agent asks for something new (`platform/setup-inbox.ts`).
     setupPostponedAt: timestamp("setup_postponed_at", { withTimezone: true }),
+    // The failed Job this one runs again (`jobs/rerun.ts`): one Job at most per failed Job, kept when that one goes.
+    rerunOf: text("rerun_of").references((): AnyPgColumn => runs.id, { onDelete: "set null" }),
   },
   (t) => [
+    uniqueIndex("runs_rerun_of_idx").on(t.rerunOf),
+    // The few Jobs run again, by trigger: what a trigger's Jobs per hour count (`rerunsSince`).
+    index("runs_reruns_idx")
+      .on(t.triggerId, t.createdAt)
+      .where(sql`${t.rerunOf} is not null`),
     // The few conversations whose agent owes that turn: what the scheduler looks through.
     index("runs_setup_wake_idx")
       .on(t.setupWakeAt)
@@ -1105,6 +1131,8 @@ export const triggers = pgTable(
     // A primitive or poll trigger's most Jobs in an hour; an event or item past it waits (deferred).
     rateCap: integer("rate_cap").notNull().default(60),
     config: jsonb("config").$type<TriggerConfig>().notNull(),
+    // What each Job must leave behind (`engine/done-when.ts`); a Job keeps the copy it started with in its run's trigger.
+    doneWhen: jsonb("done_when").$type<DoneWhen>(),
     // Set for schedules, with the meaning they have on `schedules`. For a poll: when the next poll
     // is due, and when its baseline was recorded (null: the next poll is its baseline).
     nextFireAt: timestamp("next_fire_at", { withTimezone: true }),
@@ -1363,6 +1391,9 @@ export const messages = pgTable(
     files: jsonb("files").$type<MessageFile[]>(),
     /** Internal correlation for a trusted cloud tool's started message. */
     toolCall: jsonb("tool_call").$type<Pick<RecordToolResult, "toolCallId" | "turnId" | "args">>(),
+    // A tool call's end, as its session reported it: what an Approval's "so far" counts. `denied`: an Approval refused it, so it never ran.
+    doneAt: timestamp("done_at", { withTimezone: true }),
+    denied: boolean("denied").notNull().default(false),
     /** Authorized display snapshot, or an artifact's reference; legacy and unsuccessful tool messages have none. */
     result: jsonb("result").$type<ToolMessageResult>(),
     /** A tool message's call as it was given (protocol 48, a cloud call), in order: content, never Audit or telemetry. */
@@ -1521,11 +1552,12 @@ export const cloudSessions = pgTable(
     items: jsonb("items").$type<ChatItem[]>().notNull().default([]),
     status: text("status", { enum: CLOUD_SESSION_STATUSES }).notNull(),
     turnId: text("turn_id"),
-    // Chat messages that arrived during a turn: they join the history before the next model call.
-    queued: jsonb("queued").$type<(string | { text: string; files: MessageFile[] })[]>().notNull().default([]),
+    // Chat messages that arrived during a turn: they join the history before the next model call. `id`: the message's or answer's.
+    queued: jsonb("queued").$type<(string | { text: string; files?: MessageFile[]; id?: string })[]>().notNull().default([]),
     // The question the session waits on, for the tool call `callId` of the last assistant item.
     // `key`: the tool a permission question is about, so its answer stays with that tool.
-    pending: jsonb("pending").$type<{ questionId: string; callId: string; payload: QuestionPayload; key?: string } | null>(),
+    // No `callId`: asked at the bound of model calls in one turn (`TURN_LIMIT`), for no tool call.
+    pending: jsonb("pending").$type<{ questionId: string; callId?: string; payload: QuestionPayload; key?: string } | null>(),
     // The tool call the owner allowed once, run next.
     approvedCall: text("approved_call"),
     // The tool that call was approved for: a name that now maps to another tool isn't run.
@@ -1547,6 +1579,8 @@ export const cloudSessions = pgTable(
 );
 
 export const QUESTION_STATUSES = ["pending", "answered", "expired"] as const;
+/** What came of an allowed call that Dispand makes itself (`questions.outcome`). */
+export const QUESTION_OUTCOMES = ["done", "failed"] as const;
 export type QuestionStatus = (typeof QUESTION_STATUSES)[number];
 
 /**
@@ -1575,6 +1609,8 @@ export type ProposalItem = {
   /** The Name field a table starts with, once `tables_create` made it: what a later row's “Name” stands for. */
   nameFieldId?: string;
   failed?: true;
+  /** With `failed`: a restart cut its call, which may have made it all the same (`closeInterruptedItems`). */
+  interrupted?: true;
   /** Its row values or memory entry went with its run's content (`retention/runs.ts`): `input` holds only ids and a memory's scope. */
   contentRemoved?: true;
   toolPermissions?: { toolId: string | { $item: number }; unasked: string[]; target: string; strictTarget?: string }[];
@@ -1731,6 +1767,8 @@ export const questions = pgTable(
     // When the answer reached the session (a runner's receipt, protocol 43; the cloud runner's write).
     // Null while answered: resent when the runner is back.
     deliveredAt: timestamp("delivered_at", { withTimezone: true }),
+    // An allowed call that Dispand makes itself (an installed tool, a cloud agent's tool): done, or the tool answered with an error.
+    outcome: text("outcome", { enum: QUESTION_OUTCOMES }),
     // As a message's (`messages.input`, `carried_in`), in its session.
     input: integer("input"),
     carriedIn: integer("carried_in"),
@@ -1785,6 +1823,7 @@ export const questions = pgTable(
     oneOf(t.placement, QUESTION_PLACEMENTS),
     oneOf(t.kind, QUESTION_KINDS),
     oneOf(t.status, QUESTION_STATUSES),
+    oneOf(t.outcome, QUESTION_OUTCOMES),
   ],
 );
 
@@ -2336,6 +2375,8 @@ export const tools = pgTable(
     oauthClientId: text("oauth_client_id"),
     // When someone last signed it in through OAuth: what its agents send goes to that account since.
     signedInAt: timestamp("signed_in_at", { withTimezone: true }),
+    // Who signed it in last: theirs and the managers' to sign in again once it stops working (the Inbox's Stuck group).
+    signedInBy: text("signed_in_by").references((): AnyPgColumn => user.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -2849,4 +2890,130 @@ export const pushDeliveries = pgTable(
     sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.questionId, t.subscriptionId] }), index("push_deliveries_subscription_idx").on(t.subscriptionId)],
+);
+
+/**
+ * A failed Job pushed to a subscription (`push/sender.ts`): never sent to it again, and no later
+ * failure from the same source (`failureSource`) is pushed to it while one pushed waits for an acknowledgement.
+ */
+export const pushFailureDeliveries = pgTable(
+  "push_failure_deliveries",
+  {
+    runId: text("run_id")
+      .notNull()
+      .references(() => runs.id, { onDelete: "cascade" }),
+    subscriptionId: text("subscription_id")
+      .notNull()
+      .references(() => pushSubscriptions.id, { onDelete: "cascade" }),
+    sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.runId, t.subscriptionId] }), index("push_failure_deliveries_subscription_idx").on(t.subscriptionId)],
+);
+
+/**
+ * What a person hears about and how (Your profile's Notifications, `push/settings.ts`). No row: the
+ * defaults, the same as each column's.
+ */
+export const notificationSettings = pgTable("notification_settings", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => user.id, { onDelete: "cascade" }),
+  /** An approval, a question or a notice waits for them in the Inbox. */
+  waiting: boolean("waiting").notNull().default(true),
+  /** A Job of theirs (`runs.owner_id`) failed. */
+  jobFailed: boolean("job_failed").notNull().default(true),
+  /** An agent left them a note (`notes/notes.ts`): off unless they turn it on, so notes never become noise. */
+  note: boolean("note").notNull().default(false),
+  /** By Web Push, on each device they turned notifications on for. */
+  push: boolean("push").notNull().default(true),
+  /** By e-mail to their verified address, where the install sends mail: at most one an hour per workspace (`notifications/email.ts`). */
+  email: boolean("email").notNull().default(false),
+  /** When e-mail was last turned on: only what comes after it is mailed. */
+  emailOnAt: timestamp("email_on_at", { withTimezone: true }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** When a person was last mailed about a workspace (claimed before it is sent): their next e-mail about it waits an hour. */
+export const emailSends = pgTable(
+  "email_sends",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    sentAt: timestamp("sent_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.workspaceId] }), index("email_sends_workspace_idx").on(t.workspaceId)],
+);
+
+/** A waiting item a person was told of by e-mail (`notifications/email.ts`): it isn't mailed again. */
+export const emailDeliveries = pgTable(
+  "email_deliveries",
+  {
+    questionId: text("question_id")
+      .notNull()
+      .references(() => questions.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.questionId, t.userId] }), index("email_deliveries_user_idx").on(t.userId)],
+);
+
+/** A failed Job a person was told of by e-mail: as `push_failure_deliveries`, once per source until acknowledged. */
+export const emailFailureDeliveries = pgTable(
+  "email_failure_deliveries",
+  {
+    runId: text("run_id")
+      .notNull()
+      .references(() => runs.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.runId, t.userId] }), index("email_failure_deliveries_user_idx").on(t.userId)],
+);
+
+/**
+ * A note an agent left its person without stopping (`notes/notes.ts`): plain text from a Job outside a chat, for the
+ * person an Approval of that Job would go to (`addresseeOf`). The Inbox's Updates list it; nothing waits on it, so the
+ * bell never counts it. Its text is the Job's content: it goes with it (`retention/runs.ts`).
+ */
+export const notes = pgTable(
+  "notes",
+  {
+    id: text("id").primaryKey(),
+    runId: text("run_id")
+      .notNull()
+      .references(() => runs.id, { onDelete: "cascade" }),
+    addresseeId: text("addressee_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    text: text("text").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    /** When its person marked it read. */
+    readAt: timestamp("read_at", { withTimezone: true }),
+    /** When it went in an e-mail to its person (`notifications/email.ts`): never mailed again. */
+    emailedAt: timestamp("emailed_at", { withTimezone: true }),
+  },
+  (t) => [index("notes_run_idx").on(t.runId), index("notes_addressee_idx").on(t.addresseeId, t.createdAt)],
+);
+
+/** A note pushed to a subscription (`push/sender.ts`): never sent to it again. */
+export const notePushDeliveries = pgTable(
+  "note_push_deliveries",
+  {
+    noteId: text("note_id")
+      .notNull()
+      .references(() => notes.id, { onDelete: "cascade" }),
+    subscriptionId: text("subscription_id")
+      .notNull()
+      .references(() => pushSubscriptions.id, { onDelete: "cascade" }),
+    sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.noteId, t.subscriptionId] }), index("note_push_deliveries_subscription_idx").on(t.subscriptionId)],
 );

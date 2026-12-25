@@ -16,7 +16,7 @@ import { permissionsOf } from "../agents/test-support.ts";
 import { ownerContext, runnerWithClis } from "../runners/test-support.ts";
 import type { SetupPick } from "./setup.ts";
 import { unreadTable } from "./fs.ts";
-import { fixtureRepo, installReviewed, lawFirmMarket, removePlugin } from "./test-support.ts";
+import { dyingAfter, fixtureRepo, installReviewed, lawFirmMarket, removePlugin } from "./test-support.ts";
 import { say } from "../messages/index.ts";
 import { catalogEntry } from "../tools/catalog.ts";
 import { type FakeAction, startFakeMcp } from "../tools/test-server.ts";
@@ -550,12 +550,16 @@ test("the fixture's triggers are set up on its agents as the plugin's: its table
     const upkeep = await agentNamed(ctx, "Matter upkeep");
     const matters = (await tableNamed(ctx, "Matters"))!;
     const changed = rows.find((t) => t.name === "Matter changed")!;
+    // Its condition names a field the setup made: by the field's id once made.
+    const conclusions = (await call(router.tables.get, { id: matters.id }, { context: ctx })).fields.find((f) => f.name === "Conclusions");
     expect(changed).toMatchObject({
       agentId: upkeep.id,
       kind: "primitive",
       enabled: true,
       instructions: "Update the conclusions.",
-      config: { kind: "primitive", tableId: matters.id, operations: ["updated"] },
+      config: { kind: "primitive", tableId: matters.id, operations: ["updated"], conditions: [{ fieldId: conclusions!.id, op: "not-empty" }] },
+      // Its check, by the ids of the table and field the setup made.
+      doneWhen: { wroteIn: matters.id, rowMeets: [{ fieldId: conclusions!.id, op: "not-empty" }] },
       pluginId,
       pluginComponent: "Matter changed",
       upstream: { name: "Matter changed", instructions: "Update the conclusions.", concurrency: "parallel", rateCap: 60 },
@@ -593,6 +597,41 @@ test("the fixture's triggers are set up on its agents as the plugin's: its table
   }
 });
 
+test("a setup cut after any of its writes goes on from there: nothing is refused, and nothing is made twice", async () => {
+  const { ctx, pluginId, remove } = await installed(["legal-research"]);
+  try {
+    const harnessId = await cloudHarness(ctx);
+    const pick = { ...ALL, agents: AGENTS.map((name) => ({ name, harnessId })), triggers: TRIGGERS };
+    // One write per process, however many it takes.
+    for (let started = 0; ; started++) {
+      expect(started).toBeLessThan(40);
+      const { items, reviewed } = await call(router.plugins.setupPreview, { id: pluginId, pick }, { context: ctx });
+      if (!items.length) break;
+      const { outcomes } = await call(router.plugins.setUp, { id: pluginId, pick, reviewed }, { context: { ...ctx, db: dyingAfter(ctx.db, 1) } }).catch(
+        (error: Error) => {
+          expect(error.message).toBe("the process ended");
+          return { outcomes: [] };
+        },
+      );
+      // Only the death itself stops it, never a refusal.
+      expect(outcomes.flatMap((o) => (o.error ? [o.error] : [])).filter((e) => !("key" in e) || e.key !== "plugins.setup.failed")).toEqual([]);
+    }
+    const created = await createdOf(ctx, pluginId);
+    const ids = async (table: typeof tablesTable | typeof agentsTable | typeof triggersTable | typeof toolsTable) =>
+      (await ctx.db.select({ id: table.id }).from(table)).map((r) => r.id).sort();
+    expect(await ids(tablesTable)).toHaveLength(ALL.primitives.length);
+    expect(await ids(agentsTable)).toHaveLength(AGENTS.length);
+    expect(await ids(triggersTable)).toHaveLength(TRIGGERS.length);
+    // Each is the plugin's on record, a server or a catalog tool included.
+    expect(created.table!.toSorted()).toEqual(await ids(tablesTable));
+    expect(created.agent!.toSorted()).toEqual(await ids(agentsTable));
+    expect(created.trigger!.toSorted()).toEqual(await ids(triggersTable));
+    expect(created.tool!.toSorted()).toEqual(await ids(toolsTable));
+  } finally {
+    remove();
+  }
+});
+
 test("a trigger waits for its agent, and for a table its agent may not work on", async () => {
   const { ctx, pluginId, remove } = await installed();
   try {
@@ -602,6 +641,26 @@ test("a trigger waits for its agent, and for a table its agent may not work on",
     await expect(call(router.plugins.setupPreview, { id: pluginId, pick: { triggers: ["Nope"] } }, { context: ctx })).rejects.toMatchObject({
       code: "BAD_REQUEST",
     });
+  } finally {
+    remove();
+  }
+});
+
+test("a trigger waits for the table its check writes in, and for a field its check reads", async () => {
+  const { ctx, pluginId, remove } = await installed();
+  try {
+    const harnessId = await cloudHarness(ctx);
+    // A workspace table of that name, without the fields the trigger names.
+    const matters = await call(router.tables.create, { name: "Matters" }, { context: ctx });
+    await setUp(ctx, pluginId, { agents: [{ name: "Matter upkeep", harnessId }] });
+    const pick = { triggers: ["Matter changed"] };
+    const noField = await call(router.plugins.setupPreview, { id: pluginId, pick }, { context: ctx });
+    expect(noField.items).toEqual([]);
+    expect(noField.waiting).toEqual([{ definition: "trigger:Matter changed", reason: expect.objectContaining({ key: "plugins.setup.waiting.noField" }) }]);
+
+    await call(router.tables.delete, { id: matters.id }, { context: ctx });
+    const noTable = await call(router.plugins.setupPreview, { id: pluginId, pick }, { context: ctx });
+    expect(noTable.waiting).toEqual([{ definition: "trigger:Matter changed", reason: say("plugins.setup.waiting.noTable", { table: "Matters" }) }]);
   } finally {
     remove();
   }

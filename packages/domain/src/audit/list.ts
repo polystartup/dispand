@@ -52,7 +52,7 @@ export function jobView(tables: TableScope): (SQL | undefined)[] {
 
 /**
  * What a Job reads (`readable`, its `readableRun`): a row that names a run, by its Job, its Job actor, its resource or the
- * consulted Job in its details, only if it can read that run. A Job a manager starts would otherwise put a private
+ * consulted Job or the Job run again in its details, only if it can read that run. A Job a manager starts would otherwise put a private
  * conversation's rows in a transcript every member reads. A run's record stays as long as its rows
  * (`retention/records.ts`), so a run no longer there was a deleted person's: its rows are left out too.
  */
@@ -63,6 +63,7 @@ export function readableRows(readable: SQL): SQL {
     may(sql`${audit.actor}->>'runId'`),
     may(sql`case when ${audit.resourceType} = 'job' then ${audit.resourceId} end`),
     may(sql`${audit.details}->>'consultedJobId'`),
+    may(sql`${audit.details}->>'rerunOfJobId'`),
   )!;
 }
 
@@ -70,7 +71,7 @@ export function readableRows(readable: SQL): SQL {
  * A write to a person's private memory shows in that person's own list alone, a manager's and their Jobs' left out: it
  * would tell who keeps what with which agent.
  */
-const ownMemory = (viewerId: string, isJob: boolean) =>
+export const ownMemory = (viewerId: string, isJob: boolean) =>
   or(ne(audit.action, "memory.written"), sql`${audit.details}->>'scope' is distinct from 'person'`, isJob ? undefined : eq(audit.ownerId, viewerId));
 
 /** A cursor that isn't one of ours. */

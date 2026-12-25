@@ -7,6 +7,7 @@ import { connect, type AddressInfo } from "node:net";
 import { call } from "@orpc/server";
 import {
   type HarnessEvent,
+  MAX_FILE_BYTES,
   OLDEST_PROTOCOL_VERSION,
   parseServerMessage,
   PROTOCOL_VERSION,
@@ -23,9 +24,10 @@ import { audit, runners, subscriptionChallenges, subscriptionEnrollments, subscr
 import { router } from "../rpc/router.ts";
 import { match, named, optional, owner, parse, shape, statement, statementOf, type Step, where } from "../test-support-source.ts";
 import { type NumberedInput, RunnerHub } from "./hub.ts";
+import { handleRunnerFile } from "./attachments.ts";
 import { personalSwitch } from "./grants.ts";
 import { upgradeRunner } from "./upgrade.ts";
-import { jobIdentity, ownerContext, pairRunner, personContext, pgliteClient, recordScopes } from "./test-support.ts";
+import { jobIdentity, ownerContext, pairRunner, personContext, pgliteClient, recordScopes, refusing } from "./test-support.ts";
 import { currentScope, inScope, SYSTEM } from "../db/scope.ts";
 import { ORGANIZATION_HEADER } from "../workspace/authorize.ts";
 
@@ -1384,6 +1386,57 @@ test("refreshClis persists a correlated replacement report and keeps the last in
   expect(listed?.clis).toEqual(report);
 });
 
+test("handBackFile takes the file only its own runner uploads while the request waits, once, and is traced", async () => {
+  const telemetry = await captureTelemetry();
+  const { context, runnerId, token, url } = await pairedRunner();
+  const laptop = await pairRunner(context, "Laptop");
+  const runner = fakeRunner(url, token);
+  await runner.opened;
+  runner.send(hello);
+  await vi.waitFor(() => expect(context.hub.isOnline(runnerId)).toBe(true));
+  const upload = (requestId: string, bearer: string, body = "a,b\n") =>
+    handleRunnerFile(
+      new Request(`https://dispand.test/runner/files/${requestId}`, { method: "POST", headers: { authorization: `Bearer ${bearer}` }, body }),
+      context,
+      requestId,
+    );
+  // Nothing waits yet: no upload is taken.
+  expect((await upload("req_1", token)).status).toBe(404);
+  const sent = context.hub.handBackFile(runnerId, { type: "files.send", requestId: "req_1", sessionId: "ses_1", path: "out/a.csv" });
+  expect(await runner.next()).toEqual({ type: "files.send", requestId: "req_1", sessionId: "ses_1", path: "out/a.csv" });
+  // Another runner's token can't deliver this runner's file, an unknown token isn't a runner, and a second upload isn't taken.
+  expect((await upload("req_1", laptop.token, "forged")).status).toBe(404);
+  expect((await upload("req_1", "rt_nobody")).status).toBe(401);
+  // While the install refuses the runner's organization, nothing is taken.
+  const lift = refusing(context.db, context.organizationId, { key: "organization.refused", link: "/elsewhere" });
+  expect((await upload("req_1", token)).status).toBe(403);
+  lift();
+  // Only a POST, and at most 10 MiB, which leaves the request waiting.
+  const get = new Request("https://dispand.test/runner/files/req_1", { headers: { authorization: `Bearer ${token}` } });
+  expect((await handleRunnerFile(get, context, "req_1")).status).toBe(405);
+  expect((await upload("req_1", token, "x".repeat(MAX_FILE_BYTES + 1))).status).toBe(413);
+  expect((await upload("req_1", token)).status).toBe(204);
+  expect((await upload("req_1", token, "again")).status).toBe(404);
+  runner.send({ type: "files.sent", requestId: "req_1" });
+  expect(await sent).toEqual({ bytes: Buffer.from("a,b\n") });
+  // Settled: a late upload isn't taken.
+  expect((await upload("req_1", token)).status).toBe(404);
+
+  // A refusal, and a reply that says sent with nothing uploaded: the agent is told why.
+  const refused = context.hub.handBackFile(runnerId, { type: "files.send", requestId: "req_2", sessionId: "ses_1", path: "x" });
+  await runner.next();
+  runner.send({ type: "files.sent", requestId: "req_2", error: "No such file." });
+  expect(await refused).toEqual({ error: "No such file." });
+  const empty = context.hub.handBackFile(runnerId, { type: "files.send", requestId: "req_3", sessionId: "ses_1", path: "x" });
+  await runner.next();
+  runner.send({ type: "files.sent", requestId: "req_3" });
+  expect(await empty).toEqual({ error: "The runner didn't hand over the file." });
+  // A runner offline fails it.
+  await expect(context.hub.handBackFile(laptop.runnerId, { type: "files.send", requestId: "req_4", sessionId: "ses_2", path: "x" })).rejects.toThrow();
+  const spans = telemetry.spans().filter((span) => span.name === "runner.files_send");
+  expect(spans.map((span) => span.attributes["dispand.result"])).toEqual(["ok", "refused", "refused", "failed"]);
+});
+
 test("request sends tool.discover and resolves with the runner's reply to it", async () => {
   const { context, runnerId, token, url } = await pairedRunner();
   const runner = fakeRunner(url, token);
@@ -1420,6 +1473,35 @@ test("call sends tool.call and resolves only with a tool.called reply to it", as
   const spans = t.spans().filter((sp) => sp.name === "runner.tool_call");
   expect(spans.map((sp) => sp.attributes["dispand.result"])).toEqual(["ok"]);
   expect(JSON.stringify(spans.map((sp) => sp.attributes))).not.toContain("is:unread");
+});
+
+test("fetchFiles sends files.fetch and resolves with its reply, a refusal included; an offline runner fails it, each outcome traced", async () => {
+  const t = await captureTelemetry();
+  onTestFinished(() => t.stop());
+  const { context, runnerId, token, url } = await pairedRunner();
+  const fetch = (requestId: string) => ({
+    type: "files.fetch" as const,
+    requestId,
+    sessionId: "ses_1",
+    files: [{ attachmentId: "att_1", path: ".dispand/attachments/att_1/file.pdf" }],
+  });
+  await expect(context.hub.fetchFiles(runnerId, fetch("f0"))).rejects.toThrow("runner offline");
+  const runner = fakeRunner(url, token);
+  await runner.opened;
+  runner.send(hello);
+  await vi.waitFor(() => expect(context.hub.isOnline(runnerId)).toBe(true));
+  const copied = context.hub.fetchFiles(runnerId, fetch("f1"));
+  expect(await runner.next()).toEqual(fetch("f1"));
+  // Another request's reply resolves nothing.
+  runner.send({ type: "tool.called", requestId: "f1", content: [], isError: false });
+  runner.send({ type: "files.fetched", requestId: "f1" });
+  expect(await copied).toEqual({ type: "files.fetched", requestId: "f1" });
+  const refused = context.hub.fetchFiles(runnerId, fetch("f2"));
+  await runner.next();
+  runner.send({ type: "files.fetched", requestId: "f2", error: "The runner couldn't copy the file." });
+  expect(await refused).toEqual({ type: "files.fetched", requestId: "f2", error: "The runner couldn't copy the file." });
+  const spans = t.spans().filter((sp) => sp.name === "runner.files_fetch");
+  expect(spans.map((sp) => sp.attributes["dispand.result"])).toEqual(["failed", "ok", "refused"]);
 });
 
 test("request fails at once for an offline runner, after its timeout, and when the runner disconnects", async () => {

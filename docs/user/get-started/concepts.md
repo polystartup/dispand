@@ -61,9 +61,7 @@ A **trigger** is what makes an agent work. There are six choices:
 | Schedule | The time comes (a cron-style schedule in a time zone). |
 | Table change | A row of a primitive table is created, changed or deleted, or another agent's Job is created, finishes, or fails or is stopped. |
 | Poll | A tool is asked for its list every few minutes and returns a new item, such as a new e-mail. |
-| Webhook | Another service calls a URL and sends text. |
-
-There is no inbound e-mail address: mail reaches an agent through a Poll of Gmail or Microsoft 365. Another service can start an agent by calling a **Webhook** URL. See [Triggers](../automate/triggers.md).
+There is no inbound e-mail address: mail reaches an agent through a Poll of Gmail or Microsoft 365. See [Triggers](../automate/triggers.md).
 
 A **Job** is one piece of an agent's work. Each time a trigger fires, the agent gets a Job. You can follow a Job, read its transcript and stop it. See [Jobs](../automate/jobs.md). A chat completes on its own after 30 minutes without activity, and a new message reopens it.
 

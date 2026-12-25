@@ -200,7 +200,7 @@ test("each kind says what matters for it: recipients, what is lost for good, cos
           { tool: "workspace_set_checkpoint", input: { checkpoint: 50, before: 20 }, refs: [], used: false },
           {
             tool: "triggers_create",
-            input: { agentId: "agent_1", name: "New row", config: { kind: "primitive", tableId: "table_1", operations: ["created"] } },
+            input: { agentId: "agent_1", name: "New row", enabled: true, config: { kind: "primitive", tableId: "table_1", operations: ["created"] } },
             refs: ["agentId"],
             used: false,
           },

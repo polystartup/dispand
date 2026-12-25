@@ -216,6 +216,14 @@ describe("routing", () => {
         ownerId: "user_ann",
         route: { hop: 0, reason: "starter", tried: ["user_ann"] },
       });
+      // A schedule's trial is the start of whoever pressed Try: they are asked, not the agent's creator.
+      const trial = await s.start("user_ann");
+      const scheduledFor = new Date(0).toISOString();
+      await s.context.db
+        .update(runs)
+        .set({ cause: { kind: "schedule", scheduledFor, depth: 0 }, trigger: { type: "schedule", scheduledFor, trial: true } as never })
+        .where(eq(runs.id, trial.runId));
+      expect(await s.ask(trial.sessionId, choice("user_bob"))).toMatchObject({ status: "pending", addresseeId: "user_ann", route: { reason: "starter" } });
       // A workflow run started by hand asks its starter too; one its schedule started asks its creator.
       await s.context.db.insert(workflows).values({ id: "wf_1", workspaceId: s.context.workspaceId, ownerId: "user_bob", name: "Ship", currentVersion: 1 });
       await s.context.db.insert(runs).values({

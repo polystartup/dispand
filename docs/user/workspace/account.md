@@ -1,6 +1,6 @@
 ---
 title: Your account
-description: Sign in and out, write the profile agents read to route questions to you, choose language and theme, and know what an account can't do.
+description: Sign in and out, write the profile agents read to route questions to you, choose your notifications, language and theme, and what an account can't do.
 sidebar:
   order: 2
 ---
@@ -18,8 +18,6 @@ Open `/login` on your Dispand address, enter your **Email** and **Password**, an
 | Too many attempts. Wait a moment and try again. | Wait, then retry. Attempts are limited per client address. |
 | Could not reach the server. Try again. | Check your connection or whether the server is up. |
 | Something went wrong. Try again. | Retry. |
-
-The sign-in page links to **Forgot password?**.
 
 Self-hosted Dispand has no public sign-up. The first person creates the owner account on the setup screen of a new install (see [Install with Docker Compose](../self-hosting/install.md)). Everyone else joins through an [invitation](people.md#invite-someone).
 
@@ -48,7 +46,9 @@ When an organization owner deletes you, your sessions end at once and you can't 
 
 ## Your profile
 
-Open the account menu, then **Your profile**. Write what you know and can answer, then **Save**.
+Open the account menu, then **Your profile**. The page holds, in order, your **Profile description**, **Notifications** (what you hear about and how, see [Notifications](../inbox/notifications.md#choose-what-you-hear-about)) and **Change password**.
+
+Under **Profile description**, write what you know and can answer, then **Save**. The page says "Saved.". When you belong to no workspace, or your organization is refused, **Your profile** opens in a window with the description and **Change password** only.
 
 - The text is limited to 1,000 characters (the counter shows `used / max`). Leave it empty and save to clear it.
 - It is stored on your account, so every workspace you belong to sees the same text. Saving it is recorded in Audit as "Profile updated" in each workspace you can open.
@@ -76,7 +76,7 @@ In the account menu, the theme button beside the globe (its tooltip starts with 
 
 ## Notifications
 
-Browser notifications are switched on from the Inbox. See [Notifications](../inbox/notifications.md).
+Browser notifications are switched on in **Your profile**. See [Notifications](../inbox/notifications.md).
 
 ## What an account can't do
 
@@ -89,9 +89,5 @@ Whoever runs the server sets a new password for any account, the owner's include
 :::hosted
 The sign-in page of app.dispand.com has no "forgot password" link. See [The hosted service](../reference/hosted-service.md#support) for how to reach support.
 :::
-
-## What an account can't do
-
-There is no screen to change your name or e-mail address, to set up two-factor authentication, to list your sessions, or to delete your own account.
 
 An organization owner can delete you from [People](people.md#delete-and-restore-people), which ends your access.

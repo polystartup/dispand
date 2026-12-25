@@ -87,6 +87,8 @@ const replies = {
   "plugin.request": "plugin.replied",
   "tool.call": "tool.called",
   "tool.discover": "tool.discovered",
+  "files.fetch": "files.fetched",
+  "files.send": "files.sent",
 } as const satisfies Record<Request["type"], Reply["type"]>;
 
 type CommandsRequest = Extract<ServerToRunner, { type: "commands.request" }>;
@@ -97,6 +99,10 @@ type Discover = Extract<ServerToRunner, { type: "tool.discover" }>;
 type Discovered = Extract<RunnerToServer, { type: "tool.discovered" }>;
 type Call = Extract<ServerToRunner, { type: "tool.call" }>;
 type Called = Extract<RunnerToServer, { type: "tool.called" }>;
+type FilesFetch = Extract<ServerToRunner, { type: "files.fetch" }>;
+type FilesFetched = Extract<RunnerToServer, { type: "files.fetched" }>;
+type FilesSend = Extract<ServerToRunner, { type: "files.send" }>;
+type FilesSent = Extract<RunnerToServer, { type: "files.sent" }>;
 /** A `request` waiting for its reply, from that runner only. */
 type Waiting = { runnerId: string; type: Reply["type"]; resolve: (reply: Reply) => void; reject: (err: Error) => void };
 
@@ -185,6 +191,8 @@ export class RunnerHub {
   private subscribedHandler: SubscribedHandler = async () => {};
   /** `request`s waiting for their reply, by request id. */
   private readonly waiting = new Map<string, Waiting>();
+  /** The bytes a runner uploaded for its `files.send` still waiting (`takeUpload`), until `handBackFile` settles. */
+  private readonly uploads = new Map<string, Buffer>();
   /** Last-seen writes of ended connections, until they settle: `close()` waits for them. */
   private readonly lastSeenWrites = new Set<Promise<unknown>>();
 
@@ -371,6 +379,71 @@ export class RunnerHub {
           .record(performance.now() - started, { "dispand.result": result });
       }
     });
+  }
+
+  /**
+   * Has the runner copy a file a session's agent read into that session's run folder (`files.fetch`, protocol 58): as
+   * `request`. Traced and counted by outcome (`ok`, `refused` when the runner says why not, `failed` offline or timed out).
+   */
+  fetchFiles(runnerId: string, msg: FilesFetch, timeoutMs = 75_000): Promise<FilesFetched> {
+    return traces.startActiveSpan(
+      "runner.files_fetch",
+      { attributes: { "dispand.runner.id": runnerId, "dispand.session.id": msg.sessionId } },
+      async (span) => {
+        let result = "failed";
+        try {
+          const reply = (await this.ask(runnerId, msg, timeoutMs)) as FilesFetched;
+          result = reply.error === undefined ? "ok" : "refused";
+          return reply;
+        } catch (err) {
+          recordError(span, errorKind(err));
+          logError("runner file fetch failed", err, { runnerId });
+          throw err;
+        } finally {
+          span.setAttribute("dispand.result", result);
+          span.end();
+          counts.counter("dispand.runner.file_fetches").add(1, { "dispand.result": result });
+        }
+      },
+    );
+  }
+
+  /**
+   * Asks the runner for a file in a session's run folder (`files.send`): its bytes, uploaded to `RUNNER_FILES_PATH/<requestId>`
+   * while the request waits, or the runner's reason for the agent. The request id is this server's, minted for one session.
+   */
+  handBackFile(runnerId: string, msg: FilesSend, timeoutMs = 75_000): Promise<{ bytes: Buffer } | { error: string }> {
+    return traces.startActiveSpan("runner.files_send", { attributes: { "dispand.runner.id": runnerId, "dispand.session.id": msg.sessionId } }, async (span) => {
+      let result = "failed";
+      try {
+        const reply = (await this.ask(runnerId, msg, timeoutMs)) as FilesSent;
+        const bytes = this.uploads.get(msg.requestId);
+        result = reply.error === undefined && bytes ? "ok" : "refused";
+        return bytes && reply.error === undefined ? { bytes } : { error: reply.error ?? "The runner didn't hand over the file." };
+      } catch (err) {
+        recordError(span, errorKind(err));
+        logError("runner file send failed", err, { runnerId });
+        throw err;
+      } finally {
+        this.uploads.delete(msg.requestId);
+        span.setAttribute("dispand.result", result);
+        span.end();
+        counts.counter("dispand.runner.file_sends").add(1, { "dispand.result": result });
+      }
+    });
+  }
+
+  /** Whether a `files.send` of this runner's still waits for its upload. */
+  awaitsUpload(runnerId: string, requestId: string): boolean {
+    const waiting = this.waiting.get(requestId);
+    return waiting?.runnerId === runnerId && waiting.type === "files.sent" && !this.uploads.has(requestId);
+  }
+
+  /** Keeps a runner's upload for its own `files.send` that is still waiting, once; false for anything else. */
+  takeUpload(runnerId: string, requestId: string, bytes: Buffer): boolean {
+    if (!this.awaitsUpload(runnerId, requestId)) return false;
+    this.uploads.set(requestId, bytes);
+    return true;
   }
 
   refreshClis(runnerId: string, requestId: string): Promise<CliReply> {

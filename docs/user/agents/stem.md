@@ -9,8 +9,8 @@ Every workspace has one built-in agent called Stem. It knows how Dispand works, 
 
 ## What Stem does
 
-- **Answers questions** about the platform, your setup and your business by reading them through its tools.
-- **Sets things up.** Ask it to create an agent, a table, a trigger or a tool. Agents, triggers, tools, deletions and spending changes go through a proposal that a person approves. Tables and fields it may create and change directly, as any agent with the **Change tables and fields** right can.
+- **Answers questions** about the platform, your setup and your business by reading them through its tools. For how to do something in Dispand, or what one of its words means, it answers from this user guide, for the version you run, and ends with a link to the page it used on the **Help** page.
+- **Sets things up.** Ask it to create an agent, a table, a trigger or a tool. Agents, triggers, tools, deletions and spending changes go through a proposal that a person approves. A trigger it makes that starts by itself is off until you turn it on. Tables and fields it may create and change directly, as any agent with the **Change tables and fields** right can.
 - **Guides you through setup steps** it can't do for you, such as signing in to a tool.
 - **Reviews the workspace** every week, when you turn that on.
 
@@ -24,7 +24,7 @@ Stem starts with these settings:
 | Learns | The workspace's memory |
 | May consult | Auto |
 | May escalate | Whitelist, nobody picked |
-| Skill | The Dispand platform skill, which explains the product to it |
+| Skill | The Dispand platform skill, which explains the product to it and holds this user guide |
 | Trigger | **Chat**, and a weekly review that is off |
 | Budget | $5 a day |
 
@@ -56,11 +56,23 @@ For a change that needs a person, Stem, or any agent with the **Change tables an
 
 The full rules are in [The Inbox](../inbox/inbox.md).
 
+## Ready-made setups
+
+Stem knows a few setups that already work, and can start you from one. Pick one under Stem's greeting in a new conversation, or, on a small screen, from the **Ready-made setups** button in the message box: it fills the message box with its name, for you to send. A link to `/assistant?starter=<id>` does the same, after you sign in if you aren't. You can also ask Stem for "a ready-made setup", or name what you want, such as chasing unpaid invoices. There are five:
+
+- **Triage my inbox** (`inbox-triage`): new mail sorted into To answer, To read or Ignore, with replies drafted in Gmail. Needs Gmail (Gmail only for now) with a Google Workspace account: for a personal Gmail address, add [Gmail on a runner](../tools/gmail.md) to the agent yourself. Nothing is sent.
+- **Chase unpaid invoices** (`invoice-chaser`): each weekday morning, a reminder written for each overdue invoice of an Invoices table, firmer as the delay grows. Tables only, or Gmail with a Google Workspace account to send them (each mail asks first).
+- **Weekly business summary** (`weekly-summary`): every Monday, a summary of last week from the tables you choose.
+- **Client follow-ups** (`client-follow-up`): each week, the clients to call back, with why and a suggested message.
+- **Triage GitHub issues** (`github-issue-triage`): labels suggested, duplicates found and a first answer drafted for each new issue; labels and comments ask first.
+
+Stem asks two or three questions to fit the setup to your business, then proposes it like any other setup. Its triggers that start by themselves arrive off: try one from its sheet (**Try it now** for a schedule; **Check**, then **Try it on this item** for a poll), and turn it on once the result is right.
+
 ## Setup steps
 
 After a proposal, some steps can only be done by you: sign in to a tool, enter a tool's settings, connect a harness or a runner, or mark an outside step done. Stem shows them in a setup bar above the message box and in your Inbox. Each step has a button (**Sign in**, **Enter settings**, **Connect**, **See how**, **Set up** or **Mark as done**). Keys you enter go straight to the tool: the agent never sees them. In the Inbox, **Not now** takes the list out of the Inbox, and it stays in the conversation.
 
-If you don't manage the workspace, a setup that needs a manager goes ahead without those parts (a tool such as Gmail, a plugin, a budget). Agents that need them are kept as drafts. A draft can't hold every setting, such as a model, skills or the agents it may consult: the card names what is left out ("The draft doesn't keep: …"), to add once the agent is made. The list gets a step such as "A manager adds Gmail". Pick a manager under it and choose **Send**, or ask Stem to send it to the manager you name. If it says "This conversation has ended. Send a message in it to go on, then send this step.", write in the chat first: a chat completes after 30 minutes without activity. The step then reads "Sent to …" until that manager approves it in their Inbox. If that person stops managing the workspace first, send it to another manager. Once approved, the parts are added, the step is done and Stem carries on. If the step shows **Send** again after it was approved, its parts weren't all added. Choose **Send** again: if adding them was cut short, what is left is added from that approval without asking a manager again (a change already underway when the server stopped stays unfinished: a manager makes it); if a part was refused, the step goes to a manager again once you have sorted out what Stem says. If someone changed a workflow the step saves, it can't be sent as it is: ask Stem to propose the change again. A declined step can be sent again too. If you decline the setup itself and Stem proposes it again, its new step replaces the old one, unless you sent that one and the manager hasn't answered yet.
+If you don't manage the workspace, a setup that needs a manager goes ahead without those parts (a tool such as Gmail, a plugin, a budget). Agents that need them are kept as drafts. A draft can't hold every setting, such as a model, skills or the agents it may consult: the card names what is left out ("The draft doesn't keep: …"), to add once the agent is made. The list gets a step such as "A manager adds Gmail". Pick a manager under it and choose **Send**, or ask Stem to send it to the manager you name. If it says "This conversation has ended. Send a message in it to go on, then send this step.", write in the chat first: a chat completes after 30 minutes without activity. The step then reads "Sent to …" until that manager approves it in their Inbox. If that person stops managing the workspace first, send it to another manager. Once approved, the parts are added, the step is done and Stem carries on. If the step shows **Send** again after it was approved, its parts weren't all added. Choose **Send** again: if adding them was cut short, what is left is added from that approval without asking a manager again (a change already underway when the server stopped may have been made: if Stem says so, check first; if it was made, tell Stem so it can mark it done, and if it is missing, choose **Send** again to ask a manager for it); if a part was refused, the step goes to a manager again once you have sorted out what Stem says. If someone changed a workflow the step saves, it can't be sent as it is: ask Stem to propose the change again. A declined step can be sent again too. If you decline the setup itself and Stem proposes it again, its new step replaces the old one, unless you sent that one and the manager hasn't answered yet.
 
 ## Weekly review
 

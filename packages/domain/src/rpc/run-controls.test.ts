@@ -54,6 +54,7 @@ const READS = [
   "jobs.get",
   "jobs.def",
   "jobs.consults",
+  "jobs.did",
   "artifacts.get",
   // The reader's own say over what runs in their browser, kept for them alone: it changes nothing of the run.
   "artifacts.consent",
@@ -96,15 +97,17 @@ const ADDRESSEES = [
   "questions.stopJobLimit",
   "spending.topUp",
 ];
-/** What a manager may do to a Job they read, never to another person's workflow run: see to its failure, stop it at a budget; and drop a trigger's waiting items. */
-const MANAGERS = ["runs.acknowledge", "spending.stopJobs", "spending.dropItems"];
+/** What a manager may do to a Job they read, never to another person's workflow run: see to its failure, run it again, stop it at a budget; and drop a trigger's waiting items. */
+const MANAGERS = ["runs.acknowledge", "jobs.rerun", "spending.stopJobs", "spending.dropItems"];
+/** A file the calling Job may read (`readableFiles`, as `files_read`): its own, or of a table it works on; nobody else's. */
+const JOB_FILES = ["rows.importFile"];
 
 test("run controls › every procedure that takes a run, a step, a question, a queued message or a file of one says who may use it", () => {
   const taking = procedurePaths(router).filter((path) => {
     const input = procedureOf(router, path)["~orpc"].inputSchema;
     return BY_ID.includes(path) || (!!input && OF_A_RUN.test(JSON.stringify(z.toJSONSchema(input, { io: "input", unrepresentable: "any" }))));
   });
-  expect(taking.sort()).toEqual([...READS, ...AUDIT, ...STARTERS, ...ADDRESSEES, ...MANAGERS].sort());
+  expect(taking.sort()).toEqual([...READS, ...AUDIT, ...STARTERS, ...ADDRESSEES, ...MANAGERS, ...JOB_FILES].sort());
   // A Job reads runs, and no tool of its gives it a control of one: not even in its own person's conversation.
   const tools = PLATFORM_TOOLS.map((t) => t.path);
   expect(tools.filter((path) => [...STARTERS, ...ADDRESSEES, ...MANAGERS].includes(path))).toEqual([]);
@@ -287,6 +290,7 @@ test(
         ["jobs.get", { id: runId }],
         ["jobs.def", { runId }],
         ["jobs.consults", { runId }],
+        ["jobs.did", { runId }],
         ["spending.job", { runId }],
         ...(runId === s.runId ? ([["artifacts.get", { id: "art" }]] as [string, object][]) : []),
       ];
@@ -402,6 +406,7 @@ test("run controls › a manager, not a member, sees to a failure and stops a Jo
   const before = await state(db);
   for (const as of [s.bo, s.mia, s.zoe]) {
     expect(await answered("runs.acknowledge", failure, as), who(as)).toMatchObject({ refused: "NOT_FOUND" });
+    expect(await answered("jobs.rerun", failure, as), who(as)).toMatchObject({ refused: "NOT_FOUND" });
     expect(await answered("spending.stopJobs", { ...named, runIds: [s.consultedId] }, as), who(as)).toEqual({ out: { jobs: 0 } });
   }
   for (const path of MANAGERS)
@@ -467,6 +472,7 @@ test("run controls › everyone in the workspace reads a colleague's workflow ru
     ["questions.consent", { questionId: "flow_q" }],
     ["runs.acknowledge", { runId: "flow_failed" }],
     ["runs.acknowledge", { runId: "flow_failed", earlier: true }],
+    ["jobs.rerun", { runId: "flow_failed" }],
     ["runs.share", { runId, version: 0 }],
     ["runs.unshare", { runId, version: 0 }],
   ];

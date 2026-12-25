@@ -304,6 +304,7 @@
     "managerFinishes": "Un gestionnaire de l’espace de travail s’en charge.",
     "itemNamed": "{{what}} : {{name}}",
     "itemRefused": "Refusé au moment de le créer. Demandez dans cette conversation de le proposer à nouveau.",
+    "itemInterrupted": "Interrompu par l’arrêt du serveur : cela a peut-être été créé. Demandez dans cette conversation de vérifier.",
     "itemNotMade": "Pas encore créé. Demandez dans cette conversation de poursuivre.",
     "aManager": "un gestionnaire",
     "sentTo": "Envoyée à {{name}} : elle attend son approbation dans sa boîte de réception.",
@@ -376,5 +377,18 @@
     "useOnline": "Lire avec la voix de {{maker}}",
     "useOnline_unknown": "Lire avec la voix en ligne",
     "notNow": "Pas maintenant"
+  },
+  "file": "Fichier",
+  "fileFromAgent": "Fichier de l'agent : {{name}}",
+  "download": "Télécharger",
+  "readyMadeHeading": "Ou partir d’une configuration prête à l’emploi",
+  "readyMadeMenu": "Configurations prêtes à l’emploi",
+  "readyMadePrompt": "Mets en place la configuration prête à l’emploi « {{title}} » ({{id}}).",
+  "readyMade": {
+    "inbox-triage": "Trier ma boîte mail",
+    "invoice-chaser": "Relancer les factures impayées",
+    "weekly-summary": "Résumé hebdomadaire",
+    "client-follow-up": "Relances clients",
+    "github-issue-triage": "Trier les tickets GitHub"
   }
 }

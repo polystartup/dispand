@@ -8,6 +8,7 @@ import {
   CONSULT_TOOL,
   EVENT_TOOL,
   JOB_TOOL,
+  FILE_TOOL,
   proposalStacks,
   QUESTION_TOOL,
   RECORD_TOOL,
@@ -337,6 +338,16 @@ test("a jobs_show call's own trace line is left out like an artifact's, each car
   // A Job's card never takes an artifact call's line, nor the reverse.
   expect(ids(message("t1", "tool", "artifact_show", 1), job("j1", 2))).toEqual(["t1", "j1"]);
   expect(ids(message("t1", "tool", "jobs_show", 1), message("t2", "tool", "artifact_show", 2), artifact("a1", 3), job("j1", 4))).toEqual(["a1", "j1"]);
+});
+
+test("a handed-over file becomes its own card, and takes its call's trace line, in the cloud or through the Job's server", () => {
+  const result = { kind: "file" as const, attachmentId: "att_1", name: "report.csv", size: 8 };
+  const file = (id: string, s: number) => ({ ...message(id, "tool", "files_save", s), result });
+  const thread = threadMessages(snapshot([file("f1", 1)], []), "s_chat");
+  expect(thread[0]!.content).toEqual([{ type: "tool-call", toolCallId: "f1", toolName: FILE_TOOL, args: {}, result }]);
+  const ids = (...messages: unknown[]) => threadMessages(snapshot(messages, []), "s_chat").map((item) => item.id);
+  expect(ids(message("t1", "tool", "files_save", 1), file("f1", 2))).toEqual(["f1"]);
+  expect(ids(file("f1", 1), message("t1", "tool", "mcp__job__files_save", 2))).toEqual(["f1"]);
 });
 
 test("provider call ids reused in later turns retain separate record identities", () => {

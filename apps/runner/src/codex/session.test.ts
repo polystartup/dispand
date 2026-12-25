@@ -220,6 +220,17 @@ test("a Codex session's tools are reported with what they were given, never what
       error: null,
     },
     { type: "dynamicToolCall", id: "d_1", tool: "ask", status: "completed", arguments: { q: "who?" }, contentItems: ["BACK"], success: true },
+    // A sandboxed session's tool: named as it is asked about.
+    {
+      type: "dynamicToolCall",
+      id: "d_2",
+      namespace: "job_tools",
+      tool: "github_create_issue_ab12",
+      status: "completed",
+      arguments: {},
+      contentItems: ["BACK"],
+      success: true,
+    },
     {
       type: "commandExecution",
       id: "c_1",
@@ -261,6 +272,7 @@ test("a Codex session's tools are reported with what they were given, never what
       ],
     ],
     ["ask", [{ name: "q", value: "who?" }]],
+    ["mcp__job_tools__github_create_issue_ab12"],
     [
       "Shell",
       [

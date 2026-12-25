@@ -1,17 +1,19 @@
 import { JOB_SERVER_NAME, storable } from "@dispand/runner-protocol";
 import { randomBytes } from "node:crypto";
-import { and, asc, eq, getTableColumns, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
+import { and, asc, eq, getTableColumns, gt, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import type { Db } from "../db/client.ts";
 import {
   agents,
   artifacts,
+  audit,
   type CREATED_KINDS,
   fields,
   harnesses,
   organizationMembers,
   pages,
+  pageVersions,
   plugins,
   proposals,
   questions,
@@ -26,15 +28,17 @@ import {
   workflows,
   workspaceMembers,
   type ManagerStep,
-  type PluginCreated,
   type ProposalItem,
 } from "../db/schema.ts";
 import { assistantGuard } from "../agents/builtin.ts";
 import { memberOf } from "../agents/escalations.ts";
 import { addresseeOf } from "../engine/addressee.ts";
 import { lockRun } from "../engine/step-rows.ts";
-import { assertSameWorkspace } from "../db/same-workspace.ts";
+import { eachScope } from "../db/scope.ts";
+import { workspaceScopes } from "../engine/discovery.ts";
 import { newId } from "../ids.ts";
+import { logError } from "../log.ts";
+import { recordCreated } from "../plugins/created.ts";
 import { declared, destroys, type PageShown, type Powers } from "../pages/powers.ts";
 import { english, isMessageKey, type Message, type MessageValues, say, sentence, type Text } from "../messages/index.ts";
 import { canonical } from "./approvals.ts";
@@ -48,7 +52,7 @@ import { type ById, NEW_TABLE, tableOf, toFieldIds } from "./field-names.ts";
 import { FieldWalk, madeId, type Shape } from "./proposal-fields.ts";
 import { tableScope } from "./rights.ts";
 import { splitSecretUrl } from "../tools/store.ts";
-import { configChecked, needsPrimitive } from "../triggers/model.ts";
+import { configChecked, needsPrimitive, startsByItself } from "../triggers/model.ts";
 import { tableIdsOf } from "../workflows/data-steps.ts";
 import { agentIdsOf, type WorkflowDef, workflowEffects } from "../workflows/model.ts";
 import { toolIdsOf } from "../workflows/tool-steps.ts";
@@ -56,6 +60,7 @@ import { readableRun } from "../workspace/access.ts";
 import { manages, placeOfRun } from "../workspace/authorize.ts";
 import { workspacePeopleRows } from "../workspace/people.ts";
 import { identities, isConversation, leaveOut, type LeftOut, managerStepTitle } from "./manager-items.ts";
+import type { BuildInput } from "../pages/build.ts";
 import type { JobIdentity, PlatformApp } from "./call.ts";
 import type { PlatformTool } from "./tools.ts";
 
@@ -403,13 +408,19 @@ async function unwatchable(db: Db, workspaceId: string, items: ProposalItem[], i
   let then: Trigger = {};
   if (item.tool === "triggers_update") {
     const made = isRef(input.id) ? items[input.id.$item] : undefined;
-    then = made?.tool === "triggers_create" ? { ...(made.input as Trigger), enabled: true } : ((await beforesOf(db, workspaceId, [item]))(item) ?? {});
+    // A Job's trigger that starts by itself is made off when its item doesn't say (`triggers.create`).
+    const madeInput = made?.input as Trigger | undefined;
+    then =
+      made?.tool === "triggers_create"
+        ? { ...madeInput, enabled: madeInput?.enabled ?? !startsByItself(madeInput?.config?.kind ?? "") }
+        : ((await beforesOf(db, workspaceId, [item]))(item) ?? {});
     for (const earlier of items)
       if (earlier.tool === "triggers_update" && canonical((earlier.input as Trigger).id) === canonical(input.id))
         then = { ...then, ...(earlier.input as Trigger) };
   }
   const { enabled = then.enabled ?? true, config = then.config } = input;
-  if (!config || !configChecked(config, enabled)) return null;
+  // A trigger made is checked on or off (`triggers.create`).
+  if (!config || (item.tool !== "triggers_create" && !configChecked(config, enabled))) return null;
   const refused = await needsPrimitive(config, async (tableId) => {
     const set = items.findLast((i) => i.tool === "tables_set_primitive" && canonical((i.input as { id?: unknown }).id) === canonical(tableId));
     if (set) return (set.input as { primitive: boolean }).primitive;
@@ -499,6 +510,9 @@ export async function createProposal(
   // So its card opens on everything the page may do: among other writes, that would sit in a closed group.
   if (parsed.data.items.length > 1 && parsed.data.items.some((i) => i.tool.endsWith("pages_build")))
     return { error: "A page is a proposal of its own: one pages_build item, and nothing else. Make what it needs, such as its tables, first" };
+  // So its card shows the instructions agents will follow, and who: among other writes, they would sit in a closed group.
+  if (parsed.data.items.length > 1 && parsed.data.items.some((i) => i.tool.endsWith("skills_write")))
+    return { error: "A skill is a proposal of its own: one skills_write item, and nothing else" };
   // What a reference stands for while its item is parsed: no text an agent could write.
   const nonce = randomBytes(12).toString("hex");
   const [run] = await db.select({ workspaceId: runs.workspaceId }).from(runs).where(eq(runs.id, job.runId));
@@ -888,6 +902,158 @@ export async function recordOutcome(db: Db, at: ItemAt, outcome: { createdId?: s
   });
 }
 
+/** The writes whose Audit row, naming the item, commits with the change (`InitialContext.auditCall`): without it, nothing was made. */
+const ROW_WITH_CHANGE = /^(tables|fields|rows)_/;
+
+/**
+ * On boot, before anything calls a tool: the items still `pending` were being made by the process that ended, whose
+ * outcome nobody records any more. Each is closed: made, or free to be made again, as its Audit row says; for a tool
+ * whose row doesn't commit with its change, `interrupted`, as it may have been made. Only for the one process of a
+ * database: another's calls would be closed under it.
+ */
+export async function closeInterruptedItems(db: Db): Promise<void> {
+  await eachScope(db, workspaceScopes, async () => {
+    const cut = await db
+      .select({ id: proposals.id, runId: proposals.runId })
+      .from(proposals)
+      .where(sql`${proposals.items} @> '[{"pending": true}]'::jsonb`);
+    for (const { id, runId } of cut) {
+      // One that fails is logged: the others are closed all the same.
+      try {
+        await db.transaction(async (tx) => {
+          const [row] = await tx.select({ items: proposals.items }).from(proposals).where(eq(proposals.id, id)).for("update");
+          const items: ProposalItem[] = [];
+          for (const [index, item] of (row?.items ?? []).entries())
+            items.push(item.pending ? await closedItem(tx, { proposalId: id, runId, index }, item) : item);
+          await tx.update(proposals).set({ items }).where(eq(proposals.id, id));
+        });
+        await recordInPlugin(db, runId, id).catch((e: unknown) => logError("generated plugin not recorded", e, { ref: id }));
+      } catch (e) {
+        logError("interrupted items not closed", e, { ref: id });
+      }
+    }
+  });
+}
+
+async function closedItem(tx: Tx, at: { proposalId: string; runId: string; index: number }, taken: ProposalItem): Promise<ProposalItem> {
+  const item = { ...taken, pending: undefined };
+  if (!ROW_WITH_CHANGE.test(item.tool)) return { ...item, failed: true, interrupted: true };
+  const [made] = await tx
+    .select({ id: audit.resourceId })
+    .from(audit)
+    .where(
+      and(
+        eq(audit.jobId, at.runId),
+        eq(audit.action, "platform.call"),
+        eq(audit.result, "ok"),
+        sql`${audit.details} @> ${JSON.stringify({ proposalId: at.proposalId, item: at.index })}::jsonb`,
+      ),
+    );
+  if (!made) return { ...item, usedAt: undefined };
+  if (!createsOf(item.tool) || !made.id) return item;
+  const [name] =
+    item.tool === "tables_create"
+      ? await tx.select({ id: fields.id }).from(fields).where(eq(fields.tableId, made.id)).orderBy(asc(fields.position)).limit(1)
+      : [];
+  return { ...item, createdId: made.id, ...(name ? { nameFieldId: name.id } : {}) };
+}
+
+/** What the Job's agent found of an item a restart cut (`setup_steps`): `made`, as the element `id` when the item creates one, or not. */
+export type Settled = { proposalId: string; item: number; made: boolean; id?: string };
+
+/**
+ * Settles an `interrupted` item of the Job's as its agent found it: made, for the items that name it, or free to be made
+ * again under the same approval. Null, or why not. The agent's word, but for the element: the items after it act on that
+ * one, so it must be what this item could have made (`couldHaveMade`), never another the approval didn't mean.
+ */
+export async function settleInterrupted(db: Db, job: JobIdentity, { proposalId, item: index, made, id }: Settled): Promise<string | null> {
+  const refused = await db.transaction(async (tx) => {
+    // The run first, as every path that takes both locks them.
+    await lockRun(tx, job.runId);
+    const [row] = await tx
+      .select({ items: proposals.items, createdAt: proposals.createdAt })
+      .from(proposals)
+      .where(and(eq(proposals.id, proposalId), eq(proposals.runId, job.runId), eq(proposals.agentId, job.agentId)))
+      .for("update");
+    const item = row?.items[index];
+    if (!item?.interrupted) return "Only an item a restart cut can be settled: setup_readiness gives its proposalId and item (interrupted)";
+    const creates = createsOf(item.tool) ?? (item.tool === "pages_build" ? "page" : undefined);
+    if (made && creates && !id) return `Give the id of the ${creates} it made`;
+    if (id && !(made && creates)) return "Give an id only for an item that was made and creates something";
+    if (id && !(await couldHaveMade(tx, job, { kind: creates!, input: item.input, proposedAt: row!.createdAt }, id)))
+      return `This item didn't make that ${creates}: give the one it made, or settle it as not made`;
+    const { failed: _failed, interrupted: _interrupted, usedAt, ...rest } = item;
+    const settled: ProposalItem = { ...rest, ...(made ? { usedAt } : {}), ...(id ? { createdId: id } : {}) };
+    await tx
+      .update(proposals)
+      .set({ items: row!.items.map((it, i) => (i === index ? settled : it)) })
+      .where(eq(proposals.id, proposalId));
+    // A manager's step it stopped goes on with the approval it has.
+    await tx
+      .update(setupSteps)
+      .set({ manager: sql`${setupSteps.manager} - 'stopped'` })
+      .where(and(eq(setupSteps.runId, job.runId), ne(setupSteps.state, "done"), sql`${setupSteps.manager} ->> 'proposalId' = ${proposalId}`));
+    return null;
+  });
+  if (refused) return refused;
+  await recordInPlugin(db, job.runId, proposalId).catch((e: unknown) => logError("generated plugin not recorded", e, { ref: proposalId }));
+  return null;
+}
+
+/**
+ * Whether `id` can be what `item` made: an element of its kind in the Job's workspace, that no item of any proposal
+ * there made, and that this Job created by its Audit row (a tool, a trigger), or that came after the proposal, of the
+ * Job's owner under the item's name (an agent) or first made by this agent with the item's code (a page), as neither
+ * leaves such a row. A change of a page makes a version of the page it names, which the item that built it made.
+ */
+async function couldHaveMade(tx: Tx, job: JobIdentity, item: { kind: string; input: unknown; proposedAt: Date }, id: string): Promise<boolean> {
+  const { kind, proposedAt } = item;
+  const { artifactId, changes } = (kind === "page" ? item.input : {}) as Partial<z.infer<typeof BuildInput>>;
+  if (changes && changes.pageId !== id) return false;
+  // Two Jobs may find the same element at once: the second reads what the first took.
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`dispand:settle:${id}`}))`);
+  // A page's change records the page too, which it didn't make.
+  const madeIt = sql`exists (select 1 from jsonb_array_elements(${proposals.items}) i where i ->> 'createdId' = ${id} and i -> 'input' -> 'changes' is null)`;
+  const [taken] = await tx
+    .select({ id: proposals.id })
+    .from(proposals)
+    .innerJoin(runs, eq(runs.id, proposals.runId))
+    .where(and(eq(runs.workspaceId, job.workspaceId), madeIt))
+    .limit(1);
+  if (taken && !changes) return false;
+  if (kind === "agent") {
+    const { name } = item.input as { name: string };
+    const at = and(
+      eq(agents.id, id),
+      eq(agents.workspaceId, job.workspaceId),
+      eq(agents.ownerId, job.ownerId),
+      eq(agents.name, name),
+      gt(agents.createdAt, proposedAt),
+    );
+    return (await tx.select({ id: agents.id }).from(agents).where(at)).length > 0;
+  }
+  if (kind === "page") {
+    const by = and(eq(pages.id, id), eq(pages.workspaceId, job.workspaceId), eq(pageVersions.agentId, job.agentId), gt(pageVersions.createdAt, proposedAt));
+    const found = tx
+      .select({ id: pages.id })
+      .from(pages)
+      .innerJoin(pageVersions, eq(pageVersions.pageId, pages.id))
+      .innerJoin(artifacts, and(eq(artifacts.id, artifactId!), eq(artifacts.code, pageVersions.code)));
+    // A page is made at version 1: a later one is a change's.
+    return (await found.where(and(by, changes ? undefined : eq(pageVersions.version, 1))).limit(1)).length > 0;
+  }
+  const created = and(
+    eq(audit.jobId, job.runId),
+    eq(audit.workspaceId, job.workspaceId),
+    eq(audit.action, kind === "tool" ? "tool.created" : "trigger.created"),
+    eq(audit.resourceId, id),
+    gt(audit.at, proposedAt),
+  );
+  if (!(await tx.select({ id: audit.id }).from(audit).where(created).limit(1)).length) return false;
+  const table = kind === "tool" ? toolsTable : triggers;
+  return (await tx.select({ id: table.id }).from(table).where(eq(table.id, id))).length > 0;
+}
+
 /** A proposal of the Job's, for `proposal_apply`: its items when approved, or why not. */
 export async function approvedItems(db: Db, job: JobIdentity, proposalId: string): Promise<ProposalItem[] | string> {
   const [row] = await db
@@ -971,32 +1137,6 @@ export async function recordInPlugin(db: Db, runId: string, proposalId: string):
 }
 
 /**
- * Lists `id` in a plugin's `created`, under its kind, and under `from` (a definition's key) when
- * it was made from one: a resumed setup finds it there, by id. Ids are only added.
- */
-export async function recordCreated(db: Db | Tx, pluginId: string, kind: (typeof CREATED_KINDS)[number], id: string, from?: string): Promise<void> {
-  await db.transaction(async (tx) => {
-    // No key update: one writer of the list at a time, while a new row naming the plugin (a conflict, an element) never waits.
-    const [plugin] = await tx
-      .select({ created: plugins.created, workspaceId: plugins.workspaceId })
-      .from(plugins)
-      .where(eq(plugins.id, pluginId))
-      .for("no key update");
-    // Removed meanwhile: nothing lists what was made.
-    if (!plugin) return;
-    // Only an element of the plugin's workspace (a field or a trigger follows its table or agent).
-    const named = { table: tables, agent: agents, tool: toolsTable } as const;
-    if (kind in named) await assertSameWorkspace(tx, plugin.workspaceId, [{ table: named[kind as keyof typeof named], ids: [id] }]);
-    const created: PluginCreated = { ...plugin.created, [kind]: [...new Set([...(plugin.created[kind] ?? []), id])] };
-    if (from) created.from = { ...plugin.created.from, [from]: id };
-    await tx
-      .update(plugins)
-      .set({ created, updatedAt: sql`now()` })
-      .where(eq(plugins.id, pluginId));
-  });
-}
-
-/**
  * A `request_approval` that names a proposal: the draft of that run becomes the one this
  * question asks for. One conditional update, so a proposal has one question, whatever asks
  * for it twice. Null when the id names no draft of the run: the request is then words only.
@@ -1072,6 +1212,7 @@ const REFS: Record<string, Record<string, ProposalName["kind"]>> = {
   rows_create: { tableId: "table" },
   rows_update: { id: "row" },
   rows_delete: { ids: "row" },
+  rows_import_file: { tableId: "table" },
   workflows_save: { id: "workflow" },
 };
 
@@ -1091,7 +1232,7 @@ const BEFORE_KEYS = [
 ] as const;
 
 /** The fields of a trigger an update shows before and after. */
-const TRIGGER_BEFORE_KEYS = ["name", "instructions", "config", "enabled", "rateCap", "concurrency"] as const;
+const TRIGGER_BEFORE_KEYS = ["name", "instructions", "config", "enabled", "rateCap", "concurrency", "doneWhen"] as const;
 
 /** What each creating tool creates (its output's `id`): what `{ "$item": n }` may name, and how a reference reads: "the new table “Tasks” (item 3)". */
 export const CREATES: Record<string, (typeof CREATED_KINDS)[number]> = {
@@ -1255,6 +1396,7 @@ export const CONSEQUENCES: Record<string, (input: Input, before: Input) => (Cons
   rows_create: () => [],
   rows_update: () => [],
   rows_delete: () => ["loss"],
+  rows_import_file: () => [],
   tables_create: () => [],
   tables_rename: () => [],
   tables_set_primitive: () => [],
@@ -1272,7 +1414,8 @@ export const CONSEQUENCES: Record<string, (input: Input, before: Input) => (Cons
   agents_draft: () => [],
   harnesses_set_limit: () => ["costs"],
   workspace_set_checkpoint: () => ["costs"],
-  triggers_create: (input) => (starts(input.config) && input.enabled !== false ? ["running"] : []),
+  // A Job's trigger that starts by itself is made off unless the item turns it on (`triggers.create`).
+  triggers_create: (input) => (starts(input.config) && input.enabled === true ? ["running"] : []),
   // As it will be: its enabled state and config, where the item doesn't give them, as they are now.
   // Turned on with values the person can't read here (another member's trigger): it may start, so it says so.
   triggers_update: (input, before) =>
@@ -1297,6 +1440,8 @@ export const CONSEQUENCES: Record<string, (input: Input, before: Input) => (Cons
     const running = powers.startAgents || powers.startWorkflows;
     return ["information", ...(running ? (["running"] as const) : []), ...(declared(powers).some(destroys) ? (["loss"] as const) : [])];
   },
+  // What the agents that hold the skill do: the card names them. Never third-party text (`instructions`): once approved it is the workspace's own.
+  skills_write: () => ["access"],
   spending_set_budget: () => ["costs"],
   spending_set_job_limit: () => ["costs"],
   spending_set_price: () => ["costs"],
@@ -1449,18 +1594,27 @@ function pointsAt(item: ProposalItem, before: Record<string, unknown> | undefine
   // What a used item created, named as it is now: a table's Name field too.
   const kind = createsOf(tool);
   if (kind) points.push([kind, strings(item.createdId)], ["field", strings(item.nameFieldId)]);
-  // A trigger's config, as it becomes and as it is now: a table change's table and fields, the tool a poll calls.
+  // A trigger's config, as it becomes and as it is now: a table change's table, fields and conditions' fields, the tool a poll calls.
   if (tool.startsWith("triggers_")) for (const config of [input.config, before?.config as Config]) points.push(...configPointsAt(config));
+  // Its check, as it becomes and as it is now: the table it names, and the fields of its conditions on the row.
+  if (tool.startsWith("triggers_"))
+    for (const check of [input.doneWhen, before?.doneWhen] as ({ wroteIn?: unknown; rowMeets?: unknown } | null | undefined)[]) {
+      const rowMeets = Array.isArray(check?.rowMeets) ? check.rowMeets.map((c: { fieldId?: unknown }) => c?.fieldId) : [];
+      points.push(["table", strings(check?.wroteIn)], ["field", strings(rowMeets)]);
+    }
   // "all", every table, is no id.
   return points.map(([kind, ids]) => [kind, ids.filter((id) => id !== "all")]);
 }
 
-function configPointsAt(config: { kind?: unknown; tableId?: unknown; fields?: unknown; toolId?: unknown } | undefined): [ProposalName["kind"], string[]][] {
+function configPointsAt(
+  config: { kind?: unknown; tableId?: unknown; fields?: unknown; conditions?: unknown; toolId?: unknown } | undefined,
+): [ProposalName["kind"], string[]][] {
   if (config?.kind === "poll") return [["tool", strings(config.toolId)]];
   if (config?.kind !== "primitive") return [];
+  const conditions = Array.isArray(config.conditions) ? config.conditions.map((c: { fieldId?: unknown }) => c?.fieldId) : [];
   return [
     ["table", strings(config.tableId)],
-    ["field", strings(config.fields)],
+    ["field", [...strings(config.fields), ...strings(conditions)]],
   ];
 }
 
@@ -1611,6 +1765,7 @@ function itemView(item: ProposalItem, before: Record<string, unknown> | undefine
     used: usedAt !== undefined,
     pending: item.pending === true,
     failed: failed === true,
+    ...(item.interrupted ? { interrupted: true } : {}),
     refs: Object.keys(REFS[tool] ?? {}),
     creates: createsOf(tool) ?? null,
     createdId: createdId ?? null,

@@ -203,7 +203,7 @@ type Thread = {
 /**
  * Codex's usage: per thread, subagents' included, what each update's `total` holds beyond the
  * thread's last one, never `last` (a resume replays the thread's last update, which counts nothing).
- * A response cut by an interrupt sends no update: it is reported as an estimate.
+ * A response cut by an interrupt or a failure sends no update: it is reported as an estimate.
  */
 /**
  * The first response's input each model got on this runner, of any session: Codex's own instructions
@@ -302,12 +302,14 @@ export function codexUsage(send: (event: Usage) => void, login: () => UsageLogin
      * context only grows, or when it has none the first input this runner saw for the model (Codex's
      * own instructions and tools), unless what the runner sent into it is more; its output is sized from
      * what it had streamed. A turn cut while its tools ran had none in flight: it is counted all the
-     * same, one response's input (mostly cache reads).
+     * same, one response's input (mostly cache reads). One that failed is reported so only when something
+     * had streamed: a response refused before it costs nothing.
      */
     ended(threadId: string, status: string) {
-      if (status !== "interrupted") return;
+      if (status !== "interrupted" && status !== "failed") return;
       const t = thread(threadId);
       inOrder(t, () => {
+        if (status === "failed" && t.streamed === 0) return;
         const opening = openings.get(modelOf(t));
         const sent = tokensOf(t.sent);
         const input = t.last ?? (opening && opening.input + opening.cacheRead > sent ? opening : { ...NONE, input: sent });

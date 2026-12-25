@@ -20,7 +20,7 @@ import { agents } from "../agents/procedures.ts";
 import { fields, tables } from "../data/tables.ts";
 import { logError } from "../log.ts";
 import { message, type MessageKey, type MessageValues, reasonOf, say, type Text } from "../messages/index.ts";
-import { CREATES, parseWithRefs, recordCreated, resolveRefs, snapshotToolPermissions } from "../platform/proposals.ts";
+import { CREATES, parseWithRefs, resolveRefs, snapshotToolPermissions } from "../platform/proposals.ts";
 import { emitLog, meter, recordError, tracer } from "../telemetry/index.ts";
 import { catalogEntry } from "../tools/catalog.ts";
 import { tools } from "../tools/procedures.ts";
@@ -33,6 +33,7 @@ import { definedConsultMode } from "../agents/consults.ts";
 import { definedEscalateMode } from "../agents/escalations.ts";
 import type { PluginComponents } from "./read-plugin.ts";
 import { addServer } from "./servers.ts";
+import { byFieldIds, checkByIds, fieldNames } from "./trigger-fields.ts";
 
 // Setting a workspace up from a plugin's definitions: `setupItems` turns the definitions picked
 // into the items a proposal lists (`{ "$item": n }` where an id goes), and `runItemsAsOwner` makes
@@ -361,6 +362,7 @@ async function agentSetup(
   const named = [
     ...picked.flatMap((a) => (Array.isArray(a.definition.tables) ? a.definition.tables : [])),
     ...triggers.flatMap((t) => (t.config.kind === "primitive" ? [t.config.table] : [])),
+    ...triggers.flatMap((t) => (t.doneWhen?.wroteIn === undefined ? [] : [t.doneWhen.wroteIn])),
   ];
   const outside = [...new Set(named.map((n) => n.toLowerCase()).filter((n) => !tableOf.has(n)))];
   const workspace = await ownTables(db, workspaceId, outside);
@@ -519,49 +521,27 @@ async function agentSetup(
       wait(say("plugins.setup.waiting.noAgent", { agent: t.agent }));
       continue;
     }
+    // Its check's table, by name: the plugin's as made here, else the workspace's.
+    const wroteIn = t.doneWhen?.wroteIn === undefined ? undefined : tableNamed(t.doneWhen.wroteIn);
+    if (t.doneWhen?.wroteIn !== undefined && wroteIn === undefined) {
+      wait(say("plugins.setup.waiting.noTable", { table: t.doneWhen.wroteIn }));
+      continue;
+    }
+    let fieldIds: Ref[] = [];
     let config: Record<string, unknown>;
     if (t.config.kind === "primitive") {
-      const { table, fields, ...rest } = t.config;
-      const tableId = tableNamed(table);
+      const tableId = tableNamed(t.config.table);
       if (tableId === undefined) {
-        wait(noTable(table));
+        wait(noTable(t.config.table));
         continue;
       }
-      const fieldIds: Ref[] = [];
-      const missing = await (async () => {
-        if (!fields) return null;
-        const rows =
-          typeof tableId === "string"
-            ? await db
-                .select({ id: fieldsTable.id, name: fieldsTable.name, pluginField: fieldsTable.pluginField })
-                .from(fieldsTable)
-                .where(
-                  and(
-                    eq(fieldsTable.tableId, tableId),
-                    inArray(fieldsTable.tableId, db.select({ id: tablesTable.id }).from(tablesTable).where(eq(tablesTable.workspaceId, workspaceId))),
-                  ),
-                )
-            : [];
-        for (const name of fields) {
-          const row = fieldNamed(rows, name);
-          // A field this setup makes is named by its item.
-          const item = prior.findIndex(
-            (i) =>
-              i.tool === "fields_create" &&
-              same((i.input as { name: string }).name, name) &&
-              canonicalRef((i.input as { tableId: Ref }).tableId) === canonicalRef(tableId),
-          );
-          if (row) fieldIds.push(row.id);
-          else if (item >= 0) fieldIds.push({ $item: item });
-          else return name;
-        }
-        return null;
-      })();
-      if (missing !== null) {
-        wait(say("plugins.setup.waiting.noField", { field: missing }));
+      const found = await fieldRefs(db, workspaceId, prior, tableId, fieldNames(t.config, t.doneWhen));
+      if (!Array.isArray(found)) {
+        wait(say("plugins.setup.waiting.noField", { field: found.missing }));
         continue;
       }
-      config = { ...rest, tableId, ...(fields ? { fields: fieldIds } : {}) };
+      fieldIds = found;
+      config = byFieldIds(t.config, tableId, fieldIds);
     } else if (t.config.kind === "poll") {
       const { server, catalog, ...rest } = t.config;
       const name = server ?? `catalog:${catalog}`;
@@ -594,10 +574,46 @@ async function agentSetup(
       }
       config = { ...rest, toolId };
     } else config = t.config;
-    const { name, instructions, concurrency, rateCap } = t;
-    items.push({ tool: "triggers_create", input: { agentId, name, instructions, concurrency, rateCap, config }, from: key });
+    const { agent: _agent, config: _config, doneWhen, ...fields } = t;
+    const check = doneWhen && checkByIds(doneWhen, t.config.kind === "primitive" ? t.config : {}, wroteIn, fieldIds);
+    items.push({ tool: "triggers_create", input: { agentId, ...fields, config, ...(check ? { doneWhen: check } : {}) }, from: key });
   }
   return { items, waiting };
+}
+
+/**
+ * The ids of a table's fields by name, in order: the workspace's field, else the item of this setup that makes it.
+ * The first name that is neither, when one isn't.
+ */
+async function fieldRefs(db: Db | Tx, workspaceId: string, prior: ProposalItem[], tableId: Ref, named: string[]): Promise<Ref[] | { missing: string }> {
+  if (named.length === 0) return [];
+  const rows =
+    typeof tableId === "string"
+      ? await db
+          .select({ id: fieldsTable.id, name: fieldsTable.name, pluginField: fieldsTable.pluginField })
+          .from(fieldsTable)
+          .where(
+            and(
+              eq(fieldsTable.tableId, tableId),
+              inArray(fieldsTable.tableId, db.select({ id: tablesTable.id }).from(tablesTable).where(eq(tablesTable.workspaceId, workspaceId))),
+            ),
+          )
+      : [];
+  const ids: Ref[] = [];
+  for (const name of named) {
+    const row = fieldNamed(rows, name);
+    // A field this setup makes is named by its item.
+    const item = prior.findIndex(
+      (i) =>
+        i.tool === "fields_create" &&
+        same((i.input as { name: string }).name, name) &&
+        canonicalRef((i.input as { tableId: Ref }).tableId) === canonicalRef(tableId),
+    );
+    if (row) ids.push(row.id);
+    else if (item >= 0) ids.push({ $item: item });
+    else return { missing: name };
+  }
+  return ids;
 }
 
 /** How each item of a setup ended. */
@@ -650,7 +666,12 @@ export function runItemsAsOwner(context: PluginContext, pluginId: string, items:
               : undefined;
             const pluginElement = elementOf(item);
             output = await call(procedure as never, input as never, {
-              context: { ...context, approvedToolTargets: permissions, ...(pluginElement ? { pluginElement } : {}) } as never,
+              context: {
+                ...context,
+                approvedToolTargets: permissions,
+                ...(pluginElement ? { pluginElement } : {}),
+                ...(item.from ? { pluginRecord: { pluginId, from: item.from } } : {}),
+              } as never,
               path: [...path],
             });
           } catch (err) {
@@ -669,7 +690,6 @@ export function runItemsAsOwner(context: PluginContext, pluginId: string, items:
         }
         const kind = CREATES[item.tool];
         const id = kind ? idOf(output) : null;
-        if (kind && id) await recordCreated(context.db, pluginId, kind, id, item.from);
         made.push(id ? { ...item, createdId: id } : item);
         outcomes.push({ ...at, outcome: "made", ...(id ? { id } : {}) });
       }

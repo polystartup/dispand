@@ -3,14 +3,24 @@ import { ORPCError } from "@orpc/server";
 import { and, asc, count, desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, type JobCause, messages, questions, runs, stepRuns, triggers } from "../db/schema.ts";
+import { agents, events, type JobCause, messages, questions, runs, stepRuns, triggers } from "../db/schema.ts";
+import { eventOutputs } from "../engine/job-def.ts";
+import { JOB } from "../triggers/model.ts";
+import { readsTable, recordedChanges, triable } from "../triggers/recorded-changes.ts";
 import { messageRow } from "../engine/message-parts.ts";
 import { isRunBound, messageView, questionView } from "../engine/views.ts";
-import { memberProcedure, signedInProcedure, type Admitted, type InitialContext } from "../rpc/context.ts";
+import { memberProcedure, notJob, signedInProcedure, type Admitted, type InitialContext } from "../rpc/context.ts";
+import { CHECK_SINCE_MS, countCheck, readPoll, rebaselines, trialProblem } from "../triggers/procedures.ts";
+import type { KeptInput } from "../engine/kept-input.ts";
+import { calledBy, recordAudit } from "../audit/record.ts";
 import { knownTimezone } from "../workflows/schedule.ts";
 import { engineError, runQuestion } from "../workflows/procedures.ts";
 import { jobAgentNameSql } from "./agent-name.ts";
 import { consultsOfJob } from "./consults.ts";
+import { jobDid } from "./did.ts";
+import { RerunRefused, rerunJob } from "./rerun.ts";
+import { authorize } from "../workspace/authorize.ts";
+import { rightsOf } from "../platform/rights.ts";
 import { inReadableRun, readableIds, readableRun, runNotFound, type RunReader, stillReadable } from "../workspace/access.ts";
 import { recordingReads } from "../workspace/private-reads.ts";
 import { message } from "../messages/index.ts";
@@ -59,6 +69,110 @@ const start = memberProcedure
       .from(stepRuns)
       .where(and(eq(stepRuns.runId, runId), eq(stepRuns.nodeId, trigger.id)));
     return { runId, ...(chat?.sessionId ? { chatSessionId: chat.sessionId } : {}) };
+  });
+
+/** A trigger of the person's workspace, with its workspace: not found otherwise. */
+async function triggerOf(context: Pick<InitialContext, "db"> & Pick<Admitted, "access">, triggerId: string) {
+  const [found] = await context.db
+    .select({ trigger: triggers, workspaceId: agents.workspaceId })
+    .from(triggers)
+    .innerJoin(agents, eq(agents.id, triggers.agentId))
+    .where(and(eq(triggers.id, triggerId), eq(agents.workspaceId, context.access.workspaceId)));
+  if (!found) throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
+  return found;
+}
+
+/**
+ * Tries a Schedule, Poll or Table change trigger once, on or off: one Job starts now for the person who pressed, marked a
+ * trial (`Engine.startFromInput`): every change it wants waits for them, and it runs on the workspace's credential. A
+ * schedule's starts as if it fired now; a poll's on one item a read of the poll finds now (`readPoll`, items since a day ago,
+ * as a check): `itemId`'s, or the first; a Table change's on the recorded change `eventId`, one the trigger watches and whose
+ * row meets its conditions now (`recorded-changes.ts`). Nothing of the trigger's polls, fires or cap changes. A person's
+ * only, never a Job's.
+ */
+const tryTrigger = memberProcedure
+  .use(notJob)
+  .input(z.object({ triggerId: z.string(), itemId: z.string().max(500).optional(), eventId: z.string().max(100).optional() }))
+  .handler(async ({ input, context }) => {
+    const found = await triggerOf(context, input.triggerId);
+    const { trigger } = found;
+    const config = trigger.config;
+    if (config.kind !== "schedule" && config.kind !== "poll" && (config.kind !== "primitive" || config.tableId === JOB))
+      throw new ORPCError("BAD_REQUEST", message("jobs.tryKinds"));
+    const refused = await trialProblem(context.db, trigger.agentId);
+    if (refused) throw new ORPCError("BAD_REQUEST", message(refused));
+    const now = (context.now ?? (() => new Date()))();
+    let kept: KeptInput;
+    if (config.kind === "schedule") kept = { kind: "schedule", scheduledFor: now.toISOString() };
+    else if (config.kind === "primitive") {
+      const [event] = input.eventId
+        ? await context.db
+            .select()
+            .from(events)
+            .where(and(eq(events.id, input.eventId), eq(events.workspaceId, found.workspaceId)))
+        : [];
+      if (!event || !(await triable(context.db, trigger, event))) throw new ORPCError("BAD_REQUEST", message("jobs.tryNoChange"));
+      if (!(await readsTable(context.db, trigger.agentId, event.tableId))) throw new ORPCError("BAD_REQUEST", message("engine.fail.scope.tableNow"));
+      kept = { kind: "event", eventId: event.id, outputs: eventOutputs(event) };
+    } else {
+      countCheck(context.actorId, now);
+      const read = await readPoll(context, { id: trigger.agentId, workspaceId: found.workspaceId }, config, new Date(now.getTime() - CHECK_SINCE_MS));
+      // Its read is a call of the tool outside any Job: recorded as a poll's, with how many items it found.
+      await recordAudit(context.db, {
+        ...calledBy(context),
+        action: "poll.run",
+        resource: { type: "trigger", id: trigger.id },
+        result: read.ok ? "ok" : read.refused ? "refused" : "failed",
+        details: { agentId: trigger.agentId, triggerId: trigger.id, toolId: config.toolId, status: "tried", found: read.ok ? read.items.length : 0 },
+      });
+      const item = read.ok ? read.items.find((i) => (input.itemId === undefined || i.id === input.itemId) && !i.tooLarge) : undefined;
+      if (!item) throw new ORPCError("BAD_REQUEST", message("jobs.tryNoItem"));
+      kept = { kind: "poll", itemId: item.id, content: item.content };
+    }
+    const runId = await context.engine
+      .startFromInput(trigger.id, context.actorId, kept, {
+        trial: true,
+        // A poll's item only under the source that read it, now that the Job's transaction holds the trigger: an edit meanwhile refuses it.
+        inTx: async (tx) => {
+          const { config } = trigger;
+          if (config.kind !== "poll") return;
+          const [now] = await tx.select({ config: triggers.config }).from(triggers).where(eq(triggers.id, trigger.id));
+          if (!now || rebaselines({ config, enabled: true }, now.config, true)) throw new ORPCError("BAD_REQUEST", message("jobs.tryNoItem"));
+        },
+      })
+      .catch(engineError);
+    return { runId };
+  });
+
+/** The recorded changes a Table change trigger may be tried on (`recordedChanges`), for its sheet. A person's only. */
+const tryChanges = memberProcedure
+  .use(notJob)
+  .input(z.object({ triggerId: z.string() }))
+  .handler(async ({ input, context }) => {
+    const { trigger, workspaceId } = await triggerOf(context, input.triggerId);
+    return recordedChanges(context.db, workspaceId, trigger);
+  });
+
+/**
+ * Runs a failed Job again (`rerunJob`): its person, or a person who manages its workspace, never a Job; anyone else
+ * gets NOT_FOUND, as for a Job not there. Its person's streams then hear that what needs them changed.
+ */
+const rerun = signedInProcedure
+  .use(notJob)
+  .input(z.object({ runId: z.string() }))
+  .handler(async ({ input, context }) => {
+    const done = await inReadableRun(context, input.runId, async (run, place) => {
+      const role = await authorize(context.db, context.ownerId, place.organizationId, place.workspaceId);
+      const now = (context.now ?? (() => new Date()))();
+      const started = await rerunJob(context, run, context.ownerId, role, now).catch((err: unknown) => {
+        if (err instanceof RerunRefused) throw new ORPCError("BAD_REQUEST", message(err.key));
+        return engineError(err);
+      });
+      if (started?.acknowledged && run.ownerId) context.engine.attentionChanged(run.workspaceId, run.ownerId);
+      return started;
+    });
+    if (!done) throw runNotFound();
+    return { runId: done.runId };
   });
 
 /** A Job's definition, as it was created: what its run page and its conversation name the steps from. */
@@ -223,4 +337,17 @@ const get = signedInProcedure
     ),
   );
 
-export const jobs = { start, def, consults, list, get };
+/**
+ * What a Job did, from its own Audit rows (`did.ts`), for anyone who may read it: counts per table and per tool action,
+ * what it asked and was answered, memory written, consults, refusals. Another person's private memory is left out, and a
+ * reading Job sees only its own tables' rows.
+ */
+const did = signedInProcedure.input(z.object({ runId: z.string() })).handler(({ input, context }) =>
+  inReadableRun(context, input.runId, async (run) => {
+    if (run.source !== "agent") throw runNotFound();
+    const tables = context.job ? ((await rightsOf(context.db, context.job))?.tables ?? []) : "all";
+    return jobDid(context.db, { id: context.ownerId, job: context.job }, run, tables);
+  }),
+);
+
+export const jobs = { start, try: tryTrigger, tryChanges, rerun, def, consults, list, get, did };

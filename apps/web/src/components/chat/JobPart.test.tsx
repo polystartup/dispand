@@ -176,3 +176,43 @@ test("the last activity is the latest thing recorded, a question asked after the
   const when = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" }).format(asked);
   expect(await screen.findByText(`Last activity ${when}`)).toBeTruthy();
 });
+
+test("an ended Job's card says the rows it changed, summed over its tables, or that it changed nothing", async () => {
+  const did = (extra: object) => ({
+    kept: true,
+    conversation: false,
+    ranOn: "api" as const,
+    tables: [],
+    actions: [],
+    questions: { asked: 0, answered: 0 },
+    approvals: { asked: 0, allowed: 0, denied: 0 },
+    memoryWrites: 0,
+    handed: 0,
+    consults: 0,
+    refused: 0,
+    changed: false,
+    ...extra,
+  });
+  fake.runs.stream.mockImplementation(async (_input, options) =>
+    (async function* () {
+      yield { type: "snapshot" as const, ...snap("succeeded") };
+      await new Promise((resolve) => options!.signal!.addEventListener("abort", resolve));
+    })(),
+  );
+  fake.jobs.did.mockResolvedValue(
+    did({
+      changed: true,
+      tables: [
+        { tableId: "t1", name: "Leads", created: 2, changed: 4, deleted: 0, refused: 0, failed: 0 },
+        { tableId: "t2", name: "Notes", created: 1, changed: 8, deleted: 0, refused: 0, failed: 0 },
+      ],
+    }),
+  );
+  mount("run_j");
+  expect(await screen.findByText("3 rows created, 12 changed")).toBeTruthy();
+  expect(fake.jobs.did.mock.calls[0]![0]).toEqual({ runId: "run_j" });
+  cleanup();
+  fake.jobs.did.mockResolvedValue(did({}));
+  mount("run_j");
+  expect(await screen.findByText("Changed nothing")).toBeTruthy();
+});

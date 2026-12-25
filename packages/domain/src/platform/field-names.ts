@@ -1,10 +1,10 @@
 import { and, asc, eq } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
-import { fields, rows, tables } from "../db/schema.ts";
+import { fields, rows, tables, triggers } from "../db/schema.ts";
 
 // An agent may name a field of a table by its name wherever a tool takes the field's id: the values
 // of a row, the filters and sorts of a query, the order of a table's fields, the fields a
-// table-change trigger watches. The name becomes the id here, once, before a call is compared with
+// table-change trigger watches, its conditions and its check on the row. The name becomes the id here, once, before a call is compared with
 // an approved item, stored as one or run: what is stored, approved and run holds ids, so a field
 // renamed meanwhile changes nothing of it.
 
@@ -21,13 +21,20 @@ type Input = {
   values?: Record<string, unknown>;
   query?: Query;
   fieldIds?: string[];
-  config?: { kind?: string; tableId?: string; fields?: string[] };
+  config?: { kind?: string; tableId?: string; fields?: string[]; conditions?: { fieldId: string }[] };
+  doneWhen?: { rowMeets?: { fieldId: string }[] } | null;
 };
 
 /** The table whose fields the input names, when the tool takes any: its id, or in a proposal a reference to the item that makes it. */
 export async function tableOf(db: Db, tool: string, input: unknown): Promise<unknown> {
   const { tableId, config, id } = (input ?? {}) as Input;
   if (tool === "rows_create" || tool === "rows_list" || tool === "fields_reorder") return tableId;
+  // An update that keeps the config names the fields of the table the trigger already watches.
+  if (tool === "triggers_update" && !config && typeof id === "string") {
+    const [trigger] = await db.select({ config: triggers.config }).from(triggers).where(eq(triggers.id, id));
+    const kept = trigger?.config as Input["config"];
+    return kept?.kind === "primitive" ? kept.tableId : undefined;
+  }
   if (tool === "triggers_create" || tool === "triggers_update") return config?.kind === "primitive" ? config.tableId : undefined;
   if (tool !== "rows_update" || typeof id !== "string") return undefined;
   const [row] = await db.select({ tableId: rows.tableId }).from(rows).where(eq(rows.id, id));
@@ -88,5 +95,7 @@ export function toFieldIds(input: unknown, known: Named[], table: string): ById 
   }
   if (given.fieldIds) out.fieldIds = given.fieldIds.map(idOf);
   if (given.config?.fields) out.config = { ...given.config, fields: given.config.fields.map(idOf) };
+  if (given.config?.conditions) out.config = { ...(out.config ?? given.config), conditions: refs(given.config.conditions) };
+  if (given.doneWhen?.rowMeets) out.doneWhen = { ...given.doneWhen, rowMeets: refs(given.doneWhen.rowMeets) };
   return error ? { error } : { input: out };
 }

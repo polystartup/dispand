@@ -238,9 +238,11 @@ jobs:
   check:
     name: Check
     needs: [static, lint-types, test, e2e, e2e-browsers]
-    # Always runs, so a failed or cancelled job fails the required check instead of skipping it. A
-    # skipped test job passes only when the caller asked to skip them (heavy "false").
-    if: always()
+    # Runs after a failed or cancelled job, so it fails the required check instead of skipping it. A
+    # skipped test job passes only when the caller asked to skip them (heavy "false"). A cancelled
+    # pull request run (a newer push replaced it) skips it: its failure would sit beside the newer run's
+    # result, and re-running it would replace that result. The merge queue always runs it.
+    if: ${{ github.event_name != 'pull_request' && always() || !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

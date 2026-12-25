@@ -47,6 +47,7 @@ function setup(
     <QueryClientProvider client={client}>
       <Grid
         tableId="tbl_1"
+        name="Projects"
         fields={fields}
         selectedField={selectedField}
         onSchemaChanged={() => {}}
@@ -445,7 +446,15 @@ describe("from the keyboard and to a screen reader", () => {
     });
     render(
       <QueryClientProvider client={new QueryClient()}>
-        <Grid tableId="tbl_1" fields={[client]} onSchemaChanged={() => {}} query={{ sort: [], filters: [] }} onQueryChange={() => {}} onOpenRow={() => {}} />
+        <Grid
+          tableId="tbl_1"
+          name="Projects"
+          fields={[client]}
+          onSchemaChanged={() => {}}
+          query={{ sort: [], filters: [] }}
+          onQueryChange={() => {}}
+          onOpenRow={() => {}}
+        />
       </QueryClientProvider>,
     );
     expect(await screen.findByRole("button", { name: "Open row: Ada" })).toBeTruthy();
@@ -494,4 +503,30 @@ describe("from the keyboard and to a screen reader", () => {
       expect(screen.getByRole("checkbox", { name: /^Select row/ }).getAttribute("aria-label")).toBe(`Select row: ${name}`);
     },
   );
+});
+
+test("Download CSV reads every row the view shows, page by page, and saves them as a file named after the table", async () => {
+  const rows = (from: number, n: number) => Array.from({ length: n }, (_, i) => ({ ...saved, id: `row_${from + i}`, values: { f_name: `R${from + i}` } }));
+  const user = setup([text("f_name", "Name")], undefined, undefined, undefined, rows(0, 2));
+  fake.rows.list.mockReset();
+  fake.rows.list
+    .mockResolvedValueOnce({ rows: rows(0, 500), total: 501, attachments: {}, references: {} })
+    .mockResolvedValueOnce({ rows: rows(500, 1), total: 501, attachments: {}, references: {} });
+  const blobs: Blob[] = [];
+  URL.createObjectURL = vi.fn((blob: Blob) => (blobs.push(blob), "blob:csv"));
+  URL.revokeObjectURL = vi.fn();
+  const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+    expect(this.download).toBe("Projects.csv");
+  });
+
+  await user.click(await screen.findByRole("button", { name: "Download CSV" }));
+
+  await waitFor(() => expect(click).toHaveBeenCalledOnce());
+  expect(fake.rows.list).toHaveBeenNthCalledWith(2, { tableId: "tbl_1", query: { sort: [], filters: [] }, offset: 500, limit: 500 });
+  // The byte order mark that tells Excel the file is UTF-8 (`text()` drops it when it decodes).
+  expect([...new Uint8Array(await blobs[0]!.arrayBuffer()).slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+  const lines = (await blobs[0]!.text()).split("\r\n");
+  expect(lines[0]).toBe("Name");
+  expect(lines).toHaveLength(503);
+  expect(lines[501]).toBe("R500");
 });

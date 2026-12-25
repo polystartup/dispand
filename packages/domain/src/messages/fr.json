@@ -120,12 +120,13 @@
       "ownAddress": "{{host}} est l’une des adresses propres de Dispand.",
       "timeout": "{{host}} n’a pas répondu à temps.",
       "callTimeout": "{{host}} n’a pas répondu à temps : l’action a peut-être abouti. Vérifiez avant de réessayer.",
-      "refusedHeaders": "{{host}} a refusé la requête ({{status}}) : vérifiez les en-têtes.",
+      "refusedHeaders": "{{host}} a refusé la requête ({{status}}) : vérifiez les en-têtes, ou choisissez la connexion OAuth.",
       "needsScope": "{{host}} a refusé la requête ({{status}}) : il manque à la connexion une autorisation nécessaire. Réautorisez l’outil et accordez-la.",
       "redirected": "{{host}} a redirigé la requête ailleurs : saisissez l’adresse vers laquelle il pointe.",
       "answered": "{{host}} a répondu {{status}}.",
       "answeredSaying": "{{host}} a répondu {{status}} en disant : « {{said}} »",
       "signInFailed": "La connexion à {{host}} a échoué.",
+      "signInAsked": "{{host}} vous demande de vous connecter : choisissez la connexion OAuth, puis Connecter.",
       "unreachable": "Impossible de joindre {{host}}.",
       "cancelled": "L’appel a été annulé.",
       "notHttps": "{{host}} n’est pas joint en https : sa connexion est refusée.",
@@ -469,6 +470,19 @@
       "notFilterable": "« {{field}} » ne peut pas être filtré par « {{op}} ».",
       "valueNeeded": "« {{field}} » : une valeur est nécessaire.",
       "notSortable": "« {{field}} » contient des fichiers et ne peut pas être trié."
+    },
+    "import": {
+      "noFile": "Aucun fichier à importer ne porte cet identifiant.",
+      "tooLarge": "Le fichier dépasse 10 Mio.",
+      "empty": "Le fichier n’a aucune ligne sous son en-tête.",
+      "quotes": "La ligne {{row}} du fichier ouvre des guillemets qui ne se ferment jamais.",
+      "tooManyRows": "Une importation prend au plus {{max}} lignes : coupez le fichier.",
+      "tooManyColumns": "Le fichier a plus de {{max}} colonnes.",
+      "columns": "Indiquez pour chacune des {{count}} colonnes du fichier le champ qu’elle remplit, ou aucun.",
+      "badField": "Chaque colonne remplit un champ différent de la table, que l’on peut remplir depuis un fichier.",
+      "parentRequired": "Chaque ligne de cette table a besoin de son « {{field}} », qu’une importation ne sait pas encore remplir.",
+      "unreadableNew": "« {{column}} » a {{count}} cellules qu’un champ texte ne peut pas contenir (plus de 10 000 caractères, ou un caractère qu’un texte ne peut pas stocker), la première ligne {{row}} : rien n’a été importé.",
+      "wider": "La ligne {{row}} du fichier a plus de cellules que ses {{count}} colonnes : vérifiez son séparateur et ses guillemets."
     }
   },
   "triggers": {
@@ -486,10 +500,24 @@
       "operations": "Ces changements ne sont pas de ceux de ce que le déclencheur surveille.",
       "interaction": "Les Questions et les Approbations ne lancent plus de Jobs.",
       "noFields": "Un Job n’a pas de champs.",
+      "noConditions": "Un Job n’a pas de valeurs sur lesquelles poser des conditions.",
       "argumentsTooLarge": "Les arguments dépassent 16 Kio.",
-      "pollSource": "Une interrogation nomme un serveur ou une entrée du catalogue, pas les deux."
+      "pollSource": "Une interrogation nomme un serveur ou une entrée du catalogue, pas les deux.",
+      "agentOrTable": "Indiquez un agent ou une table, pas les deux.",
+      "doneWhenEmpty": "Une vérification nomme une table, des conditions sur la ligne, ou les deux.",
+      "doneWhenChat": "Une conversation n’a pas de vérification de son résultat.",
+      "doneWhenRow": "Seul un déclencheur sur un changement de table vérifie la ligne qui l’a lancé, et pas quand une ligne est supprimée.",
+      "doneWhenTable": "L’agent ne peut pas modifier cette table : la vérification ferait échouer chaque Job."
     },
-    "notWebhook": "Seul un déclencheur Webhook a une URL."
+    "notWebhook": "Seul un déclencheur Webhook a une URL.",
+    "checkThrottled": "Trop de vérifications : réessayez dans quelques minutes.",
+    "try": {
+      "personalOnly": "Cet agent ne fonctionne que sur un abonnement personnel, et un essai utilise l’identifiant de l’espace de travail : ajoutez une clé de l’espace de travail pour sa CLI sur le runner pour l’essayer.",
+      "oldRunner": "Le runner de cet agent est trop ancien pour un essai : mettez le runner à jour pour l’essayer."
+    },
+    "doneWhen": {
+      "tableGone": "Sa table a été supprimée."
+    }
   },
   "workflows": {
     "notFound": "Ce workflow n’existe pas.",
@@ -599,7 +627,13 @@
     "question_one": "{{agent}} a une question pour vous.",
     "question_other": "{{agent}} a une question pour vous, et {{count}} éléments attendent en tout.",
     "approval_one": "{{agent}} attend votre décision.",
-    "approval_other": "{{agent}} attend votre décision, et {{count}} éléments attendent en tout."
+    "approval_other": "{{agent}} attend votre décision, et {{count}} éléments attendent en tout.",
+    "trialApproval_one": "L’essai de {{agent}} attend votre décision. Rien ne se passe sans votre approbation, et ce que vous approuvez se fait pour de vrai.",
+    "trialApproval_other": "L’essai de {{agent}} attend votre décision, et {{count}} éléments attendent en tout. Ce que vous approuvez se fait pour de vrai.",
+    "failed_one": "Un Job de {{agent}} a échoué.",
+    "failed_other": "Un Job de {{agent}} a échoué, et {{count}} Jobs ont échoué en tout.",
+    "note_one": "{{agent}} vous a laissé une note.",
+    "note_other": "{{agent}} vous a laissé une note, et {{count}} nouvelles notes en tout."
   },
   "engine": {
     "selectionSteered": "Cette conversation a reçu le texte d’un agent qui ne peut pas modifier l’espace de travail : elle ne continue que sur un harnais cloud, ou sur un runner mis à jour depuis.",
@@ -664,7 +698,12 @@
       "notNumber": "« {{text}} » n’est pas un nombre.",
       "loopNotList": "« {{list}} » n’est pas une liste (un tableau JSON).",
       "loopTooLong": "Les résultats de la boucle dépassent {{max}} caractères.",
-      "loopTooMany": "La liste compte {{items}} éléments ; cette boucle en traite {{max}} au plus."
+      "loopTooMany": "La liste compte {{items}} éléments ; cette boucle en traite {{max}} au plus.",
+      "doneWhen": {
+        "noRow": "Terminé, mais son résultat n’est pas là : il n’a ajouté ni modifié aucune ligne dans {{table}}.",
+        "rowUnmet": "Terminé, mais son résultat n’est pas là : la ligne qui l’a lancé ne répond pas à la vérification du déclencheur.",
+        "rowGone": "Terminé, mais son résultat n’est pas là : la ligne qui l’a lancé a été supprimée."
+      }
     },
     "poll": {
       "failed": "L’interrogation a échoué.",
@@ -747,10 +786,30 @@
   },
   "jobs": {
     "manualOnly": "Seul un déclencheur manuel peut être lancé à la main.",
-    "disabled": "Ce déclencheur est désactivé."
+    "tryKinds": "Seul un déclencheur Planification, Interrogation ou Changement de table sur l’une de vos tables peut être essayé.",
+    "tryNoItem": "L’interrogation n’a trouvé aucun élément sur lequel l’essayer : appuyez sur Vérifier pour voir ce qu’elle trouve.",
+    "tryNoChange": "Ce changement n’est pas de ceux pour lesquels le déclencheur lance un Job maintenant : choisissez-en un autre dans les réglages du déclencheur.",
+    "disabled": "Ce déclencheur est désactivé.",
+    "rerunNotFailed": "Seul un Job en échec peut être relancé.",
+    "rerunKinds": "Seul un Job d’une planification, d’un bouton, d’une interrogation, d’un webhook ou d’un changement de table peut être relancé.",
+    "rerunGone": "Son déclencheur, son agent ou sa personne a été supprimé depuis : ce Job ne peut pas être relancé.",
+    "rerunOff": "Son déclencheur est désactivé : activez-le pour relancer ce Job.",
+    "rerunChanged": "Son déclencheur a changé depuis : ce Job ne peut pas être relancé sur la même entrée.",
+    "rerunRemoved": "Ce qui a lancé ce Job a été supprimé après la durée de conservation : il ne peut pas être relancé.",
+    "rerunAccess": "Son agent ne peut plus lire ce qui a lancé ce Job : il ne peut pas être relancé.",
+    "rerunDone": "Ce Job a déjà été relancé.",
+    "rerunRetrying": "Son élément est retenté tout seul : ce Job ne peut pas aussi être relancé.",
+    "rerunTaken": "Son élément a été repris par un autre Job depuis : ce Job ne peut pas être relancé.",
+    "rerunCheckpoint": "Sa chaîne attend une approbation à un point de contrôle, ou y a été refusée : ce Job ne peut pas être relancé.",
+    "rerunHeld": "Un budget retient les nouveaux Jobs de ce déclencheur : ce Job ne peut pas être relancé maintenant.",
+    "rerunNoRoom": "Ce déclencheur ne peut pas lancer un autre Job maintenant : il a atteint ses Jobs par heure, ou il lance un Job à la fois et un Job est en cours. Réessayez plus tard."
+  },
+  "notes": {
+    "notFound": "Cette note n'existe pas."
   },
   "skills": {
     "changed": "Cette compétence a changé depuis que vous l’avez ouverte. Rien n’a été enregistré : copiez votre texte, puis fermez cette fenêtre et rouvrez la compétence.",
+    "agentFull": "Votre agent a déjà {{max}} compétences : rien n'a été enregistré.",
     "toolsUnavailable": "Cette compétence exige des outils indisponibles sur ce harnais.",
     "tooMany": "Une conversation peut charger au plus {{max}} paquets de compétences.",
     "nameTaken": "Une compétence s’appelle déjà « {{name}} ».",
@@ -1029,5 +1088,24 @@
     "noStem": "Cet espace de travail n’a pas de Stem avec qui parler. Demandez à un gestionnaire de l’espace de le configurer dans Dispand.",
     "failed": "Dispand n’a pas pu le faire pour l’instant. Réessayez dans un moment.",
     "slowDown": "Dispand reçoit trop d’appels de cette connexion. Réessayez dans {{seconds}} secondes."
+  },
+  "assistant": {
+    "starterNotFound": "Aucune configuration prête à l’emploi ne porte ce nom : starters_get sans id les liste."
+  },
+  "help": {
+    "pageNotFound": "Cette page n'est pas dans le guide de cette version."
+  },
+  "notifications": {
+    "noEmail": "Les e-mails ne peuvent pas vous joindre ici : cette installation n’en envoie pas, ou votre adresse n’est pas vérifiée."
+  },
+  "email": {
+    "subject_one": "Dispand : quelque chose vous attend",
+    "subject_other": "Dispand : {{count}} éléments vous attendent",
+    "waiting_one": "1 élément vous attend dans cet espace de travail de Dispand :",
+    "waiting_other": "{{count}} éléments vous attendent dans cet espace de travail de Dispand :",
+    "off": "Vous recevez cet e-mail car les notifications par e-mail sont activées dans Votre profil. Désactivez-les là :",
+    "noReply": "Les réponses à cette adresse ne sont pas lues.",
+    "noteSubject": "Dispand : un agent vous a laissé une note",
+    "noteOnly": "Lisez-la dans Dispand :"
   }
 }

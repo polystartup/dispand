@@ -26,11 +26,13 @@ export { DataEvents, type DataEvent } from "./data/events.ts";
 export { openAttachment, sweepAttachments, type AttachmentView } from "./data/files.ts";
 export { localFiles, type FileStore, type StoredFile } from "./data/file-store.ts";
 export { sweepAudit } from "./audit/sweep.ts";
+export { closeInterruptedItems } from "./platform/proposals.ts";
 export { openUpgradeNotices } from "./spending/items.ts";
 export { releaseReservationsOf } from "./spending/reservations.ts";
 export { sweepContent } from "./retention/sweep.ts";
 export { purgeArchivedPeople } from "./workspace/purge.ts";
 export { PushSender, pushVia } from "./push/sender.ts";
+export type { NoticeEmail } from "./notifications/settings.ts";
 export { logError } from "./log.ts";
 export {
   external,
@@ -96,7 +98,7 @@ export { sweepGrants } from "./connector/grants.ts";
 export { viewHtml, viewResource } from "./connector/view.ts";
 export { handleJobToolsMcp } from "./platform/tools-mcp.ts";
 export { handleJobFiles } from "./platform/job-files.ts";
-export { handleRunnerAttachment } from "./runners/attachments.ts";
+export { handleRunnerAttachment, handleRunnerFile } from "./runners/attachments.ts";
 
 export { flushTelemetry, startTelemetry, stopTelemetry } from "./telemetry/index.ts";
 export { bootstrapOrganization } from "./workspace/lifecycle.ts";

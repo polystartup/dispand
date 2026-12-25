@@ -238,7 +238,8 @@
   other table name finds the workspace's table or waits (`waiting`). `plugins.setupPreview` shows
   the items through `itemsView` (`proposalView`'s naming) and `plugins.setUp` makes them as the
   owner (`runItemsAsOwner`: each through its procedure with the owner's own context, stopping at
-  the first refusal, every id recorded with `recordCreated`, which `recordInPlugin` uses too; span
+  the first refusal, every id recorded with `recordCreated` in the transaction that makes its row
+  (`InitialContext.pluginRecord`), which `recordInPlugin` uses too; span
   `plugins.setup`, metric `dispand.plugins.setups`). Both are owner-only and not tools.
   `plugins.install` takes the same pick as `setup`, in one confirm: the install sheet shows each
   ticked agent definition's rights in words from the definition itself (no plugin row exists yet

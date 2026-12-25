@@ -403,3 +403,12 @@ test.each([
   expect((control as HTMLInputElement).value || control.textContent).toContain(shown);
   expect(screen.getByLabelText<HTMLInputElement>("URL").value).toBe("https://typed.example.com/mcp");
 });
+
+test("a tool waiting for its first sign-in says the server asks for one, with the way back to headers; once connected it doesn't", async () => {
+  sheet();
+  expect(screen.getByText("This server asks you to sign in: select Connect below. If it takes a key instead, choose Headers.")).toBeTruthy();
+  cleanup();
+  sheet({ ...tool, oauthStatus: "connected" });
+  expect(screen.queryByText(/This server asks you to sign in/)).toBeNull();
+  expect(screen.getByText("You sign in to the server; Dispand keeps the sign-in encrypted and renews it.")).toBeTruthy();
+});

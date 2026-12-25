@@ -40,7 +40,7 @@ test("JobList shows the agent's Jobs newest first with their trigger name, and w
   // As `runs.list` gives them: newest first.
   fake.runs.list.mockResolvedValue([
     job("run_2", "trigger_1", "running", "2026-11-05T10:00:00Z"),
-    { ...job("run_1", null, "succeeded", "2026-11-05T09:00:00Z"), startedBy: "Ana" },
+    { ...job("run_1", null, "succeeded", "2026-11-05T09:00:00Z"), startedBy: "Ana", trial: true },
   ]);
   fake.triggers.list.mockResolvedValue([triggerRow({ id: "trigger_1", name: "Morning mail" })]);
   mount();
@@ -48,6 +48,8 @@ test("JobList shows the agent's Jobs newest first with their trigger name, and w
   expect(rows.map((r) => r.textContent)).toEqual([expect.stringContaining("Morning mail"), expect.stringContaining("Deleted trigger")]);
   expect(rows[0]!.textContent).toContain("Running");
   expect(rows.map((r) => r.textContent.includes("Ana · "))).toEqual([false, true]);
+  // A Job started by Try it is tagged.
+  expect(rows.map((r) => r.textContent.includes("Trial"))).toEqual([false, true]);
   expect(fake.runs.list.mock.calls[0]![0]).toEqual({ agentId: "agent_1" });
 });
 
@@ -58,6 +60,18 @@ test("JobList names a chat Job by its first message", async () => {
   const [row] = await screen.findAllByRole("listitem");
   expect(row!.textContent).toContain("Chat");
   expect(row!.textContent).toContain("Which agents touch Matters?");
+});
+
+test("JobList marks a Job that finished having changed nothing", async () => {
+  fake.runs.list.mockResolvedValue([
+    { ...job("run_1", "trigger_1", "succeeded", "2026-11-05T10:00:00Z"), unchanged: true },
+    job("run_2", "trigger_1", "succeeded", "2026-11-05T09:00:00Z"),
+  ]);
+  fake.triggers.list.mockResolvedValue([triggerRow({ id: "trigger_1", name: "Morning mail" })]);
+  mount();
+  const [first, second] = await screen.findAllByRole("listitem");
+  expect(first!.textContent).toContain("Changed nothing");
+  expect(second!.textContent).not.toContain("Changed nothing");
 });
 
 test("JobList says when the agent has no Job yet", async () => {

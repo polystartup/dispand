@@ -117,7 +117,14 @@ test("a trigger on Jobs made through an approved proposal starts its Job when an
     items: [
       {
         tool: "triggers_create",
-        input: { agentId: watcher.id, name: "On Jobs", instructions: "Look into it.", config: { kind: "primitive", tableId: JOB, operations: ["finished"] } },
+        // Made on: a trigger a Job makes that starts by itself is otherwise off.
+        input: {
+          agentId: watcher.id,
+          name: "On Jobs",
+          instructions: "Look into it.",
+          enabled: true,
+          config: { kind: "primitive", tableId: JOB, operations: ["finished"] },
+        },
       },
     ],
   });

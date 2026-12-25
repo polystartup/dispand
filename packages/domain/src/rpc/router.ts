@@ -14,6 +14,7 @@ import { artifacts } from "../artifacts/procedures.ts";
 import { audit } from "../audit/procedures.ts";
 import { files } from "../data/files.ts";
 import { rows } from "../data/rows.ts";
+import { starters } from "../assistant/starters/procedures.ts";
 import { fields, tables } from "../data/tables.ts";
 import { onboarding } from "../onboarding.ts";
 import { jobs } from "../jobs/procedures.ts";
@@ -25,8 +26,11 @@ import { profile } from "../workspace/profile.ts";
 import { system } from "../workspace/system.ts";
 import { pages, widgets } from "../pages/procedures.ts";
 import { push } from "../push/procedures.ts";
+import { notifications } from "../notifications/settings.ts";
+import { notesProcedures } from "../notes/notes.ts";
 import { connectedApps } from "../connector/apps.ts";
 import { questions } from "../questions/procedures.ts";
+import { help } from "../help/procedures.ts";
 import { searchResources } from "../search/resources.ts";
 import { runners } from "../runners/procedures.ts";
 import { marketplaces } from "../plugins/marketplace-procedures.ts";
@@ -193,7 +197,9 @@ const me = signedInProcedure.handler(async ({ context }) => ({ ownerId: context.
 // which grows past what the compiler will serialize (TS7056).
 export const router: {
   assistantCommands: typeof assistantCommands;
+  starters: typeof starters;
   search: { resources: typeof searchResources };
+  help: typeof help;
   auth: { setup: typeof setup; resetPassword: typeof resetPassword; status: typeof status; me: typeof me };
   runners: typeof runners;
   harnesses: typeof harnesses;
@@ -207,6 +213,8 @@ export const router: {
   runs: typeof runs;
   questions: typeof questions;
   push: typeof push;
+  notifications: typeof notifications;
+  notes: typeof notesProcedures;
   connectedApps: typeof connectedApps;
   pages: typeof pages;
   widgets: typeof widgets;
@@ -226,7 +234,9 @@ export const router: {
   spending: typeof spending;
 } = {
   assistantCommands,
+  starters,
   search: { resources: searchResources },
+  help,
   auth: { setup, resetPassword, status, me },
   runners,
   harnesses,
@@ -241,6 +251,8 @@ export const router: {
   runs,
   questions,
   push,
+  notifications,
+  notes: notesProcedures,
   connectedApps,
   pages,
   widgets,

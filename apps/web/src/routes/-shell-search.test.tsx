@@ -155,11 +155,10 @@ test("mobile search from the drawer dismisses both on navigation", async () => {
 });
 
 test.each([
-  ["Your profile", "Your profile", "{Control>}k{/Control}"],
+  ["Workspace Alpha, switch workspace", "Switch workspace", "{Control>}k{/Control}"],
   ["Workspace Alpha, switch workspace", "Switch workspace", "{Meta>}k{/Meta}"],
 ])("the search shortcut leaves the open %s dialog and its focus intact", async (item, title, shortcut) => {
   const { user, router } = await open();
-  fake.profile.get.mockResolvedValue({ description: "" });
   await user.click(screen.getByRole("button", { name: /Account menu/ }));
   await user.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: item }));
   const dialog = await screen.findByRole("dialog", { name: title });

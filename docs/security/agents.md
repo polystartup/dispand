@@ -76,8 +76,24 @@
   instructions by design; memory, guidance kept for later Jobs (its procedures among it), bounded
   as the memory bullets below say; a workflow's agent step outputs, which its author chains for the
   next step to act on; and tool results and tool descriptions, which reach the model in its
-  provider's own channels for them. A block binds no model and changes nothing an agent may do:
+  provider's own channels for them, a file `files_read` gives the model among them: it is as much
+  outside text as the row or the tool result it came from, and steers no more than they do, as we decided. A block binds no model and changes nothing an agent may do:
   its rights do ([attackers.md](attackers.md)).
+- **An agent's skill is saved only once a person approves it.** `skills_write` (`skills/proposed.ts`) is a grant: it runs
+  only as an item of a proposal a person approved, for the Job that proposed it, once (`takeItem`), on every path a Job
+  calls Dispand through (a cloud session, the runner's Job server, a connected AI app's conversation). A Job without
+  `configure` can't propose: its call is stored as a one-item proposal (`asksItself`, `proposeCall`), as a steered Job's
+  write is. Without `configure` it reaches only a skill its agent holds, or a new one for its agent; with it, any of the
+  workspace's own. A built-in, plugin or community package is refused at the proposal and again at the write, read in
+  that transaction. Text files only. The approval is the consent, so the card is the safety: a skill is a proposal of its
+  own (`createProposal` refuses it among other items, whose card groups them closed), and the server stores with the
+  item (`shown`) the skill's files as they were (every file whole; the proposal's 64 KiB cap refuses one too large to show),
+  the agents that hold it, which all follow it, and whether the Job was steered then, which the card says plainly. The
+  write locks the package and saves nothing when its files no longer have the fingerprint read then, or other agents
+  hold it than the card named: a change made meanwhile is never overwritten, and nobody follows it unshown. A Job
+  without `configure` reaches a skill only while both its agent and its snapshot hold it, as its session does. Saved, it is the workspace's own (owned by the approver, never `community`): a skill
+  written after reading outside text is as trusted as the person who approved it made it, which is why the card shows
+  the steered mark and every line. Its Audit row holds the package's id, name and file count, never its text.
 - **A session gets its agent's skills and tools, and no more.** For a Job, what its snapshot
   holds and the agent still has (on a runner, a skill taken away stays until the session ends, a tool is refused as soon as the runner is told); for a workflow run, the agent's as they are. A tool reached by
   URL is called on the server only, for cloud sessions, with its sealed headers opened for that
@@ -268,7 +284,12 @@
   unasked, steered or not, as we decided ([plugins](plugins.md)); every other call, a row, table, field or memory write among them, needs
   that item, and `questions_answer` and `plugin_decide` are refused. One of those asking tools writes
   rows, `setup_steps`: only the conversation's own list of what its person is asked to do, shown as
-  the agent's words, which grants nothing and which only that person ticks. A Job with `propose` lists the
+  the agent's words, which grants nothing and which only that person ticks. Its `settle` records what became of an
+  item of the Job's own approved proposals that a restart cut, and of no other: not made, the item is made once more
+  as approved; made, it stands for an element the later items act on, so only one this item could have made is
+  taken (`couldHaveMade`, `platform/proposals.ts`: a tool or trigger this Job's Audit row created, an agent of the
+  Job's owner under the item's name or a page this agent first made with the item's code, newer than the proposal, and none
+  that an item of any proposal in the workspace made, which a change of a page doesn't; for a change of a page, only the page it names). A Job with `propose` lists the
   change in a proposal, and is told to list every change left in one (`STEERED_NEEDS_PROPOSAL`, the
   platform skill): words, not a check, and several proposals stay allowed. A Job without it (an agent without `configure` carrying a community skill)
   gets the exact call it made stored as a one-item proposal (`proposeCall`, Dispand's words on its
@@ -449,6 +470,45 @@
   inside a workspace everything is shared, and table scopes bound what an agent reads directly,
   not what it is told by an actor it may ask. Questions and Approvals start no Job: there is no
   trigger on them. A person may read an agent's inbox, read-only, in the Inbox.
+- **A Job reads only the files it may, at every use.** `files_read` (`platform/files-read.ts`) gives a cloud
+  session a file of a table within the Job's tables when its rights hold `data`, or a file of that Job itself (a tool's,
+  or a message's), never another Job's, a table's outside its tables or a held chat file: every other id gets "Not found",
+  the answer of an id that names nothing. The bytes are never stored in the transcript: each model call reads them again
+  through the same check, with the Job's rights as they are then (`toolFileBytes`), so a file the Job lost stops at the
+  next call. On Claude Code or Codex, the same check runs first, then Dispand asks the Job's runner (protocol 58) to
+  copy the file into the session's folder (`files.fetch`); the runner fetches it naming that session, and the server
+  serves it only when that session is the Job's on that runner, in the same workspace, and the Job may read the file then
+  (`fileForRunner`). The runner writes it through its anchored attachment path, so no symlink or `..` leads outside the
+  run folder, where it stays with the run folder's other files: a Job that loses the right later reads no new copy, but
+  its CLI can still read the one already there. Stem doesn't hold the tool: a connected AI app holds exactly Stem's tools and has no model call of ours
+  to carry a file. Its Audit row holds the file's id and size. `rows_import_file` reads a CSV file through the same
+  check (`readableFiles`), on any harness, and adds its rows to a table the Job may write: a file it can't read gets the
+  same answer as an id that names nothing, and its size is checked, as stored, before it is read.
+- **A Job hands over only a file of its own, and only in its own chat.** `files_save` (`platform/files-save.ts`)
+  stores a name and text as a file of the Job, within the Job's limits and the organization's (`storeJobFiles`), or hands
+  over a file of the Job's own it may read now (`readableFiles`, the same "Not found" as `files_read` for any other). The tool
+  message it writes carries the file (`messages.files`) with a `file` result, the only writer of one: that is what lets
+  every reader of the run download the file (`openAttachment`, through `readableRun`, so a private conversation's file
+  stays its person's until it is shared), where a tool's file no message hands over stays its Job owner's. The download
+  is always an attachment, never shown in the app's origin. Stem doesn't hold the tool. Its Audit row holds the file's id
+  and size. On Claude Code or Codex it may instead name a path in its session's run folder: Dispand asks the Job's
+  runner (protocol 59) for it (`files.send`, a `RunFilePath`: plain parts, no `..`, never the runner's `.dispand` nor a CLI's `.claude`, `.codex` or `.mcp.json`, in any case), and
+  the runner reads it anchored (`readRunFile`: each folder entered and checked, the file opened `O_NOFOLLOW`, a regular
+  file with one link, at most 10 MiB, read from that open file, so nothing is swapped between the check and the read)
+  and uploads it to `POST /runner/files/<requestId>`. The server takes the upload only for a request it sent that runner
+  and that still waits (`RunnerHub.takeUpload`): it minted the request for that Job's session, so no other runner and no
+  other session can deliver its file, checked before the body is read, and it takes one upload, before the reply, never while the install refuses the runner's organization. Left as they are: a steered Job may hand over a file (as it may write in its chat what it read, the file
+  shows nothing a message couldn't), and the Audit row is written after the message, as for every platform call.
+- **A Job's note reaches one person, as plain text that names who wrote it.** `notes_leave` (`notes/notes.ts`) stores
+  plain text, at most 2,000 characters and 3 notes a Job (counted under the run's lock), for the person an Approval of
+  that Job would go to (`addresseeOf`), and is refused in a conversation (`isConversation`). Only that person lists it or
+  marks it read (`notes.list`, `notes.markRead`, NOT_FOUND for anyone else), with a `note.read` Audit row; the call's
+  `platform.call` row holds the note's id, never its words. A push or an e-mail about it carries only "*agent* left you a
+  note." (`push/sender.ts`, `notifications/email.ts`), and only for a person who turned notes on. Accepted: a Job steered
+  by outside text may leave one (it changes nothing of the workspace, as a message in its chat doesn't), so a note may
+  mislead, as a Question may. What limits that: the Inbox shows the agent's name, its Job's trigger and a link to the
+  run beside the text, renders the text as plain text (no Markdown, no clickable link, `NoteItem`), and nothing waits on
+  or acts from a note. Its text is the Job's content and goes with it (`retention/runs.ts`).
 - **A Job writes memory only where its agent's self-learning says, and only as itself.** The
   memory tools (`memory/tools.ts`) are the Job's own: `memory_read` reads the workspace's
   memory, its own agent's, its tables' (with `data`) and another agent's only with
