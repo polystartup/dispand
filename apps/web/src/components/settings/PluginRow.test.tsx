@@ -188,6 +188,25 @@ test("an update with nothing to look at applies at once", async () => {
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
+test("an update with nothing to look at still opens its sheet when Stem found fixes for that version", async () => {
+  fake.plugins.updatePreview.mockResolvedValue({
+    ...noChange,
+    runsNatively: { before: [], after: [], changed: false, code: false },
+    sha: "b".repeat(40),
+    conflicts: [],
+    additions: [],
+    removals: [],
+    changes: [],
+    names: {},
+    reviewed: "r".repeat(64),
+  });
+  const uses = [{ kind: "workflow", name: "Replies", owner: "Ana" }];
+  mount({ ...installed, found: { sha: "b".repeat(40), version: "1.1.0", reason: null, uses, status: "drafted", people: ["Ana"] } } as typeof installed);
+  await userEvent.click(screen.getByRole("button", { name: "Update law-firm" }));
+  expect(await screen.findByRole("heading", { name: "What Stem found" })).toBeTruthy();
+  expect(fake.plugins.update).not.toHaveBeenCalled();
+});
+
 test("an update that rewords an agent or meets the owner's own change stops on its screen, and applies what they confirm", async () => {
   fake.plugins.updatePreview.mockResolvedValue({
     ...noChange,

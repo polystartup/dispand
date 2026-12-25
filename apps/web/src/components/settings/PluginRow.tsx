@@ -17,10 +17,11 @@ import { needsReview, says } from "./PluginUpdate.tsx";
 import { PluginUpdateSheet, type UpdatePreview } from "./PluginUpdateSheet.tsx";
 import { AutoUpdate, installedMalware, Newer, RowScan } from "./PluginRowScan.tsx";
 import { acceptedScan, asScan } from "./PluginScan.tsx";
+import { FoundLine, History, type Found } from "./StemFound.tsx";
 
 /**
  * Reads what updating would change: applied at once, for a manager, when nothing needs a look and its scan (if any) is finished with no
- * warning, else handed to the update sheet. At `sha`, the latest scanned version offered in place of one found malicious:
+ * warning and Stem found nothing to say about that version, else handed to the update sheet. At `sha`, the latest scanned version offered in place of one found malicious:
  * always the sheet.
  */
 async function lookThenUpdate(
@@ -28,16 +29,18 @@ async function lookThenUpdate(
   review: (preview: UpdatePreview & { at?: string }) => void,
   apply: (input: { id: string; reviewed: string; scan?: { scanId: string } }) => Promise<void>,
   manages: boolean,
+  found: Found | null,
   sha?: string,
 ) {
   const preview = await api.plugins.updatePreview({ id, ...(sha ? { sha } : {}) });
   const scan = asScan(preview.scan);
   const quiet = !scan || (scan.status === "scanned" && (scan.verdict === "clean" || scan.verdict === "notes"));
+  // What Stem found shows on the sheet only (`StemFound`): never applied past it.
+  const stemSays = found?.sha === preview.sha && (found.status === "drafted" || found.status === "failed");
   if (sha) review({ ...preview, at: sha });
-  else if (needsReview(preview) || !quiet || !manages) review(preview);
+  else if (needsReview(preview) || !quiet || !manages || stemSays) review(preview);
   else await apply({ id, reviewed: preview.reviewed, ...acceptedScan(scan) });
 }
-import { FoundLine, History } from "./StemFound.tsx";
 
 type Plugin = Awaited<ReturnType<typeof api.plugins.list>>[number];
 
@@ -102,7 +105,7 @@ export function PluginRow({ plugin: p, selected }: { plugin: Plugin; selected?: 
     void run(async () => {
       setLooking(true);
       try {
-        await lookThenUpdate(p.id, setReviewing, async (input) => updated(await update.mutateAsync(input)), manages, sha);
+        await lookThenUpdate(p.id, setReviewing, async (input) => updated(await update.mutateAsync(input)), manages, p.found, sha);
       } finally {
         setLooking(false);
       }
