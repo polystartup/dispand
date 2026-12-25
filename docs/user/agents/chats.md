@@ -75,6 +75,8 @@ A message you send while the agent is working is queued ("Sends when the agent f
 
 If the message is sent before you save your edit, even while you are still typing it, the thread says so and your edit goes back to the message box.
 
+Messages left waiting while the conversation starts again (after a failure, a switch of harness, or between turns on your own subscription) are answered together in one reply. Each still shows as its own message.
+
 ## What you see in the thread
 
 - A copy button under each text message (**Copy message**). Scroll up in a conversation with messages to see the down arrow (**Jump to latest message**).

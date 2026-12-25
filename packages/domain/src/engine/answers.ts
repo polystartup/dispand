@@ -149,11 +149,10 @@ export function recapPrompt(recap: string, carried: boolean, next: Pick<MessageR
   return `${recap}\n\n${RECAP_ENDS[carried ? "asked" : next?.text.startsWith("/") ? "command" : "nothing"]}`;
 }
 
-/** Of the messages owed, oldest first, those a recap's start carries: up to a slash command; Codex, one input a turn. */
-export function withRecap(kind: string, owed: MessageRow[]): MessageRow[] {
+/** Of the messages owed, oldest first, those a recap's start carries, in one turn: up to a slash command. */
+export function withRecap(owed: MessageRow[]): MessageRow[] {
   const command = owed.findIndex((m) => m.text.startsWith("/"));
-  const plain = command < 0 ? owed : owed.slice(0, command);
-  return kind === "codex" ? plain.slice(0, 1) : plain;
+  return command < 0 ? owed : owed.slice(0, command);
 }
 
 /**

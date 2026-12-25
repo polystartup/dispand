@@ -185,18 +185,21 @@ test("a personal Codex worker records the owed input its numbered start carries,
   await s.context.engine.sendChat(s.runId, "Second");
   event({ type: "turn-start", turnId: "w1", interruptible: true });
   await waitFor(async () => expect((await message("First")).deliveredAt).not.toBeNull());
-  // That worker is lost mid-turn: its resume carries the first again, taken already, and the second follows it.
+  // That worker is lost mid-turn: its resume carries the first again, taken already, and the second with it, in one turn.
   await s.reconnect([]);
   await waitFor(() => expect(starts()).toHaveLength(3));
   expect(starts()[2]!.start.prompt).toContain("First");
-  expect(starts()[2]!.start.prompt).not.toContain("Second");
+  expect(starts()[2]!.start.prompt).toContain("Second");
   await waitFor(async () => expect((await s.row()).startDeliveredAt).not.toBeNull());
-  expect((await s.row()).workerStartedFor).toBeNull();
-  // Its turn ends with the second still owed, which no worker was started for: a fresh worker's start carries it.
+  // Started for the owed one it carries, received with it.
+  expect(await s.row()).toMatchObject({ workerStartedFor: (await message("Second")).id });
+  expect((await message("Second")).deliveredAt).not.toBeNull();
+  // Its turn ends with nothing owed: no other worker starts.
   event({ type: "turn-start", turnId: "w2", interruptible: true });
   event({ type: "turn-end", turnId: "w2" });
-  await waitFor(() => expect(starts()).toHaveLength(4));
-  expect(starts()[3]!.start.prompt).toContain("Second");
+  await waitFor(async () => expect(await s.row()).toMatchObject({ turnStatus: "idle" }));
+  await s.context.engine.idle();
+  expect(starts()).toHaveLength(3);
 });
 
 test("a session from before protocol 43, with an answered Approval, resumes from its CLI session carrying the answer once its runner restarts", async () => {
