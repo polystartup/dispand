@@ -17,6 +17,7 @@ import { FormField } from "../settings/parts.tsx";
 import { ScheduleTriggerPanel } from "../workflow/panels/ScheduleTriggerPanel.tsx";
 import { type PollForm, PollTriggerPanel } from "./PollTriggerPanel.tsx";
 import { type ChangeConfig, PrimitiveTriggerPanel } from "./PrimitiveTriggerPanel.tsx";
+import { type Access, TriggerAccess, usePrivateTool } from "./TriggerAccess.tsx";
 import { WebhookTriggerPanel } from "./WebhookTriggerPanel.tsx";
 import { firstChoice, type Ownership, ownershipAsk, RunsOn, type RunsOnChoice, useEnrolled } from "./RunsOn.tsx";
 import type { Trigger } from "./TriggerList.tsx";
@@ -101,6 +102,10 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
     if (choice === "owner") setTakeOver(false);
   };
   const [enabled, setEnabled] = useState(trigger?.enabled ?? true);
+  // Who has access: asked only of a trigger that uses a private account, and sent only once chosen.
+  const privateTool = usePrivateTool(agentId, starts === "poll" && poll.toolId ? poll.toolId : undefined);
+  const [access, setAccess] = useState<Access | null>(null);
+  const usesPrivate = !!privateTool && starts !== "chat";
   const [problem, setProblem] = useState<string | null>(null);
   const busy = create.isPending || update.isPending;
   const error = problem ?? create.error?.message ?? update.error?.message;
@@ -158,8 +163,9 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
                 : { kind: "manual" as const, placement: starts },
     };
     const ask = starts === "schedule" ? ownershipAsk(current, runsOn, takeOver, enrolled) : takeOver ? { takeOver: true as const } : {};
-    if (trigger) update.mutate({ id: trigger.id, ...fields, enabled, ...ask });
-    else create.mutate({ agentId, ...fields, ...("workspaceKey" in ask ? { workspaceKey: ask.workspaceKey } : {}) });
+    const asked = usesPrivate && access ? { access } : {};
+    if (trigger) update.mutate({ id: trigger.id, ...fields, enabled, ...ask, ...asked });
+    else create.mutate({ agentId, ...fields, ...("workspaceKey" in ask ? { workspaceKey: ask.workspaceKey } : {}), ...asked });
   }
 
   return (
@@ -277,6 +283,7 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
               {error}
             </p>
           )}
+          {usesPrivate && <TriggerAccess tool={privateTool} trigger={trigger} value={access ?? trigger?.access ?? "private"} onChange={setAccess} />}
           {starts !== "chat" && starts !== "button" && (
             <Recipient trigger={trigger} takeOver={takeOver || (runsOn === "mine" && theirs)} onTakeOver={takeItOver} />
           )}

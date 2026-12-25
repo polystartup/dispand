@@ -1,0 +1,132 @@
+// @vitest-environment jsdom
+import { say } from "@dispand/domain/messages/index.ts";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import "../../test/jsdom-shims.ts";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+
+vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
+const { fake } = await import("../../test/fake-api.ts");
+const { agentDetail, toolEntry, toolRow, triggerRow } = await import("../../test/fixtures.ts");
+const workspace = { role: "manager" };
+vi.mock("../../lib/workspace.tsx", () => ({
+  useWorkspaces: () => ({ workspaces: [], current: { organizationId: "o", workspaceId: "w", name: "W", role: workspace.role } }),
+}));
+vi.mock("@tanstack/react-router", async (original) => ({ ...(await original<typeof import("@tanstack/react-router")>()), useNavigate: () => vi.fn() }));
+const { TriggerSheet } = await import("./TriggerSheet.tsx");
+const { TriggerList } = await import("./TriggerList.tsx");
+
+afterEach(() => {
+  cleanup();
+  vi.resetAllMocks();
+  workspace.role = "manager";
+});
+
+beforeEach(() => {
+  fake.spending.trigger.mockResolvedValue({ budget: null, jobLimit: { cents: null, agentCents: null, workspaceCents: 500 }, others: [] } as never);
+  fake.spending.workspace.mockResolvedValue({ timeZone: "UTC", timeZoneSet: false } as never);
+  fake.agents.get.mockResolvedValue(agentDetail({ id: "agent_1", tools: [toolEntry({ toolId: "tool_gmail", name: "Gmail" })] }));
+});
+
+const gmail = (signInMode: "private" | "shared") => toolRow({ id: "tool_gmail", name: "Gmail", signInMode });
+const client = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
+const mount = (trigger?: unknown) => {
+  render(
+    <QueryClientProvider client={client()}>
+      <TriggerSheet agentId="agent_1" trigger={trigger as never} onClose={() => {}} />
+    </QueryClientProvider>,
+  );
+  return userEvent.setup();
+};
+const scheduled = (given: Record<string, unknown> = {}) =>
+  triggerRow({ kind: "schedule", config: { kind: "schedule", cron: "0 9 * * *", timezone: "UTC" }, ...given } as never);
+
+test("a trigger of an agent that may use a private account is Private by default, with its line, and Workspace says who reads what", async () => {
+  fake.tools.list.mockResolvedValue([gmail("private")]);
+  fake.triggers.create.mockResolvedValue(scheduled());
+  const user = mount();
+  await user.click(screen.getByRole("radio", { name: "Button" }));
+  const group = await screen.findByRole("group", { name: "Who has access" });
+  const priv = within(group).getByRole("radio", { name: "Private" }) as HTMLInputElement;
+  expect(priv.checked).toBe(true);
+  expect(within(group).getByText("Only you see this trigger and its Jobs.")).toBeTruthy();
+  await user.click(within(group).getByRole("radio", { name: "Workspace" }));
+  expect(within(group).getByText("Everyone in the workspace will read what its Jobs bring back from your Gmail account.")).toBeTruthy();
+  await user.type(screen.getByLabelText("Name"), "Morning mail");
+  await user.click(screen.getByRole("button", { name: "Create trigger" }));
+  expect(fake.triggers.create.mock.calls[0]![0]).toMatchObject({ access: "workspace" });
+});
+
+test("nothing is asked, and nothing sent, of a trigger that uses no private account", async () => {
+  fake.tools.list.mockResolvedValue([gmail("shared")]);
+  fake.triggers.create.mockResolvedValue(scheduled());
+  const user = mount();
+  await user.click(screen.getByRole("radio", { name: "Button" }));
+  await user.type(screen.getByLabelText("Name"), "Morning mail");
+  await user.click(screen.getByRole("button", { name: "Create trigger" }));
+  expect(screen.queryByRole("group", { name: "Who has access" })).toBeNull();
+  expect(fake.triggers.create.mock.calls[0]![0]).not.toHaveProperty("access");
+});
+
+test("a chat uses the account of whoever writes there: no access to choose", async () => {
+  fake.tools.list.mockResolvedValue([gmail("private")]);
+  mount();
+  await screen.findByLabelText("Name");
+  expect(screen.queryByRole("group", { name: "Who has access" })).toBeNull();
+});
+
+test("someone else's private account: both options are disabled, and say why", async () => {
+  fake.tools.list.mockResolvedValue([gmail("private")]);
+  mount(scheduled({ access: "workspace", owner: { name: "Ana", you: false } }));
+  const group = await screen.findByRole("group", { name: "Who has access" });
+  const workspaceOption = within(group).getByRole("radio", { name: "Workspace" }) as HTMLInputElement;
+  expect(workspaceOption.disabled).toBe(true);
+  expect(workspaceOption.checked).toBe(true);
+  expect((within(group).getByRole("radio", { name: "Private" }) as HTMLInputElement).disabled).toBe(true);
+  const why = "Only Ana can make this trigger visible to the workspace, because it uses their private account.";
+  expect(within(group).getByText(why)).toBeTruthy();
+  expect(workspaceOption.getAttribute("aria-describedby")).toBe(within(group).getByText(why).id);
+});
+
+test("the owner of a trigger open to the workspace reads that people there can change what it reads", async () => {
+  fake.tools.list.mockResolvedValue([gmail("private")]);
+  mount(scheduled({ access: "workspace", owner: { name: "Ana", you: true }, information: say("triggers.sharedUse") } as never));
+  expect(await screen.findByText("People in the workspace can change what it reads with your account.")).toBeTruthy();
+});
+
+test("a manager reads the agent's private triggers as a row with the owner's name and cost, nothing else", async () => {
+  fake.triggers.list.mockResolvedValue([]);
+  fake.triggers.closed.mockResolvedValue([
+    { id: "trigger_9", agentId: "agent_1", owner: { name: "Ana", you: false } },
+    { id: "trigger_8", agentId: "agent_2", owner: { name: "Bo", you: false } },
+  ] as never);
+  fake.spending.month.mockResolvedValue({
+    byAgent: [
+      {
+        agentId: "agent_1",
+        triggers: [{ triggerId: "trigger_9", name: "Private", deleted: false, spend: { estimatedMicros: 1_500_000, subscriptionMicros: 0 } }],
+      },
+    ],
+  } as never);
+  render(
+    <QueryClientProvider client={client()}>
+      <TriggerList agentId="agent_1" />
+    </QueryClientProvider>,
+  );
+  const row = (await screen.findByText("Private, Ana's")).closest("li")!;
+  await waitFor(() => expect(row.textContent).toBe("Private, Ana's$1.50"));
+  expect(screen.queryByText(/Bo/)).toBeNull();
+});
+
+test("a member is never offered the managers' rows", async () => {
+  workspace.role = "member";
+  fake.triggers.list.mockResolvedValue([]);
+  render(
+    <QueryClientProvider client={client()}>
+      <TriggerList agentId="agent_1" />
+    </QueryClientProvider>,
+  );
+  await screen.findByText("No trigger yet");
+  expect(fake.triggers.closed).not.toHaveBeenCalled();
+});

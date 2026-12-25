@@ -11,6 +11,8 @@ import { useAt } from "../workflow/panels/ScheduleTriggerPanel.tsx";
 import { localTimezone } from "../../lib/timezone.ts";
 import { TriggerSheet } from "./TriggerSheet.tsx";
 import { useStored } from "@/lib/message";
+import { useWorkspaces } from "../../lib/workspace.tsx";
+import { SpendAmount } from "../spending/ThisMonth.tsx";
 
 export type Trigger = Awaited<ReturnType<typeof api.triggers.list>>[number];
 
@@ -39,6 +41,12 @@ export function TriggerList({ agentId }: { agentId: string }) {
   const start = useMutation(
     orpc.jobs.start.mutationOptions({ onSuccess: ({ runId }) => void navigate({ to: "/settings/workflows/runs/$runId", params: { runId } }) }),
   );
+  // To a manager, the agent's triggers they can't open: someone's private ones, each with its person and what it cost this month.
+  const { current } = useWorkspaces();
+  const manages = !!current && current.role !== "member";
+  const closed = useQuery({ ...orpc.triggers.closed.queryOptions(), enabled: manages });
+  const month = useQuery({ ...orpc.spending.month.queryOptions(), enabled: manages && (closed.data ?? []).some((c) => c.agentId === agentId) });
+  const shut = (closed.data ?? []).filter((c) => c.agentId === agentId);
   // undefined: closed; null: a new trigger.
   const [open, setOpen] = useState<Trigger | null | undefined>(undefined);
 
@@ -105,6 +113,7 @@ export function TriggerList({ agentId }: { agentId: string }) {
           )}
         </>
       )}
+      {shut.length > 0 && <ClosedTriggers agentId={agentId} rows={shut} month={month.data} />}
       {/* Its recent fires as last read (after a drop from What waits, say); its fields keep what was typed. */}
       {open !== undefined && (
         <TriggerSheet
@@ -115,5 +124,36 @@ export function TriggerList({ agentId }: { agentId: string }) {
         />
       )}
     </>
+  );
+}
+
+/** A manager's row for a private trigger: whose it is and its cost this month, nothing else. */
+function ClosedTriggers({
+  agentId,
+  rows,
+  month,
+}: {
+  agentId: string;
+  rows: { id: string; owner: { name: string } | null }[];
+  month: Awaited<ReturnType<typeof api.spending.month>> | undefined;
+}) {
+  const { t } = useTranslation("tools");
+  const lines = month?.byAgent.find((a) => a.agentId === agentId)?.triggers ?? [];
+  return (
+    <List>
+      {rows.map((r) => {
+        const spend = lines.find((l) => l.triggerId === r.id)?.spend;
+        return (
+          <li key={r.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-5 py-4 text-[14px]">
+            <span>{t("own.access.managerRow", { person: r.owner?.name ?? t("own.access.someone") })}</span>
+            {spend && (
+              <span className="text-muted">
+                <SpendAmount spend={spend} />
+              </span>
+            )}
+          </li>
+        );
+      })}
+    </List>
   );
 }
