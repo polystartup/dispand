@@ -125,14 +125,15 @@
   `tools.disconnectMine` ends the caller's own row alone. On a shared tool it ends the account for the person who connected it (`tools.connected_by`, set by the
   callback or as they shared it, kept as they disconnect it, null once another address or client ends the sign-in or they are deleted) and for nobody else: the tool stays, on its agents too, with its client; a manager renames
   or removes it (`tools.update`, `tools.delete`). `tools.shareMine` makes the caller's private account a shared tool with the name they give, in one transaction: a new tool (`toolLike`),
-  their tokens sealed for it, them as `connected_by`, and their private sign-in deleted. It waits for a refresh of theirs under way (`refreshTurn`), whose
+  their tokens sealed for it, them as `connected_by`, and their private sign-in ended. It waits for a refresh of theirs under way (`refreshTurn`), whose
   new tokens it would lose, and nobody else can share their account. A failed sign-in
   is said to nobody else: nothing of it goes in the tool's `actionsError`. The callback keeps its reason in the person's sealed state (`failed`)
   and brings them to the tool's page, where `mine.error` gives it to them alone (null to a Job, whose conversation others may read), until
   they start another sign-in or a listing of theirs works; a listing of theirs that fails leaves its reason there too. Another address, transport or client ends every person's
-  sign-in with the tool's. A person's rows in a workspace go
-  as they lose it (`endPersonSignIns`), and all of them with the person. Whatever ends or replaces one goes through `endOwn` or `replaceOwn` (`tools/oauth-store.ts`), which end the use
-  its person opened on their triggers of that tool (`endUse`) and what was asked about it, and keep the agents they removed: on the new row, or on one without a sign-in (`authorize`) until there is one.
+  sign-in with the tool's. A person's sign-ins in a workspace end
+  as they lose it (`endPersonSignIns`), with the agents they removed, and their rows go with the person. Whatever ends or replaces one goes through `endOwn` or `replaceOwn` (`tools/oauth-store.ts`), which end what was asked about it
+  and give its row another id, so that no trigger opened for the last one is for this one (`covers`, `runners/grants.ts`), and keep the agents they removed. An ended one's row stays without its sealed state (`authorize`, `replaces`) until they
+  connect again, under the same id: a trigger they allow meanwhile uses that next one. A first sign-in replaces none.
   One made again in place (no disconnection) is the same one, its agents and opened triggers kept, only when the account is confirmed to be the same; to another account, or
   where nothing tells, it is replaced (`replaceOwn`). `mine.renewed` (`kept` or `ended`) has the page say which. The account is what the server's ID token names (`accountOf`) or, for the catalog's Gmail and
   Microsoft entries, whose sign-ins ask for no ID token, what their provider answers to the scopes they already have (`accountAt`): the mailbox's address, the Graph user's id, and for the
@@ -181,7 +182,7 @@
   to someone else, and ends with the sign-in, the agent or a removal. An Allow keeps the pair; a Deny is kept too (`tool_sign_in_agents.declined`) and no trigger's Job asks again, while a chat still does.
   Nothing else of the agent is kept with the answer or compared: its instructions, skills, plugin versions and model change freely.
   **A poll's pair is the trigger and the account** (`triggers.private_opened_by`), and it asks nothing. It calls only actions the tool marks read-only, whatever the workspace lets polls
-  read (`onlyReads`, `tools/pollable.ts`), checked as it is saved and at each tick, since a colleague may change what a trigger open to them polls. But a removal is kept (`tool_sign_in_agents.removed`): until its person allows the
+  read (`onlyReads`, `tools/pollable.ts`), checked as it is saved, the poll on or off (`configChecked`), and at each tick, since a colleague may change what a trigger open to them polls. But a removal is kept (`tool_sign_in_agents.removed`): until its person allows the
   agent again, that agent's polls on the account are `skipped`, one under way records nothing, and then start from the present.
   The tool's list may name an action the person's private account lacks: when a call with it fails, that account's list is read, and
   one that doesn't have it says so in place of the server's words (`tools.fail.ownLacksAction`).
