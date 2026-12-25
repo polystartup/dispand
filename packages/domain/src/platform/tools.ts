@@ -1205,6 +1205,8 @@ export const NOT_TOOLS: string[] = [
   "assistantCommands",
   // Signing in and the owner's account, and the browsers it pushes to.
   "push.subscribe",
+  "push.refresh",
+  "push.remove",
   "push.unsubscribe",
   "push.list",
   "auth.setup",

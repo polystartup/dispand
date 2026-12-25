@@ -751,7 +751,15 @@
       "denied": "Blocked in this browser's settings.",
       "default": "Get told when an agent asks, even with no Dispand tab open.",
       "turnOn": "Turn on",
-      "failed": "Notifications could not be turned on in this browser. Try again."
+      "failed": "Notifications could not be turned on in this browser. Try again.",
+      "ios": "On iPhone or iPad: tap Share, then Add to Home Screen, open Dispand from your Home Screen, and turn notifications on there.",
+      "turnOff": "Turn off",
+      "actionFailed": "That didn't go through. Try again.",
+      "devices": "Devices that get notifications",
+      "device": "{{device}} · since {{date}}",
+      "thisBrowser": "This browser",
+      "remove": "Remove",
+      "removeLabel": "Remove {{device}}"
     }
   },
   "update": {
