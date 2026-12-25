@@ -173,7 +173,10 @@
       "updated": "Profile updated",
       "passwordReset": "Password reset with the setup code",
       "twoFactorEnabled": "Two-factor sign-in turned on",
-      "twoFactorDisabled": "Two-factor sign-in turned off"
+      "twoFactorDisabled": "Two-factor sign-in turned off",
+      "signedIn": "Signed in",
+      "signedOut": "Signed out",
+      "passwordChanged": "Password changed"
     },
     "budget": {
       "set": "Spending setting changed",
@@ -191,6 +194,9 @@
     "connector": {
       "granted": "App connected",
       "revoked": "Connected app disconnected"
+    },
+    "audit": {
+      "downloaded": "Audit downloaded"
     }
   },
   "resource": {
@@ -378,7 +384,8 @@
     "workspace": "Workspace access",
     "profile": "Profile",
     "budget": "Budgets",
-    "connector": "Connected apps"
+    "connector": "Connected apps",
+    "audit": "Audit downloads"
   },
   "privateConversation": "a private conversation"
 }

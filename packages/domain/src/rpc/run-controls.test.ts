@@ -62,7 +62,7 @@ const READS = [
   "spending.job",
 ];
 /** The workspace's Audit, its managers' to read, narrowed to one Job. */
-const AUDIT = ["audit.list"];
+const AUDIT = ["audit.list", "audit.download"];
 /** Acts on the run, or on what a person has in it: its person's alone. */
 const STARTERS = [
   "runs.sendChat",

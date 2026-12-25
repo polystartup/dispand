@@ -166,10 +166,19 @@
   (`endGrant`), in the transaction that ends the grant, with the client's label (`clientLabel`, never its URL) and why
   (`reason`: `person`, `manager`, `reuse`, `expired`, `client`, `never-exchanged`, `access-lost`); a person or the
   scheduler (an end found at use: refresh tokens gone, access lost) is the actor.
+  What a person does to their own account through Better Auth is written through one callback (`AuthOptions.audit`, built by the
+  app on the domain database with `auditPerson`), one row per workspace they can open, on the `user` resource: `profile.signedIn`
+  for a completed sign-in only (an email and password that made a session, or the two-factor code or backup code that did;
+  never the password step before a code, nor any other session the server makes, as a password change that signs out the
+  other devices does), `profile.signedOut`, `profile.passwordChanged` (Your profile's form; the setup code's reset writes
+  `profile.passwordReset`), and `profile.twoFactorEnabled` and `profile.twoFactorDisabled`. None holds an IP address, a device or a
+  user agent, and a row that can't be written is logged and stops none of them. `audit.download` (a manager's, never a Job's) gives the
+  10,000 newest rows the page's filter keeps, with the page's columns only and whether more matched, and writes
+  `audit.downloaded` on the workspace with the count (`items`), never the filter, when it gave at least one row; if that row can't be written, nothing is given.
   `audit.list` (the workspace's rows, each person actor named, "you" for the reader; owner, or a `configure` Job as
-  `audit_list`, which gets only rows naming no table or one of its own and no run it can't read; each row says which of the Jobs it names its reader can open (`openable`), and the page links those alone, and which of the others are in a private conversation (`inPrivate`), which the page says beside the id; keyset pages of 50 on
+  `audit_list`, which gets only rows naming no table or one of its own, no run it can't read and no person's sign-in or sign-out; each row says which of the Jobs it names its reader can open (`openable`), and the page links those alone, and which of the others are in a private conversation (`inPrivate`), which the page says beside the id; keyset pages of 50 on
   `(at, id)`, the cursor carrying `at` to the microsecond) filters by actor type, agent, Job,
-  action or family, resource, result and dates; `audit.traceUrl` gives the page
+  action or family, resource, result and dates, and by the person who acted (`userId`, which `audit_list`'s schema leaves out); `audit.traceUrl` gives the page
   `DISPAND_TRACE_URL`. Each row counts in `dispand.audit.rows` (by action, and `failed` for a
   write that didn't go through). Retention: `sweepAudit` (`sweep.ts`, span `audit.sweep`,
   counted in `dispand.audit.swept`) runs beside `sweepAttachments`, on boot and hourly, and

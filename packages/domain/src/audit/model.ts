@@ -118,6 +118,9 @@ export const AUDIT_ACTIONS = [
   "profile.passwordReset",
   "profile.twoFactorEnabled",
   "profile.twoFactorDisabled",
+  "profile.signedIn",
+  "profile.signedOut",
+  "profile.passwordChanged",
   "budget.set",
   "budget.warned",
   "budget.reached",
@@ -128,6 +131,7 @@ export const AUDIT_ACTIONS = [
   "budget.jobLimitAnswered",
   "connector.granted",
   "connector.revoked",
+  "audit.downloaded",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

@@ -240,6 +240,7 @@ export async function ownerContext() {
     .getSetCookie()
     .map((c) => c.split(";")[0])
     .join("; ");
+  await forgetSignIn(context.db, ownerId);
   const [workspace] = await context.db.select({ workspaceId: schema.workspaces.id, organizationId: schema.workspaces.organizationId }).from(schema.workspaces);
   return { ...context, ownerId, ...workspace!, headers: new Headers({ cookie }) };
 }
@@ -295,8 +296,13 @@ export async function signedInAs<C extends Pick<Awaited<ReturnType<typeof emptyC
     .getSetCookie()
     .map((c) => c.split(";")[0])
     .join("; ");
+  await forgetSignIn(context.db, id);
   return { ...context, ownerId: id, headers: new Headers({ cookie }) };
 }
+
+/** A fixture's own sign-in leaves no Audit row: a test reads the rows of what it does itself. */
+const forgetSignIn = (db: Db, userId: string) =>
+  db.delete(schema.audit).where(and(eq(schema.audit.ownerId, userId), eq(schema.audit.action, "profile.signedIn")));
 
 /** The code an authenticator app shows now for the secret in `totpURI` (RFC 6238: SHA-1, 30 s, six digits). */
 export function totpCode(totpURI: string): string {

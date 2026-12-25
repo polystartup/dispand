@@ -9,7 +9,7 @@ sidebar:
 
 ## Who sees it
 
-Managers and the organization owner. Open the account menu, then **Audit**. Members don't see the entry, and a member who opens the address sees "Only the workspace’s managers see this page." An agent whose Jobs may **Change tables and fields** can read it too through its tools, without the rows about tables it doesn't work on.
+Managers and the organization owner. Open the account menu, then **Audit**. Members don't see the entry, and a member who opens the address sees "Only the workspace’s managers see this page." An agent whose Jobs may **Change tables and fields** can read it too through its tools, without the rows about tables it doesn't work on, and without people's sign-ins and sign-outs.
 
 ## What it records
 

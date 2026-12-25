@@ -4,6 +4,7 @@ import { z } from "zod";
 import { router } from "../rpc/router.ts";
 import { ownerContext } from "../runners/test-support.ts";
 import { say, stored } from "../messages/index.ts";
+import { AuditListInput } from "../audit/list.ts";
 import { ALL_TOOLS } from "./call.ts";
 import { proposable } from "./proposals.ts";
 import { manager } from "../rpc/context.ts";
@@ -43,7 +44,9 @@ test("tool names are unique, at most 64 characters, and their input is the proce
     const own = (procedureOf(router, tool.path) as unknown as { "~orpc": { inputSchema?: unknown } })["~orpc"].inputSchema;
     // A procedure without input takes an empty object as a tool.
     // A write's, but that it refuses a field it doesn't have (`strictInput`).
-    if (own && (tool.write || tool.grant)) expect(openJson(tool.input), tool.name).toEqual(openJson(own as z.ZodType));
+    // The Audit's person filter is people's alone (`audit/download.test.ts`).
+    if (tool.name === "audit_list") expect(tool.input).toBe(AuditListInput);
+    else if (own && (tool.write || tool.grant)) expect(openJson(tool.input), tool.name).toEqual(openJson(own as z.ZodType));
     else if (own) expect(tool.input).toBe(own);
     else expect(tool.input.safeParse({}).success).toBe(true);
   }
@@ -192,6 +195,7 @@ test("the tools are exactly the data and configure ones, on tables, fields, rows
     "questions.answer",
     "files.upload",
     "audit.traceUrl",
+    "audit.download",
     "organization.retention",
     "organization.setRetention",
     "organization.disableTwoFactor",

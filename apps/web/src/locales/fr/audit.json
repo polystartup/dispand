@@ -173,7 +173,10 @@
       "updated": "Profil mis à jour",
       "passwordReset": "Mot de passe réinitialisé avec le code d’installation",
       "twoFactorEnabled": "Connexion en deux étapes activée",
-      "twoFactorDisabled": "Connexion en deux étapes désactivée"
+      "twoFactorDisabled": "Connexion en deux étapes désactivée",
+      "signedIn": "Connexion",
+      "signedOut": "Déconnexion",
+      "passwordChanged": "Mot de passe modifié"
     },
     "budget": {
       "set": "Réglage des dépenses modifié",
@@ -191,6 +194,9 @@
     "connector": {
       "granted": "Application connectée",
       "revoked": "Application connectée déconnectée"
+    },
+    "audit": {
+      "downloaded": "Audit téléchargé"
     }
   },
   "resource": {
@@ -378,7 +384,8 @@
     "workspace": "Accès à l’espace de travail",
     "profile": "Profil",
     "budget": "Budgets",
-    "connector": "Applications connectées"
+    "connector": "Applications connectées",
+    "audit": "Téléchargements de l’audit"
   },
   "privateConversation": "une conversation privée"
 }

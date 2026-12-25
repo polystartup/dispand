@@ -1,19 +1,20 @@
 import { ORPCError } from "@orpc/server";
 import { eq } from "drizzle-orm";
-import { z } from "zod";
 import { organizations, workspaces } from "../db/schema.ts";
 import { rightsOf } from "../platform/rights.ts";
-import { managerProcedure, memberProcedure } from "../rpc/context.ts";
+import { managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
 import { dailyAudit, DailyRange, daysIn } from "./daily.ts";
-import { AuditCursorError, AuditFilter, listAudit } from "./list.ts";
+import { AuditCursorError, AuditListInput, downloadAudit, listAudit, PersonAuditFilter } from "./list.ts";
+import { calledBy, recordAudit } from "./record.ts";
 import { message } from "../messages/index.ts";
 import { readableRun } from "../workspace/access.ts";
 
 /**
  * The workspace's Audit rows, newest first, a page at a time (`listAudit`), narrowed by any filter.
- * Called by a Job (`audit_list`, `configure`): only rows naming no table or a table of the Job's, and no run it can't read.
+ * Called by a Job (`audit_list`, `configure`): only rows naming no table or a table of the Job's, no run it can't read, and no person's sign-in or sign-out.
+ * That tool's own schema leaves out the person (`platform/tools.ts`).
  */
-const list = managerProcedure.input(AuditFilter.extend({ cursor: z.string().max(1000).optional() })).handler(async ({ input, context }) => {
+const list = managerProcedure.input(AuditListInput.extend(PersonAuditFilter.shape)).handler(async ({ input, context }) => {
   const { cursor, ...filter } = input;
   const tables = context.job ? ((await rightsOf(context.db, context.job))?.tables ?? []) : "all";
   try {
@@ -24,6 +25,26 @@ const list = managerProcedure.input(AuditFilter.extend({ cursor: z.string().max(
     throw err;
   }
 });
+
+/**
+ * The rows the page's filter keeps, for a file the browser makes (`downloadAudit`). A download that gave any leaves its own row,
+ * saying how many, never what it was narrowed to: without that row, no download.
+ */
+const download = managerProcedure
+  .use(notJob)
+  .input(PersonAuditFilter)
+  .handler(async ({ input, context }) => {
+    const { workspaceId } = context.access;
+    const given = await downloadAudit(context.db, context.actorId, workspaceId, input);
+    if (!given.rows.length) return given;
+    await recordAudit(context.db, {
+      ...calledBy(context),
+      action: "audit.downloaded",
+      resource: { type: "workspace", id: workspaceId },
+      details: { items: given.rows.length },
+    });
+    return given;
+  });
 
 /**
  * The workspace's Audit rows counted per day of a range (`dailyAudit`): the rows `list` reads, so
@@ -53,4 +74,4 @@ const daily = managerProcedure.input(DailyRange).handler(async ({ input, context
 /** Where a trace is opened (`DISPAND_TRACE_URL`, with `{traceId}`), for the Audit page's links; null when it isn't set. */
 const traceUrl = memberProcedure.handler(({ context }) => ({ traceUrl: context.traceUrl ?? null }));
 
-export const audit = { list, daily, traceUrl };
+export const audit = { list, download, daily, traceUrl };
