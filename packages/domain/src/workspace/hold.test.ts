@@ -49,6 +49,7 @@ import type { PlaceGate } from "../engine/places.ts";
 import { Scheduler } from "../engine/scheduler.ts";
 import { runBound } from "../engine/views.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
+import { jobsAtWork } from "../exports/start.ts";
 import { ALL_TOOLS, callPlatformTool } from "../platform/call.ts";
 import { askedName, exposedName } from "../platform/exposed.ts";
 import { handleJobFiles } from "../platform/job-files.ts";
@@ -931,6 +932,8 @@ test.each(Object.entries(DELIVERIES))("while held, nothing is delivered to a Job
   for (let i = 0; i < 2; i++) await s.tick();
   expect(got()).toBe(0);
   expect(["running", "waiting"]).toContain(await s.statusOf(runId));
+  // A move waits for none of them.
+  expect(await s.db.transaction((tx) => jobsAtWork(tx, s.context.workspaceId))).toBe(0);
   await release(s.context);
   await go?.();
   for (let i = 0; i < 2; i++) await s.tick();
