@@ -609,6 +609,7 @@ const job = (id: string, over: Partial<HistoryRecord<"jobs">> = {}): HistoryReco
   agentChanged: null,
   setupWakeAt: null,
   setupPostponedAt: null,
+  planOverrideUntil: null,
   ...over,
 });
 const start: HistoryRecord<"sessions">["start"] = {
@@ -628,6 +629,7 @@ const start: HistoryRecord<"sessions">["start"] = {
   ],
   escalate: true,
   preferAgents: false,
+  asksNobody: false,
   resume: { cliSession: null, sessionId: "cs1" },
   files: [{ fileId: "a3", path: "files/photo.png" }],
 };
@@ -855,6 +857,10 @@ const HISTORY: History = {
     job("j10", { cause: { kind: "page", pageId: "pg1", depth: 0 }, trigger: { type: "manual", timezone: "Europe/Paris", own: true } }),
     job("j11", { ownerId: "p2", def: chat("ag2"), conversationId: "j11", trigger: { type: "connector", grantId: "x4" } }),
     job("j12", { cause: { kind: "schedule", scheduledFor: T(2), depth: 0 }, trigger: { type: "schedule", scheduledFor: T(2) }, status: "failed" }),
+    job("j14", {
+      ...{ agentId: "ag2", cause: { kind: "notes", pluginId: "pl1", depth: 0 }, planOverrideUntil: T(9) },
+      trigger: { type: "notes", pluginId: "pl1", readingId: "rl1", outputs: [{ name: "notes", value: "## 1.3.0" }] },
+    }),
     // What it failed at is run again, by someone else.
     job("j13", {
       ...{ cause: { kind: "schedule", scheduledFor: T(2), depth: 0 }, trigger: { type: "schedule", scheduledFor: T(2) } },
@@ -888,6 +894,7 @@ const HISTORY: History = {
         need: 1000,
         call: { tokens: 10, cap: 20, model: "some-model" },
         by: { scope: "agent", agentId: "ag1", triggerId: null, period: "day", name: "Greeter", never: false },
+        plan: null,
       },
       placement: { kind: "workspace" },
       tokens: { input: 10, output: 5, cacheRead: 0, cacheWrite: 0 },
@@ -909,6 +916,7 @@ const HISTORY: History = {
       pendingAction: {
         ...{ kind: "resume", paused: "jobLimit", need: null, call: null },
         by: { scope: "trigger", agentId: null, triggerId: "tr5", period: "month", name: null, never: true },
+        plan: null,
       },
       placement: { kind: "personal", enrollmentId: "x5", personId: "p1" },
       nativePlugins: [{ pluginId: "pl1", name: "greeter" }],
@@ -916,6 +924,14 @@ const HISTORY: History = {
     }),
     stepOf("sr3", "j3", { outputs: [{ name: "result", value: "Short." }] }),
     stepOf("sr4", "j4", { nodeId: "each", iteration: 2, status: "failed", error: "It failed" }),
+    // Its runner's login is at the limit a manager set.
+    stepOf("sr7", "j14", {
+      ...{ status: "pending", startedAt: null, finishedAt: null },
+      pendingAction: {
+        ...{ kind: "start", paused: "planLimit", need: null, call: null, by: null },
+        plan: { harness: "codex", window: "10080", until: T(9), runnerId: "rn1" },
+      },
+    }),
     // Every connection its rule matched is taken.
     stepOf("sr6", "j13", {
       ...{ status: "pending", startedAt: null, finishedAt: null, queuedAt: T(4), queueClass: "new" },
@@ -1209,7 +1225,29 @@ const HISTORY: History = {
         },
       ],
       groups: [{ name: "Route", items: [0, 1] }],
+      notes: null,
       ...{ questionId: "qu1", createdAt: T(3), settledAt: null },
+    },
+    // A fix of its reading of a plugin's newer version, for whom owns what it changes.
+    {
+      ...{ id: "pp2", ownerId: "p1", jobId: "j14", agentId: "ag2", plugin: null, outcome: "Greet as before", difference: "The tool has another name." },
+      items: [
+        {
+          ...{ tool: "agents_update", input: `{"id":"${inCode("ag1")}"}`, from: null, usedAt: null, pending: false, failed: false, interrupted: false },
+          ...{ contentRemoved: false, created: null, nameField: null, toolPermissions: null, shown: null },
+        },
+      ],
+      groups: null,
+      notes: {
+        ...{ readingId: "rl1", pluginId: "pl1", sha: "b".repeat(40), toId: "p2" },
+        edits: [
+          {
+            ...{ kind: "agent", useId: "ag1", field: "instructions", before: "Greet.", after: "Greet with `files`.", answers: `tool:${inCode("tl2")}` },
+            mark: "files",
+          },
+        ],
+      },
+      ...{ status: "draft", questionId: null, createdAt: T(4), settledAt: null },
     },
   ],
   setupSteps: [
@@ -1246,6 +1284,17 @@ const HISTORY: History = {
     { ...conflicted, id: "cf3", kind: "trigger", triggerId: "tr3", field: "config" },
     { ...conflicted, id: "cf4", kind: "table", tableId: "t1", field: "changes" },
     { ...conflicted, id: "cf5", kind: "skill_file", skillId: "sk1", field: "file:greet/SKILL.md", mine: null },
+  ],
+  releaseNotes: [
+    {
+      ...{ id: "rl1", pluginId: "pl1", sha: "b".repeat(40), version: "1.3.0", jobId: "j14", status: "drafted", reason: null },
+      uses: [{ element: `tool:${inCode("tl2")}`, kind: "agent", user: inCode("ag1"), name: "Greeter", ownerId: "p2", via: "toolIds", edited: true }],
+      ...{ changed: [`tool:${inCode("tl2")}`], shown: [{ text: `agent:${inCode("ag1")}|instructions`, digest: HASH }], noNotes: false, createdAt: T(4) },
+    },
+    {
+      ...{ id: "rl2", pluginId: "pl2", sha: SHA, version: null, jobId: null, status: "failed", reason: "harness" },
+      ...{ uses: [], changed: [], shown: null, noNotes: true, createdAt: T(4) },
+    },
   ],
   fires: [
     { id: "fi1", ownerId: "p1", triggerId: "tr2", workflowId: null, scheduledFor: T(2), status: "started", jobId: "j12", message: null, createdAt: T(2) },

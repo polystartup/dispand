@@ -121,6 +121,7 @@ const ENGINE: Partial<Record<HistoryKind, string>> = {
   spending: "totals the ledger adds up",
   calls: "what a provider or a CLI reported",
   conflicts: "values checked where a plugin's element and its update were made",
+  releaseNotes: "computed from a plugin's files, with what its Job found",
   fires: "the scheduler's log",
   events: "the engine's log, of cells the grid took",
   eventFires: "the scheduler's log",
@@ -313,7 +314,7 @@ const ELSEWHERE: Record<string, string> = {
       [
         "What a session is told or asks of more",
         "engine",
-        "roots.ts MAX_AGENTS|cli-harness.ts MAX_DENIED|scheduler.ts MAX_WALK_PAGES|cli-harness.ts MAX_FRAME_BYTES",
+        "roots.ts MAX_AGENTS|cli-harness.ts MAX_DENIED|scheduler.ts MAX_WALK_PAGES|scheduler.ts MAX_CUT_SHORT|scheduler.ts MAX_QUICK_POLLS|cli-harness.ts MAX_FRAME_BYTES",
       ],
       ["What one call sends or names, kept nowhere", "platform", "exposed.ts MAX_NAME|proposals.ts MAX_ROW_LABEL"],
       [

@@ -62,7 +62,7 @@ export const LONG: Partial<Record<Kind, Record<string, Long>>> = {
   },
   transcript: { text: FREE, "toolCalls[].callId": FREE, "toolCalls[].name": FREE, "toolCalls[].args": MADE, raw: MADE, callId: FREE, name: FREE, result: FREE },
   questions: { ...asked("payload"), "answer.feedback": TOLD, "answer.text": TOLD },
-  proposals: { "items[].input": MADE, "items[].shown": MADE },
+  proposals: { "items[].input": MADE, "items[].shown": MADE, "notes.edits[].before": FREE, "notes.edits[].after": FREE },
   conflicts: { old: MADE, mine: MADE, next: MADE, merged: MADE },
   fires: { message: TOLD },
   eventFires: { message: TOLD },

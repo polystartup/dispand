@@ -112,6 +112,7 @@ export const TABLES: Record<string, Place[]> = {
   proposals: history("proposals"),
   setup_steps: history("setupSteps"),
   plugin_conflicts: history("conflicts"),
+  plugin_readings: history("releaseNotes"),
   roots: history("roots"),
   trigger_fires: history("fires"),
   schedule_fires: history("fires"),

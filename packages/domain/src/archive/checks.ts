@@ -174,6 +174,7 @@ const ONE: { [K in SetupKind | HistoryKind]?: Record<string, (record: RecordOf<K
   conflicts: {
     field: (c) => ["agentId" in c ? c.agentId : "toolId" in c ? c.toolId : "triggerId" in c ? c.triggerId : "tableId" in c ? c.tableId : c.skillId, c.field],
   },
+  releaseNotes: { sha: (r) => [r.pluginId, r.sha] },
   fires: { scheduledFor: (f) => [f.triggerId, f.workflowId, sameTime(f.scheduledFor)] },
   eventFires: { eventId: (f) => [f.triggerId, f.eventId] },
   privateMemories: { path: (m) => [m.personId, m.agentId, m.path] },

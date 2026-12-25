@@ -7,6 +7,7 @@ import { detectImage, sweepAttachments } from "../data/files.ts";
 import type { Subject as AskedSubject } from "../agents/remember.ts";
 import { toolPermissionTarget } from "../agents/tool-ask.ts";
 import type { Db } from "../db/client.ts";
+import { inScope, SYSTEM } from "../db/scope.ts";
 import * as db from "../db/schema.ts";
 import { agentUpdated } from "../engine/agent-print.ts";
 import { type Harness, isCloud, type StartParams } from "../engine/harness.ts";
@@ -21,7 +22,8 @@ import { shapeProblem } from "../plugins/definition-shape.ts";
 import { buildPage } from "../pages/build.ts";
 import { pinnedFiles } from "../plugins/runner-servers.ts";
 import { hasPlaceholder } from "../plugins/components.ts";
-import { fixtureRepo, installReviewed, updatePlugin } from "../plugins/test-support.ts";
+import { followPlugins } from "../plugins/follow.ts";
+import { fixtureRepo, installReviewed, lawFirm, lawFirmMarket, updatePlugin } from "../plugins/test-support.ts";
 import { platformToolCaller } from "../platform/cloud.ts";
 import { callPlatformTool, type JobIdentity } from "../platform/call.ts";
 import { agentsWithTables } from "../platform/rights.ts";
@@ -102,6 +104,7 @@ async function numberHistory(at: Db, { number }: Numbered) {
     proposals: await at.select().from(db.proposals).orderBy(asc(db.proposals.createdAt)),
     setupSteps: await at.select().from(db.setupSteps).orderBy(asc(db.setupSteps.position)),
     conflicts: await at.select().from(db.pluginConflicts).orderBy(asc(db.pluginConflicts.createdAt)),
+    releaseNotes: await at.select().from(db.pluginReadings).orderBy(asc(db.pluginReadings.createdAt)),
     eventFires: await at.select().from(db.eventFires).orderBy(asc(db.eventFires.createdAt)),
     polls: await at.select().from(db.polls).orderBy(asc(db.polls.at)),
     notes: await at.select().from(db.notes).orderBy(asc(db.notes.createdAt), asc(db.notes.id)),
@@ -169,7 +172,7 @@ async function historyOf(
       return { kind: c.kind, eventId: event(c.eventId), jobId: nameOrNull("jobs", c.jobId), rootJobId: nameOrNull("jobs", c.rootJobId), depth: c.depth };
     if (c.kind === "poll" || c.kind === "webhook") return { ...c, triggerId: named("triggers", c.triggerId), itemId: named("items", c.itemId) };
     if (c.kind === "consult") return { ...c, questionId: named("questions", c.questionId), jobId: job(c.jobId) };
-    if (c.kind === "stem") return { ...c, pluginId: named("plugins", c.pluginId) };
+    if (c.kind === "stem" || c.kind === "notes") return { ...c, pluginId: named("plugins", c.pluginId) };
     if (c.kind === "page") return { ...c, pageId: named(["pages", "ownPages"], c.pageId) };
     return c;
   };
@@ -186,6 +189,7 @@ async function historyOf(
       };
     if (f.type === "webhook") return { type: f.type, triggerId: named("triggers", f.triggerId), itemId: named("items", f.itemId), outputs };
     if (f.type === "consult") return { type: f.type, questionId: named("questions", f.questionId), outputs };
+    if (f.type === "notes") return { type: f.type, pluginId: named("plugins", f.pluginId), readingId: named("releaseNotes", f.readingId), outputs };
     if (f.type === "stem") return { type: f.type, pluginId: named("plugins", f.pluginId), outputs };
     return { type: f.type, grantId: named([], f.grantId) };
   };
@@ -217,6 +221,7 @@ async function historyOf(
       recap: !!s.recap,
       escalate: !!s.escalate,
       preferAgents: !!s.preferAgents,
+      asksNobody: !!s.asksNobody,
     },
     askTargets: (s.askTargets ?? []).map(({ kind, id, name, description }) =>
       kind === "agent" ? { kind, agentId: named("agents", id), name, description } : { kind, personId: named("people", id), name, description },
@@ -394,7 +399,7 @@ async function historyOf(
         },
         shareVersion: r.shareVersion,
         agentChanged: r.agentPrint === null ? null : (await agentUpdated(at, r, r.def ?? defs.get(`${r.workflowId} ${r.version}`) ?? null)) !== null,
-        ...{ setupWakeAt: when(r.setupWakeAt), setupPostponedAt: when(r.setupPostponedAt) },
+        ...{ setupWakeAt: when(r.setupWakeAt), setupPostponedAt: when(r.setupPostponedAt), planOverrideUntil: when(r.planOverrideUntil) },
       })),
     ),
     steps: rows.steps.map((s) => ({
@@ -435,6 +440,7 @@ async function historyOf(
       pendingAction: s.pendingAction && {
         ...{ kind: s.pendingAction.kind, paused: s.pendingAction.paused ?? null, need: s.pendingAction.need ?? null, call: s.pendingAction.call ?? null },
         by: s.pendingAction.by ? { ...holder(s.pendingAction.by), name: s.pendingAction.by.name ?? null, never: !!s.pendingAction.by.never } : null,
+        plan: s.pendingAction.plan ? { ...s.pendingAction.plan, runnerId: nameOrNull("runners", s.pendingAction.plan.runnerId) } : null,
       },
       placement:
         s.placement &&
@@ -625,6 +631,14 @@ async function historyOf(
         outcome: p.outcome,
         difference: p.difference,
         groups: p.groups,
+        notes: p.notes && {
+          ...{ readingId: named("releaseNotes", p.notes.readingId), pluginId: named("plugins", p.notes.pluginId), sha: p.notes.sha },
+          toId: nameOrNull("people", p.notes.to),
+          edits: p.notes.edits.map((e) => ({
+            ...{ kind: e.use.kind, useId: named(["agents", "triggers", "workflows", "deletedWorkflows"], e.use.id), field: e.field, mark: e.mark },
+            ...{ before: text(e.before), after: text(e.after), answers: text(e.answers) },
+          })),
+        },
         status: p.status,
         questionId: nameOrNull("questions", p.questionId),
       },
@@ -668,6 +682,16 @@ async function historyOf(
       if (c.kind === "table") return { ...of, kind: c.kind, tableId: named("tables", c.elementId) };
       return { ...of, kind: c.kind, skillId: named("skills", c.elementId) };
     }),
+    releaseNotes: rows.releaseNotes.map((r) => ({
+      ...{ id: named("releaseNotes", r.id), pluginId: its("plugins", r.pluginId)!, sha: r.sha, version: r.version, jobId: its("jobs", r.runId) },
+      ...{ status: r.status, reason: r.reason, noNotes: !!r.facts.noNotes, createdAt: iso(r.createdAt) },
+      uses: r.facts.uses.map(({ use, ...u }) => ({
+        ...{ element: text(u.element), kind: use.kind, user: text(use.id), name: use.name, ownerId: nameOrNull("people", use.ownerId) },
+        ...{ via: u.via, edited: u.edited },
+      })),
+      changed: r.facts.changed.map(text),
+      shown: r.facts.shown ? Object.entries(r.facts.shown).map(([key, digest]) => ({ text: text(key), digest })) : null,
+    })),
     fires: [...(await at.select().from(db.triggerFires)), ...(await at.select().from(db.scheduleFires))].map((f) => ({
       ...{ id: next("fi"), ownerId: its("people", f.ownerId), triggerId: "triggerId" in f ? its("triggers", f.triggerId) : null },
       ...{ workflowId: "workflowId" in f ? its(["workflows", "deletedWorkflows"], f.workflowId) : null, scheduledFor: iso(f.scheduledFor) },
@@ -1831,6 +1855,56 @@ test("a Job made when its agent had a bundle that is gone since", async () => {
   const { history, its, repairs } = await exported(context);
   expect(history.jobs.find((j) => j.id === its("jobs", runId))!.agent!.bundles).toEqual(["data"]);
   expect(repairs).toMatchObject([{ kind: "jobs", id: its("jobs", runId), at: "agent.bundles", change: "removed" }]);
+});
+
+test("a plugin's newer version Stem read, with the fix it drafted, and a person's limit on their plan their Job goes past", async () => {
+  let edit: Record<string, string> = {};
+  const { context, engine, agent, once } = await working(
+    () => ({ toolCalls: [{ id: "n1", name: "notes_propose", args: { outcome: "Plain words", difference: "It writes plainly now.", edits: [edit] } }], usage }),
+    () => ({ text: "Drafted.", usage }),
+  );
+  const { harnessId } = agent;
+  const app = { ...context, gitFileUrls: true };
+  const fx = lawFirmMarket();
+  onTestFinished(() => fx.remove());
+  const market = await call(router.marketplaces.add, { url: fx.repo.url }, { context: app });
+  await call(router.agents.ensureAssistant, { harnessId }, { context: app });
+  const entry = { marketplaceId: market.id, entryName: "law-firm" };
+  const { reviewed } = await call(router.plugins.preview, entry, { context: app });
+  const setup = { primitives: ["Clients", "Matters", "Research"], agents: [{ name: "Drafting", harnessId }] };
+  const { pluginId } = await call(router.plugins.install, { ...entry, reviewed, setup }, { context: app });
+  const [drafting] = await context.db.select().from(db.agents).where(eq(db.agents.pluginComponent, "Drafting"));
+  await context.db.insert(db.agentConsults).values({ agentId: agent.id, consultedId: drafting!.id });
+  await call(router.plugins.setReleaseNotes, { on: true }, { context: app });
+  edit = { use: `agent:${agent.id}`, field: "instructions", value: "Be brief and plain.", answers: `agent:${drafting!.id}` };
+  const file = "com.dispand/agents/drafting.md";
+  const sha = fx.plugin.commit({ [file]: lawFirm()[file]!.replace(/\n---\n[\s\S]*$/, "\n---\nPlain words.\n"), "CHANGELOG.md": "# Changelog\n\nPlain words." });
+  await inScope(SYSTEM, () => followPlugins(app, new Date()));
+  const [run] = await context.db.select().from(db.runs);
+  await once(run!.id, (r) => r.status === "succeeded");
+  await engine.stop();
+  const until = new Date("2099-01-01T00:00:00Z");
+  await context.db.update(db.runs).set({ planOverrideUntil: until });
+  const { history, its, plugins, repairs } = await exported(app);
+  const [plugin, reading] = [its("plugins", pluginId), its("releaseNotes", (await context.db.select().from(db.pluginReadings))[0]!.id)];
+  expect(plugins[0]).toMatchObject({ version: "1.0.0" });
+  expect(history.jobs).toMatchObject([
+    { cause: { kind: "notes", pluginId: plugin }, trigger: { type: "notes", readingId: reading }, planOverrideUntil: until.toISOString() },
+  ]);
+  const [used, answered_] = [inCode(its("agents", agent.id)), `agent:${inCode(its("agents", drafting!.id))}`];
+  expect(history.releaseNotes).toMatchObject([
+    {
+      ...{ id: reading, pluginId: plugin, sha, status: "drafted", uses: [{ element: answered_, user: used, via: "consults" }], changed: [answered_] },
+      shown: [{ text: `agent:${used}|instructions` }],
+    },
+  ]);
+  expect(history.proposals).toMatchObject([
+    {
+      status: "draft",
+      notes: { readingId: reading, sha, edits: [{ kind: "agent", useId: its("agents", agent.id), before: "Be brief.", answers: answered_ }] },
+    },
+  ]);
+  expect(repairs).toEqual([]);
 });
 
 test("a Job that left nothing where its trigger asks, run again, one tried by a person, and the note one left", async () => {
