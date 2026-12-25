@@ -2,7 +2,7 @@ import { ORPCError } from "@orpc/server";
 import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { skillsAndTools } from "../agents/skills-and-tools.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, skillPackageTools, tools, toolSignIns, type TriggerAccess, triggers } from "../db/schema.ts";
+import { skillPackageTools, tools, toolSignIns, type TriggerAccess, triggers } from "../db/schema.ts";
 import { lockTriggers } from "../engine/step-rows.ts";
 import { type Message, message, say } from "../messages/index.ts";
 import { covers } from "../runners/grants.ts";
@@ -74,21 +74,20 @@ export async function privateUse(tx: Db | Tx, t: Opened & { agentId: string; con
 }
 type Uses = { any: boolean; some: boolean; all: boolean };
 
-/** Every sign-in the person has where the agent is: what a trigger they open now is opened for, whatever its agent has. */
-async function signInsNow(tx: Tx, agentId: string, person: string): Promise<string[]> {
+/** The person's sign-ins on the tools the trigger uses now: what it is opened for as they open it. */
+async function signInsNow(tx: Tx, agentId: string, config: TriggerConfig, person: string): Promise<string[]> {
   const rows = await tx
     .select({ id: toolSignIns.id })
     .from(toolSignIns)
-    .innerJoin(agents, eq(agents.workspaceId, toolSignIns.workspaceId))
-    .where(and(eq(agents.id, agentId), eq(toolSignIns.userId, person)))
+    .where(and(inArray(toolSignIns.toolId, await privateUsed(tx, agentId, config)), eq(toolSignIns.userId, person)))
     .orderBy(toolSignIns.id);
   return rows.map((s) => s.id);
 }
 
-/** The columns that open a trigger on the agent to `person`'s private accounts, in their name. */
-export const openedNow = async (tx: Tx, agentId: string, person: string) => ({
+/** The columns that open a trigger, on the agent and with this config, to `person`'s private accounts, in their name. */
+export const openedNow = async (tx: Tx, agentId: string, config: TriggerConfig, person: string) => ({
   privateOpenedBy: person,
-  privateOpenedFor: await signInsNow(tx, agentId, person),
+  privateOpenedFor: await signInsNow(tx, agentId, config, person),
 });
 
 /**
@@ -133,7 +132,7 @@ export async function privateUseAfter(
   const now = previous?.access ?? (uses ? "private" : "workspace");
   if (asked !== undefined && asked !== now && !owns) throw new ORPCError("FORBIDDEN", message("triggers.ownAccess"));
   const access = asked ?? (starts && owns ? "private" : now);
-  if (owns && uses && (starts || asked === "private")) return { access, ...(await openedNow(tx, agentId, person)) };
+  if (owns && uses && (starts || asked === "private")) return { access, ...(await openedNow(tx, agentId, config, person)) };
   const ended = previous && (ownerId !== previous.ownerId || moved);
   if (!previous || ended) return { access, privateOpenedBy: null, privateOpenedFor: [] };
   return { access, privateOpenedBy: previous.privateOpenedBy, privateOpenedFor: previous.privateOpenedFor };
@@ -145,12 +144,16 @@ export async function privateUseAfter(
  */
 export async function openTheirs(tx: Tx, agentId: string, person: string) {
   const theirs = and(eq(triggers.agentId, agentId), eq(triggers.ownerId, person), sql`${triggers.config}->>'placement' is distinct from 'chat'`);
-  return (
-    tx
-      .update(triggers)
-      .set({ access: "private", ...(await openedNow(tx, agentId, person)) })
-      // Several, so locked by id first (`lockTriggers`), after their agent, which the caller holds.
-      .where(inArray(triggers.id, lockTriggers(tx, theirs, "no key update")))
-      .returning()
-  );
+  // Several, so locked by id first (`lockTriggers`), after their agent, which the caller holds.
+  const ids = (await lockTriggers(tx, theirs, "no key update")).map((t) => t.id);
+  const opened: (typeof triggers.$inferSelect)[] = [];
+  for (const { id, config } of await tx.select().from(triggers).where(inArray(triggers.id, ids)))
+    opened.push(
+      ...(await tx
+        .update(triggers)
+        .set({ access: "private", ...(await openedNow(tx, agentId, config, person)) })
+        .where(eq(triggers.id, id))
+        .returning()),
+    );
+  return opened;
 }

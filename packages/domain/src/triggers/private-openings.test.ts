@@ -4,12 +4,13 @@ import { expect, test, vi } from "vitest";
 import type { Db, Tx } from "../db/client.ts";
 import { forced, settled, waitingSessions } from "../db/test-support.ts";
 import { calledBy } from "../audit/record.ts";
-import { agents, toolSignInAgents, toolSignIns, tools, workspaceMembers } from "../db/schema.ts";
+import { agents, toolSignInAgents, toolSignIns, tools, triggers, workspaceMembers } from "../db/schema.ts";
 import { storedSentence } from "../messages/index.ts";
 import { router } from "../rpc/router.ts";
 import { onPostgres } from "../runners/test-tags.ts";
 import { InstalledTools } from "../tools/executor.ts";
 import { keepAnswer } from "../tools/sign-in-for.ts";
+import { signInOwn } from "../tools/test-support-own.ts";
 import type { TriggerConfig } from "./model.ts";
 import { MINUTE, privateMail, type PrivateMail } from "./test-support-private.ts";
 
@@ -239,6 +240,57 @@ test("a poll that is off can't be saved with a writing action, and one whose act
   await s.update(s.pat, id, { enabled: false, config: s.poll("mail") });
   await expect(s.update(s.pat, id, { name: "Evening" })).rejects.toMatchObject(refused);
   expect(await s.row(id)).toMatchObject({ enabled: false, name: "Morning" });
+});
+
+/** "Diary", another tool of private accounts, that no agent has yet; Pat signed in on it. */
+async function withDiary(s: PrivateMail) {
+  const server = { url: "https://diary.example.com/mcp", transport: "streamable-http" as const, headers: {}, auth: "oauth" as const };
+  const { id } = await call(router.tools.create, { ...server, name: "Diary", signInMode: "private" }, { context: s.owner });
+  const [mail] = await s.db.select().from(tools).where(eq(tools.id, s.toolIds.mail));
+  await s.db.update(tools).set({ actions: mail!.actions }).where(eq(tools.id, id));
+  const connect = async () => {
+    const signIn = await signInOwn(s.owner, id, "pat");
+    await s.db.update(toolSignIns).set({ createdAt: s.time.now() }).where(eq(toolSignIns.id, signIn));
+  };
+  await connect();
+  const give = (...toolIds: string[]) => call(router.agents.update, { ...s.clerk, id: s.agent.id, toolIds }, { context: s.owner });
+  return { id, connect, give };
+}
+
+test("allowing a trigger covers the accounts of the tools it uses then, not those of a tool its agent is given later", async () => {
+  const s = await calling();
+  const diary = await withDiary(s);
+  // Not the first there, which any trigger opened before uses.
+  await diary.connect();
+  const mine = async (toolId: string) => (await s.db.select().from(toolSignIns).where(eq(toolSignIns.toolId, toolId)))[0]!.id;
+  const made = await s.make(s.pat, s.CONFIGS.schedule);
+  const poll = await s.make(s.pat, s.poll("mail"));
+  const mail = [await mine(s.toolIds.mail)];
+  for (const { id } of [made, poll]) expect((await s.row(id)).privateOpenedFor).toEqual(mail);
+  // As by Allow, once the one it was opened for ended.
+  await s.signIn("pat");
+  await s.allow(made.id);
+  expect((await s.row(made.id)).privateOpenedFor).toEqual([await mine(s.toolIds.mail)]);
+  await diary.give(s.toolIds.mail, diary.id);
+  expect(await s.without(made.id)).toBe(true);
+  await s.allow(made.id);
+  expect(await s.without(made.id)).toBe(false);
+  expect((await s.row(made.id)).privateOpenedFor.toSorted()).toEqual([await mine(s.toolIds.mail), await mine(diary.id)].sort());
+});
+
+test("giving an agent its first private tool opens each trigger of who gave it for what that one uses", async () => {
+  const s = await privateMail(["shared"]);
+  const diary = await withDiary(s);
+  const mine = async (toolId: string) => (await s.db.select().from(toolSignIns).where(eq(toolSignIns.toolId, toolId)))[0]!.id;
+  const [made, polling] = [await s.make(s.pat, s.CONFIGS.schedule), await s.make(s.pat, s.CONFIGS.webhook)];
+  // One that polls Mail, which its agent lost since.
+  await s.db
+    .update(triggers)
+    .set({ kind: "poll", config: s.poll("mail"), enabled: false })
+    .where(eq(triggers.id, polling.id));
+  await call(router.agents.update, { ...s.clerk, id: s.agent.id, toolIds: [diary.id] }, { context: s.pat });
+  expect((await s.row(made.id)).privateOpenedFor).toEqual([await mine(diary.id)]);
+  expect((await s.row(polling.id)).privateOpenedFor.toSorted()).toEqual([await mine(diary.id), await mine(s.toolIds.mail)].sort());
 });
 
 const leave = async (s: PrivateMail, userId: string) => {

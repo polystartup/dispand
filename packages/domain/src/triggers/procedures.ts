@@ -599,7 +599,7 @@ const allowAccount = memberProcedure
       const [updated] = await tx
         .update(triggersTable)
         .set({
-          ...(await openedNow(tx, previous.agentId, context.actorId)),
+          ...(await openedNow(tx, previous.agentId, previous.config, context.actorId)),
           changedBy: context.actorId,
           updatedAt: now,
           ...(polls ? { pollCursor: null, lastCheckedAt: null } : {}),

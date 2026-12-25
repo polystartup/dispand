@@ -1109,7 +1109,7 @@ export const triggers = pgTable(
     // Who opened its use of a private account (`privateUseAfter`, `triggers/private-use.ts`): its Jobs and polls use theirs, while they are
     // still its owner (`ownTrigger`, `runners/grants.ts`). Null: none is used.
     privateOpenedBy: text("private_opened_by").references(() => user.id, { onDelete: "set null" }),
-    // The sign-ins they had here as they opened it (`tool_sign_ins.id`): it uses no later one that replaced another (`covers`).
+    // The sign-ins they had on the tools it used as they opened it (`tool_sign_ins.id`): it uses no later one that replaced another (`covers`).
     privateOpenedFor: jsonb("private_opened_for").$type<string[]>().notNull().default([]),
     // When it was last opened, to the workspace by its owner or, once it had been private, to a new owner: what its polls and its URL took before is told to
     // whose it was then, and starts no Job (`reaches`, `triggers/history.ts`).
