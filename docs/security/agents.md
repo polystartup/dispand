@@ -98,7 +98,8 @@
 - **A trial is its presser's Job, steered.** `jobs.try` (a member's, never a Job's) starts one Job of a Schedule, Poll
   or Table change trigger now, for the person who pressed, marked a trial: steered from its start, so every change it
   wants waits for that person's approval, and on the workspace's credential, never their subscription (`ownActor`). It
-  reads what its agent reads, and changes nothing of the trigger.
+  reads what its agent reads. Starting it changes nothing of the trigger (its firing and cap stay as they are); a change
+  to the trigger the Job wants waits for that approval like any other.
 - **A session gets its agent's skills and tools, and no more.** For a Job, what its snapshot
   holds and the agent still has (on a runner, a skill taken away stays until the session ends, a tool is refused as soon as the runner is told); for a workflow run, the agent's as they are. A tool reached by
   URL is called on the server only, for cloud sessions, with its sealed headers opened for that
