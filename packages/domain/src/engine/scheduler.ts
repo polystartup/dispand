@@ -1,4 +1,4 @@
-import { and, asc, type Column, count, desc, eq, gt, inArray, isNull, max, notInArray, sql } from "drizzle-orm";
+import { and, asc, type Column, count, desc, eq, gt, inArray, isNull, max, not, notInArray, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { detached, eachScope, inRunScope, inScope, refuses, type Scope, SYSTEM } from "../db/scope.ts";
 import {
@@ -35,7 +35,8 @@ import { signInOf } from "../tools/catalog.ts";
 import { removedFrom, signInFor } from "../tools/sign-in-for.ts";
 import { signInBy } from "../tools/store.ts";
 import { covers, ownTrigger } from "../runners/grants.ts";
-import { recordedName, standing, stands } from "../triggers/access.ts";
+import { recordedName, recordedPrivate, standing, stands } from "../triggers/access.ts";
+import { beforeOpening, reaches } from "../triggers/history.ts";
 import { canonicalJson, JOB, takesItems, type TriggerConfig } from "../triggers/model.ts";
 import { latestFireBetween, nextFireAfter } from "../workflows/schedule.ts";
 import {
@@ -137,7 +138,7 @@ async function skipped(
  */
 function pollRun(
   workspaceId: string,
-  trigger: Pick<TriggerRow, "id" | "ownerId" | "agentId">,
+  trigger: Pick<TriggerRow, "id" | "ownerId" | "agentId" | "access">,
   config: PollConfig,
   status: Exclude<PollStatus, "calling">,
   found: number,
@@ -150,7 +151,15 @@ function pollRun(
     action: "poll.run",
     resource: { type: "trigger", id: trigger.id },
     result: status === "failed" ? "failed" : "ok",
-    details: { triggerId: trigger.id, toolId: config.toolId, action: config.action, status, found, ...(confirmation ? { confirmation } : {}) },
+    details: {
+      triggerId: trigger.id,
+      ...recordedPrivate(trigger),
+      toolId: config.toolId,
+      action: config.action,
+      status,
+      found,
+      ...(confirmation ? { confirmation } : {}),
+    },
   };
 }
 
@@ -655,7 +664,8 @@ export class Scheduler {
       .for("update", { skipLocked: true });
     const claimed: Claimed[] = [];
     for (const t of due) {
-      if (t.config.kind !== "poll") continue;
+      // Opened since this tick began: what it found now would count as from before. It stays due.
+      if (t.config.kind !== "poll" || beforeOpening(t, now)) continue;
       const config = t.config;
       await tx
         .update(triggers)
@@ -943,13 +953,14 @@ export class Scheduler {
         const [trigger] = await tx.select().from(triggers).where(eq(triggers.id, triggerId)).for("no key update", { skipLocked: true });
         if (!trigger) return [];
         const room = await this.room(tx, trigger, now);
-        if (room === 0 && trigger.enabled) return [];
+        // Without room, only what will start no Job is decided: it doesn't wait for a budget to let go.
+        const full = room === 0 && trigger.enabled;
         const items = await tx
           .select()
           .from(pollItems)
-          .where(and(eq(pollItems.triggerId, triggerId), eq(pollItems.status, "deferred")))
+          .where(and(eq(pollItems.triggerId, triggerId), eq(pollItems.status, "deferred"), full ? not(reaches(pollItems, null)) : undefined))
           .orderBy(asc(pollItems.firstSeen), asc(pollItems.id))
-          .limit(trigger.enabled ? room : EVENT_BATCH)
+          .limit(trigger.enabled && !full ? room : EVENT_BATCH)
           .for("update", { of: pollItems, skipLocked: true });
         return this.fireItems(tx, trigger, items, now, room);
       });
@@ -957,20 +968,27 @@ export class Scheduler {
 
   /**
    * Decides deferred items of one locked poll or webhook trigger: refused when it is off, or when it took them
-   * while it was private and is open to the workspace now (a poll's new ones come here as they are recorded), out of
+   * before it was last opened (`reaches`; a poll's new ones come here as they are recorded), out of
    * scope when a poll's agent may no longer read its action (checked again before any Job), else a
    * Job for each of the first `room`, the rest left deferred.
    */
   private async fireItems(tx: Tx, trigger: TriggerRow, waiting: ItemRow[], now: Date, room: number): Promise<string[]> {
-    const early = waiting.filter((i) => trigger.access === "workspace" && trigger.openedAt !== null && i.firstSeen < trigger.openedAt).map((i) => i.id);
-    const items = waiting.filter((i) => !early.includes(i.id));
-    if (early.length) {
-      await tx
-        .update(pollItems)
-        .set({ status: "refused", message: stored("engine.fire.private") })
-        .where(inArray(pollItems.id, early));
-      await skipped(tx, trigger, trigger.kind === "webhook" ? "webhook" : "poll", "refused", { items: early.length });
-    }
+    if (waiting.length === 0) return [];
+    const all = inArray(
+      pollItems.id,
+      waiting.map((i) => i.id),
+    );
+    const early = await tx
+      .update(pollItems)
+      .set({ status: "refused", message: stored("engine.fire.private") })
+      .where(and(all, not(reaches(pollItems, null))))
+      .returning({ id: pollItems.id, ownerId: pollItems.ownerId });
+    // Recorded for whose each was, under no name: nobody else is told that they came (`openTriggers`, `audit/list.ts`).
+    for (const ownerId of new Set(early.map((i) => i.ownerId)))
+      await skipped(tx, { ...trigger, ownerId, access: "private" }, trigger.kind === "webhook" ? "webhook" : "poll", "refused", {
+        items: early.filter((i) => i.ownerId === ownerId).length,
+      });
+    const items = waiting.filter((i) => !early.some((e) => e.id === i.id));
     const ids = items.map((i) => i.id);
     if (ids.length === 0) return [];
     if (!trigger.enabled || !takesItems(trigger.config.kind) || !(await stands(tx, trigger))) {

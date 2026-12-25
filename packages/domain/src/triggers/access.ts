@@ -59,6 +59,8 @@ export const PRIVATE_NAME = "Private trigger";
 
 /** A trigger's name for a record others read (the Audit, its Jobs' spending, a plugin's removal). */
 export const recordedName = (trigger: { name: string; access: string }) => (trigger.access === "workspace" ? trigger.name : PRIVATE_NAME);
+/** What a record that names no trigger keeps of a private one, so that it stays its owner's once the trigger is opened (`openTriggers`, `audit/list.ts`). */
+export const recordedPrivate = (trigger: { access: string }) => (trigger.access === "workspace" ? {} : { triggerName: PRIVATE_NAME });
 /** `recordedName`, in a query. */
 export const recordedNameSql = sql<string>`case when ${triggers.access} = 'workspace' then ${triggers.name} else ${PRIVATE_NAME} end`;
 

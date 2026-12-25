@@ -7,6 +7,7 @@ import { byOf, type HeldBy, heldByMark, lastPaused } from "./audit.ts";
 import { heldBy } from "./holds.ts";
 import { budgetOf } from "./items.ts";
 import { recordedNameSql } from "../triggers/access.ts";
+import { reaches } from "../triggers/history.ts";
 import { takesItems } from "../triggers/model.ts";
 import { lockedZone } from "./periods.ts";
 import { type Applying, noRoom, periodState, type Subject } from "./scopes.ts";
@@ -63,7 +64,8 @@ function itemHeldBy(table: typeof pollItems | typeof eventFires, by?: By) {
     : by.scope === "workspace"
       ? sql`${table.heldBy}->>'scope' = 'workspace'`
       : sql`${table.heldBy}->>'scope' = ${by.scope} and ${table.heldBy}->>'id' = ${by.id ?? ""}`;
-  return and(eq(table.status, "deferred"), held);
+  // One from before its trigger was opened starts no Job: it waits for nothing, and is refused at the next tick.
+  return and(eq(table.status, "deferred"), held, "firstSeen" in table ? reaches(table, null) : undefined);
 }
 
 /** The triggers of the workspace: where its waiting items are. */

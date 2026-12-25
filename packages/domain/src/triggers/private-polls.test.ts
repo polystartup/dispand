@@ -220,8 +220,10 @@ test("a poll or a webhook opened to the workspace shows what it took before to i
   await s.tick();
   expect(await ids(s.pat)).toEqual(["m1", "m2", "m3", "m4"]);
   for (const context of [s.sam, s.mia]) expect(await ids(context)).toEqual(["m4"]);
+  // Taken over, it is opened again, to its new owner.
   await s.update(s.sam, s.id, { takeOver: true });
-  expect(await ids(s.sam)).toEqual(["m4"]);
+  for (const context of [s.sam, s.mia]) expect(await ids(context)).toEqual([]);
+  expect(await ids(s.pat)).toEqual(["m1", "m2", "m3", "m4"]);
   // Never private: everyone's from the start.
   const open = await s.make(s.pat, s.poll("shared"), { access: "workspace" });
   await s.tick();

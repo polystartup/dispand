@@ -686,7 +686,7 @@
     "fire": {
       "changed": "Le déclencheur a été modifié : il lit autre chose maintenant.",
       "notWatching": "Le déclencheur ne surveille plus ce changement.",
-      "private": "Reçu pendant que le déclencheur était privé : il ne lance aucun Job de l’espace de travail."
+      "private": "Reçu avant que le déclencheur soit ouvert à l’espace de travail ou change de propriétaire : il ne lance aucun Job."
     }
   },
   "harness": {

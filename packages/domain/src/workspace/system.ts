@@ -5,6 +5,7 @@ import { STALE_TICK_MS } from "../engine/scheduler.ts";
 import { managerProcedure } from "../rpc/context.ts";
 import { workspaceRunners } from "../runners/procedures.ts";
 import { openTrigger, triggerReader } from "../triggers/access.ts";
+import { reaches } from "../triggers/history.ts";
 
 /**
  * What a workspace's managers check when something seems wrong (the System page): its runners and
@@ -35,6 +36,7 @@ const status = managerProcedure.handler(async ({ context }) => {
         eq(triggers.kind, "poll"),
         eq(triggers.enabled, true),
         openTrigger(triggerReader(context)),
+        reaches(polls, context.job ? null : context.actorId),
         ne(polls.status, "calling"),
       ),
     )

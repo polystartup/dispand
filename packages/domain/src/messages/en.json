@@ -686,7 +686,7 @@
     "fire": {
       "changed": "The trigger was changed: it reads something else now.",
       "notWatching": "The trigger no longer watches this change.",
-      "private": "It came while the trigger was private: it starts no Job of the workspace."
+      "private": "It came before the trigger was opened to the workspace or changed owner: it starts no Job."
     }
   },
   "harness": {

@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, isNotNull, isNull, like, lte, ne, or, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, isNull, like, lte, ne, notInArray, or, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, audit, runs, triggers, user } from "../db/schema.ts";
@@ -6,7 +6,7 @@ import { jobAgentNameSql } from "../jobs/agent-name.ts";
 import type { TableScope } from "../platform/bundles.ts";
 import { readableIds, readableRun, type RunReader } from "../workspace/access.ts";
 import { openTrigger, PRIVATE_NAME, type TriggerReader } from "../triggers/access.ts";
-import { AUDIT_ACTIONS, AUDIT_FAMILIES, AUDIT_RESOURCES, AUDIT_RESULTS } from "./model.ts";
+import { AUDIT_ACTIONS, AUDIT_FAMILIES, AUDIT_RESOURCES, AUDIT_RESULTS, type AuditAction } from "./model.ts";
 
 /** Rows per page of `listAudit`, newest first. */
 export const AUDIT_PAGE = 50;
@@ -74,16 +74,23 @@ export function readableRows(readable: SQL): SQL {
 const ownMemory = (viewerId: string, isJob: boolean) =>
   or(ne(audit.action, "memory.written"), sql`${audit.details}->>'scope' is distinct from 'person'`, isJob ? undefined : eq(audit.ownerId, viewerId));
 
+/** The rows of what a trigger took in, or of an item it started nothing for: with counts and sizes. */
+const HISTORY: AuditAction[] = ["poll.run", "poll.itemRetried", "webhook.received", "job.skipped"];
+
 /**
  * No row about a trigger the reader may not open, by its resource or its details, nor about one deleted while private, but what they did or
  * had done themselves: records call it `PRIVATE_NAME`.
  */
 function openTriggers(reader: TriggerReader): SQL {
+  const mine = reader.job ? sql`false` : sql`${audit.ownerId} is not distinct from ${reader.ownerId}`;
   const open = (id: SQL) => sql`(${id} is null
     or not exists (select 1 from ${triggers} where ${triggers.id} = ${id} and (${openTrigger(reader)}) is not true)
       and (exists (select 1 from ${triggers} where ${triggers.id} = ${id}) or ${audit.details}->>'triggerName' is distinct from ${PRIVATE_NAME}
-        or ${reader.job ? sql`false` : sql`${audit.ownerId} is not distinct from ${reader.ownerId} or ${audit.actor}->>'userId' is not distinct from ${reader.ownerId}`}))`;
-  return and(open(sql`case when ${audit.resourceType} = 'trigger' then ${audit.resourceId} end`), open(sql`${audit.details}->>'triggerId'`))!;
+        or ${mine} or ${reader.job ? sql`false` : sql`${audit.actor}->>'userId' is not distinct from ${reader.ownerId}`}))`;
+  // What it took in while private stays its owner's of then (`reaches`, `triggers/history.ts`): these rows say so by the name they keep.
+  const history = sql`(${notInArray(audit.action, HISTORY)} or ${audit.details}->>'triggerName' is distinct from ${PRIVATE_NAME} or ${mine}
+    or exists (select 1 from ${triggers} where ${triggers.id} = ${audit.resourceId} and ${triggers.access} = 'private' and ${triggers.ownerId} = ${audit.ownerId}))`;
+  return and(history, open(sql`case when ${audit.resourceType} = 'trigger' then ${audit.resourceId} end`), open(sql`${audit.details}->>'triggerId'`))!;
 }
 
 /** A cursor that isn't one of ours. */

@@ -25,6 +25,7 @@ import { tableScope } from "../platform/rights.ts";
 import { tableInUse } from "../data/tables.ts";
 import { message, type Message, type MessageKey, type MessageValues, say } from "../messages/index.ts";
 import { filesOverridden } from "../skills/runner-access.ts";
+import { reaches } from "../triggers/history.ts";
 import { agentInUse } from "../workflows/procedures.ts";
 
 // What an uninstall asks about. A plugin's element goes with its plugin unless one of three
@@ -389,7 +390,7 @@ export async function inUse(
     const [items] = await db
       .select({ n: count() })
       .from(pollItems)
-      .where(and(eq(pollItems.triggerId, t.id), eq(pollItems.status, "deferred")));
+      .where(and(eq(pollItems.triggerId, t.id), eq(pollItems.status, "deferred"), reaches(pollItems, null)));
     if (held!.n + items!.n) reasons.push(say("plugins.reason.held", { count: held!.n + items!.n }));
     if (widgetRows.some((w) => w.triggerId === t.id)) reasons.push(say("plugins.reason.dashboardStarts"));
     const needs = [pollTool(t), watched(t)].flatMap((id) => (id && ids.tool.has(id) ? [key("tool", id)] : id && ids.table.has(id) ? [key("table", id)] : []));

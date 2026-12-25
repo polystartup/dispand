@@ -4,6 +4,7 @@ import type { Tx } from "../db/client.ts";
 import { messages, pollItems, questions, runs, triggers } from "../db/schema.ts";
 import { stored, storedText } from "../messages/index.ts";
 import { meter } from "../telemetry/index.ts";
+import { recordedPrivate } from "../triggers/access.ts";
 
 /** The Jobs one poll item may start: its first, and more after a transient failure (`retryPollItem`). */
 export const POLL_ITEM_JOBS = 3;
@@ -44,7 +45,7 @@ export async function retryPollItem(tx: Tx, run: typeof runs.$inferSelect): Prom
   // source changed. Skipped while held (an edit, a poll's claim, a delete of the agent, which locks
   // its triggers, then its runs, which this transaction holds): the item then stays `started`.
   const [trigger] = await tx
-    .select({ enabled: triggers.enabled, updatedAt: triggers.updatedAt })
+    .select({ enabled: triggers.enabled, updatedAt: triggers.updatedAt, access: triggers.access })
     .from(triggers)
     .where(eq(triggers.id, triggerId))
     .for("key share", { skipLocked: true });
@@ -88,7 +89,7 @@ export async function retryPollItem(tx: Tx, run: typeof runs.$inferSelect): Prom
     jobId: run.id,
     action: "poll.itemRetried",
     resource: { type: "trigger", id: triggerId },
-    details: { triggerId, jobs: jobs!.n },
+    details: { triggerId, ...recordedPrivate(trigger), jobs: jobs!.n },
   });
   counts.counter("dispand.poll.items_retried", { description: "Poll items handed back for another Job after a transient failure" }).add(1);
 }

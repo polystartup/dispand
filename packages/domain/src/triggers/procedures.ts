@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import { and, asc, desc, eq, gte, inArray, max, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, max, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
 import {
@@ -33,6 +33,7 @@ import type { AuditAction } from "../audit/model.ts";
 import { pages, user, widgets, workspaces } from "../db/schema.ts";
 import { authorize } from "../workspace/authorize.ts";
 import { closedTriggers, openTrigger, recordedName, triggerReader } from "./access.ts";
+import { reaches } from "./history.ts";
 import { canonicalJson, Concurrency, configChecked, JOB, needsPrimitive, RateCap, TriggerConfig, TriggerFields } from "./model.ts";
 import { holdsPrivate, isChat, openedNow, openedTo, privatePolled, privateUse, privateUseAfter, sharedUse, unopenedUse } from "./private-use.ts";
 import { replaceWebhookSecret } from "./webhooks.ts";
@@ -152,9 +153,9 @@ const opens = ({ db, job, actorId }: Caller, fires: { runId: string | null }[]) 
     fires.map((f) => f.runId),
   );
 
-/** The items of a trigger that `context`'s person is told of: those found while it was private, by whose they were only. */
-const toldItems = ({ actorId }: Caller, { id, openedAt }: Row) =>
-  and(eq(pollItems.triggerId, id), openedAt ? or(gte(pollItems.firstSeen, openedAt), eq(pollItems.ownerId, actorId)) : undefined);
+/** The items or polls of a trigger that `context`'s person is told of (`reaches`). */
+const toldOf = (history: typeof pollItems | typeof polls, { actorId, job }: Caller, { id }: Row) =>
+  and(eq(history.triggerId, id), reaches(history, job ? null : actorId));
 
 /**
  * A poll trigger's latest polls, and the items each found new (the latest of them). An item's id
@@ -162,12 +163,16 @@ const toldItems = ({ actorId }: Caller, { id, openedAt }: Row) =>
  */
 async function pollView(context: Caller, row: Row) {
   const { db } = context;
-  const triggerId = row.id;
-  const latest = await db.select().from(polls).where(eq(polls.triggerId, triggerId)).orderBy(desc(polls.at), desc(polls.id)).limit(5);
+  const latest = await db
+    .select()
+    .from(polls)
+    .where(toldOf(polls, context, row))
+    .orderBy(desc(polls.at), desc(polls.id))
+    .limit(5);
   const items = await db
     .select({ itemId: pollItems.itemId, firstSeen: pollItems.firstSeen, status: pollItems.status, runId: pollItems.runId, message: pollItems.message })
     .from(pollItems)
-    .where(toldItems(context, row))
+    .where(toldOf(pollItems, context, row))
     .orderBy(desc(pollItems.firstSeen), desc(pollItems.id))
     .limit(20);
   const open = await opens(context, items);
@@ -207,7 +212,7 @@ async function deliveryView(context: Caller, row: Row) {
       bytes: sql<number | null>`case when ${pollItems.contentRemovedAt} is null then octet_length((${pollItems.content}::jsonb)->>'body') end`,
     })
     .from(pollItems)
-    .where(toldItems(context, row))
+    .where(toldOf(pollItems, context, row))
     .orderBy(desc(pollItems.firstSeen), desc(pollItems.id))
     .limit(20);
   const open = await opens(context, items);
@@ -456,15 +461,20 @@ async function dropWaiting(tx: Tx, triggerId: string): Promise<void> {
 }
 
 /**
- * When the trigger, held locked, is opened to the workspace: now, the wait for its lock over, and after all it took while private, whichever
- * server's clock said when.
+ * When the trigger, held locked, is opened to the workspace or to a new owner: now, the wait for its lock over, and after all it took
+ * before, a poll under way included, whichever server's clock said when.
  */
 async function openingTime(tx: Tx, context: { now?: () => Date }, triggerId: string): Promise<Date> {
-  const [newest] = await tx
+  const [item] = await tx
     .select({ at: max(pollItems.firstSeen) })
     .from(pollItems)
     .where(eq(pollItems.triggerId, triggerId));
-  return new Date(Math.max((context.now ?? (() => new Date()))().getTime(), (newest?.at?.getTime() ?? 0) + 1));
+  const [poll] = await tx
+    .select({ at: max(polls.at) })
+    .from(polls)
+    .where(eq(polls.triggerId, triggerId));
+  const newest = Math.max(item?.at?.getTime() ?? 0, poll?.at?.getTime() ?? 0);
+  return new Date(Math.max((context.now ?? (() => new Date()))().getTime(), newest + 1));
 }
 
 const update = memberProcedure
@@ -521,6 +531,8 @@ const update = memberProcedure
       if (pollTaken || rebaselines(previous, config, enabled)) {
         await dropWaiting(tx, previous.id);
       }
+      // One that was ever private: anyone else's history of it starts here (`reaches`).
+      const opens = (access === "workspace" && previous.access !== "workspace") || (owned.ownerId !== previous.ownerId && previous.openedAt !== null);
       const [updated] = await tx
         .update(triggersTable)
         .set({
@@ -530,7 +542,7 @@ const update = memberProcedure
           rateCap: input.rateCap ?? previous.rateCap,
           enabled,
           ...use,
-          ...(access === "workspace" && previous.access !== "workspace" ? { openedAt: await openingTime(tx, context, previous.id) } : {}),
+          ...(opens ? { openedAt: await openingTime(tx, context, previous.id) } : {}),
           config,
           // A plugin's trigger: what now differs from the plugin's values is the owner's override; on or off is their setting.
           overridden: overriddenAfter("trigger", previous, {

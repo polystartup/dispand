@@ -227,7 +227,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "engine/poll-retry.ts",
     "retryPollItem",
-    'await recordAudit(tx, { workspaceId: run.workspaceId, ownerId: run.ownerId, actor: { type: "job", runId: run.id }, jobId: run.id, action: "poll.itemRetried", resource: { type: "trigger", id: triggerId }, details: { triggerId, jobs: jobs!.n } });',
+    'await recordAudit(tx, { workspaceId: run.workspaceId, ownerId: run.ownerId, actor: { type: "job", runId: run.id }, jobId: run.id, action: "poll.itemRetried", resource: { type: "trigger", id: triggerId }, details: { triggerId, ...recordedPrivate(trigger), jobs: jobs!.n } });',
     1,
     "identity",
   ],
