@@ -148,7 +148,7 @@ export function installOf(at: Source, rows: Awaited<ReturnType<typeof numberInst
     of: (row: Raw<T>) => string,
     from: number,
   ) =>
-    recordsOf(names, pagesOf(tx, table, { where: and(among(table.userId, rows.here), sql`${about} in ${inside}`), order: [about, table.userId] }), (d, n) => ({
+    recordsOf(pagesOf(tx, table, { where: and(among(table.userId, rows.here), sql`${about} in ${inside}`), order: [about, table.userId] }), (d, n) => ({
       id: `ed${from + n}`,
       aboutId: named(kind, of(d)),
       personId: person(d.userId),

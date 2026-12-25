@@ -158,7 +158,7 @@ Any other fits a line. They are split rather than moved to files, as what a page
   any more where they were read. Either way an import takes them only if their content has the `digest` approved. The digests
   of the two reads travel too (`contentDigest`, `scanDigest`), by which an install that scans plugins finds what it knows of
   them, what its manifest called its version (`version`), and who set it to update by itself (`autoUpdateById`); the newer version last found is looked for again. `site` (a
-  skill site, which serves only its latest version): with its files. `generated` (what an approved setup made): with the
+  skill site, which serves only its latest version): with its files, which its skills' package keeps (`skill_file_upstream`), or none where it was installed for none of its skills. `generated` (what an approved setup made): with the
   agents it drafted, as it has no package. An element of a plugin keeps the plugin's values and which of them its owner
   changed (`plugin`); a table's are in `pluginTables`. A definition is as the product keeps it, its parent waiting for a field or a
   table that the next update offers again included, and up to 400 fields: the new one's, and those of the old one still to be removed.
@@ -565,18 +565,31 @@ anyone can encrypt to a public key or choose a passphrase. Each is a problem `re
   one item, which the heartbeat of every stream keeps open. The download's own check (`planArchive`) runs once its response has begun, whose
   headers and first bytes don't wait for it.
 - **Held first, to move.** `held_at` is set in a transaction of its own. While a Job is at work the export is refused, the workspace
-  staying held: read then, the file would miss what it does next. A Job answered before the hold is at work too, though it waits for a place. `exported_at` says why it is held; a release clears both.
+  staying held: read then, the file would miss what it does next (`jobsAtWork`). At work is a step that runs: a session in its turn, or a call of
+  Dispand's own. One that waits isn't, for an answer, a consent, a budget or a place, as nothing moves it forward while the workspace is held: it travels as it is. `exported_at` says why the workspace is held; a release clears both.
+  It is set only where the same hold still stands as the file is told of: released while it was checked, the export stops, and nobody is told.
 - **Told once it can go in, before a byte of it leaves.** The Audit row (`workspace.exported`: what for, and counts) and a notice for each member
   are committed after the check and before the archive's first entry: whoever takes the file, or a part of it, did so in the open. One the check
   refuses has neither. One that fails later has both.
-- **Of one moment.** `withWorkspace` reads all of it in one `REPEATABLE READ` transaction, read-only once its temporary table is made, open until the last byte. Better Auth's tables are
+- **Of one moment.** `withWorkspace` reads all of it in one `REPEATABLE READ` transaction, read-only, open until the last byte. Better Auth's tables are
   read in a transaction of their login where they have one. On PGlite, which has one connection, everything else waits meanwhile,
-  so the workspace is checked in one transaction, told, then read in another.
+  so the workspace is checked in one transaction, told, then read in another. It makes no temporary table, so the database's login needs no right the app hasn't.
 - **As little in memory as the workspace is large.** Each stream is a cursor (`cursor.ts`): 500 rows or 4 MiB a page, whichever
-  comes first, a larger row alone. What each thing is called in the archive (`names.ts`), and what is known of a deleted one or of a
-  conversation, is in a temporary table of the transaction, so the database's login needs the right to make one (`TEMPORARY`, which PostgreSQL gives everyone unless it is taken away). A page's names are looked up together. What grows with the workspace
-  is the writer's typed arrays, 16 bytes for each record of a Job's history, which `MAX_HELD_BYTES` bounds. Measured on PostgreSQL
-  with Node's heap at 536 MB, over what the process held before: 100,000 records of history, 4 MB of heap and 1 MB of arrays; 1,000,000, 4 MB and 16 MB.
+  comes first, a larger row alone. What grows with the workspace is in typed arrays, outside the heap. What each thing is called in the
+  archive (`names.ts`) is its id's 16 bytes and 5 more to find it by; one deleted since that is still named takes 16 and up to 7.5. The writer's own are 8 bytes for each
+  record, and what `heldBytes` says of some kinds. `MAX_HELD_BYTES` bounds them all: the ids are counted as they are read, and a workspace past it is refused then.
+
+  Measured on PostgreSQL 18, a whole export under a passphrase, in a container of 1 GB with the heap Node gives itself there (536 MB), beside
+  220 MB of other objects. Of ten records, five are Audit rows, one of which names a Job of its own deleted since, three messages, one a row, and one a Job or its step:
+
+  | Records | Heap at most, with the 220 MB | Arrays kept | Arrays at most, garbage included | The process at most, of 1,074 MB |
+  | --- | --- | --- | --- | --- |
+  | 2,400,000 | 371 MB | 88 MB | 176 MB | 693 MB |
+  | 10,000,000 | 395 MB | 376 MB | 450 MB | 979 MB |
+
+  The heap doesn't grow with the workspace; the arrays do, by 38 bytes a record here. By that, such a container has room for some 12 million records.
+  These reach the reader's own ceiling first, at 10 million; the kinds that take least of it, at 16.7 million, need a larger container.
+
 - **What no key opens is left out.** After a lost secret key the app goes on, and asks for each secret again. So does the copy: such a
   secret, or browser's subscription, isn't in it, and the plan lists it (`unopened`). Without the key that opens it, the notifications' key pair stays too.
 - **The notifications' keys go with an install's one organization.** One shared by several organizations writes no pair ([bound to the install](#what-is-bound-to-the-install)).
