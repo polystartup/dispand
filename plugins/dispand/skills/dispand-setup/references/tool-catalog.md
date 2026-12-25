@@ -24,13 +24,14 @@ gives its key, in Dispand once the setup is in: a draft holds no credentials.
   - `search_issues` (reads): Search issues
   - `issue_read` (reads): Get issue details
   - `get_label` (reads): Get a specific label from a repository
+  - `list_label` (reads): List labels from a repository
+  - `label_write`: Create, update or delete a label
   - `list_issue_types` (reads): List available issue types
   - `list_issue_fields` (reads): List issue fields
   - `list_pull_requests` (reads): List pull requests
   - `search_pull_requests` (reads): Search pull requests
   - `pull_request_read` (reads): Get details for a single pull request
   - `search_users` (reads): Search users
-  - `list_notifications` (reads): List notifications
   - `issue_write`: Create or update issue/pull request
 - `catalog:firecrawl`, Firecrawl: Scrape, crawl, map and search the web, with clean Markdown results.
   - `firecrawl_scrape`: Scrape one page's content, as Markdown
@@ -38,6 +39,972 @@ gives its key, in Dispand once the setup is in: a draft holds no credentials.
   - `firecrawl_search`: Search the web, with optional content of the results
   - `firecrawl_crawl`: Crawl the pages under a site
   - `firecrawl_check_crawl_status` (reads): Check the status of a crawl
+- `catalog:tavily`, Tavily: Search the web, and extract, crawl and map sites, for AI agents. Signs in to your Tavily account, with no client to enter; each call spends its credits and asks.
+  - `tavily_search`: Search the web
+  - `tavily_extract`: Extract the content of pages
+  - `tavily_crawl`: Crawl a site
+  - `tavily_map`: Map a site's pages
+  - `tavily_research`: Research a question across the web
+- `catalog:exa`, Exa: Search the web and fetch pages, with Exa's search engine, free at a limited rate and with no sign-in. Each call asks.
+  - `web_search_exa`: Search the web
+  - `web_fetch_exa`: Fetch the content of pages
+- `catalog:google-calendar`, Google Calendar: List, search and read events and calendars, suggest meeting times, and create, update and answer events, through Google's hosted Calendar server. Signs in with the Google client your install provides, if any, or with your own Google Cloud OAuth client.
+  - `list_events` (reads): Lists calendar events in a given calendar
+  - `get_event` (reads): Returns a single event on the specified calendar
+  - `list_calendars` (reads): Returns the calendars this user owns or has subscribed to
+  - `suggest_time` (reads): Suggests time periods across one or more calendars
+  - `search_events` (reads): Searches for events on the user's primary calendar
+  - `create_event`: Creates a calendar event
+  - `update_event`: Updates a calendar event
+  - `delete_event`: Deletes a calendar event
+  - `respond_to_event`: Responds to an event
+- `catalog:google-drive`, Google Drive: Search, read and download files, and create, copy, update, share and trash them, through Google's hosted Drive server. Signs in with the Google client your install provides, if any, or with your own Google Cloud OAuth client.
+  - `search_files` (reads) (a poll trigger may read it): Search files
+  - `list_recent_files` (reads): List recent files
+  - `read_file_content` (reads): Read file content
+  - `download_file_content` (reads): Download file content
+  - `get_file_metadata` (reads): Get file metadata
+  - `get_file_permissions` (reads): Get file permissions
+  - `list_file_revisions` (reads): List file revisions
+  - `list_shared_drives` (reads): List shared drives
+  - `get_shared_drive_metadata` (reads): Get shared drive metadata
+  - `create_file`: Create file
+  - `copy_file`: Copy file
+  - `update_file`: Update file
+  - `upload_file_revision`: Upload file revision
+  - `trash_file`: Trash file
+  - `share_file`: Share file
+  - `request_access`: Request access
+  - `add_comment_reply`: Add comment reply
+  - `resolve_comment_thread`: Resolve comment thread
+- `catalog:google-docs`, Google Docs: Read and update documents, through Google's hosted Docs server. Signs in with the Google client your install provides, if any, or with your own Google Cloud OAuth client.
+  - `read_doc` (reads): Reads a document
+  - `update_doc`: Update document content
+- `catalog:google-sheets`, Google Sheets: Read spreadsheets and their values, and update, append, clear and insert, through Google's hosted Sheets server. Signs in with the Google client your install provides, if any, or with your own Google Cloud OAuth client.
+  - `get_spreadsheet` (reads): Retrieves spreadsheet metadata and structure
+  - `get_values` (reads): Returns a range of values from a spreadsheet
+  - `update_values`: Update values in a range
+  - `update_formulas`: Update formulas in a range
+  - `append_values`: Append values to a spreadsheet
+  - `insert_dimension`: Insert rows or columns
+  - `batch_clear_values`: Clear values in one or more ranges
+  - `update_spreadsheet`: Update spreadsheet content
+  - `copy_sheet_to_another_spreadsheet`: Copy sheet to another spreadsheet
+- `catalog:slack`, Slack: Search and read messages, channels and people, and post messages, through Slack's hosted server, as the person who signs in. Signs in with the Slack app this install provides, or else one you create, internal to your workspace.
+  - `slack_get_file_upload_url`: Get file upload url
+  - `slack_complete_file_upload`: Complete file upload
+- `catalog:notion`, Notion: Search, read, create and update pages and databases, through Notion's hosted server. Signs in to your Notion workspace, with no client to enter.
+  - `notion-search` (reads): Search
+  - `notion-memory-search` (reads): Memory search
+  - `notion-get-tool-access` (reads): Get tool access
+  - `notion-fetch` (reads): Fetch
+  - `notion-download-attachment` (reads): Download attachment
+  - `notion-get-file-download-urls` (reads): Get file download urls
+  - `notion-download-skill` (reads): Download skill
+  - `notion-get-enabled-skills` (reads): Get enabled skills
+  - `notion-get-comments` (reads): Get comments
+  - `notion-get-suggested-edit` (reads): Get suggested edit
+  - `notion-get-async-task` (reads): Get async task
+  - `notion-get-teams` (reads): Get teams
+  - `notion-get-groups` (reads): Get groups
+  - `notion-get-users` (reads): Get users
+  - `notion-query-data-sources` (reads): Query data sources
+  - `notion-query-meeting-notes` (reads): Query meeting notes
+  - `notion-list-pages` (reads): List pages
+  - `notion-get-version-changes` (reads): Get version changes
+  - `notion-view-version` (reads): View version
+  - `notion-list-page-backlinks` (reads): List page backlinks
+  - `notion-get-sidebar-tabs` (reads): Get sidebar tabs
+  - `notion-calendar-list-calendars` (reads): Calendar list calendars
+  - `notion-calendar-list-events` (reads): Calendar list events
+  - `notion-calendar-list-coworkers-events` (reads): Calendar list coworkers events
+  - `notion-calendar-list-calendar-resources` (reads): Calendar list calendar resources
+  - `notion-calendar-list-contacts` (reads): Calendar list contacts
+  - `notion-get-self` (reads): Get self
+  - `notion-get-context` (reads): Get context
+  - `notion-get-data-source-property` (reads): Get data source property
+  - `notion-get-file-content` (reads): Get file content
+  - `notion-get-setup-guide` (reads): Get setup guide
+  - `notion-create-attachment`: Create attachment
+  - `notion-create-file-upload`: Create file upload
+  - `notion-create-pages`: Create pages
+  - `notion-update-page`: Update page
+  - `notion-delete-pages`: Delete pages
+  - `notion-delete-databases`: Delete databases
+  - `notion-restore-pages`: Restore pages
+  - `notion-convert-page-to-skill`: Convert page to skill
+  - `notion-upload-skill`: Upload skill
+  - `notion-update-skill-settings`: Update skill settings
+  - `notion-complete-mcp-setup`: Complete mcp setup
+  - `notion-move-pages`: Move pages
+  - `notion-duplicate-page`: Duplicate page
+  - `notion-create-database`: Create database
+  - `notion-create-folder`: Create folder
+  - `notion-update-folder`: Update folder
+  - `notion-update-data-source`: Update data source
+  - `notion-create-comment`: Create comment
+  - `notion-update-comment`: Update comment
+  - `notion-delete-comment`: Delete comment
+  - `notion-set-discussion-resolved`: Set discussion resolved
+  - `notion-set-comment-reaction`: Set comment reaction
+  - `notion-create-suggested-edit`: Create suggested edit
+  - `notion-resolve-suggested-edit`: Resolve suggested edit
+  - `notion-create-view`: Create view
+  - `notion-update-view`: Update view
+  - `notion-restore-version`: Restore version
+  - `notion-update-sidebar-tabs`: Update sidebar tabs
+  - `notion-update-page-favorites`: Update page favorites
+  - `notion-calendar-create-events`: Calendar create events
+  - `notion-calendar-update-events`: Calendar update events
+  - `notion-calendar-cancel-events`: Calendar cancel events
+  - `notion-link-meeting-note-to-calendar-event`: Link meeting note to calendar event
+  - `notion-convert-to-meetings-database`: Convert to meetings database
+  - `notion-create-meeting-note`: Create meeting note
+- `catalog:linear`, Linear: Read, create and update issues, projects and comments, through Linear's hosted server. Signs in to your Linear workspace, with no client to enter.
+  - `ListIssueLabels` (reads): List issue labels
+  - `ListProjectLabels` (reads): List project labels
+  - `ListInitiativeLabels` (reads): List initiative labels
+  - `ListEligibleTeamsForSkillSharing` (reads): List eligible teams for skill sharing
+  - `ListUserSkills` (reads): List user skills
+  - `ListTeams` (reads): List teams
+  - `ListTeamMembers` (reads): List team members
+  - `SuggestIssueProperties` (reads): Suggest issue properties
+  - `QueryIssueActivity` (reads): Query issue activity
+  - `ListIssueTemplates` (reads): List issue templates
+  - `ListUsers` (reads): List users
+  - `GetCurrentUser` (reads): Get current user
+  - `SearchEntities` (reads): Search entities
+  - `RetrieveEntities` (reads): Retrieve entities
+  - `DescribeEntityTypes` (reads): Describe entity types
+  - `CheckTriageResponsibility` (reads): Check triage responsibility
+  - `SearchDocumentation` (reads): Search documentation
+  - `ViewImage` (reads): View image
+  - `ExtractImages` (reads): Extract images
+  - `ListCycles` (reads): List cycles
+  - `ListDocumentTemplates` (reads): List document templates
+  - `ListProjectTemplates` (reads): List project templates
+  - `ListInboxNotifications` (reads): List inbox notifications
+  - `SuggestProjectProperties` (reads): Suggest project properties
+  - `QueryProjectActivity` (reads): Query project activity
+  - `ListProjects` (reads): List projects
+  - `AggregateProjects` (reads): Aggregate projects
+  - `ListProjectViews` (reads): List project views
+  - `ListProjectUpdates` (reads): List project updates
+  - `GetProjectUpdateDraft` (reads): Get project update draft
+  - `ListReviewCriteria` (reads): List review criteria
+  - `GetRiskAssessment` (reads): Get risk assessment
+  - `ListAutomations` (reads): List automations
+  - `ListAutomationRepositories` (reads): List automation repositories
+  - `ListDocuments` (reads): List documents
+  - `SuggestDocumentProperties` (reads): Suggest document properties
+  - `ListTeamResources` (reads): List team resources
+  - `ListWorkspaceResources` (reads): List workspace resources
+  - `ListIssues` (reads): List issues
+  - `ListIssueViews` (reads): List issue views
+  - `SuggestIconProperties` (reads): Suggest icon properties
+  - `ReadFile` (reads): Read file
+  - `ReadSkillGuide` (reads): Read skill guide
+  - `CreateIssueLabel`: Create issue label
+  - `UpdateIssueLabel`: Update issue label
+  - `DeleteIssueLabel`: Delete issue label
+  - `MergeIssueLabels`: Merge issue labels
+  - `RetireIssueLabel`: Retire issue label
+  - `RestoreIssueLabel`: Restore issue label
+  - `CreateProjectLabel`: Create project label
+  - `UpdateProjectLabel`: Update project label
+  - `DeleteProjectLabel`: Delete project label
+  - `MergeProjectLabels`: Merge project labels
+  - `RetireProjectLabel`: Retire project label
+  - `RestoreProjectLabel`: Restore project label
+  - `CreateInitiativeLabel`: Create initiative label
+  - `UpdateInitiativeLabel`: Update initiative label
+  - `DeleteInitiativeLabel`: Delete initiative label
+  - `MergeInitiativeLabels`: Merge initiative labels
+  - `RetireInitiativeLabel`: Retire initiative label
+  - `RestoreInitiativeLabel`: Restore initiative label
+  - `CreateUserSkill`: Create user skill
+  - `UpdateUserSkill`: Update user skill
+  - `DeleteUserSkill`: Delete user skill
+  - `CreateTeam`: Create team
+  - `UpdateTeam`: Update team
+  - `AddTeamMember`: Add team member
+  - `BulkAddTeamMember`: Bulk add team member
+  - `UpdateTeamMemberRole`: Update team member role
+  - `RemoveTeamMember`: Remove team member
+  - `UpdateIssue`: Update issue
+  - `BulkUpdateIssue`: Bulk update issue
+  - `UpdateAttachment`: Update attachment
+  - `DeleteAttachment`: Delete attachment
+  - `DeleteIssue`: Delete issue
+  - `RestoreIssue`: Restore issue
+  - `CreateAttachmentFromUpload`: Create attachment from upload
+  - `CreateIssue`: Create issue
+  - `CreateIssueTemplate`: Create issue template
+  - `UpdateIssueTemplate`: Update issue template
+  - `UpdateCycle`: Update cycle
+  - `UpdatePullRequestReviewFinding`: Update pull request review finding
+  - `RerunPullRequestReview`: Rerun pull request review
+  - `CreateDocumentTemplate`: Create document template
+  - `UpdateDocumentTemplate`: Update document template
+  - `DeleteDocumentTemplate`: Delete document template
+  - `CreateProjectTemplate`: Create project template
+  - `UpdateProjectTemplate`: Update project template
+  - `UpdateInboxNotification`: Update inbox notification
+  - `SetReminder`: Set reminder
+  - `CreateProject`: Create project
+  - `CreateProjectSlackChannel`: Create project slack channel
+  - `UpdateProject`: Update project
+  - `DeleteProject`: Delete project
+  - `RestoreProject`: Restore project
+  - `CreateProjectMilestone`: Create project milestone
+  - `UpdateProjectMilestone`: Update project milestone
+  - `DeleteProjectMilestone`: Delete project milestone
+  - `CreateProjectView`: Create project view
+  - `UpdateProjectView`: Update project view
+  - `DeleteProjectView`: Delete project view
+  - `CreateProjectUpdate`: Create project update
+  - `UpsertProjectUpdateDraft`: Upsert project update draft
+  - `DeleteProjectUpdateDraft`: Delete project update draft
+  - `UpdateProjectUpdate`: Update project update
+  - `DeleteProjectUpdate`: Delete project update
+  - `SaveReviewCriterion`: Save review criterion
+  - `DeleteReviewCriterion`: Delete review criterion
+  - `UpdateRiskAssessment`: Update risk assessment
+  - `CreateAutomation`: Create automation
+  - `UpdateAutomation`: Update automation
+  - `EditAutomation`: Edit automation
+  - `DeleteAutomation`: Delete automation
+  - `RunAutomation`: Run automation
+  - `PostComment`: Post comment
+  - `EditComment`: Edit comment
+  - `DeleteComment`: Delete comment
+  - `ResolveComment`: Resolve comment
+  - `CreateDocument`: Create document
+  - `UpdateDocument`: Update document
+  - `DeleteDocument`: Delete document
+  - `RestoreDocument`: Restore document
+  - `ShareDocument`: Share document
+  - `PinDocument`: Pin document
+  - `CreateTeamResource`: Create team resource
+  - `UpdateTeamResource`: Update team resource
+  - `DeleteTeamResource`: Delete team resource
+  - `CreateWorkspaceResource`: Create workspace resource
+  - `UpdateWorkspaceResource`: Update workspace resource
+  - `DeleteWorkspaceResource`: Delete workspace resource
+  - `CreateIssueView`: Create issue view
+  - `UpdateIssueView`: Update issue view
+  - `DeleteIssueView`: Delete issue view
+  - `PrepareFileUpload`: Prepare file upload
+  - `CreateFile`: Create file
+  - `SubmitToolFeedback`: Submit tool feedback
+- `catalog:hubspot`, HubSpot: Search, read and update CRM records, customer conversations, marketing and sales content, through HubSpot's hosted server, as the person who signs in. Signs in with the HubSpot client this install provides, or else an MCP connector you create in your HubSpot account. Until HubSpot verifies that client, connecting asks you to type “I accept the risk”. HubSpot built it for a signed-in person, not for unattended runs: no poll preset.
+  - `crm_property_history` (reads): Crm property history
+  - `discover_hubspot_schema` (reads): Discover hubspot schema
+  - `get_aeo_metrics` (reads): Get aeo metrics
+  - `get_campaign_attribution_reports` (reads): Get campaign attribution reports
+  - `get_connected_accounts` (reads): Get connected accounts
+  - `get_content_analytics_report` (reads): Get content analytics report
+  - `get_conversation_channel_metadata` (reads): Get conversation channel metadata
+  - `get_crm_objects` (reads): Get crm objects
+  - `get_file_import_status` (reads): Get file import status
+  - `get_marketing_email_analytics` (reads): Get marketing email analytics
+  - `get_organization_details` (reads): Get organization details
+  - `get_properties` (reads): Get properties
+  - `get_social_channels` (reads): Get social channels
+  - `get_social_post_analytics` (reads): Get social post analytics
+  - `get_user_details` (reads): Get user details
+  - `query_crm_data` (reads): Query crm data
+  - `query_segments` (reads): Query segments
+  - `read_campaign_data` (reads): Read campaign data
+  - `read_social_posts` (reads): Read social posts
+  - `search_communications` (reads): Search communications
+  - `search_conversations` (reads): Search conversations
+  - `search_crm_objects` (reads): Search crm objects
+  - `search_files_and_folders` (reads): Search files and folders
+  - `search_intent_signals` (reads): Search intent signals
+  - `search_owners` (reads): Search owners
+  - `search_properties` (reads): Search properties
+  - `tool_guidance` (reads): Tool guidance
+  - `import_contacts`: Import contacts
+  - `import_file_from_url`: Import file from url
+  - `manage_aeo_prompts`: Manage aeo prompts
+  - `manage_aeo_recommendations`: Manage aeo recommendations
+  - `manage_campaign_objects`: Manage campaign objects
+  - `manage_crm_objects`: Manage crm objects
+  - `manage_custom_properties`: Manage custom properties
+  - `manage_landing_page`: Manage landing page
+  - `manage_marketing_email`: Manage marketing email
+  - `manage_object_type_activations`: Manage object type activations
+  - `manage_object_type_renames`: Manage object type renames
+  - `manage_onboarding`: Manage onboarding
+  - `manage_pipelines`: Manage pipelines
+  - `manage_segment`: Manage segment
+  - `manage_social_posts`: Manage social posts
+  - `submit_feedback`: Submit feedback
+  - `upload_file`: Upload file
+- `catalog:airtable`, Airtable: List, search, read and change bases, tables, records and automations, through Airtable's hosted server. Signs in to your Airtable account, with no client to enter.
+  - `create_automation`: Create automation
+  - `delete_automation`: Delete automation
+  - `fetch_automation_input_data`: Fetch automation input data
+  - `get_automation`: Get automation
+  - `get_create_automation_instructions`: Get create automation instructions
+  - `list_automations`: List automations
+  - `test_automation_webhook_trigger`: Test automation webhook trigger
+  - `update_automation`: Update automation
+  - `create_base`: Create base
+  - `list_bases`: List bases
+  - `list_permission_sets`: List permission sets
+  - `search_bases`: Search bases
+  - `create_field`: Create field
+  - `update_field`: Update field
+  - `get_form_schema`: Get form schema
+  - `submit_form`: Submit form
+  - `build_custom_element`: Build custom element
+  - `create_page`: Create page
+  - `create_interface`: Create interface
+  - `delete_interface`: Delete interface
+  - `delete_page`: Delete page
+  - `update_page`: Update page
+  - `list_records_for_page`: List records for page
+  - `get_record_for_page`: Get record for page
+  - `get_page_layout`: Get page layout
+  - `describe_page_element`: Describe page element
+  - `describe_page_type`: Describe page type
+  - `describe_custom_element`: Describe custom element
+  - `list_pages_for_base`: List pages for base
+  - `create_custom_element`: Create custom element
+  - `get_custom_element_documentation`: Get custom element documentation
+  - `update_custom_element_config`: Update custom element config
+  - `create_records_for_table`: Create records for table
+  - `delete_records_for_table`: Delete records for table
+  - `display_records_for_table`: Display records for table
+  - `list_records_for_table`: List records for table
+  - `revert_action`: Revert action
+  - `search_candidate_linked_records`: Search candidate linked records
+  - `search_records`: Search records
+  - `update_records_for_table`: Update records for table
+  - `create_table`: Create table
+  - `delete_table`: Delete table
+  - `get_table_schema`: Get table schema
+  - `list_views_for_table`: List views for table
+  - `list_tables_for_base`: List tables for base
+  - `update_table`: Update table
+  - `list_workspaces`: List workspaces
+  - `list_external_accounts`: List external accounts
+- `catalog:asana`, Asana: Search and read tasks, projects, portfolios and people, and create and update them, through Asana's hosted server. Signs in with the Asana client this install provides, or else an MCP app you create in Asana's developer console. Asana gives an MCP app full access to what the person who signs in can see and do: only the actions you turn off or set to ask limit it.
+  - `search_objects` (reads): Search objects
+  - `get_task` (reads): Get task
+  - `get_task_stories` (reads): Get task stories
+  - `get_tasks` (reads): Get tasks
+  - `get_my_tasks` (reads): Get my tasks
+  - `get_notifications` (reads): Get notifications
+  - `search_tasks` (reads): Search tasks
+  - `get_project` (reads): Get project
+  - `get_projects` (reads): Get projects
+  - `get_portfolio` (reads): Get portfolio
+  - `get_portfolios` (reads): Get portfolios
+  - `get_items_for_portfolio` (reads): Get items for portfolio
+  - `get_status_overview` (reads): Get status overview
+  - `get_attachments` (reads): Get attachments
+  - `get_user` (reads): Get user
+  - `get_me` (reads): Get me
+  - `get_users` (reads): Get users
+  - `get_teams` (reads): Get teams
+  - `get_agent` (reads): Get agent
+  - `get_workspace_agents` (reads): Get workspace agents
+  - `get_table` (reads): Get table
+  - `get_tables` (reads): Get tables
+  - `get_record` (reads): Get record
+  - `get_records` (reads): Get records
+  - `search_records` (reads): Search records
+  - `create_tasks`: Create tasks
+  - `create_project`: Create project
+  - `create_task_from_template`: Create task from template
+  - `create_project_from_template`: Create project from template
+  - `update_project`: Update project
+  - `update_tasks`: Update tasks
+  - `update_notifications`: Update notifications
+  - `delete_task`: Delete task
+  - `add_comment`: Add comment
+  - `create_project_status_update`: Create project status update
+  - `create_table`: Create table
+  - `update_table`: Update table
+  - `create_records`: Create records
+  - `update_records`: Update records
+  - `delete_record`: Delete record
+  - `add_record_comment`: Add record comment
+  - `create_task_preview`: Create task preview
+  - `create_project_preview`: Create project preview
+  - `search_tasks_preview`: Search tasks preview
+- `catalog:clickup`, ClickUp: Search and read tasks, docs, chat and time entries, and change them, through ClickUp's hosted server. Signs in to your ClickUp account, with no client to enter. ClickUp gives no refresh token: when the tool asks to re-authorize, sign in again.
+  - `clickup_get_task` (reads): Get task
+  - `clickup_filter_tasks` (reads): Filter tasks
+  - `clickup_get_custom_fields` (reads): Get custom fields
+  - `clickup_get_current_time_entry` (reads): Get current time entry
+  - `clickup_get_time_entries` (reads): Get time entries
+  - `clickup_get_task_time_in_status` (reads): Get task time in status
+  - `clickup_get_bulk_tasks_time_in_status` (reads): Get bulk tasks time in status
+  - `clickup_download_task_attachment` (reads): Download task attachment
+  - `clickup_get_task_comments` (reads): Get task comments
+  - `clickup_get_threaded_comments` (reads): Get threaded comments
+  - `clickup_list_document_pages` (reads): List document pages
+  - `clickup_get_document_pages` (reads): Get document pages
+  - `clickup_list_document_page_attachments` (reads): List document page attachments
+  - `clickup_download_document_page_attachment` (reads): Download document page attachment
+  - `clickup_get_chat_channels` (reads): Get chat channels
+  - `clickup_get_chat_channel_messages` (reads): Get chat channel messages
+  - `clickup_get_chat_message_replies` (reads): Get chat message replies
+  - `clickup_get_list` (reads): Get list
+  - `clickup_get_folder` (reads): Get folder
+  - `clickup_search_reminders` (reads): Search reminders
+  - `clickup_get_workspace_hierarchy` (reads): Get workspace hierarchy
+  - `clickup_get_workspace_members` (reads): Get workspace members
+  - `clickup_find_member_by_name` (reads): Find member by name
+  - `clickup_resolve_assignees` (reads): Resolve assignees
+  - `clickup_get_user` (reads): Get user
+  - `clickup_search` (reads): Search
+  - `clickup_get_brain_response` (reads): Get brain response
+  - `clickup_get_brain_controls` (reads): Get brain controls
+  - `clickup_get_brain_upload` (reads): Get brain upload
+  - `clickup_get_operators` (reads): Get operators
+  - `clickup_get_schema` (reads): Get schema
+- `catalog:monday`, monday.com: Read boards, items, updates and docs, and change them, through monday.com's hosted server. Signs in to your monday.com account, with no client to enter; an admin of that account approves Dispand the first time.
+  - `search` (reads): Search
+  - `get_user_context` (reads): Get user context
+  - `get_board_info` (reads): Get board info
+  - `get_board_items_page` (reads): Get board items page
+  - `get_column_type_info` (reads): Get column type info
+  - `get_board_activity` (reads): Get board activity
+  - `get_activity_logs` (reads): Get activity logs
+  - `list_users_and_teams` (reads): List users and teams
+  - `workspace_info` (reads): Workspace info
+  - `list_workspaces` (reads): List workspaces
+  - `read_docs` (reads): Read docs
+  - `all_api_read` (reads): All api read
+  - `get_graphql_schema` (reads): Get graphql schema
+  - `get_type_details` (reads): Get type details
+  - `all_widgets_schema` (reads): All widgets schema
+  - `get_form` (reads): Get form
+  - `list_automations` (reads): List automations
+  - `get_automation_runs` (reads): Get automation runs
+  - `get_automation_statistics` (reads): Get automation statistics
+  - `invoke_process_planner` (reads): Invoke process planner
+  - `invoke_workflow_reader` (reads): Invoke workflow reader
+  - `validate_workflow` (reads): Validate workflow
+  - `get_run_once_trigger_entities` (reads): Get run once trigger entities
+  - `get_workflow_run_once_status` (reads): Get workflow run once status
+  - `get_sprint_summary` (reads): Get sprint summary
+  - `get_sprints_metadata` (reads): Get sprints metadata
+  - `get_monday_dev_sprints_boards` (reads): Get monday dev sprints boards
+  - `board_insights` (reads): Board insights
+  - `get_updates` (reads): Get updates
+  - `get_meetings_content` (reads): Get meetings content
+  - `explore_meetings` (reads): Explore meetings
+  - `search_meetings_content` (reads): Search meetings content
+  - `list_meeting_action_items` (reads): List meeting action items
+  - `get_assets` (reads): Get assets
+  - `list_agents_in_account` (reads): List agents in account
+  - `agent_catalog` (reads): Agent catalog
+  - `vibe_get` (reads): Vibe get
+  - `vibe_list` (reads): Vibe list
+  - `vibe_ask` (reads): Vibe ask
+  - `get_action` (reads): Get action
+  - `list_actions` (reads): List actions
+  - `get_monday_knowledge` (reads): Get monday knowledge
+  - `discover_public_brains` (reads): Discover public brains
+  - `get_public_brain_files_index` (reads): Get public brain files index
+  - `get_public_brain_file` (reads): Get public brain file
+  - `show-table` (reads): Show table
+  - `show-table-preview` (reads): Show table preview
+  - `show-chart` (reads): Show chart
+  - `show-assign` (reads): Show assign
+  - `show-battery` (reads): Show battery
+  - `show-monday` (reads): Show monday
+  - `show-doc` (reads): Show doc
+  - `onboard_to_monday` (reads): Onboard to monday
+  - `list_upcoming_meetings` (reads): List upcoming meetings
+  - `get_notetaker_settings` (reads): Get notetaker settings
+  - `submit_bug_or_feature_request`: Submit bug or feature request
+  - `create_item`: Create item
+  - `create_items`: Create items
+  - `create_board`: Create board
+  - `create_column`: Create column
+  - `update_column`: Update column
+  - `create_group`: Create group
+  - `create_update`: Create update
+  - `create_updates`: Create updates
+  - `create_doc`: Create doc
+  - `update_doc`: Update doc
+  - `all_monday_api`: All monday api
+  - `all_api_write`: All api write
+  - `create_widget`: Create widget
+  - `create_dashboard`: Create dashboard
+  - `create_form`: Create form
+  - `update_form`: Update form
+  - `form_questions_editor`: Form questions editor
+  - `create_form_submission`: Create form submission
+  - `create_workspace`: Create workspace
+  - `update_workspace`: Update workspace
+  - `create_folder`: Create folder
+  - `update_folder`: Update folder
+  - `move_object`: Move object
+  - `change_item_column_values`: Change item column values
+  - `update_items`: Update items
+  - `manage_automations`: Manage automations
+  - `create_automation`: Create automation
+  - `create_workflow`: Create workflow
+  - `invoke_workflow_expert`: Invoke workflow expert
+  - `invoke_workflow_updater`: Invoke workflow updater
+  - `manage_workflow_permissions`: Manage workflow permissions
+  - `delete_workflow`: Delete workflow
+  - `run_workflow_once`: Run workflow once
+  - `stop_workflow_run_once`: Stop workflow run once
+  - `create_notification`: Create notification
+  - `get_asset_upload_url`: Get asset upload url
+  - `finalize_asset_upload`: Finalize asset upload
+  - `create_view`: Create view
+  - `update_view`: Update view
+  - `create_view_table`: Create view table
+  - `update_view_table`: Update view table
+  - `manage_agent`: Manage agent
+  - `manage_agent_triggers`: Manage agent triggers
+  - `manage_agent_jobs`: Manage agent jobs
+  - `manage_agent_skills`: Manage agent skills
+  - `manage_agent_tools`: Manage agent tools
+  - `create_agent`: Create agent
+  - `manage_agent_knowledge`: Manage agent knowledge
+  - `connect_external_agent`: Connect external agent
+  - `vibe_create`: Vibe create
+  - `vibe_update`: Vibe update
+  - `vibe_publication`: Vibe publication
+  - `vibe_delete`: Vibe delete
+  - `vibe_rename`: Vibe rename
+  - `vibe_duplicate`: Vibe duplicate
+  - `vibe_collaborators`: Vibe collaborators
+  - `execute_code`: Execute code
+  - `create_action`: Create action
+  - `update_action`: Update action
+  - `delete_action`: Delete action
+  - `run_action`: Run action
+  - `delete_view`: Delete view
+  - `check-integration-connection-status`: Check integration connection status
+  - `show_connect_integration`: Show connect integration
+  - `invite_users`: Invite users
+  - `get_workflow_editor_link`: Get workflow editor link
+  - `vibe_answer`: Vibe answer
+  - `vibe_edit_code`: Vibe edit code
+  - `record_meeting`: Record meeting
+  - `skip_meeting`: Skip meeting
+  - `update_notetaker_settings`: Update notetaker settings
+  - `link_board_items_workflow`: Link board items workflow
+- `catalog:todoist`, Todoist: Find and read tasks, projects, comments and activity, and add and change them, through Todoist's hosted server. Signs in to your Todoist account, with no client to enter.
+  - `find-tasks` (reads): Find tasks
+  - `find-tasks-by-date` (reads): Find tasks by date
+  - `find-completed-tasks` (reads): Find completed tasks
+  - `find-projects` (reads): Find projects
+  - `find-folders` (reads): Find folders
+  - `find-sections` (reads): Find sections
+  - `find-comments` (reads): Find comments
+  - `find-reminders` (reads): Find reminders
+  - `find-labels` (reads): Find labels
+  - `find-filters` (reads): Find filters
+  - `find-templates` (reads): Find templates
+  - `find-project-collaborators` (reads): Find project collaborators
+  - `find-activity` (reads): Find activity
+  - `fetch-object` (reads): Fetch object
+  - `view-attachment` (reads): View attachment
+  - `user-info` (reads): User info
+  - `get-user-status` (reads): Get user status
+  - `list-workspaces` (reads): List workspaces
+  - `get-overview` (reads): Get overview
+  - `get-productivity-stats` (reads): Get productivity stats
+  - `get-project-activity-stats` (reads): Get project activity stats
+  - `get-project-health` (reads): Get project health
+  - `get-workspace-insights` (reads): Get workspace insights
+  - `search` (reads): Search
+  - `fetch` (reads): Fetch
+- `catalog:stripe`, Stripe: Read your Stripe data and search its API and documentation, and, asking each time, write to the API and move money, through Stripe's hosted server. Signs in to your Stripe account, with no client to enter, for 14 days at most; a Stripe admin may have to allow MCP access first.
+  - `stripe_api_read` (reads): Read data with any Stripe API GET method
+  - `stripe_api_search` (reads): Search for Stripe API methods by keyword
+  - `stripe_api_details` (reads): Get detailed parameter information for a specific Stripe API method
+  - `search_stripe_documentation` (reads): Search the Stripe documentation
+  - `get_stripe_account_info` (reads): Retrieve account
+  - `stripe_api_write`: Stripe api write
+  - `send_money`: Send money
+  - `transfer_money`: Transfer money
+  - `convert_currency`: Convert currency
+  - `setup_recipient`: Setup recipient
+  - `atlas_company_formation`: Atlas company formation
+  - `get_balance_summary`: Get balance summary
+  - `stripe_analytics`: Stripe analytics
+  - `stripe_directory_search`: Stripe directory search
+  - `stripe_implementation_planner`: Stripe implementation planner
+  - `send_stripe_feedback`: Send stripe feedback
+- `catalog:intercom`, Intercom: Search and read conversations, contacts, companies and help articles, and add notes or update them, through Intercom's hosted server, for workspaces hosted in the US. Signs in to your Intercom workspace, with no client to enter; Intercom must first allow your Dispand's sign-in address, unless Dispand runs on localhost.
+  - `get_operator_response` (reads): Get Fin Operator's response
+  - `get_proposal_details` (reads): Show what each pending Fin Operator proposal would change
+  - `send_operator_message`: Send operator message
+  - `apply_proposals`: Apply proposals
+  - `reject_proposals`: Reject proposals
+  - `search`: Search
+  - `fetch`: Fetch
+  - `search_conversations`: Search conversations
+  - `get_conversation`: Get conversation
+  - `search_contacts`: Search contacts
+  - `get_contact`: Get contact
+  - `list_companies`: List companies
+  - `get_company`: Get company
+  - `list_articles`: List articles
+  - `search_articles`: Search articles
+  - `get_article`: Get article
+  - `create_article`: Create article
+  - `update_article`: Update article
+  - `list_audiences`: List audiences
+  - `list_admins`: List admins
+  - `list_teams`: List teams
+  - `add_internal_note`: Add internal note
+  - `update_conversation`: Update conversation
+  - `submit_mcp_feedback`: Submit mcp feedback
+- `catalog:intercom-eu`, Intercom (EU): Search and read conversations, contacts, companies and help articles, and add notes or update them, through Intercom's hosted server, for workspaces hosted in the EU. Signs in to your Intercom workspace, with no client to enter; Intercom must first allow your Dispand's sign-in address, unless Dispand runs on localhost.
+  - `get_operator_response` (reads): Get Fin Operator's response
+  - `get_proposal_details` (reads): Show what each pending Fin Operator proposal would change
+  - `send_operator_message`: Send operator message
+  - `apply_proposals`: Apply proposals
+  - `reject_proposals`: Reject proposals
+  - `search`: Search
+  - `fetch`: Fetch
+  - `search_conversations`: Search conversations
+  - `get_conversation`: Get conversation
+  - `search_contacts`: Search contacts
+  - `get_contact`: Get contact
+  - `list_companies`: List companies
+  - `get_company`: Get company
+  - `list_articles`: List articles
+  - `search_articles`: Search articles
+  - `get_article`: Get article
+  - `create_article`: Create article
+  - `update_article`: Update article
+  - `list_audiences`: List audiences
+  - `list_admins`: List admins
+  - `list_teams`: List teams
+  - `add_internal_note`: Add internal note
+  - `update_conversation`: Update conversation
+  - `submit_mcp_feedback`: Submit mcp feedback
+- `catalog:zapier`, Zapier: Run the actions you enable in your Zapier account, across the apps Zapier connects, through Zapier's hosted server. Signs in to your Zapier account, with no client to enter. Its reads of your Zapier setup run without asking; running an action asks, and may use Zapier tasks.
+  - `discover_zapier_actions` (reads): Discover zapier actions
+  - `inspect_zapier_actions` (reads): Inspect zapier actions
+  - `list_zapier_connections` (reads): List zapier connections
+  - `list_zapier_skills` (reads): List zapier skills
+  - `get_zapier_skill` (reads): Get zapier skill
+  - `list_workflows` (reads): List workflows
+  - `get_workflow` (reads): Get workflow
+  - `list_workflow_runs` (reads): List workflow runs
+  - `check_workflow_run` (reads): Check workflow run
+  - `get_run_output` (reads): Get run output
+  - `list_workflow_versions` (reads): List workflow versions
+  - `get_workflow_version` (reads): Get workflow version
+  - `list_workflow_drafts` (reads): List workflow drafts
+  - `get_workflow_draft` (reads): Get workflow draft
+  - `get_trigger_run` (reads): Get trigger run
+  - `search_triggers` (reads): Search triggers
+  - `get_trigger_fields` (reads): Get trigger fields
+  - `get_trigger_field_choices` (reads): Get trigger field choices
+  - `list_vfs_directory` (reads): List vfs directory
+  - `read_vfs_file` (reads): Read vfs file
+  - `list_live_dashboards` (reads): List live dashboards
+  - `get_live_dashboard` (reads): Get live dashboard
+  - `get_configuration_url` (reads): Get configuration url
+  - `execute_zapier_read_action` (reads): Execute zapier read action
+  - `enable_zapier_action`: Enable zapier action
+  - `disable_zapier_action`: Disable zapier action
+  - `execute_zapier_write_action`: Execute zapier write action
+  - `manage_zapier_connections`: Manage zapier connections
+  - `auto_provision_mcp`: Auto provision mcp
+  - `create_zapier_skill`: Create zapier skill
+  - `update_zapier_skill`: Update zapier skill
+  - `delete_zapier_skill`: Delete zapier skill
+  - `write_code_action`: Write code action
+  - `send_feedback`: Send feedback
+- `catalog:gitlab`, GitLab: Projects, issues, merge requests, pipelines and repository files on GitLab.com, through GitLab's hosted server. Signs in to your GitLab account, with no client to enter; an owner of your top-level group must first allow the MCP server.
+  - `list_projects`: List projects
+  - `get_project`: Get project
+  - `get_issue`: Get issue
+  - `list_merge_requests`: List merge requests
+  - `get_merge_request_diffs`: Get merge request diffs
+  - `list_pipelines`: List pipelines
+  - `get_repository_file`: Get repository file
+  - `save_merge_request`: Save merge request
+  - `save_note`: Save note
+  - `manage_pipeline`: Manage pipeline
+  - `delete_pipeline`: Delete pipeline
+- `catalog:sentry`, Sentry: Search and read issues, events, traces, releases and monitors, and update issues and alerts, through Sentry's hosted server. Signs in to your Sentry account, with no client to enter.
+  - `find_alert_rules` (reads): Find alert rules
+  - `find_dashboards` (reads): Find dashboards
+  - `find_dropped_events` (reads): Find dropped events
+  - `find_dsns` (reads): Find dsns
+  - `find_metric_monitors` (reads): Find metric monitors
+  - `find_monitors` (reads): Find monitors
+  - `find_organizations` (reads): Find organizations
+  - `find_project_members` (reads): Find project members
+  - `find_projects` (reads): Find projects
+  - `find_related_issues` (reads): Find related issues
+  - `find_releases` (reads): Find releases
+  - `find_teams` (reads): Find teams
+  - `find_uptime_monitors` (reads): Find uptime monitors
+  - `get_agent_conversation_details` (reads): Get agent conversation details
+  - `get_alert_options` (reads): Get alert options
+  - `get_alert_rule` (reads): Get alert rule
+  - `get_dashboard_details` (reads): Get dashboard details
+  - `get_doc` (reads): Get doc
+  - `get_event_attachment` (reads): Get event attachment
+  - `get_event_stacktrace` (reads): Get event stacktrace
+  - `get_explore_saved_query` (reads): Get explore saved query
+  - `get_issue_activity` (reads): Get issue activity
+  - `get_issue_breadcrumbs` (reads): Get issue breadcrumbs
+  - `get_issue_details` (reads): Get issue details
+  - `get_issue_tag_values` (reads): Get issue tag values
+  - `get_issue_user_reports` (reads): Get issue user reports
+  - `get_latest_base_snapshot` (reads): Get latest base snapshot
+  - `get_metric_monitor_details` (reads): Get metric monitor details
+  - `get_monitor_details` (reads): Get monitor details
+  - `get_profile` (reads): Get profile
+  - `get_profile_details` (reads): Get profile details
+  - `get_release_details` (reads): Get release details
+  - `get_replay_details` (reads): Get replay details
+  - `get_sentry_mcp_info` (reads): Get sentry mcp info
+  - `get_sentry_resource` (reads): Get sentry resource
+  - `get_snapshot` (reads): Get snapshot
+  - `get_snapshot_image` (reads): Get snapshot image
+  - `get_span_details` (reads): Get span details
+  - `get_trace_details` (reads): Get trace details
+  - `get_uptime_monitor_details` (reads): Get uptime monitor details
+  - `render_issue_chart` (reads): Render issue chart
+  - `render_sentry_chart` (reads): Render sentry chart
+  - `search_agent_conversations` (reads): Search agent conversations
+  - `search_agent_names` (reads): Search agent names
+  - `search_docs` (reads): Search docs
+  - `search_issue_events` (reads): Search issue events
+  - `search_issues` (reads): Search issues
+  - `whoami` (reads): Whoami
+  - `search_errors` (reads): Search errors
+  - `search_events` (reads): Search events
+  - `search_logs` (reads): Search logs
+  - `search_metrics` (reads): Search metrics
+  - `search_profiles` (reads): Search profiles
+  - `search_replays` (reads): Search replays
+  - `search_traces` (reads): Search traces
+  - `search_attributes` (reads): Search attributes
+  - `add_issue_note`: Add issue note
+  - `update_issue`: Update issue
+  - `link_issue`: Link issue
+  - `unlink_issue`: Unlink issue
+  - `analyze_issue_with_seer`: Analyze issue with seer
+  - `approve_snapshot`: Approve snapshot
+  - `submit_feedback_to_sentry_team`: Submit feedback to sentry team
+  - `onboarding_status_update`: Onboarding status update
+- `catalog:context7`, Context7: Up-to-date documentation and code examples of libraries, free at a limited rate and with no sign-in. Each call asks.
+  - `resolve-library-id` (reads): Resolve a library name to its Context7 id
+  - `query-docs` (reads): Query a library's documentation
+- `catalog:supabase`, Supabase: Tables, migrations, logs, advisors and edge functions of your Supabase projects, with SQL run as a read-only database user, through Supabase's hosted server. Signs in to your Supabase organization, with no client to enter.
+  - `list_tables` (reads): List tables
+  - `list_extensions` (reads): List extensions
+  - `list_migrations` (reads): List migrations
+  - `get_issues` (reads): Get issues
+  - `get_logs` (reads): Get logs
+  - `query_logs` (reads): Query logs
+  - `get_advisors` (reads): Get advisors
+  - `get_project_url` (reads): Get project url
+  - `get_publishable_keys` (reads): Get publishable keys
+  - `generate_typescript_types` (reads): Generate typescript types
+  - `list_edge_functions` (reads): List edge functions
+  - `get_edge_function` (reads): Get edge function
+  - `search_docs` (reads): Search docs
+  - `list_organizations` (reads): List organizations
+  - `get_organization` (reads): Get organization
+  - `list_projects` (reads): List projects
+  - `get_project` (reads): Get project
+  - `get_cost` (reads): Get cost
+  - `confirm_cost` (reads): Confirm cost
+  - `list_branches` (reads): List branches
+  - `list_storage_buckets` (reads): List storage buckets
+  - `get_storage_config` (reads): Get storage config
+  - `list_notebooks` (reads): List notebooks
+  - `get_notebook` (reads): Get notebook
+  - `execute_sql`: Execute sql
+  - `apply_migration`: Apply migration
+  - `deploy_edge_function`: Deploy edge function
+  - `create_edge_function_secret`: Create edge function secret
+  - `create_project`: Create project
+  - `pause_project`: Pause project
+  - `restore_project`: Restore project
+  - `create_branch`: Create branch
+  - `delete_branch`: Delete branch
+  - `merge_branch`: Merge branch
+  - `reset_branch`: Reset branch
+  - `rebase_branch`: Rebase branch
+  - `update_storage_config`: Update storage config
+  - `create_notebook`: Create notebook
+  - `delete_notebook`: Delete notebook
+  - `run_notebook`: Run notebook
+  - `submit_feedback`: Submit feedback
+  - `delete_feedback`: Delete feedback
+- `catalog:salesforce`, Salesforce: Query and read records of your Salesforce org, read only, through Salesforce's hosted sObject Reads server. Signs in with the client Salesforce creates when your admin registers Dispand as an agent.
+  - `getUserInfo`: Get user info
+  - `describeGlobal`: Describe global
+- `catalog:dropbox`, Dropbox: List, search, read and change files and folders, shared links and file requests, through Dropbox's hosted server. Signs in with the Dropbox app this install provides, or else one you create in its App Console.
+  - `ListFolder`: List folder
+  - `GetFileMetadata`: Get file metadata
+  - `GetFileContent`: Get file content
+  - `GetUsageAndQuota`: Get usage and quota
+  - `Search`: Search
+  - `WhoAmI`: Who am i
+  - `ListSharedLinks`: List shared links
+  - `GetSharedLinkMetadata`: Get shared link metadata
+  - `GetFileRequest`: Get file request
+  - `ListFileRequests`: List file requests
+  - `ListFileRevisions`: List file revisions
+  - `ListRestoreEvents`: List restore events
+  - `CheckJobStatus`: Check job status
+  - `DownloadLink`: Download link
+  - `GetTranscript`: Get transcript
+  - `GetMarkdown`: Get markdown
+  - `CreateFolder`: Create folder
+  - `CreateFile`: Create file
+  - `CreateSharedLink`: Create shared link
+  - `Copy`: Copy
+  - `Move`: Move
+  - `Delete`: Delete
+  - `CreateFileRequest`: Create file request
+  - `RestoreFileRevision`: Restore file revision
+  - `RestoreFolder`: Restore folder
+- `catalog:box`, Box: Read files, folders, comments, tasks and hubs, and change them, through Box's hosted server. Signs in with the Box client this install provides, or else the integration credentials a Box admin creates for its MCP server.
+  - `get_download_url` (reads): Get download url
+  - `get_file_content` (reads): Get file content
+  - `get_file_details` (reads): Get file details
+  - `get_file_preview` (reads): Get file preview
+  - `get_folder_details` (reads): Get folder details
+  - `get_preview_page` (reads): Get preview page
+  - `list_folder_content_by_folder_id` (reads): List folder content by folder id
+  - `list_file_comments` (reads): List file comments
+  - `list_item_collaborations` (reads): List item collaborations
+  - `list_tasks` (reads): List tasks
+  - `get_hub_details` (reads): Get hub details
+  - `get_hub_items` (reads): Get hub items
+  - `list_hubs` (reads): List hubs
+  - `get_docgen_template_by_id` (reads): Get docgen template by id
+  - `list_docgen_templates` (reads): List docgen templates
+- `catalog:zoom`, Zoom: Search meetings, recordings, notes and docs, and create and change meetings, through Zoom's hosted server. Signs in with the Zoom app this install provides, or else a General app you build in the Zoom App Marketplace.
+  - `ask`: Ask
+  - `search`: Search
+  - `search_describe_capabilities`: Search describe capabilities
+  - `search_meetings`: Search meetings
+  - `get_meeting_assets`: Get meeting assets
+  - `recordings_list`: Recordings list
+  - `get_recording_resource`: Get recording resource
+  - `my_notes_get_note_content`: My notes get note content
+  - `get_file_content`: Get file content
+  - `hub_get_file_content`: Hub get file content
+  - `canvas_list_file_collaborators`: Canvas list file collaborators
+  - `meeting_create`: Meeting create
+  - `meeting_update`: Meeting update
+  - `meeting_delete`: Meeting delete
+  - `in_meeting_control`: In meeting control
+  - `create_new_file_with_markdown`: Create new file with markdown
+  - `hub_create_file_from_content`: Hub create file from content
+  - `canvas_add_file_collaborators`: Canvas add file collaborators
+  - `canvas_modify_file_collaborator_role`: Canvas modify file collaborator role
+  - `canvas_remove_file_collaborator`: Canvas remove file collaborator
+  - `capabilities_discover`: Capabilities discover
+  - `capabilities_describe`: Capabilities describe
+  - `capabilities_invoke_read`: Capabilities invoke read
+  - `capabilities_invoke_write`: Capabilities invoke write
+- `catalog:calendly`, Calendly: Read event types, bookings, availability, routing forms, contacts and Notetaker recaps, and book, cancel or change them, through Calendly's hosted server. Signs in to your Calendly account, with no client to enter.
+  - `event_types-list_event_types`: Event types list event types
+  - `event_types-get_event_type`: Event types get event type
+  - `event_types-list_event_type_available_times`: Event types list event type available times
+  - `event_types-list_event_type_availability_schedule`: Event types list event type availability schedule
+  - `locations-list_user_meeting_locations`: Locations list user meeting locations
+  - `meetings-list_events`: Meetings list events
+  - `meetings-get_event`: Meetings get event
+  - `meetings-list_event_invitees`: Meetings list event invitees
+  - `meetings-get_event_invitee`: Meetings get event invitee
+  - `availability-list_user_availability_schedules`: Availability list user availability schedules
+  - `availability-get_user_availability_schedule`: Availability get user availability schedule
+  - `availability-list_user_busy_times`: Availability list user busy times
+  - `meetings-get_invitee_no_show`: Meetings get invitee no show
+  - `routing_forms-list_routing_forms`: Routing forms list routing forms
+  - `routing_forms-get_routing_form`: Routing forms get routing form
+  - `routing_forms-list_routing_form_submissions`: Routing forms list routing form submissions
+  - `routing_forms-get_routing_form_submission`: Routing forms get routing form submission
+  - `users-get_current_user`: Users get current user
+  - `users-get_user`: Users get user
+  - `organizations-get_organization`: Organizations get organization
+  - `organizations-list_organization_memberships`: Organizations list organization memberships
+  - `organizations-get_organization_membership`: Organizations get organization membership
+  - `organizations-list_organization_invitations`: Organizations list organization invitations
+  - `notetaker-list_recaps`: Notetaker list recaps
+  - `notetaker-get_recap`: Notetaker get recap
+  - `notetaker-get_recap_transcript`: Notetaker get recap transcript
+  - `contacts-list_contacts`: Contacts list contacts
+  - `contacts-get_contact`: Contacts get contact
+  - `contacts-list_custom_fields`: Contacts list custom fields
+  - `contact_lists-get_contact_lists`: Contact lists get contact lists
+  - `notes-get_notes`: Notes get notes
+- `catalog:fireflies`, Fireflies: Search and read meeting transcripts, summaries and soundbites, and share or change meetings, through Fireflies' hosted server. Signs in to your Fireflies account, with no client to enter.
+  - `fireflies_search` (reads): Search
+  - `fireflies_get_transcripts` (reads): Get transcripts
+  - `fireflies_get_transcript` (reads): Get transcript
+  - `fireflies_fetch` (reads): Fetch
+  - `fireflies_get_summary` (reads): Get summary
+  - `fireflies_get_active_meetings` (reads): Get active meetings
+  - `fireflies_get_analytics` (reads): Get analytics
+  - `fireflies_list_channels` (reads): List channels
+  - `fireflies_get_channel` (reads): Get channel
+  - `fireflies_get_soundbites` (reads): Get soundbites
+  - `fireflies_get_transcript_parts` (reads): Get transcript parts
+  - `fireflies_get_user` (reads): Get user
+  - `fireflies_get_usergroups` (reads): Get usergroups
+  - `fireflies_get_user_contacts` (reads): Get user contacts
+  - `fireflies_get_rule_executions` (reads): Get rule executions
+  - `fred_session_search` (reads): Fred session search
+  - `fred_session_events` (reads): Fred session events
+  - `fred_session_gather` (reads): Fred session gather
+  - `fred_session_attachments` (reads): Fred session attachments
+  - `fireflies_share_meeting`: Share meeting
+  - `fireflies_revoke_meeting_access`: Revoke meeting access
+  - `fireflies_update_meeting_title`: Update meeting title
+  - `fireflies_update_meeting_privacy`: Update meeting privacy
+  - `fireflies_move_meeting`: Move meeting
+  - `fireflies_create_soundbite`: Create soundbite
+  - `fireflies_create_upload_url`: Create upload url
+  - `fireflies_confirm_upload`: Confirm upload
+  - `fireflies_create_meeting_from_transcript`: Create meeting from transcript
+  - `fireflies_add_transcript_part`: Add transcript part
+  - `fred_session_create`: Fred session create
+  - `fred_session_nest`: Fred session nest
+  - `fred_session_interact`: Fred session interact
+- `catalog:docusign`, DocuSign: Read envelopes and templates, and create, send and change envelopes and workflows, through DocuSign's hosted server. Signs in with the DocuSign integration key this install provides, or else one you create, which DocuSign must first allow through its MCP allowlisting form.
+  - `getEnvelope`: Get envelope
+  - `getEnvelopes`: Get envelopes
+  - `listRecipients`: List recipients
+  - `getTemplates`: Get templates
+  - `getUser`: Get user
+  - `getUserInfo`: Get user info
+  - `getAccount`: Get account
+  - `getBrands`: Get brands
+  - `getAllAgreements`: Get all agreements
+  - `getAgreementDetails`: Get agreement details
+  - `getAgreementsAggregationAnswers`: Get agreements aggregation answers
+  - `getWorkflowsList`: Get workflows list
+  - `getWorkflowInstance`: Get workflow instance
+  - `createEnvelope`: Create envelope
+  - `createEnvelopeWithDocuments`: Create envelope with documents
+  - `updateEnvelope`: Update envelope
+  - `updateEnvelopeRecipients`: Update envelope recipients
+  - `sendReminder`: Send reminder
+  - `triggerWorkflow`: Trigger workflow
+  - `cancelWorkflowInstance`: Cancel workflow instance
+  - `startClmWorkflow`: Start clm workflow
 - `catalog:gmail`, Gmail: Search and read mail, and draft replies, through Google's hosted Gmail server, for Google Workspace accounts; if it doesn't take yours, use Gmail (on a runner). Signs in with the Google client your install provides, if any, or with your own Google Cloud OAuth client; its compose scope also allows sending, which asks by default.
   - `search_threads` (reads) (a poll trigger may read it): Search threads
   - `get_thread` (reads): Get a thread

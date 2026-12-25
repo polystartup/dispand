@@ -28,6 +28,7 @@ const adapter = new FakeAdapter();
 function fakeEntry(url: string): CatalogEntry {
   const entry: CatalogEntry = {
     id: "fake-mail",
+    group: "mail",
     name: "Fake mail",
     description: "A test entry.",
     kind: "http",

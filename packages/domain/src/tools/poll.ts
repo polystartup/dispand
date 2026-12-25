@@ -1,11 +1,16 @@
 import { storable } from "@dispand/runner-protocol";
-import type { tools as toolsTable } from "../db/schema.ts";
+import { eq } from "drizzle-orm";
+import type { Db } from "../db/client.ts";
+import { pollItems, triggers, type tools as toolsTable } from "../db/schema.ts";
 import { newId } from "../ids.ts";
 import { plainText, stored } from "../messages/index.ts";
 import { runnerTarget } from "../plugins/runner-servers.ts";
 import { type RunnerHub, RunnerRequestFailed } from "../runners/hub.ts";
 import type { PollContinuation } from "../triggers/model.ts";
+import { recordAudit } from "../audit/record.ts";
+import { catalogEntry } from "./catalog.ts";
 import type { InstalledTools } from "./executor.ts";
+import type { ToolResult } from "./mcp.ts";
 
 // A poll trigger's call: one action of a tool, outside any Job, and the items of its result.
 
@@ -112,8 +117,17 @@ export type PolledItem = { id: string; content: string; tooLarge: boolean };
  * is kept once. Every item is kept (the result's own size bounds them): one left for a later
  * poll could fall before the next `{{lastPoll}}` and never come back.
  */
-export function itemsOf(data: unknown, itemsPath: string, idPath: string): { items: PolledItem[]; noId: number } | { error: string } {
+export function itemsOf(
+  data: unknown,
+  itemsPath: string,
+  idPath: string,
+  continuation?: PollContinuation,
+): { items: PolledItem[]; noId: number } | { error: string } {
   const list = at(data, itemsPath);
+  // A result with nothing in it (`{}`), as Google's servers may answer when nothing matches: their list isn't required.
+  // Nor on a page holding only its next page's token: Drive may return one empty before the end of a large search.
+  if (list === undefined && typeof data === "object" && data !== null && !Array.isArray(data) && Object.keys(data).every((key) => key === continuation?.path))
+    return { items: [], noId: 0 };
   if (!Array.isArray(list)) return { error: itemsPath ? stored("tools.poll.noList", { path: itemsPath }) : stored("tools.poll.notList") };
   const items: PolledItem[] = [];
   const seen = new Set<string>();
@@ -158,4 +172,62 @@ export function nextToken(data: unknown, continuation: PollContinuation): { toke
   }
   if (token.length > MAX_TOKEN || !storable(token)) return { error: stored("tools.poll.nextTooLong") };
   return { token };
+}
+
+/**
+ * After a Job's call of an action that makes one of its poll's items (the catalog preset's
+ * `creates`, such as Drive's create_file): the item it returned is recorded as its trigger's own
+ * (`own`), for each poll trigger on this tool whose item started this Job, so that trigger's polls
+ * never start a Job for what its own Jobs made. Only an id a call returned is recorded: an item
+ * anyone else makes is never skipped. A failed write only loses that skip.
+ */
+export async function recordOwnItems(
+  db: Db,
+  runId: string,
+  tool: Pick<ToolRow, "id" | "catalogId" | "workspaceId">,
+  action: string,
+  called: { ok: true; result: ToolResult } | { ok: false },
+): Promise<void> {
+  const entry = catalogEntry(tool.catalogId);
+  const preset = entry?.poll;
+  if (!called.ok || called.result.isError || !preset || !entry.creates?.includes(action)) return;
+  const read = called.result.structured ? { ok: true as const, data: called.result.structured } : parse(called.result.text, false);
+  if (!read.ok) return;
+  const started = await db
+    .selectDistinct({ id: triggers.id, ownerId: triggers.ownerId, agentId: triggers.agentId, name: triggers.name, config: triggers.config })
+    .from(pollItems)
+    .innerJoin(triggers, eq(triggers.id, pollItems.triggerId))
+    .where(eq(pollItems.runId, runId));
+  for (const t of started) {
+    // Only by the preset's stable id: under another key (a name), a person's file could match what a Job made.
+    if (t.config.kind !== "poll" || t.config.toolId !== tool.id || t.config.idPath !== preset.idPath) continue;
+    const found = itemsOf({ items: [read.data] }, "items", t.config.idPath);
+    const id = "items" in found ? found.items[0]?.id : undefined;
+    if (!id) continue;
+    // Its id only: what the Job made isn't kept.
+    const row = {
+      id: newId("item"),
+      ownerId: t.ownerId,
+      triggerId: t.id,
+      itemId: id,
+      content: JSON.stringify({ id }),
+      firstSeen: new Date(),
+      status: "own" as const,
+    };
+    await db.transaction(async (tx) => {
+      const [kept] = await tx.insert(pollItems).values(row).onConflictDoNothing().returning({ id: pollItems.id });
+      // As the scheduler's other skips: no Job for it, by its trigger, never its id (what the tool read).
+      if (kept)
+        await recordAudit(tx, {
+          workspaceId: tool.workspaceId,
+          ownerId: t.ownerId,
+          actor: { type: "agent", agentId: t.agentId },
+          jobId: runId,
+          action: "job.skipped",
+          resource: { type: "trigger", id: t.id },
+          result: "ok",
+          details: { triggerId: t.id, triggerName: t.name, agentId: t.agentId, firing: "poll", reason: "own", items: 1 },
+        });
+    });
+  }
 }

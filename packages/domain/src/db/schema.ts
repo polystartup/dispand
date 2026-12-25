@@ -2064,7 +2064,7 @@ export const polls = pgTable(
   (t) => [index("polls_trigger_idx").on(t.triggerId, t.at), oneOf(t.status, POLL_STATUSES)],
 );
 
-export const POLL_ITEM_STATUSES = ["baseline", "started", "deferred", "out-of-scope", "refused", "stopped"] as const;
+export const POLL_ITEM_STATUSES = ["baseline", "started", "deferred", "out-of-scope", "refused", "stopped", "own"] as const;
 export type PollItemStatus = (typeof POLL_ITEM_STATUSES)[number];
 
 /**

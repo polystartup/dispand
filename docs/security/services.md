@@ -52,15 +52,21 @@
   cleared in the page. This guards against mistakes, not against a manager: the token is optional, and
   neither a new secret for the same client id nor signing in again with it changes the token.
 - **The install's Google OAuth client goes to Google alone.** An operator may set one
-  (`GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`), the catalog's Gmail tool's client when
-  a workspace entered none; one a workspace enters always wins. The connector offers it only to a
-  tool made from the catalog's Gmail entry at exactly its address (`providesClient`), and the
+  (`GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`), the client of the catalog's Google tools
+  (Gmail, Calendar, Drive, Docs, Sheets: the entries whose `oauth.client` is `google`, each on a
+  `*mcp.googleapis.com` address, which a catalog test checks) when a workspace entered none; one a
+  workspace enters always wins. The connector offers it only to a tool made from such an entry at
+  exactly that entry's address (`providedClass`), and the
   provider hands it only when the authorization server the SDK resolved is Google's issuer
   (`GOOGLE_ISSUER`), each time the SDK asks for a client: a custom tool, an edited or look-alike
   address, or a server naming another authorization server never gets it. It is never stored in a
   tool's state; the state records only its client id the tokens were obtained with, and a refresh
   uses it only when that id is the one set now, else the tool asks to re-authorize. A callback
-  finishes with it only when its flow started with it. Its secret is redacted like the other OAuth
+  finishes with it only when its flow started with it. The clients an operator may provide for
+  Slack, HubSpot, Asana, Dropbox, Box, Zoom and DocuSign (`<VENDOR>_OAUTH_CLIENT_ID`, `_SECRET`) follow
+  the same rules, each bound to its vendor's entries (`oauth.client` names the vendor) and to the
+  issuer `PROVIDED_CLIENTS` lists for it, so no vendor's client reaches another's entry or server.
+  Each one's secret is redacted like the other OAuth
   secrets (from what the server sends back, and from telemetry) and is never in a view, a log or
   an error; a workspace's views say only that a client is provided. Its client id is public by
   OAuth's design: it is in the authorization URL the browser is sent to.

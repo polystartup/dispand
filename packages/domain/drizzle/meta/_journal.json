@@ -1702,6 +1702,13 @@
       "when": 1798111431645,
       "tag": "0242_agent_notes",
       "breakpoints": true
+    },
+    {
+      "idx": 243,
+      "version": "7",
+      "when": 1798147362730,
+      "tag": "0243_poll_item_own",
+      "breakpoints": true
     }
   ]
 }
