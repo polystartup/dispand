@@ -35,7 +35,7 @@ test("leaving the editor on a value that doesn't fit keeps it, with its reason, 
   await user.keyboard("1,234");
   await user.click(screen.getByRole("textbox", { name: "Elsewhere" }));
   expect(screen.getByRole("alert").textContent).toContain("can be read two ways");
-  expect((screen.getByRole("textbox", { name: "Field" }) as HTMLInputElement).value).toBe("1,234");
+  expect(screen.getByRole<HTMLInputElement>("textbox", { name: "Field" }).value).toBe("1,234");
   expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Elsewhere" }));
   expect(onCommit).not.toHaveBeenCalled();
   expect(onCancel).not.toHaveBeenCalled();

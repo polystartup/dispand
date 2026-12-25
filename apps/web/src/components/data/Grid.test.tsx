@@ -254,7 +254,7 @@ test("a click elsewhere keeps the editor open on a value that doesn't fit, until
   fake.rows.update.mockResolvedValue({ ...saved, values: { f_amount: 1234 } });
   const [cell, other] = await screen.findAllByRole("gridcell");
   await user.dblClick(cell!);
-  const editor = () => screen.getByRole("textbox", { name: "Amount" }) as HTMLInputElement;
+  const editor = () => screen.getByRole<HTMLInputElement>("textbox", { name: "Amount" });
   await user.clear(editor());
   await user.keyboard("1,234");
   await user.dblClick(other!);
@@ -289,7 +289,7 @@ describe("a value that doesn't fit, still in its editor", () => {
     fake.rows.update.mockResolvedValue(nine);
     let change!: (next: { sorted?: boolean; fields?: FieldSchema[] }) => void;
     function Page() {
-      const [state, setState] = useState({ fields: [name, amount, count], query: { sort: [], filters: [] } as RowQuery });
+      const [state, setState] = useState<{ fields: FieldSchema[]; query: RowQuery }>({ fields: [name, amount, count], query: { sort: [], filters: [] } });
       change = ({ sorted, fields }) =>
         setState((s) => ({ fields: fields ?? s.fields, query: sorted ? { sort: [{ fieldId: "f_amount", dir: "asc" }], filters: [] } : s.query }));
       const onQueryChange = (query: RowQuery) => setState((s) => ({ ...s, query }));
