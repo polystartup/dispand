@@ -130,6 +130,9 @@ An HTTP catalog tool added without its key (for example one an agent proposed) s
 | Firecrawl | HTTP | Scrape, crawl, map and search the web | An API key (`fc-…`) |
 | Tavily | HTTP, OAuth | Web search, extract, crawl and map | A Tavily account: sign in with **Connect** |
 | Exa | HTTP | Web search and page fetch, at a free rate limit | Nothing. From an IPv6 address or through a proxy, Exa refuses keyless calls |
+| Slack | HTTP, OAuth | Messages, channels and people, as the person who signs in | A Slack app you create, internal to your Slack workspace: see below |
+| Notion | HTTP, OAuth | Pages and databases | A Notion account: sign in with **Connect** |
+| Linear | HTTP, OAuth | Issues, projects and comments | A Linear account: sign in with **Connect**, once per Linear workspace |
 | Gmail | HTTP, OAuth | Mail through Google's hosted server, for Google Workspace accounts. Under **Mail**, **Google** | Your own Google client. See [Gmail](gmail.md) |
 | Google Calendar | HTTP, OAuth | Events and calendars | The install's Google client, or your own. See [Google Calendar, Drive, Docs and Sheets](google-workspace.md) |
 | Google Drive | HTTP, OAuth | Files: search, read, create, share | The install's Google client, or your own. See [Google Calendar, Drive, Docs and Sheets](google-workspace.md) |
@@ -144,6 +147,10 @@ An HTTP catalog tool added without its key (for example one an agent proposed) s
 | Brave Search | Runner | Web, news, image and local search | A runner and a `BRAVE_API_KEY` |
 
 Firecrawl and Tavily spend the credits of your account with them at every call. What Firecrawl, Tavily and Exa fetch can carry what the Job read, so an agent asks before each of their calls.
+
+Slack doesn't publish which of its actions only read, so every Slack action asks until a person sets it to run without asking. Notion's and Linear's reads, the actions their servers mark read-only, run without asking; their other actions ask.
+
+For **Slack**, create an app at [api.slack.com/apps](https://api.slack.com/apps) in your Slack workspace, internal to it. Under **OAuth & Permissions**, add Dispand's callback as a redirect URL (see [Connect a tool with OAuth](#connect-a-tool-with-oauth)) and the user token scopes the install screen lists. Under **Agents**, switch on **Enable Slack MCP Server**: without it, the sign-in works but Slack refuses every call. Then enter the app's client ID and client secret on the tool's page and click **Connect**. Slack lets only apps internal to a workspace, or listed on its Marketplace, use its server.
 
 GitHub acts as the token's account, with the token's permissions, for every agent you give the tool to. Give the token access only to the repositories and with the permissions those agents need: read access for what they read, write access for what they change, such as labels or comments on issues. See GitHub's [documentation on personal access tokens](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens).
 
