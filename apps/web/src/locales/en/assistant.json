@@ -50,7 +50,8 @@
     "stop": "Stop sharing",
     "stopping": "Stopping…",
     "stopFailed": "Couldn't stop sharing. Everyone in the workspace can still read it.",
-    "stateUnknown": "No answer came back. Try again to know whether this conversation is shared."
+    "stateUnknown": "No answer came back. Try again to know whether this conversation is shared.",
+    "usedAccount": "This chat used your private {{tool}} account. Once shared, everyone in the workspace reads what it brought back, and it stops using your account."
   },
   "agentDefault": "Agent default",
   "thisConversation": "This conversation",

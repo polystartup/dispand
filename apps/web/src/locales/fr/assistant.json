@@ -50,7 +50,8 @@
     "stop": "Arrêter le partage",
     "stopping": "Arrêt du partage…",
     "stopFailed": "Impossible d’arrêter le partage. Tout l’espace de travail peut encore la lire.",
-    "stateUnknown": "Aucune réponse n’est arrivée. Réessayez pour savoir si cette conversation est partagée."
+    "stateUnknown": "Aucune réponse n’est arrivée. Réessayez pour savoir si cette conversation est partagée.",
+    "usedAccount": "Cette conversation a utilisé votre compte {{tool}} privé. Une fois partagée, tout l’espace de travail lit ce qu’elle a rapporté, et elle n’utilise plus votre compte."
   },
   "agentDefault": "Réglages de l’agent",
   "thisConversation": "Cette conversation",

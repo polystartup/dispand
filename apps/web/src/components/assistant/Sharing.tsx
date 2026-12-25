@@ -184,6 +184,11 @@ function Sharing({
               {reads?.memory && <li>{t("share.quoted.memory", { agent })}</li>}
             </ul>
           </div>
+          {reads?.accounts.map((tool) => (
+            <p key={tool} className="text-[14px] font-medium wrap-anywhere">
+              {t("share.usedAccount", { tool })}
+            </p>
+          ))}
           <p className={text}>{t("share.limits")}</p>
           <p className={text}>{t("share.sharedReach")}</p>
         </>
