@@ -6,6 +6,7 @@ import { type QuestionRow, runBound } from "../engine/views.ts";
 import { newId } from "../ids.ts";
 import { say } from "../messages/index.ts";
 import { meter } from "../telemetry/index.ts";
+import { serverName } from "./store.ts";
 import { keepAnswer, type SignIn } from "./sign-in-for.ts";
 import { toolPermissionTarget } from "../agents/tool-ask.ts";
 
@@ -22,6 +23,7 @@ const waiting = (of: SQL | undefined) => and(eq(questions.status, "pending"), eq
  */
 export function askLater(db: Db, chosen: Extract<SignIn, { agentId: string }>, { runId, action }: { runId: string; action: string }): Promise<boolean> {
   const { tool, mine, agentId } = chosen;
+  const name = serverName(tool);
   return db.transaction(async (tx) => {
     // The sign-in held: of two Jobs that ask at once, the second finds the first's question.
     const [held] = await tx.select({ id: toolSignIns.id }).from(toolSignIns).where(eq(toolSignIns.id, mine.id)).for("no key update");
@@ -47,8 +49,8 @@ export function askLater(db: Db, chosen: Extract<SignIn, { agentId: string }>, {
         kind: "approval",
         apart: true,
         // About the agent and the account, not this call: its arguments stay out.
-        payload: { kind: "permission", toolName: `${tool.name}: ${action}`, input: {}, canAlwaysAllow: false },
-        about: { tool: tool.name, toolId: tool.id, action, description: "", note: say("questions.ownAccountLater", { name: tool.name }) },
+        payload: { kind: "permission", toolName: `${name}: ${action}`, input: {}, canAlwaysAllow: false },
+        about: { tool: name, toolId: tool.id, action, description: "", note: say("questions.ownAccountLater", { name }) },
         remember: { scopes: [], subject: { kind: "tool", agentId, toolId: tool.id, action, target: toolPermissionTarget(tool), signIn: mine.id } },
         status: "pending",
       })

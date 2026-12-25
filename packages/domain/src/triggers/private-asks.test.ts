@@ -81,6 +81,15 @@ test.each(["private", "workspace"] as const)(
   },
 );
 
+test("what asks for a private account names the tool without the (private) of its own name", async () => {
+  const s = await asking();
+  await s.db.update(tools).set({ name: "Mail (private)" }).where(eq(tools.id, s.toolIds.mail));
+  await s.says((await s.fire()).id);
+  const [q] = await s.asked();
+  expect(q!.about).toMatchObject({ tool: "Mail", note: { values: { name: "Mail" } } });
+  expect(JSON.stringify([q!.payload, q!.about])).not.toContain("(private)");
+});
+
 test("a session of a trigger's Job calls the tool without asking, whatever the agent's settings, so that nothing of it waits", async () => {
   const s = await asking();
   const job = await s.fire();

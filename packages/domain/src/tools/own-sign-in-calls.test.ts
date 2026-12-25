@@ -518,6 +518,14 @@ test("an agent's first call with a person's private account asks them, whatever 
   expect(await listed(s, await s.start(s.sam))).toEqual({ asks: true, always: false });
 });
 
+test("the card that asks for a private account names the tool without the (private) of its own name", async () => {
+  const s = await setup({ known: false });
+  await s.context.db.update(tools).set({ name: "Mail (private)" }).where(eq(tools.id, s.toolId));
+  await s.signIn("pat");
+  const q = await ask(s);
+  expect([q.about!.tool, noteOf(q)]).toEqual(["Mail", NOTE]);
+});
+
 test("a call its person refused allows the agent nothing", async () => {
   const s = await setup({ known: false });
   await s.signIn("pat");
