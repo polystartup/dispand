@@ -68,6 +68,7 @@ const HOSTILE: Record<HistoryKind, { id: string; named: [at: string, id: string,
   fires: { id: "fi1", named: ["jobId", "j99"], over: ["message", "x".repeat(200_001), 200_000] },
   events: { id: "ev3", named: ["about.jobId", "j99"], over: ["about.cause", "x".repeat(201), 200] },
   eventFires: { id: "ef2", named: ["eventId", "ev9"], over: ["message", "x".repeat(200_001), 200_000] },
+  notes: { id: "no1", named: ["addresseeId", "p9"], over: ["text", "x".repeat(2001), 2000] },
   polls: { id: "po1", named: ["triggerId", "tr9"], over: ["found", 2 ** 31, 2 ** 31 - 1] },
   audit: { id: "au1", named: ["details.rowId", "r9"], over: ["details.agentName", "x".repeat(200_001), 200_000] },
   privateMemories: { id: "pm1", named: ["personId", "p9"], over: ["body", "x".repeat(8001), 8000] },
@@ -197,7 +198,9 @@ test("what the product finds by its id alone is of one Job: a session and its fo
     // A file's bytes are given to the model of whatever chat names it.
     ["messages", "m11", { files: file }, ["m11", "files"]],
     ["queued", "q1", { files: [{ ...file[0]!, fileId: "a1" }] }, ["q1", "files"]],
-    ["sessions", "cs2", { queued: [{ text: "", files: file }] }, ["cs2", "queued.files"]],
+    ["sessions", "cs2", { queued: [{ text: "", files: file, messageId: null }] }, ["cs2", "queued.files"]],
+    ["sessions", "cs2", { queued: [{ text: "", files: [], messageId: "m1" }] }, ["cs2", "queued.messageId"]],
+    ["transcript", "ti1", { sessionId: "cs2", files: [] }, ["ti1", "messageId"]],
     ["transcript", "ti1", { sessionId: "cs2" }, ["ti1", "files"]],
     // The end of a consulted Job answers the question it names, while that waits.
     ["questions", "qu2", { status: "pending", consultJobId: "j7" }, ["qu2", "consultJobId"]],
@@ -250,6 +253,7 @@ test("what the database has one of is refused twice", async () => {
     ["versions", { ...past.versions[0]!, id: "v9" }, "version"],
     // The version a workflow is at is with it.
     ["versions", { ...past.versions[0]!, id: "v9", version: 3 }, "version"],
+    ["jobs", { ...past.jobs.find((j) => j.rerunOfId !== null)!, id: "j99" }, "rerunOfId"],
     ["steps", { ...past.steps[3]!, id: "sr9" }, "nodeId"],
     ["steps", { ...past.steps[3]!, id: "sr9", nodeId: "other", sessionId: "x2" } as { id: string }, "sessionId"],
     ["reads", { ...past.reads[0]!, id: "rd9" }, "source"],

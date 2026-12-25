@@ -159,6 +159,7 @@ const ONE: { [K in SetupKind | HistoryKind]?: Record<string, (record: RecordOf<K
     ],
     webhookUrlHash: (s) => (s.field === "webhookUrlHash" ? [s.value] : null),
   },
+  jobs: { rerunOfId: (j) => (j.rerunOfId ? [j.rerunOfId] : null) },
   steps: { nodeId: (s) => [s.jobId, s.nodeId, s.iteration], sessionId: (s) => (s.sessionId ? [s.sessionId] : null) },
   reads: { source: (r) => [r.conversationId, r.source] },
   queued: { messageId: (q) => (q.messageId ? [q.messageId] : null) },

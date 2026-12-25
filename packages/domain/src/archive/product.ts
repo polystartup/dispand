@@ -10,6 +10,7 @@ import { ClaudeFields, CodexFields } from "../harnesses/procedures.ts";
 import { MAX_MEMORY_ENTRIES, MemoryEntryInput } from "../memory/model.ts";
 import { GridConfig, TableConfig } from "../pages/config.ts";
 import { BREAKPOINTS, fits } from "../pages/layout.ts";
+import { LeaveNoteInput, MAX_NOTES } from "../notes/notes.ts";
 import { MAX_PAGES, PageTitle } from "../pages/procedures.ts";
 import { Powers } from "../pages/powers.ts";
 import { MAX_BYTES as MAX_PROPOSAL, ProposeInput } from "../platform/proposals.ts";
@@ -347,6 +348,8 @@ export const PRODUCT: { [K in SetupKind | HistoryKind]: Record<string, Check<K>>
   jobs: {
     // Named as its agent was: maybe by spaces alone.
     agent: ({ agent }) => (agent ? said(AgentFields.pick({ systemPrompt: true }), agent, "agent.systemPrompt") : undefined),
+    doneWhen: ({ doneWhen }) =>
+      doneWhen ? said(DoneWhen, { wroteIn: doneWhen.wroteInId ?? undefined, rowMeets: conditionsOf(doneWhen.rowMeets) }, "doneWhen") : undefined,
     timeZone: ({ trigger }) =>
       trigger.type === "manual" && trigger.timezone !== null && !knownTimezone(trigger.timezone) ? { at: "trigger.timezone" } : undefined,
     remembered({ remembered }) {
@@ -428,6 +431,7 @@ export const PRODUCT: { [K in SetupKind | HistoryKind]: Record<string, Check<K>>
   events: engineWritten,
   eventFires: engineWritten,
   polls: engineWritten,
+  notes: { fields: (note) => said(LeaveNoteInput, note) },
   // `recordAudit` holds what it is given to the schema the record's details have.
   audit: engineWritten,
   privateMemories: { fields: (memory) => said(MemoryEntryInput, memory) },
@@ -467,6 +471,7 @@ export const COUNTS: { [K in SetupKind | HistoryKind]?: { at: string; max: numbe
   // A removed one isn't live.
   memories: { at: "memories", max: MAX_MEMORY_ENTRIES, of: (m) => (m.removedAt === null ? [m.tableId, m.agentId] : null) },
   privateMemories: { at: "privateMemories", max: MAX_MEMORY_ENTRIES, of: (m) => (m.removedAt === null ? [m.personId, m.agentId] : null) },
+  notes: { at: "notes", max: MAX_NOTES, of: (n) => [n.jobId] },
   // A manager's is the engine's, over the count.
   setupSteps: { at: "setupSteps", max: MAX_STEPS, of: (s) => (s.manager === null && s.title !== "" ? [s.jobId] : null) },
   secrets: { at: "headers", max: MAX_HEADERS, of: (s) => (s.field === "header" ? [s.toolId] : null) },

@@ -126,7 +126,7 @@ export const TABLES: Record<string, Place[]> = {
   spending: history("spending"),
   spending_calls: history("calls"),
 
-  notes: HISTORY,
+  notes: history("notes"),
 
   notification_settings: RUNNER,
   email_sends: RUNNER,
