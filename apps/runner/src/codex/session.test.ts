@@ -83,7 +83,8 @@ const questions = (events: HarnessEvent[]) => events.filter((e): e is Extract<Ha
 test("a submitted turn is not running until Codex acknowledges its start", async () => {
   const s = await run({ start: { interactive: true }, env: { FAKE_CODEX_HANG_ON: "turn/start" } });
   await waitFor(async () => expect(await s.sent("turn/start")).toHaveLength(1));
-  expect(s.events).toEqual([{ type: "cli-session", cliSessionId: "thr_1" }]);
+  // Nor is its thread resumable: Codex writes it only once a turn starts.
+  expect(s.events).toEqual([]);
   s.session.stop("test finished");
   await s.session.done;
 });
@@ -1049,11 +1050,15 @@ test("the prompt runs first, even when a message arrives while the thread opens"
 
 test("a chat with an empty prompt starts no turn: it waits, and the owner's first message is the first turn", async () => {
   const s = await run({ turns: [[message("Hi")]], start: { interactive: true, prompt: "" } });
-  await waitFor(() => expect(s.events).toEqual([{ type: "cli-session", cliSessionId: "thr_1" }, expect.objectContaining({ type: "turn-end" })]));
+  // Its thread, which ran no turn, isn't reported: Codex couldn't resume it (no rollout), its next start makes a new one.
+  await waitFor(() => expect(s.events).toEqual([expect.objectContaining({ type: "turn-end" })]));
   expect(await s.sent("turn/start")).toHaveLength(0);
   s.session.send("Hello");
   await waitFor(async () => expect(await s.sent("turn/start")).toHaveLength(1));
   expect((await s.sent("turn/start")).map((m) => (m.params as { input: { text: string }[] }).input[0]!.text)).toEqual(["Hello"]);
+  // Reported with its first turn, once.
+  await waitFor(() => expect(s.events.slice(1, 3)).toEqual([{ type: "cli-session", cliSessionId: "thr_1" }, expect.objectContaining({ type: "turn-start" })]));
+  expect(s.events.filter((e) => e.type === "cli-session")).toHaveLength(1);
   s.session.stop("test over");
   await s.session.done;
 });
@@ -2035,7 +2040,7 @@ test("codex › a chat held while its thread opens says held once, never a plain
   const s = await run({ start: { interactive: true, prompt: "" }, env: { FAKE_CODEX_INIT_DELAY: "300" } });
   await s.session.hold();
   expect(s.events).toEqual([{ type: "turn-end", held: true }]);
-  await waitFor(() => expect(s.events.some((e) => e.type === "cli-session")).toBe(true));
+  await waitFor(async () => expect(await s.sent("thread/start")).toHaveLength(1));
   await new Promise((resolve) => setTimeout(resolve, 100));
   expect(s.events.filter((e) => e.type === "turn-end")).toEqual([{ type: "turn-end", held: true }]);
   s.session.endHeld();
