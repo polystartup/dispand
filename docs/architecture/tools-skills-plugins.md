@@ -285,6 +285,8 @@
   the skills when they are over a package's caps together (`validatePackage`). It is a
   bundle of its own in the CLI, without the server or the database: the build drops them
   (`apps/cli/plugin-check-bundle.ts`).
+  `npx dispand plugin new` (`apps/cli/src/plugin/new.ts`), in the same bundle, copies `examples/law-firm`,
+  which the CLI's build ships, under a name the manifest's own rule (`PluginName`) accepts.
   Stem proposes the same install: `plugins_discover`, `plugins_preview` and
   `plugins_list` are `configure` reads, and `plugins_install` is a grant (a proposal item) whose
   input carries `plugins_preview`'s `reviewed` and the `setup` pick. Every install requires

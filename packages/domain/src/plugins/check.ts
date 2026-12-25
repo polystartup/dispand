@@ -10,6 +10,9 @@ import { FOLDER, kindAt, type NotImported, pluginPath, readJson } from "./fs.ts"
 import { readForInstall } from "./read-for-install.ts";
 import { componentsOf, type PluginComponents, type PluginContents, serverMap } from "./read-plugin.ts";
 
+/** The rule `npx dispand plugin new` holds a name to. */
+export { PluginName } from "./standard.ts";
+
 // What an install would make of a plugin folder on this computer (`npx dispand plugin check`): the
 // server's own read and summary, with no server, database or network.
 

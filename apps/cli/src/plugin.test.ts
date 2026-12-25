@@ -1,12 +1,12 @@
-import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import { afterEach, expect, onTestFinished, test } from "vitest";
 import { pluginCheckBundle } from "../plugin-check-bundle.ts";
 import type { Io } from "./io.ts";
-import { check } from "./plugin/check.ts";
+import { check, create } from "./plugin/check.ts";
 import { run } from "./plugin.ts";
 
 const example = fileURLToPath(new URL("../../../examples/law-firm", import.meta.url));
@@ -196,12 +196,62 @@ test.skipIf(!process.getuid?.())("a file, the plugin or its manifest's folder th
   }
 });
 
-test("anything but `check <folder>` says how to use it, exit status 2", async () => {
-  for (const args of [[], ["check"], ["check", "a", "b"], ["check", "--all"], ["new", "a"]]) {
+/** An empty current folder for the test. */
+function emptyFolder(): void {
+  const [before, dir] = [process.cwd(), mkdtempSync(join(tmpdir(), "plugin-new-"))];
+  process.chdir(dir);
+  onTestFinished(() => {
+    process.chdir(before);
+    rmSync(dir, { recursive: true, force: true });
+  });
+}
+
+test("a new plugin is the example under its own name, and the check imports all of it", async () => {
+  emptyFolder();
+  expect(create("acme-intake", example)).toEqual({
+    ok: true,
+    text: `Made acme-intake/ from the law-firm example.
+Next: edit it, then run npx dispand plugin check ./acme-intake
+Guide: https://github.com/polystartup/dispand/blob/main/docs/user/tools/write-a-plugin.md`,
+  });
+  const ofExample = await check(example);
+  expect(await check("./acme-intake")).toEqual({ ok: true, text: ofExample.text.replace("law-firm:", "acme-intake:") });
+  const files = readdirSync(example, { recursive: true, withFileTypes: true }).filter((f) => f.isFile());
+  for (const { parentPath, name } of files) {
+    const path = relative(example, join(parentPath, name));
+    const text = readFileSync(join(example, path), "utf8");
+    expect(readFileSync(join("acme-intake", path), "utf8"), path).toBe(path === "plugin.json" ? text.replace('"law-firm"', '"acme-intake"') : text);
+  }
+});
+
+test("a new plugin never touches a file or folder of that name", () => {
+  emptyFolder();
+  mkdirSync("a-folder");
+  writeFileSync("a-file", "mine");
+  for (const name of ["a-folder", "a-file"]) {
+    expect(create(name, example)).toEqual({ ok: false, text: `${name} already exists: choose another name or remove it.` });
+  }
+  expect(readdirSync("a-folder")).toEqual([]);
+  expect(readFileSync("a-file", "utf8")).toBe("mine");
+});
+
+test("a new plugin's name follows the server's rule, or nothing is written", () => {
+  emptyFolder();
+  for (const name of ["acme-intake!", "Acme", "acme--intake", "acme..intake", "acme-", "../acme", ".", "a".repeat(65)]) {
+    expect(create(name, example)).toEqual({
+      ok: false,
+      text: `${name} isn't a plugin name: use 1 to 64 lowercase letters, digits, dots and dashes, starting and ending with a letter or a digit, never two dots or two dashes in a row.`,
+    });
+  }
+  expect(readdirSync(".")).toEqual([]);
+});
+
+test("anything but `check <folder>` or `new <name>` says how to use it, exit status 2", async () => {
+  for (const args of [[], ["check"], ["check", "a", "b"], ["check", "--all"], ["new"], ["new", "a", "b"], ["list", "a"]]) {
     const said: string[] = [];
     process.exitCode = undefined;
     await run(args, { say: (text: string) => void said.push(text) } as Io);
-    expect(said).toEqual(["Usage: npx dispand plugin check <folder>"]);
+    expect(said).toEqual(["Usage: npx dispand plugin check <folder> | plugin new <name>"]);
     expect(process.exitCode).toBe(2);
   }
 });

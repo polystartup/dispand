@@ -7,7 +7,7 @@ Each command first checks what it needs and lists the results, one line each: `o
 this system. It runs every check before it changes anything, so all the problems show at once; with
 any, it stops with exit code 1. It needs Node.js 26 or later: an older Node.js is told so, with how
 to update, before anything else loads. Colour shows only on a terminal, without `NO_COLOR`.
-`plugin check` changes nothing, so it needs Node.js only and lists nothing first.
+`plugin check` changes nothing and `plugin new` only makes a folder, so they need Node.js only and list nothing first.
 
 ```sh
 npx dispand try
@@ -26,6 +26,15 @@ reads a plugin folder on this computer the way an install does, and prints what 
 and each file that wouldn't be imported, with the reason. It reads only that folder and uses no
 network. Exit status: 0 when everything would be imported, 1 when not or when the folder isn't a
 plugin, 2 when misused. See [Write a plugin](../../docs/user/tools/write-a-plugin.md#check-it).
+
+```sh
+npx dispand plugin new <name>
+```
+
+copies the example plugin ([`examples/law-firm`](../../examples/law-firm), shipped in this package) to
+`./<name>` and names it `<name>`. A name that isn't a plugin name, or that a file or folder already has,
+is refused with exit status 2 and nothing written. See
+[Start from the example](../../docs/user/tools/write-a-plugin.md#start-from-the-example).
 
 ```sh
 npx dispand runner

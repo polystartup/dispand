@@ -25,12 +25,14 @@ const MCP_SCHEMAS = new Set(Object.values(VERSIONS).map((v) => v.mcp));
 /** The standard's plugin name: 1 to 64 of `a-z 0-9 - .`, alphanumeric at both ends, no `--` or `..`. */
 export const PLUGIN_NAME = /^(?!.*(?:--|\.\.))[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/;
 
+export const PluginName = z.string().min(1).max(64).regex(PLUGIN_NAME);
+
 const MAX_SERVERS = 100;
 
 /** The manifest's fields but `extensions` (reported and ignored when it isn't an object). Every violation is fatal. */
 const Manifest = z.object({
   $schema: z.string(),
-  name: z.string().min(1).max(64).regex(PLUGIN_NAME),
+  name: PluginName,
   version: z.string().optional(),
   description: z.string().optional(),
   author: z.strictObject({ name: z.string().optional(), email: z.string().optional(), url: z.string().optional() }).optional(),

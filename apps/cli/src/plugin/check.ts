@@ -1,8 +1,10 @@
-// The check of `npx dispand plugin check`, bundled on its own (`dist/plugin/check.mjs`, see `build.ts`) and
+// The check of `npx dispand plugin check` (and `plugin new`, in `new.ts`), bundled on its own (`dist/plugin/check.mjs`, see `build.ts`) and
 // loaded only by that command: the server's own reader of a plugin and its messages, no server.
 import { basename, resolve } from "node:path";
 import { SayError, sentence } from "@dispand/domain/messages/index.ts";
 import { checkFolder, UnreadableFolder } from "@dispand/domain/plugins/check";
+
+export { create } from "./new.ts";
 
 /** What an install would make of the plugin at `folder`, in words; `ok` when it leaves nothing out. */
 export async function check(folder: string): Promise<{ ok: boolean; text: string }> {
