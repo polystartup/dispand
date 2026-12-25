@@ -144,10 +144,16 @@ test("a sign-out that fails in the Unlink dialog says so", async () => {
 });
 
 test.each([
-  ["unable_to_link_account", "Google didn't confirm ada@example.com as this account's address, so it wasn't linked."],
-  ["email_does_not_match", "Google didn't confirm ada@example.com as this account's address, so it wasn't linked."],
+  [
+    "unable_to_link_account",
+    "Google didn't confirm ada@example.com as this account's address, so it wasn't linked. Keep signing in with your e-mail address and password.",
+  ],
+  [
+    "email_does_not_match",
+    "Google didn't confirm ada@example.com as this account's address, so it wasn't linked. Keep signing in with your e-mail address and password.",
+  ],
   ["account_already_linked_to_different_user", "This Google account is already linked to another Dispand account."],
-  ["access_denied", "Google wasn't linked. Try again."],
+  ["access_denied", "Google wasn't linked. Try again, or keep signing in with your e-mail address and password."],
 ])("back from the provider with %s, a polite line says what came of it", async (error, text) => {
   show([GOOGLE], [], { provider: "google", error, email: "ada@example.com" });
   const line = await screen.findByText(text);
