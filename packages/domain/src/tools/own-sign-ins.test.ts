@@ -4,9 +4,11 @@ import { afterEach, expect, onTestFinished, test } from "vitest";
 import { givePermissions } from "../agents/test-support.ts";
 import {
   agentToolDecisions,
+  agents,
   agentTools,
   audit,
   organizationMembers,
+  pollItems,
   tools,
   toolSignInAgents,
   toolSignIns,
@@ -15,6 +17,7 @@ import {
   workspaceMembers,
   workspaces,
 } from "../db/schema.ts";
+import { Scheduler } from "../engine/scheduler.ts";
 import { stored } from "../messages/index.ts";
 import { router } from "../rpc/router.ts";
 import { harnessIn, ownerContext, personContext, secondWorkspace, stemOf } from "../runners/test-support.ts";
@@ -282,6 +285,68 @@ test("a trigger allowed before its owner connects is opened to the account they 
   await call(router.triggers.allowAccount, { id: trigger.id }, { context: pat });
   await connect(pat, id);
   expect(await opened()).toBe(true);
+  await connect(pat, id);
+  expect(await opened()).toBe(false);
+});
+
+test("signing in again to the same account keeps when it was made: an item that waits, and mail that came meanwhile, still start their Jobs", async () => {
+  const s = await allowed();
+  const { db } = s.owner;
+  const holders = await db.select().from(agents);
+  const clerk = holders.find((a) => a.name === "Clerk");
+  await db
+    .update(tools)
+    .set({ actions: [{ name: "echo", description: "", inputSchema: { type: "object" }, readOnly: true }] })
+    .where(eq(tools.id, s.id));
+  for (const agent of holders) await givePermissions(db, agent.id, s.id, { unasked: ["echo"], denied: [], chosen: true });
+  const config = { kind: "poll" as const, toolId: s.id, action: "echo", arguments: {}, itemsPath: "items", idPath: "id", interval: 300 };
+  const poll = await call(router.triggers.create, { agentId: clerk!.id, name: "Mail", instructions: "Work.", config, rateCap: 1 }, { context: s.pat });
+  const mailbox: { id: string }[] = [];
+  let ahead = 0;
+  const polls = { call: () => Promise.resolve({ ok: true as const, data: { items: [...mailbox] }, hasMore: false }) };
+  const scheduler = new Scheduler(db, s.owner.engine, { now: () => new Date(Date.now() + ahead), polls });
+  const tick = async () => {
+    ahead += 6 * 60_000;
+    await scheduler.tick();
+  };
+  const items = async () => Object.fromEntries((await db.select().from(pollItems).where(eq(pollItems.triggerId, poll.id))).map((i) => [i.itemId, i.status]));
+  await tick();
+  mailbox.push({ id: "m1" }, { id: "m2" });
+  await tick();
+  expect(await items()).toEqual({ m1: "started", m2: "deferred" });
+  // Later than all it found so far.
+  const later = { ...s.pat, now: () => new Date(Date.now() + ahead + 60_000) };
+  const { createdAt } = await mine(s.pat, s.id);
+  mailbox.push({ id: "m3" });
+  await connect(later, s.id);
+  expect((await mine(s.pat, s.id)).createdAt).toEqual(createdAt);
+  await call(router.triggers.update, { id: poll.id, rateCap: 60 }, { context: s.pat });
+  await tick();
+  expect(await items()).toEqual({ m1: "started", m2: "started", m3: "started" });
+  // Another account is another sign-in, made then.
+  s.says.account = "eve";
+  await connect(later, s.id);
+  expect((await mine(s.pat, s.id)).createdAt.getTime()).toBeGreaterThan(createdAt.getTime());
+});
+
+test("a sign-in begun and never finished, then disconnected, ended no account: a trigger allowed before uses the first one made", async () => {
+  const { mcp } = await server();
+  const { owner, pat } = await people();
+  const { id } = await make(owner, mcp.url);
+  const { harnessId } = await harnessIn(owner.db, owner.workspaceId, owner.ownerId);
+  const agent = await call(router.agents.create, { name: "Clerk", harnessId, systemPrompt: "", toolIds: [id] }, { context: owner });
+  const config = { kind: "schedule" as const, cron: "0 9 * * 1", timezone: "UTC" };
+  const trigger = await call(router.triggers.create, { agentId: agent.id, name: "Morning", instructions: "Work.", config }, { context: pat });
+  const opened = async () => openedTo(owner.db, (await owner.db.select().from(triggers).where(eq(triggers.id, trigger.id)))[0]!, id);
+  const left = await start(pat, id);
+  await call(router.tools.disconnectMine, { id }, { context: pat });
+  // The flow left is over: it connects nothing.
+  expect(await finishToolAuthorization(pat, "pat", left)).toMatchObject({ ok: false });
+  expect(await opened()).toBe(true);
+  await connect(pat, id);
+  expect(await opened()).toBe(true);
+  // That one is an account: once it ended, the next is another.
+  await call(router.tools.disconnectMine, { id }, { context: pat });
   await connect(pat, id);
   expect(await opened()).toBe(false);
 });

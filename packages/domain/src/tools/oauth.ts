@@ -124,7 +124,8 @@ async function finishFlow(
       .set({
         ...(again ? sealOwn(app.secrets, row.id, ownerId, { ...state, renewed: same ? "kept" : "ended" }) : {}),
         oauthStatus: "connected",
-        createdAt: (app.now ?? (() => new Date()))(),
+        // The same one was made when it was: what its triggers' polls found with it, and what came meanwhile, is still theirs (`beforeSignIn`, `engine/scheduler.ts`).
+        ...(same ? {} : { createdAt: (app.now ?? (() => new Date()))() }),
       })
       .where(eq(toolSignIns.id, id));
     await recordSignedIn(tx, by, row.id, { userId: ownerId });

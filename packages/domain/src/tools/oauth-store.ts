@@ -173,15 +173,17 @@ export function personStore(
 
 /**
  * The sign-in `was` ended, or gives way to another account: its row goes by an id of its own, which it gives. No agent has used it but those its
- * person removed, who stay so, and no trigger was opened for it (`covers`, `runners/grants.ts`); what was asked about the last one ends.
+ * person removed, who stay so, and no trigger was opened for it (`covers`, `runners/grants.ts`); what was asked about the last one ends. One
+ * begun and never made was no account: the next is still the first.
  */
-async function renamed(tx: Tx, was: { id: string }): Promise<string> {
+async function renamed(tx: Tx, was: typeof toolSignIns.$inferSelect): Promise<string> {
   const pairs = eq(toolSignInAgents.signInId, was.id);
   await tx.delete(toolSignInAgents).where(and(pairs, eq(toolSignInAgents.removed, false)));
   const id = newId("signin");
   // With its agents' rows, in one statement that writes each once: written twice, a row has its agent's key checked again, which waits for a
   // deletion of the agent that waits for the row.
-  const row = tx.$with("renamed").as(tx.update(toolSignIns).set({ id, replaces: true }).where(eq(toolSignIns.id, was.id)).returning({ id: toolSignIns.id }));
+  const replaces = was.replaces || was.oauthStatus !== "authorize";
+  const row = tx.$with("renamed").as(tx.update(toolSignIns).set({ id, replaces }).where(eq(toolSignIns.id, was.id)).returning({ id: toolSignIns.id }));
   await tx.with(row).update(toolSignInAgents).set({ signInId: id, declined: false }).where(pairs);
   await endAskedApart(tx, { signIns: [was.id] });
   return id;
