@@ -1085,3 +1085,13 @@ test("replacing a webhook's URL asks from the keyboard too: the question gets th
   mount(triggerRow({ id: "trigger_w", kind: "webhook", config: { kind: "webhook" }, webhookUrlAt: new Date("2026-12-01T10:00:00Z") }));
   await keyboardConfirm("Replace URL", "Keep it");
 });
+
+test("the arrow keys move through what starts a trigger and pick one", async () => {
+  const { user } = mount();
+  screen.getByRole("radio", { name: "Chat" }).focus();
+  await user.keyboard("{ArrowRight>}");
+  const next = screen.getByRole("radio", { name: "Button" });
+  // Held until the focus has moved, as a key press is.
+  await waitFor(() => expect(document.activeElement).toBe(next));
+  expect(next.getAttribute("aria-checked")).toBe("true");
+});

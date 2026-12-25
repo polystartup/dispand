@@ -180,7 +180,7 @@ async function resolved(db: PlatformApp["db"], held: ManagerStep): Promise<Manag
  */
 export async function applyManagerStep(app: PlatformApp, questionId: string): Promise<void> {
   // A process crash between the answer and the end of this leaves the items unmade: sending the step again makes them,
-  // once the next start closed the one it cut: freed to be made again, or left for the agent to settle (`closeInterruptedItems`).
+  // once the one cut short was closed (`MAKING_MS`): freed to be made again, or left for the agent to settle (`closeInterruptedItems`).
   await inSpan(traces, "platform.manager_step_apply", {}, errorKind, async (span) => {
     const [found] = await app.db
       .select({ stepId: setupSteps.id, runId: setupSteps.runId, proposalId: proposals.id, status: proposals.status })

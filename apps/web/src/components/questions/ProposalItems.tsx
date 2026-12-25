@@ -8,10 +8,12 @@ import { Trans, useTranslation } from "react-i18next";
 import { useFormat } from "../../lib/format.ts";
 import { lineDiff } from "../../lib/line-diff.ts";
 import { useText } from "../../lib/message.ts";
+import { usePlanLimitText } from "../spending/planLimitText.ts";
 import { LineDiff } from "./LineDiff.tsx";
 import { PagePowers, PagePreview } from "./PageProposal.tsx";
 import { PluginInstallItem } from "./PluginInstallItem.tsx";
 import { SkillProposal } from "./SkillProposal.tsx";
+import { useWindowName } from "../settings/PlanLimits.tsx";
 import { useFieldTypeLabel } from "../data/field-types.ts";
 import { useDescribeSchedule } from "../workflow/panels/ScheduleTriggerPanel.tsx";
 import type { FieldType } from "@dispand/domain/data/fields";
@@ -356,6 +358,7 @@ function variantOf(item: Items[number]): string {
   if (item.tool === "fields_create") return input.referencesTableId ? "_names" : "";
   if (item.tool === "plugins_add_server") return input.url ? "" : "_runner";
   if (item.tool === "workflows_save") return input.id ? "_version" : "";
+  if (item.tool === "spending_set_plan_limit") return input.percent === null ? "_remove" : "";
   if (item.tool === "skills_write") return input.kind === "change" ? "_change" : "_create";
   // The place the write lands, from the same function (`memoryPlace`): none when scope and table contradict (refused when proposed).
   if (item.tool === "memory_add" || item.tool === "memory_update" || item.tool === "memory_remove") {
@@ -370,6 +373,8 @@ function variantOf(item: Items[number]): string {
 export function Sentence({ item, items, names, orTitle }: { item: Items[number]; items: Items; names: ProposalView["names"]; orTitle?: boolean }) {
   const { t, i18n } = useTranslation("questions");
   const word = useWord();
+  const format = useFormat();
+  const windowName = useWindowName();
   const fieldType = useFieldTypeLabel();
   if (item.contentRemoved) return <p className="mt-1 text-[13px] text-muted">{t("proposal.contentRemoved")}</p>;
   const key = `proposal.sentences.${item.tool}${variantOf(item)}`;
@@ -383,6 +388,13 @@ export function Sentence({ item, items, names, orTitle }: { item: Items[number];
     ...(item.tool === "marketplaces_add" && (item.shown as { url?: string } | undefined)?.url ? { url: (item.shown as { url: string }).url } : {}),
   };
   if (typeof input.type === "string" && item.tool.startsWith("fields_")) values.type = fieldType(input.type as FieldType);
+  if (item.tool === "spending_set_plan_limit") {
+    // Its key: a length in minutes, then a model's name, which may hold a colon too.
+    const [, minutes, model] = /^(\d+)(?::(.*))?$/.exec(String(input.window)) ?? [];
+    values.subscription = input.harness === "codex" ? "ChatGPT" : "Claude";
+    values.window = windowName({ minutes: Number(minutes), model });
+    values.percent = format.number(Number(input.percent) / 100, { style: "percent" });
+  }
   return (
     <p className="mt-1 text-[13px]">
       <Trans
@@ -677,7 +689,13 @@ type Price = { free: true } | { input: number; output: number; cacheRead: number
 type Pauses = { jobs: number } | { spentMicros: number; resetsAt: string };
 
 /** Proposals of what the workspace may spend: each is one line, the setting as it is now and as it becomes. */
-export const SPENDING = new Set(["spending_set_budget", "spending_set_job_limit", "spending_set_price", "spending_set_time_zone"]);
+export const SPENDING = new Set([
+  "spending_set_budget",
+  "spending_set_job_limit",
+  "spending_set_price",
+  "spending_set_time_zone",
+  "spending_set_runner_plan_limit",
+]);
 
 /** Whether an item is a change only someone who manages the workspace can approve: the checkpoint too, though it shows as any other item. */
 export const forManagers = (item: Items[number]) => SPENDING.has(item.tool) || item.tool === "workspace_set_checkpoint";
@@ -692,6 +710,7 @@ export function SpendingLine({ item }: { item: Items[number] }) {
   // Keys known only at run time: i18next types its result as a detailed one, but it is the text.
   const say = (key: string, values?: Record<string, unknown>) => t(`proposal.spending.${key}` as never, values as never) as unknown as string;
   const format = useFormat();
+  const plan = usePlanLimitText();
   const { change, before } = item.input as { change: Record<string, unknown>; before: unknown };
   const shown = (item.shown ?? {}) as { name?: string; agent?: string; inherits?: number; pauses?: Pauses };
   // A trigger with its agent and its id, as every other item names one: two agents' triggers may share a name.
@@ -745,6 +764,15 @@ export function SpendingLine({ item }: { item: Items[number] }) {
     const at = (item.shown as { at?: string } | undefined)?.at;
     const values = { model: String(change.model), harness: name, at, after: rates(change.price as Price), before: rates(before as Price) };
     line = say(at ? "priceAt" : "price", values);
+  } else if (item.tool === "spending_set_runner_plan_limit") {
+    const share = (n: unknown) => (typeof n === "number" ? plan.percent(n) : say("none"));
+    line = say(change.percent === null ? "runnerPlanLimitRemove" : "runnerPlanLimit", {
+      runner: name,
+      subscription: plan.subscription(String(change.harness)),
+      window: plan.window(String(change.window)),
+      after: share(change.percent),
+      before: share(before),
+    });
   } else {
     line = say("timeZone", { after: String(change.timeZone), before: String(before) });
   }
@@ -770,15 +798,16 @@ export function SpendingLine({ item }: { item: Items[number] }) {
   );
 }
 
-/** What deleting a trigger or an agent does to the work a budget holds, as the server read it when it was proposed. */
-export function DeletionHolds({ item }: { item: Items[number] }) {
-  const { t } = useTranslation("questions");
+/** What a deletion or a type change takes with it (work a budget holds, forms, files), as the server read it when it was proposed. */
+export function Losses({ item }: { item: Items[number] }) {
+  const { t } = useTranslation(["questions", "data"]);
   const say = (key: string, values?: Record<string, unknown>) => t(`proposal.spending.${key}` as never, values as never) as unknown as string;
   const format = useFormat();
   const shown = (item.shown ?? {}) as {
     budget?: { period: "day" | "month"; cents: number; reached: boolean; resetsAt: string; jobs?: number; items?: number };
     pausedJobs?: number;
     forms?: number;
+    files?: number;
     built?: number;
   };
   const lines: string[] = [];
@@ -794,6 +823,7 @@ export function DeletionHolds({ item }: { item: Items[number] }) {
     }
   }
   if (item.tool === "agents_delete" && shown.pausedJobs) lines.push(say("agentPaused", { count: shown.pausedJobs }));
+  if (item.tool === "fields_retype" && shown.files) lines.push(t("data:retype.files", { count: shown.files }));
   return lines.map((line, i) => (
     <p key={i} className="mt-1 text-[13px] font-medium text-danger">
       {line}
@@ -886,7 +916,7 @@ export function ProposalItems({
                 )}
               </p>
               {SPENDING.has(item.tool) ? <SpendingLine item={item} /> : <Sentence item={item} items={proposal.items} names={names} />}
-              {(item.tool === "triggers_delete" || item.tool === "agents_delete") && <DeletionHolds item={item} />}
+              <Losses item={item} />
               {item.tool === "agents_draft" && notKept(item).length > 0 && (
                 <p className="mt-1 text-[13px] text-muted">
                   {t("proposal.notKept", { fields: format.list(notKept(item).map((key) => word(`proposal.labels.${key}`, key))) })}
@@ -896,7 +926,8 @@ export function ProposalItems({
                 <p className="mt-1 text-[13px] font-medium">{t("proposal.offUntil")}</p>
               )}
               {IRREVERSIBLE.has(item.tool) && <p className="mt-1 text-[13px] font-medium text-danger">{t("proposal.undone")}</p>}
-              {SPENDING.has(item.tool) ? null : item.tool === "plugins_install" ? (
+              {/* A spending change's line, and a limit's on one's own subscription, say the whole item. */}
+              {SPENDING.has(item.tool) || item.tool === "spending_set_plan_limit" ? null : item.tool === "plugins_install" ? (
                 <PluginInstallItem input={asked.items[i]!.input as never} shown={asked.items[i]!.shown as never} />
               ) : item.tool === "skills_write" ? (
                 <SkillProposal input={asked.items[i]!.input as never} shown={asked.items[i]!.shown as never} />

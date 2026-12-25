@@ -3,6 +3,7 @@ import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 const createDb = vi.fn();
 const recover = vi.fn(async () => {});
 const logError = vi.fn();
+const closeInterruptedItems = vi.fn(async () => step("closeInterruptedItems")());
 // The database lock (`lockDatabase`): held until released; `refuse` sets its `refusal` and settles
 // its `refused`, as when it went to another process while its connection was gone.
 class DatabaseLocked extends Error {}
@@ -47,7 +48,7 @@ vi.mock("@dispand/domain", () => ({
   DatabaseLocked,
   lockDatabase,
   closeDb: async () => order.push("closeDb"),
-  closeInterruptedItems: async () => step("closeInterruptedItems")(),
+  closeInterruptedItems,
   createAuth: () => ({}),
   RunnerHub: class {
     updates = {};
@@ -109,6 +110,7 @@ beforeEach(() => {
   createDb.mockReset();
   lockDatabase.mockReset();
   logError.mockReset();
+  closeInterruptedItems.mockClear();
   seenAtRecovery.length = 0;
   order.length = 0;
   scopes.clear();
@@ -133,11 +135,22 @@ test("a retry after a failed start reuses the built app, so one engine drives it
   await expect(getApp()).rejects.toThrow("deadlock");
   await getApp();
   expect(createDb).toHaveBeenCalledTimes(1);
-  // Nor are the items its Jobs are making by then taken for the former process's.
+  // Its sweep, which closes the items cut short, runs once: the failed start never reached it.
   expect(order.filter((name) => name === "closeInterruptedItems")).toHaveLength(1);
   // `createEngine` returns a new engine on every call: the same one means it was built once.
   expect(seenAtRecovery).toHaveLength(2);
   expect(seenAtRecovery[1]!.engine).toBe(seenAtRecovery[0]!.engine);
+});
+
+test("the Audit sweep waits for this hour's closing of items cut short, and skips the hour when it fails", async () => {
+  const { getApp, closeApp } = await import("./app.ts");
+  createDb.mockResolvedValue({});
+  const failure = new Error("connection lost");
+  closeInterruptedItems.mockRejectedValueOnce(failure);
+  await getApp();
+  await vi.waitFor(() => expect(logError).toHaveBeenCalledWith("proposals.closeInterrupted failed", failure));
+  expect(order).not.toContain("sweepAudit");
+  await closeApp();
 });
 
 test("getApp opens and migrates, then starts the background work in order; closeApp stops that app", async () => {
@@ -148,7 +161,6 @@ test("getApp opens and migrates, then starts the background work in order; close
     "startTelemetry",
     "lockDatabase",
     "createDb",
-    "closeInterruptedItems",
     "syncPlatformSkills",
     "resealToolHeaders",
     "sealToolUrls",
@@ -158,11 +170,13 @@ test("getApp opens and migrates, then starts the background work in order; close
     "openUpgradeNotices",
     "scheduler.start",
     "sweepAttachments",
-    "sweepAudit",
+    // Before the Audit sweep, which waits for it: the rows it reads stay until it is done.
+    "closeInterruptedItems",
     "sweepContent",
     "sweepGrants",
     "followPlugins",
     "push.start",
+    "sweepAudit",
   ]);
   order.length = 0;
   await closeApp();

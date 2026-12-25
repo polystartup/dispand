@@ -78,7 +78,7 @@ export function Dashboard({ pageId, widgets, editing }: Props) {
           onResizeStop={keep}
         >
           {widgets.map((w) => (
-            <div key={w.id}>
+            <div key={w.id} id={`widget-${w.id}`}>
               {/* One widget's render error shows in its own box, not as a blank page. */}
               <CatchBoundary getResetKey={() => w.id} errorComponent={WidgetFailed}>
                 {w.type === "grid" ? (

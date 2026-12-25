@@ -3,11 +3,12 @@ import type { WorkflowIssue } from "@dispand/domain/workflows/derive";
 import { nodesOf, removeStep, renameNode, type WorkflowDef } from "@dispand/domain/workflows/model";
 import { Link } from "@tanstack/react-router";
 import { CircleAlert, Trash2, X } from "lucide-react";
+import { ToggleGroup } from "radix-ui";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useText } from "@/lib/message";
-import { cn } from "@/lib/utils";
 import { useScheduleTimezone } from "../../lib/timezone.ts";
 import { FormField } from "../settings/parts.tsx";
 import { AgentPanel } from "./panels/AgentPanel.tsx";
@@ -56,6 +57,8 @@ export function StepPanel({
   const { t } = useTranslation("workflows");
   const text = useText();
   const timezone = useScheduleTimezone();
+  // Each type's settings as last left, given back when it is picked again.
+  const [left, setLeft] = useState<Partial<Record<(typeof TRIGGER_KINDS)[number], WorkflowDef["trigger"]>>>({});
   const node = nodesOf(def).find((n) => n.id === nodeId);
   if (!node) return null;
   const trigger = def.trigger.field;
@@ -67,6 +70,9 @@ export function StepPanel({
   function setTriggerType(type: "button" | "chat" | "schedule") {
     if (type === trigger.type) return;
     const { id, key, label } = trigger;
+    setLeft({ ...left, [trigger.type]: def.trigger });
+    const back = left[type];
+    if (back) return onChange({ ...def, trigger: { ...back, field: { ...back.field, id, key, label } } as WorkflowDef["trigger"] });
     if (type === "schedule") {
       if (!timezone) return;
       onChange({ ...def, trigger: { type: "schedule", field: { id, key, label, type, cron: "0 9 * * 1-5", timezone } } });
@@ -104,24 +110,26 @@ export function StepPanel({
       {isTrigger && (
         <div>
           <p className="mb-1.5 text-[13px] font-medium text-muted">{t("step.type")}</p>
-          <div role="radiogroup" aria-label={t("step.triggerType")} className="grid grid-cols-3 gap-1 rounded-xl bg-active p-1">
+          {/* Radios the arrow keys only move through: leaving Schedule deletes the saved schedule, its pause and its owner. */}
+          <ToggleGroup.Root
+            type="single"
+            value={trigger.type}
+            // Empty when the picked type is pressed again: it stays picked.
+            onValueChange={(kind) => kind && setTriggerType(kind as (typeof TRIGGER_KINDS)[number])}
+            aria-label={t("step.triggerType")}
+            className="grid grid-cols-3 gap-1 rounded-xl bg-active p-1"
+          >
             {TRIGGER_KINDS.map((kind) => (
-              <button
+              <ToggleGroup.Item
                 key={kind}
-                type="button"
-                role="radio"
-                aria-checked={trigger.type === kind}
+                value={kind}
                 disabled={kind === "schedule" && !timezone}
-                onClick={() => setTriggerType(kind)}
-                className={cn(
-                  "min-h-11 rounded-lg py-1.5 text-[13px] font-medium transition",
-                  trigger.type === kind ? "bg-surface shadow-card" : "text-muted hover:text-fg",
-                )}
+                className="min-h-11 rounded-lg py-1.5 text-[13px] font-medium transition text-muted hover:text-fg data-[state=on]:bg-surface data-[state=on]:text-fg data-[state=on]:shadow-card"
               >
                 {t(`step.triggerKind.${kind}`)}
-              </button>
+              </ToggleGroup.Item>
             ))}
-          </div>
+          </ToggleGroup.Root>
         </div>
       )}
 

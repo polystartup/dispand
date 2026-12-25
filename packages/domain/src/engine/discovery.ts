@@ -114,11 +114,11 @@ export const heldWork = and(
   sql`${stepRuns.resumeEnded} is not false`,
   or(and(eq(stepRuns.working, false), isNull(stepRuns.queuedAt)), handedStep),
 );
-/** Held at a limit (`BudgetHolds.hold`): an open step of a run still going, marked by a budget or its limit per Job, holding no slot and out of the queue (`Engine.releaseBudgets`). */
+/** Held at a limit (`BudgetHolds.hold`): an open step of a run still going, marked by a budget, its limit per Job or its person's plan limit, holding no slot and out of the queue (`Engine.releaseBudgets`). */
 export const limitHeldStep = and(
   activeRun,
   inArray(stepRuns.status, OPEN_STEP),
-  inArray(stepRuns.pendingPaused, ["budget", "jobLimit"]),
+  inArray(stepRuns.pendingPaused, ["budget", "jobLimit", "planLimit"]),
   eq(stepRuns.working, false),
   isNull(stepRuns.queuedAt),
 );

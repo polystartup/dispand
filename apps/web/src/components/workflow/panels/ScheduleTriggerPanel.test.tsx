@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import type { ScheduleField } from "@dispand/domain/workflows/model";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
@@ -123,4 +123,30 @@ test("recent fires say what happened", () => {
     "Tue, Nov 3, 09:00Refused: Choose an agent",
   ]);
   expect(recent.getByRole("link", { name: "Started" }).getAttribute("href")).toBe("/settings/workflows/runs/run_1");
+});
+
+test("the arrow keys move through how often it repeats and pick one", async () => {
+  const { onChange, user } = setup();
+  screen.getByRole("radio", { name: "Weekdays" }).focus();
+  await user.keyboard("{ArrowRight>}");
+  const weekly = screen.getByRole("radio", { name: "Every week" });
+  // Held until the focus has moved, as a key press is.
+  await waitFor(() => expect(document.activeElement).toBe(weekly));
+  expect(weekly.getAttribute("aria-checked")).toBe("true");
+  expect(lastCron(onChange)).toBe("0 9 * * 1");
+});
+
+test("a custom cron comes back with Custom, a saved one and one typed since", async () => {
+  const { onChange, user } = setup({ field: { ...start, cron: "*/7 8-18 * * 1-5" } });
+  const awayAndBack = async () => {
+    await user.click(screen.getByRole("radio", { name: "Every month" }));
+    expect(lastCron(onChange)).toBe("0 9 1 * *");
+    await user.click(screen.getByRole("radio", { name: "Custom" }));
+    return [screen.getByLabelText<HTMLInputElement>("Cron").value, lastCron(onChange)];
+  };
+  expect(await awayAndBack()).toEqual(["*/7 8-18 * * 1-5", "*/7 8-18 * * 1-5"]);
+  await user.clear(screen.getByLabelText("Cron"));
+  // One a preset could make too.
+  await user.type(screen.getByLabelText("Cron"), "0 9 * * 2");
+  expect(await awayAndBack()).toEqual(["0 9 * * 2", "0 9 * * 2"]);
 });

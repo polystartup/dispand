@@ -72,6 +72,8 @@ const STARTERS = [
   "runs.removeQueued",
   "runs.interruptChat",
   "runs.stop",
+  // Past their own plan limit.
+  "jobs.continuePastPlanLimit",
   // Who reads it: no manager's to decide either.
   "runs.share",
   "runs.unshare",
@@ -343,6 +345,7 @@ test("run controls › only its person sends in a chat, changes its model or its
     ["runs.removeQueued", { runId, queuedId: "queued" }],
     ["runs.sendChat", { runId, text: "And this" }],
     ["runs.interruptChat", { runId, turnId: "turn" }],
+    ["jobs.continuePastPlanLimit", { runId }],
     ["runs.share", { runId, version: 0 }],
     ["runs.unshare", { runId, version: 1 }],
     ["questions.answer", { questionId: "q", answer: { kind: "permission", decision: "allow" } }],
@@ -465,6 +468,7 @@ test("run controls › everyone in the workspace reads a colleague's workflow ru
     ["runs.removeQueued", { runId, queuedId: "flow_queued" }],
     ["runs.sendChat", { runId, text: "And this" }],
     ["runs.interruptChat", { runId, turnId: "turn" }],
+    ["jobs.continuePastPlanLimit", { runId }],
     ["runs.stop", { runId }],
     ["runs.share", { runId, version: 0 }],
     ["runs.unshare", { runId, version: 0 }],

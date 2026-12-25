@@ -1,13 +1,13 @@
 import { say } from "@dispand/domain/messages/index.ts";
 import type { ScheduleField } from "@dispand/domain/workflows/model";
 import { cronProblem, fromCron, knownTimezone, nextFires, toCron, type SchedulePreset } from "@dispand/domain/workflows/schedule";
+import { RadioGroup } from "radix-ui";
 import { useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Input } from "@/components/ui/input";
 import { useStored, useText } from "@/lib/message";
 import { useFormat } from "../../../lib/format.ts";
 import { localTimezone } from "../../../lib/timezone.ts";
-import { cn } from "@/lib/utils";
 import { FormField } from "../../settings/parts.tsx";
 import { selectClass } from "../../data/NewFieldPopover.tsx";
 import { Switch } from "@/components/ui/switch";
@@ -96,8 +96,9 @@ export function ScheduleTriggerPanel({
   const ids = { cron: useId(), tz: useId(), zones: useId() };
   const preset = fromCron(field.cron);
   const [kind, setKind] = useState<Kind>(preset?.kind ?? "custom");
-  // What is typed, kept while it can't be saved.
-  const [cron, setCron] = useState(field.cron);
+  // The last custom cron, kept while it can't be saved and while a preset is picked; none yet: the preset's.
+  const [custom, setCustom] = useState(preset ? null : field.cron);
+  const cron = custom ?? field.cron;
   const [timezone, setTimezone] = useState(field.timezone);
   // The next runs count from the last change, read when it is made: reading the clock while rendering isn't pure.
   const [changedAt, setChangedAt] = useState(() => new Date());
@@ -113,8 +114,8 @@ export function ScheduleTriggerPanel({
   }
   function pick(next: Kind) {
     setKind(next);
-    if (next === "custom") setCron(field.cron);
-    else save({ cron: toCron(presetOf(next, preset)) });
+    if (next !== "custom") save({ cron: toCron(presetOf(next, preset)) });
+    else if (custom !== null) save({ cron: custom.trim() });
   }
   function setPreset(p: SchedulePreset) {
     save({ cron: toCron(p) });
@@ -127,23 +128,22 @@ export function ScheduleTriggerPanel({
     <>
       <div>
         <p className="mb-1.5 text-[13px] font-medium text-muted">{t("schedule.repeat")}</p>
-        <div role="radiogroup" aria-label={t("schedule.repeat")} className="grid grid-cols-2 gap-1 rounded-xl bg-active p-1 sm:grid-cols-3">
+        <RadioGroup.Root
+          value={kind}
+          onValueChange={(k) => pick(k as Kind)}
+          aria-label={t("schedule.repeat")}
+          className="grid grid-cols-2 gap-1 rounded-xl bg-active p-1 sm:grid-cols-3"
+        >
           {KINDS.map((k) => (
-            <button
+            <RadioGroup.Item
               key={k}
-              type="button"
-              role="radio"
-              aria-checked={kind === k}
-              onClick={() => pick(k)}
-              className={cn(
-                "min-h-11 rounded-lg py-1.5 text-[13px] font-medium transition",
-                kind === k ? "bg-surface shadow-card" : "text-muted hover:text-fg",
-              )}
+              value={k}
+              className="min-h-11 rounded-lg py-1.5 text-[13px] font-medium transition text-muted hover:text-fg data-[state=checked]:bg-surface data-[state=checked]:text-fg data-[state=checked]:shadow-card"
             >
               {t(`schedule.kind.${k}`)}
-            </button>
+            </RadioGroup.Item>
           ))}
-        </div>
+        </RadioGroup.Root>
       </div>
 
       {shown?.kind === "hourly" && (
@@ -209,7 +209,7 @@ export function ScheduleTriggerPanel({
             maxLength={100}
             className="font-mono text-[13px]"
             onChange={(e) => {
-              setCron(e.target.value);
+              setCustom(e.target.value);
               save({ cron: e.target.value.trim() });
             }}
           />

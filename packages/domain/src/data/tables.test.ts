@@ -6,6 +6,7 @@ import { fields, rows, tables, user, workspaces, organizations } from "../db/sch
 import { router } from "../rpc/router.ts";
 import { ownerContext } from "../runners/test-support.ts";
 import type { Cell } from "./fields.ts";
+import { filesLostBy } from "./tables.ts";
 
 type Ctx = Awaited<ReturnType<typeof ownerContext>>;
 
@@ -150,7 +151,7 @@ test("retype dry run changes nothing and counts what would clear", async () => {
   const name = table.fields[0]!;
   await addRows(context, table.id, [{ [name.id]: "12" }, { [name.id]: "about 20" }, {}]);
   const dry = await call(router.fields.retype, { id: name.id, type: "number", dryRun: true }, { context });
-  expect(dry).toEqual({ converted: 1, cleared: 1, field: name });
+  expect(dry).toEqual({ converted: 1, cleared: 1, files: 0, field: name });
   expect(await valuesOf(context, table.id)).toEqual([{ [name.id]: "12" }, { [name.id]: "about 20" }, {}]);
   expect((await call(router.tables.get, { id: table.id }, { context })).fields[0]!.type).toBe("text");
 });
@@ -162,7 +163,7 @@ test("retype converts every cell and publishes the changed rows", async () => {
   const ids = await addRows(context, table.id, [{ [name.id]: "12" }, { [name.id]: "about 20" }, {}]);
   const events = context.dataEvents.subscribe([table.id]);
   const res = await call(router.fields.retype, { id: name.id, type: "number", dryRun: false }, { context });
-  expect(res).toEqual({ converted: 1, cleared: 1, field: { ...name, type: "number" } });
+  expect(res).toEqual({ converted: 1, cleared: 1, files: 0, field: { ...name, type: "number" } });
   expect(await valuesOf(context, table.id)).toEqual([{ [name.id]: 12 }, { [name.id]: null }, {}]);
   expect((await events.next()).value).toEqual({ type: "rows", tableId: table.id, rowIds: [ids[0], ids[1]] });
   expect((await events.next()).value).toEqual({ type: "schema", tableId: table.id });
@@ -196,7 +197,7 @@ test("retype reads a large table in batches: every row converted once, one choic
   );
   const filled = ids.filter((_, i) => i % 7 !== 0).length;
   const dry = await call(router.fields.retype, { id: name.id, type: "single-select", dryRun: true }, { context });
-  expect(dry).toEqual({ converted: filled, cleared: 0, field: name });
+  expect(dry).toEqual({ converted: filled, cleared: 0, files: 0, field: name });
   const done = await call(router.fields.retype, { id: name.id, type: "single-select", dryRun: false }, { context });
   expect(done.converted).toBe(filled);
   expect(done.field.choices.map((c) => c.label.toLowerCase()).sort()).toEqual(["idea", "live"]);
@@ -290,4 +291,10 @@ test("a choice list started before a colleague's new choice is refused, and the 
   // Started from both, it removes the one left out.
   expect(await call(router.fields.update, { id: status.id, choices: renamed, choicesBefore: ["a", "b"] }, { context })).toMatchObject({ choices: renamed });
   expect((await valuesOf(context, table.id)).map((v) => v[status.id])).toEqual([null]);
+});
+
+test("a field that isn't there, or not yet named, loses no files", async () => {
+  const context = await ownerContext();
+  expect(await filesLostBy(context.db, context.workspaceId, "fld_nope", "text")).toBe(0);
+  expect(await filesLostBy(context.db, context.workspaceId, { $item: 0 }, "text")).toBe(0);
 });

@@ -85,7 +85,8 @@
     "worker": "En pause : son worker a disparu",
     "grant": "En pause : son autorisation a pris fin en cours de tour ; elle reprend une fois son worker arrêté",
     "budget": "En pause : l’espace de travail a atteint son budget mensuel",
-    "jobLimit": "En pause : il a atteint sa limite par Job"
+    "jobLimit": "En pause : il a atteint sa limite par Job",
+    "planLimit": "En pause : la limite que sa personne a fixée à son propre abonnement est atteinte"
   },
   "pausedBy": {
     "agent_day": "En pause : le budget quotidien de {{agent}} est atteint ; il reprend à minuit",
@@ -230,5 +231,10 @@
       "body": "Chaque modification qu’il veut faire attend votre approbation dans la Boîte de réception. Ce que vous approuvez se fait pour de vrai ; ce que vous passez ne se fait pas.",
       "off": "Son déclencheur est toujours désactivé : rien ne le lance tout seul tant que vous ne l’activez pas."
     }
+  },
+  "planLimitHold": {
+    "yours": "En attente : la fenêtre {{window}} de votre abonnement {{subscription}} a dépassé les {{percent}} que vous avez fixés. Le travail reprend le {{time}}, ou dès que vous relevez la limite.",
+    "theirs": "En attente : la limite d’abonnement de son propriétaire. Le travail reprend d’ici le {{time}}.",
+    "login": "En attente : la fenêtre {{window}} de la connexion {{subscription}} de ce runner a dépassé la part fixée par un gestionnaire. Le travail reprend le {{time}}, ou dès qu’un gestionnaire relève la limite."
   }
 }

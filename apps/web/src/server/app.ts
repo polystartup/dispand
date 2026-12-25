@@ -43,11 +43,13 @@ import {
   purgeArchivedPeople,
   followPlugins,
   syncPlatformSkills,
+  setGuideEdition,
   SYSTEM,
   type Auth,
   type AuthOptions,
   type NoticeEmail,
   type DatabaseLock,
+  type Edition,
   type Db,
   type Engine,
   type FileStore,
@@ -132,6 +134,8 @@ export type BuildOptions = {
   rateLimitStorage?: BetterAuthRateLimitStorage;
   /** Password reset by e-mail, for an edition that sends mail (`AuthOptions.resetEmail`); by default reset requests are refused. */
   resetEmail?: AuthOptions["resetEmail"];
+  /** Which edition of the user guide the Help page and Stem read (`setGuideEdition`); by default the self-hosted one. */
+  guideEdition?: Edition;
   /** Notices by e-mail (an Inbox item waits, a Job failed), for an edition that sends mail; by default none is sent nor offered. */
   noticeEmail?: NoticeEmail;
   /** Asked before the engine works on a step's place, for processes that share one database; by default nothing is asked. */
@@ -157,6 +161,7 @@ const globalForApp = globalThis as { __dispandApp?: Promise<App>; __dispandBuilt
  * login (`authDb`); by default they are on `db`. Nothing here migrates, recovers or starts a timer.
  */
 export function buildApp(db: Db, config: ServerConfig, options: BuildOptions = {}): App {
+  if (options.guideEdition) setGuideEdition(options.guideEdition);
   const authDb = options.authDb ?? db;
   const auth = createAuth(authDb, {
     ...config,
@@ -271,7 +276,12 @@ async function startBackground(app: App): Promise<void> {
   // Removes files no cell uses any more, Audit rows past their retention and content past its own, ends connector grants gone stale and their conversations, and follows installed plugins' new versions (each at most daily): on boot, then hourly. The timer never keeps the process alive.
   const sweep = () => {
     void sweepAttachments(db, files, new Date()).catch((err: unknown) => logError("files.sweep failed", err));
-    void sweepAudit(db, new Date()).catch((err: unknown) => logError("audit.sweep failed", err));
+    // Approved items still being made longer than any call takes are closed first: their Audit rows say whether they were
+    // made, so the Audit sweep waits for this hour's closing to succeed.
+    void closeInterruptedItems(db, new Date()).then(
+      () => sweepAudit(db, new Date()).catch((err: unknown) => logError("audit.sweep failed", err)),
+      (err: unknown) => logError("proposals.closeInterrupted failed", err),
+    );
     void sweepContent(db, new Date()).catch((err: unknown) => logError("retention.sweep failed", err));
     // Conversations end after their grant, in the same pass.
     void sweepGrants(app, new Date())
@@ -312,8 +322,6 @@ async function start(): Promise<App> {
       // Development only (`DISPAND_UNLIMITED_WORKSPACES`): e2e tests of several workspaces.
       if (config.unlimitedWorkspaces) await db.execute("alter table workspaces disable trigger workspaces_limit");
       // Development only (`DISPAND_DEV_PLUGIN_SCANS`): a stand-in scanner, never loaded otherwise.
-      // Once per process, never on a retried start: Jobs that one took up may be making items by then.
-      if (!lock.refusal) await inScope(SYSTEM, () => closeInterruptedItems(db)).catch((err: unknown) => logError("proposals.closeInterrupted failed", err));
       return buildApp(db, config, config.devPluginScans ? { pluginScans: (await import("./dev-plugin-scans.ts")).devPluginScans() } : {});
     })
     .catch((error: unknown) => {

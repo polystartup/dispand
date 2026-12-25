@@ -74,6 +74,18 @@ test("a required parent: every row names one, a parent with children can't be de
   expect(loose.parent!.required).toBe(false);
 });
 
+test("a table that stays primitive keeps its parent unless the call says otherwise", async () => {
+  const s = await setup();
+  const set = (input: object) => call(router.tables.setPrimitive, { id: s.matters.id, primitive: true, ...input }, { context: s.context });
+  const { parent } = await set({ parent: { tableId: s.clients.id, required: true } });
+  expect(parent).toMatchObject({ tableId: s.clients.id, required: true });
+  // Left out: kept, rule included.
+  expect((await set({})).parent).toEqual(parent);
+  await expect(call(router.rows.create, { tableId: s.matters.id }, { context: s.context })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  // Null: removed.
+  expect((await set({ parent: null })).parent).toBeNull();
+});
+
 test("a parent table must be another of the owner's tables", async () => {
   const s = await setup();
   for (const tableId of [s.matters.id, "table_missing"]) {

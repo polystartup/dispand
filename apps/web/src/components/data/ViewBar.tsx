@@ -1,19 +1,21 @@
 import type { FieldSchema } from "@dispand/domain/data/fields";
 import { FILTER_OPS, type Filter, type FilterOp, queryProblem, type RowQuery, type Sort, takesValue } from "@dispand/domain/data/query";
 import { ArrowUpDown, ListFilter, Plus, X } from "lucide-react";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { useText } from "../../lib/message.ts";
 import { selectClass } from "./NewFieldPopover.tsx";
 
 const MAX_FILTERS = 20;
 const MAX_SORTS = 3;
 
 const opsOf = (field: FieldSchema) => FILTER_OPS[field.type] as readonly FilterOp[];
+const problemOf = (filter: Filter, fields: FieldSchema[]) => queryProblem({ filters: [filter], sort: [] }, fields);
 /** A filter the server can run: the rest stay in the popover until they are complete. */
-const complete = (filter: Filter, fields: FieldSchema[]) => queryProblem({ filters: [filter], sort: [] }, fields) === null;
+const complete = (filter: Filter, fields: FieldSchema[]) => problemOf(filter, fields) === null;
 
 /**
  * Sort (up to 3 fields) and filter (up to 20 conditions, all of which must match) of the grid,
@@ -162,49 +164,52 @@ export function FilterRows({
           );
         const update = (change: Partial<Filter>) => setFilters(drafts.map((f, j) => (j === i ? { ...f, ...change } : f)));
         return (
-          <div key={i} className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
-            <select
-              aria-label={t("view.filterField")}
-              value={field.id}
-              onChange={(e) => {
-                const next = fields.find((f) => f.id === e.target.value)!;
-                update({ fieldId: next.id, op: opsOf(next)[0]!, value: "" });
-              }}
-              className={selectClass}
-            >
-              {fields.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.name}
-                </option>
-              ))}
-            </select>
-            <select
-              aria-label={t("view.filterCondition")}
-              value={filter.op}
-              onChange={(e) => update({ op: e.target.value as FilterOp })}
-              className={selectClass}
-            >
-              {opsOf(field).map((op) => (
-                <option key={op} value={op}>
-                  {t(`view.op.${op}`)}
-                </option>
-              ))}
-            </select>
-            {takesValue(filter.op) ? (
-              <ValueInput field={field} value={filter.value ?? ""} onChange={(value) => update({ value })} />
-            ) : (
-              <span className="w-full" />
-            )}
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label={t("view.removeFilter")}
-              onClick={() => setFilters(drafts.filter((_, j) => j !== i))}
-            >
-              <X />
-            </Button>
-          </div>
+          <Fragment key={i}>
+            <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
+              <select
+                aria-label={t("view.filterField")}
+                value={field.id}
+                onChange={(e) => {
+                  const next = fields.find((f) => f.id === e.target.value)!;
+                  update({ fieldId: next.id, op: opsOf(next)[0]!, value: "" });
+                }}
+                className={selectClass}
+              >
+                {fields.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.name}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label={t("view.filterCondition")}
+                value={filter.op}
+                onChange={(e) => update({ op: e.target.value as FilterOp })}
+                className={selectClass}
+              >
+                {opsOf(field).map((op) => (
+                  <option key={op} value={op}>
+                    {t(`view.op.${op}`)}
+                  </option>
+                ))}
+              </select>
+              {takesValue(filter.op) ? (
+                <ValueInput field={field} value={filter.value ?? ""} onChange={(value) => update({ value })} />
+              ) : (
+                <span className="w-full" />
+              )}
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label={t("view.removeFilter")}
+                onClick={() => setFilters(drafts.filter((_, j) => j !== i))}
+              >
+                <X />
+              </Button>
+            </div>
+            <FilterProblem filter={filter} fields={fields} />
+          </Fragment>
         );
       })}
       <Button
@@ -218,6 +223,19 @@ export function FilterRows({
         <Plus /> {addLabel ?? t("view.addFilter")}
       </Button>
     </>
+  );
+}
+
+/** Why a filter isn't applied, once a value is there. */
+function FilterProblem({ filter, fields }: { filter: Filter; fields: FieldSchema[] }) {
+  const reasonText = useText();
+  const problem = filter.value?.trim() ? problemOf(filter, fields) : null;
+  return (
+    problem && (
+      <p role="alert" className="text-[12px] text-danger">
+        {reasonText(problem)}
+      </p>
+    )
   );
 }
 

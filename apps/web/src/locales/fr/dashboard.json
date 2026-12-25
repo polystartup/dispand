@@ -128,6 +128,7 @@
     "delete": "Supprimer {{title}}",
     "renameFailed": "Impossible de renommer le widget. Réessayez.",
     "deleteFailed": "Impossible de supprimer le widget. Réessayez.",
+    "deleted": "« {{title}} » supprimé.",
     "rowsFailed": "Impossible de charger les lignes.",
     "noRows": "Aucune ligne pour l’instant.",
     "untitled": "Sans titre",

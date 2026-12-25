@@ -423,12 +423,8 @@ test("a step inserted on a link makes room along it, never on load, and at once 
   expect(to).toBeGreaterThan(mid);
   expect(await opacity("Step 2")).toBe("");
   await page.clock.resume();
-  // Settled, the canvas has no violation but its 20px "+" buttons' size, which this change doesn't touch.
-  const plus = (html: string) => html.includes('aria-label="Add a step');
-  const rest = (await axeViolations(page))
-    .map((v) => ({ ...v, nodes: ["target-size", "target-offset"].includes(v.id) ? v.nodes.filter((n) => !plus(n.html)) : v.nodes }))
-    .filter((v) => v.nodes.length > 0);
-  expect(rest).toEqual([]);
+  // Settled, the canvas has no violation, its "+" buttons' size and spacing included.
+  expect(await axeViolations(page)).toEqual([]);
 
   await page.emulateMedia({ colorScheme: "dark" });
   await insert("Step 2", "Step 1");

@@ -107,6 +107,7 @@ export function stepView(s: StepRow) {
     paused === "budget" && mark && (mark.scope !== "workspace" || mark.never)
       ? { scope: mark.scope, period: mark.period, name: mark.name, never: mark.never }
       : undefined;
+  const plan = paused === "planLimit" ? s.pendingAction?.plan : undefined;
   return {
     id,
     runId,
@@ -136,6 +137,8 @@ export function stepView(s: StepRow) {
       ? { usage: { input: s.inputTokens, output: s.outputTokens ?? 0, cacheRead: s.cacheReadTokens ?? 0, cacheWrite: s.cacheWriteTokens ?? 0 } }
       : {}),
     ...(paused ? { paused } : {}),
+    // Held at its person's own plan limit: which window, and when it resets.
+    ...(plan ? { plan: { harness: plan.harness, window: plan.window, until: plan.until } } : {}),
     ...(by ? { pausedBy: { scope: by.scope, period: by.period, ...(by.name ? { name: by.name } : {}), ...(by.never ? { never: by.never } : {}) } } : {}),
     ...(s.cliSessionId ? { resumable: true as const } : {}),
     ...(s.start?.interactive && s.harness ? { steering: steering(s.harness) } : {}),

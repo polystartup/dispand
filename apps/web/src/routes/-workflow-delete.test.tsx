@@ -105,6 +105,7 @@ test("Back after deleting a workflow doesn't reopen it from the cache", async ()
   const router = show();
 
   await user.click(await screen.findByRole("button", { name: "Workflow menu" }));
+  expect(document.title).toBe("Invoices · Dispand");
   await user.click(await screen.findByRole("menuitem", { name: "Delete workflow" }));
   // The server's answer to the deleted one's id, held until the page has shown what it has meanwhile.
   let refuse!: (error: Error) => void;
@@ -367,10 +368,12 @@ test("a later read that is refused takes the editor off the page, and it stays o
   const client = createQueryClient({ defaultOptions: { queries: { retry: false } } });
   const router = show("wf_1", client);
   await screen.findByRole("textbox", { name: "Workflow name" });
+  expect(document.title).toBe("Invoices · Dispand");
   fake.workflows.get.mockRejectedValue(new ORPCError("NOT_FOUND", { message: "Not found" }));
   await failedRead(client, orpc.workflows.get.key());
   expect(screen.queryByRole("textbox", { name: "Workflow name" })).toBeNull();
   expect(screen.getByRole("alert").textContent).toBe("Could not load the workflow.");
+  expect(document.title).toBe("Dispand");
   await act(() => router.navigate({ to: "/settings/workflows" } as never));
   await screen.findByRole("heading", { name: "The list" });
   act(() => router.history.back());

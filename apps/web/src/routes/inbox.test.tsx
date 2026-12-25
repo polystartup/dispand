@@ -8,6 +8,7 @@ import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest"
 vi.mock("../lib/api.ts", async () => (await import("../test/fake-api.ts")).apiModule());
 const { fake } = await import("../test/fake-api.ts");
 type Question = import("../test/fake-api.ts").Outputs["questions"]["list"][number];
+type Notice = import("../test/fake-api.ts").Outputs["questions"]["notices"][number];
 const { agentRow } = await import("../test/fixtures.ts");
 const { search, navigate } = vi.hoisted(() => {
   const search: { actor?: string } = {};
@@ -646,4 +647,176 @@ test("the first time something waits and no device gets notifications, the Inbox
   // The device card is in Your profile now: the Inbox only links there.
   expect(screen.queryByRole("region", { name: "Browser notifications" })).toBeNull();
   expect(screen.getByText(/Choose what you hear about and how in/).textContent).toBe("Choose what you hear about and how in Your profile.");
+});
+
+beforeEach(() => void fake.questions.notices.mockResolvedValue([]));
+const showInbox = () => {
+  fake.agents.list.mockResolvedValue([]);
+  const Page = (Route as unknown as { options: { component: () => React.JSX.Element } }).options.component;
+  render(
+    <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <Page />
+    </QueryClientProvider>,
+  );
+};
+const saidAndFocused = async (said: string, focused: () => HTMLElement) => {
+  await waitFor(() => expect(screen.getAllByRole("status").map((s) => s.textContent)).toContain(said));
+  await waitFor(() => expect(document.activeElement).toBe(focused()));
+};
+
+test("an answered question is said, and focus moves to the next waiting item, then to Done", async () => {
+  const ask = (id: string, from: string, at: string, answered = false): Question => ({
+    ...approval(answered ? "answered" : "pending", []),
+    id,
+    agent: { id: `agent_${id}`, name: from },
+    createdAt: new Date(at),
+    payload: { kind: "permission", toolName: "send_mail", input: {}, canAlwaysAllow: false },
+    update: null,
+  });
+  const mail = (answered: boolean) => ask("q_mail", "Mail", "2026-11-16T10:00:00Z", answered);
+  const bills = (answered: boolean) => ask("q_bills", "Bills", "2026-11-16T09:00:00Z", answered);
+  fake.runs.failures.mockResolvedValue([]);
+  fake.questions.list
+    .mockResolvedValueOnce([mail(false), bills(false)])
+    .mockResolvedValueOnce([bills(false), mail(true)])
+    .mockResolvedValue([bills(true), mail(true)]);
+  fake.questions.answer.mockResolvedValue({ answered: true } as never);
+  showInbox();
+  const allow = async (name: string) => {
+    within(await screen.findByRole("article", { name }))
+      .getByRole("button", { name: "Allow" })
+      .focus();
+    await userEvent.keyboard("{Enter}");
+  };
+  await allow("Approval from Mail");
+  await saidAndFocused("Allowed", () => screen.getByRole("article", { name: "Approval from Bills" }));
+  const first = screen.getByText("Allowed", { selector: "[role=status] *" });
+  await allow("Approval from Bills");
+  await saidAndFocused("Allowed", () => screen.getByRole("heading", { name: "Done" }));
+  // New in the page, though the same word: a screen reader says it again.
+  expect(first.isConnected).toBe(false);
+});
+
+test("each value answered of a plugin's update is said, and focus stays on its item until the last one", async () => {
+  fake.runs.failures.mockResolvedValue([]);
+  fake.questions.list
+    .mockResolvedValueOnce([approval("pending", [table, { ...table, id: "c2", name: "Clients" }])])
+    .mockResolvedValueOnce([approval("pending", [{ ...table, id: "c2", name: "Clients" }])])
+    .mockResolvedValue([approval("answered", [])]);
+  fake.plugins.resolveConflict.mockResolvedValue({ ok: true });
+  showInbox();
+  const accept = async (name: string) =>
+    userEvent.click(within(await screen.findByRole("listitem", { name: `${name}: Changes` })).getByRole("button", { name: "Accept Stem's" }));
+  await accept("Matters");
+  await saidAndFocused("Answered", () => screen.getByRole("article", { name: "Approval from Stem" }));
+  await accept("Clients");
+  await saidAndFocused("You answered each value.", () => screen.getByRole("heading", { name: "Done" }));
+});
+
+test("an acknowledged failure is said, and focus moves to the next one, then to the page's title", async () => {
+  const failure = (name: string) => ({
+    id: `run_${name}`,
+    count: 1,
+    source: "agent" as const,
+    canRerun: false,
+    error: "Something broke.",
+    createdAt: new Date("2026-11-16T09:00:00Z"),
+    finishedAt: new Date("2026-11-16T09:01:00Z"),
+    workflow: null,
+    agent: { id: `agent_${name}`, name },
+  });
+  fake.questions.list.mockResolvedValue([]);
+  fake.runs.failures
+    .mockResolvedValueOnce([failure("Clerk"), failure("Mail")])
+    .mockResolvedValueOnce([failure("Mail")])
+    .mockResolvedValue([]);
+  fake.runs.acknowledge.mockResolvedValue({ acknowledged: true });
+  showInbox();
+  const acknowledge = async (name: string) =>
+    userEvent.click(within(await screen.findByRole("article", { name: `Failure of ${name}` })).getByRole("button", { name: "Acknowledge" }));
+  await acknowledge("Clerk");
+  await saidAndFocused("Acknowledged", () => screen.getByRole("article", { name: "Failure of Mail" }));
+  await acknowledge("Mail");
+  await saidAndFocused("Acknowledged", () => screen.getByRole("heading", { name: "Inbox" }));
+});
+
+test("an answer that lands while the person types in another item is said, and leaves the focus there", async () => {
+  const ask = (id: string, from: string, at: string, payload: Question["payload"], answered = false): Question => ({
+    ...approval(answered ? "answered" : "pending", []),
+    id,
+    agent: { id: `agent_${id}`, name: from },
+    createdAt: new Date(at),
+    kind: payload.kind === "choice" ? "question" : "approval",
+    payload,
+    update: null,
+  });
+  const allow: Question["payload"] = { kind: "permission", toolName: "send_mail", input: {}, canAlwaysAllow: false };
+  const mail = (answered: boolean) => ask("q_mail", "Mail", "2026-11-16T10:00:00Z", allow, answered);
+  const others = [
+    ask("q_bills", "Bills", "2026-11-16T09:00:00Z", allow),
+    ask("q_clerk", "Clerk", "2026-11-16T08:00:00Z", {
+      kind: "choice",
+      questions: [{ question: "Which plan?", header: "Plan", options: [{ label: "Basic", description: "" }], multiSelect: false }],
+    }),
+  ];
+  fake.runs.failures.mockResolvedValue([]);
+  fake.questions.list.mockResolvedValueOnce([mail(false), ...others]).mockResolvedValue([...others, mail(true)]);
+  let land!: () => void;
+  fake.questions.answer.mockReturnValue(new Promise((done) => (land = () => done({ answered: true } as never))) as never);
+  showInbox();
+  await userEvent.click(within(await screen.findByRole("article", { name: "Approval from Mail" })).getByRole("button", { name: "Allow" }));
+  const clerk = within(screen.getByRole("article", { name: "Question from Clerk" }));
+  await userEvent.click(clerk.getByRole("radio", { name: "Other" }));
+  const box = clerk.getByRole<HTMLInputElement>("textbox");
+  await userEvent.type(box, "The big");
+  land();
+  await screen.findByRole("region", { name: "Done" });
+  expect(screen.getAllByRole("status").map((s) => s.textContent)).toContain("Allowed");
+  await userEvent.keyboard(" one");
+  expect(box.value).toBe("The big one");
+  expect(document.activeElement).toBe(box);
+});
+
+test("Jobs stopped from their confirmation are said, and focus moves to Done, not back to the closed dialog's button", async () => {
+  const notice = (done: boolean): Notice => ({
+    id: "q_jobs",
+    kind: "notice",
+    status: done ? "answered" : "pending",
+    notice: {
+      kind: "notice",
+      notice: "jobLimit",
+      source: { kind: "trigger", triggerId: "trg", name: "New invoice" },
+      agentName: "Clerk",
+      openedAt: "2026-12-04T15:00:00.000Z",
+    },
+    answer: done ? { kind: "notice", action: "stopped" } : null,
+    createdAt: new Date("2026-12-04T15:00:00Z"),
+    answeredAt: done ? new Date("2026-12-04T15:05:00Z") : null,
+    answeredBy: null,
+    jobLimit: done
+      ? undefined
+      : {
+          mayLetGoOn: false,
+          jobs: [
+            {
+              runId: "run_a",
+              limitCents: 500,
+              spentMicros: 5_000_000,
+              startedAt: new Date("2026-12-04T14:00:00Z"),
+              agentId: null,
+              mayStop: true,
+              paused: true,
+              pausedAt: new Date("2026-12-04T15:00:00Z"),
+            },
+          ],
+        },
+  });
+  fake.runs.failures.mockResolvedValue([]);
+  fake.questions.list.mockResolvedValue([]);
+  fake.questions.notices.mockResolvedValueOnce([notice(false)]).mockResolvedValue([notice(true)]);
+  fake.questions.stopJobLimit.mockResolvedValue({ jobs: 1 });
+  showInbox();
+  await userEvent.click(await screen.findByRole("button", { name: "Stop this Job" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Stop it" }));
+  await saidAndFocused("Stopped 1 Job.", () => screen.getByRole("heading", { name: "Done" }));
 });

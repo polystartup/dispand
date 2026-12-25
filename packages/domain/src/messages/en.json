@@ -46,7 +46,8 @@
     "guard": {
       "delete": "Stem can't be deleted.",
       "rename": "Stem can't be renamed."
-    }
+    },
+    "itemCutShort": "This item took too long and was closed as cut short: nothing was made by this call. Call proposal_apply to see where the proposal stands."
   },
   "tools": {
     "notFound": "This tool doesn't exist.",
@@ -448,6 +449,7 @@
       "noFilesFromText": "Files can't be set from text in “{{field}}”.",
       "got": {
         "number": "“{{field}}”: expected a number, got “{{value}}”.",
+        "commaNumber": "“{{field}}”: “{{value}}” can be read two ways. Write it without the comma, or with a point for decimals.",
         "checkbox": "“{{field}}”: expected true or false, got “{{value}}”.",
         "date": "“{{field}}”: expected a date, YYYY-MM-DD, got “{{value}}”.",
         "url": "“{{field}}”: expected an http(s) URL, got “{{value}}”.",
@@ -802,7 +804,8 @@
     "rerunTaken": "Its item was handled again by another Job since: this Job can't run again.",
     "rerunCheckpoint": "Its chain waits for an Approval at a checkpoint, or was declined there: this Job can't run again.",
     "rerunHeld": "A budget holds this trigger's new Jobs: this Job can't run again now.",
-    "rerunNoRoom": "This trigger can't start another Job now: it reached its Jobs per hour, or it runs one at a time and a Job is running. Try again later."
+    "rerunNoRoom": "This trigger can't start another Job now: it reached its Jobs per hour, or it runs one at a time and a Job is running. Try again later.",
+    "notAtPlanLimit": "Nothing you started by hand waits here for your plan limit."
   },
   "notes": {
     "notFound": "This note doesn't exist."

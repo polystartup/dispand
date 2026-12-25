@@ -22,9 +22,12 @@ import {
   proposeCall,
   recordInPlugin,
   recordOutcome,
+  checkStillMaking,
+  closeJobCutItems,
   resolveRefs,
   takeItem,
   type ItemAt,
+  type TakenItem,
   type ManagerStepMade,
 } from "./proposals.ts";
 import type { TableScope } from "./bundles.ts";
@@ -33,6 +36,7 @@ import { setupAsksAgain } from "./setup-inbox.ts";
 import { readSetup } from "./setup-steps.ts";
 import { rightsOf, type JobIdentity } from "./rights.ts";
 import { workspaceRefusal } from "../workspace/gate.ts";
+import { PLAN_LIMIT } from "./plan-limit.ts";
 import { SPENDING_PROPOSALS } from "./spending-proposals.ts";
 import { tellPageMade } from "../pages/build.ts";
 import { isSteered, markSteered, onCloudHarness } from "../engine/steering.ts";
@@ -96,6 +100,7 @@ export const ALL_TOOLS = [
   SKILLS_WRITE,
   NOTES_LEAVE,
   ...SPENDING_PROPOSALS,
+  PLAN_LIMIT,
 ];
 const NEEDS_PROPOSAL =
   "This change needs the owner's approval: list it in a proposal (propose), ask for it (request_approval with the proposal's id), then have proposal_apply make it, or make the call exactly as listed, once.";
@@ -219,7 +224,7 @@ async function attempt(app: PlatformApp, job: JobIdentity, tool: PlatformTool, i
     else seen.reason ??= "refused";
     return result;
   };
-  let taken: ItemAt | null = null;
+  let taken: TakenItem | null = null;
   try {
     const rights = await rightsOf(app.db, job);
     if (!rights) return refuse("over", OVER);
@@ -267,6 +272,7 @@ async function attempt(app: PlatformApp, job: JobIdentity, tool: PlatformTool, i
     if (tool === SKILLS_SEARCH && !app.skillsDirectory) return refuse("off", DIRECTORY_OFF);
     // What changes what agents may do: only as a person approved it for this Job, and once. Any
     // other write uses a matching item too, so what it creates is what later items name.
+    if (at || tool.grant || tool.write) await closeJobCutItems(app.db, job.runId);
     const take = at || tool.grant || tool.write ? await takeItem(app.db, job, tool.name, parsed.data, at) : null;
     // An approved item this call is, which can't be made yet, or any more: never made as a call of its own instead.
     if (take && "error" in take) return refuse("item-order", take.error);
@@ -311,6 +317,7 @@ async function attempt(app: PlatformApp, job: JobIdentity, tool: PlatformTool, i
     // `id`: what the change made or changed, as its output would name it.
     // `counts`: how many it changed, when that isn't one (the rows a delete removed).
     const auditCall = async (tx: Tx, id?: string, counts?: { items: number }) => {
+      if (taken) await checkStillMaking(tx, taken);
       const details = counts ? { ...seen.details, ...counts } : seen.details;
       await recordAudit(tx, auditEntry(job, tool, input, { ...seen, details, output: id === undefined ? undefined : { id } }));
       seen.written = true;
@@ -368,13 +375,13 @@ async function steer(app: PlatformApp, job: JobIdentity, tool: PlatformTool): Pr
 
 /**
  * The conversation's setup card, once an item that makes or changes what runs (a table, an agent,
- * a tool, a trigger) is made: a spending or memory item sets nothing up. What it needs of its person is new to them, so
+ * a tool, a trigger) is made: a spending or memory item, or a limit on one's own subscription, sets nothing up. What it needs of its person is new to them, so
  * the setup is in their Inbox again. Bookkeeping only, like the generated plugin: a failure never turns the write that
  * was made into a refusal.
  */
 async function setupCard(app: PlatformApp, job: JobIdentity, tool: PlatformTool): Promise<void> {
   // A page works as soon as it is made; a skill sets nothing up.
-  if ((!tool.creates && !tool.grant) || tool.spending || tool === PAGES_BUILD || tool === SKILLS_WRITE) return;
+  if ((!tool.creates && !tool.grant) || tool.spending || tool === PAGES_BUILD || tool === SKILLS_WRITE || tool === PLAN_LIMIT) return;
   await showSetup(app, job);
 }
 
@@ -404,6 +411,7 @@ export function applyProposal(app: PlatformApp, job: JobIdentity, proposalId: st
   return traces.startActiveSpan("platform.proposal_apply", { attributes: { "dispand.job.id": job.runId } }, async (span): Promise<ToolResult> => {
     let result = "refused";
     try {
+      await closeJobCutItems(app.db, job.runId);
       const first = await approvedItems(app.db, job, proposalId);
       if (typeof first === "string") return { ok: false, error: first };
       // Only once it names a proposal of the Job's: never an id the agent made up.

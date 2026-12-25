@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { agents, audit, harnesses, spendingCalls, stepRuns } from "../db/schema.ts";
+import { agents, audit, harnesses, runners, spendingCalls, stepRuns, workspaceMembers } from "../db/schema.ts";
 import { buildPage } from "../pages/build.ts";
 import { router } from "../rpc/router.ts";
 import { approveAs, asCli, ownerContext, personContext, runnerWithClis, stemOf } from "../runners/test-support.ts";
@@ -13,7 +13,7 @@ import { proposalView } from "./proposals.ts";
 // workspace approves it, checked when it is proposed and again in the write. No agent raises its own
 // limit any other way: `spending-gate.test.ts`.
 
-const TOOLS = ["spending_set_budget", "spending_set_job_limit", "spending_set_price", "spending_set_time_zone"];
+const TOOLS = ["spending_set_budget", "spending_set_job_limit", "spending_set_price", "spending_set_runner_plan_limit", "spending_set_time_zone"];
 
 /** Mia manages the workspace and Lea is a member, each with their Stem's chat going. Both started Builder (`configure`), which Mia made. */
 async function setup() {
@@ -54,7 +54,7 @@ async function setup() {
       .select({ actor: audit.actor, details: audit.details })
       .from(audit)
       .where(and(eq(audit.action, "budget.set"), eq(audit.workspaceId, owner.workspaceId)));
-  return { owner, mia, stem, leas, builder, leasBuilder, harness, agentId: made.id, triggerId: go.id, tool, approved, budget, sets };
+  return { owner, mia, stem, leas, builder, leasBuilder, harness, runnerId, agentId: made.id, triggerId: go.id, tool, approved, budget, sets };
 }
 
 /** Builder's Job has spent `micros`. */
@@ -222,6 +222,13 @@ test("spending proposals › a trigger deletion names its budget, held work and 
     { tool: "triggers_delete", shown: { forms: 1, built: 1, budget: { period: "day", cents: 1000, reached: true, jobs: 1, items: 0 } } },
     { tool: "agents_delete", shown: { pausedJobs: 1 } },
   ]);
+  // One waiting for its person's own plan limit stops with its agent too.
+  await s.owner.db
+    .update(stepRuns)
+    .set({ pendingAction: { kind: "start", paused: "planLimit", plan: { harness: "codex", window: "300", until: new Date().toISOString() } } })
+    .where(eq(stepRuns.runId, s.builder.runId));
+  const again = await s.approved(s.stem, [{ tool: "agents_delete", input: { id: s.agentId } }]);
+  expect((await proposalView(s.owner.db, "mia", again))!.items).toMatchObject([{ tool: "agents_delete", shown: { pausedJobs: 1 } }]);
 });
 
 test("spending proposals › a price applies only to the endpoint it was approved for", async () => {
@@ -242,4 +249,36 @@ test("spending proposals › a price applies only to the endpoint it was approve
   // Approved for the endpoint as it is, it applies.
   await s.approved(s.stem, [free]);
   expect(await s.tool(s.stem, "spending_set_price", free.input)).toMatchObject({ ok: true });
+});
+
+test("spending proposals › a runner's plan limit applies as its approver's change, and a member's approval sets nothing", async () => {
+  const s = await setup();
+  const caps = async () => (await s.owner.db.select({ caps: runners.planCaps }).from(runners).where(eq(runners.id, s.runnerId)))[0]!.caps;
+  const item = (percent: number | null, before: number | null) => ({
+    tool: "spending_set_runner_plan_limit",
+    input: { change: { runnerId: s.runnerId, harness: "claude-code", window: "300", percent }, before },
+  });
+  await s.approved(s.stem, [item(80, null)], "lea");
+  expect(await s.tool(s.stem, "spending_set_runner_plan_limit", item(80, null).input)).toMatchObject({
+    ok: false,
+    error: expect.stringMatching(/^Only a person who manages the workspace/),
+  });
+  expect([await caps(), await s.sets()]).toEqual([{}, []]);
+  // Its approver no longer manages the workspace when it applies: nothing either.
+  await s.approved(s.stem, [item(80, null)]);
+  const role = (to: "manager" | "member") => s.owner.db.update(workspaceMembers).set({ role: to }).where(eq(workspaceMembers.userId, "mia"));
+  await role("member");
+  expect(await s.tool(s.stem, "spending_set_runner_plan_limit", item(80, null).input)).toMatchObject({ ok: false });
+  expect(await caps()).toEqual({});
+  await role("manager");
+  const id = await s.approved(s.stem, [item(70, null)]);
+  expect((await proposalView(s.owner.db, "mia", id))!.items[0]).toMatchObject({ shown: { name: "Workstation" } });
+  expect(await s.tool(s.stem, "spending_set_runner_plan_limit", item(70, null).input)).toMatchObject({ ok: true });
+  expect(await caps()).toEqual({ "claude-code": { "300": 70 } });
+  expect(await s.sets()).toEqual([
+    {
+      actor: { type: "user", userId: "mia" },
+      details: { setting: "plan-limit", scope: "runner", runnerId: s.runnerId, harnessKind: "claude-code", window: "300", percent: 70 },
+    },
+  ]);
 });

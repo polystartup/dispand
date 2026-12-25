@@ -2,9 +2,11 @@ import { and, eq, gt, inArray, isNull, lte, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, runs, spending, spendingReservations, stepRuns, workspaces } from "../db/schema.ts";
 import { inScope, type Scope, SYSTEM } from "../db/scope.ts";
+import { stepGrant } from "../runners/grants.ts";
 import { limitsOf } from "./limits.ts";
 import { periodOf } from "./periods.ts";
 import { CLOUD_KINDS, type CloudKind } from "../harnesses/model.ts";
+import { planHold, type PlanHold, runnerHold } from "./plan-holds.ts";
 import { chargesNothing, priceOf } from "./prices.ts";
 import { jobSpent, RESERVATION_TTL_MS, worstCase } from "./reservations.ts";
 import { type Applying, limitsFor, noRoom, type PeriodState, periodState, stepOf, type StepSubject } from "./scopes.ts";
@@ -15,6 +17,9 @@ import { type Applying, limitsFor, noRoom, type PeriodState, periodState, stepOf
 
 /** Why a limit holds a step's work: a budget, or its limit per Job (`spending/reservations.ts`). */
 export type Hold = "budget" | "jobLimit";
+
+/** Why a step waits before its next turn: a limit on its spend, or one on the subscription it runs on (`plan-holds.ts`), its person's own or the runner's login, which cuts no turn. */
+export type StepHold = Hold | "planLimit";
 
 /** Millionths of a dollar in a cent. */
 const MICROS_PER_CENT = 10_000;
@@ -72,8 +77,9 @@ export async function workspaceMonth(db: Db | Tx, workspaceId: string, now = new
   };
 }
 
-/** What holds a step now: its limit per Job, or the budgets with no room for its next call (`by`, in lock order), until the latest of their ends. */
-export type Held = { hold: "jobLimit" } | { hold: "budget"; by: (Applying & { state: PeriodState })[]; until: Date; need: number };
+/** What holds a step now: a plan limit, its limit per Job, or the budgets with no room for its next call (`by`, in lock order), until the latest of their ends. */
+export type Held =
+  { hold: "planLimit"; plan: PlanHold } | { hold: "jobLimit" } | { hold: "budget"; by: (Applying & { state: PeriodState })[]; until: Date; need: number };
 
 /**
  * Whether the step's next call goes to an endpoint that doesn't charge, before its first call too: on the harness and
@@ -101,12 +107,20 @@ async function callsFree(db: Db | Tx, s: StepSubject): Promise<boolean> {
  * its next call (`need`) doesn't fit under it; else each budget in force on it (the workspace's,
  * its agent's, its trigger's) whose period is spent or, once a budget held it, has no room
  * for that call. Another step's call never holds it: a new one meets the gate with its own worst
- * case (`Engine.reserveCall`). A step with no harness makes none, and one on its person's own
- * subscription costs nothing, so neither is held. Nor does a budget hold one whose model doesn't charge (`callsFree`).
+ * case (`Engine.reserveCall`). A step with no harness makes none, so nothing holds it. One on its person's own
+ * subscription costs nothing: only their plan limit holds it, and only before a turn. While it has its grant, which
+ * ends with its turn, that turn is under way and nothing does; `starting`: the caller is about to start a new
+ * one, whatever a lost worker's grant left. Nor does a budget hold one whose model doesn't charge (`callsFree`). One on the workspace's credential that no
+ * budget holds waits before a turn for the manager's limit on its runner's own login too (`runnerHold`).
  */
-export async function heldBy(db: Db | Tx, stepId: string, now = new Date()): Promise<Held | null> {
+export async function heldBy(db: Db | Tx, stepId: string, now = new Date(), starting = false): Promise<Held | null> {
   const s = await stepOf(db, stepId);
-  if (!s?.harnessId || s.placement?.kind === "personal") return null;
+  if (s?.placement?.kind === "personal") {
+    if (!starting && (await stepGrant(db, stepId))) return null;
+    const plan = await planHold(db, s.runId, s.placement.enrollmentId, now);
+    return plan && { hold: "planLimit", plan };
+  }
+  if (!s?.harnessId) return null;
   const paused = s.pendingAction?.paused;
   const call = s.pendingAction?.call;
   // Its next call at the price in force now: a model priced or marked free meanwhile lets it go.
@@ -127,12 +141,14 @@ export async function heldBy(db: Db | Tx, stepId: string, now = new Date()): Pro
     const state = await periodState(db, s.workspaceId, b, { zone: limits.timeZone, now });
     if (noRoom(state, need)) by.push({ ...b, state });
   }
-  return by.length === 0 || (await callsFree(db, s)) ? null : { hold: "budget", by, until: new Date(Math.max(...by.map((b) => b.state.end.getTime()))), need };
+  if (by.length > 0 && !(await callsFree(db, s))) return { hold: "budget", by, until: new Date(Math.max(...by.map((b) => b.state.end.getTime()))), need };
+  const plan = cloud ? null : await runnerHold(db, stepId, now, starting);
+  return plan && { hold: "planLimit", plan };
 }
 
-/** Whether a limit holds the step's model calls now, and which kind (`heldBy`). */
-export async function budgetHolds(db: Db | Tx, stepId: string, now = new Date()): Promise<Hold | null> {
-  return (await heldBy(db, stepId, now))?.hold ?? null;
+/** Whether a limit holds the step's model calls, or its next turn, now, and which kind (`heldBy`). */
+export async function budgetHolds(db: Db | Tx, stepId: string, now = new Date(), starting = false): Promise<StepHold | null> {
+  return (await heldBy(db, stepId, now, starting))?.hold ?? null;
 }
 
 /**

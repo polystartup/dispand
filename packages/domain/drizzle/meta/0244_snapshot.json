@@ -1,6 +1,6 @@
 {
-  "id": "bc629e93-15c2-49ad-a9a8-736510787584",
-  "prevId": "ba3fac57-4a05-4d43-ab89-a6a905a2a491",
+  "id": "506451ab-2c0f-4ce3-b936-b2ed6c7de8ec",
+  "prevId": "bc629e93-15c2-49ad-a9a8-736510787584",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -8565,6 +8565,12 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "plan_override_until": {
+          "name": "plan_override_until",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -11269,6 +11275,92 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.subscription_plan_caps": {
+      "name": "subscription_plan_caps",
+      "schema": "",
+      "columns": {
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "harness": {
+          "name": "harness",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "caps": {
+          "name": "caps",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "subscription_plan_caps_workspace_id_workspaces_id_fk": {
+          "name": "subscription_plan_caps_workspace_id_workspaces_id_fk",
+          "tableFrom": "subscription_plan_caps",
+          "tableTo": "workspaces",
+          "columnsFrom": [
+            "workspace_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "subscription_plan_caps_user_id_user_id_fk": {
+          "name": "subscription_plan_caps_user_id_user_id_fk",
+          "tableFrom": "subscription_plan_caps",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "subscription_plan_caps_workspace_id_user_id_harness_pk": {
+          "name": "subscription_plan_caps_workspace_id_user_id_harness_pk",
+          "columns": [
+            "workspace_id",
+            "user_id",
+            "harness"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "subscription_plan_caps_harness_check": {
+          "name": "subscription_plan_caps_harness_check",
+          "value": "\"subscription_plan_caps\".\"harness\" in ('claude-code', 'codex')"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.tables": {

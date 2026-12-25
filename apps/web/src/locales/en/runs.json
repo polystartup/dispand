@@ -85,7 +85,8 @@
     "worker": "Paused: its worker is gone",
     "grant": "Paused: its grant ended mid-turn; it goes on once its worker is gone",
     "budget": "Paused: the workspace reached its monthly budget",
-    "jobLimit": "Paused: it reached its limit per Job"
+    "jobLimit": "Paused: it reached its limit per Job",
+    "planLimit": "Paused: its person's limit on their own subscription is reached"
   },
   "pausedBy": {
     "agent_day": "Paused: {{agent}}'s daily budget is reached; it goes on at midnight",
@@ -230,5 +231,10 @@
       "body": "Each change it wants waits for your approval in the Inbox. What you approve happens for real; what you skip doesn't happen.",
       "off": "Its trigger is still off: nothing starts it on its own until you turn it on."
     }
+  },
+  "planLimitHold": {
+    "yours": "Waiting: your {{subscription}} subscription's {{window}} window is past the {{percent}} you set. It goes on at {{time}}, or when you raise the limit.",
+    "theirs": "Waiting: its owner's subscription limit. It goes on by {{time}}.",
+    "login": "Waiting: the {{window}} window of this runner's {{subscription}} login is past the share a manager set. It goes on at {{time}}, or when a manager raises the limit."
   }
 }

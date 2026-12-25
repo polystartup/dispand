@@ -22,17 +22,27 @@ These calls run only as an item of a proposal a person approved, in the same Job
 - `tools_add_from_catalog` (a catalog entry's id, and a name if you want another), `tools_add`
   (a name, a URL and a transport), `tools_delete`: neither takes a credential;
 - `tables_delete`, `fields_delete` (they can't be undone);
-- `fields_retype` with `dryRun: false` (a value the new type can't hold is cleared, and that
-  can't be undone). Call it with `dryRun: true` first, directly: it only counts the values kept
-  and cleared, and you give those counts when you ask;
+- `fields_retype` with `dryRun: false` (a value the new type can't hold is cleared, a files
+  field's files are deleted, and that can't be undone). Call it with `dryRun: true` first,
+  directly: it only counts the values kept and cleared and the files deleted, and you give those
+  counts when you ask;
 - `harnesses_set_limit`; `workspace_set_checkpoint`, with `before`, the checkpoint now
   (`workspace_checkpoint`): it applies only while the checkpoint still is that;
 - what the workspace may spend: `spending_set_budget`, `spending_set_job_limit`,
-  `spending_set_price`, `spending_set_time_zone`, each with `change` and `before`, the setting
-  now (`spending_month`, `spending_agent`, `spending_trigger`; a wrong `before` is refused with
-  the value now). They come first in a proposal, before any other write. Only a person
+  `spending_set_price`, `spending_set_time_zone`, `spending_set_runner_plan_limit` (the share of a
+  usage window at which work nobody waits for stops using a runner's own Claude or ChatGPT login),
+  each with `change` and `before`, the setting now (`spending_month`, `spending_agent`,
+  `spending_trigger`; a wrong `before` is refused with the value now). They come first in a proposal, before any other write. Only a person
   who manages the workspace can approve them, and the checkpoint: `propose` refuses them, and
   says who can, when the person you would ask doesn't;
+- `spending_set_plan_limit`, the share of a usage window at which Dispand stops using the person's
+  own Claude or ChatGPT subscription (off by default): `harness`, `window` (`"300"`, `"10080"`, or
+  `"10080:<model>"`) and `percent` (1 to 99, or `null` to remove it). Only the subscriber can approve
+  it, not a manager. It is proposed only in a chat private to them (or a Job that chat consults):
+  in a shared chat or any other Job `propose` refuses it, so tell them to ask in a private chat. It
+  also refuses it when they have no subscription on that CLI here. A window their accounts didn't report is refused
+  with the names of those they did: propose it again with one of them, exactly as named. You read no
+  figure of their use: take the share from what they ask for;
 - `pages_build` ([pages.md](pages.md));
 - `marketplaces_add`, `plugins_install` (below).
 

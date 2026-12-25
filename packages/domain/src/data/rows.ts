@@ -211,8 +211,9 @@ export async function writeRow(
       .from(rowsTable)
       .innerJoin(tablesTable, eq(tablesTable.id, rowsTable.tableId))
       .where(and(eq(rowsTable.id, value), eq(rowsTable.tableId, field.referencesTableId ?? ""), eq(tablesTable.workspaceId, input.workspaceId)))
-      // The referenced row only: its table isn't locked by a write to another table's row.
-      .for("share", { of: rowsTable });
+      // The referenced row only: its table isn't locked by a write to another table's row. Kept from being
+      // deleted, still open to edits: two rows saved at once, each naming the other, never wait on each other.
+      .for("key share", { of: rowsTable });
     if (!target) return { problem: say("data.row.noRow", { field: field.name }) };
   }
   const values = JSON.stringify(input.values);
@@ -236,7 +237,8 @@ export async function writeRow(
         .select({ values: rowsTable.values })
         .from(rowsTable)
         .where(and(eq(rowsTable.id, input.rowId), eq(rowsTable.tableId, table.id)))
-        .for("update")
+        // Not `update`, which a write naming this row would wait on.
+        .for("no key update")
     : [];
   const [row] = await tx
     .update(rowsTable)
@@ -607,7 +609,8 @@ export async function clearReferences(
       .from(rowsTable)
       .where(naming)
       // Locked, and the condition checked again on the row as it is then: a cell repointed meanwhile is kept.
-      .for("update");
+      // Not `update`, which waits on a write naming both this row and a deleted one, itself waiting on the delete.
+      .for("no key update");
     // Children of a required parent keep it: the parent can't go while they exist.
     if (!table || hits.length === 0) continue;
     if (table.parentRequired && table.parentFieldId === field.id) {
@@ -639,6 +642,8 @@ const remove = memberProcedure.input(z.object({ ids: z.array(z.string()).min(1).
   const tableId = found[0]?.tableId;
   if (found.length !== ids.length || found.some((r) => r.tableId !== tableId)) throw new ORPCError("NOT_FOUND", message("data.row.notFound"));
   const { deleted, cleared } = await context.db.transaction(async (tx) => {
+    // One delete at a time in a workspace: two rows deleted at once, each naming the other, would wait on each other.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`dispand:rows-delete:${context.access.workspaceId}`}))`);
     // The table before its rows, as every writer and schema change takes them.
     const [table] = await tx
       .select({ id: tablesTable.id, workspaceId: tablesTable.workspaceId, name: tablesTable.name, primitive: tablesTable.primitive })

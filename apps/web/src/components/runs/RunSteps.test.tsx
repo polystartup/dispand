@@ -247,6 +247,35 @@ test("a step held at a budget says whose, and promises no reset when its call ne
   ).toBeTruthy();
 });
 
+const held = (over: Partial<Step> = {}) =>
+  row("s0", "n_brief", 0, {
+    paused: "planLimit",
+    plan: { harness: "claude-code", window: "10080:Opus", until: "2026-12-26T09:30:00.000Z" },
+    status: "running",
+    finishedAt: null,
+    ...over,
+  });
+
+test("a step held at its subscriber's own plan limit tells them which window, their limit and when it goes on", () => {
+  seconds = 0;
+  render(<RunSteps state={snapshot([held()])} def={workflow()} agentNames={new Map()} own={{ "claude-code": { "10080:Opus": 80, "300": 50 } }} />);
+  const line = screen.getByRole("status").textContent;
+  expect(line).toMatch(
+    /^Waiting: your Claude subscription's Weekly · Opus window is past the 80% you set\. It goes on at \w{3}, \w+ \d+, [^,]+, or when you raise the limit\.$/,
+  );
+});
+
+test("anyone else who opens a plan-limit hold reads no figure, only that it is its owner's limit", () => {
+  seconds = 0;
+  const { rerender } = render(<RunSteps state={snapshot([held()])} def={workflow()} agentNames={new Map()} />);
+  const other = screen.getByRole("status").textContent;
+  expect(other).toMatch(/^Waiting: its owner's subscription limit\. It goes on by \w{3}, /);
+  expect(other).not.toMatch(/%|Opus|Claude/);
+  // Another person's own limits don't name this one's: no figure either.
+  rerender(<RunSteps state={snapshot([held()])} def={workflow()} agentNames={new Map()} own={{ codex: { "300": 50 } }} />);
+  expect(screen.getByRole("status").textContent).toBe(other);
+});
+
 test("a personal step lists the native plugins its session got; a workspace step doesn't", () => {
   seconds = 0;
   show([
@@ -419,4 +448,13 @@ test("a workflow run's paused step says each limit holding it and when it goes o
   // A Job's step leaves it to the page's header.
   rerender(<RunSteps state={{ ...snapshot([paused]), run: { source: "agent" } } as never} def={workflow()} agentNames={new Map()} held={held} zone={zone} />);
   expect(screen.queryByRole("status")).toBeNull();
+});
+
+test("a step held at the limit on a runner's login says it is the workspace's, never the reader's own nor its owner's", () => {
+  seconds = 0;
+  const step = held({ credential: "workspace", plan: { harness: "codex", window: "300", until: "2026-12-26T09:30:00.000Z" } });
+  render(<RunSteps state={snapshot([step])} def={workflow()} agentNames={new Map()} own={{ codex: { "300": 50 } }} />);
+  expect(screen.getByRole("status").textContent).toMatch(
+    /^Waiting: the 5-hour window of this runner's ChatGPT login is past the share a manager set\. It goes on at \w{3}, .+, or when a manager raises the limit\.$/,
+  );
 });

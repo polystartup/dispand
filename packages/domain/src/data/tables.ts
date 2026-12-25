@@ -24,7 +24,7 @@ import { tableIdsOf, type TableSchema } from "../workflows/data-steps.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
 import { StorableText } from "../workflows/model.ts";
 import type { DataEvent } from "./events.ts";
-import { returnAttachments } from "./files.ts";
+import { inMessage, returnAttachments } from "./files.ts";
 import { holdPlugin, recordCreated } from "../plugins/created.ts";
 import { refuseOwnDelete } from "../plugins/overrides.ts";
 import { joinCreatedTable, tablesOfCaller } from "../platform/rights.ts";
@@ -338,7 +338,8 @@ function unusedName(base: string, taken: Set<string>): string {
 /**
  * Makes a table primitive or not, and sets its parent: the table's reference field naming the
  * parent table (created, named after it, when the table has none), and whether every row must
- * name one. Only a primitive table has a parent; a required one can't be set while rows lack it.
+ * name one. Left out, `parent` stays as it is; null removes it. Only a primitive table has a
+ * parent; a required one can't be set while rows lack it.
  */
 const setPrimitive = memberProcedure
   .input(
@@ -360,7 +361,9 @@ const setPrimitive = memberProcedure
         : { table: await lockTable(tx, context.access.workspaceId, input.id), named: null };
       const table = locked.table;
       if (!input.primitive) await refuseIfTablesWatched(tx, [table.id]);
-      let parentFieldId: string | null = null;
+      // Left out, the parent stays while the table is primitive; only null removes it.
+      const kept = input.primitive && input.parent === undefined;
+      let parentFieldId = kept ? table.parentFieldId : null;
       if (input.parent) {
         const parentTable = locked.named!;
         const fields = await fieldsOf(tx, table.id);
@@ -396,7 +399,12 @@ const setPrimitive = memberProcedure
       }
       const [updated] = await tx
         .update(tablesTable)
-        .set({ primitive: input.primitive, parentFieldId, parentRequired: input.parent?.required ?? false, updatedAt: sql`now()` })
+        .set({
+          primitive: input.primitive,
+          parentFieldId,
+          parentRequired: kept ? table.parentRequired : (input.parent?.required ?? false),
+          updatedAt: sql`now()`,
+        })
         .where(eq(tablesTable.id, table.id))
         .returning();
       const view = await tableView(tx, updated!);
@@ -581,17 +589,19 @@ const reorder = memberProcedure
     return view;
   });
 
-/** The names of a table's files, for a retype from attachment to a text type. */
-async function attachmentNames(tx: Tx, tableId: string): Promise<Record<string, string>> {
-  const found = await tx.select({ id: attachments.id, name: attachments.name }).from(attachments).where(eq(attachments.tableId, tableId));
-  return Object.fromEntries(found.map((a) => [a.id, a.name]));
-}
+/** A table's files, for a retype from attachment: their names, and whether a message keeps them whatever the cells hold. */
+const filesOf = (tx: Tx, tableId: string) =>
+  tx
+    .select({ id: attachments.id, name: attachments.name, inMessage: sql<boolean>`${inMessage}` })
+    .from(attachments)
+    .where(eq(attachments.tableId, tableId));
 
 const isEmpty = (cell: Cell) => cell === null || cell === "" || (Array.isArray(cell) && cell.length === 0);
 
 /**
  * Changes a field's type and converts every cell (`convertCells`). With `dryRun`, only counts:
- * `converted` non-empty cells keep a value, `cleared` become empty.
+ * `converted` non-empty cells keep a value, `cleared` become empty, and `files` lose their last
+ * cell, so the sweep deletes them.
  */
 const retype = memberProcedure.input(z.object({ id: z.string(), type: z.enum(FIELD_TYPES), dryRun: z.boolean() })).handler(async ({ input, context }) => {
   // A reference names a table, which a retype can't say: a reference field is created as one.
@@ -604,7 +614,7 @@ const retype = memberProcedure.input(z.object({ id: z.string(), type: z.enum(FIE
     return retyped;
   });
   if (!input.dryRun) publish(context.dataEvents, result.field.tableId, result.rowIds);
-  return { converted: result.converted, cleared: result.cleared, field: fieldView(result.field) };
+  return { converted: result.converted, cleared: result.cleared, files: result.files, field: fieldView(result.field) };
 });
 
 /** Rows a retype reads at once: only their id and the field's cell, a long text's at most 100,000 characters. */
@@ -619,9 +629,12 @@ const RETYPE_BATCH = 250;
 export async function retypeIn(tx: Tx, field: FieldRow, type: (typeof FIELD_TYPES)[number], dryRun: boolean, initial: Choice[] = []) {
   await refuseIfParent(tx, field);
   const from = schemaOf(field);
+  // The files a cell holds are named by the table's files; the ones a change deletes are counted below.
+  const files = from.type === "attachment" && type !== "attachment" ? await filesOf(tx, field.tableId) : [];
+  const names = Object.fromEntries(files.map((f) => [f.id, f.name]));
+  const held = new Set<unknown>();
   let choices = type !== "single-select" ? [] : field.type === "single-select" ? field.choices : initial;
-  const names = from.type === "attachment" ? await attachmentNames(tx, field.tableId) : {};
-  const counts = { converted: 0, cleared: 0 };
+  const counts = { converted: 0, cleared: 0, files: 0 };
   const rowIds: string[] = [];
   // created_at as text: a Date would lose its microseconds, and the next batch would skip or repeat rows.
   let after: { at: string; id: string } | null = null;
@@ -635,7 +648,8 @@ export async function retypeIn(tx: Tx, field: FieldRow, type: (typeof FIELD_TYPE
       )
       .orderBy(asc(rowsTable.createdAt), asc(rowsTable.id))
       .limit(RETYPE_BATCH);
-    const ids: { id: string; at: string }[] = dryRun ? await page : await page.for("update");
+    // Not `update`, which a write naming two of these rows, holding one, would wait on.
+    const ids: { id: string; at: string }[] = dryRun ? await page : await page.for("no key update");
     if (ids.length === 0) break;
     const read = await tx
       .select({ id: rowsTable.id, cell: sql<Cell | null>`${rowsTable.values} -> ${field.id}::text` })
@@ -654,6 +668,7 @@ export async function retypeIn(tx: Tx, field: FieldRow, type: (typeof FIELD_TYPE
     choices = converted.choices;
     counts.converted += cells.filter((c) => !isEmpty(c)).length - converted.cleared;
     counts.cleared += converted.cleared;
+    if (files.length) for (const id of cells.flat()) held.add(id);
     if (dryRun) continue;
     const changes = batch
       .map((r, i) => ({ id: r.id, before: r.cell, v: converted.cells[i]! }))
@@ -666,6 +681,19 @@ export async function retypeIn(tx: Tx, field: FieldRow, type: (typeof FIELD_TYPE
       where ${rowsTable}."id" = c.id`);
     rowIds.push(...changes.map((c) => c.id));
   }
+  if (held.size) {
+    // Only a files cell holds a list: a file another field holds too is kept. Read once, as distinct ids.
+    const elsewhere = new Set(
+      (
+        await tx
+          .selectDistinct({ id: sql<string>`cell.id #>> '{}'` })
+          .from(rowsTable)
+          .crossJoinLateral(sql`jsonb_path_query(${rowsTable.values} - ${field.id}::text, 'strict $.* ? (@.type() == "array")[*]') as cell(id)`)
+          .where(eq(rowsTable.tableId, field.tableId))
+      ).map((r) => r.id),
+    );
+    counts.files = files.filter((f) => held.has(f.id) && !elsewhere.has(f.id) && !f.inMessage).length;
+  }
   if (dryRun) return { ...counts, field, rowIds };
   const [updated] = await tx
     .update(fieldsTable)
@@ -675,6 +703,17 @@ export async function retypeIn(tx: Tx, field: FieldRow, type: (typeof FIELD_TYPE
   await touch(tx, field.tableId);
   return { ...counts, field: updated!, rowIds };
 }
+
+/** How many files changing the field's type deletes, as a dry run counts them. A field not there yet (one the same proposal makes) holds none. */
+export const filesLostBy = (db: Db, workspaceId: string, id: unknown, type: (typeof FIELD_TYPES)[number]) =>
+  db.transaction(async (tx) => {
+    if (typeof id !== "string") return 0;
+    const field = await lockField(tx, workspaceId, id, "key share").catch((error: unknown) => {
+      if (error instanceof ORPCError && error.code === "NOT_FOUND") return null;
+      throw error;
+    });
+    return field?.type === "attachment" ? (await retypeIn(tx, field, type, true)).files : 0;
+  });
 
 /** Deletes a field and its cells in every row. A table keeps at least one field. */
 /** A table's parent field can't go or change type while it is the parent. */

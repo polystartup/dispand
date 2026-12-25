@@ -163,7 +163,11 @@
     "reached": "Limite atteinte : la CLI refuse le travail sur ce forfait jusqu'à la remise à zéro d'une fenêtre.",
     "window": "Fenêtre",
     "used": "Utilisé",
-    "resets": "Remise à zéro"
+    "resets": "Remise à zéro",
+    "stopsAt": "Dispand s’arrête à : {{share}}",
+    "past": "Cette limite est dépassée : le travail que personne n’attend est suspendu jusqu’à {{reset}}.",
+    "pastRead": "Limite dépassée : le travail que personne n’attend est suspendu jusqu’à {{reset}}.",
+    "note": "Le travail que personne n’attend s’arrête à cette part. Les conversations continuent."
   },
   "summary": {
     "title": "Budget de l'espace de travail",
@@ -335,6 +339,23 @@
     "valueNote": "Ce que le travail de vos abonnements ici coûterait au prix catalogue. Vos abonnements l’incluent : il ne vous est pas facturé, et aucun budget ne le compte.",
     "valueBreakdown": "Détail de la valeur",
     "subscriptionModel": "Abonnement et modèle",
-    "value": "Valeur"
+    "value": "Valeur",
+    "limit": {
+      "label": "Dispand s’arrête à",
+      "name": "Dispand s’arrête à, {{window}}",
+      "mark": "Dispand s’arrête à {{percent}} utilisé",
+      "option": "{{percent}} utilisé",
+      "off": "Désactivé",
+      "saved": "Limite enregistrée.",
+      "removed": "Limite supprimée.",
+      "failed": "Impossible d’enregistrer la limite. Réessayez.",
+      "note": "Dispand cesse d’utiliser cet abonnement dès qu’une fenêtre atteint la part que vous choisissez. Votre fournisseur compte tout votre usage, ici et ailleurs : il vous garde le reste. Un tour déjà en cours se termine d’abord, l’usage peut donc dépasser un peu la limite.",
+      "past": "Limite dépassée : Dispand attend jusqu’à {{reset}}.",
+      "noReset": "Aucune heure de réinitialisation indiquée : cette limite ne peut pas retenir le travail.",
+      "cli": {
+        "claude-code": "Claude",
+        "codex": "ChatGPT"
+      }
+    }
   }
 }

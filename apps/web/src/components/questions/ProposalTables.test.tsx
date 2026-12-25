@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { I18nextProvider } from "react-i18next";
 import { afterEach, expect, test, vi } from "vitest";
+import { createI18n } from "../../lib/i18n.ts";
 import type { ProposalView } from "./ProposalItems.tsx";
 import { ProposalSummary } from "./ProposalSummary.tsx";
 import { shownFields, tablePreviews } from "./ProposalTables.tsx";
@@ -156,4 +158,39 @@ test("a retype drops the reference and the choices the new type can't hold", () 
     { name: "Firm", type: "text", references: undefined, was: { type: "reference" } },
     { name: "Stage", type: "text", choices: [], was: { type: "single-select" } },
   ]);
+});
+
+test.each([
+  { lng: "en" as const, one: "1 file will be deleted for good.", many: "3 files will be deleted for good." },
+  { lng: "fr" as const, one: "1 fichier sera supprimé définitivement.", many: "3 fichiers seront supprimés définitivement." },
+])("a type change says how many files it deletes, wherever the card tells it ($lng)", ({ lng, one, many }) => {
+  const retype = (files?: number) => ({
+    ...item("fields_retype", { id: "fld_1", type: "text", dryRun: false }, ["id"]),
+    ...(files ? { shown: { files } } : {}),
+  });
+  const show = (items: ProposalView["items"]) => {
+    cleanup();
+    const view: ProposalView = {
+      ...proposal,
+      groups: null,
+      items,
+      consequences: items.map((_, i) => ({ item: i, kind: "loss" as const })),
+      names: { ...proposal.names, fld_1: fieldName("Contract") },
+      tables: { tbl_p: [field("fld_1", "Contract", { type: "attachment" })] },
+    };
+    render(
+      <I18nextProvider i18n={createI18n(lng)}>
+        <ProposalSummary proposal={view} />
+      </I18nextProvider>,
+    );
+    for (const group of screen.queryAllByRole("button", { expanded: false })) fireEvent.click(group);
+  };
+  // Alone, it shows whole, once.
+  show([retype(1)]);
+  expect(screen.getAllByText(one)).toHaveLength(1);
+  // Among others, on its table and under "On approval".
+  show([retype(3), addField("tbl_p", "Phone")]);
+  expect(screen.getAllByText(many)).toHaveLength(2);
+  show([retype()]);
+  expect(screen.queryByText(/for good|définitivement/)).toBeNull();
 });

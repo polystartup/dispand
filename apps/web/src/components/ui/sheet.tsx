@@ -3,9 +3,10 @@ import { cn } from "@/lib/utils";
 import { XIcon } from "lucide-react";
 import { Dialog as SheetPrimitive } from "radix-ui";
 import { useTranslation } from "react-i18next";
+import { FocusReturnContent, FocusReturnRoot } from "./focus-return.tsx";
 
 function Sheet({ ...props }: React.ComponentProps<typeof SheetPrimitive.Root>) {
-  return <SheetPrimitive.Root data-slot="sheet" {...props} />;
+  return <FocusReturnRoot data-slot="sheet" {...props} />;
 }
 
 function SheetTrigger({ ...props }: React.ComponentProps<typeof SheetPrimitive.Trigger>) {
@@ -49,7 +50,7 @@ function SheetContent({
   return (
     <SheetPortal>
       <SheetOverlay className={overlayClassName} />
-      <SheetPrimitive.Content
+      <FocusReturnContent
         data-slot="sheet-content"
         className={cn(
           "fixed z-50 flex flex-col gap-4 bg-background shadow-pop transition ease-in-out data-[state=closed]:animate-out data-[state=closed]:duration-300 data-[state=open]:animate-in data-[state=open]:duration-500",
@@ -68,7 +69,7 @@ function SheetContent({
             <span className="sr-only">{t("actions.close")}</span>
           </SheetPrimitive.Close>
         )}
-      </SheetPrimitive.Content>
+      </FocusReturnContent>
     </SheetPortal>
   );
 }

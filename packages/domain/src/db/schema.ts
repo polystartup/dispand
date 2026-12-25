@@ -1,5 +1,5 @@
 import type { RememberedPermissions, RememberOffer } from "../agents/remember.ts";
-import type { Answer, PlanLimits, QuestionPayload, SessionToolPermissions, ToolArg } from "@dispand/runner-protocol";
+import type { Answer, PlanLimits, PlanWindow, QuestionPayload, SessionToolPermissions, ToolArg } from "@dispand/runner-protocol";
 import type { NoticeAnswer, NoticePayload } from "../spending/items.ts";
 import type { CloudEvent, RecordToolResult, ToolMessageResult } from "../messages/record-result.ts";
 import type { ChatItem } from "../cloud/model-client.ts";
@@ -384,6 +384,8 @@ export const runners = pgTable(
     tools: jsonb("tools").$type<string[]>().notNull().default([]),
     // Each CLI's plan limits as the runner last reported them (`plan.limits`), with when they came: the machine's own login's.
     planLimits: jsonb("plan_limits").$type<Partial<Record<"claude-code" | "codex", PlanLimits & { reportedAt: string }>>>().notNull().default({}),
+    // The share of each of those windows at which a manager has Dispand stop the work nobody waits for, by CLI then window key (`spending/plan-holds.ts`).
+    planCaps: jsonb("plan_caps").$type<Partial<Record<"claude-code" | "codex", Record<string, number>>>>().notNull().default({}),
     // The runner protocol it last connected with (or was refused for); null if it never connected.
     protocolVersion: integer("protocol_version"),
     // Highest event seq the hub has handled and acked.
@@ -458,9 +460,30 @@ export const subscriptionLimits = pgTable("subscription_limits", {
   userId: text("user_id")
     .notNull()
     .references(() => user.id, { onDelete: "cascade" }),
-  limits: jsonb("limits").$type<PlanLimits>().notNull(),
+  // A window with its own `reportedAt` came in an earlier report than the row's (`RunnerHub.personalLimits` kept it).
+  limits: jsonb("limits").$type<{ windows: (PlanWindow & { reportedAt?: string })[]; reached: boolean }>().notNull(),
   reportedAt: timestamp("reported_at", { withTimezone: true }).notNull(),
 });
+
+// The share of each plan window at which a person has Dispand stop using their own subscription (`spending/plan-holds.ts`):
+// its subscriber's alone, as its limits above. One per person and CLI, whatever the account: it holds on every runner of
+// theirs and after a new sign-in, and two accounts of one CLI share it.
+export const subscriptionPlanCaps = pgTable(
+  "subscription_plan_caps",
+  {
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    harness: text("harness", { enum: SUBSCRIPTION_HARNESSES }).notNull(),
+    // Window key (`windowKey`) to share, 1 to 99.
+    caps: jsonb("caps").$type<Record<string, number>>().notNull().default({}),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.workspaceId, t.userId, t.harness] }), oneOf(t.harness, SUBSCRIPTION_HARNESSES)],
+);
 
 // A personal action's grant (`runners/grants.ts`): the step it runs, on whose enrollment, for whom,
 // until when. Deleted when it ends; an expired one is never renewed. The enrollment id is no foreign
@@ -1036,6 +1059,8 @@ export const runs = pgTable(
     setupPostponedAt: timestamp("setup_postponed_at", { withTimezone: true }),
     // The failed Job this one runs again (`jobs/rerun.ts`): one Job at most per failed Job, kept when that one goes.
     rerunOf: text("rerun_of").references((): AnyPgColumn => runs.id, { onDelete: "set null" }),
+    // Until when its person lets it go past their own plan limits (`Engine.continuePastPlanLimit`): the reset it waited for.
+    planOverrideUntil: timestamp("plan_override_until", { withTimezone: true }),
   },
   (t) => [
     uniqueIndex("runs_rerun_of_idx").on(t.rerunOf),
@@ -1609,7 +1634,7 @@ export type ProposalItem = {
   /** The Name field a table starts with, once `tables_create` made it: what a later row's “Name” stands for. */
   nameFieldId?: string;
   failed?: true;
-  /** With `failed`: a restart cut its call, which may have made it all the same (`closeInterruptedItems`). */
+  /** With `failed`: its call was cut short (a restart, `MAKING_MS`), and may have made it all the same (`closeInterruptedItems`). */
   interrupted?: true;
   /** Its row values or memory entry went with its run's content (`retention/runs.ts`): `input` holds only ids and a memory's scope. */
   contentRemoved?: true;
