@@ -174,7 +174,7 @@ async function setup() {
 
 test("a schedule's Job waits at its start while a window is past its owner's share, says so, and goes on at the reset", async () => {
   const s = await setup();
-  const until = (await s.report(80))!;
+  const until = await s.report(80);
   const runId = await s.scheduled();
   expect(await s.step(runId)).toMatchObject({ status: "pending", placement: { kind: "personal" }, ...s.waits(until) });
   expect(s.startsOf(runId)).toEqual([]);
@@ -229,7 +229,7 @@ test("a turn under way is never cut when a report crosses the line: its requests
   await s.report(10);
   const runId = await s.chat();
   await s.on(runId, { type: "turn-start", turnId: "t1", interruptible: true });
-  const until = (await s.report(95))!;
+  const until = await s.report(95);
   const grant = s.startsOf(runId)[0]!.grant!;
   expect(await checkGrant(s.db, s.one.runnerId, grant.id)).toBe(GRANT_TTL_MS);
   // It asks, and her answer goes to the worker that asked.
@@ -274,7 +274,7 @@ test("a message queued during the turn that crosses the line waits at that turn'
 test("a session lost mid-turn resumes in a new turn: it waits, whatever is left of its grant", async () => {
   const s = await setup();
   const runId = await s.scheduled();
-  const until = (await s.report(95))!;
+  const until = await s.report(95);
   await s.on(runId, { type: "error", kind: "not-running", message: "gone" });
   expect(await s.step(runId)).toMatchObject({ status: "running", error: null, ...s.waits(until, "resume") });
   expect(await s.db.select().from(personalGrants)).toEqual([]);
@@ -292,7 +292,7 @@ test("a start its runner never got waits when it would go again past the line", 
   const s = await setup();
   s.adapter.online = false;
   const runId = await s.scheduled();
-  const until = (await s.report(95))!;
+  const until = await s.report(95);
   s.adapter.online = true;
   const starts = s.adapter.starts.length;
   await s.engine.reconcile(s.one.runnerId, []);
@@ -309,7 +309,7 @@ test("a chat waits, its person continues past the limit, its next turns go until
   const s = await setup();
   const runId = await s.chat();
   await s.turn(runId, "t1");
-  const until = (await s.report(95))!;
+  const until = await s.report(95);
   await s.say(runId, "One");
   expect(await s.shown(runId)).toMatchObject({ paused: "planLimit" });
   const other = await s.scheduled();
@@ -391,7 +391,7 @@ test("a consult held under a chat mid-turn shows on the chat, and goes on once i
   const s = await setup();
   const chat = await s.chat();
   await s.on(chat, { type: "turn-start", turnId: "t1", interruptible: true });
-  const until = (await s.report(95))!;
+  const until = await s.report(95);
   const asked = await s.consult(chat);
   const deeper = await s.consult(asked);
   const other = await s.job();
@@ -444,7 +444,7 @@ test("a held start never sent is told once however often the server restarts or 
   onTestFinished(() => t.stop());
   s.adapter.online = false;
   const runId = await s.scheduled();
-  const until = (await s.report(95))!;
+  const until = await s.report(95);
   s.adapter.online = true;
   await s.engine.reconcile(s.one.runnerId, []);
   await s.engine.idle();
@@ -525,7 +525,7 @@ test("two enrollments of one account on two runners hold together", async () => 
 
 test("the mark follows the window that holds longest, silently", async () => {
   const s = await setup();
-  const until = (await s.report(95))!;
+  const until = await s.report(95);
   const runId = await s.scheduled();
   await s.report(95, until + HOUR);
   await s.tick();
