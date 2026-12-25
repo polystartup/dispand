@@ -5,6 +5,7 @@ import { Tabs as TabsPrimitive } from "radix-ui";
 import { type ComponentProps, useState } from "react";
 import { JobList } from "../components/agents/JobList.tsx";
 import { TriggerList } from "../components/agents/TriggerList.tsx";
+import { RecordTab } from "../components/agents/RecordTab.tsx";
 import { MemoryPanel } from "../components/memory/MemoryPanel.tsx";
 import { AgentEditor } from "../components/settings/AgentEditor.tsx";
 import { StateTabs } from "../components/settings/Tabs.tsx";
@@ -13,11 +14,26 @@ import { orpc } from "../lib/api.ts";
 import { useTranslation } from "react-i18next";
 import { qualifiedName } from "@dispand/domain/plugins/names";
 
-const TABS = ["settings", "triggers", "jobs", "memory"] as const;
+const TABS = ["settings", "triggers", "jobs", "record", "memory"] as const;
+
+/** How a Job ended, as the Record tab counts them. */
+const ENDS = ["finished", "failed", "stopped"] as const;
+
+/** The address with no filter on the Jobs tab. */
+const NO_FILTER = { status: undefined, jobsOnly: undefined, triggerId: undefined, from: undefined, to: undefined };
 
 export const Route = createFileRoute("/_app/settings/agents/$id")({
   component: EditAgent,
-  validateSearch: z.object({ tab: z.enum(TABS).optional(), memory: z.string().optional() }),
+  // `status`, `jobsOnly`, `triggerId`, `from` and `to` filter the Jobs tab: the Record tab's counts link there.
+  validateSearch: z.object({
+    tab: z.enum(TABS).optional(),
+    memory: z.string().optional(),
+    status: z.enum(ENDS).optional(),
+    jobsOnly: z.boolean().optional(),
+    triggerId: z.string().optional(),
+    from: z.iso.datetime().optional(),
+    to: z.iso.datetime().optional(),
+  }),
 });
 
 /** The form, from its first successful read (never from what an earlier visit left in the cache), then kept: a later failed read must not drop the draft. */
@@ -30,7 +46,8 @@ function EditorOnceRead({ agent, read }: ComponentProps<typeof AgentEditor> & { 
 function EditAgent() {
   const { t } = useTranslation("agents");
   const { id } = Route.useParams();
-  const { tab, memory } = Route.useSearch();
+  // Named one by one: the rest is the root's (`w`).
+  const { tab, memory, status, jobsOnly, triggerId, from, to } = Route.useSearch();
   const navigate = Route.useNavigate();
   const agent = useQuery(orpc.agents.get.queryOptions({ input: { id } }));
   return (
@@ -55,7 +72,11 @@ function EditAgent() {
             label={t("page.tabs")}
             tabs={TABS.map((tab) => [tab, t(`page.tab.${tab}`)] as const)}
             selected={tab ?? "settings"}
-            onSelect={(next) => void navigate({ search: (prev) => ({ ...prev, tab: next, memory: undefined }) })}
+            onSelect={(next) =>
+              void navigate({
+                search: (prev) => ({ ...prev, tab: next, memory: undefined, ...NO_FILTER }),
+              })
+            }
           >
             {/* Kept mounted: switching tabs must not drop an unsaved draft. Keyed: moving between two agents (history) must not keep the previous one's. */}
             <TabsPrimitive.Content value="settings" forceMount className="data-[state=inactive]:hidden">
@@ -65,7 +86,14 @@ function EditAgent() {
               <TriggerList agentId={agent.data.id} />
             </TabsPrimitive.Content>
             <TabsPrimitive.Content value="jobs">
-              <JobList agentId={agent.data.id} />
+              <JobList
+                agentId={agent.data.id}
+                filter={{ status, jobsOnly, triggerId, from, to }}
+                onClear={() => void navigate({ search: (prev) => ({ ...prev, ...NO_FILTER }) })}
+              />
+            </TabsPrimitive.Content>
+            <TabsPrimitive.Content value="record">
+              <RecordTab agentId={agent.data.id} />
             </TabsPrimitive.Content>
             <TabsPrimitive.Content value="memory">
               <MemoryPanel

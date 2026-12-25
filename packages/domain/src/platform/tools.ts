@@ -684,6 +684,12 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
   }),
   tool("agents.list", "configure", "Lists the agents, with their ids, harness, instructions and what their Jobs may do.", { tables: none }),
   tool("agents.get", "configure", "Gives one agent by its id, with its skills and tools.", { tables: none, filter: englishConsults }),
+  tool(
+    "agents.record",
+    "configure",
+    "Gives an agent's Jobs, or those of one of its triggers, counted week by week, newest first (weeks: 12 by default, 26 at most; each starts on Monday in timeZone, such as Europe/Paris): how many started and, of those, finished, failed and were stopped, their Approvals asked and refused, their Questions nobody answered in time, their median time and what they cost, in cents estimated from the models' prices. No conversation or consult is counted. marks say when a Job first ran on changed settings, and which: a model gives its names, null for the harness's default; other when nothing you may read says what changed. Only reads.",
+    { tables: none },
+  ),
   tool("agents.create", "configure", `Creates an agent. ${NEEDS_PROPOSAL}`, { tables: none, grant: true }),
   tool("agents.toolAsk", "configure", "Lists the actions of each tool an agent chose, with their Run, Ask or Off permissions.", { tables: none }),
   tool(

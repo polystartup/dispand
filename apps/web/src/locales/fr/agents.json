@@ -23,6 +23,7 @@
       "settings": "Paramètres",
       "triggers": "Déclencheurs",
       "jobs": "Jobs",
+      "record": "Historique",
       "memory": "Mémoire"
     }
   },
@@ -201,7 +202,10 @@
     "emptyTitle": "Aucun Job pour l’instant",
     "emptyText": "Chaque fois que l’un des déclencheurs de cet agent se déclenche, le Job qu’il crée apparaît ici.",
     "deletedTrigger": "Déclencheur supprimé",
-    "waitingOn": "en attente de {{agent}}"
+    "waitingOn": "en attente de {{agent}}",
+    "filtered": "Filtré : {{by}} ·",
+    "clear": "Effacer",
+    "noneFiltered": "Aucun Job ne correspond"
   },
   "triggers": {
     "failed": "Impossible de charger les déclencheurs.",
@@ -657,5 +661,40 @@
       "planLimit": "Limite dépassée"
     },
     "emptySave": "Choisissez au moins une étiquette avant d’enregistrer."
+  },
+  "record": {
+    "failed": "Impossible de charger l’historique.",
+    "caption": "Les 12 dernières semaines des Jobs de cet agent, les plus récentes en premier",
+    "trigger": "Déclencheur",
+    "allTriggers": "Tous les déclencheurs",
+    "empty": "Aucun Job pour l’instant. Son historique commence avec son premier Job.",
+    "noJobs": "Aucun Job",
+    "note": "Nombre de Jobs que vous pouvez ouvrir. Les conversations ne sont pas comptées. Savoir si un Job a fait ce qu’il fallait se voit sur sa page.",
+    "col": {
+      "week": "Semaine",
+      "jobs": "Jobs",
+      "finished": "Terminés",
+      "failed": "En échec",
+      "stopped": "Arrêtés",
+      "approvals": "Approbations demandées",
+      "refused": "Refusées",
+      "questions": "Questions sans réponse",
+      "median": "Durée médiane",
+      "cost": "Coût"
+    },
+    "status": {
+      "finished": "Terminés",
+      "failed": "En échec",
+      "stopped": "Arrêtés"
+    },
+    "open": "{{what}} : {{count}}, {{week}}",
+    "mark": {
+      "instructions": "Instructions modifiées",
+      "model": "Modèle : {{from}} → {{to}}",
+      "skills": "Compétences modifiées",
+      "tools": "Outils modifiés",
+      "other": "Modifié",
+      "default": "celui par défaut du harnais"
+    }
   }
 }

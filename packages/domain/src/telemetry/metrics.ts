@@ -149,6 +149,8 @@ export const METRICS = {
   "dispand.artifacts.shown": ["dispand.artifact.format", "dispand.result"],
   // A Job's `jobs_show` (`jobs/show.ts`): whether it showed the Job (ok), named none it may read (not-found) or failed.
   "dispand.jobs.shown": ["dispand.result"],
+  // An agent's record read (`agents/record.ts`): ok, or not-found (no such agent or trigger there) or failed.
+  "dispand.agent.records": ["dispand.result"],
   // A setup's readiness read (`platform/readiness.ts`): nothing set up (none), steps left, or ready; and a setup card added to a conversation.
   "dispand.setup.readiness": ["dispand.result"],
   "dispand.setup.cards": [],

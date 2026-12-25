@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { organizations, workspaces } from "../db/schema.ts";
 import { rightsOf } from "../platform/rights.ts";
 import { managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
-import { dailyAudit, DailyRange, daysIn } from "./daily.ts";
+import { dailyAudit, DailyRange, daysIn, unknownZone } from "./daily.ts";
 import { AuditCursorError, AuditListInput, downloadAudit, listAudit, PersonAuditFilter } from "./list.ts";
 import { calledBy, recordAudit } from "./record.ts";
 import { message } from "../messages/index.ts";
@@ -64,9 +64,7 @@ const daily = managerProcedure.input(DailyRange).handler(async ({ input, context
     const readable = context.job ? readableRun({ db: context.db, job: context.job, ownerId: context.actorId }) : undefined;
     return { timeZone: input.timeZone, days: await dailyAudit(context.db, workspaceId, input, tables, readable) };
   } catch (err) {
-    // The database doesn't know the zone (22023: not recognized).
-    const e = err as { code?: unknown; cause?: { code?: unknown } };
-    if (e.code === "22023" || e.cause?.code === "22023") throw new ORPCError("BAD_REQUEST", message("workflows.schedule.unknownTimezone"));
+    if (unknownZone(err)) throw new ORPCError("BAD_REQUEST", message("workflows.schedule.unknownTimezone"));
     throw err;
   }
 });

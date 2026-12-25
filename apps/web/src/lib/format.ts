@@ -18,6 +18,9 @@ export function formatters(language: string) {
       first(new Intl.DateTimeFormat(language, options).format(new Date(date))),
     time: (date: Date | number | string, options: Intl.DateTimeFormatOptions = { timeStyle: "short" }) =>
       new Intl.DateTimeFormat(language, options).format(new Date(date)),
+    /** The days from one to the other, both included, as the language writes a range: "Dec 14 – 20". */
+    dayRange: (first: Date | number | string, last: Date | number | string, timeZone?: string) =>
+      new Intl.DateTimeFormat(language, { month: "short", day: "numeric", timeZone }).formatRange(new Date(first), new Date(last)),
     number: (value: number, options?: Intl.NumberFormatOptions) => new Intl.NumberFormat(language, options).format(value),
     /** A time from now in words: "in 3 hours", "2 minutes ago". */
     relative: (value: number, unit: Intl.RelativeTimeFormatUnit) => new Intl.RelativeTimeFormat(language, { numeric: "auto" }).format(value, unit),

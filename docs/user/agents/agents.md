@@ -20,7 +20,7 @@ You can also ask [Stem](stem.md) to set an agent up. It proposes the agent, its 
 3. Fill in the fields below. Only **Name** and a harness are required.
 4. Choose **Create agent**. **Agents** opens, says **Agent saved.** and offers **Configure a manual workflow** as the next step. If the agent has more skills or runner tools than a CLI session takes, its own page opens instead and lists what is left out.
 
-The agent page has four tabs: **Settings**, **Triggers**, **Jobs** and **Memory**. The **Inbox** link on the page opens the Inbox filtered on this agent. Triggers are covered in [Triggers](../automate/triggers.md), Jobs in [Jobs](../automate/jobs.md).
+The agent page has five tabs: **Settings**, **Triggers**, **Jobs**, **Record** and **Memory**. The **Inbox** link on the page opens the Inbox filtered on this agent. Triggers are covered in [Triggers](../automate/triggers.md), Jobs and the **Record** tab in [Jobs](../automate/jobs.md).
 
 ## Settings
 

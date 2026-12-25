@@ -2,7 +2,7 @@ import { unchangedJobs } from "../jobs/did.ts";
 import { ChatSelection } from "../harnesses/model.ts";
 import { canonicalHash } from "../platform/approvals.ts";
 import { ORPCError } from "@orpc/server";
-import { and, asc, count, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, isNull, lt, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { MAX_RESULT_FILES } from "@dispand/runner-protocol";
 import { type Db, inSnapshot, type Tx } from "../db/client.ts";
@@ -44,6 +44,7 @@ import { proposalView } from "../platform/proposals.ts";
 import { loadToolSchemas } from "../tools/executor.ts";
 import { newId } from "../ids.ts";
 import { message, type Message } from "../messages/index.ts";
+import { ended, isJob, RUN_ENDS } from "../jobs/counts.ts";
 import { acknowledgeFailure, failureOf, failuresOf, mayAcknowledge } from "../jobs/failures.ts";
 import { rerunLinks } from "../jobs/rerun.ts";
 import { type InitialContext, inStreamScope, untilRefused, memberProcedure, signedInProcedure, notJob } from "../rpc/context.ts";
@@ -936,6 +937,8 @@ const RunCursor = z
  * run carries `next`, the next page's `cursor`. `mine` keeps the reader's own, as everything that
  * reopens a run asks; else `startedBy` names the person of one that isn't theirs, while they may open the workspace.
  * `kind: "chat"` keeps the Jobs that are conversations (their own definition opens with a chat);
+ * `status` keeps those that ended one way, as an agent's record counts them (`jobs/counts.ts`); `from` and `to`, those that
+ * started from one instant until before the other. `jobsOnly` leaves out conversations and consults, as the record does.
  * `title` is the first words of a conversation's first message, null before it has one.
  * `waitingOn` and `consultedBy`: the agent a Job's pending consult waits on, and the agent that
  * consulted it (`jobs/consults.ts`).
@@ -948,6 +951,10 @@ const listRuns = memberProcedure
       triggerId: z.string().optional(),
       kind: z.literal("chat").optional(),
       mine: z.boolean().optional(),
+      status: z.enum(RUN_ENDS).optional(),
+      jobsOnly: z.boolean().optional(),
+      from: z.date().optional(),
+      to: z.date().optional(),
       cursor: RunCursor.optional(),
     }),
   )
@@ -997,6 +1004,10 @@ const listRuns = memberProcedure
             input.agentId ? eq(runsTable.agentId, input.agentId) : undefined,
             input.triggerId ? eq(runsTable.triggerId, input.triggerId) : undefined,
             input.kind ? sql`${runsTable.def} -> 'trigger' -> 'field' ->> 'type' = ${input.kind}` : undefined,
+            input.status ? ended[input.status] : undefined,
+            input.jobsOnly ? isJob : undefined,
+            input.from ? gte(runsTable.createdAt, input.from) : undefined,
+            input.to ? lt(runsTable.createdAt, input.to) : undefined,
             input.cursor ? sql`(${runsTable.createdAt}, ${runsTable.id}) < (${input.cursor.at}::timestamptz, ${input.cursor.id})` : undefined,
           ),
         )

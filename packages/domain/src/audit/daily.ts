@@ -20,6 +20,12 @@ export const DailyRange = z.object({
     .max(64)
     .refine((zone) => (zone === "UTC" || /^[A-Za-z][^/]*\//.test(zone)) && knownTimezone(zone), "workflows.schedule.unknownTimezone"),
 });
+
+/** Whether a query failed because the database doesn't know the zone (22023: not recognized). */
+export function unknownZone(err: unknown): boolean {
+  const e = err as { code?: unknown; cause?: { code?: unknown } };
+  return e.code === "22023" || e.cause?.code === "22023";
+}
 export type DailyRange = z.infer<typeof DailyRange>;
 
 /** A day's counts of Audit rows: how many Jobs ended, and how often agents stopped to ask. */

@@ -27,8 +27,10 @@ import { widensWhenAbsent } from "../platform/strict-input.ts";
 import { EFFORTS, type Effort } from "../harnesses/model.ts";
 import { ModelName } from "../harnesses/procedures.ts";
 import { newId } from "../ids.ts";
-import { managerProcedure, memberProcedure, notJob, type Admitted, type InitialContext } from "../rpc/context.ts";
+import { managerProcedure, manages, memberProcedure, notJob, type Admitted, type InitialContext } from "../rpc/context.ts";
+import { DailyRange, unknownZone } from "../audit/daily.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
+import { readableRun } from "../workspace/access.ts";
 import { type AgentChanges, beforeRemoval, recordAgentUpdated } from "./audit.ts";
 import { lockAgents, lockTables } from "../engine/step-rows.ts";
 import { MAX_SESSION_NATIVE_PLUGINS } from "../engine/tooling.ts";
@@ -45,6 +47,7 @@ import { requiredToolIds, skillsAndTools } from "./skills-and-tools.ts";
 import { Permission, saveChosenTools, savedPermissions, setPermission, storedPermissions, toolPermissionTarget } from "./tool-ask.ts";
 import { effectiveTools } from "./tools.ts";
 import { holdPlugin, recordCreated } from "../plugins/created.ts";
+import { agentRecord } from "./record.ts";
 import { overriddenAfter, refuseOwnDelete, sameValue } from "../plugins/overrides.ts";
 import { agentValues } from "../plugins/update.ts";
 
@@ -470,7 +473,8 @@ async function changesOf(tx: Tx, before: Settings, after: Settings): Promise<Age
   const [was, now] = differs("harnessId") ? [await harness(before.harnessId), await harness(after.harnessId)] : [];
   const instructions = differs("systemPrompt") || (was?.own || null) !== (now?.own || null);
   const access =
-    was?.mode !== now?.mode || (["skillPackageIds", "toolIds", "dataTables", "bundles", "selfLearning", "consultMode", "consults"] as const).some(differs);
+    was?.mode !== now?.mode ||
+    (["skillPackageIds", "toolIds", "dataTables", "bundles", "selfLearning", "consultMode", "consults", "escalateMode", "preferAgents"] as const).some(differs);
   // Read once the save holds its packages: the tools they bring are its tools too.
   const packages = await tx
     .select({ id: skillPackages.id, requiredToolIds })
@@ -640,6 +644,33 @@ const list = memberProcedure.handler(async ({ context }) => {
 const get = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
   return withSkillsAndTools(context.db, await find(context, input.id));
 });
+
+/**
+ * An agent's Jobs, or one of its triggers', counted week by week, with where its settings changed (`record.ts`): the Jobs the
+ * reader may read, as the lists show them, and what changed as the Audit says it to whoever may read it.
+ */
+const record = memberProcedure
+  .input(
+    z.object({
+      agentId: z.string(),
+      triggerId: z.string().optional(),
+      weeks: z.number().int().min(1).max(26).default(12),
+      timeZone: DailyRange.shape.timeZone,
+    }),
+  )
+  .handler(async ({ input, context }) => {
+    const { db, job } = context;
+    const reader = {
+      readable: readableRun({ db, job, ownerId: context.actorId }),
+      audit: (await manages(context)) && (job ? ("job" as const) : ("person" as const)),
+    };
+    const found = await agentRecord(db, context.access.workspaceId, input, reader, context.now?.() ?? new Date()).catch((err: unknown) => {
+      if (unknownZone(err)) throw new ORPCError("BAD_REQUEST", message("workflows.schedule.unknownTimezone"));
+      throw err;
+    });
+    if (!found) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
+    return found;
+  });
 
 /**
  * The actions of each tool the agent has (reached by URL or on a runner), with whether each is
@@ -857,6 +888,7 @@ export const agents = {
   delete: remove,
   list,
   get,
+  record,
   people,
   toolAsk,
   previewRule,
