@@ -457,7 +457,7 @@ const create = memberProcedure
             ? {
                 pluginId: context.pluginElement.pluginId,
                 pluginComponent: context.pluginElement.component,
-                upstream: { name, instructions, concurrency, rateCap, config },
+                upstream: { name, instructions, concurrency, rateCap, config, doneWhen: input.doneWhen ?? null },
               }
             : {}),
         })
@@ -549,6 +549,7 @@ const update = memberProcedure
               concurrency: input.concurrency,
               rateCap: input.rateCap,
               config: input.config,
+              doneWhen: input.doneWhen,
             },
           ),
           ...scheduleColumns(config, previous, enabled, now),

@@ -310,7 +310,8 @@
       "instructions": "What the agent is told",
       "config": "When it fires",
       "concurrency": "Jobs at once",
-      "rateCap": "Jobs an hour"
+      "rateCap": "Jobs an hour",
+      "doneWhen": "Done when"
     },
     "resetFailed": "Could not reset the field: the plugin's value may no longer be allowed. Change it by hand instead.",
     "name": "Name",

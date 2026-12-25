@@ -71,10 +71,9 @@ export const ELEMENT_FIELDS = {
     ],
   },
   trigger: {
-    overridable: ["name", "instructions", "config", "concurrency", "rateCap"],
+    overridable: ["name", "instructions", "config", "concurrency", "rateCap", "doneWhen"],
     // A webhook's URL is made by a person on this install, never a plugin's.
-    // Its check (`engine/done-when.ts`) is set on this install until a plugin can carry one.
-    local: ["enabled", "doneWhen", "workspaceKey", "webhookSecretHash", "webhookUrlAt", "webhookSignature", "webhookSigningSecretSealed"],
+    local: ["enabled", "workspaceKey", "webhookSecretHash", "webhookUrlAt", "webhookSignature", "webhookSigningSecretSealed"],
     system: [
       "id",
       "ownerId",

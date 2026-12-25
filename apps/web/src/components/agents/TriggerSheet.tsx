@@ -125,6 +125,7 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
     config: t("sheet.overridden.config"),
     concurrency: t("sheet.overridden.concurrency"),
     rateCap: t("sheet.overridden.rateCap"),
+    doneWhen: t("sheet.overridden.doneWhen"),
   };
   const choices = STARTS.filter((s) => !trigger || KINDS[trigger.kind]!.includes(s));
 

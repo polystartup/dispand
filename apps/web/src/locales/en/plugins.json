@@ -295,6 +295,7 @@
       "config": "When it fires",
       "concurrency": "Jobs at once",
       "rateCap": "Jobs an hour",
+      "doneWhen": "Done when",
       "changes": "Changes"
     },
     "none": "none",
