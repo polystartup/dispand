@@ -1,4 +1,3 @@
-import { sql } from "drizzle-orm";
 import type { FileStore } from "../data/file-store.ts";
 import type { Db } from "../db/client.ts";
 import { inSnapshot } from "../db/client.ts";
@@ -19,17 +18,12 @@ export type Exported = { db: Db; authDb: Db; files: FileStore; secrets: SecretBo
 export function withWorkspace<T>(from: Exported, work: (model: Model, names: Names) => Promise<T>): Promise<T> {
   const { db, authDb, address, ...at } = from;
   const givesPushKeys = !isSharedBySeveral(db);
-  return db.transaction(
-    async (tx) => {
-      // Its numbers' table is made while it may write; from then on it writes to that one alone.
-      const names = await Names.in(tx);
-      await tx.execute(sql`set transaction read only`);
-      const read = async (source: Source) => work(await modelOf(source, names, address), names);
-      const source = { ...at, tx, givesPushKeys };
-      return authDb === db ? read({ ...source, authTx: tx }) : inSnapshot(authDb, (authTx) => read({ ...source, authTx }));
-    },
-    { isolationLevel: "repeatable read" },
-  );
+  return inSnapshot(db, (tx) => {
+    const names = new Names();
+    const read = async (source: Source) => work(await modelOf(source, names, address), names);
+    const source = { ...at, tx, givesPushKeys };
+    return authDb === db ? read({ ...source, authTx: tx }) : inSnapshot(authDb, (authTx) => read({ ...source, authTx }));
+  });
 }
 
 async function modelOf(at: Source, names: Names, address: string): Promise<Model> {

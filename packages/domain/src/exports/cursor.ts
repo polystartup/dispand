@@ -1,7 +1,6 @@
 import { getTableColumns, is, type SQL, sql } from "drizzle-orm";
 import { PgJsonb, type PgColumn, type PgTable, PgText, PgTimestamp } from "drizzle-orm/pg-core";
 import type { Tx } from "../db/client.ts";
-import type { Names } from "./names.ts";
 
 // How an export reads a table: a page at a time, bounded by its bytes, so that no table is ever held whole, and its times to
 // the microsecond, which a `Date` hasn't.
@@ -28,7 +27,7 @@ const PAGE_BYTES = 4 * 2 ** 20;
 
 let cursors = 0;
 /** Opens a cursor for `query` in the transaction it runs in, which it goes with: what fetches its next rows. */
-async function opened(tx: Tx, query: SQL): Promise<(rows: number) => Promise<Record<string, unknown>[]>> {
+export async function opened(tx: Tx, query: SQL): Promise<(rows: number) => Promise<Record<string, unknown>[]>> {
   const name = sql.identifier(`export_${++cursors}`);
   await tx.execute(sql`declare ${name} no scroll cursor for ${query}`);
   return async (count) => {
@@ -90,15 +89,10 @@ export async function* pagesOf<T extends PgTable, X extends object = object>(
 }
 
 /**
- * The records `to` makes of each page's rows, given each row's place among them all from 1, once `first` was told of the page.
+ * What `to` makes of each page's rows, given each row's place among them all from 1, once `first` was told of the page.
  * What is given is let go of: the next page is read with none of this one.
  */
-export async function* recordsOf<R, T>(
-  names: Names,
-  pages: AsyncGenerator<R[]>,
-  to: (row: R, n: number) => T,
-  first?: (page: R[]) => Promise<void>,
-): AsyncGenerator<T> {
+export async function* recordsOf<R, T>(pages: AsyncGenerator<R[]>, to: (row: R, n: number) => T, first?: (page: R[]) => Promise<void>): AsyncGenerator<T> {
   let n = 0;
   const next = async (): Promise<(T | undefined)[] | undefined> => {
     const { value: page, done } = await pages.next();
@@ -106,7 +100,7 @@ export async function* recordsOf<R, T>(
     await first?.(page);
     const from = n;
     n += page.length;
-    return names.resolved(() => page.map((row, i) => to(row, from + i + 1)));
+    return page.map((row, i) => to(row, from + i + 1));
   };
   /** Its last one is dropped as it is given. */
   const taken = (made: (T | undefined)[]) => made.pop()!;
