@@ -594,6 +594,9 @@ const setUp = managerProcedure
     return { outcomes, waiting: setup.waiting };
   });
 
+/** How many waiting items of a trigger on hold the person was told a change drops (`triggers.update`). */
+const Expected = z.number().int().min(0).optional();
+
 /**
  * Puts a field of a plugin's agent or tool back to the plugin's value, through the element's own
  * update, so every check of an ordinary change applies (a tool sent back to another origin loses its headers).
@@ -607,7 +610,7 @@ const resetOverride = managerProcedure
       /** A tool's `reviewed` as the page opened on it: its plugin's address drops the headers entered for another (`tools.update`). */
       reviewed: Reviewed.optional(),
       /** A trigger on hold: how many waiting items the person was told this drops (`triggers.update`). */
-      expected: z.number().int().min(0).optional(),
+      expected: Expected,
     }),
   )
   .handler(async ({ input, context }) => {
@@ -686,7 +689,7 @@ const resolveConflict = managerProcedure
       choice: z.enum(["accept", "decline", "mine", "plugin", "stem"]),
       reviewed: z.string().length(64),
       /** `plugin` on a trigger on hold: how many waiting items the person was told it drops (`triggers.update`). */
-      expected: z.number().int().min(0).optional(),
+      expected: Expected,
     }),
   )
   .handler(async ({ input, context }) => {

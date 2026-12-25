@@ -494,11 +494,16 @@ export async function recordTrigger(
   });
 }
 
-async function find(db: Db, workspaceId: string, id: string) {
+async function rowOf(db: Db, workspaceId: string, id: string) {
   const [row] = await db
     .select()
     .from(triggersTable)
     .where(and(eq(triggersTable.id, id), inWorkspace(db, workspaceId)));
+  return row;
+}
+
+async function find(db: Db, workspaceId: string, id: string) {
+  const row = await rowOf(db, workspaceId, id);
   if (!row) throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
   return row;
 }
@@ -711,10 +716,7 @@ export async function wouldDrop(
   id: string,
   change: { enabled?: boolean | undefined; config?: TriggerConfig | undefined } | null,
 ): Promise<number> {
-  const [row] = await db
-    .select()
-    .from(triggersTable)
-    .where(and(eq(triggersTable.id, id), inWorkspace(db, workspaceId)));
+  const row = await rowOf(db, workspaceId, id);
   if (!row?.heldAt || !row.enabled) return 0;
   const { enabled = true, config = row.config } = change ?? { enabled: false };
   if (!dropsWaiting(row, config, enabled)) return 0;

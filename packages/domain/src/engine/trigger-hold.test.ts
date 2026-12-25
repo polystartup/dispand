@@ -20,6 +20,23 @@ const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
 
 /** An agent on a primitive table and a mail tool a poll reads (`mailbox`), and a scheduler on a clock the test moves. */
+/** A webhook on hold, with its sender. */
+async function heldWebhook() {
+  const s = await setup();
+  const hook = await s.watch("webhook");
+  const send = await s.sender(hook.id);
+  await s.hold(hook.id);
+  return { s, hook, send };
+}
+
+/** New mail, a changed row and a missed hourly run, then a tick. */
+async function missAll(s: Awaited<ReturnType<typeof setup>>) {
+  s.mailbox.push({ id: "m1" });
+  await s.write("Ada");
+  s.time.add(61 * MINUTE);
+  await s.scheduler.tick();
+}
+
 async function setup() {
   let now = new Date("2026-11-12T09:00:00Z");
   const time = { now: () => now, add: (ms: number) => (now = new Date(now.getTime() + ms)) };
@@ -184,10 +201,7 @@ test("trigger hold › released, a trigger starts at most its hourly cap, the ol
 });
 
 test("trigger hold › a webhook on hold takes deliveries up to today's limit, then refuses them", async () => {
-  const s = await setup();
-  const hook = await s.watch("webhook");
-  const send = await s.sender(hook.id);
-  await s.hold(hook.id);
+  const { s, hook, send } = await heldWebhook();
   for (let i = 0; i < MAX_WAITING_DELIVERIES; i++) expect(await send(`d${i}`)).toBe("stored");
   expect(await send("one more")).toBe("full");
   expect(await s.get(hook.id)).toMatchObject({ waiting: MAX_WAITING_DELIVERIES });
@@ -339,10 +353,7 @@ test("trigger hold › an agent's turn-off, deletion or dropping change of a tri
   await s.scheduler.tick();
   for (const t of [hook, poll, change, hourly]) await s.hold(t.id);
   for (const body of ["a", "b", "c"]) expect(await send(body)).toBe("stored");
-  s.mailbox.push({ id: "m1" });
-  await s.write("Ada");
-  s.time.add(61 * MINUTE);
-  await s.scheduler.tick();
+  await missAll(s);
   const { identity, tool } = await s.job();
   const changes = [
     { tool: "triggers_update", input: { id: hook.id, enabled: false } },
@@ -503,10 +514,7 @@ test("trigger hold › a dropping change proposed before a person's hold isn't a
 });
 
 test("trigger hold › a person's turn-off about fewer than wait now changes nothing; about as many, what waits goes", async () => {
-  const s = await setup();
-  const hook = await s.watch("webhook");
-  const send = await s.sender(hook.id);
-  await s.hold(hook.id);
+  const { s, hook, send } = await heldWebhook();
   for (const body of ["a", "b", "c"]) await send(body);
   const turnOff = (expected: number) => call(router.triggers.update, { id: hook.id, enabled: false, expected }, { context: s.context });
   await expect(turnOff(2)).rejects.toMatchObject({ code: "CONFLICT", data: { key: "triggers.moreWaiting" } });
@@ -519,10 +527,7 @@ test("trigger hold › a person's turn-off about fewer than wait now changes not
 });
 
 test("trigger hold › a deletion about fewer than wait now deletes nothing; about as many, it goes through", async () => {
-  const s = await setup();
-  const hook = await s.watch("webhook");
-  const send = await s.sender(hook.id);
-  await s.hold(hook.id);
+  const { s, hook, send } = await heldWebhook();
   for (const body of ["a", "b", "c"]) await send(body);
   const remove = (expected: number) => call(router.triggers.delete, { id: hook.id, expected }, { context: s.context });
   await expect(remove(1)).rejects.toMatchObject({ code: "CONFLICT", data: { key: "triggers.moreWaiting" } });
@@ -540,10 +545,7 @@ test("trigger hold › an edit that drops what waits, about fewer than wait now,
     call(router.triggers.update, { id, config: config as TriggerConfig, expected }, { context: s.context });
   // Nothing missed yet: about none, another schedule is saved.
   await edit(hourly.id, { ...hourly.config, cron: "30 * * * *" }, 0);
-  s.mailbox.push({ id: "m1" });
-  await s.write("Ada");
-  s.time.add(61 * MINUTE);
-  await s.scheduler.tick();
+  await missAll(s);
   const edits = [
     { id: poll.id, config: { ...poll.config, itemsPath: "items" } },
     { id: change.id, config: { ...change.config, operations: ["deleted"] } },

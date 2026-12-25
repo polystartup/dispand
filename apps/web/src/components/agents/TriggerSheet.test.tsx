@@ -1280,6 +1280,12 @@ test.each([
   fake.triggers.forms.mockResolvedValue({ forms: 0, others: 0, built: 0 });
   const { rerender } = render(sheet(3));
   const user = userEvent.setup();
+  const openDelete = async () => {
+    cleanup();
+    render(sheet(3));
+    await user.click(screen.getByRole("button", { name: c.remove }));
+    return screen.findByRole("dialog", { name: /Calls/ });
+  };
   await user.click(screen.getByRole("switch", { name: c.off }));
   const save = screen.getByRole("button", { name: c.save });
   await user.click(save);
@@ -1303,18 +1309,12 @@ test.each([
     expect.objectContaining({ id: "trigger_1", enabled: false, expected: 5 }),
   ]);
   // The delete confirmation's "Turn off instead" says it too.
-  cleanup();
-  render(sheet(3));
-  await user.click(screen.getByRole("button", { name: c.remove }));
-  dialog = await screen.findByRole("dialog", { name: /Calls/ });
+  dialog = await openDelete();
   expect(within(dialog).getByText(c.waiting)).toBeTruthy();
   await user.click(within(dialog).getByRole("button", { name: c.instead }));
   expect(fake.triggers.update.mock.lastCall![0]).toEqual({ id: "trigger_1", enabled: false, expected: 3 });
   // So does the deletion.
-  cleanup();
-  render(sheet(3));
-  await user.click(screen.getByRole("button", { name: c.remove }));
-  dialog = await screen.findByRole("dialog", { name: /Calls/ });
+  dialog = await openDelete();
   await user.click(within(dialog).getByRole("button", { name: c.remove }));
   expect(fake.triggers.delete.mock.lastCall![0]).toEqual({ id: "trigger_1", expected: 3 });
 });

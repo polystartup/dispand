@@ -960,10 +960,9 @@ export class Scheduler {
       .limit(EVENT_BATCH);
     for (const { triggerId } of waiting)
       await this.unit(claims, async (tx) => {
-        if (!(await claimAgentOf(tx, triggerId))) return [];
-        const [trigger] = await tx.select().from(triggers).where(eq(triggers.id, triggerId)).for("no key update", { skipLocked: true });
-        if (!trigger) return [];
-        const room = await this.room(tx, trigger, now);
+        const locked = await this.lockWaiting(tx, triggerId, now);
+        if (!locked) return [];
+        const { trigger, room } = locked;
         if (room === 0 && trigger.enabled) return [];
         const items = await tx
           .select()
@@ -1106,11 +1105,8 @@ export class Scheduler {
       .limit(EVENT_BATCH);
     for (const { triggerId } of waiting)
       await this.unit(claims, async (tx) => {
-        if (!(await claimAgentOf(tx, triggerId))) return [];
-        const [trigger] = await tx.select().from(triggers).where(eq(triggers.id, triggerId)).for("no key update", { skipLocked: true });
-        if (!trigger) return [];
-        const room = await this.room(tx, trigger, now);
-        if (room === 0) return [];
+        const room = (await this.lockWaiting(tx, triggerId, now))?.room;
+        if (!room) return [];
         const fires = await tx
           .select({ id: eventFires.id, event: events })
           .from(eventFires)
@@ -1345,6 +1341,13 @@ export class Scheduler {
   }
 
   /** How many Jobs a primitive or poll trigger may start now: what its rate cap leaves of the last hour, and one at a time, none while one is going. */
+  /** A trigger with items waiting, locked with its agent's claim, and how many it may start now; none if another tick holds either. */
+  private async lockWaiting(tx: Tx, triggerId: string, now: Date): Promise<{ trigger: TriggerRow; room: number } | undefined> {
+    if (!(await claimAgentOf(tx, triggerId))) return undefined;
+    const [trigger] = await tx.select().from(triggers).where(eq(triggers.id, triggerId)).for("no key update", { skipLocked: true });
+    return trigger && { trigger, room: await this.room(tx, trigger, now) };
+  }
+
   private async room(tx: Tx, trigger: TriggerRow, now: Date): Promise<number> {
     // On hold: what arrives waits for its release, whatever the budgets, and names none (cleared as it was held). Off, it is refused as any off trigger's.
     if (trigger.heldAt && trigger.enabled) return 0;

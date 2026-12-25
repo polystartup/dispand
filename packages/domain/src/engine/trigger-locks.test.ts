@@ -206,7 +206,6 @@ const LISTED: Record<string, string[]> = {
     "lock pollItems update skip locked",
     "lock triggers no key update",
     "lock triggers no key update skip locked",
-    "lock triggers no key update skip locked",
     "lock triggers update skip locked",
     "lock triggers update skip locked",
     "lock triggers update skip locked",

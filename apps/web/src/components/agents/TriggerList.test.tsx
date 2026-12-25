@@ -101,11 +101,10 @@ test("TriggerList adds a manual trigger to a page of the person's, or to a new o
   await vi.waitFor(() => expect(fake.pages.delete.mock.calls.map(([input]) => input)).toEqual([{ id: "page_2" }]));
 });
 
-test("TriggerList is in French", async () => {
+/** The list, in French. */
+async function renderFrench() {
   const { I18nextProvider } = await import("react-i18next");
   const { createI18n } = await import("../../lib/i18n.ts");
-  fake.triggers.list.mockResolvedValue([{ ...daily, lastFires: [{ scheduledFor: new Date("2026-11-04T09:00:00Z"), status: "skipped-overlap" }] }, ask]);
-  fake.pages.list.mockResolvedValue([]);
   render(
     <I18nextProvider i18n={createI18n("fr")}>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -113,6 +112,12 @@ test("TriggerList is in French", async () => {
       </QueryClientProvider>
     </I18nextProvider>,
   );
+}
+
+test("TriggerList is in French", async () => {
+  fake.triggers.list.mockResolvedValue([{ ...daily, lastFires: [{ scheduledFor: new Date("2026-11-04T09:00:00Z"), status: "skipped-overlap" }] }, ask]);
+  fake.pages.list.mockResolvedValue([]);
+  await renderFrench();
   const row = (await screen.findByText("Morning mail")).closest("li")!;
   expect(within(row).getByText(/Planification · Prochaine : .*10:00 \(Europe\/Paris\)/)).toBeTruthy();
   expect(within(row).getByText(/Dernier : .*, ignoré, un Job était encore en cours/)).toBeTruthy();
@@ -296,16 +301,8 @@ test.each([
 });
 
 test("TriggerList › a trigger on hold is in French", async () => {
-  const { I18nextProvider } = await import("react-i18next");
-  const { createI18n } = await import("../../lib/i18n.ts");
   fake.triggers.list.mockResolvedValue([held, { ...mail, id: "t5", name: "Coupé", enabled: false }, { ...held, id: "t6", name: "Plein", waiting: 1_000 }]);
-  render(
-    <I18nextProvider i18n={createI18n("fr")}>
-      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <TriggerList agentId="agent_1" />
-      </QueryClientProvider>
-    </I18nextProvider>,
-  );
+  await renderFrench();
   expect((await lineOf("New mail")).textContent).toMatch(/Interrogation · Suspendue depuis \d\d:\d\d · 12 en attente$/);
   expect((await lineOf("Coupé")).textContent).toContain("Interrogation · Désactivée");
   expect((await lineOf("Plein")).textContent).toMatch(/Lecture arrêtée à 1\s000 en attente : reprenez pour continuer\./);
