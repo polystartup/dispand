@@ -85,6 +85,9 @@
     "event": {
       "recorded": "Row change recorded"
     },
+    "table": {
+      "imported": "Rows imported"
+    },
     "memory": {
       "written": "Memory written"
     },
@@ -343,6 +346,7 @@
     "poll": "Polls",
     "webhook": "Webhook deliveries",
     "event": "Row changes",
+    "table": "Table imports",
     "memory": "Memory writes",
     "agent": "Agents",
     "harness": "Harnesses",

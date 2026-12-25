@@ -45,6 +45,8 @@ export const METRICS = {
   "dispand.scheduler.lag": ["dispand.fire.kind"],
   // An outbox row appended: a table's row write (`table`) or a Question's or an Approval's (`interaction`).
   "dispand.events.recorded": ["dispand.event.kind", "dispand.event.operation"],
+  // Rows a person's CSV import added (`rows.import`).
+  "dispand.rows.imported": [],
   // A Job event not recorded: its run is in a conversation that isn't shared (`engine/jobs-events.ts`).
   "dispand.events.skipped": ["dispand.event.operation"],
   // What a private conversation read for the first time of its person's others with the same agent (`workspace/private-reads.ts`), by kind, never which.

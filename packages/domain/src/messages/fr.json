@@ -470,6 +470,17 @@
       "notFilterable": "« {{field}} » ne peut pas être filtré par « {{op}} ».",
       "valueNeeded": "« {{field}} » : une valeur est nécessaire.",
       "notSortable": "« {{field}} » contient des fichiers et ne peut pas être trié."
+    },
+    "import": {
+      "tooLarge": "Le fichier dépasse 10 Mio.",
+      "empty": "Le fichier n’a aucune ligne sous son en-tête.",
+      "quotes": "La ligne {{row}} du fichier ouvre des guillemets qui ne se ferment jamais.",
+      "tooManyRows": "Une importation prend au plus {{max}} lignes : coupez le fichier.",
+      "tooManyColumns": "Le fichier a plus de {{max}} colonnes.",
+      "columns": "Indiquez pour chacune des {{count}} colonnes du fichier le champ qu’elle remplit, ou aucun.",
+      "badField": "Chaque colonne remplit un champ différent de la table, que l’on peut remplir depuis un fichier.",
+      "parentRequired": "Chaque ligne de cette table a besoin de son « {{field}} », qu’une importation ne sait pas encore remplir.",
+      "wider": "La ligne {{row}} du fichier a plus de cellules que ses {{count}} colonnes : vérifiez son séparateur et ses guillemets."
     }
   },
   "triggers": {

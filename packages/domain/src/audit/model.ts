@@ -48,6 +48,7 @@ export const AUDIT_ACTIONS = [
   "poll.run",
   "poll.itemRetried",
   "event.recorded",
+  "table.imported",
   "memory.written",
   "agent.updated",
   "agent.deleted",
