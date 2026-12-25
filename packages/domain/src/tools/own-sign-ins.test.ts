@@ -151,6 +151,16 @@ test("connecting again is another sign-in: no agent has used it, and it goes by 
   // The new one works.
   await call(router.tools.refresh, { id }, { context: pat });
   expect(mcp.requests.at(-1)!.authorization).toBe(`Bearer ${await tokenOf(pat, id)}`);
+
+  // One that stopped working is renewed: the same sign-in, with the agents its person allowed.
+  await owner.db.insert(toolSignInAgents).values({ signInId: second!.id, agentId });
+  await owner.db.update(toolSignIns).set({ oauthStatus: "reauthorize" });
+  await connect(pat, id);
+  expect(await signIns(owner, id)).toMatchObject([{ id: second!.id, oauthStatus: "connected" }]);
+  expect(await owner.db.select().from(toolSignInAgents)).toMatchObject([{ signInId: second!.id, agentId }]);
+  // Another address clears them.
+  await call(router.tools.update, { id, url: "https://elsewhere.example.com/mcp" }, { context: owner });
+  expect(await owner.db.select().from(toolSignInAgents)).toEqual([]);
 });
 
 test.each(["shared", "private"] as const)("the callback of a %s tool finishes a flow only for the person who started it", async (mode) => {

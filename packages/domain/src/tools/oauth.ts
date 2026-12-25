@@ -114,13 +114,17 @@ async function finishFlow(
   const done: { connected?: typeof row; refused?: true } = {};
   // What its agents send goes to this person's account from the moment its tokens are saved: it is connected, and told, in that write.
   const by = { workspaceId: row.workspaceId, ownerId, actor: { type: "user" as const, userId: ownerId } };
+  const renews = mine?.oauthStatus === "reauthorize";
   const connectMine = async (tx: Tx) => {
-    // Another sign-in, made now, under an id of its own: no agent has used it, and nothing remembered of the last one covers it.
-    await tx.delete(toolSignInAgents).where(eq(toolSignInAgents.signInId, mine!.id));
-    await endAskedApart(tx, { signIns: [mine!.id] });
+    // Another sign-in, made now, under an id of its own: no agent has used it, and nothing remembered of the last one covers it. One made
+    // again because it had stopped working is the same: the agents its person allowed stay.
+    if (!renews) {
+      await tx.delete(toolSignInAgents).where(eq(toolSignInAgents.signInId, mine!.id));
+      await endAskedApart(tx, { signIns: [mine!.id] });
+    }
     await tx
       .update(toolSignIns)
-      .set({ id: newId("signin"), oauthStatus: "connected", createdAt: (app.now ?? (() => new Date()))() })
+      .set({ ...(renews ? {} : { id: newId("signin") }), oauthStatus: "connected", createdAt: (app.now ?? (() => new Date()))() })
       .where(eq(toolSignIns.id, mine!.id));
     await recordSignedIn(tx, by, row.id, { userId: ownerId });
     done.connected = row;
@@ -171,7 +175,7 @@ async function finishFlow(
   const { connected } = done;
   if (!connected) return { ...back, ok: false };
   // In place of one they had: no agent has used this one.
-  if (mine && mine.oauthStatus !== "authorize") await renewChats(app.db, { toolId: row.id, userId: ownerId });
+  if (mine?.oauthStatus === "connected") await renewChats(app.db, { toolId: row.id, userId: ownerId });
   // A fresh connection, with the tokens just saved. A person's own only checks their account; one that fails is logged by its kind alone, never the server's words.
   const listing = mine ? refreshOwn(app, connected, ownerId, false).then((own) => own.row) : refreshActions(app.db, app.secrets, app.tools, connected);
   const fresh = await listing.catch((error: unknown) => {
