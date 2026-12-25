@@ -182,7 +182,7 @@ function Inbox() {
       </p>
       {!actor && <StuckGroup list={stuckList} />}
       {!actor && <FailedGroup list={failures} onDone={acted} />}
-      {!actor && <UpdatesGroup list={updates} onMarked={(text) => setSaid({ text, first: false })} />}
+      {!actor && <UpdatesGroup list={updates} onMarked={(text) => setSaid((was) => ({ text, first: false, count: was.count + 1 }))} />}
       {doneNow.length > 0 && (
         <section aria-label={t("inbox.done")} className="mt-10">
           <h2 ref={doneHeading} tabIndex={-1} className="mb-3 text-[13px] font-medium uppercase tracking-wide text-muted">

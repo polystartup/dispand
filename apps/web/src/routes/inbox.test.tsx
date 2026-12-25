@@ -718,6 +718,7 @@ test("an acknowledged failure is said, and focus moves to the next one, then to 
     id: `run_${name}`,
     count: 1,
     source: "agent" as const,
+    canRerun: false,
     error: "Something broke.",
     createdAt: new Date("2026-11-16T09:00:00Z"),
     finishedAt: new Date("2026-11-16T09:01:00Z"),

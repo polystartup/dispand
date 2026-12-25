@@ -99,6 +99,21 @@ const askOf = (pending: SaveInput | null): Ask => ({
   ...(pending?.workspaceKey !== undefined ? { workspaceKey: pending.workspaceKey } : {}),
 });
 
+/** Deletes a workflow and leaves its editor. */
+function useDeleteWorkflow(getKey: readonly unknown[]) {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  return useMutation(
+    orpc.workflows.delete.mutationOptions({
+      onSuccess: async () => {
+        await navigate({ to: "/settings/workflows" });
+        // Dropped, not marked stale: Back would show the cached copy, and the editor's last write on leaving would keep it.
+        queryClient.removeQueries({ queryKey: getKey });
+      },
+    }),
+  );
+}
+
 /** `gone`: the last read was refused, so the editor leaves the page, unless it holds edits that aren't saved: they would be lost with it. */
 function Editor({ workflow, gone }: { workflow: Workflow; gone: boolean }) {
   const { t } = useTranslation("workflows");
@@ -115,7 +130,6 @@ function Editor({ workflow, gone }: { workflow: Workflow; gone: boolean }) {
   // Once an edit is saved, "Workflow saved" stays through the next autosaves instead of blinking.
   const [savedOnce, setSavedOnce] = useState(false);
   if (edited && state === "saved" && !savedOnce) setSavedOnce(true);
-  const navigate = useNavigate();
   const [getKey] = useState(() => orpc.workflows.get.queryKey({ input: { id: workflow.id } }));
   // The schedule's state and fires come with the saved workflow; pausing refreshes them.
   const pause = useMutation(orpc.workflows.setScheduleEnabled.mutationOptions());
@@ -129,15 +143,7 @@ function Editor({ workflow, gone }: { workflow: Workflow; gone: boolean }) {
     },
   });
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const remove = useMutation(
-    orpc.workflows.delete.mutationOptions({
-      onSuccess: async () => {
-        await navigate({ to: "/settings/workflows" });
-        // Dropped, not marked stale: Back would show the cached copy, and the editor's last write on leaving would keep it.
-        queryClient.removeQueries({ queryKey: getKey });
-      },
-    }),
-  );
+  const remove = useDeleteWorkflow(getKey);
 
   // Autosave: 800 ms after the last change, one save at a time, through one queue per workflow
   // shared by every mount of its editor; what is pending is saved when leaving.
