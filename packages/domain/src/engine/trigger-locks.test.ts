@@ -144,7 +144,7 @@ const LISTED: Record<string, string[]> = {
   "audit/sweep.ts": ["delete ?"],
   // Another table: a field's rows, a batch at a time, while its type changes. A choice renamed: the Table change triggers on
   // its field, by id, then their writes; nothing else of the order is locked in that transaction (the field's table lock is outside it).
-  "data/tables.ts": ["lock ? update", "lock triggers update", "update triggers"],
+  "data/tables.ts": ["lock ? no key update", "lock triggers update", "update triggers"],
   // A conversation's hash of its agent: its run alone, in a statement of its own, once its message went.
   "engine/agent-print.ts": ["update runs"],
   // A budget's change: the schedules it releases, by id through the helper, then their write in that statement.
