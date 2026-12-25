@@ -19,6 +19,20 @@ const droppedAtBudget = (message: string | undefined) => {
   return !!said && "key" in said && said.key === "spending.stoppedAtBudget";
 };
 
+/** What a table change did, in words, budgets included: the trigger's sheet and its table's Triggers tab say it alike. */
+export function useChangeWords() {
+  const { t, i18n } = useTranslation("agents");
+  const stored = useStored();
+  return (change: { status: string; message?: string | undefined }): string =>
+    change.status === "deferred" && waitsForBudget(change.message)
+      ? (stored(change.message) ?? "")
+      : change.status === "stopped" && droppedAtBudget(change.message)
+        ? t("poll.item.withMessage", { status: t("poll.item.stopped"), message: stored(change.message) })
+        : i18n.exists(`agents:change.status.${change.status}`)
+          ? t(`change.status.${change.status}` as never)
+          : t("change.refused", { message: stored(change.message) ?? "" });
+}
+
 export type Operation = "created" | "updated" | "deleted" | "finished" | "failed";
 export type ChangeConfig = { tableId: string; operations: Operation[]; fields?: string[]; conditions?: Filter[] };
 export type EventFire = { eventId: string; at: Date; status: string; runId?: string; message?: string };
@@ -52,9 +66,9 @@ export function PrimitiveTriggerPanel({
   onChange: (config: ChangeConfig) => void;
   onRateCap: (cap: number) => void;
 }) {
-  const { t, i18n } = useTranslation("agents");
+  const { t } = useTranslation("agents");
   const format = useFormat();
-  const stored = useStored();
+  const changeWords = useChangeWords();
   const when = (date: Date) => format.dateTime(date, { dateStyle: "short", timeStyle: "short" });
   const tables = useQuery(orpc.tables.list.queryOptions());
   // Jobs are no table: no fields to read.
@@ -152,17 +166,7 @@ export function PrimitiveTriggerPanel({
               <li key={f.eventId} className="flex flex-wrap justify-between gap-x-3">
                 <span className="text-muted">{when(f.at)}</span>
                 <span className={f.status === "refused" || f.status === "out-of-scope" || f.status === "stopped" ? "text-danger" : undefined}>
-                  {f.status === "deferred" && waitsForBudget(f.message) ? (
-                    stored(f.message)
-                  ) : f.status === "started" && f.runId ? (
-                    <a href={`/settings/workflows/runs/${f.runId}`}>{t("change.status.started")}</a>
-                  ) : f.status === "stopped" && droppedAtBudget(f.message) ? (
-                    t("poll.item.withMessage", { status: t("poll.item.stopped"), message: stored(f.message) })
-                  ) : i18n.exists(`agents:change.status.${f.status}`) ? (
-                    t(`change.status.${f.status}` as never)
-                  ) : (
-                    t("change.refused", { message: stored(f.message) ?? "" })
-                  )}
+                  {f.status === "started" && f.runId ? <a href={`/settings/workflows/runs/${f.runId}`}>{t("change.status.started")}</a> : changeWords(f)}
                 </span>
               </li>
             ))}
@@ -174,7 +178,7 @@ export function PrimitiveTriggerPanel({
 }
 
 /** When a Table change trigger starts, in one sentence: its changes, the fields a change must touch, and its conditions. */
-function StartsWhen({ config, fields }: { config: ChangeConfig; fields: FieldSchema[] }) {
+export function StartsWhen({ config, fields }: { config: ChangeConfig; fields: FieldSchema[] }) {
   const { t, i18n } = useTranslation("agents");
   const { t: td } = useTranslation("data");
   const list = (items: string[], type: "conjunction" | "disjunction") => new Intl.ListFormat(i18n.language, { type }).format(items);

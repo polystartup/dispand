@@ -11,6 +11,7 @@ import {
   plugins,
   pollItems,
   polls,
+  runs,
   tables,
   tools,
   triggerFires,
@@ -21,7 +22,7 @@ import { triggerHold } from "../spending/trigger-hold.ts";
 import { deleteTriggers } from "../spending/kept.ts";
 import { lockFires } from "../engine/step-rows.ts";
 import { newId } from "../ids.ts";
-import { message, stored } from "../messages/index.ts";
+import { message, type MessageKey, stored } from "../messages/index.ts";
 import { memberProcedure, notJob, type Admitted, type InitialContext } from "../rpc/context.ts";
 import { readableIds } from "../workspace/access.ts";
 import { tableScope } from "../platform/rights.ts";
@@ -296,7 +297,15 @@ async function view(context: Caller, row: Row) {
   const { db } = context;
   const events =
     row.kind === "primitive"
-      ? await db.select().from(eventFires).where(eq(eventFires.triggerId, row.id)).orderBy(desc(eventFires.createdAt), desc(eventFires.id)).limit(5)
+      ? await db
+          // The Job each started, how it is now: read in the same statement.
+          .select({ fire: eventFires, runStatus: runs.status })
+          .from(eventFires)
+          .leftJoin(runs, eq(runs.id, eventFires.runId))
+          .where(eq(eventFires.triggerId, row.id))
+          .orderBy(desc(eventFires.createdAt), desc(eventFires.id))
+          .limit(5)
+          .then((found) => found.map(({ fire, runStatus }) => ({ ...fire, runStatus })))
       : [];
   const fires =
     row.kind === "schedule"
@@ -366,7 +375,8 @@ async function view(context: Caller, row: Row) {
       eventId: f.eventId,
       at: f.createdAt,
       status: f.status,
-      ...(f.runId && open.has(f.runId) ? { runId: f.runId } : {}),
+      // When its Job started: a deferred change starts it later than it was recorded.
+      ...(f.runId && open.has(f.runId) ? { runId: f.runId, runStatus: f.runStatus, startedAt: f.startedAt ?? f.createdAt } : {}),
       ...(f.message ? { message: f.message } : {}),
     })),
   };
@@ -585,15 +595,39 @@ const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async
   });
 });
 
-const list = memberProcedure.input(z.object({ agentId: z.string() })).handler(async ({ input, context }) => {
-  await requireAgent(context.db, context.access.workspaceId, input.agentId);
-  const rows = await context.db
-    .select()
-    .from(triggersTable)
-    .where(eq(triggersTable.agentId, input.agentId))
-    .orderBy(asc(triggersTable.createdAt), asc(triggersTable.id));
-  return Promise.all(rows.map((row) => view(context, row)));
-});
+/**
+ * An agent's triggers, or a table's: the Table change triggers of every agent of the workspace that watch it. A poll
+ * that writes into the table, or an agent that merely has it, doesn't start on its changes: not listed.
+ */
+const list = memberProcedure
+  // One object, never a union: an agent's tool takes it as its input schema.
+  .input(
+    z
+      .object({ agentId: z.string().optional(), tableId: z.string().optional() })
+      .refine((i) => (i.agentId === undefined) !== (i.tableId === undefined), { error: "triggers.invalid.agentOrTable" satisfies MessageKey }),
+  )
+  .handler(async ({ input, context }) => {
+    const { db } = context;
+    const { workspaceId } = context.access;
+    if (input.agentId !== undefined) await requireAgent(db, workspaceId, input.agentId);
+    else {
+      const [table] = await db
+        .select({ id: tables.id })
+        .from(tables)
+        .where(and(eq(tables.id, input.tableId!), eq(tables.workspaceId, workspaceId)));
+      if (!table) throw new ORPCError("NOT_FOUND", message("triggers.tableNotFound"));
+    }
+    const rows = await db
+      .select()
+      .from(triggersTable)
+      .where(
+        input.agentId !== undefined
+          ? eq(triggersTable.agentId, input.agentId)
+          : and(inWorkspace(db, workspaceId), eq(triggersTable.kind, "primitive"), sql`${triggersTable.config}->>'tableId' = ${input.tableId}`),
+      )
+      .orderBy(asc(triggersTable.createdAt), asc(triggersTable.id));
+    return Promise.all(rows.map((row) => view(context, row)));
+  });
 
 const get = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
   return view(context, await find(context.db, context.access.workspaceId, input.id));
