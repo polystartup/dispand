@@ -106,7 +106,8 @@ export type SessionsOptions = {
    * Where each CLI's plan limits go after a session's turn (`plan.limits`): the machine's own login's, or with
    * `enrollmentId` a personal session's subscription's, which never mix.
    */
-  planLimits?: (harness: SubscriptionHarness, limits: PlanLimits | null, enrollmentId?: string) => void;
+  /** Returns false when the report couldn't go out (no connection): it is then not remembered as sent. */
+  planLimits?: (harness: SubscriptionHarness, limits: PlanLimits | null, enrollmentId?: string) => boolean | void;
   /**
    * Personal subscriptions: Dispand's checks of each grant, and the credential an enrollment
    * spends (undefined when this runner holds no such enrollment). Without it, a grant is refused.
@@ -316,8 +317,7 @@ export class Sessions {
         planLimits: (limits: PlanLimits | null) => {
           if (!limits) return;
           const sent = withKeptWindows(limits, this.enrollmentReports.get(enrollmentId));
-          this.enrollmentReports.set(enrollmentId, sent);
-          report(harness, sent, enrollmentId);
+          if (report(harness, sent, enrollmentId) !== false) this.enrollmentReports.set(enrollmentId, sent);
         },
       };
     // Codex's updates are sparse, across all its sessions: each keeps the windows it leaves out. Claude Code's are whole.
@@ -326,9 +326,9 @@ export class Sessions {
       ? {
           planLimits: (limits: PlanLimits | null) => {
             const sent = kept(limits);
+            if (report(harness, sent) === false) return;
             if (sent) this.planReports.set(harness, sent);
             else this.planReports.delete(harness);
-            report(harness, sent);
           },
         }
       : {};

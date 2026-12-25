@@ -317,6 +317,8 @@
     "cacheWritePriceBefore": "Cache write price before",
     "model": "Model",
     "setting": "Setting",
+    "window": "Window",
+    "percent": "Percent",
     "period": "Period",
     "timeZone": "Time zone",
     "timeZoneBefore": "Time zone before",

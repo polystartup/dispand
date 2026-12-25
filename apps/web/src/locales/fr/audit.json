@@ -317,6 +317,8 @@
     "cacheWritePriceBefore": "Prix d’écriture du cache avant",
     "model": "Modèle",
     "setting": "Réglage",
+    "window": "Fenêtre",
+    "percent": "Pourcentage",
     "period": "Période",
     "timeZone": "Fuseau horaire",
     "timeZoneBefore": "Fuseau horaire avant",

@@ -4,7 +4,7 @@ import { audit } from "../db/schema.ts";
 import type { TableScope } from "../platform/bundles.ts";
 import { readableRun, type RunReader } from "../workspace/access.ts";
 import type { AuditAction, AuditResult } from "./model.ts";
-import { jobView, ownMemory, readableRows } from "./list.ts";
+import { jobView, ownRows, readableRows } from "./list.ts";
 
 /**
  * Audit rows counted by what they record: the action, how it ended, and the details that tell
@@ -76,7 +76,7 @@ export async function groupedAudit(
           eq(audit.workspaceId, workspaceId),
           where,
           ...jobView(tables),
-          ownMemory(viewer.id, !!viewer.job),
+          ownRows(viewer.id, !!viewer.job),
           viewer.job ? readableRows(readableRun(reader)!) : undefined,
         ),
       )

@@ -236,6 +236,8 @@ export const METRICS = {
   "dispand.spending.dropped": [],
   // A spending setting a person changed (`spending/settings.ts`): `budget`, `jobLimit`, `agentBudget`, `agentJobLimit`, `triggerBudget`, `triggerJobLimit`, `timeZone` or `price`.
   "dispand.spending.set": ["dispand.spending.setting"],
+  // A person's limit on a window of their own subscription (`spending.setPlanLimit`): set or removed (ok), or not their live enrollment (refused).
+  "dispand.plan_limit.set": ["dispand.result"],
   // An idle pool connection the database ended (`db/client.ts`): the error's class and SQLSTATE, never its message.
   "dispand.db.connections.lost": ["error.type", "db.response.status_code"],
   // The instrumentations' own (`apps/web/telemetry-preload.mjs`): methods, codes and peers, never a path or a query.

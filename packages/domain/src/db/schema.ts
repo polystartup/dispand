@@ -1,5 +1,5 @@
 import type { RememberedPermissions, RememberOffer } from "../agents/remember.ts";
-import type { Answer, PlanLimits, QuestionPayload, SessionToolPermissions, ToolArg } from "@dispand/runner-protocol";
+import type { Answer, PlanLimits, PlanWindow, QuestionPayload, SessionToolPermissions, ToolArg } from "@dispand/runner-protocol";
 import type { NoticeAnswer, NoticePayload } from "../spending/items.ts";
 import type { CloudEvent, RecordToolResult, ToolMessageResult } from "../messages/record-result.ts";
 import type { ChatItem } from "../cloud/model-client.ts";
@@ -458,9 +458,30 @@ export const subscriptionLimits = pgTable("subscription_limits", {
   userId: text("user_id")
     .notNull()
     .references(() => user.id, { onDelete: "cascade" }),
-  limits: jsonb("limits").$type<PlanLimits>().notNull(),
+  // A window with its own `reportedAt` came in an earlier report than the row's (`RunnerHub.personalLimits` kept it).
+  limits: jsonb("limits").$type<{ windows: (PlanWindow & { reportedAt?: string })[]; reached: boolean }>().notNull(),
   reportedAt: timestamp("reported_at", { withTimezone: true }).notNull(),
 });
+
+// The share of each plan window at which a person has Dispand stop using their own subscription (`spending/plan-holds.ts`):
+// its subscriber's alone, as its limits above. One per person and CLI, whatever the account: it holds on every runner of
+// theirs and after a new sign-in, and two accounts of one CLI share it.
+export const subscriptionPlanCaps = pgTable(
+  "subscription_plan_caps",
+  {
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    harness: text("harness", { enum: SUBSCRIPTION_HARNESSES }).notNull(),
+    // Window key (`windowKey`) to share, 1 to 99.
+    caps: jsonb("caps").$type<Record<string, number>>().notNull().default({}),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.workspaceId, t.userId, t.harness] }), oneOf(t.harness, SUBSCRIPTION_HARNESSES)],
+);
 
 // A personal action's grant (`runners/grants.ts`): the step it runs, on whose enrollment, for whom,
 // until when. Deleted when it ends; an expired one is never renewed. The enrollment id is no foreign
@@ -1036,6 +1057,8 @@ export const runs = pgTable(
     setupPostponedAt: timestamp("setup_postponed_at", { withTimezone: true }),
     // The failed Job this one runs again (`jobs/rerun.ts`): one Job at most per failed Job, kept when that one goes.
     rerunOf: text("rerun_of").references((): AnyPgColumn => runs.id, { onDelete: "set null" }),
+    // Until when its person lets it go past their own plan limits (`subscription_plan_caps`). Nothing writes or reads it yet.
+    planOverrideUntil: timestamp("plan_override_until", { withTimezone: true }),
   },
   (t) => [
     uniqueIndex("runs_rerun_of_idx").on(t.rerunOf),

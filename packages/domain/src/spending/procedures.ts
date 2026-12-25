@@ -7,7 +7,7 @@ import { activeRun } from "../engine/discovery.ts";
 import { CloudFields } from "../harnesses/model.ts";
 import { message } from "../messages/index.ts";
 import { type Admitted, type InitialContext, managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
-import type { Tx } from "../db/client.ts";
+import type { Db, Tx } from "../db/client.ts";
 import { emitLog, meter } from "../telemetry/index.ts";
 import { readableRun, stillReadable } from "../workspace/access.ts";
 import { type HeldBy, heldByMark } from "./audit.ts";
@@ -27,6 +27,7 @@ import {
   setAgentBudget,
   setAgentJobLimit,
   setJobLimit as putJobLimit,
+  setPlanLimit as putPlanLimit,
   setPrice as putPrice,
   setTimeZone as putTimeZone,
   setTriggerBudget,
@@ -40,7 +41,8 @@ import {
 // changes it, from their own session. Every write refuses a Job (`notJob`), whoever it acts for, and
 // releases what a budget held once it commits (`Engine.budgetChanged`). The one other writer is an
 // agent applying an item such a person approved (`platform/spending-proposals.ts`), through the same
-// functions.
+// functions. A person's limit on their own subscription (`setPlanLimit`) isn't the workspace's: only
+// its subscriber sets it, manager or not, and no budget changes with it.
 
 /** An amount in cents: up to a million dollars. */
 export const Cents = z.number().int().min(0).max(100_000_000);
@@ -293,6 +295,28 @@ const setPrice = managerProcedure
     await changePrice(person(context), input);
   });
 
+/** A person's limit on a window of their own subscription: the window's key (`windowKey`), and a share, or null to remove it. */
+export const PlanLimitInput = z.object({
+  enrollmentId: z.string(),
+  window: z.string().regex(/^[1-9]\d{0,5}(:[^\p{Cc}\p{Cs}]{1,100})?$/u),
+  percent: z.int().min(1).max(99).nullable(),
+});
+
+/** Sets it as `at.by`, the subscriber: one same refusal for any other enrollment, so nobody learns whose it is. */
+export async function changePlanLimit(db: Db | Tx, at: Setter, input: z.infer<typeof PlanLimitInput>): Promise<void> {
+  const set = await db.transaction((tx) => putPlanLimit(tx, at, input));
+  const result = set ? "ok" : "refused";
+  counts.counter("dispand.plan_limit.set", { description: "Limits people set on their own subscriptions" }).add(1, { "dispand.result": result });
+  emitLog("spending", "info", "plan limit set", { "dispand.result": result, ...(set ? { "dispand.enrollment.id": input.enrollmentId } : {}) });
+  if (!set) throw new ORPCError("NOT_FOUND", message("runners.subscriptionNotFound"));
+}
+
+/** The caller's own subscription's: a member's, never a Job's, and nobody's on someone else's, a manager included. */
+const setPlanLimit = memberProcedure
+  .use(notJob)
+  .input(PlanLimitInput)
+  .handler(({ input, context }) => changePlanLimit(context.db, { workspaceId: context.access.workspaceId, by: context.actorId }, input));
+
 /** Whose budget, as "What waits" names it: the workspace's, an agent's or a trigger's. */
 const WaitsSubject = z.discriminatedUnion("scope", [
   z.object({ scope: z.literal("workspace") }),
@@ -460,5 +484,6 @@ export const spending = {
   setJobLimit,
   setTimeZone,
   setPrice,
+  setPlanLimit,
   topUp,
 };

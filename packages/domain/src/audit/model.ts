@@ -347,7 +347,10 @@ export const AuditDetails = z
     /** A model's id as its harness names it. */
     model: name,
     /** What a `budget.set` changed. */
-    setting: z.enum(["budget", "job-limit", "time-zone", "price"]),
+    setting: z.enum(["budget", "job-limit", "time-zone", "price", "plan-limit"]),
+    /** A `plan-limit`'s window (its minutes, and its model's name), and its share in percent, absent once removed: its person's alone to read (`ownRows`). */
+    window: name,
+    percent: n,
     period: z.enum(["day", "month"]),
     /** The budget time zone, and a `budget.set`'s former one. */
     timeZone,

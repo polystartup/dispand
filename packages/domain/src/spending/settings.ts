@@ -12,6 +12,7 @@ import {
   spendingCalls,
   spendingLimits,
   spendingReservations,
+  subscriptionPlanCaps,
   triggers,
   workspaceSettings,
   type BudgetPeriod,
@@ -23,6 +24,7 @@ import { knownTimezone } from "../workflows/schedule.ts";
 import { workspaceMonth } from "./holds.ts";
 import { agentLimitsOf, type Budget, limitsOf, triggerLimitsOf } from "./limits.ts";
 import { lockedZone, periodOf } from "./periods.ts";
+import { liveEnrollment } from "./plan-holds.ts";
 import { listPrice, type Rates } from "./prices.ts";
 
 // What a workspace may spend, as people read and change it on Settings › Spending: its limits, its
@@ -427,6 +429,36 @@ export async function setPrice(tx: Tx, at: Setter, harnessId: string, model: str
       .onConflictDoUpdate({ target: [modelPrices.harnessId, modelPrices.model], set: { ...rates, setBy: at.by } });
   }
   return changed(tx, at, { setting: "price", harnessId, model, before, after: price });
+}
+
+/** A person's limit on one window (`windowKey`) of their own subscriptions of one CLI, named by an enrollment of theirs: a share, 1 to 99, or null to remove it. */
+export type PlanLimit = { enrollmentId: string; window: string; percent: number | null };
+
+/**
+ * Writes `limit` for `at.by` on the CLI of their own live enrollment; false, and nothing written, for any other enrollment.
+ * Unlike the settings above, it is its person's and not the workspace's, and so is its Audit row (`audit/list.ts` `ownRows`).
+ */
+export async function setPlanLimit(tx: Tx, at: Setter, { enrollmentId, window, percent }: PlanLimit): Promise<boolean> {
+  const e = await liveEnrollment(tx, enrollmentId);
+  if (!e || e.workspaceId !== at.workspaceId || e.userId !== at.by) return false;
+  const caps = percent === null ? {} : { [window]: percent };
+  await tx
+    .insert(subscriptionPlanCaps)
+    .values({ workspaceId: e.workspaceId, userId: e.userId, harness: e.harness, caps })
+    .onConflictDoUpdate({
+      target: [subscriptionPlanCaps.workspaceId, subscriptionPlanCaps.userId, subscriptionPlanCaps.harness],
+      // In one statement, on the stored windows: another window set meanwhile stays.
+      set: { caps: sql`(${subscriptionPlanCaps.caps} - ${window}::text) || excluded.caps`, updatedAt: new Date() },
+    });
+  await recordAudit(tx, {
+    workspaceId: at.workspaceId,
+    ownerId: at.by,
+    actor: { type: "user", userId: at.by },
+    action: "budget.set",
+    resource: { type: "budget" },
+    details: { setting: "plan-limit", harnessKind: e.harness, window, percent: percent ?? undefined },
+  });
+  return true;
 }
 
 /**

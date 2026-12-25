@@ -42,7 +42,12 @@ const enrollment = (over: Partial<Enrollment> = {}): Enrollment => ({
   runnerName: "Workstation",
   live: true,
   signInNeeded: false,
-  limits: { windows: [{ minutes: 300, usedPercent: 86, resetsAt: NOW + 82 * 60_000 }], reached: false, reportedAt: new Date(NOW - 4 * 60_000).toISOString() },
+  limits: {
+    windows: [{ minutes: 300, usedPercent: 86, resetsAt: NOW + 82 * 60_000, reportedAt: new Date(NOW - 4 * 60_000).toISOString() }],
+    reached: false,
+    reportedAt: new Date(NOW - 4 * 60_000).toISOString(),
+  },
+  caps: {},
   ...over,
 });
 const row = (over: Partial<Row> = {}): Row => ({
@@ -95,7 +100,10 @@ test("Limits › one block per subscription, two of one provider told apart by r
           runnerName: "Laptop",
           limits: {
             // A week with no reset known: no even-pace mark.
-            windows: [{ minutes: 10_080, usedPercent: 40 }],
+            windows: [
+              { minutes: 10_080, usedPercent: 40, reportedAt: new Date(NOW - 130 * 60_000).toISOString() },
+              { minutes: 300, usedPercent: 10, reportedAt: new Date(NOW - 2 * HOUR).toISOString() },
+            ],
             reached: false,
             reportedAt: new Date(NOW - 2 * HOUR).toISOString(),
           },
@@ -120,6 +128,9 @@ test("Limits › one block per subscription, two of one provider told apart by r
   expect(lap.querySelector("[data-slot='even-pace']")).toBeNull();
   await user.click(within(lap).getByText("Weekly"));
   expect(within(lap).getByText("40% used.")).toBeTruthy();
+  // Each window's own report, not the subscription's latest.
+  expect(within(lap).getByText(/^As its runner saw it Tue, Dec 22, \d+:20/)).toBeTruthy();
+  expect(within(lap).getByText(/^As its runner saw it Tue, Dec 22, \d+:30/)).toBeTruthy();
 
   const studio = await block("Codex on Studio");
   expect(within(studio).getByText("Sign in again on its runner: work waits until you do.")).toBeTruthy();

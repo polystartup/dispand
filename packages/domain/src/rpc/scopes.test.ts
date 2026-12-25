@@ -174,6 +174,7 @@ test("a procedure refuses a Job only through notJob, and these are the procedure
     "spending.mine",
     "spending.setBudget",
     "spending.setJobLimit",
+    "spending.setPlanLimit",
     "spending.setPrice",
     "spending.setTimeZone",
     "spending.stopJobs",

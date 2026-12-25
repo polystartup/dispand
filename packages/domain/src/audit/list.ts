@@ -68,11 +68,17 @@ export function readableRows(readable: SQL): SQL {
 }
 
 /**
- * A write to a person's private memory shows in that person's own list alone, a manager's and their Jobs' left out: it
- * would tell who keeps what with which agent.
+ * A person's private rows show in that person's own list alone, a manager's and their Jobs' left out: a write to their
+ * private memory would tell who keeps what with which agent, and a limit on their own subscription what they use it for.
  */
-export const ownMemory = (viewerId: string, isJob: boolean) =>
-  or(ne(audit.action, "memory.written"), sql`${audit.details}->>'scope' is distinct from 'person'`, isJob ? undefined : eq(audit.ownerId, viewerId));
+export const ownRows = (viewerId: string, isJob: boolean) =>
+  or(
+    and(
+      or(ne(audit.action, "memory.written"), sql`${audit.details}->>'scope' is distinct from 'person'`),
+      or(ne(audit.action, "budget.set"), sql`${audit.details}->>'setting' is distinct from 'plan-limit'`),
+    ),
+    isJob ? undefined : eq(audit.ownerId, viewerId),
+  );
 
 /** A cursor that isn't one of ours. */
 export class AuditCursorError extends Error {}
@@ -106,7 +112,7 @@ export async function listAudit(
   const where: (SQL | undefined)[] = [
     eq(audit.workspaceId, workspaceId),
     ...jobView(tables),
-    ownMemory(viewerId, !!job),
+    ownRows(viewerId, !!job),
     job ? readableRows(readableRun(reader)!) : undefined,
   ];
   if (filter.actorType) where.push(sql`${audit.actor}->>'type' = ${filter.actorType}`);
