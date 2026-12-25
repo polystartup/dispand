@@ -4,6 +4,7 @@ import { createMcpHandler, Server } from "@modelcontextprotocol/server";
 import { recordToolCall } from "../audit/tool-call.ts";
 import { keepJobFiles } from "../data/files.ts";
 import { logError } from "../log.ts";
+import { recordOwnItems } from "../tools/poll.ts";
 import { inJobTrace } from "../telemetry/index.ts";
 import { InstalledTools } from "../tools/executor.ts";
 import { toolMark } from "../tools/store.ts";
@@ -71,6 +72,9 @@ function toolsHandler(app: PlatformApp) {
           // here answers a plain confirmation its server asks for during the call.
           const called = await installed.call(tool, item.action, args, ctx.requestInfo?.signal ?? new AbortController().signal, !!approved);
           await recordToolCall(app.db, job, tool, item.action, called);
+          await recordOwnItems(app.db, job.runId, tool, item.action, called).catch((err: unknown) =>
+            logError("own poll item not recorded", err, { ref: job.runId }),
+          );
           // Kept apart from the call: a failed write never hides the tool's result from the session. Only what the tool answered:
           // a call it never answered (timed out, its reply lost, never sent) may still have acted, so nothing is said of it.
           if (approved && called.ok)

@@ -8,6 +8,7 @@ import { keepJobFiles } from "../data/files.ts";
 import type { Db } from "../db/client.ts";
 import { plugins } from "../db/schema.ts";
 import { logError } from "../log.ts";
+import { recordOwnItems } from "./poll.ts";
 import { sessionTooling } from "../engine/tooling.ts";
 import { actionLabel } from "../plugins/names.ts";
 import type { SecretBox } from "../secrets.ts";
@@ -70,6 +71,7 @@ export function installedToolCaller(db: Db, secrets: SecretBox, installed: Insta
         : { ok: false as const, error: stored("tools.changed") };
       // A Job's call leaves its Audit row; a workflow run's session writes none.
       if (jobId) await recordToolCall(db, { ownerId: jobOwnerId ?? null, runId: jobId, agentId }, tool, actionName, called);
+      if (jobId) await recordOwnItems(db, jobId, tool, actionName, called).catch((err: unknown) => logError("own poll item not recorded", err, { ref: jobId }));
       // Refused before calling (the tool changed), it surely didn't act.
       if (!called.ok) return { text: storedSentence(called.error), isError: true, ...(current ? { unanswered: true as const } : {}) };
       if (!jobId || !filesOwnerId || !files) return { text: called.result.agentText ?? called.result.text, isError: called.result.isError };

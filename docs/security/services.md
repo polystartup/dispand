@@ -52,9 +52,11 @@
   cleared in the page. This guards against mistakes, not against a manager: the token is optional, and
   neither a new secret for the same client id nor signing in again with it changes the token.
 - **The install's Google OAuth client goes to Google alone.** An operator may set one
-  (`GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`), the catalog's Gmail tool's client when
-  a workspace entered none; one a workspace enters always wins. The connector offers it only to a
-  tool made from the catalog's Gmail entry at exactly its address (`providedClass`), and the
+  (`GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`), the client of the catalog's Google tools
+  (Gmail, Calendar, Drive, Docs, Sheets: the entries whose `oauth.client` is `google`, each on a
+  `*mcp.googleapis.com` address, which a catalog test checks) when a workspace entered none; one a
+  workspace enters always wins. The connector offers it only to a tool made from such an entry at
+  exactly that entry's address (`providedClass`), and the
   provider hands it only when the authorization server the SDK resolved is Google's issuer
   (`GOOGLE_ISSUER`), each time the SDK asks for a client: a custom tool, an edited or look-alike
   address, or a server naming another authorization server never gets it. It is never stored in a

@@ -8,7 +8,7 @@ import { isOpenedSecret, stopTelemetry } from "../telemetry/index.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
 import { createMcpConnector } from "./mcp.ts";
 import { finishToolAuthorization } from "./oauth.ts";
-import { providedClass } from "./catalog.ts";
+import { CATALOG, providedClass } from "./catalog.ts";
 import { GMAIL_URL, GOOGLE_ISSUER, type ProvidedClient } from "./oauth-provider.ts";
 import { openState } from "./oauth-store.ts";
 import { storedText } from "../messages/index.ts";
@@ -152,6 +152,14 @@ afterEach(() => {
   for (const secret of [OPERATOR.client_secret, OTHER.client_secret]) expect(printed).not.toContain(secret);
 });
 const watchConsole = () => (warned = (["log", "warn", "error", "info"] as const).map((m) => vi.spyOn(console, m).mockImplementation(() => undefined)));
+
+test("the binding: each Google entry at its own address, exactly, and nothing else", () => {
+  const google = CATALOG.filter((e) => e.kind === "http" && e.oauth?.client === "google");
+  expect(google.map((e) => e.id).sort()).toEqual(["gmail", "google-calendar", "google-docs", "google-drive", "google-sheets"]);
+  for (const e of google) if (e.kind === "http") expect(providedClass({ catalogId: e.id, url: e.url })).toBe("google");
+  expect(providedClass({ catalogId: "google-calendar", url: GMAIL_URL })).toBeUndefined();
+  for (const e of CATALOG) if (e.kind === "http" && e.oauth?.client !== "google") expect(providedClass({ catalogId: e.id, url: e.url })).not.toBe("google");
+});
 
 test("the binding: the catalog's Gmail entry at Google's address, exactly, and nothing else", () => {
   expect(GMAIL_URL).toBe("https://gmailmcp.googleapis.com/mcp/v1");
