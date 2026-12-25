@@ -497,7 +497,8 @@ const update = memberProcedure
       }
       const config = input.config ?? previous.config;
       if (config.kind !== previous.kind) throw new ORPCError("BAD_REQUEST", message("triggers.kindFixed"));
-      if (configChecked(config, input.enabled ?? previous.enabled))
+      const turnsOff = previous.enabled && input.enabled === false && canonicalJson(config) === canonicalJson(previous.config);
+      if (configChecked(config, input.enabled ?? previous.enabled, turnsOff))
         await checkConfig(tx, await requireAgent(tx, context.access.workspaceId, previous.agentId), config);
       checkInstructions(config, input.instructions ?? previous.instructions);
       const enabled = input.enabled ?? previous.enabled;

@@ -15,11 +15,11 @@ export const JOB_OPERATIONS = ["created", "finished", "failed"] as const;
 export const ROW_OPERATIONS = ["created", "updated", "deleted"] as const;
 
 /**
- * Whether a write checks a trigger's config: a schedule's or a manual one's always; a primitive or poll one only when it is on
- * once written, so it can always be turned off, even once what it watches changed under it. Made, a trigger is on.
+ * Whether a write checks a trigger's config: a schedule's or a manual one's always; a primitive one only when it is on once written, and a poll,
+ * on or off, unless the write only turns it off (`turnsOff`), so either can be turned off even once what it watches changed under it. Made, a trigger is on.
  */
-export function configChecked(config: { kind: string }, enabled: boolean): boolean {
-  return enabled || config.kind === "schedule" || config.kind === "manual";
+export function configChecked(config: { kind: string }, enabled: boolean, turnsOff = false): boolean {
+  return enabled || config.kind === "schedule" || config.kind === "manual" || (config.kind === "poll" && !turnsOff);
 }
 
 /**

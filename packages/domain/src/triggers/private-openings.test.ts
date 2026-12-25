@@ -8,6 +8,7 @@ import { router } from "../rpc/router.ts";
 import { onPostgres } from "../runners/test-tags.ts";
 import { InstalledTools } from "../tools/executor.ts";
 import { keepAnswer } from "../tools/sign-in-for.ts";
+import type { TriggerConfig } from "./model.ts";
 import { MINUTE, privateMail, type PrivateMail } from "./test-support-private.ts";
 
 // A trigger's use of a private account is checked as it is used, against the sign-in it was opened for, whatever its agent held when that
@@ -210,4 +211,30 @@ test.each(["the deletion", "the disconnection"])("an agent's deletion and its ow
   const [mine] = await s.db.select().from(toolSignIns).where(eq(toolSignIns.userId, "pat"));
   expect(mine).toMatchObject({ oauthStatus: "authorize" });
   expect(await s.db.select().from(toolSignInAgents)).toEqual([{ signInId: mine!.id, agentId: spare, removed: true, declined: false }]);
+});
+
+test("a poll that is off can't be saved with a writing action, and one whose action writes since can still be turned off", async () => {
+  const s = await privateMail();
+  const action = (name: string, readOnly: boolean) => ({ name, description: "", inputSchema: { type: "object" }, ...(readOnly ? { readOnly } : {}) });
+  const marks = (list: boolean) =>
+    s.db
+      .update(tools)
+      .set({ actions: [action("list", list), action("send", false)] as never })
+      .where(eq(tools.id, s.toolIds.mail));
+  await marks(true);
+  const { id } = await s.make(s.pat, s.poll("mail"), { access: "workspace" });
+  const refused = { code: "BAD_REQUEST", data: { key: "tools.poll.onlyReads" } };
+  const send = { ...s.poll("mail"), action: "send" } as TriggerConfig;
+  // Turned off by the save that picks it, or off already.
+  await expect(s.update(s.pat, id, { enabled: false, config: send })).rejects.toMatchObject(refused);
+  await s.update(s.pat, id, { enabled: false });
+  for (const context of [s.pat, s.sam]) await expect(s.update(context, id, { config: send })).rejects.toMatchObject(refused);
+  expect(await s.row(id)).toMatchObject({ enabled: false, config: { action: "list" } });
+  await s.update(s.pat, id, { enabled: true });
+  await marks(false);
+  await expect(s.update(s.pat, id, { name: "Evening" })).rejects.toMatchObject(refused);
+  // As the page's form sends it, with the rest of what it shows.
+  await s.update(s.pat, id, { enabled: false, config: s.poll("mail") });
+  await expect(s.update(s.pat, id, { name: "Evening" })).rejects.toMatchObject(refused);
+  expect(await s.row(id)).toMatchObject({ enabled: false, name: "Morning" });
 });
