@@ -324,6 +324,7 @@
     "revoke": "Ne plus utiliser mon abonnement",
     "revokeFailed": "Impossible de révoquer l’inscription. Réessayez.",
     "signInNeeded": "Une nouvelle connexion est nécessaire. Sur la machine du runner, lancez cette commande : le lien et le code de connexion restent dans ce terminal.",
+    "signInNeededClaude": "Une nouvelle connexion est nécessaire, en deux étapes. Là où vous pouvez vous connecter à Claude, lancez `claude setup-token` : la page du navigateur qu’il ouvre affiche un code à usage unique, à recoller dans `claude setup-token`, qui affiche alors un jeton commençant par sk-ant-oat. Sur la machine du runner, lancez cette commande et collez ce jeton, jamais le code à usage unique.",
     "signInNeededOther": "Une nouvelle connexion est nécessaire. Son titulaire doit se reconnecter sur la machine du runner.",
     "signInNeededShort": "Connexion nécessaire",
     "enrolledShort": "Abonnement inscrit",

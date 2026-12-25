@@ -14,6 +14,8 @@ import { ownStateDir } from "./config.ts";
 import { ownCodex } from "./fixtures/npm-codex.ts";
 import { PERSONAL_NEEDS_GVISOR } from "./sessions.ts";
 import { sessionPluginsDir, unlock } from "./skills.ts";
+import { controlSocket, serveControl } from "./subscriptions/control.ts";
+import { claudeLoginPath } from "./subscriptions/supervisor.ts";
 
 /** Where these tests make their folders: a runner refuses to keep its state in a temporary folder sessions may write to. */
 const SCRATCH = "/var/tmp";
@@ -594,6 +596,53 @@ test("model-key takes the key from its variable, else from stdin; an empty varia
   } finally {
     await rm(base, { recursive: true, force: true });
   }
+});
+
+/** Runs `sign-in claude-code` in a fresh config folder typing `stdin`: its exit code, what it said, and the login it stored. */
+async function claudeSignIn(stdin: string, before?: (dir: string) => Promise<void>) {
+  const base = await mkdtemp(join(SCRATCH, "sign-in-"));
+  try {
+    const dir = join(base, "config");
+    await mkdir(dir);
+    await before?.(dir);
+    const child = spawn(process.execPath, ["src/main.ts", "sign-in", "claude-code", "--config", dir], {
+      env: { ...process.env, DISPAND_CLAUDE_TOKEN: undefined },
+    });
+    let said = "";
+    child.stdout.on("data", (d: Buffer) => (said += d.toString()));
+    child.stderr.on("data", (d: Buffer) => (said += d.toString()));
+    child.stdin.end(stdin);
+    const code = await new Promise<number | null>((done) => child.once("exit", done));
+    const stored = existsSync(claudeLoginPath(dir)) ? (JSON.parse(await readFile(claudeLoginPath(dir), "utf8")) as { token: string }).token : undefined;
+    return { code, said, stored };
+  } finally {
+    await rm(base, { recursive: true, force: true });
+  }
+}
+
+test("sign-in claude-code stores only a setup token, and says what to do with the browser's one-time code", async () => {
+  const code = await claudeSignIn("Xy12-ab_C#state-9Zq\n");
+  expect(code).toMatchObject({ code: 1, stored: undefined });
+  expect(code.said).toContain("one-time code from the browser: paste it into `claude setup-token`");
+  expect(await claudeSignIn("not-a-token\n")).toMatchObject({ code: 1, stored: undefined });
+  expect(await claudeSignIn("sk-ant-oat01-abc_DEF-123\n")).toMatchObject({ code: 0, stored: "sk-ant-oat01-abc_DEF-123" });
+});
+
+test("a secret typed without a final newline is read as it is, never left unsettled", async () => {
+  const signedIn = await claudeSignIn("sk-ant-oat01-no-newline");
+  expect(signedIn).toMatchObject({ code: 0, stored: "sk-ant-oat01-no-newline" });
+  expect(signedIn.said).not.toContain("unsettled");
+});
+
+test("a new sign-in asks the running runner to tell Dispand at once", async () => {
+  const asks: unknown[] = [];
+  const servers: { close(): void }[] = [];
+  const { code } = await claudeSignIn("sk-ant-oat01-told\n", async (dir) => {
+    servers.push(await serveControl(controlSocket(dir), async (ask) => (asks.push(ask), { ok: true, message: "told" })));
+  });
+  for (const s of servers) s.close();
+  expect(code).toBe(0);
+  expect(asks).toEqual([{ kind: "report", harness: "claude-code", challenge: "" }]);
 });
 
 /** Runs `allow-plugin` against a fake server returning `plugin` for tool `t1`, typing `answer`. */
