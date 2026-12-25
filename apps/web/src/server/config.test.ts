@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { PROVIDED_CLIENTS } from "@dispand/domain/tools/provided";
 import { loadServerConfig } from "./config.ts";
 
 const full = {
@@ -24,6 +25,7 @@ test("production loads every setting and turns the rate limit on", () => {
     gitFileUrls: false,
     skillsDirectory: "https://skills.sh",
     mailSmtp: true,
+    providedClients: {},
   });
   expect(loadServerConfig({ ...full, PORT: "8080", HOST: "0.0.0.0" }, "production")).toMatchObject({
     port: 8080,
@@ -135,21 +137,24 @@ test("DISPAND_MAIL_SMTP is on by default, off when set so, and nothing else", ()
   expect(() => loadServerConfig({ ...full, DISPAND_MAIL_SMTP: "no" }, "production")).toThrow("DISPAND_MAIL_SMTP");
 });
 
-test.each([
-  ["Google", "GOOGLE", "googleClient"],
-  ["Microsoft", "MICROSOFT", "microsoftClient"],
-] as const)("the install's %s OAuth client is optional, both or neither, and empty is unset", (_, prefix, field) => {
-  const ID = `${prefix}_OAUTH_CLIENT_ID`;
-  const SECRET = `${prefix}_OAUTH_CLIENT_SECRET`;
-  expect(loadServerConfig(full, "production")[field]).toBeUndefined();
-  expect(loadServerConfig({ ...full, [ID]: "", [SECRET]: "" }, "production")[field]).toBeUndefined();
-  expect(loadServerConfig({ ...full, [ID]: " made-up-id ", [SECRET]: "made-up-secret\n" }, "production")[field]).toEqual({
-    client_id: "made-up-id",
-    client_secret: "made-up-secret",
+test("each provided OAuth client is optional, both or neither, and empty is unset", () => {
+  expect(loadServerConfig(full, "production").providedClients).toEqual({});
+  // The documented names of the first vendors stay pinned, apart from the list the loop reads.
+  const pinned = { GOOGLE_OAUTH_CLIENT_ID: "g", GOOGLE_OAUTH_CLIENT_SECRET: "gs", MICROSOFT_OAUTH_CLIENT_ID: "m", MICROSOFT_OAUTH_CLIENT_SECRET: "ms" };
+  expect(loadServerConfig({ ...full, ...pinned }, "production").providedClients).toEqual({
+    google: { client_id: "g", client_secret: "gs" },
+    microsoft: { client_id: "m", client_secret: "ms" },
   });
-  for (const one of [{ [ID]: "made-up-id" }, { [SECRET]: "made-up-secret" }]) {
-    // The error names the settings, never a value.
-    expect(() => loadServerConfig({ ...full, ...one }, "production")).toThrow(`${ID} and ${SECRET} must be set together, or neither`);
-    expect(() => loadServerConfig({ ...full, ...one }, "production")).not.toThrow(/made-up/);
+  for (const [vendor, { settings: prefix }] of Object.entries(PROVIDED_CLIENTS)) {
+    const [id, secret] = [`${prefix}_OAUTH_CLIENT_ID`, `${prefix}_OAUTH_CLIENT_SECRET`];
+    expect(loadServerConfig({ ...full, [id]: "", [secret]: "" }, "production").providedClients).toEqual({});
+    expect(loadServerConfig({ ...full, [id]: " made-up-id ", [secret]: "made-up-secret\n" }, "production").providedClients).toEqual({
+      [vendor]: { client_id: "made-up-id", client_secret: "made-up-secret" },
+    });
+    for (const one of [{ [id]: "made-up-id" }, { [secret]: "made-up-secret" }]) {
+      // The error names the settings, never a value.
+      expect(() => loadServerConfig({ ...full, ...one }, "production")).toThrow(`${id} and ${secret} must be set together, or neither`);
+      expect(() => loadServerConfig({ ...full, ...one }, "production")).not.toThrow(/made-up/);
+    }
   }
 });

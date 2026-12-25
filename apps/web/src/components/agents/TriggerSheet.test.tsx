@@ -673,7 +673,15 @@ test("TriggerSheet fills a poll from the catalog preset of the tool picked, cont
     continuation: { path: "@odata.nextLink", argument: "skiptoken" },
   };
   fake.tools.catalog.mockResolvedValue([
-    { id: "microsoft-365", name: "Microsoft 365 mail", description: "", kind: "runner", server: { command: "npx", args: [], env: [] }, poll: preset },
+    {
+      id: "microsoft-365",
+      group: "mail",
+      name: "Microsoft 365 mail",
+      description: "",
+      kind: "runner",
+      server: { command: "npx", args: [], env: [] },
+      poll: preset,
+    },
   ]);
   const { user } = mount();
   await user.type(screen.getByLabelText("Name"), "New mail");

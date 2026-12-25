@@ -1,4 +1,6 @@
 import { resolve } from "node:path";
+import type { ProvidedClients } from "@dispand/domain";
+import { PROVIDED_CLIENTS } from "@dispand/domain/tools/provided";
 
 /**
  * The only place the server reads `process.env`. The mode comes from the build
@@ -41,12 +43,10 @@ export type ServerConfig = {
   /** The skill directory Stem searches (`DISPAND_SKILLS_DIRECTORY`): skills.sh when unset, `null` (off) when set empty. */
   skillsDirectory: string | null;
   /**
-   * The OAuth client the install provides for the catalog's Google tools (`GOOGLE_OAUTH_CLIENT_ID` and
-   * `GOOGLE_OAUTH_CLIENT_SECRET`, both or neither): used when a workspace entered none.
+   * The OAuth clients the install provides for the catalog's tools, by vendor (`<prefix>_OAUTH_CLIENT_ID`
+   * and `_SECRET`, both or neither, `PROVIDED_CLIENTS`): used when a workspace entered none.
    */
-  googleClient?: { client_id: string; client_secret: string };
-  /** The same for the catalog's Microsoft mail tool (`MICROSOFT_OAUTH_CLIENT_ID` and `MICROSOFT_OAUTH_CLIENT_SECRET`). */
-  microsoftClient?: { client_id: string; client_secret: string };
+  providedClients: ProvidedClients;
   /** Whether mailboxes connected by IMAP may send (`DISPAND_MAIL_SMTP`, `on` by default, `off` where the network blocks SMTP). */
   mailSmtp: boolean;
 };
@@ -96,14 +96,14 @@ export function loadServerConfig(
   if (directory && (parsed?.protocol !== "https:" || !parsed.hostname || parsed.username || parsed.password || parsed.search || parsed.hash))
     throw new Error("DISPAND_SKILLS_DIRECTORY must be an https address with no credentials, query or fragment, or empty to turn the skill search off");
   // Optional, both or neither: empty is unset (Compose passes them through empty when they aren't given).
-  const googleId = env.GOOGLE_OAUTH_CLIENT_ID?.trim() || undefined;
-  const googleSecret = env.GOOGLE_OAUTH_CLIENT_SECRET?.trim() || undefined;
-  if ((googleId === undefined) !== (googleSecret === undefined))
-    throw new Error("GOOGLE_OAUTH_CLIENT_ID and GOOGLE_OAUTH_CLIENT_SECRET must be set together, or neither");
-  const microsoftId = env.MICROSOFT_OAUTH_CLIENT_ID?.trim() || undefined;
-  const microsoftSecret = env.MICROSOFT_OAUTH_CLIENT_SECRET?.trim() || undefined;
-  if ((microsoftId === undefined) !== (microsoftSecret === undefined))
-    throw new Error("MICROSOFT_OAUTH_CLIENT_ID and MICROSOFT_OAUTH_CLIENT_SECRET must be set together, or neither");
+  const providedClients: ProvidedClients = {};
+  for (const [vendor, { settings: prefix }] of Object.entries(PROVIDED_CLIENTS)) {
+    const id = env[`${prefix}_OAUTH_CLIENT_ID`]?.trim() || undefined;
+    const secret = env[`${prefix}_OAUTH_CLIENT_SECRET`]?.trim() || undefined;
+    if ((id === undefined) !== (secret === undefined))
+      throw new Error(`${prefix}_OAUTH_CLIENT_ID and ${prefix}_OAUTH_CLIENT_SECRET must be set together, or neither`);
+    if (id && secret) providedClients[vendor as keyof typeof PROVIDED_CLIENTS] = { client_id: id, client_secret: secret };
+  }
   const smtp = env.DISPAND_MAIL_SMTP?.trim() || "on";
   if (smtp !== "on" && smtp !== "off") throw new Error("DISPAND_MAIL_SMTP must be on or off");
   const skillsDirectory = parsed ? `${parsed.origin}${parsed.pathname.replace(/\/+$/, "")}` : null;
@@ -126,7 +126,6 @@ export function loadServerConfig(
     ...(traceUrl ? { traceUrl } : {}),
     skillsDirectory,
     mailSmtp: smtp === "on",
-    ...(googleId && googleSecret ? { googleClient: { client_id: googleId, client_secret: googleSecret } } : {}),
-    ...(microsoftId && microsoftSecret ? { microsoftClient: { client_id: microsoftId, client_secret: microsoftSecret } } : {}),
+    providedClients,
   };
 }

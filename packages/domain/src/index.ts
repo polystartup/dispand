@@ -51,7 +51,7 @@ export {
   type Text,
 } from "./messages/index.ts";
 export { syncPlatformSkills } from "./assistant/skill.ts";
-export { createMcpConnector, type InProcessContext, type InProcessServer, type ToolConnector, type ToolTarget } from "./tools/mcp.ts";
+export { createMcpConnector, type InProcessContext, type InProcessServer, type ProvidedClients, type ToolConnector, type ToolTarget } from "./tools/mcp.ts";
 export { graphMailServer } from "./tools/graph-mail.ts";
 export { graphCalendarServer } from "./tools/graph-calendar.ts";
 export { InstalledTools } from "./tools/executor.ts";

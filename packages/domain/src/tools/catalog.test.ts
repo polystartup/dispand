@@ -7,7 +7,7 @@ import { expect, test } from "vitest";
 import { tools } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { runnerWithClis, ownerContext } from "../runners/test-support.ts";
-import { CATALOG, catalogEntry, defaultDisabled, defaultUnasked, GOOGLE_LISTING, searchCatalog, SIGNED_IN_LISTING } from "./catalog.ts";
+import { CATALOG, CATALOG_GROUPS, catalogEntry, defaultDisabled, defaultUnasked, OPEN_LISTING, searchCatalog, SIGNED_IN_LISTING } from "./catalog.ts";
 import type { ToolConnector, ToolTarget } from "./mcp.ts";
 import { toolTarget } from "./store.ts";
 
@@ -36,15 +36,35 @@ test('installing github seals "Bearer x" in Authorization', async () => {
   const { context, targets } = await setup();
   const result = await call(router.tools.installFromCatalog, { catalogId: "github", settings: { token: "ghp_x123" } }, { context });
   if (!("tool" in result)) throw new Error("expected a tool");
-  expect(result.tool).toMatchObject({ name: "GitHub", url: "https://api.githubcopilot.com/mcp/", headerNames: ["authorization"], catalogId: "github" });
+  expect(result.tool).toMatchObject({
+    name: "GitHub",
+    url: "https://api.githubcopilot.com/mcp/",
+    headerNames: ["authorization", "x-mcp-toolsets"],
+    catalogId: "github",
+  });
   expect(result.tool.actions.map((a) => a.name)).toEqual(["create_repository"]);
   expect(targets).toEqual([
-    { url: "https://api.githubcopilot.com/mcp/", transport: "streamable-http", headers: { authorization: "Bearer ghp_x123" }, catalogId: "github" },
+    {
+      url: "https://api.githubcopilot.com/mcp/",
+      transport: "streamable-http",
+      headers: { authorization: "Bearer ghp_x123", "x-mcp-toolsets": "default,labels" },
+      catalogId: "github",
+    },
   ]);
   expect(JSON.stringify(result)).not.toContain("ghp_x123");
   const [row] = await context.db.select().from(tools).where(eq(tools.id, result.tool.id));
   expect(JSON.stringify(row)).not.toContain("ghp_x123");
-  expect(toolTarget(row!, context.secrets).headers).toEqual({ authorization: "Bearer ghp_x123" });
+  expect(toolTarget(row!, context.secrets).headers).toEqual({ authorization: "Bearer ghp_x123", "x-mcp-toolsets": "default,labels" });
+});
+
+test("a GitHub tool whose token was removed needs its sign-in again, though its fixed toolsets header stays", async () => {
+  const { context } = await setup();
+  const result = await call(router.tools.installFromCatalog, { catalogId: "github", settings: { token: "ghp_x123" } }, { context });
+  if (!("tool" in result)) throw new Error("expected a tool");
+  expect(result.tool.signIn).toBe("connected");
+  const updated = await call(router.tools.update, { id: result.tool.id, headers: { authorization: "" } }, { context });
+  expect(updated.headerNames).toEqual(["x-mcp-toolsets"]);
+  expect(updated.signIn).toBe("needed");
 });
 
 test("a missing setting is BAD_REQUEST naming it", async () => {
@@ -149,12 +169,21 @@ test.each(CATALOG.map((e) => [e.id, e] as const))("%s holds what every entry mus
   expect(new Set(names).size).toBe(names.length);
   // A declared read runs without asking: its name and mark come from somewhere a reviewer can check (an in-process entry's, from Dispand's own code).
   if (!e.inProcess && e.actions.some((a) => a.readOnly))
-    expect(e.evidence === GOOGLE_LISTING || e.evidence === SIGNED_IN_LISTING || new URL(e.evidence!).protocol === "https:").toBe(true);
+    expect(e.evidence === OPEN_LISTING || e.evidence === SIGNED_IN_LISTING || new URL(e.evidence!).protocol === "https:").toBe(true);
   if (e.poll) expect(e.pollable ?? e.actions.filter((a) => a.readOnly).map((a) => a.name)).toContain(e.poll.action);
   // An OAuth entry takes no header settings, and each provided client goes only to its vendor's servers.
   if (e.oauth) expect(e.settings).toEqual([]);
   if (e.oauth?.client === "google") expect(new URL(e.url).hostname).toMatch(/^[a-z]+mcp\.googleapis\.com$/);
   if (e.oauth?.client === "microsoft") expect(new URL(e.url).hostname).toBe("graph.microsoft.com");
+});
+
+test("every row of the catalog's table in the user docs names an entry", () => {
+  const table = userDocs.split("| Entry | Kind |")[1]!.split("\n\n")[0]!;
+  const rows = table
+    .split("\n")
+    .slice(2)
+    .map((line) => line.split(" | ")[0]!.slice(2));
+  expect(rows.filter((name) => !CATALOG.some((e) => e.name === name))).toEqual([]);
 });
 
 test("a search entry's actions all ask, even those its server marks read-only", () => {
@@ -163,5 +192,47 @@ test("a search entry's actions all ask, even those its server marks read-only", 
     const listed = [{ name: "web_search_exa", readOnly: true }, ...(entry.kind === "http" ? entry.actions : [])].map((a) => ({ name: a.name, readOnly: true }));
     const unasked = defaultUnasked({ catalogId: id, actions: listed });
     expect(unasked.filter((name) => /search|scrape|crawl|map|extract|fetch/.test(name) && !name.endsWith("_status"))).toEqual([]);
+  }
+});
+
+test("monday.com's actions that start an AI planner, a workflow agent, a Vibe app or onboarding ask, though its server marks them read-only", () => {
+  const monday = CATALOG.find((e) => e.id === "monday");
+  if (monday?.kind !== "http") throw new Error("expected monday's HTTP entry");
+  for (const name of ["invoke_process_planner", "invoke_workflow_reader", "vibe_ask", "onboard_to_monday"]) expect(monday.unasked).not.toContain(name);
+  expect(monday.unasked).toContain("search");
+});
+
+test("ClickUp Brain asks: it sends a prompt for ClickUp's AI to answer, though its server marks it read-only", () => {
+  const clickup = CATALOG.find((e) => e.id === "clickup");
+  if (clickup?.kind !== "http") throw new Error("expected ClickUp's HTTP entry");
+  expect(clickup.unasked).not.toContain("clickup_get_brain_response");
+  expect(clickup.unasked).toContain("clickup_get_folder");
+});
+
+test("DocuSign asks for the scopes its turned-on actions need, and the actions that need more start turned off", () => {
+  const docusign = CATALOG.find((e) => e.id === "docusign");
+  if (docusign?.kind !== "http") throw new Error("expected DocuSign's HTTP entry");
+  expect(docusign.oauth?.scopes).toEqual(["signature", "adm_store_unified_repo_read", "aow_manage"]);
+  expect(defaultDisabled(docusign).sort()).toEqual(["getAgreementDetails", "getAgreementsAggregationAnswers", "getAllAgreements", "startClmWorkflow"]);
+});
+
+test("Google Calendar's create, update and delete always ask: Google asks before each of them, guests or not", () => {
+  const entry = catalogEntry("google-calendar");
+  const names = ["create_event", "update_event", "delete_event"];
+  expect(entry?.kind === "http" ? entry.actions.map((a) => a.name) : []).toEqual(expect.arrayContaining(names));
+  for (const name of names) expect(entry?.unasked ?? []).not.toContain(name);
+});
+
+test("every entry has a group, and a one-line summary in each of the app's languages", () => {
+  for (const lang of ["en", "fr"]) {
+    const { catalog } = JSON.parse(readFileSync(new URL(`../../../../apps/web/src/locales/${lang}/tools.json`, import.meta.url), "utf8")) as {
+      catalog: { groups: Record<string, string>; summaries: Record<string, string> };
+    };
+    expect(Object.keys(catalog.groups).sort(), lang).toEqual([...CATALOG_GROUPS].sort());
+    expect(Object.keys(catalog.summaries).sort(), lang).toEqual(CATALOG.map((e) => e.id).sort());
+    for (const e of CATALOG) {
+      expect(CATALOG_GROUPS, e.id).toContain(e.group);
+      expect(catalog.summaries[e.id]!.length, `${lang} ${e.id}`).toBeLessThanOrEqual(100);
+    }
   }
 });

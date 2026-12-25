@@ -62,7 +62,11 @@
   address, or a server naming another authorization server never gets it. It is never stored in a
   tool's state; the state records only its client id the tokens were obtained with, and a refresh
   uses it only when that id is the one set now, else the tool asks to re-authorize. A callback
-  finishes with it only when its flow started with it. Its secret is redacted like the other OAuth
+  finishes with it only when its flow started with it. The clients an operator may provide for
+  Slack, HubSpot, Asana, Dropbox, Box, Zoom and DocuSign (`<VENDOR>_OAUTH_CLIENT_ID`, `_SECRET`) follow
+  the same rules, each bound to its vendor's entries (`oauth.client` names the vendor) and to the
+  issuer `PROVIDED_CLIENTS` lists for it, so no vendor's client reaches another's entry or server.
+  Each one's secret is redacted like the other OAuth
   secrets (from what the server sends back, and from telemetry) and is never in a view, a log or
   an error; a workspace's views say only that a client is provided. Its client id is public by
   OAuth's design: it is in the authorization URL the browser is sent to.

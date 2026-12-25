@@ -123,6 +123,7 @@ test("a catalog tool added without its key asks for its entry's settings, and sa
   fake.tools.catalog.mockResolvedValue([
     {
       id: "firecrawl",
+      group: "web",
       kind: "http",
       name: "Firecrawl",
       description: "",
