@@ -715,10 +715,12 @@ export function DeletionHolds({ item }: { item: Items[number] }) {
 export const opensTrigger = (item: Items[number], { status }: ProposalView) =>
   (status === "draft" || status === "asked") && item.tool === "triggers_update" && opensItems(item.before, (item.input as { access?: unknown } | null)?.access);
 
-/** What the card said its items drop, sent with its answer: approved, they drop no more. */
-export function dropsRead(proposal: ProposalView | null | undefined) {
-  const drops = (proposal?.items ?? []).flatMap((item, index) => (item.drops ? [{ item: index, ...item.drops }] : []));
-  return drops.length ? { drops } : {};
+/** The kinds the card named of what its items drop (`DropLines`), sent with its answer: approved, they drop no other. */
+export function dropKindsRead(proposal: ProposalView | null | undefined) {
+  const dropKinds = (proposal?.items ?? []).flatMap(({ drops }, item) =>
+    drops ? [{ item, kinds: (["waiting", "polls", "changes"] as const).filter((kind) => drops[kind]) }] : [],
+  );
+  return dropKinds.length ? { dropKinds } : {};
 }
 
 /** The settings of an agent kept as a draft that a draft can't hold, by their keys. */

@@ -1594,8 +1594,8 @@ export type ProposalItem = {
   contentRemoved?: true;
   toolPermissions?: { toolId: string | { $item: number }; unasked: string[]; target: string; strictTarget?: string }[];
   /** What the owner reads of the item that its input doesn't hold, read by the server when it was proposed (a plugin install's agents' rights). */ shown?: unknown;
-  /** What the person who approved it had read that it drops of a trigger (`triggers/drops.ts`). */
-  drops?: { waiting: number; polls: boolean };
+  /** The kinds of what waits or goes of its trigger that its card named to the person who approved it (`triggers/drops.ts`). */
+  dropKinds?: ("waiting" | "polls" | "changes")[];
 };
 
 /** A group of a proposal's items, named after an outcome of the request. */

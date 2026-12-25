@@ -367,20 +367,20 @@ const stream = memberProcedure.handler(async function* ({ context, signal }) {
   }
 });
 
-/** The Inbox's answer, through the one answer path (`questions/answer.ts`). `drops`: what the proposal's card said its items drop, as the person read it. */
+/** The Inbox's answer, through the one answer path (`questions/answer.ts`). `dropKinds`: the kinds the proposal's card named of what its items drop; a page from before it sends none. */
 const answer = memberProcedure
   .input(
     z.object({
       questionId: z.string(),
       answer: Answer,
-      drops: z
-        .array(z.object({ item: z.int().nonnegative(), waiting: z.int().nonnegative(), polls: z.boolean() }))
+      dropKinds: z
+        .array(z.object({ item: z.int().nonnegative(), kinds: z.array(z.enum(["waiting", "polls", "changes"])).max(3) }))
         .max(MAX_ITEMS)
         .optional(),
     }),
   )
   .handler(({ input, context }) =>
-    answerItem(context, { userId: context.actorId, workspaceId: context.access.workspaceId }, input.questionId, input.answer, input.drops),
+    answerItem(context, { userId: context.actorId, workspaceId: context.access.workspaceId }, input.questionId, input.answer, input.dropKinds),
   );
 
 /**

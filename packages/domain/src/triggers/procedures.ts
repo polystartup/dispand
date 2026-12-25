@@ -33,7 +33,7 @@ import type { AuditAction } from "../audit/model.ts";
 import { pages, user, widgets, workspaces } from "../db/schema.ts";
 import { authorize } from "../workspace/authorize.ts";
 import { closedTriggers, openTrigger, recordedName, triggerReader } from "./access.ts";
-import { dropsMore, dropsOf, endedPolls } from "./drops.ts";
+import { dropsOf, dropsUnnamed, endedPolls } from "./drops.ts";
 import { canonicalJson, Concurrency, configChecked, JOB, needsPrimitive, RateCap, TriggerConfig, TriggerFields } from "./model.ts";
 import { holdsPrivate, isChat, openedNow, openedTo, privatePolled, privateUse, privateUseAfter, sharedUse, unopenedUse } from "./private-use.ts";
 import { replaceWebhookSecret } from "./webhooks.ts";
@@ -515,9 +515,9 @@ const update = memberProcedure
       });
       const { access } = use;
       const opens = previous.access === "private" && access === "workspace";
-      // An approved item drops no more than its card said as it was approved.
-      if (context.job && (opens || owned.ownerId !== previous.ownerId) && dropsMore(await dropsOf(tx, previous, owned.ownerId), context.approvedDrops))
-        throw new ORPCError("CONFLICT", message("triggers.dropsMore"));
+      // An approved item drops no kind its card didn't name, whatever the count.
+      if (context.job && (opens || owned.ownerId !== previous.ownerId) && dropsUnnamed(await dropsOf(tx, previous, owned.ownerId), context.approvedDropKinds))
+        throw new ORPCError("CONFLICT", message("triggers.dropsUnnamed"));
       // A poll of a private account starts from the present once whose it reads changes, or it reads it again, as one that reads something else.
       const polled = await privatePolled(tx, config);
       const pollTaken =

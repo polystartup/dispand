@@ -6,12 +6,15 @@ import { openTrigger, type TriggerReader } from "./access.ts";
 import { privatePolled } from "./private-use.ts";
 
 // What opening a private trigger, or taking over a poll of a private account, deletes: said before a person saves the form or approves
-// a proposal, and checked again as each is applied.
+// a proposal. A proposal's change drops whatever is there as it is applied, but no kind its card didn't name.
 
-/** `waiting`: how many items that wait go; `polls`: whether its poll history does. */
-export type Drops = NonNullable<ProposalItem["drops"]>;
-/** With `changes`, how many table changes wait on a private trigger: they stay, and start Jobs of the workspace once it is opened. None waits: left out. */
-export type ToldDrops = Drops & { changes?: number };
+/**
+ * `waiting`: how many items that wait go; `polls`: whether its poll history does; `changes`: how many table changes wait on a private
+ * trigger, which stay, and start Jobs of the workspace once it is opened (none waits: left out).
+ */
+export type Drops = { waiting: number; polls: boolean; changes?: number };
+/** The kinds a card named, each by its key in `Drops`. */
+export type DropKinds = NonNullable<ProposalItem["dropKinds"]>;
 
 /** Whether anything goes: table changes that wait stay. */
 export const dropsAny = (drops: Drops): boolean => drops.waiting > 0 || drops.polls;
@@ -24,7 +27,7 @@ export const endedPolls = (triggerId: string) => and(eq(polls.triggerId, trigger
  * of a poll of a private account, as someone else takes it over, what waits (`dropWaiting`). With the table changes that
  * wait on a private one, which stay. Null when there is nothing to say.
  */
-export async function dropsOf(db: Db | Tx, row: typeof triggers.$inferSelect, person: string | null): Promise<ToldDrops | null> {
+export async function dropsOf(db: Db | Tx, row: typeof triggers.$inferSelect, person: string | null): Promise<Drops | null> {
   const opening = row.access === "private";
   if (!opening && (row.ownerId === person || (await privatePolled(db, row.config)) === null)) return null;
   const [waiting] = await db
@@ -41,14 +44,14 @@ export async function dropsOf(db: Db | Tx, row: typeof triggers.$inferSelect, pe
   return waiting!.n || polled || changes?.n ? { waiting: waiting!.n, polls: polled, ...(changes?.n ? { changes: changes.n } : {}) } : null;
 }
 
-/** Whether `now` drops more than what a person was told, `said`. */
-export const dropsMore = (now: Drops | null | undefined, said: Drops | undefined): boolean =>
-  !!now && (now.waiting > (said?.waiting ?? 0) || (now.polls && !said?.polls));
+/** Whether `now` drops a kind of thing the card didn't name, however many: table changes that wait stay, so they are none. */
+export const dropsUnnamed = (now: Drops | null, named: DropKinds = []): boolean =>
+  !!now && ((now.waiting > 0 && !named.includes("waiting")) || (now.polls && !named.includes("polls")));
 
 /** What each item of a proposal drops now, by its index, once the person `reader` approves it: of a trigger they may open, as its form says. */
-export async function itemDrops(reader: TriggerReader, workspaceId: string, items: ProposalItem[]): Promise<Map<number, ToldDrops>> {
+export async function itemDrops(reader: TriggerReader, workspaceId: string, items: ProposalItem[]): Promise<Map<number, Drops>> {
   const { db, ownerId } = reader;
-  const dropping = new Map<number, ToldDrops>();
+  const dropping = new Map<number, Drops>();
   for (const [index, { tool, input }] of items.entries()) {
     const { id, access, takeOver } = (input ?? {}) as { id?: unknown; access?: unknown; takeOver?: unknown };
     if (tool !== "triggers_update" || typeof id !== "string") continue;

@@ -361,32 +361,16 @@ test("an item of a Job the reader can't open, answered by one they can't either,
   expect(screen.queryByRole("link")).toBeNull();
 });
 
-test("an approval sends what its card said would go; refused as more would, it says so and reads the counts again", async () => {
-  const opens = (waiting: number) => ({
-    ...proposal,
-    items: [{ tool: "triggers_update", used: false, refs: ["id"], input: { id: "trg_1", access: "workspace" }, drops: { waiting, polls: true } }],
-    names: { trg_1: { kind: "trigger", name: "Morning" } },
-  });
-  const item = (waiting: number) => ({ ...approval, payload: asking, proposalId: "prop_1", proposal: opens(waiting) });
-  const said = "More would be dropped now than this proposal said. Look at it again, then decide.";
-  fake.questions.answer.mockRejectedValueOnce(Object.assign(new Error(said), { code: "BAD_REQUEST" }));
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const reads = vi.spyOn(client, "invalidateQueries");
-  const view = (waiting: number) => (
-    <QueryClientProvider client={client}>
-      <InboxItem item={item(waiting) as never} />
-    </QueryClientProvider>
-  );
-  const { rerender } = render(view(1));
-  expect(screen.getByText("1 waiting item will be dropped.")).toBeTruthy();
+test.each([
+  [{ waiting: 1, polls: true }, ["waiting", "polls"]],
+  [{ waiting: 0, polls: true }, ["polls"]],
+  [{ waiting: 0, polls: false, changes: 2 }, ["changes"]],
+])("an approval sends the kinds its card named of what goes, never a count: %o", async (drops, kinds) => {
+  const items = [{ tool: "triggers_update", used: false, refs: ["id"], input: { id: "trg_1", access: "workspace" }, drops }];
+  mount({ ...approval, payload: asking, proposalId: "prop_1", proposal: { ...proposal, items, names: {} } });
   fireEvent.click(screen.getByRole("button", { name: "Approve" }));
-  expect(await screen.findByText(said)).toBeTruthy();
-  expect(fake.questions.answer.mock.calls[0]![0]).toMatchObject({ drops: [{ item: 0, waiting: 1, polls: true }] });
-  expect(reads).toHaveBeenCalled();
-  rerender(view(3));
-  expect(screen.getByText("3 waiting items will be dropped.")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Approve" }));
-  await waitFor(() => expect(fake.questions.answer.mock.calls[1]?.[0]).toMatchObject({ drops: [{ item: 0, waiting: 3, polls: true }] }));
+  await waitFor(() => expect(fake.questions.answer).toHaveBeenCalledTimes(1));
+  expect(fake.questions.answer.mock.calls[0]![0]).toMatchObject({ dropKinds: [{ item: 0, kinds }] });
 });
 
 test("what goes and what the Audit keeps are in French", () => {
@@ -403,6 +387,7 @@ test("what goes and what the Audit keeps are in French", () => {
       </QueryClientProvider>
     </I18nextProvider>,
   );
+  expect(screen.getByText("Tout ce qu’il a recueilli en privé est supprimé, y compris ce qui arrive jusqu’à ce que ce changement soit appliqué.")).toBeTruthy();
   expect(screen.getByText("2 éléments en attente seront supprimés.")).toBeTruthy();
   expect(screen.getByText("L’Audit garde le nombre d’éléments reçus et leur taille, jamais leur contenu.")).toBeTruthy();
 });

@@ -396,8 +396,7 @@
       "notPending": "Cette question n’attend plus de réponse.",
       "answeredBy": "{{name}} a déjà répondu.",
       "managerOnly": "Seul un responsable de l’espace de travail peut approuver ceci. Demandez à l’un d’eux ({{managers}}) de faire ce changement, ou refusez-le.",
-      "itemByItem": "Répondez à cette approbation élément par élément, dans la boîte de réception.",
-      "dropsMore": "Plus d’éléments seraient supprimés que ce que cette proposition annonçait. Relisez-la, puis décidez."
+      "itemByItem": "Répondez à cette approbation élément par élément, dans la boîte de réception."
     }
   },
   "data": {
@@ -483,7 +482,7 @@
     "fieldNotInTable": "Un champ surveillé n’appartient pas à la table.",
     "cantReadTable": "L’agent ne peut pas lire cette table : donnez-lui d’abord l’accès aux données de la table.",
     "fieldChanged": "Ce champ a changé entre-temps.",
-    "dropsMore": "Plus d’éléments seraient supprimés que ce que la proposition annonçait à son approbation : proposez-la à nouveau, pour que la personne lise combien.",
+    "dropsUnnamed": "Cela supprimerait maintenant quelque chose que la proposition ne nommait pas à son approbation : proposez-la à nouveau, pour que la personne la relise.",
     "kindFixed": "Le type d’un déclencheur ne peut pas changer.",
     "ownOnly": "Seule la personne elle-même peut reprendre ceci ou le retirer de la clé de modèle de l’espace de travail : un agent peut le proposer, pour que cette personne l’approuve.",
     "ownAccess": "Seul le propriétaire du déclencheur peut changer qui le voit.",

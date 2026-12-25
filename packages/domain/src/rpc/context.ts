@@ -21,6 +21,7 @@ import { annotate, meter, recordError, tracer } from "../telemetry/index.ts";
 import type { ToolConnector } from "../tools/mcp.ts";
 import type { PrimitiveDefinition } from "../plugins/definitions.ts";
 import type { TableScope } from "../platform/bundles.ts";
+import type { DropKinds } from "../triggers/drops.ts";
 import type { SkillsDirectory } from "../plugins/skills-directory.ts";
 
 /** What the web server gives every request. */
@@ -69,8 +70,8 @@ export type InitialContext = {
   approvedToolTargets?: { toolId: string; target: string; strictTarget?: string }[];
   /** The workflow as it was when the item that saves it was proposed (`workflows_save`): the save refuses one changed since. Server-owned. */
   approvedOver?: { version: number; name: string };
-  /** What the approver of the item had read that it drops of its trigger: it drops no more (`triggers/drops.ts`). Server-owned. */
-  approvedDrops?: { waiting: number; polls: boolean };
+  /** The kinds the item's card named to its approver: it drops no other of its trigger (`triggers/drops.ts`). Server-owned. */
+  approvedDropKinds?: DropKinds;
   /**
    * The person who approved the proposal item a Job's call makes (`platform/call.ts`), from the
    * approval's answer: `manager` re-checks their role. Server-owned; never built from request input.

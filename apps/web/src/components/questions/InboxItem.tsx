@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next";
 import { type api, orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
 import { ConsentPrompt } from "./ConsentPrompt.tsx";
-import { dropsRead } from "./ProposalItems.tsx";
+import { dropKindsRead } from "./ProposalItems.tsx";
 import { PluginUpdateItem } from "./PluginUpdateItem.tsx";
 import { RecordedProposalScope } from "./RecordedProposalScope.tsx";
 import { type About, approvalWords, checkpointInput, checkpointKind, QuestionForm } from "./QuestionForm.tsx";
@@ -82,8 +82,7 @@ export function InboxItem({
     orpc.questions.answer.mutationOptions({
       onError: (error) => {
         const code = (error as { code?: string }).code;
-        // Refused as its proposal would drop more than it said: read again, it says how much.
-        if (code === "NOT_FOUND" || code === "BAD_REQUEST") return refresh();
+        if (code === "NOT_FOUND") return refresh();
         if (code !== "CONFLICT") return;
         // Answered elsewhere (the chat, another tab): say so before the card moves to Done.
         setConflict(true);
@@ -175,7 +174,7 @@ export function InboxItem({
           question={item}
           busy={answer.isPending}
           error={answer.error?.message ?? null}
-          onAnswer={(a) => answer.mutate({ questionId: item.id, answer: a, ...dropsRead(item.proposal) })}
+          onAnswer={(a) => answer.mutate({ questionId: item.id, answer: a, ...dropKindsRead(item.proposal) })}
         />
       ) : (
         <div className="space-y-2 text-[14px]">

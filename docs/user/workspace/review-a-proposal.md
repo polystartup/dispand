@@ -14,8 +14,9 @@ When Stem asks to set up a workspace, open the conversation or find the Approval
    what the agent is told.
 3. Read **On approval**, just above the buttons. With more than one change, it opens with a
    short overview of what approving does. Changes that delete something, cost money or follow
-   third-party instructions stay in view under it. So does what opening a private trigger deletes
-   (see [Triggers](../automate/triggers.md)).
+   third-party instructions stay in view under it. So does what opening a private trigger deletes:
+   everything it collected while private, including what arrives until the change is applied, with
+   how much waits now (see [Triggers](../automate/triggers.md)).
    Choose **Access and other details** to see who gains access, with one line for each permission,
    table, memory and set of tool actions, naming every agent that gets it. For example, if
    Stem proposes new agents, check which tables they can use.
