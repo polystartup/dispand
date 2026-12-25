@@ -138,6 +138,30 @@ test("opening a private trigger to the workspace says first what goes: the items
   }
 });
 
+test("opening a private poll or webhook to the workspace says that the Audit keeps counts and sizes, whatever goes; opening a button, or taking a poll over, doesn't", async () => {
+  fake.tools.list.mockResolvedValue([gmail("private")]);
+  fake.tools.pollable.mockResolvedValue([{ name: "list", pollable: true }] as never);
+  const keeps = () => screen.queryByText("The Audit keeps how many items it received and their size, never their content.");
+  const mine = { access: "private", instructions: "Work.", owner: { name: "Ana", you: true } };
+  for (const [trigger, said] of [
+    [pollOf({ ...mine, drops: { waiting: 2, polls: true } }), true],
+    [pollOf(mine), true],
+    [triggerRow({ ...mine, kind: "webhook", config: { kind: "webhook" }, lastDeliveries: [] } as never), true],
+    [triggerRow(mine as never), false],
+  ] as const) {
+    const user = mount(trigger);
+    const group = await screen.findByRole("group", { name: "Who has access" });
+    expect(keeps()).toBeNull();
+    await user.click(within(group).getByRole("radio", { name: "Workspace" }));
+    expect(!!keeps()).toBe(said);
+    cleanup();
+  }
+  const user = mount(pollOf({ access: "workspace", owner: { name: "Ana", you: false }, drops: { waiting: 1, polls: false } }));
+  await user.click(await screen.findByRole("button", { name: "Make it mine" }));
+  expect(screen.getByText("1 waiting item will be dropped.")).toBeTruthy();
+  expect(keeps()).toBeNull();
+});
+
 test("taking over a poll of a private account says first how many waiting items go, and keeping it theirs takes that back", async () => {
   fake.tools.list.mockResolvedValue([gmail("private")]);
   fake.tools.pollable.mockResolvedValue([{ name: "list", pollable: true }] as never);

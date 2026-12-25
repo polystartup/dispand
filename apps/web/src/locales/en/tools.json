@@ -268,7 +268,8 @@
       "allow": "Allow it to use my account",
       "dropsWaiting_one": "{{count}} waiting item will be dropped.",
       "dropsWaiting_other": "{{count}} waiting items will be dropped.",
-      "dropsPolls": "Its poll history will be cleared."
+      "dropsPolls": "Its poll history will be cleared.",
+      "auditKeeps": "The Audit keeps how many items it received and their size, never their content."
     },
     "connectAnother": "Connect an account",
     "againDialog": {

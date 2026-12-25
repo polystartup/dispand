@@ -19,16 +19,29 @@ export function usePrivateTools(agentId: string, pollToolId?: string) {
 
 const ownerOf = (trigger: Trigger | undefined) => (trigger && "owner" in trigger ? trigger.owner : null);
 
-/** What saving the form drops of the trigger, said before it is saved: once it opens a private one to the workspace, or makes it the saver's (as any save does once its owner left). */
-export function Drops({ trigger, opening, takeOver }: { trigger: Trigger | undefined; opening: boolean; takeOver: boolean }) {
+/** Whether changing a trigger from `before` to `access` opens a private one to the workspace whose items and deliveries the Audit counted. */
+export const opensItems = (before: { access?: unknown; config?: unknown } | undefined, access: unknown) =>
+  before?.access === "private" && access === "workspace" && ["poll", "webhook"].includes(String((before.config as { kind?: unknown } | undefined)?.kind));
+
+/** What a change drops of a trigger (`drops`) and, as it opens one (`opens`, `opensItems`), what the Audit keeps: said before it is saved or approved. */
+export function DropLines({ drops, opens }: { drops?: Trigger["drops"] | false; opens: boolean }) {
   const { t } = useTranslation("tools");
-  const drops = trigger?.drops;
-  if (!drops) return null;
+  return (
+    <>
+      {drops && drops.waiting > 0 && <p>{t("own.access.dropsWaiting", { count: drops.waiting })}</p>}
+      {drops && drops.polls && <p>{t("own.access.dropsPolls")}</p>}
+      {opens && <p>{t("own.access.auditKeeps")}</p>}
+    </>
+  );
+}
+
+/** What saving the form drops of the trigger: once it opens a private one to the workspace, or makes it the saver's (as any save does once its owner left). */
+export function Drops({ trigger, opening, takeOver }: { trigger: Trigger | undefined; opening: boolean; takeOver: boolean }) {
+  if (!trigger) return null;
   const dropping = trigger.access === "private" ? opening : takeOver || !ownerOf(trigger);
   return (
     <div role="status" className="text-[13px] text-muted empty:hidden">
-      {dropping && drops.waiting > 0 && <p>{t("own.access.dropsWaiting", { count: drops.waiting })}</p>}
-      {dropping && drops.polls && <p>{t("own.access.dropsPolls")}</p>}
+      <DropLines drops={dropping && trigger.drops} opens={opening && opensItems(trigger, "workspace")} />
     </div>
   );
 }

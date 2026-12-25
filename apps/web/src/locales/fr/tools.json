@@ -268,7 +268,8 @@
       "allow": "L’autoriser à utiliser mon compte",
       "dropsWaiting_one": "{{count}} élément en attente sera supprimé.",
       "dropsWaiting_other": "{{count}} éléments en attente seront supprimés.",
-      "dropsPolls": "Son historique de relevés sera effacé."
+      "dropsPolls": "Son historique de relevés sera effacé.",
+      "auditKeeps": "L’Audit garde le nombre d’éléments reçus et leur taille, jamais leur contenu."
     },
     "connectAnother": "Connecter un compte",
     "againDialog": {
