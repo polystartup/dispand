@@ -15,6 +15,8 @@ import {
   subscriptionPlanCaps,
 } from "../db/schema.ts";
 import { Engine } from "../engine/engine.ts";
+import { Scheduler } from "../engine/scheduler.ts";
+import { setTenancy, shared } from "../db/scope.ts";
 import { JOB_STEP } from "../engine/job-def.ts";
 import { CliHarnessAdapter } from "../engine/cli-harness.ts";
 import { RoutingAdapter } from "../engine/routing-adapter.ts";
@@ -250,6 +252,39 @@ test("a step held on its subscription's limit and on the key's budget takes the 
   await engine.idle();
   const [started] = await context.db.select().from(stepRuns).where(eq(stepRuns.id, held.id));
   expect(started).toMatchObject({ status: "running", working: true, harnessId: api.id });
+});
+
+test("a step held on its subscription's limit and on the key's budget takes the subscription at the tick after its window's reset", async () => {
+  const { context, engine, codex, setRule, job } = await setup();
+  await context.db.insert(subscriptionPlanCaps).values({ workspaceId: context.workspaceId, userId: "mia", harness: "codex", caps: { "10080": 80 } });
+  const report = (resetsAt: number) =>
+    context.db
+      .insert(subscriptionLimits)
+      .values({
+        enrollmentId: "enr_1",
+        workspaceId: context.workspaceId,
+        userId: "mia",
+        limits: { windows: [{ minutes: 10080, usedPercent: 80, resetsAt }], reached: false },
+        reportedAt: new Date(),
+      })
+      .onConflictDoUpdate({
+        target: subscriptionLimits.enrollmentId,
+        set: { limits: { windows: [{ minutes: 10080, usedPercent: 80, resetsAt }], reached: false } },
+      });
+  await report(Date.now() + 7 * 24 * 3_600_000);
+  await call(router.spending.setBudget, { scope: "workspace", cents: 0 }, { context: { ...context, engine } });
+  await setRule(rule({ provider: ["openai"] }));
+  const held = await job("mia");
+  expect(held).toMatchObject({ status: "pending", working: false, matched: null });
+  // The window resets: no slot frees and no setting changes, so only the scheduler's tick can offer it the subscription.
+  // Each sweep runs only where its listing finds work, as with several workspaces on one database.
+  setTenancy(context.db, { each: async (db, scopes, work) => void ((await scopes(db)).length && (await work())), forRun: shared.forRun });
+  onTestFinished(() => setTenancy(context.db, shared));
+  await report(Date.now() - 1);
+  await new Scheduler(context.db, engine).tick();
+  await engine.idle();
+  const [started] = await context.db.select().from(stepRuns).where(eq(stepRuns.id, held.id));
+  expect(started).toMatchObject({ status: "running", working: true, harnessId: codex.id, placement: { kind: "personal" } });
 });
 
 test("a step held on its subscription that comes to wait on a rule's candidates is handed a freed key", async () => {

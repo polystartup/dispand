@@ -279,6 +279,14 @@ export function heldScopes(db: Db): Promise<Scope[]> {
   return listed(() => ofRuns(db).innerJoin(stepRuns, eq(stepRuns.runId, runs.id)).where(limitHeldStep));
 }
 
+/**
+ * Workspaces with a step queued for a slot (`Engine.wakeWaiting`, on every tick): a rule step waiting on its candidates
+ * (`models/resolve.ts`) takes one whose budget reset or whose window passed, with no slot freed to offer it.
+ */
+export function waitingScopes(db: Db): Promise<Scope[]> {
+  return listed(() => ofRuns(db).innerJoin(stepRuns, eq(stepRuns.runId, runs.id)).where(and(activeRun, queuedStep)));
+}
+
 /** Workspaces with a step queued for a free place, a step held, or a consult to open (`Engine.redrain`). */
 export function redrainScopes(db: Db): Promise<Scope[]> {
   return listed(
