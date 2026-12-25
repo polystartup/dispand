@@ -214,6 +214,8 @@ const installed = {
   entryName: Stored,
   url: SourceUrl,
   sha: z.string().regex(/^[0-9a-f]{40}$/),
+  /** What its manifest called that version, for the plugin's history; null when it named none, or before it was kept. */
+  version: Stored.nullable(),
   /** Its skills come from the public skill directory: whoever carries one asks before every change. */
   community: z.boolean(),
   /** Of the read it was installed or last updated from. The newer version found for it is looked for again. */
@@ -459,7 +461,11 @@ const TriggerRecord = only({
   /** A poll's: when its baseline was recorded; null, its next poll is one. */
   lastCheckedAt: Time.nullable(),
   /** Where a poll's walk of its result's pages is; `nextPage` is what its server gave to ask for the next one. */
-  pollCursor: only({ lastPoll: Time, startedAt: Time, nextPage: StorableText(MAX_TOKEN).nullable() }).nullable(),
+  pollCursor: only({
+    ...{ lastPoll: Time, startedAt: Time, nextPage: StorableText(MAX_TOKEN).nullable() },
+    /** How many of its polls in a row were cut short; and, once a `nextPage` kept between polls failed (else null), how many since didn't wait for the interval. */
+    ...{ cutShort: z.int32().min(0), tokenLost: z.int32().min(0).nullable() },
+  }).nullable(),
   webhookUrlAt: Time.nullable(),
   webhookSignature: z.enum(WEBHOOK_SIGNATURES).nullable(),
   workspaceKey: z.boolean(),
@@ -642,6 +648,8 @@ const SettingsRecord = only({
   budgetTimeZone: TimeZoneInput.shape.timeZone.min(1).nullable(),
   /** When budgets started counting, for a workspace older than they are. */
   budgetsSince: Time.nullable(),
+  /** The manager who set Stem to read plugins' release notes; null: it doesn't. */
+  releaseNotesById: Person,
 });
 
 /** A budget, or a limit per Job, a person set: an agent's, a trigger's, else the workspace's. */
