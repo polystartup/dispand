@@ -216,7 +216,8 @@
     and a rejection missed anywhere is logged by the server, which goes on (`keepServing`, `apps/web/src/server.ts`).
   - **A webhook's delivery** is checked, answered 202 and kept in `held_deliveries`, the one table of a workspace with no trigger of the hold: it
     is what waits outside it. Capped as ever, 256 KiB each and 100 waiting for each trigger, those from before the hold included; past that, 503, for its sender to send again.
-    Until they are handed over, a delivery that comes after the release counts them too, and knows their ids. Released, they become their triggers' items on the next tick, in their order, once each (`replayDeliveries`), with their Audit rows. In a move's file they are items their triggers still wait for, so their Jobs start where the workspace goes on.
+    Until they are handed over, a delivery that comes after the release counts them too, and knows their ids. Released, they become their triggers' items on the next tick, in their order, once each (`replayDeliveries`), with their Audit rows. In a move's file they are items their triggers still wait for, so their Jobs start where the workspace goes on; one that comes
+    after that file stays here, counted on every page (`workspace.held`, `late`).
   - **A connected app** whose token expires meanwhile gets 503 `temporarily_unavailable` with `Retry-After`, never `invalid_grant`, on which it would drop its sign-in: `oauth_access_token` and `oauth_refresh_token` have
     the triggers for an insert and an update, and the refresh token it holds still works after. Ending one always passes, a delete or an update that only revokes it or takes its browser session away: revoking an app and signing out work at once. Its grant's row follows after the release.
   - A tool's sign-in gets 403 and can be finished later.

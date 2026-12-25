@@ -46,17 +46,29 @@ An export refuses a skill whose `SKILL.md` frontmatter holds more than 50,000 va
 
 ## Move a workspace
 
-With **Move with this file**, the workspace gets ready first: no new Job starts, and what is at work has 10 minutes to end. The dialog lists it: Jobs, calls of a tool, triggers checking for new items, notices on their way. The move goes on by itself once nothing is left. You can also:
+With **Move with this file**, the workspace gets ready first: no new Job starts, and what is at work has 10 minutes to end. The dialog lists it: Jobs, sessions still running on a runner, calls of a tool, triggers checking for new items, notices on their way. The move goes on by itself once nothing is left. You can also:
 
-- select **Stop the Job** to end the Jobs, whoever's they are. The rest ends by itself within minutes;
+- select **Stop the Job** to end the Jobs, whoever's they are, or **Stop it** when a session is listed too. The rest ends by itself within minutes;
 - after 10 minutes, select **Keep waiting**;
 - select **Cancel**, or close the window: new Jobs start again.
+
+The dialog shows the time left: getting ready ends by itself after 30 minutes, and new Jobs start again.
+
+### Idle chats
+
+Getting ready ends the sessions that idle chats have on runners, and anything they left running in the background ends with them, such as a build or a server. Before you start, the dialog names the agents whose chats may still have something running, as far as their runners said. Each of these chats says in its history that its session was ended. The conversation stays: its next message goes on from there, in the copy or, if you cancel, here.
+
+### A runner that is offline
+
+A session on a runner that is offline may still be at work, so the move waits for it, even once its Job was stopped. It ends when the runner is back. If the machine is gone for good, [delete the runner](../runners/manage.md), or wait a day after it was last heard from.
 
 A Job that waits, for an answer, a consent or a budget, isn't listed, unless another of its tools still runs: it goes into the file as it waits. After a long wait, Dispand may ask for your password again.
 
 Then the workspace is held, before anything is read, and nobody changes anything, as [while a workspace is being moved](being-moved.md). It stays so, whether a file was made or not: [release it](#release-it) if you change your mind. If a download was cut short, select **Download** again without releasing it. Everyone gets a notice for each copy.
 
 What webhooks send meanwhile, up to 100 deliveries for each trigger, goes into the file if it came before the file was made. If you release the workspace instead, their Jobs start here.
+
+What webhooks send after the file was made isn't in it. This install keeps those deliveries, within the same 100 for each trigger, and the top of every page shows how many arrived: "3 deliveries arrived after the copy was made. They are kept here." Past 100, a sender gets `503` and has to send again. Point your webhooks to the new address soon after a move, and send again there what the old install counts.
 
 A held workspace can also be kept as a backup. It stays held.
 

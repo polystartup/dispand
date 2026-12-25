@@ -1,6 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import { message } from "../messages/index.ts";
-import { and, eq, sql } from "drizzle-orm";
+import { and, count, eq, gte, sql } from "drizzle-orm";
 import { z } from "zod";
 import { acceptInvitation, invitation, invitations, invite, registerInvitation, registrationPreview, revokeInvitation } from "./invitations.ts";
 import { lifecycle } from "./lifecycle.ts";
@@ -9,7 +9,7 @@ import { reviewSignals } from "../assistant/review.ts";
 import { readying } from "./readying.ts";
 import { recordAudit } from "../audit/record.ts";
 import { strictPermissionsOf } from "../agents/tool-ask.ts";
-import { organizations, workspaces, workspaceSettings } from "../db/schema.ts";
+import { agents, heldDeliveries, organizations, triggers, workspaces, workspaceSettings } from "../db/schema.ts";
 import { checkpointOf, DEFAULT_CHECKPOINT } from "../engine/roots.ts";
 import { filesLimitOf } from "../data/files.ts";
 import { managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
@@ -130,13 +130,23 @@ const setStrictPermissions = managerProcedure.input(z.object({ strict: z.boolean
   return { strict };
 });
 
-/** Whether the workspace is held (`workspace/gate.ts`), since which export when it was exported to move, or gets ready to be held (`workspace/readying.ts`): what every page of it says at its top. */
+/** Whether the workspace is held (`workspace/gate.ts`), since which export when it was exported to move, or gets ready to be held (`workspace/readying.ts`): what every page of it says at its top. `late`: how many webhook deliveries came since that export, which its file lacks. */
 const held = memberProcedure.handler(async ({ context }) => {
   const [row] = await context.db
     .select({ heldAt: workspaces.heldAt, exportedAt: workspaces.exportedAt, readying: sql<boolean>`${readying(workspaces.id)}` })
     .from(workspaces)
     .where(eq(workspaces.id, context.access.workspaceId));
-  return { held: !!row?.heldAt, readying: !!row?.readying, exportedAt: (row?.heldAt && row.exportedAt) ?? null };
+  const exportedAt = (row?.heldAt && row.exportedAt) ?? null;
+  // Since the export was asked for: one that came as it began to be read may be in the file too, never the other way.
+  const [late] = exportedAt
+    ? await context.db
+        .select({ n: count() })
+        .from(heldDeliveries)
+        .innerJoin(triggers, eq(triggers.id, heldDeliveries.triggerId))
+        .innerJoin(agents, eq(agents.id, triggers.agentId))
+        .where(and(eq(agents.workspaceId, context.access.workspaceId), gte(heldDeliveries.receivedAt, exportedAt)))
+    : [];
+  return { held: !!row?.heldAt, readying: !!row?.readying, exportedAt, late: late?.n ?? 0 };
 });
 
 /** What could be better in the workspace (`assistant/review.ts`), its hours read in the workspace's budget time zone. */

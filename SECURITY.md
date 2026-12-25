@@ -171,11 +171,12 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`job-access.test.ts`](packages/domain/src/workspace/job-access.test.ts): "a signed-in person's job reads follow current workspace access, including an open stream".
 - **A held workspace doesn't change, and nothing outside is under way in it.** Only its organization's owner holds it, once nothing is at work there: no session,
   at work or not, that its runner hasn't said is gone, all it said before that being in, no runner that hasn't said what it has or that runs sessions without containers, connected or not, unless the owner marks it gone (revoked), and no tool call, token refresh, model call or delivery, each a row written before it goes and closed after. Getting ready for a move ends every session; the hold itself ends none. The database then refuses every write into it. Webhooks
-  that come meanwhile are kept apart, a connected app's token refresh is answered "try again later", and work of it that fails never ends the process.
+  that come meanwhile are kept apart, those after a move's file too, which are counted, a connected app's token refresh is answered "try again later", and work of it that fails never ends the process.
   [`hold-write.test.ts`](packages/domain/src/workspace/hold-write.test.ts): "every table that belongs to a workspace refuses a held one's writes, or is listed here with whose it is";
   [`at-work.test.ts`](packages/domain/src/workspace/at-work.test.ts): "a workspace gets ready: no new Job starts, what runs goes on, and it is held once nothing is at work",
   "each kind of outside call keeps a hold away while its row is open, and one a dead process left stops counting after longer than it can last",
   "webhooks that come while a workspace is held are kept apart from it, within the trigger's own count, and handed to it once released";
+  [`export.test.ts`](packages/domain/src/exports/export.test.ts): "a delivery that comes after a move's file was made is kept here and counted, and starts its Job after a release";
   [`open-sessions.test.ts`](packages/domain/src/workspace/open-sessions.test.ts): "a runner away for days blocks a hold until it is marked gone, which revokes it: nothing it says then counts",
   "a runner without containers blocks a hold, connected or not, its sessions gone or not, until it is marked gone",
   "a Job that finished while its runner was away is at work until all its runner brings back is in: a hold right after the hello is refused, and the Job then has its result",

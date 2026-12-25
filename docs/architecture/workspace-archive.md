@@ -564,7 +564,7 @@ anyone can encrypt to a public key or choose a passphrase. Each is a problem `re
   may be private: the history, and what is bound to the install. It takes minutes for a large workspace, so its answer is a stream of
   one item, which the heartbeat of every stream keeps open. The download's own check (`planArchive`) runs once its response has begun, whose
   headers and first bytes don't wait for it.
-- **Held first, to move.** The dialog gets the workspace ready (`organization.readyWorkspace`): no new Job starts. It lists what is still at work, asks again every
+- **Held first, to move.** The dialog gets the workspace ready (`organization.readyWorkspace`): no new Job starts, and idle chats' sessions on runners end, which the dialog says before, naming those whose runner said they left something in the background (`workLeft`, `idle`). It lists what is still at work, asks again every
   5 seconds, and goes on by itself once nothing is; the owner may stop the Jobs, and after 10 minutes waits again or cancels. The export then holds it (`holdToMove`, over `workspace/hold.ts`), which commits before anything is read, so the file is the
   workspace's last state. That is refused while anything is at work (`refuseAtWork`), and nothing is held: see "Workspace hold" in [auth-and-deployment.md](auth-and-deployment.md) for what counts. What
   waits, for an answer, a consent, a budget or a place, travels as it is. A workspace held already, for maintenance or by a download cut short, stays under the same hold.
@@ -578,7 +578,8 @@ anyone can encrypt to a public key or choose a passphrase. Each is a problem `re
   refuses has none. The notice for each member goes with it, never before: a held workspace takes both, and nothing else, in that one transaction (`pastHold`, `tell`). So a held workspace is exported as a
   backup too, for whatever reason it is held, and a member is never told of a copy that wasn't made.
 - **Webhooks' deliveries that came while it was held** (`held_deliveries`) are `items` their triggers still wait for, as they become here after a release: their Jobs start wherever the workspace goes on.
-  One that comes after the file was read stays here, and is replayed if the move is cancelled.
+  One that comes after the file was read stays here, never deleted, and is replayed if the move is cancelled. `workspace.held` counts those received since the export was asked for (`late`), which every page shows: one that came as the file
+  began to be read may be counted and be in it too, never the other way. The cap is the trigger's, those in the file included: past it, 503.
 - **Of one moment.** `withWorkspace` reads all of it in one `REPEATABLE READ` transaction, read-only, open until the last byte. Better Auth's tables are
   read in a transaction of their login where they have one. On PGlite, which has one connection, everything else waits meanwhile,
   so the workspace is checked in one transaction, recorded, then read in another. It makes no temporary table, so the database's login needs no right the app hasn't.

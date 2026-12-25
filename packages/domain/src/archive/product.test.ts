@@ -946,7 +946,11 @@ test("a finished Job with a question answered, a shared conversation, and what t
 
   // What the engine still writes is written: an export reads one moment.
   await engine.stop();
+  // The line of a chat whose idle session was ended to move its workspace.
+  const sessionEnded = { kind: "event", event: "session-ended" } as const;
+  await context.db.insert(db.messages).values({ id: "msg_ended", runId: shared, ownerId: context.ownerId, role: "tool", text: "", result: sessionEnded });
   const { history, its, budgets } = await exported(context);
+  expect(history.messages.filter((m) => m.shown).map((m) => m.shown)).toContainEqual({ kind: "session-ended" });
   const of = its("jobs", runId);
   expect(history.jobs.find((j) => j.id === of)).toMatchObject({ conversationId: null, status: "succeeded", triggerId: null, madeBy: { name: "Button" } });
   expect(history.jobs.find((j) => j.id === its("jobs", shared))!.sharedAt).not.toBeNull();

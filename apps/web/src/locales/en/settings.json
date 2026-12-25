@@ -245,12 +245,22 @@
       "move": "The file is saved. {{workspace}} is now read-only here. Keep the file and its passphrase apart.",
       "backup": "The file is saved. {{workspace}} keeps working here. Keep the file and its passphrase apart."
     },
+    "idle": {
+      "ends": "Getting ready ends the sessions of idle chats, and anything they left running in the background ends with them. The conversations stay, and go on with their next message.",
+      "background_one": "{{count}} of {{idle}} idle chats may still have something running in the background:",
+      "background_other": "{{count}} of {{idle}} idle chats may still have something running in the background:",
+      "chat": "A chat with {{name}}, on {{runner}}"
+    },
     "atWork": {
       "title": "{{workspace}} gets ready to move. This is still at work:",
       "late": "After 10 minutes, this is still at work in {{workspace}}:",
       "waiting": "The move goes on by itself once it has ended. No new Job starts meanwhile.",
-      "choose": "Wait 10 minutes more, stop it, or cancel. Only Jobs can be stopped: the rest ends by itself.",
+      "choose": "Wait 10 minutes more, stop it, or cancel. Only Jobs and sessions can be stopped: the rest ends by itself.",
+      "left_one": "Getting ready ends by itself in {{count}} minute, and new Jobs start again then.",
+      "left_other": "Getting ready ends by itself in {{count}} minutes, and new Jobs start again then.",
+      "lapsed": "Getting ready ended by itself, and new Jobs start again. Select Download to get ready again.",
       "job": "A Job of {{name}}",
+      "session": "A session of {{name}}, still running on {{runner}}",
       "tool": "A call of {{name}}",
       "poll": "The trigger {{name}}, checking for new items",
       "plugin": "The plugin {{name}}, whose newer version is being read",
@@ -259,6 +269,8 @@
       "wait": "Keep waiting",
       "stop_one": "Stop the Job",
       "stop_other": "Stop the {{count}} Jobs",
+      "stopAll_one": "Stop it",
+      "stopAll_other": "Stop them",
       "failed": "That didn't work. Try again."
     },
     "close": "Close"
@@ -271,6 +283,8 @@
     "named": "Release {{workspace}}",
     "title": "Release {{workspace}}?",
     "warning": "If the copy was already loaded elsewhere, both will run the same triggers and schedules.",
-    "failed": "It wasn't released. Try again."
+    "failed": "It wasn't released. Try again.",
+    "late_one": "{{count}} delivery arrived after the copy was made. It is kept here.",
+    "late_other": "{{count}} deliveries arrived after the copy was made. They are kept here."
   }
 }

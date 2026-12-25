@@ -245,12 +245,22 @@
       "move": "Le fichier est enregistré. {{workspace}} est maintenant en lecture seule ici. Gardez le fichier et sa phrase secrète séparément.",
       "backup": "Le fichier est enregistré. {{workspace}} continue de fonctionner ici. Gardez le fichier et sa phrase secrète séparément."
     },
+    "idle": {
+      "ends": "La préparation termine les sessions des conversations inactives, et ce qu’elles faisaient tourner en arrière-plan s’arrête avec elles. Les conversations restent, et reprennent à leur prochain message.",
+      "background_one": "{{count}} conversation inactive sur {{idle}} a peut-être encore quelque chose en cours en arrière-plan :",
+      "background_other": "{{count}} conversations inactives sur {{idle}} ont peut-être encore quelque chose en cours en arrière-plan :",
+      "chat": "Une conversation avec {{name}}, sur {{runner}}"
+    },
     "atWork": {
       "title": "{{workspace}} se prépare au déplacement. Encore en cours :",
       "late": "Après 10 minutes, encore en cours dans {{workspace}} :",
       "waiting": "Le déplacement continue de lui-même une fois que c’est terminé. Aucun nouveau Job ne démarre entre-temps.",
-      "choose": "Attendez 10 minutes de plus, arrêtez, ou annulez. Seuls les Jobs peuvent être arrêtés : le reste se termine de lui-même.",
+      "choose": "Attendez 10 minutes de plus, arrêtez, ou annulez. Seuls les Jobs et les sessions peuvent être arrêtés : le reste se termine de lui-même.",
+      "left_one": "La préparation s’arrête d’elle-même dans {{count}} minute, et de nouveaux Jobs démarrent alors à nouveau.",
+      "left_other": "La préparation s’arrête d’elle-même dans {{count}} minutes, et de nouveaux Jobs démarrent alors à nouveau.",
+      "lapsed": "La préparation s’est arrêtée d’elle-même, et de nouveaux Jobs démarrent à nouveau. Sélectionnez Télécharger pour la reprendre.",
       "job": "Un Job de {{name}}",
+      "session": "Une session de {{name}}, toujours en cours sur {{runner}}",
       "tool": "Un appel de {{name}}",
       "poll": "Le déclencheur {{name}}, qui cherche de nouveaux éléments",
       "plugin": "Le plugin {{name}}, dont la nouvelle version est en cours de lecture",
@@ -259,6 +269,8 @@
       "wait": "Continuer d’attendre",
       "stop_one": "Arrêter le Job",
       "stop_other": "Arrêter les {{count}} Jobs",
+      "stopAll_one": "L’arrêter",
+      "stopAll_other": "Les arrêter",
       "failed": "Cela n’a pas fonctionné. Réessayez."
     },
     "close": "Fermer"
@@ -271,6 +283,8 @@
     "named": "Libérer {{workspace}}",
     "title": "Libérer {{workspace}} ?",
     "warning": "Si la copie a déjà été chargée ailleurs, les deux exécuteront les mêmes déclencheurs et planifications.",
-    "failed": "Il n’a pas été libéré. Réessayez."
+    "failed": "Il n’a pas été libéré. Réessayez.",
+    "late_one": "{{count}} livraison est arrivée après la copie. Elle est gardée ici.",
+    "late_other": "{{count}} livraisons sont arrivées après la copie. Elles sont gardées ici."
   }
 }
