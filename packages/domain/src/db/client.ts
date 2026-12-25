@@ -86,6 +86,8 @@ function releaseFailedBegin(db: NodePgDatabase<typeof schema> & { $client: Pool 
 
 /** The driver's client: a node-postgres pool ends, a PGlite closes. */
 const clientOf = (db: Db) => (db as unknown as { $client: { end?: () => Promise<void>; close?: () => Promise<void> } }).$client;
+/** Whether everything on `db` waits for a transaction under way: PGlite has one connection. */
+export const hasOneConnection = (db: Db): boolean => "waitReady" in clientOf(db);
 
 /** Closes the connections `openDb` opened (pool or PGlite), so the process can exit. */
 export async function closeDb(db: Db): Promise<void> {

@@ -57,6 +57,11 @@ const fill = (context: Owner) =>
 const confirmed = (context: Owner) => call(router.organization.confirm, { password: "correct horse battery" }, { context });
 const start = (context: Owner, purpose: "move" | "backup" = "backup", passphrase = PASSPHRASE) =>
   call(startExport, { workspaceId: context.workspaceId, purpose, passphrase }, { context });
+/** What the dialog's check says: a stream of one answer. */
+const planOf = async (context: Owner) => {
+  const [plan] = await all(await call(router.organization.exportPlan, { workspaceId: context.workspaceId }, { context }));
+  return plan!;
+};
 const bytesOf = async (body: ReadableStream<Uint8Array>) => Buffer.concat(await all(body as AsyncIterable<Uint8Array>));
 async function opened(bytes: Uint8Array, passphrase = PASSPHRASE) {
   const dir = await mkdtemp(join(tmpdir(), "export-read-"));
@@ -210,7 +215,9 @@ test("an export that fails midway ends as an error, what was given reads as cut 
   const stream = context.files.stream.bind(context.files);
   let reads = 0;
   // There as the workspace is checked, gone from the store as its turn comes.
-  const files = { ...context.files, stream: (owner: string, id: string) => (++reads > 2 ? Promise.resolve(null) : stream(owner, id)) };
+  // With one connection, it is checked twice.
+  const checks = onPostgres ? 1 : 2;
+  const files = { ...context.files, stream: (owner: string, id: string) => (++reads > checks ? Promise.resolve(null) : stream(owner, id)) };
   const { body } = await start({ ...context, files });
   const given: Uint8Array[] = [];
   await expect(
@@ -227,12 +234,11 @@ test("an export that fails midway ends as an error, what was given reads as cut 
 test("a file the store has lost is refused by its name before anything is given", async () => {
   await call(router.files.upload, { tableId: context.tableId, file: new File(["contents"], "notes.txt") }, { context });
   const lost = { ...context, files: { ...context.files, stream: () => Promise.resolve(null) } };
-  const { workspaceId } = context;
-  await expect(call(router.organization.exportPlan, { workspaceId }, { context: lost })).rejects.toMatchObject({
+  await expect(planOf(lost)).rejects.toMatchObject({
     data: { key: "export.fileLost", values: { file: "notes.txt" } },
   });
   // The next check isn't kept out by the one refused.
-  await expect(call(router.organization.exportPlan, { workspaceId }, { context })).resolves.toEqual({ changes: [], more: 0 });
+  await expect(planOf(context)).resolves.toEqual({ changes: [], more: 0 });
 });
 
 test("the check names each change the format needs by its item, and never by a value; one of a private thing without its name", async () => {
@@ -253,7 +259,7 @@ test("the check names each change the format needs by its item, and never by a v
       layout: Object.fromEntries(["lg", "md", "sm"].map((k) => [k, { x: 0, y: 0, w: 1, h: 4 }])) as never,
     },
   });
-  const plan = await call(router.organization.exportPlan, { workspaceId }, { context });
+  const plan = await planOf(context);
   expect(plan).toEqual({ changes: [{ key: "export.unnamed.removed", values: { at: "fieldIds" } }], more: 0 });
   expect(JSON.stringify(plan)).not.toContain(MARK);
 });
@@ -376,6 +382,76 @@ test("a workspace's file holds nothing of another's, nor how someone who left it
   ]);
   expect((await all(model.accounts)).map((a) => a.personId)).toEqual(["p1"]);
   expect((await all(model.organizations)).map((o) => o.name)).toEqual(["My organization"]);
+});
+
+test("while the workspace is checked the file goes on coming, and nobody is told until it all can go in", async () => {
+  await call(router.files.upload, { tableId: context.tableId, file: new File(["contents"], "notes.txt") }, { context });
+  await confirmed(context);
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  onTestFinished(() => void vi.useRealTimers());
+  const { stream } = context.files;
+  /** The check waits for a file's bytes, until `answer` gives them or says they are gone. */
+  const slowly = async () => {
+    let answer!: (there: boolean) => void;
+    const there = new Promise<boolean>((resolve) => (answer = resolve));
+    const files = { ...context.files, stream: async (owner: string, id: string) => ((await there) ? stream(owner, id) : null) };
+    const reader = (await start({ ...context, files })).body.getReader();
+    const given = [(await reader.read()).value!];
+    expect(Buffer.from(given[0]!).subarray(0, 21).toString()).toBe("age-encryption.org/v1");
+    let seconds = 0;
+    const next = reader.read();
+    let came = false;
+    void next.then(
+      () => (came = true),
+      () => {},
+    );
+    // A proxy ends an answer that says nothing for a minute: something comes sooner, again and again.
+    for (; !came && seconds < 60; seconds += 10) {
+      vi.advanceTimersByTime(10_000);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    expect(seconds).toBeLessThanOrEqual(30);
+    given.push((await next).value!);
+    // PGlite's one connection is the export's meanwhile.
+    if (onPostgres) expect(await auditOf(context, "workspace.exported")).toEqual([]);
+    return { answer, reader, given };
+  };
+  const refused = await slowly();
+  refused.answer(false);
+  await expect(
+    (async () => {
+      while (!(await refused.reader.read()).done);
+    })(),
+  ).rejects.toThrow();
+  expect(await auditOf(context, "workspace.exported")).toEqual([]);
+  expect(await call(router.questions.notices, { status: "pending" }, { context })).toEqual([]);
+
+  const { answer, reader, given } = await slowly();
+  answer(true);
+  for (let next = await reader.read(); !next.done; next = await reader.read()) given.push(next.value);
+  // What kept it coming is no part of the archive.
+  expect(await opened(Buffer.concat(given))).toMatchObject({ ok: true, model: { workspace: "Main workspace" } });
+  expect(await auditOf(context, "workspace.exported")).toHaveLength(1);
+}, 60_000);
+
+test("a Job answered before the hold is at work until it ends, though it waits for a place", async () => {
+  await confirmed(context);
+  const { runId } = await jobIdentity(context);
+  await vi.waitFor(async () => expect(await context.db.select().from(db.stepRuns).where(eq(db.stepRuns.working, true))).toHaveLength(1));
+  // Its answer is kept, for when its harness has a place again.
+  const [step] = await context.db.select().from(db.stepRuns).where(eq(db.stepRuns.working, true));
+  await context.db
+    .update(db.stepRuns)
+    .set({ working: false, queuedAt: new Date(), queueClass: "resume", pendingAction: { kind: "deliver" } })
+    .where(eq(db.stepRuns.id, step!.id));
+  await expect(bytesOf((await start(context, "backup")).body)).resolves.toBeDefined();
+  const answered = { runId, stepRunId: step!.id, sessionId: step!.sessionId, ownerId: context.ownerId, addresseeId: context.ownerId };
+  await context.db.insert(db.questions).values({
+    ...{ id: newId("q"), ...answered, placement: "notifications", kind: "approval", status: "answered", answeredAt: new Date() },
+    payload: { kind: "permission", toolName: "Mail_send", input: {}, canAlwaysAllow: false },
+    answer: { kind: "permission", decision: "allow" },
+  });
+  await expect(start(context, "move")).rejects.toMatchObject({ code: "CONFLICT", data: { key: "export.jobsRunning", values: { count: 1 } } });
 });
 
 // PGlite has one connection: nothing else writes while the export reads.

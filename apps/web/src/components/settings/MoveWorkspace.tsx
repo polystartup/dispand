@@ -1,9 +1,10 @@
+import { ORPCError } from "@orpc/client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { orpc } from "../../lib/api.ts";
+import { api, orpc } from "../../lib/api.ts";
 import { downloadExport } from "../../lib/export-file.ts";
 import { messageText } from "../../lib/message.ts";
 import { refusal } from "../../lib/refusal.ts";
@@ -63,9 +64,16 @@ export function MoveWorkspace({ workspace }: { workspace: Space }) {
 function Checked({ workspace }: { workspace: Space }) {
   const { t, i18n } = useTranslation(["settings", "common"]);
   // Asked as the dialog opens, never kept: the workspace goes on changing.
-  const plan = useQuery(
-    orpc.organization.exportPlan.queryOptions({ input: { workspaceId: workspace.workspaceId }, gcTime: 0, staleTime: Infinity, retry: false }),
-  );
+  const input = { workspaceId: workspace.workspaceId };
+  const plan = useQuery({
+    queryKey: orpc.organization.exportPlan.key({ input }),
+    queryFn: async ({ signal }) => {
+      // One answer, once a check that may take minutes is over.
+      for await (const checked of await api.organization.exportPlan(input, { signal })) return checked;
+      throw new Error("The check ended without an answer");
+    },
+    ...{ gcTime: 0, staleTime: Infinity, retry: false },
+  });
   if (plan.isError)
     return (
       <>
@@ -107,12 +115,13 @@ function Checked({ workspace }: { workspace: Space }) {
           </ul>
         </section>
       )}
-      <ExportForm workspace={workspace} />
+      <ExportForm workspace={workspace} onCut={() => void plan.refetch()} />
     </>
   );
 }
 
-function ExportForm({ workspace }: { workspace: Space }) {
+/** `onCut`: the file stopped before its end, which says no reason: the check does, if the workspace changed since. */
+function ExportForm({ workspace, onCut }: { workspace: Space; onCut: () => void }) {
   const { t } = useTranslation(["settings", "common"]);
   const name = useId();
   const queryClient = useQueryClient();
@@ -131,6 +140,9 @@ function ExportForm({ workspace }: { workspace: Space }) {
     mutationFn: async () => {
       await confirmation.confirm();
       await downloadExport({ workspaceId: workspace.workspaceId, purpose, passphrase: passphrase.first }, leaving.current.signal);
+    },
+    onError: (error) => {
+      if (!(error instanceof ORPCError) && !leaving.current.signal.aborted) onCut();
     },
     onSettled: () => {
       void confirmation.refresh();
