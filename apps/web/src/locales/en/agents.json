@@ -333,7 +333,7 @@
     "now": "Try it now",
     "item": "Try it on this item",
     "running": "Starting…",
-    "hint": "Starts one Job now, from the trigger as saved. The trigger stays as it is, and every change the Job wants waits for your approval.",
+    "hint": "Starts one trial Job now, from the trigger as saved. Nothing changes unless you approve it, and what you approve happens for real. The trigger stays as it is.",
     "change": {
       "legend": "Try it on a recorded change",
       "label": "Change",
@@ -421,18 +421,18 @@
     "anyField": "Any field",
     "cap": "At most, Jobs an hour",
     "capHint": "Past it, changes wait their turn: none is lost.",
-    "onlyWhen": "Only when",
+    "onlyWhen": "Only if",
     "onlyWhenHint": "All must hold, on the row as it is when the change is matched (a deleted row's last values). A change that doesn't match starts nothing.",
     "noCondition": "No condition: every change above starts a Job.",
     "addCondition": "Add condition",
     "conditionBroken": "A condition no longer fits the table: this trigger starts nothing until you fix it. {{reason}}",
     "sentence": {
-      "starts": "A Job starts when {{what}}{{touched}}{{only}}.",
-      "created": "a row is created",
-      "updated": "a row is changed",
-      "deleted": "a row is deleted",
+      "starts": "Starts a Job when a row of {{table}} is {{what}}{{touched}}{{only}}.",
+      "created": "created",
+      "updated": "changed",
+      "deleted": "deleted",
       "fields": " (a change to {{fields}})",
-      "conditions": ", and only if {{conditions}}"
+      "conditions": ", but only if {{conditions}}"
     },
     "recent": "Recent"
   },

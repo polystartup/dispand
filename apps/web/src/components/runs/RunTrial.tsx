@@ -18,6 +18,25 @@ export function TrialTag() {
 }
 
 /**
+ * At the top of a trial's page: that it is one, that what it asks waits for an approval and what is approved happens for real;
+ * with its trigger's actions for whoever manages it.
+ */
+export function TrialBanner({ canManage, triggerId, trigger, startedAt }: { canManage: boolean; triggerId: string | null; trigger: Firing; startedAt: Date }) {
+  const { t } = useTranslation("runs");
+  const title = useId();
+  return (
+    <section aria-labelledby={title} className="mb-6 rounded-xl border border-line bg-surface px-4 py-3 shadow-card">
+      <h2 id={title} className="flex flex-wrap items-center gap-2 text-[16px] font-semibold">
+        <TrialTag />
+        {t("trial.banner.title")}
+      </h2>
+      <p className="mt-1 text-[14px]">{t("trial.banner.body")}</p>
+      {canManage && triggerId && <TrialActions triggerId={triggerId} trigger={trigger} startedAt={startedAt} />}
+    </section>
+  );
+}
+
+/**
  * On a trial's page, for the person who started it: Turn it on, while its trigger is off and as it was tried, with where it
  * starts from; and Try
  * once more, on the same input (now, the same poll item, the same recorded change). Nothing while the trigger can't be read.
@@ -35,6 +54,7 @@ export function TrialActions({ triggerId, trigger: firing, startedAt }: { trigge
   const input = { ...(firing.itemId === undefined ? {} : { itemId: firing.itemId }), ...(firing.eventId === undefined ? {} : { eventId: firing.eventId }) };
   return (
     <div className="mt-3 grid gap-3">
+      {!trigger.data.enabled && <p className="text-[14px]">{t("trial.banner.off")}</p>}
       {trigger.data.enabled ? (
         <p role="status" className="text-[14px] text-muted">
           {t("trial.on")}

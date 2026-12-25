@@ -168,6 +168,15 @@ test("the open tab's notification names the newest item's agent and kind, under 
   fake.questions.list.mockResolvedValue([questionRow({ id: "q2", kind: "approval", agent: { id: "a1", name: "Drafting" } })]);
   push(1);
   await waitFor(() => expect(shown).toEqual([["Dispand", { body: "Drafting needs your decision.", tag: "dispand-inbox" }]]));
+  // A trial's says that what is approved happens for real.
+  fake.questions.list.mockResolvedValue([questionRow({ id: "q3", kind: "approval", trial: true, agent: { id: "a1", name: "Drafting" } })]);
+  push(2);
+  await waitFor(() =>
+    expect(shown[1]).toEqual([
+      "Dispand",
+      { body: "Drafting's trial needs your decision. Nothing happens unless you approve, and what you approve happens for real.", tag: "dispand-inbox" },
+    ]),
+  );
 });
 
 test("a browser that gets pushes shows no second notification from the open tab", async () => {

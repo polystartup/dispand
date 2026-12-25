@@ -49,7 +49,7 @@ const message = (id: string, role: "assistant" | "user" | "tool", text: string, 
 /** Conversation `run_1` with its setup card, and `more` rows after it. */
 const run = (...more: unknown[]) =>
   ({
-    run: { id: "run_1", status: "running", error: null },
+    run: { id: "run_1", status: "running", error: null, trigger: { type: "chat" } },
     steps: [{ id: "s_chat", status: "running", turnStatus: "unknown", turnId: null, interruptible: false, interactive: true, error: null }],
     messages: [message("m1", "user", "Set up a software factory", 1), message("c1", "tool", "setup", 2, { kind: "setup", runId: "run_1" }), ...more],
     questions: [],

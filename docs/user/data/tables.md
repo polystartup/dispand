@@ -116,7 +116,7 @@ Every table also has a **Memory** tab, which holds what agents learned about it 
 The **Triggers** tab, beside **Rows**, lists what a change to this table starts: every agent's **Table change** trigger that watches it, oldest first. Its name shows how many there are, for example **Triggers (3)**. Each line shows:
 
 - the trigger's name, its agent, and **On** or **Off**;
-- what it watches, in a sentence: "A Job starts when a row is changed (a change to Status), and only if Status is Approved.";
+- what it watches, in a sentence: "Starts a Job when a row of Orders is changed (a change to Status), but only if Status is Approved.";
 - why it starts nothing now, when it is so: "Waiting for a budget", or "A condition no longer fits the table" with the reason;
 - its last Job: when it started and how it ended (only a Job you may open). Without one, or when its last change started nothing because its agent may not or was refused, what that change did, for example "Last change: …, Skipped: the agent may not read this".
 

@@ -1125,5 +1125,11 @@
       "toppedUp": "{{name}} lui a laissé dépenser {{amount}} de plus."
     }
   },
-  "hiddenText": "Ce texte contient des caractères invisibles ; chacun est écrit ⟨U+…⟩. Approuver l'envoie tel quel."
+  "hiddenText": "Ce texte contient des caractères invisibles ; chacun est écrit ⟨U+…⟩. Approuver l'envoie tel quel.",
+  "trial": {
+    "tag": "Essai",
+    "note": "Rien ne se passe si vous ne choisissez pas Le faire pour de vrai, et alors cela se fait réellement. Si vous passez, l’agent continue sans.",
+    "doIt": "Le faire pour de vrai",
+    "skip": "Passer"
+  }
 }

@@ -469,6 +469,8 @@ test("an unattended Job's item says what started it and when, never the item or 
     .set({ trigger: { type: "schedule", scheduledFor: "2026-12-23T09:00:00.000Z", trial: true } })
     .where(eq(runs.id, runId));
   expect(await cause()).toBeNull();
+  // It says it is a trial, so what is approved is known to happen for real.
+  expect((await all(context)).find((q) => q.run.id === runId)!.trial).toBe(true);
   await context.db
     .update(runs)
     .set({ trigger: { type: "manual" } })
