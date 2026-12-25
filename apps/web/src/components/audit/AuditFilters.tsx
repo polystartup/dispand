@@ -4,6 +4,8 @@ import { Fragment } from "react";
 import { useTranslation } from "react-i18next";
 import { qualifiedName } from "@dispand/domain/plugins/names";
 import { type api, orpc } from "../../lib/api.ts";
+import { useWorkspaces } from "../../lib/workspace.tsx";
+import { AuditDownload } from "./AuditDownload.tsx";
 import { selectClass } from "../data/NewFieldPopover.tsx";
 
 /** What the page keeps in the URL's search parameters: dates are days (`2026-11-12`), the rest as `AuditFilter`. */
@@ -23,12 +25,20 @@ export function auditFilter(search: AuditSearch) {
 export function AuditFilters({ value, onChange }: { value: AuditSearch; onChange: (next: AuditSearch) => void }) {
   const { t } = useTranslation("audit");
   const agents = useQuery(orpc.agents.list.queryOptions());
+  const current = useWorkspaces().current;
+  // The workspace's people as they are now: a former member is not in the directory, though their old rows stay in the list.
+  const people = useQuery(
+    orpc.workspace.people.queryOptions({
+      input: { organizationId: current?.organizationId ?? "", workspaceId: current?.workspaceId ?? "" },
+      enabled: !!current,
+    }),
+  );
   const set = (key: keyof AuditSearch) => (e: { target: { value: string } }) => onChange({ ...value, [key]: e.target.value || undefined });
-  const pick = (name: keyof AuditSearch, label: string, options: [string, string][]) => (
+  const pick = (name: keyof AuditSearch, label: string, options: [string, string][], any = t("filters.any")) => (
     <label className="flex flex-col gap-1 text-[13px] text-muted">
       {label}
       <select className={selectClass} value={value[name] ?? ""} onChange={set(name)}>
-        <option value="">{t("filters.any")}</option>
+        <option value="">{any}</option>
         {options.map(([v, text]) => (
           <option key={v} value={v}>
             {text}
@@ -51,6 +61,18 @@ export function AuditFilters({ value, onChange }: { value: AuditSearch; onChange
   ];
   const fields = [
     pick("actorType", t("filters.actor"), actors),
+    pick(
+      "userId",
+      t("filters.person"),
+      [
+        ...(people.data ?? []).map((p): [string, string] => [p.userId, p.name]),
+        // A saved link can name someone who left: show it as a former member rather than as "Everyone".
+        ...(people.data && value.userId && !people.data.some((p) => p.userId === value.userId)
+          ? [[value.userId, t("actor.formerMember")] as [string, string]]
+          : []),
+      ],
+      t("filters.everyone"),
+    ),
     pick(
       "agentId",
       t("filters.agent"),
@@ -79,6 +101,7 @@ export function AuditFilters({ value, onChange }: { value: AuditSearch; onChange
       {fields.map((f, i) => (
         <Fragment key={i}>{f}</Fragment>
       ))}
+      <AuditDownload filter={auditFilter(value)} />
       {value.jobId && (
         <span className="flex items-center gap-2 text-[13px]">
           {t("filters.job", { id: value.jobId })}

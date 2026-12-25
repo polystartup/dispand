@@ -1,10 +1,12 @@
 {
   "title": "Audit",
-  "subtitle": "What your agents did, when, and how it ended. Ids, names, counts and amounts only: never what they read or wrote.",
+  "subtitle": "What agents and people did, when, and how it ended. Ids, names, counts and amounts only: never what they read or wrote.",
   "failed": "Could not load Audit.",
   "emptyTitle": "Nothing recorded yet",
   "emptyText": "What your agents do shows up here.",
   "loadMore": "Load more",
+  "noLimit": "no limit",
+  "mib": "{{size}} MiB",
   "actor": {
     "you": "You",
     "formerMember": "A former member",
@@ -165,8 +167,8 @@
       "strictPermissionsSwitched": "Strict permissions switched",
       "strictPermissionsSwitched_on": "Strict permissions switched on",
       "strictPermissionsSwitched_off": "Strict permissions switched off",
-      "checkpointChanged": "Checkpoint changed",
-      "filesLimitChanged": "Files limit changed",
+      "checkpointChanged": "Checkpoint changed from {{from}} to {{to}}",
+      "filesLimitChanged": "Files limit changed from {{from}} to {{to}}",
       "contentRemoved": "Content removed by retention",
       "releaseNotesOn": "Stem set to read release notes",
       "releaseNotesOff": "Stem no longer reads release notes"
@@ -178,7 +180,7 @@
       "twoFactorDisabled": "Two-factor sign-in turned off",
       "signedIn": "Signed in",
       "signedOut": "Signed out",
-      "passwordChanged": "Password changed"
+      "passwordChanged": "Changed their password"
     },
     "budget": {
       "set": "Spending setting changed",
@@ -198,7 +200,8 @@
       "revoked": "Connected app disconnected"
     },
     "audit": {
-      "downloaded": "Audit downloaded"
+      "downloaded_one": "Downloaded the Audit ({{n}} row)",
+      "downloaded_other": "Downloaded the Audit ({{n}} rows)"
     }
   },
   "resource": {
@@ -349,10 +352,25 @@
     "answer": "Answer",
     "via": "Through"
   },
+  "download": {
+    "button": "Download",
+    "csv": "CSV (for spreadsheets)",
+    "jsonl": "JSON Lines (for other systems)",
+    "preparing": "Preparing the download…",
+    "done_one": "Downloaded {{n}} row.",
+    "done_other": "Downloaded {{n}} rows.",
+    "empty": "No rows match these filters. Nothing was downloaded.",
+    "failed": "We couldn’t prepare the download. Try again.",
+    "signedOut": "Your session ended. Sign in again, then download again.",
+    "capped": "Downloaded the newest 10,000 rows. Narrow the filters to get the rest.",
+    "dismiss": "Dismiss"
+  },
   "filters": {
     "label": "Filter Audit",
     "any": "Any",
     "actor": "Who",
+    "person": "Person",
+    "everyone": "Everyone",
     "agent": "Agent",
     "action": "What",
     "resource": "On what",

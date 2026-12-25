@@ -35,7 +35,8 @@ The actions are grouped in families, which are also the options of the **What** 
 | **Pages** | Pages renamed, deleted or put back to an earlier version; changes made from a page. |
 | **Plugin changes** | Plugin changes decided; native plugins granted, approved, requested or removed. |
 | **Workspace access** | Invitations issued, revoked and accepted; access given and removed; removal from the organization; ownership transfers; people deleted, purged and restored; runners registered and revoked; harnesses moved to another runner; personal subscriptions enrolled and ended; data retention changed; strict permissions switched on or off; the checkpoint or the files limit changed, with the values before and after; content removed by retention. |
-| **Profile** | "Profile updated"; a password reset with the setup code; two-factor sign-in turned on or off, by the person (`self`) or the organization owner (`owner`). |
+| **Profile** | "Profile updated"; signed in, signed out, changed their password; a password reset with the setup code; two-factor sign-in turned on or off, by the person (`self`) or the organization owner (`owner`). |
+| **Audit downloads** | Each time a manager downloads the Audit, with the number of rows. |
 | **Budgets** | Changes to budgets, limits per Job, prices and the time zone; a workspace budget 80% spent; a budget or a limit per Job reached and answered; paused work stopped, dropped or resumed. |
 
 Actors read as **You** for you, the person's name for others, **A former member** for a person purged after deletion, the agent's name or **A deleted agent**, or **Scheduler** for what Dispand did on its own schedule.
@@ -45,6 +46,7 @@ Actors read as **You** for you, the person's name for others, **A former member*
 Above the list, combine these filters (the lists start at **Any**):
 
 - **Who**: **A person**, **An agent's Job**, **An agent, unattended** or **Scheduler**.
+- **Person**: **Everyone**, or one of the workspace's people, to see only what they did. Former members aren't listed, but a saved link to one shows them as **A former member**.
 - **Agent**.
 - **What**: a family of actions.
 - **On what**.
@@ -54,6 +56,16 @@ Above the list, combine these filters (the lists start at **Any**):
 The filters live in the page address, so you can share a filtered view with another manager.
 
 The page of a Job you started also shows an **Audit** section with that Job's rows, if you manage the workspace.
+
+## Download
+
+Next to the filters, **Download** offers **CSV (for spreadsheets)** and **JSON Lines (for other systems)**. The file holds the rows the filters keep, **Person** included, newest first, and is made in your browser. While it is prepared the page says "Preparing the download…", then "Downloaded 120 rows."
+
+Both files have the same columns, in every language: `time_utc`, `actor_kind`, `actor_name`, `action`, `resource_kind`, `resource_id`, `result` and `trace_id`. Times are UTC. `action` is the code Dispand stores, for example `profile.signedIn`. The CSV is UTF-8 with a byte-order mark; a name with `=`, `+`, `-`, `@`, a tab or a line return at its start, or right after a `;` or a line break, gets a `'` in front of it so a spreadsheet doesn't run it. The file is named `audit-`, the workspace's name, the day (UTC) and `.csv` or `.jsonl`.
+
+A file holds at most the newest 10,000 rows. When more match, its name ends in `-newest-10000` and a message stays above the list until you dismiss it: narrow the filters to get the rest. When no row matches, nothing is downloaded and the page says so. If your session ended, sign in again and download again.
+
+Each download that gave rows is itself recorded, as "Downloaded the Audit" with the number of rows, never what the filters were.
 
 ## Trace ids
 
