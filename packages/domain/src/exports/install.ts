@@ -8,7 +8,7 @@ import { subscriptionKeysAad, vapidAad } from "../push/keys.ts";
 import { again, all, pagesOf, type Raw, recordsOf, rowsOf } from "./cursor.ts";
 import type { Names } from "./names.ts";
 import { present, type Source, within } from "./scope.ts";
-import { openedOr } from "./setup.ts";
+import { capsOf, openedOr } from "./setup.ts";
 
 // What the install holds for the workspace (`archive/install.ts`), what grows with its use a page at a time: only of the people in it now and of the AI apps connected to
 // it. Someone who left keeps their name in what they made, never here: how they sign in, and their browsers, are theirs alone.
@@ -40,6 +40,14 @@ export async function numberInstall(at: Source, names: Names) {
   );
   const limits = await read(tx, null, db.subscriptionLimits, eq(db.subscriptionLimits.workspaceId, w), db.subscriptionLimits.enrollmentId);
   const personalGrants = await read(tx, "personalGrants", db.personalGrants, eq(db.personalGrants.workspaceId, w), db.personalGrants.id);
+  const { subscriptionPlanCaps } = db;
+  const planCaps = await read(
+    tx,
+    null,
+    subscriptionPlanCaps,
+    and(eq(subscriptionPlanCaps.workspaceId, w), among(subscriptionPlanCaps.userId, here)),
+    ...[subscriptionPlanCaps.userId, subscriptionPlanCaps.harness],
+  );
   const connections = await read(
     tx,
     "connections",
@@ -92,7 +100,7 @@ export async function numberInstall(at: Source, names: Names) {
   const sends = await all(rowsOf(tx, emailSends, { where: and(eq(emailSends.workspaceId, w), among(emailSends.userId, here)), order: [emailSends.userId] }));
   return {
     here,
-    ...{ accounts, organizations, enrollments, limits, personalGrants, connections, clients, clientResources, resources, tokens, consents },
+    ...{ accounts, organizations, enrollments, limits, personalGrants, planCaps, connections, clients, clientResources, resources, tokens, consents },
     ...{ pushSubscriptions: subscriptions, pushKeys: keys, settings, sends, leftOut },
   };
 }
@@ -175,7 +183,7 @@ export function installOf(at: Source, rows: Awaited<ReturnType<typeof numberInst
     organizations: each(rows.organizations, (o) => ({ ...o, id: named("organizations", o.id) })),
     enrollments: each(rows.enrollments, (e) => {
       const held = limits.find((l) => l.enrollmentId === e.id);
-      const windows = held?.limits.windows.map((w) => ({ ...w, resetsAt: w.resetsAt ?? null, model: w.model ?? null })) ?? [];
+      const windows = held?.limits.windows.map((w) => ({ ...w, resetsAt: w.resetsAt ?? null, model: w.model ?? null, reportedAt: w.reportedAt ?? null })) ?? [];
       return {
         ...{
           ...e,
@@ -192,6 +200,7 @@ export function installOf(at: Source, rows: Awaited<ReturnType<typeof numberInst
       ...{ id: named("personalGrants", g.id), stepId: named("steps", g.stepRunId), runnerId: named("runners", g.runnerId) },
       ...{ enrollmentId: named("enrollments", g.enrollmentId), personId: person(g.actorId), expiresAt: g.expiresAt, createdAt: g.createdAt },
     })),
+    planCaps: each(rows.planCaps, (c, n) => ({ ...c, id: `pc${n}`, personId: person(c.userId), caps: capsOf(c.caps) })),
     clients: each(rows.clients, ({ clientId, clientSecret, clientDiscoveryId, ...c }) => ({
       ...{ ...c, id: named("clients", c.id), identifier: clientId, secret: clientSecret, discoveryId: clientDiscoveryId, personId: its("people", c.userId) },
       ...{ createdAt: c.createdAt, updatedAt: c.updatedAt, metadata: json(c.metadata) },

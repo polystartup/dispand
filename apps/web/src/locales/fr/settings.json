@@ -253,6 +253,7 @@
       "job": "Un Job de {{name}}",
       "tool": "Un appel de {{name}}",
       "poll": "Le déclencheur {{name}}, qui cherche de nouveaux éléments",
+      "plugin": "Le plugin {{name}}, dont la nouvelle version est en cours de lecture",
       "delivery_one": "{{count}} notification en cours d’envoi",
       "delivery_other": "{{count}} notifications en cours d’envoi",
       "wait": "Continuer d’attendre",

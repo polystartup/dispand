@@ -854,9 +854,10 @@ test("a plugin's newer version Stem read, with the fix it drafted, and a person'
   await engine.stop();
   const until = new Date("2099-01-01T00:00:00Z");
   await context.db.update(db.runs).set({ planOverrideUntil: until });
-  const { history, its, plugins, repairs } = await exported(app);
+  const { history, its, plugins, settings, repairs } = await exported(app);
   const [plugin, reading] = [its("plugins", pluginId), its("releaseNotes", (await context.db.select().from(db.pluginReadings))[0]!.id)];
   expect(plugins[0]).toMatchObject({ version: "1.0.0" });
+  expect(settings).toMatchObject([{ releaseNotesById: its("people", context.ownerId) }]);
   expect(history.jobs).toMatchObject([
     { cause: { kind: "notes", pluginId: plugin }, trigger: { type: "notes", readingId: reading }, planOverrideUntil: until.toISOString() },
   ]);

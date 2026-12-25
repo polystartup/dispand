@@ -53,6 +53,7 @@ export async function numberHistory(at: Source, names: Names): Promise<void> {
   await number("proposals", proposals, in_.run(proposals.runId), ...by(proposals.createdAt, proposals.id));
   await number("setupSteps", setupSteps, in_.run(setupSteps.runId), ...by(setupSteps.position));
   await number("conflicts", pluginConflicts, in_.plugin(pluginConflicts.pluginId), ...by(pluginConflicts.createdAt, pluginConflicts.id));
+  await number("releaseNotes", db.pluginReadings, in_.plugin(db.pluginReadings.pluginId), ...by(db.pluginReadings.createdAt, db.pluginReadings.id));
   await number("events", events, in_.events, ...by(events.createdAt, events.id));
   await number("eventFires", eventFires, in_.eventFires, ...by(eventFires.createdAt, eventFires.id));
   await number("polls", polls, in_.trigger(polls.triggerId), ...by(polls.at, polls.id));
@@ -167,6 +168,7 @@ function startsOf({ named, text }: Names, { resume }: ReturnType<typeof wordsOf>
       recap: !!s.recap,
       escalate: !!s.escalate,
       preferAgents: !!s.preferAgents,
+      asksNobody: !!s.asksNobody,
     },
     askTargets: (s.askTargets ?? []).map(({ kind, id, name, description }) =>
       kind === "agent" ? { kind, agentId: named("agents", id), name, description } : { kind, personId: named("people", id), name, description },
@@ -233,7 +235,7 @@ function jobWords(h: Ground) {
       return { kind: c.kind, eventId: event(c.eventId), jobId: nameOrNull("jobs", c.jobId), rootJobId: nameOrNull("jobs", c.rootJobId), depth: c.depth };
     if (c.kind === "poll" || c.kind === "webhook") return { ...c, triggerId: named("triggers", c.triggerId), itemId: named("items", c.itemId) };
     if (c.kind === "consult") return { ...c, questionId: named("questions", c.questionId), jobId: job(c.jobId) };
-    if (c.kind === "stem") return { ...c, pluginId: named("plugins", c.pluginId) };
+    if (c.kind === "stem" || c.kind === "notes") return { ...c, pluginId: named("plugins", c.pluginId) };
     if (c.kind === "page") return { ...c, pageId: named(["pages", "ownPages"], c.pageId) };
     return c;
   };
@@ -258,6 +260,7 @@ function jobWords(h: Ground) {
       };
     if (f.type === "webhook") return { type: f.type, triggerId: named("triggers", f.triggerId), itemId: named("items", f.itemId), outputs };
     if (f.type === "consult") return { type: f.type, questionId: named("questions", f.questionId), outputs };
+    if (f.type === "notes") return { type: f.type, pluginId: named("plugins", f.pluginId), readingId: named("releaseNotes", f.readingId), outputs };
     if (f.type === "stem") return { type: f.type, pluginId: named("plugins", f.pluginId), outputs };
     return { type: f.type, grantId: named("connections", f.grantId) };
   };
@@ -357,7 +360,7 @@ function jobKinds(h: Ground): Pick<HistoryModel, "roots" | "jobs"> {
         },
         shareVersion: r.shareVersion,
         agentChanged: r.agentPrint === null ? null : changed.get(r.id)!,
-        ...{ setupWakeAt: r.setupWakeAt, setupPostponedAt: r.setupPostponedAt },
+        ...{ setupWakeAt: r.setupWakeAt, setupPostponedAt: r.setupPostponedAt, planOverrideUntil: r.planOverrideUntil },
       }),
       async (page) => void (changed = await agentsChanged(page)),
     ),
@@ -418,6 +421,7 @@ function stepKinds(h: Ground): Pick<HistoryModel, "steps"> {
       pendingAction: s.pendingAction && {
         ...{ kind: s.pendingAction.kind, paused: s.pendingAction.paused ?? null, need: s.pendingAction.need ?? null, call: s.pendingAction.call ?? null },
         by: s.pendingAction.by ? { ...holder(s.pendingAction.by), name: s.pendingAction.by.name ?? null, never: !!s.pendingAction.by.never } : null,
+        plan: s.pendingAction.plan ? { ...s.pendingAction.plan, runnerId: nameOrNull("runners", s.pendingAction.plan.runnerId) } : null,
       },
       placement:
         s.placement &&
@@ -735,6 +739,14 @@ function askedKinds(h: Ground): Pick<HistoryModel, "questions" | "proposals" | "
         outcome: p.outcome,
         difference: p.difference,
         groups: p.groups,
+        notes: p.notes && {
+          ...{ readingId: named("releaseNotes", p.notes.readingId), pluginId: named("plugins", p.notes.pluginId), sha: p.notes.sha },
+          toId: nameOrNull("people", p.notes.to),
+          edits: p.notes.edits.map((e) => ({
+            ...{ kind: e.use.kind, useId: named(["agents", "triggers", "workflows", "deletedWorkflows"], e.use.id), field: e.field, mark: e.mark },
+            ...{ before: text(e.before), after: text(e.after), answers: text(e.answers) },
+          })),
+        },
         status: p.status,
         questionId: nameOrNull("questions", p.questionId),
       },
@@ -763,7 +775,7 @@ function askedKinds(h: Ground): Pick<HistoryModel, "questions" | "proposals" | "
   };
 }
 
-function firedKinds(h: Ground): Pick<HistoryModel, "conflicts" | "fires" | "events" | "eventFires" | "polls" | "notes"> {
+function firedKinds(h: Ground): Pick<HistoryModel, "conflicts" | "releaseNotes" | "fires" | "events" | "eventFires" | "polls" | "notes"> {
   const { tx, in_, each, named, nameOrNull, its, text, jsonOr, event, job, holder, actor } = h;
   return {
     conflicts: each(
@@ -787,6 +799,20 @@ function firedKinds(h: Ground): Pick<HistoryModel, "conflicts" | "fires" | "even
         if (c.kind === "table") return { ...of, kind: c.kind, tableId: named("tables", c.elementId) };
         return { ...of, kind: c.kind, skillId: named("skills", c.elementId) };
       },
+    ),
+    releaseNotes: each(
+      db.pluginReadings,
+      { where: in_.plugin(db.pluginReadings.pluginId), order: [db.pluginReadings.createdAt, db.pluginReadings.id] },
+      ({ facts, ...r }) => ({
+        ...{ id: named("releaseNotes", r.id), pluginId: named("plugins", r.pluginId), sha: r.sha, version: r.version, jobId: its("jobs", r.runId) },
+        ...{ status: r.status, reason: r.reason, noNotes: !!facts.noNotes, createdAt: r.createdAt },
+        uses: facts.uses.map(({ use, ...u }) => ({
+          ...{ element: text(u.element), kind: use.kind, user: text(use.id), name: use.name, ownerId: nameOrNull("people", use.ownerId) },
+          ...{ via: u.via, edited: u.edited },
+        })),
+        changed: facts.changed.map(text),
+        shown: facts.shown ? Object.entries(facts.shown).map(([key, digest]) => ({ text: text(key), digest })) : null,
+      }),
     ),
     fires: again(async function* (): AsyncGenerator<HistoryRecord<"fires">> {
       const { triggerFires, scheduleFires } = db;

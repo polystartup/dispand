@@ -253,6 +253,7 @@
       "job": "A Job of {{name}}",
       "tool": "A call of {{name}}",
       "poll": "The trigger {{name}}, checking for new items",
+      "plugin": "The plugin {{name}}, whose newer version is being read",
       "delivery_one": "{{count}} notice on its way",
       "delivery_other": "{{count}} notices on their way",
       "wait": "Keep waiting",

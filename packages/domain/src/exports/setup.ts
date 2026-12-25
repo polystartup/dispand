@@ -155,9 +155,12 @@ function groundOf(at: Source, rows: SetupRows, names: Names) {
 }
 type Ground = ReturnType<typeof groundOf>;
 
+/** The limits set on a plan's windows, by the window's key. */
+export const capsOf = (caps: Record<string, number> = {}) => Object.entries(caps).map(([window, percent]) => ({ window, percent }));
+
 /** Who is in the workspace or named by it, whom it invited, and its settings. */
 async function peopleKinds(g: Ground) {
-  const { at, tx, w, id } = g;
+  const { at, tx, w, id, its } = g;
   const { people } = g.rows;
   const [workspace] = await tx.select().from(db.workspaces).where(eq(db.workspaces.id, w));
   const [settings] = await tx.select().from(db.workspaceSettings).where(eq(db.workspaceSettings.workspaceId, w));
@@ -185,6 +188,7 @@ async function peopleKinds(g: Ground) {
             {
               ...{ id: "st1", checkpoint: settings?.checkpoint ?? 100, strictPermissions: settings?.strictPermissions ?? false },
               ...{ budgetTimeZone: settings?.budgetTimeZone ?? null, budgetsSince: workspace!.budgetsSince?.toISOString() ?? null },
+              releaseNotesById: its("people", settings?.releaseNotesBy),
             },
           ]
         : [],
@@ -200,6 +204,7 @@ async function sourceKinds(g: Ground) {
   return {
     runners: runners.map((r) => ({
       ...{ id: id("runners", r.id), ownerId: its("people", r.ownerId), name: r.name, lastSeq: r.lastSeq },
+      planCaps: { "claude-code": capsOf(r.planCaps["claude-code"]), codex: capsOf(r.planCaps.codex) },
       ...{ createdAt: r.createdAt, revokedAt: r.revokedAt },
     })),
     harnesses: harnesses.map(
@@ -314,7 +319,13 @@ async function agentKinds(g: Ground) {
     triggers: triggers.map((t) => ({
       ...{ ...t, id: id("triggers", t.id), ownerId: its("people", t.ownerId), agentId: id("agents", t.agentId), changedById: its("people", t.changedBy) },
       ...{ config: configOf(t.config), doneWhen: checkOf(t.doneWhen), plugin: kept(t, { config: configOf, doneWhen: checkOf }) },
-      pollCursor: t.pollCursor && { lastPoll: t.pollCursor.lastPoll, startedAt: t.pollCursor.startedAt, nextPage: t.pollCursor.token },
+      pollCursor: t.pollCursor && {
+        lastPoll: t.pollCursor.lastPoll,
+        startedAt: t.pollCursor.startedAt,
+        nextPage: t.pollCursor.token,
+        cutShort: t.pollCursor.cutShort ?? 0,
+        tokenLost: t.pollCursor.tokenLost ?? null,
+      },
     })),
     decisions: await decisionsOf(g),
   };
@@ -466,7 +477,7 @@ async function pluginsOf(g: Ground, { packaged, keep }: ReturnType<typeof packer
       entryName: p.entryName!,
       url: p.url!,
       sha: p.sha!,
-      community: p.community,
+      ...{ version: p.version, community: p.community },
       ...{ contentDigest: p.contentDigest, autoUpdateById: its("people", p.autoUpdateBy), updatedAt: p.updatedAt },
     };
     if (marketplace.kind === "well-known") {
