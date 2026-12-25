@@ -1344,8 +1344,8 @@ export class Engine {
           .set({ pendingAction: action })
           .where(and(eq(stepRuns.id, step.id), inArray(stepRuns.status, ACTIVE_STEP)));
       else if (action.kind !== "deliver") await pushStep(tx, step.id, out);
-      // Going on, with its slot or in the queue: no limit holds it any more.
-      if (limited) {
+      // Going on, with its slot or in the queue: no limit, nor its subscription's sign-in, holds it any more.
+      if (limited || action.paused === "signin") {
         const [going] = await tx.update(stepRuns).set({ pendingAction: noHold }).where(eq(stepRuns.id, step.id)).returning();
         if (going) out.push({ type: "step", step: stepView(going) });
       }

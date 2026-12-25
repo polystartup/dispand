@@ -255,10 +255,20 @@ test("a personal chat whose subscription needs a new sign-in pauses at once, kee
   ).toEqual([{ reason: "signin" }]);
   // Her runner says it serves again: it goes on by itself, every check run again.
   await context.db.update(subscriptionEnrollments).set({ signInNeeded: false });
+  const views: (string | null)[] = [];
+  const events = (engine as unknown as { events: { publish: (runId: string, e: { type: string; step?: { paused?: string } }) => void } }).events;
+  const publish = events.publish.bind(events);
+  events.publish = (r, e) => {
+    if (r === runId && e.type === "step") views.push(e.step?.paused ?? null);
+    publish(r, e);
+  };
   await engine.subscribed(runnerId);
   await vi.waitFor(() => expect(adapter.starts).toHaveLength(1));
   expect(adapter.starts[0]!.grant).toBeDefined();
   expect(adapter.starts[0]!.start.prompt).toContain("Help.");
+  await engine.idle();
+  // Its watchers no longer see it paused.
+  expect(views.at(-1)).toBeNull();
 });
 
 test("a personal turn cut because its subscription needs a new sign-in pauses for that, never failing with the CLI's words", async () => {
