@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { X } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -8,10 +8,14 @@ import { cn } from "@/lib/utils";
 import { orpc } from "../../lib/api.ts";
 import { refusal } from "../../lib/refusal.ts";
 
+/** Tells the page that a widget was deleted: its own header is gone by then. */
+export const WidgetDeleted = createContext<(widget: { id: string; title: string }) => void>(() => {});
+
 /** The title of a widget; in edit mode it renames the widget, deletes it, and carries `extra`. */
 export function WidgetHeader({ widget, editing, extra }: { widget: { id: string; title: string }; editing: boolean; extra?: ReactNode }) {
   const { t } = useTranslation("dashboard");
   const queryClient = useQueryClient();
+  const deleted = useContext(WidgetDeleted);
   const [title, setTitle] = useState(widget.title);
   // A rename made elsewhere reaches the field.
   // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -19,7 +23,7 @@ export function WidgetHeader({ widget, editing, extra }: { widget: { id: string;
   // A refusal can leave the page changed, so it is read again then too.
   const refresh = () => void queryClient.invalidateQueries({ queryKey: orpc.pages.key() });
   const rename = useMutation(orpc.widgets.update.mutationOptions({ onError: refresh }));
-  const remove = useMutation(orpc.widgets.delete.mutationOptions({ onError: refresh }));
+  const remove = useMutation(orpc.widgets.delete.mutationOptions({ onError: refresh, onSuccess: () => deleted(widget) }));
   const save = () => {
     const next = title.trim();
     if (!next) setTitle(widget.title);

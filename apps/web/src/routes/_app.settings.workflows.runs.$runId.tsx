@@ -21,6 +21,7 @@ import { orpc } from "../lib/api.ts";
 import { conversationTarget } from "../lib/conversation-link.ts";
 import { qualifiedName } from "@dispand/domain/plugins/names";
 import { useFormat } from "../lib/format.ts";
+import { usePageTitle } from "../lib/page-title.ts";
 import { POLL_MS, refused, useRun } from "../lib/run-watch.ts";
 import { useStored } from "@/lib/message";
 import { useWorkspaces } from "../lib/workspace.tsx";
@@ -121,6 +122,10 @@ function RunPage() {
   const { current } = useWorkspaces();
   const manages = current !== undefined && current.role !== "member";
 
+  const name = workflow.data?.name ?? job.data?.trigger.field.label;
+  // Nothing of a run its reader may no longer read stays in the tab's title.
+  usePageTitle(!access || !run ? undefined : name ? `${name} · ${t("page.run")}` : t("page.run"));
+
   if (check.error && !access)
     return (
       <p role="alert" className="text-[14px] text-danger">
@@ -151,9 +156,7 @@ function RunPage() {
       {/* The person who tried the trigger turns it on, or tries it once more, from here. */}
       {isTrial(run.trigger) && <TrialBanner canManage={canManage} triggerId={run.triggerId} trigger={run.trigger} startedAt={run.createdAt} />}
       <header className="mb-6">
-        <h1 className="truncate text-[28px] font-semibold leading-tight tracking-tight">
-          {workflow.data?.name ?? job.data?.trigger.field.label ?? t("page.run")}
-        </h1>
+        <h1 className="truncate text-[28px] font-semibold leading-tight tracking-tight">{name ?? t("page.run")}</h1>
         <p className="mt-1 flex flex-wrap items-center gap-x-2 text-[14px] text-muted">
           <Status status={spending.data?.paused && !run.finishedAt ? "paused" : run.status} />
           <span>

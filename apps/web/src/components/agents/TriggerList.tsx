@@ -52,21 +52,19 @@ export function TriggerList({ agentId }: { agentId: string }) {
       </p>
     );
   if (!triggers.data) return null;
-  const add = (
-    <Button onClick={() => setOpen(null)}>
-      <Plus aria-hidden />
-      {t("triggers.new")}
-    </Button>
-  );
   return (
     <>
+      {/* The same button with and without triggers: the focus goes back to it once the first one is created. */}
+      <div className="mb-4 flex justify-end">
+        <Button onClick={() => setOpen(null)}>
+          <Plus aria-hidden />
+          {t("triggers.new")}
+        </Button>
+      </div>
       {triggers.data.length === 0 ? (
-        <Empty title={t("triggers.emptyTitle")} text={t("triggers.emptyText")}>
-          {add}
-        </Empty>
+        <Empty title={t("triggers.emptyTitle")} text={t("triggers.emptyText")} />
       ) : (
         <>
-          <div className="mb-4 flex justify-end">{add}</div>
           <List>
             {triggers.data.map((tr) => {
               const last = tr.lastFires[0];

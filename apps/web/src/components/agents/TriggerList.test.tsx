@@ -5,6 +5,8 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
+import "../../test/jsdom-shims.ts";
+import { createQueryClient } from "../../lib/query-client.ts";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 const { fake } = await import("../../test/fake-api.ts");
@@ -159,6 +161,18 @@ test("a later read that is refused takes the triggers off the page", async () =>
   await failedRead(client, orpc.triggers.list.key());
   expect(screen.queryByText("Morning mail")).toBeNull();
   expect(screen.getByRole("alert")).toBeTruthy();
+});
+
+test("the focus goes back to New trigger once the first trigger is created", async () => {
+  fake.triggers.list.mockResolvedValueOnce([]).mockResolvedValue([ask]);
+  fake.triggers.create.mockResolvedValue(ask as never);
+  const user = mount(createQueryClient());
+  await user.click(await screen.findByRole("button", { name: "New trigger" }));
+  await user.type(within(await screen.findByRole("dialog")).getByLabelText("Name"), "Ask the clerk");
+  await user.click(screen.getByRole("button", { name: "Create trigger" }));
+  await screen.findByText("Ask the clerk");
+  await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "New trigger" })));
 });
 
 test("TriggerList says a Table change trigger whose condition no longer fits its table starts nothing", async () => {

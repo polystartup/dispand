@@ -13,6 +13,8 @@ import { PageHeader } from "../components/Placeholder.tsx";
 import { NotifyPrompt } from "../components/shell/NotifyPrompt.tsx";
 import { orpc } from "../lib/api.ts";
 import { loadPart } from "../lib/chunk-reload.ts";
+import { moveFocus } from "../lib/move-focus.ts";
+import type { OnDone } from "../lib/refusal.ts";
 import { useWaitingSetups } from "../lib/waiting-setups.ts";
 
 // Its rows are the setup card's, which bring the chat stack: loaded once an entry needs them.
@@ -32,6 +34,15 @@ const NotLoaded = ({ children }: { children: string }) => (
     {children}
   </p>
 );
+
+/** With the questions, newest first: what waits by when it came, what is done by when it was. */
+const newest = (a: { at: Date }, b: { at: Date }) => new Date(b.at).getTime() - new Date(a.at).getTime();
+
+/** What an item takes the focus on: its heading, else the whole item. */
+function itemHeading(id: string) {
+  const li = document.getElementById(`item-${id}`);
+  return li?.querySelector<HTMLElement>("h3") ?? li?.querySelector<HTMLElement>("article");
+}
 
 /**
  * What needs you: every Question and Approval that waits, answerable in place, your conversations' setups with a step
@@ -59,10 +70,12 @@ function Inbox() {
   const updates = useQuery({ ...orpc.notes.list.queryOptions(), enabled: !actor });
   const setupList = useWaitingSetups(!actor);
   const setups = actor ? [] : (setupList.data ?? []);
-  // With the questions, newest first: what waits by when it came, what is done by when it was.
-  const newest = (a: { at: Date }, b: { at: Date }) => new Date(b.at).getTime() - new Date(a.at).getTime();
   const waitingNow = [
-    ...open.map((q) => ({ id: q.id, at: q.createdAt, show: () => <InboxItem item={q} {...noticesOf(q.id)} /> })),
+    ...open.map((q) => ({
+      id: q.id,
+      at: q.createdAt,
+      show: () => <InboxItem item={q} {...noticesOf(q.id)} onActed={(text, stays) => acted(q.id, stays)(text)} />,
+    })),
     ...told.filter((n) => n.status === "pending").map((n) => ({ id: n.id, at: n.createdAt, show: () => <NoticeItem notice={n} onDone={acted(n.id)} /> })),
     ...setups.map((s) => ({
       id: s.runId,
@@ -92,29 +105,27 @@ function Inbox() {
     shown.scrollIntoView({ block: "center" });
     scrolled.current = item ?? null;
   }, [item, items.data, toldList.data, failures.data, updates.data]);
-  // After an action on a notice or a setup: what it did, said as a polite status (shown when another person had
+  // After an action on an item: what it did, said as a polite status (shown when another person had
   // answered it `first`, as nothing the reader did says it), and focus on the next waiting
-  // item's heading, or on Done's once none is left (there once the lists are read again).
-  const [said, setSaid] = useState({ text: "", first: false });
-  const focusTo = useRef<string | null>(null);
+  // item's heading (its own while it `stays`), or on Done's once none is left (there once the lists are read again;
+  // a failure isn't listed there, so the last one may leave only the page's title), unless they are in another item by then.
+  const [said, setSaid] = useState({ text: "", first: false, count: 0 });
+  const focusTo = useRef<{ from: string; to: string } | null>(null);
   const doneHeading = useRef<HTMLHeadingElement>(null);
   const acted =
-    (id: string) =>
+    (id: string, stays = false) =>
     (text: string, first = false) => {
-      const ids = waitingNow.map((e) => e.id);
+      const ids = [...waitingNow.map((e) => e.id), ...failed.map((f) => f.id)];
       const at = ids.indexOf(id);
-      focusTo.current = ids[at + 1] ?? ids[at - 1] ?? "done";
-      setSaid({ text, first });
+      const next = ids[at + 1] ?? ids[at - 1] ?? (failed.some((f) => f.id === id) && doneNow.length === 0 ? "title" : "done");
+      focusTo.current = { from: id, to: stays ? id : next };
+      setSaid((was) => ({ text, first, count: was.count + 1 }));
     };
   useEffect(() => {
-    const to = focusTo.current;
-    if (!to) return;
-    const li = to === "done" ? null : document.getElementById(`item-${to}`);
-    const target = to === "done" ? doneHeading.current : (li?.querySelector<HTMLElement>("h3") ?? li?.querySelector<HTMLElement>("article"));
-    if (!target) return;
-    if (!target.hasAttribute("tabindex")) target.tabIndex = -1;
-    target.focus();
-    focusTo.current = null;
+    if (!focusTo.current) return;
+    const { from, to } = focusTo.current;
+    const target = to === "done" ? doneHeading.current : to === "title" ? document.querySelector("h1") : itemHeading(to);
+    if (moveFocus(target, document.getElementById(`item-${from}`))) focusTo.current = null;
   });
   return (
     <>
@@ -166,11 +177,12 @@ function Inbox() {
         </section>
       )}
       <p role="status" className={said.first ? "mt-4 text-[14px] text-muted" : "sr-only"}>
-        {said.text}
+        {/* A new element each time: the same words twice are said twice. */}
+        <span key={said.count}>{said.text}</span>
       </p>
       {!actor && <StuckGroup list={stuckList} />}
-      {!actor && <FailedGroup list={failures} />}
-      {!actor && <UpdatesGroup list={updates} onMarked={(text) => setSaid({ text, first: false })} />}
+      {!actor && <FailedGroup list={failures} onDone={acted} />}
+      {!actor && <UpdatesGroup list={updates} onMarked={(text) => setSaid((was) => ({ text, first: false, count: was.count + 1 }))} />}
       {doneNow.length > 0 && (
         <section aria-label={t("inbox.done")} className="mt-10">
           <h2 ref={doneHeading} tabIndex={-1} className="mb-3 text-[13px] font-medium uppercase tracking-wide text-muted">
@@ -240,7 +252,7 @@ function StuckGroup({ list }: { list: UseQueryResult<{ signIns: LostSignIn[]; ru
 }
 
 /** Your runs that failed by themselves (`runs.failures`). */
-function FailedGroup({ list }: { list: UseQueryResult<FailureEntry[]> }) {
+function FailedGroup({ list, onDone }: { list: UseQueryResult<FailureEntry[]>; onDone: (id: string) => OnDone }) {
   const { t } = useTranslation("questions");
   const failed = list.data ?? [];
   if (list.error && !list.data)
@@ -256,7 +268,7 @@ function FailedGroup({ list }: { list: UseQueryResult<FailureEntry[]> }) {
       <ul className="flex flex-col gap-4">
         {failed.map((f) => (
           <li key={f.id} id={`item-${f.id}`}>
-            <FailureItem failure={f} />
+            <FailureItem failure={f} onDone={onDone(f.id)} />
           </li>
         ))}
       </ul>

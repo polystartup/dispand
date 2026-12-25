@@ -128,6 +128,7 @@
     "delete": "Delete {{title}}",
     "renameFailed": "Could not rename the widget. Try again.",
     "deleteFailed": "Could not delete the widget. Try again.",
+    "deleted": "“{{title}}” deleted.",
     "rowsFailed": "Could not load the rows.",
     "noRows": "No rows yet.",
     "untitled": "Untitled",

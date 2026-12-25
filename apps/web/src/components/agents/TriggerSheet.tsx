@@ -1,6 +1,8 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { RadioGroup } from "radix-ui";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { DeleteTrigger } from "./DeleteTrigger.tsx";
 import { SaveButton } from "@/components/ui/save";
@@ -10,7 +12,6 @@ import { Overridden } from "../settings/Overridden.tsx";
 import { SpendingLimits } from "../settings/AgentSpending.tsx";
 import { StemMarks } from "../settings/StemMarks.tsx";
 import { Textarea } from "@/components/ui/textarea";
-import { cn } from "@/lib/utils";
 import { orpc } from "../../lib/api.ts";
 import { useScheduleTimezone } from "../../lib/timezone.ts";
 import { FormField } from "../settings/parts.tsx";
@@ -50,7 +51,8 @@ type Props = {
   onClose: () => void;
 };
 
-const segment = "min-h-11 rounded-lg py-1.5 text-[13px] font-medium transition";
+const segment =
+  "min-h-11 rounded-lg py-1.5 text-[13px] font-medium transition text-muted hover:text-fg data-[state=checked]:bg-surface data-[state=checked]:text-fg data-[state=checked]:shadow-card";
 
 /** Creates or edits one of an agent's triggers. A trigger keeps its kind: manual (chat or button), schedule or table change. Mount it only while open. */
 export function TriggerSheet({ agentId, trigger: given, tableId, onClose }: Props) {
@@ -229,25 +231,18 @@ export function TriggerSheet({ agentId, trigger: given, tableId, onClose }: Prop
           </FormField>
           <div>
             <p className="mb-1.5 text-[13px] font-medium text-muted">{t("sheet.starts")}</p>
-            <div
-              role="radiogroup"
+            <RadioGroup.Root
+              value={starts}
+              onValueChange={(s) => pickStart(s as Starts)}
               aria-label={t("sheet.starts")}
               className={cn("grid gap-1 rounded-xl bg-active p-1", choices.length > 1 && "grid-cols-2", choices.length > 2 && "sm:grid-cols-3")}
             >
               {choices.map((s) => (
-                <button
-                  key={s}
-                  type="button"
-                  role="radio"
-                  aria-checked={starts === s}
-                  disabled={s === "schedule" && !zone}
-                  onClick={() => pickStart(s)}
-                  className={cn(segment, starts === s ? "bg-surface shadow-card" : "text-muted hover:text-fg")}
-                >
+                <RadioGroup.Item key={s} value={s} disabled={s === "schedule" && !zone} className={segment}>
                   {t(`sheet.start.${s}.label`)}
-                </button>
+                </RadioGroup.Item>
               ))}
-            </div>
+            </RadioGroup.Root>
             <p className="mt-1.5 text-[12px] text-faint">{t(`sheet.start.${starts}.hint`)}</p>
           </div>
           <FormField label={t("sheet.instructions")} htmlFor="trigger-instructions" hint={t("sheet.instructionsHint")}>

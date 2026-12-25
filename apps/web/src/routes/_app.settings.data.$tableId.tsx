@@ -16,6 +16,7 @@ import { StateTabs } from "../components/settings/Tabs.tsx";
 import { TableTriggers, tableTriggers } from "../components/data/TableTriggers.tsx";
 import { type DataSearch, parseDataSearch, toDataSearch } from "../lib/data-search.ts";
 import { orpc } from "../lib/api.ts";
+import { usePageTitle } from "../lib/page-title.ts";
 import { refused } from "../lib/run-watch.ts";
 
 const TABS = ["rows", "triggers", "memory"] as const;
@@ -40,6 +41,8 @@ function TablePage() {
   const queryClient = useQueryClient();
   const navigate = useNavigate({ from: Route.fullPath });
   const table = useQuery(orpc.tables.get.queryOptions({ input: { id: tableId } }));
+  // A refused read keeps the last data: nothing of a table that can't be shown stays in the tab's title.
+  usePageTitle(refused(table.error) ? undefined : table.data?.name);
   const triggers = useQuery(tableTriggers(tableId));
   const [name, setName] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
