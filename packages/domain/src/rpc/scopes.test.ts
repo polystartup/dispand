@@ -1,8 +1,8 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import ts from "typescript";
 import { expect, test } from "vitest";
-import { parse, owner, unwrap, where } from "../test-support-source.ts";
+import { eachParsed, owner, unwrap, where } from "../test-support-source.ts";
 import { manager, member, notJob, orgOwner, reader, READER_PROCEDURES, signedIn } from "./context.ts";
 import { router } from "./router.ts";
 
@@ -11,6 +11,8 @@ const sources = (dir: string): string[] =>
   readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
     e.isDirectory() ? sources(join(dir, e.name)) : /\.ts$/.test(e.name) && !/\.test\.ts$/.test(e.name) ? [join(dir, e.name)] : [],
   );
+// Every source file, parsed once for the scans below and yielding between files, so the worker's timers keep running.
+const files = await eachParsed(sources(src), (source, path) => [{ path, source }]);
 
 /** Every procedure of the router, by its path, with the middlewares it runs. */
 function procedures(at: Record<string, unknown>, path: string[] = []): { path: string; middlewares: unknown[] }[] {
@@ -27,8 +29,7 @@ function procedures(at: Record<string, unknown>, path: string[] = []): { path: s
  */
 function organizationScopes(): string[] {
   const found: string[] = [];
-  for (const path of sources(src)) {
-    const file = ts.createSourceFile(path, readFileSync(path, "utf8"), ts.ScriptTarget.Latest, true);
+  for (const { path, source } of files) {
     const visit = (node: ts.Node) => {
       const scope = ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === "inScope" ? node.arguments[0] : undefined;
       if (scope && ts.isObjectLiteralExpression(scope)) {
@@ -42,7 +43,7 @@ function organizationScopes(): string[] {
       }
       ts.forEachChild(node, visit);
     };
-    visit(file);
+    visit(source);
   }
   return found;
 }
@@ -100,7 +101,7 @@ test("every procedure admits its caller through a gate, but the few meant to be 
  */
 function jobRefusals(): string[] {
   const found: string[] = [];
-  for (const path of sources(src)) {
+  for (const { path, source } of files) {
     const visit = (node: ts.Node) => {
       if (ts.isIfStatement(node) && !node.elseStatement) {
         const condition = unwrap(node.expression);
@@ -113,7 +114,7 @@ function jobRefusals(): string[] {
       }
       ts.forEachChild(node, visit);
     };
-    visit(parse(path));
+    visit(source);
   }
   return found;
 }
@@ -235,10 +236,9 @@ const READER_VARIANTS: Record<string, string[]> = {
  */
 function readerReads(): string[] {
   const found = new Set<string>();
-  for (const path of sources(src)) {
+  for (const { path, source } of files) {
     const file = relative(src, path);
     if (file === "db/schema.ts") continue;
-    const source = parse(path);
     const add = (node: ts.Node, name: string) => found.add(`${file}#${owner(node)?.path ?? "?"} ${name}`);
     const names = new Map<string, string>(["workspaceMembers", ...(READER_VARIANTS[file] ?? [])].map((name) => [name, name]));
     /** The module `specifier` names, when it holds reader variants. */
@@ -366,7 +366,7 @@ function notMembers(): string[] {
     const value = unwrap(node);
     return ts.isStringLiteralLike(value) && value.text === "member";
   };
-  for (const path of sources(src)) {
+  for (const { path, source } of files) {
     const visit = (node: ts.Node) => {
       if (
         ts.isBinaryExpression(node) &&
@@ -376,7 +376,7 @@ function notMembers(): string[] {
         found.push(`${relative(src, path)}#${owner(node)?.path ?? "?"}`);
       ts.forEachChild(node, visit);
     };
-    visit(parse(path));
+    visit(source);
   }
   return found;
 }
