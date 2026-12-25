@@ -500,6 +500,7 @@
       "operations": "These changes aren't ones of what the trigger watches.",
       "interaction": "Questions and Approvals no longer start Jobs.",
       "noFields": "A Job has no fields.",
+      "noConditions": "A Job has no values to set conditions on.",
       "argumentsTooLarge": "The arguments are larger than 16 KiB.",
       "pollSource": "A poll names one server or one catalog entry, not both."
     },

@@ -1,9 +1,13 @@
 import { z } from "zod";
+import { Filter } from "../data/query.ts";
 import type { MessageKey } from "../messages/index.ts";
 import { StorableText } from "../text.ts";
 import { widensWhenAbsent } from "../platform/strict-input.ts";
 
 // Pure: what a trigger is, for the procedures, the engine and the web app.
+
+/** The most conditions a Table change trigger holds. */
+export const MAX_CONDITIONS = 5;
 
 /** A poll's arguments as JSON, at most: well inside a runner message once `{{lastPoll}}` is filled. */
 export const MAX_POLL_ARGUMENTS = 16 * 1024;
@@ -97,6 +101,8 @@ export const TriggerConfig = z.discriminatedUnion("kind", [
         .min(1)
         .max(3),
       fields: widensWhenAbsent(z.array(z.string().max(100)).min(1).max(100).optional()),
+      /** What the row's values must say, all of them, for a change to start a Job: a table view's filters, by field id. */
+      conditions: z.array(Filter).min(1).max(MAX_CONDITIONS).optional(),
     })
     .refine((c) => c.tableId !== INTERACTION, { error: "triggers.invalid.interaction" satisfies MessageKey, path: ["tableId"] })
     .refine((c) => c.operations.every((o) => operationsOf(c.tableId).includes(o)), {
@@ -104,8 +110,10 @@ export const TriggerConfig = z.discriminatedUnion("kind", [
       path: ["operations"],
     })
     .refine((c) => c.tableId !== JOB || !c.fields, { error: "triggers.invalid.noFields" satisfies MessageKey, path: ["fields"] })
+    .refine((c) => c.tableId !== JOB || !c.conditions, { error: "triggers.invalid.noConditions" satisfies MessageKey, path: ["conditions"] })
     // Fields are for changed rows only: kept without them, they would matter to nothing and show nowhere.
     .overwrite(({ fields, ...c }) => (fields && c.operations.includes("updated") ? { ...c, fields } : c)),
+
   PollConfig,
 
   /** Fired by a call to its URL (`triggers/webhooks.ts`): one Job per delivery, told what was sent. Its URL is made by a person, never in its config. */
