@@ -222,8 +222,9 @@
   once (one `plugin_readings` row per plugin and commit, whatever retries). Code computes the fact: what changed in the
   plugin's files and what in the workspace uses it (`pluginUses`); nothing used, no Job and no model call. Otherwise one
   Job of Stem's, built like a hand-off's: no skill, tool, bundle, table, memory, consult or escalation, `only:
-  ["notes_propose"]`, marked steered as it is made (`job.steered`), and on a cloud harness only (on Claude Code or Codex,
-  `only` limits Dispand's tools but not the CLI's own). Every value it reads (the difference, each use's current text,
+  ["notes_propose"]`, marked steered as it is made (`job.steered`), and on Stem's own cloud harness only, whatever its
+  model rule, checked by the engine as it makes the Job (on Claude Code or Codex, `only` limits Dispand's tools but not
+  the CLI's own). Every value it reads (the difference, each use's current text,
   the author's changelog since the installed version) comes in a data block of its own. A restricted cloud session is
   offered neither `ask_user` nor `request_approval`, so it asks nobody anything in its own words. `notes_propose` takes a
   fixed shape (`plugins/notes-input.ts`): per person, the new text of fields of listed uses, each naming a changed
