@@ -192,6 +192,8 @@ const ELSEWHERE: Record<string, string> = {
   "skills/package.ts MAX_FRONTMATTER": "A new package's: one stored before it is read as it is (`SkillTexts`), below",
   "skills/package.ts MAX_FRONTMATTERS": "One read's together, as each of a new package's",
   "skills/proposed.ts MAX_AGENT_SKILLS": "What an approved proposal may add to an agent, whose own list is longer (`AgentFields`)",
+  "plugins/notes-input.ts MAX_VALUE": "A fix Stem drafts from a plugin's release notes: a proposal's item, not in the setup",
+  "plugins/release-notes-job.ts MAX_SHOWN": "What Stem's Job is shown of each text it may fix",
   "plugins/read-plugin.ts MAX_AGENT_PROMPT": "An agent's prompt has the same (`AgentFields`)",
   ...Object.fromEntries(
     [

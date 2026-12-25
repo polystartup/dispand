@@ -101,7 +101,7 @@ export const IDS: Record<Kind, Record<string, Kind>> = {
     "approvals[].approvedById": "people",
   },
   memories: { ownerId: "people", tableId: "tables", agentId: "agents", "writtenBy.agentId": "agents" },
-  settings: {},
+  settings: { releaseNotesById: "people" },
   budgets: { agentId: "agents", triggerId: "triggers", setById: "people" },
   prices: { harnessId: "harnesses", setById: "people" },
   decisions: { agentId: "agents", toolId: "tools" },

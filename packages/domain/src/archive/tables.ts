@@ -113,6 +113,7 @@ export const TABLES: Record<string, Place[]> = {
   proposals: HISTORY,
   setup_steps: HISTORY,
   plugin_conflicts: HISTORY,
+  plugin_readings: HISTORY,
   roots: HISTORY,
   trigger_fires: HISTORY,
   schedule_fires: HISTORY,
@@ -130,6 +131,7 @@ export const TABLES: Record<string, Place[]> = {
   email_failure_deliveries: RUNNER,
   subscription_enrollments: RUNNER,
   subscription_limits: RUNNER,
+  subscription_plan_caps: RUNNER,
   personal_grants: RUNNER,
 
   directory_skills: stays("A cache, read again by the next search: the community mark travels on each plugin and skill"),

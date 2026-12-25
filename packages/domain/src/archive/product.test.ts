@@ -158,7 +158,7 @@ async function modelOf(context: Context) {
         const { skills, manifest } = entry ?? {};
         return {
           ...{ ...common, source: "git" as const, marketplaceId: its("marketplaces", p.marketplaceId!), entryName: p.entryName!, url: p.url!, sha: p.sha! },
-          ...{ community: p.community, root: p.nativeRoot, contentDigest: p.contentDigest, autoUpdateById: to("people", p.autoUpdateBy) },
+          ...{ community: p.community, version: p.version, root: p.nativeRoot, contentDigest: p.contentDigest, autoUpdateById: to("people", p.autoUpdateBy) },
           updatedAt: p.updatedAt.toISOString(),
           entry: skills || manifest ? { ...(skills ? { skills } : {}), ...(manifest ? { manifest: JSON.stringify(manifest) } : {}) } : null,
           native:
