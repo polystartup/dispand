@@ -49,7 +49,7 @@ See [People and roles](../workspace/people.md). A member is trusted with what th
 
 A person's conversations with an agent are read only by that person, until they share one. Managers and the owner don't read them either. Sharing opens that one conversation and nothing else: not their other conversations or their private memory. A person who is removed from the workspace no longer keeps an agent working in their conversations. See [Private and shared conversations](../agents/conversations.md).
 
-Runs that belong to no conversation (a schedule's, a poll's, a button's or a table change's) are the workspace's, and every member reads them. Reading a run gives no control of it: a person's chat, for example, is stopped only by that person.
+Runs that belong to no conversation (a schedule's, a poll's, a button's or a table change's) are the workspace's, and every member reads them. Reading a run gives no control of it: a person's chat, for example, is stopped only by that person. A manager may stop a Job outside a conversation, and the workflow run of someone who can no longer open the workspace.
 
 ## What an agent can do
 

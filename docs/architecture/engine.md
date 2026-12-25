@@ -343,17 +343,26 @@ interval }`, interval in seconds, 60 to a day, default 300; migration 0045) make
   trigger's `poll_cursor` keeps the walk's `{{lastPoll}}`, when it began and the next page's
   token; each later call passes the token, a page naming the next is followed at once, one that
   doesn't ends the walk (the cursor cleared: only then does `{{lastPoll}}` move), at most 20 pages
-  a poll (`MAX_WALK_PAGES`; past them the walk goes on from its token at the next interval, and the
-  poll's message says so). A walk's items are first seen when it began, so the next walk's
+  a poll (`MAX_WALK_PAGES`; past them the walk goes on from its token at the next interval, or on the
+  next tick once a token it kept between two polls failed, as one that expires sooner than the
+  interval does, for 20 polls a walk (`MAX_QUICK_POLLS`), as a server may name a next page forever; the poll's message says so). A walk's items are first seen when it began, so the next walk's
   `ge {{lastPoll}}` repeats its boundary items, which `poll_items`' key drops. A first walk is a
   baseline across its pages (`last_checked_at` set when it ends). A next page that can't be
-  followed (not text, not a link, without the parameter, past 8 KiB) fails the poll and keeps the
-  cursor; a token is the server's opaque string, never in a message, a log or telemetry. Changing
+  followed (not text, not a link, without the parameter, past 8 KiB) fails the poll. A page that
+  fails keeps the cursor without its token, which the server may never take again: the next poll
+  starts the walk's own query over from its first page. A first walk keeps a token its own poll
+  got, and asks for that page again at the next poll: starting over would make a baseline of what
+  arrived since. It starts over once a poll's first call fails. A token is the server's opaque string, never in a message, a log or telemetry. Changing
   what the trigger reads clears the cursor (a new baseline); changing only its continuation keeps
   the walk's query and starts it over from its first page. A poll without a continuation
   reads one call's result, as before. A result the server cut short at its own cap
-  (`_meta.result_has_more`, `hasMore` over HTTP and in `tool.called`) is polled again on the
-  next tick. While this process's walks go on, its ticks claim no poll: each stays due for the
+  (`_meta.result_has_more`, `hasMore` over HTTP and in `tool.called`) keeps its walk (its query and,
+  for a first one, its baseline) and is polled again on the next tick, its message saying so, until
+  `MAX_CUT_SHORT` (3) such polls in a row found nothing new: a server that always cuts at the same items ends the walk without the rest.
+  A first walk never ends without the rest, as an item it never saw would start a Job once it comes
+  into view: from the third such poll in a row, whatever they found, each cut one is `failed`
+  (`engine.poll.firstCutShort`: add `{{lastPoll}}` or narrow the query), its items still recorded as
+  `baseline`, and the next comes at the interval, a new walk from the newest item found, until one is whole. A next link is trusted to cover what a page cut: a cut page that names a next page doesn't count as cut short (a server that flags every page would otherwise never finish a first read). While this process's walks go on, its ticks claim no poll: each stays due for the
   first tick after they end, a cut-short or bounded one included, so a walk never overlaps itself
   or another poll of its runner's tool here (across processes, the claim only keeps two from
   calling one poll for the same time). The Jobs a tick's walks start go on once they all end
@@ -641,7 +650,8 @@ UPDATE`, records nothing when the trigger was turned off or changed meanwhile, e
   source's spending row. Who is on it is never stored but read at use, as the gate reads each step,
   and a hold (at the scheduler's next tick), a limit's change, an answer and an Inbox read each
   reconcile the items with it: a source with Jobs opens one, pushed once, and one with none left
-  closes. A workflow run's is also its starter's, its `addressee_id`, who alone stops the run.
+  closes. A workflow run's is also its starter's, its `addressee_id`, who alone stops the run
+  while they may open the workspace.
   "Let them go on, up to $X each" sets each shown Job's own limit (`runs.job_limit_cents`) and
   "Stop" stops them, each only for the Jobs it showed that are still on it, with
   `budget.jobLimitAnswered`; nothing but a person answers it. A Job a conversation consulted is

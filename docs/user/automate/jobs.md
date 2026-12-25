@@ -78,7 +78,7 @@ A chat Job completes by itself after 30 minutes without activity. Writing in the
 
 - **Stop response**, in the chat, interrupts the agent's current turn. The conversation stays open, and the Job goes on.
 - **Stop** on the Job's page ends the whole Job. Select **Stop this run** to confirm, or **Keep it going**. Its open steps fail with "Stopped.", its waiting Questions and Approvals expire and its sessions end. What it did so far stays.
-- **Stop** shows to the Job's person: your chats, your button presses, and the Jobs of the triggers you own. A manager of the workspace also stops a colleague's Job, but not a chat, a Job a chat consulted, or a workflow run: only their person stops those.
+- **Stop** shows to the Job's person: your chats, your button presses, and the Jobs of the triggers you own. A manager of the workspace also stops a colleague's Job, but not a chat or a Job a chat consulted: only their person stops those. A workflow run is stopped by its person too, or by a manager once that person can no longer open the workspace.
 - A paused Job held by a budget can be stopped from **Spending**, with **See what waits**. See [Budgets and spending](budgets.md#stop-what-waits).
 - A [checkpoint](checkpoints.md) lets you stop all the Jobs of one root cause at once with **Stop this work**.
 - A limit per Job lets you stop the Job from the Inbox with **Stop this Job**.

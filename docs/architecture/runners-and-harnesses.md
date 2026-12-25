@@ -92,7 +92,7 @@
   (`Scheduler.recordPoll` compares the tool's runner and permission revision with those it called).
   A session that starts on the source between the check and the write keeps the tool's server
   until it ends, its grants reset; the move lists the tools it left, and running it again moves
-  them. A poll whose walk can't finish (its source no longer takes the token) would hold its tool
+  them. A poll whose walk can't finish (its source no longer answers) would hold its tool
   for good: a manager may move such a tool anyway (`abandon`), once told it drops that walk and its
   deferred items; the Audit row says so (`outcome: poll-abandoned`). Anything else holding the tool
   still keeps it. `runners.work` lists what is

@@ -641,7 +641,7 @@ const letGoOn = managerProcedure
 /**
  * "Stop these 3 Jobs", once confirmed: of the Jobs its limit-per-Job item showed, those a limit per
  * Job still holds, by id, checked again under their locks. A manager's, with `budget.jobLimitAnswered`; but a
- * workflow run is its starter's alone to stop, and a Job a conversation consulted its person's, shared or not (`itemJobs`).
+ * workflow run is its starter's alone to stop while they may open the workspace, and a Job a conversation consulted its person's, shared or not (`itemJobs`).
  */
 const stopJobLimit = memberProcedure
   .use(notJob)

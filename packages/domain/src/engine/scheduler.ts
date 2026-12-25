@@ -222,8 +222,12 @@ export const NEEDS_SIGN_IN_POLL = stored("tools.fail.pollNeedsSignIn");
 const POLLS_KEPT = 20;
 /** Poll items inserted per statement. */
 const INSERT_CHUNK = 1000;
-/** Pages one poll reads of a walk; past them, the walk goes on at its next interval. */
+/** Pages one poll reads of a walk; past them, the walk goes on at its next interval, or on the next tick once it lost a token between two polls (`MAX_QUICK_POLLS`). */
 export const MAX_WALK_PAGES = 20;
+/** Polls in a row that the server cut short and that found nothing new, before the walk ends without the rest; in a first walk, whatever they found, before it fails until one is whole. */
+export const MAX_CUT_SHORT = 3;
+/** Polls of one walk made on the next tick rather than at its interval, once it lost a token between two polls. shortcut: past 420 pages with a token that expires within the interval, a walk never ends; raise it if a real source is that long. */
+export const MAX_QUICK_POLLS = 20;
 
 type EventRow = typeof events.$inferSelect;
 
@@ -245,6 +249,7 @@ type Claimed = {
   lastPoll: string;
   startedAt: Date;
   token: string | null;
+  cutShort: number;
 };
 /** One page of a poll recorded: what it found, and where the walk is. */
 type Page = { status: Exclude<PollStatus, "calling">; found: number; fresh: number; runIds: string[]; token: string | null };
@@ -646,9 +651,12 @@ export class Scheduler {
         continue;
       }
       // A walk under way goes on with its own query, from its next page (from its first again
-      // when its continuation changed: `token` null).
+      // when its continuation changed, a page failed or the server cut it short: `token` null).
       const cursor = t.pollCursor;
-      if (cursor) {
+      // But a first walk failing because it is always cut short: it asks anew, from its newest item
+      // on, so one whose query holds `{{lastPoll}}` narrows until it is whole.
+      const failing = t.lastCheckedAt === null && cursor?.token === null && (cursor.cutShort ?? 0) >= MAX_CUT_SHORT;
+      if (cursor && !failing) {
         claimed.push({
           pollId,
           workspaceId,
@@ -658,6 +666,7 @@ export class Scheduler {
           lastPoll: cursor.lastPoll,
           startedAt: new Date(cursor.startedAt),
           token: cursor.token,
+          cutShort: cursor.cutShort ?? 0,
         });
         continue;
       }
@@ -677,6 +686,7 @@ export class Scheduler {
         lastPoll: (newest?.at ?? t.createdAt).toISOString(),
         startedAt: now,
         token: null,
+        cutShort: cursor?.cutShort ?? 0,
       });
     }
     return claimed;
@@ -685,7 +695,7 @@ export class Scheduler {
   /**
    * One claimed poll: its call, then its items recorded. With a continuation, the walk's next
    * pages follow at once (one fixed query, the server's token passed on each later call), up to
-   * `MAX_WALK_PAGES`; past them the walk goes on at the next interval. In a `scheduler.poll` span
+   * `MAX_WALK_PAGES`; past them the walk goes on at the next interval (`recordPoll`: or the next tick). In a `scheduler.poll` span
    * with counts and kinds only, never an item, an argument, the result or a token.
    */
   private runPoll(c: Claimed, now: Date): Promise<string[]> {
@@ -782,9 +792,14 @@ export class Scheduler {
    * again. Items are first seen when their walk began. The first walk records what exists as
    * `baseline`; later ones record new items `deferred` and start what the trigger has room for,
    * each Job in the same transaction as its item's row. A page with a `token` keeps the walk on the
-   * trigger; one without ends it (the next walk's `{{lastPoll}}` moves only then), and a result
-   * the server cut short (`more`) is polled again on the next tick. A trigger turned off or
-   * changed during the call records nothing. The poll's row counts all its pages.
+   * trigger; one without ends it (the next walk's `{{lastPoll}}` moves only then); one that failed
+   * starts it over from its first page (the first walk only when its token came from an earlier poll:
+   * else the next poll asks for that page again); and a result the server cut short (`more`) keeps it too,
+   * asked again from its first page on the next tick, until `MAX_CUT_SHORT` such polls in a row
+   * found nothing new. In the first walk they count whatever they found, and from then on each cut
+   * one is `failed`, at the interval, its items still `baseline`: what it never saw must start no
+   * Job once it comes into view. A trigger turned off or changed during the call records nothing. The poll's
+   * row counts all its pages.
    */
   private async recordPoll(
     tx: Tx,
@@ -821,7 +836,23 @@ export class Scheduler {
     const repointed = !tool || tool.runnerId !== walk.tool.runnerId || tool.permissionRevision !== walk.tool.permissionRevision;
     if (!trigger?.enabled || canonicalJson(trigger.config) !== canonicalJson(c.trigger.config) || repointed)
       return finish("skipped", { message: stored("engine.poll.changed") });
-    if ("error" in polled) return finish("failed", { message: polled.error });
+    if ("error" in polled) {
+      // Its token may never be taken again: the walk starts over from its first page, with its own query.
+      // A first walk keeps one this poll got: starting over would make a baseline of what arrived since.
+      if (trigger.pollCursor && (trigger.lastCheckedAt !== null || walk.pages === 1))
+        await tx
+          .update(triggers)
+          .set({
+            pollCursor: {
+              ...trigger.pollCursor,
+              token: null,
+              // The poll's first call: its token was lost while it waited.
+              ...(trigger.pollCursor.token !== null && walk.pages === 1 ? { tokenLost: trigger.pollCursor.tokenLost ?? 0 } : {}),
+            },
+          })
+          .where(eq(triggers.id, trigger.id));
+      return finish("failed", { message: polled.error });
+    }
     const baseline = trigger.lastCheckedAt === null;
     const values = polled.items.map((item) => ({
       id: newId("item"),
@@ -850,25 +881,49 @@ export class Scheduler {
     walk.totals.fresh += fresh.length;
     const noId = { count: polled.noId, path: c.trigger.config.idPath };
     const more = token !== null && walk.last ? { pages: walk.pages } : null;
+    // The walk's last page, cut short by the server: what it left out is asked for with the same query.
+    const cut = walk.more && token === null;
+    // A first read counts each: what keeps arriving would else have it asked again on every tick.
+    const cutShort = !cut ? c.cutShort : baseline || walk.totals.fresh === 0 ? c.cutShort + 1 : 0;
+    const again = cut && cutShort < MAX_CUT_SHORT;
+    // A first read never ends without the rest: it fails, at its interval, until one is whole.
+    const incomplete = baseline && cut && !again;
     const note = polled.noId
       ? more
         ? stored("engine.poll.noIdAndPages", { ...noId, ...more })
-        : stored("engine.poll.noId", noId)
+        : stored(cut ? "engine.poll.noIdAndCutShort" : "engine.poll.noId", noId)
       : more
         ? stored("engine.poll.pages", more)
-        : null;
+        : cut
+          ? stored("engine.poll.cutShort")
+          : null;
     const set = { ...walk.totals, message: note };
-    // Where the walk is: its token kept for the next page, or the walk ended.
-    const cursor: PollCursor | null = token === null ? null : { lastPoll: c.lastPoll, startedAt: c.startedAt.toISOString(), token };
+    // Where the walk is: its token kept for the next page, none to start over, or the walk ended.
+    // Counted for the whole walk, not from each lost token: one that never ends would lose another and go on.
+    const quickPolls = trigger.pollCursor?.tokenLost;
+    const quick = more !== null && quickPolls !== undefined && quickPolls < MAX_QUICK_POLLS;
+    const tokenLost = quick ? quickPolls + 1 : quickPolls;
+    const cursor: PollCursor | null =
+      token === null && !again && !incomplete
+        ? null
+        : {
+            lastPoll: c.lastPoll,
+            startedAt: c.startedAt.toISOString(),
+            token,
+            ...(cutShort ? { cutShort } : {}),
+            ...(tokenLost !== undefined ? { tokenLost } : {}),
+          };
     await tx
       .update(triggers)
       .set({
         pollCursor: cursor,
-        ...(baseline && token === null ? { lastCheckedAt: c.startedAt } : {}),
-        // The server stopped at its own cap: asked again on the next tick, not after the interval.
-        ...(walk.more && token === null ? { nextFireAt: now } : {}),
+        ...(baseline && cursor === null ? { lastCheckedAt: c.startedAt } : {}),
+        // On the next tick, not after the interval: the server stopped at its own cap, or the walk
+        // stopped at 20 pages with a token that wouldn't outlast the interval, as one didn't before.
+        ...(again || quick ? { nextFireAt: now } : {}),
       })
       .where(eq(triggers.id, trigger.id));
+    if (incomplete) return finish("failed", { ...set, message: stored("engine.poll.firstCutShort", { lastPoll: "{{lastPoll}}" }) });
     if (baseline) return finish("baseline", set, [], token);
     const deferred = fresh.filter((i) => i.status === "deferred");
     const runIds = deferred.length ? await this.fireItems(tx, trigger, deferred, now, await this.room(tx, trigger, now)) : [];

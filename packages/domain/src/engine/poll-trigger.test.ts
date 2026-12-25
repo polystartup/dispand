@@ -11,7 +11,7 @@ import { startFakeMcp } from "../tools/test-server.ts";
 import type { TriggerConfig } from "../triggers/model.ts";
 import { Engine } from "./engine.ts";
 import { FakeAdapter } from "./test-support.ts";
-import { MAX_WALK_PAGES, Scheduler, SCHEDULER_TICK_MS } from "./scheduler.ts";
+import { MAX_CUT_SHORT, MAX_QUICK_POLLS, MAX_WALK_PAGES, Scheduler, SCHEDULER_TICK_MS } from "./scheduler.ts";
 import { createEngine } from "./cli-harness.ts";
 import { transientFailure } from "./poll-retry.ts";
 import { fakeModel, say, use, type Script } from "../cloud/test-model.ts";
@@ -715,7 +715,7 @@ test("more mail with one timestamp than a page holds, then newer mail: every one
   expect(await s.jobsOf(trigger.id)).toHaveLength(30);
 });
 
-test("a first walk is a baseline across its pages; a page that fails keeps the walk, which goes on from its token with its own query", async () => {
+test("a first walk is a baseline across its pages; a page that fails starts the walk over from its first page, with its own query", async () => {
   const s = await setup();
   const scheduler = s.scheduler();
   const trigger = await watchPaged(s);
@@ -731,12 +731,17 @@ test("a first walk is a baseline across its pages; a page that fails keeps the w
   expect(await scheduler.tick()).toHaveLength(10);
   expect((await s.pollsOf(trigger.id)).at(-1)).toMatchObject({ status: "failed", found: 10, fresh: 10 });
   const [stored] = await s.context.db.select().from(triggers).where(eq(triggers.id, trigger.id));
-  expect(stored!.pollCursor).toEqual({ lastPoll: "2026-11-12T09:00:00.000Z", startedAt: "2026-11-12T09:05:00.000Z", token: "tok-10" });
+  expect(stored!.pollCursor).toEqual({ lastPoll: "2026-11-12T09:00:00.000Z", startedAt: "2026-11-12T09:05:00.000Z", token: null });
 
+  // Not from that token, which the server may never take again; what the first page repeats starts nothing.
   s.paging.failAt = undefined;
+  const before = s.calls.length;
   s.time.add(5 * MINUTE);
   expect(await scheduler.tick()).toHaveLength(2);
-  expect(s.calls.at(-1)).toEqual({ filter: "receivedDateTime ge 2026-11-12T09:00:00.000Z", top: 10, skiptoken: "tok-10" });
+  expect(s.calls.slice(before)).toEqual([
+    { filter: "receivedDateTime ge 2026-11-12T09:00:00.000Z", top: 10 },
+    { filter: "receivedDateTime ge 2026-11-12T09:00:00.000Z", top: 10, skiptoken: "tok-10" },
+  ]);
   // Its items were first seen when the walk began.
   expect(new Set((await s.itemsOf(trigger.id)).filter((i) => i.itemId.startsWith("new")).map((i) => i.firstSeen.toISOString()))).toEqual(
     new Set(["2026-11-12T09:05:00.000Z"]),
@@ -746,6 +751,56 @@ test("a first walk is a baseline across its pages; a page that fails keeps the w
   expect(s.calls.at(-1)).toEqual({ filter: "receivedDateTime ge 2026-11-12T09:05:00.000Z", top: 10 });
   // The server's token is never shown.
   for (const p of await s.pollsOf(trigger.id)) expect(p.message ?? "").not.toContain("tok-");
+});
+
+/** A server listing the mails newest first, 10 a page, whose page at `failing.at` fails while that is set. */
+const newestFirst = (s: Awaited<ReturnType<typeof setup>>) => {
+  const failing: { at?: string } = {};
+  const tokens: unknown[] = [];
+  const polls: PollCaller = {
+    call: async (_tool, _action, args) => {
+      const token = args.skiptoken as string | undefined;
+      tokens.push(token);
+      if (token !== undefined && token === failing.at) return { ok: false, error: "timed out" };
+      const from = token === undefined ? 0 : Number(token.slice("tok-".length));
+      const value = s.mailbox.toReversed().slice(from, from + 10);
+      const next = from + 10 < s.mailbox.length ? { "@odata.nextLink": `https://graph.example.com/v1.0/me/messages?$skiptoken=tok-${from + 10}` } : {};
+      return { ok: true, data: { value, ...next }, hasMore: false };
+    },
+  };
+  return { failing, tokens, polls };
+};
+
+test("a first walk whose later page fails once goes on from that page, so what arrived since still starts its Job", async () => {
+  const s = await setup();
+  const trigger = await watchPaged(s);
+  s.mailbox.push(...mails("old", 25, "2026-11-12T08:30:00.000Z"));
+  const { failing, tokens, polls } = newestFirst(s);
+  const scheduler = s.scheduler(polls);
+  failing.at = "tok-10";
+  await scheduler.tick();
+  failing.at = undefined;
+  s.mailbox.push(...mails("new", 1, "2026-11-12T09:02:00.000Z"));
+  s.time.add(5 * MINUTE);
+  await scheduler.tick();
+  expect(tokens).toEqual([undefined, "tok-10", "tok-10", "tok-20"]);
+  s.time.add(5 * MINUTE);
+  expect(await scheduler.tick()).toHaveLength(1);
+  expect((await s.jobsOf(trigger.id)).map((j) => j.cause)).toMatchObject([{ itemId: "new01" }]);
+});
+
+test("a first walk whose token from an earlier poll is refused starts over from its first page", async () => {
+  const s = await setup();
+  await watchPaged(s);
+  s.mailbox.push(...mails("old", 15, "2026-11-12T08:30:00.000Z"));
+  const { failing, tokens, polls } = newestFirst(s);
+  const scheduler = s.scheduler(polls);
+  failing.at = "tok-10";
+  for (let i = 0; i < 3; i++) {
+    await scheduler.tick();
+    s.time.add(5 * MINUTE);
+  }
+  expect(tokens).toEqual([undefined, "tok-10", "tok-10", undefined, "tok-10"]);
 });
 
 test("a server returning next links forever is read 20 pages a poll; the walk goes on at the next interval, and the trigger's polls say so", async () => {
@@ -775,6 +830,80 @@ test("a server returning next links forever is read 20 pages a poll; the walk go
   expect(await cursorOf()).toBeNull();
 });
 
+test("a walk past 20 pages whose token expired before the next poll starts over and then goes on at once, to its end", async () => {
+  const s = await setup();
+  const trigger = await watchPaged(s);
+  s.mailbox.push(...mails("old", 25, "2026-11-12T08:30:00.000Z"));
+  // One mail a page; a next page's token is taken for one minute.
+  const polls: PollCaller = {
+    call: async (_tool, _action, args) => {
+      const [from, issued] = typeof args.skiptoken === "string" ? args.skiptoken.split("@").map(Number) : [0, s.time.now().getTime()];
+      if (s.time.now().getTime() - issued! > MINUTE) return { ok: false, error: "expired" };
+      const next = from! + 1 < s.mailbox.length ? { "@odata.nextLink": `https://graph.example.com/?$skiptoken=${from! + 1}@${s.time.now().getTime()}` } : {};
+      return { ok: true, data: { value: s.mailbox.slice(from, from! + 1), ...next }, hasMore: false };
+    },
+  };
+  const scheduler = s.scheduler(polls);
+  await scheduler.tick();
+  s.time.add(5 * MINUTE);
+  await scheduler.tick();
+  s.time.add(5 * MINUTE);
+  await scheduler.tick();
+  s.time.add(SCHEDULER_TICK_MS);
+  await scheduler.tick();
+  expect((await s.pollsOf(trigger.id)).map((p) => [p.status, p.found, p.fresh])).toEqual([
+    ["baseline", 20, 20],
+    ["failed", 0, 0],
+    ["baseline", 20, 0],
+    ["baseline", 5, 5],
+  ]);
+  s.mailbox.unshift(...mails("new", 1, "2026-11-12T09:11:00.000Z"));
+  s.time.add(5 * MINUTE);
+  expect(await scheduler.tick()).toHaveLength(1);
+});
+
+test("a walk that never ends goes back to its interval after one failed call and a bounded number of quick polls", async () => {
+  const s = await setup();
+  const trigger = await watchPaged(s, 1);
+  let calls = 0;
+  let failing = false;
+  const polls: PollCaller = {
+    call: async () => {
+      calls++;
+      if (failing) return { ok: false, error: "timed out" };
+      return { ok: true, data: { value: [], "@odata.nextLink": `https://graph.example.com/?$skiptoken=tok-${calls}` }, hasMore: false };
+    },
+  };
+  const scheduler = s.scheduler(polls);
+  await scheduler.tick();
+  s.time.add(5 * MINUTE);
+  failing = true;
+  await scheduler.tick();
+  failing = false;
+  s.time.add(5 * MINUTE);
+  // Two intervals' ticks: the poll that is due, then the quick ones, one a tick.
+  calls = 0;
+  for (let i = 0; i < (10 * MINUTE) / SCHEDULER_TICK_MS; i++) {
+    await scheduler.tick();
+    s.time.add(SCHEDULER_TICK_MS);
+  }
+  // Then one poll an interval, though a token is lost once more.
+  const [quick] = await s.context.db.select().from(triggers).where(eq(triggers.id, trigger.id));
+  s.time.add(quick!.nextFireAt!.getTime() - s.time.now().getTime());
+  failing = true;
+  await scheduler.tick();
+  failing = false;
+  s.time.add(5 * MINUTE);
+  const before = calls;
+  for (let i = 0; i < (5 * MINUTE) / SCHEDULER_TICK_MS; i++) {
+    await scheduler.tick();
+    s.time.add(SCHEDULER_TICK_MS);
+  }
+  expect(calls - before).toBe(MAX_WALK_PAGES);
+  // The due poll and the quick ones, then the call that failed.
+  expect(before).toBe((1 + MAX_QUICK_POLLS) * MAX_WALK_PAGES + 1);
+});
+
 test("a result the server cut short at its own cap (`hasMore`) is polled again on the next tick, through a runner or over HTTP", async () => {
   const s = await setup();
   await onRunner(s);
@@ -791,7 +920,8 @@ test("a result the server cut short at its own cap (`hasMore`) is polled again o
   s.time.add(SCHEDULER_TICK_MS);
   await scheduler.tick();
   expect(s.runnerCalls).toHaveLength(2);
-  expect((await s.pollsOf(trigger.id)).map((p) => p.status)).toEqual(["baseline", "polled"]);
+  // The rest of what the first poll found existed already: a baseline too.
+  expect((await s.pollsOf(trigger.id)).map((p) => p.status)).toEqual(["baseline", "baseline"]);
 
   await call(
     router.agents.update,
@@ -807,6 +937,140 @@ test("a result the server cut short at its own cap (`hasMore`) is polled again o
   s.time.add(SCHEDULER_TICK_MS);
   await scheduler.tick();
   expect(await s.pollsOf(http.id)).toHaveLength(2);
+});
+
+/** A server whose result is cut short: `part` gives what each of its calls returns of the mails the query matches, and whether it says there is more. */
+const cutting = (s: Awaited<ReturnType<typeof setup>>, part: (matching: Mail[], call: number) => { value: Mail[]; hasMore: boolean }) => {
+  const queries: string[] = [];
+  const polls: PollCaller = {
+    call: async (_tool, _action, args) => {
+      queries.push(String(args.filter));
+      const matching = s.mailbox.filter((m) => m.receivedDateTime! >= String(args.filter).slice("receivedDateTime ge ".length));
+      const { value, hasMore } = part(matching, queries.length);
+      return { ok: true, data: { value }, hasMore };
+    },
+  };
+  return { queries, polls };
+};
+
+test("a result the server cut short is asked again with the same query, so what it left out still starts its Jobs, and its polls say so", async () => {
+  const s = await setup();
+  const trigger = await watchPaged(s, 10, { continuation: undefined });
+  await s.scheduler().tick();
+  s.time.add(5 * MINUTE);
+  s.mailbox.push(...mails("new", 12, "2026-11-12T09:02:00.000Z"));
+  const { queries, polls } = cutting(s, (matching, call) =>
+    call === 1 ? { value: matching.slice(0, 10), hasMore: true } : { value: matching.slice(10), hasMore: false },
+  );
+  const scheduler = s.scheduler(polls);
+  expect(await scheduler.tick()).toHaveLength(10);
+  s.time.add(SCHEDULER_TICK_MS);
+  expect(await scheduler.tick()).toHaveLength(2);
+  expect(queries).toEqual(Array(2).fill("receivedDateTime ge 2026-11-12T08:00:00.000Z"));
+  expect((await s.pollsOf(trigger.id)).slice(1).map((p) => [p.status, p.fresh, p.message])).toEqual([
+    ["polled", 10, stored("engine.poll.cutShort")],
+    ["polled", 2, null],
+  ]);
+  // Whole: the next query is from when the first of these calls was made.
+  s.time.add(5 * MINUTE);
+  await scheduler.tick();
+  expect(queries.at(-1)).toBe("receivedDateTime ge 2026-11-12T09:05:00.000Z");
+});
+
+test("a server that always cuts its result at the same items is asked again a few times, then polled at its interval with the watermark moved", async () => {
+  const s = await setup();
+  const trigger = await watchPaged(s, 10, { continuation: undefined });
+  await s.scheduler().tick();
+  s.time.add(5 * MINUTE);
+  s.mailbox.push(...mails("new", 12, "2026-11-12T09:02:00.000Z"));
+  const { queries, polls } = cutting(s, (matching) => ({ value: matching.slice(0, 10), hasMore: matching.length > 10 }));
+  const scheduler = s.scheduler(polls);
+  for (let i = 0; i < 10; i++) {
+    await scheduler.tick();
+    s.time.add(SCHEDULER_TICK_MS);
+  }
+  expect(queries).toEqual(Array(1 + MAX_CUT_SHORT).fill("receivedDateTime ge 2026-11-12T08:00:00.000Z"));
+  const cut = (await s.pollsOf(trigger.id)).slice(1);
+  expect(cut.map((p) => p.message)).toEqual(cut.map(() => stored("engine.poll.cutShort")));
+  s.time.add(5 * MINUTE);
+  await scheduler.tick();
+  expect(queries.at(-1)).toBe("receivedDateTime ge 2026-11-12T09:05:00.000Z");
+  expect(await s.jobsOf(trigger.id)).toHaveLength(10);
+});
+
+test("a first poll the server cut short stays a baseline until its rest is read: what existed starts no Job", async () => {
+  const s = await setup();
+  const trigger = await watchPaged(s, 10, { continuation: undefined });
+  s.mailbox.push(...mails("old", 12, "2026-11-12T08:30:00.000Z"));
+  const { polls } = cutting(s, (matching, call) => ({ value: call === 1 ? matching.slice(0, 10) : matching, hasMore: call === 1 }));
+  const scheduler = s.scheduler(polls);
+  await scheduler.tick();
+  s.time.add(SCHEDULER_TICK_MS);
+  expect(await scheduler.tick()).toEqual([]);
+  expect((await s.itemsOf(trigger.id)).map((i) => i.status)).toEqual(Array(12).fill("baseline"));
+  s.mailbox.push(...mails("new", 1, "2026-11-12T09:02:00.000Z"));
+  s.time.add(5 * MINUTE);
+  expect(await scheduler.tick()).toHaveLength(1);
+});
+
+test("a first poll the server always cuts short fails after a few polls, then at its interval, and starts no Job for what it left out", async () => {
+  const s = await setup();
+  const trigger = await watchPaged(s, 10, { continuation: undefined, arguments: {} });
+  s.mailbox.push(...mails("old", 25, "2026-11-12T08:30:00.000Z"));
+  // The latest 10, whatever was read before.
+  const polls: PollCaller = {
+    call: async () => ({ ok: true, data: { value: s.mailbox.slice(-10) }, hasMore: s.mailbox.length > 10 }),
+  };
+  const scheduler = s.scheduler(polls);
+  const started: string[] = [];
+  for (let i = 0; i < 10; i++) {
+    started.push(...(await scheduler.tick()));
+    s.time.add(SCHEDULER_TICK_MS);
+  }
+  const failed = { status: "failed", message: stored("engine.poll.firstCutShort", { lastPoll: "{{lastPoll}}" }) };
+  expect(await s.pollsOf(trigger.id)).toMatchObject([
+    { status: "baseline", found: 10, fresh: 10, message: stored("engine.poll.cutShort") },
+    { status: "baseline", found: 10, fresh: 0 },
+    { ...failed, found: 10, fresh: 0 },
+  ]);
+  // The newest ones read, older ones come into view: recorded, and the trigger still fails.
+  s.mailbox.splice(-10);
+  s.time.add(5 * MINUTE);
+  started.push(...(await scheduler.tick()));
+  s.time.add(SCHEDULER_TICK_MS);
+  started.push(...(await scheduler.tick()));
+  expect((await s.pollsOf(trigger.id)).slice(3)).toMatchObject([{ ...failed, found: 10, fresh: 10 }]);
+  // Whole at last: the rest is the baseline's too, and only what comes later starts a Job.
+  s.mailbox.splice(-10);
+  s.time.add(5 * MINUTE);
+  started.push(...(await scheduler.tick()));
+  expect((await s.pollsOf(trigger.id)).at(-1)).toMatchObject({ status: "baseline", found: 5, fresh: 5, message: null });
+  expect((await s.itemsOf(trigger.id)).map((i) => i.status)).toEqual(Array(25).fill("baseline"));
+  expect(started).toEqual([]);
+  s.mailbox.push(...mails("new", 1, s.time.now().toISOString()));
+  s.time.add(5 * MINUTE);
+  expect(await scheduler.tick()).toHaveLength(1);
+});
+
+test("a first poll that failed for being cut short asks next for what came since its last items, so one with `{{lastPoll}}` recovers", async () => {
+  const s = await setup();
+  const trigger = await watchPaged(s, 10, { continuation: undefined });
+  s.mailbox.push(...mails("old", 25, "2026-11-12T08:30:00.000Z"));
+  const { queries, polls } = cutting(s, (matching) => ({ value: matching.slice(-10), hasMore: matching.length > 10 }));
+  const scheduler = s.scheduler(polls);
+  for (let i = 0; i < MAX_CUT_SHORT; i++) {
+    await scheduler.tick();
+    s.time.add(SCHEDULER_TICK_MS);
+  }
+  expect((await s.pollsOf(trigger.id)).at(-1)).toMatchObject({ status: "failed" });
+  s.time.add(5 * MINUTE);
+  await scheduler.tick();
+  expect(queries).toEqual([...Array(MAX_CUT_SHORT).fill("receivedDateTime ge 2026-11-12T08:00:00.000Z"), "receivedDateTime ge 2026-11-12T09:00:00.000Z"]);
+  expect((await s.pollsOf(trigger.id)).at(-1)).toMatchObject({ status: "baseline", message: null });
+  s.mailbox.push(...mails("new", 1, s.time.now().toISOString()));
+  s.time.add(5 * MINUTE);
+  expect(await scheduler.tick()).toHaveLength(1);
+  expect((await s.jobsOf(trigger.id)).map((j) => j.cause)).toMatchObject([{ itemId: "new01" }]);
 });
 
 test("a poll without a continuation reads one call's result, its next link left alone", async () => {

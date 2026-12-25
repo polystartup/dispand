@@ -11,6 +11,7 @@ import { lastPaused } from "./audit.ts";
 import { heldBy } from "./holds.ts";
 import { type JobLimitPayload, type NoticeAnswer, openNotice } from "./items.ts";
 import { jobSpent } from "./reservations.ts";
+import { personPresent } from "./waits.ts";
 import { hasJobLimit, limitsFor, stepsWhere } from "./scopes.ts";
 
 // The limit-per-Job Approval: one Inbox item per source of Jobs held at their limit per Job (the
@@ -188,7 +189,7 @@ export async function reconcileJobLimits(db: Db, workspaceId: string, now = new 
         ...(first.agentName ? { agentName: first.agentName } : {}),
         openedAt: now.toISOString(),
       };
-      // A workflow run's is its starter's too: theirs alone to stop.
+      // A workflow run's is its starter's too: theirs alone to stop while they may open the workspace.
       const id = await openNotice(tx, spendingId, payload, first.source.kind === "workflowRun" ? first.personId : null);
       await untraced(() => recordAudit(tx, itemRow(workspaceId, id, "question.asked", { scope: "job" })));
       return true;
@@ -207,8 +208,8 @@ export async function reconcileJobLimits(db: Db, workspaceId: string, now = new 
 /**
  * The Jobs on a source's item that its limit still holds, one each, with its limit, its spend, when it started and its
  * agent: what `readerId` decides on by id, whether or not they may read the Job (a run a private conversation consulted is
- * its person's). Nobody but its starter stops a workflow run, nor but a conversation's person what it consulted, shared or
- * not (`mayStop`).
+ * its person's). Nobody but its starter stops a workflow run while they may open the workspace, nor but a conversation's person
+ * what it consulted, shared or not (`mayStop`).
  * `paused`: whether each of its steps on it waits, and not one that still runs past the limit; `pausedAt`: since when, if known.
  */
 export async function itemJobs(db: Db | Tx, workspaceId: string, p: JobLimitPayload, readerId: string, now = new Date()) {
@@ -216,9 +217,12 @@ export async function itemJobs(db: Db | Tx, workspaceId: string, p: JobLimitPayl
   const ids = ofSource.map((m) => m.runId);
   const started = new Map(
     ids.length
-      ? (await db.select({ id: runs.id, createdAt: runs.createdAt, agentId: runs.agentId }).from(runs).where(inArray(runs.id, ids))).map(
-          (r) => [r.id, r] as const,
-        )
+      ? (
+          await db
+            .select({ id: runs.id, createdAt: runs.createdAt, agentId: runs.agentId, present: personPresent(db) })
+            .from(runs)
+            .where(inArray(runs.id, ids))
+        ).map((r) => [r.id, r] as const)
       : [],
   );
   // One per Job: a workflow run's agent steps held at once are one Job, shown by the step that spent most (its limit is each step's).
@@ -229,7 +233,7 @@ export async function itemJobs(db: Db | Tx, workspaceId: string, p: JobLimitPayl
   const since = held.length ? await lastPaused(db, workspaceId, held) : null;
   return [...byRun.values()].flatMap(({ runId, personId, conversationId, limitCents, spentMicros }) => {
     const run = started.get(runId);
-    const mayStop = personId === readerId || (p.source.kind !== "workflowRun" && conversationId === null);
+    const mayStop = personId === readerId || ((p.source.kind !== "workflowRun" || !run?.present) && conversationId === null);
     const pause = { paused: !running.has(runId), pausedAt: since?.get(runId) ?? null };
     return run ? [{ runId, limitCents, spentMicros, startedAt: run.createdAt, agentId: run.agentId, mayStop, ...pause }] : [];
   });

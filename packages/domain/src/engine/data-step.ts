@@ -16,8 +16,9 @@ export type DataStepResult = { outputs: Record<string, string>; changed?: { tabl
 /**
  * Runs a data step inside `tx`, against the table as it is now: each source is resolved (a
  * literal as is; an upstream output from `values`, by node id, `""` when missing), parsed with
- * its field's rules, then the row is written through `writeRow` or the rows are found. Nothing
- * is written unless every value fits. Errors are for the owner and name the field and value.
+ * its field's rules, then the row is written through `writeRow` (without the fields whose step was
+ * skipped) or the rows are found. Nothing is written unless every value fits. Errors are for the
+ * owner and name the field and value.
  */
 export async function runDataStep(
   tx: Tx,
@@ -75,6 +76,8 @@ export async function runDataStep(
     if (!field) return { error: stored("engine.fail.setFieldGone", { table: table.name }) };
     // Retyped to files since the run started: an empty value would clear the files.
     if (field.type === "attachment") return { error: stored("engine.fail.attachment", { field: field.name }) };
+    // Its step was skipped (`values` holds only what succeeded): the field is left as it is.
+    if (i.source.type === "output" && !Object.hasOwn(values, i.source.nodeId)) continue;
     const parsed = parseCellText(field, resolve(i.source));
     if (!parsed.ok) return { error: stored(parsed.reason.key, parsed.reason.values) };
     cells[field.id] = parsed.value;

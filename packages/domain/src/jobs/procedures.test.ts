@@ -226,6 +226,37 @@ test("runs.stop: a manager stops a colleague's Job, never their conversation or 
   expect(await status(conversation)).toBe("failed");
 });
 
+test("runs.stop: a manager stops the workflow run of someone who left the workspace or was deleted, never one of their conversations", async () => {
+  const { context } = await setup();
+  const ana = await personContext(context, "ana", "member");
+  const bo = await personContext(context, "bo", "member");
+  const workflow = await call(router.workflows.create, { name: "Ship" }, { context: ana });
+  const run = async (id: string, over: Partial<typeof runsTable.$inferInsert> = {}) => {
+    await context.db
+      .insert(runsTable)
+      .values({ id, workspaceId: context.workspaceId, ownerId: "ana", source: "workflow", workflowId: workflow.id, version: 1, status: "running", ...over });
+    return id;
+  };
+  const canStop = async (runId: string) => (await call(router.runs.access, { runId }, { context })).canStop;
+  const left = await run("run_left");
+  expect(await canStop(left)).toBe(false);
+  await call(router.workspace.removePerson, { organizationId: context.organizationId, workspaceId: context.workspaceId, userId: "ana" }, { context });
+  await expect(call(router.runs.stop, { runId: left }, { context: bo })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  expect(await canStop(left)).toBe(true);
+  await call(router.runs.stop, { runId: left }, { context });
+  const deleted = await run("run_deleted", { ownerId: null });
+  await expect(call(router.runs.stop, { runId: deleted }, { context: bo })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await call(router.runs.stop, { runId: deleted }, { context });
+  const stopped = await context.db.select({ status: runsTable.status }).from(runsTable).where(eq(runsTable.workflowId, workflow.id));
+  expect(stopped).toEqual([{ status: "failed" }, { status: "failed" }]);
+  // One opened from a conversation stays out of a manager's reach.
+  const talk = await run("run_talk", { source: "agent", workflowId: null, conversationId: "run_talk" });
+  await expect(call(router.runs.stop, { runId: await run("run_in_talk", { conversationId: talk }) }, { context })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  // Nothing of it is going any more: its workflow can be deleted.
+  await context.db.delete(runsTable).where(eq(runsTable.id, "run_in_talk"));
+  await call(router.workflows.delete, { id: workflow.id }, { context });
+});
+
 test("runs.list keeps the chat Jobs of a trigger, each titled by its first message", async () => {
   const { context, trigger } = await setup();
   const chat = await trigger({ kind: "manual", placement: "chat" });
