@@ -153,6 +153,13 @@
   service answers 404 or 410 for is deleted. The page's only worker is its own service worker
   (`worker-src 'self'`, `/sw.js`), which shows every push, sets the badge to its number, and opens `/inbox?item=<id>` on a
   click. The push procedures and the Notifications settings (`notifications.get`, `notifications.update`) are no tool.
+- **A notice e-mail carries the push's sentence, a count and two links, nothing else.** Only where the install gives a mail
+  sender (`buildApp`'s `noticeEmail`; a self-hosted install has none, and Your profile offers no e-mail), only to a person who turned
+  **E-mail** on, only to their address once it is verified (`user.email_verified`), one e-mail per workspace and at most one an hour for each (`email_sends`,
+  claimed before it is sent, so two flushes never both send it; each item once, `email_deliveries` and `email_failure_deliveries`):
+  the newest item's sentence as its push says it (a name in it as `mailLabel` writes it: letters, digits and spaces, so a member's
+  agent name makes no link nor line of its own), how many items wait for the person, a link to the Inbox and one to Your profile to turn it off. Never a question's text, an answer, a proposal, an
+  amount or why a Job failed. The mail sender sees the person's address and that text.
 - A cloud harness's key is sent only to its base URL, which must be `https://` when a key is
   set (plain http only to loopback); listing its models follows no redirect, and a provider's
   error reaches the owner as a short reason, never its body.

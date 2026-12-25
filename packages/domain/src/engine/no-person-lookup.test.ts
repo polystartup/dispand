@@ -326,6 +326,14 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     1,
     "identity",
   ],
+  // A failed Job e-mailed to its person: whether another failure of the same source was mailed to them, never their rows (`notifications/email.ts`).
+  [
+    "notifications/email.ts",
+    "failedUnmailed",
+    "const failedUnmailed = not( exists( new QueryBuilder() .select({ one: sql`1` }) .from(emailFailureDeliveries) .innerJoin(mailedRun, eq(mailedRun.id, emailFailureDeliveries.runId)) .where( and( eq(emailFailureDeliveries.userId, notificationSettings.userId), or( and(eq(mailedRun.id, runs.id), gte(emailFailureDeliveries.sentAt, runs.finishedAt)), and( ne(mailedRun.id, runs.id), eq(mailedRun.ownerId, runs.ownerId), eq(mailedRun.workspaceId, runs.workspaceId), unacknowledgedFailure(mailedRun), eq(sourceOf(mailedRun), sourceOf()), ), ), ), ), ), );",
+    1,
+    "identity",
+  ],
   // A failed Job pushed to its person: their devices are found by the run's person, who is told of it, never their rows (`push/sender.ts`).
   [
     "push/sender.ts",

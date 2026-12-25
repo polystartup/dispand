@@ -1,35 +1,59 @@
+import { ORPCError } from "@orpc/server";
 import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
-import { notificationSettings } from "../db/schema.ts";
+import { notificationSettings, user } from "../db/schema.ts";
+import { message } from "../messages/index.ts";
 import { notJob, signedInProcedure } from "../rpc/context.ts";
 
 // What a person hears about and how: theirs, whichever workspace they open, and never written by an agent.
 
 /** No row: the defaults, as each column's. */
-export const DEFAULT_SETTINGS = { waiting: true, jobFailed: true, push: true };
+export const DEFAULT_SETTINGS = { waiting: true, jobFailed: true, push: true, email: false };
+
+/**
+ * How an install sends a notice by e-mail (`buildApp`'s `noticeEmail`): an edition that sends mail gives one; a plain
+ * install has none, and offers no e-mail. `text` is plain text; replies to it aren't read.
+ */
+export type NoticeEmail = (mail: { to: string; subject: string; text: string }) => Promise<void>;
 
 /** Whether `ownerId` hears of `what` by push, as an SQL condition: their row's, or the default. */
 export const pushes = (ownerId: unknown, what: "waiting" | "jobFailed") =>
   sql`coalesce((select ${sql.identifier(what === "waiting" ? "waiting" : "job_failed")} and push from ${notificationSettings} where ${notificationSettings.userId} = ${ownerId}), true)`;
 
+const columns = {
+  waiting: notificationSettings.waiting,
+  jobFailed: notificationSettings.jobFailed,
+  push: notificationSettings.push,
+  email: notificationSettings.email,
+};
+
+/**
+ * The person's switches, and whether e-mail can reach them: `noMail` on an install that sends none, `unverified`
+ * while their address isn't verified (nothing goes to it then), else `ready`, with the address it goes to.
+ */
 const get = signedInProcedure.use(notJob).handler(async ({ context }) => {
-  const [row] = await context.db
-    .select({ waiting: notificationSettings.waiting, jobFailed: notificationSettings.jobFailed, push: notificationSettings.push })
-    .from(notificationSettings)
-    .where(eq(notificationSettings.userId, context.ownerId));
-  return row ?? DEFAULT_SETTINGS;
+  const [row] = await context.db.select(columns).from(notificationSettings).where(eq(notificationSettings.userId, context.ownerId));
+  const [person] = await context.db.select({ email: user.email, verified: user.emailVerified }).from(user).where(eq(user.id, context.ownerId));
+  const mail = !context.noticeEmail ? "noMail" : person?.verified ? "ready" : "unverified";
+  return { ...(row ?? DEFAULT_SETTINGS), mail, address: person?.email ?? "" } as const;
 });
 
-/** Changes the switches given, keeps the others. */
+/** Changes the switches given, keeps the others. E-mail turns on only where it can reach the person. */
 const update = signedInProcedure
   .use(notJob)
-  .input(z.object({ waiting: z.boolean(), jobFailed: z.boolean(), push: z.boolean() }).partial())
+  .input(z.object({ waiting: z.boolean(), jobFailed: z.boolean(), push: z.boolean(), email: z.boolean() }).partial())
   .handler(async ({ context, input }) => {
+    if (input.email) {
+      const [person] = await context.db.select({ verified: user.emailVerified }).from(user).where(eq(user.id, context.ownerId));
+      if (!context.noticeEmail || !person?.verified) throw new ORPCError("BAD_REQUEST", message("notifications.noEmail"));
+    }
+    // Turned on: only what comes from now on is mailed.
+    const set = { ...input, ...(input.email ? { emailOnAt: new Date() } : {}) };
     const [row] = await context.db
       .insert(notificationSettings)
-      .values({ ...DEFAULT_SETTINGS, ...input, userId: context.ownerId })
-      .onConflictDoUpdate({ target: notificationSettings.userId, set: { ...input, updatedAt: new Date() } })
-      .returning({ waiting: notificationSettings.waiting, jobFailed: notificationSettings.jobFailed, push: notificationSettings.push });
+      .values({ ...DEFAULT_SETTINGS, ...set, userId: context.ownerId })
+      .onConflictDoUpdate({ target: notificationSettings.userId, set: { ...set, updatedAt: new Date() } })
+      .returning(columns);
     // A switch turned back on: what still waits goes now, not at the next change.
     context.engine.pushChanged();
     return row!;

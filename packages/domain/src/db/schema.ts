@@ -2924,5 +2924,54 @@ export const notificationSettings = pgTable("notification_settings", {
   jobFailed: boolean("job_failed").notNull().default(true),
   /** By Web Push, on each device they turned notifications on for. */
   push: boolean("push").notNull().default(true),
+  /** By e-mail to their verified address, where the install sends mail: at most one an hour per workspace (`notifications/email.ts`). */
+  email: boolean("email").notNull().default(false),
+  /** When e-mail was last turned on: only what comes after it is mailed. */
+  emailOnAt: timestamp("email_on_at", { withTimezone: true }),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+/** When a person was last mailed about a workspace (claimed before it is sent): their next e-mail about it waits an hour. */
+export const emailSends = pgTable(
+  "email_sends",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    sentAt: timestamp("sent_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.workspaceId] }), index("email_sends_workspace_idx").on(t.workspaceId)],
+);
+
+/** A waiting item a person was told of by e-mail (`notifications/email.ts`): it isn't mailed again. */
+export const emailDeliveries = pgTable(
+  "email_deliveries",
+  {
+    questionId: text("question_id")
+      .notNull()
+      .references(() => questions.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.questionId, t.userId] }), index("email_deliveries_user_idx").on(t.userId)],
+);
+
+/** A failed Job a person was told of by e-mail: as `push_failure_deliveries`, once per source until acknowledged. */
+export const emailFailureDeliveries = pgTable(
+  "email_failure_deliveries",
+  {
+    runId: text("run_id")
+      .notNull()
+      .references(() => runs.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.runId, t.userId] }), index("email_failure_deliveries_user_idx").on(t.userId)],
+);

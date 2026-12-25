@@ -68,6 +68,8 @@ const LISTED: [string, string][] = [
   ["packages/domain/src/plugins/resolve.ts", OWN_JOB],
   ["packages/domain/src/plugins/scan-notices.ts", "reads only whether a plugin's scan notice waits, by its plugin: ids, never a run's words"],
   ["packages/domain/src/push/sender.ts", PERSON],
+  ["packages/domain/src/push/items.ts", "the conditions and sentence a notice uses, never a question's text"],
+  ["packages/domain/src/notifications/email.ts", PERSON],
   ["packages/domain/src/questions/answer.ts", PERSON],
   ["packages/domain/src/questions/consent.ts", PERSON],
   ["packages/domain/src/questions/own-inbox.ts", RULE],

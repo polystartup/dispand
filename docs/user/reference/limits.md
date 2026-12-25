@@ -42,6 +42,7 @@ See [Budgets and spending](../automate/budgets.md) and [Checkpoints and limits](
 | Count on the **Inbox** row | Up to "99+" | Fixed |
 | **Done** in the Inbox | The latest 100 Questions and Approvals, and the latest 100 notices | Fixed |
 | Browser notifications | Items asked within 10 seconds of the first go out as one; a device that can't be reached is tried again after 1 minute, then twice as long each time, up to 1 hour | Fixed |
+| Notices by e-mail | At most one an hour per workspace; a mail service that doesn't accept one within 15 seconds is tried again later | Fixed |
 
 See [Chat with agents](../agents/chats.md), [Jobs](../automate/jobs.md), [Harnesses](../agents/harnesses.md), [When agents ask agents or people](../agents/asking.md), [The Inbox](../inbox/inbox.md) and [Notifications](../inbox/notifications.md).
 

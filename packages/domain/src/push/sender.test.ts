@@ -1,15 +1,28 @@
 import { call } from "@orpc/server";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { WebPushError } from "web-push";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { organizationMembers, pushSubscriptions, questions, runs, triggers, user, workspaceMembers, workspaces } from "../db/schema.ts";
+import {
+  emailSends,
+  notificationSettings,
+  organizationMembers,
+  pushSubscriptions,
+  questions,
+  runs,
+  triggers,
+  user,
+  workspaceMembers,
+  workspaces,
+} from "../db/schema.ts";
 import { inScope, SYSTEM } from "../db/scope.ts";
 import { STOPPED } from "../engine/errors.ts";
 import { rendered } from "../messages/index.ts";
 import { router } from "../rpc/router.ts";
-import { launchedStep, personContext, runnerWithClis, asCli, ownerContext, recordScopes } from "../runners/test-support.ts";
+import { launchedStep, personContext, runnerWithClis, asCli, ownerContext, recordScopes, secondWorkspace, harnessIn } from "../runners/test-support.ts";
+
 import { subscriptionKeysAad } from "./keys.ts";
 import { PushSender, pushTargets, type PushPayload, type Send } from "./sender.ts";
+import { EMAIL_TIMEOUT_MS, mailLabel } from "../notifications/email.ts";
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 3));
 
@@ -485,7 +498,14 @@ test("a failure goes only to its Job's person, never one stopped, nor one that e
 
 test("Your profile's switches: off for failures or for what waits stops that push; off for devices stops both", async () => {
   const { context, ask, failed, sent, subscribe, sender } = await setup();
-  expect(await call(router.notifications.get, undefined, { context })).toEqual({ waiting: true, jobFailed: true, push: true });
+  expect(await call(router.notifications.get, undefined, { context })).toEqual({
+    waiting: true,
+    jobFailed: true,
+    push: true,
+    email: false,
+    mail: "noMail",
+    address: "ada@example.com",
+  });
   await subscribe("phone");
   await call(router.notifications.update, { jobFailed: false }, { context });
   await failed();
@@ -496,7 +516,12 @@ test("Your profile's switches: off for failures or for what waits stops that pus
   await ask();
   await sender().flush();
   expect(sent.map((x) => x.payload.text)).toEqual(["Drafting has a question for you.", "A Job of Drafting failed."]);
-  expect(await call(router.notifications.update, { waiting: true, push: false }, { context })).toEqual({ waiting: true, jobFailed: true, push: false });
+  expect(await call(router.notifications.update, { waiting: true, push: false }, { context })).toEqual({
+    waiting: true,
+    jobFailed: true,
+    push: false,
+    email: false,
+  });
   await failed();
   await ask();
   await sender().flush();
@@ -524,4 +549,213 @@ test("a conversation reopened after its failure was pushed, that fails again, pu
   await context.db.update(runs).set({ finishedAt: new Date() }).where(eq(runs.id, id));
   await s.flush();
   expect(sent.map((x) => x.payload.itemId)).toEqual([id, id]);
+});
+
+/** A sender that mails too, and what it mailed. */
+function mailing(s: Awaited<ReturnType<typeof setup>>) {
+  const mails: { to: string; subject: string; text: string }[] = [];
+  const sender = new PushSender(s.context.db, s.context.engine, s.context.secrets, {
+    subject: "mailto:push@example.com",
+    send: s.send,
+    email: { send: async (mail) => void mails.push(mail), appUrl: "https://dispand.example.com" },
+  });
+  onTestFinished(() => sender.stop());
+  return { mails, sender, verify: () => s.context.db.update(user).set({ emailVerified: true }).where(eq(user.id, s.context.ownerId)) };
+}
+
+test("e-mail is off by default, can't be turned on unverified or where the install sends none, and the mail tells no content", async () => {
+  const s = await setup();
+  const { mails, sender, verify } = mailing(s);
+  const asOwner = { ...s.context, noticeEmail: async () => {} };
+  expect(await call(router.notifications.get, undefined, { context: s.context })).toMatchObject({ email: false, mail: "noMail" });
+  expect(await call(router.notifications.get, undefined, { context: asOwner })).toMatchObject({ email: false, mail: "unverified" });
+  await expect(call(router.notifications.update, { email: true }, { context: asOwner })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  await verify();
+  await expect(call(router.notifications.update, { email: true }, { context: s.context })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  await s.ask("approval");
+  await sender.flush();
+  expect(mails).toEqual([]);
+  expect(await call(router.notifications.get, undefined, { context: asOwner })).toMatchObject({ mail: "ready", address: "ada@example.com" });
+  await call(router.notifications.update, { email: true }, { context: asOwner });
+  // Only what comes once it is on.
+  await sender.flush();
+  expect(mails).toEqual([]);
+  await s.ask("approval");
+  await s.failed();
+  await sender.flush();
+  expect(mails).toHaveLength(1);
+  expect(mails[0]).toEqual({
+    to: "ada@example.com",
+    subject: "Dispand: 3 items wait for you",
+    text: [
+      "A Job of Drafting failed.",
+      "",
+      `3 items wait for you in this workspace of Dispand: https://dispand.example.com/inbox?w=${s.context.workspaceId}`,
+      "",
+      "You get this e-mail because e-mail notifications are on in Your profile. Turn them off there: https://dispand.example.com/profile#notifications",
+      "Replies to this address aren't read.",
+    ].join("\n"),
+  });
+  expect(JSON.stringify(mails)).not.toContain("Ship");
+});
+
+test("at most one e-mail an hour: what comes meanwhile goes in the next one, once the hour is up", async () => {
+  const s = await setup();
+  const { mails, sender, verify } = mailing(s);
+  await verify();
+  await call(router.notifications.update, { email: true }, { context: { ...s.context, noticeEmail: async () => {} } });
+  await s.ask();
+  await sender.flush();
+  await s.ask("approval");
+  await sender.flush();
+  expect(mails).toHaveLength(1);
+  // An hour later.
+  await s.context.db.update(emailSends).set({ sentAt: new Date(Date.now() - 3_600_001) });
+  await sender.flush();
+  expect(mails.map((m) => m.text.split("\n")[0])).toEqual(["Drafting has a question for you.", "Drafting needs your decision."]);
+});
+
+test("each workspace gets its own e-mail and its own hour: a busy one never holds another's back", async () => {
+  const s = await setup();
+  const { mails, sender, verify } = mailing(s);
+  await verify();
+  await call(router.notifications.update, { email: true }, { context: { ...s.context, noticeEmail: async () => {} } });
+  const { b } = await secondWorkspace(s.context);
+  const { harnessId } = await harnessIn(s.context.db, "ws_b", s.context.ownerId);
+  const bee = await call(router.agents.create, { name: "Bee", harnessId, systemPrompt: "" }, { context: b });
+  await s.failed();
+  await s.failed({ workspaceId: "ws_b", agentId: bee.id });
+  await sender.flush();
+  const lines = () => mails.map((m) => `${m.text.split("\n")[0]} ${m.text.split("\n")[2]!.split(" ").at(-1)}`).sort();
+  expect(lines()).toEqual([
+    `A Job of Bee failed. https://dispand.example.com/inbox?w=ws_b`,
+    `A Job of Drafting failed. https://dispand.example.com/inbox?w=${s.context.workspaceId}`,
+  ]);
+  // An hour on in the first workspace only: its new failure goes, the second's waits for its own hour.
+  await s.context.db
+    .update(emailSends)
+    .set({ sentAt: new Date(Date.now() - 3_600_001) })
+    .where(and(eq(emailSends.workspaceId, s.context.workspaceId)));
+  await s.ask();
+  await sender.flush();
+  expect(mails).toHaveLength(3);
+  expect(mails[2]!.text).toContain(`?w=${s.context.workspaceId}`);
+});
+
+test("an e-mailed trial's approval says it is a trial, as its push does", async () => {
+  const s = await setup();
+  const { mails, sender, verify } = mailing(s);
+  await verify();
+  await call(router.notifications.update, { email: true }, { context: { ...s.context, noticeEmail: async () => {} } });
+  await s.context.db
+    .update(runs)
+    .set({ trigger: { type: "schedule", scheduledFor: "2026-12-23T09:00:00.000Z", trial: true } })
+    .where(eq(runs.id, s.runId));
+  await s.ask("approval");
+  await sender.flush();
+  expect(mails[0]!.text.split("\n")[0]).toBe(
+    "Drafting's trial needs your decision. Nothing happens unless you approve, and what you approve happens for real.",
+  );
+});
+
+test("an item not in the last e-mail goes in the next, however long ago it was asked", async () => {
+  const s = await setup();
+  const { mails, sender, verify } = mailing(s);
+  await verify();
+  await call(router.notifications.update, { email: true }, { context: { ...s.context, noticeEmail: async () => {} } });
+  await s.context.db.update(notificationSettings).set({ emailOnAt: new Date(Date.now() - 120_000) });
+  await s.ask();
+  await sender.flush();
+  // Committed late, or escalated to this person: asked before the e-mail, but never in one.
+  const late = await s.ask("approval");
+  await s.context.db
+    .update(questions)
+    .set({ createdAt: new Date(Date.now() - 60_000) })
+    .where(eq(questions.id, late));
+  await s.context.db.update(emailSends).set({ sentAt: new Date(Date.now() - 3_600_001) });
+  await sender.flush();
+  expect(mails.map((m) => m.text.split("\n")[0])).toEqual(["Drafting has a question for you.", "Drafting needs your decision."]);
+  await s.context.db.update(emailSends).set({ sentAt: new Date(Date.now() - 3_600_001) });
+  await sender.flush();
+  expect(mails).toHaveLength(2);
+});
+
+test("a mail service that never answers fails the e-mail at its timeout, gives the hour back, and holds no push back", async () => {
+  const s = await setup();
+  await s.subscribe("phone");
+  await s.context.db.update(user).set({ emailVerified: true }).where(eq(user.id, s.context.ownerId));
+  await call(router.notifications.update, { email: true }, { context: { ...s.context, noticeEmail: async () => {} } });
+  // Only the e-mail's timer runs at once; every other timer keeps its time.
+  const real = globalThis.setTimeout;
+  const timers = vi
+    .spyOn(globalThis, "setTimeout")
+    .mockImplementation(((fn: () => void, ms?: number) => real(fn, ms === EMAIL_TIMEOUT_MS ? 0 : ms)) as typeof setTimeout);
+  onTestFinished(() => timers.mockRestore());
+  const mails: string[] = [];
+  let hang = true;
+  const sender = new PushSender(s.context.db, s.context.engine, s.context.secrets, {
+    subject: "mailto:push@example.com",
+    send: s.send,
+    email: { send: (mail) => (hang ? new Promise<void>(() => {}) : (mails.push(mail.subject), Promise.resolve())), appUrl: "https://dispand.example.com" },
+  });
+  onTestFinished(() => sender.stop());
+  await s.failed();
+  await sender.flush();
+  expect(s.sent.map((x) => x.endpoint)).toEqual([s.endpoint("phone")]);
+  expect(mails).toEqual([]);
+  expect(await s.context.db.select().from(emailSends)).toEqual([]);
+  hang = false;
+  await sender.flush();
+  expect(mails).toEqual(["Dispand: something waits for you"]);
+});
+
+test("a name in an e-mail makes no link nor a line of its own", () => {
+  expect(mailLabel("Drafting\nhttps://evil.example/x?a=1")).toBe("Drafting https evil example x a 1");
+  expect(mailLabel("Équipe d’Ana_2 - ventes")).toBe("Équipe d’Ana_2 - ventes");
+});
+
+test("a push goes while the mail service still takes its time over an e-mail", async () => {
+  const s = await setup();
+  await s.subscribe("phone");
+  await s.context.db.update(user).set({ emailVerified: true }).where(eq(user.id, s.context.ownerId));
+  await call(router.notifications.update, { email: true }, { context: { ...s.context, noticeEmail: async () => {} } });
+  let answer = () => {};
+  const sender = new PushSender(s.context.db, s.context.engine, s.context.secrets, {
+    subject: "mailto:push@example.com",
+    send: s.send,
+    email: { send: () => new Promise<void>((resolve) => (answer = resolve)), appUrl: "https://dispand.example.com" },
+  });
+  onTestFinished(() => sender.stop());
+  await s.failed();
+  const flushed = sender.flush();
+  await vi.waitFor(() => expect(s.sent.map((x) => x.endpoint)).toEqual([s.endpoint("phone")]));
+  answer();
+  await flushed;
+  expect(await s.context.db.select().from(emailSends)).toHaveLength(1);
+});
+
+test("an e-mail that couldn't go is tried again, and a French person's e-mail is in French", async () => {
+  const s = await setup();
+  await s.context.db.update(user).set({ emailVerified: true, language: "fr" }).where(eq(user.id, s.context.ownerId));
+  await call(router.notifications.update, { email: true }, { context: { ...s.context, noticeEmail: async () => {} } });
+  const mails: string[] = [];
+  let refuse = true;
+  const sender = new PushSender(s.context.db, s.context.engine, s.context.secrets, {
+    subject: "mailto:push@example.com",
+    send: s.send,
+    email: {
+      send: async (mail) => {
+        if (refuse) throw new Error("smtp down");
+        mails.push(mail.subject);
+      },
+      appUrl: "https://dispand.example.com",
+    },
+  });
+  onTestFinished(() => sender.stop());
+  await s.failed();
+  await sender.flush();
+  expect(mails).toEqual([]);
+  refuse = false;
+  await sender.flush();
+  expect(mails).toEqual(["Dispand : quelque chose vous attend"]);
 });
