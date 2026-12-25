@@ -9,7 +9,7 @@ import { type Holder } from "../agents/usage.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { posix } from "node:path";
 import { OPEN_WORLD_PROTOCOL, PluginServer } from "@dispand/runner-protocol";
-import { pluginFiles, plugins, runners, type SignInMode, tools as toolsTable, toolSignIns } from "../db/schema.ts";
+import { pluginFiles, plugins, runners, type SignInMode, tools as toolsTable, toolSignIns, user } from "../db/schema.ts";
 import type { PluginComponents } from "../plugins/read-plugin.ts";
 import { runnerTarget } from "../plugins/runner-servers.ts";
 import { isLoopback } from "../harnesses/model.ts";
@@ -17,12 +17,12 @@ import { newId } from "../ids.ts";
 import { logError } from "../log.ts";
 import type { Engine } from "../engine/engine.ts";
 import { emitLog } from "../telemetry/index.ts";
-import { message, plainText, stored, type MessageKey, type MessageValues } from "../messages/index.ts";
+import { type Message, message, plainText, say, stored, type MessageKey, type MessageValues } from "../messages/index.ts";
 import { ownWork } from "../runners/grants.ts";
 import { type RunnerHub, RunnerRequestFailed } from "../runners/hub.ts";
 import { secretAad, type SecretBox, SecretError } from "../secrets.ts";
 import { canonicalHash } from "../platform/approvals.ts";
-import { manages, roleIn } from "../workspace/authorize.ts";
+import { hasRole, manages, roleIn } from "../workspace/authorize.ts";
 import { workspaceRefusal } from "../workspace/gate.ts";
 import { workspacePeopleRows } from "../workspace/people.ts";
 import { catalogEntry, oauthStatusOf, type ProvidesClient, signInOf } from "./catalog.ts";
@@ -133,7 +133,13 @@ export function unchangedSince(row: Row, reviewed: string | undefined) {
  * The owner's view: header names only, never their values (sealed or not). A secret URL shows
  * as its template, with `urlSet`.
  */
-function toView(row: Row, tools: ProvidesClient, plugin: PluginRef | null, pluginServer: PluginServerView | null, own: OwnView & { connectedByMe: boolean }) {
+function toView(
+  row: Row,
+  tools: ProvidesClient,
+  plugin: PluginRef | null,
+  pluginServer: PluginServerView | null,
+  own: OwnView & { connectedByMe: boolean; askToSignIn: Message | null },
+) {
   const mine = own.mine && { oauthStatus: own.mine.status };
   return {
     id: row.id,
@@ -151,6 +157,11 @@ function toView(row: Row, tools: ProvidesClient, plugin: PluginRef | null, plugi
     oauthStatus: row.auth === "oauth" ? oauthStatusOf(row, tools, mine) : null,
     enteredClientId: row.oauthClientId,
     signInMode: row.signInMode,
+    serverName: serverName(row),
+    // Whether the shared account was ever connected: with `authorize`, it was then disconnected (or its address or client changed), else nobody ever signed in to it.
+    everConnected: everConnected(row),
+    // A tool of private accounts nobody can sign in on until a manager gives it another address (`oauthStatusOf`).
+    needsAddress: row.signInMode === "private" && row.oauthStatus === "reauthorize",
     ...own,
     // Whether the install provides a client for its sign-in: never which one.
     providedClient: row.auth === "oauth" && (tools.providesClient?.(row) ?? false),
@@ -254,6 +265,8 @@ export async function views({ db, tools, ...caller }: { db: Db; tools: ProvidesC
         ...own.get(r.id),
         // The shared account it holds is the reader's, to disconnect (`tools.disconnectMine`).
         connectedByMe: r.connectedBy === caller.actorId && r.oauthStatus !== "authorize",
+        // Why the reader may not sign in to the shared account, and whom to ask; null when they may. A Job never signs in, and is told no name.
+        askToSignIn: !caller.job && caller.access.role === "member" ? await askToSignIn(db, r, caller.actorId) : null,
       });
     }),
   );
@@ -342,8 +355,27 @@ export async function find(db: Db | Tx, workspaceId: string, id: string, lock = 
 export async function maySignIn(db: Db | Tx, row: Row, userId: string): Promise<boolean> {
   const role = await roleIn(db, row.workspaceId, userId);
   if (role !== "member") return role !== null;
-  if (row.oauthStatus !== "authorize" || row.connectedBy !== null || row.signedInAt !== null) return row.connectedBy === userId;
+  if (row.oauthStatus !== "authorize" || everConnected(row)) return row.connectedBy === userId;
   return row.ownerId === userId || manages(db, row.workspaceId, row.ownerId);
+}
+
+/** Whether anyone ever signed in to the tool's shared account, connected still or not. */
+const everConnected = (row: Row) => row.connectedBy !== null || row.signedInAt !== null;
+
+/** What a person calls the server of a tool of private accounts: its catalog entry's name, else its own, without the "(private)" that tells it from the shared ones (`freeName`). */
+export const serverName = (row: Pick<Row, "name" | "signInMode" | "catalogId">) =>
+  row.signInMode === "private" ? (catalogEntry(row.catalogId)?.name ?? row.name.replace(/ \(private\)( \d+)?$/, "")) : row.name;
+
+/** Whom a person who may not sign in on the shared tool `row` asks (`maySignIn`): who connected it, while they are in the workspace, or a manager. Null for who may. */
+export async function askToSignIn(db: Db, row: Row, userId: string): Promise<Message | null> {
+  if (row.auth !== "oauth" || row.signInMode !== "shared" || (await maySignIn(db, row, userId))) return null;
+  // Never connected: one another member began.
+  if (row.oauthStatus === "authorize" && !everConnected(row)) return say("tools.notYourSignIn");
+  const [person] = await db
+    .select({ name: user.name })
+    .from(user)
+    .where(and(eq(user.id, row.connectedBy ?? ""), hasRole(db, user.id, row.workspaceId)));
+  return person ? say("tools.askToReconnect", { name: person.name }) : say("tools.askManagerToReconnect");
 }
 
 export function nameTaken(error: unknown, name: string): never {

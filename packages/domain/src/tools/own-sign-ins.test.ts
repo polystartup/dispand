@@ -516,7 +516,7 @@ test("a tool of private accounts whose address must be replaced says so", async 
   const { owner } = await people();
   const { id } = await make(owner, "https://mail.example.com/mcp");
   await owner.db.update(tools).set({ urlSealed: "sealed", oauthStatus: "reauthorize" }).where(eq(tools.id, id));
-  expect(await get(owner, id)).toMatchObject({ signInMode: "private", oauthStatus: "reauthorize", signIn: "needed" });
+  expect(await get(owner, id)).toMatchObject({ signInMode: "private", oauthStatus: "reauthorize", signIn: "needed", needsAddress: true });
 });
 
 test("a shared account is disconnected only by who connected it: its client stays, on its agent too, and the Audit has ids and kinds alone", async () => {
@@ -685,6 +685,95 @@ test("a shared account never finished is its person's to connect again under its
   await call(router.tools.disconnectMine, { id: made }, { context: pat });
   await expect(remove(pat, made)).rejects.toMatchObject(forbidden);
   await expect(support(pat)).rejects.toMatchObject(taken);
+});
+
+test("a shared account says whether it was ever connected, through its disconnection, a failed listing and another address", async () => {
+  const { mcp } = await server();
+  const { owner, pat } = await people();
+  const { id } = await make(owner, mcp.url, "shared");
+  expect(await get(pat, id)).toMatchObject({ oauthStatus: "authorize", everConnected: false });
+  // Begun, not finished.
+  await start(pat, id);
+  expect(await get(pat, id)).toMatchObject({ everConnected: false });
+  await connect(failing(pat, saying()), id);
+  expect(await get(pat, id)).toMatchObject({ oauthStatus: "connected", everConnected: true, refreshedAt: null });
+  expect(await call(router.tools.disconnectMine, { id }, { context: pat })).toMatchObject({ oauthStatus: "authorize", everConnected: true });
+  await connect(pat, id);
+  const moved = await call(router.tools.update, { id, url: "https://elsewhere.example.com/mcp" }, { context: owner });
+  expect(moved).toMatchObject({ oauthStatus: "authorize", everConnected: true, refreshedAt: null });
+});
+
+test("a shared account tells a member who may not sign in to it whom to ask, as the refusal does, and nobody else", async () => {
+  const { mcp } = await server();
+  const { owner, pat, sam } = await people();
+  const { id } = await make(owner, mcp.url, "shared");
+  const asked = async (context: Ctx, tool = id) => (await get(context, tool)).askToSignIn;
+  for (const context of [owner, pat, sam]) expect(await asked(context)).toBeNull();
+  await connect(pat, id);
+  await call(router.tools.disconnectMine, { id }, { context: pat });
+  expect(await asked(sam)).toEqual(askPat.data);
+  for (const context of [owner, pat]) expect(await asked(context)).toBeNull();
+  await owner.db.update(tools).set({ connectedBy: null }).where(eq(tools.id, id));
+  expect(await asked(sam)).toEqual(askManager.data);
+  // One Pat began and never finished.
+  const { toolId } = await call(router.tools.connect, { id, account: "shared", name: "Support" }, { context: pat });
+  expect(await asked(sam, toolId)).toEqual(notTheirs.data);
+  expect(await asked(pat, toolId)).toBeNull();
+  // A Job is told no name.
+  const { organizationId, workspaceId } = owner;
+  const access: Access = { organizationId, workspaceId, userId: "sam", role: "member" };
+  const reader = { db: owner.db, tools: owner.tools, secrets: owner.secrets, actorId: "sam", access, jobPlace: undefined };
+  const job = { runId: "run_x", ownerId: "sam", agentId: "agent_x", workspaceId };
+  expect((await views({ ...reader, job }, [await toolRow(owner, id)]))[0]).toMatchObject({ askToSignIn: null });
+});
+
+test("a manager connects an account with the client they enter: it is the tool's, and the private tool's with it", async () => {
+  const { as, mcp } = await server({ client: { id: GIVEN.clientId, secret: GIVEN.clientSecret } });
+  const { owner, pat } = await people();
+  const { id } = await make(owner, mcp.url, "shared");
+  const reviewed = (await get(owner, id)).reviewed;
+  const input = { id, account: "private" as const, client: GIVEN, reviewed };
+  await expect(call(router.tools.connect, input, { context: pat })).rejects.toMatchObject({ data: { key: "workspace.managerOnly" } });
+  await expect(call(router.tools.connect, { ...input, reviewed: "older" }, { context: owner })).rejects.toMatchObject({ data: { key: "tools.changed" } });
+  expect((await toolRow(owner, id)).oauthClientId).toBeNull();
+
+  const { toolId, url } = await call(router.tools.connect, input, { context: owner });
+  expect(await finishToolAuthorization(owner, owner.ownerId, await browser(url))).toEqual({ toolId, ok: true });
+  expect(as.tokenRequests).toHaveLength(1);
+  // Private: nobody's shared account came of it.
+  expect(await toolRow(owner, id)).toMatchObject({ oauthClientId: GIVEN.clientId, oauthStatus: "authorize", signedInAt: null });
+  expect(await toolRow(owner, toolId)).toMatchObject({ oauthClientId: GIVEN.clientId, signInMode: "private" });
+
+  // A sign-in that can't start keeps the client, and tells the page the tool as it left it.
+  const down = { ...owner, tools: { ...owner.tools, authorize: () => Promise.reject(new ToolError("tools.fail.connectYours")) } };
+  const failed = call(router.tools.connect, { id, account: "shared", name: "Support", client: { clientId: "other" } }, { context: down });
+  await expect(failed).rejects.toMatchObject({ data: { reviewed: expect.stringContaining(":other") as string } });
+  expect((await get(owner, id)).reviewed).toContain(":other");
+});
+
+test.each([
+  ["address", (ctx: Ctx, id: string) => call(router.tools.update, { id, url: "https://elsewhere.example.com/mcp" }, { context: ctx })],
+  ["client", (ctx: Ctx, id: string) => call(router.tools.authorize, { id, client: GIVEN }, { context: ctx })],
+])("another %s of the shared tool is the private tool's too, and ends every private sign-in; a new name changes neither", async (what, change) => {
+  const { mcp } = await server();
+  const { owner, pat, sam } = await people();
+  const { id } = await make(owner, mcp.url, "shared");
+  const own = await add(pat, id);
+  await add(sam, id);
+  await call(router.tools.update, { id, name: "Post" }, { context: owner });
+  expect(await who(owner, own)).toHaveLength(2);
+  const before = await toolRow(owner, own);
+  // The fake server knows no such client: only the change counts here.
+  await change(owner, id).catch(() => undefined);
+  const [shared, now] = [await toolRow(owner, id), await toolRow(owner, own)];
+  expect(await who(owner, own)).toEqual([]);
+  expect([now.url, now.oauthClientId]).toEqual([shared.url, shared.oauthClientId]);
+  expect(what === "address" ? now.url : now.oauthClientId).not.toBe(what === "address" ? before.url : before.oauthClientId);
+  expect((await audits(owner, own)).at(-1)).toEqual([owner.ownerId, "tool.updated", what === "address" ? { address: "changed" } : { operation: "signed-out" }]);
+  // Still the server's one private tool.
+  expect((await call(router.tools.list, undefined, { context: pat })).filter((t) => t.signInMode === "private")).toMatchObject([
+    { id: own, serverName: "Mail", mine: null },
+  ]);
 });
 
 test("a shared account says to each reader whether they connected it", async () => {
