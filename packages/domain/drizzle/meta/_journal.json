@@ -1639,6 +1639,13 @@
       "when": 1798159632987,
       "tag": "0233_pair_answers",
       "breakpoints": true
+    },
+    {
+      "idx": 234,
+      "version": "7",
+      "when": 1798179795084,
+      "tag": "0234_trigger_opened_at",
+      "breakpoints": true
     }
   ]
 }

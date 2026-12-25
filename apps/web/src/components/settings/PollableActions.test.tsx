@@ -18,6 +18,8 @@ test("each action says whether polls may read it and why not, and a tick sends i
     { name: "search", readOnly: true, allowed: true, askedBy: [], pollable: true },
     { name: "read", readOnly: false, allowed: true, askedBy: ["Clerk"], pollable: false },
     { name: "send", readOnly: false, allowed: false, askedBy: [], pollable: false },
+    // On a tool of private accounts, ticked but not read-only.
+    { name: "label", readOnly: false, allowed: true, askedBy: [], pollable: false },
   ]);
   fake.tools.setPollable.mockResolvedValue([]);
   render(
@@ -26,6 +28,7 @@ test("each action says whether polls may read it and why not, and a tick sends i
     </QueryClientProvider>,
   );
   expect(await screen.findByText("Not polled: Clerk must ask before using it.")).toBeTruthy();
+  expect(screen.getByText("Not polled: a poll of a private account only reads.").closest("li")!.textContent).toContain("label");
   expect(screen.getByText("read-only, says the server")).toBeTruthy();
   await userEvent.setup().click(screen.getByRole("checkbox", { name: /send/ }));
   expect(fake.tools.setPollable.mock.calls[0]![0]).toEqual({ id: "tool_mail", action: "send", allowed: true });

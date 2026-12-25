@@ -1,9 +1,11 @@
 import { call } from "@orpc/server";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { toolSignIns, triggers } from "../db/schema.ts";
+import { givePermissions } from "../agents/test-support.ts";
+import { tools, toolSignIns, triggers } from "../db/schema.ts";
 import { stored, storedSentence } from "../messages/index.ts";
 import { router } from "../rpc/router.ts";
+import type { TriggerConfig } from "./model.ts";
 import { MINUTE, privateMail, type PrivateMail } from "./test-support-private.ts";
 
 // Polls of a private account: they only read, with their trigger's owner's while the use they opened holds, which ends with the sign-in it
@@ -159,4 +161,61 @@ test("an agent its person removed stays removed across a disconnection and a new
   await allow(s);
   await stopped();
   expect(await allowed()).toEqual([]);
+});
+
+test("a poll of a private account only reads: an action not marked read-only is refused as anyone saves it, and called at no tick", async () => {
+  const s = await privateMail();
+  const { id } = await s.make(s.pat, s.poll("mail"), { access: "workspace" });
+  const readOnly = true as const;
+  const action = (name: string, more = {}) => ({ name, description: "", inputSchema: { type: "object" }, ...more });
+  await s.db
+    .update(tools)
+    .set({ actions: [action("list", { readOnly }), action("search", { readOnly }), action("send")] })
+    .where(inArray(tools.id, Object.values(s.toolIds)));
+  for (const toolId of Object.values(s.toolIds)) {
+    await givePermissions(s.db, s.agent.id, toolId, { unasked: ["list", "search", "send"], denied: [], chosen: true });
+    await call(router.tools.setPollable, { id: toolId, action: "send", allowed: true }, { context: s.sam });
+  }
+  const config = (name: string, of: "mail" | "shared" = "mail") => ({ ...s.poll(of), action: name }) as TriggerConfig;
+  const refused = { code: "BAD_REQUEST", data: { key: "tools.poll.onlyReads" } };
+  for (const context of [s.sam, s.mia, s.pat]) await expect(s.update(context, id, { config: config("send") })).rejects.toMatchObject(refused);
+  await expect(s.make(s.pat, config("send"))).rejects.toMatchObject(refused);
+  expect((await s.row(id)).config).toMatchObject({ action: "list" });
+  // Another action that only reads stays a colleague's to choose, and a shared account's polls the workspace's.
+  await s.update(s.sam, id, { config: config("search") });
+  await s.make(s.pat, config("send", "shared"));
+  // Set before its mark was dropped: no tick calls it.
+  await s.db
+    .update(triggers)
+    .set({ config: config("send") })
+    .where(eq(triggers.id, id));
+  await s.scheduler.tick();
+  expect(s.calls.map((c) => c.toolId)).toEqual([s.toolIds.shared]);
+  expect(await s.lastPoll(id)).toMatchObject({ status: "skipped", message: stored("tools.poll.onlyReads") });
+});
+
+test("a poll or a webhook opened to the workspace shows what it took before to its owner alone, whoever owns it next", async () => {
+  const s = await polling();
+  const ids = async (context: typeof s.owner) =>
+    (await call(router.triggers.get, { id: s.id }, { context })).lastPolls.flatMap((p) => p.items.map((i) => i.itemId)).sort();
+  s.time.add(MINUTE);
+  await s.update(s.pat, s.id, { access: "workspace", rateCap: 60 });
+  s.mailbox.push({ id: "m4" });
+  await s.tick();
+  expect(await ids(s.pat)).toEqual(["m1", "m2", "m3", "m4"]);
+  for (const context of [s.sam, s.mia]) expect(await ids(context)).toEqual(["m4"]);
+  await s.update(s.sam, s.id, { takeOver: true });
+  expect(await ids(s.sam)).toEqual(["m4"]);
+  // Never private: everyone's from the start.
+  const open = await s.make(s.pat, s.poll("shared"), { access: "workspace" });
+  await s.tick();
+  expect((await call(router.triggers.get, { id: open.id }, { context: s.sam })).lastPolls[0]!.items).toHaveLength(4);
+
+  const hook = await s.make(s.pat, s.CONFIGS.webhook);
+  await s.fire("webhook", hook.id);
+  await s.update(s.pat, hook.id, { access: "workspace" });
+  const deliveries = async (context: typeof s.owner) => (await call(router.triggers.get, { id: hook.id }, { context })).lastDeliveries!.length;
+  expect([await deliveries(s.pat), await deliveries(s.sam)]).toEqual([1, 0]);
+  await s.fire("webhook", hook.id);
+  expect([await deliveries(s.pat), await deliveries(s.sam)]).toEqual([2, 1]);
 });

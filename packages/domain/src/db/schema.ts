@@ -1109,6 +1109,8 @@ export const triggers = pgTable(
     // Who opened its use of a private account (`privateUseAfter`, `triggers/private-use.ts`): its Jobs and polls use theirs, while they are
     // still its owner (`ownTrigger`, `runners/grants.ts`). Null: none is used.
     privateOpenedBy: text("private_opened_by").references(() => user.id, { onDelete: "set null" }),
+    // When its owner last opened it to the workspace after it was private: what its polls and its URL took before is told to whose it was (`toldItems`).
+    openedAt: timestamp("opened_at", { withTimezone: true }),
     // Added to the Job's prompt for this trigger.
     instructions: text("instructions").notNull().default(""),
     concurrency: text("concurrency", { enum: TRIGGER_CONCURRENCIES }).notNull().default("parallel"),

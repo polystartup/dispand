@@ -57,7 +57,8 @@
     "text": "A trigger that polls this tool calls only these, outside any Job and without asking. By default, what the server marks read-only.",
     "readOnly": "read-only, says the server",
     "disabled": "Not polled: disabled workspace-wide.",
-    "asked": "Not polled: {{agents}} must ask before using it."
+    "asked": "Not polled: {{agents}} must ask before using it.",
+    "onlyReads": "Not polled: a poll of a private account only reads."
   },
   "signIn": {
     "authorize": {

@@ -106,6 +106,7 @@
       "disabled": "This action is disabled workspace-wide.",
       "agentLacks": "The agent doesn't have this tool.",
       "notReadable": "A poll may not read this action: the tool doesn't let polls read it, or an agent must ask before using it.",
+      "onlyReads": "A poll of a private account only reads: the tool doesn't mark this action read-only.",
       "actionError": "The action reported an error.",
       "noText": "The action's result has no text.",
       "noList": "The result has no list at “{{path}}”.",

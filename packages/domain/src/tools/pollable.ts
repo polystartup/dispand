@@ -6,11 +6,16 @@ import { agents, runners, tools } from "../db/schema.ts";
 import { type Message, say, stored } from "../messages/index.ts";
 
 // Polls only read: the scheduler calls a tool outside any Job, so an action it may
-// call is one the workspace lets polls read, and never one an agent must ask before using.
+// call is one the workspace lets polls read, and never one an agent must ask before using. On a tool of private
+// accounts it is also one the tool marks read-only, whatever the workspace lets: a colleague may change what a poll calls there.
 
 /** The actions polls may read: the owner's choice, or the ones the server marks read-only until there is one. */
 export const pollableNames = (tool: Pick<typeof tools.$inferSelect, "pollable" | "actions">) =>
   tool.pollable ?? tool.actions.flatMap((a) => (a.readOnly ? [a.name] : []));
+
+/** Whether a poll may call the action whoever chose it: on a tool of private accounts, only one the tool marks read-only. */
+const onlyReads = (tool: Pick<typeof tools.$inferSelect, "signInMode" | "actions">, action: string) =>
+  tool.signInMode !== "private" || tool.actions.some((a) => a.name === action && a.readOnly === true);
 
 /** Each of the tool's actions, whether a poll may read it now, and the agents that must ask before using it. */
 export async function pollableActions(db: Db | Tx, workspaceId: string, toolId: string) {
@@ -38,7 +43,7 @@ export async function pollableActions(db: Db | Tx, workspaceId: string, toolId: 
       readOnly: a.readOnly === true,
       allowed: allowed.has(a.name),
       askedBy,
-      pollable: !tool.disabled.includes(a.name) && allowed.has(a.name) && askedBy.length === 0,
+      pollable: !tool.disabled.includes(a.name) && allowed.has(a.name) && askedBy.length === 0 && onlyReads(tool, a.name),
       ...(tool.disabled.includes(a.name) ? { disabled: true as const } : {}),
     };
   });
@@ -89,12 +94,13 @@ export async function toolPollProblem(
   placed?: SQL,
 ): Promise<Message | null> {
   const [tool] = await db
-    .select({ id: tools.id, disabled: tools.disabled })
+    .select({ id: tools.id, disabled: tools.disabled, signInMode: tools.signInMode, actions: tools.actions })
     .from(tools)
     .where(and(eq(tools.id, toolId), eq(tools.workspaceId, workspaceId), placed && or(ne(tools.kind, "runner"), placed)));
   if (!tool) return say("tools.poll.gone");
   if (tool.disabled.includes(action)) return say("tools.poll.disabled");
   if (!(await holds())) return say("tools.poll.agentLacks");
+  if (!onlyReads(tool, action)) return say("tools.poll.onlyReads");
   if (!(await isPollable(db, workspaceId, toolId, action))) return say("tools.poll.notReadable");
   return null;
 }

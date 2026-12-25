@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
 import {
@@ -150,17 +150,22 @@ const opens = ({ db, job, actorId }: Caller, fires: { runId: string | null }[]) 
     fires.map((f) => f.runId),
   );
 
+/** The items of a trigger that `context`'s person is told of: those found while it was private, by whose they were only. */
+const toldItems = ({ actorId }: Caller, { id, openedAt }: Row) =>
+  and(eq(pollItems.triggerId, id), openedAt ? or(gte(pollItems.firstSeen, openedAt), eq(pollItems.ownerId, actorId)) : undefined);
+
 /**
  * A poll trigger's latest polls, and the items each found new (the latest of them). An item's id
  * is what the tool read (it may be a subject line): a Job, which may not hold the tool, gets none.
  */
-async function pollView(context: Caller, triggerId: string) {
+async function pollView(context: Caller, row: Row) {
   const { db } = context;
+  const triggerId = row.id;
   const latest = await db.select().from(polls).where(eq(polls.triggerId, triggerId)).orderBy(desc(polls.at), desc(polls.id)).limit(5);
   const items = await db
     .select({ itemId: pollItems.itemId, firstSeen: pollItems.firstSeen, status: pollItems.status, runId: pollItems.runId, message: pollItems.message })
     .from(pollItems)
-    .where(eq(pollItems.triggerId, triggerId))
+    .where(toldItems(context, row))
     .orderBy(desc(pollItems.firstSeen), desc(pollItems.id))
     .limit(20);
   const open = await opens(context, items);
@@ -187,7 +192,7 @@ async function pollView(context: Caller, triggerId: string) {
  * A webhook trigger's latest deliveries: when, how big, the key it was recognised by, and what each did. Never the body
  * or a header: its Job's page shows what the agent was told, to whoever may open it. A Job is told none.
  */
-async function deliveryView(context: Caller, triggerId: string) {
+async function deliveryView(context: Caller, row: Row) {
   if (context.job) return [];
   const items = await context.db
     .select({
@@ -200,7 +205,7 @@ async function deliveryView(context: Caller, triggerId: string) {
       bytes: sql<number | null>`case when ${pollItems.contentRemovedAt} is null then octet_length((${pollItems.content}::jsonb)->>'body') end`,
     })
     .from(pollItems)
-    .where(eq(pollItems.triggerId, triggerId))
+    .where(toldItems(context, row))
     .orderBy(desc(pollItems.firstSeen), desc(pollItems.id))
     .limit(20);
   const open = await opens(context, items);
@@ -288,11 +293,11 @@ async function view(context: Caller, row: Row) {
       ...(f.message ? { message: f.message } : {}),
     })),
     // A poll trigger's latest polls: what each found, and what each new item did.
-    lastPolls: row.kind === "poll" ? await pollView(context, row.id) : [],
+    lastPolls: row.kind === "poll" ? await pollView(context, row) : [],
     // A webhook trigger's URL: when it was made (never the URL: it is shown once), and its latest deliveries.
     // Its signature check: the preset only, never the secret.
     ...(row.kind === "webhook"
-      ? { webhookUrlAt: row.webhookUrlAt, webhookSignature: row.webhookSignature, lastDeliveries: await deliveryView(context, row.id) }
+      ? { webhookUrlAt: row.webhookUrlAt, webhookSignature: row.webhookSignature, lastDeliveries: await deliveryView(context, row) }
       : {}),
     // A primitive trigger's latest events: what each did.
     lastEvents: events.map((f) => ({
@@ -499,6 +504,7 @@ const update = memberProcedure
           enabled,
           access,
           privateOpenedBy,
+          ...(access === "workspace" && previous.access !== "workspace" ? { openedAt: now } : {}),
           config,
           // A plugin's trigger: what now differs from the plugin's values is the owner's override; on or off is their setting.
           overridden: overriddenAfter("trigger", previous, {

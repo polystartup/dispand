@@ -106,6 +106,7 @@
       "disabled": "Cette action est désactivée pour tout l’espace de travail.",
       "agentLacks": "L’agent n’a pas cet outil.",
       "notReadable": "Une interrogation ne peut pas lire cette action : l’outil ne laisse pas les interrogations la lire, ou un agent doit demander avant de l’utiliser.",
+      "onlyReads": "Une interrogation d’un compte privé ne fait que lire : l’outil ne marque pas cette action en lecture seule.",
       "actionError": "L’action a signalé une erreur.",
       "noText": "Le résultat de l’action ne contient pas de texte.",
       "noList": "Le résultat n’a pas de liste à « {{path}} ».",

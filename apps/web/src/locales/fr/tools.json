@@ -57,7 +57,8 @@
     "text": "Un déclencheur qui sonde cet outil n’appelle que celles-ci, hors de tout Job et sans demander. Par défaut, ce que le serveur marque en lecture seule.",
     "readOnly": "lecture seule, selon le serveur",
     "disabled": "Non sondé : désactivé pour tout l’espace de travail.",
-    "asked": "Non sondé : {{agents}} doit demander avant de l’utiliser."
+    "asked": "Non sondé : {{agents}} doit demander avant de l’utiliser.",
+    "onlyReads": "Non sondé : un sondage d’un compte privé ne fait que lire."
   },
   "signIn": {
     "authorize": {
