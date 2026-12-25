@@ -460,6 +460,28 @@ test("a Job answered before the hold is at work until it ends, though it waits f
   await expect(start(context, "move")).rejects.toMatchObject({ code: "CONFLICT", data: { key: "export.jobsRunning", values: { count: 1 } } });
 });
 
+// PGlite's one connection is the export's meanwhile.
+test.skipIf(!onPostgres)("a workspace released while it is checked isn't marked as exported: the export stops, and nobody is told", async () => {
+  await call(router.files.upload, { tableId: context.tableId, file: new File(["contents"], "notes.txt") }, { context });
+  await confirmed(context);
+  const { workspaceId } = context;
+  const { stream } = context.files;
+  for (const heldAgain of [false, true]) {
+    const files = {
+      ...context.files,
+      stream: async (owner: string, id: string) => {
+        await call(router.organization.releaseWorkspace, { workspaceId }, { context });
+        if (heldAgain) await call(router.organization.holdWorkspace, { workspaceId }, { context });
+        return stream(owner, id);
+      },
+    };
+    await expect((async () => bytesOf((await start({ ...context, files }, "move")).body))()).rejects.toThrow();
+    expect(await call(router.workspace.held, undefined, { context })).toEqual({ held: heldAgain, exportedAt: null });
+    expect(await auditOf(context, "workspace.exported")).toEqual([]);
+    expect(await call(router.questions.notices, { status: "pending" }, { context })).toEqual([]);
+  }
+});
+
 // A login of PostgreSQL's: PGlite has one.
 test.skipIf(!onPostgres)("a database login without the right to create temporary tables exports a workspace", async () => {
   const [{ name } = { name: "" }] = ((await context.db.execute(sql`select current_database() as name`)) as unknown as { rows: { name: string }[] }).rows;

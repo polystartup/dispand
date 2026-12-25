@@ -136,6 +136,7 @@ export const startExport = orgOwnerProcedure.input(ExportInput).handler(async ({
         actor: { type: "user" as const, userId: context.ownerId },
         resource: { type: "workspace" as const, id: workspaceId },
       };
+      let heldAt: Date | null = null;
       if (purpose === "move") {
         const jobs = await context.db.transaction(async (tx) => {
           const [held] = await tx
@@ -144,6 +145,7 @@ export const startExport = orgOwnerProcedure.input(ExportInput).handler(async ({
             .where(and(eq(workspaces.id, workspaceId), isNull(workspaces.heldAt)))
             .returning({ id: workspaces.id });
           if (held) await recordAudit(tx, { ...by, action: "workspace.held", details: {} });
+          [{ heldAt }] = (await tx.select({ heldAt: workspaces.heldAt }).from(workspaces).where(eq(workspaces.id, workspaceId))) as [{ heldAt: Date }];
           return jobsAtWork(tx, workspaceId);
         });
         if (jobs > 0) throw new ORPCError("CONFLICT", message("export.jobsRunning", { workspace: name, count: jobs }));
@@ -153,7 +155,15 @@ export const startExport = orgOwnerProcedure.input(ExportInput).handler(async ({
       const tell = async (names: Names) => {
         const counts = Object.fromEntries(COUNTED.map((kind) => [kind, names.count(kind)]));
         await context.db.transaction(async (tx) => {
-          if (purpose === "move") await tx.update(workspaces).set({ exportedAt: now }).where(eq(workspaces.id, workspaceId));
+          if (heldAt) {
+            // By the same hold: released while it was checked, its Jobs went on, and the file would miss what they do.
+            const [still] = await tx
+              .update(workspaces)
+              .set({ exportedAt: now })
+              .where(and(eq(workspaces.id, workspaceId), eq(workspaces.heldAt, heldAt)))
+              .returning({ id: workspaces.id });
+            if (!still) throw new Error("The workspace was released while it was checked");
+          }
           await recordAudit(tx, { ...by, action: "workspace.exported", details: { purpose, ...counts } });
           await tellExported(tx, { workspaceId, organizationId }, { by: context.ownerId, at: now, purpose });
         });
