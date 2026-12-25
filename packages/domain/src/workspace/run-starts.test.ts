@@ -204,6 +204,13 @@ async function starts(s: Made) {
     "a Stem conversation from an AI host",
     await s.fire("ana", stem.agentId, stem.triggerId, { kind: "user", depth: 0 }, { type: "connector", grantId: "cg_host" }),
   );
+  // Release notes are read on a cloud harness only.
+  const cloud = await call(
+    router.harnesses.create,
+    { type: "cloud", name: "API", kind: "openai-compatible", baseUrl: "https://llm.test/v1", apiKey: "sk-test", model: "m", systemPrompt: "" } as never,
+    { context: s.owner },
+  );
+  await s.owner.db.update(agents).set({ harnessId: cloud.id }).where(eq(agents.id, stem.agentId));
   add(
     "workspace",
     "a plugin's release notes Stem read",

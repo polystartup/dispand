@@ -22,6 +22,7 @@ import {
 } from "../db/schema.ts";
 import type { ProposalItem, ReadingFacts } from "../db/schema.ts";
 import { inScope } from "../db/scope.ts";
+import { EngineError } from "../engine/errors.ts";
 import { markSteered } from "../engine/steering.ts";
 import { NOTES_PROMPT } from "../engine/job-def.ts";
 import { CLOUD_KINDS } from "../harnesses/model.ts";
@@ -214,21 +215,25 @@ async function read(
   };
   const size = Object.values(outputs).reduce((n, v) => n + v.length + DATA_OVERHEAD, NOTES_PROMPT.length);
   if (size > TEXT) return fail("too_large");
-  const runId = await app.db.transaction(async (tx) => {
-    const id = await app.engine.createJob(tx, {
-      ownerId: by,
-      agentId: stem.agentId,
-      cause: { kind: "notes", pluginId, depth: 0 },
-      firing: { type: "notes", pluginId, readingId, outputs },
-    });
-    // Steered as it is made: the author's notes are outside text from its first turn.
-    await markSteered(tx, id, "release-notes");
-    await tx
-      .update(pluginReadings)
-      .set({ runId: id, facts: { ...facts, shown: digests } })
-      .where(eq(pluginReadings.id, readingId));
-    return id;
-  });
+  // The engine checks the harness again under the agent's lock, and runs there whatever Stem's model rule says.
+  const runId = await app.db
+    .transaction(async (tx) => {
+      const id = await app.engine.createJob(tx, {
+        ownerId: by,
+        agentId: stem.agentId,
+        cause: { kind: "notes", pluginId, depth: 0 },
+        firing: { type: "notes", pluginId, readingId, outputs },
+      });
+      // Steered as it is made: the author's notes are outside text from its first turn.
+      await markSteered(tx, id, "release-notes");
+      await tx
+        .update(pluginReadings)
+        .set({ runId: id, facts: { ...facts, shown: digests } })
+        .where(eq(pluginReadings.id, readingId));
+      return id;
+    })
+    .catch((e: unknown) => (e instanceof EngineError && e.code === "INVALID" ? null : Promise.reject(e)));
+  if (!runId) return fail("harness");
   await app.engine.announceCheckpoints();
   await app.engine.continueRun(runId);
   return "reading";

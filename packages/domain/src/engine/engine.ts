@@ -1,4 +1,4 @@
-import type { ChatSelection } from "../harnesses/model.ts";
+import { CLOUD_KINDS, type ChatSelection } from "../harnesses/model.ts";
 import { missedCheck } from "./done-when.ts";
 import { checkChatSelection } from "./chat-selection.ts";
 import { invokedSnapshot } from "../assistant/invoke.ts";
@@ -688,13 +688,7 @@ export class Engine {
     // A trial of a trigger that is off is how a person tries it before turning it on.
     const trial = "trial" in firing && firing.trial === true;
     const stem = firing.type === "stem" || firing.type === "notes";
-    if (
-      firing.type === "consult"
-        ? triggerId || !given
-        : stem
-          ? !!triggerId
-          : !trigger || (!trigger.enabled && firing.type !== "connector" && !trial)
-    )
+    if (firing.type === "consult" ? triggerId || !given : stem ? !!triggerId : !trigger || (!trigger.enabled && firing.type !== "connector" && !trial))
       throw new EngineError("NOT_FOUND", message("triggers.notFound"));
     const root =
       given ??
@@ -721,7 +715,8 @@ export class Engine {
       ...(model ? { model } : {}),
       ...(effort ? { effort } : {}),
       // A person's choice for this conversation is a Fixed one.
-      ...(agent.modelRule && !chatSelection ? { modelRule: agent.modelRule, catalog: CATALOG.version } : {}),
+      // Release notes are read on the agent's own harness, checked below: a rule could pick a runner's CLI.
+      ...(agent.modelRule && !chatSelection && firing.type !== "notes" ? { modelRule: agent.modelRule, catalog: CATALOG.version } : {}),
       skills,
       tools: tools.map(({ toolId, name }) => ({ toolId, name })),
       bundles: stem ? [] : agent.bundles,
@@ -733,6 +728,12 @@ export class Engine {
       ...(stem ? { only: [firing.type === "notes" ? NOTES_PROPOSE_NAME : "plugin_decide"] } : {}),
       revision: agent.revision,
     };
+    if (firing.type === "notes") {
+      // A stranger's text never reaches a CLI with its own shell and web tools: a cloud harness only.
+      const [h] = await tx.select({ kind: harnesses.kind, name: harnesses.name }).from(harnesses).where(eq(harnesses.id, snapshot.harnessId));
+      if (!h || !(CLOUD_KINDS as readonly string[]).includes(h.kind))
+        throw new EngineError("INVALID", message("plugins.notes.cloudOnly", { harness: h?.name ?? "" }));
+    }
     const def = jobDef({ agent: snapshot, trigger: trigger ?? null, stem: stem ? firing.type : undefined });
     if (chatSelection) await checkChatSelection(tx, agent.workspaceId, def, chatSelection, snapshot);
     const token = this.secrets ? issueJobToken(this.secrets, runId) : undefined;

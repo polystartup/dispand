@@ -294,6 +294,40 @@ test("Stem on a CLI harness can't be set to read: the box says it needs a cloud 
   expect(await call(router.plugins.releaseNotes, {}, { context: s.ctx })).toMatchObject({ by: null, cloudOnly: "Claude" });
 });
 
+test("Stem's model rule never moves a reading off its cloud harness: the Job carries no rule, and runs on the cloud model", async () => {
+  const s = await setUp(say("Nothing to adapt."));
+  await s.ctx.db
+    .update(schema.agents)
+    .set({ modelRule: { v: 1, class: ["economy"], provider: [], billing: [], harness: [], effort: null } })
+    .where(eq(schema.agents.builtIn, "assistant"));
+  await s.follow();
+  const done = await s.ended();
+  const [run] = await s.ctx.db.select().from(schema.runs).where(eq(schema.runs.id, done.runId!));
+  expect(run!.snapshot).toMatchObject({ harnessId: s.cloud.id });
+  expect(run!.snapshot!.modelRule).toBeUndefined();
+  expect(s.model.inputs).toHaveLength(1);
+});
+
+test("a Job of release notes on a harness that isn't a cloud one is refused by the engine, and the reading fails", async () => {
+  const s = await setUp();
+  const { runnerWithClis } = await import("../runners/test-support.ts");
+  const { runnerId } = await runnerWithClis(s.ctx);
+  const cli = await call(router.harnesses.create, { name: "Claude", kind: "claude-code", runnerId, permissionMode: "default" }, { context: s.ctx });
+  const [stem] = await s.ctx.db.select().from(schema.agents).where(eq(schema.agents.builtIn, "assistant"));
+  // Moved under the reading's first check, as a save landing between the check and the Job would.
+  await expect(
+    s.ctx.db.transaction(async (tx) => {
+      await tx.update(schema.agents).set({ harnessId: cli.id }).where(eq(schema.agents.id, stem!.id));
+      return s.ctx.engine.createJob(tx, {
+        ownerId: s.ctx.ownerId,
+        agentId: stem!.id,
+        cause: { kind: "notes", pluginId: s.pluginId, depth: 0 },
+        firing: { type: "notes", pluginId: s.pluginId, readingId: "rdg_x", outputs: {} },
+      });
+    }),
+  ).rejects.toMatchObject({ code: "INVALID", data: { key: "plugins.notes.cloudOnly" } });
+});
+
 /** A fix of Bo's agent, drafted. */
 const bosFix = (holder: { s?: Awaited<ReturnType<typeof setUp>> }): Script[] => [
   () => ({
