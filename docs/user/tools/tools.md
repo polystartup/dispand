@@ -84,12 +84,12 @@ In the list, these read "Not connected yet" and "Re-authorize: its sign-in stopp
 
 To connect:
 
-1. Open the tool and click **Connect**. Your browser goes to the server's sign-in.
+1. Open the tool and click **Connect**. The first time, Dispand asks **Private or shared?** (see [Private and shared accounts](#private-and-shared-accounts)); choose, then click **Connect**. Your browser goes to the server's sign-in.
 2. Sign in and accept. The server sends you back to Dispand, which reopens the tool.
 
 Only the person who started the sign-in can finish it, once, within 10 minutes. After that, the page says "This sign-in isn't valid any more: connect the tool again from its page." If it is refused or cancelled, you see "The sign-in was refused or cancelled: connect the tool again." Click **Connect** again.
 
-Once a tool is connected, only the person who connected it, a manager or the organization owner can sign in to it again. Any other member sees "Only the person who set up this account, or a manager, can sign in to it."
+Once a tool is connected, only the person who connected it, a manager or the organization owner can sign in to it again. Any other member reads "Ask `<name>` or a manager to reconnect it." in place of the button. While nobody has finished connecting an account another member began, they read "Only the person who set up this account, or a manager, can sign in to it."
 
 Dispand renews the sign-in on its own. When the server refuses a renewal, the tool becomes **Re-authorize** and its calls fail with "The sign-in to this tool stopped working: re-authorize it on its page in Settings → Tools." In that message, Settings → Tools means the account menu, then **Plugins**, then the **Tools** tab. A call never starts a sign-in by itself. An action that needs more access than the sign-in has fails alone, with "`<host>` refused the request (403): the sign-in lacks a permission it needs. Re-authorize the tool and allow it.", and the tool stays connected. Tokens and the client secret stay encrypted on the server: the page shows only the client id.
 
@@ -99,9 +99,9 @@ Dispand first tries to register itself with the server automatically, with a cli
 
 1. On the tool, click **Enter a client id**.
 2. Enter the **Client id** and, if the server gave one, the **Client secret**.
-3. Click **Connect**.
+3. Click **Connect**. On a tool never connected, Dispand asks **Private or shared?** before it sends the client; either account uses it.
 
-Only a manager or the organization owner can enter, change or remove a client. Doing so signs the tool out of the workspace, so connect it again afterwards.
+Only a manager or the organization owner can enter, change or remove a client. Doing so signs the tool out of the workspace and ends every private sign-in on the same server, so everyone connects again afterwards.
 
 :::self-hosted
 The server sends you back to `https://dispand.example.com/oauth/callback`, with your own host in place of `dispand.example.com`. Register this address with the server if it asks for a redirect URI.
@@ -118,6 +118,8 @@ A tool that signs in with OAuth can hold two kinds of account:
 - **Shared** accounts, each with a name such as "support@". Everyone in the workspace sees them, and an agent may be given one.
 - **Private** accounts: each person's own sign-in on the tool. Nobody else sees what an agent brings back from it.
 
+The private accounts of a server are held by one tool, named after it, such as "Gmail (private)". Managers see it in the list, to change its client or address, refresh its actions or delete it. Other members reach their own account from the shared tool's page, and see the private tool in the list only when the server has no shared tool.
+
 The tool's page lists **Accounts**: the shared ones by name, each with its state in words (**Not connected**, **Connected** or **Sign-in stopped working**), then **Your account**. Managers also see **Who connected** and the OAuth client form.
 
 ### Connect an account
@@ -125,7 +127,9 @@ The tool's page lists **Accounts**: the shared ones by name, each with its state
 Open the tool and click **Connect**, or **Connect an account** once it has accounts. Dispand asks **Private or shared?**
 
 - **Private: only for your own work**: "Agents use it only in your own chats and your private triggers. Nobody else sees what it brings back." It is selected for Gmail, Microsoft mail and Microsoft calendar.
-- **Shared with the workspace**: "Agents you allow use it for anyone's work, and everyone in the workspace reads what it brings back." Dispand asks **Name of this account**, then signs you in. The account appears under the tool, for everyone.
+- **Shared with the workspace**: "Agents you allow use it for anyone's work, and everyone in the workspace reads what it brings back." Dispand asks **Name of this account**, then signs you in. On a tool never connected, keep its name to connect that tool itself; another name adds an account under the tool. Everyone sees it.
+
+Signing in from a conversation's setup card asks the same question, then comes back to the conversation.
 
 Any member may add either kind, but only on a tool a manager already added: a new kind of tool stays a manager's to add. A shared account reaches no agent until someone gives it to one, on the agent's page under **Tools**.
 
@@ -139,7 +143,7 @@ Under **Your account**, the state reads **Not connected**, **Connecting…**, **
 
 - When the sign-in stopped working, the agents you allowed are kept: **Sign in again** is enough.
 - When the tool's address must be replaced, the page says "A manager must give this tool its new address first." and offers no **Sign in again**.
-- When a manager changes the tool's address or its OAuth client, every private sign-in ends, and the agents allowed are cleared: each person is **Not connected** again and connects again. The client form says "Changing the client ends everyone's sign-in."
+- When a manager changes the address or the OAuth client of the tool, or of the shared tool of the same server, every private sign-in ends, and the agents allowed are cleared: each person is **Not connected** again and connects again. The client form says "Changing the client ends everyone's sign-in."
 
 A person's private account serves only their own work: their conversations, the Jobs they started by hand, their own workflow runs, Stem from a connected AI app, and the consults those start, and their [private triggers](../automate/triggers.md#private-triggers). A shared conversation uses no one's account.
 
@@ -147,7 +151,7 @@ A manager's **Refresh** on a tool of private accounts lists the actions with the
 
 ### Share this account
 
-**Share this account** appears once your account is connected. It asks "Share your {tool} account with the workspace?" and says: "It becomes a shared account. Every agent given it reads it, whoever runs that agent, and everyone in the workspace reads what it brings back. You can't make it private again." Enter **Name of this account**, then click **Share this account**, or **Keep it private** (the default; Escape does the same). If it fails, the dialog says "Could not share this account. Try again." and stays open.
+**Share this account** appears once your account is connected. It asks "Share your {tool} account with the workspace?" and says: "It becomes a shared account. Every agent given it reads it, whoever runs that agent, and everyone in the workspace reads what it brings back. You can't make it private again." Enter **Name of this account**, then click **Share this account**, or **Keep it private** (the default; Escape does the same). If it fails, the dialog says why, such as a name already taken, and stays open.
 
 ### Agents allowed to use it
 
@@ -163,11 +167,11 @@ Managers see **Who connected**: the names of the people who connected a private 
 
 ### A shared account that was disconnected
 
-A disconnected shared account keeps its row. Only the person who connected it, a manager or the organization owner can sign in to it again; anyone else reads "Ask `<name>` or a manager to reconnect it." Before it signs in, the page says what the **Share this account** dialog says: agents given it will read that account.
+A disconnected shared account keeps its row. Only the person who connected it, a manager or the organization owner can sign in to it again; anyone else reads "Ask `<name>` or a manager to reconnect it." Before it signs in, from its own page, its row on another account's page or a conversation's setup card, Dispand says what the **Share this account** dialog says: agents given it will read that account.
 
 ### Accounts in an agent's settings
 
-An agent's page lists the accounts it may use under **Tools**: each shared account by its name, and **The private account of the person it works for**, which is whoever's chat or private trigger it runs in.
+An agent's page lists the accounts it may use under **Tools**: each shared account by its name, and each private one as "Gmail: the private account of the person it works for", which is whoever's chat or private trigger it runs in.
 
 ## Pick a tool from the catalog
 
