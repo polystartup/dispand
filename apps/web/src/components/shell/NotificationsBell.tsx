@@ -53,11 +53,13 @@ async function notify(i18n: I18n, fresh: Fresh[]) {
 }
 
 /** Keeps the pending count current from the server stream (once, in the app shell). */
-export function usePendingQuestionsStream() {
+/** `enabled` false for a Read-only person: they are never asked, and the server refuses the stream. */
+export function usePendingQuestionsStream(enabled = true) {
   const queryClient = useQueryClient();
   // The instance, not `t`: a notification is written in the language of the moment it shows.
   const { i18n } = useTranslation();
   useEffect(() => {
+    if (!enabled) return;
     const stop = new AbortController();
     let seen: Set<string> | null = null;
     void (async () => {
@@ -95,7 +97,7 @@ export function usePendingQuestionsStream() {
       }
     })();
     return () => stop.abort();
-  }, [queryClient, i18n]);
+  }, [queryClient, i18n, enabled]);
 }
 
 export function InboxRow({ onNavigate }: { onNavigate: () => void }) {

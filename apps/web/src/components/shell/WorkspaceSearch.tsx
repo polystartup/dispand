@@ -8,6 +8,7 @@ import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/components/ui
 import { orpc } from "../../lib/api.ts";
 import { conversationTarget, useAgentAndPerson } from "../../lib/conversation-link.ts";
 import { useWorkspaces } from "../../lib/workspace.tsx";
+import { managesWorkspace } from "../../lib/roles.ts";
 import type { ShellPerson, ShellWorkspace } from "../../shell/contract.ts";
 import { useShellText } from "./ShellPlace.tsx";
 import { useHasConnections } from "../settings/ConnectedApps.tsx";
@@ -92,7 +93,7 @@ function useSearchResults({ workspace, person }: SearchContext, normalized: stri
   const guide = useQuery(orpc.help.pages.queryOptions({ input: { query: term }, enabled, staleTime: Infinity }));
   const states = conversationStates.filter((state) => term && t(`shell:history.state.${state}`).toLocaleLowerCase().includes(term.toLocaleLowerCase()));
   const conversations = useQuery(orpc.runs.conversations.queryOptions({ input: { query: term, ...(states.length > 0 && { states }) }, enabled, gcTime: 0 }));
-  const manages = workspace.role !== "member";
+  const manages = managesWorkspace(workspace.role);
   const connected = useHasConnections();
   const groups: Record<Group, Hit[]> = {
     pages: [],

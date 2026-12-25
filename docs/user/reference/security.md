@@ -39,6 +39,7 @@ Roles are read at each request, so a change of role applies at once.
 
 | Role | Can |
 | --- | --- |
+| Read-only | Read tables, their rows and files, and built pages. Nothing else: no agents, conversations, Inbox or connected AI apps, and no change anywhere. Never asked a question or for an approval. |
 | Member | Chat with any agent. Create and edit agents, triggers, tables, fields, rows and memory. Stop their own Jobs. Turn a tool action off or on for the whole workspace. |
 | Workspace manager | Everything a member can. Also connect harnesses and API keys, configure tools, plugins and marketplaces, register and revoke runners, set budgets, limits per Job, prices and the checkpoint, and see Audit, People and System. |
 | Organization owner | Everything a manager can, in every workspace of the organization. Also sets data retention and the files quota, and gives roles. |

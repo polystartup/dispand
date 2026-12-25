@@ -14,10 +14,11 @@ An organization holds people, and each workspace gives them a role. This page co
 | **Organization owner** | Once per organization | Everything, in every workspace of the organization. Needs no workspace role: the owner "Has every right in every workspace." |
 | **Workspace manager** | Per workspace | Everything a member can, plus: invite people to the workspace and revoke invitations, remove someone's access to it, see who has two-factor sign-in on, see **Audit**, **People** and **System**, and change budgets, limits per Job, prices and the time zone, tools, plugins, runners, harnesses and strict permissions. |
 | **Workspace member** | Per workspace | Use agents and chats, create and edit agents, work with tables, pages, memory and the Inbox, and read **Spending**. Members don't see **Audit**, **People** or **System** in the account menu. |
+| **Read-only** | Per workspace | Read **Data** (tables, their rows and their files) and **Pages**, and nothing else. A Read-only person can't change anything, has no agents, conversations, **Inbox** or notifications, and is never asked a question or for an approval: see [Change someone's role](#change-someones-role-owner-only) for what already waits for them. They can't connect AI apps. In **Your profile** they keep their password and two-factor sign-in, and their language and theme. |
 
 Only the organization owner can:
 
-- give or take a workspace role in any workspace, remove someone from the organization, delete someone and make someone the owner (the **Organization members** section);
+- give, change or take a workspace role in any workspace, remove someone from the organization, delete someone and make someone the owner (the **Organization members** section);
 - turn a member's two-factor sign-in off;
 - restore deleted people (**Deleted people**);
 - set [Data retention](retention.md);
@@ -37,12 +38,12 @@ Each organization has exactly one owner. Deleting or removing the owner isn't po
 
 Open the account menu at the bottom of the sidebar, then **People**. Only managers and the owner see it. The page acts on the workspace open in this tab: to manage another workspace, switch to it first.
 
-The page lists the people of the workspace with their role (**Organization owner**, **Workspace manager** or **Workspace member**) and whether each has [two-factor sign-in](account.md#two-factor-sign-in) on (**Two-factor sign-in**: "On" or "—"), then **Pending invitations**. The owner also sees the sections **Organization members**, **Deleted people** and **Data retention** below.
+The page lists the people of the workspace with their role (**Organization owner**, **Workspace manager**, **Workspace member** or **Read-only**) and whether each has [two-factor sign-in](account.md#two-factor-sign-in) on (**Two-factor sign-in**: "On" or "—"), then **Pending invitations**. The owner also sees the sections **Organization members**, **Deleted people** and **Data retention** below.
 
 ## Invite someone
 
 1. On **People**, under **Pending invitations**, choose **Invite person**.
-2. Enter the **Email address** (up to 254 characters) and pick the **Workspace role**: **Workspace member** or **Workspace manager**.
+2. Enter the **Email address** (up to 254 characters) and pick the **Role**: **Manager** ("Changes settings, people and spending."), **Member** ("Makes and changes agents, tables, triggers and pages.") or **Read-only** ("Can read tables, their files and pages. Can't change anything. Gets no questions or approvals."). Whoever may invite a manager or a member may invite a Read-only person, under the same rules.
 3. Choose **Create link**.
 4. In **Share the invitation link**, choose **Copy link** and give the link to the person yourself. Check first that you are speaking to the right person: anyone holding the link can use it. Choose **Done**.
 
@@ -55,10 +56,12 @@ The link is your Dispand's address followed by `/invitation#` and a token. Facts
 - An invitation stops working if the person who made it no longer manages the workspace.
 
 :::hosted
-If you are the owner and the organization has several workspaces, the dialog has **Workspaces and roles** in place of **Workspace role**: choose **Not invited**, **Workspace member** or **Workspace manager** for each workspace, and one link covers them all. Until you choose a role in at least one, the dialog says "Choose a role in at least one workspace." A new link replaces the pending invitation only in the workspaces you select: the old link keeps working for the others until you revoke its row in each of those workspaces.
+If you are the owner and the organization has several workspaces, the dialog has **Workspaces and roles** in place of **Role**: choose **Not invited**, **Workspace member**, **Workspace manager** or **Read-only** for each workspace, and one link covers them all. Until you choose a role in at least one, the dialog says "Choose a role in at least one workspace." A new link replaces the pending invitation only in the workspaces you select: the old link keeps working for the others until you revoke its row in each of those workspaces.
 :::
 
 ### What the invited person does
+
+A person invited as Read-only sees "You're invited as Read-only: you can read Data and Pages." They open on **Data**, and their sidebar holds **Data** and **Pages** only. A link to anything else says "Read-only access opens Data and Pages only." with **Go to Data**.
 
 The person opens the link. Before they accept, the page shows who invited them, the organization, the workspace and the role. The account they sign in with must use the address you invited: with another address the page says "Invitation unavailable." and offers **Switch account**.
 
@@ -111,11 +114,32 @@ Someone who belongs to another organization too uses the same account there, so 
 Without one, whoever runs the server resets their password with the setup code: see [Your account](account.md#what-an-account-cant-do).
 :::
 
+## Change someone's role (owner only)
+
+The organization owner changes the role of a person who already has one in the workspace from their row on **People**, with the selector **Role for ...**: **Manager**, **Member** or **Read-only**. Choose **Change role** to save the role you picked. The owner's own row has no selector.
+
+Making someone **Read-only** asks first: "Make ... Read-only?" They lose access to agents, conversations and the Inbox, and their AI-app connections stop. Choose **Make Read-only**, or **Keep ...** to leave the role as it is. Once it is saved, the page says "... is now Read-only.", or "... is now ..." for another role.
+
+What waits for a person made Read-only goes where it would if they left the workspace:
+
+- **In their own chats:** the conversation stops, and the Questions and Approvals waiting in it expire. Nobody else gets them, except the Approval of a checkpoint, which goes on as one outside a chat does.
+- **Outside a chat, an Approval** goes on to the agent's creator, or to the organization owner when the creator can't open the workspace.
+- **Outside a chat, a Question** goes on to the agent's creator, then to the organization owner, while the agent's **May escalate** isn't **Disabled**. Otherwise the agent is told to decide without an answer. See [When agents ask agents or people](../agents/asking.md).
+
+## When your role changes while you are signed in
+
+If an owner changes your role in a workspace while you have it open, the page stays as it is, with anything you were typing, and a notice stays at the top until you choose **Reload**:
+
+- A change you made was refused because your role became Read-only: "Your role in ... changed to Read-only. Your last change was not saved."
+- In any other case: "Your role in ... changed. Reload to see what you can do now."
+
+The page learns of a new role when the server refuses something it asks for, or when you open another page. The notice goes away by itself if you get your role back and then open another page. When you hand over the ownership yourself, your new role applies at once, with no notice.
+
 ## Organization members (owner only)
 
 The **Organization members** section lists everyone in the organization with the workspaces they have a role in ("No role in any workspace yet." when none).
 
-- **Give a role:** pick a workspace and a role in the row, then choose **Add to workspace**.
+- **Give a role:** pick a workspace and a role (**Workspace member**, **Workspace manager** or **Read-only**) in the row, then choose **Add to workspace**.
 - **Take a role away:** choose **Remove** on the role chip.
 - **Remove from organization:** the person loses access to every workspace. Their account and what they made stay. To bring them back, invite them again.
 - **Make owner:** the person gets every right in every workspace and you become a member. Only they can give the ownership back. The dialog tells you which roles you keep, or that you keep none and lose access to all workspaces until the new owner gives you one. Personal subscriptions of the former owner end in workspaces where they keep no role.

@@ -41,7 +41,15 @@ test("creates a scoped handoff link and discards the secret when the dialog clos
   const dialog = screen.getByRole("dialog");
   expect(within(dialog).getByText(/Engineering in Northwind/)).toBeTruthy();
   await user.type(within(dialog).getByLabelText("Email address"), pending.email);
-  await user.selectOptions(within(dialog).getByRole("combobox", { name: "Workspace role" }), "manager");
+  // One fieldset, three roles, each with its line.
+  const roles = within(dialog).getByRole("group", { name: "Role" });
+  expect(
+    within(roles)
+      .getAllByRole("radio")
+      .map((r) => r.getAttribute("value")),
+  ).toEqual(["manager", "member", "reader"]);
+  expect(within(roles).getByRole("radio", { name: /Read-only.*Can read tables, their files and pages/ })).toBeTruthy();
+  await user.click(within(roles).getByRole("radio", { name: /Manager/ }));
   await user.click(within(dialog).getByRole("button", { name: "Create link" }));
   const link = await screen.findByRole<HTMLInputElement>("textbox", { name: "Invitation link" });
   expect(link.value).toBe(window.location.origin + "/invitation#" + token);
@@ -245,4 +253,21 @@ test("an invitation to other workspaces only keeps its link, though this workspa
   await user.click(screen.getByRole("button", { name: "Create link" }));
   expect((await screen.findByLabelText<HTMLInputElement>("Invitation link")).value).toContain("#" + token);
   expect(screen.queryByText("This invitation is no longer pending.")).toBeNull();
+});
+
+test("invites a person as Read-only", async () => {
+  const user = userEvent.setup();
+  workspace.invitations.mockResolvedValue([]);
+  workspace.invite.mockImplementation(async () => {
+    workspace.invitations.mockResolvedValue([{ ...pending, id: "inv2", email: "kim@example.com", role: "reader" as const }]);
+    return { id: "inv2", token, expiresAt: pending.expiresAt };
+  });
+  open();
+  await user.click(await screen.findByRole("button", { name: "Invite person" }));
+  const dialog = screen.getByRole("dialog");
+  await user.type(within(dialog).getByLabelText("Email address"), "kim@example.com");
+  await user.click(within(dialog).getByRole("radio", { name: /Read-only/ }));
+  await user.click(within(dialog).getByRole("button", { name: "Create link" }));
+  await screen.findByRole("textbox", { name: "Invitation link" });
+  expect(workspace.invite.mock.calls[0]?.[0]).toEqual({ ...scope, email: "kim@example.com", role: "reader" });
 });

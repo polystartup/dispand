@@ -5,6 +5,9 @@ import { Button } from "@/components/ui/button";
 import { api, orpc } from "../../lib/api.ts";
 import { useAskForPage } from "../../lib/ask-agent.ts";
 import type { PageCall } from "../../lib/page-calls.ts";
+import { isReadOnlyRefusal } from "../../lib/role-change.ts";
+import { isReader } from "../../lib/roles.ts";
+import { useWorkspaces } from "../../lib/workspace.tsx";
 import { ArtifactFrame } from "../ArtifactFrame.tsx";
 import { PageVersions } from "./PageVersions.tsx";
 
@@ -25,9 +28,12 @@ export function BuiltPage({
   heading: (onRestored: (version: number) => void) => ReactNode;
 }) {
   const { id } = page;
-  const { t } = useTranslation("dashboard");
+  const { t } = useTranslation(["dashboard", "common"]);
   const queryClient = useQueryClient();
   const [failed, setFailed] = useState(false);
+  const reader = isReader(useWorkspaces().current?.role);
+  // The server refused a reader's write: said above the page, whose code may not show it.
+  const [refused, setRefused] = useState(false);
   const [built, setBuilt] = useState(latest);
   const [goingBack, setGoingBack] = useState(false);
   const askAgent = useAskForPage();
@@ -50,6 +56,7 @@ export function BuiltPage({
       try {
         return await api.pages.use({ id, version, call: call.name, input: call.arguments ?? {} });
       } catch (err) {
+        if (isReadOnlyRefusal(err)) setRefused(true);
         // Maybe replaced since it was opened: read again, which then offers the new one.
         if ((err as { code?: string }).code === "CONFLICT") void queryClient.invalidateQueries({ queryKey: orpc.pages.get.key({ input: { id } }) });
         throw err;
@@ -62,6 +69,11 @@ export function BuiltPage({
       <header ref={header} tabIndex={-1} data-focus-inset className="outline-none md:px-4 md:py-0.5">
         {heading(restored)}
       </header>
+      {reader && refused && (
+        <p role="status" className="bg-soft px-4 py-3 text-[14px]">
+          {t("common:readOnlyRefused")}
+        </p>
+      )}
       {latest.version !== version && (
         <div role="status" className="flex flex-wrap items-center justify-between gap-2 bg-soft py-1 pr-1 pl-4 text-[14px]">
           {t("page.newVersion")}

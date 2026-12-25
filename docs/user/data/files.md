@@ -66,7 +66,7 @@ When a conversation's content passes the organization's content retention, its m
 
 PNG, JPEG, GIF and WebP images show in the app. Any other file, SVG included, downloads when you open it. Dispand tells an image by the file's first bytes, never by its name.
 
-Every member of the workspace can open the files of its tables. In a conversation shared with you, you can open only the files a person attached to a message.
+Every member of the workspace, and every Read-only person, can open the files of its tables. In a conversation shared with you, you can open only the files a person attached to a message.
 
 ## Limits
 

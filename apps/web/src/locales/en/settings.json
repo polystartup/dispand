@@ -83,7 +83,15 @@
     "turnOffTwoFactorConfirm": "Turn off two-factor sign-in for {{name}}?",
     "turnOffTwoFactorEffect": "{{name}} will sign in with their password only until they turn it on again. Do this only once you know it is them asking.",
     "twoFactorTurningOff": "Turning off two-factor sign-in for {{name}}…",
-    "twoFactorTurnedOff": "Two-factor sign-in turned off for {{name}}."
+    "twoFactorTurnedOff": "Two-factor sign-in turned off for {{name}}.",
+    "readOnlyConfirm": "Make {{name}} Read-only?",
+    "readOnlyEffect": "They lose access to agents, conversations and the Inbox, and their AI-app connections stop. Questions and approvals waiting for them go on to the people who would get them if they left.",
+    "makeReadOnly": "Make Read-only",
+    "changeRole": "Change role",
+    "changeRolePerson": "Change role for {{name}}",
+    "keepRole": "Keep {{role}}",
+    "nowReadOnly": "{{name}} is now Read-only.",
+    "nowRole": "{{name}} is now {{role}}."
   },
   "invitations": {
     "title": "Pending invitations",
@@ -212,5 +220,14 @@
     "confirm": "Disconnect {{client}}?",
     "effect": "It loses access at once. Changes already made stay.",
     "loadFailed": "Connected apps couldn't load. Reload the page."
+  },
+  "roleChoice": {
+    "legend": "Role",
+    "manager": "Manager",
+    "member": "Member",
+    "reader": "Read-only",
+    "managerHelp": "Changes settings, people and spending.",
+    "memberHelp": "Makes and changes agents, tables, triggers and pages.",
+    "readerHelp": "Can read tables, their files and pages. Can’t change anything. Gets no questions or approvals."
   }
 }

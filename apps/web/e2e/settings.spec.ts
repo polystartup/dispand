@@ -55,7 +55,7 @@ test("an owner revokes an invitation, then hands off a fresh link and sees the r
     await recipient.getByLabel("Password").fill("a-new-teammate-password");
     await recipient.getByRole("button", { name: "Create account and accept" }).click();
     await expect(recipient.getByText("Invitation accepted")).toBeVisible();
-    await expect(page.getByRole("listitem").filter({ hasText: "Invited teammate" })).toContainText("Workspace member", { timeout: 15_000 });
+    await expect(page.getByRole("combobox", { name: "Role for Invited teammate" })).toHaveValue("member", { timeout: 15_000 });
   } finally {
     await guest.close();
   }

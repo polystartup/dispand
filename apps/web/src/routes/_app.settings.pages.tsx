@@ -7,6 +7,8 @@ import { PageTitle } from "../components/dashboard/PageTitle.tsx";
 import { Empty, List } from "../components/settings/parts.tsx";
 import { PageHeader } from "../components/Placeholder.tsx";
 import { orpc } from "../lib/api.ts";
+import { isReader } from "../lib/roles.ts";
+import { useWorkspaces } from "../lib/workspace.tsx";
 import { useAskForPage } from "../lib/ask-agent.ts";
 
 export const Route = createFileRoute("/_app/settings/pages")({ component: Pages });
@@ -16,7 +18,9 @@ function Pages() {
   const list = useQuery(orpc.pages.list.queryOptions());
   const pages = list.data;
   const ask = useAskForPage();
-  const start = (
+  const reader = isReader(useWorkspaces().current?.role);
+  // A reader neither asks an agent for a page nor makes one.
+  const start = reader ? null : (
     <div className="flex flex-wrap gap-2">
       <Button onClick={() => void ask(t("pages.askDraft"))}>{t("pages.ask")}</Button>
       <NewPage />
@@ -26,7 +30,7 @@ function Pages() {
     <>
       <div className="flex flex-wrap items-start justify-between gap-x-4">
         <PageHeader title={t("pages.title")} subtitle={t("pages.subtitle")} />
-        {pages && pages.length > 0 && <div className="mb-8">{start}</div>}
+        {pages && pages.length > 0 && start && <div className="mb-8">{start}</div>}
       </div>
       {list.error && (
         <p role="alert" className="text-[14px] text-danger">
@@ -34,7 +38,11 @@ function Pages() {
         </p>
       )}
       {pages?.length === 0 && (
-        <Empty illustration={list.error ? undefined : "pages"} title={t("pages.emptyTitle")} text={t("pages.emptyText")}>
+        <Empty
+          illustration={list.error ? undefined : "pages"}
+          title={t(reader ? "pages.emptyReaderTitle" : "pages.emptyTitle")}
+          text={t(reader ? "pages.emptyReaderText" : "pages.emptyText")}
+        >
           {start}
         </Empty>
       )}

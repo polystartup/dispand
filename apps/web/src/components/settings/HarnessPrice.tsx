@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { api, orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
 import { useWorkspaces } from "../../lib/workspace.tsx";
+import { managesWorkspace } from "../../lib/roles.ts";
 import { amountText, MAX_CENTS, MoneyInput, parseCents } from "../spending/MoneyInput.tsx";
 import { FormField } from "./parts.tsx";
 
@@ -68,7 +69,7 @@ export function useSpendingAsks(harness: { id: string; kind: string; baseUrl?: s
   const repointed = !!harness && (kind !== harness.kind || baseUrl.trim() !== (harness.baseUrl ?? ""));
   const { i18n } = useTranslation();
   const { current } = useWorkspaces();
-  const manages = current !== undefined && current.role !== "member";
+  const manages = managesWorkspace(current?.role);
   const spending = useQuery({ ...orpc.spending.workspace.queryOptions(), enabled: manages });
   const askBudget = manages && spending.data?.budgetSet === false;
   const [budget, setBudget] = useState(() => amountText(DEFAULT_BUDGET_CENTS, i18n.language));

@@ -11,6 +11,7 @@ import { SubscriptionUsage } from "../components/spending/SubscriptionUsage.tsx"
 import { WorkspaceUsage } from "../components/spending/WorkspaceUsage.tsx";
 import { orpc } from "../lib/api.ts";
 import { useWorkspaces } from "../lib/workspace.tsx";
+import { managesWorkspace } from "../lib/roles.ts";
 
 export const Route = createFileRoute("/_app/settings/spending")({ component: Spending });
 
@@ -26,7 +27,7 @@ function Spending() {
   const month = useQuery(orpc.spending.month.queryOptions());
   const prices = useQuery(orpc.spending.prices.queryOptions());
   const edit = useEditing();
-  const manages = current !== undefined && current.role !== "member";
+  const manages = managesWorkspace(current?.role);
   return (
     <>
       <PageHeader title={t("title")} subtitle={t("subtitle")} />

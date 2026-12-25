@@ -2,8 +2,18 @@ import type { Cell, FieldSchema } from "@dispand/domain/data/fields";
 import { Check } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-/** A cell as the grid shows it, read-only. */
-export function CellView({ field, value, references = {} }: { field: FieldSchema; value: Cell; references?: Record<string, { label: string }> }) {
+/** A cell as the grid shows it, read-only. `full`: a long text whole, as a reader reads it in a row's detail. */
+export function CellView({
+  field,
+  value,
+  references = {},
+  full = false,
+}: {
+  field: FieldSchema;
+  value: Cell;
+  references?: Record<string, { label: string }>;
+  full?: boolean;
+}) {
   const { t } = useTranslation("data");
   if (value === null || value === "" || (Array.isArray(value) && value.length === 0)) return null;
   switch (field.type) {
@@ -37,7 +47,7 @@ export function CellView({ field, value, references = {} }: { field: FieldSchema
       return <span className="rounded-md bg-hover px-1.5 py-0.5 text-[13px]">{label || String(value)}</span>;
     }
     case "long-text":
-      return <span>{String(value).split("\n")[0]}</span>;
+      return <span>{full ? String(value) : String(value).split("\n")[0]}</span>;
     default:
       return <span>{String(value)}</span>;
   }

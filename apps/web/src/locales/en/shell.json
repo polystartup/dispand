@@ -85,6 +85,11 @@
     "message": "A new version is available.",
     "reload": "Reload"
   },
+  "roleChanged": {
+    "lost": "Your role in {{workspace}} changed to {{role}}. Your last change was not saved.",
+    "changed": "Your role in {{workspace}} changed. Reload to see what you can do now.",
+    "reload": "Reload"
+  },
   "history": {
     "heading": "Conversations",
     "personal": "Yours",

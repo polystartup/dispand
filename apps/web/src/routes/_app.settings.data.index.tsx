@@ -11,6 +11,8 @@ import { DataTabs } from "../components/settings/ResourceTabs.tsx";
 import { PageHeader } from "../components/Placeholder.tsx";
 import { ImportTableButton } from "../components/data/ImportDialog.tsx";
 import { orpc } from "../lib/api.ts";
+import { isReader } from "../lib/roles.ts";
+import { useWorkspaces } from "../lib/workspace.tsx";
 import { qualifiedName } from "@dispand/domain/plugins/names";
 
 export const Route = createFileRoute("/_app/settings/data/")({ component: Tables });
@@ -19,6 +21,7 @@ function Tables() {
   const { t } = useTranslation("data");
   const tables = useQuery(orpc.tables.list.queryOptions());
   const navigate = useNavigate();
+  const reader = isReader(useWorkspaces().current?.role);
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState("");
   const create = useMutation(
@@ -56,7 +59,7 @@ function Tables() {
       <Plus /> {t("tables.new")}
     </Button>
   );
-  const newTable = (
+  const newTable = reader ? null : (
     <div className="flex flex-wrap items-center gap-2">
       {form}
       <ImportTableButton />
@@ -65,18 +68,20 @@ function Tables() {
 
   return (
     <>
-      <DataTabs />
+      {/* A reader has no Memory tab: it is read through procedures a reader is refused. */}
+      {!reader && <DataTabs />}
       <div className="flex flex-wrap items-start justify-between gap-4">
-        <PageHeader title={t("tables.title")} subtitle={t("tables.subtitle")} />
+        <PageHeader title={t("tables.title")} subtitle={reader ? undefined : t("tables.subtitle")} />
         {tables.data && tables.data.length > 0 && newTable}
       </div>
+      {reader && <p className="mb-4 text-[14px] text-muted">{t("tables.readOnlyBanner")}</p>}
       {tables.error && (
         <p role="alert" className="text-[14px] text-danger">
           {t("tables.failed")}
         </p>
       )}
       {tables.data?.length === 0 && (
-        <Empty title={t("tables.emptyTitle")} text={t("tables.emptyText")}>
+        <Empty title={t(reader ? "tables.emptyReaderTitle" : "tables.emptyTitle")} text={t(reader ? "tables.emptyReaderText" : "tables.emptyText")}>
           {newTable}
         </Empty>
       )}

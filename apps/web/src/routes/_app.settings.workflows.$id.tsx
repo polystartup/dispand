@@ -21,6 +21,7 @@ import { api, orpc } from "../lib/api.ts";
 import { usePageTitle } from "../lib/page-title.ts";
 import { refused } from "../lib/run-watch.ts";
 import { refusal } from "../lib/refusal.ts";
+import { noteChangeRefused } from "../lib/role-change.ts";
 
 export const Route = createFileRoute("/_app/settings/workflows/$id")({ component: WorkflowPage });
 
@@ -99,6 +100,12 @@ const askOf = (pending: SaveInput | null): Ask => ({
   ...(pending?.workspaceKey !== undefined ? { workspaceKey: pending.workspaceKey } : {}),
 });
 
+/** A refused autosave, which isn't one of the page's mutations, is a change lost all the same. */
+const lost = (error: unknown): never => {
+  noteChangeRefused(error);
+  throw error;
+};
+
 /** Deletes a workflow and leaves its editor. */
 function useDeleteWorkflow(getKey: readonly unknown[]) {
   const navigate = useNavigate();
@@ -153,7 +160,7 @@ function Editor({ workflow, gone }: { workflow: Workflow; gone: boolean }) {
   });
   const [saver] = useState(() => {
     if (!unsaved(workflow.id)) editedFrom.set(workflow.id, workflow.version);
-    return saverFor(workflow.id, () => new Autosaver<SaveInput, Workflow>(save, { state: () => {}, saved: cache }));
+    return saverFor(workflow.id, () => new Autosaver<SaveInput, Workflow>((input) => save(input).catch(lost), { state: () => {}, saved: cache }));
   });
   // This editor hears the queue's state while mounted (a save left running by a previous mount included).
   useEffect(() => saver.listen({ state: setSaving, saved: cache }), [saver, cache]);

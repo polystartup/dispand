@@ -29,7 +29,9 @@
     "createFailed": "Impossible de créer la page. Réessayez.",
     "failed": "Impossible de charger vos pages.",
     "emptyTitle": "Aucune page pour l’instant",
-    "emptyText": "Demandez à un agent un outil utile à votre équipe, comme un suivi des remboursements. Vous l’approuvez avant que quiconque puisse l’ouvrir."
+    "emptyText": "Demandez à un agent un outil utile à votre équipe, comme un suivi des remboursements. Vous l’approuvez avant que quiconque puisse l’ouvrir.",
+    "emptyReaderTitle": "Aucune page pour l’instant",
+    "emptyReaderText": "Un gestionnaire ou un membre peut en créer une."
   },
   "page": {
     "addWidget": "Ajouter un widget",

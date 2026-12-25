@@ -57,6 +57,7 @@ function Details({ preview }: { preview: Preview }) {
           </div>
         ))}
       </dl>
+      {only?.role === "reader" && preview.workspaces.length === 1 && <p className="mb-5 text-sm text-muted">{t("invitation.readerNote")}</p>}
       {preview.deleted.length > 0 && <p className="mb-5 text-sm text-muted">{t("invitation.deleted", { names: names(preview.deleted, i18n.language) })}</p>}
     </>
   );

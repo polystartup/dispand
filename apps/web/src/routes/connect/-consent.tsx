@@ -1,10 +1,13 @@
 import type { ConnectView, PressResult } from "@dispand/domain";
 import { useQuery } from "@tanstack/react-query";
+import { useRouter } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AuthCard, FormError } from "../../components/auth/AuthCard.tsx";
 import { SignInForm } from "../../components/auth/SignInForm.tsx";
 import { useHydratedMark } from "../../lib/hydrated-mark.ts";
+import { isReader } from "../../lib/roles.ts";
+import { useWorkspaces } from "../../lib/workspace.tsx";
 
 // The consent page an AI host's authorize leads to (`/connect/authorize`). What it shows and the
 // press are the pending request's own calls (`/connect/request/<handle>`): the handle names a
@@ -22,6 +25,7 @@ export function ConnectPage({ handle }: Readonly<{ handle: string }>) {
     retry: false,
     gcTime: 0,
   });
+  const router = useRouter();
   const data = view.data;
   useEffect(() => {
     if (data?.state === "refused") window.location.assign(data.url);
@@ -34,6 +38,8 @@ export function ConnectPage({ handle }: Readonly<{ handle: string }>) {
         <SignInForm
           returnTo={`/connect/${handle}`}
           onSuccess={async () => {
+            // The workspaces the root holds were read signed out.
+            await router.invalidate();
             await view.refetch();
           }}
         />
@@ -59,6 +65,9 @@ function Consent({ handle, view, onLost }: Readonly<{ handle: string; view: Extr
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const place = view.workspaces.find((w) => w.workspaceId === workspaceId);
+  // The server lists no workspace for a Read-only person: this page says why, rather than "ask to be invited".
+  const { workspaces } = useWorkspaces();
+  const readOnly = view.workspaces.length === 0 && workspaces.some((w) => isReader(w.role));
 
   async function press(body: { workspaceId: string } | { cancel: true }) {
     setBusy(true);
@@ -103,7 +112,7 @@ function Consent({ handle, view, onLost }: Readonly<{ handle: string; view: Extr
         <p className="font-medium">{t("connect.onlyYou", { client })}</p>
         {view.loopback && <p className="text-sm text-muted">{t("connect.loopback", { client })}</p>}
         {view.workspaces.length === 0 ? (
-          <p role="status">{t("connect.noWorkspace", { client })}</p>
+          <p role="status">{readOnly ? t("connect.readOnly") : t("connect.noWorkspace", { client })}</p>
         ) : (
           <label className="block">
             <span className="mb-1.5 block text-[13px] font-medium text-muted">{t("connect.workspace")}</span>

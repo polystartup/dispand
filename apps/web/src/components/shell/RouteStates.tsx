@@ -43,6 +43,25 @@ export function RoutePending() {
   );
 }
 
+/** What a Read-only person opens: Data, a table, Pages, a page and Your profile. */
+export const readerMay = (pathname: string) => /^\/(settings\/(data|pages)|p|profile)(\/|$)/.test(pathname);
+
+/** A link to anything a Read-only person can't open: no crash, and the way back to where they can read. */
+export function ReaderCantOpen() {
+  const { t } = useTranslation("common");
+  return (
+    <div className={panel}>
+      <div>
+        <h1 className="text-[17px] font-medium">{t("cantOpen")}</h1>
+        <p className="mt-1 text-[14px] text-muted">{t("readOnlyOpens")}</p>
+        <Button asChild variant="outline" className="mt-4">
+          <Link to="/settings/data">{t("goToData")}</Link>
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 export function RouteNotFound() {
   const { t } = useTranslation("common");
   return (

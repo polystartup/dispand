@@ -3,21 +3,56 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import type { AttachmentView } from "@dispand/domain";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { api, orpc } from "../../lib/api.ts";
-import { AttachmentEditor } from "./AttachmentCell.tsx";
+import { AttachmentCell, AttachmentEditor } from "./AttachmentCell.tsx";
 import { CellEditor } from "./CellEditor.tsx";
+import { CellView } from "./CellView.tsx";
 import { useFormat } from "../../lib/format.ts";
 import { useTableWatch } from "../../lib/table-watch.ts";
 import { FIELD_TYPE_UI, useFieldTypeLabel } from "./field-types.ts";
 import { listCell, patchListRows, rowWrites, sameCell, setListCell } from "./row-writes.ts";
 
+/** A field's value in full, as text, and its files open: a Read-only person's view of it. */
+function ReadOnlyValue({
+  field,
+  value,
+  files,
+  references,
+}: {
+  field: FieldSchema;
+  value: Cell;
+  files: Record<string, AttachmentView>;
+  references: Record<string, { label: string }>;
+}) {
+  if (field.type === "attachment") return <AttachmentCell ids={Array.isArray(value) ? value : []} files={files} />;
+  return (
+    <div className="whitespace-pre-wrap break-words text-[14px]">
+      <CellView field={field} value={value} references={references} full />
+    </div>
+  );
+}
+
 /**
  * One row in a side panel (`?row=<id>`): every field in order, each saved when it is left, its
  * times, and Delete. The title is the primary field. Escape closes it.
  */
-export function RowDetail({ tableId, rowId, fields, onClose }: { tableId: string; rowId: string; fields: FieldSchema[]; onClose: () => void }) {
+export function RowDetail({
+  tableId,
+  rowId,
+  fields,
+  onClose,
+  readOnly = false,
+}: {
+  tableId: string;
+  rowId: string;
+  fields: FieldSchema[];
+  onClose: () => void;
+  /** A Read-only person: every field in full as text, its files open; nothing to edit or delete. */
+  readOnly?: boolean;
+}) {
   const { t } = useTranslation(["data", "common"]);
   const format = useFormat();
   const typeLabel = useFieldTypeLabel();
@@ -128,7 +163,9 @@ export function RowDetail({ tableId, rowId, fields, onClose }: { tableId: string
                   <h3 className="flex items-center gap-1.5 text-[13px] font-medium text-muted">
                     <Icon size={13} aria-label={typeLabel(field.type)} /> {field.name}
                   </h3>
-                  {field.type === "attachment" ? (
+                  {readOnly ? (
+                    <ReadOnlyValue field={field} value={value} files={row.data.attachments} references={row.data.references} />
+                  ) : field.type === "attachment" ? (
                     <AttachmentEditor
                       label={field.name}
                       tableId={tableId}
@@ -144,7 +181,7 @@ export function RowDetail({ tableId, rowId, fields, onClose }: { tableId: string
                 </section>
               );
             })}
-            <DeleteRow pending={remove.isPending} error={remove.error} onDelete={() => remove.mutate()} />
+            {!readOnly && <DeleteRow pending={remove.isPending} error={remove.error} onDelete={() => remove.mutate()} />}
           </div>
         )}
       </SheetContent>

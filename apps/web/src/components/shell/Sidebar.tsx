@@ -1,13 +1,14 @@
 import shell from "#web-shell";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { FileText, Search, SquarePen } from "lucide-react";
+import { FileText, Search, SquarePen, Table2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { orpc } from "../../lib/api.ts";
 import { useChangedFrom } from "../../lib/changed-from.ts";
 import { NEW_CONVERSATION, useChatSessions } from "../../lib/chat-sessions-context.ts";
 import type { Language } from "../../lib/i18n.ts";
 import { useWorkspaces } from "../../lib/workspace.tsx";
+import { isReader } from "../../lib/roles.ts";
 import { DispandWordmark } from "./DispandWordmark.tsx";
 import { InboxRow } from "./NotificationsBell.tsx";
 import { ShellPlace, useShellText } from "./ShellPlace.tsx";
@@ -17,7 +18,44 @@ import { UserMenu } from "./UserMenu.tsx";
 const row = "flex min-h-11 w-full items-center gap-3 rounded-2xl px-3 py-2 text-left text-[0.96875rem] font-medium text-fg transition hover:bg-hover";
 const active = { className: `${row} bg-paper shadow-card`, "aria-current": "page" } as const;
 
-export function Sidebar({
+/** What a Read-only person sees: Data and Pages, and their account menu. Nothing here asks the server for what a reader is refused. */
+function ReaderSidebar({ user, onNavigate }: { user: SidebarProps["user"]; onNavigate: () => void }) {
+  const { t } = useTranslation("shell");
+  const { current } = useWorkspaces();
+  return (
+    <div className="flex h-full flex-col px-4 pb-3 pt-4">
+      <div className="spectrum-header relative mb-5 flex items-center justify-between px-3 pb-3">
+        <DispandWordmark className="w-26 md:w-36" />
+      </div>
+      <nav aria-label={t("main")} className="-m-1.5 min-h-0 flex-1 overflow-y-auto p-1.5">
+        <Link to="/settings/data" className={`${row} mt-1`} activeProps={active} onClick={onNavigate}>
+          <Table2 size={18} className="shrink-0 text-fg" aria-hidden />
+          {t("nav.data")}
+        </Link>
+        <Link to="/settings/pages" className={`${row} mt-1`} activeProps={active} onClick={onNavigate}>
+          <FileText size={18} className="shrink-0 text-fg" aria-hidden />
+          {t("nav.pages")}
+        </Link>
+      </nav>
+      <div className="pt-2">
+        <UserMenu user={user} workspace={current} onNavigate={onNavigate} />
+      </div>
+    </div>
+  );
+}
+
+type SidebarProps = {
+  user: { name: string; email: string; language: Language | null };
+  onNavigate: () => void;
+  onSearch: (opener: HTMLElement) => void;
+};
+
+export function Sidebar(props: SidebarProps) {
+  const { current } = useWorkspaces();
+  return isReader(current?.role) ? <ReaderSidebar user={props.user} onNavigate={props.onNavigate} /> : <FullSidebar {...props} />;
+}
+
+function FullSidebar({
   user,
   onNavigate,
   onSearch,

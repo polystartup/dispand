@@ -16,6 +16,7 @@ import { PageHeader } from "../components/Placeholder.tsx";
 import { useResourceEditor } from "../lib/resource-editor.ts";
 import { orpc } from "../lib/api.ts";
 import { useWorkspaces } from "../lib/workspace.tsx";
+import { managesWorkspace } from "../lib/roles.ts";
 
 export const Route = createFileRoute("/_app/settings/harnesses/")({
   component: Harnesses,
@@ -26,7 +27,7 @@ function Harnesses() {
   const { t } = useTranslation("harnesses");
   const { harness: selectedId } = Route.useSearch();
   const { current } = useWorkspaces();
-  const manages = current !== undefined && current.role !== "member";
+  const manages = managesWorkspace(current?.role);
   // Status is the hub's live view of each runner: refreshed every 5 s.
   const harnesses = useQuery(orpc.harnesses.list.queryOptions({ refetchInterval: 5000 }));
   const runners = useQuery(orpc.runners.list.queryOptions({ refetchInterval: 5000 }));

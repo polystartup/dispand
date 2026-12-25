@@ -9,7 +9,10 @@
     "emptyTitle": "Aucune table pour l’instant",
     "emptyText": "Les tables contiennent ce que vos workflows créent et trouvent.",
     "rows_one": "{{count}} ligne",
-    "rows_other": "{{count}} lignes"
+    "rows_other": "{{count}} lignes",
+    "emptyReaderTitle": "Aucune table pour l’instant",
+    "emptyReaderText": "Un gestionnaire ou un membre peut en créer une.",
+    "readOnlyBanner": "Vous avez un accès en lecture seule. Demandez à un gestionnaire si vous devez modifier quelque chose."
   },
   "table": {
     "tab": {
@@ -29,7 +32,8 @@
     "tabs": "Table",
     "confirm": "Supprimer « {{name}} » ?",
     "confirmText": "Ses champs, ses lignes, ses fichiers et sa mémoire sont supprimés aussi. C’est irréversible.",
-    "cancel": "Annuler"
+    "cancel": "Annuler",
+    "readOnly": "Lecture seule"
   },
   "fieldType": {
     "text": "Texte",
@@ -209,7 +213,8 @@
     "downloading": "Préparation…",
     "downloadFailed": "Impossible de télécharger les lignes : {{message}}",
     "downloadCut_one": "Seule la première ligne a été téléchargée.",
-    "downloadCut_other": "Seules les {{count}} premières lignes ont été téléchargées."
+    "downloadCut_other": "Seules les {{count}} premières lignes ont été téléchargées.",
+    "empty": "Cette table n’a aucune ligne."
   },
   "import": {
     "open": "Importer un CSV",

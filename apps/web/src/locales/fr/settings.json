@@ -83,7 +83,15 @@
     "turnOffTwoFactorConfirm": "Désactiver la connexion en deux étapes de {{name}} ?",
     "turnOffTwoFactorEffect": "{{name}} se connectera avec son seul mot de passe jusqu’à ce que cette personne la réactive. Ne le faites que si vous savez que la demande vient bien d’elle.",
     "twoFactorTurningOff": "Désactivation de la connexion en deux étapes de {{name}}…",
-    "twoFactorTurnedOff": "Connexion en deux étapes désactivée pour {{name}}."
+    "twoFactorTurnedOff": "Connexion en deux étapes désactivée pour {{name}}.",
+    "readOnlyConfirm": "Passer {{name}} en lecture seule ?",
+    "readOnlyEffect": "{{name}} perd l’accès aux agents, aux conversations et à la boîte de réception, et ses connexions d’applications IA s’arrêtent. Les questions et approbations qui l’attendent passent aux personnes qui les recevraient si {{name}} partait.",
+    "makeReadOnly": "Passer en lecture seule",
+    "changeRole": "Changer le rôle",
+    "changeRolePerson": "Changer le rôle de {{name}}",
+    "keepRole": "Garder {{role}}",
+    "nowReadOnly": "{{name}} est maintenant en lecture seule.",
+    "nowRole": "{{name}} est maintenant {{role}}."
   },
   "invitations": {
     "title": "Invitations en attente",
@@ -212,5 +220,14 @@
     "confirm": "Déconnecter {{client}} ?",
     "effect": "Elle perd l’accès immédiatement. Les changements déjà faits restent.",
     "loadFailed": "Les applications connectées n’ont pas pu se charger. Rechargez la page."
+  },
+  "roleChoice": {
+    "legend": "Rôle",
+    "manager": "Gestionnaire",
+    "member": "Membre",
+    "reader": "Lecture seule",
+    "managerHelp": "Modifie les réglages, les personnes et les dépenses.",
+    "memberHelp": "Crée et modifie les agents, les tables, les déclencheurs et les pages.",
+    "readerHelp": "Peut consulter les tables, leurs fichiers et les pages. Ne peut rien modifier. Ne reçoit ni questions ni approbations."
   }
 }

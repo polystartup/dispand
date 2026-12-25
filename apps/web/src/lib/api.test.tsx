@@ -11,12 +11,17 @@ import { cronProblem } from "@dispand/domain/workflows/schedule";
 import { handleRpc } from "../server/rpc.ts";
 import type { Language } from "./i18n.ts";
 import { setWorkspace, translated, translateErrors, workspaceHeaders } from "./api.ts";
+import { createQueryClient } from "./query-client.ts";
+import { forgetReadOnly, readOnlyRefused, roleKey } from "./role-change.ts";
 import { forgetRefusals, organizationRefusalOf, refusalFor } from "./organization-refusal.ts";
 
 // Procedures that fail as the page's own can: through the server's handler and the page's link.
 const failing = {
   ...router,
   fails: {
+    readOnly: os.handler(() => {
+      throw new ORPCError("FORBIDDEN", message("workspace.readOnly"));
+    }),
     keyed: os.handler(() => {
       throw new ORPCError("BAD_REQUEST", message("plugins.uninstall.choose", { name: "case-law" }));
     }),
@@ -247,4 +252,26 @@ test("other refusals stay the caller's to show: nothing is noted for the page", 
   const api = await client("en");
   for (const call of [api.fails.guard(), api.fails.limited(), api.fails.setup()])
     expect(organizationRefusalOf(await call.catch((err: unknown) => err))).toBeUndefined();
+});
+
+test("a read-only refusal is noted for the person and the workspace the call was sent for, in the page's language", async () => {
+  onTestFinished(() => forgetReadOnly());
+  setWorkspace({ organizationId: "org_1", workspaceId: "ws_1", viewerId: "user_a" });
+  onTestFinished(() => setWorkspace(null));
+  expect(await refusal((await client("fr")).fails.readOnly())).toBe("Vous avez un accès en lecture seule : vous ne pouvez pas modifier ceci.");
+  expect([roleKey("user_a", "ws_1"), roleKey("user_a", "ws_2"), roleKey("user_b", "ws_1")].map(readOnlyRefused)).toEqual(["read", undefined, undefined]);
+});
+
+test("a change refused as read-only is noted as lost by the page's mutations; a read isn't", async () => {
+  onTestFinished(() => forgetReadOnly());
+  setWorkspace({ organizationId: "org_1", workspaceId: "ws_1", viewerId: "user_a" });
+  onTestFinished(() => setWorkspace(null));
+  const api = await client("en");
+  const queries = createQueryClient({ defaultOptions: { queries: { retry: false } } });
+  const noted = () => readOnlyRefused(roleKey("user_a", "ws_1"));
+  await queries.query({ queryKey: ["read"], queryFn: () => api.fails.readOnly() }).catch(() => {});
+  expect(noted()).toBe("read");
+  const change = queries.getMutationCache().build(queries, { mutationFn: () => api.fails.readOnly() });
+  await change.execute(undefined).catch(() => {});
+  expect(noted()).toBe("change");
 });

@@ -53,5 +53,9 @@
   "notFound": {
     "title": "Page not found",
     "link": "Back to Dispand"
-  }
+  },
+  "readOnlyRefused": "You have read-only access, so you can’t change this.",
+  "readOnlyOpens": "Read-only access opens Data and Pages only.",
+  "cantOpen": "You can’t open this",
+  "goToData": "Go to Data"
 }

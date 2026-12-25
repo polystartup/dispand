@@ -2,6 +2,7 @@ import { ORPCError } from "@orpc/client";
 import type { RouterClient } from "@orpc/server";
 import type { Router } from "@dispand/domain";
 import { type DefaultError, MutationCache, type MutationKey, QueryClient, type QueryClientConfig } from "@tanstack/react-query";
+import { noteChangeRefused } from "./role-change.ts";
 
 type Client = RouterClient<Router>;
 /** An oRPC namespace (`"skills"`) or one of its procedures (`"skills.list"`): only those name a query's key, so the compiler refuses any other. */
@@ -195,7 +196,9 @@ export function createQueryClient(config: QueryClientConfig = {}): QueryClient {
       onSuccess: (_data, variables, _context, mutation) =>
         (variables as { dryRun?: boolean } | undefined)?.dryRun ? undefined : invalidatePaths(client, staleQueries(mutation.options.mutationKey)),
       // Not awaited: what went wrong shows at once, however long the read takes.
-      onError: (_error, _variables, _context, mutation) => {
+      onError: (error, variables, _context, mutation) => {
+        // A refused preview loses nothing.
+        if (!(variables as { dryRun?: boolean } | undefined)?.dryRun) noteChangeRefused(error);
         const [path] = mutation.options.mutationKey ?? [];
         if (Array.isArray(path)) void invalidatePaths(client, staleOnFailure[path.join(".") as OrpcPath] ?? []);
       },

@@ -11,6 +11,7 @@ import { usePageTitle } from "../../lib/page-title.ts";
 import { forgetRun } from "../../lib/query-client.ts";
 import { useRunWatch } from "../../lib/run-watch.ts";
 import { useWorkspaces } from "../../lib/workspace.tsx";
+import { managesWorkspace } from "../../lib/roles.ts";
 import { CloudConnect } from "../settings/CloudConnect.tsx";
 import { HarnessSheet } from "../settings/HarnessSheet.tsx";
 import { useChatSelection, useChatSessions } from "../../lib/chat-sessions.tsx";
@@ -446,7 +447,7 @@ function FirstRun({ agentPicker, onStart }: { agentPicker: ReactNode; onStart: (
   const { t } = useTranslation(["assistant", "messages", "common"]);
   const assistantName = t("messages:agent.assistant.name");
   const { current } = useWorkspaces();
-  const manages = current !== undefined && current.role !== "member";
+  const manages = managesWorkspace(current?.role);
   // A member waits for a manager's harness: the page moves on by itself once there is one.
   const harnesses = useQuery({ ...orpc.harnesses.list.queryOptions(), refetchInterval: (q) => (!manages && q.state.data?.length === 0 ? 5000 : false) });
   const ensure = useMutation(orpc.agents.ensureAssistant.mutationOptions({ onMutate: onStart }));

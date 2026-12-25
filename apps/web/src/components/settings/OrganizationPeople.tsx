@@ -9,7 +9,7 @@ import { List } from "./parts.tsx";
 
 type Directory = Awaited<ReturnType<typeof api.organization.directory>>;
 type Member = Directory["people"][number];
-type Role = "manager" | "member";
+type Role = "manager" | "member" | "reader";
 
 const selectClass = "h-11 rounded-md border border-input bg-surface px-3 text-sm";
 
@@ -24,7 +24,7 @@ export function OrganizationPeople({
   onTransferred,
 }: {
   retentionDays: number;
-  onTransferred: (name: string, keepsNoWorkspace: boolean) => void;
+  onTransferred: (name: string, keepsNoWorkspace: boolean, keptRoles: Record<string, string>) => void;
 }) {
   const { t } = useTranslation(["settings", "common"]);
   const directory = useQuery(orpc.organization.directory.queryOptions({ retry: false }));
@@ -36,11 +36,11 @@ export function OrganizationPeople({
   const archive = useMutation(orpc.organization.archiveMember.mutationOptions());
   const remove = useMutation(orpc.organization.removeMember.mutationOptions());
   // Who was confirmed as the new owner, and whether the owner is left with no workspace: a later read of the directory may not say.
-  const [heir, setHeir] = useState({ name: "", noWorkspace: false });
+  const [heir, setHeir] = useState<{ name: string; noWorkspace: boolean; roles: Record<string, string> }>({ name: "", noWorkspace: false, roles: {} });
   const transfer = useMutation(
     orpc.organization.transferOwnership.mutationOptions({
       // The mutation's own callback, not one of `mutate`'s: the page reads its rights again even if left meanwhile.
-      onSuccess: () => onTransferred(heir.name, heir.noWorkspace),
+      onSuccess: () => onTransferred(heir.name, heir.noWorkspace, heir.roles),
     }),
   );
   const failed = assign.error ?? unassign.error ?? archive.error ?? remove.error ?? transfer.error;
@@ -84,7 +84,11 @@ export function OrganizationPeople({
             focusStatus={() => status.current?.focus()}
             onRemove={() => act(() => remove.mutate({ userId: person.userId }, done(t("organizationPeople.left", { name: person.name }))))}
             onTransfer={() => {
-              setHeir({ name: person.name, noWorkspace: kept.length === 0 });
+              setHeir({
+                name: person.name,
+                noWorkspace: kept.length === 0,
+                roles: Object.fromEntries(directory.data.people.flatMap((p) => (p.role === "owner" ? p.workspaces.map((w) => [w.workspaceId, w.role]) : []))),
+              });
               act(() => transfer.mutate({ userId: person.userId }));
             }}
             onAssign={(workspaceId, role) =>
@@ -116,6 +120,17 @@ export function OrganizationPeople({
         {busy ? t("organizationPeople.saving") : said}
       </p>
     </section>
+  );
+}
+
+function RoleOptions() {
+  const { t } = useTranslation("settings");
+  return (
+    <>
+      <option value="member">{t("people.role.member")}</option>
+      <option value="manager">{t("people.role.manager")}</option>
+      <option value="reader">{t("people.role.reader")}</option>
+    </>
   );
 }
 
@@ -248,10 +263,9 @@ function MemberRow({
                 className={selectClass}
                 value={role}
                 disabled={busy}
-                onChange={(e) => setRole(e.target.value === "manager" ? "manager" : "member")}
+                onChange={(e) => setRole(e.target.value === "manager" || e.target.value === "reader" ? e.target.value : "member")}
               >
-                <option value="member">{t("people.role.member")}</option>
-                <option value="manager">{t("people.role.manager")}</option>
+                <RoleOptions />
               </select>
               <SaveButton
                 pending={busy}
