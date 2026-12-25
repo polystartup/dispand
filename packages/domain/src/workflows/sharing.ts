@@ -8,6 +8,7 @@ import { lockRun } from "../engine/step-rows.ts";
 import { errorKind } from "../log.ts";
 import { message } from "../messages/index.ts";
 import { notJob, signedInProcedure } from "../rpc/context.ts";
+import { isChatRun } from "../runners/grants.ts";
 import { inSpan, meter, tracer } from "../telemetry/index.ts";
 import { inReadableRun, runNotFound } from "../workspace/access.ts";
 import { hasRole } from "../workspace/authorize.ts";
@@ -83,20 +84,29 @@ export const unshare = setShared(false);
 
 /**
  * How the conversation a run is in stands, for whoever reads the run: which it is, the workspace it is shared with, whether it is shared, whether it is the
- * reader's, and its person's name, null once they may no longer open its workspace. Null for a run in no conversation.
+ * reader's, and its person's name, null once they may no longer open its workspace. `canShare` false: a private trigger's Job, which nobody shares.
+ * Null for a run in no conversation.
  */
 export async function sharingOf(
   db: Db,
   run: typeof runs.$inferSelect,
   readerId: string,
-): Promise<(Sharing & { id: string; workspaceId: string; mine: boolean; person: string | null }) | null> {
+): Promise<(Sharing & { id: string; workspaceId: string; mine: boolean; person: string | null; canShare?: false }) | null> {
   if (!run.conversationId) return null;
   const [conversation] = await db
-    .select({ ownerId: runs.ownerId, sharedAt: runs.sharedAt, version: runs.shareVersion, person: user.name })
+    .select({ ownerId: runs.ownerId, sharedAt: runs.sharedAt, version: runs.shareVersion, person: user.name, chat: isChatRun(runs) })
     .from(runs)
     .leftJoin(user, and(eq(user.id, runs.ownerId), hasRole(db, runs.ownerId, runs.workspaceId)))
     .where(eq(runs.id, run.conversationId));
   if (!conversation) return null;
   const { ownerId, sharedAt, version, person } = conversation;
-  return { id: run.conversationId, workspaceId: run.workspaceId, shared: sharedAt !== null, version, mine: ownerId === readerId, person };
+  return {
+    id: run.conversationId,
+    workspaceId: run.workspaceId,
+    shared: sharedAt !== null,
+    version,
+    mine: ownerId === readerId,
+    person,
+    ...(conversation.chat ? {} : { canShare: false as const }),
+  };
 }

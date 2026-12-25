@@ -254,6 +254,10 @@ test("private trigger's Jobs › one paused at a budget or its limit per Job is 
 test("private trigger's Jobs › its owner shares none, and what asks them something goes to them alone", async () => {
   const s = await setup();
   await expect(call(router.runs.share, { runId: s.waiting.id, version: 0 }, { context: s.pat })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  const chat = await call(router.jobs.start, { triggerId: (await s.make(s.pat, { kind: "manual", placement: "chat" })).id }, { context: s.pat });
+  const access = async (runId: string) => (await call(router.runs.access, { runId }, { context: s.pat })).conversation;
+  expect(await access(s.waiting.id)).toMatchObject({ mine: true, canShare: false });
+  expect(await access(chat.runId)).not.toHaveProperty("canShare");
   const { addresseeOf } = await import("../engine/addressee.ts");
   expect(await addresseeOf(s.db, s.waiting.id)).toBe("pat");
   // Its button starts one for nobody else, whoever asks the engine.
