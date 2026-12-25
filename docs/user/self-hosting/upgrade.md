@@ -17,7 +17,7 @@ The images are at `ghcr.io/polystartup/dispand`, for amd64 and arm64.
 | --- | --- |
 | `latest` | The newest build of `main`. Every push to `main` publishes it. It is the default. |
 | `sha-<7 characters>` | The build of one commit of `main`. It never moves. |
-| `<version>` | The build of a release, tagged with its version without a `v` (for example `1.0.0`). A release doesn't move `latest`, and there are no floating tags such as `1` or `1.0`. |
+| `<version>` | The build of a release, tagged with its version without a `v` (for example `0.1.0`). A release doesn't move `latest`, and there are no floating tags such as `0` or `0.1`. |
 
 Release notes are in the `CHANGELOG.md` of the [repository](https://github.com/polystartup/dispand):
 see [Versions and releases](../reference/releases.md). Before an image is published, it starts on an

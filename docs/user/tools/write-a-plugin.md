@@ -351,7 +351,7 @@ npx dispand plugin check ./law-firm
 For the example, it prints:
 
 ```text
-Checked against Dispand 1.0.0.
+Checked against Dispand 0.1.0.
 law-firm: Set up would make
   3 tables: Clients, Matters, Research
   3 agents: Drafting, Intake and research, Matter upkeep
@@ -366,7 +366,7 @@ The first line is the version whose rules it applied. Run the version your works
 A file that wouldn't be imported is listed with the reason, in the words the install sheet uses. So is a trigger that would be imported but that **Set up** would refuse: one without the `instructions` it needs, one with a `cron` or `timezone` that can't be read, one that watches a table its agent has no `data` on (`bundles` and `tables`), or a poll of a tool its agent's `tools` leaves out. Skills that are too large all together are listed as `skills`. Here the table's `Topic` field has `choices` but isn't a `single-select`, and the trigger that watches the table goes with it:
 
 ```text
-Checked against Dispand 1.0.0.
+Checked against Dispand 0.1.0.
 law-firm: Set up would make
   2 tables: Clients, Matters
   3 agents: Drafting, Intake and research, Matter upkeep
