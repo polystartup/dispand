@@ -71,7 +71,7 @@ function lawFirmMarketplace(dir: string) {
       execFileSync("git", args, { cwd: dir, env });
     return pathToFileURL(dir).href;
   };
-  const root = join(import.meta.dirname, "../../../packages/domain/src/plugins/fixtures/law-firm");
+  const root = join(import.meta.dirname, "../../../examples/law-firm");
   const files = Object.fromEntries(
     readdirSync(root, { recursive: true, withFileTypes: true })
       .filter((d) => d.isFile())

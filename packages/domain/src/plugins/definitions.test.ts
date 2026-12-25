@@ -1,4 +1,5 @@
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { inEnglish } from "./test-notes.ts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -40,6 +41,17 @@ const names = (got: Awaited<ReturnType<typeof read>>) => ({
 const json = (value: unknown) => JSON.stringify(value);
 const agentMd = (frontmatter: string, body = "You help.") => `---\n${frontmatter}\n---\n\n${body}\n`;
 const clients = json({ name: "Clients", primitive: true, fields: [{ name: "Email", type: "text" }] });
+
+test("examples/law-firm, the folder authors copy, reads whole from where it is", async () => {
+  const folder = realpathSync(fileURLToPath(new URL("../../../../examples/law-firm", import.meta.url)));
+  const got = await readPlugin(folder, entry);
+  expect(got.notImported).toEqual([]);
+  expect(names(got)).toEqual({
+    agents: ["Drafting", "Intake and research", "Matter upkeep"],
+    primitives: ["Clients", "Matters", "Research"],
+    triggers: ["Matter changed", "New client email", "Research recorded"],
+  });
+});
 
 test("the law-firm fixture reads whole: its primitives, agents and triggers, written as the procedures' inputs with names", async () => {
   const got = await readPlugin(tree(lawFirm()), entry);

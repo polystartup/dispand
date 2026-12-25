@@ -49,7 +49,7 @@ function repo(dir: string, files: Record<string, string>) {
 
 /** The law-firm fixture's files, as the domain tests build their plugin. */
 function lawFirm(): Record<string, string> {
-  const root = join(import.meta.dirname, "../../../packages/domain/src/plugins/fixtures/law-firm");
+  const root = join(import.meta.dirname, "../../../examples/law-firm");
   return Object.fromEntries(
     readdirSync(root, { recursive: true, withFileTypes: true })
       .filter((d) => d.isFile())
