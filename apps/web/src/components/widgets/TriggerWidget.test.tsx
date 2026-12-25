@@ -127,7 +127,7 @@ test("a chat on a dashboard says who reads it, and its person shares it and stop
     messages: [],
     questions: [],
     queue: [],
-    privateReads: { conversations: 1, memory: false, before: false },
+    privateReads: { conversations: 1, memory: false, before: false, accounts: [] },
     runners: { ranOn: [], next: null },
   } as never);
   const user = mount();
