@@ -98,7 +98,7 @@ function Consequences({ proposal, brief }: { proposal: ProposalView; brief: bool
   const { t } = useTranslation("questions");
   const list = proposal.consequences ?? [];
   if (list.length === 0) return null;
-  // What can't be taken back or acts with nobody asked stays in view, as what the Audit keeps of a trigger being opened and the table changes that then start Jobs; the rest is told by the overview and folded.
+  // What can't be taken back or acts with nobody asked stays in view, as what opening a trigger deletes and what the Audit keeps of it, and the table changes that then start Jobs; the rest is told by the overview and folded.
   const open = (c: (typeof list)[number]) =>
     brief ||
     !FOLDED.has(c.kind) ||
@@ -264,6 +264,9 @@ function Overview({ proposal, grants }: { proposal: ProposalView; grants: NonNul
   );
 }
 
+/** Whether the server says something is lost by the item now. */
+const loses = (item: Item, { items, consequences }: ProposalView) => !!consequences?.some((c) => c.kind === "loss" && items[c.item] === item);
+
 /** One change's consequence: what it does in a sentence, and what of it matters for this kind. */
 function Consequence({ kind, item, proposal, brief }: { kind: Kind; item: Item; proposal: ProposalView; brief: boolean }) {
   const { t } = useTranslation("questions");
@@ -286,15 +289,15 @@ function Consequence({ kind, item, proposal, brief }: { kind: Kind; item: Item; 
         <>
           <DeletionHolds item={item} />
           <div className="mt-1 font-medium empty:hidden">
-            <DropLines drops={item.drops} opens={false} />
+            <DropLines drops={item.drops} opens={opensTrigger(item, proposal)} />
           </div>
           {IRREVERSIBLE.has(item.tool) && <p className="mt-1 font-medium text-danger">{t("proposal.undone")}</p>}
         </>
       )}
       {kind === "information" && !brief && (
         <div className="mt-1 empty:hidden">
-          {/* A trigger with table changes has nothing else that waits. */}
-          <DropLines drops={!!item.drops?.changes && item.drops} opens={opensTrigger(item, proposal)} />
+          {/* What goes is told with the loss, when something does. A trigger with table changes has nothing else that waits. */}
+          <DropLines drops={!!item.drops?.changes && item.drops} opens={opensTrigger(item, proposal) && !loses(item, proposal)} />
         </div>
       )}
       {/* The rights its agents get, as the server reviewed them. */}

@@ -24,11 +24,12 @@ const ownerOf = (trigger: Trigger | undefined) => (trigger && "owner" in trigger
 export const opensItems = (before: { access?: unknown; config?: unknown } | undefined, access: unknown) =>
   before?.access === "private" && access === "workspace" && ["poll", "webhook"].includes(String((before.config as { kind?: unknown } | undefined)?.kind));
 
-/** What a change drops of a trigger (`drops`), with the table changes that wait on it and start Jobs of the workspace, and, as it opens one (`opens`, `opensItems`), what the Audit keeps: said before it is saved or approved. */
+/** What a change drops of a trigger (`drops`), with the table changes that wait on it and start Jobs of the workspace, and, as it opens one (`opens`, `opensItems`), that all it collected goes, whatever the counts, and what the Audit keeps: said before it is saved or approved. */
 export function DropLines({ drops, opens }: { drops?: Trigger["drops"] | false; opens: boolean }) {
   const { t } = useTranslation("tools");
   return (
     <>
+      {opens && <p>{t("own.access.dropsAll")}</p>}
       {drops && drops.waiting > 0 && <p>{t("own.access.dropsWaiting", { count: drops.waiting })}</p>}
       {drops && !!drops.changes && <p>{t("own.access.changesStart", { count: drops.changes })}</p>}
       {drops && drops.polls && <p>{t("own.access.dropsPolls")}</p>}

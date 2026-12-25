@@ -111,18 +111,20 @@ const pollOf = (given: Record<string, unknown>) =>
     ...given,
   } as never);
 
-test("opening a private trigger to the workspace says first what goes: the items that wait, by their count, and its poll history", async () => {
+test("opening a private trigger to the workspace says first that all it collected goes, with the items that wait, by their count, and its poll history", async () => {
   fake.tools.list.mockResolvedValue([gmail("private")]);
   fake.tools.pollable.mockResolvedValue([{ name: "list", pollable: true }] as never);
   const mine = { access: "private", owner: { name: "Ana", you: true } };
   const user = mount(pollOf({ ...mine, drops: { waiting: 2, polls: true } }));
   const group = await screen.findByRole("group", { name: "Who has access" });
-  expect(screen.queryByText(/will be/)).toBeNull();
+  const all = () => screen.queryByText("Everything it collected while private is deleted, including what arrives until this change is applied.");
+  expect([all(), screen.queryByText(/will be/)]).toEqual([null, null]);
   await user.click(within(group).getByRole("radio", { name: "Workspace" }));
+  expect(all()).toBeTruthy();
   expect(screen.getByText("2 waiting items will be dropped.")).toBeTruthy();
   expect(screen.getByText("Its poll history will be cleared.")).toBeTruthy();
   await user.click(within(group).getByRole("radio", { name: "Private" }));
-  expect(screen.queryByText(/will be/)).toBeNull();
+  expect([all(), screen.queryByText(/will be/)]).toEqual([null, null]);
   cleanup();
 
   // One that waits; no poll; nothing at all.
@@ -133,6 +135,7 @@ test("opening a private trigger to the workspace says first what goes: the items
   ] as const) {
     const again = mount(pollOf({ ...mine, ...(drops ? { drops } : {}) }));
     await again.click(within(await screen.findByRole("group", { name: "Who has access" })).getByRole("radio", { name: "Workspace" }));
+    expect(all()).toBeTruthy();
     expect(screen.queryAllByText(/will be (dropped|cleared)/).map((p) => p.textContent)).toEqual(said);
     cleanup();
   }
@@ -151,7 +154,7 @@ test("opening a private trigger to the workspace says first how many table chang
     expect(screen.queryByText(/waiting table change/)).toBeNull();
     await user.click(within(group).getByRole("radio", { name: "Workspace" }));
     expect(screen.getByText(said)).toBeTruthy();
-    expect(screen.queryByText(/will be (dropped|cleared)|The Audit keeps/)).toBeNull();
+    expect(screen.queryByText(/will be (dropped|cleared)|Everything it collected|The Audit keeps/)).toBeNull();
     cleanup();
   }
 });
@@ -188,6 +191,7 @@ test("taking over a poll of a private account says first how many waiting items 
   expect(screen.queryByText(/will be dropped/)).toBeNull();
   await user.click(take);
   expect(screen.getByText("1 waiting item will be dropped.")).toBeTruthy();
+  expect(screen.queryByText(/Everything it collected/)).toBeNull();
   await user.click(screen.getByRole("button", { name: "Keep it theirs" }));
   expect(screen.queryByText(/will be dropped/)).toBeNull();
   cleanup();

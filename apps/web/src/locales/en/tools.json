@@ -266,6 +266,7 @@
       "managerDeleteNamed": "Delete {{person}}'s private trigger",
       "without": "This trigger runs without your {{tool}} account until you allow it.",
       "allow": "Allow it to use my account",
+      "dropsAll": "Everything it collected while private is deleted, including what arrives until this change is applied.",
       "dropsWaiting_one": "{{count}} waiting item will be dropped.",
       "dropsWaiting_other": "{{count}} waiting items will be dropped.",
       "changesStart_one": "{{count}} waiting table change will start a Job of the workspace.",

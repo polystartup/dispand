@@ -670,6 +670,7 @@ const opening = (drops?: { waiting: number; polls: boolean }) => ({
   ...(drops ? { drops } : {}),
 });
 const LINES = [
+  "Everything it collected while private is deleted, including what arrives until this change is applied.",
   "2 waiting items will be dropped.",
   "Its poll history will be cleared.",
   "The Audit keeps how many items it received and their size, never their content.",
@@ -691,7 +692,7 @@ test("a proposal that opens a private trigger table changes wait on says how man
     render(<ProposalSummary proposal={{ id: "prop_open", status: "asked", items: [...items], names, consequences }} />);
     expect(screen.getAllByText(line)).toHaveLength(1);
     expect(screen.getByText(line).closest("details")).toBeNull();
-    expect(screen.queryByText(/will be (dropped|cleared)|The Audit keeps/)).toBeNull();
+    expect(screen.queryByText(/will be (dropped|cleared)|Everything it collected|The Audit keeps/)).toBeNull();
     cleanup();
   }
 });
@@ -710,10 +711,12 @@ test("a proposal that opens a private trigger says what goes as its form does, a
   unmount();
   const several = render(<ProposalSummary proposal={{ ...one, items: [opening(drops), other] }} />);
   for (const line of LINES) expect(screen.getByText(line).closest("details")).toBeNull();
+  // The counts are under the sentence, together.
+  expect(screen.getByText(LINES[0]!).parentElement!.textContent).toBe(LINES.join(""));
   several.unmount();
-  // Nothing goes: what the Audit keeps, still.
+  // Nothing goes yet: the sentence and what the Audit keeps, still.
   render(<ProposalSummary proposal={{ ...one, items: [opening(), other], consequences: consequences.slice(0, 1) }} />);
-  expect(screen.getByText(LINES[2]!).closest("details")).toBeNull();
+  for (const line of [LINES[0]!, LINES[3]!]) expect(screen.getByText(line).closest("details")).toBeNull();
   expect(screen.queryByText(/will be/)).toBeNull();
   cleanup();
   // Decided: nothing is to come.

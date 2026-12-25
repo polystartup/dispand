@@ -266,6 +266,7 @@
       "managerDeleteNamed": "Supprimer le déclencheur privé de {{person}}",
       "without": "Ce déclencheur fonctionne sans votre compte {{tool}} tant que vous ne l’autorisez pas.",
       "allow": "L’autoriser à utiliser mon compte",
+      "dropsAll": "Tout ce qu’il a recueilli en privé est supprimé, y compris ce qui arrive jusqu’à ce que ce changement soit appliqué.",
       "dropsWaiting_one": "{{count}} élément en attente sera supprimé.",
       "dropsWaiting_other": "{{count}} éléments en attente seront supprimés.",
       "changesStart_one": "{{count}} modification de table en attente lancera un Job de l’espace de travail.",
