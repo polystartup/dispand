@@ -34,10 +34,19 @@ Select a Job to open its page. It shows:
 - the spend so far, its limit per Job and what holds it, if anything. See [Budgets and spending](budgets.md);
 - **Stop**, on a Job that is yours, while it runs or waits;
 - on a failure, the reason and **Acknowledge**;
+- **What it did**: in each table, the rows created and changed and the deletes, each tool action with how often it ran and how it ended, the questions and approvals it asked and how they were answered, memory written, consults and refused calls. See [What it did](#what-it-did);
 - **Consults** and **Consulted by**, each with **Open its Job**;
 - the steps, each with **Outputs**, **System prompt**, a **Transcript** and **Questions**. A step that asked a person shows who it asked, and how many hops it went through.
 
 On a manager's own Jobs, the page also shows the Job's [Audit](../workspace/audit.md) trail.
+
+### What it did
+
+Everyone who can read a Job sees **What it did**, read from the Job's own [Audit](../workspace/audit.md) rows. What a tool did outside Dispand, such as a mail it sent, shows as a call, not as its effect. A write to your private memory shows only to you.
+
+When a Job finishes having changed nothing, the block says "Finished without changing anything." This is not a warning: a poll item that needed nothing is normal. Conversations don't get this line. On Claude Code or Codex it says "No row changed and no tool action through Dispand." instead, because Dispand doesn't see what the CLI did in its own shell or through its runner's own tools.
+
+A Job that started before the Audit period of your [retention](../workspace/retention.md) settings says that not all of what it did is kept.
 
 A Job that belongs to someone else opens read-only: "Read-only: this run belongs to {name}."
 

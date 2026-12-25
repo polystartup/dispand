@@ -11,6 +11,8 @@ import { knownTimezone } from "../workflows/schedule.ts";
 import { engineError, runQuestion } from "../workflows/procedures.ts";
 import { jobAgentNameSql } from "./agent-name.ts";
 import { consultsOfJob } from "./consults.ts";
+import { jobDid } from "./did.ts";
+import { rightsOf } from "../platform/rights.ts";
 import { inReadableRun, readableIds, readableRun, runNotFound, type RunReader, stillReadable } from "../workspace/access.ts";
 import { recordingReads } from "../workspace/private-reads.ts";
 import { message } from "../messages/index.ts";
@@ -223,4 +225,17 @@ const get = signedInProcedure
     ),
   );
 
-export const jobs = { start, def, consults, list, get };
+/**
+ * What a Job did, from its own Audit rows (`did.ts`), for anyone who may read it: counts per table and per tool action,
+ * what it asked and was answered, memory written, consults, refusals. Another person's private memory is left out, and a
+ * reading Job sees only its own tables' rows.
+ */
+const did = signedInProcedure.input(z.object({ runId: z.string() })).handler(({ input, context }) =>
+  inReadableRun(context, input.runId, async (run) => {
+    if (run.source !== "agent") throw runNotFound();
+    const tables = context.job ? ((await rightsOf(context.db, context.job))?.tables ?? []) : "all";
+    return jobDid(context.db, { id: context.ownerId, job: context.job }, run, tables);
+  }),
+);
+
+export const jobs = { start, def, consults, list, get, did };

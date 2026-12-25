@@ -309,6 +309,7 @@ test("every procedure called into a refused organization answers its refusal, bu
   // The procedures that find their organization from their input (a row, a scope, a token): an input placed in A.
   const inputs: Record<string, unknown> = {
     "jobs.def": { runId },
+    "jobs.did": { runId },
     "jobs.get": { id: runId },
     "runs.access": { runId },
     "runs.moved": { runId },
