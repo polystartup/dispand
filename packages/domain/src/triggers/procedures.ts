@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
 import {
@@ -164,7 +164,8 @@ async function pollView(context: Caller, row: Row) {
   const items = await db
     .select({ itemId: pollItems.itemId, firstSeen: pollItems.firstSeen, status: pollItems.status, runId: pollItems.runId, message: pollItems.message })
     .from(pollItems)
-    .where(eq(pollItems.triggerId, triggerId))
+    // One left from when the trigger was private is told to nobody (`leavePrivatePeriod`), though the poll that found it goes on.
+    .where(and(eq(pollItems.triggerId, triggerId), or(ne(pollItems.status, "baseline"), isNull(pollItems.contentRemovedAt))))
     .orderBy(desc(pollItems.firstSeen), desc(pollItems.id))
     .limit(20);
   const open = await opens(context, items);

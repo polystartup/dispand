@@ -1,4 +1,4 @@
-import { and, asc, type Column, count, desc, eq, gt, inArray, isNull, max, notInArray, sql } from "drizzle-orm";
+import { and, asc, type Column, count, desc, eq, gt, inArray, isNull, max, notInArray, type SQL, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { detached, eachScope, inRunScope, inScope, refuses, type Scope, SYSTEM } from "../db/scope.ts";
 import {
@@ -281,8 +281,8 @@ type Claimed = {
   startedAt: Date;
   token: string | null;
 };
-/** One page of a poll recorded: what it found, and where the walk is. */
-type Page = { status: Exclude<PollStatus, "calling">; found: number; fresh: number; runIds: string[]; token: string | null };
+/** One page of a poll recorded: how it went, the Jobs it started, and where the walk is. */
+type Page = { status: Exclude<PollStatus, "calling">; runIds: string[]; token: string | null };
 
 /** An agent's name now, for a Job event's outputs; empty when it is gone. */
 async function agentNameOf(tx: Tx, agentId: unknown): Promise<string> {
@@ -824,9 +824,18 @@ export class Scheduler {
   /** Ends a poll outside a page's record, its trigger held from being opened meanwhile (`leavePrivatePeriod`, `triggers/procedures.ts`). */
   private async endPoll(c: Claimed, set: { status: "skipped" | "failed"; message: string }): Promise<void> {
     await this.db.transaction(async (tx) => {
-      await tx.select({ id: triggers.id }).from(triggers).where(eq(triggers.id, c.trigger.id)).for("key share");
+      const [trigger] = await tx.select({ ownerId: triggers.ownerId }).from(triggers).where(eq(triggers.id, c.trigger.id)).for("key share");
+      if (trigger) await this.keepPoll(tx, c, trigger.ownerId);
       await tx.update(polls).set(set).where(eq(polls.id, c.pollId));
     });
+  }
+
+  /**
+   * The poll's row again, its trigger held, when opening the trigger between two of its pages deleted it with the private period's: it
+   * counts from this page on.
+   */
+  private async keepPoll(tx: Tx, c: Claimed, ownerId: string | null): Promise<void> {
+    await tx.insert(polls).values({ id: c.pollId, ownerId, triggerId: c.trigger.id, at: c.at, status: "calling" }).onConflictDoNothing();
   }
 
   /**
@@ -838,7 +847,7 @@ export class Scheduler {
    * each Job in the same transaction as its item's row. A page with a `token` keeps the walk on the
    * trigger; one without ends it (the next walk's `{{lastPoll}}` moves only then), and a result
    * the server cut short (`more`) is polled again on the next tick. A trigger turned off or
-   * changed during the call records nothing, nor one whose tool's sign-in ended or changed, which drops its waiting items too. The poll's row counts all its pages.
+   * changed during the call records nothing, nor one whose tool's sign-in ended or changed, which drops its waiting items too. The poll's row counts all its pages, but those from before its trigger was opened (`keepPoll`).
    */
   private async recordPoll(
     tx: Tx,
@@ -856,7 +865,7 @@ export class Scheduler {
   ): Promise<Page> {
     const finish = async (
       status: Exclude<PollStatus, "calling">,
-      set: { found?: number; fresh?: number; message?: string | null } = {},
+      set: { found?: SQL; fresh?: SQL; message?: string | null } = {},
       runIds: string[] = [],
       next: string | null = null,
     ) => {
@@ -864,7 +873,7 @@ export class Scheduler {
         .update(polls)
         .set({ status, ...set })
         .where(eq(polls.id, c.pollId));
-      return { status, found: set.found ?? 0, fresh: set.fresh ?? 0, runIds, token: next };
+      return { status, runIds, token: next };
     };
     // Its agent first (`lockAgents`), as an agent's edit or deletion takes it before its triggers.
     await lockAgents(tx, eq(agents.id, c.trigger.agentId), "share");
@@ -872,6 +881,7 @@ export class Scheduler {
     // The tool as it was called: one moved to another runner since (`runners.move`), or otherwise
     // re-pointed, read its items from a server that isn't the one its state now belongs to.
     const [tool] = await tx.select().from(tools).where(eq(tools.id, walk.tool.id));
+    if (trigger) await this.keepPoll(tx, c, trigger.ownerId);
     const repointed = !tool || tool.runnerId !== walk.tool.runnerId || tool.permissionRevision !== walk.tool.permissionRevision;
     const changed = !trigger?.enabled || trigger.ownerId !== c.trigger.ownerId || canonicalJson(trigger.config) !== canonicalJson(c.trigger.config);
     if (changed || repointed) return finish("skipped", { message: stored("engine.poll.changed") });
@@ -917,7 +927,7 @@ export class Scheduler {
       : more
         ? stored("engine.poll.pages", more)
         : null;
-    const set = { ...walk.totals, message: note };
+    const set = { found: sql`${polls.found} + ${polled.items.length}`, fresh: sql`${polls.fresh} + ${fresh.length}`, message: note };
     // Where the walk is: its token kept for the next page, or the walk ended.
     const cursor: PollCursor | null = token === null ? null : { lastPoll: c.lastPoll, startedAt: c.startedAt.toISOString(), token };
     await tx

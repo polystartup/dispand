@@ -9,6 +9,7 @@ import { inUse } from "../plugins/closure.ts";
 import { router } from "../rpc/router.ts";
 import { onPostgres } from "../runners/test-tags.ts";
 import { type Ids, readBy, readByJob, READERS, telling } from "../rpc/test-support.ts";
+import type { TriggerConfig } from "./model.ts";
 import { kit, MINUTE, privateMail, type PrivateMail } from "./test-support-private.ts";
 import { receiveDelivery } from "./webhooks.ts";
 
@@ -310,6 +311,51 @@ test.each(Object.keys(INTAKES).flatMap((intake) => (["the opening", "the intake"
     expect((await s.jobsOf(id)).filter((r) => r.conversationId === null)).toHaveLength(after && mine ? 1 : 0);
   },
 );
+
+test.each(["goes on", "is refused", "breaks"])(
+  "a poll opened between two of its pages keeps its place in the trigger's history, which counts and names what came after alone: its walk %s",
+  async (walk) => {
+    const s = await privateMail();
+    const { id } = await s.make(s.pat, { ...s.poll("mail"), continuation: { path: "next", argument: "page" } } as TriggerConfig);
+    await s.scheduler.tick();
+    const pages = [["before-1", "before-2"], ["after-1"], ["after-2", "after-3"]];
+    s.during.answer = ({ page = "0" }) => {
+      const n = Number(page);
+      if (n === 2 && walk === "breaks") throw new Error("broke");
+      if (n === 2 && walk === "is refused") return { ok: false, error: "refused" };
+      return { ok: true, data: { items: pages[n]!.map((item) => ({ id: item })), ...(pages[n + 1] ? { next: `${n + 1}` } : {}) }, hasMore: false };
+    };
+    // As its second page is asked for.
+    let asked = 0;
+    s.during.call = async () => {
+      if (++asked === 2) await s.update(s.pat, id, { access: "workspace" });
+    };
+    s.time.add(6 * MINUTE);
+    const at = s.time.now();
+    await s.scheduler.tick();
+    const status = walk === "goes on" ? "polled" : "failed";
+    const found = walk === "goes on" ? 3 : 1;
+    const { lastPolls } = await call(router.triggers.get, { id }, { context: s.sam });
+    expect(lastPolls).toMatchObject([{ at, status, found, fresh: found }]);
+    expect(lastPolls[0]!.items.map((i) => i.itemId).sort()).toEqual(["after-1", "after-2", "after-3"].slice(0, found));
+    expect((await s.jobsOf(id)).filter((r) => r.conversationId === null)).toHaveLength(found);
+  },
+);
+
+test("a poll opened while its last page is asked for, then broken, keeps its place too", async () => {
+  const s = await privateMail();
+  const { id } = await s.make(s.pat, { ...s.poll("mail"), continuation: { path: "next", argument: "page" } } as TriggerConfig);
+  s.during.answer = ({ page }) => {
+    if (page) throw new Error("broke");
+    return { ok: true, data: { items: [{ id: WORD }], next: "1" }, hasMore: false };
+  };
+  s.during.call = async () => {
+    if (s.calls.length === 2) await s.update(s.pat, id, { access: "workspace" });
+  };
+  await s.scheduler.tick();
+  const { lastPolls } = await call(router.triggers.get, { id }, { context: s.sam });
+  expect(lastPolls).toMatchObject([{ status: "failed", found: 0, fresh: 0, items: [] }]);
+});
 
 test("a tick as the trigger is being opened leaves its poll to the next one, whose items start the workspace's Jobs", async () => {
   const s = await privateMail();
