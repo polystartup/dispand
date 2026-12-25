@@ -43,7 +43,12 @@ const OTHERS: Record<string, string[]> = {
     ...["plugins.list", "plugins.uninstallPreview", "plugins.updatePreview", "plugins.setupPreview", "plugins.conflicts", "plugins.tableChanges"],
     ...["plugins.nativePreview", "plugins.scanOf", "marketplaces.list", "tools.catalog"],
   ],
-  "a table's rows, which an agent writes there for the workspace, or for its person once they approved it": ["rows.list", "rows.get", "rows.stream"],
+  "a table's rows, which an agent writes there for the workspace, or for its person once they approved it": [
+    "rows.list",
+    "rows.get",
+    "rows.stream",
+    "jobs.tryChanges",
+  ],
   "people and settings": [
     ...[
       "auth.setup",

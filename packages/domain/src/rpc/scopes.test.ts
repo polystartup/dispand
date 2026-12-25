@@ -131,6 +131,7 @@ test("a procedure refuses a Job only through notJob, and these are the procedure
     "connectedApps.list",
     "files.hold",
     "jobs.try",
+    "jobs.tryChanges",
     "memories.mine",
     "memories.move",
     "plugins.conflicts",

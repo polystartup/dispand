@@ -333,8 +333,10 @@ async function view(context: Caller, row: Row) {
       ...(f.runId && open.has(f.runId) ? { runId: f.runId } : {}),
       ...(f.message ? { message: f.message } : {}),
     })),
-    // Why it can't be tried now (`trialProblem`): a schedule or a poll, the kinds a person may try.
-    ...(kind === "schedule" || kind === "poll" ? { tryRefused: await trialProblem(db, agentId).then((key) => key && stored(key)) } : {}),
+    // Why it can't be tried now (`trialProblem`): a schedule, a poll or a change of a table, the kinds a person may try.
+    ...(kind === "schedule" || kind === "poll" || (config.kind === "primitive" && config.tableId !== JOB)
+      ? { tryRefused: await trialProblem(db, agentId).then((key) => key && stored(key)) }
+      : {}),
     // Why its conditions no longer fit its table (a field deleted or retyped since): it starts nothing until fixed.
     ...(config.kind === "primitive" && config.conditions
       ? {

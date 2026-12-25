@@ -333,7 +333,21 @@
     "now": "Try it now",
     "item": "Try it on this item",
     "running": "Starting…",
-    "hint": "Starts one Job now, from the trigger as saved. The trigger stays as it is, and every change the Job wants waits for your approval."
+    "hint": "Starts one Job now, from the trigger as saved. The trigger stays as it is, and every change the Job wants waits for your approval.",
+    "change": {
+      "legend": "Try it on a recorded change",
+      "label": "Change",
+      "loading": "Loading changes…",
+      "none": "No recorded change of this table fits this trigger yet. Change a row, then come back.",
+      "option": "{{when}} · {{operation}} · {{row}}",
+      "fields": " ({{fields}})",
+      "created": "Added",
+      "updated": "Changed",
+      "deleted": "Deleted",
+      "noLabel": "a row now deleted or unnamed",
+      "note": "Only changes this trigger watches, whose row meets its conditions now, are listed.",
+      "button": "Try it on this change"
+    }
   },
   "poll": {
     "calling": "Calling the tool…",

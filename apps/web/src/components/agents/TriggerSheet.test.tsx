@@ -236,6 +236,7 @@ const field = (id: string, name: string) => ({ id, tableId: "tbl_1", name, type:
 const clientFields = tableView({ id: "tbl_1", name: "Clients", fields: [field("fld_name", "Name"), field("fld_city", "City")] });
 
 test("TriggerSheet adds conditions to a table-change trigger, says in one sentence when it starts, and shows one that broke", async () => {
+  fake.jobs.tryChanges.mockResolvedValue([]);
   fake.triggers.create.mockResolvedValue(triggerRow());
   fake.tables.list.mockResolvedValue([clients]);
   const status = { ...field("fld_status", "Status"), type: "single-select" as const, choices: [{ id: "ok", label: "Approved", color: "green" }] };
@@ -622,6 +623,33 @@ test("TriggerSheet tries a saved schedule now, and a poll on the item a check sh
   await again.user.click(screen.getByRole("button", { name: "Check" }));
   await waitFor(() => expect(screen.getByRole("status", { name: "Check result" }).textContent).toContain('"m3"'));
   expect(screen.queryByRole("button", { name: "Try it on this item" })).toBeNull();
+});
+
+test("TriggerSheet tries a saved Table change on a recorded change picked from those it would start a Job for", async () => {
+  fake.jobs.try.mockResolvedValue({ runId: "run_9" });
+  fake.tables.list.mockResolvedValue([clients]);
+  fake.tables.get.mockResolvedValue(clientFields as never);
+  const at = new Date("2026-12-20T10:00:00Z");
+  fake.jobs.tryChanges.mockResolvedValue([
+    { eventId: "evt_2", at, operation: "updated", row: "Acme", fields: ["City"] },
+    { eventId: "evt_1", at, operation: "created", row: null, fields: [] },
+  ]);
+  const config = { kind: "primitive", tableId: "tbl_1", operations: ["created", "updated"] };
+  const { user } = mount(triggerRow({ kind: "primitive", enabled: false, tryRefused: null, config } as never));
+  const change = await screen.findByLabelText("Change");
+  expect(screen.getByRole("option", { name: /Changed · Acme \(City\)/ })).toBeTruthy();
+  expect(screen.getByRole("option", { name: /Added · a row now deleted or unnamed/ })).toBeTruthy();
+  expect(document.getElementById(change.getAttribute("aria-describedby")!)!.textContent).toContain("meets its conditions now");
+  await user.selectOptions(change, "evt_1");
+  await user.click(screen.getByRole("button", { name: "Try it on this change" }));
+  expect(fake.jobs.try.mock.calls[0]![0]).toEqual({ triggerId: "trigger_1", eventId: "evt_1" });
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/settings/workflows/runs/$runId", params: { runId: "run_9" } }));
+  cleanup();
+
+  fake.jobs.tryChanges.mockResolvedValue([]);
+  mount(triggerRow({ kind: "primitive", enabled: false, tryRefused: null, config } as never));
+  expect(await screen.findByText(/No recorded change of this table fits this trigger yet/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Try it on this change" })).toBeNull();
 });
 
 test("TriggerSheet shows Try it off, with the reason, where the agent can't run a trial", async () => {
