@@ -23,8 +23,6 @@ export function TriggerWidget({ widget, editing }: Props) {
   const surfaceKey = `widget:${widget.id}:trigger:${widget.triggerId}`;
   const [chosen, setChosen] = useChatSelection(surfaceKey);
   const [buttonRun, setButtonRun] = useState<string>();
-  // The Job this chat just started: what is typed next stays in its box while the Job's definition loads.
-  const [startedRun, setStartedRun] = useState<string>();
   const runId = buttonRun ?? (chosen === undefined ? (jobs.data?.[0]?.id ?? null) : chosen);
   // A Job keeps the placement it started with: a chat stays a chat after the trigger became a button.
   const jobDef = useQuery({ ...orpc.jobs.def.queryOptions({ input: { runId: runId ?? "" } }), enabled: !!runId, staleTime: Infinity });
@@ -33,15 +31,7 @@ export function TriggerWidget({ widget, editing }: Props) {
   const startJob = useMutation(orpc.jobs.start.mutationOptions());
   const startFromButton = () => startJob.mutateAsync({ triggerId: widget.triggerId, timezone: localTimezone() });
   const config = trigger.data?.config;
-  const placement = runId
-    ? jobDef.data
-      ? jobDef.data.trigger.field.type === "chat"
-        ? "chat"
-        : "button"
-      : jobDef.error || runId === startedRun
-        ? undefined
-        : null
-    : undefined;
+  const placement = runId ? (jobDef.data ? (jobDef.data.trigger.field.type === "chat" ? "chat" : "button") : jobDef.error ? undefined : null) : undefined;
   // A chat keeps the agent it started with too.
   const agentId = jobDef.data?.trigger.field.type === "chat" ? jobDef.data.trigger.field.agentId : trigger.data?.agentId;
   const shown = placement === undefined ? (config?.kind === "manual" ? config.placement : null) : placement;
@@ -77,10 +67,7 @@ export function TriggerWidget({ widget, editing }: Props) {
           pickerAgentId={agentId}
           onPickAgent={(agent) => void navigate({ to: "/assistant", search: { agent } })}
           runId={runId}
-          onRunStarted={(id) => {
-            setStartedRun(id);
-            setChosen(id);
-          }}
+          onRunStarted={setChosen}
           onNewConversation={trigger.data.enabled ? () => setChosen(null) : undefined}
         />
       ) : (
