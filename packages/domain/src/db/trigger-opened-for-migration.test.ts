@@ -32,7 +32,7 @@ test("0235 names the sign-ins of a trigger opened already, and hides what one op
   await trigger("e_shared", "workspace", null, "shared");
   await trigger("f_plain", "workspace", null, null);
 
-  await migrateDb(db);
+  await migrateTo(db, "0236_end_unknown_openings");
 
   const { rows } = (await db.execute(
     sql`select id, private_opened_for as "for", opened_at is not null as hidden, opened_at = '2026-01-01T00:00:00Z' as known from triggers order by id`,
@@ -99,4 +99,34 @@ test("0236 ends the openings of who has no sign-in on a private tool the trigger
     kept("f_all", "bo"),
     ended("g_begun"),
   ]);
+});
+
+test("0237 leaves nothing of what a trigger took in before it was last opened but the keys of its items, and leaves the rest", async () => {
+  const db = await openDb("pglite://memory");
+  onTestFinished(() => closeDb(db));
+  await migrateTo(db, "0236_end_unknown_openings");
+  await db.execute(sql`insert into organizations (id) values ('org')`);
+  await db.execute(sql`insert into workspaces (id, organization_id) values ('ws', 'org')`);
+  await db.execute(sql`insert into harnesses (id, workspace_id, name, type, kind) values ('h', 'ws', 'H', 'cloud', 'anthropic')`);
+  await db.execute(sql`insert into agents (id, workspace_id, name, harness_id, system_prompt) values ('clerk', 'ws', 'Clerk', 'h', '')`);
+  // Opened, whoever has it now, and never opened.
+  await db.execute(sql`insert into triggers (id, agent_id, kind, name, config, access, opened_at) values
+    ('a', 'clerk', 'poll', 'A', '{}', 'workspace', '2026-01-02'), ('b', 'clerk', 'poll', 'B', '{}', 'private', '2026-01-02'),
+    ('c', 'clerk', 'poll', 'C', '{}', 'private', null)`);
+  await db.execute(sql`insert into polls (id, trigger_id, at, status, message)
+    select t || d, t, ('2026-01-0' || d)::timestamptz, 'failed', 'said' from unnest(array['a', 'b', 'c']) t, unnest(array[1, 3]) d`);
+  await db.execute(sql`insert into poll_items (id, trigger_id, item_id, content, first_seen, status, message, held_by)
+    select t || d, t, 'key' || d, '{}', ('2026-01-0' || d)::timestamptz, 'deferred', 'said', '{"scope":"workspace"}' from unnest(array['a', 'b', 'c']) t, unnest(array[1, 3]) d`);
+
+  await migrateDb(db);
+
+  const rows = async (query: ReturnType<typeof sql>) => ((await db.execute(query)) as { rows: unknown[] }).rows;
+  expect(await rows(sql`select id from polls order by id`)).toEqual(["a3", "b3", "c1", "c3"].map((id) => ({ id })));
+  const left = { status: "baseline", content: "", message: null, held: false, removed: true };
+  const whole = { status: "deferred", content: "{}", message: "said", held: true, removed: false };
+  expect(
+    await rows(
+      sql`select id, item_id as key, status, content, message, held_by is not null as held, content_removed_at is not null as removed from poll_items order by id`,
+    ),
+  ).toEqual(["a1", "a3", "b1", "b3", "c1", "c3"].map((id) => ({ id, key: `key${id[1]}`, ...(id === "a1" || id === "b1" ? left : whole) })));
 });

@@ -194,9 +194,11 @@ const LISTED: Record<string, string[]> = {
   // `lockTriggers`, and writes of the triggers, items and fires they hold; a poll's record takes its agent, then its
   // one trigger.
   // A poll that starts over at another sign-in: its trigger, held by the claim, then its waiting items through `lockFires` (`dropWaiting`).
+  // One that ends outside a page's record (`endPoll`): its one trigger, shared, then its own `polls` row.
   "engine/scheduler.ts": [
     "lock eventFires update skip locked",
     "lock pollItems update skip locked",
+    "lock triggers key share",
     "lock triggers no key update",
     "lock triggers no key update skip locked",
     "lock triggers no key update skip locked",
@@ -209,7 +211,6 @@ const LISTED: Record<string, string[]> = {
     "lockFires",
     "lockTriggers",
     "update eventFires",
-    "update pollItems",
     "update pollItems",
     "update pollItems",
     "update pollItems",
@@ -336,6 +337,8 @@ const LISTED: Record<string, string[]> = {
     "lock triggers update",
     "lock triggers update",
     "lockFires",
+    "lockFires",
+    "update pollItems",
     "update pollItems",
     "update triggers",
     "update triggers",

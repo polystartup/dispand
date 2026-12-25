@@ -1,4 +1,4 @@
-import { and, asc, type Column, count, desc, eq, gt, inArray, isNull, max, not, notInArray, sql } from "drizzle-orm";
+import { and, asc, type Column, count, desc, eq, gt, inArray, isNull, max, notInArray, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { detached, eachScope, inRunScope, inScope, refuses, type Scope, SYSTEM } from "../db/scope.ts";
 import {
@@ -36,7 +36,6 @@ import { removedFrom, signInFor } from "../tools/sign-in-for.ts";
 import { signInBy } from "../tools/store.ts";
 import { covers, ownTrigger } from "../runners/grants.ts";
 import { recordedName, recordedPrivate, standing, stands } from "../triggers/access.ts";
-import { beforeOpening, reaches } from "../triggers/history.ts";
 import { canonicalJson, JOB, takesItems, type TriggerConfig } from "../triggers/model.ts";
 import { latestFireBetween, nextFireAfter } from "../workflows/schedule.ts";
 import {
@@ -664,8 +663,7 @@ export class Scheduler {
       .for("update", { skipLocked: true });
     const claimed: Claimed[] = [];
     for (const t of due) {
-      // Opened since this tick began: what it found now would count as from before. It stays due.
-      if (t.config.kind !== "poll" || beforeOpening(t, now)) continue;
+      if (t.config.kind !== "poll") continue;
       const config = t.config;
       await tx
         .update(triggers)
@@ -772,10 +770,7 @@ export class Scheduler {
                     : ((await pollProblemText(this.db, c.trigger.agentId, toolId, action)) ?? (tool ? await signInProblem(this.db, tool, trigger.id) : null));
             if (problem || !tool) {
               result = "skipped";
-              await this.db
-                .update(polls)
-                .set({ status: "skipped", message: problem ?? stored("tools.poll.gone") })
-                .where(eq(polls.id, c.pollId));
+              await this.endPoll(c, { status: "skipped", message: problem ?? stored("tools.poll.gone") });
               return runIds;
             }
             const called = await this.polls.call(
@@ -811,11 +806,7 @@ export class Scheduler {
           recordError(span, errorKind(err));
           logError("scheduler.poll failed", err, { ref: c.trigger.id });
           result = "failed";
-          await this.db
-            .update(polls)
-            .set({ status: "failed", message: stored("engine.poll.failed") })
-            .where(eq(polls.id, c.pollId))
-            .catch(() => undefined);
+          await this.endPoll(c, { status: "failed", message: stored("engine.poll.failed") }).catch(() => undefined);
           return runIds;
         } finally {
           await recordAuditAfter(this.db, pollRun(c.workspaceId, c.trigger, c.trigger.config, result, totals.fresh, confirmation));
@@ -828,6 +819,14 @@ export class Scheduler {
         }
       },
     );
+  }
+
+  /** Ends a poll outside a page's record, its trigger held from being opened meanwhile (`leavePrivatePeriod`, `triggers/procedures.ts`). */
+  private async endPoll(c: Claimed, set: { status: "skipped" | "failed"; message: string }): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      await tx.select({ id: triggers.id }).from(triggers).where(eq(triggers.id, c.trigger.id)).for("key share");
+      await tx.update(polls).set(set).where(eq(polls.id, c.pollId));
+    });
   }
 
   /**
@@ -953,42 +952,24 @@ export class Scheduler {
         const [trigger] = await tx.select().from(triggers).where(eq(triggers.id, triggerId)).for("no key update", { skipLocked: true });
         if (!trigger) return [];
         const room = await this.room(tx, trigger, now);
-        // Without room, only what will start no Job is decided: it doesn't wait for a budget to let go.
-        const full = room === 0 && trigger.enabled;
+        if (room === 0 && trigger.enabled) return [];
         const items = await tx
           .select()
           .from(pollItems)
-          .where(and(eq(pollItems.triggerId, triggerId), eq(pollItems.status, "deferred"), full ? not(reaches(pollItems, null)) : undefined))
+          .where(and(eq(pollItems.triggerId, triggerId), eq(pollItems.status, "deferred")))
           .orderBy(asc(pollItems.firstSeen), asc(pollItems.id))
-          .limit(trigger.enabled && !full ? room : EVENT_BATCH)
+          .limit(trigger.enabled ? room : EVENT_BATCH)
           .for("update", { of: pollItems, skipLocked: true });
         return this.fireItems(tx, trigger, items, now, room);
       });
   }
 
   /**
-   * Decides deferred items of one locked poll or webhook trigger: refused when it is off, or when it took them
-   * before it was last opened (`reaches`; a poll's new ones come here as they are recorded), out of
+   * Decides deferred items of one locked poll or webhook trigger: refused when it is off, out of
    * scope when a poll's agent may no longer read its action (checked again before any Job), else a
    * Job for each of the first `room`, the rest left deferred.
    */
-  private async fireItems(tx: Tx, trigger: TriggerRow, waiting: ItemRow[], now: Date, room: number): Promise<string[]> {
-    if (waiting.length === 0) return [];
-    const all = inArray(
-      pollItems.id,
-      waiting.map((i) => i.id),
-    );
-    const early = await tx
-      .update(pollItems)
-      .set({ status: "refused", message: stored("engine.fire.private") })
-      .where(and(all, not(reaches(pollItems, null))))
-      .returning({ id: pollItems.id, ownerId: pollItems.ownerId });
-    // Recorded for whose each was, under no name: nobody else is told that they came (`openTriggers`, `audit/list.ts`).
-    for (const ownerId of new Set(early.map((i) => i.ownerId)))
-      await skipped(tx, { ...trigger, ownerId, access: "private" }, trigger.kind === "webhook" ? "webhook" : "poll", "refused", {
-        items: early.filter((i) => i.ownerId === ownerId).length,
-      });
-    const items = waiting.filter((i) => !early.some((e) => e.id === i.id));
+  private async fireItems(tx: Tx, trigger: TriggerRow, items: ItemRow[], now: Date, room: number): Promise<string[]> {
     const ids = items.map((i) => i.id);
     if (ids.length === 0) return [];
     if (!trigger.enabled || !takesItems(trigger.config.kind) || !(await stands(tx, trigger))) {

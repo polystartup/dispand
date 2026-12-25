@@ -11,7 +11,6 @@ import { type SignatureHeaders, signingSecretAad, stripeEventId, verifySignature
 import { emitLog, inSpan, meter, tracer } from "../telemetry/index.ts";
 import { organizationRefusal } from "../workspace/gate.ts";
 import { recordedPrivate, stands } from "./access.ts";
-import { beforeOpening } from "./history.ts";
 
 // Webhook triggers: another service calls `/hooks/<secret>`, and the trigger's agent gets a Job told
 // what was sent. A delivery is stored as one of the trigger's items (`poll_items`), and the scheduler
@@ -170,13 +169,10 @@ async function store(db: Db, secrets: SecretBox, delivery: Delivery, now: Date):
         const [trigger] = await tx.select().from(triggers).where(eq(triggers.id, found.id)).for("key share");
         if (!trigger || !trigger.enabled || trigger.kind !== "webhook" || trigger.webhookSecretHash !== hash || !(await stands(tx, trigger)))
           return "not-found";
-        // It came before the trigger was opened or changed hands, and waited: whose it was then isn't known any more.
-        const early = beforeOpening(trigger, now);
-        const ownerId = early ? null : trigger.ownerId;
         const record = (status: Exclude<DeliveryResult, "not-found" | "refused">) =>
           recordAudit(tx, {
             workspaceId: found.workspaceId,
-            ownerId,
+            ownerId: trigger.ownerId,
             actor: { type: "agent", agentId: trigger.agentId },
             action: "webhook.received",
             resource: { type: "trigger", id: trigger.id },
@@ -186,7 +182,7 @@ async function store(db: Db, secrets: SecretBox, delivery: Delivery, now: Date):
               agentId: trigger.agentId,
               status,
               bytes: delivery.bytes,
-              ...recordedPrivate(early ? { access: "private" } : trigger),
+              ...recordedPrivate(trigger),
             },
           }).then(() => status);
         // A trigger that checks signatures receives only signed deliveries: a forged one is refused before it is counted.
@@ -211,7 +207,7 @@ async function store(db: Db, secrets: SecretBox, delivery: Delivery, now: Date):
           .insert(pollItems)
           .values({
             id: newId("item"),
-            ownerId,
+            ownerId: trigger.ownerId,
             triggerId: trigger.id,
             itemId,
             content: JSON.stringify({ contentType: delivery.contentType, body: delivery.body }),

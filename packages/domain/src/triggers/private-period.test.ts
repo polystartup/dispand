@@ -1,16 +1,18 @@
 import { call } from "@orpc/server";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
-import { expect, test } from "vitest";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import { expect, test, vi } from "vitest";
 import { audit, pollItems, polls, triggers, workspaceMembers } from "../db/schema.ts";
+import { forced, settled, waitingSessions } from "../db/test-support.ts";
 import type { JobIdentity } from "../platform/call.ts";
 import { inUse } from "../plugins/closure.ts";
 import { router } from "../rpc/router.ts";
+import { onPostgres } from "../runners/test-tags.ts";
 import { type Ids, readBy, readByJob, READERS, telling } from "../rpc/test-support.ts";
 import { kit, MINUTE, privateMail, type PrivateMail } from "./test-support-private.ts";
 import { receiveDelivery } from "./webhooks.ts";
 
-// What a trigger took in while it was private reaches the person whose it was then, and starts no Job, whatever becomes of the trigger
-// (`history.ts`). `READERS` is every procedure that could tell of it, and `readByJob` every tool: a new one fails
+// Opening a private trigger leaves nothing of its private period on it (`leavePrivatePeriod`, `procedures.ts`): no reader finds any, and
+// nothing that waited starts a Job. `READERS` is every procedure that could tell of it, and `readByJob` every tool: a new one fails
 // `conversation-readers.test.ts` until it is there.
 
 const WORD = "orchid";
@@ -101,7 +103,7 @@ const NEXT: Record<string, (s: PrivateMail, id: string) => Promise<unknown>> = {
 };
 
 test.each(Object.entries(NEXT))(
-  "what a trigger took in while private is told by no procedure or tool to anyone but whose it was, and starts no Job, %s",
+  "what a trigger took in while private is left for no procedure or tool to tell, and starts no Job, %s",
   { timeout: 180_000 },
   async (_, next) => {
     const s = await setup();
@@ -110,144 +112,178 @@ test.each(Object.entries(NEXT))(
     const tells = (mark: string) => new Set(telling(his, [mark]).map((name) => name.split(" ")[0]));
     for (const path of ["triggers.get", "triggers.list", "runs.get", "system.status"]) expect(tells(WORD), path).toContain(path);
     for (const path of ["triggers.get", "triggers.list", "audit.list"]) expect(tells(String(FOUND)), path).toContain(path);
-    expect(tells(String(BYTES))).toContain("audit.list");
     expect(s.times.some((at) => tells(at).has("spending.waits"))).toBe(true);
 
     s.time.add(MINUTE);
     for (const id of s.theirs) await s.update(s.pat, id, { access: "workspace", rateCap: 60 });
     for (const id of s.theirs) await next(s, id);
     const nothing = async () => {
-      for (const person of [s.sam, s.mia, s.owner]) expect(telling(await readBy(s.asked, person), s.marks), person.ownerId).toEqual([]);
-      for (const job of s.jobs) expect(telling(await readByJob(s.asked, job), s.marks), `a Job of ${job.ownerId}`).toEqual([]);
+      // The Audit keeps its rows, which hold ids, kinds and counts: never a word of what came.
+      const found = (read: Map<string, string>) => [...telling(read, s.marks).filter((name) => !/^audit/.test(name)), ...telling(read, [WORD])];
+      for (const person of [s.sam, s.mia, s.owner]) expect(found(await readBy(s.asked, person)), person.ownerId).toEqual([]);
+      for (const job of s.jobs) expect(found(await readByJob(s.asked, job)), `a Job of ${job.ownerId}`).toEqual([]);
     };
     await nothing();
-    // What waited starts no Job, whoever's and whatever it is now, and that is told to nobody else either.
+    // Its owner of then has the Jobs that ran, private to them, and nothing else.
+    const left = telling(await readBy(s.asked, s.pat), [WORD]).map((name) => name.split(" ")[0]);
+    expect(left).toContain("runs.get");
+    for (const path of ["triggers.get", "triggers.list", "system.status", "spending.waits"]) expect(left).not.toContain(path);
+    // The rows keep what dedup reads, and no more.
+    expect(await s.db.select().from(polls).where(inArray(polls.triggerId, s.theirs))).toEqual([]);
+    for (const item of await s.db.select().from(pollItems).where(inArray(pollItems.triggerId, s.theirs)))
+      expect(item).toMatchObject({ status: "baseline", content: "", message: null, heldBy: null, contentRemovedAt: expect.any(Date) });
+    // Its plugin's update, dropping it, asks about nothing that waits.
+    const reasons = (await inUse(s.db, s.owner.workspaceId, s.pluginId, true, { leaving: new Set(s.theirs.map((id) => `trigger:${id}`)) })).flatMap(
+      (u) => u.reasons,
+    );
+    expect(reasons.map((r) => r.key)).not.toContain("plugins.reason.held");
     s.time.add(MINUTE);
     await s.scheduler.tick();
-    for (const id of s.theirs) expect(Object.values(await s.itemsOf(id)).sort(), id).toEqual(["refused", "started"]);
-    const skipped = await s.db
-      .select()
-      .from(audit)
-      .where(and(eq(audit.action, "job.skipped"), eq(audit.resourceId, s.hook.id)));
-    expect(skipped).toMatchObject([{ ownerId: "pat", details: { reason: "refused", triggerName: "Private trigger", items: 1 } }]);
     expect((await s.jobsOf(s.hook.id)).concat(await s.jobsOf(s.polling.id))).toHaveLength(2);
-    await nothing();
-    for (const person of [s.sam, s.mia, s.owner])
-      expect(JSON.stringify(await call(router.audit.list, { action: "job.skipped" }, { context: person }).catch(() => [])), person.ownerId).not.toContain(
-        "job.skipped",
-      );
-    // It stays its owner's to see, while they may open the trigger.
-    const [row] = await s.db.select().from(triggers).where(eq(triggers.id, s.hook.id));
-    if (row!.access === "workspace") expect((await call(router.triggers.get, { id: s.hook.id }, { context: s.pat })).lastDeliveries).toHaveLength(2);
     expect(Object.keys(READERS).length).toBeGreaterThan(50);
   },
 );
 
-test("what comes after a trigger is opened, or taken over, is everyone's, and starts its Jobs", async () => {
+test("what a trigger already took while private is not taken for new once it is opened; what comes after is everyone's, whoever owns it next", async () => {
   const s = await setup();
   s.time.add(MINUTE);
-  await s.update(s.pat, s.hook.id, { access: "workspace", rateCap: 60 });
+  for (const id of s.theirs) await s.update(s.pat, id, { access: "workspace", rateCap: 60 });
   const seen = async (context: typeof s.pat) => (await call(router.triggers.get, { id: s.hook.id }, { context })).lastDeliveries!.map((d) => d.itemId).sort();
-  const said = (...ids: string[]) => ids.map((id) => `key:${id}`).sort();
-  await receive(s, s.path, "open");
-  expect(await seen(s.sam)).toEqual(said("open"));
-  s.time.add(MINUTE);
+  const jobs = async () => [(await s.jobsOf(s.hook.id)).length, (await s.jobsOf(s.polling.id)).length];
+  // Sent again, and found again: one that started a Job, and one that waited.
+  for (const n of [1, 2]) expect(await receive(s, s.path, `${WORD}-${n}`)).toMatchObject({ result: "duplicate" });
+  s.time.add(6 * MINUTE);
   await s.scheduler.tick();
-  expect(await s.itemsOf(s.hook.id)).toMatchObject({ "key:open": "started" });
-  // The next owner starts anew.
+  expect([await jobs(), await seen(s.pat)]).toEqual([[1, 1], []]);
+  await receive(s, s.path, "open");
+  s.mailbox.push({ id: "open" });
+  s.time.add(6 * MINUTE);
+  await s.scheduler.tick();
+  expect(await jobs()).toEqual([2, 2]);
+  await receive(s, s.path, "waits");
   await s.update(s.sam, s.hook.id, { takeOver: true });
-  expect([await seen(s.sam), await seen(s.pat)]).toEqual([[], said("open", `${WORD}-1`, `${WORD}-2`)]);
-  await receive(s, s.path, "taken");
+  for (const context of [s.pat, s.sam, s.mia]) expect(await seen(context)).toEqual(["key:open", "key:waits"]);
   await s.scheduler.tick();
-  expect(await s.itemsOf(s.hook.id)).toMatchObject({ "key:taken": "started" });
-  for (const context of [s.sam, s.mia]) expect(await seen(context)).toEqual(said("taken"));
+  expect((await s.jobsOf(s.hook.id)).map((r) => r.ownerId).sort()).toEqual(["pat", "pat", "sam"]);
 });
 
-test("a trigger that was never private keeps what waits and what it shows as someone takes it over", async () => {
-  const s = await privateMail(["shared"]);
-  const { id } = await s.make(s.pat, s.CONFIGS.webhook);
-  expect(await s.row(id)).toMatchObject({ access: "workspace", openedAt: null });
-  await s.deliver(id);
-  await s.update(s.sam, id, { takeOver: true });
-  expect((await call(router.triggers.get, { id }, { context: s.mia })).lastDeliveries).toHaveLength(1);
-  await s.scheduler.tick();
-  expect((await s.jobsOf(id)).map((r) => r.ownerId)).toEqual(["sam"]);
-});
-
-test("made private again, a trigger's own Jobs start only from what came since it was last opened", async () => {
+test("a private trigger deleted: the Audit's rows of its polls and deliveries stay its owner's", async () => {
   const s = await setup();
-  s.time.add(MINUTE);
-  await s.update(s.pat, s.hook.id, { access: "workspace", rateCap: 60 });
-  await receive(s, s.path, "open");
-  await s.update(s.pat, s.hook.id, { access: "private" });
-  await s.scheduler.tick();
-  expect(await s.itemsOf(s.hook.id)).toEqual({ [`key:${WORD}-1`]: "started", [`key:${WORD}-2`]: "refused", "key:open": "started" });
+  for (const id of s.theirs) {
+    await s.db.update(triggers).set({ pluginId: null }).where(eq(triggers.id, id));
+    await call(router.triggers.delete, { id }, { context: s.pat });
+  }
+  const rows = async (context: typeof s.pat, action: "poll.run" | "webhook.received") => (await call(router.audit.list, { action }, { context })).rows.length;
+  for (const action of ["poll.run", "webhook.received"] as const) expect([await rows(s.mia, action), (await rows(s.pat, action)) > 0]).toEqual([0, true]);
 });
 
-test("what waits from the private period is refused though a budget holds the trigger, and is counted by none", async () => {
-  const s = await setup();
-  await call(router.spending.setBudget, { scope: "trigger", triggerId: s.hook.id, budget: { period: "month", cents: 0 } }, { context: s.mia });
-  s.time.add(MINUTE);
-  await s.update(s.pat, s.hook.id, { access: "workspace", rateCap: 60 });
-  const waits = async () => (await call(router.spending.waits, { subject: { scope: "workspace" } }, { context: s.mia })).items.map((i) => i.triggerId);
-  expect(await waits()).toEqual([s.polling.id]);
-  // Nor does its plugin's update, dropping it, ask about it.
-  const [dropped] = await inUse(s.db, s.owner.workspaceId, s.pluginId, true, { leaving: new Set([`trigger:${s.hook.id}`]) });
-  expect(dropped!.reasons.map((r) => r.key)).not.toContain("plugins.reason.held");
-  await receive(s, s.path, "open");
-  await s.scheduler.tick();
-  expect(await s.itemsOf(s.hook.id)).toMatchObject({ [`key:${WORD}-2`]: "refused", "key:open": "deferred" });
-});
+/** A promise, and what settles it. */
+function gated() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => (resolve = done));
+  return { promise, resolve };
+}
 
-test("a poll under way counts as the trigger is opened, whatever its server's clock said: what it finds starts no Job, and nobody else is told of it", async () => {
-  const s = await privateMail();
+/** What comes in as the trigger is opened: each is let finish by `end`. */
+const INTAKES = {
+  "a delivery": async (s: PrivateMail) => {
+    const { id } = await s.make(s.pat, s.CONFIGS.webhook);
+    const { path } = await call(router.triggers.replaceUrl, { id }, { context: s.pat });
+    await receive(s, path, "before");
+    return { id, end: () => receive(s, path, WORD) };
+  },
+  "a poll's result": (s: PrivateMail) => underWay(s, () => {}),
+  "a poll whose call broke": (s: PrivateMail) =>
+    underWay(s, () => {
+      throw new Error("broke");
+    }),
+};
+async function underWay(s: PrivateMail, ends: () => void) {
   const { id } = await s.make(s.pat, s.poll("mail"));
+  await s.scheduler.tick();
+  await s.update(s.pat, id, { rateCap: 1 });
+  s.mailbox.push({ id: "started" }, { id: "before" });
+  s.time.add(6 * MINUTE);
   await s.scheduler.tick();
   s.mailbox.push({ id: WORD });
   s.time.add(6 * MINUTE);
+  const gate = gated();
+  const called = gated();
   s.during.call = async () => {
     delete s.during.call;
-    // Its opener's clock is behind.
-    s.time.add(-2000);
-    await s.update(s.pat, id, { access: "workspace" });
-    s.time.add(3000);
+    called.resolve();
+    await gate.promise;
+    ends();
   };
-  await s.scheduler.tick();
-  expect([await s.itemsOf(id), await s.jobsOf(id)]).toEqual([{ [WORD]: "refused" }, []]);
-  expect((await call(router.triggers.get, { id }, { context: s.sam })).lastPolls).toEqual([]);
-  expect((await call(router.triggers.get, { id }, { context: s.pat })).lastPolls).toHaveLength(2);
-  // Mia reads the Audit, but nothing of that poll there.
-  const of = async (context: typeof s.pat) => (await call(router.audit.list, { action: "poll.run" }, { context })).rows.length;
-  expect(await of(s.mia)).toBe(0);
-});
+  const ticking = s.scheduler.tick();
+  await called.promise;
+  return {
+    id,
+    end: () => {
+      gate.resolve();
+      return ticking;
+    },
+  };
+}
 
-test("a tick that began before the trigger was opened leaves its poll to the next one, whose items start Jobs", async () => {
+test.each(Object.keys(INTAKES).flatMap((intake) => (["the opening", "the intake"] as const).map((first) => [intake, first] as const)))(
+  "%s as the trigger is opened, %s first: dropped with the rest, or the workspace's",
+  async (intake, first) => {
+    const s = await privateMail();
+    const { id, end } = await INTAKES[intake as keyof typeof INTAKES](s);
+    const opening = () => s.update(s.pat, id, { access: "workspace", rateCap: 60 });
+    const [a, b] = first === "the opening" ? [opening, end] : [end, opening];
+    // The opening held between its trigger's lock and its deletion, or both waiting for that lock.
+    const hold = (tx: Parameters<Parameters<typeof forced>[1]>[0]) =>
+      first === "the opening"
+        ? tx
+            .select()
+            .from(pollItems)
+            .where(and(eq(pollItems.triggerId, id), eq(pollItems.status, "deferred")))
+            .for("update")
+        : tx.select().from(triggers).where(eq(triggers.id, id)).for("update");
+    expect(onPostgres ? await forced(s.db, hold, a, b) : [await settled(a()), await settled(b())]).toEqual([null, null]);
+    const { lastPolls, lastDeliveries = [] } = await call(router.triggers.get, { id }, { context: s.sam });
+    const after = first === "the opening";
+    expect(lastPolls.length + lastDeliveries.length).toBe(after ? 1 : 0);
+    await s.scheduler.tick();
+    const items = await s.itemsOf(id);
+    const [mine] = Object.keys(items).filter((key) => key.endsWith(WORD));
+    if (intake !== "a poll whose call broke") expect(items[mine!]).toBe(after ? "started" : "baseline");
+    expect(Object.entries(items).filter(([key]) => key !== mine)).toEqual(Object.keys(items).flatMap((key) => (key === mine ? [] : [[key, "baseline"]])));
+    expect((await s.jobsOf(id)).filter((r) => r.conversationId === null)).toHaveLength(after && mine ? 1 : 0);
+  },
+);
+
+test("a tick as the trigger is being opened leaves its poll to the next one, whose items start the workspace's Jobs", async () => {
   const s = await privateMail();
   const { id } = await s.make(s.pat, s.poll("mail"));
   await s.scheduler.tick();
+  await s.update(s.pat, id, { rateCap: 1 });
+  s.mailbox.push({ id: "started" }, { id: "before" });
+  s.time.add(6 * MINUTE);
+  await s.scheduler.tick();
   s.mailbox.push({ id: "m1" });
   s.time.add(6 * MINUTE);
-  const began = s.time.now();
-  s.time.add(1000);
-  await s.update(s.pat, id, { access: "workspace" });
-  s.time.add(began.getTime() - s.time.now().getTime());
+  const calls = s.calls.length;
+  const open = () => s.update(s.pat, id, { access: "workspace", rateCap: 60 });
+  if (onPostgres) {
+    const items = (tx: Parameters<Parameters<typeof forced>[1]>[0]) => tx.select().from(pollItems).where(eq(pollItems.triggerId, id)).for("update");
+    // The tick waits for nothing: it ends while the opening is held.
+    const held = gated();
+    const release = gated();
+    const holder = s.db.transaction(async (tx) => {
+      await items(tx);
+      held.resolve();
+      await release.promise;
+    });
+    await held.promise;
+    const opening = open();
+    await vi.waitFor(async () => expect(await waitingSessions(s.db)).toBe(1));
+    await s.scheduler.tick().finally(release.resolve);
+    await Promise.all([holder, opening]);
+    expect(s.calls).toHaveLength(calls);
+  } else await open();
   await s.scheduler.tick();
-  expect(await s.itemsOf(id)).toEqual({});
-  s.time.add(MINUTE);
-  await s.scheduler.tick();
-  expect(await s.itemsOf(id)).toEqual({ m1: "started" });
-});
-
-test("a delivery that came before a trigger changed hands, stored after, is nobody's to see", async () => {
-  const s = await setup();
-  const came = s.time.now();
-  s.time.add(MINUTE);
-  await s.update(s.pat, s.hook.id, { access: "workspace" });
-  await s.update(s.sam, s.hook.id, { takeOver: true });
-  await receive(s, s.path, "late", came);
-  const [late] = await s.db.select().from(pollItems).where(eq(pollItems.itemId, "key:late")).orderBy(asc(pollItems.id));
-  expect(late).toMatchObject({ ownerId: null, status: "deferred" });
-  for (const context of [s.sam, s.mia]) expect((await call(router.triggers.get, { id: s.hook.id }, { context })).lastDeliveries).toEqual([]);
-  await s.scheduler.tick();
-  expect(await s.itemsOf(s.hook.id)).toMatchObject({ "key:late": "refused" });
+  expect(await s.itemsOf(id)).toEqual({ started: "baseline", before: "baseline", m1: "started" });
 });

@@ -151,14 +151,14 @@ test("a poll's item that waited behind the rate cap while the trigger was privat
   s.time.add(MINUTE);
   await s.update(s.pat, s.id, { access: "workspace" });
   await s.tick(61);
-  expect(await s.itemsOf(s.id)).toEqual({ m2: "started", m3: "refused" });
+  expect(await s.itemsOf(s.id)).toEqual({ m2: "baseline", m3: "baseline" });
   s.mailbox.push({ id: "m4" });
   await s.tick(61);
-  expect(await s.itemsOf(s.id)).toMatchObject({ m3: "refused", m4: "started" });
+  expect(await s.itemsOf(s.id)).toMatchObject({ m3: "baseline", m4: "started" });
   expect(await open(s, s.id)).toEqual([false, true]);
 });
 
-test("a poll's item recorded by a call under way as the trigger is opened starts no Job of the workspace", async () => {
+test("a poll's item recorded by a call under way as the trigger is opened is the workspace's, and what the poll found before starts none", async () => {
   const s = await waiting();
   await s.update(s.pat, s.id, { rateCap: 60 });
   s.mailbox.push({ id: "m4" });
@@ -169,8 +169,8 @@ test("a poll's item recorded by a call under way as the trigger is opened starts
   };
   // `m3` starts before the poll's call, while the trigger is still private.
   await s.tick();
-  expect(await s.itemsOf(s.id)).toEqual({ m2: "started", m3: "started", m4: "refused" });
-  expect(await open(s, s.id)).toEqual([false, false]);
+  expect(await s.itemsOf(s.id)).toEqual({ m2: "baseline", m3: "baseline", m4: "started" });
+  expect(await open(s, s.id)).toEqual([false, false, true]);
 });
 
 test.each([0, 1000])("a delivery received while the webhook was private, %s ms after its opener's clock, starts no Job of the workspace", async (ahead) => {
@@ -180,12 +180,12 @@ test.each([0, 1000])("a delivery received while the webhook was private, %s ms a
   await s.update(s.pat, id, { access: "workspace" });
   s.time.add(MINUTE);
   await s.scheduler.tick();
-  expect([Object.values(await s.itemsOf(id)), await open(s, id)]).toEqual([["refused"], []]);
-  // The rest is the workspace's to see, and what came before its owner's alone.
+  expect([Object.values(await s.itemsOf(id)), await open(s, id)]).toEqual([["baseline"], []]);
+  // The rest is the workspace's to see, and what came before nobody's.
   await s.fire("webhook", id);
   expect(await open(s, id)).toEqual([true]);
   const seen = async (context: typeof s.pat) => (await call(router.triggers.get, { id }, { context })).lastDeliveries!.length;
-  expect([await seen(s.pat), await seen(s.sam)]).toEqual([2, 1]);
+  expect([await seen(s.pat), await seen(s.sam)]).toEqual([1, 1]);
 });
 
 test("items of a trigger still private start its Jobs", async () => {

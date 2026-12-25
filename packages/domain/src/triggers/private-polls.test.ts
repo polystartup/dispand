@@ -210,7 +210,7 @@ test("a poll of a private account only reads: an action not marked read-only is 
   expect(await s.lastPoll(id)).toMatchObject({ status: "skipped", message: stored("tools.poll.onlyReads") });
 });
 
-test("a poll or a webhook opened to the workspace shows what it took before to its owner alone, whoever owns it next", async () => {
+test("a poll or a webhook opened to the workspace shows nobody what it took before, and what it takes since to everyone, whoever owns it next", async () => {
   const s = await polling();
   const ids = async (context: typeof s.owner) =>
     (await call(router.triggers.get, { id: s.id }, { context })).lastPolls.flatMap((p) => p.items.map((i) => i.itemId)).sort();
@@ -218,12 +218,9 @@ test("a poll or a webhook opened to the workspace shows what it took before to i
   await s.update(s.pat, s.id, { access: "workspace", rateCap: 60 });
   s.mailbox.push({ id: "m4" });
   await s.tick();
-  expect(await ids(s.pat)).toEqual(["m1", "m2", "m3", "m4"]);
-  for (const context of [s.sam, s.mia]) expect(await ids(context)).toEqual(["m4"]);
-  // Taken over, it is opened again, to its new owner.
+  for (const context of [s.pat, s.sam, s.mia]) expect(await ids(context)).toEqual(["m4"]);
   await s.update(s.sam, s.id, { takeOver: true });
-  for (const context of [s.sam, s.mia]) expect(await ids(context)).toEqual([]);
-  expect(await ids(s.pat)).toEqual(["m1", "m2", "m3", "m4"]);
+  for (const context of [s.pat, s.sam, s.mia]) expect(await ids(context)).toEqual(["m4"]);
   // Never private: everyone's from the start.
   const open = await s.make(s.pat, s.poll("shared"), { access: "workspace" });
   await s.tick();
@@ -233,7 +230,7 @@ test("a poll or a webhook opened to the workspace shows what it took before to i
   await s.fire("webhook", hook.id);
   await s.update(s.pat, hook.id, { access: "workspace" });
   const deliveries = async (context: typeof s.owner) => (await call(router.triggers.get, { id: hook.id }, { context })).lastDeliveries!.length;
-  expect([await deliveries(s.pat), await deliveries(s.sam)]).toEqual([1, 0]);
+  expect([await deliveries(s.pat), await deliveries(s.sam)]).toEqual([0, 0]);
   await s.fire("webhook", hook.id);
-  expect([await deliveries(s.pat), await deliveries(s.sam)]).toEqual([2, 1]);
+  expect([await deliveries(s.pat), await deliveries(s.sam)]).toEqual([1, 1]);
 });

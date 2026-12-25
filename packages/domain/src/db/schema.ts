@@ -1111,9 +1111,6 @@ export const triggers = pgTable(
     privateOpenedBy: text("private_opened_by").references(() => user.id, { onDelete: "set null" }),
     // The sign-ins they had on the tools it used as they opened it (`tool_sign_ins.id`): it uses no later one that replaced another (`covers`).
     privateOpenedFor: jsonb("private_opened_for").$type<string[]>().notNull().default([]),
-    // When it was last opened, to the workspace by its owner or, once it had been private, to a new owner: what its polls and its URL took before is told to
-    // whose it was then, and starts no Job (`reaches`, `triggers/history.ts`).
-    openedAt: timestamp("opened_at", { withTimezone: true }),
     // Added to the Job's prompt for this trigger.
     instructions: text("instructions").notNull().default(""),
     concurrency: text("concurrency", { enum: TRIGGER_CONCURRENCIES }).notNull().default("parallel"),
@@ -2048,6 +2045,8 @@ export type PollItemStatus = (typeof POLL_ITEM_STATUSES)[number];
  * transiently before calling a tool or asking anything is deferred again (`retryPollItem`). One a
  * person dropped while a budget held it (`stopped`) starts no Job. A webhook trigger's deliveries
  * are its items too (`triggers/webhooks.ts`): the item id is the delivery's key, the content its body.
+ * One taken while its trigger was private is, once that is opened, a `baseline` with no content
+ * (`leavePrivatePeriod`, `triggers/procedures.ts`): seen, and told to nobody.
  */
 export const pollItems = pgTable(
   "poll_items",
@@ -2069,7 +2068,7 @@ export const pollItems = pgTable(
     heldBy: jsonb("held_by").$type<ItemHolder>(),
     // When its Job was created: what the rate cap counts.
     startedAt: timestamp("started_at", { withTimezone: true }),
-    // When retention removed its content; the row stays, so the item is never taken for new.
+    // When its content was removed, by retention or as its trigger was opened; the row stays, so the item is never taken for new.
     contentRemovedAt: timestamp("content_removed_at", { withTimezone: true }),
   },
   (t) => [
