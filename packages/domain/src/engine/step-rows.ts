@@ -1,6 +1,6 @@
 import { and, asc, type Column, eq, inArray, isNotNull, isNull, or, type SQL, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, eventFires, messages, pollItems, roots, runs, stepRuns, tables, triggers, workflowVersions } from "../db/schema.ts";
+import { agents, eventFires, messages, pollItems, roots, runs, stepRuns, tables, toolSignInAgents, triggers, workflowVersions } from "../db/schema.ts";
 import { ACTIVE_RUN } from "./discovery.ts";
 import { newId } from "../ids.ts";
 import { message } from "../messages/index.ts";
@@ -208,6 +208,15 @@ export function lockAgents(
  */
 export function lockTriggers(db: Db | Tx, where: SQL | undefined, mode: "update" | "no key update" = "update") {
   return db.select({ id: triggers.id }).from(triggers).where(where).orderBy(byId(triggers.id)).for(mode);
+}
+
+/**
+ * Holds the rows of people's sign-ins with an agent `where` matches, by sign-in then agent, after their agents and triggers: an agent's
+ * deletion, which cascades over them, and the end of a sign-in, which rewrites them, each take all of theirs here first.
+ */
+export async function lockSignInAgents(tx: Tx, where: SQL): Promise<void> {
+  const { signInId, agentId } = toolSignInAgents;
+  await tx.select({ agentId }).from(toolSignInAgents).where(where).orderBy(byId(signInId), byId(agentId)).for("update");
 }
 
 /**

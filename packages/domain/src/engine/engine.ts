@@ -42,6 +42,7 @@ import {
   schedules,
   spendingLimits,
   stepRuns,
+  toolSignInAgents,
   type TriggerAccess,
   triggers,
   workflows,
@@ -112,6 +113,7 @@ import {
   lockRootOf,
   lockRun,
   lockRuns,
+  lockSignInAgents,
   lockTriggers,
   openIteration,
   personOf,
@@ -1108,6 +1110,7 @@ export class Engine {
     if (ids.length === 0) return [];
     const also = alsoTriggers.length ? alsoTriggers : undefined;
     const locked = await lockTriggers(tx, or(inArray(triggers.agentId, ids), also && inArray(triggers.id, also)));
+    await lockSignInAgents(tx, inArray(toolSignInAgents.agentId, ids));
     // Of those it locked, the agents' own (the others are `alsoTriggers`).
     const theirTriggers = locked.length
       ? await tx

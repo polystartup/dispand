@@ -1,8 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
 import { ORPCError } from "@orpc/server";
-import { and, eq, isNull, type SQL } from "drizzle-orm";
+import { and, eq, inArray, isNull, type SQL } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { tools as toolsTable, toolSignInAgents, toolSignIns } from "../db/schema.ts";
+import { lockSignInAgents } from "../engine/step-rows.ts";
 import { newId } from "../ids.ts";
 import { secretAad, type SecretBox, SecretError } from "../secrets.ts";
 import { emitLog, meter, recordError, tracer } from "../telemetry/index.ts";
@@ -174,7 +175,7 @@ export function personStore(
 /**
  * The sign-in `was` ended, or gives way to another account: its row goes by an id of its own, which it gives. No agent has used it but those its
  * person removed, who stay so, and no trigger was opened for it (`covers`, `runners/grants.ts`); what was asked about the last one ends. One
- * begun and never made was no account: the next is still the first.
+ * begun and never made was no account: the next is still the first. `tx` holds its agents' rows (`lockSignInAgents`).
  */
 async function renamed(tx: Tx, was: typeof toolSignIns.$inferSelect): Promise<string> {
   const pairs = eq(toolSignInAgents.signInId, was.id);
@@ -189,12 +190,19 @@ async function renamed(tx: Tx, was: typeof toolSignIns.$inferSelect): Promise<st
   return id;
 }
 
+const ofSignIns = (signIns: { id: string }[]) =>
+  inArray(
+    toolSignInAgents.signInId,
+    signIns.map((s) => s.id),
+  );
+
 /**
  * Ends the private sign-ins `of` matches, flows not finished included, with what their person allowed on them: their rows stay, emptied, under
  * another id (`renamed`). Gives them as they were.
  */
 export async function endOwn(tx: Tx, of: SQL | undefined): Promise<(typeof toolSignIns.$inferSelect)[]> {
   const held = await tx.select().from(toolSignIns).where(of).orderBy(toolSignIns.id).for("update");
+  if (held.length) await lockSignInAgents(tx, ofSignIns(held));
   for (const was of held)
     await tx
       .update(toolSignIns)
@@ -208,8 +216,11 @@ export const endSignIns = async (tx: Tx, toolId: string): Promise<boolean> =>
   (await endOwn(tx, eq(toolSignIns.toolId, toolId))).some((s) => s.oauthStatus !== "authorize");
 
 /** The id of the sign-in made in place of the one `was` held: another one (`renamed`), but for a first one, which is in place of none. */
-export const replaceOwn = async (tx: Tx, was: typeof toolSignIns.$inferSelect): Promise<string> =>
-  was.oauthStatus === "authorize" ? was.id : renamed(tx, was);
+export async function replaceOwn(tx: Tx, was: typeof toolSignIns.$inferSelect): Promise<string> {
+  if (was.oauthStatus === "authorize") return was.id;
+  await lockSignInAgents(tx, ofSignIns([was]));
+  return renamed(tx, was);
+}
 
 /** The store of the sign-in `was` holds, at `place`. */
 function storeAt(db: Db | Tx, place: Place, was: OAuthState, signedIn?: SignedIn): OAuthStore {

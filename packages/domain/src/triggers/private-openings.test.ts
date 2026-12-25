@@ -1,7 +1,9 @@
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { expect, test, vi } from "vitest";
-import { forced, settled } from "../db/test-support.ts";
+import type { Db, Tx } from "../db/client.ts";
+import { forced, settled, waitingSessions } from "../db/test-support.ts";
+import { calledBy } from "../audit/record.ts";
 import { agents, toolSignInAgents, toolSignIns, tools, workspaceMembers } from "../db/schema.ts";
 import { storedSentence } from "../messages/index.ts";
 import { router } from "../rpc/router.ts";
@@ -238,3 +240,66 @@ test("a poll that is off can't be saved with a writing action, and one whose act
   await expect(s.update(s.pat, id, { name: "Evening" })).rejects.toMatchObject(refused);
   expect(await s.row(id)).toMatchObject({ enabled: false, name: "Morning" });
 });
+
+const leave = async (s: PrivateMail, userId: string) => {
+  const place = { organizationId: s.owner.organizationId, workspaceId: s.owner.workspaceId };
+
+/** Pat and Sam on Mail, each with a pair for each of three agents, removed or allowed; in an order of their own in the table. */
+async function pairs() {
+  const s = await calling();
+  await s.signIn("sam");
+  const spare = async (name: string) => (await call(router.agents.create, { ...s.clerk, name, toolIds: [s.toolIds.mail] }, { context: s.owner })).id;
+  const agentIds = [s.agent.id, await spare("Scout"), await spare("Page")].sort();
+  const signIns = (await s.db.select().from(toolSignIns)).map((r) => r.id).sort();
+  for (const [i, agentId] of agentIds.toReversed().entries())
+    for (const signInId of signIns.toReversed()) await s.db.insert(toolSignInAgents).values({ signInId, agentId, removed: i !== 1 });
+  const deleting = (...ids: string[]) =>
+    s.db
+      .transaction((tx) => s.owner.engine.deleteAgents(tx, calledBy({ actorId: s.owner.ownerId, access: { workspaceId: s.owner.workspaceId } }), ids))
+      .then(() => undefined);
+  return { ...s, agentIds, signIns, deleting };
+}
+/** Two operations at once, the first begun first: on PostgreSQL each goes on until it waits or ends, while `hold`'s row is held. What each threw, or null. */
+async function raced(db: Db, hold: (tx: Tx) => Promise<unknown>, first: () => Promise<unknown>, second: () => Promise<unknown>) {
+  if (!onPostgres) return Promise.all([settled(first()), settled(second())]);
+  let ended = 0;
+  const run = (work: () => Promise<unknown>) => settled(work()).finally(() => ended++);
+  const paused = (n: number) => vi.waitFor(async () => expect(ended + (await waitingSessions(db))).toBeGreaterThanOrEqual(n), { timeout: 10_000 });
+  const begun: Promise<unknown>[] = [];
+  await db.transaction(async (tx) => {
+    await hold(tx);
+    for (const work of [first, second]) {
+      begun.push(run(work));
+      await paused(begun.length);
+    }
+  });
+  return Promise.all(begun);
+}
+
+type Pairs = Awaited<ReturnType<typeof pairs>>;
+const ENDING: Record<string, (s: Pairs) => Promise<unknown>> = {
+  "a disconnection": (s) => s.disconnect(),
+  "a change of address": (s) => call(router.tools.update, { id: s.toolIds.mail, url: "https://elsewhere.example.com/mcp" }, { context: s.owner }),
+  "another account": (s) => s.signIn("pat"),
+  "leaving the workspace": (s) => leave(s, "pat"),
+};
+const EACH_PAIR = [0, 1].flatMap((signIn) => [0, 1, 2].map((agent) => [signIn, agent] as const));
+
+test.each(Object.entries(ENDING))(
+  "%s while one or several agents are deleted finishes, and so do they, whichever began first and wherever they meet",
+  { timeout: 180_000 },
+  async (_, end) => {
+    for (const count of [1, 3])
+      for (const first of ["the deletion", "the end"])
+        for (const [signIn, agent] of onPostgres ? EACH_PAIR.slice(0, 6) : [[0, 0] as const]) {
+          const s = await pairs();
+          const gone = count === 1 ? [s.agentIds[agent]!] : s.agentIds;
+          const both = [() => s.deleting(...gone), () => end(s)];
+          const [a, b] = first === "the deletion" ? both : both.toReversed();
+          const pair = and(eq(toolSignInAgents.signInId, s.signIns[signIn]!), eq(toolSignInAgents.agentId, s.agentIds[agent]!));
+          const results = await raced(s.db, (tx) => tx.select().from(toolSignInAgents).where(pair).for("update"), a!, b!);
+          expect(results, `${count} deleted, ${first} first, at ${signIn}/${agent}`).toEqual([null, null]);
+          expect((await s.db.select().from(agents)).filter((x) => gone.includes(x.id))).toEqual([]);
+        }
+  },
+);
