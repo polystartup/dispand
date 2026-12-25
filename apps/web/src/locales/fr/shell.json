@@ -129,6 +129,7 @@
     "when": "Me prévenir quand",
     "waiting": "Une approbation ou une question m’attend",
     "jobFailed": "Un de mes Jobs échoue",
+    "note": "Un agent me laisse une note",
     "by": "Me prévenir par",
     "push": "Notifications sur mes appareils",
     "email": "E-mail à {{email}}",

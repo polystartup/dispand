@@ -1,4 +1,5 @@
 import { isProcedure, ORPCError } from "@orpc/server";
+import { LEAVE_NOTE_DESCRIPTION, LeaveNoteInput, leaveNote, leaveNoteDetails } from "../notes/notes.ts";
 import { definedConsultMode } from "../agents/consults.ts";
 import { definedEscalateMode } from "../agents/escalations.ts";
 import { and, countDistinct, eq, inArray, sql, type SQL } from "drizzle-orm";
@@ -137,7 +138,7 @@ export type PlatformTool = {
   details?(
     input: unknown,
     output: unknown,
-  ): { format?: string; bytes?: number; queries?: number; found?: number; items?: number; attachmentId?: string; tableId?: string };
+  ): { format?: string; bytes?: number; queries?: number; found?: number; items?: number; attachmentId?: string; tableId?: string; noteId?: string };
   /**
    * Its result is text from outside the workspace (a directory's, a marketplace's): reading it
    * steers the Job (`engine/steering.ts`), and a Job whose session can't run steered is refused it.
@@ -1186,6 +1187,22 @@ export const SKILLS_READ: PlatformTool = {
   run: (app, job, input, rights) => readSkillTool(app, job, input, rights),
 };
 
+/**
+ * Every agent leaves its person a note without stopping (`notes/notes.ts`), outside a chat: refused in one, where it says
+ * it in the chat. Stem's too: a connected AI app's calls are a conversation's, so they are refused the same way.
+ */
+export const NOTES_LEAVE: PlatformTool = {
+  path: "",
+  name: "notes_leave",
+  bundle: null,
+  available: () => true,
+  description: LEAVE_NOTE_DESCRIPTION,
+  input: strictInput(LeaveNoteInput),
+  tables: none,
+  details: leaveNoteDetails,
+  run: (app, job, input) => leaveNote(app, job, input as never),
+};
+
 /** An agent that configures the workspace makes pages (`pages/build.ts`), each approved by a person. */
 export const PAGES_BUILD: PlatformTool = {
   path: "",
@@ -1352,6 +1369,9 @@ export const NOT_TOOLS: string[] = [
   // What they hear about and how: theirs, as their profile.
   "notifications.get",
   "notifications.update",
+  // The notes Jobs left a person, and marking one read: theirs, never an agent's.
+  "notes.list",
+  "notes.markRead",
   // The AI apps a person connected, and ending one: theirs or a manager's to see and end, never an agent's.
   "connectedApps.list",
   "connectedApps.disconnect",

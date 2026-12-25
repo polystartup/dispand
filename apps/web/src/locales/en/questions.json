@@ -924,6 +924,16 @@
       "action": "Open the trigger"
     }
   },
+  "note": {
+    "section": "Updates",
+    "tag": "Note",
+    "label": "Note from {{from}}",
+    "read": "Read",
+    "markRead": "Mark as read",
+    "marked": "Note marked as read.",
+    "markFailed": "That didn't work. Try again.",
+    "loadFailed": "Your updates couldn't be loaded."
+  },
   "failure": {
     "section": "Failed",
     "tag": "Failed",

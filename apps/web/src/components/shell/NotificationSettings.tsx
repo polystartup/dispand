@@ -6,10 +6,10 @@ import { box } from "../settings/parts.tsx";
 import { orpc } from "../../lib/api.ts";
 import { DeviceNotices } from "./DeviceNotices.tsx";
 
-type Key = "waiting" | "jobFailed" | "push" | "email";
+type Key = "waiting" | "jobFailed" | "note" | "push" | "email";
 
 /**
- * Your profile › Notifications: what the person hears about (something waits for them, a Job of theirs failed) and how
+ * Your profile › Notifications: what the person hears about (something waits for them, a Job of theirs failed, an agent left them a note) and how
  * (their devices, their e-mail where the install sends it). Each switch saves as it is flipped. Theirs in every workspace.
  */
 export function NotificationSettings() {
@@ -30,6 +30,7 @@ export function NotificationSettings() {
   });
   const waiting = bound("waiting");
   const jobFailed = bound("jobFailed");
+  const note = bound("note");
   const push = bound("push");
   const email = bound("email");
   const mail = settings.data?.mail;
@@ -51,6 +52,7 @@ export function NotificationSettings() {
         <legend className={legend}>{t("notifications.when")}</legend>
         <Row label={t("notifications.waiting")} {...waiting} />
         <Row label={t("notifications.jobFailed")} {...jobFailed} />
+        <Row label={t("notifications.note")} {...note} />
       </fieldset>
       <fieldset>
         <legend className={legend}>{t("notifications.by")}</legend>

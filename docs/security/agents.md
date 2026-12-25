@@ -499,6 +499,16 @@
   and that still waits (`RunnerHub.takeUpload`): it minted the request for that Job's session, so no other runner and no
   other session can deliver its file, checked before the body is read, and it takes one upload, before the reply, never while the install refuses the runner's organization. Left as they are: a steered Job may hand over a file (as it may write in its chat what it read, the file
   shows nothing a message couldn't), and the Audit row is written after the message, as for every platform call.
+- **A Job's note reaches one person, as plain text that names who wrote it.** `notes_leave` (`notes/notes.ts`) stores
+  plain text, at most 2,000 characters and 3 notes a Job (counted under the run's lock), for the person an Approval of
+  that Job would go to (`addresseeOf`), and is refused in a conversation (`isConversation`). Only that person lists it or
+  marks it read (`notes.list`, `notes.markRead`, NOT_FOUND for anyone else), with a `note.read` Audit row; the call's
+  `platform.call` row holds the note's id, never its words. A push or an e-mail about it carries only "*agent* left you a
+  note." (`push/sender.ts`, `notifications/email.ts`), and only for a person who turned notes on. Accepted: a Job steered
+  by outside text may leave one (it changes nothing of the workspace, as a message in its chat doesn't), so a note may
+  mislead, as a Question may. What limits that: the Inbox shows the agent's name, its Job's trigger and a link to the
+  run beside the text, renders the text as plain text (no Markdown, no clickable link, `NoteItem`), and nothing waits on
+  or acts from a note. Its text is the Job's content and goes with it (`retention/runs.ts`).
 - **A Job writes memory only where its agent's self-learning says, and only as itself.** The
   memory tools (`memory/tools.ts`) are the Job's own: `memory_read` reads the workspace's
   memory, its own agent's, its tables' (with `data`) and another agent's only with

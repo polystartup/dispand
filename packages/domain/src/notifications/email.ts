@@ -4,8 +4,9 @@ import type { Db } from "../db/client.ts";
 import {
   agents,
   emailDeliveries,
-  emailFailureDeliveries,
   emailSends,
+  emailFailureDeliveries,
+  notes,
   notificationSettings,
   questions,
   runs,
@@ -26,7 +27,7 @@ import { inSpan, meter, tracer } from "../telemetry/index.ts";
 import { authorize } from "../workspace/authorize.ts";
 import type { NoticeEmail } from "./settings.ts";
 
-// Notices by e-mail (Your profile's "E-mail to …"): the push's sentence, how many items wait, a link to the Inbox and how to
+// Notices by e-mail (Your profile's "E-mail to …"), and notes for whoever turned them on: the push's sentence, how many items wait, a link to the Inbox and how to
 // turn them off, never a question's text, an answer, a proposal or why a Job failed. One e-mail per workspace, at most one an hour
 // per person and workspace: on an install whose data is separated by workspace, each is sent in its own scope. Each item
 // is mailed once to each person (`email_deliveries`, `email_failure_deliveries`), as a push is once to each device: an item
@@ -41,7 +42,8 @@ export const EMAIL_TIMEOUT_MS = 15_000;
 /** The least time between two e-mails to one person about one workspace. */
 export const EMAIL_EVERY_MS = 3_600_000;
 
-const afterOn = (at: typeof questions.createdAt | typeof runs.finishedAt) => gt(at, sql`coalesce(${notificationSettings.emailOnAt}, '-infinity'::timestamptz)`);
+const afterOn = (at: typeof questions.createdAt | typeof runs.finishedAt | typeof notes.createdAt) =>
+  gt(at, sql`coalesce(${notificationSettings.emailOnAt}, '-infinity'::timestamptz)`);
 const unmailed = not(
   exists(
     new QueryBuilder()
@@ -121,8 +123,18 @@ export function emailTargets(db: Db): Promise<Scope[]> {
         and(eq(notificationSettings.userId, runs.ownerId), eq(notificationSettings.email, true), eq(notificationSettings.jobFailed, true)),
       )
       .where(and(eq(runs.status, "failed"), isNull(runs.failureAcknowledgedAt), afterOn(runs.finishedAt), failedLoose));
-    const seen = new Set(waitingFor.map((t) => `${t.workspaceId}\u0000${t.userId}`));
-    return [...waitingFor, ...failedFor.filter((t) => !seen.has(`${t.workspaceId}\u0000${t.userId}`))];
+    // A note its person turned notes on for, unread and not mailed: once each (`notes.emailed_at`).
+    const notedFor = await db
+      .selectDistinct(target)
+      .from(notes)
+      .innerJoin(runs, eq(runs.id, notes.runId))
+      .innerJoin(workspaces, eq(workspaces.id, runs.workspaceId))
+      .innerJoin(
+        notificationSettings,
+        and(eq(notificationSettings.userId, notes.addresseeId), eq(notificationSettings.email, true), eq(notificationSettings.note, true)),
+      )
+      .where(and(isNull(notes.readAt), isNull(notes.emailedAt), afterOn(notes.createdAt)));
+    return [...new Map([...waitingFor, ...failedFor, ...notedFor].map((t) => [`${t.workspaceId}\u0000${t.userId}`, t])).values()];
   });
 }
 
@@ -132,7 +144,7 @@ const person = {
   emailedAt: emailSends.sentAt,
 };
 const lastSend = and(eq(emailSends.userId, notificationSettings.userId), eq(emailSends.workspaceId, workspaces.id));
-const mailing = (what: "waiting" | "jobFailed") => and(eq(notificationSettings.email, true), eq(notificationSettings[what], true));
+const mailing = (what: "waiting" | "jobFailed" | "note") => and(eq(notificationSettings.email, true), eq(notificationSettings[what], true));
 
 /** What waits for each person with e-mail on and wasn't mailed to them, and their failures, newest first; only to a verified address. */
 async function emailItems(db: Db) {
@@ -181,9 +193,28 @@ async function emailItems(db: Db) {
     .leftJoin(workflows, eq(workflows.id, runs.workflowId))
     .where(and(unacknowledgedFailure(), afterOn(runs.finishedAt), failedUnmailed))
     .orderBy(desc(runs.finishedAt));
+  const noted = await db
+    .select({
+      ...person,
+      organizationId: workspaces.organizationId,
+      workspaceId: workspaces.id,
+      ownerId: notificationSettings.userId,
+      at: notes.createdAt,
+      itemId: notes.id,
+      agentName: jobAgentNameSql,
+    })
+    .from(notes)
+    .innerJoin(runs, eq(runs.id, notes.runId))
+    .innerJoin(workspaces, eq(workspaces.id, runs.workspaceId))
+    .innerJoin(notificationSettings, and(eq(notificationSettings.userId, notes.addresseeId), mailing("note")))
+    .innerJoin(user, and(eq(user.id, notificationSettings.userId), eq(user.emailVerified, true)))
+    .leftJoin(emailSends, lastSend)
+    .leftJoin(agents, eq(agents.id, runs.agentId))
+    .where(and(isNull(notes.readAt), isNull(notes.emailedAt), afterOn(notes.createdAt)));
   return [
-    ...waiting.map((w) => ({ ...w, failed: false as const })),
-    ...failed.map((f) => ({ ...f, failed: true as const, route: null, kind: "failed", payload: null })),
+    ...waiting.map((w) => ({ ...w, failed: false as const, note: false as const })),
+    ...failed.map((f) => ({ ...f, failed: true as const, note: false as const, route: null, kind: "failed", payload: null })),
+    ...noted.map((n) => ({ ...n, failed: false as const, note: true as const, route: null, kind: "note", payload: null, workflowName: null })),
   ].sort((a, b) => Number(b.at) - Number(a.at));
 }
 
@@ -242,13 +273,24 @@ export async function sendEmails(
     // And whether each waiting item is still for them now, as a push checks it (`waitingKind.theirs`): a manager made member gets no budget notice.
     const stillFor = new Set<string>();
     for (const workspaceId of allowed) {
-      const ids = settled.filter((i) => !i.failed && i.workspaceId === workspaceId).map((i) => i.itemId);
-      if (ids.length === 0) continue;
-      const rows = await db
-        .select({ id: questions.id })
-        .from(questions)
-        .where(and(inArray(questions.id, ids), isFor(db, ownerId, workspaceId)));
-      for (const row of rows) stillFor.add(row.id);
+      const ids = settled.filter((i) => !i.failed && !i.note && i.workspaceId === workspaceId).map((i) => i.itemId);
+      if (ids.length > 0) {
+        const rows = await db
+          .select({ id: questions.id })
+          .from(questions)
+          .where(and(inArray(questions.id, ids), isFor(db, ownerId, workspaceId)));
+        for (const row of rows) stillFor.add(row.id);
+      }
+      // A note: still theirs, of a run in that workspace, unread, and notes still on for them.
+      const noteIds = settled.filter((i) => i.note && i.workspaceId === workspaceId).map((i) => i.itemId);
+      if (noteIds.length === 0) continue;
+      const unread = await db
+        .select({ id: notes.id })
+        .from(notes)
+        .innerJoin(runs, eq(runs.id, notes.runId))
+        .innerJoin(notificationSettings, and(eq(notificationSettings.userId, notes.addresseeId), eq(notificationSettings.note, true)))
+        .where(and(inArray(notes.id, noteIds), eq(notes.addresseeId, ownerId), eq(runs.workspaceId, workspaceId), isNull(notes.readAt)));
+      for (const row of unread) stillFor.add(row.id);
     }
     const items = settled.filter((i) => allowed.has(i.workspaceId) && (i.failed || stillFor.has(i.itemId)));
     if (items.length > 0 && !(await emailOne(db, send, appUrl, items))) failed = true;
@@ -291,16 +333,23 @@ async function emailOne(db: Db, send: NoticeEmail, appUrl: string, items: Row[])
       const count = (await waitingTotal(db, ownerId, workspaceId)) + (await failureItemsOf(reader, workspaceId));
       const sentence = newest.failed
         ? rendered(language, "push.failed", { agent: mailLabel(newest.agentName ?? newest.workflowName ?? ""), count: 1 })
-        : await itemText(db, newest, language, 1, mailLabel);
+        : newest.note
+          ? rendered(language, "push.note", { agent: mailLabel(newest.agentName ?? ""), count: 1 })
+          : await itemText(db, newest, language, 1, mailLabel);
       const text = [
         sentence,
         "",
-        `${rendered(language, "email.waiting", { count })} ${appUrl}/inbox?w=${workspaceId}`,
+        // Only notes counted: the mail sends them to the note rather than saying "0 items wait".
+        `${count === 0 ? rendered(language, "email.noteOnly") : rendered(language, "email.waiting", { count })} ${appUrl}/inbox?w=${workspaceId}`,
         "",
         `${rendered(language, "email.off")} ${appUrl}/profile#notifications`,
         rendered(language, "email.noReply"),
       ].join("\n");
-      const sent = send({ to: newest.to, subject: rendered(language, "email.subject", { count }), text });
+      const sent = send({
+        to: newest.to,
+        subject: count === 0 ? rendered(language, "email.noteSubject") : rendered(language, "email.subject", { count }),
+        text,
+      });
       // A mail service that never answers mustn't hold every push back: past the push's own limit, it failed.
       let timer: NodeJS.Timeout | undefined;
       const late = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error("timed out")), EMAIL_TIMEOUT_MS)));
@@ -315,7 +364,9 @@ async function emailOne(db: Db, send: NoticeEmail, appUrl: string, items: Row[])
       span.setAttribute("dispand.result", outcome);
       counts.counter("dispand.push.emailed").add(1, { "dispand.result": outcome });
     }
-    const questionIds = items.filter((i) => !i.failed).map((i) => i.itemId);
+    const questionIds = items.filter((i) => !i.failed && !i.note).map((i) => i.itemId);
+    const noteIds = items.filter((i) => i.note).map((i) => i.itemId);
+    if (noteIds.length > 0) await db.update(notes).set({ emailedAt: new Date() }).where(inArray(notes.id, noteIds));
     const runIds = items.filter((i) => i.failed).map((i) => i.itemId);
     if (questionIds.length > 0)
       await db

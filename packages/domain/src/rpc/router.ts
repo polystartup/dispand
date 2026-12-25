@@ -27,6 +27,7 @@ import { system } from "../workspace/system.ts";
 import { pages, widgets } from "../pages/procedures.ts";
 import { push } from "../push/procedures.ts";
 import { notifications } from "../notifications/settings.ts";
+import { notesProcedures } from "../notes/notes.ts";
 import { connectedApps } from "../connector/apps.ts";
 import { questions } from "../questions/procedures.ts";
 import { help } from "../help/procedures.ts";
@@ -213,6 +214,7 @@ export const router: {
   questions: typeof questions;
   push: typeof push;
   notifications: typeof notifications;
+  notes: typeof notesProcedures;
   connectedApps: typeof connectedApps;
   pages: typeof pages;
   widgets: typeof widgets;
@@ -250,6 +252,7 @@ export const router: {
   questions,
   push,
   notifications,
+  notes: notesProcedures,
   connectedApps,
   pages,
   widgets,

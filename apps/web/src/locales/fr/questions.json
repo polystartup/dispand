@@ -924,6 +924,16 @@
       "action": "Ouvrir le déclencheur"
     }
   },
+  "note": {
+    "section": "Nouvelles",
+    "tag": "Note",
+    "label": "Note de {{from}}",
+    "read": "Lu",
+    "markRead": "Marquer comme lu",
+    "marked": "Note marquée comme lue.",
+    "markFailed": "Ça n’a pas marché. Réessayez.",
+    "loadFailed": "Vos nouvelles n’ont pas pu être chargées."
+  },
   "failure": {
     "section": "En échec",
     "tag": "Échec",

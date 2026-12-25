@@ -2922,6 +2922,8 @@ export const notificationSettings = pgTable("notification_settings", {
   waiting: boolean("waiting").notNull().default(true),
   /** A Job of theirs (`runs.owner_id`) failed. */
   jobFailed: boolean("job_failed").notNull().default(true),
+  /** An agent left them a note (`notes/notes.ts`): off unless they turn it on, so notes never become noise. */
+  note: boolean("note").notNull().default(false),
   /** By Web Push, on each device they turned notifications on for. */
   push: boolean("push").notNull().default(true),
   /** By e-mail to their verified address, where the install sends mail: at most one an hour per workspace (`notifications/email.ts`). */
@@ -2974,4 +2976,44 @@ export const emailFailureDeliveries = pgTable(
     sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.runId, t.userId] }), index("email_failure_deliveries_user_idx").on(t.userId)],
+);
+
+/**
+ * A note an agent left its person without stopping (`notes/notes.ts`): plain text from a Job outside a chat, for the
+ * person an Approval of that Job would go to (`addresseeOf`). The Inbox's Updates list it; nothing waits on it, so the
+ * bell never counts it. Its text is the Job's content: it goes with it (`retention/runs.ts`).
+ */
+export const notes = pgTable(
+  "notes",
+  {
+    id: text("id").primaryKey(),
+    runId: text("run_id")
+      .notNull()
+      .references(() => runs.id, { onDelete: "cascade" }),
+    addresseeId: text("addressee_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    text: text("text").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    /** When its person marked it read. */
+    readAt: timestamp("read_at", { withTimezone: true }),
+    /** When it went in an e-mail to its person (`notifications/email.ts`): never mailed again. */
+    emailedAt: timestamp("emailed_at", { withTimezone: true }),
+  },
+  (t) => [index("notes_run_idx").on(t.runId), index("notes_addressee_idx").on(t.addresseeId, t.createdAt)],
+);
+
+/** A note pushed to a subscription (`push/sender.ts`): never sent to it again. */
+export const notePushDeliveries = pgTable(
+  "note_push_deliveries",
+  {
+    noteId: text("note_id")
+      .notNull()
+      .references(() => notes.id, { onDelete: "cascade" }),
+    subscriptionId: text("subscription_id")
+      .notNull()
+      .references(() => pushSubscriptions.id, { onDelete: "cascade" }),
+    sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.noteId, t.subscriptionId] }), index("note_push_deliveries_subscription_idx").on(t.subscriptionId)],
 );

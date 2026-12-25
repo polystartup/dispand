@@ -553,6 +553,8 @@ test("on upgrade one Stem stays, the organization owner's, and every person read
       "memory_revisions": -6,
       "message_parts": -6,
       "messages": -4,
+      "note_push_deliveries": 0,
+      "notes": 0,
       "notification_settings": 0,
       "oauth_access_token": 0,
       "oauth_client": 0,
