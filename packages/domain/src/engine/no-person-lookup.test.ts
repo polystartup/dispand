@@ -251,6 +251,14 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     1,
     "identity",
   ],
+  // A personal step's move to its subscriber's new enrollment: its Audit row.
+  [
+    "engine/re-enroll.ts",
+    "moveStep",
+    'if (run) await recordAudit(tx, { workspaceId: step.workspaceId, ownerId: run.ownerId, actor: "runnerId" in which ? { type: "job", runId: step.runId } : { type: "user", userId: which.userId }, agentId: run.agentId, jobId: step.runId, action: "job.subscriptionMoved", resource: { type: "job", id: step.runId }, details: { enrollmentId: to.id, runnerId: step.runnerId }, });',
+    1,
+    "identity",
+  ],
   [
     "engine/consulting.ts",
     "Consulting.recordAsk",
