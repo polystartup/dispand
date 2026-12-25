@@ -43,6 +43,9 @@ const CALL_FAILED = "the tool call failed";
 /** The runner's words for a failed call, without its cause: that may quote the server. */
 const callError = (err: unknown) => new Error(err instanceof SdkError && err.code === SdkErrorCode.RequestTimeout ? CALL_TIMED_OUT : CALL_FAILED);
 
+/** The runner's own extra CA file (a path): `mcp-proxy` reaches the server through the same TLS the runner does. */
+const extraCa = (): Record<string, string> => (process.env.NODE_EXTRA_CA_CERTS ? { NODE_EXTRA_CA_CERTS: process.env.NODE_EXTRA_CA_CERTS } : {});
+
 /**
  * Connects to each of the session's servers (as the CLI would have) and lists their tools.
  * `fetchFor` vets a server's URL before the supervisor sends it anything, and gives the
@@ -73,7 +76,12 @@ export async function connectTools(
         // `mcp-proxy`, as the CLI started it: its guards stay, and the server runs in the supervisor.
         else
           await client.connect(
-            new StdioClientTransport({ command: entry.command, args: entry.args ?? [], env: { ...getDefaultEnvironment(), ...entry.env }, stderr: "ignore" }),
+            new StdioClientTransport({
+              command: entry.command,
+              args: entry.args ?? [],
+              env: { ...getDefaultEnvironment(), ...extraCa(), ...entry.env },
+              stderr: "ignore",
+            }),
           );
         servers.get(name)!.tools = (await client.listTools()).tools;
       } catch {
