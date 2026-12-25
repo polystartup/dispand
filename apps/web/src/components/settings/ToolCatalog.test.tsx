@@ -10,6 +10,7 @@ vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts"))
 const { fake } = await import("../../test/fake-api.ts");
 const { ToolCatalog } = await import("./ToolCatalog.tsx");
 const { createI18n } = await import("../../lib/i18n.ts");
+const { runnerRow } = await import("../../test/fixtures.ts");
 type Entry = Awaited<ReturnType<typeof fake.tools.catalog>>[number];
 
 afterEach(() => {
@@ -233,4 +234,40 @@ test("the install sheet keeps the whole description and says how the tool runs",
   await userEvent.setup().click(await screen.findByRole("button", { name: /^Slack/ }));
   expect(await screen.findByText("Signs in with the Slack app this install provides.")).toBeTruthy();
   expect(screen.getByText("Runs on the vendor's server, over HTTP.")).toBeTruthy();
+});
+
+const runner = (name: string, server: { env?: readonly string[]; sandbox?: { image: string } }) =>
+  ({
+    id: name.toLowerCase(),
+    name,
+    group: "web",
+    description: `${name} tool`,
+    kind: "runner",
+    server: { command: "x", args: [], env: [], ...server },
+  }) as unknown as Entry;
+
+test.each([
+  ["Fetch", {}, "runs on your own machine."],
+  ["Search", { env: ["SEARCH_KEY"] }, "with your key in place of"],
+  ["Browser", { sandbox: { image: `img@sha256:${"a".repeat(64)}` } }, "runs on your own container runner under gVisor, in a container of its own."],
+] as const)("a runner entry's install text says where %s runs", async (name, server, says) => {
+  expect(await open(runner(name, server), says)).toContain(name);
+});
+
+test("a runner tool with its own image shows its configuration only once a container runner takes it", async () => {
+  const browser = runner("Browser", { sandbox: { image: `img@sha256:${"a".repeat(64)}` } });
+  fake.tools.installFromCatalog.mockResolvedValue({ runnerSnippet: '{ "browser": {} }' } as never);
+  fake.runners.list.mockResolvedValue([runnerRow({ sandboxImages: false })]);
+  expect(await open(browser, "No runner here takes it yet")).toContain("Harnesses › Runners");
+  // The note also shows while the runners load: held once they're in.
+  await waitFor(() => expect(fake.runners.list).toHaveBeenCalled());
+  await new Promise((r) => setTimeout(r, 0));
+  expect(screen.getByText(/No runner here takes it yet/)).toBeTruthy();
+  expect(screen.queryByLabelText("Runner config for Browser")).toBeNull();
+  cleanup();
+  fake.runners.list.mockResolvedValue([runnerRow({ sandboxImages: false }), runnerRow({ id: "runner_2", sandboxImages: true })]);
+  await open(browser, "runs on your own container runner");
+  expect(await screen.findByLabelText("Runner config for Browser")).toBeTruthy();
+  expect(screen.getByText('{ "browser": {} }')).toBeTruthy();
+  expect(screen.queryByText(/No runner here takes it yet/)).toBeNull();
 });

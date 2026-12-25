@@ -49,12 +49,12 @@ export type HarnessCommand = z.infer<typeof HarnessCommands>[number];
  * Sent by the runner as the `Dispand-Protocol` header when it connects. Bumped by every change to
  * the messages; the hub turns away runners older than `OLDEST_PROTOCOL_VERSION`.
  */
-export const PROTOCOL_VERSION = 59;
+export const PROTOCOL_VERSION = 60;
 /**
  * The oldest runner the hub still takes: every message the server sends is one it parses and honors,
  * and what it sends lacks only fields the server can do without (48 added a call's `args`, 49 a command's
  * `enabled`, 50 a usage report's `calls`, 51 the runner's `plan.limits`; 52 pairs through browser approval, `/runner/pair` and
- * `/runner/pair-collect`, which an already paired runner never calls; 53 a personal subscription's `plan.limits`, which the server sends nothing for; 56 `marksReadOnly`, whose marks from an older runner the server drops; 58 `files.fetch`, sent only to a runner on 58 or later, `FILES_FETCH_PROTOCOL`; 59 `files.send`, likewise, `FILES_SEND_PROTOCOL`). A change an older runner can't parse or honor raises it to `PROTOCOL_VERSION`.
+ * `/runner/pair-collect`, which an already paired runner never calls; 53 a personal subscription's `plan.limits`, which the server sends nothing for; 56 `marksReadOnly`, whose marks from an older runner the server drops; 58 `files.fetch`, sent only to a runner on 58 or later, `FILES_FETCH_PROTOCOL`; 59 `files.send`, likewise, `FILES_SEND_PROTOCOL`; 60 changes no message, `SANDBOX_IMAGE_PROTOCOL`). A change an older runner can't parse or honor raises it to `PROTOCOL_VERSION`.
  */
 export const OLDEST_PROTOCOL_VERSION = 47;
 /** Whether the hub takes a runner that connects with protocol `version`. */
@@ -70,6 +70,11 @@ export const NATIVE_VIEW_PROTOCOL = 57;
 export const FILES_FETCH_PROTOCOL = 58;
 /** The first version whose runners take `files.send`: the server asks an older one for no file, and its agent is told to update it. */
 export const FILES_SEND_PROTOCOL = 59;
+/**
+ * The first version known to take a runner tool's `sandbox.image` in its config: an older runner may refuse its whole
+ * `config.json` with one, so the catalog holds such a tool's snippet back until a container runner is on this version.
+ */
+export const SANDBOX_IMAGE_PROTOCOL = 60;
 
 /**
  * A file's path in a session's run folder, as its agent names it to hand the file over (`files.send`): relative, its

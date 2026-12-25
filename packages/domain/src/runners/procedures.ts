@@ -1,4 +1,4 @@
-import { PROTOCOL_VERSION, servedProtocol } from "@dispand/runner-protocol";
+import { PROTOCOL_VERSION, SANDBOX_IMAGE_PROTOCOL, servedProtocol } from "@dispand/runner-protocol";
 import { ORPCError } from "@orpc/server";
 import { and, asc, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
@@ -87,7 +87,10 @@ export async function workspaceRunners(context: { db: Db; hub: RunnerHub; auth: 
   const updateCommand = `curl -fsSL ${context.auth.options.baseURL}/runner/install.sh | sh -s -- --update`;
   return Promise.all(
     rows.map(async ({ protocolVersion, ...row }) => {
-      const r = { ...row, kind: runnerKind({ clis: row.clis, protocolVersion }), runnerUpdate: await context.hub.updates.status(row.id) };
+      const kind = runnerKind({ clis: row.clis, protocolVersion });
+      // Whether it takes a runner tool with its own image: a container runner known to (`SANDBOX_IMAGE_PROTOCOL`).
+      const sandboxImages = kind === "container" && (protocolVersion ?? 0) >= SANDBOX_IMAGE_PROTOCOL;
+      const r = { ...row, kind, sandboxImages, runnerUpdate: await context.hub.updates.status(row.id) };
       const runner = context.hub.isOnline(r.id)
         ? { ...r, status: "online" as const }
         : protocolVersion !== null && !servedProtocol(protocolVersion)

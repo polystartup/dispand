@@ -11,6 +11,7 @@ import {
   OLDEST_PROTOCOL_VERSION,
   parseServerMessage,
   PROTOCOL_VERSION,
+  SANDBOX_IMAGE_PROTOCOL,
   type RunnerToServer,
   type ServerToRunner,
 } from "@dispand/runner-protocol";
@@ -2007,4 +2008,15 @@ test("a session that ends on its runner leaves nothing of it held for the connec
   expect(conn().inputs.has("ses_1")).toBe(true);
   runner.send(event(1, { type: "session-ended" }));
   await vi.waitFor(() => expect(conn().inputs.has("ses_1")).toBe(false));
+});
+
+test("runners.list › only a container runner on SANDBOX_IMAGE_PROTOCOL or later takes a runner tool with its own image", async () => {
+  const { context, runnerId } = await pairedRunner();
+  const listed = async (protocolVersion: number, sandboxed: boolean) => {
+    await context.db.update(runners).set({ protocolVersion, clis: { sandboxed } }).where(eq(runners.id, runnerId));
+    return (await call(router.runners.list, undefined, { context }))[0]?.sandboxImages;
+  };
+  expect(await listed(SANDBOX_IMAGE_PROTOCOL - 1, true)).toBe(false);
+  expect(await listed(SANDBOX_IMAGE_PROTOCOL, true)).toBe(true);
+  expect(await listed(SANDBOX_IMAGE_PROTOCOL, false)).toBe(false);
 });

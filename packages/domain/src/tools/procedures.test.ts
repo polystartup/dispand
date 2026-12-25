@@ -604,6 +604,10 @@ test("each refinement of the tools inputs fires with its key, English for an age
     data: { key: "tools.catalogOnMachine", values: { name: expect.any(String), snippet: expect.stringContaining("mcp-server-fetch") } },
   });
   expect(onMachine.message).toMatch(/runs on the owner's machine.*"fetch"/s);
+  // A runner entry with its own image: no snippet, which an older runner would refuse with its whole config.
+  const browser = await refused(call(router.tools.addFromCatalog, { catalogId: "browser" }, { context }));
+  expect(browser).toMatchObject({ data: { key: "tools.catalogOnMachineImage", values: { name: "Browser" } } });
+  expect(browser.message).not.toContain("sandbox");
   expect(await refused(call(router.tools.authorize, { id: "tool_x", client: { clientId: "a\nb" } }, { context }))).toMatchObject({
     message: "One line of text.",
     data: { key: "tools.oneLine" },

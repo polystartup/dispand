@@ -135,9 +135,9 @@ const SITES: Site[] = [
     in: "connectTools",
     code:
       'if (entry.type === "http") await client.connect(new StreamableHTTPClientTransport(new URL(entry.url), { requestInit: { headers: entry.headers ?? {} }, fetch: fetcher! })); ' +
-      'else await client.connect(new StdioClientTransport({ command: entry.command, args: entry.args ?? [], env: { ...getDefaultEnvironment(), ...entry.env }, stderr: "ignore" }));',
+      'else await client.connect(new StdioClientTransport({ command: entry.command, args: entry.args ?? [], env: { ...getDefaultEnvironment(), ...extraCa(), ...entry.env }, stderr: "ignore" }));',
     where: "supervisor",
-    why: "a session's tool servers through `mcp-proxy`, the supervisor's relay",
+    why: "a session's tool servers through `mcp-proxy`, the supervisor's relay (with the runner's extra CA file, a path)",
   },
   {
     file: "src/sandbox/worker.ts",

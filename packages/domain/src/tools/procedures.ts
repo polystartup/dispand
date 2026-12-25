@@ -225,6 +225,9 @@ const addFromCatalog = managerProcedure
           if (!entry) ctx.addIssue({ code: "custom", message: "tools.catalogNotListed" satisfies MessageKey });
           else if (entry.id === IMAP_ENTRY)
             ctx.addIssue({ code: "custom", message: "tools.mail.onlyPerson" satisfies MessageKey, params: { name: entry.name } });
+          else if (entry.kind === "runner" && entry.server.sandbox)
+            // No snippet: an older runner refuses its whole config with it; the catalog shows it once a runner takes it.
+            ctx.addIssue({ code: "custom", message: "tools.catalogOnMachineImage" satisfies MessageKey, params: { name: entry.name } });
           else if (entry.kind === "runner") {
             ctx.addIssue({
               code: "custom",

@@ -34,12 +34,13 @@ export const tableRow = (given: Partial<Outputs["tables"]["list"][number]> = {})
 });
 
 export const runnerRow = (
-  given: { id?: string; name?: string; tools?: string[]; kind?: "container" | "bare" | "unknown" } = {},
+  given: { id?: string; name?: string; tools?: string[]; kind?: "container" | "bare" | "unknown"; sandboxImages?: boolean } = {},
 ): Outputs["runners"]["list"][number] => ({
   id: "runner_1",
   name: "Workstation",
   status: "online",
   kind: "container",
+  sandboxImages: true,
   runnerUpdate: "current",
   lastSeenAt: null,
   clis: { sandboxed: true },

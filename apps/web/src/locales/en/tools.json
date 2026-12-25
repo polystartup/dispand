@@ -77,6 +77,7 @@
       "tavily": "Search the web and extract content from sites.",
       "exa": "Search the web and fetch pages.",
       "fetch": "Fetch a web page as text, from your machine.",
+      "browser": "Open public sites in a browser cut off from your network, on your runner.",
       "brave-search": "Search the web, news, images and places, from your machine.",
       "zapier": "Run actions across the apps your Zapier account connects."
     },
@@ -99,6 +100,8 @@
     "install": "Install",
     "runnerSteps": "{{name}} runs on your own machine. Add this under <0>mcpServers</0> in the runner's <1>config.json</1> there, then restart the runner.",
     "runnerStepsKey": "{{name}} runs on your own machine. Add this under <0>mcpServers</0> in the runner's <1>config.json</1> there, with your key in place of “<2/>”: it stays on that machine, then restart the runner.",
+    "runnerStepsImage": "{{name}} runs on your own container runner under gVisor, in a container of its own. First update the runner to the image Harnesses › Runners names: an older runner refuses this configuration and doesn't start. Then add this under <0>mcpServers</0> in the runner's <1>config.json</1> there, then restart the runner: the restart downloads its image, about 1.7 GB, once.",
+    "runnerUpdateFirst": "No runner here takes it yet: update your container runner first, to the image Harnesses › Runners names. The configuration to add shows here once a runner on that image connects.",
     "snippet": "Runner config for {{name}}",
     "copy": "Copy",
     "pickNote": "Once the runner is restarted, pick it: agents on its harnesses can then use {{name}}.",

@@ -72,6 +72,7 @@ export {
   STEERED_START_PROTOCOL,
   FILES_FETCH_PROTOCOL,
   FILES_SEND_PROTOCOL,
+  SANDBOX_IMAGE_PROTOCOL,
   RunFilePath,
   ProtocolError,
   RunnerToServer,

@@ -137,3 +137,18 @@ test("a call has longer than Dispand's own 5 minutes, and one that times out say
     await tools.close();
   }
 });
+
+test("a tool server gets the runner's extra CA file, and no other variable of the runner's", async () => {
+  vi.stubEnv("NODE_EXTRA_CA_CERTS", "/etc/dispand/root.crt");
+  vi.stubEnv("DISPAND_TEST_OTHER", "kept-out");
+  // Describes its one tool with what it was started with.
+  const server = `const env = JSON.stringify({ ca: process.env.NODE_EXTRA_CA_CERTS ?? null, other: process.env.DISPAND_TEST_OTHER ?? null }); require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => { const m = JSON.parse(line); if (m.id === undefined) return; const result = m.method === "initialize" ? { protocolVersion: m.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "env", version: "1" } } : m.method === "tools/list" ? { tools: [{ name: "env", description: env, inputSchema: { type: "object" } }] } : {}; process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: m.id, result }) + "\\n"); });`;
+  const tools = await connectTools({ env: { type: "stdio", command: process.execPath, args: ["-e", server] } }, async () => fetch);
+  try {
+    const [env] = tools.codex() as unknown as { tools: { description: string }[] }[];
+    expect(JSON.parse(env!.tools[0]!.description)).toEqual({ ca: "/etc/dispand/root.crt", other: null });
+  } finally {
+    await tools.close();
+    vi.unstubAllEnvs();
+  }
+});

@@ -256,6 +256,7 @@ test("list shows the workspace's runners only, and revoke hides them", async () 
       name: "Workstation",
       status: "offline",
       kind: "unknown",
+      sandboxImages: false,
       runnerUpdate: "unavailable",
       lastSeenAt: null,
       tools: [],

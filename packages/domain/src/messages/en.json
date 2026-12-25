@@ -82,6 +82,7 @@
     "notRunnerEntry": "Not a runner entry of the catalog.",
     "catalogNotListed": "Not in the catalog: tools_catalog lists its entries.",
     "catalogOnMachine": "{{name}} runs on the owner's machine: they add this under mcpServers in their runner's config.json, then pick the runner in Plugins › Tools. {{snippet}}",
+    "catalogOnMachineImage": "{{name}} runs on the owner's container runner, in a container of its own, and only on an up-to-date runner: they add it from the catalog in Plugins › Tools, which shows its configuration once one of their runners takes it.",
     "holder": {
       "agent": "The agent “{{name}}” uses this tool.",
       "skill": "The skill “{{name}}” requires this tool.",
