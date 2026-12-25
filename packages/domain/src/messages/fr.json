@@ -1180,8 +1180,6 @@
     "wrongPassword": "Ce n’est pas votre mot de passe. Réessayez.",
     "signInAgain": "Vous vous connectez ici sans mot de passe. Déconnectez-vous, reconnectez-vous, puis revenez dans les cinq minutes.",
     "tooManyTries": "Trop d’essais. Attendez une minute, puis réessayez.",
-    "jobsRunning_one": "{{workspace}} a {{count}} Job au travail, et n’est donc pas encore figé. Téléchargez une fois qu’il a fini, ou arrêtez-le.",
-    "jobsRunning_other": "{{workspace}} a {{count}} Jobs au travail, et n’est donc pas encore figé. Téléchargez une fois qu’ils ont fini, ou arrêtez-les.",
     "underWay": "Une autre copie est en cours de création ou de vérification. Attendez la fin, puis réessayez.",
     "unnamed": {
       "removed": "Dans l’historique, ou un élément privé : « {{at}} » est laissé de côté, en tout ou partie, car il ne nomme plus ce qui existe.",

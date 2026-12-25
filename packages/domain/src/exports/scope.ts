@@ -4,6 +4,7 @@ import type { Tx } from "../db/client.ts";
 import * as db from "../db/schema.ts";
 import type { FileStore } from "../data/file-store.ts";
 import type { SecretBox } from "../secrets.ts";
+import { isNode } from "../workspace/at-work.ts";
 import { utc } from "./cursor.ts";
 
 /** What an export reads: one workspace, at one moment. */
@@ -60,10 +61,6 @@ export function within({ workspaceId: w }: Pick<Source, "workspaceId">) {
     )!,
   };
 }
-
-/** Whether node `id` of definition `def` is of `type`. */
-export const isNode = (def: SQL, type: "loop" | "tool", id: SQL) =>
-  sql`jsonb_path_exists(${def}, '$.steps[*] ? (@.type == $type && @.id == $id)', jsonb_build_object('type', ${type}::text, 'id', ${id}))`;
 
 /**
  * When run `runId`, still going, began a Tool step's call that hasn't ended; null for any other. It may have run, there or not, so

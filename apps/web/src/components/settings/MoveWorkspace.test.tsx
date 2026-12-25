@@ -4,7 +4,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { I18nextProvider } from "react-i18next";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { createI18n } from "../../lib/i18n.ts";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
@@ -27,6 +27,8 @@ beforeEach(() => {
   fake.organization.exportPlan.mockImplementation(async () => planned());
   fake.organization.confirmation.mockResolvedValue({ by: "password", confirmed: false });
   fake.organization.confirm.mockResolvedValue({ confirmed: true });
+  fake.organization.readyWorkspace.mockResolvedValue({ until: new Date(Date.now() + 600_000), atWork: [] });
+  fake.organization.cancelReadying.mockResolvedValue({ readying: false });
   downloadExport.mockResolvedValue();
 });
 afterEach(() => {
@@ -135,6 +137,76 @@ test("the owner confirms their password, then the file downloads for what they c
   expect(downloadExport).toHaveBeenCalledWith({ workspaceId: "w", purpose: "move", passphrase: "twelve characters" }, expect.any(AbortSignal));
 });
 
+const JOB = { kind: "job", runId: "run_1", name: "Clerk" } as const;
+/** The dialog, a move asked for while `atWork` is. */
+async function moving(
+  until: Date,
+  atWork: ({ kind: "job"; runId?: string; name: string } | { kind: "tool"; name: string } | { kind: "delivery"; count: number })[],
+) {
+  fake.organization.readyWorkspace.mockResolvedValueOnce({ until, atWork });
+  const opened = await open();
+  await fill(opened);
+  await opened.user.click(opened.dialog.getByRole("radio", { name: /^Move with this file/ }));
+  await opened.user.click(opened.dialog.getByRole("button", { name: "Download" }));
+  return opened;
+}
+
+test("to move while something is at work, the dialog lists it and goes on by itself once it has ended", async () => {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  onTestFinished(() => void vi.useRealTimers());
+  const { dialog } = await moving(new Date(Date.now() + 600_000), [JOB, { kind: "tool", name: "Mail" }, { kind: "delivery", count: 2 }]);
+  const list = await dialog.findByRole("list", { name: "Engineering gets ready to move. This is still at work:" });
+  expect(document.activeElement).toBe(dialog.getByRole("heading", { name: /^Engineering gets ready to move/ }));
+  const listed = () =>
+    within(list)
+      .getAllByRole("listitem")
+      .map((i) => i.textContent);
+  expect(listed()).toEqual(["A Job of Clerk", "A call of Mail", "2 notices on their way"]);
+  expect(dialog.queryByRole("button", { name: "Keep waiting" })).toBeNull();
+  expect(downloadExport).not.toHaveBeenCalled();
+  fake.organization.workLeft.mockResolvedValueOnce({ atWork: [JOB] }).mockResolvedValue({ atWork: [] });
+  vi.advanceTimersByTime(5_000);
+  await waitFor(() => expect(listed()).toEqual(["A Job of Clerk"]));
+  vi.advanceTimersByTime(5_000);
+  expect(await dialog.findByText(/The file is saved\. Engineering is now read-only here/)).toBeTruthy();
+  expect(downloadExport).toHaveBeenCalledTimes(1);
+  expect(fake.organization.cancelReadying).not.toHaveBeenCalled();
+});
+
+test("once its time is up, the owner waits again, stops the Jobs, or cancels, which lets new Jobs start again", async () => {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  onTestFinished(() => void vi.useRealTimers());
+  const { user, dialog } = await moving(new Date(Date.now() - 1), [JOB]);
+  await dialog.findByText("A Job of Clerk");
+  fake.organization.workLeft.mockResolvedValue({ atWork: [JOB] });
+  vi.advanceTimersByTime(5_000);
+  fake.organization.readyWorkspace.mockResolvedValueOnce({ until: new Date(Date.now() + 600_000), atWork: [JOB] });
+  await user.click(await dialog.findByRole("button", { name: "Keep waiting" }));
+  await waitFor(() => expect(dialog.queryByRole("button", { name: "Keep waiting" })).toBeNull());
+  fake.organization.stopAtWork.mockResolvedValue({ stopped: 1 });
+  await user.click(dialog.getByRole("button", { name: "Stop the Job" }));
+  expect(fake.organization.stopAtWork).toHaveBeenCalledWith({ workspaceId: "w" });
+  await user.click(dialog.getByRole("button", { name: "Cancel" }));
+  expect(await dialog.findByRole("button", { name: "Download" })).toBeTruthy();
+  expect(fake.organization.cancelReadying).toHaveBeenCalledTimes(1);
+  expect(downloadExport).not.toHaveBeenCalled();
+});
+
+test("closing the dialog while it waits lets new Jobs start again", async () => {
+  const { user, dialog } = await moving(new Date(Date.now() + 600_000), [JOB]);
+  await dialog.findByText("A Job of Clerk");
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(fake.organization.cancelReadying).toHaveBeenCalledWith({ workspaceId: "w" }));
+});
+
+test("work that began since it was asked, which the hold refuses, is listed too", async () => {
+  downloadExport.mockRejectedValueOnce(
+    Object.assign(refused("Engineering is still at work.", "CONFLICT"), { data: { key: "workspace.atWork", atWork: [JOB] } }),
+  );
+  const { dialog } = await moving(new Date(), []);
+  expect(await dialog.findByText("A Job of Clerk")).toBeTruthy();
+});
+
 test("a wrong password, a refusal and a download cut short are each said, and it can be tried again", async () => {
   const opened = await open();
   const { user, dialog } = opened;
@@ -145,9 +217,9 @@ test("a wrong password, a refusal and a download cut short are each said, and it
   expect((await dialog.findByRole("alert")).textContent).toBe("That isn't your password. Try again.");
   expect(downloadExport).not.toHaveBeenCalled();
   fake.organization.confirmation.mockResolvedValue({ by: "password", confirmed: true });
-  downloadExport.mockRejectedValueOnce(refused("Engineering has 1 Job at work, so it isn't held yet.", "CONFLICT"));
+  downloadExport.mockRejectedValueOnce(refused("Another copy is being made or checked.", "CONFLICT"));
   await press();
-  await waitFor(() => expect(dialog.getByRole("alert").textContent).toBe("Engineering has 1 Job at work, so it isn't held yet."));
+  await waitFor(() => expect(dialog.getByRole("alert").textContent).toBe("Another copy is being made or checked."));
   downloadExport.mockRejectedValueOnce(new TypeError("network error"));
   await press();
   await waitFor(() => expect(dialog.getByRole("alert").textContent).toBe("The download stopped before its end, and nothing was saved. Try again."));

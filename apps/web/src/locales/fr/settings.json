@@ -245,6 +245,21 @@
       "move": "Le fichier est enregistré. {{workspace}} est maintenant en lecture seule ici. Gardez le fichier et sa phrase secrète séparément.",
       "backup": "Le fichier est enregistré. {{workspace}} continue de fonctionner ici. Gardez le fichier et sa phrase secrète séparément."
     },
+    "atWork": {
+      "title": "{{workspace}} se prépare au déplacement. Encore en cours :",
+      "late": "Après 10 minutes, encore en cours dans {{workspace}} :",
+      "waiting": "Le déplacement continue de lui-même une fois que c’est terminé. Aucun nouveau Job ne démarre entre-temps.",
+      "choose": "Attendez 10 minutes de plus, arrêtez, ou annulez. Seuls les Jobs peuvent être arrêtés : le reste se termine de lui-même.",
+      "job": "Un Job de {{name}}",
+      "tool": "Un appel de {{name}}",
+      "poll": "Le déclencheur {{name}}, qui cherche de nouveaux éléments",
+      "delivery_one": "{{count}} notification en cours d’envoi",
+      "delivery_other": "{{count}} notifications en cours d’envoi",
+      "wait": "Continuer d’attendre",
+      "stop_one": "Arrêter le Job",
+      "stop_other": "Arrêter les {{count}} Jobs",
+      "failed": "Cela n’a pas fonctionné. Réessayez."
+    },
     "close": "Fermer"
   },
   "confirmation": {

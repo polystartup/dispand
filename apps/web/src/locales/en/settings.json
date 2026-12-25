@@ -245,6 +245,21 @@
       "move": "The file is saved. {{workspace}} is now read-only here. Keep the file and its passphrase apart.",
       "backup": "The file is saved. {{workspace}} keeps working here. Keep the file and its passphrase apart."
     },
+    "atWork": {
+      "title": "{{workspace}} gets ready to move. This is still at work:",
+      "late": "After 10 minutes, this is still at work in {{workspace}}:",
+      "waiting": "The move goes on by itself once it has ended. No new Job starts meanwhile.",
+      "choose": "Wait 10 minutes more, stop it, or cancel. Only Jobs can be stopped: the rest ends by itself.",
+      "job": "A Job of {{name}}",
+      "tool": "A call of {{name}}",
+      "poll": "The trigger {{name}}, checking for new items",
+      "delivery_one": "{{count}} notice on its way",
+      "delivery_other": "{{count}} notices on their way",
+      "wait": "Keep waiting",
+      "stop_one": "Stop the Job",
+      "stop_other": "Stop the {{count}} Jobs",
+      "failed": "That didn't work. Try again."
+    },
     "close": "Close"
   },
   "confirmation": {

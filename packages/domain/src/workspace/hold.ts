@@ -52,16 +52,16 @@ export async function holding<T>(work: () => Promise<T>): Promise<T> {
 
 /**
  * The one exception to a hold, until `tx` ends (`dispand_past_hold()`): `mark` lets it write the workspace's own row and
- * its Audit, for the hold itself; `delete` lets it delete that workspace whole.
+ * its Audit, for the hold itself; `tell` its members' notices of an export as well; `delete` lets it delete that workspace whole.
  */
-export async function pastHold(tx: Tx, what: "mark" | "delete", workspaceId: string): Promise<void> {
+export async function pastHold(tx: Tx, what: "mark" | "tell" | "delete", workspaceId: string): Promise<void> {
   await tx.execute(sql`select set_config('dispand.past_hold', ${`${what}:${workspaceId}`}, true)`);
 }
 
-/** Whether the workspace is held, its lock taken (`lockHold`). */
-export async function isHeld(tx: Tx, workspaceId: string): Promise<boolean> {
+/** Since when the workspace is held, its lock taken (`lockHold`); null while it isn't. */
+export async function heldSince(tx: Tx, workspaceId: string): Promise<Date | null> {
   const [row] = await tx.select({ heldAt: workspaces.heldAt }).from(workspaces).where(eq(workspaces.id, workspaceId));
-  return !!row?.heldAt;
+  return row?.heldAt ?? null;
 }
 
 /** Holds or releases the workspace, its lock taken (`lockHold`), with its Audit row: false, writing nothing, when it is so already. */

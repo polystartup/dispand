@@ -48,7 +48,6 @@ const LISTED: [string, string][] = [
   ["packages/domain/src/exports/install.ts", EXPORT],
   ["packages/domain/src/exports/scope.ts", EXPORT],
   ["packages/domain/src/exports/setup.ts", EXPORT],
-  ["packages/domain/src/exports/start.ts", "counts the Jobs at work, and names none"],
   ["packages/domain/src/harnesses/procedures.ts", COUNTS],
   ["packages/domain/src/jobs/consults.ts", RULE],
   ["packages/domain/src/jobs/did.ts", COUNTS],

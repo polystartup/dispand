@@ -35,6 +35,8 @@ export async function numberHistory(at: Source, names: Names): Promise<void> {
   const by = (...columns: unknown[]) => columns.map((column) => sql`${column}`);
   await number("rows", db.rows, in_.table(db.rows.tableId), ...by(db.rows.createdAt, db.rows.id));
   await number("items", db.pollItems, in_.trigger(db.pollItems.triggerId), ...by(db.pollItems.firstSeen, db.pollItems.id));
+  // After them, the deliveries that came while it was held, which will be its triggers' items too (`setup.ts`).
+  await number("items", db.heldDeliveries, in_.trigger(db.heldDeliveries.triggerId), ...by(db.heldDeliveries.receivedAt, db.heldDeliveries.id));
   await number("changes", events, in_.changes, ...by(events.createdAt, events.id));
   await number("deletedWorkflows", workflows, and(eq(workflows.workspaceId, w), isNotNull(workflows.archivedAt))!, ...by(workflows.createdAt, workflows.id));
   await number("roots", roots, eq(roots.workspaceId, w), ...by(roots.createdAt, roots.id));

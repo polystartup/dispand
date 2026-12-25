@@ -627,7 +627,7 @@ function dataKinds(g: Ground) {
         return [names.find("fields", fieldId) ?? fieldId, value];
       }),
     ) as Record<string, Cell>;
-  const { rows: rowsTable, pollItems, events, eventFires } = db;
+  const { rows: rowsTable, pollItems, heldDeliveries, events, eventFires } = db;
   const actorAgent = sql<string | null>`(select ${db.runs.agentId} from ${db.runs} where ${db.runs.id} = ${events.actorRunId})`;
   const waiting = sql<
     string[]
@@ -644,15 +644,27 @@ function dataKinds(g: Ground) {
         ...{ createdAt: r.createdAt, updatedAt: r.updatedAt },
       })),
     ),
-    items: again(() =>
-      recordsOf(pagesOf(tx, pollItems, { where: in_.trigger(pollItems.triggerId), order: [pollItems.firstSeen, pollItems.id] }), (i): SetupRecord<"items"> => ({
+    items: again(async function* () {
+      const seen = pagesOf(tx, pollItems, { where: in_.trigger(pollItems.triggerId), order: [pollItems.firstSeen, pollItems.id] });
+      yield* recordsOf(seen, (i): SetupRecord<"items"> => ({
         ...i,
         id: id("items", i.id),
         triggerId: id("triggers", i.triggerId),
         key: i.itemId,
         jobId: its("jobs", i.runId),
-      })),
-    ),
+      }));
+      // What a webhook sent while the workspace was held, as `replayDeliveries` would hand it over: its trigger still waits for it,
+      // wherever the workspace goes on.
+      const late = pagesOf<typeof heldDeliveries, { ownerId: string | null }>(tx, heldDeliveries, {
+        where: in_.trigger(heldDeliveries.triggerId),
+        order: [heldDeliveries.receivedAt, heldDeliveries.id],
+        more: { ownerId: sql`(select ${db.triggers.ownerId} from ${db.triggers} where ${db.triggers.id} = ${heldDeliveries.triggerId})` },
+      });
+      yield* recordsOf(late, (d): SetupRecord<"items"> => ({
+        ...{ id: id("items", d.id), ownerId: its("people", d.ownerId), triggerId: id("triggers", d.triggerId), key: d.itemId, content: d.content },
+        ...{ firstSeen: d.receivedAt, status: "deferred", jobId: null, message: null, heldBy: null, startedAt: null, contentRemovedAt: null },
+      }));
+    }),
     changes: again(() => {
       const more = { actorAgentId: actorAgent, waiting };
       const read = pagesOf<typeof events, { actorAgentId: string | null; waiting: string[] }>(tx, events, {

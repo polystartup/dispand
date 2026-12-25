@@ -14,8 +14,9 @@ import { DisplayName } from "../text.ts";
 import { refuseHeld } from "./gate.ts";
 import { deleteWorkspaceIn } from "./deletion.ts";
 import { type AtWork, atWork, refuseAtWork, shown } from "./at-work.ts";
+import { Days } from "./days.ts";
 import { getReady, moveCancelled, READY_MS, READYING_MS, stopReadying } from "./readying.ts";
-import { holding, isHeld, lockHold, markHeld, pastHold, shareHoldsOf } from "./hold.ts";
+import { heldSince, holding, lockHold, markHeld, pastHold, shareHoldsOf } from "./hold.ts";
 import { emitLog, meter } from "../telemetry/index.ts";
 import { removeAssignments } from "./people.ts";
 import { inviteToWorkspaces } from "./invitations.ts";
@@ -278,9 +279,6 @@ const restoreMember = orgOwnerProcedure.input(UserId).handler(async ({ context, 
   );
 });
 
-/** Days kept: 1 to 3650 (ten years). */
-export const Days = z.number().int().min(1).max(3650);
-
 /**
  * The organization's data retention: days a deleted person is kept before the nightly purge, days
  * Audit rows are kept, and days the content of runs, events and polled items is kept, their records
@@ -486,7 +484,7 @@ const setHeld = (hold: boolean) =>
         const now = context.now?.() ?? new Date();
         await lockHold(tx, workspaceId);
         // Checked before it is marked, under the lock: nothing begins in between.
-        if (hold && !(await isHeld(tx, workspaceId))) await refuseAtWork(tx, workspaceId, now, connected(context));
+        if (hold && !(await heldSince(tx, workspaceId))) await refuseAtWork(tx, workspaceId, now, connected(context));
         // Released, it stays here: so say the Jobs stopped for the move.
         if ((await markHeld(tx, { workspaceId, ownerId: context.ownerId, hold, now })) && !hold) await moveCancelled(tx, workspaceId);
         return { held: hold };

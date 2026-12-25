@@ -192,7 +192,7 @@
     ownership, a member's removal and the purge of a deleted person take every lock of its workspaces, then read the holds, which stay so until they commit.
   - **Per statement, on the rows it changed**, not per row: on 100,000 rows inserted 500 at a time, that costs about 3%, and a check per row 37%.
   - **The exceptions**, each until its transaction ends: `pastHold`, for one workspace, whose `mark` lets it write the workspace's own row and
-    its Audit, which is how a hold is placed and lifted, and whose `delete` lets it delete the workspace whole; and the migrations' own transaction (`migrateDb`), so
+    its Audit, which is how a hold is placed and lifted, whose `tell` adds its members' notices of an export, and whose `delete` lets it delete the workspace whole; and the migrations' own transaction (`migrateDb`), so
     that a later one that rewrites rows never keeps the app from starting.
   - **No new right.** The functions run as the login that writes, none is `SECURITY DEFINER`, and the migration creates them with
     the triggers. An advisory lock and a setting of one's own need no grant. A login of its own for the tables of sign-ins, which can't read

@@ -38,7 +38,7 @@ import { DisplayName } from "../text.ts";
 import { ChatText, definitionProblem, SaveInput } from "../workflows/procedures.ts";
 import { cronProblem, knownTimezone } from "../workflows/schedule.ts";
 import { Email, Invited } from "../workspace/invitations.ts";
-import { Days } from "../workspace/organization.ts";
+import { Days } from "../workspace/days.ts";
 import { Checkpoint } from "../workspace/procedures.ts";
 import { Description as Profile } from "../workspace/profile.ts";
 import type { LaterKind, SetupKind } from "./format.ts";

@@ -564,19 +564,21 @@ anyone can encrypt to a public key or choose a passphrase. Each is a problem `re
   may be private: the history, and what is bound to the install. It takes minutes for a large workspace, so its answer is a stream of
   one item, which the heartbeat of every stream keeps open. The download's own check (`planArchive`) runs once its response has begun, whose
   headers and first bytes don't wait for it.
-- **Held first, to move.** The export places its own hold (`holdToMove`, over `workspace/hold.ts`), which commits before anything is read, so the file is the
-  workspace's last state. While a Job is at work it is refused, and nothing is held: a hold would cut it (`jobsAtWork`). At work is a step that runs, a
-  session in its turn or a call of Dispand's own, and a session that waits while more of its tools run (`step_runs.tools_running`) than it asks about. Any other that
-  waits isn't, for an answer, a consent, a budget or a place: it travels as it is. A workspace held already, for maintenance or by a move cut short, is released and held again in the same
-  transaction, its lock taken, so nothing goes on in between.
+- **Held first, to move.** The dialog gets the workspace ready (`organization.readyWorkspace`): no new Job starts. It lists what is still at work, asks again every
+  5 seconds, and goes on by itself once nothing is; the owner may stop the Jobs, and after 10 minutes waits again or cancels. The export then holds it (`holdToMove`, over `workspace/hold.ts`), which commits before anything is read, so the file is the
+  workspace's last state. That is refused while anything is at work (`refuseAtWork`), and nothing is held: see "Workspace hold" in [auth-and-deployment.md](auth-and-deployment.md) for what counts. What
+  waits, for an answer, a consent, a budget or a place, travels as it is. A workspace held already, for maintenance or by a download cut short, stays under the same hold.
 - **Of the same hold.** To take its snapshot, the export locks the workspace's row `for update` and checks that its own hold stands, by its time; a release waits for that,
   or stops it (`underHold`). On PGlite, with one connection, the snapshot's own read of the hold says it. It is checked again as `exported_at` is set, which says why the workspace is held: released
   while it was checked, the export stops. A release clears both.
-- **What a hold cut, or a backup catches at work, never runs again by itself.** A Tool step whose call hasn't ended is written failed, with its run, as one that may have run
+- **What a crash left under way, or a backup catches at work, never runs again by itself.** Nothing is under way in a workspace held to move, but a call its process died in: it
+  may have run. A Tool step whose call hasn't ended is written failed, with its run, as one that may have run
   (`engine.fail.toolRestarted`, `cutAt`), and a session's call under way as `running`.
 - **Told before a byte of it leaves.** The Audit row (`workspace.exported`: what for, and counts) is committed after the check and before the archive's first entry, so one the check
-  refuses has none. The notice for each member goes with it for a backup. A move's goes in the transaction of its hold, before it is held, as a held workspace takes no other row: the file has it, and members may be told of a move whose
-  check then failed. A held workspace isn't exported as a backup.
+  refuses has none. The notice for each member goes with it, never before: a held workspace takes both, and nothing else, in that one transaction (`pastHold`, `tell`). So a held workspace is exported as a
+  backup too, for whatever reason it is held, and a member is never told of a copy that wasn't made.
+- **Webhooks' deliveries that came while it was held** (`held_deliveries`) are `items` their triggers still wait for, as they become here after a release: their Jobs start wherever the workspace goes on.
+  One that comes after the file was read stays here, and is replayed if the move is cancelled.
 - **Of one moment.** `withWorkspace` reads all of it in one `REPEATABLE READ` transaction, read-only, open until the last byte. Better Auth's tables are
   read in a transaction of their login where they have one. On PGlite, which has one connection, everything else waits meanwhile,
   so the workspace is checked in one transaction, recorded, then read in another. It makes no temporary table, so the database's login needs no right the app hasn't.
