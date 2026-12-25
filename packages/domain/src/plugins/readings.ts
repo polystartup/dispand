@@ -88,7 +88,7 @@ async function textNow(tx: Tx, { use, field }: NotesDraft["edits"][number]): Pro
 }
 
 /**
- * Decision B: the fixes Stem drafted are asked of their people once their version is installed, never before. Run in the
+ * The fixes Stem drafted are asked of their people once their version is installed, never before. Run in the
  * transaction that installs a version (`update`), and as a reading ends when its version is installed already (`readingId`:
  * that reading's drafts alone). Each draft of the installed commit becomes an Approval in its person's Inbox: the owner
  * of the uses it edits while they may still open the workspace, else whom the reading Job's Approvals go to (`addresseeOf`: the manager who set Stem to read,

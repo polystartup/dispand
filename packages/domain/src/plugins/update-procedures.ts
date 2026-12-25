@@ -698,7 +698,7 @@ export const update = managerProcedure
           if (now !== servers.get(toolId)) await recordToolUpdated(tx, context, toolId, { content: "changed" });
         await markCommunity(tx, row, url);
         if (scanned.unscanned) await recordUnscanned(tx, context, row.id, "update");
-        // Decision B: the fixes Stem drafted for this version are asked now it is installed; others are dropped.
+        // The fixes Stem drafted for this version are asked now it is installed; others are dropped.
         const asked = await askNotesFixes(tx, row.id);
         // One row for the update: counts, never names or content (what it removes writes its own rows); `plugin.autoUpdated` by itself.
         await recordPluginLife(tx, context, context.autoUpdate ? "plugin.autoUpdated" : "plugin.updated", row.id, {
