@@ -292,7 +292,9 @@
   that item, and `questions_answer` and `plugin_decide` are refused. One of those asking tools writes
   rows, `setup_steps`: only the conversation's own list of what its person is asked to do, shown as
   the agent's words, which grants nothing and which only that person ticks. Its `settle` records what became of an
-  item of the Job's own approved proposals that a restart cut, and of no other: not made, the item is made once more
+  item of the Job's own approved proposals that was cut short, and of no other: a restart cut it, or it was still being
+  made past `MAKING_MS` (three times the longest wait a call meets), whose call, should it come back after all, is recorded as it
+  ended unless settled or taken again first, and whose write, where its Audit row commits with it, is then refused (`checkStillMaking`): not made, the item is made once more
   as approved; made, it stands for an element the later items act on, so only one this item could have made is
   taken (`couldHaveMade`, `platform/proposals.ts`: a tool or trigger this Job's Audit row created, an agent of the
   Job's owner under the item's name or a page this agent first made with the item's code, newer than the proposal, and none

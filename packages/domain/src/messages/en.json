@@ -46,7 +46,8 @@
     "guard": {
       "delete": "Stem can't be deleted.",
       "rename": "Stem can't be renamed."
-    }
+    },
+    "itemCutShort": "This item took too long and was closed as cut short: nothing was made by this call. Call proposal_apply to see where the proposal stands."
   },
   "tools": {
     "notFound": "This tool doesn't exist.",
