@@ -53,7 +53,7 @@
     "skillsFailed": "Could not load the skills. Reload the page to try again.",
     "tools": "Tools",
     "noTools": "No tools.",
-    "privateAccount": "The private account of the person it works for",
+    "privateAccount": "{{tool}}: the private account of the person it works for",
     "fromSkill": "from skill {{skills}}",
     "removeTool": "Remove {{name}}",
     "saveToChoose": "Save the agent to choose which of its actions ask before use.",

@@ -359,7 +359,14 @@ test("after a save, the next one is read from what the server kept: a name it tr
 });
 
 test("an agent's accounts: each shared one by name, and the private one as that of the person it works for", async () => {
-  const row = (id: string, name: string, signInMode: "shared" | "private") => ({ id, name, plugin: null, signInMode, actions: [] });
+  const row = (id: string, name: string, signInMode: "shared" | "private") => ({
+    id,
+    name,
+    serverName: name.replace(" (private)", ""),
+    plugin: null,
+    signInMode,
+    actions: [],
+  });
   const writer = {
     ...agent,
     builtIn: undefined,
@@ -367,6 +374,7 @@ test("an agent's accounts: each shared one by name, and the private one as that 
     tools: [
       { toolId: "t_shared", name: "support@", explicit: true },
       { toolId: "t_private", name: "Gmail (private)", explicit: true },
+      { toolId: "t_diary", name: "Calendar (private)", explicit: true },
     ],
   };
   // `mount` lists no tools: the list it fetched is set, and the editor mounted again.
@@ -374,6 +382,7 @@ test("an agent's accounts: each shared one by name, and the private one as that 
   fake.tools.list.mockResolvedValue([
     row("t_shared", "support@", "shared"),
     row("t_private", "Gmail (private)", "private"),
+    row("t_diary", "Calendar (private)", "private"),
     row("t_other", "sales@", "shared"),
   ] as never);
   cleanup();
@@ -384,6 +393,10 @@ test("an agent's accounts: each shared one by name, and the private one as that 
   );
   const list = (await screen.findByRole("heading", { name: "Tools" })).closest("section")!;
   expect(await within(list).findByText("support@")).toBeTruthy();
-  expect(within(list).getByText("The private account of the person it works for")).toBeTruthy();
+  for (const tool of ["Gmail", "Calendar"]) {
+    const name = `${tool}: the private account of the person it works for`;
+    expect(within(list).getByText(name)).toBeTruthy();
+    expect(within(list).getByRole("button", { name: `Remove ${name}` })).toBeTruthy();
+  }
   expect(within(list).queryByText("Gmail (private)")).toBeNull();
 });

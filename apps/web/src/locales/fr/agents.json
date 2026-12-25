@@ -53,7 +53,7 @@
     "skillsFailed": "Impossible de charger les compétences. Rechargez la page pour réessayer.",
     "tools": "Outils",
     "noTools": "Aucun outil.",
-    "privateAccount": "Le compte privé de la personne pour qui il travaille",
+    "privateAccount": "{{tool}} : le compte privé de la personne pour qui il travaille",
     "fromSkill": "de la compétence {{skills}}",
     "removeTool": "Retirer {{name}}",
     "saveToChoose": "Enregistrez l’agent pour choisir lesquelles de ses actions demandent avant usage.",

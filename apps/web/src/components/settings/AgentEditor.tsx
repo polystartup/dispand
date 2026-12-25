@@ -41,8 +41,10 @@ const LEFT_OUT_KINDS = ["skills", "runnerTools"] as const;
 export type Agent = Awaited<ReturnType<typeof api.agents.get>>;
 
 /** A tool as its lists name it: a plugin's under its plugin's name, so it never reads as one of the owner's. */
-const toolLabel = (tool: { name: string; plugin: { name: string } | null; signInMode?: string } | undefined, t: (key: "editor.privateAccount") => string) =>
-  tool && (tool.signInMode === "private" ? t("editor.privateAccount") : qualifiedName(tool.plugin?.name ?? null, tool.name));
+const toolLabel = (
+  tool: { name: string; serverName: string; plugin: { name: string } | null; signInMode?: string } | undefined,
+  t: (key: "editor.privateAccount", values: { tool: string }) => string,
+) => tool && (tool.signInMode === "private" ? t("editor.privateAccount", { tool: tool.serverName }) : qualifiedName(tool.plugin?.name ?? null, tool.name));
 
 type Labelled = NonNullable<Parameters<typeof toolLabel>[0]> & { id: string };
 
