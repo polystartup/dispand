@@ -23,6 +23,7 @@ const READS = [
   "jobs_list",
   "jobs_get",
   "jobs_def",
+  "jobs_did",
   "workspace_review",
   "audit_list",
   "workflows_list",

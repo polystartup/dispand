@@ -14,6 +14,7 @@ const READS = [
   "audit_list",
   "harnesses_limits",
   "jobs_def",
+  "jobs_did",
   "jobs_get",
   "jobs_list",
   "jobs_show",

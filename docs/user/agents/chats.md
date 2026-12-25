@@ -80,7 +80,7 @@ If the message is sent before you save your edit, even while you are still typin
 - A copy button under each text message (**Copy message**). Scroll up in a conversation with messages to see the down arrow (**Jump to latest message**).
 - The agent's work in short summaries, such as "ran 3 commands" or "read 2 files". Expand them to see details.
 - **Record result**: table rows the agent read, shown inline.
-- A card for each Job the agent started, with **Open**.
+- A card for each Job the agent started, with **Open**. Once the Job ends, it says the rows the Job changed.
 - Artifacts: code the agent generated, such as a chart or a small app. See below.
 - Consults, such as "Consulting Ops…", "Ops is waiting for an answer." and **See what Ops did**. See [When agents ask agents or people](asking.md).
 - **Proposal** cards with **Approve** and **Decline**. See [The Inbox](../inbox/inbox.md).

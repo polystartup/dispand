@@ -2,8 +2,13 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { orpc } from "../../lib/api.ts";
 
+type Did = Awaited<ReturnType<typeof orpc.jobs.did.call>>;
+
+/** Whether the Job says "Finished without changing anything" (on a CLI, that nothing was seen): never a conversation, nor one whose oldest rows are gone. */
+export const changedNothing = (d: Did, succeeded: boolean) => succeeded && d.kept && d.changed === false && !d.conversation;
+
 /** The parts whose count isn't zero, in order: "3 created, 1 failed". */
-const joined = (parts: [number, string][]) =>
+export const joined = (parts: [number, string][]) =>
   parts
     .filter(([n]) => n > 0)
     .map(([, words]) => words)
@@ -53,8 +58,7 @@ export function RunDid({ runId, live, succeeded }: { runId: string; live: boolea
     ...(d.consults ? [t("did.consults", { count: d.consults })] : []),
     ...(d.refused ? [t("did.refused", { count: d.refused })] : []),
   ];
-  // Not when its oldest rows are gone: what they recorded may have changed something.
-  const nothing = succeeded && d.kept && !d.changed && !d.conversation;
+  const nothing = changedNothing(d, succeeded);
   if (!lines.length && !nothing && d.kept) return null;
 
   return (
