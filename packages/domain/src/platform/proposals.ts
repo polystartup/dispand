@@ -49,7 +49,8 @@ import { FieldWalk, madeId, type Shape } from "./proposal-fields.ts";
 import { tableScope } from "./rights.ts";
 import { splitSecretUrl } from "../tools/store.ts";
 import { jobReader, nameFor, openTrigger, recordedNameSql, type TriggerReader } from "../triggers/access.ts";
-import { configChecked, needsPrimitive } from "../triggers/model.ts";
+import { configChecked, needsPrimitive, type TriggerConfig } from "../triggers/model.ts";
+import { heldPrivate, holdsPrivate, isChat } from "../triggers/private-use.ts";
 import { tableIdsOf } from "../workflows/data-steps.ts";
 import { agentIdsOf, type WorkflowDef, workflowEffects } from "../workflows/model.ts";
 import { toolIdsOf } from "../workflows/tool-steps.ts";
@@ -1279,7 +1280,11 @@ export const CONSEQUENCES: Record<string, (input: Input, before: Input) => (Cons
   agents_draft: () => [],
   harnesses_set_limit: () => ["costs"],
   workspace_set_checkpoint: () => ["costs"],
-  triggers_create: (input) => (starts(input.config) && input.enabled !== false ? ["running"] : []),
+  // Open to the workspace with its owner's private account (`reachPrivate`): everyone reads what its Jobs read there.
+  triggers_create: (input, { reachesPrivate }) => [
+    ...(starts(input.config) && input.enabled !== false ? (["running"] as const) : []),
+    ...(input.access === "workspace" && reachesPrivate === true ? (["information"] as const) : []),
+  ],
   // As it will be: its enabled state and config, where the item doesn't give them, as they are now.
   // Turned on with values the person can't read here (another member's trigger): it may start, so it says so.
   triggers_update: (input, before) => [
@@ -1365,6 +1370,34 @@ async function thirdPartyItems(db: Db, items: ProposalItem[], workspaceId: strin
         : [],
     ),
   );
+}
+
+/**
+ * The items that make a trigger open to the workspace that reaches its owner's private account: it polls a tool of private accounts, or its
+ * agent has one, as the workspace is now and as the items before it leave it.
+ */
+async function reachPrivate(db: Db, items: ProposalItem[]): Promise<Set<ProposalItem>> {
+  const found = new Set<ProposalItem>();
+  type Given = { id?: unknown; toolIds?: unknown; skillPackageIds?: unknown; signInMode?: unknown };
+  const given = (item: ProposalItem) => (item.input ?? {}) as Given;
+  const listed = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+  for (const [index, item] of items.entries()) {
+    if (item.tool !== "triggers_create") continue;
+    const { access, agentId, config } = item.input as { access?: unknown; agentId?: unknown; config?: TriggerConfig };
+    if (access !== "workspace" || !config || isChat(config)) continue;
+    // What makes or changes its agent before it.
+    const agent = items.slice(0, index).filter((i, n) => (isRef(agentId) && agentId.$item === n) || canonical(given(i).id ?? null) === canonical(agentId));
+    const toolIds = [...(config.kind === "poll" ? [config.toolId as unknown] : []), ...agent.flatMap((i) => listed(given(i).toolIds))];
+    const skillPackageIds = agent.flatMap((i) => strings(listed(given(i).skillPackageIds)));
+    if (
+      // A tool an item adds, else one there is.
+      toolIds.some((id) => isRef(id) && !!items[id.$item] && given(items[id.$item]!).signInMode === "private") ||
+      (await heldPrivate(db, { toolIds: strings(toolIds), skillPackageIds })) ||
+      (typeof agentId === "string" && (await holdsPrivate(db, agentId)))
+    )
+      found.add(item);
+  }
+  return found;
 }
 
 /** What the person gets of `shown`: a price's `endpoint` fingerprint is only its apply's check. */
@@ -1776,10 +1809,15 @@ export async function itemsView(db: Db, workspaceId: string, items: ProposalItem
         .where(and(inArray(workflows.id, w), eq(workflows.workspaceId, workspaceId))),
     (r) => ({ name: r.name }),
   );
+  const reaching = await reachPrivate(db, items);
   return {
     items: items.map((item) => itemView(item, beforeOf(item), card?.cells(item), card?.fieldNames(item))),
     names,
     // What approving does, read from the items and, where they leave it, from what they change as it is now.
-    consequences: consequencesOf(items, beforeOf, await thirdPartyItems(db, items, workspaceId)),
+    consequences: consequencesOf(
+      items,
+      (item) => (reaching.has(item) ? { reachesPrivate: true } : beforeOf(item)),
+      await thirdPartyItems(db, items, workspaceId),
+    ),
   };
 }

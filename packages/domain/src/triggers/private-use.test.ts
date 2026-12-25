@@ -2,6 +2,7 @@ import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { audit } from "../db/schema.ts";
+import { itemsView } from "../platform/proposals.ts";
 import { router } from "../rpc/router.ts";
 import type { TriggerConfig } from "./model.ts";
 import { privateMail, type PrivateMail } from "./test-support-private.ts";
@@ -92,4 +93,31 @@ test("a trigger a Job makes uses the private account of who approved it, or none
   expect(await use(s, await made("pat"))).toEqual(["private", "pat"]);
   // Nobody approved it: nobody opened it.
   expect(await use(s, await made())).toEqual(["private", null]);
+});
+
+test("a proposed trigger open to the workspace says that others will read what it reads when it reaches its owner's private account, and only then", async () => {
+  const s = await privateMail(["shared"]);
+  const reader = { db: s.db, ownerId: "pat" };
+  const warned = async (...items: object[]) => {
+    const { consequences } = await itemsView(s.db, s.owner.workspaceId, items as never, {}, reader);
+    return consequences.some((c) => c.item === items.length - 1 && c.kind === "information");
+  };
+  const made = (config: TriggerConfig, extra: object = { access: "workspace" }) => ({
+    tool: "triggers_create",
+    input: { agentId: s.agent.id, name: "Morning", instructions: "Work.", config, ...extra },
+  });
+  const add = { tool: "tools_add", input: { name: "Diary", url: "https://diary.example.com/mcp", auth: "oauth", signInMode: "private" } };
+  const giving = (...toolIds: unknown[]) => ({ tool: "agents_update", input: { id: s.agent.id, toolIds } });
+  expect(await warned(made(s.CONFIGS.schedule))).toBe(false);
+  expect(await warned(made(s.poll("shared")))).toBe(false);
+  expect(await warned(made(s.poll("mail")))).toBe(true);
+  expect(await warned(made(s.poll("mail"), {}))).toBe(false);
+  // Its agent gets one by an item before it, one that another item adds included.
+  expect(await warned(giving(s.toolIds.shared), made(s.CONFIGS.schedule))).toBe(false);
+  expect(await warned(giving(s.toolIds.mail), made(s.CONFIGS.schedule))).toBe(true);
+  expect(await warned(add, giving({ $item: 0 }), made(s.CONFIGS.schedule))).toBe(true);
+  await s.give(s.owner, "mail");
+  expect(await warned(made(s.CONFIGS.schedule))).toBe(true);
+  expect(await warned(made(s.CONFIGS.schedule, {}))).toBe(false);
+  expect(await warned(made(CHAT))).toBe(false);
 });
