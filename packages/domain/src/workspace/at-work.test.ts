@@ -23,7 +23,7 @@ import { oauthStore } from "../tools/oauth-store.ts";
 import { createOAuthProvider, REFRESH_LIMIT_MS } from "../tools/oauth-provider.ts";
 import { POLL_TIMEOUT_MS } from "../tools/poll.ts";
 import { MAX_WAITING_DELIVERIES, receiveDelivery, replayDeliveries } from "../triggers/webhooks.ts";
-import { atWork as working, POLL_OPEN_MS, SENDING_MS, shown } from "./at-work.ts";
+import { atWork as working, NOTES_MS, POLL_OPEN_MS, SENDING_MS, shown } from "./at-work.ts";
 import { ORGANIZATION_HEADER, WORKSPACE_HEADER } from "./authorize.ts";
 import { shareHolds } from "./hold.ts";
 import { OPEN_CALL_MS } from "./open-calls.ts";
@@ -213,6 +213,8 @@ test("each kind of outside call keeps a hold away while its row is open, and one
   await db.insert(schema.spending).values({ id: "sp1", workspaceId, scope: "workspace" }).onConflictDoNothing();
   const payload = { kind: "notice", notice: "upgrade", budgetCents: 1, jobLimitCents: null } as never;
   await db.insert(schema.questions).values({ id: "q1", spendingId: "sp1", placement: "notifications", kind: "notice", status: "pending", payload });
+  await db.insert(schema.marketplaces).values({ id: "mk1", workspaceId, ownerId, name: "Ours", url: "https://git.example.com/a.git" } as never);
+  await db.insert(schema.plugins).values({ id: "pl1", workspaceId, ownerId, marketplaceId: "mk1", name: "kit", description: "", components: {} } as never);
   const sent = (since: Date) => ({ sentAt: since, sending: true });
   /** Each: what it writes as it begins, `since` when, what ends it, how long it counts, and how it is listed. */
   const kinds: Record<string, { open: (since: Date) => Promise<unknown>; close: () => Promise<unknown>; lasts: number; as: object }> = {
@@ -232,6 +234,24 @@ test("each kind of outside call keeps a hold away while its row is open, and one
       open: (since) => db.insert(schema.stepRuns).values({ id: "sr_tool", runId, nodeId: "n_tool", status: "running", startedAt: since }),
       close: () => db.delete(schema.stepRuns).where(eq(schema.stepRuns.id, "sr_tool")),
       lasts: OPEN_CALL_MS,
+      as: { kind: "job", runId, name: "Clerk" },
+    },
+    "a plugin's newer version, read before its Job": {
+      open: (since) =>
+        db.insert(schema.pluginReadings).values({ id: "read_1", workspaceId, pluginId: "pl1", sha: "a".repeat(40), status: "reading", createdAt: since }),
+      close: () => db.delete(schema.pluginReadings),
+      lasts: NOTES_MS,
+      as: { kind: "plugin", name: "kit" },
+    },
+    // Approved, and Dispand still makes it: of a Job over already.
+    "a fix from a plugin's release notes": {
+      open: (since) =>
+        db.insert(schema.proposals).values({
+          ...{ id: "prop_1", runId, ownerId, agentId: s.agent.id, status: "approved", settledAt: since },
+          ...{ items: [{ tool: "agents_update", input: {} }], notes: { readingId: "read_1", pluginId: "pl1", sha: "a", to: null, edits: [] } },
+        }),
+      close: () => db.delete(schema.proposals),
+      lasts: NOTES_MS,
       as: { kind: "job", runId, name: "Clerk" },
     },
     // Of a Job over already: what its last call spent is still to be written.

@@ -1784,7 +1784,14 @@ export class Engine {
       .select({ candidates: stepRuns.candidates })
       .from(stepRuns)
       .innerJoin(runs, eq(runs.id, stepRuns.runId))
-      .where(and(isNotNull(stepRuns.candidates), isNotNull(stepRuns.queuedAt), only.workspaceId ? eq(runs.workspaceId, only.workspaceId) : undefined));
+      .where(
+        and(
+          notHeld(runs.workspaceId),
+          isNotNull(stepRuns.candidates),
+          isNotNull(stepRuns.queuedAt),
+          only.workspaceId ? eq(runs.workspaceId, only.workspaceId) : undefined,
+        ),
+      );
     const ids = [...new Set(waiting.flatMap((w) => (w.candidates ?? []).map((c) => c.harnessId)))];
     if (!ids.length) return;
     // Those of a runner this process doesn't see are passed over there (`slots.ts`).

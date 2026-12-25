@@ -62,6 +62,7 @@ import { agentIdsOf, type WorkflowDef, workflowEffects } from "../workflows/mode
 import { toolIdsOf } from "../workflows/tool-steps.ts";
 import { readableRun } from "../workspace/access.ts";
 import { manages, placeOfRun } from "../workspace/authorize.ts";
+import { notHeld } from "../workspace/gate.ts";
 import { workspacePeopleRows } from "../workspace/people.ts";
 import { identities, isConversation, leaveOut, type LeftOut, managerStepTitle } from "./manager-items.ts";
 import type { BuildInput } from "../pages/build.ts";
@@ -963,7 +964,12 @@ export async function closeInterruptedItems(db: Db, now = new Date()): Promise<v
     let looked = 0;
     let failed = 0;
     await eachScope(db, workspaceScopes, async () => {
-      const cut = await db.select({ id: proposals.id, runId: proposals.runId }).from(proposals).where(beingMade);
+      // A held workspace's wait for its release.
+      const cut = await db
+        .select({ id: proposals.id, runId: proposals.runId })
+        .from(proposals)
+        .innerJoin(runs, eq(runs.id, proposals.runId))
+        .where(and(beingMade, notHeld(runs.workspaceId)));
       looked += cut.length;
       for (const { id, runId } of cut) {
         // One that fails is logged: the others are closed all the same.

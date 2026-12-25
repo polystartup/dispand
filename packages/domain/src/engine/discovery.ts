@@ -303,7 +303,11 @@ export function heldScopes(db: Db): Promise<Scope[]> {
  * (`models/resolve.ts`) takes one whose budget reset or whose window passed, with no slot freed to offer it.
  */
 export function waitingScopes(db: Db): Promise<Scope[]> {
-  return listed(() => ofRuns(db).innerJoin(stepRuns, eq(stepRuns.runId, runs.id)).where(and(activeRun, queuedStep)));
+  return listed(() =>
+    ofRuns(db)
+      .innerJoin(stepRuns, eq(stepRuns.runId, runs.id))
+      .where(and(notHeld(runs.workspaceId), activeRun, queuedStep)),
+  );
 }
 
 /** Workspaces with a step queued for a free place, a step held, or a consult to open (`Engine.redrain`). */
