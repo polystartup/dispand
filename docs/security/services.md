@@ -135,13 +135,13 @@
   any request until someone in the workspace signs in again; a call never starts a flow. The client metadata
   document (`/oauth/metadata`) is public on purpose: it holds the app's name and callback only.
 - **A Web Push carries the item's kind (an Approval of a trial says so), the name of its agent or workflow when there is one, a count, the newest item's id and the number of items waiting, nothing else.** What
-  agents wait on reaches the browsers the item's addressee allowed (`push_subscriptions`, from the Inbox) through
-  the browser vendor's push service: the payload is exactly `{ text, count, itemId, waiting }`, `waiting` how many Inbox items wait for the addressee in that
+  agents wait on, and a Job that failed by itself, reach the browsers the item's addressee or the Job's person (`runs.owner_id`) allowed (`push_subscriptions`, from Your profile), as their Notifications settings let them (`notification_settings`), through
+  the browser vendor's push service: the payload is exactly `{ text, count, itemId, waiting }`, and a failure's `tag` (`dispand-failed`), `waiting` how many Inbox items wait for the addressee in that
   workspace (a number, which the service worker shows as the app icon's badge; we decided this number may pass through that
   service), `text` a
   sentence saying the kind and, when there is one, the agent or workflow ("Drafting needs your decision.", "Drafting's trial needs your decision. …": we decided a trial's Approval says that what is approved happens for real,
-  "Stem's budget is holding its work.", the same whether the budget is spent or only has too little left for
-  the next call: no amount, nor whether one was spent), `itemId` the newest item's opaque id (a ULID: its
+  "Stem's budget is holding its work.", "A Job of Drafting failed.", never the failure's words, the same whether the budget is spent or only has too little left for
+  the next call: no amount, nor whether one was spent), `itemId` the newest item's opaque id, a failed Job's run id (a ULID: its
   creation time and random bits), never a question's text, an answer or a proposal's items. We decided an agent's or workflow's
   name, which the owner may make business-specific, may pass through that service. The payload is
   encrypted to the browser's keys (RFC 8291) and signed with the install's VAPID key, generated
@@ -152,7 +152,7 @@
   another person subscribing the same browser (the same endpoint) replaces it, and one the push
   service answers 404 or 410 for is deleted. The page's only worker is its own service worker
   (`worker-src 'self'`, `/sw.js`), which shows every push, sets the badge to its number, and opens `/inbox?item=<id>` on a
-  click. The push procedures are no tool.
+  click. The push procedures and the Notifications settings (`notifications.get`, `notifications.update`) are no tool.
 - A cloud harness's key is sent only to its base URL, which must be `https://` when a key is
   set (plain http only to loopback); listing its models follows no redirect, and a provider's
   error reaches the owner as a short reason, never its body.

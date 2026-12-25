@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 
@@ -11,7 +11,6 @@ vi.mock("@tanstack/react-router", async (original) => ({
 }));
 vi.mock("../../lib/auth-call.ts", () => ({ signOut: vi.fn(async () => null), saveLanguage: vi.fn(), saveLastWorkspace: vi.fn(async () => null) }));
 vi.mock("../../lib/push.ts", () => ({ unsubscribeDevice: vi.fn(async () => undefined) }));
-vi.mock("./ProfileDialog.tsx", () => ({ ProfileDialog: () => null }));
 const { UserMenu } = await import("./UserMenu.tsx");
 
 afterEach(cleanup);
@@ -83,4 +82,19 @@ test("the theme chosen in the menu applies and is saved", async () => {
   expect(localStorage.getItem("dispand-theme")).toBe("dark");
   delete document.documentElement.dataset.theme;
   localStorage.clear();
+});
+
+test("UserMenu › with no workspace to show a page in, Your profile opens as a dialog with the description and the password", async () => {
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <UserMenu user={{ name: "Ada", email: "ada@example.com", language: null }} />
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: /Account menu/ }));
+  await user.click(await screen.findByRole("menuitem", { name: "Your profile" }));
+  const dialog = await screen.findByRole("dialog", { name: "Your profile" });
+  expect(within(dialog).getByRole("textbox", { name: "Profile description" })).toBeTruthy();
+  expect(within(dialog).getByRole("button", { name: "Change password" })).toBeTruthy();
+  expect(within(dialog).queryByRole("region", { name: "Notifications" })).toBeNull();
 });

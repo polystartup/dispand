@@ -825,9 +825,9 @@
     "browser": {
       "unsupported": "Browser notifications need HTTPS or localhost. The bell still counts what waits.",
       "title": "Browser notifications",
-      "granted": "On: this browser tells you when an agent asks, even with no Dispand tab open.",
+      "granted": "On: this browser tells you what you chose above, even with no Dispand tab open.",
       "denied": "Blocked in this browser's settings.",
-      "default": "Get told when an agent asks, even with no Dispand tab open.",
+      "default": "Off in this browser.",
       "turnOn": "Turn on",
       "failed": "Notifications could not be turned on in this browser. Try again.",
       "ios": "On iPhone or iPad: tap Share, then Add to Home Screen, open Dispand from your Home Screen, and turn notifications on there.",
@@ -838,7 +838,8 @@
       "thisBrowser": "This browser",
       "remove": "Remove",
       "removeLabel": "Remove {{device}}"
-    }
+    },
+    "settingsLink": "Choose what you hear about and how in <profile>Your profile</profile>."
   },
   "prompt": {
     "label": "Notifications on this device",

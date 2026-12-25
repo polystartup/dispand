@@ -202,6 +202,7 @@ const ROUTES = [
   "/work",
   "/audit",
   "/help",
+  "/profile",
   "/settings/agents",
   "/settings/agents/new",
   "/settings/harnesses",
@@ -219,7 +220,7 @@ const ROUTES = [
   "/settings/plugins/installed",
   "/settings/system",
 ];
-const ALSO_IN_DARK = ["/p/$pageId", "/assistant?run=new", "/audit", "/settings/agents", "/settings/data", "/settings/spending"];
+const ALSO_IN_DARK = ["/p/$pageId", "/assistant?run=new", "/audit", "/profile", "/settings/agents", "/settings/data", "/settings/spending"];
 
 for (const scheme of ["light", "dark"] as const) {
   test.describe(scheme, () => {
@@ -520,16 +521,6 @@ for (const scheme of ["light", "dark"] as const) {
         route: () => "/settings/people",
         open: async (page, { teammate }) => {
           await page.getByRole("button", { name: `Delete ${teammate} from the organization` }).click();
-          return dialog(page);
-        },
-      },
-      {
-        name: "the profile dialog",
-        route: () => "/help",
-        open: async (page) => {
-          await page.getByRole("button", { name: "Account menu" }).click();
-          await page.getByRole("menuitem", { name: "Your profile" }).click();
-          await expect(dialog(page).getByRole("textbox")).toBeEnabled();
           return dialog(page);
         },
       },

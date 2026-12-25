@@ -117,7 +117,7 @@ Open the Inbox:
 - For an Approval of a tool action, choose **Allow** or **Deny**, and decide how long your answer lasts.
 - For a proposal, choose **Approve** or **Deny** (in the chat: **Approve** or **Decline**).
 
-See [The Inbox](../inbox/inbox.md). To get a notification when something waits, turn on browser notifications in the Inbox: [Notifications](../inbox/notifications.md).
+See [The Inbox](../inbox/inbox.md). To get a notification when something waits, turn on browser notifications in **Your profile**: [Notifications](../inbox/notifications.md).
 
 ## Next
 
