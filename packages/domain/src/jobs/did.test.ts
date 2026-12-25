@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
 import { recordAudit } from "../audit/record.ts";
 import { recordToolCall } from "../audit/tool-call.ts";
-import { organizations, runs } from "../db/schema.ts";
+import { organizations, runs, stepRuns } from "../db/schema.ts";
 import { CliHarnessAdapter } from "../engine/cli-harness.ts";
 import { Engine } from "../engine/engine.ts";
 import { newId } from "../ids.ts";
@@ -42,11 +42,11 @@ async function setup() {
 test("a Job's page counts what it did per table and per tool action, from its Audit rows", async () => {
   const s = await setup();
   const leads = await call(router.tables.create, { name: "Leads" }, { context: s.owner });
-  expect(await s.tool("rows_create", { tableId: leads.id, values: {} })).toMatchObject({ ok: true });
-  const made = await s.tool("rows_create", { tableId: leads.id, values: {} });
-  const rowId = (made as { output: { id: string } }).output.id;
-  expect(await s.tool("rows_update", { id: rowId, values: {} })).toMatchObject({ ok: true });
-  expect(await s.tool("rows_delete", { ids: [rowId] })).toMatchObject({ ok: true });
+  const make = async () => ((await s.tool("rows_create", { tableId: leads.id, values: {} })) as { output: { id: string } }).output.id;
+  const [first, second] = [await make(), await make()];
+  expect(await s.tool("rows_update", { id: first, values: {} })).toMatchObject({ ok: true });
+  // One delete of two rows counts two.
+  expect(await s.tool("rows_delete", { ids: [first, second] })).toMatchObject({ ok: true });
   expect(await s.tool("rows_list", { tableId: leads.id })).toMatchObject({ ok: true });
   const mail = { id: newId("tool"), name: "Mail", workspaceId: s.workspaceId };
   await recordToolCall(s.db, s.chat, mail, "send", { ok: true, result: { isError: false } });
@@ -54,7 +54,7 @@ test("a Job's page counts what it did per table and per tool action, from its Au
   await recordToolCall(s.db, s.chat, mail, "send", "not-approved");
 
   const did = await s.did(s.ana);
-  expect(did.tables).toEqual([{ tableId: leads.id, name: "Leads", created: 2, changed: 1, deleted: 1, refused: 0, failed: 0 }]);
+  expect(did.tables).toEqual([{ tableId: leads.id, name: "Leads", created: 2, changed: 1, deleted: 2, refused: 0, failed: 0 }]);
   expect(did.actions).toEqual([{ name: "Mail", action: "send", ok: 1, failed: 1, refused: 1 }]);
   expect(did).toMatchObject({ kept: true, ranOn: "cli", changed: true, refused: 1, memoryWrites: 0, consults: 0 });
 });
@@ -144,4 +144,46 @@ test("a write to a person's private memory shows to that person alone, never to 
   expect(await s.did(s.bo)).toMatchObject({ memoryWrites: 1, actions: [] });
   expect((await s.did(s.mia)).memoryWrites).toBe(1);
   expect((await s.did(s.owner)).memoryWrites).toBe(1);
+});
+
+test("the Jobs list marks a finished Job on a model API that changed nothing, as its page says it", async () => {
+  const s = await setup();
+  const api = await call(
+    router.harnesses.create,
+    { type: "cloud", name: "API", kind: "anthropic", apiKey: "sk-test", model: "claude-opus-5-5", systemPrompt: "" },
+    { context: s.owner },
+  );
+  const button = await call(
+    router.triggers.create,
+    { agentId: s.chat.agentId, name: "Go", instructions: "Work.", config: { kind: "manual", placement: "button" } },
+    { context: s.owner },
+  );
+  const start = async () => {
+    const { runId } = await call(router.jobs.start, { triggerId: button.id }, { context: s.owner });
+    await s.db.update(stepRuns).set({ harnessId: api.id }).where(eq(stepRuns.runId, runId));
+    return runId;
+  };
+  const [quiet, busy, noHarness] = [await start(), await start(), await start()];
+  const leads = await call(router.tables.create, { name: "Leads" }, { context: s.owner });
+  const job = { runId: busy, ownerId: s.owner.ownerId, workspaceId: s.workspaceId, agentId: s.chat.agentId };
+  expect(await callPlatformTool(s.owner, job, "rows_create", { tableId: leads.id, values: {} })).toMatchObject({ ok: true });
+  await s.db.update(stepRuns).set({ harnessId: null }).where(eq(stepRuns.runId, noHarness));
+  // A dry run only counts: the Job that made one still changed nothing.
+  await recordAudit(s.db, {
+    workspaceId: s.workspaceId,
+    ownerId: s.owner.ownerId,
+    actor: { type: "job", runId: quiet },
+    agentId: s.chat.agentId,
+    jobId: quiet,
+    action: "platform.call",
+    result: "ok",
+    resource: { type: "workspace", id: null },
+    details: { tool: "fields_retype" },
+  });
+  for (const id of [quiet, busy, noHarness]) await s.db.update(runs).set({ status: "succeeded", finishedAt: new Date() }).where(eq(runs.id, id));
+
+  const listed = await call(router.runs.list, {}, { context: s.owner });
+  const mark = (id: string) => listed.find((r) => r.id === id)?.unchanged;
+  expect([mark(quiet), mark(busy), mark(noHarness), mark(s.chat.runId)]).toEqual([true, false, false, undefined]);
+  expect((await call(router.jobs.did, { runId: quiet }, { context: s.owner })).changed).toBe(false);
 });
