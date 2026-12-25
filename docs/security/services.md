@@ -137,8 +137,10 @@
   A trigger that uses one is private to its owner unless they open it to the workspace: everyone then reads its Jobs, with what they read in the account,
   which only the owner may decide. Nobody else can open the use or point a trigger at a private account. A colleague's other edits of a workspace trigger,
   its instructions included, are accepted and don't end the use: whoever opens such a trigger to the workspace trusts its members with
-  what it does in the account, and each action's Ask still goes to its owner. They may change what its poll reads there too, and its owner is told so. The use ends as the
-  trigger changes owner, or as it polls another account, and is checked at each call, with nothing kept in step.
+  what it does in the account, and each action's Ask still goes to its owner. They may change what its poll reads there too, and its owner is told so: a poll of a private account calls only actions its tool marks read-only, whatever the
+  workspace lets polls read and whoever set it, refused as it is saved and at each tick. What its polls and deliveries took while it was private stays its owner's to see. The use ends as the
+  trigger changes owner, as it polls another account, or with the sign-in it was opened for, in the transaction that ends or replaces that one: an account connected later is used by a trigger only
+  once its owner allows it again (`triggers.allowAccount`). It is checked at each call.
 
   The same rule covers a Stem conversation in an AI app they connected, but no private account is reachable there yet: the app's endpoint (`/mcp`) offers no
   installed tool and no consult.
@@ -146,14 +148,15 @@
   Everything else gets none: a shared conversation and what it consulted, a workflow at any step, a page's button or code, a Job or a poll of any
   other trigger, and someone else's work. With none to use, or none connected, nothing is sent and the call says why: it falls back neither to another person's
   account nor to a shared one. Whether a person has an account there, and whether it works, is told to a Job only in that person's own work: any other Job reads how the tool
-  stands for the workspace. A conversation shared while a call is under way gets neither the result nor the server's words. What the conversation already held is
+  stands for the workspace, and so do the setup card and `setup_readiness` of a shared conversation, but for its person. A conversation shared while a call is under way gets neither the result nor the server's words. What the conversation already held is
   shared with it, as anything it says. Someone archived, removed from the workspace or out of the organization has none from the next call on.
 
   The sealed sign-in opens only for its tool and person: both are in what it is sealed with. An approval, and an answer remembered for a run, hold only
   for the sign-in they were given with, and only its person may approve a call with it. "Always" isn't offered, as it would be the agent's for everyone.
 - **An agent asks a person once before it uses their private account, and each action's Ask or Run applies on top.** The first call asks in their own
   conversation, whatever the agent's settings or remembered answers say. The answer is kept per sign-in and agent (`tool_sign_in_agents`), until the
-  person removes the agent or the sign-in ends; one connected again starts with none. Only an answer to a question that said it was the first use counts: never an ordinary
+  person removes the agent or the sign-in ends; another one starts with none, and an agent they removed stays removed on it. One that stopped working and is signed in to again keeps them, unless the
+  server's ID tokens name two accounts. An accepted limit: where the server gives none, another account may take its place with the agents allowed on the last; the page tells its person so. Only an answer to a question that said it was the first use counts: never an ordinary
   approval, nor one remembered for the run. A removal uses up, in its transaction, all that was asked or approved for that account and agent, answered or not. A CLI session that
   began while the agent was allowed can't ask: its calls are refused from the removal, or another account, on, and its person's next message there starts one that asks. They alone list the agents they allowed (`tools.allowedAgents`) and remove one
   (`tools.removeAllowedAgent`), never a manager nor a Job: no view names them, and the Audit row of a removal doesn't say which. The Audit does name the agent of each tool
@@ -163,7 +166,7 @@
   Job is told of the question, only their own answer counts, and a no is kept, so no trigger's Job asks again. The Job never waits and the trigger is never paused. What they allow is that
   pair and nothing of the agent's content, which colleagues may change; another tool of private accounts, however the agent came to it, is another pair, asked for anew.
 
-  A poll is no call of the agent's, and isn't asked about: its owner chose the account and the action it reads. Removing the agent from the account stops its polls there
+  A poll is no call of the agent's, and isn't asked about: its owner chose the account and the action it reads, and the page lists its agent with those they allowed. Removing the agent from the account stops its polls there
   too, one under way included: they record nothing until its person allows the agent again.
 
   An accepted limit: a colleague can edit a shared agent that a person already allowed on their private account, so that it acts differently in that person's own
@@ -172,7 +175,7 @@
 - **An account ends with what was under way on it.** Its person disconnects a private account; who connected a shared one disconnects it, and only they or a manager connect it again; a manager removes the tool.
   Another address, transport or client ends them all, and leaving the workspace ends a person's private ones there. A refresh or a flow under way then
   saves nothing, and a call fails. A poll whose sign-in ended or was replaced during its call records nothing and drops its waiting items; a new
-  sign-in starts it from the present, and so does another owner of a trigger that polls a private account.
+  sign-in starts it from the present, and so does another owner of a trigger that polls a private account. On a private account it reads nothing until its owner allows it to use the new one.
 - **A Web Push carries the item's kind, the name of its agent or workflow when there is one, a count and the newest item's id, nothing else.** What
   agents wait on reaches the browsers the item's addressee allowed (`push_subscriptions`, from the Inbox) through
   the browser vendor's push service: the payload is exactly `{ text, count, itemId }`, `text` a
