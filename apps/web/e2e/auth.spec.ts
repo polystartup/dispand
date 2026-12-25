@@ -1,3 +1,6 @@
+import { readFile } from "node:fs/promises";
+import { base32 } from "@better-auth/utils/base32";
+import { createOTP } from "@better-auth/utils/otp";
 import { accountMenu, openWorkspacePage } from "./session.ts";
 import { expect, test } from "@playwright/test";
 import { hydrated } from "./hydrated.ts";
@@ -153,4 +156,101 @@ test("a failed sign-out keeps the user in the app with an error, and works on re
 
   await page.getByRole("menuitem", { name: "Sign out" }).click();
   await expect(page).toHaveURL(/\/login$/);
+});
+
+test("two-factor sign-in: turned on in Your profile, a code then a backup code sign in, and it turns off", async ({ page }) => {
+  const password = "correct horse battery";
+  const passwordStep = async () => {
+    await expect(page).toHaveURL(/\/login$/);
+    await hydrated(page);
+    await page.getByLabel("Email").fill("ada@example.com");
+    await page.getByLabel("Password").fill(password);
+    await page.getByRole("button", { name: "Sign in" }).click();
+  };
+  const signOut = async () => (await accountMenu(page)).getByRole("menuitem", { name: "Sign out" }).click();
+  const profile = async () => {
+    await (await accountMenu(page)).getByRole("menuitem", { name: "Your profile" }).click();
+    await expect(page).toHaveURL(/\/profile$/);
+    return page.getByRole("region", { name: "Two-factor sign-in" });
+  };
+  await page.goto("/login");
+  await passwordStep();
+  await expect(page).toHaveURL(/\/assistant\?run=new$/);
+
+  let section = await profile();
+  await expect(section).toContainText("Off. You sign in with your password only.");
+  await section.getByRole("button", { name: "Turn on" }).click();
+  await section.getByLabel("Current password").fill(password);
+  await section.getByRole("button", { name: "Continue" }).click();
+  await expect(section.getByRole("img", { name: "QR code for your authenticator app. The same key is written below." })).toBeVisible();
+  // What an authenticator app makes from the key, with the library the server checks it with.
+  const key = await section.getByText(/^([A-Z2-7]{4} )+[A-Z2-7]{1,4}$/).innerText();
+  const app = createOTP(new TextDecoder().decode(base32.decode(key.replaceAll(" ", ""))));
+  await section.getByLabel("Code from your app").fill(await app.totp());
+  await section.getByRole("button", { name: "Turn on" }).click();
+  const codes = section.getByRole("list", { name: "Backup codes" }).getByRole("listitem");
+  await expect(codes).toHaveCount(10);
+  let backup = await codes.first().innerText();
+  // The file is made on the click, from no address that holds the codes; leaving without them asks first.
+  const downloading = page.waitForEvent("download");
+  await section.getByRole("button", { name: "Download as text" }).click();
+  const download = await downloading;
+  expect(download.url()).toMatch(/^blob:/);
+  const saved = await readFile(await download.path(), "utf8");
+  expect(saved.startsWith("Dispand backup codes for ada@example.com, ")).toBe(true);
+  expect(saved).toContain(`\n\n${backup}\n`);
+  await page
+    .getByRole("navigation", { name: "Main" })
+    .getByRole("link", { name: /^Inbox/ })
+    .click();
+  await page.getByRole("dialog", { name: "Leave without saving your backup codes?" }).getByRole("button", { name: "Go back to the codes" }).click();
+  await expect(page).toHaveURL(/\/profile$/);
+  // Whole at the narrowest width.
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: 320, height: 700 });
+  for (const box of [codes.first(), codes.last()]) expect(await box.evaluate((li) => li.scrollWidth <= li.clientWidth)).toBe(true);
+  await page.setViewportSize(size);
+  await section.getByRole("button", { name: "I saved them" }).click();
+  await expect(section).toContainText("On. You sign in with your password and a code from your app.");
+
+  // New codes replace the old ones; leaving them asks first, and Leave goes where the link pointed.
+  await section.getByRole("button", { name: "New backup codes" }).click();
+  const renew = page.getByRole("dialog", { name: "Get new backup codes?" });
+  await renew.getByLabel("Current password").fill(password);
+  await renew.getByRole("button", { name: "Get new codes" }).click();
+  await expect(codes).toHaveCount(10);
+  backup = await codes.first().innerText();
+  await page
+    .getByRole("navigation", { name: "Main" })
+    .getByRole("link", { name: /^Inbox/ })
+    .click();
+  await page.getByRole("dialog", { name: "Leave without saving your backup codes?" }).getByRole("button", { name: "Leave" }).click();
+  await expect(page).toHaveURL(/\/inbox/);
+
+  // A wrong code is refused in place; the app's code signs in.
+  await signOut();
+  await passwordStep();
+  const code = page.getByLabel("Code", { exact: true });
+  await expect(code).toBeFocused();
+  await code.fill("not-a-code");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("alert")).toHaveText("That code didn't work. Codes change every 30 seconds, so enter the latest one.");
+  await code.fill(await app.totp());
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(/\/assistant\?run=new$/);
+
+  await signOut();
+  await passwordStep();
+  // Typed without its hyphen, as from paper.
+  await code.fill(backup.replace("-", " "));
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(/\/assistant\?run=new$/);
+
+  // Off again: the specs that follow sign this person in with the password alone.
+  section = await profile();
+  await section.getByRole("button", { name: "Turn off" }).click();
+  const off = page.getByRole("dialog", { name: "Turn off two-factor sign-in?" });
+  await off.getByLabel("Current password").fill(password);
+  await off.getByRole("button", { name: "Turn off" }).click();
+  await expect(section).toContainText("Off. You sign in with your password only.");
 });

@@ -1,6 +1,6 @@
 import type { TFunction } from "i18next";
 import type { Auth } from "@dispand/domain";
-import { inferAdditionalFields } from "better-auth/client/plugins";
+import { inferAdditionalFields, twoFactorClient } from "better-auth/client/plugins";
 import { createAuthClient } from "better-auth/react";
 import type { Language } from "./i18n.ts";
 import { unsubscribeDevice } from "./push.ts";
@@ -9,16 +9,19 @@ import { forgetVoiceChoices } from "./voice-choice.ts";
 
 // The only place the Better Auth client is used (`auth-call.test.ts` enforces it): its calls
 // resolve with `{ error }` on HTTP failures instead of rejecting, which is easy to ignore.
-const authClient = createAuthClient({ plugins: [inferAdditionalFields<Auth>()] });
+const authClient = createAuthClient({ plugins: [inferAdditionalFields<Auth>(), twoFactorClient()] });
 
-/** Failure of an auth call, with nothing but a status the UI can map to a message (0: no response). */
+/** Failure of an auth call, with nothing but a status (0: no response) and Better Auth's code, which the UI can map to a message. */
 export class AuthCallError extends Error {
-  constructor(readonly status: number) {
+  constructor(
+    readonly status: number,
+    readonly code?: string,
+  ) {
     super("Authentication request failed");
   }
 }
 
-type Result<T> = { data: T | null; error: { status: number } | null };
+type Result<T> = { data: T | null; error: { status: number; code?: string } | null };
 
 /** Runs an auth client call; throws `AuthCallError` when it rejects and when it resolves with `error`. */
 export async function authCall<T>(call: () => Promise<Result<T>>): Promise<T | null> {
@@ -28,7 +31,7 @@ export async function authCall<T>(call: () => Promise<Result<T>>): Promise<T | n
   } catch {
     throw new AuthCallError(0);
   }
-  if (result.error) throw new AuthCallError(result.error.status);
+  if (result.error) throw new AuthCallError(result.error.status, result.error.code);
   return result.data;
 }
 
@@ -40,10 +43,60 @@ export function authErrorMessage(t: TFunction<"auth">, error: unknown): string {
   return t(status === 0 ? "error.unreachable" : "error.other");
 }
 
+/** The two-factor plugin's refusals that have words of their own, by its code. */
+const codeErrors = {
+  INVALID_CODE: "error.wrongCode",
+  INVALID_BACKUP_CODE: "error.wrongCode",
+  // The account's lock, then the end of this one sign-in's tries.
+  ACCOUNT_TEMPORARILY_LOCKED: "error.tooManyCodes",
+  TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE: "error.tooManyCodes",
+  INVALID_TWO_FACTOR_COOKIE: "error.signInExpired",
+  INVALID_PASSWORD: "error.wrongPassword",
+} as const;
+
+/** Client-safe message for a failed two-factor call; `authErrorMessage`'s for what isn't about a code, but never its "wrong email". */
+export function codeErrorMessage(t: TFunction<"auth">, error: unknown): string {
+  const { status, code } = error instanceof AuthCallError ? error : new AuthCallError(0);
+  if (code && code in codeErrors) return t(codeErrors[code as keyof typeof codeErrors]);
+  if (status === 401) return t("error.sessionEnded");
+  return status === 400 ? t("error.other") : authErrorMessage(t, error);
+}
+
+/**
+ * Whether a refusal of a signed-in person's two-factor call means their session ended. With none, Better Auth takes a code for a
+ * sign-in's, and says that sign-in has no cookie.
+ */
+export const sessionEnded = (error: unknown) => error instanceof AuthCallError && error.status === 401 && error.code !== "INVALID_CODE";
+
+/** Whether a call failed without the server's answer to it, so what it asked for may be done: nothing came back, or a 5xx. */
+export const answerLost = (error: unknown) => error instanceof AuthCallError && (error.status === 0 || error.status >= 500);
+
+/** Whether the account's codes, backup codes included, are refused for now. */
+export const codesAreLocked = (error: unknown) => error instanceof AuthCallError && error.code === "ACCOUNT_TEMPORARILY_LOCKED";
+
+/** Whether the sign-in a code was for is over, so only the password starts another: its cookie expired, or it has no tries left. */
+export const signInIsOver = (error: unknown) =>
+  error instanceof AuthCallError && (error.code === "INVALID_TWO_FACTOR_COOKIE" || error.code === "TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE");
+
+/** `needsCode`: the password was right, and `signInWithCode` finishes the sign-in. */
 export const signIn = async (email: string, password: string) => {
   const result = await authCall(() => authClient.signIn.email({ email, password }));
+  const needsCode = result !== null && "twoFactorRedirect" in result;
+  if (!needsCode) announceSessionChange("signed-in");
+  return { needsCode };
+};
+
+/** A typed code without its spaces and hyphens. */
+export const bareCode = (typed: string) => typed.replace(/[\s-]/g, "");
+
+/** Finishes a sign-in with six digits from an authenticator app, or anything else as a backup code; spaces and hyphens don't count. */
+export const signInWithCode = async (typed: string) => {
+  const code = bareCode(typed);
+  await (/^\d{6}$/.test(code)
+    ? authCall(() => authClient.twoFactor.verifyTotp({ code }))
+    : // Better Auth compares the whole code, with the hyphen it put after the fifth character.
+      authCall(() => authClient.twoFactor.verifyBackupCode({ code: `${code.slice(0, 5)}-${code.slice(5)}` })));
   announceSessionChange("signed-in");
-  return result;
 };
 
 /**
@@ -71,3 +124,29 @@ export const saveLastWorkspace = (lastWorkspaceId: string) => authCall(() => aut
  */
 export const changePassword = (currentPassword: string, newPassword: string) =>
   authCall(() => authClient.changePassword({ currentPassword, newPassword, revokeOtherSessions: true }));
+
+/** Whether the signed-in person has two-factor sign-in on, and their email. No session is an answer to Better Auth, not an error: it throws the 401 here. */
+export const twoFactorState = async () => {
+  const session = await authCall(() => authClient.getSession());
+  if (!session) throw new AuthCallError(401);
+  return { on: !!session.user.twoFactorEnabled, email: session.user.email };
+};
+
+/** Makes the secret and the backup codes, for the person's password; two-factor stays off until `confirmTwoFactor`. */
+export const startTwoFactor = async (password: string) => {
+  const made = await authCall(() => authClient.twoFactor.enable({ password }));
+  if (made?.method !== "totp") throw new AuthCallError(500);
+  return { totpURI: made.totpURI, backupCodes: made.backupCodes };
+};
+
+/** Turns two-factor on with a code that proves the app has the secret (spaces and hyphens ignored). */
+export const confirmTwoFactor = (code: string) => authCall(() => authClient.twoFactor.verifyTotp({ code: bareCode(code) }));
+
+export const stopTwoFactor = (password: string) => authCall(() => authClient.twoFactor.disable({ password }));
+
+/** Ten new backup codes: the ones before no longer work. */
+export const renewBackupCodes = async (password: string) => {
+  const made = await authCall(() => authClient.twoFactor.generateBackupCodes({ password }));
+  if (!made) throw new AuthCallError(500);
+  return made.backupCodes;
+};

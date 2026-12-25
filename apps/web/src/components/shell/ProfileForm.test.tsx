@@ -1,12 +1,17 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
+const auth = vi.hoisted(() => ({ twoFactorState: vi.fn(), renewBackupCodes: vi.fn() }));
+vi.mock("../../lib/auth-call.ts", async (original) => ({
+  ...(await original<typeof import("../../lib/auth-call.ts")>()),
+  ...auth,
+}));
 const { fake } = await import("../../test/fake-api.ts");
-const { ProfileForm } = await import("./ProfileForm.tsx");
+const { ProfileDialog, ProfileForm } = await import("./ProfileForm.tsx");
 
 afterEach(() => {
   cleanup();
@@ -14,11 +19,22 @@ afterEach(() => {
 });
 
 function open() {
+  if (!auth.twoFactorState.getMockImplementation()) auth.twoFactorState.mockResolvedValue({ on: false, email: "ada@example.com" });
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <ProfileForm />
     </QueryClientProvider>,
   );
+}
+
+/** The window Your profile opens in without a workspace, which also holds the password and two-factor sign-in. */
+function openDialog(onOpenChange = vi.fn()) {
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <ProfileDialog open onOpenChange={onOpenChange} returnFocus={() => {}} />
+    </QueryClientProvider>,
+  );
+  return onOpenChange;
 }
 
 test("Your profile › shows the counter, saves, says so, and blocks above 1,000", async () => {
@@ -88,4 +104,32 @@ test("Your profile › a failed read on reopening shows no cached text and no wa
   expect(box().value).toBe("");
   expect(box().disabled).toBe(true);
   expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled).toBe(true);
+});
+
+test("leaving while the backup codes show asks first, whichever way it is left", async () => {
+  fake.profile.get.mockResolvedValue({ description: "Billing" });
+  auth.twoFactorState.mockResolvedValue({ on: true, email: "ada@example.com" });
+  auth.renewBackupCodes.mockResolvedValue(["aB3d0-fG7h0"]);
+  const onOpenChange = openDialog();
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "New backup codes" }));
+  await user.type(screen.getByLabelText("Current password"), "correct horse{Enter}");
+  const heading = await screen.findByRole("heading", { name: "Save your backup codes" });
+  await vi.waitFor(() => expect(document.activeElement).toBe(heading));
+  const question = { name: "Leave without saving your backup codes?" };
+  await user.keyboard("{Escape}");
+  await user.click(within(screen.getByRole("dialog", question)).getByRole("button", { name: "Go back to the codes" }));
+  expect(screen.getByText("aB3d0-fG7h0")).toBeTruthy();
+  await vi.waitFor(() => expect(document.activeElement).toBe(heading));
+  expect(onOpenChange).not.toHaveBeenCalled();
+
+  await user.keyboard("{Escape}");
+  await user.click(within(screen.getByRole("dialog", question)).getByRole("button", { name: "Leave" }));
+  expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
+  // Saved, they are no longer shown: nothing to ask.
+  onOpenChange.mockClear();
+  await user.click(screen.getByRole("button", { name: "I saved them" }));
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog", question)).toBeNull();
+  expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
 });

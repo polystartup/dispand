@@ -1,11 +1,11 @@
 ---
 title: Your account
-description: Sign in and out, write the profile agents read to route questions to you, choose your notifications, language and theme, and what an account can't do.
+description: Sign in and out, turn on two-factor sign-in, write the profile agents read, choose notifications, language and theme, and what an account can't do.
 sidebar:
   order: 2
 ---
 
-Your account belongs to you and is shared by every workspace you can open. This page covers signing in, your profile, language and theme, and what has no screen.
+Your account belongs to you and is shared by every workspace you can open. This page covers signing in, your profile, your password, two-factor sign-in, language and theme, and what has no screen.
 
 ## Sign in and out
 
@@ -46,9 +46,9 @@ When an organization owner deletes you, your sessions end at once and you can't 
 
 ## Your profile
 
-Open the account menu, then **Your profile**. The page holds, in order, your **Profile description**, **Notifications** (what you hear about and how, see [Notifications](../inbox/notifications.md#choose-what-you-hear-about)) and **Change password**.
+Open the account menu, then **Your profile**. The page holds, in order, your **Profile description**, **Notifications** (what you hear about and how, see [Notifications](../inbox/notifications.md#choose-what-you-hear-about)), **Change password** and **Two-factor sign-in**.
 
-Under **Profile description**, write what you know and can answer, then **Save**. The page says "Saved.". When you belong to no workspace, or your organization is refused, **Your profile** opens in a window with the description and **Change password** only.
+Under **Profile description**, write what you know and can answer, then **Save**. The page says "Saved.". When you belong to no workspace, or your organization is refused, **Your profile** opens in a window with the description, **Change password** and **Two-factor sign-in** only.
 
 - The text is limited to 1,000 characters (the counter shows `used / max`). Leave it empty and save to clear it.
 - It is stored on your account, so every workspace you belong to sees the same text. Saving it is recorded in Audit as "Profile updated" in each workspace you can open.
@@ -56,6 +56,58 @@ Under **Profile description**, write what you know and can answer, then **Save**
 - A Job can't change your profile.
 
 A short, concrete profile works best: what you decide, which systems you know, which questions to send you. See [When agents ask agents or people](../agents/asking.md).
+
+## Change your password
+
+Open the account menu, then **Your profile**, then **Change password**. Enter your **Current password** and a **New password** (8 to 128 characters), then choose **Save password**. Your other devices are signed out.
+
+## Two-factor sign-in
+
+With two-factor sign-in on, your password alone no longer signs you in: signing in also asks for a code from an authenticator app. It is your choice, off until you turn it on, and holds for your account in every workspace.
+
+### Turn it on
+
+1. Open the account menu, then **Your profile**. Under **Two-factor sign-in**, choose **Turn on**.
+2. Enter your **Current password** and choose **Continue**.
+3. Scan the QR code with an authenticator app, such as your phone's password manager. On a phone, choose **Open in your authenticator app** instead. If neither works, choose **Copy key** and paste the key into the app.
+4. Enter the 6 digits the app shows in **Code from your app**, then choose **Turn on**. Until then, two-factor sign-in stays off.
+5. Under "Save your backup codes", keep the ten codes somewhere safe, with **Copy** or **Download as text**, then choose **I saved them**. They aren't shown again: closing **Your profile** or the browser tab before that asks you first, but signing out doesn't.
+
+If the connection drops as you turn it on, you may see one of these:
+
+- "Two-factor sign-in is on, but we couldn't show your backup codes. Make new ones now." Choose **New backup codes**.
+- "Your session ended, and two-factor sign-in may now be on. Sign in again, then make new backup codes in Your profile." Choose **Sign in**. If you are asked for a code, two-factor sign-in is on: enter the one your app shows, then choose **New backup codes** in **Your profile**.
+
+Devices already signed in stay signed in.
+
+:::self-hosted
+### Sign in with a code
+
+After your **Email** and **Password**, the sign-in page says "Enter your code": in **Code**, type the 6 digits your authenticator app shows, or one of your backup codes, then choose **Sign in**. Spaces and hyphens don't matter. **Back** returns to the password, to use another account. Every sign-in asks for a code: no device is remembered.
+
+| Message | What to do |
+| --- | --- |
+| That code didn't work. Codes change every 30 seconds, so enter the latest one. | Enter the code the app shows now. If it keeps failing, check that your phone sets its time automatically. |
+| Too many attempts. Wait a few minutes, then try again. | After 5 wrong codes, enter your password again. After 10 in a row, wait 15 minutes: until then backup codes are refused too. |
+| This sign-in took too long. Enter your password again. | The code must follow the password within 10 minutes. Start again. |
+:::
+
+### Backup codes
+
+Each backup code signs you in once, in place of a code from the app. To replace them, open **Your profile**, choose **New backup codes**, enter your password and choose **Get new codes**. The old codes stop working. If the connection drops before the new ones show, choose **Cancel**, then make new codes again: the old ones may no longer work.
+
+### If you lose your phone
+
+- Sign in with a backup code. Then, in **Your profile**, choose **Turn off**, and turn it on again with the new phone.
+- With no backup code left, ask the organization owner to [turn it off from People](people.md#turn-off-a-members-two-factor-sign-in). You then sign in with your password only. An owner can't do this for someone who belongs to another organization too.
+
+:::self-hosted
+- The owner, or anyone else, can also have whoever runs the server reset the password with the setup code (see below), which turns two-factor sign-in off.
+:::
+
+### Turn it off
+
+In **Your profile**, under **Two-factor sign-in**, choose **Turn off**, enter your password, then choose **Turn off** again. **Keep it on** changes nothing. Turning it on or off is recorded in Audit.
 
 ## Language
 
@@ -80,7 +132,7 @@ Browser notifications are switched on in **Your profile**. See [Notifications](.
 
 ## What an account can't do
 
-There is no screen to change your password, name or e-mail address, to set up two-factor authentication, to list your sessions, or to delete your own account.
+There is no screen to change your name or e-mail address, to list your sessions, or to delete your own account.
 
 :::self-hosted
 Whoever runs the server sets a new password for any account, the owner's included: on the sign-in page, choose **Forgot password?**, then enter the account's **Email**, a **New password** and the **Setup code** (`DISPAND_SETUP_CODE` in the server's settings), and choose **Set new password**. The account's devices are signed out, its two-factor sign-in is turned off so the new password alone signs in, and each workspace it can open records the change in its Audit. The answer is the same whether or not an account uses the address, and wrong codes are limited as at setup. A person who forgot their password asks whoever runs the server.

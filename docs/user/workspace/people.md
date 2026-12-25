@@ -12,12 +12,13 @@ An organization holds people, and each workspace gives them a role. This page co
 | Role | Held | What it can do |
 | --- | --- | --- |
 | **Organization owner** | Once per organization | Everything, in every workspace of the organization. Needs no workspace role: the owner "Has every right in every workspace." |
-| **Workspace manager** | Per workspace | Everything a member can, plus: invite people to the workspace and revoke invitations, remove someone's access to it, see **Audit**, **People** and **System**, and change budgets, limits per Job, prices and the time zone, tools, plugins, runners, harnesses and strict permissions. |
+| **Workspace manager** | Per workspace | Everything a member can, plus: invite people to the workspace and revoke invitations, remove someone's access to it, see who has two-factor sign-in on, see **Audit**, **People** and **System**, and change budgets, limits per Job, prices and the time zone, tools, plugins, runners, harnesses and strict permissions. |
 | **Workspace member** | Per workspace | Use agents and chats, create and edit agents, work with tables, pages, memory and the Inbox, and read **Spending**. Members don't see **Audit**, **People** or **System** in the account menu. |
 
 Only the organization owner can:
 
 - give or take a workspace role in any workspace, remove someone from the organization, delete someone and make someone the owner (the **Organization members** section);
+- turn a member's two-factor sign-in off;
 - restore deleted people (**Deleted people**);
 - set [Data retention](retention.md);
 - set the files quota (the account menu, then **Harnesses**, then the **Harnesses** tab, section **Files**: see [Files](../data/files.md#set-the-files-quota)).
@@ -36,7 +37,7 @@ Each organization has exactly one owner. Deleting or removing the owner isn't po
 
 Open the account menu at the bottom of the sidebar, then **People**. Only managers and the owner see it. The page acts on the workspace open in this tab: to manage another workspace, switch to it first.
 
-The page lists the people of the workspace with their role (**Organization owner**, **Workspace manager** or **Workspace member**), then **Pending invitations**. The owner also sees the sections **Organization members**, **Deleted people** and **Data retention** below.
+The page lists the people of the workspace with their role (**Organization owner**, **Workspace manager** or **Workspace member**) and whether each has [two-factor sign-in](account.md#two-factor-sign-in) on (**Two-factor sign-in**: "On" or "—"), then **Pending invitations**. The owner also sees the sections **Organization members**, **Deleted people** and **Data retention** below.
 
 ## Invite someone
 
@@ -93,6 +94,22 @@ A manager or the owner can take someone out of the workspace.
 2. Confirm "Remove ...’s workspace access?".
 
 The person loses their role in this workspace. Pending invitations to or from them in this workspace are deleted, and the personal subscriptions they enrolled on this workspace's runners end. They stay in the organization and keep any role in other workspaces. Audit records "Workspace access removed".
+
+## Turn off a member's two-factor sign-in
+
+When a member has lost their phone and their backup codes, the organization owner lets them back in. Managers can't.
+
+1. Make sure it is them asking: call them, or see them in person.
+2. On **People**, find the person and choose **Turn off two-factor sign-in**. Only a member with it on has this button. Your own row never does, nor does someone who belongs to another organization too.
+3. Confirm **Turn off two-factor sign-in**.
+
+The person signs in with their password only until they turn it on again. Audit records "Two-factor sign-in turned off".
+
+Someone who belongs to another organization too uses the same account there, so you can't lower its protection: they sign in with a backup code.
+
+:::self-hosted
+Without one, whoever runs the server resets their password with the setup code: see [Your account](account.md#what-an-account-cant-do).
+:::
 
 ## Organization members (owner only)
 

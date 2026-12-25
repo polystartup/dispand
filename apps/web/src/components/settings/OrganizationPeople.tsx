@@ -271,7 +271,7 @@ function MemberRow({
 }
 
 /** A button that asks before it acts; once confirmed, the focus goes to where the outcome is said. */
-function Confirm({
+export function Confirm({
   label,
   aria,
   title,

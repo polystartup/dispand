@@ -42,8 +42,8 @@ test("only the organization's owner reaches its directory: not a member, a Job o
       { workspaceId: "sibling", name: "Sibling" },
     ],
     people: [
-      { userId: owner.ownerId, name: "Ada", email: "ada@example.com", role: "owner", workspaces: [] },
-      { userId: "pat", name: "pat", email: "pat@example.com", role: "member", workspaces: [{ workspaceId, role: "member" }] },
+      { userId: owner.ownerId, name: "Ada", email: "ada@example.com", role: "owner", elsewhere: false, workspaces: [] },
+      { userId: "pat", name: "pat", email: "pat@example.com", role: "member", elsewhere: false, workspaces: [{ workspaceId, role: "member" }] },
     ],
   });
   await expect(call(api.directory, undefined, { context: pat })).rejects.toMatchObject(missing);
@@ -91,10 +91,14 @@ test("a directory change runs as one organization-scoped transaction, its role r
   const outside = recorder.statements.filter(
     (s) => s.scope === SYSTEM || JSON.stringify(s.scope) !== JSON.stringify({ userId: owner.ownerId, organizationId }),
   );
-  // Only the middleware's ownership check runs under the person alone.
-  expect(outside.map((s) => [s.scope, s.sql.slice(0, 60)])).toEqual(
-    Array(3).fill([{ userId: owner.ownerId }, expect.stringMatching(/^select "role" from "organization_members"/)]),
-  );
+  // Only the middleware's ownership check runs under the person alone, and the directory's read of who belongs to another organization too, ids only, under SYSTEM.
+  const ownership = [{ userId: owner.ownerId }, expect.stringMatching(/^select "role" from "organization_members"/)];
+  expect(outside.map((s) => [s.scope, s.sql.slice(0, 70)])).toEqual([
+    ownership,
+    [SYSTEM, expect.stringMatching(/^select distinct "user_id" from "organization_members"/)],
+    ownership,
+    ownership,
+  ]);
   const audited = recorder.statements.filter((s) => /^insert into "audit"/.test(s.sql));
   expect(audited).toHaveLength(2);
   expect(await db.select({ workspaceId: audit.workspaceId, action: audit.action }).from(audit).where(eq(audit.action, "workspace.memberRemoved"))).toEqual([
@@ -286,7 +290,21 @@ test("the owner turns a member's two-factor off, with an Audit row in each works
 test("the owner doesn't turn off the two-factor of a person who belongs to another organization too", async () => {
   const { owner, pat, db } = await organization();
   await enrollTwoFactor(pat, "pat's password");
+  const elsewhere = async () => (await call(api.directory, undefined, { context: owner })).people.map((p) => [p.userId, p.elsewhere]);
+  expect(await elsewhere()).toEqual([
+    [owner.ownerId, false],
+    ["pat", false],
+  ]);
   await db.insert(organizationMembers).values({ organizationId: "foreign-org", userId: "pat", role: "member" });
-  await expect(call(api.disableTwoFactor, { userId: "pat" }, { context: owner })).rejects.toMatchObject({ code: "CONFLICT" });
+  await expect(call(api.disableTwoFactor, { userId: "pat" }, { context: owner })).rejects.toMatchObject({
+    code: "FORBIDDEN",
+    message: "This person belongs to another organization too, so you can't turn off their two-factor sign-in.",
+  });
+  expect(await db.select({ on: user.twoFactorEnabled }).from(user).where(eq(user.id, "pat"))).toEqual([{ on: true }]);
+  // The owner's list says so, for its screen to offer no button; it names no other organization.
+  expect(await elsewhere()).toEqual([
+    [owner.ownerId, false],
+    ["pat", true],
+  ]);
   expect(await db.select().from(twoFactor)).toHaveLength(1);
 });

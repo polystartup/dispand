@@ -1,13 +1,46 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Button } from "@/components/ui/button";
 import { SaveButton } from "@/components/ui/save";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { orpc } from "../../lib/api.ts";
 import { PasswordForm } from "./PasswordForm.tsx";
+import { TwoFactorForm } from "./TwoFactorForm.tsx";
 
 const MAX = 1000;
+
+/** Asks before leaving the backup codes on screen: they are never shown again. */
+export function LeaveCodes({
+  open,
+  onStay,
+  onLeave,
+  onCloseAutoFocus,
+}: {
+  open: boolean;
+  onStay: () => void;
+  onLeave: () => void;
+  onCloseAutoFocus?: () => void;
+}) {
+  const { t } = useTranslation("shell");
+  return (
+    <Dialog open={open} onOpenChange={(next) => !next && onStay()}>
+      <DialogContent onCloseAutoFocus={onCloseAutoFocus}>
+        <DialogTitle>{t("twoFactor.leaveTitle")}</DialogTitle>
+        <DialogDescription>{t("twoFactor.leaveText")}</DialogDescription>
+        <div className="flex flex-wrap justify-end gap-2">
+          <DialogClose asChild>
+            <Button variant="outline">{t("twoFactor.stay")}</Button>
+          </DialogClose>
+          <Button variant="destructive" onClick={onLeave}>
+            {t("twoFactor.leave")}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
 
 /**
  * Your profile where no page can show it (no workspace left, or the organization refused): the description and the
@@ -15,8 +48,17 @@ const MAX = 1000;
  */
 export function ProfileDialog({ open, onOpenChange, returnFocus }: { open: boolean; onOpenChange: (open: boolean) => void; returnFocus: () => void }) {
   const { t } = useTranslation("shell");
+  const [codesShown, setCodesShown] = useState(false);
+  // Leaving loses the backup codes on the page, so it asks first; staying gives the focus back to where it was.
+  const [leaving, setLeaving] = useState(false);
+  const before = useRef<Element>(null);
+  const change = (next: boolean) => {
+    if (next || !codesShown) return onOpenChange(next);
+    before.current = document.activeElement;
+    setLeaving(true);
+  };
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={change}>
       <DialogContent
         onCloseAutoFocus={(event) => {
           event.preventDefault();
@@ -27,6 +69,16 @@ export function ProfileDialog({ open, onOpenChange, returnFocus }: { open: boole
         <DialogDescription>{t("profile.hint")}</DialogDescription>
         <ProfileForm />
         <PasswordForm />
+        <TwoFactorForm onCodes={setCodesShown} />
+        <LeaveCodes
+          open={leaving}
+          onStay={() => setLeaving(false)}
+          onLeave={() => {
+            setLeaving(false);
+            onOpenChange(false);
+          }}
+          onCloseAutoFocus={() => (before.current as HTMLElement | null)?.focus()}
+        />
       </DialogContent>
     </Dialog>
   );

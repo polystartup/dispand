@@ -3,11 +3,18 @@ import { join } from "node:path";
 import { expect, test, vi } from "vitest";
 import { createI18n } from "./i18n.ts";
 
-const client = vi.hoisted(() => ({ signOut: vi.fn(), signIn: { email: vi.fn() }, changePassword: vi.fn() }));
+const client = vi.hoisted(() => ({
+  signOut: vi.fn(),
+  signIn: { email: vi.fn() },
+  getSession: vi.fn(),
+  changePassword: vi.fn(),
+  twoFactor: { verifyTotp: vi.fn(), verifyBackupCode: vi.fn() },
+}));
 vi.mock("better-auth/react", () => ({ createAuthClient: () => client }));
 const push = vi.hoisted(() => ({ unsubscribeDevice: vi.fn(async () => {}) }));
 vi.mock("./push.ts", () => push);
-const { AuthCallError, authCall, authErrorMessage, changePassword, signIn, signOut } = await import("./auth-call.ts");
+const { AuthCallError, authCall, authErrorMessage, changePassword, codeErrorMessage, confirmTwoFactor, signIn, signInWithCode, signOut, twoFactorState } =
+  await import("./auth-call.ts");
 
 test("authCall returns the data when the call succeeds", async () => {
   await expect(authCall(async () => ({ data: { ok: true }, error: null }))).resolves.toEqual({ ok: true });
@@ -79,6 +86,68 @@ test("successful sign-in broadcasts the session change", async () => {
   } finally {
     channel.close();
   }
+});
+
+test("a password that still needs a code tells no other tab: the code's own sign-in does", async () => {
+  const heard = vi.fn();
+  const channel = new BroadcastChannel("dispand-sign-out");
+  channel.onmessage = (event) => heard(event.data);
+  try {
+    client.signIn.email.mockResolvedValueOnce({ data: { twoFactorRedirect: true, twoFactorMethods: ["totp"] }, error: null });
+    expect(await signIn("ada@example.com", "test")).toEqual({ needsCode: true });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(heard).not.toHaveBeenCalled();
+    client.twoFactor.verifyTotp.mockResolvedValueOnce({ data: {}, error: null });
+    await signInWithCode("123456");
+    await vi.waitFor(() => expect(heard).toHaveBeenCalledWith("signed-in"));
+  } finally {
+    channel.close();
+  }
+});
+
+test("six digits, spaces and hyphens dropped, are an authenticator code; anything else is a backup code as it was made; no device is asked to be trusted", async () => {
+  client.twoFactor.verifyTotp.mockReset().mockResolvedValue({ data: {}, error: null });
+  client.twoFactor.verifyBackupCode.mockReset().mockResolvedValue({ data: {}, error: null });
+  await signInWithCode(" 123 456 ");
+  await signInWithCode("123-456");
+  expect(client.twoFactor.verifyTotp.mock.calls).toEqual([[{ code: "123456" }], [{ code: "123456" }]]);
+  // Better Auth compares the whole code, its hyphen after the fifth character included.
+  await signInWithCode(" aB3dE-fG7hI ");
+  await signInWithCode("aB3dE fG7hI");
+  await signInWithCode("aB3dEfG7hI");
+  expect(client.twoFactor.verifyBackupCode.mock.calls).toEqual(Array(3).fill([{ code: "aB3dE-fG7hI" }]));
+  await signInWithCode("12345");
+  expect(client.twoFactor.verifyBackupCode).toHaveBeenCalledTimes(4);
+  expect(client.twoFactor.verifyTotp).toHaveBeenCalledTimes(2);
+  await confirmTwoFactor("654-321");
+  expect(client.twoFactor.verifyTotp).toHaveBeenLastCalledWith({ code: "654321" });
+});
+
+test("twoFactorState says whether two-factor is on, and for which email; with no session it throws the 401, never Off", async () => {
+  client.getSession.mockResolvedValueOnce({ data: { user: { email: "ada@example.com", twoFactorEnabled: true } }, error: null });
+  expect(await twoFactorState()).toEqual({ on: true, email: "ada@example.com" });
+  client.getSession.mockResolvedValueOnce({ data: { user: { email: "ada@example.com", twoFactorEnabled: null } }, error: null });
+  expect(await twoFactorState()).toEqual({ on: false, email: "ada@example.com" });
+  client.getSession.mockResolvedValueOnce({ data: null, error: null });
+  await expect(twoFactorState()).rejects.toMatchObject({ status: 401 });
+});
+
+test("codeErrorMessage says what the two-factor plugin refused, by its code, and never blames the email", () => {
+  const en = createI18n("en").getFixedT(null, "auth");
+  const says = (status: number, code?: string) => codeErrorMessage(en, new AuthCallError(status, code));
+  expect(says(401, "INVALID_CODE")).toBe("That code didn't work. Codes change every 30 seconds, so enter the latest one.");
+  expect(says(401, "INVALID_BACKUP_CODE")).toBe("That code didn't work. Codes change every 30 seconds, so enter the latest one.");
+  expect(says(429, "ACCOUNT_TEMPORARILY_LOCKED")).toBe("Too many attempts. Wait a few minutes, then try again.");
+  expect(says(400, "TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE")).toBe("Too many attempts. Wait a few minutes, then try again.");
+  expect(says(401, "INVALID_TWO_FACTOR_COOKIE")).toBe("This sign-in took too long. Enter your password again.");
+  expect(says(400, "INVALID_PASSWORD")).toBe("That password isn't right. Try again.");
+  // The plugin's limit on requests has no code of its own.
+  expect(says(429)).toBe("Too many attempts. Wait a moment and try again.");
+  expect(says(400, "TOTP_NOT_ENABLED")).toBe("Something went wrong. Try again.");
+  expect(says(0)).toBe("Could not reach the server. Try again.");
+  // No session any more: Better Auth's own code, or none (`twoFactorState`).
+  expect(says(401, "UNAUTHORIZED")).toBe("Your session ended. Sign in again, then try again.");
+  expect(says(401)).toBe("Your session ended. Sign in again, then try again.");
 });
 
 test("changePassword ends the person's other sessions", async () => {

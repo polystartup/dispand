@@ -5,11 +5,12 @@ import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createI18n } from "../lib/i18n.ts";
 
-const auth = vi.hoisted(() => ({ signIn: vi.fn(), signOut: vi.fn(), authErrorMessage: () => "Sign-in failed" }));
+const auth = vi.hoisted(() => ({ signIn: vi.fn(), signInWithCode: vi.fn(), signOut: vi.fn(), authErrorMessage: () => "Sign-in failed" }));
 vi.mock("../lib/api.ts", async () => (await import("../test/fake-api.ts")).apiModule());
 const { fake } = await import("../test/fake-api.ts");
 const rpc = fake.workspace;
-vi.mock("../lib/auth-call.ts", () => auth);
+vi.mock("../lib/auth-call.ts", async (original) => ({ ...(await original<typeof import("../lib/auth-call.ts")>()), ...auth }));
+const { AuthCallError } = await import("../lib/auth-call.ts");
 const { Recipient } = await import("./-invitation.tsx");
 const token = "q".repeat(43);
 const summary = {
@@ -29,6 +30,7 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 beforeEach(() => {
+  auth.signIn.mockResolvedValue({ needsCode: false });
   rpc.acceptInvitation.mockResolvedValue(joined);
   rpc.registerInvitation.mockResolvedValue(joined);
 });
@@ -99,9 +101,28 @@ test("signing in from an invitation returns to the recipient's preview", async (
   expect(rpc.acceptInvitation).not.toHaveBeenCalled();
 });
 
+test("a code step left too long keeps the email and the pending invitation: the password, then a code, still open it", async () => {
+  const refresh = mount(null);
+  auth.signIn.mockResolvedValue({ needsCode: true });
+  auth.signInWithCode.mockRejectedValueOnce(new AuthCallError(401, "INVALID_TWO_FACTOR_COOKIE")).mockResolvedValueOnce(undefined);
+  fireEvent.change(screen.getByLabelText("Email"), { target: { value: "pat@example.test" } });
+  for (const last of [false, true]) {
+    fireEvent.change(await screen.findByLabelText("Password"), { target: { value: "password" } });
+    await submit("Sign in");
+    fireEvent.change(await screen.findByLabelText("Code"), { target: { value: "123456" } });
+    await submit("Sign in");
+    if (last) continue;
+    expect((await screen.findByRole("alert")).textContent).toBe("This sign-in took too long. Enter your password again.");
+    expect(document.activeElement).toBe(screen.getByLabelText("Password"));
+    expect(refresh).not.toHaveBeenCalled();
+  }
+  await vi.waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+  expect(auth.signIn.mock.calls.map(([email]) => email)).toEqual(["pat@example.test", "pat@example.test"]);
+});
+
 test("registration that succeeds before sign-in fails allows signing in again without reclaiming the link", async () => {
   rpc.registrationPreview.mockResolvedValue(summary);
-  auth.signIn.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(undefined);
+  auth.signIn.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce({ needsCode: false });
   mount(null);
   fireEvent.click(screen.getByText("Create an account"));
   fireEvent.change(screen.getByLabelText("Email"), { target: { value: "new@example.test" } });

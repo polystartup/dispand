@@ -11,7 +11,8 @@
     "deletionName": "Saisissez le nom de l’espace de travail exactement tel qu’il est pour le supprimer.",
     "deletionLast": "Une organisation garde au moins un espace de travail.",
     "selfHostedLimit": "La version auto-hébergée est limitée à un seul espace de travail",
-    "otherOrganization": "Cette personne appartient aussi à une autre organisation."
+    "otherOrganization": "Cette personne appartient aussi à une autre organisation.",
+    "twoFactorOtherOrganization": "Cette personne appartient aussi à une autre organisation : vous ne pouvez pas désactiver sa connexion en deux étapes."
   },
   "organization": {
     "refused": "Cette organisation ne peut pas être utilisée pour le moment."

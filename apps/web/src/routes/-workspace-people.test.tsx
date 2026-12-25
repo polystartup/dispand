@@ -23,6 +23,18 @@ const scope = { workspaceId: "w", organizationId: "o" };
 const managedScope = { ...scope, workspaceName: "Engineering", organizationName: "Northwind" };
 const owner = { userId: "owner", name: "Ada", email: "ada@example.com", twoFactor: false, role: "owner" as const };
 const member = { userId: "member", name: "Sam", email: "sam@example.com", twoFactor: false, role: "member" as const };
+/** The owner's organization, whose list says who belongs to another one too. */
+const directoryOf = (...people: { userId: string; name: string; email: string; role: "owner" | "manager" | "member"; elsewhere?: boolean }[]) => ({
+  workspaces: [],
+  people: people.map(({ userId, name, email, role, elsewhere = false }) => ({
+    userId,
+    name,
+    email,
+    role: role === "owner" ? role : ("member" as const),
+    elsewhere,
+    workspaces: [],
+  })),
+});
 
 afterEach(() => {
   cleanup();
@@ -169,8 +181,8 @@ test("the organization's owner deletes a person after a confirmation that says h
   organization.directory.mockResolvedValue({
     workspaces: [{ workspaceId: "w", name: "Engineering" }],
     people: [
-      { userId: "owner", name: "Ada", email: "ada@example.com", role: "owner", workspaces: [] },
-      { userId: "member", name: "Sam", email: "sam@example.com", role: "member", workspaces: [{ workspaceId: "w", role: "member" }] },
+      { userId: "owner", name: "Ada", email: "ada@example.com", role: "owner", elsewhere: false, workspaces: [] },
+      { userId: "member", name: "Sam", email: "sam@example.com", role: "member", elsewhere: false, workspaces: [{ workspaceId: "w", role: "member" }] },
     ],
   });
   open();
@@ -186,7 +198,7 @@ test("the organization's owner deletes a person after a confirmation that says h
   workspace.people.mockResolvedValue([owner]);
   organization.directory.mockResolvedValue({
     workspaces: [{ workspaceId: "w", name: "Engineering" }],
-    people: [{ userId: "owner", name: "Ada", email: "ada@example.com", role: "owner", workspaces: [] }],
+    people: [{ userId: "owner", name: "Ada", email: "ada@example.com", role: "owner", elsewhere: false, workspaces: [] }],
   });
   organization.archived.mockResolvedValue([{ userId: "member", name: "Sam", email: "sam@example.com", archivedAt: new Date(), purgeAfter: new Date() }]);
   await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete" }));
@@ -194,6 +206,85 @@ test("the organization's owner deletes a person after a confirmation that says h
   expect(organization.archiveMember.mock.calls[0]?.[0]).toEqual({ userId: "member" });
   // Now in Deleted people, restorable.
   expect(await screen.findByRole("button", { name: "Restore Sam" })).toBeTruthy();
+});
+
+test("the owner sees who has two-factor on, and turns a member's off after a confirmation; never their own", async () => {
+  const user = userEvent.setup();
+  workspace.managed.mockResolvedValue([managedScope]);
+  workspace.people.mockResolvedValue([
+    { ...owner, twoFactor: true },
+    { ...member, twoFactor: true },
+    { ...member, userId: "eve", name: "Eve", email: "eve@example.com" },
+  ]);
+  organization.directory.mockResolvedValue(directoryOf(owner, member));
+  let done!: () => void;
+  organization.disableTwoFactor.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        done = () => resolve({ disabled: true });
+      }),
+  );
+  open();
+  const turnOff = await screen.findByRole("button", { name: "Turn off two-factor sign-in for Sam" });
+  const row = async (email: string) => within((await screen.findAllByText(email))[0]!.closest("li")!);
+  expect((await row(member.email)).getByText("Two-factor sign-in")).toBeTruthy();
+  expect((await row(member.email)).getByText("On")).toBeTruthy();
+  // "Off" for a screen reader, a dash for the eye.
+  expect((await row("eve@example.com")).getByText("Off").className).toContain("sr-only");
+  expect((await row("eve@example.com")).getByText("—").getAttribute("aria-hidden")).toBe("true");
+  expect(screen.queryByRole("button", { name: "Turn off two-factor sign-in for Ada" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Turn off two-factor sign-in for Eve" })).toBeNull();
+
+  await user.click(turnOff);
+  const dialog = screen.getByRole("dialog", { name: "Turn off two-factor sign-in for Sam?" });
+  expect(
+    within(dialog).getByText("Sam will sign in with their password only until they turn it on again. Do this only once you know it is them asking."),
+  ).toBeTruthy();
+  await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  expect(organization.disableTwoFactor).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "Turn off two-factor sign-in for Sam" }));
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Turn off two-factor sign-in" }));
+  await vi.waitFor(() => expect(document.activeElement?.textContent).toBe("Turning off two-factor sign-in for Sam…"));
+  expect(organization.disableTwoFactor.mock.calls[0]?.[0]).toEqual({ userId: "member" });
+  workspace.people.mockResolvedValue([{ ...owner, twoFactor: true }, member]);
+  done();
+  expect(await screen.findByText("Two-factor sign-in turned off for Sam.")).toBe(document.activeElement);
+  await vi.waitFor(() => expect(screen.queryByRole("button", { name: "Turn off two-factor sign-in for Sam" })).toBeNull());
+});
+
+test("a refusal to turn a member's two-factor off says the server's reason", async () => {
+  const user = userEvent.setup();
+  workspace.managed.mockResolvedValue([managedScope]);
+  workspace.people.mockResolvedValue([owner, { ...member, twoFactor: true }]);
+  organization.directory.mockResolvedValue(directoryOf(owner, member));
+  organization.disableTwoFactor.mockRejectedValue(new Error("This person belongs to another organization too."));
+  open();
+  await user.click(await screen.findByRole("button", { name: "Turn off two-factor sign-in for Sam" }));
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Turn off two-factor sign-in" }));
+  expect((await screen.findByRole("alert")).textContent).toBe("This person belongs to another organization too.");
+});
+
+test("the owner is offered no switch-off for a person who belongs to another organization too", async () => {
+  workspace.managed.mockResolvedValue([managedScope]);
+  workspace.people.mockResolvedValue([
+    owner,
+    { ...member, twoFactor: true },
+    { ...member, userId: "eve", name: "Eve", email: "eve@example.com", twoFactor: true },
+  ]);
+  organization.directory.mockResolvedValue(directoryOf(owner, { ...member, elsewhere: true }, { ...member, userId: "eve", name: "Eve" }));
+  open();
+  expect(await screen.findByRole("button", { name: "Turn off two-factor sign-in for Eve" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Turn off two-factor sign-in for Sam" })).toBeNull();
+});
+
+test("a manager sees who has two-factor on, and can't turn it off", async () => {
+  workspace.managed.mockResolvedValue([managedScope]);
+  workspace.people.mockResolvedValue([owner, { ...member, twoFactor: true }]);
+  open([{ ...scope, name: "Engineering", role: "manager" }]);
+  expect(await screen.findByText("On")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /^Turn off two-factor sign-in/ })).toBeNull();
+  // The organization's list is its owner's: a manager's page doesn't ask for it.
+  expect(organization.directory).not.toHaveBeenCalled();
 });
 
 test("handing ownership over reads the person's roles again, then says who owns the organization", async () => {
@@ -210,8 +301,8 @@ test("handing ownership over reads the person's roles again, then says who owns 
   organization.directory.mockResolvedValue({
     workspaces: [{ workspaceId: "w", name: "Engineering" }],
     people: [
-      { userId: "owner", name: "Ada", email: "ada@example.com", role: "owner", workspaces: [] },
-      { userId: "member", name: "Sam", email: "sam@example.com", role: "member", workspaces: [] },
+      { userId: "owner", name: "Ada", email: "ada@example.com", role: "owner", elsewhere: false, workspaces: [] },
+      { userId: "member", name: "Sam", email: "sam@example.com", role: "member", elsewhere: false, workspaces: [] },
     ],
   });
   open();
