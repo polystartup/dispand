@@ -75,6 +75,9 @@ const NOT_USES: Record<string, string> = {
   "archive/test-fixture.ts": "the archive tests' records",
   "exports/history.ts": "gives a question's addressee to an export's encrypted file: never shows, answers or notifies one",
   "exports/scope.ts": "names the column among those whose person an export's file holds",
+  "imports/ground.ts": "copies an existing question with its addressee unchanged during an import: never shows, answers or notifies one",
+  "imports/join.ts": "copies an existing question with its addressee unchanged during an import: never shows, answers or notifies one",
+  "imports/write.ts": "copies an existing question with its addressee unchanged during an import: never shows, answers or notifies one",
   "retention/runs.ts": "lists the column among what retention keeps of a question: never reads, answers or notifies one",
   "notes/notes.ts":
     "a note's own addressee, written as its Job's Approval would go (`addresseeOf`), and the listings of a person's notes: a note is no question, it has no route",

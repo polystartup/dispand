@@ -184,6 +184,8 @@ export function resultOf(shown: HistoryRecord<"messages">["shown"], jobId: strin
       return { kind: shown.kind, runId: jobId };
     case "file":
       return { kind: shown.kind, attachmentId: shown.fileId, name: shown.name, size: shown.size };
+    case "switch":
+      return { kind: shown.kind, from: shown.from, to: shown.to };
     default: {
       const { kind, ...of } = shown;
       return { kind: "event", event: kind, ...of };
