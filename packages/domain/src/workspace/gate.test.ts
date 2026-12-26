@@ -358,6 +358,7 @@ test("every procedure called into a refused organization answers its refusal, bu
     "push.unsubscribe",
     "notifications.get",
     "notifications.update",
+    "workspace.invitationEmail",
     "workspace.mine",
     "workspace.managed",
     "workspace.contacts",
