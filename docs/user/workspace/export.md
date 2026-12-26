@@ -1,6 +1,6 @@
 ---
 title: Export a workspace
-description: Download an encrypted copy of a whole workspace, to move it to another install or keep as a backup, and release a workspace you exported to move.
+description: Move a workspace with an encrypted copy, or back it up.
 sidebar:
   order: 8
 ---
