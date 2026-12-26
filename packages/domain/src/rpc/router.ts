@@ -223,6 +223,7 @@ export const router: {
   notifications: typeof notifications;
   notes: typeof notesProcedures;
   connectedApps: typeof connectedApps;
+  accessTokens: typeof accessTokens;
   pages: typeof pages;
   widgets: typeof widgets;
   onboarding: typeof onboarding;
