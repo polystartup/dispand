@@ -390,6 +390,17 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "a sign-in begun and never finished, then disconnected, ended no account: a trigger allowed before uses the first one made";
   [`provided-client.test.ts`](packages/domain/src/tools/provided-client.test.ts): "a private Gmail account signed in to again is told apart by its mailbox's address, asked of Gmail once per sign-in, with no scope more, and kept sealed";
   [`microsoft-mail.test.ts`](packages/domain/src/tools/microsoft-mail.test.ts): "a private %s account signed in to again is told apart by what Graph says of it, once per sign-in, with no scope more".
+- **An opening to the workspace covers only the accounts its page named, or a proposal's card, whatever the agent has then, had before or is given since; a Job of such a trigger uses one only while the trigger's agent has its tool.**
+  [`private-named.test.ts`](packages/domain/src/triggers/private-named.test.ts): "a colleague gives the agent another tool of private accounts while the owner %s on a page that named Mail alone: no Job of the workspace uses it, %s first",
+  "opening a trigger, or allowing it again, carries over nothing it was for before: a tool given back needs allowing",
+  "an opening that names no account is for none, from a page and from a card, and a trigger open already keeps its own when a save names none",
+  "a proposal's card names the private accounts of each trigger it opens, as the items before it leave its agent; an agent names none itself",
+  "a consult from a workspace trigger whose agent lost the tool since its owner allowed it doesn't use their account; given back, it does".
+- **A trigger taken over takes nothing of its last owner's account to the next.**
+  [`private-named.test.ts`](packages/domain/src/triggers/private-named.test.ts): "taken over and made private in one save: what waits is refused, the walk is dropped, what is there already is a baseline, and no Job is its new owner's",
+  "a trigger taken over during its Job's call with a private account: the Job doesn't get the result",
+  "a poll of a shared account under way as someone takes the trigger over records nothing for them";
+  [`private-proposal.test.ts`](packages/domain/src/triggers/private-proposal.test.ts): "a take-over whose card named nothing that waits is refused once items do: its owner, and they, stay as they were".
 - **Opening a private trigger leaves nothing it took in while private: no reader finds any of it, and none starts a Job, whoever owns the trigger later and whatever its access becomes.**
   [`private-period.test.ts`](packages/domain/src/triggers/private-period.test.ts): "what a trigger took in while private is left for no procedure or tool to tell, and starts no Job, %s",
   "what a trigger already took while private is not taken for new once it is opened; what comes after is everyone's, whoever owns it next",
@@ -432,6 +443,7 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "a question still open as its person removes the agent allows nothing once answered, at the %s",
   "of two first-use answers, the one not used yet ends as its person removes the agent, at the %s",
   "an answer remembered for the run can't stand in for the first-use one";
+  [`private-openings.test.ts`](packages/domain/src/triggers/private-openings.test.ts): "an approval of a chat used as its person removes the agent from the account, or answers what was asked apart about the two, finishes, and so do they: %s first";
   [`own-account-asks.test.ts`](apps/runner/src/own-account-asks.test.ts): "a live chat of an agent its person removed starts a new session at their next message, which asks".
 - **A Job is told how a person's private account stands only in that person's own work.**
   [`own-sign-in-calls.test.ts`](packages/domain/src/tools/own-sign-in-calls.test.ts): "a Job reads how a person's account on a tool stands only in that person's own work; elsewhere, how the tool stands for the workspace";
