@@ -280,10 +280,9 @@ export const AuditDetails = z
     version: name,
     /** A connector grant's client, by the label Dispand gave it (`connector/`): never its URL. */
     clientLabel: name,
-    /** An access token's name, its read groups in one string (`jobs,rows`), and who revoked it (`tokens/`): never the token or its digest. */
+    /** An access token's name and its read groups in one string (`jobs,rows`) (`tokens/`): never the token or its digest. */
     tokenName: name,
     groups: z.string().regex(/^[a-z]+(,[a-z]+)*$/),
-    by: z.enum(["self", "manager"]),
     /** A skill package's name. */
     skillName: name,
     tableName: name,
@@ -416,8 +415,8 @@ export const AuditDetails = z
     /** The budget time zone, and a `budget.set`'s former one. */
     timeZone,
     timeZoneBefore: timeZone,
-    /** Who turned a person's two-factor on or off: themself, or their organization's owner. */
-    by: z.enum(["self", "owner"]),
+    /** Who turned a person's two-factor on or off: themself, or their organization's owner; who revoked an access token: its person, or a manager. */
+    by: z.enum(["self", "owner", "manager"]),
     /** A workspace team's name, its former one on a rename, and who a change added and removed: counts first, as long lists of ids are dropped (`MAX_DETAILS`). */
     teamName: name,
     previousName: name,
