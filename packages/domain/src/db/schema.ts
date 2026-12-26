@@ -1782,6 +1782,8 @@ export const proposals = pgTable(
     groups: jsonb("groups").$type<ProposalGroup[]>(),
     /** A fix Stem drafted from a plugin's newer version (`plugins/release-notes-job.ts`): for whom, and each edit. Null otherwise. */
     notes: jsonb("notes").$type<NotesDraft>(),
+    /** The notes of the drafted setup it was made from, for whoever approves it. Null: none. */
+    setupNotes: jsonb("setup_notes").$type<string[]>(),
     status: text("status", { enum: PROPOSAL_STATUSES }).notNull().default("draft"),
     // The Approval it was asked with.
     questionId: text("question_id"),
@@ -1793,8 +1795,8 @@ export const proposals = pgTable(
 
 /**
  * A manager's step: the left-out items, as `{ tool, input }`, whose references are `{ "$item": n }` to another of them or
- * `{ "$kept": n }` to an item of the member's proposal (`from`), resolved when it is sent; the setup's business name; and,
- * once sent, the proposal asked of that manager (`proposalId`, `to`).
+ * `{ "$kept": n }` to an item of the member's proposal (`from`), resolved when it is sent; the setup's business name and
+ * the notes of its draft, if any, for the manager to read; and, once sent, the proposal asked of that manager (`proposalId`, `to`).
  */
 /**
  * `stopped`: its approved items were not all made (one refused): it may be sent again. `current`: the workflow a
@@ -1804,6 +1806,7 @@ export type ManagerStep = {
   items: { tool: string; input: unknown; current?: { version: number; name: string }; overHold?: string }[];
   from: string | null;
   plugin: string | null;
+  notes?: string[];
   proposalId?: string;
   to?: string;
   stopped?: true;

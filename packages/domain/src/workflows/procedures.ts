@@ -237,6 +237,7 @@ export const SaveInput = z.object({
     .boolean()
     .optional()
     .describe("true: its schedule's runs use the workspace's model key. false: its owner's subscription, set only when they approve it. Left out, unchanged"),
+  enabled: z.literal(false).optional().describe("false: its schedule is paused. Left out, a new schedule is on, and one it has stays as it is"),
 });
 
 /**
@@ -259,7 +260,7 @@ async function save(
   await requireAgents(context.db, workspaceId, input.def);
   requireTables(tables, input.def);
   await requireTools(context.db, workspaceId, input.def);
-  const ask = { takeOver: input.takeOver, workspaceKey: input.workspaceKey };
+  const ask = { takeOver: input.takeOver, workspaceKey: input.workspaceKey, enabled: input.enabled };
   // Who saved its steps, shown to its schedule's owner: a Job's item's approver, else its person.
   const saver = personOfCall(context) ?? context.actorId;
   const row = await context.db.transaction(async (tx) => {
@@ -328,7 +329,7 @@ async function syncSchedule(
   context: Parameters<typeof ownershipAfter>[1],
   workflowId: string,
   def: WorkflowDef,
-  { now, ...ask }: OwnershipAsk & { now: Date },
+  { now, enabled, ...ask }: OwnershipAsk & { now: Date; enabled: false | undefined },
 ) {
   if (def.trigger.type !== "schedule") {
     await tx.delete(schedules).where(eq(schedules.workflowId, workflowId));
@@ -342,14 +343,14 @@ async function syncSchedule(
   if (existing) {
     await tx
       .update(schedules)
-      .set({ ...own, ...times })
+      .set({ ...own, ...times, enabled })
       .where(eq(schedules.workflowId, workflowId));
     const owned = ownershipChanges(existing, own);
     if (Object.keys(owned).length)
       await recordAudit(tx, { ...calledBy(context), action: "trigger.workflowSchedule", resource: { type: "workflow", id: workflowId }, details: owned });
     return;
   }
-  await tx.insert(schedules).values({ workflowId, ...own, cron, timezone, nextFireAt: nextFireAfter(cron, timezone, now), lastCheckedAt: now });
+  await tx.insert(schedules).values({ workflowId, ...own, enabled, cron, timezone, nextFireAt: nextFireAfter(cron, timezone, now), lastCheckedAt: now });
 }
 
 /** Pauses or resumes the workflow's schedule; resumed, it fires from now on (no catch-up for the pause). */

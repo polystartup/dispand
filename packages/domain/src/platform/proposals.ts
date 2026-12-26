@@ -497,17 +497,20 @@ export type ManagerStepMade = { stepId: string; title: string } & Pick<LeftOut, 
  * may make, for a manager's step on the conversation's setup card (`leaveOut`): with nothing else, there is no proposal
  * (`proposalId` null), only the step. `{ to }`: Dispand's words, asked of `to` rather than the Job's addressee (a manager's step sent);
  * `over`: by item, the workflow its save was first proposed over, refused once changed.
+ * `{ notes }`: the agent's words, with those of the drafted setup it is made from, checked with its draft; a manager's step
+ * keeps them too, and gives them back with its `to`.
  */
 export async function createProposal(
   app: PlatformApp,
   job: JobIdentity,
   { tools, scope }: Reach,
   input: unknown,
-  as: "agent" | "server" | { to: string; over: ManagerStep["items"] } = "agent",
+  as: "agent" | "server" | { to: string; over: ManagerStep["items"]; notes?: string[] } | { notes: string[] } = "agent",
 ): Promise<{ proposalId: string | null; managerStep?: ManagerStepMade } | { error: string }> {
   const { db } = app;
-  const words = as === "agent" ? "agent" : "server";
-  const to = typeof as === "object" ? as.to : undefined;
+  const notes = (typeof as === "object" && as.notes) || [];
+  const to = typeof as === "object" && "to" in as ? as.to : undefined;
+  const words = as === "server" || to !== undefined ? "server" : "agent";
   const parsed = (words === "agent" ? ProposeInput : SERVER_PROPOSAL).safeParse(input);
   if (!parsed.success) return { error: `propose needs items, each a tool's name and its input: ${issues(parsed.error)}` };
   if (parsed.data.items.length === 0) return { error: "A proposal lists at least one write" };
@@ -602,7 +605,7 @@ export async function createProposal(
     if (typeof prepared === "string") return { error: `${at}: ${prepared}` };
     const shown = tool.shown ? await tool.shown(app, job, kept) : undefined;
     if (typeof shown === "string") return { error: `${at}: ${shown}` };
-    const over = typeof as === "object" ? as.over[i] : undefined;
+    const over = typeof as === "object" && "over" in as ? as.over[i] : undefined;
     if (over?.current && canonical(over.current) !== canonical((shown as { current?: unknown } | undefined)?.current))
       return { error: `${at}: ${english("workflows.moved")}` };
     const id = (kept as { id?: unknown }).id;
@@ -645,6 +648,7 @@ export async function createProposal(
         outcome: outcome ?? null,
         difference: difference ?? null,
         groups: groups ?? null,
+        setupNotes: notes.length ? notes : null,
       });
     if (step) {
       await dropReplacedSteps(tx, job.runId, left!.step, items);
@@ -655,7 +659,7 @@ export async function createProposal(
         note: MANAGER_STEP_NOTE,
         instructions: [],
         required: true,
-        manager: { items: left!.step, from: id, plugin: parsed.data.plugin ?? null },
+        manager: { items: left!.step, from: id, plugin: parsed.data.plugin ?? null, ...(notes.length ? { notes } : {}) },
       });
     }
   });
@@ -1421,6 +1425,7 @@ export async function proposalView(db: Db, reader: string | Pick<JobIdentity, "r
     difference: row.difference,
     groups: row.groups,
     notes: row.notes ? await notesCard(db, row.notes, row.items) : null,
+    ...(row.setupNotes ? { setupNotes: row.setupNotes } : {}),
     ...view,
     ...(now ? { tables: now.tables, names: { ...view.names, ...now.names } } : {}),
     items: view.items.map((item, i) => {

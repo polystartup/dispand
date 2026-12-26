@@ -609,7 +609,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "platform/proposals.ts",
     "createProposal",
-    "if (id) await tx.insert(proposals).values({ id, ownerId: job.ownerId, runId: job.runId, agentId: job.agentId, items, plugin: parsed.data.plugin ?? null, outcome: outcome ?? null, difference: difference ?? null, groups: groups ?? null, });",
+    "if (id) await tx.insert(proposals).values({ id, ownerId: job.ownerId, runId: job.runId, agentId: job.agentId, items, plugin: parsed.data.plugin ?? null, outcome: outcome ?? null, difference: difference ?? null, groups: groups ?? null, setupNotes: notes.length ? notes : null, });",
     1,
     "copy",
   ],

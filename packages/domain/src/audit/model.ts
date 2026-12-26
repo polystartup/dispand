@@ -97,6 +97,7 @@ export const AUDIT_ACTIONS = [
   "plugin.autoOn",
   "plugin.autoOff",
   "plugin.notesRead",
+  "setup.exported",
   "workspace.created",
   "workspace.renamed",
   "workspace.runnerRegistered",
@@ -328,6 +329,10 @@ export const AuditDetails = z
     tables: n,
     triggers: n,
     kept: n,
+    /** What an export of the setup (`setup.exported`) carried beside those, what it left behind, and its values that look like a key. */
+    workflows: n,
+    leftBehind: n,
+    flagged: n,
     /** What a plugin's update (`plugin.updated`) found: definitions the new version adds (offered, made from Set up), elements it drops and removed; `kept` is the dropped ones left as the owner's own. */
     added: n,
     dropped: n,

@@ -38,6 +38,7 @@ import { runners } from "../runners/procedures.ts";
 import { marketplaces } from "../plugins/marketplace-procedures.ts";
 import { plugins } from "../plugins/procedures.ts";
 import { draft } from "../plugins/drafts.ts";
+import { exportSetup } from "../plugins/setup-export.ts";
 import { tools } from "../tools/procedures.ts";
 import { triggers } from "../triggers/procedures.ts";
 import { skills } from "../skills/procedures.ts";
@@ -213,7 +214,7 @@ export const router: {
   cases: typeof cases & typeof caseRuns;
   skills: typeof skills;
   marketplaces: typeof marketplaces;
-  plugins: typeof plugins;
+  plugins: typeof plugins & { exportSetup: typeof exportSetup };
   workflows: typeof workflows;
   runs: typeof runs;
   questions: typeof questions;
@@ -252,7 +253,7 @@ export const router: {
   cases: { ...cases, ...caseRuns },
   skills,
   marketplaces,
-  plugins,
+  plugins: { ...plugins, exportSetup },
   workflows,
   runs,
   questions,

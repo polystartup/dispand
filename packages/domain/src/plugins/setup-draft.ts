@@ -8,7 +8,7 @@ import { fields, tables } from "../data/tables.ts";
 import { english, isMessageKey, type MessageValues } from "../messages/index.ts";
 import { type ConsequenceKind, consequencesOf, MAX_BYTES, MAX_ITEMS, MAX_PLUGIN, parseWithRefs } from "../platform/proposals.ts";
 import { StorableText } from "../text.ts";
-import { catalogEntry } from "../tools/catalog.ts";
+import { CATALOG, catalogEntry } from "../tools/catalog.ts";
 import { tools } from "../tools/procedures.ts";
 import { BuildInput } from "../pages/build.ts";
 import type { Powers } from "../pages/powers.ts";
@@ -84,7 +84,13 @@ const DraftWorkflowDef = WorkflowDef.extend({
     )
     .max(50),
 });
-const DraftWorkflow = z.object({ name: SaveInput.shape.name, def: DraftWorkflowDef }).strict();
+const DraftWorkflow = z
+  .object({
+    name: SaveInput.shape.name,
+    def: DraftWorkflowDef,
+    enabled: z.boolean().optional().describe("false: its schedule starts paused, until a person resumes it. Left out, it is on"),
+  })
+  .strict();
 
 // A page as planned: Stem writes its code once the setup is in, then proposes it alone, as it does its own
 // (`pages_build`). Its powers are a page's powers on the draft's tables, by name: never "all", which reaches
@@ -109,6 +115,10 @@ const DraftPage = z
   })
   .strict();
 
+/** A draft's notes, and the characters of each, at most. */
+export const MAX_NOTES = 100;
+export const MAX_NOTE = 300;
+
 export const SetupDraft = z
   .object({
     /** The business or use case: what Stem's proposal names as its `plugin`. */
@@ -120,6 +130,11 @@ export const SetupDraft = z
     triggers: list(TriggerDefinition),
     workflows: list(DraftWorkflow),
     pages: z.array(DraftPage).max(MAX_PAGES).default([]),
+    notes: z
+      .array(StorableText(MAX_NOTE).trim().min(1))
+      .max(MAX_NOTES)
+      .optional()
+      .describe("What whoever approves it should know or do themselves once it is in, a sentence each: shown on its approval card"),
   })
   .strict();
 
@@ -147,6 +162,8 @@ export type DraftPreview =
       consequences: ConsequenceKind[];
       /** The agents that would follow third-party instructions (their community skills), and so ask before each change they make. */
       thirdParty: { agent: string; repository: string; skill: string }[];
+      /** The draft's own notes, for whoever approves it. */
+      notes: string[];
     };
 
 /** The input schema of each tool a draft's items call. */
@@ -204,6 +221,21 @@ function checkProblems(t: SetupDraft["triggers"][number], isTable: (name: string
   if (t.doneWhen?.rowMeets && (t.config.kind !== "primitive" || t.config.operations.includes("deleted")))
     out.push(["doneWhen.rowMeets", "Only a Table change of created or changed rows checks the row that started the Job"]);
   return out;
+}
+
+/** What is wrong with the draft's tools by URL. `used`: the tools its agents, polls and steps name, in lower case. */
+function urlToolProblems(tools: SetupDraft["tools"], used: ReadonlySet<string>): DraftProblem[] {
+  const problems: DraftProblem[] = [];
+  const add = (path: string, problem: string) => problems.push({ path, problem });
+  tools.forEach((t, i) => {
+    // An agent's `catalog:<id>` is always the catalog's entry.
+    if (t.name.toLowerCase().startsWith("catalog:")) add(`tools.${i}.name`, "A tool by URL isn't named catalog:…: rename it");
+    else if (!used.has(t.name.toLowerCase())) add(`tools.${i}`, `No agent uses “${t.name}”`);
+    // `tools_add_from_catalog` makes an entry under its own name, and a workspace's tools have one name each.
+    if (CATALOG.some((e) => used.has(`catalog:${e.id}`) && same(e.name, t.name)))
+      add(`tools.${i}.name`, `The catalog's “${t.name}” comes under that name too: give this one another`);
+  });
+  return problems;
 }
 
 function draftProblems(draft: SetupDraft): DraftProblem[] {
@@ -292,12 +324,13 @@ function draftProblems(draft: SetupDraft): DraftProblem[] {
       else if (!watched.primitive) add(`${at}.config.table`, `“${watched.name}” isn't primitive: no trigger watches it`);
       else
         fieldNames(config, t.doneWhen).forEach((name, j) => {
-          if (!has(watched.fields, name)) add(`${at}.${namedPath(config, j)}`, `“${name}” isn't a field of “${watched.name}”`);
+          if (!same(name, "Name") && !has(watched.fields, name)) add(`${at}.${namedPath(config, j)}`, `“${name}” isn't a field of “${watched.name}”`);
         });
     }
     for (const [path, problem] of checkProblems(t, (name) => !!table(name))) add(`${at}.${path}`, problem);
     if (config.kind === "poll") {
       if (config.catalog !== undefined) {
+        used.add(`catalog:${config.catalog}`.toLowerCase());
         const problem = toolProblem(draft, `catalog:${config.catalog}`);
         if (problem) add(`${at}.config.catalog`, problem);
       } else {
@@ -359,15 +392,11 @@ function draftProblems(draft: SetupDraft): DraftProblem[] {
         )
           add(`${at}.powers.deleteRows`, `Deleting these rows clears the cells of “${t.name}” that name them: add “${t.name}” to deleteRows`);
   });
-  draft.tools.forEach((t, i) => {
-    // An agent's `catalog:<id>` is always the catalog's entry.
-    if (t.name.toLowerCase().startsWith("catalog:")) add(`tools.${i}.name`, "A tool by URL isn't named catalog:…: rename it");
-    else if (!used.has(t.name.toLowerCase())) add(`tools.${i}`, `No agent uses “${t.name}”`);
-  });
+  problems.push(...urlToolProblems(draft.tools, used));
   return problems;
 }
 
-type Ref = string | { $item: number };
+type Ref = string | { $item: number; $field?: "Name" };
 
 /** The agents, each after the ones it consults, so it can name them; or the loop that keeps one from going first. */
 function consultOrder(agents: DraftAgent[]): DraftAgent[] | { problems: DraftProblem[] } {
@@ -536,21 +565,15 @@ function draftItems(
     items.push({ tool: "agents_create", input });
   }
 
+  // A table's Name field is made with the table: its item stands for it with `$field`.
+  const fieldRef = (table: string, field: string): Ref =>
+    same(field, "Name") ? { ...(tableNamed(table) as { $item: number }), $field: "Name" } : fieldOf.get(fieldKey(table, field))!;
   for (const t of triggersMade)
     items.push({
       tool: "triggers_create",
-      input: triggerInput(
-        t,
-        agentOf.get(t.agent.toLowerCase())!,
-        tableNamed,
-        (table, f) => fieldOf.get(fieldKey(table, f))!,
-        (key) => toolOf.get(key)!,
-      ),
+      input: triggerInput(t, agentOf.get(t.agent.toLowerCase())!, tableNamed, fieldRef, (key) => toolOf.get(key)!),
     });
 
-  // A table's Name field is made with the table: its item stands for it with `$field`.
-  const fieldRef = (table: string, field: string) =>
-    same(field, "Name") ? { ...(tableNamed(table) as { $item: number }), $field: "Name" } : fieldOf.get(fieldKey(table, field))!;
   for (const w of workflowsMade) {
     const agentRef = (name: string) => agentOf.get(name.toLowerCase())!;
     const { trigger } = w.def;
@@ -563,7 +586,8 @@ function draftItems(
       return s.action === "find-rows" ? { ...s, tableId, filters: s.filters.map(named) } : { ...s, tableId, inputs: s.inputs.map(named) };
     });
     const field = trigger.field.type === "chat" ? { ...trigger.field, agentId: agentRef(trigger.field.agentId) } : trigger.field;
-    items.push({ tool: "workflows_save", input: { name: w.name, def: { ...w.def, trigger: { ...trigger, field }, steps } } });
+    const paused = w.enabled === false ? { enabled: false } : {};
+    items.push({ tool: "workflows_save", input: { name: w.name, def: { ...w.def, trigger: { ...trigger, field }, steps }, ...paused } });
   }
 
   const pages: ProposalItem[] = draft.pages.map((p) => {
@@ -613,5 +637,14 @@ export function previewDraft(input: unknown, harnessOf: (agent: DraftAgent) => s
   if ("problems" in mapped) return mapped;
   const consequences = [...new Set(consequencesOf(mapped.items).map((c) => c.kind))].filter((k): k is ConsequenceKind => k !== "unclassified");
   const thirdParty = draft.agents.flatMap((a) => a.communitySkills.map((c) => ({ agent: a.name, ...c })));
-  return { draft, plugin: draft.business, items: mapped.items, pages: mapped.pages, drafted: mapped.drafted, consequences, thirdParty };
+  return {
+    draft,
+    plugin: draft.business,
+    items: mapped.items,
+    pages: mapped.pages,
+    drafted: mapped.drafted,
+    consequences,
+    thirdParty,
+    notes: draft.notes ?? [],
+  };
 }

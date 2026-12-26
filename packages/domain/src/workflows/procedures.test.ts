@@ -481,6 +481,17 @@ test("update with a schedule trigger creates the schedule, back to manual delete
   await expect(call(router.workflows.setScheduleEnabled, { id: wf.id, enabled: false }, { context: ctx })).rejects.toMatchObject({ code: "NOT_FOUND" });
 });
 
+test("a save with enabled: false pauses the schedule, new or there already, and one without leaves it as it is", async () => {
+  const { context, agent } = await setup();
+  const wf = await call(router.workflows.create, { name: "Ship" }, { context });
+  const def = onSchedule(withStep(wf.def, agent.id), "0 9 * * *");
+  const save = (more: object) => call(router.workflows.save, { name: "Ship", def, ...more }, { context });
+  expect((await save({ enabled: false })).schedule).toMatchObject({ enabled: false });
+  expect((await save({ id: wf.id })).schedule).toMatchObject({ enabled: true });
+  expect((await save({ id: wf.id, enabled: false })).schedule).toMatchObject({ enabled: false });
+  expect((await save({ id: wf.id })).schedule).toMatchObject({ enabled: false });
+});
+
 test("another workspace's person can't pause a workflow", async () => {
   const { context, agent } = await setup();
   const wf = await call(router.workflows.create, { name: "Ship" }, { context });

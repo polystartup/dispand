@@ -49,7 +49,7 @@ const OTHERS: Record<string, string[]> = {
       "plugins.tableChanges",
       "plugins.releaseNotes",
     ],
-    ...["plugins.nativePreview", "plugins.scanOf", "marketplaces.list", "tools.catalog"],
+    ...["plugins.nativePreview", "plugins.scanOf", "plugins.exportSetup", "marketplaces.list", "tools.catalog"],
   ],
   "a table's rows, which an agent writes there for the workspace, or for its person once they approved it": [
     "rows.list",

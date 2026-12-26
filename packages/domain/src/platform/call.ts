@@ -254,7 +254,8 @@ async function attempt(app: PlatformApp, job: JobIdentity, tool: PlatformTool, i
     if (tool === PROPOSE || tool === SETUP_PROPOSE) {
       const setup = tool === SETUP_PROPOSE ? await setupProposal(app.db, job, parsed.data as never) : null;
       if (setup && "problems" in setup) return refuse("invalid", problemsText(setup.problems));
-      const made = await createProposal(app, job, { tools: ALL_TOOLS.filter((t) => allowed(t, rights)), scope }, setup ? setup.proposal : parsed.data);
+      const reach = { tools: ALL_TOOLS.filter((t) => allowed(t, rights)), scope };
+      const made = await createProposal(app, job, reach, setup ? setup.proposal : parsed.data, setup ? { notes: setup.notes } : "agent");
       if ("error" in made) return refuse("invalid", made.error);
       if (made.proposalId && (await stopsAtChange(app, job, made.proposalId))) return refuse("case-change", CASE_STOPPED);
       const asks = made.proposalId
@@ -264,9 +265,9 @@ async function attempt(app: PlatformApp, job: JobIdentity, tool: PlatformTool, i
       if (made.managerStep) await showSetup(app, job);
       const next = made.managerStep ? `${asks} ${managerStepNext(made.managerStep)}` : asks;
       if (!setup) return done({ ok: true, output: { ...made, next } });
-      const { drafted, pages } = setup;
+      const { drafted, pages, notes } = setup;
       const later = pages.length ? ` Once it is applied, propose each page alone: write its code with artifact_show, then one pages_build item.` : "";
-      return done({ ok: true, output: { ...made, drafted, pages, next: next + later } });
+      return done({ ok: true, output: { ...made, drafted, pages, ...(notes.length ? { notes } : {}), next: next + later } });
     }
     if (tool === APPLY) return done(await applyProposal(app, job, (parsed.data as { proposalId: string }).proposalId));
     // Text from outside reaches only a session that can run steered: before an item is taken or anything is fetched.

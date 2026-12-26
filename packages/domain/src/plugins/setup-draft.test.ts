@@ -4,7 +4,7 @@ import { plugins } from "../db/schema.ts";
 import { consequencesOf, MAX_BYTES, MAX_ITEMS } from "../platform/proposals.ts";
 import { ownerContext } from "../runners/test-support.ts";
 import type { PluginDefinitions } from "./definitions.ts";
-import { type DraftPreview, previewDraft } from "./setup-draft.ts";
+import { type DraftPreview, MAX_NOTE, MAX_NOTES, previewDraft } from "./setup-draft.ts";
 import { setupItems } from "./setup.ts";
 import { workflowEffects } from "../workflows/model.ts";
 import { MAX_PAGES } from "../pages/procedures.ts";
@@ -263,6 +263,58 @@ test("a trigger's condition on a field its table doesn't have is a problem", () 
     ];
   });
   expect(problemsOf(draft)).toEqual([{ path: "triggers.1.config.conditions.1.fieldId", problem: "“Phone” isn't a field of “Matters”" }]);
+});
+
+test("a trigger watches, conditions on and checks the Name field its table is made with", () => {
+  const d = withDraft((x) => {
+    const named = { fieldId: "name", op: "not-empty" };
+    x.triggers[1] = {
+      ...x.triggers[1]!,
+      config: { kind: "primitive", table: "Matters", operations: ["updated"], fields: ["Name", "Stage"], conditions: [named] },
+      doneWhen: { rowMeets: [named] },
+    } as never;
+  });
+  const { items } = ok(previewDraft(d, harnessOf));
+  const at = (tool: string, name: string) => items.findIndex((i) => i.tool === tool && (i.input as { name?: string }).name === name);
+  const name = { $item: at("tables_create", "Matters"), $field: "Name" };
+  expect(items[at("triggers_create", "Stage change")]!.input).toMatchObject({
+    config: { fields: [name, { $item: at("fields_create", "Stage") }], conditions: [{ fieldId: name }] },
+    doneWhen: { rowMeets: [{ fieldId: name }] },
+  });
+});
+
+test("a tool by URL can't take the name of a catalog tool the draft uses, whatever uses it", () => {
+  const named = (name: string) => withDraft((d) => ((d.tools[0]!.name = name), (d.agents[1]!.tools = [name])));
+  expect(problemsOf(named("gmail"))).toEqual([{ path: "tools.0.name", problem: "The catalog's “gmail” comes under that name too: give this one another" }]);
+  // Only its poll uses the entry.
+  const polled = named("Gmail");
+  polled.agents[0]!.tools = [];
+  expect(problemsOf(polled)).toContainEqual({ path: "tools.0.name", problem: "The catalog's “Gmail” comes under that name too: give this one another" });
+  expect(problemsOf(named("GitHub"))).toEqual([]);
+});
+
+test("a draft's notes come back with its preview, change none of its items, and are capped", () => {
+  const plain = ok(previewDraft(draft, harnessOf));
+  expect(plain.notes).toEqual([]);
+  const noted = (notes: unknown) => ({ ...draft, notes });
+  const preview = ok(previewDraft(noted(["Turn it on once you've tried it."]), harnessOf));
+  expect(preview.notes).toEqual(["Turn it on once you've tried it."]);
+  expect(preview.items).toEqual(plain.items);
+  expect(ok(previewDraft(noted(Array(MAX_NOTES).fill("x".repeat(MAX_NOTE))), harnessOf)).notes).toHaveLength(MAX_NOTES);
+  for (const wrong of [Array(MAX_NOTES + 1).fill("x"), ["x".repeat(MAX_NOTE + 1)], [" "], "x"]) expect(problemsOf(noted(wrong))).not.toEqual([]);
+});
+
+test("a workflow drafted off is saved with its schedule paused; on or left out, its item doesn't say", () => {
+  const saved = (enabled?: boolean) =>
+    ok(
+      previewDraft(
+        withWorkflow((w) => Object.assign(w, enabled === undefined ? {} : { enabled })),
+        harnessOf,
+      ),
+    ).items.at(-1)!.input as { enabled?: boolean };
+  expect(saved(false).enabled).toBe(false);
+  expect(saved(true)).not.toHaveProperty("enabled");
+  expect(saved()).not.toHaveProperty("enabled");
 });
 
 test("a trigger's check names one of the draft's tables, and on the row only a field of its table and only on a Table change", () => {

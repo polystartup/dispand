@@ -1518,6 +1518,10 @@ Its JSON Schema:
               "steps",
               "edges"
             ]
+          },
+          "enabled": {
+            "description": "false: its schedule starts paused, until a person resumes it. Left out, it is on",
+            "type": "boolean"
           }
         },
         "required": [
@@ -1644,6 +1648,16 @@ Its JSON Schema:
           "purpose"
         ],
         "additionalProperties": false
+      }
+    },
+    "notes": {
+      "description": "What whoever approves it should know or do themselves once it is in, a sentence each: shown on its approval card",
+      "maxItems": 100,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 300
       }
     }
   },

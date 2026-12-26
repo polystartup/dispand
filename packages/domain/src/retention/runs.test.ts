@@ -189,6 +189,7 @@ async function pastRun(
       outcome: "Track the salaries paid",
       difference: "Each salary paid then gets a row.",
       groups: [{ name: "Salaries are tracked", items: [0, 1, 2] }],
+      setupNotes: ["Salaries of 3,000 were left out."],
     },
     // One call each, as a steered Job's are stored (`proposeCall`): never asked for, declined, and asked still.
     { ...proposal, id: `${id}_prop_draft`, items: [{ tool: "memory_update", input: entry }], status: "draft" },

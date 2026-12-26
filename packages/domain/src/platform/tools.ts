@@ -1535,6 +1535,7 @@ export const NOT_TOOLS: string[] = [
   "plugins.nativePreview",
   "plugins.setupPreview",
   "plugins.setUp",
+  "plugins.exportSetup",
   "plugins.resetOverride",
   "plugins.conflicts",
   "plugins.resolveConflict",

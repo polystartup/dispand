@@ -176,7 +176,7 @@ export const RUN_ROWS = [
   // asked is then never asked.
   rows(
     proposals,
-    ["outcome", "difference", "groups", "items", "notes"],
+    ["outcome", "difference", "groups", "items", "notes", "setupNotes"],
     ["id", "ownerId", "runId", "agentId", "plugin", "status", "questionId", "createdAt", "settledAt"],
   ),
   // What the agent asked its person to do goes; that it did, and whether it was done, stays.
@@ -261,7 +261,10 @@ export async function removeRunContent(db: Db, runId: string, now: Date): Promis
       .set({ payload: payloadKept, answer: sql`case when ${questions.answer} is null then null else ${answerKept} end`, remember: null })
       .where(and(eq(questions.runId, runId), ne(questions.status, "pending")));
     // Whatever its status: a run's end withdraws a proposal still asked (`withdrawProposal`), so none waits for an answer here.
-    await tx.update(proposals).set({ outcome: null, difference: null, groups: null, items: itemsKept, notes: null }).where(eq(proposals.runId, runId));
+    await tx
+      .update(proposals)
+      .set({ outcome: null, difference: null, groups: null, items: itemsKept, notes: null, setupNotes: null })
+      .where(eq(proposals.runId, runId));
     await tx.update(setupSteps).set({ title: "", note: null, instructions: [], otherwise: null, manager: null }).where(eq(setupSteps.runId, runId));
     await tx.delete(cloudSessions).where(inArray(cloudSessions.stepRunId, steps));
     await tx.delete(notes).where(eq(notes.runId, runId));
