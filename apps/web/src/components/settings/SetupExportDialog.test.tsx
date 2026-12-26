@@ -186,7 +186,7 @@ test("a text's label says where it is, and a row named in one has its own warnin
     kind: "poll" as const,
     catalog: "gmail",
     action: "search_threads",
-    arguments: { query: "in:inbox" },
+    arguments: { query: "in:inbox", top: 25, unread: true, folder: null },
     itemsPath: "",
     idPath: "id",
     interval: 300,
@@ -199,6 +199,13 @@ test("a text's label says where it is, and a row named in one has its own warnin
   const field = await screen.findByLabelText("Mail in › poll › arguments › query");
   expect(field).toHaveProperty("value", "in:inbox");
   expect(field.closest("[data-flagged]")?.textContent).toContain("Names a row of this workspace");
+  // Whatever goes out in the file shows, a number, a yes or no and null included.
+  for (const [key, text] of [
+    ["top", "25"],
+    ["unread", "true"],
+    ["folder", "null"],
+  ])
+    expect(screen.getByLabelText(`Mail in › poll › arguments › ${key}`)).toHaveProperty("value", text);
 });
 
 test("each address that goes out is an item to untick, and a problem on it shows under it, not under a catalog tool", async () => {
