@@ -33,11 +33,12 @@ export async function numberInstall(at: Source, names: Names) {
   const accounts = await read(authTx, "accounts", db.account, among(db.account.userId, here), db.account.createdAt, db.account.id);
   // Opened here, sealed again with the secret of the install it moves to: it goes with the password's account.
   const open = (data: string) => symmetricDecrypt({ key: at.authKey, data });
-  const twoFactors = await Promise.all(
-    (await all(rowsOf(authTx, db.twoFactor, { where: among(db.twoFactor.userId, here), order: [db.twoFactor.userId] }))).map(async (t) => ({
-      userId: t.userId,
-      sealed: { secret: await open(t.secret), backupCodes: await open(t.backupCodes), verified: t.verified },
-    })),
+  const twoFactors = new Map(
+    await Promise.all(
+      (await all(rowsOf(authTx, db.twoFactor, { where: among(db.twoFactor.userId, here), order: [db.twoFactor.userId] }))).map(
+        async (t) => [t.userId, { secret: await open(t.secret), backupCodes: await open(t.backupCodes), verified: t.verified }] as const,
+      ),
+    ),
   );
   const organizations = await read(tx, "organizations", db.organizations, eq(db.organizations.id, at.organizationId), db.organizations.id);
   const enrollments = await read(
@@ -109,7 +110,8 @@ export async function numberInstall(at: Source, names: Names) {
   const sends = await all(rowsOf(tx, emailSends, { where: and(eq(emailSends.workspaceId, w), among(emailSends.userId, here)), order: [emailSends.userId] }));
   return {
     here,
-    ...{ accounts, twoFactors, organizations, enrollments, limits, personalGrants, planCaps, connections, clients, clientResources, resources, tokens, consents },
+    accounts: accounts.map((a) => ({ ...a, twoFactor: (a.providerId === "credential" && twoFactors.get(a.userId)) || null })),
+    ...{ organizations, enrollments, limits, personalGrants, planCaps, connections, clients, clientResources, resources, tokens, consents },
     ...{ pushSubscriptions: subscriptions, pushKeys: keys, settings, sends, leftOut },
   };
 }
@@ -188,7 +190,6 @@ export function installOf(at: Source, rows: Awaited<ReturnType<typeof numberInst
       ...{ id: named("accounts", a.id), personId: person(a.userId), providerId: a.providerId, accountId: a.accountId === a.userId ? null : a.accountId },
       // Never the tokens a provider gave: the next sign-in there gets new ones.
       ...{ password: a.password, scope: a.scope, createdAt: a.createdAt, updatedAt: a.updatedAt },
-      twoFactor: (a.providerId === "credential" && rows.twoFactors.find((t) => t.userId === a.userId)?.sealed) || null,
     })),
     organizations: each(rows.organizations, (o) => ({ ...o, id: named("organizations", o.id) })),
     enrollments: each(rows.enrollments, (e) => {

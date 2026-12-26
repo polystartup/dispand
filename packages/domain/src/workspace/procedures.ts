@@ -30,7 +30,6 @@ import { manages } from "./authorize.ts";
 import { auditedEverywhere } from "./organization.ts";
 import { createTeam, deleteTeam, teams, updateTeam } from "./teams.ts";
 
-
 /** The workspace's checkpoint. */
 const checkpoint = memberProcedure.handler(async ({ context }) => ({ checkpoint: await checkpointOf(context.db, context.access.workspaceId) }));
 

@@ -404,7 +404,10 @@ async function webhook() {
     const body = JSON.stringify({ key });
     const sent = { body, raw: Buffer.from(body), bytes: body.length, contentType: "application/json", key };
     const { result } = await receiveDelivery(context.db, context.secrets, {
-      ...{ secret: path.slice("/hooks/".length), signatures: { github: null, githubEvent: null, stripe: null, hmac: null, standard: null, standardId: null, standardTimestamp: null } },
+      ...{
+        secret: path.slice("/hooks/".length),
+        signatures: { github: null, githubEvent: null, stripe: null, hmac: null, standard: null, standardId: null, standardTimestamp: null },
+      },
       ...sent,
     });
     return result;
