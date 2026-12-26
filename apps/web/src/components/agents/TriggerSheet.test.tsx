@@ -1158,8 +1158,9 @@ test("TriggerSheet › the signature check offers Standard Webhooks after the ot
   // Typing again takes the refusal away; the secret is good with or without whsec_.
   await user.clear(field);
   expect(screen.queryByRole("alert")).toBeNull();
-  await user.type(field, "MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw{Enter}");
-  expect(fake.triggers.setSignature.mock.calls[0]![0]).toEqual({ id: expect.any(String), preset: "standard", secret: "MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw" });
+  const base64Of24Bytes = "A".repeat(32);
+  await user.type(field, `${base64Of24Bytes}{Enter}`);
+  expect(fake.triggers.setSignature.mock.calls[0]![0]).toEqual({ id: expect.any(String), preset: "standard", secret: base64Of24Bytes });
 });
 
 test("TriggerSheet › with Standard Webhooks checked, the sheet says so and offers Only these events", () => {
