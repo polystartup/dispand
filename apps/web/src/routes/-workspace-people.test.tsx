@@ -52,6 +52,7 @@ function open(workspaces: Workspace[] = [{ ...scope, name: "Engineering", role: 
   // The organization's data retention, shown to its owner below the directory.
   if (!organization.retention.getMockImplementation()) organization.retention.mockResolvedValue({ personDays: 90, auditDays: 730, contentDays: 90 });
   workspace.invitations.mockResolvedValue([]);
+  if (!workspace.invitationEmail.getMockImplementation()) workspace.invitationEmail.mockResolvedValue({ offered: false });
   if (!workspace.teams.getMockImplementation()) workspace.teams.mockResolvedValue([]);
   // An owner's page also lists the people the organization deleted: none, unless a test says so.
   if (!organization.archived.getMockImplementation()) organization.archived.mockResolvedValue([]);
@@ -385,6 +386,7 @@ test("a workspace manager who doesn't own the organization sees no Delete and no
   workspace.managed.mockResolvedValue([managedScope]);
   workspace.people.mockResolvedValue([owner, member]);
   workspace.invitations.mockResolvedValue([]);
+  workspace.invitationEmail.mockResolvedValue({ offered: false });
   const client = createQueryClient({ defaultOptions: { queries: { retry: false } } });
   const Page = Route.options.component as () => React.JSX.Element;
   render(

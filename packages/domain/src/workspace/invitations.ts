@@ -169,6 +169,9 @@ export const inviteToWorkspaces = orgOwnerProcedure.input(z.object({ email: Emai
   return { ...made, emailed: await emailInvitation(context, { ...made, email: input.email, workspaces: input.workspaces }) };
 });
 
+/** Whether this install e-mails an invitation once it is made (`InitialContext.inviteEmail`), so the dialog says so before. */
+export const invitationEmail = signedInProcedure.use(notJob).handler(({ context }) => ({ offered: !!context.inviteEmail }));
+
 export const invitations = signedInProcedure
   .use(notJob)
   .input(Scope)

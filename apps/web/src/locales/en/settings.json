@@ -127,6 +127,8 @@
     "email": "Email address",
     "role": "Workspace role",
     "create": "Create link",
+    "createAndSend": "Create and send link",
+    "mailedBefore": "Dispand e-mails the link to this address as soon as you create it: check the address first.",
     "createFailed": "Could not create an invitation. Try again."
   },
   "dataRetention": {

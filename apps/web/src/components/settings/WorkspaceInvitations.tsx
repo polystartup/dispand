@@ -98,12 +98,15 @@ type InviteProps = { scope: Scope; names: Names; choices?: Choices; pending?: In
 function CreateInvitation(props: InviteProps) {
   const { t } = useTranslation("settings");
   const [open, setOpen] = useState(false);
+  // Known before the dialog opens, and asked again until it is: once made, the link goes to whatever address was typed.
+  const mails = useQuery(orpc.workspace.invitationEmail.queryOptions({ retry: false, refetchInterval: (query) => (query.state.data ? false : 5000) })).data
+    ?.offered;
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button disabled={!props.pending}>{t("invitations.invite")}</Button>
+        <Button disabled={!props.pending || mails === undefined}>{t("invitations.invite")}</Button>
       </DialogTrigger>
-      {open && <InviteForm {...props} />}
+      {open && <InviteForm {...props} mails={!!mails} />}
     </Dialog>
   );
 }
@@ -139,7 +142,7 @@ function RoleChoice({ name, value, disabled, onChange }: { name: string; value: 
   );
 }
 
-function InviteForm({ scope, names, choices, pending, onCreated }: InviteProps) {
+function InviteForm({ scope, names, choices, pending, onCreated, mails }: InviteProps & { mails: boolean }) {
   const { t } = useTranslation(["settings", "common"]);
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<Role>("member");
@@ -229,7 +232,10 @@ function InviteForm({ scope, names, choices, pending, onCreated }: InviteProps) 
     >
       <DialogTitle>{t("invitations.invite")}</DialogTitle>
       {sent}
-      <DialogDescription className="wrap-anywhere">{t(choices ? "invitations.instructionsSeveral" : "invitations.instructions", names)}</DialogDescription>
+      <DialogDescription className="wrap-anywhere">
+        {t(choices ? "invitations.instructionsSeveral" : "invitations.instructions", names)}
+        {mails && ` ${t("invitations.mailedBefore")}`}
+      </DialogDescription>
       <form
         className="space-y-4"
         onSubmit={(event) => {
@@ -280,7 +286,7 @@ function InviteForm({ scope, names, choices, pending, onCreated }: InviteProps) 
             </Button>
           </DialogClose>
           <SaveButton mutation={invite} errorText={t("invitations.createFailed")} disabled={choices && !picked.length}>
-            {t("invitations.create")}
+            {t(mails ? "invitations.createAndSend" : "invitations.create")}
           </SaveButton>
         </div>
       </form>
