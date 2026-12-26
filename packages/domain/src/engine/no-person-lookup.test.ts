@@ -463,7 +463,8 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   ["runners/grants.ts", "ownActor", "const person = run.ownerId;", 1, "identity"],
   // Whether a consult's asking Jobs are all the person's, and whose private account a tool's call may use.
   ["runners/grants.ts", "firstOf", "if (asker?.ownerId !== run.ownerId) return null;", 1, "identity"],
-  ["runners/grants.ts", "ownWork", "return { person: found.run.ownerId, shared: false, ...(openedFor ? { openedFor } : {}), ...fired };", 1, "identity"],
+  // The run's own person, whose private account it is.
+  ["runners/grants.ts", "ownWork", "return { person: found.run.ownerId, shared: false, ...(by ? { openedFor: by.openedFor } : {}), ...fired };", 1, "identity"],
   // Whether the reader is the run's person, who alone is told what they were asked about their own account.
   ["workflows/procedures.ts", "snapshot", "const theirs = ownerId === run.ownerId && !reader.job;", 1, "identity"],
   ["jobs/procedures.ts", "get", "const theirs = context.ownerId === run.ownerId && !context.job;", 1, "identity"],
