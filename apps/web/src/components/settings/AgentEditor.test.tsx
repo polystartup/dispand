@@ -113,7 +113,8 @@ test("a failed CLI removal keeps the rule visible and gives a retry message", as
 });
 
 test("a refused change to Ask before use says so, by its tool, and leaves the switch as it is saved", async () => {
-  const asks: Asks = [{ toolId: "tool_mail", name: "Mail", actions: [{ name: "send", description: "", readOnly: false, permission: "run" }] }];
+  const last30Days = { asked: 0, allowed: 0, declined: 0, people: 0, ran: 0 };
+  const asks: Asks = [{ toolId: "tool_mail", name: "Mail", actions: [{ name: "send", description: "", readOnly: false, permission: "run", last30Days }] }];
   const mail = { ...agent, tools: [{ toolId: "tool_mail", name: "Mail", explicit: true }] } as unknown as Agent;
   const user = mount(mail, undefined, undefined, undefined, asks);
   fake.agents.setToolPermission.mockRejectedValue(new Error("private failure"));
@@ -369,4 +370,31 @@ test("after a save, the next one is read from what the server kept: a name it tr
   await user.click(screen.getByRole("button", { name: "Save" }));
   expect(fake.agents.update.mock.calls[0]![0]).toMatchObject({ name: "Editor", read: { name: "Writer" } });
   expect(fake.agents.update.mock.calls[1]![0]).toMatchObject({ name: "Editor", read: { name: "Editor", description: "" } });
+});
+
+test("how a tool's action was used shows once its counts are read: nothing of it while they load, nor when they can't be read", async () => {
+  const last30Days = { asked: 2, allowed: 1, declined: 1, people: 1, ran: 0 };
+  const read = [{ toolId: "tool_mail", name: "Mail", actions: [{ name: "send", description: "", readOnly: false, permission: "ask" as const, last30Days }] }];
+  const shown = { ...agent, tools: [{ toolId: "tool_mail", name: "Mail", explicit: true, lockedBy: [] }] } as unknown as Agent;
+  // `mount` sets the read's answer as it renders, so each is set after it and read again.
+  const again = async (answer: Promise<typeof read>) => {
+    mount(shown);
+    cleanup();
+    fake.agents.toolAsk.mockReturnValue(answer);
+    render(
+      <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <AgentEditor agent={shown} />
+      </QueryClientProvider>,
+    );
+    await screen.findByRole("button", { name: "Remove Mail" });
+  };
+  let arrive!: (list: typeof read) => void;
+  await again(new Promise((resolve) => (arrive = resolve)));
+  expect(screen.queryByText(/30 days/)).toBeNull();
+  arrive(read);
+  expect(await screen.findByText("Asked 2 times in 30 days: 1 allowed, 1 declined, by 1 person.")).toBeTruthy();
+  cleanup();
+  await again(Promise.reject(refused("INTERNAL_SERVER_ERROR", "Failed")));
+  await vi.waitFor(() => expect(fake.agents.toolAsk.mock.settledResults.at(-1)?.type).toBe("rejected"));
+  expect(screen.queryByText(/30 days/)).toBeNull();
 });

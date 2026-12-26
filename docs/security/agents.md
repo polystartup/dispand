@@ -725,6 +725,10 @@
   Disabled names survive temporary discovery omissions. Catalog entries may supply initial
   disabled names. Availability changes invalidate previously frozen setup grants through the
   tool's permission revision, so an old approval cannot override the new availability.
+- **How an action was used is told as numbers only.** `agents.toolAsk` gives every member, and a Job that may configure the workspace, how
+  often each action was asked about, allowed, declined and ran unasked in the agent's Jobs in the last 30 days, and how many people answered
+  (`agents/action-counts.ts`). Private conversations count, so a member can learn from a change of these numbers that the agent used an
+  action, never in which conversation, for whom or with what: no name, id, argument or word leaves the read.
 - **Remembered tool decisions have a server-owned subject and scope.** The storage helper
   `agents/remember.ts` accepts a pending question id and the owner's decision, never a subject
   supplied by a client. It requires the question's explicit server offer, an owner answer, a

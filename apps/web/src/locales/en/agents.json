@@ -117,6 +117,15 @@
     "readOnly": "read-only, according to the tool",
     "ask": "Ask before use",
     "askLabel": "Ask before {{tool}} {{action}}",
+    "asked_nobody_one": "Asked {{count}} time in 30 days: {{allowed}} allowed, {{declined}} declined.",
+    "asked_nobody_other": "Asked {{count}} times in 30 days: {{allowed}} allowed, {{declined}} declined.",
+    "asked_single_one": "Asked {{count}} time in 30 days: {{allowed}} allowed, {{declined}} declined, by {{people}} person.",
+    "asked_single_other": "Asked {{count}} times in 30 days: {{allowed}} allowed, {{declined}} declined, by {{people}} person.",
+    "asked_many_one": "Asked {{count}} time in 30 days: {{allowed}} allowed, {{declined}} declined, by {{people}} people.",
+    "asked_many_other": "Asked {{count}} times in 30 days: {{allowed}} allowed, {{declined}} declined, by {{people}} people.",
+    "ran_one": "Ran {{count}} time in 30 days without asking.",
+    "ran_other": "Ran {{count}} times in 30 days without asking.",
+    "unused": "Not used in 30 days.",
     "note": "Disabled actions stop immediately. Re-enabled actions are available in a new CLI session."
   },
   "cliRules": {

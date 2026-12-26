@@ -31,6 +31,7 @@ import { managerProcedure, manages, memberProcedure, notJob, type Admitted, type
 import { DailyRange, unknownZone } from "../audit/daily.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
 import { readableRun } from "../workspace/access.ts";
+import { actionCounts } from "./action-counts.ts";
 import { type AgentChanges, beforeRemoval, recordAgentUpdated } from "./audit.ts";
 import { lockAgents, lockTables } from "../engine/step-rows.ts";
 import { MAX_SESSION_NATIVE_PLUGINS } from "../engine/tooling.ts";
@@ -674,7 +675,7 @@ const record = memberProcedure
 
 /**
  * The actions of each tool the agent has (reached by URL or on a runner), with whether each is
- * Run, Ask or Off, whether it chose the tool or one of its skills brings it (`savedPermissions`).
+ * Run, Ask or Off, whether it chose the tool or one of its skills brings it (`savedPermissions`), and its use in the last 30 days (`actionCounts`).
  */
 const toolAsk = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
   const agent = await find(context, input.id);
@@ -693,13 +694,14 @@ const toolAsk = memberProcedure.input(z.object({ id: z.string() })).handler(asyn
     : [];
   // Shown as sessions get them: under strict permissions, a stale Run asks.
   const saved = await savedPermissions(context.db, { workspaceId: agent.workspaceId, agentId: agent.id, toolRows });
+  const counts = await actionCounts(context.db, agent, toolRows);
   const listed = toolRows.map((tool) => ({ tool, ...saved.get(tool.id)! })).sort((a, b) => a.tool.name.localeCompare(b.tool.name));
   return listed.map(({ tool, unasked, denied }) => ({
     toolId: tool.id,
     name: tool.name,
     actions: enabledActions(tool).map((a) => {
       const permission: Permission = denied.includes(a.name) ? "off" : unasked.includes(a.name) ? "run" : "ask";
-      return { name: a.name, description: a.description, readOnly: a.readOnly === true, permission };
+      return { name: a.name, description: a.description, readOnly: a.readOnly === true, permission, last30Days: counts(tool.id, a.name) };
     }),
   }));
 });

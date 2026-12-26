@@ -6,9 +6,10 @@ import { ToolAsk } from "./ToolAsk.tsx";
 
 afterEach(cleanup);
 
+const unused = { asked: 0, allowed: 0, declined: 0, people: 0, ran: 0 };
 const actions = [
-  { name: "search", description: "Finds messages.", readOnly: true, permission: "run" as const },
-  { name: "send", description: "Sends a message.", readOnly: false, permission: "ask" as const },
+  { name: "search", description: "Finds messages.", readOnly: true, permission: "run" as const, last30Days: unused },
+  { name: "send", description: "Sends a message.", readOnly: false, permission: "ask" as const, last30Days: unused },
 ];
 
 test("ToolAsk says how many actions ask, and shows each with the tool's own read-only claim", async () => {
@@ -54,4 +55,32 @@ test("disabled actions hide the Ask switch and re-enable as Ask, including read-
   rerender(<ToolAsk tool="Mail" actions={[actions[0]!]} onChange={change} />);
   await user.click(screen.getByRole("checkbox", { name: "Enable Mail search" }));
   expect(change).toHaveBeenLastCalledWith("search", "off");
+});
+
+test.each([
+  ["ask", { asked: 41, allowed: 41, people: 2 }, "Asked 41 times in 30 days: 41 allowed, 0 declined, by 2 people."],
+  ["ask", { asked: 3, allowed: 1, declined: 1, people: 1 }, "Asked 3 times in 30 days: 1 allowed, 1 declined, by 1 person."],
+  // Nobody answered yet, or who did isn't known.
+  ["ask", { asked: 1 }, "Asked 1 time in 30 days: 0 allowed, 0 declined."],
+  ["run", { ran: 120 }, "Ran 120 times in 30 days without asking."],
+  ["run", { ran: 1, asked: 4, allowed: 4, people: 1 }, "Ran 1 time in 30 days without asking."],
+  ["ask", {}, "Not used in 30 days."],
+  ["run", {}, "Not used in 30 days."],
+  ["off", {}, "Not used in 30 days."],
+  // Its permission changed since: what happened, never "Not used".
+  ["run", { asked: 2, allowed: 2, people: 1 }, "Asked 2 times in 30 days: 2 allowed, 0 declined, by 1 person."],
+  ["ask", { ran: 7 }, "Ran 7 times in 30 days without asking."],
+  ["off", { asked: 2, declined: 2, people: 1, ran: 5 }, "Asked 2 times in 30 days: 0 allowed, 2 declined, by 1 person."],
+  ["off", { ran: 5 }, "Ran 5 times in 30 days without asking."],
+] as const)("an action on %s used %o reads as such, beside its checkbox", (permission, used, line) => {
+  render(<ToolAsk tool="Mail" actions={[{ ...actions[1]!, permission, last30Days: { ...unused, ...used } }]} onChange={() => {}} />);
+  const shown = screen.getByText(line);
+  expect(screen.getByRole("group", { name: "Actions of Mail", hidden: true }).contains(shown)).toBe(true);
+  expect(screen.getByRole("checkbox", { name: "Enable Mail send", hidden: true }).getAttribute("aria-describedby")).toBe(shown.id);
+});
+
+test.each(["run", "ask", "off"] as const)("an action on %s whose calls aren't known says nothing rather than that it wasn't used", (permission) => {
+  render(<ToolAsk tool="Mail" actions={[{ ...actions[0]!, permission, last30Days: { ...unused, ran: null } }]} onChange={() => {}} />);
+  expect(screen.queryByText(/30 days/)).toBeNull();
+  expect(screen.getByRole("checkbox", { name: "Enable Mail search", hidden: true }).hasAttribute("aria-describedby")).toBe(false);
 });

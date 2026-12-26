@@ -6,15 +6,16 @@ import { type AuditEntry, recordAudit, recordAuditAfter } from "./record.ts";
 /**
  * A Job's call of one of its agent's tools (`tool.call`), written after the call by its two
  * callers, the cloud session's and the runner session's: the tool and the action named, how it
- * ended, and how Dispand answered its server's confirmation request if it sent one; never the
- * arguments, the result or the server's words.
+ * ended, whether a person was asked about that very call, and how Dispand answered its server's
+ * confirmation request if it sent one; never the arguments, the result or the server's words.
  */
 export function recordToolCall(
   db: Db,
   job: { ownerId: string | null; runId: string; agentId?: string | null },
   tool: { id: string; name: string; workspaceId: string },
   action: string,
-  outcome: (Pick<ToolCalled, "ok" | "confirmation"> & ({ ok: true; result: Pick<ToolResult, "isError"> } | { ok: false })) | "not-approved",
+  outcome:
+    (Pick<ToolCalled, "ok" | "confirmation"> & ({ ok: true; result: Pick<ToolResult, "isError"> } | { ok: false }) & { asked: boolean }) | "not-approved",
 ): Promise<void> {
   const result = outcome === "not-approved" ? "refused" : outcome.ok && !outcome.result.isError ? "ok" : "failed";
   const reason = outcome === "not-approved" ? "not-approved" : !outcome.ok ? "call-failed" : outcome.result.isError ? "tool-error" : undefined;
@@ -32,6 +33,7 @@ export function recordToolCall(
       toolName: tool.name,
       action,
       ...(reason ? { reason } : {}),
+      ...(outcome !== "not-approved" ? { personAsked: outcome.asked ? ("yes" as const) : ("no" as const) } : {}),
       ...(outcome !== "not-approved" && outcome.confirmation ? { confirmation: outcome.confirmation } : {}),
     },
   });
