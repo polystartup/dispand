@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.2.0](https://github.com/polystartup/dispand/compare/v0.1.0...v0.2.0) (2026-12-26)
+
+
+### Features
+
+* **chat:** say where a conversation switched model ([#1597](https://github.com/polystartup/dispand/issues/1597)) ([1fd55dd](https://github.com/polystartup/dispand/commit/1fd55ddf5254f57c198cc01a32b39318bfe602df))
+* **data:** a table's number columns show their total, for people, agents and pages ([#1605](https://github.com/polystartup/dispand/issues/1605)) ([487c979](https://github.com/polystartup/dispand/commit/487c9796afef8cb5a520b2d1c039c20cd7ecde3e))
+* **pages:** a Chart widget draws a table's rows by group ([#1609](https://github.com/polystartup/dispand/issues/1609)) ([d4eb2fe](https://github.com/polystartup/dispand/commit/d4eb2fe0e242d79d8069712f8d96848fb7f8c641))
+* **pages:** a Number widget keeps one figure of a table ([#1607](https://github.com/polystartup/dispand/issues/1607)) ([26e0d82](https://github.com/polystartup/dispand/commit/26e0d82313af391cb94beac5bc2448f9eeceb08b))
+* **triggers:** a webhook trigger checks Standard Webhooks signatures ([#1602](https://github.com/polystartup/dispand/issues/1602)) ([a5652af](https://github.com/polystartup/dispand/commit/a5652af5b820043809f06fbae5d9459bfa5f40b3))
+* **triggers:** a webhook trigger starts Jobs only for the events on its list ([#1601](https://github.com/polystartup/dispand/issues/1601)) ([6f69295](https://github.com/polystartup/dispand/commit/6f69295894eec0ddac7abc826a2841df42b1ec80))
+* **web:** People shows the workspace's teams: managers change them, members read them ([#1584](https://github.com/polystartup/dispand/issues/1584)) ([21535d0](https://github.com/polystartup/dispand/commit/21535d05fc4c268a8f4e937fead6cbddf1dc9589))
+* **workspace:** a manager groups a workspace's people in teams, which every member reads ([#1583](https://github.com/polystartup/dispand/issues/1583)) ([009a245](https://github.com/polystartup/dispand/commit/009a24505fcf61f030ec7239e915b5667661702a))
+* **workspace:** e-mail an invitation once it is made ([#1624](https://github.com/polystartup/dispand/issues/1624)) ([9caefa3](https://github.com/polystartup/dispand/commit/9caefa31f92f8b65d9d5ce127b0014370e08e1ed))
+
+
+### Bug Fixes
+
+* **plugins:** export only the start of a tool's address, and show every value that goes out ([#1598](https://github.com/polystartup/dispand/issues/1598)) ([b0e4752](https://github.com/polystartup/dispand/commit/b0e4752b632dce7d8d10a8945f763162f7f2636e))
+
 ## 0.1.0 (2026-12-26)
 
 

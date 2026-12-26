@@ -1,6 +1,6 @@
 {
   "name": "dispand",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Set up Dispand from your terminal: npx dispand self-host installs a server on this machine, npx dispand runner adds a runner.",
   "license": "Apache-2.0",
   "homepage": "https://github.com/polystartup/dispand",
