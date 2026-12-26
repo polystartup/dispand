@@ -7,7 +7,7 @@ import { afterEach, expect, test, vi } from "vitest";
 vi.mock("@tanstack/react-router", () => ({
   createFileRoute: () => (options: { component: () => unknown }) => ({
     options,
-    useSearch: () => undefined,
+    useSearch: () => ({}),
     useRouteContext: () => ({ auth: { enrollsAccounts: true } }),
   }),
   Link: ({ children, to }: { children: React.ReactNode; to: string }) => <a href={to}>{children}</a>,
@@ -16,6 +16,7 @@ vi.mock("@tanstack/react-router", () => ({
 }));
 vi.mock("../lib/api.ts", () => ({ api: {} }));
 const { createI18n } = await import("../lib/i18n.ts");
+const { noteProviderSignIn } = await import("../lib/sign-out-channel.ts");
 const { Route: Login } = await import("./login.tsx");
 const { Route: Setup } = await import("./setup.tsx");
 
@@ -33,6 +34,14 @@ test("sign-in is in French", () => {
   expect(screen.queryByAltText("")).toBeNull();
   expect(screen.getByLabelText("Mot de passe")).toBeTruthy();
   expect(screen.getByRole("link", { name: "Mot de passe oublié ?" }).getAttribute("href")).toBe("/reset-password");
+});
+
+test("opening the sign-in page forgets a provider sign-in left at the provider", () => {
+  noteProviderSignIn();
+  expect(sessionStorage).toHaveLength(1);
+  const Page = (Login as unknown as { options: { component: () => React.JSX.Element } }).options.component;
+  render(<Page />);
+  expect(sessionStorage).toHaveLength(0);
 });
 
 test("first setup is in French, describes the code and keeps optional names when collapsed", async () => {

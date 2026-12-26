@@ -67,7 +67,7 @@ const PASSWORD_TRIES = { window: 10, max: 3 };
 /**
  * Starts linking an identity provider to the person's account, their password asked first: the address to send the
  * browser to. Better Auth ends the link at its callback, for this session only and for the account's own verified address,
- * then sends the browser to `/`, with `?error` when it refused.
+ * then sends the browser to `/profile?linked=<provider>`, or to `/profile?link=<provider>&error=<code>` when it refused: Your profile says what came of it.
  */
 export const linkProvider = signedInProcedure
   .use(notJob)
@@ -81,7 +81,16 @@ export const linkProvider = signedInProcedure
       throw err;
     });
     const started = await auth.api
-      .linkSocialAccount({ headers, body: { provider: input.provider, callbackURL: "/", errorCallbackURL: "/", disableRedirect: true }, returnHeaders: true })
+      .linkSocialAccount({
+        headers,
+        body: {
+          provider: input.provider,
+          callbackURL: `/profile?linked=${input.provider}`,
+          errorCallbackURL: `/profile?link=${input.provider}`,
+          disableRedirect: true,
+        },
+        returnHeaders: true,
+      })
       .catch((err: unknown) => {
         // Not set on this install, or its discovery can't be read now.
         if (isAPIError(err) && err.body?.code === "PROVIDER_NOT_FOUND") throw new ORPCError("SERVICE_UNAVAILABLE", message("auth.providerUnavailable"));

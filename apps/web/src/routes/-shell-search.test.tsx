@@ -23,7 +23,7 @@ afterEach(() => {
   vi.resetAllMocks();
   localStorage.clear();
 });
-async function open(desktop = true, workspaces: Workspace[] = [workspaceA, workspaceB], pending?: Promise<void>) {
+async function open(desktop = true, workspaces: Workspace[] = [workspaceA, workspaceB], pending?: Promise<void>, search = "") {
   vi.stubGlobal("scrollTo", vi.fn());
   vi.stubGlobal("matchMedia", (query: string) => ({
     matches: desktop && query === "(min-width: 768px)",
@@ -69,7 +69,7 @@ async function open(desktop = true, workspaces: Workspace[] = [workspaceA, works
   );
   const router = createRouter({
     routeTree: root.addChildren([app.addChildren(routes) as never]),
-    history: createMemoryHistory({ initialEntries: [`/?w=${workspaces[0]!.workspaceId}`] }),
+    history: createMemoryHistory({ initialEntries: [`/?w=${workspaces[0]?.workspaceId ?? ""}${search}`] }),
   });
   await act(async () => {
     render(<RouterProvider router={router as never} />);
@@ -242,4 +242,18 @@ test("the page layout follows the rendered route while a navigation is pending",
   release();
   await act(() => leaving);
   await waitFor(() => expect(screen.getByText("Destination").closest("main")!.className).toContain("max-w-4xl"));
+});
+
+test("back from a provider link with no workspace, Your profile says what came of it, once", async () => {
+  fake.auth.status.mockResolvedValue({ needsSetup: false, enrollsAccounts: true, providers: [{ id: "google", name: "Google" }] });
+  fake.profile.get.mockResolvedValue({ description: null });
+  fake.workspace.contacts.mockResolvedValue([]);
+  const { user } = await open(true, [], undefined, "&link=google&error=account_already_linked_to_different_user");
+  const said = "This Google account is already linked to another Dispand account.";
+  expect(await screen.findByText(said)).toBeTruthy();
+  await user.keyboard("{Escape}");
+  await user.click(await screen.findByRole("button", { name: /Account menu/ }));
+  await user.click(await screen.findByRole("menuitem", { name: "Your profile" }));
+  expect(await screen.findByRole("dialog", { name: "Your profile" })).toBeTruthy();
+  expect(screen.queryByText(said)).toBeNull();
 });

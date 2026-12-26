@@ -114,8 +114,10 @@ Dispand's own tests are ignored in the image.
 
 ## Sign in with an identity provider
 
-The four `OIDC_` variables name one OpenID Connect provider. In this version the app's server
-accepts it, but the sign-in page and **Your profile** have no button for it.
+The four `OIDC_` variables name one OpenID Connect provider. Once they are set, the sign-in page
+shows a **Continue with** button after the form, with the name you gave in `OIDC_NAME` (**Continue
+with Acme ID**, say), and **Your profile** shows a row for it under **Sign-in methods**. The button is
+plain text, with no logo. With none of the variables set, the pages show nothing new.
 
 At the provider, register a confidential web client that uses the authorization code flow, with this
 callback URL:
@@ -139,10 +141,11 @@ A [password reset with the setup code](../workspace/account.md#what-an-account-c
 the account's provider. The person links it again with the new password.
 
 Changing `OIDC_ISSUER` unlinks everyone from the old provider: they sign in with their password and
-link the new one.
+link the new one. **Your profile** still shows the old link: choose **Unlink** first, then **Link**.
 
-Removing someone at the provider doesn't sign them out of Dispand. To end their access, remove them
-in [People](../workspace/people.md).
+Removing someone at the provider doesn't sign them out of Dispand. It only stops new sign-ins through
+the provider: their sessions last until they end (up to 7 days) and their password still signs in. To
+end their access, remove them in [People](../workspace/people.md).
 
 ## Telemetry variables
 

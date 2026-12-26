@@ -18,6 +18,7 @@ import type { Language } from "../../lib/i18n.ts";
 import type { ShellWorkspace } from "../../shell/contract.ts";
 import { LanguageChoice } from "./LanguageChoice.tsx";
 import { ShellPlace, useShellText } from "./ShellPlace.tsx";
+import type { LinkReturn } from "./SignInMethods.tsx";
 import { ThemeToggle } from "./ThemeToggle.tsx";
 import { ProfileDialog } from "./ProfileForm.tsx";
 import { hasWorkspacePicker, WorkspacePickerDialog } from "./WorkspaceSwitcher.tsx";
@@ -98,11 +99,14 @@ export function UserMenu({
   workspace,
   onNavigate,
   onSearch,
+  returned,
 }: {
   user: { name: string; email: string; language: Language | null };
   workspace?: ShellWorkspace;
   onNavigate?: () => void;
   onSearch?: (opener: HTMLElement) => void;
+  /** What a provider link just came back with: Your profile opens saying it, until it closes. */
+  returned?: LinkReturn;
 }) {
   const { t } = useTranslation("shell");
   // A Read-only person's menu: profile, Connected apps, theme, language, sign out. Usage, Help and the other workspace entries lead where they are refused.
@@ -111,7 +115,8 @@ export function UserMenu({
   const queryClient = useQueryClient();
   const [error, setError] = useState(false);
 
-  const [profile, setProfile] = useState(false);
+  const [said, setSaid] = useState(returned);
+  const [profile, setProfile] = useState(!!returned);
   const [menu, setMenu] = useState(false);
   const [picker, setPicker] = useState(false);
   const openingSearch = useRef(false);
@@ -220,7 +225,15 @@ export function UserMenu({
           )}
         </DropdownMenuContent>
       </DropdownMenu>
-      <ProfileDialog open={profile} onOpenChange={setProfile} returnFocus={returnFocus} />
+      <ProfileDialog
+        open={profile}
+        onOpenChange={(next) => {
+          setProfile(next);
+          if (!next) setSaid(undefined);
+        }}
+        returnFocus={returnFocus}
+        returned={said}
+      />
       {workspace && onNavigate && <WorkspacePickerDialog open={picker} onOpenChange={setPicker} onNavigate={onNavigate} returnFocus={returnFocus} />}
     </>
   );
