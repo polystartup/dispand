@@ -141,13 +141,13 @@ test("a move ends every session and waits until their runner says they are gone:
     ended(start.sessionId);
     expect(await rpc(page, "workspace/held")).toMatchObject({ held: false, readying: false });
 
-    // The chat says what became of its session, and the stopped Job why.
+    // The chat says what became of its session, and the stopped Job, its workspace released since, that it can be run again here.
     await page.goto(`/assistant?run=${idle.runId}`);
     await hydrated(page);
     await expect(page.getByText(/^This chat’s session was ended to get the workspace ready to move\./)).toBeVisible();
     await page.goto(`/settings/workflows/runs/${second.runId}`);
     await hydrated(page);
-    await expect(page.getByText("Stopped by the move: run it again there.").first()).toBeVisible();
+    await expect(page.getByText("Stopped while getting ready for a move that was cancelled: you can run it again here.").first()).toBeVisible();
   } finally {
     await rpc(page, "agents/delete", { id: agent.id }).catch(() => {});
     runner.close();
