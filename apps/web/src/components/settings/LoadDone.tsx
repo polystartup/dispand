@@ -1,5 +1,8 @@
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
+import { type api, orpc } from "../../lib/api.ts";
+import { useFormat } from "../../lib/format.ts";
 import { useText } from "../../lib/message.ts";
 import { CopyValue, type Done, LongList, RunnerToRun, useSignIns } from "./LoadParts.tsx";
 
@@ -16,10 +19,14 @@ function Invitation({ person, link }: { person: string; link: string }) {
   );
 }
 
+type Runner = Done["runners"]["listed"][number];
+const connected = (here: Awaited<ReturnType<typeof api.runners.list>> | undefined, { id }: Runner) => !!here?.some((r) => r.id === id && r.status === "online");
+
 /** The copy is loaded: what is left for its owner to do. `invites`: nobody comes with an account, so what is theirs waits. */
 export function LoadDone({ done, workspace, invites }: { done: Done; workspace: string; invites: boolean }) {
   const { t } = useTranslation("settings");
   const text = useText();
+  const format = useFormat();
   const signIns = useSignIns()(done.signInAgain);
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => title.current?.focus(), []);
@@ -31,19 +38,33 @@ export function LoadDone({ done, workspace, invites }: { done: Done; workspace: 
     return count > 0 ? [{ person: named(p), count }] : [];
   });
   const toRun = runners.listed.filter((r) => !r.reconnects);
-  const left = done.stopOldSide || invited.length + waiting.length + signIns.listed.length + toRun.length + done.turnNotificationsOn > 0;
+  // Asked until each is here: its row, and what the page says first, follow it.
+  const here = useQuery(
+    orpc.runners.list.queryOptions({
+      enabled: toRun.length > 0,
+      refetchInterval: ({ state: { data } }) => (toRun.every((r) => connected(data, r)) ? false : 2000),
+    }),
+  ).data;
+  const away = toRun.filter((r) => !connected(here, r));
+  const left = done.stopOldSide || invited.length + waiting.length + signIns.listed.length + away.length + done.turnNotificationsOn > 0;
+  // Those their command brings back, with their agents.
+  const back = away.flatMap((r) => (r.command === null || r.again ? [] : [r.name]));
   return (
     <section aria-labelledby="load-done" className="space-y-6">
       <div className="space-y-1">
         <h2 id="load-done" ref={title} tabIndex={-1} className="text-[22px] font-semibold tracking-tight outline-none wrap-anywhere">
           {t("transfer.done.title", { workspace })}
         </h2>
-        <p className="text-[15px]">{t("transfer.done.lead")}</p>
+        <p role="status" className="text-[15px] wrap-anywhere">
+          {back.length > 0
+            ? t("transfer.done.waits", { count: back.length, runners: format.list(back) })
+            : t(left ? "transfer.done.left" : "transfer.done.lead")}
+        </p>
       </div>
-      {left && (
+      {(left || toRun.length > 0) && (
         <section aria-labelledby="load-left" className="space-y-4">
           <h3 id="load-left" className="text-[15px] font-semibold">
-            {t("transfer.done.todo")}
+            {t(left ? "transfer.done.todo" : "transfer.done.nothing")}
           </h3>
           {done.stopOldSide && <p className="rounded-2xl bg-stripe p-4 text-[14px] font-medium">{t("transfer.done.stopOld")}</p>}
           {invited.length > 0 && (
@@ -55,7 +76,7 @@ export function LoadDone({ done, workspace, invites }: { done: Done; workspace: 
           )}
           {waiting.length > 0 && <LongList of={{ listed: waiting, more: 0 }} item={(held) => t("transfer.done.held", held)} />}
           {signIns.listed.length > 0 && <LongList of={signIns} item={(line) => line} />}
-          {toRun.length > 0 && <LongList of={{ listed: toRun, more: runners.more }} item={(r) => <RunnerToRun runner={r} />} />}
+          {toRun.length > 0 && <LongList of={{ listed: toRun, more: runners.more }} item={(r) => <RunnerToRun runner={r} connected={connected(here, r)} />} />}
           {done.turnNotificationsOn > 0 && <p className="text-[14px]">{t("transfer.done.notifications", { count: done.turnNotificationsOn })}</p>}
         </section>
       )}

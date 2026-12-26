@@ -72,9 +72,10 @@ export function CopyValue({ value, label, named, hidden }: { value: string; labe
   );
 }
 
-/** What to run on a runner's machine for it to reconnect here. */
-export function RunnerToRun({ runner: { name, command } }: { runner: Review["runners"]["listed"][number] }) {
+/** What to run on a runner's machine for it to reconnect here, until it is `connected`. */
+export function RunnerToRun({ runner: { name, command }, connected }: { runner: Review["runners"]["listed"][number]; connected?: boolean }) {
   const { t } = useTranslation("settings");
+  if (connected) return t("transfer.runner.connected", { runner: name });
   if (command === null) return t("transfer.runner.noAddress", { runner: name });
   return (
     <>

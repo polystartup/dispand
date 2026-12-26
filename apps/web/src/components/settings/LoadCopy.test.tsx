@@ -27,6 +27,10 @@ const done: Done = {
   ...{ ok: true, workspaceId: "w", stopOldSide: false, turnNotificationsOn: 0 },
   ...{ counts: {}, repairs: none, people: none, signInAgain: { tools: none, apps: none }, runners: none },
 };
+const runner = (id: string, name: string, over: Partial<Done["runners"]["listed"][number]> = {}) => ({
+  ...{ id, name, reconnects: false, again: false, command: "dispand-runner move" },
+  ...over,
+});
 /** A check's or a load's stream of one answer. */
 const answers = async function* <T>(answer: T) {
   yield await answer;
@@ -50,6 +54,7 @@ beforeEach(() => {
   fake.organization.importStatus.mockImplementation(async () => ({ received, room: 1000, part: PART, refused: null }));
   fake.organization.importPart.mockImplementation(async ({ offset, part }) => ({ received: (received = offset + part.size) }));
   fake.organization.importDiscard.mockImplementation(async () => ({ received: (received = 0) as 0 }));
+  fake.runners.list.mockResolvedValue([]);
   reviewed({});
   loaded({});
 });
@@ -289,7 +294,9 @@ test("the review of a backup from another address: what to stop first, what arri
   await user.click(button("Copy the command for Office machine"));
   expect(await navigator.clipboard.readText()).toBe("dispand-runner pair --server https://dispand.example.com");
   expect(await screen.findByText("Copied.")).toBeTruthy();
-  expect(words).toContain("Invited, with a link you send:bob@example.comTheir triggers and schedules stay off until they accept.");
+  expect(words).toContain(
+    "Invited, with a link you send:bob@example.comTheir schedules, and their triggers that start by themselves, stay off until they accept. Their chats and buttons work.",
+  );
   // Whether anyone has an account here is said of nobody.
   expect(words).not.toMatch(/already here|complete account/i);
   expect(words).toContain("1 invitation was still pending: you get a new link to send.");
@@ -319,7 +326,7 @@ test("Load asks who the owner is, says what it replaces, then loads and lists wh
   loaded({
     ...{ stopOldSide: true, turnNotificationsOn: 2 },
     signInAgain: { tools: { listed: ["Calendar"], more: 0 }, apps: { listed: ["Claude"], more: 0 } },
-    runners: { listed: [{ name: "Office machine", reconnects: false, command: "dispand-runner pair" }], more: 0 },
+    runners: { listed: [runner("r1", "Office machine")], more: 0 },
     people: {
       listed: [
         { name: "Bob Example", email: "bob@example.com", is: "invited", link: `${HERE}/invitation#abc`, held: { conversations: 2, memories: 1, pages: 1 } },
@@ -345,15 +352,15 @@ test("Load asks who the owner is, says what it replaces, then loads and lists wh
   expect(fake.organization.confirm).toHaveBeenLastCalledWith({ password: "her password" }, expect.anything());
   const words = screen.getByRole("region", { name: "Acme has arrived" }).textContent;
   for (const line of [
-    "Everything is running here as it was on the old install.",
+    "Agents on Office machine start working once you run its command there.",
     "Stop the old install first, or both will run the same triggers and schedules.",
     "Bob Example (bob@example.com): invitation not e-mailed. Send them the link.",
-    "Their triggers and schedules stay off until they accept.",
+    "Their schedules, and their triggers that start by themselves, stay off until they accept. Their chats and buttons work.",
     "Bob Example (bob@example.com): 4 private items waiting",
     "Eve (eve@example.com): 1 private item waiting",
     "Calendar: sign in again",
     "Claude: connect it again",
-    "Run this on Office machine:dispand-runner pair",
+    "Run this on Office machine:dispand-runner move",
     "Turn notifications on again in 2 browsers.",
     "The runner “Laptop” is already paired with another workspace",
     "Each person signs in once. At a new address, they also connect Claude or ChatGPT and allow notifications again.",
@@ -411,4 +418,47 @@ test("the page speaks French", async () => {
   await user.upload(screen.getByLabelText(/^La copie chiffrée/), copy());
   await user.click(button("Continuer"));
   expect(await screen.findByLabelText("Saisissez la phrase secrète avec laquelle cette copie a été faite.")).toBeTruthy();
+});
+
+/** Loads what `loaded` gives, to what is left to do. */
+async function arrive(user: User) {
+  await begin(user);
+  await focusedOn("5.Review");
+  await user.click(button("Load"));
+  const dialog = within(screen.getByRole("dialog"));
+  await user.type(await dialog.findByLabelText(/password|mot de passe/i), "her password");
+  await user.click(dialog.getByRole("button", { name: "Load" }));
+  await focusedOn("Acme has arrived");
+}
+const online = (...ids: string[]) => fake.runners.list.mockResolvedValue(ids.map((id) => ({ id, status: "online" })) as never);
+const EVERYTHING = "Everything is running here as it was on the old install.";
+
+test("everything is said to run only once nothing is left: each runner that waits is named, and is done as it connects", async () => {
+  loaded({ runners: { listed: [runner("r1", "Office machine"), runner("r2", "Laptop")], more: 0 } });
+  await arrive(open());
+  expect(screen.getByText("Agents on Office machine and Laptop start working once you run each one's command there.")).toBeTruthy();
+  expect(screen.queryByText(EVERYTHING)).toBeNull();
+  // No reload, and no click: the page asks again by itself.
+  online("r1");
+  expect(await screen.findByText("Office machine is connected.", undefined, { timeout: 5000 })).toBeTruthy();
+  expect(screen.getByText("Agents on Laptop start working once you run its command there.")).toBeTruthy();
+  expect(screen.getAllByText("dispand-runner move")).toHaveLength(1);
+  online("r1", "r2");
+  expect(await screen.findByText(EVERYTHING, undefined, { timeout: 5000 })).toBeTruthy();
+  expect(screen.getByText("Laptop is connected.")).toBeTruthy();
+  expect(screen.queryByRole("heading", { name: "What is left to do" })).toBeNull();
+});
+
+test("with nothing left to do, everything runs; with something that isn't a runner, it says that something is left", async () => {
+  await arrive(open());
+  expect(screen.getByText(EVERYTHING)).toBeTruthy();
+  expect(fake.runners.list).not.toHaveBeenCalled();
+  cleanup();
+  received = 0;
+  localStorage.clear();
+  // One that another workspace here has is paired as another runner: no command brings this one's agents back.
+  loaded({ runners: { listed: [runner("r1", "Laptop", { again: true, command: "dispand-runner pair" })], more: 0 } });
+  await arrive(open());
+  expect(screen.queryByText(EVERYTHING)).toBeNull();
+  expect(screen.getByText("Some of it waits for you: what is left to do is below.")).toBeTruthy();
 });

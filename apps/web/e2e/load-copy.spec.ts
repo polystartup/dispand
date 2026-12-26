@@ -135,7 +135,7 @@ test("the owner exports a workspace, then loads the file into an empty one: an u
     const who = review.getByRole("region", { name: "People" });
     await expect(who).toContainText("Invited, with a link you send:");
     await expect(who).toContainText("yan@example.test");
-    await expect(who).toContainText("Their triggers and schedules stay off until they accept.");
+    await expect(who).toContainText("Their schedules, and their triggers that start by themselves, stay off until they accept.");
     await expect(who).not.toContainText(/complete account|already/i);
     // At 400% zoom, one column and nothing past the edge.
     await page.setViewportSize({ width: 320, height: 640 });

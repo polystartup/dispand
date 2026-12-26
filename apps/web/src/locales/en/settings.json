@@ -543,7 +543,7 @@
       "accounts_one": "{{count}} complete account: they sign in as before.",
       "accounts_other": "{{count}} complete accounts: they sign in as before.",
       "invitations": "Invited, with a link you send:",
-      "off": "Their triggers and schedules stay off until they accept.",
+      "off": "Their schedules, and their triggers that start by themselves, stay off until they accept. Their chats and buttons work.",
       "pending_one": "{{count}} invitation was still pending: you get a new link to send.",
       "pending_other": "{{count}} invitations were still pending: you get new links to send.",
       "held_one": "{{count}} private item waits until its person accepts their invitation.",
@@ -567,7 +567,8 @@
       "command": "Run this on {{runner}}:",
       "copy": "Copy",
       "copyNamed": "Copy the command for {{runner}}",
-      "noAddress": "{{runner}}: this install has no https address a runner can reach. Set one, then pair it again."
+      "connected": "{{runner}} is connected.",
+      "noAddress": "{{runner}}: this install has no https address a runner can reach. Set one, then run `dispand-runner move --server` with that address on its machine."
     },
     "copy": {
       "copied": "Copied.",
@@ -578,6 +579,10 @@
     "done": {
       "title": "{{workspace}} has arrived",
       "lead": "Everything is running here as it was on the old install.",
+      "waits_one": "Agents on {{runners}} start working once you run its command there.",
+      "waits_other": "Agents on {{runners}} start working once you run each one's command there.",
+      "left": "Some of it waits for you: what is left to do is below.",
+      "nothing": "Nothing is left to do",
       "todo": "What is left to do",
       "stopOld": "Stop the old install first, or both will run the same triggers and schedules.",
       "invitation": {
@@ -586,7 +591,7 @@
         "copyNamed": "Copy link for {{person}}"
       },
       "links": "These links are shown only here, and work for 7 days. For a new one, invite the person again in People.",
-      "off": "Their triggers and schedules stay off until they accept.",
+      "off": "Their schedules, and their triggers that start by themselves, stay off until they accept. Their chats and buttons work.",
       "held_one": "{{person}}: {{count}} private item waiting",
       "held_other": "{{person}}: {{count}} private items waiting",
       "notifications_one": "Turn notifications on again in {{count}} browser.",

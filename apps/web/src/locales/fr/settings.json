@@ -543,7 +543,7 @@
       "accounts_one": "{{count}} compte complet : la personne se connecte comme avant.",
       "accounts_other": "{{count}} comptes complets : les personnes se connectent comme avant.",
       "invitations": "Personnes invitées, avec un lien que vous envoyez :",
-      "off": "Leurs déclencheurs et planifications restent désactivés jusqu’à ce qu’elles acceptent.",
+      "off": "Leurs planifications, et leurs déclencheurs qui démarrent d’eux-mêmes, restent désactivés jusqu’à ce qu’elles acceptent. Leurs chats et leurs boutons fonctionnent.",
       "pending_one": "{{count}} invitation était encore en attente : vous aurez un nouveau lien à envoyer.",
       "pending_other": "{{count}} invitations étaient encore en attente : vous aurez de nouveaux liens à envoyer.",
       "held_one": "{{count}} élément privé attend que la personne concernée accepte son invitation.",
@@ -567,7 +567,8 @@
       "command": "Exécutez ceci sur {{runner}} :",
       "copy": "Copier",
       "copyNamed": "Copier la commande pour {{runner}}",
-      "noAddress": "{{runner}} : cette installation n’a pas d’adresse https qu’un runner peut joindre. Définissez-en une, puis appairez-le à nouveau."
+      "connected": "{{runner}} est connecté.",
+      "noAddress": "{{runner}} : cette installation n’a pas d’adresse https qu’un runner peut joindre. Définissez-en une, puis exécutez `dispand-runner move --server` avec cette adresse sur sa machine."
     },
     "copy": {
       "copied": "Copié.",
@@ -578,6 +579,10 @@
     "done": {
       "title": "{{workspace}} est arrivé",
       "lead": "Tout fonctionne ici comme sur l’ancienne installation.",
+      "waits_one": "Les agents sur {{runners}} se remettront au travail une fois sa commande exécutée là-bas.",
+      "waits_other": "Les agents sur {{runners}} se remettront au travail une fois la commande de chacun exécutée là-bas.",
+      "left": "Une partie vous attend : ce qu’il reste à faire est ci-dessous.",
+      "nothing": "Il ne reste rien à faire",
       "todo": "Ce qu’il reste à faire",
       "stopOld": "Arrêtez d’abord l’ancienne installation, sinon les deux exécuteront les mêmes déclencheurs et planifications.",
       "invitation": {
@@ -586,7 +591,7 @@
         "copyNamed": "Copier le lien pour {{person}}"
       },
       "links": "Ces liens ne sont affichés qu’ici, et fonctionnent 7 jours. Pour en avoir un nouveau, invitez à nouveau la personne dans Personnes.",
-      "off": "Leurs déclencheurs et planifications restent désactivés jusqu’à ce qu’elles acceptent.",
+      "off": "Leurs planifications, et leurs déclencheurs qui démarrent d’eux-mêmes, restent désactivés jusqu’à ce qu’elles acceptent. Leurs chats et leurs boutons fonctionnent.",
       "held_one": "{{person}} : {{count}} élément privé en attente",
       "held_other": "{{person}} : {{count}} éléments privés en attente",
       "notifications_one": "Réactivez les notifications dans {{count}} navigateur.",
