@@ -4,7 +4,7 @@ import { expect, test } from "vitest";
 import { ensureAssistant } from "../agents/builtin.ts";
 import type { ChatItem } from "../cloud/model-client.ts";
 import { fakeModel, say, type Script } from "../cloud/test-model.ts";
-import { attachments, audit, runs } from "../db/schema.ts";
+import { attachments, audit, messages, runs } from "../db/schema.ts";
 import { createEngine } from "../engine/cli-harness.ts";
 import { MAX_FILE_INPUT_BYTES } from "../cloud/model-client.ts";
 import { newId } from "../ids.ts";
@@ -105,6 +105,34 @@ test("a Job reads a file of its own", async () => {
   const [item] = toolItems(s.model, 1);
   expect(item!.isError).toBe(false);
   expect(Buffer.from(item!.files![0]!.bytes!).toString()).toBe("hello");
+});
+
+test("a Job reads a file a message of its own carries, even once a table outside its agent's took it", async () => {
+  const s = await setup([], (ids) => [
+    async () => {
+      const [running] = await s.context.db.select({ id: runs.id }).from(runs).where(eq(runs.status, "running"));
+      for (const key of ["carried", "taken"]) {
+        ids[key] = await s.jobFile(running!.id);
+        await s.context.db.update(attachments).set({ tableId: s.other.id }).where(eq(attachments.id, ids[key]));
+      }
+      const file = { id: ids.carried!, name: "note.txt" };
+      await s.context.db.insert(messages).values({
+        id: newId("msg"),
+        workspaceId: s.context.workspaceId,
+        ownerId: s.context.ownerId,
+        runId: running!.id,
+        role: "user",
+        text: "Read",
+        files: [file],
+      } as typeof messages.$inferInsert);
+      return read(ids, "carried")({} as never);
+    },
+    read(ids, "taken"),
+    say("Done."),
+  ]);
+  await s.run();
+  // No message carries the second: only the table that took it gives it.
+  expect(toolItems(s.model, 2).map((i) => i.isError)).toEqual([false, true]);
 });
 
 test("a file of a table outside the agent's, of another Job, held for a chat, or no file at all: the same words", async () => {

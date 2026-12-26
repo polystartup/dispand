@@ -17,8 +17,8 @@ In the message box, click the paperclip (its tooltip reads **Attach a file**), o
 
 What the agent receives depends on its harness (see [Harnesses](../agents/harnesses.md)):
 
-- **Cloud harness.** The agent reads images (up to 3.75 MB each), PDFs (up to 100 pages), and text files (cut at 100,000 characters). Any other file, or an image or PDF past its limit, is passed as a line saying it could not be read. For one model call, files are limited to 16 MiB in all and text to 300,000 characters: the newest messages' files are read first. A PDF is not sent to an OpenAI-compatible server, which may not take one.
-- **Claude Code or Codex on a runner.** The runner downloads each file into the run folder of the conversation, under `.dispand/attachments/`, read-only, and the message tells the agent the paths and original names. The files stay with that run folder for later turns.
+- **Cloud harness.** The agent reads images (up to 3.75 MB each), PDFs (up to 100 pages), text files, and Word (`.docx`) and Excel (`.xlsx`) files as text (each cut at 100,000 characters). Any other file, or an image or PDF past its limit, is passed as a line saying it could not be read. See [Word and Excel files](#word-and-excel-files). For one model call, files are limited to 16 MiB in all and text to 300,000 characters: the newest messages' files are read first. A PDF is not sent to an OpenAI-compatible server, which may not take one.
+- **Claude Code or Codex on a runner.** The runner downloads each file into the run folder of the conversation, under `.dispand/attachments/`, read-only, and the message tells the agent the paths and original names. For a Word or Excel file, an agent that has the `files_read` tool gets its text with it. The files stay with that run folder for later turns.
 
 ## Upload files into a table
 
@@ -40,14 +40,26 @@ When a tool of an agent returns images, audio or other files, Dispand keeps them
 
 ## Files agents read
 
-An agent reads a file with its `files_read` tool. On a cloud harness it reads it as it reads a file you attach to a chat: images, PDFs and text files, within the same limits (see [Attach a file to a chat](#attach-a-file-to-a-chat)). On Claude Code or Codex, the runner copies the file into the conversation's run folder, under `.dispand/attachments/`, read-only, and the agent is told its path; the runner needs version 58 of the runner protocol or newer, and an older one tells the agent to ask for an update. It reads:
+An agent reads a file with its `files_read` tool. On a cloud harness it reads it as it reads a file you attach to a chat: images, PDFs, text files, and Word and Excel files as text, within the same limits (see [Attach a file to a chat](#attach-a-file-to-a-chat)). On Claude Code or Codex, the runner copies the file into the conversation's run folder, under `.dispand/attachments/`, read-only, and the agent is told its path, with the text of a Word or Excel file; the runner needs version 58 of the runner protocol or newer, and an older one tells the agent to ask for an update. It reads:
 
 - a file in a **Files** cell of a table it works on, when its agent has **Work on data** on that table;
-- a file one of its tools returned to the same Job, such as a mail's attachment.
+- a file one of its tools returned to the same Job, such as a mail's attachment;
+- a file attached to a message of the same conversation.
 
 Any other file, of another Job, of a table outside its agent's or of a private conversation, is answered as a file that does not exist. On a cloud harness, Dispand checks again at each model call that the agent may still read the file: once its agent loses the table, or the file is removed, the agent is told the file is no longer available. On Claude Code or Codex, Dispand checks when the runner fetches the file; the copy then stays in the run folder for the rest of the conversation, as the files you attach do. The Audit records each read with the file's id and size, never its name or content.
 
 Stem doesn't have the tool, so neither has an AI app connected to the workspace.
+
+## Word and Excel files
+
+An agent gets the text of a Word or Excel file, on every harness:
+
+- **Word (`.docx`).** The paragraphs, one per line, and the tables, a line per row with tabs between the cells. The text is the document as it reads now: comments, deleted text of tracked changes, images, headers, footers and footnotes are left out, and nothing in the text says so.
+- **Excel (`.xlsx`, and `.xlsm` without its macros).** Each sheet in turn: a line "Sheet: " and its name, then a line per row with tabs between the cells. A date reads as `yyyy-mm-dd`, followed by its time of day when it has one other than midnight (`2026-01-08 09:30`). A cell formatted as a time reads as `hh:mm`, or `hh:mm:ss` when its format shows seconds, and one formatted as a duration as its total hours and minutes (`38:30`), with its seconds when its format shows them and there are some. A number reads as it is stored, not as it is formatted. A formula reads as the value saved with it, and as nothing when none is. Links to other workbooks are not followed.
+
+The text is cut at 100,000 characters, with a line saying how much more there is. Reading one file may take 10 seconds, 512 MB of memory and give 8 MB of text at most. Dispand reads two files at once; the others wait their turn, and the time counts from when a file's own reading starts.
+
+When a file is protected by a password, damaged or past those limits, the agent is told so instead of its text. A file past the limits is tried again the next time the agent needs it, as the server may only have been busy. A workbook that has a chart on a sheet of its own can't be read either: move the chart into a worksheet. Old formats (`.doc`, `.xls`), OpenDocument (`.odt`, `.ods`) and PowerPoint are not read: save the file as `.docx`, `.xlsx` or PDF first.
 
 ## Files agents hand over
 
