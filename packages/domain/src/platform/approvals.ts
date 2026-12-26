@@ -1,35 +1,17 @@
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import { questions, runs } from "../db/schema.ts";
+import { endAskedApart } from "../tools/ask-later.ts";
 import { keepApproved, type SignIn } from "../tools/sign-in-for.ts";
 import type { JobIdentity } from "./call.ts";
-import { createHash } from "node:crypto";
+import { canonical } from "./canonical.ts";
+
+export { canonical, canonicalHash } from "./canonical.ts";
 
 // Approvals an endpoint can act on. A CLI session asks the owner before it calls a tool; the
 // question and its answer are rows of `questions`. A server-side call that must have been
 // approved looks its approval up here and uses it up: the server reads its own record of the
 // owner's "yes", for those exact arguments, once.
-
-/** `value` as JSON text with every object's keys sorted: equal content gives equal text, whatever the key order. */
-export function canonical(value: unknown): string {
-  const sorted = (v: unknown): unknown => {
-    if (Array.isArray(v)) return v.map(sorted);
-    if (v !== null && typeof v === "object") {
-      return Object.fromEntries(
-        Object.keys(v as Record<string, unknown>)
-          .sort()
-          .map((k) => [k, sorted((v as Record<string, unknown>)[k])]),
-      );
-    }
-    return v;
-  };
-  return JSON.stringify(sorted(value)) ?? "null";
-}
-
-/** The SHA-256 of `canonical(value)`, in hex: what a review token is. */
-export function canonicalHash(value: unknown): string {
-  return createHash("sha256").update(canonical(value)).digest("hex");
-}
 
 const answeredByPerson = (person: string) => sql`${questions.answeredBy} ->> 'type' = 'user' and ${questions.answeredBy} ->> 'userId' = ${person}`;
 
@@ -47,7 +29,11 @@ const useUp = (db: Db, questionId: string, signIn?: SignIn): Promise<boolean> =>
       .set({ consumedAt: new Date() })
       .where(and(eq(questions.id, questionId), isNull(questions.consumedAt)))
       .returning({ id: questions.id });
-    if (taken && signIn) await keepApproved(tx, signIn);
+    if (taken && signIn?.asks) {
+      await keepApproved(tx, signIn);
+      // Nor is it asked of them apart any more, for a trigger's Job.
+      await endAskedApart(tx, { signIns: [signIn.mine.id], agents: [signIn.agentId] });
+    }
     return !!taken;
   });
 

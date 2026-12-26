@@ -47,6 +47,7 @@ import { failingPolls, heldRunners, lostSignIns } from "./stuck.ts";
 import { answerItem, answerTogether as answerAll, inbox, MAX_TOGETHER, ofWorkspace } from "./answer.ts";
 import { awaitingConsentOf, waitingFor, waitingTotal } from "./waiting.ts";
 import { nodesOf, type WorkflowDef } from "../workflows/model.ts";
+import { nameFor, triggerReader } from "../triggers/access.ts";
 import { JOB } from "../triggers/model.ts";
 import { knownTimezone } from "../workflows/schedule.ts";
 
@@ -218,7 +219,7 @@ const list = memberProcedure.input(z.object({ status: z.enum(["pending", "all"])
         agentId: runs.agentId,
         agentName: jobAgentNameSql,
         triggerId: triggers.id,
-        triggerName: triggers.name,
+        triggerName: nameFor(triggerReader(context)),
         cause: runs.cause,
         trial: sql<boolean>`(${runs.trigger}->>'trial') is not null`,
         runStatus: runs.status,
@@ -357,7 +358,10 @@ const list = memberProcedure.input(z.object({ status: z.enum(["pending", "all"])
       // What the addressee approves when the Approval is for a proposal: its items, from the server's row.
       proposal: r.q.proposalId ? await proposalView(context.db, context.actorId, r.q.proposalId) : null,
       // A plugin update's Approval: the plugin, and each of Stem's values still waiting, answered on its own.
-      update: r.q.payload.kind === "permission" && r.q.payload.toolName === PLUGIN_UPDATE ? await approvalView(context.db, r.q) : null,
+      update:
+        r.q.payload.kind === "permission" && r.q.payload.toolName === PLUGIN_UPDATE
+          ? await approvalView({ ...triggerReader(context), db: context.db }, r.q)
+          : null,
     });
   }
   return out;

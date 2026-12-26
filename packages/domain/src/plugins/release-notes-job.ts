@@ -150,7 +150,7 @@ async function read(
   const row = await findPlugin(app.db, place.workspaceId, pluginId);
   const context = { db: app.db, pluginScans: app.pluginScans, gitFileUrls: app.gitFileUrls, access: place };
   // With plugin scans at the offered commit; without, the commit its marketplace lists, which the pass just recorded.
-  const plan = await updatePlan(context, row, app.pluginScans ? sha : undefined);
+  const plan = await updatePlan(context, row, false, app.pluginScans ? sha : undefined);
   if (plan.sha !== sha) return fail("moved");
   const uses = await pluginUses(app.db, place.workspaceId, pluginId, {
     changes: plan.changes,
@@ -362,14 +362,17 @@ export async function draftFix(app: App, job: JobIdentity, input: unknown, tools
   };
 }
 
-/** A use's input for its tool, as it is now: an agent's whole fields, a trigger's id, a workflow's name and definition. */
+/** A use's input for its tool, as it is now: an agent's whole fields, a trigger's id, a workflow's name and definition; null once gone, or someone's private one. */
 async function currentOf(db: App["db"], kind: (typeof EDITABLE)[number], id: string): Promise<{ input: Record<string, unknown> } | null> {
   if (kind === "agent") {
     const [row] = await agentsWithTables(db).where(eq(agents.id, id));
     return row ? { input: { id, ...(await agentValues(db, row)) } } : null;
   }
   if (kind === "trigger") {
-    const [t] = await db.select({ instructions: triggers.instructions }).from(triggers).where(eq(triggers.id, id));
+    const [t] = await db
+      .select({ instructions: triggers.instructions })
+      .from(triggers)
+      .where(and(eq(triggers.id, id), eq(triggers.access, "workspace")));
     return t ? { input: { id, instructions: t.instructions ?? "" } } : null;
   }
   const w = await workflowOf(db, id);

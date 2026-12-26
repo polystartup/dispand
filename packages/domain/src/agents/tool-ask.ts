@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, agentSkills, agentToolDecisions, agentTools, plugins, skillPackages, skillPackageTools, tools, workspaceSettings } from "../db/schema.ts";
 import { message } from "../messages/index.ts";
-import { canonicalHash } from "../platform/approvals.ts";
+import { canonicalHash } from "../platform/canonical.ts";
 import { defaultUnasked } from "../tools/catalog.ts";
 import type { ToolAction } from "../tools/mcp.ts";
 import { fitsInput, type Limits, type LimitsEnded, type LimitsNow } from "./limits.ts";

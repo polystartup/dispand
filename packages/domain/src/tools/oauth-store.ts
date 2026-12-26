@@ -5,6 +5,7 @@ import type { Db, Tx } from "../db/client.ts";
 import { tools as toolsTable, toolSignIns } from "../db/schema.ts";
 import { secretAad, type SecretBox, SecretError } from "../secrets.ts";
 import { emitLog, meter, recordError, tracer } from "../telemetry/index.ts";
+import { endAskedApart } from "./ask-later.ts";
 import { ToolError } from "./errors.ts";
 import type { OAuthState, OAuthStore } from "./oauth-provider.ts";
 
@@ -172,7 +173,8 @@ export function personStore(
 
 /** Ends every person's own sign-in on the tool, flows not finished included, and says whether one was made: `tx` holds the tool's row. */
 export async function endSignIns(tx: Db | Tx, toolId: string): Promise<boolean> {
-  const ended = await tx.delete(toolSignIns).where(eq(toolSignIns.toolId, toolId)).returning({ status: toolSignIns.oauthStatus });
+  const ended = await tx.delete(toolSignIns).where(eq(toolSignIns.toolId, toolId)).returning({ id: toolSignIns.id, status: toolSignIns.oauthStatus });
+  await tx.transaction((t) => endAskedApart(t, { signIns: ended.map((s) => s.id) }));
   return ended.some((s) => s.status !== "authorize");
 }
 

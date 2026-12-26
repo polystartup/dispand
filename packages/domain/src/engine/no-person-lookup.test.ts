@@ -117,6 +117,14 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     1,
     "identity",
   ],
+  // Which private triggers a Job reads: its person's, in their own conversation.
+  [
+    "triggers/access.ts",
+    "jobReader",
+    "export const jobReader = (db: Db, job: { runId: string; ownerId: string }): TriggerReader => ({ db, ownerId: job.ownerId, job });",
+    1,
+    "caller",
+  ],
   // The person a proposal goes to: what it shows is counted among what they may read.
   ["platform/tools.ts", "deletedTriggerBudget", "const person = job.ownerId;", 1, "identity"],
   ["platform/tools.ts", "deletedAgentHolds", "const person = job.ownerId;", 1, "identity"],
@@ -517,8 +525,17 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   // Who a personal action acts for (its actor, `runners/grants.ts`), and its Audit rows.
   ["runners/grants.ts", "ownActor", "const person = run.ownerId;", 1, "identity"],
   // Whether a consult's asking Jobs are all the person's, and whose private account a tool's call may use.
-  ["runners/grants.ts", "firstByHand", "if (asker?.ownerId !== run.ownerId) return null;", 1, "identity"],
-  ["runners/grants.ts", "ownWork", "return found.sharedAt ? { person: null, shared: true } : { person: found.run.ownerId, shared: false };", 1, "identity"],
+  ["runners/grants.ts", "firstOf", "if (asker?.ownerId !== run.ownerId) return null;", 1, "identity"],
+  [
+    "runners/grants.ts",
+    "ownWork",
+    "return { person: found.run.ownerId, shared: false, ...(own && found.chat ? {} : { fired: true as const }) };",
+    1,
+    "identity",
+  ],
+  // Whether the reader is the run's person, who alone is told what they were asked about their own account.
+  ["workflows/procedures.ts", "snapshot", "const theirs = ownerId === run.ownerId && !reader.job;", 1, "identity"],
+  ["jobs/procedures.ts", "get", "const theirs = context.ownerId === run.ownerId && !context.job;", 1, "identity"],
   [
     "engine/personal-grants.ts",
     "PersonalGrants.auditPersonal",

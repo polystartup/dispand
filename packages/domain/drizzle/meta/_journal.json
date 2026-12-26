@@ -1856,6 +1856,13 @@
       "when": 1798311524108,
       "tag": "0267_own_sign_in_agents",
       "breakpoints": true
+    },
+    {
+      "idx": 268,
+      "version": "7",
+      "when": 1798311796425,
+      "tag": "0268_private_triggers",
+      "breakpoints": true
     }
   ]
 }

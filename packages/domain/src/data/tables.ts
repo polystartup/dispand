@@ -20,6 +20,7 @@ import { calledBy } from "../audit/record.ts";
 import { newId } from "../ids.ts";
 import { type MessageKey, message } from "../messages/index.ts";
 import { memberProcedure, readerProcedure } from "../rpc/context.ts";
+import { recordedNameSql } from "../triggers/access.ts";
 import { tableIdsOf, type TableSchema } from "../workflows/data-steps.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
 import { StorableText } from "../workflows/model.ts";
@@ -261,15 +262,15 @@ const rename = memberProcedure.input(z.object({ id: z.string(), name: Name })).h
 });
 
 /** Triggers as a refusal names them, each with its agent: the web app lists them per agent, and two may share a name. */
-export const namedTriggers = (list: { name: string; agent: string }[]) => ({
+export const namedTriggers = (list: { name: string; agent: string | null }[]) => ({
   count: list.length,
-  triggers: list.map((t) => `${t.name} (${t.agent})`).join(", "),
+  triggers: list.map((t) => (t.agent === null ? t.name : `${t.name} (${t.agent})`)).join(", "),
 });
 
-/** The triggers that are on and match `where`, each with its agent's name. */
+/** The triggers that are on and match `where`, each with its agent's name; of a private one, neither (`recordedName`). */
 const triggersOn = (tx: Tx, where: SQL) =>
   tx
-    .select({ name: triggers.name, agent: agents.name })
+    .select({ name: recordedNameSql, agent: sql<string | null>`case when ${triggers.access} = 'workspace' then ${agents.name} end` })
     .from(triggers)
     .innerJoin(agents, eq(agents.id, triggers.agentId))
     .where(and(eq(triggers.enabled, true), where))

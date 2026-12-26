@@ -9,6 +9,7 @@ import { limitOwner } from "./past.ts";
 import { periodOf } from "./periods.ts";
 import { type Applying, periodState, stepOf, type Subject } from "./scopes.ts";
 import { waitingCounts } from "./waits.ts";
+import { recordedNameSql } from "../triggers/access.ts";
 
 // The limits as Settings › Spending, an agent's page and a budget's item list them, read at use like
 // the gate: each budget's period, what it may spend, and whether it holds work now.
@@ -115,7 +116,7 @@ async function triggerBudgets(db: Db | Tx, workspaceId: string, now: Date) {
   const set = await db
     .select({
       triggerId: spendingLimits.triggerId,
-      live: triggers.name,
+      live: sql<string | null>`case when ${triggers.id} is not null then ${recordedNameSql} end`,
       kept: spendingLimits.name,
       endsAt: spendingLimits.endsAt,
       agentId: agents.id,
@@ -183,7 +184,7 @@ export async function jobLimitRows(db: Db | Tx, workspaceId: string, limits: Wor
     .where(and(own, eq(spendingLimits.scope, "agent")))
     .orderBy(agents.name, agents.id);
   const ofTriggers = await db
-    .select({ triggerId: triggers.id, name: triggers.name, agentId: agents.id, agentName: agents.name, cents: spendingLimits.amountCents })
+    .select({ triggerId: triggers.id, name: recordedNameSql, agentId: agents.id, agentName: agents.name, cents: spendingLimits.amountCents })
     .from(spendingLimits)
     .innerJoin(triggers, eq(triggers.id, spendingLimits.triggerId))
     .innerJoin(agents, eq(agents.id, triggers.agentId))
@@ -330,7 +331,7 @@ export async function agentSpending(db: Db | Tx, workspaceId: string, readable: 
  */
 export async function triggerSpending(db: Db | Tx, workspaceId: string, readable: Reader["readable"], triggerId: string, now: Date) {
   const [trigger] = await db
-    .select({ id: triggers.id, name: triggers.name, config: triggers.config, agentId: agents.id })
+    .select({ id: triggers.id, name: recordedNameSql, config: triggers.config, agentId: agents.id })
     .from(triggers)
     .innerJoin(agents, eq(agents.id, triggers.agentId))
     .where(and(eq(triggers.id, triggerId), eq(agents.workspaceId, workspaceId)));

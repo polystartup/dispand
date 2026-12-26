@@ -52,6 +52,10 @@ import { holdPlugin, recordCreated } from "../plugins/created.ts";
 import { agentRecord } from "./record.ts";
 import { overriddenAfter, refuseOwnDelete, sameValue } from "../plugins/overrides.ts";
 import { agentValues } from "../plugins/update.ts";
+import { personOfCall } from "../runners/grants.ts";
+import { triggerReader } from "../triggers/access.ts";
+import { heldPrivate, holdsPrivate, openTheirs } from "../triggers/private-use.ts";
+import { recordTrigger } from "../triggers/procedures.ts";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
@@ -600,6 +604,10 @@ const update = memberProcedure
         permissions: toolPermissions,
         targets: context.approvedToolTargets,
       });
+      // Its first tool of private accounts: the triggers of who gave it start using theirs.
+      const person = personOfCall(context);
+      if (person && (await holdsPrivate(tx, id)) && !(await heldPrivate(tx, before)))
+        for (const t of await openTheirs(tx, id, person)) await recordTrigger(tx, context, "trigger.updated", t, { access: t.access });
       await consults(tx, row.workspaceId, id, entries);
       // A person taken off, or escalation narrowed, ends nothing: a question already asked moves on at its next use.
       await escalations(tx, row.workspaceId, id, people);
@@ -663,6 +671,7 @@ const record = memberProcedure
   .handler(async ({ input, context }) => {
     const { db, job } = context;
     const reader = {
+      open: triggerReader(context),
       readable: readableRun({ db, job, ownerId: context.actorId }),
       audit: (await manages(context)) && (job ? ("job" as const) : ("person" as const)),
     };

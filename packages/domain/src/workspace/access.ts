@@ -31,7 +31,7 @@ export function accessibleWorkspaces({ db, ownerId: userId, job }: RunReader) {
  * other Job. Both their other conversations with its agent (`readableRun`) and their private memory with it
  * (`memory/read.ts`, `memory/tools.ts`) ask this.
  */
-function privatePerson(db: Db | Tx, runId: string) {
+export function privatePerson(db: Db | Tx, runId: string) {
   const caller = alias(runs, "reader_job");
   return db
     .select({ id: caller.ownerId })
@@ -138,6 +138,12 @@ export function readableRun(context: RunReader) {
     ),
   );
 }
+
+/**
+ * Whether a run that is a conversation of its own is a chat: any but a private trigger's Job, which nobody writes in and which is
+ * listed under its trigger. A workflow is one only when its chat opened it, whose definition its version keeps.
+ */
+export const ofChat = sql<boolean>`(${runs.source} <> 'agent' or ${runs.def} is null or ${runs.def} #>> '{trigger,field,type}' = 'chat')`;
 
 export const runNotFound = () => new ORPCError("NOT_FOUND", message("workflows.runNotFound"));
 

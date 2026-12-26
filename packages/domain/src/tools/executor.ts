@@ -22,6 +22,7 @@ export type ToolCalled = ({ ok: true; result: ToolResult } | { ok: false; error:
   signIn?: "shared" | "own" | NoSignIn["kind"];
 };
 import { enabledActions } from "./catalog.ts";
+import { askLater } from "./ask-later.ts";
 import { type NoSignIn, signInFor, type Work } from "./sign-in-for.ts";
 import { connectionTarget, sameTool, toolMark } from "./store.ts";
 
@@ -60,6 +61,8 @@ export class InstalledTools {
     readonly db: Db,
     private readonly secrets: SecretBox,
     private readonly connector: ToolConnector,
+    /** Told that a question went to someone's Inbox in this workspace (`Engine.questionChanged`). */
+    private readonly asked: (workspaceId: string) => void = () => {},
   ) {}
 
   /** The workspace's tool, or null when it doesn't exist (or is another workspace's). */
@@ -139,7 +142,11 @@ export class InstalledTools {
       if (mark !== undefined && mark !== toolMark(this.secrets, chosen)) return { ok: false, error: stored("tools.changed"), signIn };
       // Its person hasn't allowed the agent, or removed it since the call was listed or approved (an approval that allows it is kept
       // before it comes here): they are asked first, whatever the caller read.
-      if (chosen.asks) return { ok: false, error: stored("tools.fail.ownAsks", { name: tool.name }), signIn };
+      if (chosen.asks) {
+        // A trigger's Job waits for nobody: they are asked apart, once, and it goes on without the tool.
+        if (chosen.later && "runId" in work && (await askLater(this.db, chosen, { runId: work.runId, action }))) this.asked(tool.workspaceId);
+        return { ok: false, error: stored(chosen.later ? "tools.fail.ownAskedLater" : "tools.fail.ownAsks", { name: tool.name }), signIn };
+      }
       const target = connectionTarget(this.db, this.secrets, chosen);
       // The tool's list may name an action this person's own account doesn't have: asked once the call failed, and said in place of the server's words.
       const lacks = async () =>

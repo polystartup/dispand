@@ -4,6 +4,7 @@ import type { Db, Tx } from "../db/client.ts";
 import { agents, harnesses, type triggers } from "../db/schema.ts";
 import { ruleHeld } from "../models/resolve.ts";
 import { placementFor, type RunFacts } from "../runners/grants.ts";
+import { recordedName } from "../triggers/access.ts";
 import { chargesNothing } from "./prices.ts";
 import { type Applying, limitsFor, noRoom, type PeriodState, periodState } from "./scopes.ts";
 
@@ -15,7 +16,7 @@ import { type Applying, limitsFor, noRoom, type PeriodState, periodState } from 
  */
 export async function triggerHold(
   db: Db | Tx,
-  trigger: Pick<typeof triggers.$inferSelect, "id" | "name" | "agentId" | "ownerId">,
+  trigger: Pick<typeof triggers.$inferSelect, "id" | "name" | "access" | "agentId" | "ownerId">,
   now = new Date(),
 ): Promise<{ by: (Applying & { state: PeriodState })[]; until: Date } | null> {
   const { agentId } = trigger;
@@ -32,7 +33,7 @@ export async function triggerHold(
   if (!agent) return null;
   const limits = await limitsFor(
     db,
-    { workspaceId: agent.workspaceId, agentId, chat: false, placement: null, trigger: { id: trigger.id, name: trigger.name } },
+    { workspaceId: agent.workspaceId, agentId, chat: false, placement: null, trigger: { id: trigger.id, name: recordedName(trigger) } },
     now,
   );
   const by: (Applying & { state: PeriodState })[] = [];

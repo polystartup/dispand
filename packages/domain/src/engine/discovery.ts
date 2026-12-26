@@ -24,6 +24,7 @@ import { inScope, SYSTEM, type Scope } from "../db/scope.ts";
 import { MAX_HELD_POLL_ITEMS } from "../triggers/webhooks.ts";
 import { hasRole } from "../workspace/authorize.ts";
 import { ACTIVE_STEP, OPEN_STEP } from "./step-status.ts";
+import { standing } from "../triggers/access.ts";
 
 // Background work that spans workspaces runs per workspace through `eachScope`: these listings say
 // which workspaces have work due, read under SYSTEM (ids, workspace ids, status and scheduling
@@ -34,11 +35,12 @@ export const ACTIVE_RUN: RunStatus[] = ["running", "waiting"];
 
 export const dueSchedule = (now: Date) => and(eq(schedules.enabled, true), lte(schedules.nextFireAt, now));
 /** A schedule on hold isn't due, so it takes no claim; its missed time stays, and it is due at once when released. A poll on hold goes on reading until `MAX_HELD_POLL_ITEMS` wait, then the same. */
-export const dueTrigger = (kind: "schedule" | "poll", now: Date) =>
+export const dueTrigger = (db: Db | Tx, kind: "schedule" | "poll", now: Date) =>
   and(
     eq(triggers.kind, kind),
     eq(triggers.enabled, true),
     lte(triggers.nextFireAt, now),
+    standing(db),
     or(
       isNull(triggers.heldAt),
       kind === "poll"
@@ -162,6 +164,8 @@ export const lapsedEscalation = (db: Db | Tx, now: Date) =>
   and(
     eq(questions.status, "pending"),
     isNotNull(questions.runId),
+    // About someone's own account: nobody else's to answer.
+    eq(questions.apart, false),
     or(lte(questions.answerBy, now), and(goneAddressee(db), ne(questions.kind, "consult"), or(isNotNull(questions.rootId), not(inConversation)))),
   );
 const conversation = alias(runs, "left_conversation");
@@ -215,7 +219,7 @@ export function scheduledScopes(db: Db, now: Date): Promise<Scope[]> {
         .innerJoin(workflows, eq(workflows.id, schedules.workflowId))
         .innerJoin(workspaces, eq(workspaces.id, workflows.workspaceId))
         .where(dueSchedule(now)),
-    () => ofTriggers(db).where(dueTrigger("schedule", now)),
+    () => ofTriggers(db).where(dueTrigger(db, "schedule", now)),
   );
 }
 
@@ -236,7 +240,7 @@ export function eventScopes(db: Db): Promise<Scope[]> {
 /** Workspaces with a poll due or a deferred poll item (`Scheduler.poll`, `Scheduler.claim`). */
 export function pollScopes(db: Db, now: Date): Promise<Scope[]> {
   return listed(
-    () => ofTriggers(db).where(dueTrigger("poll", now)),
+    () => ofTriggers(db).where(dueTrigger(db, "poll", now)),
     () => ofTriggers(db).innerJoin(pollItems, eq(pollItems.triggerId, triggers.id)).where(and(deferredPollItem, notHeld)),
   );
 }

@@ -28,6 +28,7 @@ import type { WorkflowDef } from "../workflows/model.ts";
 import { definitionProblem } from "../workflows/procedures.ts";
 import { router } from "../rpc/router.ts";
 import type { Bundle, TableScope } from "./bundles.ts";
+import { closedTriggers, jobReader, openTrigger, type TriggerReader } from "../triggers/access.ts";
 import { JOB } from "../triggers/model.ts";
 import { triggerForms } from "../triggers/procedures.ts";
 import { checkpointOf } from "../engine/roots.ts";
@@ -95,11 +96,11 @@ export type PlatformTool = {
   /** A tool that changes something takes it through `strictInput`: a field it doesn't have is refused. A read ignores one. */
   input: z.ZodType;
   /**
-   * The tables the call reads or writes, from its input: a row or a field gives its table.
+   * The tables the call reads or writes, from its input: a row or a field gives its table, a trigger `reader` may open what it watches.
    * `null` stands for an id that names nothing of the Job's workspace, so such a call is refused like
    * one outside the Job's tables.
    */
-  tables(db: Db, workspaceId: string, input: unknown): Promise<(string | null)[]>;
+  tables(db: Db, workspaceId: string, input: unknown, reader?: TriggerReader): Promise<(string | null)[]>;
   /** Trims an output to the Job's tables. */
   filter?(output: unknown, scope: TableScope): unknown;
   /**
@@ -199,14 +200,14 @@ const checkedIn = (check: unknown): (string | null)[] => {
   return wroteIn === undefined ? [] : [typeof wroteIn === "string" ? wroteIn : null];
 };
 /** A trigger change's tables: what its new config watches and its check names, and what the trigger had before. */
-async function triggerTables(db: Db, workspaceId: string, input: unknown): Promise<(string | null)[]> {
+async function triggerTables(db: Db, workspaceId: string, input: unknown, reader?: TriggerReader): Promise<(string | null)[]> {
   const id = str(input, "id");
   const [current] = id
     ? await db
         .select({ config: triggers.config, doneWhen: triggers.doneWhen })
         .from(triggers)
         .innerJoin(agents, eq(agents.id, triggers.agentId))
-        .where(and(eq(triggers.id, id), eq(agents.workspaceId, workspaceId)))
+        .where(and(eq(triggers.id, id), eq(agents.workspaceId, workspaceId), reader ? openTrigger(reader) : eq(triggers.access, "workspace")))
     : [];
   const given = input as { config?: unknown; doneWhen?: unknown } | null;
   // The check's table once deleted is no one's: it doesn't keep an agent from its own trigger.
@@ -255,6 +256,8 @@ async function checkpointBefore(app: PlatformApp, job: JobIdentity, input: unkno
 async function deletedTriggerBudget(app: PlatformApp, job: JobIdentity, input: unknown): Promise<unknown> {
   const triggerId = (input as { id: string }).id;
   const now = new Date();
+  // Of someone's private trigger, as of one that isn't there: nothing.
+  if ((await closedTriggers(jobReader(app.db, job), job.workspaceId)).has(triggerId)) return undefined;
   // The forms on pages that go with it, everyone's, and the built pages that start it: how many, never whose.
   const { forms: count, built } = await triggerForms(app.db, job.workspaceId, triggerId, null);
   const forms = { ...(count ? { forms: count } : {}), ...(built ? { built } : {}) };
@@ -425,7 +428,7 @@ async function runsOnShown(app: PlatformApp, job: JobIdentity, input: unknown, o
           .innerJoin(agents, eq(agents.id, triggers.agentId))
           .innerJoin(workspaces, eq(workspaces.id, agents.workspaceId))
           .leftJoin(user, eq(user.id, triggers.ownerId))
-          .where(and(eq(triggers.id, id), eq(agents.workspaceId, job.workspaceId)))
+          .where(and(eq(triggers.id, id), eq(agents.workspaceId, job.workspaceId), openTrigger(jobReader(app.db, job))))
       : await app.db
           .select({
             ownerId: schedules.ownerId,
@@ -1472,6 +1475,8 @@ export const NOT_TOOLS: string[] = [
   "help.page",
   // A webhook trigger's URL: made and shown to a person only, so no agent ever holds one.
   "triggers.replaceUrl",
+  // That other people have private triggers: a manager's to know, never a Job's.
+  "triggers.closed",
   // Its signature check: a person's only, so no agent turns it off.
   "triggers.setSignature",
   // A poll check: it shows what a tool read to a person, never to a Job.

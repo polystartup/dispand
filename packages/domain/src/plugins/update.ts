@@ -178,6 +178,9 @@ function tablesOf(
 const fieldsOf = (db: Db | Tx, tableId: string) =>
   db.select({ id: fields.id, name: fields.name, pluginField: fields.pluginField }).from(fields).where(eq(fields.tableId, tableId));
 
+/** A plugin's triggers but private ones, which follow no update: what would change shows their settings, their owner's alone. */
+const openTriggersOf = (pluginId: string) => and(eq(triggers.pluginId, pluginId), eq(triggers.access, "workspace"));
+
 /**
  * The plan of every agent, tool and trigger of a plugin for an update to `contents`. A
  * definition's names are resolved to ids as a setup resolves them, by what the plugin's elements
@@ -200,7 +203,7 @@ export async function elementPlans(
     agentsWithTables(db).where(mine(agents)).orderBy(asc(agents.id)),
     db.select().from(tools).where(mine(tools)).orderBy(asc(tools.id)),
     db.select({ id: tables.id, component: tables.pluginComponent }).from(tables).where(mine(tables)),
-    db.select().from(triggers).where(mine(triggers)).orderBy(asc(triggers.id)),
+    db.select().from(triggers).where(openTriggersOf(plugin.id)).orderBy(asc(triggers.id)),
     db.select({ id: skillPackages.id }).from(skillPackages).where(mine(skillPackages)),
   ]);
   const taken = (kind: UpdatableKind, id: string) => take.filter((k) => k.startsWith(`${kind}:${id}:`)).map((k) => k.slice(`${kind}:${id}:`.length));

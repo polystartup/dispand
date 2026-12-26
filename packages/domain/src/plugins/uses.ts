@@ -152,7 +152,8 @@ export async function pluginUses(db: Db | Tx, workspaceId: string, pluginId: str
     })
     .from(triggers)
     .innerJoin(agents, eq(agents.id, triggers.agentId))
-    .where(eq(agents.workspaceId, workspaceId));
+    // Someone's private one is its owner's alone to read and change, and follows no update.
+    .where(and(eq(agents.workspaceId, workspaceId), eq(triggers.access, "workspace")));
   for (const t of triggerRows) {
     if (agentIds.includes(t.agentId)) add(`agent:${t.agentId}`, "trigger", t, "agentId");
     if (t.config.kind === "poll" && toolIds.includes(t.config.toolId)) add(`tool:${t.config.toolId}`, "trigger", t, "config.toolId");

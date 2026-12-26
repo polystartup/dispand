@@ -15,6 +15,7 @@ import { TURN_LIMIT } from "../cloud/builtins.ts";
 import { answerWithoutWords } from "../retention/words.ts";
 import type { SecretBox } from "../secrets.ts";
 import { meter } from "../telemetry/index.ts";
+import { keepAskedApart } from "../tools/ask-later.ts";
 import { addresseeOf } from "./addressee.ts";
 import { answerText, REPLIED } from "./answers.ts";
 import type { Checkpoints } from "./checkpoints.ts";
@@ -414,8 +415,9 @@ export class QuestionFlow {
     return { q, actor };
   }
 
-  /** What a session's answer grants, in `tx`, before it goes to the session: a proposal's items. */
+  /** What a session's answer grants, in `tx`, before it goes to the session: a proposal's items. One asked apart: the use of an account. */
   private async grantFromAnswer(tx: Tx, q: QuestionRow, answer: Answer, by?: AnsweredBy) {
+    await keepAskedApart(tx, q, by);
     // The Approval of a proposal: a person's yes approves its items, a no declines it, once.
     if (q.proposalId && answer.kind === "permission" && (answer.decision === "deny" || by?.type === "user")) {
       await settleProposal(tx, q.id, answer.decision !== "deny");
@@ -466,13 +468,15 @@ export class QuestionFlow {
    */
   private async lockAsker(tx: Tx, questionId: string, remembers = false) {
     const [asked] = await tx
-      .select({ runId: questions.runId, rootId: questions.rootId, remember: questions.remember })
+      .select({ runId: questions.runId, rootId: questions.rootId, remember: questions.remember, apart: questions.apart })
       .from(questions)
       .where(eq(questions.id, questionId));
     // A checkpoint's Approval is its root's: only `settleRoot` writes its runs, all locked at once (`lockRuns`). An item with no run has none to lock.
     if (!asked?.runId || asked.rootId) return;
     if (remembers && asked.remember)
       await lockAgents(tx, eq(agents.id, asked.remember.subject.agentId), asked.remember.subject.kind === "cli" ? "update" : "share");
+    // Its answer names the agent (`keepAskedApart`).
+    if (asked.apart && asked.remember) await lockAgents(tx, eq(agents.id, asked.remember.subject.agentId), "key share");
     await lockRun(tx, asked.runId);
   }
 }

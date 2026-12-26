@@ -23,6 +23,7 @@ import { type RunReader, readableRun } from "../workspace/access.ts";
 import type { RunnerHub } from "../runners/hub.ts";
 import { errorKind } from "../log.ts";
 import { inSpan, tracer } from "../telemetry/index.ts";
+import { openTrigger } from "../triggers/access.ts";
 import { type Access, hasRole } from "../workspace/authorize.ts";
 
 // The Inbox's Stuck group: work that can't go on by itself and won't fail on its own, worked out at each read, so an item
@@ -50,7 +51,7 @@ export function lostSignIns(db: Db, readerId: string, { workspaceId, role }: Pic
     const triggersOf = db
       .select({ n: count() })
       .from(triggers)
-      .where(sql`${triggers.config}->>'toolId' = ${tools.id}`);
+      .where(and(sql`${triggers.config}->>'toolId' = ${tools.id}`, openTrigger({ db, ownerId: readerId })));
     const rows = await db
       .select({
         id: tools.id,
@@ -182,6 +183,7 @@ export function failingPolls(db: Db, readerId: string, { workspaceId, role }: Pi
           eq(triggers.kind, "poll"),
           eq(triggers.enabled, true),
           manages ? undefined : eq(triggers.ownerId, readerId),
+          openTrigger({ db, ownerId: readerId }),
           sql`${missed} = ${POLLS_MISSED}`,
           sql`not (${lastMessage} is not distinct from ${NEEDS_SIGN_IN_POLL} and ${signInListed})`,
         ),

@@ -45,10 +45,12 @@ const ALSO = new Set([
   "organizations.audit_retention_days", // a period, which schedules the Audit sweep
   "spending.period_end", // a time
   "questions.answer_by", // a time
+  "questions.apart", // whether its run waits for it
   "poll_items.first_seen", // a time
   "cases.content_until", // a time
   "schedules.enabled", // a flag
   "triggers.enabled", // a flag
+  "triggers.access", // who it is open to: a kind
   "step_runs.working", // a flag
   "roots.state", // a status
   "chat_queue.state", // a status

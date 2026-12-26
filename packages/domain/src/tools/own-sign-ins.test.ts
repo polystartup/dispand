@@ -524,7 +524,8 @@ test("a shared account is disconnected only by who connected it: its client stay
 
   expect(await call(router.tools.disconnectMine, { id }, { context: pat })).toMatchObject({ oauthStatus: "authorize", enteredClientId: GIVEN.clientId });
   const after = await toolRow(owner, id);
-  expect(after).toMatchObject({ connectedBy: null, oauthStatus: "authorize", actions: before.actions });
+  expect(after).toMatchObject({ connectedBy: "pat", oauthStatus: "authorize", actions: before.actions });
+  expect(await get(pat, id)).toMatchObject({ connectedByMe: false });
   expect(openState(owner.secrets, id, after.oauthSealed)).toEqual({
     issuers: {},
     entered: { client_id: GIVEN.clientId, client_secret: GIVEN.clientSecret, issuer: as.url },
@@ -532,7 +533,7 @@ test("a shared account is disconnected only by who connected it: its client stay
   });
   expect(await runs()).toEqual(["echo"]);
   expect((await audits(owner, id)).at(-1)).toEqual(["pat", "tool.updated", { operation: "signed-out" }]);
-  // Theirs no more.
+  // Nothing left to end.
   await expect(call(router.tools.disconnectMine, { id }, { context: pat })).rejects.toMatchObject(refused);
 
   const keys = await call(router.tools.create, { name: "Keys", url: mcp.url, transport: "streamable-http", headers: { a: "b" } }, { context: owner });
@@ -540,7 +541,32 @@ test("a shared account is disconnected only by who connected it: its client stay
 });
 
 const notTheirs = { code: "FORBIDDEN", data: { key: "tools.notYourSignIn" } };
+const askPat = { code: "FORBIDDEN", data: { key: "tools.askToReconnect", values: { name: "pat" } } };
+const askManager = { code: "FORBIDDEN", data: { key: "tools.askManagerToReconnect" } };
 const authorize = (context: Ctx, id: string) => call(router.tools.authorize, { id }, { context });
+
+test("a disconnected shared account is connected again by who had connected it or a manager; another member is told whom to ask", async () => {
+  const { mcp } = await server();
+  const { owner, pat, sam } = await people();
+  const { id } = await make(owner, mcp.url, "shared");
+  await connect(pat, id);
+  await call(router.tools.disconnectMine, { id }, { context: pat });
+  await expect(authorize(sam, id)).rejects.toMatchObject(askPat);
+  await connect(pat, id);
+  await call(router.tools.disconnectMine, { id }, { context: pat });
+  await connect(owner, id);
+  expect((await toolRow(owner, id)).connectedBy).toBe(owner.ownerId);
+
+  // Pat left, then was deleted: a manager's.
+  await connect(owner, id);
+  await owner.db.update(tools).set({ connectedBy: "pat", oauthStatus: "authorize" }).where(eq(tools.id, id));
+  await call(router.workspace.removePerson, { organizationId: owner.organizationId, workspaceId: owner.workspaceId, userId: "pat" }, { context: owner });
+  await expect(authorize(sam, id)).rejects.toMatchObject(askManager);
+  await owner.db.delete(user).where(eq(user.id, "pat"));
+  expect((await toolRow(owner, id)).connectedBy).toBeNull();
+  await expect(authorize(sam, id)).rejects.toMatchObject(askManager);
+  await connect(owner, id);
+});
 
 test("a shared account is signed in again by who connected it or a manager, and by no other member", async () => {
   const { mcp } = await server();
@@ -548,19 +574,19 @@ test("a shared account is signed in again by who connected it or a manager, and 
   const { id } = await make(owner, mcp.url, "shared");
   await connect(pat, id);
   const before = await toolRow(owner, id);
-  await expect(authorize(sam, id)).rejects.toMatchObject(notTheirs);
+  await expect(authorize(sam, id)).rejects.toMatchObject(askPat);
   expect(await toolRow(owner, id)).toEqual(before);
   await connect(pat, id);
   expect((await toolRow(owner, id)).connectedBy).toBe("pat");
   await owner.db.update(tools).set({ oauthStatus: "reauthorize" }).where(eq(tools.id, id));
-  await expect(authorize(sam, id)).rejects.toMatchObject(notTheirs);
+  await expect(authorize(sam, id)).rejects.toMatchObject(askPat);
   await connect(owner, id);
   expect((await toolRow(owner, id)).connectedBy).toBe(owner.ownerId);
   // A manager's now, no more Pat's.
-  await expect(authorize(pat, id)).rejects.toMatchObject(notTheirs);
+  await expect(authorize(pat, id)).rejects.toMatchObject({ ...askPat, data: { key: "tools.askToReconnect", values: { name: "Ada" } } });
   // Connected before anyone's name was kept: a manager's.
   await owner.db.update(tools).set({ connectedBy: null }).where(eq(tools.id, id));
-  await expect(authorize(pat, id)).rejects.toMatchObject(notTheirs);
+  await expect(authorize(pat, id)).rejects.toMatchObject(askManager);
   await connect(owner, id);
 });
 

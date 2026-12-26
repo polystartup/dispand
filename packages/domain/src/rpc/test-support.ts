@@ -20,6 +20,8 @@ export type Ids = {
   harnessId: string;
   runnerId: string;
   triggers: string[];
+  pages?: string[];
+  plugins?: string[];
   words: string[];
 };
 
@@ -74,6 +76,7 @@ export const READERS: Record<string, (s: Ids) => unknown[]> = {
     {},
     ...s.runs.map((jobId) => ({ jobId })),
     ...s.runs.map((resourceId) => ({ resourceType: "job", resourceId })),
+    ...s.triggers.map((resourceId) => ({ resourceType: "trigger", resourceId })),
     { action: "memory.written" },
   ],
   "audit.download": (s) => [{}, ...s.runs.map((jobId) => ({ jobId })), { action: "memory.written" }],
@@ -86,6 +89,7 @@ export const READERS: Record<string, (s: Ids) => unknown[]> = {
   "agents.cliRules": (s) => s.agents.map((id) => ({ id })),
   "triggers.list": eachAgent,
   "triggers.get": (s) => s.triggers.map((id) => ({ id })),
+  "triggers.closed": once,
   "triggers.forms": (s) => s.triggers.map((id) => ({ id })),
   "workflows.list": once,
   "harnesses.list": once,
@@ -104,10 +108,18 @@ export const READERS: Record<string, (s: Ids) => unknown[]> = {
   "spending.mine": () => [USAGE_RANGE()],
   "spending.usage": () => [USAGE_RANGE()],
   "spending.shares": () => [USAGE_RANGE()],
-  "spending.periodTotals": (s) => [{ scope: "workspace" }, ...s.agents.map((agentId) => ({ scope: "agent", agentId }))],
+  "spending.periodTotals": (s) => [
+    { scope: "workspace" },
+    ...s.agents.map((agentId) => ({ scope: "agent", agentId })),
+    ...s.triggers.map((triggerId) => ({ scope: "trigger", triggerId })),
+  ],
   "workspace.review": once,
   "system.status": once,
   "pages.list": once,
+  "pages.versions": (s) => (s.pages ?? []).map((id) => ({ id })),
+  "plugins.list": once,
+  "plugins.uninstallPreview": (s) => (s.plugins ?? []).map((id) => ({ id })),
+  "plugins.conflicts": (s) => s.triggers.map((id) => ({ kind: "trigger", id })),
   "tables.list": once,
   "tools.list": once,
   "skills.list": once,

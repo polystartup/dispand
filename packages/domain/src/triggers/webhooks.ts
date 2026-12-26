@@ -11,6 +11,7 @@ import { leavesOut, MAX_EVENTS } from "./model.ts";
 import { eventName, repeatKey, type SignatureHeaders, signingSecretAad, verifySignature } from "./signatures.ts";
 import { emitLog, inSpan, meter, tracer } from "../telemetry/index.ts";
 import { organizationRefusal } from "../workspace/gate.ts";
+import { stands } from "./access.ts";
 
 // Webhook triggers: another service calls `/hooks/<secret>`, and the trigger's agent gets a Job told
 // what was sent. A delivery is stored as one of the trigger's items (`poll_items`), and the scheduler
@@ -138,7 +139,7 @@ export type Delivery = {
 
 /**
  * Stores a delivery for the trigger its URL names, once. The trigger is found under SYSTEM by the secret's hash, then
- * written in its workspace's scope. An unknown secret, or a trigger that is off or not a webhook any more, is
+ * written in its workspace's scope. An unknown secret, or a trigger that is off, not a webhook any more or stopped (`stands`), is
  * `not-found`, and nothing is stored. Only the sender's id says "the same event": a repeat of it stores nothing
  * (`duplicate`). Without one, each delivery is a new event under a random key, since a sender that always sends the
  * same body (a deploy hook, a ping) must start a Job each time. A trigger with a signature check (`signatures.ts`) refuses an
@@ -176,8 +177,8 @@ async function store(db: Db, secrets: SecretBox, delivery: Delivery, now: Date):
   type Row = typeof triggers.$inferSelect;
   const gated = () => !!organizationRefusal(db, found.organizationId, "request");
   /** What the trigger does with the delivery, as it is now, before anything is counted or stored; null: it takes it. */
-  const refusalOf = (trigger: Row | undefined): "not-found" | "refused" | "bad-signature" | "filtered" | null => {
-    if (!trigger || !trigger.enabled || trigger.kind !== "webhook" || trigger.webhookSecretHash !== hash) return "not-found";
+  const refusalOf = async (on: Db | Tx, trigger: Row | undefined): Promise<"not-found" | "refused" | "bad-signature" | "filtered" | null> => {
+    if (!trigger || !trigger.enabled || trigger.kind !== "webhook" || trigger.webhookSecretHash !== hash || !(await stands(on, trigger))) return "not-found";
     // A trigger that checks signatures receives only signed deliveries: a forged one is refused before it is counted.
     const forged =
       !!trigger.webhookSignature &&
@@ -205,7 +206,7 @@ async function store(db: Db, secrets: SecretBox, delivery: Delivery, now: Date):
   const deadline = Date.now() + DELIVERY_WAIT_MS;
   const result = await inScope(scope, async (): Promise<DeliveryResult> => {
     const [seen] = await db.select().from(triggers).where(eq(triggers.id, found.id));
-    const early = refusalOf(seen);
+    const early = await refusalOf(db, seen);
     if (early === "not-found" || early === "refused") return early;
     // Filtered apart from the deliveries to store, so it never makes one wait. In a line of its own: each writes the trigger's
     // row, and a burst of them would else hold every connection of the pool on it.
@@ -214,7 +215,7 @@ async function store(db: Db, secrets: SecretBox, delivery: Delivery, now: Date):
       db.transaction(async (tx): Promise<DeliveryResult> => {
         // Read again under its lock: turned off, replaced or changed since, it receives nothing.
         const [trigger] = await tx.select().from(triggers).where(eq(triggers.id, found.id)).for("key share");
-        const refusal = refusalOf(trigger);
+        const refusal = await refusalOf(tx, trigger);
         // While the organization is refused, nothing is stored or audited.
         if (!trigger || refusal === "not-found" || refusal === "refused" || (refusal && gated())) return refusal ?? "not-found";
         if (refusal === "filtered") return filter(tx, trigger, until);

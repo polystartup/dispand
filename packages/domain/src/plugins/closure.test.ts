@@ -73,7 +73,7 @@ async function setUp() {
   const { reviewed } = await call(router.plugins.setupPreview, { id: pluginId, pick }, { context: ctx });
   const { outcomes } = await call(router.plugins.setUp, { id: pluginId, pick, reviewed }, { context: ctx });
   expect(outcomes.filter((o) => o.outcome !== "made")).toEqual([]);
-  const elements = () => inUse(ctx.db, ctx.workspaceId, pluginId);
+  const elements = () => inUse(ctx.db, ctx.workspaceId, pluginId, true);
   const named = async (name: string) => (await elements()).find((e) => e.name === name)!;
   const uninstall = async (choices: Record<string, "keep" | "delete"> = {}) => {
     const preview = await call(router.plugins.uninstallPreview, { id: pluginId }, { context: ctx });
@@ -202,7 +202,7 @@ test("what a kept agent needs is known from the start, a set that drops it unask
     expect(await ctx.db.select({ id: schema.plugins.id }).from(schema.plugins).where(eq(schema.plugins.source, "marketplace"))).toHaveLength(1);
 
     // Kept with its consulted agent and what that one needs, the tool force deleted: said, so allowed.
-    const all = await inUse(ctx.db, ctx.ownerId, (await ctx.db.select().from(schema.plugins).where(eq(schema.plugins.source, "marketplace")))[0]!.id);
+    const all = await inUse(ctx.db, ctx.ownerId, (await ctx.db.select().from(schema.plugins).where(eq(schema.plugins.source, "marketplace")))[0]!.id, true);
     const closure = new Set<string>();
     const walk = (key: string) => {
       for (const n of all.find((e) => e.key === key)!.needs)
@@ -281,7 +281,7 @@ test("a built page that reads a plugin's table or presses its agent's button is 
     expect((await named("Matters")).reasons).toEqual([say("plugins.reason.pageUses")]);
     expect((await named("Clients")).reasons).toEqual([]);
     // Called a page, as the web app calls it: said of the agent, of the table, and of the trigger when an update drops it alone.
-    const [dropped] = await inUse(ctx.db, ctx.workspaceId, pluginId, new Set([`trigger:${trigger!.id}`]));
+    const [dropped] = await inUse(ctx.db, ctx.workspaceId, pluginId, true, { leaving: new Set([`trigger:${trigger!.id}`]) });
     const reasons = [...(await named("Matter upkeep")).reasons, ...(await named("Matters")).reasons, ...dropped!.reasons];
     const said = (language: "en" | "fr") => reasons.map((r) => rendered(language, r.key, r.values));
     expect(said("en")).toEqual(["A page starts its trigger “Matter changed”.", "A page uses it.", "A page starts it."]);

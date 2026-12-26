@@ -32,6 +32,7 @@ import type { TableScope } from "../platform/bundles.ts";
 import { readableFiles } from "../platform/files-read.ts";
 import { rightsOf, tablesOfCaller } from "../platform/rights.ts";
 import { annotate, meter } from "../telemetry/index.ts";
+import { recordedNameSql } from "../triggers/access.ts";
 
 // Rows of a table. Every write goes through `writeRow`, which takes the table's row `FOR SHARE`:
 // a schema change (which locks it `FOR UPDATE`) finishes first, and the write is checked
@@ -906,7 +907,7 @@ async function importInto(tx: Tx, context: ImportContext, tableId: string, file:
   const triggers = table.primitive
     ? (
         await tx
-          .select({ name: triggersTable.name })
+          .select({ name: recordedNameSql })
           .from(triggersTable)
           .where(
             and(

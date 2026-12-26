@@ -9,12 +9,12 @@ import { emitLog, inSpan, tracer } from "../telemetry/index.ts";
 const traces = tracer("agents");
 const isChat = sql`${triggers.config}->>'placement' = 'chat'`;
 
-/** The chat a person opens on an agent: its oldest chat trigger that is on. It may have others. */
+/** The chat a person opens on an agent: its oldest chat trigger that is on and anyone's to open. It may have others. */
 export const firstChatTrigger = (db: Db | Tx, agentId: string | typeof agents.id) =>
   db
     .select({ id: triggers.id })
     .from(triggers)
-    .where(and(eq(triggers.agentId, agentId), eq(triggers.kind, "manual"), eq(triggers.enabled, true), isChat))
+    .where(and(eq(triggers.agentId, agentId), eq(triggers.kind, "manual"), eq(triggers.enabled, true), eq(triggers.access, "workspace"), isChat))
     .orderBy(asc(triggers.createdAt), asc(triggers.id))
     .limit(1);
 

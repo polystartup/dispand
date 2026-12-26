@@ -37,7 +37,10 @@ import { annotate, meter, recordError, spanEvent, tracer } from "../telemetry/in
 import { fillLastPoll, itemsOf, MAX_ITEM_BYTES, nextToken, noPolls, type PollCaller } from "../tools/poll.ts";
 import { pollProblemText } from "../tools/pollable.ts";
 import { signInOf } from "../tools/catalog.ts";
-import { signInFor } from "../tools/sign-in-for.ts";
+import { removedFrom, signInFor } from "../tools/sign-in-for.ts";
+import { signInBy } from "../tools/store.ts";
+import { ownTrigger } from "../runners/grants.ts";
+import { recordedName, standing, stands } from "../triggers/access.ts";
 import { canonicalJson, JOB, leavesOut, takesItems, type TriggerConfig } from "../triggers/model.ts";
 import { MAX_HELD_POLL_ITEMS } from "../triggers/webhooks.ts";
 import { latestFireBetween, nextFireAfter } from "../workflows/schedule.ts";
@@ -129,7 +132,7 @@ const exactly = (at: SQL | Column) => sql<string>`to_char(${at} at time zone 'UT
 /** A trigger's firing that ends with no Job and won't be tried again, in `tx` with its fire's record. */
 async function skipped(
   tx: Tx,
-  trigger: Pick<TriggerRow, "id" | "ownerId" | "agentId" | "name">,
+  trigger: Pick<TriggerRow, "id" | "ownerId" | "agentId" | "name" | "access">,
   firing: "schedule" | "event" | "poll" | "webhook",
   reason: Skipped,
   extra: { eventId?: string; items?: number } = {},
@@ -141,7 +144,7 @@ async function skipped(
     action: "job.skipped",
     resource: { type: "trigger", id: trigger.id },
     result: reason === "refused" || reason === "out-of-scope" ? "refused" : "ok",
-    details: { triggerId: trigger.id, triggerName: trigger.name, agentId: trigger.agentId, firing, reason, ...extra },
+    details: { triggerId: trigger.id, triggerName: recordedName(trigger), agentId: trigger.agentId, firing, reason, ...extra },
   });
 }
 
@@ -223,20 +226,31 @@ const EVENT_BUDGET_MS = 10_000;
 
 /** What a poll of a tool waiting for its owner's sign-in says on its trigger. */
 export const NEEDS_SIGN_IN_POLL = stored("tools.fail.pollNeedsSignIn");
-/** Why a poll of the trigger may not call the tool for want of a sign-in: none made, or a private account, which no trigger uses. */
+/** Why a poll of the trigger may not call the tool for want of a sign-in: none made, or a private account it doesn't use (`ownTrigger`). */
 async function signInProblem(db: Db | Tx, tool: typeof tools.$inferSelect, triggerId: string): Promise<string | null> {
   if (tool.signInMode !== "private") return signInOf(tool) === "needed" ? NEEDS_SIGN_IN_POLL : null;
   const chosen = await signInFor(db, tool, { triggerId });
   return "refused" in chosen ? chosen.refused : null;
 }
 
-/** Which OAuth sign-in a tool's polls read with, its tokens refreshed or not: another once someone signs in, ends it, or has the tool sign in otherwise. */
-const signInRead = (t: Pick<typeof tools.$inferSelect, "auth" | "oauthStatus" | "signedInAt">) =>
-  canonicalJson([t.auth, t.oauthStatus === "authorize", t.signedInAt?.getTime() ?? null]);
+/**
+ * Which OAuth sign-in the trigger's polls of a tool read with now, its tokens refreshed or not: the tool's own, another once someone
+ * signs in, ends it, or has the tool sign in otherwise; on a tool of private accounts, that of the trigger's owner while its private
+ * use holds (`ownTrigger`), another once they connect anew, none while they removed its agent from it. `since`: when it was made; `none`: it has none.
+ */
+async function pollSignIn(db: Db | Tx, tool: typeof tools.$inferSelect, triggerId: string): Promise<{ key: string; none: boolean; since: Date | null }> {
+  if (tool.signInMode !== "private") {
+    const none = tool.auth === "oauth" && tool.oauthStatus === "authorize";
+    return { key: canonicalJson([tool.auth, none, tool.signedInAt?.getTime() ?? null]), none, since: tool.auth === "oauth" ? tool.signedInAt : null };
+  }
+  const own = await ownTrigger(db, triggerId);
+  const mine = own && (await signInBy(db, tool.id, own.person));
+  const made = mine && mine.oauthStatus !== "authorize" && !(await removedFrom(db, mine.id, own.agentId)) ? mine : null;
+  return { key: canonicalJson(["private", made?.id ?? null]), none: !made, since: made?.createdAt ?? null };
+}
 
-/** Whether what was read at `at` came from a sign-in the tool has no more. */
-const beforeSignIn = (tool: typeof tools.$inferSelect | undefined, at: Date) =>
-  tool?.auth === "oauth" && (tool.oauthStatus === "authorize" || (tool.signedInAt !== null && tool.signedInAt > at));
+/** Whether what was read at `at` came from a sign-in the trigger's polls have no more. */
+const beforeSignIn = (now: { none: boolean; since: Date | null }, at: Date) => now.none || (now.since !== null && now.since > at);
 
 /** Refuses the items waiting on a poll trigger, held locked: found with a sign-in its tool has no more. */
 async function dropWaiting(tx: Tx, triggerId: string): Promise<void> {
@@ -275,6 +289,8 @@ type Claimed = {
   workspaceId: string;
   trigger: TriggerRow & { config: PollConfig };
   tool: typeof tools.$inferSelect;
+  /** The sign-in it reads with, as it was claimed (`pollSignIn`). */
+  signIn: string;
   at: Date;
   lastPoll: string;
   startedAt: Date;
@@ -542,7 +558,7 @@ export class Scheduler {
     const due = await this.db
       .select({ id: triggers.id })
       .from(triggers)
-      .where(and(dueTrigger("schedule", now), triggerWithin(allowed)))
+      .where(and(dueTrigger(this.db, "schedule", now), triggerWithin(allowed)))
       .orderBy(asc(triggers.nextFireAt))
       .limit(BATCH)
       .for("update", { skipLocked: true });
@@ -605,7 +621,7 @@ export class Scheduler {
     const [t] = await tx
       .select()
       .from(triggers)
-      .where(and(eq(triggers.id, id), dueTrigger("schedule", now), triggerWithin(allowed)))
+      .where(and(eq(triggers.id, id), dueTrigger(tx, "schedule", now), triggerWithin(allowed)))
       .for("update", { skipLocked: true });
     if (!t || t.config.kind !== "schedule" || !t.lastCheckedAt) return [];
     const times = dueTimes(t.config.cron, t.config.timezone, t.lastCheckedAt, now);
@@ -679,7 +695,7 @@ export class Scheduler {
     const due = await tx
       .select()
       .from(triggers)
-      .where(and(dueTrigger("poll", now), triggerWithin(allowed)))
+      .where(and(dueTrigger(tx, "poll", now), triggerWithin(allowed)))
       .orderBy(asc(triggers.nextFireAt))
       .limit(BATCH)
       .for("update", { skipLocked: true });
@@ -706,7 +722,8 @@ export class Scheduler {
       }
       // A sign-in made since it last started over: from the present again (a baseline), nothing of the last account's going on.
       const since = t.lastCheckedAt ?? (t.pollCursor ? new Date(t.pollCursor.startedAt) : null);
-      const startsOver = since !== null && beforeSignIn(tool, since);
+      const signIn = await pollSignIn(tx, tool, t.id);
+      const startsOver = since !== null && beforeSignIn(signIn, since);
       if (startsOver) {
         await tx.update(triggers).set({ pollCursor: null, lastCheckedAt: null }).where(eq(triggers.id, t.id));
         await dropWaiting(tx, t.id);
@@ -723,6 +740,7 @@ export class Scheduler {
           workspaceId,
           trigger: { ...t, config },
           tool,
+          signIn: signIn.key,
           at: now,
           lastPoll: cursor.lastPoll,
           startedAt: new Date(cursor.startedAt),
@@ -743,6 +761,7 @@ export class Scheduler {
         workspaceId,
         trigger: { ...t, config },
         tool,
+        signIn: signIn.key,
         at: now,
         lastPoll: (newest?.at ?? t.createdAt).toISOString(),
         startedAt: now,
@@ -790,7 +809,7 @@ export class Scheduler {
                 ? "The trigger changed before its poll"
                 : repointed
                   ? stored("engine.poll.changed")
-                  : tool && signInRead(tool) !== signInRead(c.tool)
+                  : tool && (await pollSignIn(this.db, tool, trigger.id)).key !== c.signIn
                     ? stored("engine.poll.signIn")
                     : ((await pollProblemText(this.db, c.trigger.agentId, toolId, action)) ?? (tool ? await signInProblem(this.db, tool, trigger.id) : null));
             if (problem || !tool) {
@@ -908,9 +927,9 @@ export class Scheduler {
     const changed = !trigger?.enabled || trigger.ownerId !== c.trigger.ownerId || canonicalJson(trigger.config) !== canonicalJson(c.trigger.config);
     if (changed || repointed) return finish("skipped", { message: stored("engine.poll.changed") });
     // Nor what it read with a sign-in that ended or was replaced meanwhile, or that no longer serves this trigger: nothing found with it goes on.
-    const refused = tool.signInMode === "private" ? await signInProblem(tx, tool, trigger.id) : null;
-    if (refused || signInRead(tool) !== signInRead(walk.tool)) {
+    if ((await pollSignIn(tx, tool, trigger.id)).key !== c.signIn) {
       await dropWaiting(tx, trigger.id);
+      const refused = tool.signInMode === "private" ? await signInProblem(tx, tool, trigger.id) : null;
       return finish("skipped", { message: refused ?? stored("engine.poll.signIn") });
     }
     if ("error" in polled) {
@@ -1050,7 +1069,7 @@ export class Scheduler {
   private async fireItems(tx: Tx, trigger: TriggerRow, items: ItemRow[], now: Date, room: number): Promise<string[]> {
     const ids = items.map((i) => i.id);
     if (ids.length === 0) return [];
-    if (!trigger.enabled || !takesItems(trigger.config.kind)) {
+    if (!trigger.enabled || !takesItems(trigger.config.kind) || !(await stands(tx, trigger))) {
       await tx
         .update(pollItems)
         .set({ status: "refused", message: stored("engine.poll.triggerOff") })
@@ -1103,8 +1122,9 @@ export class Scheduler {
         ),
       );
     const [tool] = await tx.select().from(tools).where(eq(tools.id, config.toolId));
+    const signIn = tool && (await pollSignIn(tx, tool, trigger.id));
     const moved = items.filter((i) => {
-      if (beforeSignIn(tool, i.firstSeen)) return true;
+      if (signIn && beforeSignIn(signIn, i.firstSeen)) return true;
       const firing = firings.find((r) => r.id === i.runId)?.trigger;
       return firing?.type === "poll" && (firing.toolId !== config.toolId || firing.action !== config.action);
     });
@@ -1283,7 +1303,7 @@ export class Scheduler {
         .select({ trigger: triggers })
         .from(triggers)
         .innerJoin(agents, eq(agents.id, triggers.agentId))
-        .where(and(eq(agents.workspaceId, workspaceId), eq(triggers.kind, "primitive"), eq(triggers.enabled, true)));
+        .where(and(eq(agents.workspaceId, workspaceId), eq(triggers.kind, "primitive"), eq(triggers.enabled, true), standing(tx)));
       watching = rows.map((r) => r.trigger);
       const none = due.filter((e) => !watching.some((t) => watches(t, e)));
       if (none.length > 0)
@@ -1491,7 +1511,7 @@ export class Scheduler {
     if (root.state === "stopped") return record("stopped", { message: ROOT_STOPPED });
     const [trigger] = await tx.select().from(triggers).where(eq(triggers.id, triggerId));
     read.trigger = trigger;
-    if (!trigger?.enabled || !watches(trigger, event)) return record("refused", { message: stored("engine.fire.notWatching") });
+    if (!trigger?.enabled || !watches(trigger, event) || !(await stands(tx, trigger))) return record("refused", { message: stored("engine.fire.notWatching") });
     const writerId = event.actor.type === "user" ? null : event.actor.runId;
     const writer = writerId
       ? (await tx.select({ id: runs.id, agentId: runs.agentId, source: runs.source, cause: runs.cause }).from(runs).where(eq(runs.id, writerId)))[0]
