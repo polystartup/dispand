@@ -44,7 +44,7 @@ The **Settings** tab shows these fields in this order.
 | **Prefer to ask agents over humans** | Shown only when it may both consult and escalate. | |
 | **System prompt** | What the agent is and how it works, sent at the start of every session. | 100,000 characters |
 
-Choose **Save** to apply your changes. Only what you changed is saved. On an agent that exists, **Who has access** applies as you confirm it, without **Save**. If something you changed was also changed since you opened the page (by an approved proposal, for example), **Save** is refused and nothing is saved: open the agent again and redo your change.
+Choose **Save** to apply your changes. Only what you changed is saved. On a private agent that exists, **Who has access** applies as you confirm it, without **Save**. If something you changed was also changed since you opened the page (by an approved proposal, for example), **Save** is refused and nothing is saved: open the agent again and redo your change.
 
 :::note
 Proposals and plugin views call the system prompt **Instructions**. It is the same field.
@@ -111,36 +111,36 @@ An agent is open to the workspace, or private to its owner: the person who creat
 - **Workspace**, the default: "Everyone in the workspace can see, change and use this agent."
 - **Private**: "Only you see, change and use this agent, its triggers and its Jobs."
 
-Choose it under **Who has access** when you create the agent, or later on its page. When you create one, **Private** also says "Changes to its harness by a manager also apply." and, once you pick shared skills, names them: "It keeps using the workspace's shared skills ({skills}): colleagues' changes to them still apply." Only the agent's owner can change it. For anyone else the choice is off. Stem is always open to the workspace, and so is an agent an agent's Job creates, until its owner makes it private.
+Choose it under **Who has access** when you create the agent. **Private** also says "Changes to its harness by a manager also apply." and, once you pick shared skills, names them: "It keeps using the workspace's shared skills ({skills}): colleagues' changes to them still apply." Later, the owner of a private agent can [open it to the workspace](#open-an-agent-to-the-workspace). An agent of the workspace can't become private, whoever created it: [make a private copy](#make-a-private-copy) instead. Stem and the agents that an agent's Job creates are always the workspace's.
 
 A private agent's Jobs are your private conversations, and only you are asked what it needs. You can consult it from your own private conversations, with other agents. A conversation in which it worked can't be shared. No workflow can use it, not even one of yours.
 
 It still follows the workspace's shared [skills](../tools/skills.md) and its [harness](harnesses.md): a colleague's change to a skill it uses, or a manager's change to its harness, applies to it. Nobody is told, neither you nor the person who made the change. A tool that a skill adds this way uses your private account only after you allow it. See [Agents allowed to use it](../tools/tools.md#agents-allowed-to-use-it).
 
-### Make an agent private
+### Make a private copy
 
-1. Choose **Private** under **Who has access**.
-2. Read what it does: "Only you will see, change and use it. Colleagues' consults end, their triggers on it stop, and it leaves its plugin." It also says "Changes to its harness by a manager also apply." If the agent uses shared skills, it names them, each a link that opens in a new tab: "It keeps using the workspace's shared skills ({skills}): colleagues' changes to them still apply." To avoid that, choose **Keep it open** and remove or replace those skills first.
-3. Choose **Make it private**, or **Keep it open**. **Escape** keeps it open too.
+An agent of the workspace never becomes private: colleagues may be using it. To have it for yourself, make a private copy. It works on any agent you can open, your own private ones included, but not on Stem.
 
-It applies at once:
+1. On the agent's page, choose **Make a private copy**.
+2. Read what stays behind: "Its triggers and Jobs, other people's private accounts and notes you can't read won't come along." If you don't manage the workspace and the agent has native plugins, it also says "Nor will its native plugins, which only a manager grants."
+3. Change **Name of the copy** if you want. It starts as "{agent} (private copy)".
+4. Choose **Make the copy**, or **Cancel**. **Escape** makes none either. The copy's page opens.
 
-- its triggers become private, each to its own owner. A colleague's trigger on it stops and stays, and goes on if you open the agent again and they still have it;
-- it leaves the **May consult** lists of the agents others can open, and what those were waiting to hear from it ends without an answer;
-- if a plugin brought it, it leaves the plugin: updates no longer change it, removing the plugin leaves it, and opening it again doesn't bring it back in;
-- it stops working for everyone else. Colleagues can still read the conversations they had with it, but not write in them, and a message that waited isn't sent;
-- the workspace's Jobs it was working on stop, with "{agent} is private now: only its owner uses it.", and save nothing to its memory or settings. A session that runs in Claude Code or Codex may finish the reply it was writing, but it loses the agent's tools and saves nothing to the agent. The Jobs it ran for the workspace before stay readable by the workspace;
-- one of those Jobs that waits for an answer stops too, and its question or approval leaves the Inbox of the person it asked;
-- an open Inbox item about its budget or its limit per Job goes to you, and leaves the managers' Inbox.
+The copy is a new [private agent](#private-agents) of yours. The original stays as it is, and a later change to one doesn't reach the other. The copy has:
 
-If you had shared a conversation with it, stop sharing it to go on. An agent that a workflow uses can't be made private ("A workflow uses this agent."): change the workflow first.
+- the original's instructions, model, skills, tools, rights and permissions as they are saved: an action that asks before use still asks, and one that is off stays off;
+- the original's own [memory](memory.md), and your private memory with it, as they are at that moment. Entries that were removed, earlier versions and other people's private memory aren't copied;
+- the workspace's shared accounts, and your own private ones. It asks you before it first uses a private account, even if you allowed the original. See [Agents allowed to use it](../tools/tools.md#agents-allowed-to-use-it);
+- no budget or limit per Job of its own. Managers can set them.
+
+It runs as any new agent of yours does, never on the subscription of the original's owner. If a plugin brought the original, the plugin's updates don't change the copy.
 
 ### Open an agent to the workspace
 
 1. Choose **Workspace** under **Who has access**.
 2. Read what opening shows: "Everyone in the workspace will see its instructions, skills and tools, can change them, and can use it. Its triggers and past Jobs stay private." If you have private triggers on it, it also says "Colleagues' changes to it will apply to your private triggers too, with your accounts."
 3. If the agent has memory, choose **Look through and clear it first** to open its **Memory** tab before you decide. The workspace will read every entry you leave. It never gets the entries you removed, nor the earlier versions of those you changed: opening deletes them.
-4. Choose **Open to the workspace**, or **Keep it private**.
+4. Choose **Open to the workspace**, or **Keep it private**. You can't make it private again.
 
 Each of its triggers stays private until its owner opens it on its own page (see [Private triggers](../automate/triggers.md#private-triggers)). What its past Jobs still wait for, your answers and approvals included, stays with them, and only you see it. Private agents leave its **May consult** list, since the workspace can't open them, and its requests that wait on those agents are dropped: the dialog says how many there are as you read it. If more wait by the time you confirm, they are dropped too.
 
@@ -148,7 +148,7 @@ Opening an agent gives nobody your private accounts, and gives the agent none it
 
 ### What managers see
 
-People who manage the workspace see other people's private agents under the list of **Agents**, each as "Private, {person}'s" with what it cost this month, its budget and its limit per Job, and **Delete**. They can't open one, and nothing else tells them its name, instructions or Jobs. **Delete** asks "Delete {person}'s private agent?": its triggers, its memory and its budget go with it, its Jobs still going stop, and this can't be undone. **Spending** counts it as "Private agent", where managers can set its budget and its limit per Job. Members aren't told that it exists: in **Usage**, its calls are under "Other".
+People who manage the workspace see other people's private agents under the list of **Agents**, each as "Private, {person}'s" with what it cost this month, its budget and its limit per Job, and **Delete**. They can't open one, and nothing else tells them its name, instructions or Jobs. **Delete** asks "Delete {person}'s private agent?": its triggers, its memory and its budget go with it, its Jobs still going stop, and this can't be undone. **Spending** counts it as "Private agent", where managers can set its budget and its limit per Job. In **Usage**, its calls are under "Private agent", without its harness or model. Members aren't told that it exists: in **Usage**, its calls are under "Other".
 
 A limit pauses a private agent's Jobs as any agent's. The item in the Inbox goes to its owner, not to the managers, who aren't told which Jobs paused, how much waits, nor since when. The owner can stop those Jobs, but only a manager raises the limit. In **Spending** on the agent's page, the owner reads each limit and who set it.
 
