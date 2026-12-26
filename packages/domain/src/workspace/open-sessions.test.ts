@@ -11,10 +11,11 @@ import { Engine } from "../engine/engine.ts";
 import { STOPPED_BY_MOVE, STOPPED_FOR_CANCELLED_MOVE } from "../engine/errors.ts";
 import { router } from "../rpc/router.ts";
 import { RunnerHub } from "../runners/hub.ts";
-import { asCli, contained, ownerContext, recordingHub, runnerWithClis, setHeld } from "../runners/test-support.ts";
+import { asCli, contained, ownerContext, personContext, recordingHub, runnerWithClis, setHeld } from "../runners/test-support.ts";
 import { startedJob, waitFor } from "../runners/test-support-runner.ts";
 import { ORGANIZATION_HEADER, WORKSPACE_HEADER } from "./authorize.ts";
 import { listSessions } from "./open-sessions.ts";
+import { READY_MS } from "./readying.ts";
 
 // A runner's session is at work from its start until its runner says it is gone, whatever it does and whatever became of its Job
 // (`workspace/open-sessions.ts`): on the CLI adapter itself, over a hub that records what it writes.
@@ -72,8 +73,8 @@ async function setup() {
     );
     await engine.idle();
   };
-  const tick = async () => {
-    await inScope(SYSTEM, () => engine.endAtRest(new Date()));
+  const tick = async (now = new Date()) => {
+    await inScope(SYSTEM, () => engine.endAtRest(now));
     await engine.idle();
   };
   const stops = () => sent.flatMap((m) => (m.type === "session.stop" ? [m.sessionId] : []));
@@ -91,6 +92,7 @@ async function setup() {
     stopWork: () => call(router.organization.stopAtWork, at, { context }),
     cancel: () => call(router.organization.cancelReadying, at, { context }),
     hold: () => call(router.organization.holdWorkspace, at, { context }),
+    release: () => call(router.organization.releaseWorkspace, at, { context }),
     markGone: () => call(router.organization.markRunnerGone, { ...at, runnerId }, { context }),
   };
   return { context, db, engine, runner, runnerId, agent, sent, says, started, make, stops, step, hello, tick, ...procedures };
@@ -120,9 +122,8 @@ const history = async (s: Awaited<ReturnType<typeof setup>>, runId: string) =>
 const ENDED = ["tool", { kind: "event", event: "session-ended" }];
 const refusedBy = (atWork: unknown[]) => ({ code: "CONFLICT", data: { key: "workspace.atWork", atWork } });
 
-test("a step that handed back its outputs succeeds; its session, and one whose result came, is told to end and is at work until its runner says it is gone", async () => {
-  const s = await setup();
-  const { context, agent } = s;
+/** A workflow whose first step handed in its outputs, its turn going on, and whose second one runs. */
+async function handedIn({ context, agent, engine, started, says }: Awaited<ReturnType<typeof setup>>) {
   const workflow = await call(router.workflows.create, { name: "Draft" }, { context });
   const def = {
     trigger: { type: "manual", field: { id: "n_go", key: "go", type: "button", label: "Go" } },
@@ -136,10 +137,15 @@ test("a step that handed back its outputs succeeds; its session, and one whose r
     ],
   };
   await call(router.workflows.update, { id: workflow.id, name: "Draft", def } as never, { context });
-  const runId = await s.engine.startRun(workflow.id);
-  const first = await s.started(1);
-  await s.says(first.sessionId, { type: "outputs-accepted", values: { x: "1" } });
-  const second = await s.started(2);
+  const runId = await engine.startRun(workflow.id);
+  const first = await started(1);
+  await says(first.sessionId, { type: "outputs-accepted", values: { x: "1" } });
+  return { runId, first, second: await started(2) };
+}
+
+test("a step that handed back its outputs succeeds; its session, and one whose result came, is told to end and is at work until its runner says it is gone", async () => {
+  const s = await setup();
+  const { runId, first, second } = await handedIn(s);
   await s.says(second.sessionId, { type: "result", text: "Done." });
   const [run] = await s.db.select().from(schema.runs).where(eq(schema.runs.id, runId));
   expect(run!.status).toBe("succeeded");
@@ -429,6 +435,23 @@ test("each pass of getting ready tells a session again to end, while its runner 
   expect(s.stops()).toEqual([sessionId, sessionId]);
 });
 
+test("a step that handed in its outputs keeps its last turn while its workspace gets ready, for as long as others have; Stop ends it at once", async () => {
+  const s = await setup();
+  const { first } = await handedIn(s);
+  await s.ready();
+  await s.tick();
+  expect(s.stops()).toEqual([]);
+  await s.tick(new Date(Date.now() + READY_MS + 1000));
+  expect(s.stops()).toEqual([first.sessionId]);
+
+  const other = await setup();
+  const { first: handed, second } = await handedIn(other);
+  await other.ready();
+  await other.stopWork();
+  await other.engine.idle();
+  expect(other.stops().sort()).toEqual([handed.sessionId, second.sessionId].sort());
+});
+
 test("what ends sessions to move a workspace runs in that workspace's scope, whoever asks", async () => {
   const s = await setup();
   const scopes: unknown[] = [];
@@ -475,6 +498,60 @@ test("a Job stopped by a move says so, and once that move is cancelled, that it 
   expect(await said(late)).toEqual([STOPPED_FOR_CANCELLED_MOVE, STOPPED_FOR_CANCELLED_MOVE]);
 });
 
+test("each step of a move asked by another organization's owner, a plain member of this one, is refused before it does anything", async () => {
+  const s = await setup();
+  const { context, db, runnerId } = s;
+  const { sessionId } = await idleChat(s);
+  const job = await s.make("button");
+  const { sessionId: busy } = await s.started(2);
+  const olga = await personContext(context, "olga", "member");
+  await db.insert(schema.organizations).values({ id: "org_b" });
+  await db.insert(schema.organizationMembers).values({ organizationId: "org_b", userId: "olga", role: "owner" });
+  const outsider = { ...olga, headers: new Headers({ cookie: olga.headers.get("cookie")!, [ORGANIZATION_HEADER]: "org_b" }) };
+  const { readyWorkspace, workLeft, stopAtWork, cancelReadying, markRunnerGone, holdWorkspace, releaseWorkspace } = router.organization;
+  const input = { workspaceId: context.workspaceId, runnerId };
+  const steps = { readyWorkspace, workLeft, stopAtWork, cancelReadying, markRunnerGone, holdWorkspace, releaseWorkspace };
+  const { workspaces, runners, runs, stepRuns, messages, questions, audit } = schema;
+  const all = async () => {
+    const rows = [];
+    for (const table of [workspaces, runners, runs, stepRuns, messages, questions, audit]) rows.push(await db.select().from(table).orderBy(asc(table.id)));
+    return [rows, [...s.sent]];
+  };
+  const refused = async () => {
+    const before = await all();
+    for (const [name, step] of Object.entries(steps)) {
+      await expect(call(step as never, input as never, { context: outsider as never }), name).rejects.toMatchObject({ code: "NOT_FOUND" });
+      await s.engine.idle();
+      expect(await all(), name).toEqual(before);
+    }
+  };
+  // A session at rest and one in its turn, then a workspace that gets ready, then a held one: each step has something to do in one of them.
+  await refused();
+  await s.ready();
+  await s.engine.idle();
+  await refused();
+  await s.stopWork();
+  await s.says(sessionId, { type: "session-ended" });
+  await s.says(busy, { type: "session-ended" });
+  expect(await s.step(job)).toMatchObject({ error: STOPPED_BY_MOVE });
+  await s.hold();
+  await refused();
+});
+
+test("a Job stopped by a move says, once its workspace is released, that it can be run again here", async () => {
+  const s = await setup();
+  const runId = await s.make("button");
+  const { sessionId } = await s.started(1);
+  const said = async () => [(await s.db.select().from(schema.runs).where(eq(schema.runs.id, runId)))[0]!.error, (await s.step(runId)).error];
+  await s.ready();
+  await s.stopWork();
+  await s.says(sessionId, { type: "session-ended" });
+  await s.hold();
+  expect(await said()).toEqual([STOPPED_BY_MOVE, STOPPED_BY_MOVE]);
+  await s.release();
+  expect(await said()).toEqual([STOPPED_FOR_CANCELLED_MOVE, STOPPED_FOR_CANCELLED_MOVE]);
+});
+
 test("a Job that finished while its runner was away is at work until all its runner brings back is in: a hold right after the hello is refused, and the Job then has its result", async () => {
   const s = await startedJob();
   const { db, workspaceId } = s.context;
@@ -487,10 +564,9 @@ test("a Job that finished while its runner was away is at work until all its run
   let back!: ReturnType<typeof s.runner>;
   const online = s.reconnect([], (runner) => (back = runner));
   await waitFor(async () => expect((await db.select({ clis: schema.runners.clis }).from(schema.runners))[0]!.clis).toMatchObject(s.machine.clis!));
-  const listed = refusedBy([
-    { kind: "session", runId: s.runId, name: "Agent", runner: "Workstation" },
-    { kind: "runner", runnerId: s.runnerId, name: "Workstation", why: "away" },
-  ]);
+  // Connected, not caught up: never told as away, which would offer to mark it gone, and lose the result it brings.
+  expect(s.context.hub.isOnline(s.runnerId)).toBe(false);
+  const listed = refusedBy([{ kind: "session", runId: s.runId, name: "Agent", runner: "Workstation" }]);
   await expect(hold()).rejects.toMatchObject(listed);
   expect((await run()).status).toBe("running");
 
