@@ -344,6 +344,45 @@ test.each(Object.entries(ANSWERS))("a yes to the agent %s is for the account it 
   expect(await says(mail)).not.toBe("read");
 });
 
+const EDITED = "a colleague's edit of a shared skill gives an agent Mail, private, its owner's private trigger uses it only once they allowed both";
+test(EDITED, async () => {
+  const s = await calling();
+  const { mail } = s.toolIds;
+  const skill = { name: "brief", description: "Brief", instructions: "Read it.", requiredToolIds: [] as string[] };
+  const { packageId } = await call(router.skills.create, skill, { context: s.owner });
+  await call(router.agents.update, { ...s.clerk, id: s.agent.id, toolIds: [], skillPackageIds: [packageId] }, { context: s.owner });
+  await s.db.update(agents).set({ ownerId: "pat" }).where(eq(agents.id, s.agent.id));
+  await call(router.agents.setAccess, { id: s.agent.id, access: "private" }, { context: s.pat });
+  // Their page names Mail, which the agent hasn't yet: stored for none.
+  const { id } = await s.make(s.pat, s.CONFIGS.schedule, { accounts: [mail] });
+  const stored = async () => [
+    (await s.db.select().from(triggers)).map((t) => [t.access, t.privateOpenedBy, t.privateOpenedFor]),
+    await s.db.select().from(toolSignInAgents),
+  ];
+  const before = await stored();
+  expect(before[1]).toEqual([]);
+  const edit = (...requiredToolIds: string[]) => call(router.skills.update, { ...skill, packageId, requiredToolIds }, { context: s.sam });
+  const pending = () => s.db.select().from(questions).where(eq(questions.status, "pending"));
+
+  // Not refused, and it tells Sam nothing of the agent.
+  expect(await edit(mail)).toEqual({ packageId });
+  expect(await stored()).toEqual(before);
+  expect(await s.says(id)).toMatch(NOBODY);
+  expect((await call(router.triggers.get, { id }, { context: s.pat })).withoutAccount).toEqual([mail]);
+  expect(await pending()).toEqual([]);
+  // The trigger allowed, the agent is still to: Pat alone is asked.
+  await s.allowAccount(s.pat, id);
+  expect(await s.says(id)).toMatch(/Go on without Mail in this Job/);
+  const [q, ...more] = await pending();
+  expect([q!.addresseeId, q!.apart, more]).toEqual(["pat", true, []]);
+  expect(s.owner.tools.callAction).not.toHaveBeenCalled();
+  await call(router.questions.answer, { questionId: q!.id, answer: { kind: "permission", decision: "allow" } }, { context: s.pat });
+  expect(await s.says(id)).toBe("read");
+  // Taken away by a later edit, it is used no more.
+  await edit();
+  expect(await s.says(id)).toMatch(NOBODY);
+});
+
 // The writers, found in the code.
 
 const SRC = join(import.meta.dirname, "..");
@@ -369,8 +408,8 @@ const WATCHED: Record<string, string[] | null> = {
 /** The same tables, as SQL names them. */
 const SQL_NAMES = "(?:agents|triggers|tool_sign_ins|tool_sign_in_agents|runs|agent_tools|agent_skills|skill_package_tools|questions|proposals)";
 const SQL_WRITE = '\\b(?:update(?:\\s+only)?|insert\\s+into|merge\\s+into)\\s+(?:"?public"?\\.)?';
-/** What decides what is stored, whose callers say what the person was shown. */
-const DECIDES = ["openedNow", "privateUseAfter", "keepAnswer", "keepApproved", "keepAskedApart", "keepRead", "ownSignIn"];
+/** What decides what is stored, whose callers say what the person was shown, and what sets a shared skill's tools, whose callers say why it allows none. */
+const DECIDES = ["openedNow", "privateUseAfter", "keepAnswer", "keepApproved", "keepAskedApart", "keepRead", "ownSignIn", "setRequiredTools"];
 
 /** Whether an object is written out whole and names none of `columns`: anything else may hold them. */
 function plain(node: ts.Node | undefined, columns: string[]): boolean {
@@ -573,7 +612,9 @@ const WRITERS: Record<string, string[] | string> = {
   "retention/runs.ts | removeRunContent | update proposals": "Empties the items' content.",
   "retention/runs.ts | removeRunContent | update questions": "Empties what a question offered to remember: it names no agent and no account any more.",
   "secrets-reseal.ts | WORKSPACE_COLUMNS[4].rewrite | update toolSignIns": TOKENS,
+  "skills/procedures.ts | create | setRequiredTools()": "A skill just made, which no agent has yet.",
   "skills/procedures.ts | setRequiredTools | insert skillPackageTools": GIVEN,
+  "skills/procedures.ts | update | setRequiredTools()": `A tool for every agent with the skill, someone's private one included, and no account: "${EDITED}".`,
   "spending/waits.ts | whatWaits | sql.raw()": `${PIECE} a constant number of ids.`,
   "tools/ask-later.ts | askLater | insert questions": ["in the Inbox, for a trigger's Job"],
   "tools/ask-later.ts | subjectIs | sql.raw()": `${PIECE} one of two keys, as its type says, in a condition.`,

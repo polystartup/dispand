@@ -4,6 +4,7 @@ import { desc, eq, sql } from "drizzle-orm";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import { givePermissions } from "../agents/test-support.ts";
 import {
+  agents,
   audit,
   type JobCause,
   organizationMembers,
@@ -82,8 +83,8 @@ async function setup({ unasked = true, known = true } = {}) {
     { agentId: agent.id, name: "Go", instructions: "Work.", config: { kind: "manual", placement: "button" }, access: "workspace" },
     { context },
   );
-  const start = async (by: typeof context = pat) => {
-    const { runId } = await call(router.jobs.start, { triggerId: button.id }, { context: by });
+  const start = async (by: typeof context = pat, triggerId = button.id) => {
+    const { runId } = await call(router.jobs.start, { triggerId }, { context: by });
     // A chat's own Job, but for its first message.
     await db
       .update(runs)
@@ -549,6 +550,35 @@ test("an agent its person allowed isn't asked about again once a colleague edits
   await givePermissions(s.context.db, s.agent.id, s.toolId, { unasked: [], denied: [], chosen: true });
   expect(await s.sites.endpoint(next)).toMatch(NEEDS);
   expect(noteOf(await approve(s))).toBeUndefined();
+});
+
+test("a colleague's edit of a shared skill gives an agent Mail, private, its owner's chat asks them before its first call with their account", async () => {
+  const s = await setup({ known: false });
+  const { db } = s.context;
+  await s.signIn("pat");
+  const skill = { name: "brief", description: "Brief", instructions: "Read it." };
+  const { packageId } = await call(router.skills.create, { ...skill, requiredToolIds: [] }, { context: s.context });
+  await call(router.agents.update, { ...s.clerk, id: s.agent.id, toolIds: [], skillPackageIds: [packageId] }, { context: s.context });
+  await db.update(agents).set({ ownerId: "pat" }).where(eq(agents.id, s.agent.id));
+  await call(router.agents.setAccess, { id: s.agent.id, access: "private" }, { context: s.pat });
+  const button = { agentId: s.agent.id, name: "Mine", instructions: "Work.", config: { kind: "manual" as const, placement: "button" as const } };
+  const { id: triggerId } = await call(router.triggers.create, button, { context: s.pat });
+  const chat = async () => ({ ...s, runId: await s.start(s.pat, triggerId) });
+  const { sessionId } = await jobStepOf(db, (await chat()).runId);
+  expect(await s.caller.specs(sessionId!)).toEqual([]);
+
+  // Not refused, and it tells Sam nothing of the agent.
+  expect(await call(router.skills.update, { ...skill, packageId, requiredToolIds: [s.toolId] }, { context: s.sam })).toEqual({ packageId });
+  expect(await db.select().from(toolSignInAgents)).toEqual([]);
+  const own = await chat();
+  expect(await listed(s, own.runId)).toEqual({ asks: true, always: false });
+  expect(await s.sites.endpoint(own.runId)).toMatch(NEEDS);
+  expect(s.accounts()).toEqual([]);
+  const q = await approve(own);
+  expect([q.addresseeId, noteOf(q), q.remember?.scopes]).toEqual(["pat", NOTE, []]);
+  expect(await s.sites.endpoint(own.runId)).toContain("echoed");
+  expect(s.accounts()).toEqual(["pat"]);
+  expect(await allowed(s)).toHaveLength(1);
 });
 
 test("an account connected again asks again, whatever its person allowed the last one", async () => {
