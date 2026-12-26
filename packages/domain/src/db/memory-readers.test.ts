@@ -23,6 +23,7 @@ const IMPORT = "an import, which writes what is private for its person or holds 
 const LISTED: [string, string][] = [
   ["packages/domain/src/auth.ts", "hands Better Auth the schema; it reads its own tables"],
   ["packages/domain/src/engine/engine.ts", "counts a deleted agent's entries for the Audit, and names no one"],
+  ["packages/domain/src/exports/held.ts", EXPORT],
   ["packages/domain/src/exports/history.ts", EXPORT],
   ["packages/domain/src/exports/install.ts", EXPORT],
   ["packages/domain/src/exports/scope.ts", EXPORT],

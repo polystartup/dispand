@@ -9,6 +9,7 @@ CREATE TABLE "held_records" (
 	"record_id" text,
 	"conversation_id" text,
 	"record" jsonb NOT NULL,
+	"record_sealed" text,
 	"since_at" timestamp with time zone NOT NULL
 );
 --> statement-breakpoint

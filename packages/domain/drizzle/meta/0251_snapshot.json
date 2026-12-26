@@ -3371,6 +3371,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "record_sealed": {
+          "name": "record_sealed",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "since_at": {
           "name": "since_at",
           "type": "timestamp with time zone",

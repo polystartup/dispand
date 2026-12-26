@@ -128,7 +128,13 @@ export class Names {
   readonly #ids = new Map<Kind, Ids>();
   /** What is gone, and is still named. */
   readonly #gone = new Ids();
+  /** Who has an account, by the id that stood for them until they accepted their invitation (`held.ts`). */
+  readonly #same = new Map<string, string>();
 
+  /** One id names whom another does. */
+  same(id: string, as: string): void {
+    this.#same.set(id, as);
+  }
   /** Numbers a thing: the next of its kind. */
   add(kind: Kind, id: string): void {
     const ids = this.#ids.get(kind) ?? new Ids();
@@ -157,13 +163,14 @@ export class Names {
     return this.#ids.get(kind)?.size ?? 0;
   }
   /** Its id in the archive; undefined for what isn't there. */
-  find(kinds: Kind | readonly Kind[], id: string): string | undefined {
+  find = (kinds: Kind | readonly Kind[], id: string): string | undefined => {
+    const of = this.#same.get(id) ?? id;
     for (const kind of [kinds].flat()) {
-      const n = this.place(kind, id);
+      const n = this.place(kind, of);
       if (n > 0) return `${PREFIX[kind]}${n}`;
     }
     return undefined;
-  }
+  };
   /** Its id in the archive; null for none, and for what is gone. */
   its = (kinds: Kind | readonly Kind[], id: string | null | undefined): string | null => (id ? (this.find(kinds, id) ?? null) : null);
   /** Its id in the archive, or the one all that name what is gone share. */

@@ -47,6 +47,7 @@ const LISTED: [string, string][] = [
   ["packages/domain/src/connector/conversations.ts", "reads the grant's own person's conversations, by the grant, in their scope"],
   ["packages/domain/src/data/files.ts", RULE],
   ["packages/domain/src/data/tables.ts", COUNTS],
+  ["packages/domain/src/exports/held.ts", EXPORT],
   ["packages/domain/src/exports/history.ts", EXPORT],
   ["packages/domain/src/exports/install.ts", EXPORT],
   ["packages/domain/src/exports/scope.ts", EXPORT],

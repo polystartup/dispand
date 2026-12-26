@@ -5,9 +5,10 @@ import { eq, is } from "drizzle-orm";
 import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import { afterEach, expect, onTestFinished, test } from "vitest";
 import * as schema from "./db/schema.ts";
-import { harnesses, pushKeys, pushSubscriptions, runs, tools } from "./db/schema.ts";
+import { harnesses, heldRecords, pushKeys, pushSubscriptions, runs, tools } from "./db/schema.ts";
 import { inScope, setTenancy, shared, type Tenancy } from "./db/scope.ts";
 import { apiKeyAad, loadCloudHarness } from "./harnesses/cloud.ts";
+import { signInAad } from "./imports/held.ts";
 import { jobTokenOf, tokenAad } from "./platform/token.ts";
 import { subscriptionKeysAad, vapidAad, vapidKeys } from "./push/keys.ts";
 import { jobIdentity, ownerContext } from "./runners/test-support.ts";
@@ -83,6 +84,10 @@ async function everyKind(as: (sealed: string) => string = (sealed) => sealed) {
     label: "Phone",
     language: "en",
   });
+  const [person, sealedSignIn] = [{ personId: "user_away", email: "away@example.com", name: "Away" }, seal("their hash", signInAad("acct_away"))];
+  await db
+    .insert(heldRecords)
+    .values({ id: "held_away", workspaceId, ...person, kind: "accounts", recordId: "acct_away", record: {}, recordSealed: sealedSignIn, since: new Date() });
 
   /** Every value, opened through what reads it in use. */
   const read = async (secrets: SecretBox) => {
@@ -90,6 +95,7 @@ async function everyKind(as: (sealed: string) => string = (sealed) => sealed) {
     const [headers] = await db.select().from(tools).where(eq(tools.id, "tool_headers"));
     const [oauth] = await db.select().from(tools).where(eq(tools.id, "tool_oauth"));
     const [sub] = await db.select().from(pushSubscriptions);
+    const [held] = await db.select().from(heldRecords);
     const target = toolTarget(headers!, secrets);
     return {
       apiKey: (await loadCloudHarness(db, secrets, workspaceId, "harness_cloud")).apiKey,
@@ -99,6 +105,7 @@ async function everyKind(as: (sealed: string) => string = (sealed) => sealed) {
       oauth: openState(secrets, "tool_oauth", oauth!.oauthSealed).current,
       vapid: (await vapidKeys(db, secrets)).privateKey,
       subscription: JSON.parse(secrets.open(sub!.keys, subscriptionKeysAad(ENDPOINT))) as unknown,
+      signIn: secrets.open(held!.recordSealed!, signInAad("acct_away")),
     };
   };
   const plain = {
@@ -109,6 +116,7 @@ async function everyKind(as: (sealed: string) => string = (sealed) => sealed) {
     oauth: "https://issuer.example",
     vapid: "private",
     subscription: { p256dh: "p", auth: "a" },
+    signIn: "their hash",
   };
   /** Every stored sealed text, to see what a pass rewrote. */
   const stored = async () => ({
@@ -119,6 +127,7 @@ async function everyKind(as: (sealed: string) => string = (sealed) => sealed) {
     oauth: (await db.select({ v: tools.oauthSealed }).from(tools).where(eq(tools.id, "tool_oauth")))[0]!.v,
     vapid: (await db.select({ v: pushKeys.privateKey }).from(pushKeys))[0]!.v,
     subscription: (await db.select({ v: pushSubscriptions.keys }).from(pushSubscriptions))[0]!.v,
+    signIn: (await db.select({ v: heldRecords.recordSealed }).from(heldRecords))[0]!.v,
   });
   return { context, before, read, plain, stored };
 }
@@ -130,8 +139,8 @@ const logged = (t: Awaited<ReturnType<typeof captureTelemetry>>) => t.logs().map
 const DONE = "secrets.reseal done: every stored secret is under the current key";
 const LEFT = "secrets.reseal left secrets the current key doesn't seal: keep DISPAND_SECRET_KEY_PREVIOUS";
 
-/** The eight values `everyKind` stores (two headers). */
-const VALUES = 8;
+/** The nine values `everyKind` stores (two headers). */
+const VALUES = 9;
 const sealedValues = (s: Awaited<ReturnType<Awaited<ReturnType<typeof everyKind>>["stored"]>>) => [
   s.token,
   s.apiKey,
@@ -140,6 +149,7 @@ const sealedValues = (s: Awaited<ReturnType<Awaited<ReturnType<typeof everyKind>
   s.oauth,
   s.vapid,
   s.subscription,
+  s.signIn,
 ];
 
 test("with no previous key the pass reads nothing and changes nothing", async () => {

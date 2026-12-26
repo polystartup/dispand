@@ -116,7 +116,7 @@ its content (`retryPollItem`): another Job would be told nothing of it.
 ## Run records
 
 What an import holds for someone who hasn't joined (`held_records`, [workspace-archive.md](workspace-archive.md#the-load)) goes in the same sweep, by `removeHeld`
-(`imports/held.ts`, counted as `held`): a private conversation past the content period, from when it ended; a private memory, page or subscription past the period of a
+(`imports/held.ts`, counted as `held`): a private conversation past the content period, from when it ended; a private memory, page or subscription, their profile and how they signed in, past the period of a
 deleted person's (`person_retention_days`), from the import. Who someone is, which things they made and which triggers wait for them hold no content, and stay until they accept.
 
 We decided that a run's record is kept 730 days after the run ended, or as long as the Audit's rows

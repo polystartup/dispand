@@ -2,9 +2,10 @@ import { and, eq, getTableName, gt, isNotNull, notLike, sql } from "drizzle-orm"
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import type { Db } from "./db/client.ts";
 import { eachScope, type Scope } from "./db/scope.ts";
-import { harnesses, pushKeys, pushSubscriptions, runs, tools, triggers } from "./db/schema.ts";
+import { harnesses, heldRecords, pushKeys, pushSubscriptions, runs, tools, triggers } from "./db/schema.ts";
 import { workspaceScopes } from "./engine/discovery.ts";
 import { apiKeyAad } from "./harnesses/cloud.ts";
+import { signInAad } from "./imports/held.ts";
 import { errorKind, logError } from "./log.ts";
 import { tokenAad } from "./platform/token.ts";
 import { subscriptionKeysAad, vapidAad } from "./push/keys.ts";
@@ -103,6 +104,20 @@ const WORKSPACE_COLUMNS: Column[] = [
         .set({ webhookSigningSecretSealed: to })
         .where(and(eq(triggers.id, id), eq(triggers.webhookSigningSecretSealed, from)))
         .returning({ id: triggers.id }),
+  },
+  {
+    kind: "held.sign_in",
+    table: heldRecords,
+    id: heldRecords.id,
+    sealed: heldRecords.recordSealed,
+    key: heldRecords.recordId,
+    aad: signInAad,
+    rewrite: (db, id, from, to) =>
+      db
+        .update(heldRecords)
+        .set({ recordSealed: to })
+        .where(and(eq(heldRecords.id, id), eq(heldRecords.recordSealed, from)))
+        .returning({ id: heldRecords.id }),
   },
 ];
 

@@ -27,7 +27,8 @@ export function within({ workspaceId: w }: Pick<Source, "workspaceId">) {
   const agent = (column: PgColumn) => inside(column, sql`${db.agents} where ${eq(db.agents.workspaceId, w)}`);
   const trigger = (column: PgColumn) => inside(column, sql`${db.triggers} where ${agent(db.triggers.agentId)}`);
   const table = (column: PgColumn) => inside(column, sql`${db.tables} where ${eq(db.tables.workspaceId, w)}`);
-  const deferred = sql`exists (select 1 from ${db.eventFires} where ${eq(db.eventFires.eventId, db.events.id)} and ${eq(db.eventFires.status, "deferred")})`;
+  const deferred = sql`(exists (select 1 from ${db.eventFires} where ${eq(db.eventFires.eventId, db.events.id)} and ${eq(db.eventFires.status, "deferred")})
+    or ${db.events.id} in (select ${db.heldRecords.record} ->> 'eventId' from ${db.heldRecords} where ${eq(db.heldRecords.workspaceId, w)} and ${eq(db.heldRecords.kind, "eventFires")}))`;
   /** A change of a row that triggers still have to see: in the setup; every other event is history. */
   const waits = and(table(db.events.tableId), or(isNull(db.events.processedAt), deferred))!;
   return {
@@ -137,6 +138,7 @@ export function namedPeople(at: Pick<Source, "workspaceId" | "organizationId">):
       ...from(db.subscriptionEnrollments, eq(db.subscriptionEnrollments.workspaceId, w), db.subscriptionEnrollments.userId),
       ...from(db.workspaceSettings, eq(db.workspaceSettings.workspaceId, w), db.workspaceSettings.releaseNotesBy),
       ...from(db.personalGrants, eq(db.personalGrants.workspaceId, w), db.personalGrants.actorId),
+      ...from(db.heldRecords, and(eq(db.heldRecords.workspaceId, w), eq(db.heldRecords.kind, "person"))!, sql`${db.heldRecords.record} ->> 'userId'`),
     ],
     sql` union `,
   );

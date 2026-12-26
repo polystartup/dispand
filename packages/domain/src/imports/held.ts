@@ -8,6 +8,7 @@ import { newId } from "../ids.ts";
 import { logError } from "../log.ts";
 import { message } from "../messages/index.ts";
 import { pastContentPeriod, pastPersonPeriod } from "../retention/period.ts";
+import { secretAad } from "../secrets.ts";
 import { meter } from "../telemetry/index.ts";
 import type { Ground, Person } from "./ground.ts";
 import type { Rows } from "./rows.ts";
@@ -15,7 +16,8 @@ import type { Rows } from "./rows.ts";
 // What an import keeps for someone it invites (`held_records`), until they accept with the address the archive gives them (`join.ts`). No
 // procedure reads what is private in it: only the name of whoever a trigger waits for (`waitsFor`).
 //
-// - Something private: the archive's record, whole, with this install's ids. A file's row is an attachment nobody can open.
+// - Something private: the archive's record, whole, with this install's ids. A file's row is an attachment nobody can open. Their profile and
+//   how they signed in are only for the next export (`exports/held.ts`): accepting uses neither. A way to sign in is sealed (`recordSealed`).
 // - What isn't private, and has no content:
 //   `person`: someone the archive names, by the id that stands for them meanwhile; `userId` in its record once they accepted.
 //   `authored`: `{ kind, at, ids, by }`, the new ids of what they made, whose `at` names `by` until then: whoever loaded the archive, or nobody.
@@ -26,6 +28,8 @@ import type { Rows } from "./rows.ts";
 const APART = ["person", "authored", "named", "off"] as const;
 export type Apart = { person: { userId?: string }; authored: Authored; named: { table: string; ids: string[] }; off: { enabled: boolean } };
 export type Authored = { kind: Kind; at: string; ids: string[]; by: string | null };
+/** What a held way to sign in is sealed for. */
+export const signInAad = (id: string) => secretAad("held_records", id, "record");
 /** The ids one row of `authored` or `named` has at most. */
 const MOST_IDS = 500;
 
@@ -40,7 +44,10 @@ export class Holder {
     this.#now = now;
   }
 
-  async #hold(person: Person, row: { kind: string; record: Record<string, unknown>; recordId?: string; conversationId?: string; since?: Date }): Promise<void> {
+  async #hold(
+    person: Person,
+    row: { kind: string; record: Record<string, unknown>; recordSealed?: string; recordId?: string; conversationId?: string; since?: Date },
+  ): Promise<void> {
     await this.#rows.add(heldRecords, {
       ...{ id: newId("held"), workspaceId: this.#workspaceId, personId: person.userId, email: person.email, name: person.name },
       ...{ since: this.#now, ...row },
@@ -50,15 +57,16 @@ export class Holder {
   /** Keeps who someone is, for what names them. */
   person = (person: Person): Promise<void> => this.#hold(person, { kind: "person", record: {} });
 
-  /** Keeps a record for the person it is private to. `made`: with its new ids. */
+  /** Keeps a record for the person it is private to. `made`: with its new ids. `recordSealed`: the same, sealed, which is then kept instead. */
   async keep(
     kind: Kind,
     made: Record<string, unknown>,
     { person, conversationId, ended }: NonNullable<ReturnType<Ground["holds"]>>,
     idOf: (id: string) => string = (id) => id,
+    recordSealed?: string,
   ): Promise<void> {
     await this.#hold(person, {
-      ...{ kind, record: made, recordId: made.id as string },
+      ...{ kind, record: recordSealed ? {} : made, recordId: made.id as string, ...(recordSealed && { recordSealed }) },
       // One still going ends now, as nothing of it goes on here.
       ...(conversationId && { conversationId: idOf(conversationId), since: Number.isFinite(ended) ? new Date(ended!) : this.#now }),
     });

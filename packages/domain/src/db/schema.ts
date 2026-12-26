@@ -3221,6 +3221,8 @@ export const heldRecords = pgTable(
     /** The private conversation it is part of, whose content the organization's retention removes. */
     conversationId: text("conversation_id"),
     record: jsonb("record").$type<Record<string, unknown>>().notNull(),
+    /** The record itself, of a way they sign in: only for another export. `record` is empty then. */
+    recordSealed: text("record_sealed"),
     /** What the retention counts from: the end of its conversation, else the import. */
     since: timestamp("since_at", { withTimezone: true }).notNull(),
   },

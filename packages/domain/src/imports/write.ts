@@ -26,7 +26,7 @@ import { headerAad, splitSecretUrl, toolMark, urlAad } from "../tools/store.ts";
 import { signingSecretAad } from "../triggers/signatures.ts";
 import { newId } from "../ids.ts";
 import type { Ground, Named, Person } from "./ground.ts";
-import { Holder } from "./held.ts";
+import { Holder, signInAad } from "./held.ts";
 import type { Into } from "./ids.ts";
 import { entryOf, offeredBy } from "./plugins.ts";
 import { type Made, Rows } from "./rows.ts";
@@ -107,7 +107,7 @@ export class Writer {
 
   async write(): Promise<void> {
     if (this.#at.joined) await this.#triggersThere();
-    else for (const person of this.#at.ground.people.values()) if (person.is === "absent") await this.#holder.person(person);
+    else await this.#people();
     await this.#sources();
     await this.#tables();
     await this.#toolsAndSkills();
@@ -145,7 +145,8 @@ export class Writer {
       }
       for (const { of, key } of longTexts(kind, record)) of[key] = await textIn(archive, of[key]);
       const made = ground.map.record(kind as "tables", record);
-      if (held) await this.#holder.keep(kind, made, held, (id) => ground.map.of(id));
+      const sealed = held && kind === "accounts" ? this.#at.secrets.seal(JSON.stringify(made), signInAad(made.id as string)) : undefined;
+      if (held) await this.#holder.keep(kind, made, held, (id) => ground.map.of(id), sealed);
       else await use(made as Read<K>);
     });
     await this.#rows.flush();
@@ -154,6 +155,12 @@ export class Writer {
     const { id } = row as { id?: string };
     if (id) for (const person of this.#at.ground.absentIn(row)) await this.#holder.named(person, getTableName(table), id);
     await this.#rows.add(table, row, options);
+  }
+  /** Whoever isn't here yet: who they are, their profile and how they signed in, for another export to have. */
+  async #people(): Promise<void> {
+    for (const person of this.#at.ground.people.values()) if (person.is === "absent") await this.#holder.person(person);
+    // Those whose account comes with it have it already (`people.ts`).
+    for (const kind of ["people", "accounts"] as const) await this.#all(kind, () => {});
   }
   /** The triggers as they are, for what is given back of theirs. */
   async #triggersThere(): Promise<void> {

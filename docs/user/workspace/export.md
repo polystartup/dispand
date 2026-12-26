@@ -134,6 +134,8 @@ Someone invited this way joins when they accept, with the e-mail address the cop
 
 When they accept, all of it is theirs again at once, and each trigger or schedule is on or off as it was in the copy.
 
+If you make another copy before they accept, it has what is kept for them too: nothing is lost by moving the workspace again.
+
 :::caution[Private things don't wait forever]
 What is kept for someone who hasn't accepted is deleted after the times set for conversations and for deleted people in [retention](retention.md).
 :::
