@@ -123,16 +123,17 @@ test("private agent told › a push names it to its owner, and nobody else is se
   expect(reached[0]![1]).toContain(WORD);
 });
 
-test("private agent told › a price is asked of its model only by who prices it and its owner", async () => {
+test("private agent told › who prices models reads a private agent's only when it has no list price, its owner always, and nobody else", async () => {
   const s = await setup();
   const cloud = { type: "cloud", name: "API", kind: "openai-compatible", baseUrl: "https://llm.test/v1", model: "m", systemPrompt: "" };
   const harness = await call(router.harnesses.create, cloud as never, { context: s.owner });
-  await s.db
-    .update(agents)
-    .set({ harnessId: harness.id, model: `model-${WORD}` })
-    .where(eq(agents.id, s.id));
-  const priced = async (context: typeof s.pat) => JSON.stringify(await call(router.spending.prices, undefined, { context })).includes(WORD);
-  expect([await priced(s.pat), await priced(s.sam), await priced(s.mia)]).toEqual([true, false, true]);
+  const listed = async (model: string) => {
+    await s.db.update(agents).set({ harnessId: harness.id, model }).where(eq(agents.id, s.id));
+    const told = async (context: typeof s.pat) => JSON.stringify(await call(router.spending.prices, undefined, { context })).includes(model);
+    return [await told(s.pat), await told(s.sam), await told(s.mia)];
+  };
+  expect(await listed(`model-${WORD}`)).toEqual([true, false, true]);
+  expect(await listed("claude-opus-5-5")).toEqual([true, false, false]);
 });
 
 test("private agent told › a Job of a private agent, or of a private trigger on an open one, is made for its owner alone, whatever fires it", async () => {

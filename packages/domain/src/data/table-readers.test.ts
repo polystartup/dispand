@@ -44,6 +44,7 @@ function readers(): string[] {
 
 /** Through `mayOpenTable` or `inScope`, or one of the forms of theirs in `table-access.ts` and `managers-only.ts`. */
 const CHECKED = [
+  "agents/copy.ts",
   "agents/procedures.ts",
   "assistant/review.ts",
   "data/files.ts",

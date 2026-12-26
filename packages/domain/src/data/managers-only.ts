@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, agentSkills, agentTables, fields, pages, pageVersions, tables, triggers, workflows, workflowVersions } from "../db/schema.ts";
 import { type MessageKey, message } from "../messages/index.ts";
@@ -47,9 +47,16 @@ export async function refuseChange(db: Db | Tx, context: Context, { agentIds, ta
   await refuseNaming(db, context, named, "data.table.managersOnlyUse");
 }
 
-/** Refuses a change of a skill package enabled on an agent that names a table the saver may not open: its text is part of what that agent is told. */
-export async function refuseSkillChange(db: Db | Tx, context: Context, packageId: string): Promise<void> {
-  const enabled = await db.select({ id: agentSkills.agentId }).from(agentSkills).where(eq(agentSkills.packageId, packageId));
+/**
+ * Refuses a change of a skill package enabled on an agent that names a table the saver may not open: its text is part of what that agent is told.
+ * `of`: which agents count, all without it.
+ */
+export async function refuseSkillChange(db: Db | Tx, context: Context, packageId: string, of?: SQL): Promise<void> {
+  const enabled = await db
+    .select({ id: agentSkills.agentId })
+    .from(agentSkills)
+    .innerJoin(agents, eq(agents.id, agentSkills.agentId))
+    .where(and(eq(agentSkills.packageId, packageId), of));
   await refuseChange(db, context, { agentIds: enabled.map((a) => a.id) });
 }
 

@@ -1,6 +1,7 @@
 import { call } from "@orpc/server";
 import { and, eq, isNotNull } from "drizzle-orm";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
+import type { Tx } from "../db/client.ts";
 import {
   agentConsults,
   agentSkills,
@@ -15,10 +16,12 @@ import {
   questions,
   runs,
   skillPackages,
+  skillPackageTools,
   stepRuns,
+  tools,
   workspaceMembers,
 } from "../db/schema.ts";
-import { forced } from "../db/test-support.ts";
+import { forced, settled, waitingSessions } from "../db/test-support.ts";
 import { callPlatformTool, type JobIdentity } from "../platform/call.ts";
 import { router } from "../rpc/router.ts";
 import { stemOf } from "../runners/test-support.ts";
@@ -256,17 +259,108 @@ test("agent access › the Audit hides one deleted while private by its access, 
   expect(rows.map((r) => r.details)).toEqual([{ agentName: "Private agent", access: "private", ...memories }]);
 });
 
-test("agent access › who deletes a skill a private agent uses is told that an agent does, by its name only when they may open it", async () => {
+test("agent access › a private agent holds back no colleague's deletion of a skill or a tool it uses, and loses it; its owner is told, by its name", async () => {
   const s = await setup();
+  const has = async () => [
+    (await s.db.select().from(agentSkills).where(eq(agentSkills.agentId, s.made.id))).length,
+    (await s.db.select().from(agentTools).where(eq(agentTools.agentId, s.made.id))).length,
+  ];
+  const lost = async () => (await s.db.select().from(audit).where(eq(audit.resourceId, s.made.id))).filter((r) => r.action === "agent.updated").length;
   await s.db.insert(skillPackages).values({ id: "skill_notes", workspaceId: s.owner.workspaceId, ownerId: "pat", name: "notes", description: "Notes" });
   await s.db.insert(agentSkills).values({ agentId: s.made.id, packageId: "skill_notes" });
   const remove = (context: Context) => call(router.skills.delete, { packageId: "skill_notes" }, { context });
-  for (const context of [s.sam, s.mia]) await expect(remove(context)).rejects.toMatchObject({ code: "CONFLICT", message: "An agent uses this skill." });
+  await s.db.insert(skillPackageTools).values({ packageId: "skill_notes", toolId: s.toolIds.shared });
+  await s.db.insert(agentToolDecisions).values({ agentId: s.made.id, toolId: s.toolIds.shared, action: "list", decision: "run" });
   await expect(remove(s.pat)).rejects.toMatchObject({ message: "The agent “Notes” uses this skill." });
   // One the reader may open is named, whichever was given it first.
   await s.db.insert(agentSkills).values({ agentId: s.agent.id, packageId: "skill_notes" });
   await expect(remove(s.sam)).rejects.toMatchObject({ message: "The agent “Clerk” uses this skill." });
+  await s.db.delete(agentSkills).where(eq(agentSkills.agentId, s.agent.id));
+  await remove(s.sam);
+  expect([await has(), await lost()]).toEqual([[0, 0], 1]);
+  // The tool it brought is lost with it: given back, what ran asks.
+  const [run] = await s.db.select().from(agentToolDecisions).where(eq(agentToolDecisions.agentId, s.made.id));
+  expect(run!.decision).toBe("ask");
+
+  // A shared account Sam began to connect and never finished, theirs to delete.
+  const begun = { ownerId: "sam", oauthStatus: "authorize" as const, signedInAt: null };
+  await s.db.update(tools).set(begun).where(eq(tools.id, s.toolIds.shared));
+  await s.db.insert(agentTools).values({ agentId: s.made.id, toolId: s.toolIds.shared });
+  const removeMine = () => call(router.tools.deleteMine, { id: s.toolIds.shared }, { context: s.sam });
+  await expect(removeMine()).rejects.toMatchObject({ message: "The agent “Clerk” uses this tool." });
+  await s.db.delete(agentTools).where(eq(agentTools.agentId, s.agent.id));
+  await removeMine();
+  expect([await has(), await lost()]).toEqual([[0, 0], 2]);
 });
+
+test.skipIf(!onPostgres).each(["skill", "tool"] as const)(
+  "agent access › a colleague deletes a %s as the owner of a private agent that has it saves what it may do: neither waits for the other for ever",
+  async (kind) => {
+    const s = await setup();
+    const toolId = s.toolIds.shared;
+    const row = { id: "skill_notes", workspaceId: s.owner.workspaceId, ownerId: "sam", name: "notes", description: "Notes" };
+    await s.db.delete(agentTools).where(eq(agentTools.toolId, toolId));
+    if (kind === "skill") {
+      await s.db.insert(skillPackages).values(row);
+      await s.db.insert(skillPackageTools).values({ packageId: row.id, toolId });
+      await s.db.insert(agentSkills).values({ agentId: s.made.id, packageId: row.id });
+    } else {
+      await s.db.update(tools).set({ ownerId: "sam", oauthStatus: "authorize", signedInAt: null }).where(eq(tools.id, toolId));
+      await s.db.insert(agentTools).values({ agentId: s.made.id, toolId });
+    }
+    const removed = () =>
+      kind === "skill"
+        ? call(router.skills.delete, { packageId: row.id }, { context: s.sam })
+        : call(router.tools.deleteMine, { id: toolId }, { context: s.sam });
+    const permit = () => call(router.agents.setToolPermission, { agentId: s.made.id, toolId, action: "list", permission: "run" }, { context: s.pat });
+    const hold = (tx: Tx) =>
+      kind === "skill"
+        ? tx.select().from(skillPackages).where(eq(skillPackages.id, row.id)).for("update")
+        : tx.select().from(tools).where(eq(tools.id, toolId)).for("update");
+    expect(await forced(s.db, hold, removed, permit)).toEqual([null, expect.objectContaining(NOT_FOUND)]);
+  },
+);
+
+const entry = (name: string) => ({ path: `${name}.md`, name, description: name, type: "fact" as const, body: name });
+type On = { s: Awaited<ReturnType<typeof setup>>; by: { context: Context }; agentId: string; noteId: string; goneId: string; mineId: string };
+const memoryOf = (agentId: string) => ({ scope: "agent" as const, agentId });
+const WRITES: Record<string, (on: On) => Promise<unknown>> = {
+  "a trigger": ({ s, agentId, by }) => call(router.triggers.create, { agentId, name: "Morning", instructions: "Work.", config: s.CONFIGS.button }, by),
+  "a new entry": ({ agentId, by }) => call(router.memories.write, { where: memoryOf(agentId), entry: entry("new") }, by),
+  "an entry's change": ({ agentId, by }) =>
+    call(router.memories.write, { where: memoryOf(agentId), entry: { ...entry("note"), body: "Again" }, revision: 2 }, by),
+  "an entry's removal": ({ noteId, by }) => call(router.memories.remove, { id: noteId }, by),
+  "an entry accepted": ({ noteId, by }) => call(router.memories.accept, { id: noteId, revision: 2 }, by),
+  "an entry reverted": ({ noteId, by }) => call(router.memories.revert, { id: noteId }, by),
+  "an entry restored": ({ goneId, by }) => call(router.memories.restore, { id: goneId }, by),
+  "a private entry moved": ({ agentId, mineId, by }) => call(router.memories.move, { id: mineId, revision: 1, to: memoryOf(agentId) }, by),
+};
+test.skipIf(!onPostgres).each(Object.keys(WRITES))(
+  "agent access › %s written on an agent as a colleague deletes it is answered as for an id of none",
+  async (name) => {
+    const s = await setup();
+    const by = { context: s.sam };
+    const agentId = s.agent.id;
+    const keep = async (path: string, body = path, revision?: number) =>
+      (await call(router.memories.write, { where: memoryOf(agentId), entry: { ...entry(path), body }, revision }, by)).id;
+    await keep("note", "Before");
+    const noteId = await keep("note", "note", 1);
+    // As an agent wrote it: only its words are accepted.
+    const author = { type: "agent" as const, agentId, runId: "run_1", configure: false };
+    await s.db.update(memories).set({ author }).where(eq(memories.id, noteId));
+    const goneId = await keep("gone");
+    await call(router.memories.remove, { id: goneId }, by);
+    const mine = { id: "mem_mine", workspaceId: s.owner.workspaceId, ownerId: "sam", scope: "person" as const, personId: "sam", agentId, revision: 1 };
+    await s.db.insert(memories).values({ ...mine, ...entry("mine"), author: { type: "user" } });
+    let written!: Promise<unknown>;
+    await s.db.transaction(async (tx) => {
+      await tx.delete(agents).where(eq(agents.id, agentId));
+      written = settled(WRITES[name]!({ s, by, agentId, noteId, goneId, mineId: mine.id }));
+      await vi.waitFor(async () => expect(await waitingSessions(s.db)).toBe(1), { timeout: 10_000 });
+    });
+    expect(await written).toMatchObject(NOT_FOUND);
+  },
+);
 
 const usingNotes = (agentId: string) => ({
   trigger: { type: "manual", field: { id: "n_start", key: "start", type: "button", label: "Go" } },

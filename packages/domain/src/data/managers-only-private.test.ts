@@ -79,3 +79,29 @@ test("managers only › a marked run of a private agent tells another manager no
   expect(await uses(s, s.owner)).toEqual({ agents: [], triggers: [] });
   expect(await uses(s, s.mia)).toEqual({ agents: [s.agentId], triggers: [] });
 });
+
+test("managers only › a private copy of an agent that names such a table is a manager's to make", async () => {
+  const s = await privateMail(["shared"]);
+  const fields = { name: "Payroll", harnessId: s.harnessId, systemPrompt: "", bundles: ["data" as const], dataTables: [s.table.id] };
+  const { id } = await call(router.agents.create, fields, { context: s.owner });
+  await call(router.tables.setManagersOnly, { id: s.table.id, managersOnly: true }, { context: s.owner });
+  const copy = (context: PrivateMail["pat"]) => call(router.agents.privateCopy, { id, name: "Mine" }, { context });
+  await expect(copy(s.pat)).rejects.toMatchObject({ code: "FORBIDDEN", data: { key: "data.table.managersOnlyAgent" } });
+  const made = await copy(s.mia);
+  expect(await call(router.agents.get, { id: made.id }, { context: s.mia })).toMatchObject({ access: "private", dataTables: [s.table.id] });
+});
+
+test("managers only › a private agent on such a table holds back no member's deletion of a skill it has, and a shared one still does", async () => {
+  const s = await privateOnTable();
+  const skill = { description: "Notes", instructions: "Note it.", requiredToolIds: [] };
+  const made = async (name: string) => (await call(router.skills.create, { ...skill, name }, { context: s.pat })).packageId;
+  const [theirs, shared] = [await made("notes"), await made("ledger")];
+  const give = (id: string, name: string, packageId: string) =>
+    call(router.agents.update, { ...s.fields, access: undefined, id, name, skillPackageIds: [packageId] } as never, { context: s.mia });
+  await give(s.agentId, "Payroll", theirs);
+  await give(s.agent.id, "Clerk", shared);
+  const remove = (packageId: string) => call(router.skills.delete, { packageId }, { context: s.pat });
+  await expect(remove(shared)).rejects.toMatchObject({ code: "FORBIDDEN", data: { key: "data.table.managersOnlyUse" } });
+  await remove(theirs);
+  expect((await call(router.agents.get, { id: s.agentId }, { context: s.mia })).skills).toEqual([]);
+});

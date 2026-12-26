@@ -119,6 +119,16 @@ const LISTED: Record<string, string[]> = {
   // An agent's save names the agents it consults: an edit after the consult lock every agent's deletion takes first,
   // a creation after key-sharing them by id (`lockAgents`).
   "agents/consults.ts": ["insert agentConsults"],
+  // A copy: the native plugins, the consult lock, then the agent copied, alone, before the tables, packages and tools it names (shared); then rows of the
+  // agent it made, which nobody else knows yet.
+  "agents/copy.ts": [
+    "insert agentConsults",
+    "insert agentEscalations",
+    "insert agentNativePlugins",
+    "insert agentSkills",
+    "insert agentTables",
+    "lock agents no key update",
+  ],
   // An agent's save: rows of the agent it holds.
   "agents/escalations.ts": ["insert agentEscalations"],
   // One agent each, its path's first wait among these rows: an edit, after the consult lock; a native grant, after its plugins; a CLI rule's removal, alone. A creation names the agents it
@@ -142,7 +152,7 @@ const LISTED: Record<string, string[]> = {
   // Tests only: one agent's permissions, set up alone.
   "agents/test-support.ts": ["insert agentToolDecisions", "insert agentTools"],
   // A tool permission: its agent first (`lockAgents`), then its entries. An agent's save: rows of the agent it holds or made.
-  "agents/tool-ask.ts": ["insert agentToolDecisions", "insert agentToolDecisions", "insert agentTools", "lockAgents"],
+  "agents/tool-ask.ts": ["insert agentToolDecisions", "insert agentToolDecisions", "insert agentTools", "insert agentTools", "lockAgents"],
   // Another table: an Audit row's batch.
   "audit/sweep.ts": ["delete ?"],
   // Another table: a field's rows, a batch at a time, while its type changes. A choice renamed: the Table change triggers on
@@ -268,8 +278,8 @@ const LISTED: Record<string, string[]> = {
   // Running a failed Job again: its agent (shared, `lockAgents`), then its trigger, before the new Job is made (`createJob`);
   // then the failed Job (`lockRuns`, after the new Job's root), the new Job's pointer and the failed one's acknowledgement.
   "jobs/rerun.ts": ["lock triggers no key update", "lockAgents", "lockRuns", "update runs", "update runs"],
-  // A memory of an agent, after its scope's own lock only.
-  "memory/store.ts": ["insert memories"],
+  // A memory of an agent: that agent (and the one a private entry moves to, by id) before its scope's own lock.
+  "memory/store.ts": ["insert memories", "lockAgents"],
   // A page naming the agent that built it, after the lock on its workspace's pages only.
   "pages/build.ts": ["insert pageVersions"],
   // Its next version, naming that agent too, after the page's own row only (`holdPage`).
@@ -321,8 +331,8 @@ const LISTED: Record<string, string[]> = {
   "runners/test-support-runner.ts": ["insert agentConsults", "insert agentSkills", "insert questions", "update agents"],
   // One run's sealed token, or one trigger's signing secret, rewritten by id while it still holds the value read.
   "secrets-reseal.ts": ["update runs", "update triggers"],
-  // Another table: a skill package.
-  "skills/procedures.ts": ["lock ? update"],
+  // Another table: a skill package. Its deletion holds the agents that have it first (`lockAgents`).
+  "skills/procedures.ts": ["lock ? update", "lockAgents"],
   // An approved skill: its package, then the Job's agent alone, its path's first wait among these rows, and rows of the agent it holds,
   // then the Job's own run (its snapshot), after its agent.
   "skills/proposed.ts": ["insert agentSkills", "lock ? update", "lock agents update", "lock runs update", "update agents", "update runs"],
@@ -350,12 +360,13 @@ const LISTED: Record<string, string[]> = {
   // A question about a person's sign-in, naming no agent, under the sign-in's row alone.
   "tools/ask-later.ts": ["insert questions"],
   // A person removes an agent from their sign-in: the agent, its polls of theirs through the helper, their sign-in, what it names, then those polls' write.
-  "tools/procedures.ts": ["insert toolSignInAgents", "lock ? no key update", "lockAgents", "lockTriggers", "update triggers"],
+  // A person's deletion of an account they never connected holds the agents that have it before the tool.
+  "tools/procedures.ts": ["insert toolSignInAgents", "lock ? no key update", "lockAgents", "lockAgents", "lockTriggers", "update triggers"],
   // An answer about a person's own sign-in names its agent, held first: with no run, or as `QuestionFlow.lockAsker` holds it before the question's.
   "tools/sign-in-for.ts": ["insert toolSignInAgents", "lock agents key share"],
   // Another table: a tool's row, held by its save.
   "tools/store.ts": ["lock ? no key update"],
-  // A trigger's creation names its agent, holding nothing. A trigger's edit: its row first, then its waiting items through `lockFires`, then the row's write.
+  // A trigger's creation holds the agent it names first, after its plugin. A trigger's edit: its row first, then its waiting items through `lockFires`, then the row's write.
   // A webhook URL's replacement, and its signature check's: its row, then its write. A hold and a release: the same (`holdTrigger`). A drop of what a hold
   // keeps: the trigger's row, then its waiting items or changes through `lockFires`, then their write. A deletion: its row, read for a
   // person's hold, then `deleteTriggers`. A tool pointed elsewhere by an agent: its polls, by id, after its agents (`askAgain`).
@@ -366,6 +377,7 @@ const LISTED: Record<string, string[]> = {
   "triggers/procedures.ts": [
     "insert triggers",
     "lock triggers no key update",
+    "lockAgents",
     "lockFires",
     "lockFires",
     "lockFires",

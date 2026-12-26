@@ -5,6 +5,7 @@ import { Tabs as TabsPrimitive } from "radix-ui";
 import { type ComponentProps, useState } from "react";
 import { CaseList } from "../components/cases/CaseList.tsx";
 import { JobList } from "../components/agents/JobList.tsx";
+import { PrivateCopy } from "../components/agents/PrivateCopy.tsx";
 import { TriggerList } from "../components/agents/TriggerList.tsx";
 import { RecordTab } from "../components/agents/RecordTab.tsx";
 import { MemoryPanel } from "../components/memory/MemoryPanel.tsx";
@@ -38,10 +39,10 @@ export const Route = createFileRoute("/_app/settings/agents/$id")({
 });
 
 /** The form, from its first successful read (never from what an earlier visit left in the cache), then kept: a later failed read must not drop the draft. */
-function EditorOnceRead({ agent, read }: ComponentProps<typeof AgentEditor> & { read: boolean }) {
+function EditorOnceRead({ agent, read, onUnsaved }: ComponentProps<typeof AgentEditor> & { read: boolean }) {
   const [started, setStarted] = useState(read);
   if (read && !started) setStarted(true);
-  return started && <AgentEditor agent={agent} />;
+  return started && <AgentEditor agent={agent} onUnsaved={onUnsaved} />;
 }
 
 function EditAgent() {
@@ -51,6 +52,7 @@ function EditAgent() {
   const { tab, memory, status, jobsOnly, triggerId, from, to } = Route.useSearch();
   const navigate = Route.useNavigate();
   const agent = useQuery(orpc.agents.get.queryOptions({ input: { id } }));
+  const [unsaved, setUnsaved] = useState(false);
   return (
     <>
       <PageHeader
@@ -64,11 +66,12 @@ function EditAgent() {
       )}
       {agent.data && (
         <>
-          <p className="mb-4 text-[14px]">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 text-[14px]">
             <Link to="/inbox" search={{ actor: agent.data.id }} className="inline-flex min-h-11 items-center text-accent hover:underline">
               {t("page.inbox")}
             </Link>
-          </p>
+            <PrivateCopy key={agent.data.id} agent={agent.data} unsaved={unsaved} />
+          </div>
           <StateTabs
             label={t("page.tabs")}
             tabs={TABS.map((tab) => [tab, t(`page.tab.${tab}`)] as const)}
@@ -81,7 +84,7 @@ function EditAgent() {
           >
             {/* Kept mounted: switching tabs must not drop an unsaved draft. Keyed: moving between two agents (history) must not keep the previous one's. */}
             <TabsPrimitive.Content value="settings" forceMount className="data-[state=inactive]:hidden">
-              <EditorOnceRead key={agent.data.id} agent={agent.data} read={agent.isFetchedAfterMount && agent.isSuccess} />
+              <EditorOnceRead key={agent.data.id} agent={agent.data} read={agent.isFetchedAfterMount && agent.isSuccess} onUnsaved={setUnsaved} />
             </TabsPrimitive.Content>
             <TabsPrimitive.Content value="triggers">
               <TriggerList agentId={agent.data.id} />

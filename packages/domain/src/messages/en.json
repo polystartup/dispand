@@ -57,7 +57,8 @@
     "guard": {
       "delete": "Stem can't be deleted.",
       "managersOnlyTable": "Stem can't work on a table only managers can open: give it to another agent.",
-      "rename": "Stem can't be renamed."
+      "rename": "Stem can't be renamed.",
+      "copy": "Stem can't be copied."
     },
     "itemCutShort": "This item took too long and was closed as cut short: nothing was made by this call. Call proposal_apply to see where the proposal stands.",
     "privateChat": "A private agent worked in this conversation, so it can't be shared."
@@ -932,7 +933,6 @@
     "editedFromForm": "This skill is edited from its form.",
     "fileNotFound": "This file doesn't exist.",
     "usedByAgent": "The agent “{{agent}}” uses this skill.",
-    "usedByAnAgent": "An agent uses this skill.",
     "package": {
       "empty": "A skill package needs at least one skill.",
       "tooManyFiles": "A skill package holds at most {{max}} files.",

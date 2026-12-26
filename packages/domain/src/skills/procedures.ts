@@ -4,11 +4,22 @@ import { createHash } from "node:crypto";
 import { and, asc, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../db/client.ts";
-import { recordAgentUpdated } from "../agents/audit.ts";
-import { endRunsLostWith } from "../agents/tool-ask.ts";
+import { beforeRemoval, recordAgentUpdated } from "../agents/audit.ts";
+import { endRunsLostIn, endRunsLostWith } from "../agents/tool-ask.ts";
 import { agentUsingPackage } from "../agents/usage.ts";
+import { lockAgents } from "../engine/step-rows.ts";
 import { refuseSkillChange } from "../data/managers-only.ts";
-import { plugins, skillFiles, skillFileUpstream, skillPackages, skillPackageTools, skills as skillsTable, tools as toolsTable } from "../db/schema.ts";
+import {
+  agents,
+  agentSkills,
+  plugins,
+  skillFiles,
+  skillFileUpstream,
+  skillPackages,
+  skillPackageTools,
+  skills as skillsTable,
+  tools as toolsTable,
+} from "../db/schema.ts";
 import { type AuditEntry, calledBy, recordAudit } from "../audit/record.ts";
 import { refuseOwnDelete } from "../plugins/overrides.ts";
 import { newId } from "../ids.ts";
@@ -16,7 +27,7 @@ import { memberProcedure } from "../rpc/context.ts";
 import { StorableText } from "../workflows/model.ts";
 import { MAX_DESCRIPTION, MAX_FILE_BYTES, MAX_FILES, PLATFORM_SKILL, SKILL_NAME, skillMd, type SkillFile, splitSkillMd, validatePackage } from "./package.ts";
 import { message } from "../messages/index.ts";
-import { triggerReader } from "../triggers/access.ts";
+import { openAgent, triggerReader } from "../triggers/access.ts";
 import { uniqueConstraint } from "../db/unique.ts";
 
 /** A file of a user-made skill, `path` inside the skill's folder. Bounds beyond these are `validatePackage`'s. */
@@ -338,14 +349,22 @@ const update = memberProcedure.input(Update).handler(async ({ input, context }) 
 
 const remove = memberProcedure.input(PackageId).handler(async ({ input, context }) => {
   await context.db.transaction(async (tx) => {
+    // The agents that have it first, as their saves take them before their skills.
+    const having = tx.select({ id: agentSkills.agentId }).from(agentSkills).where(eq(agentSkills.packageId, input.packageId));
+    await lockAgents(tx, and(eq(agents.workspaceId, context.access.workspaceId), inArray(agents.id, having)), "no key update");
     const row = await find(tx, context.access.workspaceId, input.packageId, true);
     await refuseOwnDelete(tx, row.pluginId);
     refuseReadOnly(row);
-    await refuseSkillChange(tx, context, input.packageId);
-    const agent = await agentUsingPackage({ ...triggerReader(context), db: tx }, input.packageId);
-    if (agent?.name === null) throw new ORPCError("CONFLICT", message("skills.usedByAnAgent"));
+    const reader = { ...triggerReader(context), db: tx };
+    await refuseSkillChange(tx, context, input.packageId, openAgent(reader));
+    const agent = await agentUsingPackage(reader, input.packageId);
     if (agent) throw new ORPCError("CONFLICT", message("skills.usedByAgent", { agent: agent.name }));
+    // Only private agents the caller can't open have it still: each loses it, as when a plugin goes, and the caller isn't told.
+    const recordLoss = await beforeRemoval(tx, { skills: [input.packageId] });
+    await tx.delete(agentSkills).where(eq(agentSkills.packageId, input.packageId));
     await tx.delete(skillPackages).where(eq(skillPackages.id, input.packageId));
+    await endRunsLostIn(tx, context.access.workspaceId);
+    await recordLoss(calledBy(context));
     await recordSkillLife(tx, context, "skill.deleted", row);
   });
   await context.engine.narrowWorkspaceSessions(context.access.workspaceId, context.db);

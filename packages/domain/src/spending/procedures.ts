@@ -302,9 +302,9 @@ const periodTotalsOf = memberProcedure.input(PeriodSubject).handler(async ({ inp
   return periodTotals(context.db, context.access.workspaceId, input, now(context));
 });
 
-/** Its cloud harnesses' models with their prices; one only someone's private agent picks, to who manages the workspace, who prices it. */
+/** Its cloud harnesses' models with their prices; one only someone's private agent picks, to who manages the workspace while it has no list price: they price it. */
 const prices = memberProcedure.handler(({ context }) =>
-  harnessPrices(context.db, context.access.workspaceId, !context.job && managing(context) ? undefined : openAgent(triggerReader(context))),
+  harnessPrices(context.db, context.access.workspaceId, openAgent(triggerReader(context)), !context.job && managing(context)),
 );
 
 /** A budget per day or per month, or null: none. */

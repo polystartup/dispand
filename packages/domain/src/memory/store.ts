@@ -2,6 +2,7 @@ import { and, asc, count, desc, eq, exists, inArray, isNotNull, isNull, or, sql 
 import type { Db, Tx } from "../db/client.ts";
 import { agents, memories, memoryRevisions, tables } from "../db/schema.ts";
 import { recordAudit } from "../audit/record.ts";
+import { lockAgents } from "../engine/step-rows.ts";
 import { newId } from "../ids.ts";
 import { openAgent, type TriggerReader } from "../triggers/access.ts";
 import { meter, tracer } from "../telemetry/index.ts";
@@ -125,6 +126,15 @@ function scopeOf(row: MemoryEntry): MemoryScope {
   return { scope: "workspace" };
 }
 
+/**
+ * Holds the agents these memories are of until the write commits, before any scope's lock: one deleted meanwhile is gone, its memory with it, for
+ * the reads that follow.
+ */
+async function holdAgents(tx: Tx, agentIds: (string | null | undefined)[]) {
+  const ids = agentIds.filter((id) => typeof id === "string");
+  if (ids.length) await lockAgents(tx, inArray(agents.id, ids), "key share");
+}
+
 /** Serializes the writes to one scope until the transaction ends. */
 async function lockScope(tx: Tx, workspaceId: string, where: MemoryScope) {
   const { tableId, agentId, personId } = columnsOf(where);
@@ -177,6 +187,7 @@ async function commit(
     removed,
     op,
     by = author,
+    acceptedAt = null,
   }: {
     ownerId: string;
     workspaceId: string;
@@ -187,10 +198,12 @@ async function commit(
     removed: boolean;
     op: Op;
     by?: MemoryAuthor;
+    /** A copy's: its words are those a person accepted. */
+    acceptedAt?: Date | null;
   },
 ) {
   const now = new Date();
-  const state = { ...fields, author, acceptedAt: null, removedAt: removed ? now : null, updatedAt: now };
+  const state = { ...fields, author, acceptedAt, removedAt: removed ? now : null, updatedAt: now };
   let id: string;
   let revision: number;
   if (row) {
@@ -253,6 +266,7 @@ export function writeMemory(
     if (!parsed.success) return refuse(parsed.error.issues[0]!.message as MessageKey, ENTRY_VALUES);
     const fields = parsed.data;
     return db.transaction(async (tx) => {
+      await holdAgents(tx, [columnsOf(where).agentId]);
       await lockScope(tx, workspaceId, where);
       if (!(await scopeExists(tx, workspaceId, where, { ownerId }))) return { error: NOT_FOUND };
       const [row] = await tx
@@ -303,7 +317,7 @@ async function lockedEntry(tx: Tx, workspaceId: string, personId: string, id: st
   return row ?? null;
 }
 
-/** `personId`'s write of an entry `id` under its scope's lock, recorded with that scope (`workspace` when they reach no such entry). */
+/** `personId`'s write of an entry `id` under its scope's lock, recorded with that scope (`workspace` when they reach no such entry). `to`: where it also writes. */
 async function onEntry(
   db: Db | Tx,
   workspaceId: string,
@@ -311,13 +325,15 @@ async function onEntry(
   id: string,
   op: Op,
   write: (tx: Tx, row: MemoryEntry) => Promise<{ id: string } | Refusal>,
+  to?: MemoryScope,
 ) {
   const [found] = await db
-    .select({ scope: memories.scope })
+    .select({ scope: memories.scope, agentId: memories.agentId })
     .from(memories)
     .where(reachable(db, workspaceId, personId, id));
   return recorded(found?.scope ?? "workspace", op, () =>
     db.transaction(async (tx) => {
+      await holdAgents(tx, [found?.agentId, to && columnsOf(to).agentId]);
       const row = await lockedEntry(tx, workspaceId, personId, id);
       return row ? write(tx, row) : { error: NOT_FOUND };
     }),
@@ -341,7 +357,7 @@ export function moveMemory(
   workspaceId: string,
   { id, revision, to }: { id: string; revision: number; to: Exclude<MemoryScope, { scope: "person" }> },
 ) {
-  return onEntry(db, workspaceId, personId, id, "remove", async (tx, row) => {
+  const write = async (tx: Tx, row: MemoryEntry) => {
     if (row.scope !== "person") return { error: NOT_FOUND };
     if (row.removedAt) return refuse("memory.removed");
     // A chat may have changed it since: nobody shares words they haven't read.
@@ -351,7 +367,8 @@ export function moveMemory(
     if ("error" in moved) return moved;
     await commit(tx, { ownerId: personId, workspaceId, where: scopeOf(row), row, fields, author: USER, removed: true, op: "remove" });
     return moved;
-  });
+  };
+  return onEntry(db, workspaceId, personId, id, "remove", write, to);
 }
 
 /** A person accepts an agent's entry as they read it (`revision`), so it may instruct agents that configure the workspace. */
@@ -448,6 +465,29 @@ export function listMemory(db: Db | Tx, workspaceId: string, where: MemoryScope)
     .from(memories)
     .where(and(inScope(workspaceId, where), isNull(memories.removedAt)))
     .orderBy(asc(memories.path));
+}
+
+/**
+ * Gives agent `to`, just made for `personId`, what they may read now of what agent `from` remembers: its own memory, and their private memory with it.
+ * Each entry as it is, its author and acceptance included, and nothing of what it said before. Under each scope's lock, so an entry removed or moved
+ * before `tx` commits isn't copied. Their private memory first, as a move out of it takes the two (`moveMemory`).
+ */
+export async function copyMemory(tx: Tx, workspaceId: string, personId: string, from: string, to: string): Promise<void> {
+  const scopes = [
+    { scope: "person", personId, agentId: from },
+    { scope: "agent", agentId: from },
+  ] as const;
+  for (const scope of scopes) {
+    await lockScope(tx, workspaceId, scope);
+    const readable = and(inScope(workspaceId, scope), isNull(memories.removedAt), readableMemory({ db: tx, ownerId: personId }));
+    const where = { ...scope, agentId: to };
+    for (const { author, acceptedAt, ...row } of await tx.select().from(memories).where(readable).orderBy(asc(memories.path))) {
+      const fields = fieldsOf(row);
+      await recorded(scope.scope, "add", () =>
+        commit(tx, { ownerId: personId, workspaceId, where, row: null, fields, author, removed: false, op: "add", by: USER, acceptedAt }),
+      );
+    }
+  }
 }
 
 /** Leaves of a scope what its live entries say now: what was removed, and what they said before, can't be brought back. */

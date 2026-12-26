@@ -25,7 +25,7 @@ import {
 import { triggerHold } from "../spending/trigger-hold.ts";
 import { deleteTriggers } from "../spending/kept.ts";
 import { webhookEvent } from "../engine/job-def.ts";
-import { lockFires, lockTriggers } from "../engine/step-rows.ts";
+import { lockAgents, lockFires, lockTriggers } from "../engine/step-rows.ts";
 import { newId } from "../ids.ts";
 import { type Message, message, type MessageKey, say, stored } from "../messages/index.ts";
 import { managerProcedure, memberProcedure, notJob, type Admitted, type InitialContext } from "../rpc/context.ts";
@@ -654,6 +654,8 @@ const create = memberProcedure
     const row = await context.db.transaction(async (tx) => {
       // A plugin's trigger names its plugin: held before the agent, as the plugin's update and removal take them.
       if (context.pluginRecord) await holdPlugin(tx, context.pluginRecord.pluginId);
+      // Its agent, held to the end: one deleted since the check above is there no more.
+      if (!(await lockAgents(tx, eq(agents.id, agentId), "key share")).length) throw new ORPCError("NOT_FOUND", message("triggers.agentNotFound"));
       const agent = await requireAgent(tx, context.access.workspaceId, agentId, triggerReader(context));
       await refuseChange(tx, context, { agentIds: [agentId] });
       await refuseNaming(tx, context, triggerTables(config, input.doneWhen), "data.table.managersOnlyTrigger");

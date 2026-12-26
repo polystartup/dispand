@@ -57,7 +57,8 @@
     "guard": {
       "delete": "Stem ne peut pas être supprimé.",
       "managersOnlyTable": "Stem ne peut pas travailler sur une table que seuls les gestionnaires peuvent ouvrir : donnez-la à un autre agent.",
-      "rename": "Stem ne peut pas être renommé."
+      "rename": "Stem ne peut pas être renommé.",
+      "copy": "Stem ne peut pas être copié."
     },
     "itemCutShort": "Cet élément a pris trop de temps et a été clos comme interrompu : cet appel n’a rien créé. Appelez proposal_apply pour voir où en est la proposition.",
     "privateChat": "Un agent privé a travaillé dans cette conversation : elle ne peut pas être partagée."
@@ -932,7 +933,6 @@
     "editedFromForm": "Cette compétence se modifie depuis son formulaire.",
     "fileNotFound": "Ce fichier n’existe pas.",
     "usedByAgent": "L’agent « {{agent}} » utilise cette compétence.",
-    "usedByAnAgent": "Un agent utilise cette compétence.",
     "package": {
       "empty": "Un paquet de compétences a besoin d’au moins une compétence.",
       "tooManyFiles": "Un paquet de compétences contient au plus {{max}} fichiers.",

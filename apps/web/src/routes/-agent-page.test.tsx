@@ -109,3 +109,33 @@ test("a field taken back to the plugin's value changes alone: the rest of what i
   await user.click(screen.getByRole("button", { name: "Save" }));
   expect(fake.agents.update.mock.calls[0]![0]).toMatchObject({ description: "The plugin's", systemPrompt: "Short. And long.", bundles: [] });
 });
+
+test("no private copy is made of an agent while its form has changes that aren't saved, and the page says to save first", async () => {
+  const clerk = agentDetail({ id: "agent_1", name: "Clerk" });
+  fake.agents.get.mockResolvedValue(clerk);
+  fake.agents.update.mockResolvedValue(clerk as never);
+  open();
+  const user = userEvent.setup();
+  const copy = await screen.findByRole<HTMLButtonElement>("button", { name: "Make a private copy" });
+  const name = await screen.findByLabelText("Name");
+  const hint = "Save your changes first.";
+  const off = (is: boolean) =>
+    waitFor(() => {
+      expect(copy.disabled).toBe(is);
+      expect(!!screen.queryByText(hint)).toBe(is);
+    });
+  await off(false);
+  // Changed, put back, then changed and saved.
+  await user.type(name, "s");
+  await off(true);
+  await user.type(name, "{Backspace}");
+  await off(false);
+  await user.type(name, "s");
+  await off(true);
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  await off(false);
+  expect(fake.agents.update).toHaveBeenCalledOnce();
+  // What was saved is what the form starts from now.
+  await user.type(name, "{Backspace}");
+  await off(true);
+});

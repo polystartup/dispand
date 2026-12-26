@@ -185,6 +185,7 @@ const ACTS: Record<string, (s: Setup) => object[] | Promise<object[]>> = {
   ],
   "agents.delete": (s) => [{ id: s.id }],
   "agents.setAccess": (s) => [{ id: s.id, access: "workspace" }],
+  "agents.privateCopy": (s) => [{ id: s.id, name: "Mine" }],
   "agents.toolAsk": (s) => [{ id: s.id }],
   "agents.setToolPermission": (s) => [{ agentId: s.id, toolId: s.toolIds.shared, action: "list", permission: "run" }],
   "agents.setToolLimits": (s) => [{ agentId: s.id, toolId: s.toolIds.shared, action: "list", schema: "{}", runWhen: [], neverWhen: [] }],
@@ -270,7 +271,7 @@ const BESIDE: typeof ACTS = {
   "agents.people": () => [undefined as never],
   "workspace.people": (s) => [{ organizationId: s.owner.organizationId, workspaceId: s.owner.workspaceId }],
   "workspace.contacts": () => [undefined as never],
-  // None in use names a private agent (`agentInUse` in `setAccess`), and no save makes one (above).
+  // None in use names a private agent: no save makes one that does (above), and no agent becomes private.
   "workflows.get": async (s) => [{ id: await flowOf(s, s.agent.id) }],
   "workflows.setScheduleEnabled": async (s) => [{ id: await flowOf(s, s.agent.id), enabled: true }],
   "workflows.delete": async (s) => [{ id: await flowOf(s, s.agent.id) }],
@@ -314,7 +315,7 @@ const flowOf = async (s: Setup, agentId?: string) =>
     ? (await call(router.workflows.save, { name: "Brief", def: usingIt(agentId) }, { context: s.pat })).id
     : (await call(router.workflows.create, { name: "Brief" }, { context: s.pat })).id;
 
-const REFUSED = /^(NOT_FOUND|FORBIDDEN): |^BAD_REQUEST: This agent doesn't exist\.$|^CONFLICT: An agent uses this (skill|harness|tool)\.$/;
+const REFUSED = /^(NOT_FOUND|FORBIDDEN): |^BAD_REQUEST: This agent doesn't exist\.$|^CONFLICT: An agent uses this (harness|tool)\.$/;
 
 /** What a manager may do about one they can't read: delete it, and set what it may cost. Tried apart. */
 const MANAGERS = ["agents.delete", "triggers.delete", "spending.setBudget", "spending.setJobLimit"];
