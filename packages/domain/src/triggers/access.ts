@@ -1,13 +1,13 @@
-import { and, eq, inArray, or, type SQL, sql } from "drizzle-orm";
+import { and, type Column, eq, exists, inArray, ne, or, type SQL, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, type TriggerAccess, triggers } from "../db/schema.ts";
 import { privatePerson } from "../workspace/access.ts";
 import { hasRole } from "../workspace/authorize.ts";
 
-// Who a trigger is open to: the one check every procedure, list and tool that tells of a trigger goes through.
+// Who an agent or a trigger is open to: the one check every procedure, list and tool that tells of one goes through.
 
 /** Who asks: a person, or their Job, with who approved the item it applies, if any. */
-export type TriggerReader = { db: Db | Tx; ownerId: string; job?: { runId: string } | undefined; approvedBy?: string | undefined };
+export type TriggerReader = { db: Db | Tx; ownerId: string | Column; job?: { runId: string } | undefined; approvedBy?: string | undefined };
 
 /** A member procedure's caller, as who asks. */
 export const triggerReader = (c: { db: Db; actorId: string; job?: { runId: string } | undefined; approvedBy?: string }): TriggerReader => ({
@@ -20,28 +20,53 @@ export const triggerReader = (c: { db: Db; actorId: string; job?: { runId: strin
 /** A Job, as who asks. */
 export const jobReader = (db: Db, job: { runId: string; ownerId: string }): TriggerReader => ({ db, ownerId: job.ownerId, job });
 
+/** A run's person, as who asks: what they may open now, wherever the run is. */
+export const personReader = (db: Db | Tx, run: { ownerId: string | null }): TriggerReader => ({ db, ownerId: run.ownerId ?? "" });
+
+/** The Job a run is, as who asks. */
+export const runReader = (db: Db | Tx, run: { id: string; ownerId: string | null }): TriggerReader => ({
+  db,
+  ownerId: run.ownerId ?? "",
+  job: { runId: run.id },
+});
+
 /**
- * Whether `reader` may see, read, change and start a trigger, as a condition on its row: a `workspace` one, whoever may open
+ * Whether `reader` may see, read, change and use the row of an agent or a trigger, as a condition on it: a `workspace` one, whoever may open
  * the workspace; a `private` one, its owner alone. A Job reads its person's private ones only as their own conversation
  * they haven't shared (`privatePerson`): everyone reads what another says. An item it applies there counts as whoever approved it. Any
  * other value is open to nobody.
  */
-export function openTrigger({ db, ownerId, job, approvedBy }: TriggerReader): SQL {
-  const theirs = job ? sql`${triggers.ownerId} = (${privatePerson(db, job.runId)})` : eq(triggers.ownerId, ownerId);
-  return or(
-    eq(triggers.access, "workspace"),
-    and(eq(triggers.access, "private"), theirs, job && approvedBy !== undefined ? eq(triggers.ownerId, approvedBy) : undefined),
-  )!;
+function open(of: typeof agents | typeof triggers, { db, ownerId, job, approvedBy }: TriggerReader): SQL {
+  const theirs = job ? sql`${of.ownerId} = (${privatePerson(db, job.runId)})` : sql`${of.ownerId} = ${ownerId}`;
+  return or(eq(of.access, "workspace"), and(eq(of.access, "private"), theirs, job && approvedBy !== undefined ? eq(of.ownerId, approvedBy) : undefined))!;
 }
 
+/** Whether `reader` may see, read, change, consult and run an agent, as a condition on its row (`open`). */
+export const openAgent = (reader: TriggerReader): SQL => open(agents, reader);
+
+/** Whether `reader` may see, read, change and start a trigger, as a condition on its row (`open`): its agent open to them too. */
+export const openTrigger = (reader: TriggerReader): SQL => and(open(triggers, reader), onAgent(reader.db, openAgent(reader)))!;
+
+/** Of the row of a trigger, whether its agent meets `condition`. */
+const onAgent = (db: Db | Tx, condition: SQL | undefined) =>
+  exists(
+    db
+      .select({ id: agents.id })
+      .from(agents)
+      .where(and(eq(agents.id, triggers.agentId), condition)),
+  );
+
 /**
- * Whether a trigger stands, as a condition on its row, whoever asks: a private one, while its owner may open its workspace. Once they
- * left it fires nothing, and stays until they are back or a manager deletes it.
+ * Whether a trigger stands, as a condition on its row, whoever asks: a private one, while its owner may open its workspace, and its agent.
+ * Once they left, or someone else made that agent private, it fires nothing, and stays until they are back or it is deleted.
  */
 export const standing = (db: Db | Tx): SQL =>
   or(
     eq(triggers.access, "workspace"),
-    hasRole(db, triggers.ownerId, sql`(select ${agents.workspaceId} from ${agents} where ${agents.id} = ${triggers.agentId})`),
+    and(
+      hasRole(db, triggers.ownerId, sql`(select ${agents.workspaceId} from ${agents} where ${agents.id} = ${triggers.agentId})`),
+      onAgent(db, openAgent({ db, ownerId: triggers.ownerId })),
+    ),
   )!;
 
 /** `standing`, of one trigger. */
@@ -81,3 +106,32 @@ export async function closedTriggers(reader: TriggerReader, workspaceId: string)
     );
   return new Set(rows.map((r) => r.id));
 }
+
+/** What a private agent is called to everyone else, and in every record that outlives a reader's check. */
+export const PRIVATE_AGENT = "Private agent";
+
+/** An agent's name for a record others read (the Audit, what its calls cost, its deleted Jobs). */
+export const recordedAgentName = (agent: { name: string; access: string }) => (agent.access === "workspace" ? agent.name : PRIVATE_AGENT);
+/** `recordedAgentName`, in a query; null where there is no agent. `PRIVATE_AGENT` in its text: as a parameter, a list couldn't be ordered by it. */
+export const recordedAgentNameSql = sql<string>`case when ${agents.access} <> 'workspace' then 'Private agent' else ${agents.name} end`;
+
+/** An agent's name as `reader` is told it; null where there is no agent. */
+export const agentNameFor = (reader: TriggerReader) =>
+  sql<string>`case when ${agents.id} is not null and (${openAgent(reader)}) is not true then ${PRIVATE_AGENT} else ${agents.name} end`;
+
+/** The workspace's agents that aren't open to everyone, each with its owner and whether `reader` may open it. */
+export const privateAgents = ({ db, ...reader }: TriggerReader, workspaceId: string) =>
+  db
+    .select({ id: agents.id, name: agents.name, ownerId: agents.ownerId, open: sql<boolean>`(${openAgent({ db, ...reader })}) is true` })
+    .from(agents)
+    .where(and(eq(agents.workspaceId, workspaceId), ne(agents.access, "workspace")))
+    .orderBy(agents.createdAt, agents.id);
+
+/** Whether the agent is private now, whoever asks. */
+export const isPrivate = async (db: Db | Tx, agentId: string): Promise<boolean> =>
+  (
+    await db
+      .select({ id: agents.id })
+      .from(agents)
+      .where(and(eq(agents.id, agentId), ne(agents.access, "workspace")))
+  ).length > 0;

@@ -1,9 +1,9 @@
 import { ORPCError } from "@orpc/server";
-import { and, eq } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 import { z } from "zod";
 import { recordAudit } from "../audit/record.ts";
-import type { Db } from "../db/client.ts";
-import { runs, user } from "../db/schema.ts";
+import type { Db, Tx } from "../db/client.ts";
+import { agents, runs, user } from "../db/schema.ts";
 import { lockRun } from "../engine/step-rows.ts";
 import { errorKind } from "../log.ts";
 import { message } from "../messages/index.ts";
@@ -47,6 +47,8 @@ const setShared = (shared: boolean) =>
             if (!run) throw runNotFound();
             const now = { shared: run.sharedAt !== null, version: run.shareVersion };
             if (now.shared === shared || now.version !== input.version) return { state: now, changed: false };
+            // Nor is one that a private agent has a Job in, consulted too: its Jobs are its owner's alone. A consult opens under this lock.
+            if (shared && (await ofPrivateAgent(tx, run.id))) throw new ORPCError("CONFLICT", message("agent.privateChat"));
             // Nothing is left to read: an emptied conversation isn't shared, though one shared before can be stopped.
             if (shared && run.contentRemovedAt) throw new ORPCError("CONFLICT", message("engine.chatRemoved"));
             const version = run.shareVersion + 1;
@@ -79,12 +81,23 @@ const setShared = (shared: boolean) =>
       );
     });
 
+/** Whether a private agent has a Job in the conversation. */
+const ofPrivateAgent = async (db: Db | Tx, conversationId: string): Promise<boolean> =>
+  (
+    await db
+      .select({ id: runs.id })
+      .from(runs)
+      .innerJoin(agents, eq(agents.id, runs.agentId))
+      .where(and(eq(runs.conversationId, conversationId), ne(agents.access, "workspace")))
+      .limit(1)
+  ).length > 0;
+
 export const share = setShared(true);
 export const unshare = setShared(false);
 
 /**
  * How the conversation a run is in stands, for whoever reads the run: which it is, the workspace it is shared with, whether it is shared, whether it is the
- * reader's, and its person's name, null once they may no longer open its workspace. `canShare` false: a private trigger's Job, which nobody shares.
+ * reader's, and its person's name, null once they may no longer open its workspace. `canShare` false: a private trigger's Job, or a conversation a private agent has a Job in, which nobody shares.
  * Null for a run in no conversation.
  */
 export async function sharingOf(
@@ -107,6 +120,6 @@ export async function sharingOf(
     version,
     mine: ownerId === readerId,
     person,
-    ...(conversation.chat ? {} : { canShare: false as const }),
+    ...(conversation.chat && (sharedAt || !(await ofPrivateAgent(db, run.conversationId))) ? {} : { canShare: false as const }),
   };
 }

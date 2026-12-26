@@ -31,6 +31,7 @@ import { rootGoing } from "./roots.ts";
 import { sessionHarness } from "./session-harness.ts";
 import type { Waiting } from "../models/resolve.ts";
 import { next, refusedOf, take, type Refused } from "./slots.ts";
+import { openAgent, runReader } from "../triggers/access.ts";
 import { isSteered, sessionTakesSteering } from "./steering.ts";
 import { steerByCommunity } from "./tooling.ts";
 import { deliveredTranscript, resumeOwned, undeliveredMessages } from "./step-rows.ts";
@@ -67,9 +68,15 @@ type Shared = {
  * descriptions as they are now. `sameSide`: a session that can't run steered (`sessionTakesSteering`), which gets
  * no answer from the other side of `configure`.
  */
-async function agentTargets(db: Db, entries: ConsultEntry[], agentId: string, sameSide: boolean): Promise<AskTarget[]> {
+async function agentTargets(
+  db: Db,
+  entries: ConsultEntry[],
+  run: { id: string; ownerId: string | null },
+  agentId: string,
+  sameSide: boolean,
+): Promise<AskTarget[]> {
   const then = new Set(entries.map((e) => e.agentId));
-  return (await consultRights(db, agentId, undefined, sameSide))
+  return (await consultRights(db, agentId, undefined, sameSide, openAgent(runReader(db, run))))
     .filter((a) => then.has(a.id))
     .map(({ id, name, description }) => ({ kind: "agent", id, name, description }));
 }
@@ -182,7 +189,7 @@ export class SessionStarts {
     // checked again, `consultProblem`); a workflow's agent step, or a restricted Job, has no `ask`.
     const job = run.snapshot && !run.snapshot.only ? run.snapshot : null;
     const steerable = await sessionTakesSteering(this.db, harness, step.placement ?? placement);
-    const consults = job ? await agentTargets(this.db, job.consults ?? [], run.agentId!, !steerable) : [];
+    const consults = job ? await agentTargets(this.db, job.consults ?? [], run, run.agentId!, !steerable) : [];
     // And the people of its snapshot it may still ask (each ask is routed again, `firstHop`).
     const people = job ? await escalationTargets(this.db, job.escalations ?? [], run.agentId!) : [];
     // A runner session lists as many as the protocol carries (sorted by name), and offers only those.

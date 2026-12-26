@@ -2,19 +2,18 @@ import { ChatSelection } from "../harnesses/model.ts";
 import { ORPCError } from "@orpc/server";
 import { and, asc, count, desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
-import type { Db, Tx } from "../db/client.ts";
 import { agents, type JobCause, messages, questions, runs, stepRuns, triggers } from "../db/schema.ts";
 import { messageRow } from "../engine/message-parts.ts";
 import { isRunBound, messageView, questionView } from "../engine/views.ts";
 import { memberProcedure, signedInProcedure, type Admitted, type InitialContext } from "../rpc/context.ts";
 import { knownTimezone } from "../workflows/schedule.ts";
 import { engineError, runQuestion } from "../workflows/procedures.ts";
-import { jobAgentNameSql } from "./agent-name.ts";
+import { jobAgentNameFor } from "./agent-name.ts";
 import { consultsOfJob } from "./consults.ts";
 import { inReadableRun, readableIds, readableRun, runNotFound, type RunReader, stillReadable } from "../workspace/access.ts";
 import { recordingReads } from "../workspace/private-reads.ts";
 import { message } from "../messages/index.ts";
-import { openTrigger, triggerReader } from "../triggers/access.ts";
+import { openTrigger, type TriggerReader, triggerReader } from "../triggers/access.ts";
 
 /** A member procedure's caller as a run reader: its person is the actor. */
 const asReader = (c: Pick<InitialContext, "db" | "job"> & Pick<Admitted, "actorId">) => ({ db: c.db, job: c.job, ownerId: c.actorId });
@@ -118,7 +117,11 @@ const readableCauses = (reader: RunReader, rows: JobRow[]) =>
   );
 
 /** Jobs with their agent's name, as `jobView` takes them. */
-const selectJobs = (db: Db | Tx) => db.select({ run: runs, agentName: jobAgentNameSql }).from(runs).leftJoin(agents, eq(agents.id, runs.agentId));
+const selectJobs = (reader: TriggerReader) =>
+  reader.db
+    .select({ run: runs, agentName: jobAgentNameFor(reader) })
+    .from(runs)
+    .leftJoin(agents, eq(agents.id, runs.agentId));
 
 /** How many Jobs `jobs.list` gives, newest first. */
 export const JOBS_PAGE = 50;
@@ -138,7 +141,7 @@ const list = memberProcedure
   .handler(({ input, context }) =>
     recordingReads(context, async (db) => {
       const reader = { ...context, db };
-      const rows = await selectJobs(db)
+      const rows = await selectJobs({ ...triggerReader(context), db })
         .where(
           and(
             visibleJobs(reader),
@@ -186,7 +189,8 @@ const get = signedInProcedure
   .handler(({ input, context }) =>
     inReadableRun(context, input.id, (run) =>
       recordingReads(context, async (db) => {
-        const [job] = run.source === "agent" ? await selectJobs(db).where(eq(runs.id, run.id)) : [];
+        const [job] =
+          run.source === "agent" ? await selectJobs({ ...triggerReader({ ...context, actorId: context.ownerId }), db }).where(eq(runs.id, run.id)) : [];
         if (!job) throw runNotFound();
         // One after the other: a Job's are on one connection.
         const transcript = await db

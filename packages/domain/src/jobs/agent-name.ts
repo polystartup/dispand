@@ -1,5 +1,6 @@
-import { sql } from "drizzle-orm";
-import { agents, runs } from "../db/schema.ts";
+import { type SQL, sql } from "drizzle-orm";
+import { runs } from "../db/schema.ts";
+import { agentNameFor, recordedAgentNameSql, type TriggerReader } from "../triggers/access.ts";
 
 // A Job outlives its agent (`Engine.deleteAgents`): it keeps the name the agent had when it was
 // deleted (`runs.agent_name`), and shows it marked. One form everywhere a Job names its agent.
@@ -14,5 +15,10 @@ export function jobAgentName(now: string | null | undefined, kept: string | null
   return now ?? (kept === null ? null : deletedAgent(kept));
 }
 
-/** `jobAgentName` in SQL, for a select from `runs` left-joined to `agents` on its agent. */
-export const jobAgentNameSql = sql<string | null>`coalesce(${agents.name}, ${runs.agentName} || ' (Deleted)')`;
+const orKept = (now: SQL) => sql<string | null>`coalesce(${now}, ${runs.agentName} || ' (Deleted)')`;
+
+/** `jobAgentName` in SQL, for a select from `runs` left-joined to `agents` on its agent, as a record others read names it (`recordedAgentName`). */
+export const jobAgentNameSql = orKept(recordedAgentNameSql);
+
+/** `jobAgentNameSql`, as `reader` is told it. */
+export const jobAgentNameFor = (reader: TriggerReader) => orKept(agentNameFor(reader));

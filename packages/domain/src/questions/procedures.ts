@@ -7,7 +7,7 @@ import { agents, questions as questionsTable, runs, stepRuns, triggers, user, wo
 import { recordAudit } from "../audit/record.ts";
 import { attentionKey, failureItemsOf } from "../jobs/failures.ts";
 import { awaitsConsentOf, isRunBound, questionView } from "../engine/views.ts";
-import { jobAgentNameSql } from "../jobs/agent-name.ts";
+import { jobAgentNameFor } from "../jobs/agent-name.ts";
 import { consultsAbove } from "../jobs/consults.ts";
 import { MAX_ITEMS, proposalView } from "../platform/proposals.ts";
 import { setupsWaiting } from "../platform/setup-inbox.ts";
@@ -29,7 +29,7 @@ import { type Access, authorize, hasRole } from "../workspace/authorize.ts";
 import { awaitingPersonalConsent } from "./consent.ts";
 import { answerItem, inbox, ofWorkspace } from "./answer.ts";
 import { nodesOf, type WorkflowDef } from "../workflows/model.ts";
-import { nameFor, triggerReader } from "../triggers/access.ts";
+import { nameFor, openAgent, triggerReader } from "../triggers/access.ts";
 import { AccountsShown } from "../triggers/private-use.ts";
 
 /**
@@ -126,7 +126,7 @@ const list = memberProcedure.input(z.object({ status: z.enum(["pending", "all"])
     const [agent] = await context.db
       .select({ id: agents.id })
       .from(agents)
-      .where(and(eq(agents.id, input.agentId), eq(agents.workspaceId, context.access.workspaceId)));
+      .where(and(eq(agents.id, input.agentId), eq(agents.workspaceId, context.access.workspaceId), openAgent(triggerReader(context))));
     if (!agent) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
   }
   if (!input.agentId) await checkListed(context);
@@ -143,7 +143,7 @@ const list = memberProcedure.input(z.object({ status: z.enum(["pending", "all"])
         workflowId: workflows.id,
         workflowName: workflows.name,
         agentId: runs.agentId,
-        agentName: jobAgentNameSql,
+        agentName: jobAgentNameFor(triggerReader(context)),
         triggerId: triggers.id,
         triggerName: nameFor(triggerReader(context)),
         cause: runs.cause,

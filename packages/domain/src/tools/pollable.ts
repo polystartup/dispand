@@ -17,8 +17,11 @@ export const pollableNames = (tool: Pick<typeof tools.$inferSelect, "pollable" |
 const onlyReads = (tool: Pick<typeof tools.$inferSelect, "signInMode" | "actions">, action: string) =>
   tool.signInMode !== "private" || tool.actions.some((a) => a.name === action && a.readOnly === true);
 
-/** Each of the tool's actions, whether a poll may read it now, and the agents that must ask before using it. */
-export async function pollableActions(db: Db | Tx, workspaceId: string, toolId: string) {
+/**
+ * Each of the tool's actions, whether a poll may read it now, and the agents that must ask before using it: the workspace's, and `agentId`, the
+ * one whose poll it is. Someone's private agent holds back no other's poll, and is told of nowhere here.
+ */
+export async function pollableActions(db: Db | Tx, workspaceId: string, toolId: string, agentId?: string) {
   const [tool] = await db
     .select()
     .from(tools)
@@ -26,7 +29,10 @@ export async function pollableActions(db: Db | Tx, workspaceId: string, toolId: 
   if (!tool) return null;
   // Every agent that holds the tool, chosen or through a skill that requires it; one without a
   // choice of its own asks before every action.
-  const owned = await db.select({ id: agents.id, name: agents.name }).from(agents).where(eq(agents.workspaceId, workspaceId));
+  const owned = await db
+    .select({ id: agents.id, name: agents.name })
+    .from(agents)
+    .where(and(eq(agents.workspaceId, workspaceId), or(eq(agents.access, "workspace"), agentId === undefined ? undefined : eq(agents.id, agentId))));
   // Under strict permissions, only the grants that still hold, as in its Jobs.
   const chosen = await unaskedByAgent(db, workspaceId, tool);
   const holders: { name: string; unasked: string[] }[] = [];
@@ -50,8 +56,8 @@ export async function pollableActions(db: Db | Tx, workspaceId: string, toolId: 
 }
 
 /** Whether a poll may call `action` of the tool now (checked at a trigger's creation and at every dispatch). */
-export async function isPollable(db: Db | Tx, workspaceId: string, toolId: string, action: string): Promise<boolean> {
-  return (await pollableActions(db, workspaceId, toolId))?.find((a) => a.name === action)?.pollable === true;
+export async function isPollable(db: Db | Tx, workspaceId: string, toolId: string, action: string, agentId?: string): Promise<boolean> {
+  return (await pollableActions(db, workspaceId, toolId, agentId))?.find((a) => a.name === action)?.pollable === true;
 }
 
 /**
@@ -75,7 +81,10 @@ export async function pollProblem(db: Db | Tx, agentId: string, toolId: string, 
         ),
       ),
   );
-  return toolPollProblem(db, agent.workspaceId, toolId, action, async () => (await skillsAndTools(db, agentId)).tools.some((t) => t.toolId === toolId), placed);
+  return toolPollProblem(db, agent.workspaceId, toolId, action, async () => (await skillsAndTools(db, agentId)).tools.some((t) => t.toolId === toolId), {
+    placed,
+    agentId,
+  });
 }
 
 /** `pollProblem` as the stored message a record keeps (a skipped poll's or item's reason). */
@@ -91,7 +100,7 @@ export async function toolPollProblem(
   toolId: string,
   action: string,
   holds: () => boolean | Promise<boolean>,
-  placed?: SQL,
+  { placed, agentId }: { placed?: SQL; agentId?: string } = {},
 ): Promise<Message | null> {
   const [tool] = await db
     .select({ id: tools.id, disabled: tools.disabled, signInMode: tools.signInMode, actions: tools.actions })
@@ -101,6 +110,6 @@ export async function toolPollProblem(
   if (tool.disabled.includes(action)) return say("tools.poll.disabled");
   if (!(await holds())) return say("tools.poll.agentLacks");
   if (!onlyReads(tool, action)) return say("tools.poll.onlyReads");
-  if (!(await isPollable(db, workspaceId, toolId, action))) return say("tools.poll.notReadable");
+  if (!(await isPollable(db, workspaceId, toolId, action, agentId))) return say("tools.poll.notReadable");
   return null;
 }

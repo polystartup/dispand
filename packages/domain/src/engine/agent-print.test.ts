@@ -24,7 +24,18 @@ const SIGN_IN = "the state of a sign-in, refreshed on its own: who signed it in 
 
 /** What of those tables the hash leaves out, with why. A new column fails until it is in one or the other. */
 const LEFT_OUT: Partial<Record<keyof typeof schema, Record<string, string>>> = {
-  agents: { ownerId: ROW, name: NAME, description: NAME, pluginId: ROW, pluginComponent: ROW, upstream: ROW, overridden: ROW, builtIn: ROW, createdAt: ROW },
+  agents: {
+    ownerId: ROW,
+    access: "who may open it, not what it is told",
+    name: NAME,
+    description: NAME,
+    pluginId: ROW,
+    pluginComponent: ROW,
+    upstream: ROW,
+    overridden: ROW,
+    builtIn: ROW,
+    createdAt: ROW,
+  },
   harnesses: {
     ...{ workspaceId: ROW, ownerId: ROW, name: NAME, type: ROW, runnerId: MOVED, kind: MOVED, baseUrl: MOVED, addressChangedAt: MOVED, createdAt: ROW },
     ...{ apiKeySealed: "the workspace's account with the model's provider", maxWorking: WORK },

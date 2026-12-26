@@ -63,7 +63,7 @@ import { conversationRunners } from "./conversation-runners.ts";
 import { share, sharingOf, unshare } from "./sharing.ts";
 import { toolIdsOf } from "./tool-steps.ts";
 import { conversations, TITLE_LENGTH } from "./conversations.ts";
-import { openTrigger, triggerReader } from "../triggers/access.ts";
+import { openAgent, openTrigger, triggerReader } from "../triggers/access.ts";
 import { ownershipAfter, ownershipChanges, type OwnershipAsk, personOfCall } from "../runners/grants.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
 
@@ -752,7 +752,7 @@ const agentUpdated = signedInProcedure
 
 /**
  * Each started step's instructions as its session started with them, while the agent they came from still exists: a
- * deleted one's go with it, as did another person's own Stem (`0186_one_stem_per_workspace`), whose workflow runs
+ * deleted one's go with it, someone else's private one's aren't told, as did another person's own Stem (`0186_one_stem_per_workspace`), whose workflow runs
  * members still read. Memory, which may be private, skills and the harness's own are added as they are sent.
  */
 const instructions = signedInProcedure.input(runInput).handler(({ input, context }) =>
@@ -765,7 +765,7 @@ const instructions = signedInProcedure.input(runInput).handler(({ input, context
     const found = await db
       .select({ id: agents.id })
       .from(agents)
-      .where(and(eq(agents.workspaceId, run.workspaceId), inArray(agents.id, ids)));
+      .where(and(eq(agents.workspaceId, run.workspaceId), inArray(agents.id, ids), openAgent({ db, ownerId: context.ownerId, job: context.job })));
     const live = new Set(found.map((a) => a.id));
     const hidden = await hiddenJobs(context, [run.trigger]);
     return steps.flatMap<{ stepRunId: string; text: string | null }>((s, i) => {
@@ -958,7 +958,7 @@ const listRuns = memberProcedure
       const [agent] = await context.db
         .select({ id: agents.id })
         .from(agents)
-        .where(and(eq(agents.id, input.agentId), eq(agents.workspaceId, context.access.workspaceId)));
+        .where(and(eq(agents.id, input.agentId), eq(agents.workspaceId, context.access.workspaceId), openAgent(triggerReader(context))));
       if (!agent) throw new ORPCError("NOT_FOUND", message("workflows.agentNotFound"));
     }
     // Each run with its workflow's name (a deleted workflow's included: the list names its runs), whether a step of it

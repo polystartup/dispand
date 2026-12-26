@@ -89,6 +89,8 @@ test("0181 makes each Stem's own memory its person's private memory with it, wha
   const reads = await db.execute(sql`select conversation_id, source from conversation_reads where source = 'memory'`);
   expect((reads as unknown as { rows: unknown[] }).rows).toEqual([{ conversation_id: "chat_ana", source: "memory" }]);
 
+  // As the store reads an agent now (0241).
+  await db.execute(sql`alter table agents add column access text not null default 'workspace'`);
   // The store takes them as any private memory: a full one refuses another entry, a removed one comes back once there is room, a write reverts.
   const ana = { scope: "person" as const, personId: "ana", agentId: "stem_ana" };
   expect(await listMemory(db, "space", ana)).toHaveLength(100);

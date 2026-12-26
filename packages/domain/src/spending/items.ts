@@ -17,6 +17,7 @@ import {
   user,
   workspaces,
 } from "../db/schema.ts";
+import { recordedAgentNameSql } from "../triggers/access.ts";
 import { eachScope, inScope, SYSTEM } from "../db/scope.ts";
 import { activeRun } from "../engine/discovery.ts";
 import type { StoredQuestion } from "../engine/views.ts";
@@ -470,7 +471,11 @@ export async function budgetOf(db: Db | Tx, workspaceId: string, subject: Subjec
 
 /** A trigger's agent, by its name now, for its budget's item: none once the trigger is gone (its budget outlives it). */
 async function triggerAgentName(db: Db | Tx, triggerId: string): Promise<{ agentName?: string }> {
-  const [row] = await db.select({ name: agents.name }).from(triggers).innerJoin(agents, eq(agents.id, triggers.agentId)).where(eq(triggers.id, triggerId));
+  const [row] = await db
+    .select({ name: recordedAgentNameSql })
+    .from(triggers)
+    .innerJoin(agents, eq(agents.id, triggers.agentId))
+    .where(eq(triggers.id, triggerId));
   return row ? { agentName: row.name } : {};
 }
 

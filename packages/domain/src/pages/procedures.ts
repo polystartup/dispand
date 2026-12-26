@@ -24,7 +24,7 @@ import { GridConfig, TableConfig } from "./config.ts";
 import { BREAKPOINTS, fits, GridPos, placeBelow } from "./layout.ts";
 import { use } from "./use.ts";
 import { missingTable, restore, versions } from "./versions.ts";
-import { openTrigger, triggerReader } from "../triggers/access.ts";
+import { openAgent, openTrigger, type TriggerReader, triggerReader } from "../triggers/access.ts";
 
 const Title = z.string().trim().min(1).max(100);
 
@@ -73,10 +73,10 @@ export const MAX_PAGES = 50;
 
 export const PageTitle = StorableText(100).trim().min(1);
 
-/** The agent that built a page's latest version, while it exists: its name, or its id. */
-const builder = (column: typeof agents.name | typeof agents.id) => sql<
+/** The agent that built a page's latest version, while it exists and `reader` may open it: its name, or its id. */
+const builder = (column: typeof agents.name | typeof agents.id, reader: TriggerReader) => sql<
   string | null
->`(select ${column} from ${pageVersions} left join ${agents} on ${agents.id} = ${pageVersions.agentId}
+>`(select ${column} from ${pageVersions} left join ${agents} on ${agents.id} = ${pageVersions.agentId} and ${openAgent(reader)}
   where ${pageVersions.pageId} = ${pagesTable.id} order by ${pageVersions.version} desc limit 1)`;
 
 /** The pages a person sees, in the order they were made, each with whether an agent built it and when they pinned it to their sidebar (null: not pinned). */
@@ -86,8 +86,8 @@ const list = memberProcedure.handler(({ context }) =>
       id: pagesTable.id,
       title: pagesTable.title,
       built: sql<boolean>`${pagesTable.ownerId} is null`,
-      builtBy: builder(agents.name),
-      builtById: builder(agents.id),
+      builtBy: builder(agents.name, triggerReader(context)),
+      builtById: builder(agents.id, triggerReader(context)),
       pinnedAt: pagePins.createdAt,
     })
     .from(pagesTable)

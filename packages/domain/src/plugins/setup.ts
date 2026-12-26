@@ -269,6 +269,13 @@ export async function setupItems(
 /** The workspace's tools a plugin's agents may get: never one of private accounts, each person's own. */
 const sharedIn = (workspaceId: string) => and(eq(toolsTable.workspaceId, workspaceId), eq(toolsTable.signInMode, "shared"));
 
+/** The workspace's agents a setup finds again: one its owner made private since is theirs alone, and the workspace sets up its own. */
+const everyones = (db: Db | Tx, workspaceId: string) =>
+  db
+    .select({ id: agentsTable.id })
+    .from(agentsTable)
+    .where(and(eq(agentsTable.workspaceId, workspaceId), eq(agentsTable.access, "workspace")));
+
 /**
  * The `agents_create` items of the agents picked, numbered from `first`: each with its definition's
  * prompt, description, bundles and self-learning, the harness picked, its tables (the plugin's,
@@ -330,7 +337,7 @@ async function agentSetup(
     ? await db
         .select({ id: agentsTable.id })
         .from(agentsTable)
-        .where(and(inArray(agentsTable.id, recorded), eq(agentsTable.workspaceId, workspaceId)))
+        .where(and(inArray(agentsTable.id, recorded), inArray(agentsTable.id, everyones(db, workspaceId))))
     : [];
   const agentOf = new Map<string, Ref>();
   for (const d of definitions) {
@@ -495,12 +502,7 @@ async function agentSetup(
     ? await db
         .select({ id: triggersTable.id })
         .from(triggersTable)
-        .where(
-          and(
-            inArray(triggersTable.id, made),
-            inArray(triggersTable.agentId, db.select({ id: agentsTable.id }).from(agentsTable).where(eq(agentsTable.workspaceId, workspaceId))),
-          ),
-        )
+        .where(and(inArray(triggersTable.id, made), inArray(triggersTable.agentId, everyones(db, workspaceId))))
     : [];
   for (const t of triggers) {
     const key = `trigger:${t.name}`;

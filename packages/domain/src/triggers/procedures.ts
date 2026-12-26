@@ -17,7 +17,7 @@ import {
 } from "../db/schema.ts";
 import { triggerHold } from "../spending/holds.ts";
 import { deleteTriggers } from "../spending/kept.ts";
-import { lockFires } from "../engine/step-rows.ts";
+import { lockAgents, lockFires } from "../engine/step-rows.ts";
 import { newId } from "../ids.ts";
 import { message, stored } from "../messages/index.ts";
 import { managerProcedure, memberProcedure, notJob, type Admitted, type InitialContext } from "../rpc/context.ts";
@@ -32,7 +32,7 @@ import { calledBy, recordAudit } from "../audit/record.ts";
 import type { AuditAction } from "../audit/model.ts";
 import { pages, user, widgets, workspaces } from "../db/schema.ts";
 import { authorize } from "../workspace/authorize.ts";
-import { closedTriggers, openTrigger, recordedName, triggerReader } from "./access.ts";
+import { closedTriggers, openAgent, openTrigger, recordedName, type TriggerReader, triggerReader } from "./access.ts";
 import { dropsOf, dropsUnnamed, endedPolls } from "./drops.ts";
 import { canonicalJson, Concurrency, configChecked, JOB, needsPrimitive, RateCap, TriggerConfig, TriggerFields } from "./model.ts";
 import {
@@ -59,11 +59,12 @@ const inWorkspace = (db: Db | Tx, workspaceId: string) =>
 type Row = typeof triggersTable.$inferSelect;
 type Times = Pick<Row, "nextFireAt" | "lastCheckedAt" | "pollCursor">;
 
-export async function requireAgent(db: Db | Tx, workspaceId: string, agentId: string) {
+/** The trigger's agent, open to `reader` (`openAgent`). */
+export async function requireAgent(db: Db | Tx, workspaceId: string, agentId: string, reader: TriggerReader) {
   const [row] = await db
     .select({ id: agents.id, workspaceId: agents.workspaceId, bundles: agents.bundles, dataTables: tableScope })
     .from(agents)
-    .where(and(eq(agents.id, agentId), eq(agents.workspaceId, workspaceId)));
+    .where(and(eq(agents.id, agentId), eq(agents.workspaceId, workspaceId), openAgent({ ...reader, db })));
   if (!row) throw new ORPCError("NOT_FOUND", message("triggers.agentNotFound"));
   return row;
 }
@@ -411,7 +412,7 @@ const Ownership = {
 const create = memberProcedure
   .input(TriggerFields.extend({ agentId: z.string(), access: Access, accounts: AccountsShown.optional(), workspaceKey: Ownership.workspaceKey }))
   .handler(async ({ input, context }) => {
-    const agent = await requireAgent(context.db, context.access.workspaceId, input.agentId);
+    const agent = await requireAgent(context.db, context.access.workspaceId, input.agentId, triggerReader(context));
     await checkConfig(context.db, agent, input.config);
     checkInstructions(input.config, input.instructions);
     const now = (context.now ?? (() => new Date()))();
@@ -419,6 +420,9 @@ const create = memberProcedure
     const row = await context.db.transaction(async (tx) => {
       // A plugin's trigger names its plugin: held before the agent, as the plugin's update and removal take them.
       if (context.pluginElement) await tx.select({ id: plugins.id }).from(plugins).where(eq(plugins.id, context.pluginElement.pluginId)).for("key share");
+      // Its agent held as it is, whose access decides the trigger's (`setAccess` takes it too): made private since, it takes nobody else's.
+      await lockAgents(tx, eq(agents.id, agentId), "share");
+      await requireAgent(tx, context.access.workspaceId, agentId, triggerReader(context));
       // Its maker's (a Job's: its item's approver), on the workspace's key when no person approved it.
       const { ownerId, workspaceKey } = await ownershipAfter(tx, context, null, { workspaceKey: input.workspaceKey });
       const person = personOfCall(context);
@@ -515,7 +519,7 @@ const update = memberProcedure
       if (config.kind !== previous.kind) throw new ORPCError("BAD_REQUEST", message("triggers.kindFixed"));
       const turnsOff = previous.enabled && input.enabled === false && canonicalJson(config) === canonicalJson(previous.config);
       if (configChecked(config, input.enabled ?? previous.enabled, turnsOff))
-        await checkConfig(tx, await requireAgent(tx, context.access.workspaceId, previous.agentId), config);
+        await checkConfig(tx, await requireAgent(tx, context.access.workspaceId, previous.agentId, triggerReader(context)), config);
       checkInstructions(config, input.instructions ?? previous.instructions);
       const enabled = input.enabled ?? previous.enabled;
       // Whoever saves it, it stays its owner's, but for the explicit acts (`ownershipAfter`).
@@ -635,7 +639,7 @@ const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async
 });
 
 const list = memberProcedure.input(z.object({ agentId: z.string() })).handler(async ({ input, context }) => {
-  await requireAgent(context.db, context.access.workspaceId, input.agentId);
+  await requireAgent(context.db, context.access.workspaceId, input.agentId, triggerReader(context));
   return told(context, (db) =>
     db
       .select()
@@ -650,14 +654,25 @@ const get = memberProcedure.input(z.object({ id: z.string() })).handler(async ({
 });
 
 /**
- * To who manages the workspace, the triggers they can't open, other people's private ones: that each is there, on which agent, and
+ * To who manages the workspace, the triggers they can't open, other people's private ones, but those of an agent they can't open either (`agents.closed`): that each is there, on which agent, and
  * whose (`owner` null once they may no longer open the workspace). What it costs is in `spending.month`, by its id; they may delete it. Never a Job's read.
  */
 const closed = managerProcedure.use(notJob).handler(async ({ context }) => {
   const { db, access } = context;
   const ids = [...(await closedTriggers(triggerReader(context), access.workspaceId))];
   if (!ids.length) return [];
-  const rows = await db.select().from(triggersTable).where(inArray(triggersTable.id, ids)).orderBy(asc(triggersTable.createdAt), asc(triggersTable.id));
+  const onOpen = inArray(
+    triggersTable.agentId,
+    db
+      .select({ id: agents.id })
+      .from(agents)
+      .where(openAgent(triggerReader(context))),
+  );
+  const rows = await db
+    .select()
+    .from(triggersTable)
+    .where(and(inArray(triggersTable.id, ids), onOpen))
+    .orderBy(asc(triggersTable.createdAt), asc(triggersTable.id));
   return Promise.all(rows.map(async (row) => ({ id: row.id, agentId: row.agentId, owner: await ownerOf(context, row) })));
 });
 

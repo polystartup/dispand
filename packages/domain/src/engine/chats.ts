@@ -7,7 +7,7 @@ import { takeChatFiles } from "../data/files.ts";
 import type { Db, Tx } from "../db/client.ts";
 import type { PendingAction } from "../db/jsonb.ts";
 import { inRunScope, inScope, SYSTEM } from "../db/scope.ts";
-import { attachments, chatQueue, harnesses, messages, type MessageFile, questions, runners, runs, skillPackages, stepRuns } from "../db/schema.ts";
+import { agents, attachments, chatQueue, harnesses, messages, type MessageFile, questions, runners, runs, skillPackages, stepRuns } from "../db/schema.ts";
 import { newId } from "../ids.ts";
 import { errorKind, logError } from "../log.ts";
 import { message } from "../messages/index.ts";
@@ -15,6 +15,7 @@ import { stepGrant } from "../runners/grants.ts";
 import type { SecretBox } from "../secrets.ts";
 import { budgetHolds, type Hold } from "../spending/holds.ts";
 import type { SetupEvent } from "../messages/record-result.ts";
+import { isPrivate, openAgent, personReader } from "../triggers/access.ts";
 import { hasRole } from "../workspace/authorize.ts";
 import { inJobTrace, inSpan, markSpan, meter, spanEvent, tracer } from "../telemetry/index.ts";
 import { ACTIVE_RUN, idleChat } from "./discovery.ts";
@@ -57,6 +58,20 @@ type Host = {
 
 /** A person's message to a chat, with the Approvals it answers. */
 export type ChatMessage = { text: string; skillId?: string; attachmentIds: string[]; continueChat: boolean; answers?: string[] };
+
+/**
+ * Refuses the next message of a conversation with an agent made private since, but its owner's in one nobody else reads: what the agent then says
+ * is theirs alone.
+ */
+async function refusePrivate(tx: Tx, run: typeof runs.$inferSelect | undefined): Promise<void> {
+  if (!run?.agentId || !(await isPrivate(tx, run.agentId))) return;
+  const [mine] = await tx
+    .select({ id: agents.id })
+    .from(agents)
+    .where(and(eq(agents.id, run.agentId), openAgent(personReader(tx, run))));
+  if (!mine) throw new EngineError("CLOSED", message("engine.agentPrivate"));
+  if (run.sharedAt) throw new EngineError("CLOSED", message("engine.agentPrivateShared"));
+}
 
 /** What the engine shares with its chats: its database, its harness adapter, its `SecretBox`, and its `keep`. */
 type Shared = {
@@ -603,6 +618,7 @@ export class Chats {
       // Emptied by retention (`retention/runs.ts`, under this lock): nothing more goes into it.
       const locked = await lockRun(tx, runId);
       if (locked?.contentRemovedAt) throw new EngineError("CLOSED", message("engine.chatRemoved"));
+      await refusePrivate(tx, locked);
       let [chat] = await tx.select().from(stepRuns).where(eq(stepRuns.id, candidate.id)).for("update");
       if (!chat) throw new EngineError("CLOSED", message("engine.chatOver"));
       // Shared, or no longer, since its session began: this message starts a new one, told only what the conversation shows.

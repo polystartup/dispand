@@ -136,7 +136,7 @@ import type { Gate, HeldCall } from "../spending/reservations.ts";
 import type { Applying } from "../spending/scopes.ts";
 import { CATALOG } from "../models/catalog.ts";
 import { endAskedApart } from "../tools/ask-later.ts";
-import { recordedName, stands } from "../triggers/access.ts";
+import { openAgent, recordedAgentName, recordedAgentNameSql, recordedName, stands } from "../triggers/access.ts";
 
 const traces = tracer("engine");
 const counts = meter("engine");
@@ -652,6 +652,9 @@ export class Engine {
     // A connector conversation is Stem's chat, from its chat trigger.
     if (firing.type === "consult" ? triggerId || !given : firing.type === "stem" ? !!triggerId : !trigger || (!trigger.enabled && firing.type !== "connector"))
       throw new EngineError("NOT_FOUND", message("triggers.notFound"));
+    // Every Job of a private agent is its owner's, in a conversation of theirs: made private since its caller looked, it has none for anyone else.
+    if (agent.access !== "workspace" && (agent.access !== "private" || !ownerId || ownerId !== agent.ownerId))
+      throw new EngineError("NOT_FOUND", message("agent.notFound"));
     // A private trigger's Jobs are its owner's: made private since its caller looked, it starts none for anyone else, nor once they left.
     if (trigger && trigger.access !== "workspace" && (!ownerId || ownerId !== trigger.ownerId || !(await stands(tx, trigger))))
       throw new EngineError("NOT_FOUND", message("triggers.notFound"));
@@ -681,12 +684,17 @@ export class Engine {
       // Read after the agent's lock: a save it waited for is seen whole.
       tables: stem ? [] : await scopeOf(tx, agentId),
       selfLearning: stem ? [] : agent.selfLearning,
-      consults: stem ? [] : (await consultRights(tx, agentId)).map((a) => ({ agentId: a.id })),
+      consults: [],
       escalations: stem ? [] : (await escalationRights(tx, agentId)).map((p) => ({ userId: p.id })),
       ...(stem ? { only: ["plugin_decide"] } : {}),
       revision: agent.revision,
     };
     const def = jobDef({ agent: snapshot, trigger: trigger ?? null, stem });
+    const conversation = await conversationOf(tx, runId, def, cause, trigger?.access);
+    if (agent.access !== "workspace" && !conversation.id) throw new EngineError("NOT_FOUND", message("agent.notFound"));
+    // Its person's private agents are for their own conversation alone, as at each ask (`rightsProblem`).
+    const consults = openAgent({ db: tx, ownerId: conversation.id === runId && ownerId ? ownerId : "" });
+    snapshot.consults = stem ? [] : (await consultRights(tx, agentId, undefined, false, consults)).map((a) => ({ agentId: a.id }));
     if (chatSelection) await checkChatSelection(tx, agent.workspaceId, def, chatSelection, snapshot);
     const token = this.secrets ? issueJobToken(this.secrets, runId) : undefined;
     // The Job's own span, in the trigger's or the request's trace: all its later work hangs under it (`inJobTrace`).
@@ -694,7 +702,6 @@ export class Engine {
     const span = withJob(runId, () =>
       markSpan(traces, "engine.job", { "dispand.job.id": runId, "dispand.agent.id": agentId, "dispand.run.trigger": firing.type }),
     );
-    const conversation = await conversationOf(tx, runId, def, cause, trigger?.access);
     await tx.insert(runs).values({
       id: runId,
       workspaceId: agent.workspaceId,
@@ -737,7 +744,7 @@ export class Engine {
         resource: { type: "job", id: runId },
         details: {
           agentId,
-          agentName: agent.name,
+          agentName: recordedAgentName(agent),
           ...(trigger ? { triggerId: trigger.id, triggerName: recordedName(trigger) } : {}),
           rootId,
           causeKind: cause.kind,
@@ -1126,7 +1133,7 @@ export class Engine {
             ),
           )
       : [];
-    const deleted = await tx.select({ id: agents.id, name: agents.name }).from(agents).where(inArray(agents.id, ids));
+    const deleted = await tx.select({ id: agents.id, name: recordedAgentNameSql }).from(agents).where(inArray(agents.id, ids));
     const out: Out[] = [];
     const active = (
       await tx

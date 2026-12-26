@@ -9,7 +9,7 @@ import { limitOwner } from "./past.ts";
 import { periodOf } from "./periods.ts";
 import { type Applying, periodState, stepOf, type Subject } from "./scopes.ts";
 import { waitingCounts } from "./waits.ts";
-import { recordedNameSql } from "../triggers/access.ts";
+import { recordedAgentNameSql, recordedNameSql } from "../triggers/access.ts";
 
 // The limits as Settings › Spending, an agent's page and a budget's item list them, read at use like
 // the gate: each budget's period, what it may spend, and whether it holds work now.
@@ -76,7 +76,7 @@ async function agentBudgets(db: Db | Tx, workspaceId: string) {
   const set = await db
     .select({
       agentId: agents.id,
-      name: agents.name,
+      name: recordedAgentNameSql,
       period: spendingLimits.period,
       cents: spendingLimits.amountCents,
     })
@@ -120,7 +120,7 @@ async function triggerBudgets(db: Db | Tx, workspaceId: string, now: Date) {
       kept: spendingLimits.name,
       endsAt: spendingLimits.endsAt,
       agentId: agents.id,
-      agentName: agents.name,
+      agentName: sql<string | null>`${recordedAgentNameSql}`,
       period: spendingLimits.period,
       cents: spendingLimits.amountCents,
     })
@@ -178,13 +178,13 @@ export async function triggerBudgetRows(db: Db | Tx, workspaceId: string, zone: 
 export async function jobLimitRows(db: Db | Tx, workspaceId: string, limits: WorkspaceLimits, readable: Reader["readable"]) {
   const own = and(eq(spendingLimits.workspaceId, workspaceId), eq(spendingLimits.kind, "jobLimit"), isNotNull(spendingLimits.amountCents));
   const ofAgents = await db
-    .select({ agentId: agents.id, name: agents.name, cents: spendingLimits.amountCents })
+    .select({ agentId: agents.id, name: recordedAgentNameSql, cents: spendingLimits.amountCents })
     .from(spendingLimits)
     .innerJoin(agents, eq(agents.id, spendingLimits.agentId))
     .where(and(own, eq(spendingLimits.scope, "agent")))
     .orderBy(agents.name, agents.id);
   const ofTriggers = await db
-    .select({ triggerId: triggers.id, name: recordedNameSql, agentId: agents.id, agentName: agents.name, cents: spendingLimits.amountCents })
+    .select({ triggerId: triggers.id, name: recordedNameSql, agentId: agents.id, agentName: recordedAgentNameSql, cents: spendingLimits.amountCents })
     .from(spendingLimits)
     .innerJoin(triggers, eq(triggers.id, spendingLimits.triggerId))
     .innerJoin(agents, eq(agents.id, triggers.agentId))

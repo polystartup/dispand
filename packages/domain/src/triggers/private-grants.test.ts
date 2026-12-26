@@ -337,6 +337,8 @@ const WATCHED: Record<string, string[] | null> = {
   toolSignInAgents: null,
   // What makes a Job its person's own work (`ownWork`, `runners/grants.ts`).
   runs: ["sharedAt", "conversationId", "ownerId", "triggerId", "cause"],
+  // Whose an agent is, and who may change what its triggers do.
+  agents: ["access", "ownerId"],
   // The tools an agent has, its skills' included.
   agentTools: null,
   agentSkills: null,
@@ -347,7 +349,7 @@ const WATCHED: Record<string, string[] | null> = {
   proposals: ["items"],
 };
 /** The same tables, as SQL names them. */
-const SQL_NAMES = "(?:triggers|tool_sign_ins|tool_sign_in_agents|runs|agent_tools|agent_skills|skill_package_tools|questions|proposals)";
+const SQL_NAMES = "(?:agents|triggers|tool_sign_ins|tool_sign_in_agents|runs|agent_tools|agent_skills|skill_package_tools|questions|proposals)";
 const SQL_WRITE = '\\b(?:update(?:\\s+only)?|insert\\s+into|merge\\s+into)\\s+(?:"?public"?\\.)?';
 /** What decides what is stored, whose callers say what the person was shown. */
 const DECIDES = ["openedNow", "privateUseAfter", "keepAnswer", "keepApproved", "keepAskedApart", "keepRead", "ownSignIn"];
@@ -520,13 +522,17 @@ const TOKENS = "The tokens of a sign-in and whether they work, under the id it h
 const GIVEN = "A tool the agent has, the gift of every path here: a trigger uses it only if its owner was shown it, and none it lost.";
 const PIECE = "A piece of SQL, no statement:";
 const WRITERS: Record<string, string[] | string> = {
+  "agents/builtin.ts | ensureAssistant | insert agents": "Stem, the workspace's, as it is made, when no trigger is on it.",
+  "agents/procedures.ts | create | insert agents": "A new agent, which no trigger is on yet.",
+  "agents/procedures.ts | update | update agents": "Its settings: never whose it is, nor who may open it.",
+  "plugins/procedures.ts | install | insert agents": "An agent the install makes, which no trigger is on yet.",
   "agents/builtin.ts | ensureAssistant | insert agentSkills": "Stem's platform skill, as it is made, when no trigger of it is opened for anything.",
   "agents/builtin.ts | ensureAssistant | insert triggers": "Stem's own triggers, as it is made: opened for nothing, the columns' default.",
   "agents/chat-trigger.ts | ensureChat | insert triggers": "A chat, whose Jobs are whoever writes there: opened for nothing, the columns' default.",
   "agents/procedures.ts | attach | insert agentSkills": GIVEN,
   "agents/tool-ask.ts | saveChosenTools | insert agentTools": GIVEN,
   "db/schema.ts | oneOf | sql.raw()": `${PIECE} the values a column's check lists, from the schema's own constants.`,
-  "db/upgrade-fixture.ts | seedPreUpgrade | SQL (4)": "The upgrade test's rows, from before private accounts.",
+  "db/upgrade-fixture.ts | seedPreUpgrade | SQL (5)": "The upgrade test's rows, from before private accounts.",
   "engine/engine.ts | Engine.asked | insert questions":
     "What a session asks its person, never apart: it names the agent and the account its card shows, and only their yes allows them (`keepApproved`).",
   "engine/engine.ts | Engine.createJob | insert runs":
@@ -622,15 +628,15 @@ test("every migration that writes them is listed, and none fills them since what
 
 test("the scan sees a new writer: any name of the table, a const's, an alias's or a helper's, columns named, spread or computed, or SQL", () => {
   const schema =
-    "export const triggers = pgTable(); export const toolSignIns = pgTable(); export const proposals = pgTable(); export const agents = pgTable(); export const runs = pgTable(); export const agentTools = pgTable(); export const agentSkills = pgTable(); export const skillPackageTools = pgTable(); export const questions = pgTable();";
+    "export const triggers = pgTable(); export const toolSignIns = pgTable(); export const proposals = pgTable(); export const pages = pgTable(); export const runs = pgTable(); export const agentTools = pgTable(); export const agentSkills = pgTable(); export const skillPackageTools = pgTable(); export const questions = pgTable();";
   const head = `
-    import { triggers as t, toolSignIns, proposals, agents, runs, agentTools, agentSkills, skillPackageTools, questions } from "../db/schema.ts";
+    import { triggers as t, toolSignIns, proposals, pages, runs, agentTools, agentSkills, skillPackageTools, questions } from "../db/schema.ts";
     import * as schema from "../db/schema.ts";
     import { moved } from "./other.ts";
     const { triggers: taken } = schema;
     const held = alias(t, "held");
     const again = held;
-    const of = { trigger: t, agent: agents };
+    const of = { trigger: t, agent: pages };
     async function put(tx, table, values) { await tx.update(table).set(values); }
     const store = async (tx, { table }) => tx.insert(table).values(values);
   `;
@@ -646,11 +652,11 @@ test("the scan sees a new writer: any name of the table, a const's, an alias's o
       .map((w) => w.split(" | ").slice(1).join(" "))
       // The helpers' own writes, of no table while nothing calls them.
       .filter((w) => !/^(?:put|store) .*unknown/.test(w));
-  for (const table of ["t", "schema.triggers", "taken", "held", "again", "moved", "of.trigger", "(on ? agents : t)"])
+  for (const table of ["t", "schema.triggers", "taken", "held", "again", "moved", "of.trigger", "(on ? pages : t)"])
     for (const values of ["{ privateOpenedFor: x }", "{ name, ...use }", "values", "{ [column]: x }", "{ ownerId }"])
       expect(seen(`await tx.update(${table}).set(${values}).where(y);`), `${table} ${values}`).toEqual(["f update triggers"]);
   expect(seen("await put(tx, t, values);")).toEqual(["put update triggers"]);
-  expect(seen("await put(tx, agents, values);")).toEqual([]);
+  expect(seen("await put(tx, pages, values);")).toEqual([]);
   expect(seen("await store(tx, { table: held });")).toEqual(["store insert triggers"]);
   expect(seen("await tx.update(tables[0]).set(values);")).toEqual(["f update an unknown table"]);
   expect(seen("await tx.insert(t).values({ name }).onConflictDoUpdate({ target: t.id, set: { privateOpenedFor: x } });")).toEqual(["f insert triggers"]);
@@ -669,7 +675,7 @@ test("the scan sees a new writer: any name of the table, a const's, an alias's o
     "insert into questions values",
   ])
     expect(seen(`await tx.execute(sql\`${text}\`);`), text).toEqual(["f SQL"]);
-  expect(seen("await tx.execute(sql`update ${agents} set x`);")).toEqual([]);
+  expect(seen("await tx.execute(sql`update ${pages} set x`);")).toEqual([]);
   expect(seen("await tx.execute(sql`update ${sql.raw(z)} set x`);")).toEqual(["f SQL", "f sql.raw()"]);
   for (const text of ["z", "`update ${z}`", "z + 'x'", "(z as string)"]) expect(seen(`await tx.execute(sql.raw(${text}));`), text).toEqual(["f sql.raw()"]);
   for (const text of ["'select 1'", "`select 1`"]) expect(seen(`await tx.execute(sql.raw(${text}));`), text).toEqual([]);

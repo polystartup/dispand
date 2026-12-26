@@ -266,6 +266,8 @@ const LISTED: Record<string, string[]> = {
   "platform/spending-proposals.ts": ["lock ? share"],
   // Another table: a plugin's row.
   "plugins/common.ts": ["lock ? update"],
+  // An agent that leaves its plugin and stays, which its caller holds with its triggers.
+  "plugins/conflicts.ts": ["update agents", "update triggers"],
   // A plugin's setup: rows of the agents it has just made.
   "plugins/procedures.ts": ["insert agentSkills", "insert agentTools"],
   // Another table: a skill package (`fileNow`); a plugin update's Approval, a question naming no agent.
@@ -274,7 +276,7 @@ const LISTED: Record<string, string[]> = {
   // `agent_tables` rows go by cascade), then its triggers through `lockTriggers` (the plugin's and every trigger
   // of its agents that leave, in one pass); the agents and triggers it keeps or deletes (an agent's deletion, then
   // `deleteTriggers`, re-take them), then the plugin's own row.
-  "plugins/uninstall-procedures.ts": ["delete plugins", "lockAgents", "lockTriggers", "update agents", "update triggers", "update triggers"],
+  "plugins/uninstall-procedures.ts": ["delete plugins", "lockAgents", "lockTriggers", "update triggers"],
   // The quiet agent and trigger elements through `lockAgents` and `lockTriggers`, then a skill package
   // (`skillPlan`), before their upstream writes; the other elements are written one at a time, each in a
   // transaction of its own.
@@ -332,12 +334,14 @@ const LISTED: Record<string, string[]> = {
   "triggers/private-use.ts": ["lockTriggers", "update triggers"],
   // A test helper: rows made a plugin's elements, and a proposal's Approval, a question naming no agent.
   "triggers/test-support-private.ts": ["insert questions", "update agents", "update triggers"],
+  // A new trigger's agent first, shared, alone.
   "triggers/procedures.ts": [
     "insert triggers",
     "lock triggers update",
     "lock triggers update",
     "lock triggers update",
     "lock triggers update",
+    "lockAgents",
     "lockFires",
     "lockFires",
     "update pollItems",

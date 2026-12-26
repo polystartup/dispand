@@ -1,11 +1,12 @@
 import { and, desc, eq, gte, inArray, isNotNull, isNull, like, lte, ne, or, type SQL, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, audit, runs, triggers, user } from "../db/schema.ts";
-import { jobAgentNameSql } from "../jobs/agent-name.ts";
+import { jobAgentNameFor } from "../jobs/agent-name.ts";
 import type { TableScope } from "../platform/bundles.ts";
 import { readableIds, readableRun, type RunReader } from "../workspace/access.ts";
-import { openTrigger, PRIVATE_NAME, type TriggerReader } from "../triggers/access.ts";
+import { openAgent, openTrigger, PRIVATE_AGENT, PRIVATE_NAME, type TriggerReader } from "../triggers/access.ts";
 import { AUDIT_ACTIONS, AUDIT_FAMILIES, AUDIT_RESOURCES, AUDIT_RESULTS } from "./model.ts";
 
 /** Rows per page of `listAudit`, newest first. */
@@ -86,6 +87,27 @@ function openTriggers(reader: TriggerReader): SQL {
   return and(open(sql`case when ${audit.resourceType} = 'trigger' then ${audit.resourceId} end`), open(sql`${audit.details}->>'triggerId'`))!;
 }
 
+/**
+ * No row about an agent the reader may not open, or of its Jobs: by the acting agent, the row's Job, its resource or its details. Nor about one
+ * deleted while private, whose deletion's own row says so, but what they did themselves.
+ */
+function openAgents(reader: TriggerReader): SQL {
+  const its = alias(audit, "its_deletion");
+  const theirs = reader.job
+    ? sql`false`
+    : sql`${audit.ownerId} is not distinct from ${reader.ownerId} or ${audit.actor}->>'userId' is not distinct from ${reader.ownerId}`;
+  const open = (id: SQL) => sql`(${id} is null
+    or not exists (select 1 from ${agents} where ${agents.id} = ${id} and (${openAgent(reader)}) is not true)
+      and (${theirs} or not exists (select 1 from ${audit} ${its} where ${its.workspaceId} = ${audit.workspaceId} and ${its.action} = 'agent.deleted'
+        and ${its.resourceId} = ${id} and ${its.details}->>'agentName' = ${PRIVATE_AGENT})))`;
+  return and(
+    open(sql`${audit.actorAgentId}`),
+    open(sql`(select ${runs.agentId} from ${runs} where ${runs.id} = ${audit.jobId})`),
+    open(sql`case when ${audit.resourceType} = 'agent' then ${audit.resourceId} end`),
+    open(sql`${audit.details}->>'agentId'`),
+  )!;
+}
+
 /** A cursor that isn't one of ours. */
 export class AuditCursorError extends Error {}
 
@@ -120,6 +142,7 @@ export async function listAudit(
     ...jobView(tables),
     ownMemory(viewerId, !!job),
     openTriggers(reader),
+    openAgents(reader),
     job ? readableRows(readableRun(reader)!) : undefined,
   ];
   if (filter.actorType) where.push(sql`${audit.actor}->>'type' = ${filter.actorType}`);
@@ -139,7 +162,7 @@ export async function listAudit(
     .select({
       row: audit,
       at: sql<string>`to_char(${audit.at} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
-      agentName: jobAgentNameSql,
+      agentName: jobAgentNameFor(reader),
       actorName: user.name,
     })
     .from(audit)

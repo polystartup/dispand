@@ -8,6 +8,7 @@ import { agents, harnesses, runs, skillPackages, skills, skillFiles, plugins, st
 import { newId } from "../ids.ts";
 import { memberProcedure, notJob } from "../rpc/context.ts";
 import { message } from "../messages/index.ts";
+import { openAgent, triggerReader } from "../triggers/access.ts";
 
 export type CommandEntry = { name: string; description: string; source: "harness" | "dispand"; skillId?: string };
 
@@ -20,7 +21,14 @@ export const assistantCommands = memberProcedure
     const [agent] = await context.db
       .select()
       .from(agents)
-      .where(and(eq(agents.id, input.agentId), eq(agents.workspaceId, context.access.workspaceId), sql`${agents.bundles} ? 'configure'`));
+      .where(
+        and(
+          eq(agents.id, input.agentId),
+          eq(agents.workspaceId, context.access.workspaceId),
+          openAgent(triggerReader(context)),
+          sql`${agents.bundles} ? 'configure'`,
+        ),
+      );
     if (!agent) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
     const [saved] = await context.db
       .select()

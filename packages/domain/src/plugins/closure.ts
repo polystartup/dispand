@@ -1,9 +1,10 @@
 import { ORPCError } from "@orpc/server";
-import { and, asc, count, eq, getTableColumns, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, count, eq, exists, getTableColumns, inArray, ne, or, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import type { Db, Tx } from "../db/client.ts";
 import {
   agentConsults,
+  agentTables,
   agents,
   pages,
   agentSkills,
@@ -176,12 +177,12 @@ export async function inUse(
   };
   const elements: Element[] = [];
 
-  // What stays whatever is chosen: every agent that isn't leaving (the owner's own, other plugins', and this one's the update keeps).
+  // What stays whatever is chosen, but someone's private agent, of which only that there is one is told (`privatelyUsed`): every agent that isn't leaving (the owner's own, other plugins', and this one's the update keeps).
   const others = (
     await db
       .select({ id: agents.id, name: agents.name, dataTables: tableScope })
       .from(agents)
-      .where(eq(agents.workspaceId, workspaceId))
+      .where(and(eq(agents.workspaceId, workspaceId), eq(agents.access, "workspace")))
       .orderBy(asc(agents.id))
   ).filter((a) => !ids.agent.has(a.id));
   const otherIds = others.map((a) => a.id);
@@ -400,7 +401,7 @@ export async function inUse(
 
 /**
  * What a person who manages the workspace is told, in one sentence, when someone's private trigger that stays polls a tool or watches a
- * table that leaves: not whose, nor which tool or table. Null when there is none.
+ * table that leaves, or their private agent uses a skill, a tool or a table that does: not whose, nor which. Null when there is none.
  */
 export async function privatelyUsed(db: Db | Tx, workspaceId: string, elements: Pick<Element, "kind" | "id">[]): Promise<Message | null> {
   const ids = (kind: ElementKind) => new Set(elements.filter((e) => e.kind === kind).map((e) => e.id));
@@ -413,7 +414,26 @@ export async function privatelyUsed(db: Db | Tx, workspaceId: string, elements: 
   const used = privates.some(
     ({ agentId, config: c }) => !gone.has(agentId) && ((c.kind === "poll" && toolIds.has(c.toolId)) || (c.kind === "primitive" && tableIds.has(c.tableId))),
   );
-  return used ? say("plugins.reason.privatelyUsed") : null;
+  if (used) return say("plugins.reason.privatelyUsed");
+  const has = (table: typeof agentSkills | typeof agentTools | typeof agentTables, column: AnyPgColumn, held: Set<string>) =>
+    exists(
+      db
+        .select({ id: table.agentId })
+        .from(table)
+        .where(and(eq(table.agentId, agents.id), inArray(column, [...held]))),
+    );
+  const [agent] = await db
+    .select({ id: agents.id })
+    .from(agents)
+    .where(
+      and(
+        eq(agents.workspaceId, workspaceId),
+        ne(agents.access, "workspace"),
+        or(has(agentSkills, agentSkills.packageId, ids("skill")), has(agentTools, agentTools.toolId, toolIds), has(agentTables, agentTables.tableId, tableIds)),
+      ),
+    )
+    .limit(1);
+  return agent ? say("plugins.reason.privateAgentUses") : null;
 }
 
 /**

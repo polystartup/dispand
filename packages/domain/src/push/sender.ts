@@ -4,7 +4,7 @@ import type { Db } from "../db/client.ts";
 import { agents, pushDeliveries, pushSubscriptions, questions, runs, spending, user, workflows, workspaces } from "../db/schema.ts";
 import { detached, eachScope, inScope, type Scope, SYSTEM } from "../db/scope.ts";
 import { ANY_WORKSPACE, type Engine } from "../engine/engine.ts";
-import { jobAgentNameSql } from "../jobs/agent-name.ts";
+import { jobAgentNameFor } from "../jobs/agent-name.ts";
 import { errorKind, logError } from "../log.ts";
 import { type Language, rendered } from "../messages/index.ts";
 import type { SecretBox } from "../secrets.ts";
@@ -111,7 +111,7 @@ function waitingItems(db: Db) {
       kind: questions.kind,
       payload: questions.payload,
       route: questions.route,
-      agentName: jobAgentNameSql,
+      agentName: jobAgentNameFor({ db, ownerId: pushSubscriptions.ownerId }),
       workflowName: workflows.name,
       subscriptionId: pushSubscriptions.id,
       ownerId: pushSubscriptions.ownerId,

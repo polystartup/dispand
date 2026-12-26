@@ -28,6 +28,7 @@ import { managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
 import { blocksSetup, setupReadiness } from "../platform/readiness.ts";
 import { postponeSetup } from "../platform/setup-inbox.ts";
 import { tickStep } from "../platform/setup-steps.ts";
+import { openAgent, triggerReader } from "../triggers/access.ts";
 import { readableRun, runNotFound, stillReadable } from "../workspace/access.ts";
 import { manages } from "../workspace/authorize.ts";
 import { CATALOG, catalogEntry, declaredActions, defaultDisabled, fillHeaders, MissingSetting, runnerSnippet, searchCatalog } from "./catalog.ts";
@@ -885,7 +886,7 @@ const allowedAgents = memberProcedure
     return context.db
       .select({ id: agents.id, name: agents.name })
       .from(toolSignIns)
-      .innerJoin(agents, eq(agents.workspaceId, toolSignIns.workspaceId))
+      .innerJoin(agents, and(eq(agents.workspaceId, toolSignIns.workspaceId), openAgent(triggerReader(context))))
       .leftJoin(toolSignInAgents, and(eq(toolSignInAgents.signInId, toolSignIns.id), eq(toolSignInAgents.agentId, agents.id)))
       .where(
         and(

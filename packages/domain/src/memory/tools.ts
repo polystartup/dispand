@@ -2,7 +2,8 @@ import { ID as MAX_ID } from "@dispand/runner-protocol";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
 import { privacyOf, readableIds, writePrivacyOf } from "../workspace/access.ts";
-import { MEMORY, recordingReads } from "../workspace/private-reads.ts";
+import { AGENTS, MEMORY, recordingReads } from "../workspace/private-reads.ts";
+import { isPrivate, jobReader } from "../triggers/access.ts";
 import type { JobIdentity, PlatformApp, ToolResult } from "../platform/call.ts";
 import { type Rights, rightsOf } from "../platform/rights.ts";
 import { meter, recordError, tracer } from "../telemetry/index.ts";
@@ -99,8 +100,14 @@ async function read(app: PlatformApp, job: JobIdentity, input: Read, rights: Rig
     if (agentId !== job.agentId && !rights.bundles.includes("configure")) return { ok: false, error: NOT_FOUND };
     where = { scope: "agent", agentId };
   }
-  if (!(await scopeExists(app.db, job.workspaceId, where))) return { ok: false, error: NOT_FOUND };
-  return (await answer(app.db, job, where, input.path)).value;
+  if (where.scope !== "agent" && !(await scopeExists(app.db, job.workspaceId, where, job))) return { ok: false, error: NOT_FOUND };
+  // Its own agent's is its own to read, one consulted from a private conversation included.
+  if (where.scope !== "agent" || where.agentId === job.agentId) return (await answer(app.db, job, where, input.path)).value;
+  const { agentId } = where;
+  return recordingReads<ToolResult>({ db: app.db, job }, async (db) => {
+    if (!(await scopeExists(db, job.workspaceId, where, jobReader(app.db, job)))) return { value: { ok: false, error: NOT_FOUND }, from: [] };
+    return { value: (await answer(db, job, where, input.path)).value, from: (await isPrivate(db, agentId)) ? [AGENTS] : [] };
+  });
 }
 
 /**

@@ -46,7 +46,8 @@
     "guard": {
       "delete": "Stem can't be deleted.",
       "rename": "Stem can't be renamed."
-    }
+    },
+    "privateChat": "A private agent worked in this conversation, so it can't be shared."
   },
   "tools": {
     "notFound": "This tool doesn't exist.",
@@ -372,7 +373,8 @@
       "triggerJob": "A Job it started is running or waiting.",
       "held_one": "It has {{count}} change held back for its turn.",
       "held_other": "It has {{count}} changes held back for its turn.",
-      "dashboardStarts": "A dashboard starts it."
+      "dashboardStarts": "A dashboard starts it.",
+      "privateAgentUses": "Someone's private agent uses something this removes."
     },
     "native": {
       "moved": "{{plugin}} changed since: update it to run its latest revision natively.",
@@ -495,7 +497,8 @@
       "argumentsTooLarge": "The arguments are larger than 16 KiB.",
       "pollSource": "A poll names one server or one catalog entry, not both."
     },
-    "notWebhook": "Only a Webhook trigger has a URL."
+    "notWebhook": "Only a Webhook trigger has a URL.",
+    "agentPrivate": "This agent is private, so its triggers are too: open the agent to the workspace first."
   },
   "workflows": {
     "notFound": "This workflow doesn't exist.",
@@ -687,7 +690,9 @@
     "fire": {
       "changed": "The trigger was changed: it reads something else now.",
       "notWatching": "The trigger no longer watches this change."
-    }
+    },
+    "agentPrivate": "This agent is private now: this conversation can't go on.",
+    "agentPrivateShared": "This agent is private now: stop sharing this conversation to go on."
   },
   "harness": {
     "cliNotReported": "The runner hasn’t reported {{cli}}.",

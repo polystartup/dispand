@@ -1,5 +1,6 @@
 import { isProcedure, ORPCError } from "@orpc/server";
 import { definedConsultMode } from "../agents/consults.ts";
+import { AgentFields } from "../agents/procedures.ts";
 import { definedEscalateMode } from "../agents/escalations.ts";
 import { and, countDistinct, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
@@ -424,7 +425,9 @@ function tool(
   path: string,
   bundle: Bundle,
   description: string,
-  rest: Pick<PlatformTool, "tables" | "filter" | "grant" | "manager" | "direct" | "write" | "shown" | "available" | "spending" | "steers">,
+  rest: Pick<PlatformTool, "tables" | "filter" | "grant" | "manager" | "direct" | "write" | "shown" | "available" | "spending" | "steers"> & {
+    input?: z.ZodType;
+  },
 ): PlatformTool {
   // `agents.setToolPermission` is `agents_set_tool_permission`: lower case with `_`, like every tool's name.
   const name = path.replace(".", "_").replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
@@ -632,7 +635,8 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
   }),
   tool("agents.list", "configure", "Lists the agents, with their ids, harness, instructions and what their Jobs may do.", { tables: none }),
   tool("agents.get", "configure", "Gives one agent by its id, with its skills and tools.", { tables: none, filter: englishConsults }),
-  tool("agents.create", "configure", `Creates an agent. ${NEEDS_PROPOSAL}`, { tables: none, grant: true }),
+  // Who may open it is its owner's to say, on its form: one an agent makes is the workspace's.
+  tool("agents.create", "configure", `Creates an agent. ${NEEDS_PROPOSAL}`, { tables: none, grant: true, input: AgentFields }),
   tool("agents.toolAsk", "configure", "Lists the actions of each tool an agent chose, with their Run, Ask or Off permissions.", { tables: none }),
   tool(
     "harnesses.limits",
@@ -1190,6 +1194,7 @@ export const NOT_TOOLS: string[] = [
   "triggers.replaceUrl",
   // That other people have private triggers: a manager's to know, never a Job's.
   "triggers.closed",
+  "agents.closed",
   // Its use of its owner's private account: opened by them, never by an agent.
   "triggers.allowAccount",
   // Its signature check: a person's only, so no agent turns it off.

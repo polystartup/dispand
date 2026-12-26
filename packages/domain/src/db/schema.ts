@@ -548,6 +548,10 @@ export const harnesses = pgTable(
   ],
 );
 
+/** Who an agent is open to (`openAgent`, `triggers/access.ts`): its owner alone, or everyone who may open its workspace. */
+export const AGENT_ACCESS = ["private", "workspace"] as const;
+export type AgentAccess = (typeof AGENT_ACCESS)[number];
+
 /** Who an agent may ask: nobody, everyone the rules allow, or those picked. Reused for people (`agents/consults.ts`). */
 export const ROUTING_MODES = ["disabled", "auto", "whitelist"] as const;
 export type RoutingMode = (typeof ROUTING_MODES)[number];
@@ -559,7 +563,10 @@ export const agents = pgTable(
     workspaceId: text("workspace_id")
       .notNull()
       .references(() => workspaces.id),
+    // Who made it, and whose it is while it is private; null once they are deleted.
     ownerId: text("owner_id").references(() => user.id, { onDelete: "set null" }),
+    // Who sees, reads, edits, consults and runs it: read through `openAgent` only. A private one's triggers are private.
+    access: text("access", { enum: AGENT_ACCESS }).notNull().default("workspace"),
     name: text("name").notNull(),
     harnessId: text("harness_id")
       .notNull()
@@ -601,6 +608,7 @@ export const agents = pgTable(
     uniqueIndex("agents_one_assistant_idx")
       .on(t.workspaceId)
       .where(sql`${t.builtIn} = 'assistant'`),
+    oneOf(t.access, AGENT_ACCESS),
     oneOf(t.consultMode, ROUTING_MODES),
     oneOf(t.escalateMode, ROUTING_MODES),
     oneOf(t.builtIn, BUILT_IN_AGENTS),

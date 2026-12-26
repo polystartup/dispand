@@ -343,12 +343,14 @@ test("a trigger on another workspace's table is refused", async () => {
   const table = await call(router.tables.create, { name: "Clients" }, { context });
   await call(router.tables.setPrimitive, { id: table.id, primitive: true }, { context });
   const config: TriggerConfig = { kind: "primitive", tableId: table.id, operations: ["created"] };
-  await checkConfig(context.db, await requireAgent(context.db, context.workspaceId, agent.id), config);
+  await checkConfig(context.db, await requireAgent(context.db, context.workspaceId, agent.id, context), config);
   // The same person's table, in a sibling workspace.
   const sibling = (await secondWorkspace(context, "sibling")).b;
   const there = await call(router.tables.create, { name: "Clients" }, { context: sibling });
   await call(router.tables.setPrimitive, { id: there.id, primitive: true }, { context: sibling });
-  await expect(checkConfig(context.db, await requireAgent(context.db, context.workspaceId, agent.id), { ...config, tableId: there.id })).rejects.toMatchObject({
+  await expect(
+    checkConfig(context.db, await requireAgent(context.db, context.workspaceId, agent.id, context), { ...config, tableId: there.id }),
+  ).rejects.toMatchObject({
     code: "NOT_FOUND",
     data: { key: "triggers.tableNotFound" },
   });

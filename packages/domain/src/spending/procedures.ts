@@ -35,7 +35,7 @@ import {
   type Setter,
   workspaceSpending,
 } from "./settings.ts";
-import { closedTriggers, openTrigger, PRIVATE_NAME, triggerReader } from "../triggers/access.ts";
+import { closedTriggers, openAgent, openTrigger, PRIVATE_AGENT, PRIVATE_NAME, privateAgents, triggerReader } from "../triggers/access.ts";
 
 // Settings › Spending: members read what the workspace may spend; only a person who manages it
 // changes it, from their own session. Every write refuses a Job (`notJob`), whoever it acts for, and
@@ -57,6 +57,30 @@ const reader = (context: InitialContext & Admitted) => ({
   id: context.actorId,
   readable: readableRun({ db: context.db, job: context.job, ownerId: context.actorId }),
 });
+
+/**
+ * How the caller is told of private agents in what the workspace spends, which records call `PRIVATE_AGENT`: `told` keeps rows about agents and
+ * their triggers, with their own private ones' names back, and leaves out another person's but for a person who manages the workspace, who
+ * reads its cost alone; `hidden`: those the caller may not open. One deleted while private is told to who manages the workspace.
+ */
+async function privateAgentsIn(context: InitialContext & Admitted) {
+  const manages = !context.job && managing(context);
+  const all = await privateAgents(triggerReader(context), context.access.workspaceId);
+  const mine = new Map(all.flatMap((a) => (a.open ? [[a.id, a.name]] : [])));
+  const hidden = new Set(all.flatMap((a) => (a.open ? [] : [a.id])));
+  const told = <T extends object>(rows: T[]): T[] =>
+    rows.flatMap((row) => {
+      const { agentId, name, deleted } = row as { agentId?: string | null; name?: string; deleted?: boolean };
+      if (!manages && ((agentId && hidden.has(agentId)) || (!("triggerId" in row) && deleted && name === PRIVATE_AGENT))) return [];
+      const own = agentId ? mine.get(agentId) : undefined;
+      return [own === undefined ? row : { ...row, ["triggerId" in row ? "agentName" : "name"]: own }];
+    });
+  /** Refuses an agent the caller isn't told of, as one that isn't there. */
+  const known = ({ agentId }: { scope?: string; agentId?: string }) => {
+    if (!manages && agentId !== undefined && hidden.has(agentId)) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
+  };
+  return { manages, hidden, told, known };
+}
 
 /**
  * How the caller is told of private triggers in what the workspace spends, whose names records leave out (`recordedNameSql`):
@@ -176,22 +200,28 @@ const workspace = memberProcedure.handler(({ context }) => workspaceSpending(con
 const month = memberProcedure.handler(async ({ context }) => {
   const read = await monthReads(context.db, context.access.workspaceId, reader(context).readable, now(context));
   const { closed, told, gone } = await privateTriggers(context);
+  const agentsIn = await privateAgentsIn(context);
   const untold = (t: Parameters<typeof gone>[0]) => closed.has(t.triggerId) || gone(t);
   return {
     ...read,
-    // What a trigger they aren't told of spent is in the rest of its agent's work, and, once it is deleted, for everyone but whose it was.
-    byAgent: read.byAgent.map((a) => ({
-      ...a,
-      triggers: told(a.triggers.filter((t) => !untold(t))),
-      other: a.triggers.filter(untold).reduce((sum, t) => add(sum, t.spend), a.other),
-    })),
-    budgets: told(read.budgets),
-    jobLimits: told(read.jobLimits),
+    // What a trigger they aren't told of spent is in the rest of its agent's work, and, once it is deleted, for everyone but whose it was. All that
+    // a private agent of someone else's spent is one amount.
+    byAgent: agentsIn.told(read.byAgent).map((a) => {
+      const kept = (t: Parameters<typeof gone>[0]) => !untold(t) && !(a.agentId && agentsIn.hidden.has(a.agentId));
+      return {
+        ...a,
+        triggers: told(a.triggers.filter(kept)),
+        other: a.triggers.filter((t) => !kept(t)).reduce((sum, t) => add(sum, t.spend), a.other),
+      };
+    }),
+    budgets: agentsIn.told(told(read.budgets)),
+    jobLimits: agentsIn.told(told(read.jobLimits)),
   };
 });
 
 /** One agent's limits, for its page (`rows.ts`). */
 const agent = memberProcedure.input(z.object({ agentId: z.string() })).handler(async ({ input, context }) => {
+  (await privateAgentsIn(context)).known(input);
   const read = await agentSpending(context.db, context.access.workspaceId, reader(context).readable, input.agentId, now(context));
   if (!read) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
   return { ...read, others: (await privateTriggers(context)).told(read.others) };
@@ -242,11 +272,14 @@ const shares = memberProcedure
 /** A budget subject's current day and month, to preview a new budget or a change of period (`usage.ts`). */
 const periodTotalsOf = memberProcedure.input(PeriodSubject).handler(async ({ input, context }) => {
   await (await privateTriggers(context)).known(input);
+  (await privateAgentsIn(context)).known(input);
   return periodTotals(context.db, context.access.workspaceId, input, now(context));
 });
 
-/** Its cloud harnesses' models with their prices. */
-const prices = memberProcedure.handler(({ context }) => harnessPrices(context.db, context.access.workspaceId));
+/** Its cloud harnesses' models with their prices; one only someone's private agent picks, to who manages the workspace, who prices it. */
+const prices = memberProcedure.handler(({ context }) =>
+  harnessPrices(context.db, context.access.workspaceId, !context.job && managing(context) ? undefined : openAgent(triggerReader(context))),
+);
 
 /** A budget per day or per month, or null: none. */
 export const OwnBudget = z.object({ period: z.enum(BUDGET_PERIODS), cents: Cents }).nullable();
@@ -329,6 +362,7 @@ const pastJobLimit = memberProcedure
   )
   .handler(async ({ input, context }) => {
     await (await privateTriggers(context)).known(input.subject);
+    (await privateAgentsIn(context)).known(input.subject);
     return { jobs: await jobsPast(context.db, context.access.workspaceId, input.subject, input.cents, reader(context).readable) };
   });
 
@@ -394,6 +428,7 @@ const heldByOf = (subject: z.infer<typeof WaitsSubject>): Exclude<HeldBy, { scop
 const waits = memberProcedure.input(z.object({ subject: WaitsSubject })).handler(async ({ input, context }) => {
   const { told, known } = await privateTriggers(context);
   await known(input.subject);
+  (await privateAgentsIn(context)).known(input.subject);
   const waiting = await whatWaits(context.db, context.access.workspaceId, heldByOf(input.subject), { ...reader(context), manages: managing(context) });
   return { ...waiting, triggers: told(waiting.triggers), items: told(waiting.items) };
 });

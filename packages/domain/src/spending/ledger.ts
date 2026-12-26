@@ -1,6 +1,7 @@
 import { eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import { agents, BUDGET_PERIODS, runs, spending, spendingCalls, spendingReservations, stepRuns } from "../db/schema.ts";
+import { recordedAgentNameSql } from "../triggers/access.ts";
 import type { Usage } from "../cloud/model-client.ts";
 import type { CloudKind } from "../harnesses/cloud.ts";
 import { newId } from "../ids.ts";
@@ -91,7 +92,7 @@ export async function recordCall(db: Db, call: Call): Promise<void> {
       // Its step was deleted meanwhile (its run, by retention): nothing left to count it toward.
       if (!who) return;
       const agentId = (await stepAgentId(tx, who.run, who.nodeId)) ?? null;
-      const [agent] = agentId ? await tx.select({ name: agents.name }).from(agents).where(eq(agents.id, agentId)) : [];
+      const [agent] = agentId ? await tx.select({ name: recordedAgentNameSql }).from(agents).where(eq(agents.id, agentId)) : [];
       const price = call.price ?? (await priceOf(tx, call.harness, call.model));
       const c = countsOf(call.usage);
       const value = costOf(price, c, call.calls);

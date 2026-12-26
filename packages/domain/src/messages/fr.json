@@ -46,7 +46,8 @@
     "guard": {
       "delete": "Stem ne peut pas être supprimé.",
       "rename": "Stem ne peut pas être renommé."
-    }
+    },
+    "privateChat": "Un agent privé a travaillé dans cette conversation : elle ne peut pas être partagée."
   },
   "tools": {
     "notFound": "Cet outil n’existe pas.",
@@ -372,7 +373,8 @@
       "triggerJob": "Un Job qu’il a lancé est en cours ou en attente.",
       "held_one": "Il a {{count}} changement mis en attente de son tour.",
       "held_other": "Il a {{count}} changements mis en attente de leur tour.",
-      "dashboardStarts": "Un tableau de bord le lance."
+      "dashboardStarts": "Un tableau de bord le lance.",
+      "privateAgentUses": "L’agent privé de quelqu’un utilise un élément que cette opération supprime."
     },
     "native": {
       "moved": "{{plugin}} a changé depuis : mettez-le à jour pour exécuter sa dernière révision en natif.",
@@ -495,7 +497,8 @@
       "argumentsTooLarge": "Les arguments dépassent 16 Kio.",
       "pollSource": "Une interrogation nomme un serveur ou une entrée du catalogue, pas les deux."
     },
-    "notWebhook": "Seul un déclencheur Webhook a une URL."
+    "notWebhook": "Seul un déclencheur Webhook a une URL.",
+    "agentPrivate": "Cet agent est privé, donc ses déclencheurs aussi : ouvrez d’abord l’agent à l’espace de travail."
   },
   "workflows": {
     "notFound": "Ce workflow n’existe pas.",
@@ -687,7 +690,9 @@
     "fire": {
       "changed": "Le déclencheur a été modifié : il lit autre chose maintenant.",
       "notWatching": "Le déclencheur ne surveille plus ce changement."
-    }
+    },
+    "agentPrivate": "Cet agent est désormais privé : cette conversation ne peut pas continuer.",
+    "agentPrivateShared": "Cet agent est désormais privé : arrêtez de partager cette conversation pour continuer."
   },
   "harness": {
     "cliNotReported": "Le runner n’a pas signalé {{cli}}.",

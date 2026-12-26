@@ -75,6 +75,7 @@ export const READERS: Record<string, (s: Ids) => unknown[]> = {
   "agents.list": once,
   "agents.get": (s) => s.agents.map((id) => ({ id })),
   "agents.chat": eachAgent,
+  "agents.closed": once,
   "agents.assistant": once,
   "agents.cliRules": (s) => s.agents.map((id) => ({ id })),
   "triggers.list": eachAgent,

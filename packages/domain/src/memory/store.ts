@@ -1,8 +1,9 @@
-import { and, asc, count, desc, eq, isNull, ne, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, exists, inArray, isNull, or, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, memories, memoryRevisions, tables } from "../db/schema.ts";
 import { recordAudit } from "../audit/record.ts";
 import { newId } from "../ids.ts";
+import { openAgent, type TriggerReader } from "../triggers/access.ts";
 import { meter, tracer } from "../telemetry/index.ts";
 import {
   MAX_MEMORY_ENTRIES,
@@ -97,9 +98,25 @@ export function inScope(workspaceId: string, where: MemoryScope) {
   );
 }
 
-/** The entry `id` for `personId`: another person's private one is as if it weren't there, whoever asks and for whatever. */
-const reachable = (workspaceId: string, personId: string, id: string) =>
-  and(eq(memories.id, id), eq(memories.workspaceId, workspaceId), or(ne(memories.scope, "person"), eq(memories.personId, personId)));
+/** The entry `id` for `personId`: another person's private one, or one of an agent they may not open, is as if it weren't there, whoever asks and for whatever. */
+const reachable = (db: Db | Tx, workspaceId: string, personId: string, id: string) =>
+  and(eq(memories.id, id), eq(memories.workspaceId, workspaceId), readableMemory({ db, ownerId: personId }));
+
+/** Whether `reader` may read an entry, as a condition on its row: a person's private memory with an agent, theirs alone; an agent's own, who may open it. */
+export const readableMemory = (reader: TriggerReader) =>
+  or(
+    inArray(memories.scope, ["workspace", "table"]),
+    and(eq(memories.scope, "person"), sql`${memories.personId} = ${reader.ownerId}`),
+    and(
+      eq(memories.scope, "agent"),
+      exists(
+        reader.db
+          .select({ id: agents.id })
+          .from(agents)
+          .where(and(eq(agents.id, memories.agentId), openAgent(reader))),
+      ),
+    ),
+  );
 
 function scopeOf(row: MemoryEntry): MemoryScope {
   if (row.scope === "table") return { scope: "table", tableId: row.tableId! };
@@ -115,8 +132,11 @@ async function lockScope(tx: Tx, workspaceId: string, where: MemoryScope) {
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`dispand:memory:${workspaceId}:${where.scope}:${id}`}))`);
 }
 
-/** Whether the scope's table or agent is the workspace's (the workspace's own memory always is). Whose private memory it is, its caller says. */
-export async function scopeExists(db: Db | Tx, workspaceId: string, where: MemoryScope): Promise<boolean> {
+/**
+ * Whether the scope's table or agent is the workspace's (the workspace's own memory always is) and, for an agent's own memory, `reader` may
+ * open that agent. Whose private memory it is, its caller says.
+ */
+export async function scopeExists(db: Db | Tx, workspaceId: string, where: MemoryScope, reader: Omit<TriggerReader, "db">): Promise<boolean> {
   if (where.scope === "workspace") return true;
   const [found] =
     where.scope === "table"
@@ -127,7 +147,7 @@ export async function scopeExists(db: Db | Tx, workspaceId: string, where: Memor
       : await db
           .select({ id: agents.id })
           .from(agents)
-          .where(and(eq(agents.id, where.agentId), eq(agents.workspaceId, workspaceId)));
+          .where(and(eq(agents.id, where.agentId), eq(agents.workspaceId, workspaceId), where.scope === "agent" ? openAgent({ ...reader, db }) : undefined));
   return Boolean(found);
 }
 
@@ -231,7 +251,7 @@ export function writeMemory(
     const fields = parsed.data;
     return db.transaction(async (tx) => {
       await lockScope(tx, workspaceId, where);
-      if (!(await scopeExists(tx, workspaceId, where))) return { error: NOT_FOUND };
+      if (!(await scopeExists(tx, workspaceId, where, { ownerId }))) return { error: NOT_FOUND };
       const [row] = await tx
         .select()
         .from(memories)
@@ -271,7 +291,7 @@ async function lockedEntry(tx: Tx, workspaceId: string, personId: string, id: st
   const [found] = await tx
     .select()
     .from(memories)
-    .where(reachable(workspaceId, personId, id));
+    .where(reachable(tx, workspaceId, personId, id));
   if (!found) return null;
   await lockScope(tx, workspaceId, scopeOf(found));
   // Read again under the lock: another write may have landed since.
@@ -291,7 +311,7 @@ async function onEntry(
   const [found] = await db
     .select({ scope: memories.scope })
     .from(memories)
-    .where(reachable(workspaceId, personId, id));
+    .where(reachable(db, workspaceId, personId, id));
   return recorded(found?.scope ?? "workspace", op, () =>
     db.transaction(async (tx) => {
       const row = await lockedEntry(tx, workspaceId, personId, id);

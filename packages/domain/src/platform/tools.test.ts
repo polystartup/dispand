@@ -39,6 +39,8 @@ test("tool names are unique, at most 64 characters, and their input is the proce
     const keys = (schema: unknown) => Object.keys((schema as { shape: object }).shape);
     // What a person's page names is no agent's to give.
     if (["triggers.create", "triggers.update"].includes(tool.path)) expect(keys(tool.input)).toEqual(keys(own).filter((key) => key !== "accounts"));
+    // Nor who may open an agent.
+    else if (tool.path === "agents.create") expect(keys(tool.input)).toEqual(keys(own).filter((key) => key !== "access"));
     else if (own) expect(tool.input).toBe(own);
     else expect(tool.input.safeParse({}).success).toBe(true);
   }

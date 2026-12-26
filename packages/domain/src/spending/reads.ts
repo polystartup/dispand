@@ -5,7 +5,7 @@ import { limitsOf } from "./limits.ts";
 import { periodOf } from "./periods.ts";
 import { add, agentBudgetRows, jobLimitRows, NONE, type Reader, type Spend, spendColumns, spendOf, total, triggerBudgetRows } from "./rows.ts";
 import { workspaceSpending } from "./settings.ts";
-import { PRIVATE_NAME, recordedNameSql } from "../triggers/access.ts";
+import { PRIVATE_AGENT, PRIVATE_NAME, recordedAgentNameSql, recordedNameSql } from "../triggers/access.ts";
 
 // What the workspace spent this month, read from the ledger as it kept each call: by agent, trigger,
 // harness and model, never by person (`usage.ts` reads subscription use by person).
@@ -59,7 +59,9 @@ export async function monthReads(db: Db | Tx, workspaceId: string, readable: Rea
   const agentIds = [...new Set(agentRows.map((r) => r.agentId).filter((id): id is string => !!id))];
   const triggerIds = [...new Set(agentRows.map((r) => r.triggerId).filter((id): id is string => !!id))];
   const liveAgents = new Map(
-    agentIds.length ? (await db.select({ id: agents.id, name: agents.name }).from(agents).where(inArray(agents.id, agentIds))).map((a) => [a.id, a.name]) : [],
+    agentIds.length
+      ? (await db.select({ id: agents.id, name: recordedAgentNameSql }).from(agents).where(inArray(agents.id, agentIds))).map((a) => [a.id, a.name])
+      : [],
   );
   const liveTriggers = new Map(
     triggerIds.length
@@ -89,6 +91,8 @@ export async function monthReads(db: Db | Tx, workspaceId: string, readable: Rea
           other: NONE,
         })
         .get(key)!;
+    // As a deleted trigger below: one its calls recorded as private is private.
+    if (r.agentName === PRIVATE_AGENT && agent.deleted) agent.name = PRIVATE_AGENT;
     const spend = spendOf(r);
     agent.spend = add(agent.spend, spend);
     if (!r.triggerId) agent.other = add(agent.other, spend);

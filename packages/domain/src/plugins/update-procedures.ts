@@ -110,7 +110,8 @@ async function skillPlan(db: Db | Tx, row: PluginRow, contents: PluginContents, 
       .select({ name: agentsTable.name })
       .from(agentSkills)
       .innerJoin(agentsTable, eq(agentsTable.id, agentSkills.agentId))
-      .where(eq(agentSkills.packageId, pkg.id))
+      // Someone's private one is told to nobody.
+      .where(and(eq(agentSkills.packageId, pkg.id), eq(agentsTable.access, "workspace")))
       .orderBy(asc(agentsTable.name))
   ).map((a) => a.name);
   let files = rebaseFiles(mine, old, next);

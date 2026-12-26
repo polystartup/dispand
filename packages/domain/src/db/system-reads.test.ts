@@ -50,6 +50,7 @@ const ALSO = new Set([
   "schedules.enabled", // a flag
   "triggers.enabled", // a flag
   "triggers.access", // who it is open to: a kind
+  "agents.access", // the same
   "step_runs.working", // a flag
   "roots.state", // a status
   "chat_queue.state", // a status

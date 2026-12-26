@@ -1688,6 +1688,13 @@
       "when": 1798259741071,
       "tag": "0240_drop_sign_in_replaces",
       "breakpoints": true
+    },
+    {
+      "idx": 241,
+      "version": "7",
+      "when": 1798261496540,
+      "tag": "0241_agent_access",
+      "breakpoints": true
     }
   ]
 }

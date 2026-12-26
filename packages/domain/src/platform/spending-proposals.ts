@@ -24,6 +24,7 @@ import {
 import { budgetRow } from "../spending/rows.ts";
 import { agentLimitsOf, limitsOf } from "../spending/limits.ts";
 import type { Change } from "../spending/settings.ts";
+import { recordedAgentNameSql } from "../triggers/access.ts";
 import { readableRun } from "../workspace/access.ts";
 import { manages } from "../workspace/authorize.ts";
 import { canonical, canonicalHash } from "./approvals.ts";
@@ -122,7 +123,8 @@ async function shown(app: PlatformApp, job: JobIdentity, name: Name, input: Inpu
   if (made.setting === "price") return { ...(await endpointOf(app.db, made.harnessId)) };
   const named = "agentName" in made ? made.agentName : "triggerName" in made ? made.triggerName : null;
   // A trigger is named with its agent, as every other item names one: two agents' triggers may share a name.
-  const agent = "triggerName" in made ? (await app.db.select({ name: agents.name }).from(agents).where(eq(agents.id, made.agentId)))[0]?.name : undefined;
+  const agent =
+    "triggerName" in made ? (await app.db.select({ name: recordedAgentNameSql }).from(agents).where(eq(agents.id, made.agentId)))[0]?.name : undefined;
   const inherits = await inheritedOf(app.db, job.workspaceId, made);
   const pauses = await pausesOf(app.db, job.workspaceId, person, made, inherits);
   return {

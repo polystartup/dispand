@@ -5,6 +5,7 @@ import { agents, messages, runs, setupSteps } from "../db/schema.ts";
 import { lockRun } from "../engine/step-rows.ts";
 import { errorKind } from "../log.ts";
 import { inSpan, meter, tracer } from "../telemetry/index.ts";
+import { agentNameFor } from "../triggers/access.ts";
 import { readableIds, readableRun } from "../workspace/access.ts";
 import type { Access } from "../workspace/authorize.ts";
 import type { PlatformApp } from "./call.ts";
@@ -62,7 +63,7 @@ export function setupCards(db: Db, ownerId: string, workspaceId: string) {
   const at = sql<Date>`greatest(${messages.createdAt}, (${asked}))`.mapWith(messages.createdAt);
   return (
     db
-      .select({ runId: runs.id, agent: { id: agents.id, name: agents.name }, at })
+      .select({ runId: runs.id, agent: { id: agents.id, name: agentNameFor({ db, ownerId }) }, at })
       .from(runs)
       .innerJoin(agents, eq(agents.id, runs.agentId))
       // Its card: one per conversation (`addSetupCard`).

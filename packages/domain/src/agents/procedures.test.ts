@@ -23,6 +23,7 @@ test("agent create, get, list, update, delete", async () => {
   expect(created).toEqual({
     id: expect.stringMatching(/^agent_/),
     ownerId: context.ownerId,
+    access: "workspace",
     name: "Writer",
     overridden: [],
     description: "",
@@ -37,16 +38,33 @@ test("agent create, get, list, update, delete", async () => {
     preferAgents: false,
     plugin: null,
   });
-  expect(await call(router.agents.get, { id: created.id }, { context })).toEqual({ ...created, skills: [], tools: [], consults: [], escalations: [] });
+  expect(await call(router.agents.get, { id: created.id }, { context })).toEqual({
+    ...created,
+    ...{ skills: [], tools: [], consults: [], escalations: [], yours: true },
+  });
   expect(await call(router.agents.list, undefined, { context })).toEqual([created]);
 
   const updated = await call(router.agents.update, { id: created.id, name: "Editor", harnessId: harness.id, systemPrompt: "Be kind." }, { context });
   expect(updated).toEqual({ ...created, name: "Editor", systemPrompt: "Be kind." });
-  expect(await call(router.agents.get, { id: created.id }, { context })).toEqual({ ...updated, skills: [], tools: [], consults: [], escalations: [] });
+  expect(await call(router.agents.get, { id: created.id }, { context })).toEqual({
+    ...updated,
+    skills: [],
+    tools: [],
+    consults: [],
+    escalations: [],
+    yours: true,
+  });
 
   const withModel = await call(router.agents.update, { ...updated, model: " sonnet " }, { context });
   expect(withModel).toEqual({ ...updated, model: "sonnet" });
-  expect(await call(router.agents.get, { id: created.id }, { context })).toEqual({ ...withModel, skills: [], tools: [], consults: [], escalations: [] });
+  expect(await call(router.agents.get, { id: created.id }, { context })).toEqual({
+    ...withModel,
+    skills: [],
+    tools: [],
+    consults: [],
+    escalations: [],
+    yours: true,
+  });
   const { id, name, harnessId, systemPrompt } = withModel;
   // Left out, the model stays; null clears it.
   expect(await call(router.agents.update, { id, name, harnessId, systemPrompt }, { context })).toEqual(withModel);
@@ -186,7 +204,7 @@ test("adding a skill adds its required tools, locked; removing the skill removes
 
   const { id, name, harnessId, systemPrompt } = agent;
   await call(router.agents.update, { id, name, harnessId, systemPrompt, skillPackageIds: [] }, { context });
-  expect(await call(router.agents.get, { id }, { context })).toMatchObject({ skills: [], tools: [], consults: [], escalations: [] });
+  expect(await call(router.agents.get, { id }, { context })).toMatchObject({ skills: [], tools: [], consults: [], escalations: [], yours: true });
 });
 
 test("a tool both explicit and required stays after the skill is removed", async () => {
@@ -552,9 +570,9 @@ test(
       { agentId: agent.id, name: "Go", instructions: "Do it.", config: { kind: "manual", placement: "button" } },
       { context: { ...context, db: recording.db } },
     );
-    // One insert, locking nothing first: it can't hold a row while it waits on another.
+    // Its agent's row alone before the insert: it can't hold a trigger's while it waits on another.
     expect(recording.statements.some((q) => q.startsWith('insert into "triggers"'))).toBe(true);
-    expect(locked()).toEqual([]);
+    expect(locked()).toEqual(["agents"]);
     await recording.db.transaction((tx) =>
       context.engine.createJob(tx, {
         ownerId: context.ownerId,

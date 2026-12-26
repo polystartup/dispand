@@ -49,7 +49,7 @@ export const dropsUnnamed = (now: Drops | null, named: DropKinds = []): boolean 
   !!now && ((now.waiting > 0 && !named.includes("waiting")) || (now.polls && !named.includes("polls")));
 
 /** What each item of a proposal drops now, by its index, once the person `reader` approves it: of a trigger they may open, as its form says. */
-export async function itemDrops(reader: TriggerReader, workspaceId: string, items: ProposalItem[]): Promise<Map<number, Drops>> {
+export async function itemDrops(reader: TriggerReader & { ownerId: string }, workspaceId: string, items: ProposalItem[]): Promise<Map<number, Drops>> {
   const { db, ownerId } = reader;
   const dropping = new Map<number, Drops>();
   for (const [index, { tool, input }] of items.entries()) {

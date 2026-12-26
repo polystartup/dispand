@@ -107,6 +107,21 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     1,
     "caller",
   ],
+  // Which private agents a run's Job, or its person, may open now: never whose runs.
+  [
+    "triggers/access.ts",
+    "runReader",
+    'export const runReader = (db: Db | Tx, run: { id: string; ownerId: string | null }): TriggerReader => ({ db, ownerId: run.ownerId ?? "", job: { runId: run.id }, });',
+    1,
+    "caller",
+  ],
+  [
+    "triggers/access.ts",
+    "personReader",
+    'export const personReader = (db: Db | Tx, run: { ownerId: string | null }): TriggerReader => ({ db, ownerId: run.ownerId ?? "" });',
+    1,
+    "caller",
+  ],
   // The person a proposal goes to: what it shows is counted among what they may read.
   ["platform/tools.ts", "deletedTriggerBudget", "const person = job.ownerId;", 1, "identity"],
   ["platform/tools.ts", "deletedAgentHolds", "const person = job.ownerId;", 1, "identity"],

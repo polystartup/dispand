@@ -45,7 +45,13 @@ async function clashes(db: Db, workspaceId: string, draft: { tables: { name: str
         .from(tables)
         .where(and(eq(tables.workspaceId, workspaceId), isNull(tables.pluginId))),
     ),
-    taken(db.select({ name: agents.name }).from(agents).where(eq(agents.workspaceId, workspaceId))),
+    // Someone's private agent takes no name from anyone.
+    taken(
+      db
+        .select({ name: agents.name })
+        .from(agents)
+        .where(and(eq(agents.workspaceId, workspaceId), eq(agents.access, "workspace"))),
+    ),
     taken(
       db
         .select({ name: workflows.name })
