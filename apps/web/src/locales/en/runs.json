@@ -70,6 +70,10 @@
   "formerMember": "a former member",
   "someone": "someone",
   "askedStarter": "Asked of {{name}}, who started it",
+  "askedOf": "Asked of {{name}}",
+  "passedBy": "Passed by {{from}} to {{to}}",
+  "takenOverBy": "Taken over by {{manager}}",
+  "waitingOn": "Waiting on {{name}} since {{time}}.",
   "nativePlugins": "Native plugins: {{names}}",
   "usage": "Model tokens: {{input}} in, {{output}} out · cache: {{read}} read, {{written}} written",
   "credential": {

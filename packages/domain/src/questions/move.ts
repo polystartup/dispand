@@ -1,5 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import { and, eq, inArray, or, type SQL } from "drizzle-orm";
+import type { Db } from "../db/client.ts";
 import { questions, runs } from "../db/schema.ts";
 import { EngineError, passOn } from "../engine/errors.ts";
 import { isRunBound } from "../engine/views.ts";
@@ -8,9 +9,10 @@ import { message } from "../messages/index.ts";
 import type { PlatformApp } from "../platform/call.ts";
 import { inSpan, tracer } from "../telemetry/index.ts";
 import { readableRun } from "../workspace/access.ts";
+import { manages } from "../workspace/authorize.ts";
 import { workspacePeopleRows } from "../workspace/people.ts";
 import { type Answerer, inbox, ofWorkspace } from "./answer.ts";
-import { mayReceive, staysPut } from "./receive.ts";
+import { mayReceive, reachedAt, staysPut, takeOverAfter } from "./receive.ts";
 
 // A person moves an item that waits: its addressee passes it to a colleague, a manager takes over one that has waited a
 // day. Here, whether the caller sees the item at all (NOT_FOUND otherwise); the rest is `QuestionFlow.reassign`'s.
@@ -69,4 +71,21 @@ export async function receiversOf(app: PlatformApp, { userId, organizationId, wo
   for (const { userId: id, name, organizationRole, workspaceRole } of await workspacePeopleRows(app.db, { organizationId, workspaceId }))
     if (id !== userId && (await mayReceive(app.db, id, q))) out.push({ id, name, role: organizationRole === "owner" ? organizationRole : workspaceRole! });
   return out;
+}
+
+/**
+ * For the Job's page, an item that waits on someone else than `reader`, who manages the workspace: since when it waits on
+ * them (`reachedAt`, from the Audit, so nobody else is told), and whether `reader` may take it over now, as
+ * `QuestionFlow.reassign` would let them (a day on, an item that may move, whether or not its addressee may still be asked).
+ */
+export async function waitOf(db: Db, reader: string, questionId: string): Promise<{ waitingSince?: Date; takeOver?: boolean }> {
+  return db.transaction(async (tx) => {
+    const [q] = await tx.select().from(questions).where(eq(questions.id, questionId));
+    if (!q || !isRunBound(q) || q.status !== "pending") return {};
+    const [run] = await tx.select({ workspaceId: runs.workspaceId }).from(runs).where(eq(runs.id, q.runId));
+    if (!(await manages(tx, run!.workspaceId, reader))) return {};
+    const since = await reachedAt(tx, run!.workspaceId, q);
+    const takeOver = Date.now() - since.getTime() >= takeOverAfter.ms && !(await staysPut(tx, q)) && (await mayReceive(tx, reader, q));
+    return { waitingSince: since, takeOver };
+  });
 }

@@ -1,6 +1,6 @@
 import { parseList } from "@dispand/domain/workflows/loop";
 import { nodesOf, type LoopStep, type WorkflowDef } from "@dispand/domain/workflows/model";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { api } from "../../lib/api.ts";
 import { type OwnCaps, usePlanLimitText } from "../spending/planLimitText.ts";
@@ -11,6 +11,7 @@ import { SubscriptionNext, useSubscriptionNext } from "../chat/ChatPaused.tsx";
 import { useConversationPerson } from "../chat/reader.ts";
 import { ChatTranscript } from "../chat/Thread.tsx";
 import { ConsentPrompt } from "../questions/ConsentPrompt.tsx";
+import { MoveMenu } from "../questions/MoveItem.tsx";
 import { useAmount } from "../spending/ThisMonth.tsx";
 import { type Hold, HoldLines, type JobSpending } from "./JobSpend.tsx";
 import { Status } from "../workflow/Runs.tsx";
@@ -36,6 +37,7 @@ export function RunSteps({
   zone = "UTC",
   manages = false,
   own,
+  movable = false,
 }: {
   state: RunSnapshot;
   def: WorkflowDef | undefined;
@@ -49,6 +51,7 @@ export function RunSteps({
   zone?: string;
   /** Whether the reader manages the workspace: who may let a budget spend more. */ manages?: boolean;
   /** The reader's own limits (`spending.mine`), given only when the Job runs on their subscription: a plan-limit hold names them. */ own?: OwnCaps;
+  /** Whether the page is on the run's workspace, where the server lets an item be passed or taken over. */ movable?: boolean;
 }) {
   const { t } = useTranslation("runs");
   const nodes = def ? nodesOf(def) : [];
@@ -77,6 +80,7 @@ export function RunSteps({
         zone={zone}
         manages={manages}
         own={own}
+        movable={movable}
       />
     );
   };
@@ -174,6 +178,7 @@ function StepCard({
   zone,
   manages,
   own,
+  movable,
 }: {
   step: Step;
   name: string;
@@ -188,6 +193,7 @@ function StepCard({
   zone: string;
   manages: boolean;
   own: OwnCaps | undefined;
+  movable: boolean;
 }) {
   const { t } = useTranslation("runs");
   const format = useFormat();
@@ -266,35 +272,92 @@ function StepCard({
             <Json value={step.outputs} />
           </Fold>
         )}
-        {asked.length > 0 && (
-          <Fold title={t("questions", { count: asked.length })} open={asked.some((q) => q.yoursToConsent || q.recovery)}>
-            <ol className="flex flex-col gap-3">
-              {asked.map((q) => (
-                <li key={q.id} className="flex flex-col gap-1">
-                  <Status status={q.status} />
-                  {/* An escalation: whom it is addressed to now, and on which hop. */}
-                  {q.escalation && (
-                    <span className="text-[13px] text-muted">
-                      {q.escalation.hop === 0
-                        ? t("askedStarter", { name: peopleNames.get(q.escalation.addresseeId) ?? t("formerMember") })
-                        : t("escalatedTo", { name: peopleNames.get(q.escalation.addresseeId) ?? t("formerMember"), hop: q.escalation.hop })}
-                    </span>
-                  )}
-                  <Json value={q.payload} />
-                  {q.answer && (
-                    <>
-                      <span className="text-[13px] font-medium text-muted">{t("answer")}</span>
-                      <Json value={q.answer} />
-                    </>
-                  )}
-                  <ConsentPrompt question={q} />
-                </li>
-              ))}
-            </ol>
-          </Fold>
-        )}
+        <StepQuestions asked={asked} peopleNames={peopleNames} manages={manages} movable={movable} />
       </div>
     </section>
+  );
+}
+
+type Asked = RunSnapshot["questions"][number];
+
+/** A step's questions, each with where it is now and what the reader may do with it: pass it on, or take it over. */
+function StepQuestions({ asked, peopleNames, manages, movable }: { asked: Asked[]; peopleNames: Map<string, string>; manages: boolean; movable: boolean }) {
+  const { t } = useTranslation(["runs", "questions"]);
+  const format = useFormat();
+  const who = (id: string | null | undefined) => (id && peopleNames.get(id)) || t("runs:formerMember");
+  // Where an item a person moved is now, under "Asked of".
+  const movedLine = (q: Asked) =>
+    q.escalation?.reason === "passed"
+      ? t("runs:passedBy", { from: q.escalation.by ?? t("runs:formerMember"), to: who(q.escalation.addresseeId) })
+      : q.escalation?.reason === "taken"
+        ? t("runs:takenOverBy", { manager: q.escalation.by ?? t("runs:formerMember") })
+        : null;
+  // What a move just did, the last one only: a take over by the line the page shows then, anything else by its words.
+  const [said, setSaid] = useState<{ text: string } | { taken: string } | null>(null);
+  const saidText = said && ("text" in said ? said.text : movedLine(asked.find((q) => q.id === said.taken)!));
+  // An item that left takes its menu, and the fold it kept open: focus goes to the line that says so.
+  const line = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (said && "text" in said) line.current?.focus();
+  }, [said]);
+  // An item that waits on the reader, which they may pass on (the server refuses what never moves).
+  const passable = (q: Asked) =>
+    movable &&
+    q.status === "pending" &&
+    q.waitsFor === undefined &&
+    !q.yoursToConsent &&
+    !q.rootId &&
+    q.placement !== "chat" &&
+    (q.payload.kind === "permission" || !!q.escalation);
+  // What a manager is told of an item that waits on someone else: since when, with Take over once the server accepts. Only in the Job's workspace: another's people have no names here.
+  const waiting = (q: Asked) => movable && q.status === "pending" && !!q.waitsFor && !!q.waitingSince && manages;
+  if (asked.length === 0) return null;
+  return (
+    <>
+      <Fold title={t("runs:questions", { count: asked.length })} open={asked.some((q) => q.yoursToConsent || q.recovery || waiting(q) || passable(q))}>
+        <ol className="flex flex-col gap-3">
+          {asked.map((q) => (
+            <li key={q.id} className="flex flex-col gap-1">
+              <Status status={q.status} />
+              {/* An escalation: whom it is addressed to now, and on which hop. */}
+              {q.escalation && (
+                <span className="text-[13px] text-muted">
+                  {movedLine(q)
+                    ? t("runs:askedOf", { name: who(q.escalation.addresseeId) })
+                    : q.escalation.hop === 0
+                      ? t("runs:askedStarter", { name: who(q.escalation.addresseeId) })
+                      : t("runs:escalatedTo", { name: who(q.escalation.addresseeId), hop: q.escalation.hop })}
+                </span>
+              )}
+              {movedLine(q) && <span className="text-[13px] text-muted">{movedLine(q)}</span>}
+              {waiting(q) && (
+                <span className="text-[13px] text-muted">{t("runs:waitingOn", { name: who(q.waitsFor), time: format.dateTime(q.waitingSince!) })}</span>
+              )}
+              <MoveMenu
+                questionId={q.id}
+                kind={q.payload.kind === "permission" ? "approval" : "question"}
+                pass={passable(q)}
+                takeOver={movable && q.takeOver ? { name: who(q.waitsFor) } : undefined}
+                onPassed={(name) => setSaid({ text: t("questions:move.passed", { name }) })}
+                onTakenOver={() => setSaid({ taken: q.id })}
+                onGone={() => setSaid({ text: t("questions:answeredElsewhere") })}
+              />
+              <Json value={q.payload} />
+              {q.answer && (
+                <>
+                  <span className="text-[13px] font-medium text-muted">{t("runs:answer")}</span>
+                  <Json value={q.answer} />
+                </>
+              )}
+              <ConsentPrompt question={q} />
+            </li>
+          ))}
+        </ol>
+      </Fold>
+      <p ref={line} role="status" tabIndex={-1} className="text-[13px] text-muted">
+        {saidText}
+      </p>
+    </>
   );
 }
 

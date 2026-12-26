@@ -820,3 +820,88 @@ test("Jobs stopped from their confirmation are said, and focus moves to Done, no
   await userEvent.click(await screen.findByRole("button", { name: "Stop it" }));
   await saidAndFocused("Stopped 1 Job.", () => screen.getByRole("heading", { name: "Done" }));
 });
+
+test("passing an item leaves the Inbox with a status line, and focus goes to the next item", async () => {
+  const item = (id: string): Question => ({
+    ...approval("pending", []),
+    id,
+    update: null,
+    payload: { kind: "permission", toolName: "Bash", input: { command: "ls" }, canAlwaysAllow: false },
+    agent: { id: "agent_clerk", name: id === "q_1" ? "Clerk" : "Scribe" },
+    step: { name: id === "q_1" ? "Clerk" : "Scribe" },
+    createdAt: new Date(id === "q_1" ? "2026-11-16T10:00:00Z" : "2026-11-16T09:00:00Z"),
+  });
+  fake.questions.list.mockResolvedValueOnce([item("q_1"), item("q_2")]).mockResolvedValue([item("q_2")]);
+  fake.agents.list.mockResolvedValue([]);
+  fake.runs.failures.mockResolvedValue([]);
+  fake.questions.notices.mockResolvedValue([]);
+  fake.questions.receivers.mockResolvedValue([{ id: "u_alex", name: "Alex", role: "member" }]);
+  fake.questions.pass.mockResolvedValue(undefined);
+  const Page = (Route as unknown as { options: { component: () => React.JSX.Element } }).options.component;
+  render(
+    <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <Page />
+    </QueryClientProvider>,
+  );
+  const first = await screen.findByRole("article", { name: "Approval from Clerk" });
+  await userEvent.click(within(first).getByRole("button", { name: "More for this item" }));
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Pass to…" }));
+  const dialog = await screen.findByRole("dialog", { name: "Pass this to a colleague" });
+  await userEvent.click(await within(dialog).findByRole("option", { name: "Alex, Member" }));
+  await userEvent.click(within(dialog).getByRole("button", { name: "Pass to Alex" }));
+  expect((await screen.findByRole("status", { name: "" })).textContent).toBe("Passed to Alex.");
+  await waitFor(() => expect(screen.queryByRole("article", { name: "Approval from Clerk" })).toBeNull());
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("article", { name: "Approval from Scribe" })));
+});
+
+test.each([
+  ["a pass", "CONFLICT"],
+  ["an answer", "NOT_FOUND"],
+])(
+  "when %s finds the item gone, its card says so with focus, then focus goes to the next item",
+  async (act, code) => {
+    const item = (id: string, name: string, at: string): Question => ({
+      ...approval("pending", []),
+      id,
+      update: null,
+      payload: { kind: "permission", toolName: "Bash", input: { command: "ls" }, canAlwaysAllow: false },
+      agent: { id: `agent_${id}`, name },
+      step: { name },
+      createdAt: new Date(at),
+    });
+    const next = item("q_2", "Scribe", "2026-11-16T09:00:00Z");
+    fake.questions.receivers.mockResolvedValue([{ id: "u_alex", name: "Alex", role: "member" }]);
+    const gone = Object.assign(new Error("gone"), { code });
+    fake.questions.pass.mockRejectedValue(gone);
+    fake.questions.answer.mockRejectedValue(gone);
+    const user = inboxWith([], [item("q_1", "Clerk", "2026-11-16T10:00:00Z"), next]);
+    const card = within(await screen.findByRole("article", { name: "Approval from Clerk" }));
+    fake.questions.list.mockResolvedValue([next]);
+    if (act === "an answer") await user.click(card.getByRole("button", { name: "Allow" }));
+    else {
+      await user.click(card.getByRole("button", { name: "More for this item" }));
+      await user.click(await screen.findByRole("menuitem", { name: "Pass to…" }));
+      await user.click(await screen.findByRole("option", { name: "Alex, Member" }));
+      await user.click(screen.getByRole("button", { name: "Pass to Alex" }));
+    }
+    const line = await card.findByText("This item was already answered, or it moved to someone else.");
+    await waitFor(() => expect(document.activeElement).toBe(line));
+    await waitFor(() => expect(screen.queryByRole("article", { name: "Approval from Clerk" })).toBeNull(), { timeout: 4000 });
+    expect(document.activeElement).toBe(screen.getByRole("article", { name: "Approval from Scribe" }));
+  },
+  15_000,
+);
+
+test("focus the reader moved elsewhere stays there when the card of a gone item leaves", async () => {
+  const item: Question = { ...approval("pending", []), update: null, payload: { kind: "permission", toolName: "Bash", input: {}, canAlwaysAllow: false } };
+  fake.questions.answer.mockRejectedValue(Object.assign(new Error("gone"), { code: "NOT_FOUND" }));
+  const user = inboxWith([], [item, { ...item, id: "q_2", createdAt: new Date("2026-11-16T08:00:00Z") }]);
+  const [first] = await screen.findAllByRole("article");
+  fake.questions.list.mockResolvedValue([{ ...item, id: "q_2" }]);
+  await user.click(within(first!).getByRole("button", { name: "Allow" }));
+  await within(first!).findByRole("status");
+  const elsewhere = screen.getByLabelText("Inbox of");
+  elsewhere.focus();
+  await waitFor(() => expect(screen.getAllByRole("article")).toHaveLength(1), { timeout: 4000 });
+  expect(document.activeElement).toBe(elsewhere);
+}, 15_000);

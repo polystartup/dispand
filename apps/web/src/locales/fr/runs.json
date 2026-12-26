@@ -70,6 +70,10 @@
   "formerMember": "un ancien membre",
   "someone": "quelqu'un",
   "askedStarter": "Posée à {{name}}, qui l’a lancée",
+  "askedOf": "Posée à {{name}}",
+  "passedBy": "Transmise par {{from}} à {{to}}",
+  "takenOverBy": "Reprise par {{manager}}",
+  "waitingOn": "En attente de {{name}} depuis le {{time}}.",
   "nativePlugins": "Plugins natifs : {{names}}",
   "usage": "Jetons du modèle : {{input}} en entrée, {{output}} en sortie · cache : {{read}} lus, {{written}} écrits",
   "credential": {

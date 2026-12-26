@@ -437,3 +437,26 @@ test("an item of a Job the reader can't open, answered by one they can't either,
   expect(screen.getByText(/Answered by the agent Answerer/)).toBeTruthy();
   expect(screen.queryByRole("link")).toBeNull();
 });
+
+test("an item a colleague passed says who did, and by whom no longer in the workspace says a former member", () => {
+  mount({ ...approval, escalation: { addresseeId: "user_1", hop: 0, reason: "passed", by: "Lea", previous: null, left: null } });
+  expect(screen.getByText("Lea passed this to you.")).toBeTruthy();
+  cleanup();
+  mount({ ...approval, escalation: { addresseeId: "user_1", hop: 0, reason: "passed", by: null, previous: null, left: null } });
+  expect(screen.getByText("A former member passed this to you.")).toBeTruthy();
+});
+
+test("a waiting item offers Pass to… in its menu; a done one, a consult and a checkpoint don't", () => {
+  mount(approval);
+  expect(screen.getByRole("button", { name: "More for this item" })).toBeTruthy();
+  cleanup();
+  // A Question without a route is asked of nobody who may pass it.
+  mount({ ...base, kind: "question", status: "pending", payload: choice });
+  expect(screen.queryByRole("button", { name: "More for this item" })).toBeNull();
+  cleanup();
+  mount({ ...approval, status: "answered", answer: { kind: "permission", decision: "allow" }, answeredBy: { type: "user", userId: "u" } });
+  expect(screen.queryByRole("button", { name: "More for this item" })).toBeNull();
+  cleanup();
+  mount({ ...approval, rootId: "root_1" });
+  expect(screen.queryByRole("button", { name: "More for this item" })).toBeNull();
+});

@@ -11,6 +11,9 @@ import { authorize, hasRole, manages } from "../workspace/authorize.ts";
 // have one. `mayReceive` is the one check on the receiver: when the item moves, and at each later use of it
 // (`engine/routing.ts`: listing, answering, pushing).
 
+/** How long an item waits for the same person before a manager may take it over: a day, unless a development app shortened it for its end-to-end tests (`DISPAND_TAKE_OVER_MS`). */
+export const takeOverAfter = { ms: 24 * 60 * 60 * 1000 };
+
 /** What `mayReceive` reads of an item. */
 export type Received = Pick<QuestionRow, "runId" | "proposalId"> & Pick<StoredQuestion, "payload">;
 

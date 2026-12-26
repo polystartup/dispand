@@ -74,7 +74,7 @@ function Inbox() {
     ...open.map((q) => ({
       id: q.id,
       at: q.createdAt,
-      show: () => <InboxItem item={q} {...noticesOf(q.id)} onActed={(text, stays) => acted(q.id, stays)(text)} />,
+      show: () => <InboxItem item={q} {...noticesOf(q.id)} onActed={(text, stays) => acted(q.id, stays)(text)} onMoved={(text) => acted(q.id)(text, true)} />,
     })),
     ...told.filter((n) => n.status === "pending").map((n) => ({ id: n.id, at: n.createdAt, show: () => <NoticeItem notice={n} onDone={acted(n.id)} /> })),
     ...setups.map((s) => ({

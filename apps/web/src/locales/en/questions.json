@@ -36,7 +36,7 @@
   "openRun": "Open the run",
   "openJob": "Open its Job",
   "openAnsweringJob": "Open the Job answering it",
-  "answeredElsewhere": "This was already answered elsewhere.",
+  "answeredElsewhere": "This item was already answered, or it moved to someone else.",
   "answeredByAgent": "Answered by the agent {{name}}",
   "answeredByYou": "Answered by you",
   "answered": "Answered",
@@ -925,13 +925,42 @@
     "refusedChange": "“{{change}}” wasn’t made: {{reason}} The plugin’s next update offers it again.",
     "staleChange": "“{{change}}” was skipped: the field changed since it was approved."
   },
+  "move": {
+    "menu": "More for this item",
+    "pass": "Pass to…",
+    "title": "Pass this to a colleague",
+    "loading": "Loading the people who may receive it…",
+    "loadFailed": "Couldn't load the people who may receive this. Try again.",
+    "nobody": "Nobody else can open what this is about.",
+    "search": "Search by name",
+    "people": "People who may receive this",
+    "option": "{{name}}, {{role}}",
+    "noMatch": "No one by that name.",
+    "typeMore": "Type to find more people.",
+    "passTo": "Pass to {{name}}",
+    "passToNobody": "Pass to…",
+    "cancel": "Cancel",
+    "passed": "Passed to {{name}}.",
+    "failed": "Couldn't pass this to {{name}}. Try again.",
+    "role": {
+      "owner": "Owner",
+      "manager": "Manager",
+      "member": "Member"
+    },
+    "takeOver": "Take over",
+    "takeOverTitleApproval": "Take over this Approval?",
+    "takeOverTitleQuestion": "Take over this Question?",
+    "takeOverBody": "It moves to your Inbox, and {{name}} can no longer answer it.",
+    "takeOverFailed": "Couldn't take this over. Try again."
+  },
   "escalation": {
     "asksYou": "{{agent}} asks you",
     "noFit": "No one listed fits",
     "creator": "The person picked can't be asked",
     "previous": "{{name}} can no longer be asked",
     "timedOut": "{{name}} didn't answer in 72 h",
-    "formerMember": "A former member"
+    "formerMember": "A former member",
+    "passedToYou": "{{name}} passed this to you."
   },
   "consent": {
     "prompt": "Someone else answered this on your personal action. It continues with your subscription only once you agree.",
