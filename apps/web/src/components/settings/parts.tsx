@@ -284,7 +284,7 @@ export const box = "mt-1 size-4 accent-[var(--color-accent)]";
 export function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return (
     <section aria-labelledby={id} className="space-y-2">
-      <h3 id={id} className="text-[13px] font-medium text-muted">
+      <h3 id={id} tabIndex={-1} className="text-[13px] font-medium text-muted">
         {title}
       </h3>
       {children}

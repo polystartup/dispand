@@ -6,13 +6,8 @@ import { SaveButton } from "@/components/ui/save";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
+import { useWorkspaces } from "../../lib/workspace.tsx";
 import { Empty, List, Section } from "./parts.tsx";
-
-/** Whether the person sees any connection: the account menu offers Connected apps only then. */
-export function useHasConnections() {
-  const { data } = useQuery(orpc.connectedApps.list.queryOptions({ staleTime: 60_000 }));
-  return !!data && (data.mine.length > 0 || (data.others?.length ?? 0) > 0);
-}
 
 type Connection = { grantId: string; label: string; workspaceName: string; connectedAt: Date; lastUsedAt: Date | null; person?: string };
 
@@ -22,7 +17,11 @@ type Connection = { grantId: string; label: string; workspaceName: string; conne
  */
 export function ConnectedApps() {
   const { t } = useTranslation("settings");
-  const apps = useQuery(orpc.connectedApps.list.queryOptions());
+  const { current } = useWorkspaces();
+  // The server refuses a Read-only person this list; their Access tokens section is the rest of the page.
+  const reads = current?.role !== "reader";
+  const apps = useQuery(orpc.connectedApps.list.queryOptions({ enabled: reads }));
+  if (!reads) return null;
   if (apps.error && !apps.data) {
     return (
       <p role="alert" className="text-[14px] text-danger">

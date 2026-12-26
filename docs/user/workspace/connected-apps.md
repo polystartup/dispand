@@ -1,6 +1,6 @@
 ---
 title: Connected apps
-description: Connect Claude or Claude Code to a Dispand workspace, see what you connected, and disconnect it at once.
+description: Connect Claude or Claude Code to a Dispand workspace, see what you connected, and disconnect it at once. Make access tokens for scripts.
 sidebar:
   order: 6
 ---
@@ -57,8 +57,7 @@ disconnect the app, or after 30 days without use.
 
 ## See and disconnect your apps
 
-Open the account menu, then **Connected apps**. It is there once you have a connection, or, for a
-manager, once someone in the workspace has one. Each line says the app, the workspace, when you connected
+Open the account menu, then **Connected apps**. Each line says the app, the workspace, when you connected
 it and when it was last used. An app you connected in several workspaces has one line for each.
 
 Press **Disconnect** and confirm. The app loses access at once: its next call is refused, and the
@@ -77,3 +76,30 @@ back when the organization can be used again.
 Managers and the owner also see **Other people's connections** in the workspace: each person's
 apps there, with the same dates. A manager can disconnect any of them, for example when someone
 leaves a project. The person sees it gone from their list.
+
+## Access tokens
+
+An access token lets a script read one workspace without you signing in. **Connected apps** lists
+yours under **Access tokens**, below the AI apps. Each line says the token's name, its first
+characters (like `dpt_k3J9…`), what it may read, when it ends and when it was last used.
+
+Press **New token** and fill in:
+
+- **Name**, up to 100 characters, so you know which script uses it, like Monthly report.
+- **Workspace**: the one you are in. A token reads only that workspace.
+- **What it may read**, at least one: **Jobs: status and results**, **Table rows**, and, for a
+  manager, **Audit** and **Usage**. A token reads only what you may see yourself.
+- **Ends**: 30 days, 90 days (the default) or 1 year.
+
+Press **Make token**. Dispand shows the token once: press **Copy**, and keep it somewhere safe. Once you press
+**Done**, it can't be shown again, and if you lose it, make another. A script sends it as
+`Authorization: Bearer <token>`; the [Read API](../reference/api.md) says how to use it.
+
+A Read-only person sees their tokens and can revoke them, but can't make one, and doesn't see the AI apps list. If the list can't be read again after a change, **Connected apps** keeps showing the older one and says it may be out of date: reload the page.
+
+The token follows your role. If you become Read-only, it stops working, and it works again if you
+become a member before it ends. When you lose access to the workspace, your tokens end with it.
+
+Press **Revoke** and confirm: scripts using the token stop at once. Managers and the owner also see the
+workspace's other people's tokens, by person, and can revoke them. The [Audit](audit.md) log records each
+token made and revoked.

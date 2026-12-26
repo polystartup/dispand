@@ -21,7 +21,6 @@ import { ShellPlace, useShellText } from "./ShellPlace.tsx";
 import { ThemeToggle } from "./ThemeToggle.tsx";
 import { ProfileDialog } from "./ProfileForm.tsx";
 import { hasWorkspacePicker, WorkspacePickerDialog } from "./WorkspaceSwitcher.tsx";
-import { useHasConnections } from "../settings/ConnectedApps.tsx";
 import { visibleWorkspaceDestinations } from "./workspace-destinations.ts";
 import { useWorkspaces } from "../../lib/workspace.tsx";
 import { isReader, managesWorkspace } from "../../lib/roles.ts";
@@ -50,12 +49,13 @@ function ShellEntries({ workspace, person }: { workspace: ShellWorkspace | undef
   );
 }
 
-/** The workspace's destinations: a component of its own, so a Read-only person's menu never asks whether they have connections. */
+/** The workspace's destinations; a Read-only person's menu keeps only Connected apps, where their access tokens are. */
 function Destinations({ workspace, onNavigate }: { workspace: ShellWorkspace; onNavigate: () => void }) {
   const { t } = useTranslation("shell");
   const pathname = useRouterState({ select: (state) => state.location.pathname });
-  const connected = useHasConnections();
-  return visibleWorkspaceDestinations(managesWorkspace(workspace.role), connected).map((item) => {
+  const reader = isReader(workspace.role);
+  const destinations = visibleWorkspaceDestinations(managesWorkspace(workspace.role)).filter((item) => !reader || item.to === "/settings/connected-apps");
+  return destinations.map((item) => {
     const selected = [item, ...item.aliases].some(({ to }) => pathname === to || pathname.startsWith(to + "/"));
     return (
       <DropdownMenuItem key={item.to} asChild onSelect={onNavigate}>
@@ -87,7 +87,7 @@ function WorkspaceEntries({ workspace, onNavigate, onSwitch }: { workspace: Shel
           <ArrowLeftRight className="text-muted-foreground group-focus:text-inherit" aria-hidden />
         </DropdownMenuItem>
       )}
-      {!isReader(workspace.role) && <Destinations workspace={workspace} onNavigate={onNavigate} />}
+      <Destinations workspace={workspace} onNavigate={onNavigate} />
     </>
   );
 }
@@ -105,7 +105,7 @@ export function UserMenu({
   onSearch?: (opener: HTMLElement) => void;
 }) {
   const { t } = useTranslation("shell");
-  // A Read-only person's menu: profile, theme, language, sign out. Usage, Help and the workspace's entries lead where they are refused.
+  // A Read-only person's menu: profile, Connected apps, theme, language, sign out. Usage, Help and the other workspace entries lead where they are refused.
   const reader = isReader(workspace?.role);
   const navigate = useNavigate();
   const queryClient = useQueryClient();

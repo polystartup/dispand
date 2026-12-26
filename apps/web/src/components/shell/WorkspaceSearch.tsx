@@ -11,7 +11,6 @@ import { useWorkspaces } from "../../lib/workspace.tsx";
 import { managesWorkspace } from "../../lib/roles.ts";
 import type { ShellPerson, ShellWorkspace } from "../../shell/contract.ts";
 import { useShellText } from "./ShellPlace.tsx";
-import { useHasConnections } from "../settings/ConnectedApps.tsx";
 import { visibleWorkspaceDestinations } from "./workspace-destinations.ts";
 
 export function isWorkspaceSearchShortcut(event: Pick<KeyboardEvent, "ctrlKey" | "metaKey" | "altKey" | "shiftKey" | "key" | "isComposing">) {
@@ -94,7 +93,6 @@ function useSearchResults({ workspace, person }: SearchContext, normalized: stri
   const states = conversationStates.filter((state) => term && t(`shell:history.state.${state}`).toLocaleLowerCase().includes(term.toLocaleLowerCase()));
   const conversations = useQuery(orpc.runs.conversations.queryOptions({ input: { query: term, ...(states.length > 0 && { states }) }, enabled, gcTime: 0 }));
   const manages = managesWorkspace(workspace.role);
-  const connected = useHasConnections();
   const groups: Record<Group, Hit[]> = {
     pages: [],
     agents: [],
@@ -118,7 +116,7 @@ function useSearchResults({ workspace, person }: SearchContext, normalized: stri
   }
   staticHit(t("shell:inbox.label"), () => void navigate({ to: "/inbox" }));
   staticHit(t("shell:nav.help"), () => void navigate({ to: "/help" }));
-  for (const destination of visibleWorkspaceDestinations(manages, connected)) {
+  for (const destination of visibleWorkspaceDestinations(manages)) {
     staticHit(t(`shell:${destination.label}`), () => void navigate({ to: destination.to }));
     for (const { label, to } of destination.aliases) staticHit(t(`shell:${label}`), () => void navigate({ to }), t(`shell:${destination.label}`));
   }
