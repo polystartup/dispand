@@ -1,6 +1,6 @@
 import { call } from "@orpc/server";
 import { and, eq, isNotNull } from "drizzle-orm";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import {
   agentConsults,
   agentSkills,
@@ -18,7 +18,7 @@ import {
   stepRuns,
   workspaceMembers,
 } from "../db/schema.ts";
-import { forced } from "../db/test-support.ts";
+import { forced, settled, waitingSessions } from "../db/test-support.ts";
 import { callPlatformTool, type JobIdentity } from "../platform/call.ts";
 import { router } from "../rpc/router.ts";
 import { stemOf } from "../runners/test-support.ts";
@@ -263,6 +263,45 @@ test("agent access › who deletes a skill a private agent uses is told that an 
   await s.db.insert(agentSkills).values({ agentId: s.agent.id, packageId: "skill_notes" });
   await expect(remove(s.sam)).rejects.toMatchObject({ message: "The agent “Clerk” uses this skill." });
 });
+
+const entry = (name: string) => ({ path: `${name}.md`, name, description: name, type: "fact" as const, body: name });
+type On = { s: Awaited<ReturnType<typeof setup>>; by: { context: Context }; agentId: string; noteId: string; goneId: string; mineId: string };
+const memoryOf = (agentId: string) => ({ scope: "agent" as const, agentId });
+const WRITES: Record<string, (on: On) => Promise<unknown>> = {
+  "a trigger": ({ s, agentId, by }) => call(router.triggers.create, { agentId, name: "Morning", instructions: "Work.", config: s.CONFIGS.button }, by),
+  "a new entry": ({ agentId, by }) => call(router.memories.write, { where: memoryOf(agentId), entry: entry("new") }, by),
+  "an entry's change": ({ agentId, by }) => call(router.memories.write, { where: memoryOf(agentId), entry: { ...entry("note"), body: "Again" } }, by),
+  "an entry's removal": ({ noteId, by }) => call(router.memories.remove, { id: noteId }, by),
+  "an entry accepted": ({ noteId, by }) => call(router.memories.accept, { id: noteId, revision: 2 }, by),
+  "an entry reverted": ({ noteId, by }) => call(router.memories.revert, { id: noteId }, by),
+  "an entry restored": ({ goneId, by }) => call(router.memories.restore, { id: goneId }, by),
+  "a private entry moved": ({ agentId, mineId, by }) => call(router.memories.move, { id: mineId, revision: 1, to: memoryOf(agentId) }, by),
+};
+test.skipIf(!onPostgres).each(Object.keys(WRITES))(
+  "agent access › %s written on an agent as a colleague deletes it is answered as for an id of none",
+  async (name) => {
+    const s = await setup();
+    const by = { context: s.sam };
+    const agentId = s.agent.id;
+    const keep = async (path: string, body = path) => (await call(router.memories.write, { where: memoryOf(agentId), entry: { ...entry(path), body } }, by)).id;
+    await keep("note", "Before");
+    const noteId = await keep("note");
+    // As an agent wrote it: only its words are accepted.
+    const author = { type: "agent" as const, agentId, runId: "run_1", configure: false };
+    await s.db.update(memories).set({ author }).where(eq(memories.id, noteId));
+    const goneId = await keep("gone");
+    await call(router.memories.remove, { id: goneId }, by);
+    const mine = { id: "mem_mine", workspaceId: s.owner.workspaceId, ownerId: "sam", scope: "person" as const, personId: "sam", agentId, revision: 1 };
+    await s.db.insert(memories).values({ ...mine, ...entry("mine"), author: { type: "user" } });
+    let written!: Promise<unknown>;
+    await s.db.transaction(async (tx) => {
+      await tx.delete(agents).where(eq(agents.id, agentId));
+      written = settled(WRITES[name]!({ s, by, agentId, noteId, goneId, mineId: mine.id }));
+      await vi.waitFor(async () => expect(await waitingSessions(s.db)).toBe(1), { timeout: 10_000 });
+    });
+    expect(await written).toMatchObject(NOT_FOUND);
+  },
+);
 
 const usingNotes = (agentId: string) => ({
   trigger: { type: "manual", field: { id: "n_start", key: "start", type: "button", label: "Go" } },

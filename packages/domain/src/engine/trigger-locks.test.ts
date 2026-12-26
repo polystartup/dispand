@@ -257,8 +257,8 @@ const LISTED: Record<string, string[]> = {
   "harnesses/procedures.ts": ["lock ? update"],
   // A failure's item, locked through `lockRuns` first.
   "jobs/failures.ts": ["lockRuns", "update runs"],
-  // A memory of an agent, after its scope's own lock only.
-  "memory/store.ts": ["insert memories"],
+  // A memory of an agent: that agent (and the one a private entry moves to, by id) before its scope's own lock.
+  "memory/store.ts": ["insert memories", "lockAgents"],
   // A page naming the agent that built it, after the lock on its workspace's pages only.
   "pages/build.ts": ["insert pageVersions"],
   // Its next version, naming that agent too, after the page's own row only (`holdPage`).
@@ -339,7 +339,7 @@ const LISTED: Record<string, string[]> = {
   "tools/sign-in-for.ts": ["insert toolSignInAgents", "lock agents key share"],
   // Another table: a tool's row, held by its save.
   "tools/store.ts": ["lock ? no key update"],
-  // A trigger's creation names its agent, holding nothing. A trigger's edit: its row first, then its waiting items through `lockFires`, then the row's write.
+  // A trigger's creation holds the agent it names first, after its plugin. A trigger's edit: its row first, then its waiting items through `lockFires`, then the row's write.
   // A webhook URL's replacement, and its signature check's: its row, then its write.
   // The triggers of who gives an agent its first private tool, made private: by id through the helper, then their write, their agent held by its edit (`agents/procedures.ts`).
   "triggers/private-use.ts": ["lockTriggers", "update triggers"],
@@ -351,6 +351,7 @@ const LISTED: Record<string, string[]> = {
     "lock triggers update",
     "lock triggers update",
     "lock triggers update",
+    "lockAgents",
     "lockFires",
     "lockFires",
     "update pollItems",
