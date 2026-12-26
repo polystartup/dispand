@@ -665,6 +665,7 @@
     "fail": {
       "stopped": "Arrêté.",
       "stoppedByMove": "Arrêté par le déplacement : relancez-le là-bas.",
+      "stoppedForCancelledMove": "Arrêté pendant la préparation d’un déplacement qui a été annulé : vous pouvez le relancer ici.",
       "toolRestarted": "Cet appel d’outil a été coupé, par un redémarrage de Dispand ou un déplacement de l’espace de travail, et a pu aboutir : vérifiez l’outil avant de relancer.",
       "runnerRevoked": "Le runner de l’agent a été révoqué.",
       "runEnded": "Son exécution s’est terminée avant que cette étape puisse continuer.",

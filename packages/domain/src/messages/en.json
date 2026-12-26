@@ -665,6 +665,7 @@
     "fail": {
       "stopped": "Stopped.",
       "stoppedByMove": "Stopped by the move: run it again there.",
+      "stoppedForCancelledMove": "Stopped while getting ready for a move that was cancelled: you can run it again here.",
       "toolRestarted": "This tool call was cut, by a restart of Dispand or a move of the workspace, and may have run: check the tool before running again.",
       "runnerRevoked": "The agent's runner was revoked.",
       "runEnded": "Its run ended before this step could go on.",

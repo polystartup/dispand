@@ -89,7 +89,6 @@
     "sent": "Message sent",
     "event": "A setup step was done",
     "sessionEnded": "Session ended to move the workspace",
-    "turnStopped": "A turn was stopped by the move",
     "replied": "The agent replied",
     "called": "Tool called: {{name}}",
     "calledRemoved": "Tool called",
@@ -321,8 +320,7 @@
     "model-connected": "{{tool}} is connected",
     "runner-connected": "{{tool}} is connected on its runner",
     "agent-set-up": "{{tool}} is set up",
-    "session-ended": "This chat’s session was ended to get the workspace ready to move. No result will come of anything it had running in the background. The conversation goes on from here with your next message or answer.",
-    "turn-stopped": "The move stopped a turn that had just begun by itself. Ask for it again there."
+    "session-ended": "This chat’s session was ended to get the workspace ready to move. No result will come of anything it had running in the background, or of a turn it had just begun by itself. The conversation goes on from here with your next message or answer."
   },
   "proposalStack": "{{count}} proposals for this request",
   "replyAnswersAll": "one reply answers them all",

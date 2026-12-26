@@ -260,6 +260,13 @@ export const setHeld = ({ db, workspaceId, ownerId }: Pick<Awaited<ReturnType<ty
     await markHeld(tx, { workspaceId, ownerId, hold, now: new Date() });
   });
 
+/** Has the runner report containers, or none: without, what its sessions started may go on, and it keeps every hold away. */
+export const contained = (db: Db, runnerId: string, sandboxed = true) =>
+  db
+    .update(schema.runners)
+    .set({ clis: { claude: "2.1.337", modelKeys: ["anthropic"], sandboxed } })
+    .where(eq(schema.runners.id, runnerId));
+
 /** A runner and a harness on it, inserted in `workspaceId`, for a fixture's agent of that workspace. */
 export async function harnessIn(db: Db, workspaceId: string, ownerId: string, harnessId = `harness_${workspaceId}`) {
   const runnerId = `runner_${harnessId}`;

@@ -448,8 +448,8 @@ const Shown = oneOf("kind", [
   ...(["model-connected", "runner-connected"] as const).map((kind) => z.strictObject({ kind: z.literal(kind), harnessId: Named("harnesses"), name: Name })),
   z.strictObject({ kind: z.literal("agent-set-up"), agentId: Named("agents"), name: Name }),
   z.strictObject({ kind: z.literal("steps-changed") }),
-  /** A chat's session was ended as its workspace got ready to be moved, or a turn it had just begun by itself stopped with it. */
-  ...(["session-ended", "turn-stopped"] as const).map((kind) => z.strictObject({ kind: z.literal(kind) })),
+  /** A chat's session was ended as its workspace got ready to be moved. */
+  z.strictObject({ kind: z.literal("session-ended") }),
 ]);
 /** One of a conversation or a step, in their order. Its text is whole, with what was still streaming into it. */
 const MessageRecord = only({

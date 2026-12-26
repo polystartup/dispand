@@ -1,7 +1,9 @@
-import { and, eq, isNotNull, isNull, type SQL, type SQLWrapper, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, isNotNull, isNull, max, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { recordAudit } from "../audit/record.ts";
 import type { Tx } from "../db/client.ts";
-import { runs, stepRuns, workspaces } from "../db/schema.ts";
+import { audit, runs, stepRuns, workspaces } from "../db/schema.ts";
+import { STOPPED_BY_MOVE, STOPPED_FOR_CANCELLED_MOVE } from "../engine/errors.ts";
+import { lockRuns } from "../engine/step-rows.ts";
 
 // Getting ready to be held: for a while no new Job starts, so that what runs can end. It isn't exact, and needn't be: the
 // hold itself checks (`at-work.ts`). New Jobs are made and wait, and go on once it ends (`Engine.redrainReleased`), held or not in between.
@@ -49,7 +51,33 @@ export async function stopReadying(tx: Tx, { workspaceId, ownerId, now }: { work
     .set({ readyingAt: null, releasedAt: now })
     .where(and(eq(workspaces.id, workspaceId), isNotNull(workspaces.readyingAt), isNull(workspaces.heldAt)))
     .returning({ id: workspaces.id });
-  if (ended) await audited(tx, { workspaceId, ownerId }, "workspace.readyingEnded");
+  if (!ended) return;
+  await moveCancelled(tx, workspaceId);
+  await audited(tx, { workspaceId, ownerId }, "workspace.readyingEnded");
+}
+
+/**
+ * Says of the Jobs stopped since the workspace last began to get ready that the move was cancelled, if it no longer gets ready and isn't held:
+ * they can be run again here. Those of an earlier move that was made say what they did.
+ */
+export async function moveCancelled(tx: Tx, workspaceId: string): Promise<void> {
+  const [cancelled] = await tx
+    .select({ id: workspaces.id })
+    .from(workspaces)
+    .where(and(eq(workspaces.id, workspaceId), isNull(workspaces.readyingAt), isNull(workspaces.heldAt)));
+  if (!cancelled) return;
+  const since = tx
+    .select({ at: max(audit.at) })
+    .from(audit)
+    .where(and(eq(audit.workspaceId, workspaceId), eq(audit.action, "workspace.readying")));
+  const stopped = and(eq(runs.workspaceId, workspaceId), eq(runs.error, STOPPED_BY_MOVE), gte(runs.finishedAt, since));
+  await lockRuns(tx, [], stopped);
+  const said = await tx.update(runs).set({ error: STOPPED_FOR_CANCELLED_MOVE }).where(stopped).returning({ id: runs.id });
+  const ids = said.map((r) => r.id);
+  await tx
+    .update(stepRuns)
+    .set({ error: STOPPED_FOR_CANCELLED_MOVE })
+    .where(and(inArray(stepRuns.runId, ids), eq(stepRuns.error, STOPPED_BY_MOVE)));
 }
 
 const audited = (tx: Tx, { workspaceId, ownerId }: { workspaceId: string; ownerId: string | null }, action: "workspace.readying" | "workspace.readyingEnded") =>

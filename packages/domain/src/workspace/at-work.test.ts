@@ -14,7 +14,7 @@ import { MAX_WALK_PAGES, Scheduler } from "../engine/scheduler.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
 import { EMAIL_TIMEOUT_MS } from "../notifications/email.ts";
 import { router } from "../rpc/router.ts";
-import { asCli, harnessIn, ownerContext, personContext, runnerWithClis, secondWorkspace, setHeld } from "../runners/test-support.ts";
+import { asCli, contained, harnessIn, ownerContext, personContext, runnerWithClis, secondWorkspace, setHeld } from "../runners/test-support.ts";
 import { newId } from "../ids.ts";
 import { decide, releaseReservation, RESERVATION_TTL_MS } from "../spending/reservations.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
@@ -34,7 +34,7 @@ import { READYING_MS } from "./readying.ts";
 // A hold never stops anything: a workspace gets ready first, and is held only once nothing is at work there, whatever the
 // kind of work (`workspace/at-work.ts`). What a held one refuses is in `hold.test.ts` and `hold-write.test.ts`.
 
-const atWork = async (db: Db, workspaceId: string, now: Date) => shown(await working(db, workspaceId, now, () => false));
+const atWork = async (db: Db, workspaceId: string, now: Date) => shown(await working(db, workspaceId, now), () => true);
 type Owner = Awaited<ReturnType<typeof ownerContext>>;
 /** An owner with an agent whose Jobs start from a button, on a harness of its own, with room for one at a time. */
 async function setup() {
@@ -52,6 +52,7 @@ async function setup() {
   const headers = new Headers({ cookie: owner.headers.get("cookie")!, [ORGANIZATION_HEADER]: owner.organizationId, [WORKSPACE_HEADER]: owner.workspaceId });
   const context = { ...owner, engine, headers } as unknown as Owner;
   const { runnerId } = await runnerWithClis(context);
+  await contained(owner.db, runnerId);
   const harness = asCli(await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "acceptEdits" }, { context }));
   const agent = await call(router.agents.create, { name: "Clerk", harnessId: harness.id, systemPrompt: "" }, { context });
   const config = { kind: "manual", placement: "button" };
@@ -66,7 +67,7 @@ async function setup() {
     await engine.idle();
   };
   /** Its runner's hello, which lists no session. */
-  const gone = () => owner.db.transaction((tx) => listSessions(tx, runnerId, []));
+  const gone = () => owner.db.transaction((tx) => listSessions(tx, runnerId, [], true));
   return { context, db: owner.db, adapter, engine, agent, harness, runnerId, start, tick, gone };
 }
 const at = (context: Owner) => ({ workspaceId: context.workspaceId });
@@ -174,7 +175,8 @@ test("each kind of outside call keeps a hold away while its row is open, and one
   const s = await setup();
   const { context, db } = s;
   const { ownerId, workspaceId } = context;
-  const { harnessId } = await harnessIn(db, workspaceId, ownerId);
+  const { runnerId, harnessId } = await harnessIn(db, workspaceId, ownerId);
+  await contained(db, runnerId);
   const runId = await s.start();
   await s.engine.stopRun(runId);
   await s.engine.idle();

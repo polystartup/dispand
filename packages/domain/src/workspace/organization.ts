@@ -13,14 +13,14 @@ import { authorizeOrganization } from "./authorize.ts";
 import { DisplayName } from "../text.ts";
 import { refuseHeld } from "./gate.ts";
 import { deleteWorkspaceIn } from "./deletion.ts";
-import { type AtWork, atWork, liveSessions, refuseAtWork, shown } from "./at-work.ts";
-import { getReady, READY_MS, READYING_MS, stopReadying } from "./readying.ts";
+import { type AtWork, atWork, refuseAtWork, shown } from "./at-work.ts";
+import { getReady, moveCancelled, READY_MS, READYING_MS, stopReadying } from "./readying.ts";
 import { holding, isHeld, lockHold, markHeld, pastHold, shareHoldsOf } from "./hold.ts";
 import { emitLog, meter } from "../telemetry/index.ts";
 import { removeAssignments } from "./people.ts";
 import { inviteToWorkspaces } from "./invitations.ts";
-import type { Engine } from "../engine/engine.ts";
 import { EngineError } from "../engine/errors.ts";
+import type { RunnerHub } from "../runners/hub.ts";
 import { revokeRunner } from "../runners/pairing.ts";
 import { endPersonSubscriptions } from "../runners/subscriptions.ts";
 
@@ -375,6 +375,7 @@ const deleteWorkspace = orgOwnerProcedure.input(Deletion).handler(async ({ conte
 });
 
 const Held = z.object({ workspaceId: z.string().min(1) });
+const online = ({ hub }: { hub: RunnerHub }) => hub.isOnline.bind(hub);
 
 /**
  * Runs `work` in the scope of one of the caller's organization's workspaces, whose own rows it reads, in a transaction that
@@ -390,24 +391,17 @@ async function inOwned<T>(context: Caller & { db: Db }, workspaceId: string, wor
   return inScope({ userId: context.ownerId, organizationId, workspaceId: found.id }, () => asOwner(context, work));
 }
 
-/** Ends every session in no turn, for a move: those whose step is over and those told before, which may have missed it, then those at rest (`Engine.endAtRest`). */
-async function endSessions(context: Caller & { db: Db; engine: Engine }, workspaceId: string, now: Date): Promise<void> {
-  const live = await inOwned(context, workspaceId, (tx) => liveSessions(tx, workspaceId));
-  context.engine.endSessionsOn(live.filter((s) => !s.active || s.ending));
-  await context.engine.endAtRest(now, workspaceId);
-}
-
 /**
  * Gets a workspace ready to move (`workspace/readying.ts`), for its organization's owner: no new Job starts there, every session in
- * no turn is ended (`endSessions`), each other as its turn ends, and those turns have until `until` to; `endsAt`, getting ready
+ * no turn is ended (`Engine.endAtRest`), each other as its turn ends, and those turns have until `until` to; `endsAt`, getting ready
  * ends. Asked again, they are given that time again. A held one stays as it is.
  */
 const readyWorkspace = orgOwnerProcedure.input(Held).handler(async ({ context, input: { workspaceId } }) => {
   const now = context.now?.() ?? new Date();
   await inOwned(context, workspaceId, (tx) => getReady(tx, { workspaceId, ownerId: context.ownerId, now }));
-  await endSessions(context, workspaceId, now);
-  const left = await inOwned(context, workspaceId, (tx) => atWork(tx, workspaceId, now, context.hub.isConnected.bind(context.hub)));
-  return { until: new Date(now.getTime() + READY_MS), endsAt: new Date(now.getTime() + READYING_MS), atWork: shown(left) };
+  await context.engine.endAtRest(now, workspaceId);
+  const left = await inOwned(context, workspaceId, (tx) => atWork(tx, workspaceId, now));
+  return { until: new Date(now.getTime() + READY_MS), endsAt: new Date(now.getTime() + READYING_MS), atWork: shown(left, online(context)) };
 });
 
 /**
@@ -419,9 +413,9 @@ const workLeft = orgOwnerProcedure
   .handler(({ context, input: { workspaceId } }): Promise<{ atWork: AtWork[]; background: { name: string; runner: string }[] }> =>
     inOwned(context, workspaceId, async (tx) => {
       const now = context.now?.() ?? new Date();
-      const working = await atWork(tx, workspaceId, now, context.hub.isConnected.bind(context.hub));
+      const working = await atWork(tx, workspaceId, now);
       const background = working.flatMap((w) => (w.kind === "session" && w.background && w.runner !== null ? [{ name: w.name, runner: w.runner }] : []));
-      return { atWork: shown(working), background };
+      return { atWork: shown(working, online(context)), background };
     }),
   );
 
@@ -440,8 +434,8 @@ const cancelReadying = orgOwnerProcedure.input(Held).handler(({ context, input: 
  */
 const stopAtWork = orgOwnerProcedure.input(Held).handler(async ({ context, input: { workspaceId } }) => {
   const now = context.now?.() ?? new Date();
-  await endSessions(context, workspaceId, now);
-  const working = await inOwned(context, workspaceId, (tx) => atWork(tx, workspaceId, now, context.hub.isConnected.bind(context.hub)));
+  await context.engine.endAtRest(now, workspaceId);
+  const working = await inOwned(context, workspaceId, (tx) => atWork(tx, workspaceId, now));
   const going = new Set(working.flatMap((w) => (w.kind === "job" || (w.kind === "session" && w.active && !w.ending) ? (w.runId ?? []) : [])));
   let stopped = 0;
   await inScope({ userId: context.ownerId, organizationId: context.access.organizationId, workspaceId }, async () => {
@@ -453,6 +447,8 @@ const stopAtWork = orgOwnerProcedure.input(Held).handler(async ({ context, input
           if (!(err instanceof EngineError)) throw err;
         },
       );
+    // A cancel that came meanwhile said so of those stopped before it: these too.
+    await context.db.transaction((tx) => moveCancelled(tx, workspaceId));
   });
   return { stopped };
 });
@@ -485,7 +481,7 @@ const setHeld = (hold: boolean) =>
         const now = context.now?.() ?? new Date();
         await lockHold(tx, workspaceId);
         // Checked before it is marked, under the lock: nothing begins in between.
-        if (hold && !(await isHeld(tx, workspaceId))) await refuseAtWork(tx, workspaceId, now, context.hub.isConnected.bind(context.hub));
+        if (hold && !(await isHeld(tx, workspaceId))) await refuseAtWork(tx, workspaceId, now, online(context));
         await markHeld(tx, { workspaceId, ownerId: context.ownerId, hold, now });
         return { held: hold };
       }),

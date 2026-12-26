@@ -29,6 +29,7 @@ import {
   proposals,
   questions,
   roots,
+  runners,
   runs,
   spendingLimits,
   stepRuns,
@@ -56,7 +57,18 @@ import { handleJobToolsMcp } from "../platform/tools-mcp.ts";
 import { jobTokenOf } from "../platform/token.ts";
 import { sweepContent } from "../retention/sweep.ts";
 import { router } from "../rpc/router.ts";
-import { asCli, harnessIn, jobIdentity, jobStepOf, ownerContext, personContext, runnerWithClis, secondWorkspace, setHeld } from "../runners/test-support.ts";
+import {
+  asCli,
+  contained,
+  harnessIn,
+  jobIdentity,
+  jobStepOf,
+  ownerContext,
+  personContext,
+  runnerWithClis,
+  secondWorkspace,
+  setHeld,
+} from "../runners/test-support.ts";
 import { startedJob } from "../runners/test-support-runner.ts";
 import { createMcpConnector } from "../tools/mcp.ts";
 import { handleToolOAuthCallback } from "../tools/oauth.ts";
@@ -508,8 +520,9 @@ test("only the organization's owner holds and releases a workspace, each once in
   expect(ALL_TOOLS.filter((t) => t.path === "organization.holdWorkspace" || t.path === "organization.releaseWorkspace")).toEqual([]);
   expect(await isHeld()).toBe(false);
 
-  // Its Job at work, it isn't held (`at-work.test.ts`).
+  // Its Job at work, or on a runner without containers, it isn't held (`at-work.test.ts`, `open-sessions.test.ts`).
   await owner.engine.stopRun(job.runId);
+  for (const { id } of await owner.db.select({ id: runners.id }).from(runners)) await contained(owner.db, id);
   // Asked twice, it is held once.
   const byOwner = () => call(router.organization.holdWorkspace, { workspaceId }, { context: owner });
   expect([await byOwner(), await byOwner()]).toEqual([{ held: true }, { held: true }]);

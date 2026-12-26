@@ -170,16 +170,19 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
 - **Workspace access to a job is checked against the current membership.**
   [`job-access.test.ts`](packages/domain/src/workspace/job-access.test.ts): "a signed-in person's job reads follow current workspace access, including an open stream".
 - **A held workspace doesn't change, and nothing outside is under way in it.** Only its organization's owner holds it, once nothing is at work there: no session,
-  at work or not, that its runner hasn't said is gone, no runner that is away with one, that hasn't said what it has, or that is connected without containers, unless the owner marks it gone (revoked), and no tool call, token refresh, model call or delivery, each a row written before it goes and closed after. Getting ready for a move ends every session; the hold itself ends none. The database then refuses every write into it. Webhooks
+  at work or not, that its runner hasn't said is gone, all it said before that being in, no runner that hasn't said what it has or that runs sessions without containers, connected or not, unless the owner marks it gone (revoked), and no tool call, token refresh, model call or delivery, each a row written before it goes and closed after. Getting ready for a move ends every session; the hold itself ends none. The database then refuses every write into it. Webhooks
   that come meanwhile are kept apart, a connected app's token refresh is answered "try again later", and work of it that fails never ends the process.
   [`hold-write.test.ts`](packages/domain/src/workspace/hold-write.test.ts): "every table that belongs to a workspace refuses a held one's writes, or is listed here with whose it is";
   [`at-work.test.ts`](packages/domain/src/workspace/at-work.test.ts): "a workspace gets ready: no new Job starts, what runs goes on, and it is held once nothing is at work",
   "each kind of outside call keeps a hold away while its row is open, and one a dead process left stops counting after longer than it can last",
   "webhooks that come while a workspace is held are kept apart from it, within the trigger's own count, and handed to it once released";
   [`open-sessions.test.ts`](packages/domain/src/workspace/open-sessions.test.ts): "a runner away for days blocks a hold until it is marked gone, which revokes it: nothing it says then counts",
+  "a runner without containers blocks a hold, connected or not, its sessions gone or not, until it is marked gone",
+  "a Job that finished while its runner was away is at work until all its runner brings back is in: a hold right after the hello is refused, and the Job then has its result",
   "placing a hold ends no session: it is refused with those that are live, at work or not",
   "getting ready ends an idle chat's session and says so in the chat, which goes on after a cancel";
-  [`hub.test.ts`](packages/domain/src/runners/hub.test.ts): "a held workspace's runner is told to end what it says it has, listed nowhere, stays connected unheard until the release, then says it again";
+  [`hub.test.ts`](packages/domain/src/runners/hub.test.ts): "a held workspace's runner is told to end what it says it has, listed nowhere, stays connected unheard until the release, then says it again",
+  "a runner marked gone on one process is cut by the one that holds its connection, at its next pass or as it speaks, and nothing it says then counts";
   [`oauth.test.ts`](packages/domain/src/connector/oauth.test.ts): "a held workspace's app is told to try its refresh again later, never that its sign-in is over, and the same token refreshes once released";
   [`runner.test.ts`](packages/domain/src/cloud/runner.test.ts): "a hold that lands while an answer streams ends that call and says why, the server goes on with the others, and the call is made again once released".
 - **What spans workspaces reads ids, kinds, statuses, times and hashes, never content.**

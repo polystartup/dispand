@@ -2,7 +2,7 @@ import { CLOUD_KINDS, type ChatSelection } from "../harnesses/model.ts";
 import { missedCheck } from "./done-when.ts";
 import { checkChatSelection } from "./chat-selection.ts";
 import { invokedSnapshot } from "../assistant/invoke.ts";
-import type { CloudEvent, SessionEnded, SetupEvent } from "../messages/record-result.ts";
+import type { CloudEvent, SetupEvent } from "../messages/record-result.ts";
 import { offerForQuestion } from "../agents/remember.ts";
 import { EventPublisher } from "@orpc/server";
 import { type Answer, cutToolArgs, GRANT_ENDED, type HarnessEvent, MODEL_KEY_REFUSED, type QuestionPayload, toolArgs } from "@dispand/runner-protocol";
@@ -10,6 +10,7 @@ import { and, type Column, count, desc, eq, gte, inArray, isNotNull, isNull, lt,
 import type { Db, Tx } from "../db/client.ts";
 import { prepared } from "../db/prepared.ts";
 import { begun, readying, readyingLapsed, stopReadying, waitsToStart } from "../workspace/readying.ts";
+import { liveSessions } from "../workspace/at-work.ts";
 import { closeSession, leftRunning } from "../workspace/open-sessions.ts";
 import { heldRefusal, notHeld } from "../workspace/gate.ts";
 import { eachScope, inRunScope, inScope, refusalOf, refuses, SYSTEM } from "../db/scope.ts";
@@ -917,24 +918,35 @@ export class Engine {
    * Ends the sessions in no turn of each workspace that gets ready to move (`workspace/readying.ts`), with what they left running
    * in the background, which would go on in a held one. Each step stays as it is, its question pending, and goes on in a new session
    * that resumes its transcript once it is owed a turn. On every tick; a session in its turn is ended as that turn ends
-   * (`endTurnAtRest`). In `only`, now, whether it gets ready or not. Never by the hold itself, which only waits for them.
+   * (`turnOver`). One told before, or whose step is over, is told again while it is listed: its runner may have missed it. In
+   * `only`, now, whether it gets ready or not. Never by the hold itself, which only waits for them.
    */
   async endAtRest(now: Date, only?: string): Promise<void> {
-    const due = and(liveAtRest, only ? eq(runs.workspaceId, only) : readying(runs.workspaceId, now));
-    await eachScope(
-      this.db,
-      (db) => readyingScopes(db, now, only),
-      async () => {
-        const listed = await this.db.select({ id: stepRuns.id, runId: stepRuns.runId }).from(stepRuns).innerJoin(runs, eq(runs.id, stepRuns.runId)).where(due);
-        for (const { id, runId } of listed)
-          await inRunScope(this.db, runId, async () => {
-            const out: Out[] = [];
-            const ending = await this.runTx(runId, (tx) => this.endStepAtRest(tx, id, due, out));
-            this.publish(out);
-            if (ending) this.stopSession(ending.sessionId!, ending.runnerId!);
-          }).catch((err: unknown) => void (heldRefusal(err) ?? logError("engine.endAtRest failed", err, { ref: id })));
-      },
-    );
+    const here = (workspaceId: SQLWrapper) => (only ? sql`${workspaceId} = ${only}` : readying(workspaceId, now));
+    const work = async () => {
+      const spaces = await this.db
+        .select({ organizationId: workspaces.organizationId, workspaceId: workspaces.id })
+        .from(workspaces)
+        .where(here(workspaces.id));
+      for (const space of spaces) await inScope(space, () => this.endAtRestIn(space.workspaceId, and(liveAtRest, here(runs.workspaceId))));
+    };
+    await eachScope(this.db, (db) => readyingScopes(db, now, only), work);
+  }
+
+  private async endAtRestIn(workspaceId: string, due: SQL | undefined): Promise<void> {
+    for (const s of await liveSessions(this.db, workspaceId)) if (!s.active || s.ending) this.stopSession(s.sessionId, s.runnerId);
+    const listed = await this.db
+      .select({ id: stepRuns.id, runId: stepRuns.runId })
+      .from(stepRuns)
+      .innerJoin(runs, eq(runs.id, stepRuns.runId))
+      .where(and(due, eq(runs.workspaceId, workspaceId)));
+    for (const { id, runId } of listed)
+      await inRunScope(this.db, runId, async () => {
+        const out: Out[] = [];
+        const ending = await this.runTx(runId, (tx) => this.endStepAtRest(tx, id, due, out));
+        this.publish(out);
+        if (ending) this.stopSession(ending.sessionId!, ending.runnerId!);
+      }).catch((err: unknown) => void (heldRefusal(err) ?? logError("engine.endAtRest failed", err, { ref: id })));
   }
 
   /** In `tx`, its run locked: marks the step's session as ending, if `due` still finds it so. Its caller tells it to. */
@@ -953,29 +965,20 @@ export class Engine {
       .update(stepRuns)
       .set({ resumeAfterSession: { sessionId: step.sessionId!, ended: false } })
       .where(eq(stepRuns.id, stepId));
-    if (step.start?.interactive) await this.moveLine(tx, step, "session-ended", out);
+    if (step.start?.interactive) {
+      const [said] = await tx
+        .insert(messages)
+        .values({
+          ...{ id: newId("msg"), ownerId: await personOf(tx, step.runId), runId: step.runId, stepRunId: stepId, role: "tool", text: "", doneAt: new Date() },
+          result: { kind: "event", event: "session-ended" },
+        })
+        .returning();
+      out.push({ type: "message", message: messageView(said!) });
+    }
     await recordStepPaused(tx, stepId, { reason: "move" });
     counts.counter("dispand.sessions.ended_to_move").add(1);
     spanEvent("engine.cli", { "dispand.cli.action": "end-at-rest", "dispand.step.id": stepId });
     return step;
-  }
-
-  /** What a move did to a chat's session, as a line of its history. */
-  private async moveLine(tx: Tx, step: StepRow, event: SessionEnded["event"], out: Out[]): Promise<null> {
-    const [said] = await tx
-      .insert(messages)
-      .values({
-        ...{ id: newId("msg"), ownerId: await personOf(tx, step.runId), runId: step.runId, stepRunId: step.id, role: "tool", text: "", doneAt: new Date() },
-        result: { kind: "event", event },
-      })
-      .returning();
-    out.push({ type: "message", message: messageView(said!) });
-    return null;
-  }
-
-  /** Tells each session to end, for the owner who moves its workspace (`stopAtWork`): its step is over, or its runner may have missed the first time. */
-  endSessionsOn(open: { sessionId: string; runnerId: string }[]): void {
-    for (const { sessionId, runnerId } of open) this.stopSession(sessionId, runnerId);
   }
 
   /** Completes a quiet chat and retires its harness while the transcript is still resumable (`Chats.settleIdleChats`). */
@@ -2330,8 +2333,8 @@ export class Engine {
         await this.delivery.dropSteers(tx, step);
         return null;
       case "turn-start":
-        // One its CLI began by itself before its end landed (`endAtRest`): cut with the session, which its chat says.
-        if (endingAtRest(step)) return step.start?.interactive ? this.moveLine(tx, step, "turn-stopped", out) : null;
+        // One its CLI began by itself before its end landed (`endAtRest`): cut with the session, whose line in its chat says so.
+        if (endingAtRest(step)) return null;
         // Provider activity proves the admitted input arrived, even if its socket write is still settling.
         if (step.harness?.kind === "codex" && step.codexInputId) {
           await tx

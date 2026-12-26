@@ -49,7 +49,8 @@
   An upgrade with conflicting legacy runner placement waits for an explicit database administrator
   assignment. Existing bearer tokens keep their values.
   Revoking a runner clears its token
-  and closes its connection, and an upgrade still in flight is refused. The runner then ends its
+  and closes its connection, and an upgrade still in flight is refused. The database is read before
+  each of its messages and with each ping, so another process that holds its connection ends it and takes nothing more. The runner then ends its
   sessions and stops their CLIs (closed as revoked, 4001, or refused at a reconnect, 401) rather
   than keeping them for a reconnect. A runner's
   frames are capped at 1 MiB, and its connection is closed past 1000 messages or 8 MiB waiting

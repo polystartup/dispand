@@ -71,8 +71,8 @@ function stepAtWork(now: Date): SQL {
 /**
  * One thing at work: a Job, named by its agent or its workflow, never by what it is about, a session a runner has (`runner`) or
  * Dispand runs, a tool's call or refresh, a poll, by its trigger's name, a plugin whose newer version is being read, or deliveries
- * going out. Or a runner that can't say what it has: `unknown`, no hello of its came since its sessions are listed; `away`, it has
- * some and isn't connected; `bare`, connected without containers, it can't make sure that what its sessions started ended.
+ * going out. Or a runner: `unknown`, no hello of its came since its sessions are listed; `bare`, without containers, it can't make
+ * sure that what its sessions started ended, connected or not; `away`, one with sessions that isn't connected, told beside them.
  */
 export type AtWork =
   | { kind: "job"; runId?: string; name: string }
@@ -83,16 +83,26 @@ export type AtWork =
 
 type Working = Exclude<AtWork, { kind: "job" | "session" }> | { kind: "job"; runId: string; name: string; conversation: boolean } | Session;
 
-/** `active`: a step going on has it, at work or waiting. `ending`: it was told to end, and its step goes on in another once it has. */
+/** `active`: a step going on has it, at work or waiting. `ending`: it was told to end, hasn't yet, and its step goes on in another once it has. */
 type Session = { kind: "session"; sessionId: string; runnerId: string; runner: string | null; runId: string | null; name: string } & Record<
   "conversation" | "active" | "ending" | "background",
   boolean
 >;
 
-/** What is at work as the organization's owner reads it: a conversation's Job without its id, which only who may open it is given, and a Job's session in its place. */
-export const shown = (working: Working[]): AtWork[] => {
+/**
+ * What is at work as the organization's owner reads it: a conversation's Job without its id, which only who may open it is given, a Job's
+ * session in its place, and which runners with sessions aren't `online`. That is told, and decides nothing: their sessions do.
+ */
+export const shown = (working: Working[], online: (runnerId: string) => boolean): AtWork[] => {
   const sessions = new Set(working.flatMap((w) => (w.kind === "session" ? [w.runId] : [])));
-  return working.flatMap((w): AtWork[] => {
+  const named = new Set(working.flatMap((w) => (w.kind === "runner" ? [w.runnerId] : [])));
+  const away = new Map(
+    working.flatMap((w) =>
+      w.kind === "session" && w.runner !== null && !named.has(w.runnerId) && !online(w.runnerId) ? [[w.runnerId, w.runner] as const] : [],
+    ),
+  );
+  const told = [...working, ...[...away].map(([runnerId, name]) => ({ kind: "runner" as const, runnerId, name, why: "away" as const }))];
+  return told.flatMap((w): AtWork[] => {
     if (w.kind !== "job" && w.kind !== "session") return [w];
     if (w.kind === "job" && sessions.has(w.runId)) return [];
     const said = { ...(w.conversation || !w.runId ? {} : { runId: w.runId }), name: w.name };
@@ -105,7 +115,10 @@ export async function liveSessions(db: Db | Tx, workspaceId: string): Promise<Se
   const active = sql<boolean>`coalesce(${inArray(stepRuns.status, ACTIVE_STEP)}, false)`;
   const of = {
     ...{ runId: runs.id, conversationId: runs.conversationId, agentName: jobAgentNameSql, workflowName: workflows.name },
-    ...{ active, ending: sql<boolean>`${active} and ${stepRuns.resumeEnded} is not null` },
+    ...{
+      active,
+      ending: sql<boolean>`${active} and ${stepRuns.resumeEnded} is false and ${stepRuns.resumeAfterSession}->>'sessionId' = ${stepRuns.sessionId}`,
+    },
   };
   const onRunners = await db
     .select({ sessionId: sql<string>`o.key`, runnerId: runners.id, runner: runners.name, background: sql<boolean>`o.value ? 'background'`, ...of })
@@ -133,24 +146,21 @@ export async function liveSessions(db: Db | Tx, workspaceId: string): Promise<Se
   );
 }
 
-/** Whether a runner is connected now (`RunnerHub.isConnected`). */
-export type Connected = (runnerId: string) => boolean;
-
-/** The runners that can't say what they have, or whose word on it isn't enough. */
-async function silentRunners(db: Db | Tx, workspaceId: string, connected: Connected): Promise<Working[]> {
+/** The runners that haven't said what they have, or whose word on it isn't enough: until they are marked gone, connected or not. */
+async function silentRunners(db: Db | Tx, workspaceId: string): Promise<Working[]> {
   const rows = await db
     .select({ id: runners.id, name: runners.name, clis: runners.clis, open: runners.openSessions })
     .from(runners)
     .where(and(eq(runners.workspaceId, workspaceId), isNull(runners.revokedAt)))
     .orderBy(runners.name, runners.id);
   return rows.flatMap(({ id, name, clis, open }) => {
-    const why = !open ? "unknown" : connected(id) ? (clis.sandboxed ? null : "bare") : Object.keys(open).length > 0 ? "away" : null;
+    const why = !open ? "unknown" : clis.sandboxed ? null : "bare";
     return why ? [{ kind: "runner" as const, runnerId: id, name, why }] : [];
   });
 }
 
 /** Everything at work in the workspace now. */
-export async function atWork(db: Db | Tx, workspaceId: string, now: Date, connected: Connected): Promise<Working[]> {
+export async function atWork(db: Db | Tx, workspaceId: string, now: Date): Promise<Working[]> {
   /** The runs with a model call under way, their Job over or not. */
   const calling = db
     .select({ id: stepRuns.runId })
@@ -219,7 +229,7 @@ export async function atWork(db: Db | Tx, workspaceId: string, now: Date, connec
       ...{ kind: "job" as const, runId, name: agentName ?? workflowName ?? "", conversation: conversationId !== null },
     })),
     ...(await liveSessions(db, workspaceId)),
-    ...(await silentRunners(db, workspaceId, connected)),
+    ...(await silentRunners(db, workspaceId)),
     ...calls.map(({ name }) => ({ kind: "tool" as const, name })),
     ...polling.map(({ name }) => ({ kind: "poll" as const, name })),
     ...reading.map(({ name }) => ({ kind: "plugin" as const, name })),
@@ -244,11 +254,11 @@ async function sendingNow(db: Db | Tx, workspaceId: string, after: Date): Promis
 }
 
 /** Refuses a hold while anything is at work, with what is (`data.atWork`). In the transaction that holds, its lock taken (`lockHold`). */
-export async function refuseAtWork(tx: Tx, workspaceId: string, now: Date, connected: Connected): Promise<void> {
-  const busy = await atWork(tx, workspaceId, now, connected);
+export async function refuseAtWork(tx: Tx, workspaceId: string, now: Date, online: (runnerId: string) => boolean): Promise<void> {
+  const busy = await atWork(tx, workspaceId, now);
   if (busy.length === 0) return;
   const [row] = await tx.select({ name: workspaces.name }).from(workspaces).where(eq(workspaces.id, workspaceId));
   const refusal = new ORPCError("CONFLICT", message("workspace.atWork", { workspace: row?.name ?? "" }));
-  Object.assign(refusal.data, { atWork: shown(busy) });
+  Object.assign(refusal.data, { atWork: shown(busy, online) });
   throw refusal;
 }
