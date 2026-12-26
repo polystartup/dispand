@@ -260,6 +260,26 @@ test("a page starts the agents and workflows it declares, for the person who has
   await expect(s.use(id, "runs_start", { workflowId: workflow.id }, pat)).rejects.toMatchObject(refused);
 });
 
+test("a page starts no private trigger, whoever has it open, its owner included; opened to the workspace, it does", async () => {
+  const s = await setup();
+  const pat = await personContext(s.owner, "pat", "member");
+  const button = { agentId: s.agent.id, name: "Reorder", instructions: "Reorder what is low.", config: { kind: "manual", placement: "button" } as const };
+  const { id: triggerId } = await call(router.triggers.create, { ...button, access: "private" }, { context: pat });
+  const id = await s.page({ startAgents: [triggerId] });
+  const started = () => s.owner.db.select({ cause: runs.cause }).from(runs).where(eq(runs.triggerId, triggerId));
+  await expect(s.use(id, "jobs_start", { triggerId }, pat)).rejects.toMatchObject({ code: "FORBIDDEN", data: { key: "pages.notAllowed" } });
+  // To anyone else, it isn't there.
+  await expect(s.use(id, "jobs_start", { triggerId })).rejects.toMatchObject({ code: "NOT_FOUND", data: { key: "triggers.notFound" } });
+  // Made private once the call had looked: refused as the Job is made.
+  await expect(pat.engine.startJob(triggerId, "pat", undefined, undefined, undefined, id)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  expect(await started()).toEqual([]);
+  // Pressed on its agent's page, it is its owner's to start.
+  await call(router.jobs.start, { triggerId }, { context: pat });
+  await call(router.triggers.update, { id: triggerId, access: "workspace" }, { context: pat });
+  await s.use(id, "jobs_start", { triggerId });
+  expect((await started()).map((r) => r.cause!.kind).sort()).toEqual(["page", "user"]);
+});
+
 test("a page's change whose Audit row can't be written isn't made, whichever call makes it", async () => {
   const s = await setup();
   const count = await call(router.fields.create, { tableId: s.stock.id, name: "Count", type: "number" }, { context: s.owner });

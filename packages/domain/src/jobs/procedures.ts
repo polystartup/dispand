@@ -37,6 +37,7 @@ const start = memberProcedure
       .select({
         id: triggers.id,
         config: triggers.config,
+        access: triggers.access,
         enabled: triggers.enabled,
         agent: { id: agents.id, name: agents.name, workspaceId: agents.workspaceId, harnessId: agents.harnessId },
       })
@@ -47,7 +48,9 @@ const start = memberProcedure
     if (trigger.config.kind !== "manual") throw new ORPCError("BAD_REQUEST", message("jobs.manualOnly"));
     if (!trigger.enabled) throw new ORPCError("BAD_REQUEST", message("jobs.disabled"));
     // Asked again here: the trigger may have changed since the page was approved.
-    if (context.fromPage && trigger.config.placement === "chat") throw new ORPCError("FORBIDDEN", message("pages.notAllowed"));
+    // A private one starts from no page, its owner's press included: whoever wrote the page would choose when.
+    if (context.fromPage && (trigger.config.placement === "chat" || trigger.access !== "workspace"))
+      throw new ORPCError("FORBIDDEN", message("pages.notAllowed"));
     if (context.job && input.chatSelection) throw new ORPCError("FORBIDDEN", message("auth.ownerOnly"));
     if (context.job && input.skillId) throw new ORPCError("FORBIDDEN", message("workflows.ownerSkill"));
     const runId = await context.engine

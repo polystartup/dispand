@@ -660,8 +660,8 @@ export class Engine {
     // Every Job of a private agent is its owner's, in a conversation of theirs: made private since its caller looked, it has none for anyone else.
     if (agent.access !== "workspace" && (agent.access !== "private" || !ownerId || ownerId !== agent.ownerId))
       throw new EngineError("NOT_FOUND", message("agent.notFound"));
-    // A private trigger's Jobs are its owner's: made private since its caller looked, it starts none for anyone else, nor once they left.
-    if (trigger && trigger.access !== "workspace" && (!ownerId || ownerId !== trigger.ownerId || !(await stands(tx, trigger))))
+    // A private trigger's Jobs are its owner's: made private since its caller looked, it starts none for anyone else, nor once they left, nor from a page.
+    if (trigger && trigger.access !== "workspace" && (cause.kind === "page" || !ownerId || ownerId !== trigger.ownerId || !(await stands(tx, trigger))))
       throw new EngineError("NOT_FOUND", message("triggers.notFound"));
     const root =
       given ??
