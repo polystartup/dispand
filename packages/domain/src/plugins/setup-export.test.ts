@@ -416,6 +416,11 @@ test("a tool by URL goes out with its address's origin only, whatever the rest h
   const unticked = await exported(context, [id]);
   expect(unticked).toMatchObject({ problems: [], draft: { tools: [], agents: [{ tools: [] }] } });
   expect(leftBehind(unticked).urlTools).toEqual(byUrl.map((t) => t.name));
+
+  // The host goes as written, which the manager reads in full: highlighted when it looks like a key.
+  const host = await add("Host", `https://${"a1b2c3d4".repeat(4)}.host.example/mcp`);
+  await call(router.agents.create, { name: "Hosted", harnessId, systemPrompt: "Work.", toolIds: [host.id] }, { context });
+  expect((await exported(context)).flags).toEqual([{ path: `tools.${byUrl.length}.url`, kind: "key" }]);
 });
 
 test("a key in base64 is flagged, and so is a row's id inside a text; a choice's id never is", async () => {
