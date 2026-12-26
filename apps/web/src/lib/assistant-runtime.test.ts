@@ -466,7 +466,7 @@ test("a model switch is Dispand's line in its place, never a tool trace of the t
   );
   const line = thread.find((m) => m.id === "w");
   expect(line?.content).toEqual([{ type: "tool-call", toolCallId: "w", toolName: SWITCH_TOOL, args: {}, result: switched }]);
-  expect(JSON.stringify(thread.filter((m) => m.id.startsWith("work:")))).not.toContain("switch");
+  expect(JSON.stringify(thread.filter((m) => m.id?.startsWith("work:")))).not.toContain("switch");
 });
 
 test("proposals asked since one request stack under the first of them; a new request starts a new stack", () => {
