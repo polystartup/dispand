@@ -135,6 +135,7 @@ These kinds stay behind with no line, because they are never part of a file:
 - **Memory**.
 - **Rows and files**.
 - **People and their roles**.
+- **Teams**.
 - **Harnesses and runners**.
 
 ### Permissions

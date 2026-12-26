@@ -264,6 +264,7 @@ test("a trigger held here arrives off: what reaches it would otherwise start its
 test("nothing private goes out: what a draft doesn't carry is left behind by name", async () => {
   const { context: owner } = await workspace();
   await personContext(owner, "zelda", "member");
+  await call(router.workspace.createTeam, { name: "Payroll", people: ["zelda"] }, { context: owner });
   const { workspaceId, ownerId, db } = owner;
   const { harnessId, runnerId } = await harnessIn(db, workspaceId, ownerId);
   const stem = await ensureAssistant(db, ownerId, harnessId, workspaceId);
@@ -337,6 +338,7 @@ test("nothing private goes out: what a draft doesn't carry is left behind by nam
     memory: ["shared name"],
     rows: ["Clients"],
     people: ["Ada", "zelda"],
+    teams: ["Payroll"],
     harnesses: ["Models", "Elsewhere", "Elsewhere"],
   });
 
