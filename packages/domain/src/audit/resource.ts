@@ -47,7 +47,7 @@ export const RESOURCE_OF: Record<string, AuditResource> = {
   workspace_delete_team: "team",
   // `skills_search`: a search of the skill directory, outside the workspace: no row of its own.
   skills: "workspace",
-  // `files_read`: a file the Job read, named in its details.
+  // `files_read`: a file the Job read, named in its details. `files_search`: how many it found.
   files: "job",
   // `starters_get`: the setups Dispand ships, the same for every workspace: no row of their own.
   starters: "workspace",

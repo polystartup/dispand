@@ -50,15 +50,19 @@ Any other file, of another Job, of a table outside its agent's or of a private c
 
 Stem doesn't have the tool, so neither has an AI app connected to the workspace.
 
-## Documents read for search
+## Agents search your documents
 
-Dispand reads the text of the documents kept in **Files** fields and keeps it beside each file, so they can be searched by their words. Neither you nor an agent can search it yet.
+Ask an agent that works on a table of documents, such as "which contracts renew before March?" or "find the last quote we sent Acme". It searches the documents kept in the **Files** fields of its tables by their words with its `files_search` tool, opens those it needs with `files_read`, then answers. There is no search box for people.
+
+An agent has the tool when it has **Work on data**, and finds only files that a row of one of its tables holds at that moment. A search gives it at most 20 files, best match first, each with its name, its row and up to three short passages. On a cloud harness, the conversation shows the words of each search. The Audit records the table, if the agent named one, and how many files were found, never the words. Stem doesn't have the tool, so neither has an AI app connected to the workspace.
+
+An agent can put a phrase in quotes to find its words in that order, and `-` before a word to leave out documents that hold it. Both work best on words that matter: a phrase far into a long document can be missed, and a common word such as "will" or "son" may not be left out.
 
 - **What is read.** Text files (UTF-8 or Windows-1252), PDFs that hold text, and Word (`.docx`) and Excel (`.xlsx`, `.xlsm`) files, as [Word and Excel files](#word-and-excel-files) says. Dispand tells what a file is by its content, never by its name.
 - **What is not.** Images, scans without a text layer, files protected by a password, old Office formats and every other format. A file attached to a chat, or that a tool returned to a Job, is not read until a table keeps it.
-- **How soon.** A new file is read within a minute or two. Dispand reads at most four files every 15 seconds for the whole install, the oldest first, so files already stored when you upgrade, or many files added at once, can take hours.
+- **How soon.** A new file is read within a minute or two. While files of its tables still wait to be read, a search tells the agent so. Dispand reads at most four files every 15 seconds for the whole install, the oldest first, so files already stored when you upgrade, or many files added at once, can take hours.
 - **How much.** The first 200,000 characters of a file, and the first 300 pages of a PDF.
-- **Languages.** English and French words are kept so that they match their plural and other forms. Words of other languages match only as they are written. Accents and capitals don't matter.
+- **Languages.** English and French words match their plural and other forms. Words of other languages match only as they are written. Accents and capitals don't matter.
 
 The text is removed with its file. See [Data retention](../workspace/retention.md#what-content-removal-takes-and-keeps).
 
