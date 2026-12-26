@@ -390,7 +390,13 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "a sign-in begun and never finished, then disconnected, ended no account: a trigger allowed before uses the first one made";
   [`provided-client.test.ts`](packages/domain/src/tools/provided-client.test.ts): "a private Gmail account signed in to again is told apart by its mailbox's address, asked of Gmail once per sign-in, with no scope more, and kept sealed";
   [`microsoft-mail.test.ts`](packages/domain/src/tools/microsoft-mail.test.ts): "a private %s account signed in to again is told apart by what Graph says of it, once per sign-in, with no scope more".
-- **An opening to the workspace covers only the accounts its page named, or a proposal's card, whatever the agent has then, had before or is given since; a Job of such a trigger uses one only while the trigger's agent has its tool.**
+- **Every stored use of a private account is the list its person was shown: a path that showed none stores none, and none is used once the agent has its tool no more.**
+  [`private-grants.test.ts`](packages/domain/src/triggers/private-grants.test.ts): "%s: a tool the agent is given meanwhile isn't used, and nothing is once the agent loses it",
+  "a yes to the agent %s is for the account it named: not for one of a tool the agent is given meanwhile",
+  "every writer of what allows a person's private account is listed, with the paths that go through it",
+  "every migration that writes them is listed, and none fills them since what was stored before pages named it was emptied";
+  [`trigger-opened-for-migration.test.ts`](packages/domain/src/db/trigger-opened-for-migration.test.ts): "0239 ends what every trigger was opened for before its page named it, and leaves who opened it, its access and what they allowed the agent".
+- **An opening covers only the accounts its page named, or a proposal's card, whatever the agent has then, had before or is given since; a trigger's Job uses one only while the trigger's agent has its tool.**
   [`private-named.test.ts`](packages/domain/src/triggers/private-named.test.ts): "a colleague gives the agent another tool of private accounts while the owner %s on a page that named Mail alone: no Job of the workspace uses it, %s first",
   "opening a trigger, or allowing it again, carries over nothing it was for before: a tool given back needs allowing",
   "an opening that names no account is for none, from a page and from a card, and a trigger open already keeps its own when a save names none",
