@@ -60,10 +60,116 @@ jobs:
       - run: .github/pull-image.test.sh
       # A throwaway server only this job reaches.
       - run: .github/start-postgres.sh postgres dispand -p 5432:5432
-      - run: pnpm --filter @dispand/domain test --shard="$SHARD"
+      - run: pnpm --filter @dispand/domain test --shard="$SHARD" --reporter=default --reporter=junit --outputFile.junit=.vitest/junit.xml
         env:
           SHARD: ${{ matrix.shard }}
           DISPAND_TEST_DATABASE_URL: postgres://dispand:dispand@localhost:5432/dispand
+      # The JUnit results, for the test-results job: a failed upload fails nothing.
+      - if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: junit-postgres-${{ strategy.job-index }}
+          path: packages/domain/.vitest/junit.xml
+          include-hidden-files: true
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 1
+
+  # Test results for Mergify Test Engine, which lists unstable tests and changes no result: retries and
+  # quarantine stay off, and every step here may fail without failing the run (no check waits for this
+  # job). It runs none of the repository's code (no checkout): it reads the test jobs' JUnit files and
+  # uploads names, times and each failure's first line, without the tests' output or stack traces.
+  # A test is known by its job name: one per suite, whatever shard ran it. GitHub gives no ID token to
+  # pull requests from forks or from Dependabot: skipped there.
+  test-results:
+    name: Test results to Mergify
+    needs: [ci, postgres]
+    if: >-
+      !cancelled() && github.actor != 'dependabot[bot]' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      # Exchanged for a Mergify token under its trust policy for this repository (CI Reporting only).
+      # npm's trusted publisher accepts only release-please.yml's tokens in the release environment.
+      id-token: write # nosemgrep (the OIDC permission, not a token)
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          pattern: junit-*
+          path: junit
+      - name: Keep names, times and failure messages only
+        continue-on-error: true
+        shell: python3 {0}
+        run: |
+          import pathlib, xml.etree.ElementTree as ET
+          for i, path in enumerate(sorted(pathlib.Path("junit").glob("*/**/*.xml"))):
+              artifact, inner = path.parts[1], "/".join(path.parts[2:])
+              kind = artifact.removeprefix("junit-")
+              # unit-1, postgres-0, e2e-main-1: one group per suite; browsers-firefox stays whole.
+              group = kind.split("-", 1)[0] if kind.startswith(("unit-", "postgres-", "e2e-")) else kind
+              # Vitest names a file from its package: keep the package, so two packages' files differ.
+              if "/.vitest/" in inner:
+                  prefix = inner.split("/.vitest/")[0] + "/"
+              elif group in ("unit", "postgres"):
+                  prefix = "packages/domain/"
+              else:
+                  prefix = ""
+              tree = ET.parse(path)
+              for parent in tree.iter():
+                  for child in list(parent):
+                      if child.tag in ("system-out", "system-err", "properties"):
+                          parent.remove(child)
+                      elif child.tag in ("failure", "error", "skipped"):
+                          child.text = None
+                          message = (child.get("message") or "").strip().splitlines()
+                          if message:
+                              child.set("message", message[0][:300])
+                  parent.attrib.pop("hostname", None)
+                  if parent.tag == "testsuite" and prefix:
+                      parent.set("name", prefix + parent.get("name", ""))
+                  if parent.tag == "testcase" and prefix:
+                      parent.set("classname", prefix + parent.get("classname", ""))
+              out = pathlib.Path("out", group)
+              out.mkdir(parents=True, exist_ok=True)
+              tree.write(out / f"{artifact}-{i}.xml", encoding="utf-8", xml_declaration=True)
+      - if: hashFiles('out/unit/*.xml') != ''
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: mergifyio/gha-mergify-ci@38c4f171f21948319a043e200c91b01aec0faa61 # v50
+        with:
+          job_name: Unit tests
+          report_path: out/unit/*.xml
+      - if: hashFiles('out/postgres/*.xml') != ''
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: mergifyio/gha-mergify-ci@38c4f171f21948319a043e200c91b01aec0faa61 # v50
+        with:
+          job_name: Domain tests on PostgreSQL
+          report_path: out/postgres/*.xml
+      - if: hashFiles('out/e2e/*.xml') != ''
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: mergifyio/gha-mergify-ci@38c4f171f21948319a043e200c91b01aec0faa61 # v50
+        with:
+          job_name: End-to-end tests
+          report_path: out/e2e/*.xml
+      - if: hashFiles('out/browsers-firefox/*.xml') != ''
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: mergifyio/gha-mergify-ci@38c4f171f21948319a043e200c91b01aec0faa61 # v50
+        with:
+          job_name: Artifact frame isolation (firefox)
+          report_path: out/browsers-firefox/*.xml
+      - if: hashFiles('out/browsers-webkit/*.xml') != ''
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: mergifyio/gha-mergify-ci@38c4f171f21948319a043e200c91b01aec0faa61 # v50
+        with:
+          job_name: Artifact frame isolation (webkit)
+          report_path: out/browsers-webkit/*.xml
 
   # One name for the shards above, for the ruleset once they are a required check: it fails when one
   # of them failed or was cancelled, and stays the same when the shards change. Skipped shards pass

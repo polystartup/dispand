@@ -65,14 +65,25 @@ jobs:
         include:
           # packages/domain holds most of the suite: split in shards. The other packages run whole.
           # Each shard also writes a blob report (its results and coverage), merged by the coverage job.
-          - { name: domain 1/2, shard: 1, timeout: 20, command: pnpm --filter @dispand/domain test --shard=1/2 --reporter=default --reporter=blob }
-          - { name: domain 2/2, shard: 2, timeout: 20, command: pnpm --filter @dispand/domain test --shard=2/2 --reporter=default --reporter=blob }
-          - { name: other packages, timeout: 15, command: "pnpm --filter !@dispand/domain -r test" }
+          - { name: domain 1/2, shard: 1, timeout: 20, command: pnpm --filter @dispand/domain test --shard=1/2 --reporter=default --reporter=blob --reporter=junit --outputFile.junit=.vitest/junit.xml }
+          - { name: domain 2/2, shard: 2, timeout: 20, command: pnpm --filter @dispand/domain test --shard=2/2 --reporter=default --reporter=blob --reporter=junit --outputFile.junit=.vitest/junit.xml }
+          - { name: other packages, timeout: 15, command: "pnpm --filter !@dispand/domain -r test --reporter=default --reporter=junit --outputFile.junit=.vitest/junit.xml" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
       - run: pnpm install --frozen-lockfile
       - run: ${{ matrix.command }}
+      # Each package's JUnit results, for ci.yml's test-results job: a failed upload fails nothing.
+      - if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: junit-unit-${{ matrix.shard || 'other' }}
+          path: "*/*/.vitest/junit.xml"
+          include-hidden-files: true
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 1
       # A failed upload fails only the coverage job, never this one (Check needs it).
       - if: matrix.shard
         continue-on-error: true
@@ -196,9 +207,20 @@ jobs:
       # add fonts, through a minute of apt.
       - run: pnpm exec playwright install chromium
       # E2E_PROJECT makes the config start only this project's app.
-      - run: pnpm run test:e2e --project="$E2E_PROJECT"
+      - run: pnpm run test:e2e --project="$E2E_PROJECT" --reporter=list,junit
         env:
           E2E_PROJECT: ${{ matrix.project }}
+          PLAYWRIGHT_JUNIT_OUTPUT_FILE: ${{ github.workspace }}/junit/e2e.xml
+      # The JUnit results, for ci.yml's test-results job: a failed upload fails nothing.
+      - if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: junit-e2e-${{ matrix.project }}
+          path: junit/e2e.xml
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 1
       # A failed test's trace and screenshots (playwright.config.ts keeps them on failure only).
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -245,9 +267,19 @@ jobs:
           done
         working-directory: apps/web
       - run: pnpm exec playwright install --with-deps ${{ matrix.browser }}
-      - run: pnpm run test:e2e --project=assistant --grep "$SPECS"
+      - run: pnpm run test:e2e --project=assistant --grep "$SPECS" --reporter=list,junit
         env:
           E2E_BROWSER: ${{ matrix.browser }}
+          PLAYWRIGHT_JUNIT_OUTPUT_FILE: ${{ github.workspace }}/junit/e2e.xml
+      - if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: junit-browsers-${{ matrix.browser }}
+          path: junit/e2e.xml
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 1
 
   check:
     name: Check

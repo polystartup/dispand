@@ -1,11 +1,21 @@
-# GitHub Actions and SonarQube Cloud
+# GitHub Actions, SonarQube Cloud and Mergify Test Engine
 
-- **Only the SonarQube scan job can request a GitHub OIDC token for analysis.**
+- **Only the SonarQube scan job and the test results job can request a GitHub OIDC token.**
   [The CI caller](../../.github/workflows/ci.yml) delegates `id-token: write` to the reusable
   workflow. [That workflow](../../.github/workflows/node-ci.yml) grants it only to the
   `sonar` job. The scan runs on pushes to `main` and same-repository pull requests, with
   Dependabot excluded. Fork pull requests and merge-queue runs, GitHub's or Mergify's
   (its `mergify/merge-queue/` batch branches), cannot take this path.
+  [The CI caller](../../.github/workflows/ci.yml)'s `test-results` job is the other one. It checks
+  out no code and runs none of the repository's: it downloads the test jobs' JUnit artifacts and
+  uploads them with the pinned `mergifyio/gha-mergify-ci` action. Mergify's trust policy exchanges
+  its token for a CI Reporting token on this repository only. Neither token can publish to npm,
+  whose trusted publisher accepts only `release-please.yml` in the `release` environment.
+- **Mergify Test Engine only lists unstable tests.** Retries and quarantine are off. Every step of
+  the upload may fail without failing the run, and no required check waits for it. It receives test
+  names, files, durations, outcomes and the first line of each failure message (at most 300
+  characters). The job drops the tests' output, stack traces and the runner's host name before the
+  upload. Fork and Dependabot pull requests get no token and upload nothing.
 - **Pull request runs read the stack and may re-run their own workflows, nothing more.**
   [The stack check](../../.github/workflows/stack.yml) gets `pull-requests: read` to see whether
   another open pull request is based on this one and whether it carries the `full-ci` label. It
