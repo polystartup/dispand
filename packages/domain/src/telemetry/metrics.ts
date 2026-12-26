@@ -34,6 +34,8 @@ export const METRICS = {
   "dispand.office.read": ["dispand.result", "dispand.office.kind"],
   // A table's file read for search (`data/file-text.ts`): ok, cut, none, unreadable or too-large; text, pdf, word, excel, image or other, `office` when its reader couldn't tell which.
   "dispand.files.extracted": ["dispand.result", "dispand.office.kind"],
+  // A Job's search of its tables' documents (`platform/files-search.ts`): ok, none, unsearchable (no word to look for) or failed.
+  "dispand.files.searched": ["dispand.result"],
   // A Job's file handed over in its chat (`platform/files-save.ts`): ok, invalid, not-found, refused (a limit) or failed.
   "dispand.files.saved": ["dispand.result"],
   // A runner's copy of a file a session's agent read into its run folder (`files.fetch`): ok, refused or failed.
