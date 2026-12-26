@@ -49,6 +49,7 @@ const LISTED: [string, string][] = [
   ["packages/domain/src/exports/scope.ts", EXPORT],
   ["packages/domain/src/exports/setup.ts", EXPORT],
   ["packages/domain/src/harnesses/procedures.ts", COUNTS],
+  ["packages/domain/src/imports/start.ts", "asks whether a workspace has one at all, for its organization's owner, and reads no value"],
   ["packages/domain/src/jobs/consults.ts", RULE],
   ["packages/domain/src/jobs/did.ts", COUNTS],
   ["packages/domain/src/jobs/failures.ts", RULE],

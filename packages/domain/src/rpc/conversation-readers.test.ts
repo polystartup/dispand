@@ -78,6 +78,8 @@ const OTHERS: Record<string, string[]> = {
     ...["organization.directory", "organization.archived", "organization.retention", "organization.workspaceDeletion"],
     // What the check lists of a private conversation, page or memory is its kind, never its name (`exports/export.test.ts`).
     ...["organization.exportPlan", "organization.confirmation"],
+    // Of the private things of a file its owner uploaded, how many there are (`imports/import.test.ts`).
+    ...["organization.importStatus", "organization.importReview"],
   ],
   "what is at work, by an agent's or a tool's name: of a conversation's Job, not even its id": ["organization.workLeft"],
   "the setups Dispand ships, the same for everyone": ["starters.get"],
@@ -92,7 +94,7 @@ const CHANGES = new Set(
     "revoke refreshClis installUpdate startEnrollment endSubscription setPinned setLimit setToolPermission setNativePlugins removeCliRule ensureAssistant draft",
     "setFile removeFile setUp resetOverride addServer resolveConflict applyTableChange approveNative setAutoUpdate setReleaseNotes setScheduleEnabled saveLayout setPrimitive reorder",
     "retype editFiles upload hold authorize installFromCatalog addFromCatalog fillSettings tickSetupStep postponeSetup sendSetupStep setPollable setActionEnabled invite acceptInvitation",
-    "registerInvitation revokeInvitation removePerson setCheckpoint setFilesLimit setStrictPermissions assign unassign removeMember archiveMember",
+    "registerInvitation revokeInvitation removePerson setCheckpoint setFilesLimit setStrictPermissions importPart importDiscard assign unassign removeMember archiveMember",
     "restoreMember transferOwnership setRetention deleteWorkspace stopJobs dropItems setBudget setJobLimit setTimeZone setPrice setPlanLimit continuePastPlanLimit topUp approvePairing refusePairing replaceUrl setSignature",
     "disconnect import importFile importNew rerun markRead holdWorkspace releaseWorkspace readyWorkspace stopAtWork cancelReadying markRunnerGone confirm",
   ].flatMap((line) => line.split(" ")),

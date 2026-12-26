@@ -179,6 +179,7 @@ test("getApp opens and migrates, then starts the background work in order; close
     "closeInterruptedItems",
     "sweepContent",
     "sweepGrants",
+    "sweepImports",
     "followPlugins",
     "push.start",
     "sweepAudit",

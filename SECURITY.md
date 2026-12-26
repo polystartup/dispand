@@ -270,6 +270,16 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "an export and a release each need the owner confirmed in the last five minutes, in the session that asks",
   "each export writes one Audit row, of kinds and counts, and tells every member in their Inbox".
 
+- **A file to import is untrusted, and only its owner's to load.** Only the organization's owner uploads or reviews one, confirmed again, into an empty workspace of theirs or
+  one that was moved away. It waits encrypted, as it came, within a ceiling and for a day; no plain copy reaches the disk. It chooses no
+  organization, workspace, person, id or path, and its review writes nothing.
+  [`import.test.ts`](packages/domain/src/imports/import.test.ts): "only the organization's owner uploads or reviews a file, confirmed again: not a manager, a member or a Job, nor for another's workspace",
+  "while a file waits and is reviewed, nothing plain reaches the disk, and only the file stays there",
+  "a file is refused with what is wrong and where: a newer format, a cut or a changed one, a value over its limit, an id of nothing, an id of a workspace",
+  "uploads take no more of the disk than their ceiling and what must stay free, together, and each waits a day at most for its next part",
+  "a file uploaded in parts, one sent again after a cut, is reviewed with the exact counts, and nothing is written";
+  [`ids.test.ts`](packages/domain/src/imports/ids.test.ts): "every id the fixture's records hold is a new one of this install, wherever it is, and none of the archive's is left".
+
 ### [Agents](docs/security/agents.md)
 
 - **An agent's Job reaches the workspace's data only through declared tools, within what its agent was given.**
