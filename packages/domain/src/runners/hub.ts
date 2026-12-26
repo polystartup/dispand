@@ -793,6 +793,7 @@ export class RunnerHub {
     else if (msg.type === "subscription.enroll") await this.enroll(conn, msg);
     else if (msg.type === "grant.check") await (personalSwitch.on ? this.checkGrant(conn, msg) : this.refusePersonal(conn, msg));
     else if (msg.type === "plan.limits") await this.planLimits(conn, msg);
+    else if (msg.type === "runner.disk") await this.disk(conn, msg);
     else if ("requestId" in msg) await this.reply(conn, msg);
     else await this.event(conn, state, msg);
     await this.catchUp(conn, state);
@@ -840,6 +841,15 @@ export class RunnerHub {
       const planLimits = { ...stored.planLimits, [harness]: { ...limits, windows, reportedAt: new Date().toISOString() } };
       await tx.update(runners).set({ planLimits }).where(own);
     });
+  }
+
+  /** The runner's disk after its hello and each cleanup sweep: the latest replaces what came before, stamped as it arrives. */
+  private async disk(conn: Connection, msg: Extract<RunnerToServer, { type: "runner.disk" }>) {
+    const { type: _type, ...disk } = msg;
+    await this.db
+      .update(runners)
+      .set({ disk: { ...disk, reportedAt: new Date().toISOString() } })
+      .where(eq(runners.id, conn.runnerId));
   }
 
   private async personalLimits(conn: Connection, harness: SubscriptionStatus["harness"], enrollmentId: string, limits: PlanLimits | null) {

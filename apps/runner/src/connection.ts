@@ -38,6 +38,8 @@ export type ConnectionOptions = {
   backlogPath?: string;
   /** Built at each (re)connect, so it lists the sessions live at that moment (and reads what it reports then). */
   hello: () => Hello | Promise<Hello>;
+  /** Called once each connection's `hello` is sent. */
+  onReady?: () => void;
   /** Every server message but acks, which the connection handles. */
   onMessage: (msg: Exclude<ServerToRunner, { type: "ack" }>) => void;
   /** A reconnect waits a random time up to `initialMs`, doubled by each attempt since the last catch-up, at most `maxMs` (default 1 s, 30 s). */
@@ -232,6 +234,7 @@ export class Connection {
       this.write(ws, JSON.stringify(said));
       this.ready = true;
       this.pump();
+      this.options.onReady?.();
     };
     ws.on("open", () => void opened());
     ws.on("message", (data) => this.receive((data as Buffer).toString()));
@@ -443,7 +446,8 @@ export class Connection {
           | "files.sent"
           | "subscription.enroll"
           | "grant.check"
-          | "plan.limits";
+          | "plan.limits"
+          | "runner.disk";
       }
     >,
   ): boolean {

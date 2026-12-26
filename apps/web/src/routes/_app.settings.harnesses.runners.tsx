@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { harnessTabs, type Runner } from "../components/settings/HarnessSheet.tsx";
 import { Empty, List, OutdatedRunners, StatusDot } from "../components/settings/parts.tsx";
+import { DiskLow } from "../components/settings/RunnerDisk.tsx";
 import { cliSummary, RunnerSheet } from "../components/settings/RunnerSheet.tsx";
 import { useSubscriptions } from "../components/settings/Subscriptions.tsx";
 import { Tabs } from "../components/settings/Tabs.tsx";
@@ -77,6 +78,7 @@ function Runners() {
                       {held.length > 0 && <span> · {t("subscription.enrolledShort")}</span>}
                       {held.some((e) => e.signInNeeded) && <span className="ml-2 font-medium text-danger">{t("subscription.signInNeededShort")}</span>}
                     </span>
+                    <DiskLow runner={r} />
                   </span>
                   <StatusDot status={r.status} />
                 </button>

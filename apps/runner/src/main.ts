@@ -39,6 +39,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, rm } from "node:fs/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 import { DAY_MS, LastUse } from "./cleanup.ts";
+import { sendDiskReport } from "./disk.ts";
 import {
   CODEX_STORE_CONFIG,
   markCodexSignIn,
@@ -306,10 +307,11 @@ async function stoppable<T>(wait: () => Promise<T>): Promise<T> {
   }
 }
 
-/** Removes the run folders nobody used for `keepRunsDays` days, once a day; the sweep now only dates them. */
-async function cleanUpDaily(sessions: Sessions): Promise<never> {
+/** Removes the run folders nobody used for `keepRunsDays` days, once a day; the sweep now only dates them. `swept` after each. */
+async function cleanUpDaily(sessions: Sessions, swept: () => void): Promise<never> {
   for (;;) {
     await sessions.cleanUpRuns();
+    swept();
     await sleep(DAY_MS, undefined, { ref: false });
   }
 }
@@ -512,6 +514,7 @@ async function run(args: string[]) {
       // In order per session (`Sessions.handle`): one session's slow start holds up no other.
       sessions.receive(msg).catch((err: unknown) => console.error("dispand-runner:", err));
     },
+    onReady: () => void sendDiskReport(config, sessions, conn),
     // Dispand has been unreachable too long: stop working rather than keep piling up events.
     onBacklogFull: () => sessions.stopAll("Dispand unreachable: the runner's backlog is full"),
     // No relayed stream stays open without Dispand, and no check pending can pass.
@@ -617,7 +620,7 @@ async function run(args: string[]) {
   ).catch((err: unknown) => console.error(`dispand-runner: \`dispand-runner enroll\` can't reach this runner: ${(err as Error).message}`));
   // Connected once the check has settled: Dispand resumes lost sessions as soon as the runner says hello.
   await checked;
-  void cleanUpDaily(sessions);
+  void cleanUpDaily(sessions, () => void sendDiskReport(config, sessions, conn));
   conn.start();
   console.log(`dispand-runner ${pkg.version}: connecting to ${config.server}`);
 }

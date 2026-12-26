@@ -86,6 +86,11 @@
   transaction that writes them, and they go with the enrollment. A window kept from an earlier report, or
   reported again as it is stored (same key, percent and reset: the runner sends the ones an update left out), says when it
   first came (`reportedAt`), so it never passes for newer than another runner's. Only its subscriber reads them (`spending.mine`).
+- **Disk (protocol 61):** after each `hello` and each cleanup sweep, the runner sends `runner.disk` (not a session event, not
+  acked): the free and total bytes of its first root's file system, the bytes its run folders held at the last sweep (null, not
+  measured yet, until the first one of its process has summed them) and `keepRunsDays`, null while cleanup is off. The
+  server keeps the latest per runner (`runners.disk`, null before the first), stamped as it arrives, and the runners list
+  gives it.
 - **Usage reports and holds (protocol 42):** a session reports the tokens its CLI's calls used
   in `usage` events, before the end of the turn they belong to: per model, the counts since its
   last report (uncached input, cache reads, cache writes and of them those kept an hour, output

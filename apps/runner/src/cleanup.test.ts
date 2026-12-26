@@ -5,6 +5,8 @@ import { join } from "node:path";
 import type { Options, query, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { HarnessEvent, SessionStart } from "@dispand/runner-protocol";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { Connection } from "./connection.ts";
+import { sendDiskReport } from "./disk.ts";
 import type { Sandbox } from "./sandbox/worker.ts";
 import { Sessions, type SessionsOptions } from "./sessions.ts";
 
@@ -764,3 +766,36 @@ test("no folder goes while live, within the period of a use, or after a refused 
   if (seeds >= 40)
     expect(Object.keys(stats).sort()).toEqual(["first start behind", "new", "refused, being removed", "refused, not saved", "removed", "resumed"]);
 }, 600_000);
+
+test("each sweep sums what the run folders left hold, without their transcripts, cleanup on or off; one that fails keeps the last sum", async () => {
+  const on = await machine(90, { old: 91, recent: 1, today: 0 });
+  const runner = on.runner();
+  expect(runner.runsBytes).toBeNull();
+  // The sweep at the runner's start removes nothing, and sums all the same.
+  await runner.cleanUpRuns(NOW);
+  expect(runner.runsBytes).toBe(2_100_000);
+  await runner.cleanUpRuns(NOW);
+  expect(runner.runsBytes).toBe(1_400_000);
+  await rm(join(on.root, "runs"), { recursive: true });
+  await symlink(on.state, join(on.root, "runs"));
+  await runner.cleanUpRuns(NOW);
+  expect(runner.runsBytes).toBe(1_400_000);
+  const off = (await machine(undefined, { old: 91, recent: 1 })).runner();
+  await off.cleanUpRuns(NOW);
+  expect(off.runsBytes).toBe(1_400_000);
+});
+
+test("a runner that has just started reports its run folders as not measured, then what its first sweep sums", async () => {
+  const m = await machine(90, { recent: 1 });
+  const runner = m.runner();
+  const said: unknown[] = [];
+  const conn = { reply: (msg: unknown) => said.push(msg) } as unknown as Connection;
+  const report = () => sendDiskReport({ server: "https://dispand.test", roots: [m.root], allowBypass: false, keepRunsDays: 90 }, runner, conn);
+  await report();
+  await runner.cleanUpRuns(NOW);
+  await report();
+  expect(said).toEqual([
+    expect.objectContaining({ type: "runner.disk", runsBytes: null }),
+    expect.objectContaining({ type: "runner.disk", runsBytes: 700_000 }),
+  ]);
+});

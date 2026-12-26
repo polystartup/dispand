@@ -76,6 +76,7 @@ export async function workspaceRunners(context: { db: Db; hub: RunnerHub; auth: 
       protocolVersion: runnersTable.protocolVersion,
       planLimits: runnersTable.planLimits,
       planCaps: runnersTable.planCaps,
+      disk: runnersTable.disk,
     })
     .from(runnersTable)
     .where(and(eq(runnersTable.workspaceId, context.access.workspaceId), isNull(runnersTable.revokedAt)))

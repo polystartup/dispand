@@ -99,7 +99,7 @@ Runner messages to Dispand about failures are generic, such as `the session coul
 
 ## Where conversations live
 
-A conversation's files and transcript stay on the disk of the runner that ran it. The runner's own cleanup, off until you set [`keepRunsDays`](config.md#keeprunsdays) in its `config.json`, removes them after that many days without use. Whoever administers that machine can read them, even for a private conversation. A conversation that moves to another runner is sent there whole, and its copy on the old runner stays. The sharing dialog names the runner for this reason.
+A conversation's files and transcript stay on the disk of the runner that ran it. The runner's own cleanup, off until you set [`keepRunsDays`](config.md#keeprunsdays) in its `config.json`, removes them after that many days without use. On a bare install, Claude Code and Codex also keep their transcripts in `~/.claude` and `~/.codex`, which cleanup leaves alone. Whoever administers that machine can read them, even for a private conversation. A conversation that moves to another runner is sent there whole, and its copy on the old runner stays. The sharing dialog names the runner for this reason.
 
 ## The bare install
 

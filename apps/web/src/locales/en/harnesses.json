@@ -363,6 +363,19 @@
     "abandon": "Move {{name}} anyway, dropping its poll's walk and waiting items",
     "abandoned": "The walk of {{name}}'s poll and its waiting items were dropped."
   },
+  "disk": {
+    "title": "Disk",
+    "low": "Disk almost full: {{free}} free",
+    "free": "{{free}} free of {{total}}",
+    "runs": "Run folders: {{size}}",
+    "runsNotMeasured": "Run folders: not measured yet",
+    "cleanup_one": "Run folders unused for {{count}} day are removed.",
+    "cleanup_other": "Run folders unused for {{count}} days are removed.",
+    "cleanupOff": "Cleanup is off: old run folders stay on the machine. To turn it on, set keepRunsDays in the runner's <docs>config.json</docs>.",
+    "notReported": "This runner hasn't reported its disk. Update it to see it.",
+    "mayFail": "Jobs on this runner may fail when the disk is full.",
+    "reported": "Reported {{when}}"
+  },
   "planLimits": {
     "label": "Plan:",
     "fiveHour": "5-hour",

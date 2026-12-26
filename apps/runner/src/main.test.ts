@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
-import { parseRunnerMessage, PROTOCOL_VERSION } from "@dispand/runner-protocol";
+import { parseRunnerMessage, PROTOCOL_VERSION, type RunnerToServer } from "@dispand/runner-protocol";
 import { contentDigest } from "@dispand/runner-protocol/digest";
 import { expect, test, vi } from "vitest";
 import { WebSocketServer } from "ws";
@@ -199,8 +199,9 @@ test("run reports installed CLIs and launches a Codex installed after startup on
       lastSeq: 0,
     });
     // Only the machine's own servers are listed.
-    await vi.waitFor(() => expect(received).toHaveLength(2), { timeout: 15_000 });
-    expect(received.map((r) => parseRunnerMessage(r)).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)))).toEqual([
+    const discovered = () => received.map((r) => parseRunnerMessage(r)).filter((m) => m.type === "tool.discovered");
+    await vi.waitFor(() => expect(discovered()).toHaveLength(2), { timeout: 15_000 });
+    expect(discovered().sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)))).toEqual([
       { type: "tool.discovered", requestId: "req_echo", actions: [expect.objectContaining({ name: "echo" })] },
       { type: "tool.discovered", requestId: "req_missing", error: "this runner has no MCP server missing in its config" },
     ]);
@@ -209,8 +210,9 @@ test("run reports installed CLIs and launches a Codex installed after startup on
     await chmod(join(bin, "codex"), 0o755);
     const [ws] = wss.clients;
     ws!.send(JSON.stringify({ type: "clis.request", requestId: "req_clis" }));
-    await vi.waitFor(() => expect(received).toHaveLength(3), { timeout: 15_000 });
-    expect(parseRunnerMessage(received[2]!)).toEqual({
+    const replied = () => received.map((r) => parseRunnerMessage(r)).filter((m) => m.type === "clis.replied");
+    await vi.waitFor(() => expect(replied()).toHaveLength(1), { timeout: 15_000 });
+    expect(replied()[0]).toEqual({
       type: "clis.replied",
       requestId: "req_clis",
       clis: { codex: { version: "0.166.0", signedIn: false } },
@@ -360,6 +362,44 @@ test("a runner starting with its clock behind, and no last use on record, reads 
       runner.kill("SIGTERM");
       await new Promise((exited) => runner!.once("exit", exited));
     }
+    await rm(base, { recursive: true, force: true });
+  }
+});
+
+test("a runner reports its disk after each hello and after its sweep, with what its run folders hold", async () => {
+  const base = await realpath(await mkdtemp(join(SCRATCH, "disk-")));
+  const wss = new WebSocketServer({ port: 0, host: "127.0.0.1" });
+  await new Promise((done) => wss.once("listening", done));
+  /** What each connection received. */
+  const connections: RunnerToServer[][] = [];
+  wss.on("connection", (ws) => {
+    const received: RunnerToServer[] = [];
+    connections.push(received);
+    ws.on("message", (data) => {
+      received.push(parseRunnerMessage(String(data)));
+      // Swept and told: its next connection is told again.
+      if (connections.length === 1 && received.some((m) => m.type === "runner.disk" && m.runsBytes === 5)) ws.close();
+    });
+  });
+  await mkdir(join(base, "root", "runs", "one"), { recursive: true });
+  await writeFile(join(base, "root", "runs", "one", "a.txt"), "12345");
+  for (const dir of ["home", "config"]) await mkdir(join(base, dir));
+  const server = `http://127.0.0.1:${(wss.address() as AddressInfo).port}`;
+  await writeFile(join(base, "config", "config.json"), JSON.stringify({ server, roots: [join(base, "root")], token: "tok", runnerId: "r", keepRunsDays: 30 }));
+  const runner = spawn(process.execPath, [resolve("src/main.ts"), "run", "--config", join(base, "config")], {
+    env: { ...process.env, HOME: join(base, "home"), CLAUDE_CONFIG_DIR: "", CODEX_HOME: "", XDG_STATE_HOME: "" },
+    stdio: "ignore",
+  });
+  try {
+    const disk = { type: "runner.disk", freeBytes: expect.any(Number), totalBytes: expect.any(Number), runsBytes: 5, keepRunsDays: 30 };
+    await vi.waitFor(() => expect(connections[1]).toEqual([expect.objectContaining({ type: "hello" }), disk]), { timeout: 15_000 });
+    expect(connections[0]![0]).toMatchObject({ type: "hello" });
+    expect(connections[0]).toContainEqual(disk);
+    expect(JSON.stringify(connections.flat().filter((m) => m.type === "runner.disk"))).not.toContain(base);
+  } finally {
+    runner.kill("SIGTERM");
+    await new Promise((done) => runner.once("exit", done));
+    wss.close();
     await rm(base, { recursive: true, force: true });
   }
 });
