@@ -323,7 +323,8 @@ const remove = memberProcedure.input(PackageId).handler(async ({ input, context 
     await refuseOwnDelete(tx, row.pluginId);
     refuseReadOnly(row);
     const agent = await agentUsingPackage({ ...triggerReader(context), db: tx }, input.packageId);
-    if (agent) throw new ORPCError("CONFLICT", agent.name === null ? message("skills.usedByAnAgent") : message("skills.usedByAgent", { agent: agent.name }));
+    if (agent?.name === null) throw new ORPCError("CONFLICT", message("skills.usedByAnAgent"));
+    if (agent) throw new ORPCError("CONFLICT", message("skills.usedByAgent", { agent: agent.name }));
     await tx.delete(skillPackages).where(eq(skillPackages.id, input.packageId));
     await recordSkillLife(tx, context, "skill.deleted", row);
   });

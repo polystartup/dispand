@@ -404,7 +404,7 @@ test("private memory › it goes with its person and with its agent, history inc
   await call(router.agents.delete, { id: s.quill.id }, { context: s.owner });
   const [deleted] = await s.db.select().from(audit).where(eq(audit.action, "agent.deleted"));
   expect(deleted).toMatchObject({ actor: { type: "user", userId: s.owner.ownerId }, resourceId: s.quill.id });
-  expect(deleted!.details).toEqual({ agentName: "Quill", memories: 3, privateMemories: 2 });
+  expect(deleted!.details).toEqual({ agentName: "Quill", access: "workspace", memories: 3, privateMemories: 2 });
   expect((await s.db.select().from(memories)).map((m) => m.personId).sort((a, b) => (a! < b! ? -1 : 1))).toEqual(["ana", "bo"]);
   await s.db.delete(runs).where(eq(runs.ownerId, "ana"));
   await s.db.delete(user).where(eq(user.id, "ana"));
