@@ -1,6 +1,6 @@
 {
-  "id": "1400c8ff-0643-46dd-aa7b-b45bf47467cc",
-  "prevId": "cb4aead3-a46a-4f1d-9d1f-7f7dce655b8b",
+  "id": "130b9c32-048c-4bd7-a775-6d857b73f187",
+  "prevId": "5016d4a5-9593-4c7d-9946-6826c5ca957b",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -522,6 +522,12 @@
         "strict_target": {
           "name": "strict_target",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "limits": {
+          "name": "limits",
+          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         }
@@ -13417,7 +13423,7 @@
       "checkConstraints": {
         "widgets_target_check": {
           "name": "widgets_target_check",
-          "value": "(\"widgets\".\"type\" = 'workflow-form' and \"widgets\".\"workflow_id\" is not null and \"widgets\".\"trigger_id\" is null and \"widgets\".\"table_id\" is null and \"widgets\".\"config\" is null) or (\"widgets\".\"type\" = 'trigger-form' and \"widgets\".\"trigger_id\" is not null and \"widgets\".\"workflow_id\" is null and \"widgets\".\"table_id\" is null and \"widgets\".\"config\" is null) or (\"widgets\".\"type\" in ('grid', 'table') and \"widgets\".\"workflow_id\" is null and \"widgets\".\"trigger_id\" is null and \"widgets\".\"table_id\" is not null and \"widgets\".\"config\" is not null)"
+          "value": "(\"widgets\".\"type\" = 'workflow-form' and \"widgets\".\"workflow_id\" is not null and \"widgets\".\"trigger_id\" is null and \"widgets\".\"table_id\" is null and \"widgets\".\"config\" is null) or (\"widgets\".\"type\" = 'trigger-form' and \"widgets\".\"trigger_id\" is not null and \"widgets\".\"workflow_id\" is null and \"widgets\".\"table_id\" is null and \"widgets\".\"config\" is null) or (\"widgets\".\"type\" in ('grid', 'table', 'number', 'chart') and \"widgets\".\"workflow_id\" is null and \"widgets\".\"trigger_id\" is null and \"widgets\".\"table_id\" is not null and \"widgets\".\"config\" is not null)"
         }
       },
       "isRLSEnabled": false

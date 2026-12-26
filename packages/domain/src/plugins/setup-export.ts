@@ -84,8 +84,8 @@ type LeftBehindKind =
   | "teams"
   | "harnesses";
 
-/** An action that would be freer there than it is here: for an agent, for everyone (turned off for the workspace) or for polls. */
-type Loosened = { action: string; tool: string; was: "off" | "ask"; for: "agent" | "workspace" | "polls"; agent?: string };
+/** An action that would be freer there than it is here (`limits`: a "never when" refuses some of its calls here): for an agent, for everyone (turned off for the workspace) or for polls. */
+type Loosened = { action: string; tool: string; was: "off" | "ask" | "limits"; for: "agent" | "workspace" | "polls"; agent?: string };
 
 export type SetupExport = {
   /** Everything an export could carry, picked or not: what the dialog ticks. `url`: the address of a tool added by URL. */
@@ -287,6 +287,8 @@ function loosened(agents: Setup["agents"], tools: Setup["tools"]): Loosened[] {
       return [
         ...saved.denied.filter((action) => !there.disabled.includes(action)).map(as("off")),
         ...[...saved.asks, ...undecided].filter((action) => runs.includes(action)).map(as("ask")),
+        // A draft carries no limit. Those that ended refuse nothing, and an Off is its own line.
+        ...[...saved.limits].flatMap(([action, l]) => (l.neverWhen.length && !l.ended && !saved.denied.includes(action) ? [action] : [])).map(as("limits")),
       ];
     }),
   );
@@ -310,7 +312,9 @@ function loosened(agents: Setup["agents"], tools: Setup["tools"]): Loosened[] {
 }
 
 const loosenedLine = (l: Loosened) =>
-  `${l.action} of ${l.tool} was ${l.was === "off" ? "Off" : "Ask"} for ${l.agent ?? (l.for === "polls" ? "polls" : "the whole workspace")}: set it again`;
+  l.was === "limits"
+    ? `${l.action} of ${l.tool} had limits that refuse calls for ${l.agent}: set them again`
+    : `${l.action} of ${l.tool} was ${l.was === "off" ? "Off" : "Ask"} for ${l.agent ?? (l.for === "polls" ? "polls" : "the whole workspace")}: set it again`;
 
 /** Lines as a draft's notes: each cut to fit, and past the most a draft holds, how many more there were. */
 function notesOf(lines: string[]): string[] {

@@ -143,7 +143,7 @@ export async function recordAudits(tx: Tx | Db, entries: AuditEntry[]): Promise<
 }
 
 /** Writes a row for what already happened outside the database. Never throws: a failure is logged and counted. */
-export async function recordAuditAfter(db: Db, entry: AuditEntry): Promise<void> {
+export async function recordAuditAfter(db: Db | Tx, entry: AuditEntry): Promise<void> {
   try {
     await recordAudit(db, entry);
   } catch (err) {

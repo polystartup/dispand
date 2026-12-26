@@ -258,11 +258,14 @@ test("the caller refuses, without calling the tool, a key it didn't make, a tool
   for (const args of [null, [], "acme", 3])
     expect(await caller.call(sessionId, key, args, signal)).toEqual({ text: "The arguments must be an object.", isError: true });
   // A key made of the tool as it was before it changed.
-  const changed = await caller.call(sessionId, key.replace(/:[0-9a-f]{64}:/, ":0:"), {}, signal);
+  const changed = await caller.call(sessionId, key.replace(/:[0-9a-f]{64}:/, ":0:"), {}, signal, true);
   expect(changed).toEqual({ text: expect.stringContaining("changed"), isError: true });
   expect(called).toEqual([]);
-  // The same key and an object goes through: the refusals above weren't about the session.
-  expect(await caller.call(sessionId, key, {}, signal)).toEqual({ text: "ran", isError: false });
+  // An action that asks, called with nobody asked: what let it through was read before.
+  expect(await caller.call(sessionId, key, {}, signal)).toEqual({ text: expect.stringContaining("needs a person's approval"), isError: true });
+  expect(called).toEqual([]);
+  // The same key and an object goes through once approved: the refusals above weren't about the session.
+  expect(await caller.call(sessionId, key, {}, signal, true)).toEqual({ text: "ran", isError: false });
   expect(called).toEqual(["list_repos"]);
   // Taken back from the agent since: gone, still without a call.
   await call(router.agents.update, { ...s.fields, id: s.agent.id, toolIds: [] }, { context: s.context });

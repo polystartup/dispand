@@ -213,6 +213,9 @@ item naming what earlier ones create.
   cannot restore an Off action. Changing a permission and then updating the agent in the same
   proposal preserves that permission. An action that reaches outside (a send, a fetch) can carry what the
   agent read: keep it asking on an agent that reads confidential tables.
+- **Limits on an action**: `agents_tool_ask` gives each action's `limits`, which let a call run unasked
+  (`runWhen`) or refuse it (`neverWhen`) by its arguments. Only a person sets them, on the agent's page
+  (Settings > Agents, the agent, its tool, the action, Limits): explain them and send them there; never propose them.
 
 - **The business itself** goes in the workspace's memory, so every later Job, yours and the
   agents', starts from it. End the proposal with a `memory_add` of the workspace's first entry:

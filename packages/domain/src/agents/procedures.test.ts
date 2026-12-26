@@ -413,9 +413,10 @@ test("the owner takes an action off the asking ones and puts it back; nothing el
   );
   const asks = async () => (await call(router.agents.toolAsk, { id: agent.id }, { context })).find((t) => t.toolId === "tool_gh")!.actions;
   const last30Days = { asked: 0, allowed: 0, declined: 0, people: 0, ran: 0 };
+  const limits = { runWhen: [], neverWhen: [], ended: null, arguments: [], schema: expect.stringMatching(/^[0-9a-f]{64}$/) };
   expect(await asks()).toEqual([
-    { name: "search", description: "Does search", readOnly: true, permission: "run", last30Days },
-    { name: "send", description: "Does send", readOnly: false, permission: "ask", last30Days },
+    { name: "search", description: "Does search", readOnly: true, permission: "run", last30Days, limits },
+    { name: "send", description: "Does send", readOnly: false, permission: "ask", last30Days, limits },
   ]);
 
   await call(router.agents.setToolPermission, { agentId: agent.id, toolId: "tool_gh", action: "send", permission: "run" }, { context });
@@ -457,7 +458,7 @@ test("the owner takes an action off the asking ones and puts it back; nothing el
   // An action the tool no longer lists grants nothing, and its Run ends with the listing.
   const [tool] = await context.db.select().from(tools).where(eq(tools.id, "tool_gh"));
   await refreshActions(context.db, context.secrets, { ...context.tools, listActions: async () => [action("search", true)] }, tool!);
-  expect(await asks()).toEqual([{ name: "search", description: "Does search", readOnly: true, permission: "ask", last30Days }]);
+  expect(await asks()).toEqual([{ name: "search", description: "Does search", readOnly: true, permission: "ask", last30Days, limits }]);
   await call(router.agents.setToolPermission, { agentId: agent.id, toolId: "tool_gh", action: "search", permission: "run" }, { context });
   expect((await permissionsOf(context.db, agent.id, "tool_gh")).unasked).toEqual(["search"]);
 });

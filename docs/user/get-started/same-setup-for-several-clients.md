@@ -51,6 +51,6 @@ What the file brings is the shape of the work. Each client then sets up their ow
 
 ## What stays behind
 
-The dialog's **Stays behind** lists it by kind with the names, and for several kinds says what to do in the other workspace. In short: sign-ins and keys, tools added by URL, skills, pages, webhooks, budgets and limits, memory, rows and files, people and their roles, and harnesses and runners. A tool action that was Off or Ask here and would be freer there gets its own line, the same line is in the file's notes. See [Export a setup](../tools/plugins.md#what-stays-behind) for every kind.
+The dialog's **Stays behind** lists it by kind with the names, and for several kinds says what to do in the other workspace. In short: sign-ins and keys, tools added by URL, skills, pages, webhooks, budgets and limits, memory, rows and files, people and their roles, and harnesses and runners. A tool action that was Off or Ask here, or had a **Never when** limit, and would be freer there gets its own line, the same line is in the file's notes. See [Export a setup](../tools/plugins.md#what-stays-behind) for every kind.
 
 The file is not a backup of a workspace.

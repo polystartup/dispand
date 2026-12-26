@@ -41,6 +41,10 @@
     "runnerElsewhere": "L’outil « {{tool}} » s’exécute sur un autre runner que celui du harnais de l’agent.",
     "actionDisabled": "Une action est désactivée pour tout l’espace de travail.",
     "actionDenied": "Une action est désactivée : changez sa permission explicitement avant de l’accorder.",
+    "limits": {
+      "inputChanged": "Cet outil ou l’entrée de son action a changé depuis l’ouverture de la page. Relisez les limites, puis enregistrez.",
+      "argument": "Chaque limite doit porter sur un argument de l’action, du bon type."
+    },
     "ofAgent": "de l’agent {{agent}}",
     "escalation": {
       "notMember": "Seul un membre de cet espace de travail peut être choisi."

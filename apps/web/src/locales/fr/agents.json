@@ -128,6 +128,69 @@
     "unused": "Pas utilisée en 30 jours.",
     "note": "Les actions désactivées s’arrêtent immédiatement. Les actions réactivées sont disponibles dans une nouvelle session CLI."
   },
+  "limits": {
+    "title": "Limites",
+    "count_one": "{{count}} limite",
+    "count_other": "{{count}} limites",
+    "of": "{{limits}} de {{action}}",
+    "runWhen": "Exécuter sans demander quand…",
+    "neverWhen": "Jamais quand…",
+    "whenAsk": "S’applique quand l’action demande avant usage.",
+    "add": "Ajouter",
+    "addTo": "Ajouter à « {{list}} »",
+    "argument": "Argument de la règle {{n}}, {{list}}",
+    "operator": "Comparaison de la règle {{n}}, {{list}}",
+    "value": "Valeur de la règle {{n}}, {{list}}",
+    "remove": "Retirer la règle {{n}}, {{list}}",
+    "valuesPlaceholder": "Valeurs, séparées par des virgules",
+    "operators": {
+      "atMost": "est au plus",
+      "atLeast": "est au moins",
+      "oneOf": "est l’un de",
+      "notOneOf": "n’est aucun de",
+      "endsWith": "finit par"
+    },
+    "error": {
+      "number": "Saisissez un nombre.",
+      "text": "Saisissez un texte.",
+      "tooMany": "Saisissez {{max}} valeurs au plus."
+    },
+    "help": "Un appel auquel il manque l’un de ces arguments, ou qui contient quelque chose d’inattendu, demande. Les limites regardent un appel à la fois : un agent pourrait découper un paiement en plusieurs plus petits. Dans une session Claude Code ou Codex, seul « Jamais quand » s’applique ; ces appels demandent toujours.",
+    "save": "Enregistrer les limites",
+    "ended": {
+      "input": "Ces limites ont pris fin parce que l’entrée de l’action a changé. Définissez-les à nouveau.",
+      "tool": "Ces limites ont pris fin parce que l’outil a changé ou a été retiré à l’agent. Définissez-les à nouveau.",
+      "strict": "Ces limites ont pris fin parce que les permissions strictes ne les gardent que pour ce qui a été relu, qui a changé depuis. Définissez-les à nouveau."
+    },
+    "was": {
+      "runWhen": "Exécuter sans demander quand {{rule}}",
+      "neverWhen": "Jamais quand {{rule}}"
+    },
+    "rule": {
+      "atMost": "{{argument}} est au plus {{value}}",
+      "atLeast": "{{argument}} est au moins {{value}}",
+      "oneOf": "{{argument}} est {{value}}",
+      "notOneOf": "{{argument}} n’est pas {{value}}",
+      "endsWith": "{{argument}} finit par {{value}}"
+    },
+    "asked": {
+      "fails": {
+        "atMost": "Demandé parce que {{argument}} dépasse {{value}}.",
+        "atLeast": "Demandé parce que {{argument}} est inférieur à {{value}}.",
+        "oneOf": "Demandé parce que {{argument}} n’est pas {{value}}.",
+        "notOneOf": "Demandé parce que {{argument}} est {{value}}.",
+        "endsWith": "Demandé parce que {{argument}} ne finit pas par {{value}}."
+      },
+      "missing": "Demandé parce que {{argument}} manque.",
+      "notNumber": "Demandé parce que {{argument}} n’est pas un nombre.",
+      "notText": "Demandé parce que {{argument}} n’est pas un texte.",
+      "address": "Demandé parce que {{argument}} n’est pas une seule adresse.",
+      "extra": "Demandé parce que l’appel contient quelque chose que l’action ne liste pas.",
+      "ended": "Demandé parce que les limites de cette action ont pris fin."
+    },
+    "refused": "Refusé par une limite : jamais quand {{rule}}.",
+    "ran": "Exécuté sans demander : dans vos limites."
+  },
   "cliRules": {
     "title": "Permissions CLI mémorisées",
     "note": "Retirer une règle prend effet quand cet agent démarre sa prochaine session.",

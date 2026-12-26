@@ -9,6 +9,7 @@ import {
   type ThreadSuggestion,
   useExternalStoreRuntime,
 } from "@assistant-ui/react";
+import type { LimitNote } from "@dispand/domain/agents/limits";
 import { JOB_SERVER_NAME } from "@dispand/runner-protocol";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -31,7 +32,13 @@ export const TRACE_TOOL = "dispand_trace";
 export const WORK_TOOL = "dispand_work";
 /** What a call was given, in its order (protocol 48, a cloud call): none on older rows. */
 export type CallArg = NonNullable<Message["args"]>[number];
-export type WorkStep = { id: string; kind: "text" | "trace"; text: string; args?: CallArg[] };
+export type WorkStep = {
+  id: string;
+  kind: "text" | "trace";
+  text: string;
+  args?: CallArg[];
+  /** That a call ran within its limits, or was refused by one: said in its own line. */ limit?: LimitNote;
+};
 export type WorkArgs = { from: number; to: number; live: boolean; steps: WorkStep[] };
 /** A saved, authorized rows_get result; its values already carry display labels. */
 export const RECORD_TOOL = "rows_get";
@@ -99,7 +106,17 @@ function converting(m: Message): ThreadMessageLike {
       role: "assistant",
       createdAt,
       content: [
-        { type: "tool-call", toolCallId: m.id, toolName: TRACE_TOOL, args: { text: m.text, ...(m.args?.length ? { args: m.args } : {}) }, result: "done" },
+        {
+          type: "tool-call",
+          toolCallId: m.id,
+          toolName: TRACE_TOOL,
+          args: {
+            text: m.text,
+            ...(m.args?.length ? { args: m.args } : {}),
+            ...(m.result && "kind" in m.result && m.result.kind === "limit" ? { limit: m.result } : {}),
+          },
+          result: "done",
+        },
       ],
     };
   }
@@ -223,7 +240,7 @@ export function threadMessages(run: RunSnapshot | null, chatStepId: string | und
       })),
       // A consult asks nothing of the owner: it shows as a line, with nothing to answer.
       ...run.questions
-        .filter((q) => q.stepRunId === chatStepId && (removed ? q.status === "pending" : q.status !== "expired"))
+        .filter((q) => q.stepRunId === chatStepId && (removed ? q.status === "pending" : q.status !== "expired") && !q.refusedByLimit)
         .map((q) => ({ at: new Date(q.createdAt).getTime(), message: kept(q, q.payload.kind === "consult" ? ofConsult : ofQuestion) })),
     ]
       .sort((a, b) => a.at - b.at)
@@ -233,7 +250,7 @@ export function threadMessages(run: RunSnapshot | null, chatStepId: string | und
   );
 }
 
-type Part = { type: string; toolName?: string; text?: string; args?: { text?: string; questionId?: string; args?: CallArg[] } };
+type Part = { type: string; toolName?: string; text?: string; args?: { text?: string; questionId?: string; args?: CallArg[]; limit?: LimitNote } };
 const partsOf = (m: ThreadMessageLike) => (m.role === "assistant" && Array.isArray(m.content) ? (m.content as Part[]) : []);
 const isTrace = (m: ThreadMessageLike) => partsOf(m).length > 0 && partsOf(m).every((p) => p.type === "tool-call" && p.toolName === TRACE_TOOL);
 const isText = (m: ThreadMessageLike) => partsOf(m).length === 1 && partsOf(m)[0]!.type === "text";
@@ -310,7 +327,13 @@ function groupWork(messages: ThreadMessageLike[], live: boolean, startedAt: numb
       .map((m): WorkStep => {
         const part = partsOf(m)[0]!;
         if (!isTrace(m)) return { id: String(m.id), kind: "text", text: part.text ?? "" };
-        return { id: String(m.id), kind: "trace", text: part.args?.text ?? "", ...(part.args?.args ? { args: part.args.args } : {}) };
+        return {
+          id: String(m.id),
+          kind: "trace",
+          text: part.args?.text ?? "",
+          ...(part.args?.args ? { args: part.args.args } : {}),
+          ...(part.args?.limit ? { limit: part.args.limit } : {}),
+        };
       });
     // The turn's end as Dispand heard of it, once it has ended: the span runs to it.
     const ends = running ? [] : rows.flatMap((m) => endedOf(m) ?? []);

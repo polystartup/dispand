@@ -143,11 +143,7 @@ export function AgentEditor({ agent, defaultHarnessId }: { agent?: Agent; defaul
   const held = useRef(defaultValues);
   const [saved, setSaved] = useState(false);
   const assistant = agent?.builtIn === "assistant";
-  const labels = {
-    name: t("editor.name"),
-    description: t("editor.description"),
-    systemPrompt: t("editor.systemPrompt"),
-  };
+  const labels = { name: t("editor.name"), description: t("editor.description"), systemPrompt: t("editor.systemPrompt") };
   const form = useForm({
     defaultValues,
     // Checked on the first save, then as the fields change, so an error goes as its field is put right.
@@ -393,6 +389,7 @@ export function AgentEditor({ agent, defaultHarnessId }: { agent?: Agent; defaul
                       tool={tool.name}
                       actions={asks.get(tool.toolId)!}
                       busy={setPermission.isPending}
+                      limited={{ agentId: agent!.id, toolId: tool.toolId }}
                       onChange={(action, permission) => setPermission.mutate({ agentId: agent!.id, toolId: tool.toolId, action, permission })}
                     />
                   ) : (

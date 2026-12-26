@@ -52,6 +52,7 @@ import {
   type Usage,
 } from "./model-client.ts";
 import { contextBudget, DEFAULT_BASE_URLS, outputCap } from "./models.ts";
+import type { LimitNote } from "../agents/limits.ts";
 import { recordCall, tokensOfSize } from "../spending/ledger.ts";
 import { type Price, priceOf } from "../spending/prices.ts";
 import { type Gate, type HeldCall, jobSpent, releaseReservation, releaseStepReservations } from "../spending/reservations.ts";
@@ -64,15 +65,26 @@ export interface ToolCaller {
   /**
    * The tools of a session, read at every call. `ask: false` marks one that runs without a
    * permission question (Dispand's own, authorized per call; an action its agent lets run
-   * unasked). `always: true` marks one whose question offers "always allow". `trace`: a call's row
+   * unasked); a function says it for a call with these arguments, one its caller will refuse included. `always: true` marks one whose question offers "always allow". `trace`: a call's row
    * in the conversation, from its arguments, when it shows more than the label.
    */
   specs(
     sessionId: string,
-  ): Promise<{ key: string; label: string; spec: ToolSpec; ask?: false; always?: true; trace?: (args: unknown) => string | undefined }[]>;
-  /** `approved`: the owner allowed this very call when it asked (a plain confirmation its tool's server asks for is theirs). */
-  /** `unanswered`: the tool gave no answer (timed out, its reply lost, never sent), so whether it acted is unknown. */
-  call(sessionId: string, key: string, args: unknown, signal: AbortSignal, approved?: boolean): Promise<{ text: string; isError: boolean; unanswered?: true }>;
+  ): Promise<
+    { key: string; label: string; spec: ToolSpec; ask?: false | ((args: unknown) => boolean); always?: true; trace?: (args: unknown) => string | undefined }[]
+  >;
+  /**
+   * `approved`: the owner allowed this very call when it asked (a plain confirmation its tool's server asks for is theirs).
+   * `unanswered`: the tool gave no answer (timed out, its reply lost, never sent), so whether it acted is unknown.
+   * `limit`: the action's limits let it run, or refused it.
+   */
+  call(
+    sessionId: string,
+    key: string,
+    args: unknown,
+    signal: AbortSignal,
+    approved?: boolean,
+  ): Promise<{ text: string; isError: boolean; unanswered?: true; limit?: LimitNote }>;
   /** The owner answered "always allow" for this tool: the caller makes it `ask: false` from now on, where that is kept. */
   allowAlways?(sessionId: string, key: string): Promise<void>;
 }
@@ -1106,7 +1118,7 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
       }
       // Dispand's own tools are authorized on every call: the owner isn't asked.
       const spec = specs.find((s) => s.key === key);
-      const asks = spec?.ask !== false;
+      const asks = typeof spec?.ask === "function" ? spec.ask(args) : spec?.ask !== false;
       // The model's names follow the session's tools as they are: a call approved for one tool
       // whose name now means another (the first was taken back, or changed) is not that approval's to run.
       if (approved && row.approvedKey && row.approvedKey !== key) {
@@ -1122,7 +1134,7 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
       return key;
     });
     if (run == null) return;
-    let outcome: { text: string; isError: boolean; unanswered?: true };
+    let outcome: { text: string; isError: boolean; unanswered?: true; limit?: LimitNote };
     try {
       outcome = await cancellable(execution.controller.signal, () => this.tools.call(id, run, call.args, execution.controller.signal, approved));
     } catch (err) {
@@ -1145,6 +1157,8 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
         );
       const files = outcome.isError ? undefined : toolFilesOf(outcome);
       if (files) return this.emit(id, { items: items(outcome.text, false, files), inFlight: null }, { type: "tool", name: label, status: "done" });
+      if (outcome.limit)
+        return this.emit(id, { items: items(outcome.text, outcome.isError), inFlight: null }, { type: "limit", name: label, note: outcome.limit });
       await done(outcome.text, outcome.isError, { inFlight: null });
     });
   }

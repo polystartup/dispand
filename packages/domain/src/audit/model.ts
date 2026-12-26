@@ -380,7 +380,9 @@ export const AuditDetails = z
     /** How many people an escalation reached in all. */
     hops: n,
     // A budget's rows (`budget.*`) and a pause at one. Amounts are a person's own settings, never content.
-    limit: cents,
+    // `limit` on a `tool.call`: a limit on the action let the call run unasked, or refused it (`rule`: which, by its place in the list; never what it says).
+    limit: cents.or(z.enum(["allowed", "refused"])),
+    rule: n,
     spent: cents,
     /** Of `spent`, what plan logins used: subscription use, never an estimate. */
     subscriptionUse: cents,

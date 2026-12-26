@@ -2,7 +2,7 @@
 import { stored } from "@dispand/domain/messages/index.ts";
 import { addStep, defaultWorkflowDef, type WorkflowDef } from "@dispand/domain/workflows/model";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, expect, test, vi } from "vitest";
 import { createI18n } from "../../lib/i18n.ts";
@@ -457,4 +457,36 @@ test("a step held at the limit on a runner's login says it is the workspace's, n
   expect(screen.getByRole("status").textContent).toMatch(
     /^Waiting: the 5-hour window of this runner's ChatGPT login is past the share a manager set\. It goes on at \w{3}, .+, or when a manager raises the limit\.$/,
   );
+});
+
+test("a step says which calls ran within their limits and which one refused, and shows no question for a prompt a limit answered", () => {
+  const step = row("s1", "n_wrap", 0);
+  const at = new Date(2026, 10, 7, 9, 0, 0);
+  const said = (id: string, result: object | null) => ({
+    id,
+    runId: "run_1",
+    stepRunId: "s1",
+    role: "tool",
+    text: "Bank pay",
+    createdAt: at,
+    ...(result ? { result } : {}),
+  });
+  const rule = { argument: "to", operator: "endsWith", value: "@example.com" };
+  const prompt = { id: "q1", stepRunId: "s1", payload: { kind: "permission", toolName: "pay", input: {} }, status: "answered", refusedByLimit: true };
+  const state = {
+    ...snapshot([step]),
+    messages: [said("m1", null), said("m2", { kind: "limit", outcome: "allowed" }), said("m3", null), said("m4", { kind: "limit", outcome: "refused", rule })],
+    questions: [prompt],
+  } as unknown as RunSnapshot;
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <RunSteps state={state} def={workflow()} agentNames={new Map()} />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: /^Worked for/ }));
+  expect(screen.getByText("Ran without asking: within your limits.")).toBeTruthy();
+  expect(screen.getByText("Refused by a limit: never when to ends with @example.com.")).toBeTruthy();
+  // Two calls, whatever is said of them.
+  expect(screen.getByText(/2 other tools|2 tools/)).toBeTruthy();
+  expect(screen.queryByText(/^Questions/)).toBeNull();
 });

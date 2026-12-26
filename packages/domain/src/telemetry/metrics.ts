@@ -205,6 +205,8 @@ export const METRICS = {
   "dispand.tool.duration": ["dispand.result"],
   // A tool server's confirmation request during a call (MCP form elicitation), and how Dispand answered it: accepted or declined.
   "dispand.tool.confirmations": ["dispand.answer.decision"],
+  // A call its action's limits decided: `allowed` to run unasked, `refused`, or `asked` because one didn't hold or couldn't be judged.
+  "dispand.tool.limits": ["dispand.tool.limit"],
   // A step of an OAuth tool's sign-in (`authorize`, `callback`, `refresh`) and how it ended.
   "dispand.tool.oauth": ["dispand.oauth.step", "dispand.result"],
   "dispand.attachments.stored": ["dispand.attachment.source"],

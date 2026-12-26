@@ -717,6 +717,7 @@
     "loosened": {
       "off": "{{action}} de {{tool}} était désactivée pour {{agent}} : réglez-la à nouveau",
       "ask": "{{action}} de {{tool}} demandait l’accord pour {{agent}} : réglez-la à nouveau",
+      "limits": "{{action}} de {{tool}} avait des limites qui refusent des appels pour {{agent}} : réglez-les à nouveau",
       "workspace": "{{action}} de {{tool}} était désactivée pour tout l’espace de travail : réglez-la à nouveau",
       "polls": "{{action}} de {{tool}} était désactivée pour les interrogations : réglez-la à nouveau"
     },

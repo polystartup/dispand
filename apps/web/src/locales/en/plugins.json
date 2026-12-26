@@ -717,6 +717,7 @@
     "loosened": {
       "off": "{{action}} of {{tool}} was Off for {{agent}}: set it again",
       "ask": "{{action}} of {{tool}} was Ask for {{agent}}: set it again",
+      "limits": "{{action}} of {{tool}} had limits that refuse calls for {{agent}}: set them again",
       "workspace": "{{action}} of {{tool}} was Off for the whole workspace: set it again",
       "polls": "{{action}} of {{tool}} was Off for polls: set it again"
     },

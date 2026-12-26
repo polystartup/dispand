@@ -5,14 +5,17 @@ import { type QuestionRow, runBound } from "../engine/views.ts";
 import { ASK, mcpActionName, parseRule, type QuestionPayload, REQUEST_APPROVAL } from "@dispand/runner-protocol";
 import { TURN_LIMIT } from "../cloud/builtins.ts";
 import { exposedName } from "../platform/exposed.ts";
-import { runnerServerName, sessionTooling } from "../engine/tooling.ts";
+import { judgeCall, runnerServerName, sessionTooling } from "../engine/tooling.ts";
 import type { SecretBox } from "../secrets.ts";
 import { meter, tracer } from "../telemetry/index.ts";
 import { ofToolKey } from "../tools/cloud.ts";
 import { signInMark, UNOPENED } from "../tools/oauth-store.ts";
 import { toolMark } from "../tools/store.ts";
 import { recordAgentUpdated } from "./audit.ts";
+import type { LimitAsked, LimitRule } from "./limits.ts";
 import { packagesRequiring, rememberAllowedAction, setPermission, strictTargets, toolPermissionTarget } from "./tool-ask.ts";
+
+type ToolRow = typeof tools.$inferSelect;
 
 /** A server-resolved tool action, bound to the target for which permission was requested. */
 /** `strictTarget`: under strict permissions, the tool's strict target for the configuration that asked; a future-run answer holds only while it is still current. */
@@ -180,7 +183,12 @@ async function allowNarrowed(tx: Tx, sessionId: string, server: string, action: 
 export async function offerForQuestion(
   db: Db | Tx,
   input: { sessionId: string; questionId: string; payload: QuestionPayload; harness?: string; secrets?: SecretBox },
-): Promise<{ remember: RememberOffer; about: { tool: string; action: string; description: string; toolId: string } | null } | null> {
+): Promise<{
+  remember: RememberOffer;
+  about: { tool: string; action: string; description: string; toolId: string; limit?: LimitAsked } | null;
+  /** A limit on the action refuses this call: nobody is asked. */
+  refused?: { index: number; rule: LimitRule; tool: ToolRow; action: string };
+} | null> {
   if (input.payload.kind !== "permission" || [REQUEST_APPROVAL, "checkpoint", ASK, TURN_LIMIT].includes(input.payload.toolName)) return null;
   const [run] = await db
     .select({
@@ -233,6 +241,10 @@ export async function offerForQuestion(
     .where(and(eq(agentTools.agentId, tooling.agentId), eq(agentTools.toolId, tool.id)));
   const [withSkill] = chosen ? [] : await packagesRequiring(db, run.workspaceId, tooling.agentId, tool.id);
   const strictTarget = await reviewedTarget(db, run.workspaceId, tooling.agentId, row, run.snapshot?.revision);
+  // On the arguments it asks with, which are the ones it would send. A runner prompts whatever "run when" says, so only a cloud session's question says why.
+  const limited = tooling.httpTools.find((t) => t.id === tool.id);
+  const verdict = limited && judgeCall(limited, action.name, input.payload.input);
+  const limit = cloud && verdict?.do === "ask" ? verdict.because : undefined;
   return {
     remember: {
       scopes: steered ? [] : run.source === "agent" && run.agentId === tooling.agentId && (chosen || withSkill) ? ["run", "always"] : ["run"],
@@ -247,7 +259,8 @@ export async function offerForQuestion(
       // A cloud session's question is about the tool as its call was prepared.
       ...(input.secrets ? { mark: asked?.mark ?? toolMark(input.secrets, row) } : {}),
     },
-    about: { tool: row.name, toolId: row.id, action: action.name, description: action.description },
+    about: { tool: row.name, toolId: row.id, action: action.name, description: action.description, ...(limit ? { limit } : {}) },
+    ...(verdict?.do === "refuse" ? { refused: { index: verdict.index, rule: verdict.rule, tool: row, action: action.name } } : {}),
   };
 }
 

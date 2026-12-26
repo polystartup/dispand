@@ -139,7 +139,7 @@ const LISTED: Record<string, string[]> = {
   // Tests only: one agent's permissions, set up alone.
   "agents/test-support.ts": ["insert agentToolDecisions", "insert agentTools"],
   // A tool permission: its agent first (`lockAgents`), then its entries. An agent's save: rows of the agent it holds or made.
-  "agents/tool-ask.ts": ["insert agentToolDecisions", "insert agentTools", "lockAgents"],
+  "agents/tool-ask.ts": ["insert agentToolDecisions", "insert agentToolDecisions", "insert agentTools", "lockAgents"],
   // Another table: an Audit row's batch.
   "audit/sweep.ts": ["delete ?"],
   // Another table: a field's rows, a batch at a time, while its type changes. A choice renamed: the Table change triggers on
@@ -168,6 +168,7 @@ const LISTED: Record<string, string[]> = {
   // asked one names no agent yet).
   "engine/engine.ts": [
     "delete agents",
+    "insert questions",
     "insert questions",
     "insert runs",
     "insert runs",

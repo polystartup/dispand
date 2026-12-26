@@ -1,13 +1,15 @@
 import { ORPCError } from "@orpc/server";
-import { and, eq, getTableColumns, inArray, notExists, notInArray, type SQL, sql } from "drizzle-orm";
+import { and, eq, getTableColumns, inArray, isNotNull, notExists, notInArray, or, type SQL, sql } from "drizzle-orm";
 import { lockAgents } from "../engine/step-rows.ts";
 import { z } from "zod";
 import { createHash } from "node:crypto";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, agentSkills, agentToolDecisions, agentTools, plugins, skillPackages, skillPackageTools, tools, workspaceSettings } from "../db/schema.ts";
 import { message } from "../messages/index.ts";
+import { canonicalHash } from "../platform/approvals.ts";
 import { defaultUnasked } from "../tools/catalog.ts";
 import type { ToolAction } from "../tools/mcp.ts";
+import { fitsInput, type Limits, type LimitsEnded, type LimitsNow } from "./limits.ts";
 
 // What each agent may do with its tools' actions (Run, Ask or Off), as saved (`agent_tool_decisions`): every read and write
 // of it goes through here (`tool-ask-only.test.ts`). Other files read `agent_tools` only for which tools an agent chose.
@@ -152,6 +154,31 @@ const holds = (strict: StrictTargets | null, row: Decision, tool: Parameters<Str
   return current !== null && current === row.strictTarget;
 };
 
+/** An action's input as a person saw it when they set limits on it: a rule names one of its arguments. */
+export const schemaPrint = (inputSchema: ToolAction["inputSchema"]): string => canonicalHash(inputSchema);
+
+/**
+ * What a person saw when they opened an action's limits: its input and the tool as it was then (its permission revision, which
+ * a new address, new credentials or a dropped action move). A save is checked against it, so it binds to what they read.
+ */
+export const seenPrint = (tool: Pick<ToolRow, "permissionRevision">, inputSchema: ToolAction["inputSchema"]): string =>
+  canonicalHash({ input: schemaPrint(inputSchema), revision: tool.permissionRevision });
+
+/**
+ * Why the row's limits hold no more, null while they do: as a saved Run (`holds`), whatever the decision is now, and only for the
+ * input they were set on. `held`: whether the agent has the tool as its own.
+ */
+function endedLimits(strict: StrictTargets | null, row: Decision, tool: Parameters<StrictTargets>[0], held: boolean): LimitsEnded | null {
+  const limits = row.limits!;
+  if (limits.ended) return limits.ended;
+  const listed = tool.actions?.find((a) => a.name === row.action);
+  if (!held || !listed || row.toolRevision !== tool.permissionRevision) return "tool";
+  if (schemaPrint(listed.inputSchema) !== limits.schema) return "input";
+  if (!strict) return null;
+  const current = strict(tool);
+  return current !== null && current === limits.strictTarget ? null : "strict";
+}
+
 /** The agent's decisions as saved, whether its Runs still hold or not: for each of its tools, action by action. */
 export function storedPermissions(db: Db | Tx, agentId: string): Promise<Decision[]> {
   return db
@@ -165,12 +192,13 @@ export function storedPermissions(db: Db | Tx, agentId: string): Promise<Decisio
 /**
  * What the agent may do now with each of `toolRows`: the actions it runs unasked, those that are Off, and those that ask
  * because someone decided so, or let them run before; one in none of the three asks as nobody decided. An Off holds
- * however the agent comes by the tool; a Run, only for one that is its own. `revision`: as in `strictTargets`.
+ * however the agent comes by the tool; a Run, only for one that is its own. `limits`: those set on an action, and whether they
+ * still hold. `revision`: as in `strictTargets`.
  */
 export async function savedPermissions(
   db: Db | Tx,
   of: { workspaceId: string; agentId: string; toolRows: ToolRow[]; revision?: number },
-): Promise<Map<string, { chosen: boolean; unasked: string[]; denied: string[]; asks: string[] }>> {
+): Promise<Map<string, { chosen: boolean; unasked: string[]; denied: string[]; asks: string[]; limits: Map<string, LimitsNow> }>> {
   const { workspaceId, agentId, toolRows, revision } = of;
   const stored = await storedPermissions(db, agentId);
   const held = await heldTools(
@@ -191,6 +219,13 @@ export async function savedPermissions(
           unasked: names(runs),
           denied: names((r) => r.decision === "off"),
           asks: names((r) => r.decision !== "off" && !runs(r)),
+          limits: new Map(
+            rows.flatMap((r) =>
+              r.limits
+                ? [[r.action, { runWhen: r.limits.runWhen, neverWhen: r.limits.neverWhen, ended: endedLimits(strict, r, tool, held.has(tool.id)) }] as const]
+                : [],
+            ),
+          ),
         },
       ];
     }),
@@ -239,30 +274,40 @@ export function packagesRequiring(db: Db | Tx, workspaceId: string, agentId: str
 }
 
 /**
- * Owner changes may turn an action that is Off on again; remembering a pending approval must not. The tool's other actions stay as they are.
+ * The tool, held with what gives it to the agent, for a write of what the agent may do with its action; null when the agent
+ * hasn't the tool, or the tool doesn't list the action or has it turned off.
+ */
+async function heldForWrite(tx: Tx, workspaceId: string, to: Pick<Change, "agentId" | "toolId" | "action">): Promise<ToolRow | null> {
+  // Its agent first (`lockAgents`), before its entries, packages and tools, as an agent's save and deletion take them.
+  await lockAgents(tx, and(eq(agents.id, to.agentId), eq(agents.workspaceId, workspaceId)), "share");
+  const [chosen] = await tx
+    .select({ id: agentTools.toolId })
+    .from(agentTools)
+    .innerJoin(agents, eq(agents.id, agentTools.agentId))
+    .where(and(eq(agentTools.agentId, to.agentId), eq(agentTools.toolId, to.toolId), eq(agents.workspaceId, workspaceId)))
+    .for("update", { of: agentTools });
+  // Locked too when only skills bring it: a setup save dropping the package, or a package save dropping the tool, waits.
+  const brought = chosen
+    ? []
+    : await packagesRequiring(tx, workspaceId, to.agentId, to.toolId).for("update", { of: [agentSkills, skillPackages, skillPackageTools] });
+  if (!chosen && !brought.length) return null;
+  // Held: a listing that drops the action ends its Run after this, never before (`endUnlistedRuns`).
+  const [tool] = await tx
+    .select()
+    .from(tools)
+    .where(and(eq(tools.id, to.toolId), eq(tools.workspaceId, workspaceId), inArray(tools.kind, ["http", "runner"])))
+    .for("share");
+  return tool?.actions.some((a) => a.name === to.action) && !tool.disabled.includes(to.action) ? tool : null;
+}
+
+/**
+ * Owner changes may turn an action that is Off on again; remembering a pending approval must not. The tool's other actions stay as
+ * they are, and so do the action's limits.
  */
 async function writePermission(db: Db | Tx, workspaceId: string, to: Change, remembering: boolean): Promise<Written | null> {
   return db.transaction(async (tx) => {
-    // Its agent first (`lockAgents`), before its entries, packages and tools, as an agent's save and deletion take them.
-    await lockAgents(tx, and(eq(agents.id, to.agentId), eq(agents.workspaceId, workspaceId)), "share");
-    const [chosen] = await tx
-      .select({ id: agentTools.toolId })
-      .from(agentTools)
-      .innerJoin(agents, eq(agents.id, agentTools.agentId))
-      .where(and(eq(agentTools.agentId, to.agentId), eq(agentTools.toolId, to.toolId), eq(agents.workspaceId, workspaceId)))
-      .for("update", { of: agentTools });
-    // Locked too when only skills bring it: a setup save dropping the package, or a package save dropping the tool, waits.
-    const brought = chosen
-      ? []
-      : await packagesRequiring(tx, workspaceId, to.agentId, to.toolId).for("update", { of: [agentSkills, skillPackages, skillPackageTools] });
-    if (!chosen && !brought.length) return null;
-    // Held: a listing that drops the action ends its Run after this, never before (`endUnlistedRuns`).
-    const [tool] = await tx
-      .select()
-      .from(tools)
-      .where(and(eq(tools.id, to.toolId), eq(tools.workspaceId, workspaceId), inArray(tools.kind, ["http", "runner"])))
-      .for("share");
-    if (!tool?.actions.some((a) => a.name === to.action) || tool.disabled.includes(to.action)) return null;
+    const tool = await heldForWrite(tx, workspaceId, to);
+    if (!tool) return null;
     const { agentId, toolId, action, permission: decision } = to;
     const [was] = await tx
       .select(DECISION)
@@ -298,6 +343,32 @@ async function decide(tx: Tx, rows: (typeof agentToolDecisions.$inferInsert)[], 
 /** Sets the permission; null when it may not be written. */
 export function setPermission(db: Db | Tx, workspaceId: string, to: Change): Promise<Written | null> {
   return writePermission(db, workspaceId, to, false);
+}
+
+/**
+ * Replaces the limits on an action of a tool reached by URL, whatever its permission: a person's act alone (`agents.setToolLimits`).
+ * `schema`: what the person saw (`seenPrint`), refused once the tool or the action's input moved. Null when the agent hasn't that action.
+ */
+export function setLimits(
+  db: Db | Tx,
+  workspaceId: string,
+  to: Pick<Change, "agentId" | "toolId" | "action"> & Limits & { schema: string },
+): Promise<true | null> {
+  return db.transaction(async (tx) => {
+    const tool = await heldForWrite(tx, workspaceId, to);
+    if (tool?.kind !== "http") return null;
+    const { agentId, toolId, action, runWhen, neverWhen, schema: seen } = to;
+    const { inputSchema } = tool.actions.find((a) => a.name === action)!;
+    if (seenPrint(tool, inputSchema) !== seen) throw new ORPCError("CONFLICT", message("agent.limits.inputChanged"));
+    if (!fitsInput([...runWhen, ...neverWhen], inputSchema)) throw new ORPCError("BAD_REQUEST", message("agent.limits.argument"));
+    const strictTarget = (await strictTargets(tx, workspaceId, agentId, [tool]))?.(tool) ?? null;
+    const limits = runWhen.length || neverWhen.length ? { runWhen, neverWhen, schema: schemaPrint(inputSchema), strictTarget } : null;
+    await tx
+      .insert(agentToolDecisions)
+      .values({ agentId, toolId, action, decision: "ask", limits })
+      .onConflictDoUpdate({ target: [agentToolDecisions.agentId, agentToolDecisions.toolId, agentToolDecisions.action], set: { limits } });
+    return true;
+  });
 }
 
 /** The late Always answer is checked under the same row lock as the owner's Off change. */
@@ -395,13 +466,22 @@ export async function saveChosenTools(
 /**
  * Ends the Runs `of` picks, those of them `ended` still says once this holds them all: each becomes an Ask, so that what it was
  * given for, back again, asks, and no default makes it run. Two changes that each take one of the ways an agent has a tool wait
- * for each other here, in the rows' own order: the second sees neither is left.
+ * for each other here, in the rows' own order: the second sees neither is left. The limits on the picked actions end with them,
+ * whatever the action is set to: they were given for the same thing.
  */
 async function endRuns(tx: Tx, of: SQL, ended?: SQL) {
-  const { agentId, toolId, action, decision } = agentToolDecisions;
-  const runs = and(of, eq(decision, "run"));
+  const { agentId, toolId, action, decision, limits } = agentToolDecisions;
+  const runs = and(of, or(eq(decision, "run"), and(isNotNull(limits), sql`not ${limits} ? 'ended'`)));
   await tx.select({ action }).from(agentToolDecisions).where(runs).orderBy(agentId, toolId, action).for("update");
-  const rows = await tx.update(agentToolDecisions).set({ decision: "ask", strictTarget: null }).where(and(runs, ended)).returning({ agentId, toolId });
+  const rows = await tx
+    .update(agentToolDecisions)
+    .set({
+      decision: sql`case when ${decision} = 'run' then 'ask' else ${decision} end`,
+      strictTarget: null,
+      limits: sql`case when ${limits} ? 'ended' then ${limits} else ${limits} || '{"ended":"tool"}' end`,
+    })
+    .where(and(runs, ended))
+    .returning({ agentId, toolId });
   return [...new Map(rows.map((r) => [`${r.agentId} ${r.toolId}`, r])).values()];
 }
 
@@ -437,11 +517,29 @@ export async function askAgain(db: Db | Tx, toolId: string) {
 }
 
 /**
- * The tool's server listed its actions again: the Runs of those it no longer lists end, and the agents they were of are returned.
- * One turned off for everyone isn't concerned: its Run waits. In the listing's own transaction, which holds the tool.
+ * The tool's server listed its actions again: the Runs of those it no longer lists end, and the agents they were of are returned, with why.
+ * One turned off for everyone isn't concerned: its Run waits. The limits on an action whose input changed end too. In the
+ * listing's own transaction, which holds the tool.
  */
-export async function endUnlistedRuns(tx: Tx, tool: Pick<ToolRow, "id" | "actions" | "disabled">): Promise<string[]> {
+export async function endUnlistedRuns(
+  tx: Tx,
+  tool: Pick<ToolRow, "id" | "actions" | "disabled">,
+): Promise<{ agentId: string; reason: "unlisted" | "input-changed" }[]> {
   const kept = [...tool.actions.map((a) => a.name), ...tool.disabled];
   const of = and(eq(agentToolDecisions.toolId, tool.id), kept.length ? notInArray(agentToolDecisions.action, kept) : undefined)!;
-  return (await endRuns(tx, of)).map((r) => r.agentId);
+  const unlisted = (await endRuns(tx, of)).map((r) => ({ agentId: r.agentId, reason: "unlisted" as const }));
+  const { agentId, toolId, action, limits } = agentToolDecisions;
+  const limited = await tx
+    .select({ agentId, action, limits })
+    .from(agentToolDecisions)
+    .where(and(eq(toolId, tool.id), isNotNull(limits), sql`not ${limits} ? 'ended'`))
+    .orderBy(agentId, toolId, action)
+    .for("update");
+  const changed = limited.filter((r) => tool.actions.some((a) => a.name === r.action && schemaPrint(a.inputSchema) !== r.limits!.schema));
+  for (const r of changed)
+    await tx
+      .update(agentToolDecisions)
+      .set({ limits: { ...r.limits!, ended: "input" } })
+      .where(and(eq(agentId, r.agentId), eq(toolId, tool.id), eq(action, r.action)));
+  return [...unlisted, ...[...new Set(changed.map((r) => r.agentId))].map((agentId) => ({ agentId, reason: "input-changed" as const }))];
 }

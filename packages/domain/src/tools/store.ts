@@ -335,7 +335,7 @@ async function storeListing(db: Db, row: Row, asked: Date, values: Partial<Row>,
     const [updated] = await tx.update(toolsTable).set(listing).where(eq(toolsTable.id, row.id)).returning();
     if (!values.actions) return updated;
     const by = { workspaceId: now.workspaceId, ownerId: null, actor: { type: "scheduler" as const } };
-    for (const agentId of await endUnlistedRuns(tx, updated!)) await recordAgentUpdated(tx, by, agentId, { toolId: row.id, reason: "unlisted" });
+    for (const { agentId, reason } of await endUnlistedRuns(tx, updated!)) await recordAgentUpdated(tx, by, agentId, { toolId: row.id, reason });
     return updated;
   });
   // Deleted meanwhile: what was listed belongs to nobody.
