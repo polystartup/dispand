@@ -4,6 +4,7 @@ import { Collapsible } from "radix-ui";
 import { createContext, type ReactNode, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useFormat } from "../../lib/format.ts";
+import { useLimitWords } from "../../lib/limits.ts";
 import type { CallArg, WorkArgs, WorkStep } from "../../lib/assistant-runtime.ts";
 import { StemMark } from "../assistant/StemMark.tsx";
 
@@ -38,8 +39,9 @@ function Summary({ traces }: { traces: WorkStep[] }) {
   const { t } = useTranslation("chat");
   const format = useFormat();
   const counts = new Map<Kind, number>();
-  for (const step of traces) counts.set(kindOf(step.text), (counts.get(kindOf(step.text)) ?? 0) + 1);
+  for (const step of traces.filter((s) => !s.limit)) counts.set(kindOf(step.text), (counts.get(kindOf(step.text)) ?? 0) + 1);
   const said = [...counts].map(([kind, count]) => t(`work_${kind}`, { count }));
+  if (!said.length) return null;
   const text = format.list(said);
   return <p className="text-[13px] text-muted">{text.charAt(0).toUpperCase() + text.slice(1)}</p>;
 }
@@ -87,6 +89,14 @@ function Arg({ arg }: { arg: CallArg }) {
  * on the line; open, every argument in its order. A row from before them (or an older runner's) has nothing to open.
  */
 function Call({ trace }: { trace: WorkStep }) {
+  const { t } = useTranslation("agents");
+  const words = useLimitWords();
+  if (trace.limit)
+    return (
+      <li className="min-w-0 pl-6 text-[13px] text-muted [overflow-wrap:anywhere]">
+        {trace.limit.rule ? t("limits.refused", { rule: words.rule(trace.limit.rule) }) : t("limits.ran")}
+      </li>
+    );
   const Icon = KINDS[kindOf(trace.text)].icon;
   if (!trace.args?.length)
     return (

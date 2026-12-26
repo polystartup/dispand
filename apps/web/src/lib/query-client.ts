@@ -121,6 +121,8 @@ const makesStale: Partial<Record<OrpcPath, OrpcPath[]>> = {
  */
 const staleOnFailure: Partial<Record<OrpcPath, OrpcPath[]>> = {
   "runs.stop": ["runs.list"],
+  // The action's input changed since the page read it: the limits are set on the one it has now.
+  "agents.setToolLimits": ["agents.toolAsk"],
   // A tool someone else changed since its page opened: opened again, it is the one saved now.
   "tools.update": ["tools.list"],
   "tools.authorize": ["tools.list", "tools.get"],

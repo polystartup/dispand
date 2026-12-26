@@ -252,7 +252,7 @@ export async function rootGoingLocked(tx: Tx, runId: string, refused: Refused, s
 }
 
 /** The run's person, read now: whom its Job acts for, or null for a run no person started. */
-export async function personOf(tx: Tx, runId: string): Promise<string | null> {
+export async function personOf(tx: Db | Tx, runId: string): Promise<string | null> {
   const [run] = await tx.select({ ownerId: runs.ownerId }).from(runs).where(eq(runs.id, runId));
   return run?.ownerId ?? null;
 }

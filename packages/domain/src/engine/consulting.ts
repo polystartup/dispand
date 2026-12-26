@@ -157,6 +157,11 @@ export class Consulting {
       result: "refused",
       details: { reason: "escalation_disabled" },
     });
+    await this.sendAnswer(tx, q, out);
+  }
+
+  /** A question answered by nobody in the transaction that recorded it, told its session. */
+  async sendAnswer(tx: Tx, q: QuestionRow, out: Out[]): Promise<void> {
     const step = await this.host.toSession(tx, q, out);
     // It holds a slot: its answer goes once `tx` commits, as a refused consult's does (`settleConsult`).
     if (step) {

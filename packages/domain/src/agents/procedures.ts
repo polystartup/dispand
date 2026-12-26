@@ -45,7 +45,8 @@ import { escalationsOf, MAX_ESCALATIONS, members, setEscalations } from "./escal
 import { lockConsults } from "../engine/consults.ts";
 import { leftOut } from "../engine/tooling.ts";
 import { requiredToolIds, skillsAndTools } from "./skills-and-tools.ts";
-import { Permission, saveChosenTools, savedPermissions, setPermission, storedPermissions, toolPermissionTarget } from "./tool-ask.ts";
+import { limitArguments, LimitRules } from "./limits.ts";
+import { Permission, saveChosenTools, savedPermissions, seenPrint, setLimits, setPermission, storedPermissions, toolPermissionTarget } from "./tool-ask.ts";
 import { effectiveTools } from "./tools.ts";
 import { holdPlugin, recordCreated } from "../plugins/created.ts";
 import { agentRecord } from "./record.ts";
@@ -675,7 +676,7 @@ const record = memberProcedure
 
 /**
  * The actions of each tool the agent has (reached by URL or on a runner), with whether each is
- * Run, Ask or Off, whether it chose the tool or one of its skills brings it (`savedPermissions`), and its use in the last 30 days (`actionCounts`).
+ * Run, Ask or Off, its limits, whether it chose the tool or one of its skills brings it (`savedPermissions`), and its use in the last 30 days (`actionCounts`).
  */
 const toolAsk = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
   const agent = await find(context, input.id);
@@ -696,12 +697,27 @@ const toolAsk = memberProcedure.input(z.object({ id: z.string() })).handler(asyn
   const saved = await savedPermissions(context.db, { workspaceId: agent.workspaceId, agentId: agent.id, toolRows });
   const counts = await actionCounts(context.db, agent, toolRows);
   const listed = toolRows.map((tool) => ({ tool, ...saved.get(tool.id)! })).sort((a, b) => a.tool.name.localeCompare(b.tool.name));
-  return listed.map(({ tool, unasked, denied }) => ({
+  return listed.map(({ tool, unasked, denied, limits }) => ({
     toolId: tool.id,
     name: tool.name,
     actions: enabledActions(tool).map((a) => {
       const permission: Permission = denied.includes(a.name) ? "off" : unasked.includes(a.name) ? "run" : "ask";
-      return { name: a.name, description: a.description, readOnly: a.readOnly === true, permission, last30Days: counts(tool.id, a.name) };
+      return {
+        name: a.name,
+        description: a.description,
+        readOnly: a.readOnly === true,
+        permission,
+        last30Days: counts(tool.id, a.name),
+        // Only where Dispand makes the call itself, and so can hold it to them. `schema`: what the person sees (`seenPrint`), given back to set them.
+        limits:
+          tool.kind === "http"
+            ? {
+                ...(limits.get(a.name) ?? { runWhen: [], neverWhen: [], ended: null }),
+                schema: seenPrint(tool, a.inputSchema),
+                arguments: limitArguments(a.inputSchema),
+              }
+            : null,
+      };
     }),
   }));
 });
@@ -722,6 +738,22 @@ const setToolPermission = memberProcedure
     });
     // A Run too: it may drop the tool's older grants, which strict permissions had stopped honouring but a running session still has.
     await context.engine.narrowSessions(input.agentId, context.db);
+    return { ok: true as const };
+  });
+
+/**
+ * Replaces the limits on one action of a tool reached by URL: which calls run unasked, and which are refused, by their
+ * arguments. A person's act alone, never a Job's, even through an approved proposal: it lets calls run with nobody asked.
+ */
+const setToolLimits = memberProcedure
+  .use(notJob)
+  .input(z.object({ agentId: z.string(), toolId: z.string(), action: z.string(), schema: z.string(), runWhen: LimitRules, neverWhen: LimitRules }))
+  .handler(async ({ input, context }) => {
+    const agent = await find(context, input.agentId);
+    await context.db.transaction(async (tx) => {
+      if (!(await setLimits(tx, agent.workspaceId, input))) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
+      await recordAgentUpdated(tx, calledBy(context), agent.id, { permissions: "changed", toolId: input.toolId });
+    });
     return { ok: true as const };
   });
 
@@ -895,6 +927,7 @@ export const agents = {
   toolAsk,
   previewRule,
   setToolPermission,
+  setToolLimits,
   setNativePlugins,
   nativePlugins,
   cliRules,

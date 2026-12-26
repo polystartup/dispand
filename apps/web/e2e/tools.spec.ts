@@ -328,3 +328,39 @@ test("workspace action availability survives reload and preserves an agent's sav
   await rpc(page, "agents/delete", { id: agent.id });
   await rpc(page, "tools/delete", { id: search.id });
 });
+
+test("a limit set on an action of an agent's tool is kept", async ({ page }) => {
+  const bank = await startFakeMcp([
+    { name: "pay", inputSchema: { type: "object", properties: { amount: { type: "number", description: "In euros." }, to: { type: "string" } } } },
+  ]);
+  await openApp(page);
+  const tool = await rpc<{ id: string }>(page, "tools/create", { name: "Bank", url: bank.url, transport: "streamable-http", headers: {} });
+  const agent = await rpc<{ id: string }>(page, "agents/create", {
+    name: "Payer",
+    harnessId: (await writer(page)).harnessId,
+    systemPrompt: "",
+    toolIds: [tool.id],
+  });
+  try {
+    await page.goto(`/settings/agents/${agent.id}`);
+    const chosen = page.getByRole("region", { name: "Tools" }).getByRole("listitem").filter({ hasText: "Bank" });
+    await chosen.getByText("1 action, 1 asks before use").click();
+    await chosen.getByText("Limits", { exact: true }).click();
+    const run = chosen.getByRole("group", { name: "Run without asking when…" });
+    await run.getByRole("button", { name: /^Add/ }).click();
+    await run.getByRole("combobox", { name: /^Argument/ }).click();
+    await page.getByRole("option", { name: /^amount/ }).click();
+    await run.getByRole("spinbutton").fill("50");
+    await chosen.getByRole("button", { name: "Save limits" }).click();
+    await expect(chosen.getByText("1 limit", { exact: true })).toBeVisible();
+    await page.reload();
+    await chosen.getByText("1 action, 1 asks before use").click();
+    await chosen.getByText("1 limit", { exact: true }).click();
+    await expect(run.getByRole("spinbutton")).toHaveValue("50");
+    await shots(page, "agent-action-limits");
+  } finally {
+    await rpc(page, "agents/delete", { id: agent.id });
+    await rpc(page, "tools/delete", { id: tool.id });
+    await bank.close();
+  }
+});

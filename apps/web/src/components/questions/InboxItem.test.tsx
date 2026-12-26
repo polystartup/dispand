@@ -253,6 +253,20 @@ test("a call of an agent's tool names the tool and the action in full, not the s
   expect(screen.getByText(/Wanted to use Acme Customer Relationship Manager: delete_all_contacts/)).toBeTruthy();
 });
 
+test.each([
+  [{ kind: "run-when", index: 0, why: "fails", rule: { argument: "amount", operator: "atMost", value: 50 } }, "Asked because amount is above 50."],
+  [{ kind: "run-when", index: 1, why: "fails", rule: { argument: "to", operator: "oneOf", value: ["ana", "bo"] } }, "Asked because to is not ana or bo."],
+  [{ kind: "run-when", index: 0, why: "missing", rule: { argument: "amount", operator: "atLeast", value: 1 } }, "Asked because amount is missing."],
+  [
+    { kind: "never-when", index: 0, why: "address", rule: { argument: "to", operator: "endsWith", value: "@x.test" } },
+    "Asked because to is not one plain address.",
+  ],
+  [{ why: "extra" }, "Asked because the call has something the action doesn't list."],
+] as const)("a call its action's limits made ask says which, in the rule's words: %o", (limit, line) => {
+  mount({ ...approval, payload: exposed, about: { ...about, limit: limit as never } });
+  expect(screen.getByText(line)).toBeTruthy();
+});
+
 const proposal = {
   id: "prop_1",
   status: "asked" as const,

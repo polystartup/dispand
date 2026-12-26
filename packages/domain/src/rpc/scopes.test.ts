@@ -133,6 +133,7 @@ test("a procedure refuses a Job only through notJob, and these are the procedure
     "agents.previewRule",
     "agents.removeCliRule",
     "agents.setNativePlugins",
+    "agents.setToolLimits",
     "artifacts.consent",
     "artifacts.setConsent",
     "assistantCommands",

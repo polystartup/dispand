@@ -82,10 +82,13 @@ export function printOf(db: Db, agentId: string) {
       ...[plugins.digest, sql`case when ${strict} then ${plugins.sha} end`],
       // Strict permissions end its Runs as an action is turned off and on, and while its server can't be listed.
       sql`case when ${strict} then jsonb_build_array(${tools.permissionRevision}, ${tools.actionsError} is null) end`,
-      // An Ask is what an action nobody decided on does too.
+      // An Ask is what an action nobody decided on does too; with limits, some of its calls run or are refused.
       each(
-        sql`${own(agentToolDecisions)} and ${agentToolDecisions.toolId} = ${tools.id} and ${agentToolDecisions.decision} <> 'ask'`,
-        ...[agentToolDecisions.action, agentToolDecisions.decision, agentToolDecisions.strictTarget],
+        sql`${own(agentToolDecisions)} and ${agentToolDecisions.toolId} = ${tools.id} and (${agentToolDecisions.decision} <> 'ask' or ${agentToolDecisions.limits} is not null)`,
+        ...[agentToolDecisions.action, agentToolDecisions.decision],
+        // One value for both, so that a row without limits hashes as it did before there were any.
+        sql`case when ${agentToolDecisions.limits} is null then ${agentToolDecisions.strictTarget}
+          else jsonb_build_array(${agentToolDecisions.strictTarget}, ${agentToolDecisions.limits})::text end`,
       ),
     ),
   ];

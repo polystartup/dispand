@@ -569,7 +569,8 @@ test("an action that would be freer there is a line of its own, here and in the 
   const add = (catalogId: string, name?: string) => call(router.tools.addFromCatalog, { catalogId, ...(name ? { name } : {}) }, o.at);
   const [mail, second, code] = [await add("microsoft-mail", "Support mailbox"), await add("microsoft-mail"), await add("github")];
   const byUrl = await call(router.tools.add, { name: "Case law", url: "https://case-law.example/mcp", transport: "streamable-http" }, o.at);
-  const listed = ["read", "write"].map((name) => ({ name, description: "", inputSchema: { type: "object" }, ...(name === "read" ? { readOnly: true } : {}) }));
+  const inputSchema = { type: "object", properties: { to: { type: "string" } } };
+  const listed = ["read", "write"].map((name) => ({ name, description: "", inputSchema, ...(name === "read" ? { readOnly: true } : {}) }));
   await o.context.db
     .update(tools)
     .set({ actions: listed as never })
@@ -612,6 +613,18 @@ test("an action that would be freer there is a line of its own, here and in the 
   expect(result.loosened).toHaveLength(lines.length);
   // An agent left out takes its lines with it.
   expect(leftBehind(await exported(o.context, [other.id, second.id])).permissions).toEqual([lines[2]]);
+
+  // Limits stay behind too: what "never when" refuses here would ask or run there.
+  const limited = (await call(router.agents.toolAsk, { id: agent.id }, o.at)).find((t) => t.toolId === byUrl.id)!.actions.find((a) => a.name === "read")!;
+  const neverWhen = [{ argument: "to", operator: "endsWith" as const, value: "@example.com" }];
+  await call(
+    router.agents.setToolLimits,
+    { agentId: agent.id, toolId: byUrl.id, action: "read", schema: limited.limits!.schema, runWhen: [], neverWhen },
+    o.at,
+  );
+  expect(leftBehind(await exported(o.context)).permissions!.toSorted()).toEqual(
+    [...lines, "read of Case law had limits that refuse calls for Billing: set them again"].toSorted(),
+  );
 });
 
 /** What each stored choice below is about: an action its server still lists, one it no longer does, and one it lists under another name now. */

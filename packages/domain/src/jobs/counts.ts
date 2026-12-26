@@ -88,11 +88,13 @@ export async function jobCounts(db: Db | Tx, { workspaceId }: { workspaceId: str
     .where(counted)
     .groupBy(...by)
     .orderBy(...by);
+  // A call a limit refused at a runner's prompt (`Engine.refusedByLimit`) asked nobody.
+  const approval = and(eq(questions.kind, "approval"), sql`${questions.answeredBy}->>'type' is distinct from 'nobody'`);
   const asked = await db
     .select({
       ...key,
-      approvalsAsked: n(eq(questions.kind, "approval")),
-      approvalsRefused: n(and(eq(questions.kind, "approval"), sql`${questions.answer}->>'decision' = 'deny'`)),
+      approvalsAsked: n(approval),
+      approvalsRefused: n(and(approval, sql`${questions.answer}->>'decision' = 'deny'`)),
       // Settled with nobody left to ask (`QuestionFlow.moveOn`). One with no route was refused as it was asked: nobody saw it.
       questionsLapsed: n(and(eq(questions.kind, "question"), isNotNull(questions.route), sql`${questions.answeredBy}->>'type' = 'nobody'`)),
     })

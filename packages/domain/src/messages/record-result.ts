@@ -1,4 +1,5 @@
 import type { HarnessEvent } from "@dispand/runner-protocol";
+import type { LimitNote } from "../agents/limits.ts";
 import type { Cell, FieldType } from "../data/fields.ts";
 
 /** Authorized values and their display labels, captured when rows_get succeeds. */
@@ -64,10 +65,13 @@ export type SwitchSide = { harness: string; model: string | null };
  */
 export type SwitchRef = { kind: "switch"; from: SwitchSide; to: SwitchSide };
 
-/** What a message may show: a record card, an artifact, a Job, a setup, a setup's event, a file, or a model switch. */
-export type ToolMessageResult = RecordToolResult | ArtifactRef | JobRef | SetupRef | SetupEvent | FileRef | SwitchRef;
+/** What a message may show: a record card, an artifact, a Job, a setup, a setup's event, a file, a model switch, or that a call ran within its limits or was refused by one. */
+export type ToolMessageResult = RecordToolResult | ArtifactRef | JobRef | SetupRef | SetupEvent | FileRef | SwitchRef | LimitNote;
 
 /** In-process cloud events only; never part of the runner's wire protocol. */
 export type CloudRecordEvent =
-  { type: "record-start"; toolCallId: string; turnId: string; args: { id: string } } | ({ type: "record-result" } & RecordToolResult);
+  | { type: "record-start"; toolCallId: string; turnId: string; args: { id: string } }
+  | ({ type: "record-result" } & RecordToolResult)
+  /** A call of the tool named `name` ended: its limits let it run, or refused it. */
+  | { type: "limit"; name: string; note: LimitNote };
 export type CloudEvent = HarnessEvent | CloudRecordEvent;

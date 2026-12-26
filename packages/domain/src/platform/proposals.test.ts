@@ -2704,6 +2704,33 @@ test("a permission proposal requires a literal action name", async () => {
   ).toMatchObject({ ok: false, error: expect.stringContaining("literal action") });
 });
 
+test("a proposal can't carry limits on a tool's action: no item names them, and ones put beside a permission go nowhere", async () => {
+  const s = await setup();
+  await s.context.db.insert(toolsTable).values({
+    id: "tool_mail",
+    ownerId: s.context.ownerId,
+    workspaceId: s.context.workspaceId,
+    name: "Mail",
+    kind: "http",
+    url: "https://mail.example.com/mcp",
+    transport: "streamable-http",
+    actions: [{ name: "send", description: "Send", inputSchema: { type: "object", properties: { to: { type: "string" } } } }],
+  });
+  await call(router.agents.update, { ...s.base, id: s.agent.id, toolIds: ["tool_mail"] }, { context: s.context });
+  const runWhen = [{ argument: "to", operator: "endsWith", value: "@acme.test" }];
+  const input = { agentId: s.agent.id, toolId: "tool_mail", action: "send" };
+  expect(await s.propose([{ tool: "agents_set_tool_limits", input: { ...input, runWhen, neverWhen: [] } }])).toMatchObject({ ok: false });
+  expect(await s.tool("agents_set_tool_limits", { ...input, runWhen, neverWhen: [] })).toMatchObject({ ok: false });
+  const beside = { ...input, permission: "ask", runWhen, limits: { runWhen, neverWhen: [] } };
+  const proposed = await s.propose([{ tool: "agents_set_tool_permission", input: beside }]);
+  if (proposed.ok) {
+    await s.settle(s.idOf(proposed), "approved");
+    await s.tool("agents_set_tool_permission", beside);
+  }
+  const [listed] = await call(router.agents.toolAsk, { id: s.agent.id }, { context: s.context });
+  expect(listed!.actions[0]).toMatchObject({ permission: "ask", limits: { runWhen: [], neverWhen: [], ended: null } });
+});
+
 test("an earlier permission change keeps Off for an action missing from discovery", async () => {
   const s = await setup();
   const listed = ["read", "send"].map((name) => ({ name, description: name, inputSchema: {} }));

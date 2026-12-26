@@ -1,6 +1,7 @@
 import type { RememberedPermissions, RememberOffer } from "../agents/remember.ts";
 import type { Answer, PlanLimits, PlanWindow, QuestionPayload, RunnerDiskMessage, SessionToolPermissions, ToolArg } from "@dispand/runner-protocol";
 import type { NoticeAnswer, NoticePayload } from "../spending/items.ts";
+import type { LimitAsked, Limits } from "../agents/limits.ts";
 import type { CloudEvent, RecordToolResult, ToolMessageResult } from "../messages/record-result.ts";
 import type { ChatItem } from "../cloud/model-client.ts";
 import { getTableName, relations, sql } from "drizzle-orm";
@@ -1935,7 +1936,8 @@ export const questions = pgTable(
     answeredBy: jsonb("answered_by").$type<AnsweredBy>(),
     // For a permission about one of a Job's exposed tools, or a runner tool's action: the tool and
     // action it is for, in full; for a runner tool, its id too (what "always allow" acts on).
-    about: jsonb("about").$type<{ tool: string; action: string; description: string; toolId?: string }>(),
+    // `limit`: which of the action's limits made it ask, its rule as it was then.
+    about: jsonb("about").$type<{ tool: string; action: string; description: string; toolId?: string; limit?: LimitAsked }>(),
     // The proposal this Approval is for (`platform/proposals.ts`): what the owner approves is its items, not the agent's words.
     proposalId: text("proposal_id"),
     // When a server-side call used this approval up (`platform/approvals.ts`): one approval, one call.
@@ -2883,12 +2885,14 @@ export const agentTools = pgTable(
 );
 
 const TOOL_DECISIONS = ["run", "ask", "off"] as const;
+type SavedLimits = Limits & { schema: string; strictTarget: string | null; ended?: "tool" | "input" };
 
 /**
  * What an agent may do with a tool's action, as a person decided it, whichever way the agent has the tool: one row per
  * action, written only by `agents/tool-ask.ts`. No row: it asks. An Off or an Ask holds as long as the agent and the tool
  * exist. A Run ends when the agent loses the tool, when the tool is pointed at another server, or when its server stops
- * listing the action; under strict permissions, it holds only for what was reviewed (`strictTarget`).
+ * listing the action; under strict permissions, it holds only for what was reviewed (`strictTarget`). Its limits end as a Run does,
+ * and when the action's input changes (`schema`: its fingerprint as they were set); ended, they stay to be shown and set again.
  */
 export const agentToolDecisions = pgTable(
   "agent_tool_decisions",
@@ -2903,6 +2907,8 @@ export const agentToolDecisions = pgTable(
     decision: text("decision", { enum: TOOL_DECISIONS }).notNull(),
     // Of a Run alone.
     strictTarget: text("strict_target"),
+    // What a person let run unasked, or refused, by its arguments, whatever the decision is now; none: null.
+    limits: jsonb("limits").$type<SavedLimits>(),
   },
   (t) => [
     primaryKey({ columns: [t.agentId, t.toolId, t.action] }),

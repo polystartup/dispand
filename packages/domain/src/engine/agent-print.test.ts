@@ -5,6 +5,7 @@ import { expect, onTestFinished, test } from "vitest";
 import type { Db } from "../db/client.ts";
 import * as schema from "../db/schema.ts";
 import { agents, plugins, tools } from "../db/schema.ts";
+import type { LimitRule } from "../agents/limits.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext, runnerWithClis, testDb } from "../runners/test-support.ts";
 import { startFakeMcp } from "../tools/test-server.ts";
@@ -117,7 +118,10 @@ async function quill() {
   const carol = { ...(await personContext(owner, "carol", "member")), engine };
   const cli = { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" } as const;
   const harness = await call(router.harnesses.create, cli, { context: ben });
-  const listed = [{ name: "post" }, { name: "read" }];
+  const listed: { name: string; inputSchema?: Record<string, unknown> }[] = [
+    { name: "post", inputSchema: { type: "object", properties: { to: { type: "string" } } } },
+    { name: "read" },
+  ];
   const server = await startFakeMcp(listed);
   onTestFinished(() => server.close());
   const tool = await call(router.tools.create, { name: "Blog", url: server.url, transport: "streamable-http", headers: {} }, { context: ben });
@@ -183,6 +187,11 @@ test("what an agent is made of is said once changed, and no more once put back; 
   const native = (pluginIds: string[]) => call(router.agents.setNativePlugins, { agentId: q.agent.id, pluginIds }, { context: q.ben });
   const chat = (instructions: string) => call(router.triggers.update, { id: q.triggerId, instructions }, { context: q.ben });
   const relist = () => call(router.tools.refresh, { id: q.tool.id }, { context: q.ben });
+  const limit = async (neverWhen: LimitRule[]) => {
+    const [listing] = await call(router.agents.toolAsk, { id: q.agent.id }, { context: q.ben });
+    const { schema } = listing!.actions.find((a) => a.name === "post")!.limits!;
+    return call(router.agents.setToolLimits, { agentId: q.agent.id, toolId: q.tool.id, action: "post", schema, runWhen: [], neverWhen }, { context: q.ben });
+  };
   const failRelist = async () => {
     await other.close();
     await relist();
@@ -203,6 +212,7 @@ test("what an agent is made of is said once changed, and no more once put back; 
     ["a tool a skill brings", () => q.saySkill({ requiredToolIds: [second.id] }), () => q.saySkill({})],
     ["a tool taken away", () => q.save({ toolIds: [] }), () => q.save({})],
     ["an action it may run unasked", () => q.ask("run"), () => q.ask("ask")],
+    ["a limit on an action", () => limit([{ argument: "to", operator: "endsWith", value: "@acme.test" }]), () => limit([])],
     ["an action turned off for it", () => q.ask("off"), () => q.ask("ask")],
     ["an action turned off for all", () => enable(false), () => enable(true)],
     ["the tables it may use", () => q.save({ dataTables: [] }), () => q.save({ dataTables: "all" as never })],

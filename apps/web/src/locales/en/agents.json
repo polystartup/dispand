@@ -128,6 +128,69 @@
     "unused": "Not used in 30 days.",
     "note": "Disabled actions stop immediately. Re-enabled actions are available in a new CLI session."
   },
+  "limits": {
+    "title": "Limits",
+    "count_one": "{{count}} limit",
+    "count_other": "{{count}} limits",
+    "of": "{{limits}} of {{action}}",
+    "runWhen": "Run without asking when…",
+    "neverWhen": "Never when…",
+    "whenAsk": "Applies when set to Ask.",
+    "add": "Add",
+    "addTo": "Add to “{{list}}”",
+    "argument": "Argument of rule {{n}}, {{list}}",
+    "operator": "Comparison of rule {{n}}, {{list}}",
+    "value": "Value of rule {{n}}, {{list}}",
+    "remove": "Remove rule {{n}}, {{list}}",
+    "valuesPlaceholder": "Values, separated by commas",
+    "operators": {
+      "atMost": "is at most",
+      "atLeast": "is at least",
+      "oneOf": "is one of",
+      "notOneOf": "is not one of",
+      "endsWith": "ends with"
+    },
+    "error": {
+      "number": "Enter a number.",
+      "text": "Enter a text.",
+      "tooMany": "Enter {{max}} values at most."
+    },
+    "help": "A call missing one of these, or with something unexpected, asks. Limits look at one call at a time: an agent could split one payment into several smaller ones. On a Claude Code or Codex session, only “Never when” applies; those calls still ask.",
+    "save": "Save limits",
+    "ended": {
+      "input": "These limits ended because the action's input changed. Set them again.",
+      "tool": "These limits ended because the tool changed or was taken from the agent. Set them again.",
+      "strict": "These limits ended because strict permissions hold them only for what was reviewed, which changed since. Set them again."
+    },
+    "was": {
+      "runWhen": "Run without asking when {{rule}}",
+      "neverWhen": "Never when {{rule}}"
+    },
+    "rule": {
+      "atMost": "{{argument}} is at most {{value}}",
+      "atLeast": "{{argument}} is at least {{value}}",
+      "oneOf": "{{argument}} is {{value}}",
+      "notOneOf": "{{argument}} is not {{value}}",
+      "endsWith": "{{argument}} ends with {{value}}"
+    },
+    "asked": {
+      "fails": {
+        "atMost": "Asked because {{argument}} is above {{value}}.",
+        "atLeast": "Asked because {{argument}} is below {{value}}.",
+        "oneOf": "Asked because {{argument}} is not {{value}}.",
+        "notOneOf": "Asked because {{argument}} is {{value}}.",
+        "endsWith": "Asked because {{argument}} does not end with {{value}}."
+      },
+      "missing": "Asked because {{argument}} is missing.",
+      "notNumber": "Asked because {{argument}} is not a number.",
+      "notText": "Asked because {{argument}} is not a text.",
+      "address": "Asked because {{argument}} is not one plain address.",
+      "extra": "Asked because the call has something the action doesn't list.",
+      "ended": "Asked because the limits on this action ended."
+    },
+    "refused": "Refused by a limit: never when {{rule}}.",
+    "ran": "Ran without asking: within your limits."
+  },
   "cliRules": {
     "title": "Remembered CLI permissions",
     "note": "Removing a rule takes effect when this agent starts its next session.",

@@ -1,4 +1,5 @@
 import type { Answer, QuestionPayload } from "@dispand/runner-protocol";
+import type { LimitAsked } from "@dispand/domain/agents/limits";
 import { visibleDeep } from "@dispand/domain/visible-text";
 import { useId, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
@@ -6,13 +7,14 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useFormat } from "../../lib/format.ts";
+import { useLimitWords } from "../../lib/limits.ts";
 import { pageOf } from "./PageProposal.tsx";
 import type { ProposalView } from "./ProposalItems.tsx";
 import { ProposalSummary } from "./ProposalSummary.tsx";
 import { NO_GATE, ProposalScanGate, type ScanGate, scannedInstalls } from "./ProposalScan.tsx";
 
 /** For a call of one of an agent's tools: the tool and the action it is for, in full (the name it is asked under is cut short). */
-export type About = { tool: string; action: string; description: string };
+export type About = { tool: string; action: string; description: string; /** Which of the action's limits made it ask. */ limit?: LimitAsked };
 
 export type QuestionFormProps = {
   /**
@@ -314,6 +316,7 @@ function Permission({
   offer?: { scopes: ("run" | "always")[]; label: string; decisions?: ("allow" | "deny")[] };
 }) {
   const { t } = useTranslation("questions");
+  const limitWords = useLimitWords();
   const [scope, setScope] = useState<"run" | "always" | "">("");
   const radio = useId();
   const trialNote = useId();
@@ -389,6 +392,7 @@ function Permission({
                 />
               </p>
               {about.description && <p className="mt-1 text-[13px] text-muted">{about.description}</p>}
+              {about.limit && <p className="mt-1 text-[13px]">{limitWords.asked(about.limit)}</p>}
             </div>
           ) : (
             <p className="text-[15px]">

@@ -1,8 +1,16 @@
 import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import { Switch } from "@/components/ui/switch";
+import { type ActionLimits, ToolLimits } from "./ToolLimits.tsx";
 
-export type AskAction = { name: string; description: string; readOnly: boolean; permission: "run" | "ask" | "off"; last30Days: Counts };
+export type AskAction = {
+  name: string;
+  description: string;
+  readOnly: boolean;
+  permission: "run" | "ask" | "off";
+  last30Days: Counts;
+  /** None where the server doesn't make the call itself: a runner's tool. */ limits?: ActionLimits | null;
+};
 type Counts = { asked: number; allowed: number; declined: number; people: number; ran: number | null };
 
 /** Each action is enabled separately; enabling it starts with Ask rather than a silent grant. */
@@ -11,11 +19,13 @@ export function ToolAsk({
   actions,
   onChange,
   busy = false,
+  limited,
 }: {
   tool: string;
   actions: AskAction[];
   onChange: (action: string, permission: AskAction["permission"]) => void;
   busy?: boolean;
+  /** Whose limits are set here, and on which tool. */ limited?: { agentId: string; toolId: string };
 }) {
   const { t } = useTranslation("agents");
   const id = useId();
@@ -81,6 +91,7 @@ export function ToolAsk({
                   {line}
                 </p>
               )}
+              {limited && a.limits && a.permission !== "off" && <ToolLimits {...limited} action={a.name} permission={a.permission} limits={a.limits} />}
             </div>
           );
         })}

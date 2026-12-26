@@ -195,7 +195,7 @@ function StepCard({
   const when = format.dateTimeSeconds;
   const transcript = state.messages.filter((m) => m.stepRunId === step.id);
   // A consult shows once, in the page's Consults section.
-  const asked = state.questions.filter((q) => q.stepRunId === step.id && q.payload.kind !== "consult");
+  const asked = state.questions.filter((q) => q.stepRunId === step.id && q.payload.kind !== "consult" && !q.refusedByLimit);
   // Read at use, a workflow run's step says each limit holding it and when it goes on, as a Job's
   // header does (a Job's step leaves that to its header); a mark kept at its pause says only one.
   const job = state.run.source === "agent";

@@ -7,18 +7,23 @@ import { type AuditEntry, recordAudit, recordAuditAfter } from "./record.ts";
  * A Job's call of one of its agent's tools (`tool.call`), written after the call by its two
  * callers, the cloud session's and the runner session's: the tool and the action named, how it
  * ended, whether a person was asked about that very call, and how Dispand answered its server's
- * confirmation request if it sent one; never the arguments, the result or the server's words.
+ * confirmation request if it sent one; `limited`: a limit let it run, and `refusedBy` the place of the one that refused it. Never
+ * the arguments, what a limit says, the result or the server's words.
  */
 export function recordToolCall(
-  db: Db,
+  db: Db | Tx,
   job: { ownerId: string | null; runId: string; agentId?: string | null },
   tool: { id: string; name: string; workspaceId: string },
   action: string,
   outcome:
-    (Pick<ToolCalled, "ok" | "confirmation"> & ({ ok: true; result: Pick<ToolResult, "isError"> } | { ok: false }) & { asked: boolean }) | "not-approved",
+    | (Pick<ToolCalled, "ok" | "confirmation"> & ({ ok: true; result: Pick<ToolResult, "isError"> } | { ok: false }) & { asked: boolean; limited?: boolean })
+    | "not-approved"
+    | { refusedBy: number },
 ): Promise<void> {
-  const result = outcome === "not-approved" ? "refused" : outcome.ok && !outcome.result.isError ? "ok" : "failed";
-  const reason = outcome === "not-approved" ? "not-approved" : !outcome.ok ? "call-failed" : outcome.result.isError ? "tool-error" : undefined;
+  const called = outcome === "not-approved" || "refusedBy" in outcome ? null : outcome;
+  const result = !called ? "refused" : called.ok && !called.result.isError ? "ok" : "failed";
+  const reason =
+    outcome === "not-approved" ? "not-approved" : !called ? undefined : !called.ok ? "call-failed" : called.result.isError ? "tool-error" : undefined;
   return recordAuditAfter(db, {
     workspaceId: tool.workspaceId,
     ownerId: job.ownerId,
@@ -33,8 +38,10 @@ export function recordToolCall(
       toolName: tool.name,
       action,
       ...(reason ? { reason } : {}),
-      ...(outcome !== "not-approved" ? { personAsked: outcome.asked ? ("yes" as const) : ("no" as const) } : {}),
-      ...(outcome !== "not-approved" && outcome.confirmation ? { confirmation: outcome.confirmation } : {}),
+      ...(called ? { personAsked: called.asked ? ("yes" as const) : ("no" as const) } : {}),
+      ...(called?.confirmation ? { confirmation: called.confirmation } : {}),
+      ...(called?.limited ? { limit: "allowed" as const } : {}),
+      ...(outcome !== "not-approved" && "refusedBy" in outcome ? { limit: "refused" as const, rule: outcome.refusedBy } : {}),
     },
   });
 }

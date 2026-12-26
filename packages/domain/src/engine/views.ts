@@ -196,6 +196,8 @@ export function questionView(q: QuestionRow, step?: Pick<StepRow, "status" | "pe
     proposalId,
     rootId,
     ...(replied ? { replied } : {}),
+    // A runner's prompt a limit answered (`Engine.refusedByLimit`): nobody was asked, and the step's own line says it (`LimitNote`).
+    ...(q.answeredBy?.type === "nobody" && payload.kind === "permission" ? { refusedByLimit: true as const } : {}),
     ...(recovery ? { recovery } : {}),
     ...(q.consent ? { consent: q.consent.state === "awaiting" && step && !going(step) ? ("ended" as const) : q.consent.state } : {}),
     // Who may answer it now (null: no person, as a consult).

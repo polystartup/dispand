@@ -60,7 +60,7 @@ import { PendingAction } from "../db/jsonb.ts";
 import { newId } from "../ids.ts";
 import { errorKind, logError } from "../log.ts";
 import type { DataEvents } from "../data/events.ts";
-import { noToolSteps, type ToolExecutor } from "../tools/executor.ts";
+import { countLimit, noToolSteps, type ToolExecutor } from "../tools/executor.ts";
 import { loopOf, nodesOf, type WorkflowDef } from "../workflows/model.ts";
 import { CLOUD_SOURCE, type HarnessAdapter, type InterruptOutcome, isCloud } from "./harness.ts";
 import type { HeldSession } from "../runners/hub.ts";
@@ -100,6 +100,9 @@ import { checkpointOf, newRoot, pause, refusedRun, rootGoing } from "./roots.ts"
 import { recordInteraction } from "./interactions.ts";
 import { recordJobEvent } from "./jobs-events.ts";
 import { type calledBy, recordAudit } from "../audit/record.ts";
+import { recordToolCall } from "../audit/tool-call.ts";
+import { refusedText } from "../agents/limits.ts";
+import { addLimitNote } from "./limit-notes.ts";
 import { checkPlacement, endStepGrants, stepGrant } from "../runners/grants.ts";
 import type { AuditActor } from "../audit/model.ts";
 import { message, plainText, stored } from "../messages/index.ts";
@@ -1472,7 +1475,7 @@ export class Engine {
   /** Only the in-process cloud runner can supply authorized record snapshots. */
   async onCloudEvent(sessionId: string, event: CloudEvent, seq: number): Promise<void> {
     const from = { runnerId: CLOUD_SOURCE, seq };
-    if (event.type === "record-start" || event.type === "record-result") return this.handleEvent(sessionId, event, from);
+    if (event.type === "record-start" || event.type === "record-result" || event.type === "limit") return this.handleEvent(sessionId, event, from);
     return this.onHarnessEvent(sessionId, event, from);
   }
 
@@ -2326,6 +2329,10 @@ export class Engine {
         out.push({ type: "message", message: messageView(row!) });
         return null;
       }
+      case "limit":
+        // The cloud runner's word on a call of its own; never a runner's.
+        if (own) out.push(await addLimitNote(tx, step.runId, event.name, event.note, step.id));
+        return null;
       case "question":
         return this.asked(tx, step, event, out);
       case "turn-end":
@@ -2379,7 +2386,7 @@ export class Engine {
     }
   }
 
-  /** A question its session asks: opened for whoever its routing says, unless its run has ended. */
+  /** A question its session asks: opened for whoever its routing says, unless its run has ended, or a limit refuses the call it is for. */
   private async asked(tx: Tx, step: StepRow, event: Extract<CloudEvent, { type: "question" }>, out: Out[]): Promise<null> {
     // Its run has ended: nobody is asked, and no slot would take the answer to it (`closeEnded`).
     const [run] = await tx.select({ status: runs.status, trigger: runs.trigger }).from(runs).where(eq(runs.id, step.runId));
@@ -2397,6 +2404,10 @@ export class Engine {
       harness: step.harness?.kind,
       secrets: this.secrets,
     });
+    if (offer?.refused) {
+      await this.refusedByLimit(tx, step, event, offer.refused, out);
+      return null;
+    }
     // A case run stops here, and nobody is asked; a consult goes on to its refusal (`Consulting.recordAsk`), as any steered Job's.
     if (run && caseOf(run.trigger) !== undefined && event.payload.kind !== "consult") {
       await keepWould(tx, step.runId, wouldHaveOf(event.payload, offer?.about));
@@ -2439,6 +2450,7 @@ export class Engine {
     const row = made && runBound(made);
     if (row) {
       counts.counter("dispand.questions.opened").add(1, { "dispand.question.kind": row.kind });
+      if (offer?.about?.limit) countLimit("asked");
       // A consult asks nothing of a person: it is no interaction, and no Inbox item; nor is a refused escalation.
       if (row.kind !== "consult" && routed !== null) await recordInteraction(tx, row, "created");
       // A request for approval that names a proposal of this run: the question is for that proposal.
@@ -2453,6 +2465,47 @@ export class Engine {
     }
     await this.syncWaiting(tx, step.id, step.runId, out);
     return null;
+  }
+
+  /**
+   * A runner's prompt for a call that a limit refuses: answered at once, by nobody and to nobody's Inbox. Its row is what
+   * carries the answer to the session, sent again until it is received, as any answer.
+   */
+  private async refusedByLimit(
+    tx: Tx,
+    step: StepRow,
+    event: Extract<CloudEvent, { type: "question" }>,
+    { index, rule, tool, action }: NonNullable<NonNullable<Awaited<ReturnType<typeof offerForQuestion>>>["refused"]>,
+    out: Out[],
+  ): Promise<void> {
+    const ownerId = await personOf(tx, step.runId);
+    const [made] = await tx
+      .insert(questions)
+      .values({
+        id: newId("q"),
+        ownerId,
+        runId: step.runId,
+        stepRunId: step.id,
+        sessionId: step.sessionId!,
+        runnerQuestionId: event.questionId,
+        // As any prompt of a personal action: its answer goes only to the worker that asks (`personalAnswer`).
+        grantId: step.placement?.kind === "personal" ? await stepGrant(tx, step.id) : null,
+        placement: step.start?.interactive ? "chat" : "notifications",
+        kind: "approval",
+        payload: event.payload,
+        status: "answered",
+        answer: { kind: "permission", decision: "deny", message: refusedText(rule) },
+        answeredAt: new Date(),
+        answeredBy: { type: "nobody" },
+      })
+      .onConflictDoNothing()
+      .returning();
+    if (!made) return;
+    await recordToolCall(tx, { ownerId, runId: step.runId }, tool, action, { refusedBy: index });
+    countLimit("refused");
+    out.push(await addLimitNote(tx, step.runId, `${tool.name} ${action}`, { kind: "limit", outcome: "refused", rule }, step.id));
+    await this.consults.expire(tx, and(eq(questions.stepRunId, step.id), eq(questions.orphaned, true))!, out);
+    await this.consults.sendAnswer(tx, runBound(made), out);
   }
 
   /**

@@ -1,12 +1,15 @@
 import { TOOL_TEXTS } from "@dispand/runner-protocol";
 import { storedSentence } from "../messages/index.ts";
 import { createMcpHandler, Server } from "@modelcontextprotocol/server";
+import { refusedText, unjudgedText } from "../agents/limits.ts";
 import { recordToolCall } from "../audit/tool-call.ts";
 import { keepJobFiles } from "../data/files.ts";
+import { addLimitNote } from "../engine/limit-notes.ts";
+import { judgeCall } from "../engine/tooling.ts";
 import { logError } from "../log.ts";
 import { recordOwnItems } from "../tools/poll.ts";
 import { inJobTrace } from "../telemetry/index.ts";
-import { InstalledTools } from "../tools/executor.ts";
+import { countLimit, InstalledTools } from "../tools/executor.ts";
 import { toolMark } from "../tools/store.ts";
 import { recordOutcome, takeApproval } from "./approvals.ts";
 import { askedName, exposedTools } from "./exposed.ts";
@@ -63,10 +66,21 @@ function toolsHandler(app: PlatformApp) {
           const tool = item.row;
           const args = call.params.arguments ?? {};
           // The name the session's CLI asked the owner about: this server's tool, which stands for this tool and action only.
-          const approved = item.ask && (await takeApproval(app.db, job, askedName(item.name), args, toolMark(app.secrets, tool)));
-          if (item.ask && !approved) {
+          // On the very arguments the tool gets. "Run when" is for cloud sessions alone (`docs/user/inbox/permissions.md`): here, a call it fits still asks.
+          const verdict = judgeCall(tool, item.action, args);
+          if (verdict.do === "refuse") {
+            await recordToolCall(app.db, job, tool, item.action, { refusedBy: verdict.index });
+            countLimit("refused");
+            const note = { kind: "limit" as const, outcome: "refused" as const, rule: verdict.rule };
+            app.engine.settled([await addLimitNote(app.db, job.runId, `${tool.name} ${item.action}`, note)]);
+            return text(refusedText(verdict.rule), true);
+          }
+          const asks = item.ask || verdict.do === "ask";
+          const approved = asks && (await takeApproval(app.db, job, askedName(item.name), args, toolMark(app.secrets, tool)));
+          if (asks && !approved) {
             await recordToolCall(app.db, job, tool, item.action, "not-approved");
-            return text(NEEDS_APPROVAL, true);
+            // On Run, its session wasn't asked and can't be: it is told what to change in the call.
+            return text(!item.ask && verdict.do === "ask" && verdict.because ? unjudgedText(verdict.because) : NEEDS_APPROVAL, true);
           }
           // Cut when the request is: a session that ended doesn't leave its call running. An approval used up
           // here answers a plain confirmation its server asks for during the call.
