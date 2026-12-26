@@ -329,48 +329,157 @@ test.each(Object.entries(ANSWERS))("a yes to the agent %s is for the account it 
 // The writers, found in the code.
 
 const SRC = join(import.meta.dirname, "..");
-const TABLES = ["triggers", "toolSignInAgents"];
-/** What gives a person's private use of a trigger. */
-const COLUMNS = ["privateOpenedBy", "privateOpenedFor"];
+/** What says whose account is used where, and what of each a write must give to count: `null`, any write (a sign-in's `replaces` included). */
+const WATCHED: Record<string, string[] | null> = {
+  triggers: ["privateOpenedBy", "privateOpenedFor", "ownerId"],
+  toolSignIns: null,
+  toolSignInAgents: null,
+  // An item's `accounts`, as its card showed them.
+  proposals: ["items"],
+};
+/** The same tables, as SQL names them. */
+const SQL_NAMES = "(?:triggers|tool_sign_ins|tool_sign_in_agents|proposals)";
+const SQL_WRITE = '\\b(?:update(?:\\s+only)?|insert\\s+into|merge\\s+into)\\s+(?:"?public"?\\.)?';
 /** What decides what is stored, whose callers say what the person was shown. */
-const DECIDES = ["openedNow", "privateUseAfter", "keepAnswer", "keepApproved", "keepAskedApart"];
+const DECIDES = ["openedNow", "privateUseAfter", "keepAnswer", "keepApproved", "keepAskedApart", "keepRead", "ownSignIn"];
 
-/** Whether an object is written out whole and names none of `COLUMNS`: anything else may hold them. */
-function plain(node: ts.Node | undefined): boolean {
+/** Whether an object is written out whole and names none of `columns`: anything else may hold them. */
+function plain(node: ts.Node | undefined, columns: string[]): boolean {
   if (!node) return false;
   const value = unwrap(node);
-  if (ts.isConditionalExpression(value)) return plain(value.whenTrue) && plain(value.whenFalse);
-  if (ts.isArrayLiteralExpression(value)) return value.elements.every(plain);
+  if (ts.isConditionalExpression(value)) return plain(value.whenTrue, columns) && plain(value.whenFalse, columns);
+  if (ts.isArrayLiteralExpression(value)) return value.elements.every((e) => plain(e, columns));
   if (!ts.isObjectLiteralExpression(value)) return false;
-  return value.properties.every((p) => (ts.isSpreadAssignment(p) ? plain(p) : ts.isIdentifier(p.name!) && !COLUMNS.includes(p.name.text)));
+  return value.properties.every((p) => (ts.isSpreadAssignment(p) ? plain(p, columns) : ts.isIdentifier(p.name!) && !columns.includes(p.name.text)));
 }
 
-/** Each write of a trigger that may give its private use, each write of what allows an agent on an account, and each call of `DECIDES`: where, and what. */
-function writers(file: string, code: string): string[] {
-  const source = parse(file, code);
-  const at = (token: ts.Node, what: string) => `${file} | ${owner(token)?.path ?? `unplaced, ${where(token)}`} | ${what}`;
-  /** The names each table goes by here. */
-  const local = new Map(TABLES.map((t) => [t, t]));
-  for (const [name, , alias] of match(source, [named(...TABLES), "as", (t) => ts.isIdentifier(t)])) local.set(alias!.getText(), name!.getText());
-  const tableOf = (node: ts.Node | undefined) => {
-    const value = node && unwrap(node);
-    if (value && ts.isIdentifier(value)) return local.get(value.text);
-    return value && ts.isPropertyAccessExpression(value) && TABLES.includes(value.name.text) ? value.name.text : undefined;
-  };
-  const written = match(source, [".", ["insert", "update"]]).flatMap(([, verb]) => {
-    const start = callOf(verb!);
-    const table = tableOf(start?.arguments?.[0]);
-    if (!start || !table) return [];
-    // `.values(…)` or `.set(…)`, right after it.
-    const next = start.parent.parent;
-    if (table === "triggers" && ts.isCallExpression(next) && plain(next.arguments[0])) return [];
-    return [at(verb!, `${verb!.getText()} ${table}`)];
-  });
-  const decided = match(source, [named(...DECIDES)]).flatMap(([name]) => (callOf(name!) ? [at(name!, `${name!.getText()}()`)] : []));
-  const raw = match(source, [(t) => ts.isStringLiteralLike(t) || ts.isTemplateLiteralToken(t)]).flatMap(([text]) =>
-    /\b(?:update|insert\s+into)\s+"?(?:triggers|tool_sign_in_agents)\b/i.test(text!.getText()) ? [at(text!, "SQL")] : [],
+/** The calls chained on `call`, by name: `.set(…)`, `.values(…)`, `.onConflictDoUpdate(…)`. */
+function chained(call: ts.Node): Map<string, ts.CallExpression> {
+  const found = new Map<string, ts.CallExpression>();
+  for (let at = call; ts.isPropertyAccessExpression(at.parent) && ts.isCallExpression(at.parent.parent); at = at.parent.parent)
+    found.set(at.parent.name.text, at.parent.parent);
+  return found;
+}
+const property = (node: ts.Node | undefined, name: string): ts.Node | undefined => {
+  const value = node && unwrap(node);
+  const held =
+    value && ts.isObjectLiteralExpression(value) ? value.properties.find((p) => p.name && ts.isIdentifier(p.name) && p.name.text === name) : undefined;
+  return held && ts.isPropertyAssignment(held) ? held.initializer : held && ts.isShorthandPropertyAssignment(held) ? held.name : undefined;
+};
+
+const UNKNOWN = "an unknown table";
+/**
+ * Each write of a watched table, or of one it can't tell, each call of `DECIDES`, and each SQL text that writes one: where, and what. A table
+ * is followed by its symbol, wherever it is declared: an import's other name, `alias(…)`, a const, a property, a helper's parameter as each caller gives it.
+ */
+function writers(texts: Map<string, string>): string[] {
+  const sources = new Map([...texts].map(([file, code]) => [`/${file}`, parse(`/${file}`, code)]));
+  // Symbols only, from these files alone: no library, so no types.
+  const program = ts.createProgram(
+    [...sources.keys()],
+    { noLib: true, types: [], module: ts.ModuleKind.ESNext, allowImportingTsExtensions: true, noEmit: true },
+    {
+      getSourceFile: (file) => sources.get(file),
+      fileExists: (file) => sources.has(file),
+      readFile: () => undefined,
+      getDefaultLibFileName: () => "lib.d.ts",
+      writeFile: () => {},
+      getCurrentDirectory: () => "/",
+      getCanonicalFileName: (file) => file,
+      useCaseSensitiveFileNames: () => true,
+      getNewLine: () => "\n",
+    },
   );
-  return [...written, ...decided, ...raw];
+  const checker = program.getTypeChecker();
+  const symbolOf = (name: ts.Node) => {
+    const symbol = ts.isShorthandPropertyAssignment(name.parent) ? checker.getShorthandAssignmentValueSymbol(name.parent) : checker.getSymbolAtLocation(name);
+    return symbol && symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
+  };
+  const calls = new Map<string, ts.CallExpression[]>();
+  const visit = (node: ts.Node) => {
+    if (ts.isCallExpression(node)) {
+      const callee = unwrap(node.expression);
+      const name = ts.isPropertyAccessExpression(callee) ? callee.name.text : ts.isIdentifier(callee) ? callee.text : undefined;
+      if (name) calls.set(name, [...(calls.get(name) ?? []), node]);
+    }
+    ts.forEachChild(node, visit);
+  };
+  for (const source of sources.values()) visit(source);
+
+  /** The tables an expression may be, by their names in the schema. */
+  const tablesOf = (node: ts.Node | undefined, seen: ts.Node[] = []): string[] => {
+    const value = node && unwrap(node);
+    if (!value || seen.includes(value)) return value ? [] : [UNKNOWN];
+    const then = [...seen, value];
+    if (ts.isConditionalExpression(value)) return [value.whenTrue, value.whenFalse].flatMap((n) => tablesOf(n, then));
+    if (ts.isCallExpression(value)) return value.expression.getText() === "alias" ? tablesOf(value.arguments[0], then) : [UNKNOWN];
+    const name = ts.isPropertyAccessExpression(value) ? value.name : value;
+    if (!ts.isIdentifier(name)) return [UNKNOWN];
+    const declared = symbolOf(name)?.declarations ?? [];
+    return declared.length ? declared.flatMap((d) => declaredAs(d, then)) : [UNKNOWN];
+  };
+  const declaredAs = (d: ts.Node, seen: ts.Node[]): string[] => {
+    if (ts.isVariableDeclaration(d)) {
+      const table = d.initializer && unwrap(d.initializer);
+      if (table && ts.isCallExpression(table) && table.expression.getText() === "pgTable") return [d.name.getText()];
+      return tablesOf(d.initializer, seen);
+    }
+    if (ts.isPropertyAssignment(d)) return tablesOf(d.initializer, seen);
+    if (ts.isShorthandPropertyAssignment(d)) return tablesOf(d.name, seen);
+    if (ts.isParameter(d)) return given(d, seen, (argument) => argument);
+    if (ts.isBindingElement(d) && ts.isObjectBindingPattern(d.parent)) {
+      const key = (d.propertyName ?? d.name).getText();
+      const holder = d.parent.parent;
+      if (ts.isParameter(holder)) return given(holder, seen, (argument) => property(argument, key));
+      // `const { triggers: t } = schema`.
+      const from = ts.isVariableDeclaration(holder) && holder.initializer ? unwrap(holder.initializer) : undefined;
+      const held = from && ts.isIdentifier(from) ? symbolOf(from)?.exports?.get(ts.escapeLeadingUnderscores(key)) : undefined;
+      if (held?.declarations) return held.declarations.flatMap((x) => declaredAs(x, seen));
+      return tablesOf(property(from, key), seen);
+    }
+    return [UNKNOWN];
+  };
+  /** What each caller of the parameter's function gives for it; unknown when there is none to read. */
+  const given = (parameter: ts.ParameterDeclaration, seen: ts.Node[], of: (argument: ts.Node | undefined) => ts.Node | undefined): string[] => {
+    const f = parameter.parent;
+    const name = f.name ?? (ts.isVariableDeclaration(f.parent) ? f.parent.name : undefined);
+    if (!name || !ts.isIdentifier(name)) return [UNKNOWN];
+    const index = f.parameters.indexOf(parameter);
+    const own = checker.getSymbolAtLocation(name);
+    const callers = (calls.get(name.text) ?? []).filter((c) => !ts.isIdentifier(c.expression) || symbolOf(c.expression) === own);
+    return callers.length ? callers.flatMap((c) => tablesOf(of(c.arguments[index]), seen)) : [UNKNOWN];
+  };
+
+  return [...sources].flatMap(([path, source]) => {
+    const at = (token: ts.Node, what: string) => `${path.slice(1)} | ${owner(token)?.path ?? `unplaced, ${where(token)}`} | ${what}`;
+    const written = match(source, [".", ["insert", "update"]]).flatMap(([, verb]) => {
+      const start = callOf(verb!);
+      if (!start) return [];
+      const chain = chained(start);
+      const values = chain.get("set") ?? chain.get("values");
+      const updated = chain.get("onConflictDoUpdate");
+      return [...new Set(tablesOf(start.arguments?.[0]))].flatMap((table) => {
+        // A hash's `update(…)`, a map's `insert(…)`.
+        if (table === UNKNOWN) return values || chain.has("select") ? [at(verb!, `${verb!.getText()} ${UNKNOWN}`)] : [];
+        const columns = WATCHED[table];
+        if (columns === undefined) return [];
+        const safe = columns && plain(values?.arguments[0], columns) && (!updated || plain(property(updated.arguments[0], "set"), columns));
+        return safe ? [] : [at(verb!, `${verb!.getText()} ${table}`)];
+      });
+    });
+    const decided = match(source, [named(...DECIDES)]).flatMap(([name]) => (callOf(name!) ? [at(name!, `${name!.getText()}()`)] : []));
+    const raw = match(source, [(t) => ts.isStringLiteralLike(t) || ts.isTemplateLiteralToken(t)]).flatMap(([text]) => {
+      if (new RegExp(`${SQL_WRITE}"?${SQL_NAMES}\\b`, "i").test(text!.getText())) return [at(text!, "SQL")];
+      // `update ${table}`: the expression after this part of the template.
+      if (!new RegExp(`${SQL_WRITE}"?\\$\\{$`, "i").test(text!.getText())) return [];
+      const template = ts.findAncestor(text!, ts.isTemplateExpression)!;
+      const part = text === template.head ? 0 : template.templateSpans.findIndex((s) => s.literal === text) + 1;
+      if (!ts.isTaggedTemplateExpression(template.parent)) return [];
+      const tables = tablesOf(template.templateSpans[part]!.expression);
+      return tables.some((table) => table === UNKNOWN || table in WATCHED) ? [at(text!, "SQL")] : [];
+    });
+    return [...written, ...decided, ...raw];
+  });
 }
 
 function files(dir: string): string[] {
@@ -385,24 +494,48 @@ function files(dir: string): string[] {
 
 const pathsOf = (...words: string[]) => Object.keys(PATHS).filter((name) => words.some((word) => name.includes(word)));
 /** Each writer, with the paths above that go through it, or why it allows nothing. */
-const CREATED = [...pathsOf("the form makes it, ", "a proposal makes it, "), ...pathsOf("made naming", "made Private naming", "made before its owner")];
+const CREATED = pathsOf("the form makes it, ", "a proposal makes it, ", "made naming", "made Private naming", "made before its owner");
+const ALLOWED = pathsOf("the page's Allow");
 const SAVED = pathsOf("saves it", "opened before", "made a button", "opens it", "makes it private", "take", "edit");
+const CARDS = pathsOf("proposal");
+/** The sign-in there takes another id, which nothing that was allowed names. */
+const RENEWED = pathsOf("have another account", "name and address", "left and are back", "who then does", "disconnects", "signs in again", "leaves");
 const ENDED = "Ends what was allowed.";
+const BEGUN = "A sign-in begun, not connected: no page shows it, and a trigger naming it is opened for none (`own-sign-ins.test.ts`).";
+const TOKENS = "The tokens of a sign-in and whether they work, under the id it has.";
 const WRITERS: Record<string, string[] | string> = {
   "agents/builtin.ts | ensureAssistant | insert triggers": "Stem's own triggers, as it is made: opened for nothing, the columns' default.",
+  "agents/chat-trigger.ts | ensureChat | insert triggers": "A chat, whose Jobs are whoever writes there: opened for nothing, the columns' default.",
   "db/upgrade-fixture.ts | seedPreUpgrade | SQL": "The upgrade test's rows, from before private accounts.",
   "engine/question-flow.ts | QuestionFlow.grantFromAnswer | keepAskedApart()": ["in the Inbox, for a trigger's Job"],
   "platform/approvals.ts | useUp | keepApproved()": ["in a chat, before its call"],
+  "platform/proposals.ts | createProposal | insert proposals": "An agent's items, which nobody was shown yet: they hold no account.",
+  "platform/proposals.ts | recordOutcome | update proposals": "What an item's call gave, its accounts as they were kept.",
+  "platform/proposals.ts | takeItem | update proposals": "An item taken, its accounts as they were kept.",
+  "plugins/update-procedures.ts | update | update an unknown table (3)": "An element's own table (`tableOf`): its plugin's values alone, `upstream`.",
+  "questions/answer.ts | answerItem | keepRead()": CARDS,
+  "questions/answer.ts | keepRead | update proposals": CARDS,
+  "retention/runs.ts | removeRunContent | update proposals": "Empties the items' content.",
+  "secrets-reseal.ts | WORKSPACE_COLUMNS[4].rewrite | update toolSignIns": TOKENS,
   "tools/ask-later.ts | keepAskedApart | keepAnswer()": ["in the Inbox, for a trigger's Job"],
   // Another account's, or none's: only what a person removed goes on to it.
-  "tools/oauth-store.ts | renamed | update toolSignInAgents": pathsOf("disconnects", "signs in again", "leaves"),
+  "tools/oauth-store.ts | renamed | update toolSignInAgents": RENEWED,
+  "tools/oauth-store.ts | renamed | update toolSignIns": RENEWED,
+  "tools/oauth-store.ts | endOwn | update toolSignIns": pathsOf("name and address", "left and are back", "disconnects", "leaves"),
+  "tools/oauth-store.ts | personStore | update toolSignIns (2)": TOKENS,
+  // The paths here sign in as it does (`signInOwn`); the flow itself is in `own-sign-ins.test.ts`.
+  "tools/oauth.ts | finishFlow | update toolSignIns":
+    "The callback: under the same id for the same account alone, else another; the first there keeps its own, which no page showed before it was connected.",
+  "tools/oauth.ts | takeFlow | update toolSignIns": TOKENS,
+  "tools/procedures.ts | ownSignIn | insert toolSignIns": BEGUN,
+  "tools/procedures.ts | startSignIn | ownSignIn()": BEGUN,
   "tools/procedures.ts | removeAllowedAgent | insert toolSignInAgents": ENDED,
   "tools/procedures.ts | removeAllowedAgent | update toolSignInAgents": ENDED,
   "tools/sign-in-for.ts | keepAnswer | insert toolSignInAgents": Object.keys(ANSWERS),
   "tools/sign-in-for.ts | keepApproved | keepAnswer()": ["in a chat, before its call"],
   "triggers/private-use.ts | privateUseAfter | openedNow()": [...CREATED, ...SAVED],
-  "triggers/procedures.ts | allowAccount | openedNow()": pathsOf("the page's Allow"),
-  "triggers/procedures.ts | allowAccount | update triggers": pathsOf("the page's Allow"),
+  "triggers/procedures.ts | allowAccount | openedNow()": ALLOWED,
+  "triggers/procedures.ts | allowAccount | update triggers": ALLOWED,
   "triggers/procedures.ts | create | insert triggers": CREATED,
   "triggers/procedures.ts | create | privateUseAfter()": CREATED,
   "triggers/procedures.ts | update | privateUseAfter()": SAVED,
@@ -411,12 +544,23 @@ const WRITERS: Record<string, string[] | string> = {
 };
 /** What gives the agent a tool, and writes nothing that allows an account. */
 const WRITES_NONE = pathsOf("first private tool");
-/** The migrations that write what a trigger was opened for, or an agent's yes: the last one empties what those before it stored. */
-const MIGRATIONS = ["0235_trigger_opened_for", "0236_end_unknown_openings", "0238_openings_name_tools", "0239_end_unnamed_openings"];
+/** The migrations that write what a trigger was opened for, its owner, a sign-in, or an agent's yes: the last one empties what those before it stored. */
+const MIGRATIONS = [
+  "0186_one_stem_per_workspace",
+  "0235_trigger_opened_for",
+  "0236_end_unknown_openings",
+  "0238_openings_name_tools",
+  "0239_end_unnamed_openings",
+];
 
 test("every writer of what allows a person's private account is listed, with the paths that go through it", () => {
-  const found = files(SRC).flatMap((path) => writers(relative(SRC, path).split(sep).join("/"), readFileSync(path, "utf8")));
-  expect(found.sort()).toEqual(Object.keys(WRITERS).sort());
+  const found = writers(new Map(files(SRC).map((path) => [relative(SRC, path).split(sep).join("/"), readFileSync(path, "utf8")])));
+  // One more in a function that has one is new too.
+  const times = [...new Set(found)].map((writer) => {
+    const n = found.filter((w) => w === writer).length;
+    return n > 1 ? `${writer} (${n})` : writer;
+  });
+  expect(times.sort()).toEqual(Object.keys(WRITERS).sort());
   for (const [writer, paths] of Object.entries(WRITERS)) {
     expect(paths.length, writer).toBeGreaterThan(0);
     if (typeof paths !== "string") for (const path of paths) expect([...Object.keys(PATHS), ...Object.keys(ANSWERS)], writer).toContain(path);
@@ -435,24 +579,60 @@ test("every migration that writes them is listed, and none fills them since what
         .split(";")
         .some(
           (q) =>
-            /\b(?:update|insert\s+into)\s+"?tool_sign_in_agents\b/i.test(q) ||
-            (/\b(?:update|insert\s+into)\s+"?triggers\b/i.test(q) && /private_opened/i.test(q)),
+            /\b(?:update|insert\s+into)\s+"?tool_sign_in(?:s|_agents)\b/i.test(q) ||
+            (/\b(?:update|insert\s+into)\s+"?triggers\b/i.test(q) && /private_opened|owner_id/i.test(q)),
         ),
     );
   expect(writing.map((name) => name.replace(".sql", ""))).toEqual(MIGRATIONS);
 });
 
-test("the scan sees a new writer: any name of the table, columns named, spread or computed, or SQL", () => {
-  const head = `import { triggers as t, toolSignInAgents } from "../db/schema.ts";\n`;
-  const seen = (code: string) => writers("new.ts", `${head}async function f(tx) { ${code} }`).map((w) => w.split(" | ").slice(1).join(" "));
-  for (const code of [
-    "await tx.update(t).set({ privateOpenedFor: x }).where(y);",
-    "await tx.update(t).set({ name, ...use });",
-    "await tx.update(t).set(values);",
-    "await tx.update(schema.triggers).set({ [column]: x });",
+test("the scan sees a new writer: any name of the table, a const's, an alias's or a helper's, columns named, spread or computed, or SQL", () => {
+  const schema =
+    "export const triggers = pgTable(); export const toolSignIns = pgTable(); export const proposals = pgTable(); export const agents = pgTable();";
+  const head = `
+    import { triggers as t, toolSignIns, proposals, agents } from "../db/schema.ts";
+    import * as schema from "../db/schema.ts";
+    import { moved } from "./other.ts";
+    const { triggers: taken } = schema;
+    const held = alias(t, "held");
+    const again = held;
+    const of = { trigger: t, agent: agents };
+    async function put(tx, table, values) { await tx.update(table).set(values); }
+    const store = async (tx, { table }) => tx.insert(table).values(values);
+  `;
+  const other = `import { triggers } from "../db/schema.ts"; export const moved = triggers;`;
+  const seen = (code: string) =>
+    writers(
+      new Map([
+        ["db/schema.ts", schema],
+        ["triggers/other.ts", other],
+        ["triggers/new.ts", `${head}async function f(tx) { ${code} }`],
+      ]),
+    )
+      .map((w) => w.split(" | ").slice(1).join(" "))
+      // The helpers' own writes, of no table while nothing calls them.
+      .filter((w) => !/^(?:put|store) .*unknown/.test(w));
+  for (const table of ["t", "schema.triggers", "taken", "held", "again", "moved", "of.trigger", "(on ? agents : t)"])
+    for (const values of ["{ privateOpenedFor: x }", "{ name, ...use }", "values", "{ [column]: x }", "{ ownerId }"])
+      expect(seen(`await tx.update(${table}).set(${values}).where(y);`), `${table} ${values}`).toEqual(["f update triggers"]);
+  expect(seen("await put(tx, t, values);")).toEqual(["put update triggers"]);
+  expect(seen("await put(tx, agents, values);")).toEqual([]);
+  expect(seen("await store(tx, { table: held });")).toEqual(["store insert triggers"]);
+  expect(seen("await tx.update(tables[0]).set(values);")).toEqual(["f update an unknown table"]);
+  expect(seen("await tx.insert(t).values({ name }).onConflictDoUpdate({ target: t.id, set: { privateOpenedFor: x } });")).toEqual(["f insert triggers"]);
+  expect(seen("await tx.update(toolSignIns).set({ replaces: false });")).toEqual(["f update toolSignIns"]);
+  expect(seen("await tx.update(proposals).set({ items });")).toEqual(["f update proposals"]);
+  expect(seen("await tx.update(proposals).set({ status: 'asked' });")).toEqual([]);
+  for (const text of [
+    "update triggers set x",
+    'insert into "tool_sign_ins" values',
+    "update ${t} set x",
+    "with a as (select ${y}) insert into ${held} values",
+    "update ${sql.raw(z)} set x",
   ])
-    expect(seen(code), code).toEqual(["f update triggers"]);
-  expect(seen("await tx.insert(toolSignInAgents).values({ agentId });")).toEqual(["f insert toolSignInAgents"]);
-  expect(seen("await tx.execute(sql`update triggers set private_opened_for = ${x}`);")).toEqual(["f SQL"]);
-  expect(seen("await tx.update(t).set({ name, ...(on ? { enabled: true } : {}) }); await openedNow(tx);")).toEqual(["f openedNow()"]);
+    expect(seen(`await tx.execute(sql\`${text}\`);`), text).toEqual(["f SQL"]);
+  expect(seen("await tx.execute(sql`update ${agents} set x`);")).toEqual([]);
+  expect(seen("await tx.update(t).set({ name, ...(on ? { enabled: true } : {}) }); await openedNow(tx); hash.update(text).digest();")).toEqual([
+    "f openedNow()",
+  ]);
 });
