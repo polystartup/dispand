@@ -5,8 +5,8 @@ import type { Tx } from "../db/client.ts";
 import { forced, settled } from "../db/test-support.ts";
 import { calledBy } from "../audit/record.ts";
 import { givePermissions } from "../agents/test-support.ts";
-import { agents, audit, pollItems, questions, toolSignInAgents, toolSignIns, tools, triggers, workspaceMembers } from "../db/schema.ts";
-import { say } from "../messages/index.ts";
+import { agents, audit, pollItems, questions, runs, toolSignInAgents, toolSignIns, tools, triggers, workspaceMembers } from "../db/schema.ts";
+import { say, storedSentence } from "../messages/index.ts";
 import { takeApproval } from "../platform/approvals.ts";
 import { router } from "../rpc/router.ts";
 import { onPostgres } from "../runners/test-tags.ts";
@@ -241,12 +241,58 @@ test("a tool given to the agent after its trigger was opened isn't covered befor
   await s.db.delete(toolSignIns).where(eq(toolSignIns.toolId, diary.id));
   const { id } = await s.make(s.pat, s.CONFIGS.schedule, { access: "workspace" });
   await diary.give(s.toolIds.mail, diary.id);
-  expect([await s.without(id), await s.says(id, diary.id)]).toEqual([true, expect.stringMatching(NOBODY)]);
+  expect([await s.without(id), await s.says(id, diary.id)]).toEqual([
+    true,
+    "Diary needs pat's own sign-in: they open Tools › Diary and select Connect my account.",
+  ]);
   await diary.connect();
   await s.allowAgent("pat", diary.id);
   expect([await s.without(id), await s.says(id, diary.id)]).toEqual([true, expect.stringMatching(NOBODY)]);
   await s.allow(id);
   expect([await s.without(id), await s.says(id, diary.id)]).toEqual([false, "read"]);
+});
+
+test("a Job of a trigger whose owner has no account that works says to connect one, allowed or not; the general refusal is for one that works, or work not theirs", async () => {
+  const s = await calling();
+  const OF = "Mail needs pat's own sign-in: they open Tools › Mail and select Connect my account.";
+  const OWN = "Mail needs your own sign-in: open Tools › Mail and select Connect my account.";
+  // Made private, its Jobs are Pat's conversations; open to the workspace, others read them.
+  const made = async (access: "private" | "workspace", accounts?: string[]) => (await s.make(s.pat, s.CONFIGS.schedule, { access, accounts })).id;
+  const ids = [await made("private"), await made("private", []), await made("workspace"), await made("workspace", [])];
+  // Nobody opened it, as one an agent's first private tool made private (`closeTheirs`).
+  const never = await made("workspace");
+  await s.db.update(triggers).set({ privateOpenedBy: null, privateOpenedFor: [] }).where(eq(triggers.id, never));
+  const said = async () => {
+    const all: string[] = [];
+    for (const id of [...ids, never]) all.push(await s.says(id));
+    return all;
+  };
+  await s.allowAgent();
+  const no = expect.stringMatching(NOBODY);
+  expect(await said()).toEqual(["read", no, "read", no, no]);
+  await s.db.update(toolSignIns).set({ oauthStatus: "reauthorize" });
+  expect(await said()).toEqual(Array(5).fill(expect.stringMatching(/stopped working: re-authorize it/)));
+  await s.disconnect();
+  expect(await said()).toEqual([OWN, OWN, OF, OF, OF]);
+
+  // The conversation shared: nothing of their account is said there.
+  const [job] = await s.jobsOf(ids[1]!);
+  const [mail] = await s.db.select().from(tools).where(eq(tools.id, s.toolIds.mail));
+  const refusal = async () => {
+    const chosen = await signInFor(s.db, mail!, { runId: job!.id, agentId: s.agent.id });
+    // Never `missing`: they would have to allow it too.
+    return "refused" in chosen ? [chosen.kind, storedSentence(chosen.refused)] : null;
+  };
+  expect(await refusal()).toEqual(["refused", OWN]);
+  await s.db.update(runs).set({ sharedAt: new Date() }).where(eq(runs.id, job!.id));
+  expect(await refusal()).toEqual(["refused", expect.stringMatching(/^This conversation is shared/)]);
+  await s.db.update(triggers).set({ privateOpenedBy: null }).where(eq(triggers.id, ids[1]!));
+  expect(await refusal()).toEqual(["refused", no]);
+  // Someone else's trigger since: Pat's Jobs of it are nobody's.
+  await s.update(s.sam, ids[3]!, { takeOver: true });
+  const [pats] = await s.jobsOf(ids[3]!);
+  const chosen = await signInFor(s.db, mail!, { runId: pats!.id, agentId: s.agent.id });
+  expect("refused" in chosen && storedSentence(chosen.refused)).toMatch(NOBODY);
 });
 
 test("the agents that use an account by a poll leave out one whose trigger wasn't opened for it, though it is its owner's first there", async () => {

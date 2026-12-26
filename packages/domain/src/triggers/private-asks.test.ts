@@ -110,7 +110,7 @@ test("a session of a trigger's Job calls the tool without asking, whatever the a
   // Pat disconnected it: a call says so, and nobody waits either.
   await call(router.tools.disconnectMine, { id: s.toolIds.mail }, { context: s.pat });
   expect(await exposed()).toEqual([false]);
-  expect(await s.says(job.id)).toMatch(/this work isn't one/);
+  expect(await s.says(job.id)).toBe("Mail needs your own sign-in: open Tools › Mail and select Connect my account.");
 });
 
 test.each(["by itself", "with a skill package"])(

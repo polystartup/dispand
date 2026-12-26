@@ -13,6 +13,7 @@ import { MINUTE, privateMail, type PrivateMail } from "./test-support-private.ts
 // was opened for; opened again, they start from the present.
 
 const NOBODY = "Mail uses each person's own account, only in their own conversations, and this work isn't one.";
+const MISSING = (person: string) => `Mail needs ${person}'s own sign-in: they open Tools › Mail and select Connect my account.`;
 
 /** Pat's poll of Mail past its baseline, one Job an hour: `m1` was there, `m2` started a Job and `m3` waits. */
 async function polling(access?: "workspace") {
@@ -54,9 +55,12 @@ test("a poll whose private use ended calls nothing, saying why, and starts from 
   await s.tick();
   expect(s.calls).toHaveLength(before);
   const last = await s.lastPoll(s.id);
-  expect([last!.status, said(last!.message)]).toEqual(["skipped", NOBODY]);
-  // Sam opens it for Sam's own: what is there then starts nothing.
+  expect([last!.status, said(last!.message)]).toEqual(["skipped", MISSING("sam")]);
   await s.signIn("sam");
+  await s.tick();
+  expect(said((await s.lastPoll(s.id))!.message)).toBe(NOBODY);
+  expect(s.calls).toHaveLength(before);
+  // Sam opens it for Sam's own: what is there then starts nothing.
   await s.update(s.sam, s.id, { access: "private" });
   await s.tick(61);
   expect(await s.itemsOf(s.id)).toMatchObject({ m4: "baseline" });
@@ -107,7 +111,7 @@ test.each(["disconnects", "connects anew"])("a poll whose owner %s while its cal
   expect(await s.itemsOf(s.id)).toEqual({ m1: "baseline", m2: "started", m3: "refused" });
   const last = await s.lastPoll(s.id);
   expect(last).toMatchObject({ status: "skipped", found: 0 });
-  expect(said(last!.message)).toBe(NOBODY);
+  expect(said(last!.message)).toBe(how === "disconnects" ? MISSING("pat") : NOBODY);
 });
 
 const place = (s: PrivateMail) => ({ organizationId: s.owner.organizationId, workspaceId: s.owner.workspaceId });

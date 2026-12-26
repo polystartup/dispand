@@ -4,7 +4,7 @@ import { agents, runs, stepRuns, tools, toolSignInAgents, toolSignIns, user, wor
 import { CLOUD_SOURCE } from "../engine/harness.ts";
 import { ACTIVE_STEP } from "../engine/step-status.ts";
 import { type MessageKey, type MessageValues, stored } from "../messages/index.ts";
-import { covers, ownTrigger, ownWork } from "../runners/grants.ts";
+import { covers, ownedTrigger, ownWork } from "../runners/grants.ts";
 import { authorize } from "../workspace/authorize.ts";
 
 // Which credential a call of a tool uses: the one choice every call goes through. A shared account is its tool's own. On the tool
@@ -27,7 +27,7 @@ export type Work = { runId: string; agentId: string | null } | { triggerId: stri
 export type SignIn =
   | { tool: ToolRow; mine: null; asks?: undefined; later?: undefined }
   | { tool: ToolRow; mine: typeof toolSignIns.$inferSelect; agentId: string; asks: boolean; later?: true };
-/** None: why, as a stored sentence. `missing`: its person has none that works; `refused`: no private account may serve this work. */
+/** None: why, as a stored sentence. `missing`: its person has none that works; `refused`: no private account may serve this work, whether they have one or not. */
 export type NoSignIn = { tool: ToolRow; refused: string; kind: "missing" | "refused"; later?: true };
 
 /** Whether what a person answered about an agent lets it use their sign-in. */
@@ -47,15 +47,18 @@ export async function signInFor(db: Db | Tx, tool: ToolRow, work: Work): Promise
   const run = "runId" in work ? work : null;
   if (run?.agentId === null) return none("refused", "tools.fail.ownNobody");
   // A poll reads for its trigger: its owner's, while its private use holds.
-  const trigger = "triggerId" in work ? await ownTrigger(db, work.triggerId) : null;
+  const trigger = "triggerId" in work ? await ownedTrigger(db, work.triggerId) : null;
   const own: Awaited<ReturnType<typeof ownWork>> = run
     ? await ownWork(db, run.runId)
-    : { person: trigger?.person ?? null, openedFor: trigger?.openedFor, shared: false };
+    : trigger?.opened
+      ? { person: trigger.person, openedFor: trigger.openedFor, shared: false }
+      : { person: null, shared: false, unopened: trigger?.person };
   const agentId = run?.agentId ?? trigger?.agentId;
   if (own.fired) later = { later: true };
   // Everyone in the workspace reads what a shared conversation says, and what it consulted.
   if (own.shared) return none("refused", "tools.fail.ownShared");
-  if (!own.person || !agentId) return none("refused", "tools.fail.ownNobody");
+  const person = own.person ?? own.unopened;
+  if (!person || !agentId) return none("refused", "tools.fail.ownNobody");
   const [found] = await db
     .select({
       name: user.name,
@@ -65,21 +68,24 @@ export async function signInFor(db: Db | Tx, tool: ToolRow, work: Work): Promise
       conversationId: runs.conversationId,
     })
     .from(workspaces)
-    .innerJoin(user, eq(user.id, own.person))
+    .innerJoin(user, eq(user.id, person))
     .leftJoin(runs, eq(runs.id, run?.runId ?? ""))
     .leftJoin(toolSignIns, and(eq(toolSignIns.userId, user.id), eq(toolSignIns.toolId, tool.id)))
     .leftJoin(toolSignInAgents, and(eq(toolSignInAgents.signInId, toolSignIns.id), eq(toolSignInAgents.agentId, agentId)))
     .where(eq(workspaces.id, tool.workspaceId));
   const mine = found?.mine;
-  // Their trigger was opened for other tools, or for another of theirs here, which ended: this one isn't its to use.
-  if (own.openedFor && !covers(own.openedFor, tool.id, mine)) return none("refused", "tools.fail.ownNobody");
+  // Their trigger wasn't opened, or was for other tools, or for another of theirs here, which ended: this one isn't its to use. Said only once they
+  // have one that works: before, what is wanted of them is to connect it.
+  const covered = !!own.person && (!own.openedFor || covers(own.openedFor, tool.id, mine));
+  const lacking = covered ? "missing" : "refused";
   // One who may no longer open the workspace has none there, whatever row is left.
-  if (!mine || mine.oauthStatus === "authorize" || !(await authorize(db, own.person, found.organizationId, tool.workspaceId)))
+  if (!mine || mine.oauthStatus === "authorize" || !(await authorize(db, person, found.organizationId, tool.workspaceId)))
     // Said to its person in their conversation; by a consulted agent, to the one that asked it.
     return run && found?.conversationId === run.runId
-      ? none("missing", "tools.fail.ownMissing")
-      : none("missing", "tools.fail.ownMissingOf", { person: found?.name ?? "" });
-  if (mine.oauthStatus === "reauthorize") return none("missing", "tools.fail.reauthorize");
+      ? none(lacking, "tools.fail.ownMissing")
+      : none(lacking, "tools.fail.ownMissingOf", { person: found?.name ?? "" });
+  if (mine.oauthStatus === "reauthorize") return none(lacking, "tools.fail.reauthorize");
+  if (!covered) return none("refused", "tools.fail.ownNobody");
   // The agent makes no call of a poll's: its owner chose what it reads, and is asked as the agent first calls the tool itself. But one they
   // removed from the account is told nothing more of it.
   if (!run && found.pair?.removed) return none("refused", "tools.fail.ownPollEnded");
