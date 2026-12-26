@@ -200,6 +200,11 @@
   gVisor: the runner refuses a grant on runc or on the bare install, and enrolls nothing off gVisor. The
   bare install (`install.sh`) keeps today's behavior until it is retired in a later change: its
   machine's own CLI logins serve the workspace's Jobs on that machine, and it gets no personal mode.
+- **A personal step whose enrollment ended moves only to its own subscriber's new enrollment of the same CLI on the same
+  runner**, never to another person's, another runner's or the workspace's credential: by itself after a new sign-in,
+  and only on that person's Continue after they stopped using it. Every check of a grant runs again as it goes on.
+  [`personal-placement.test.ts`](../../packages/domain/src/engine/personal-placement.test.ts): "a paused personal chat never moves to another person's enrollment, another runner's, nor the workspace's credential";
+  "after she stops using her subscription, enrolling again moves nothing until she continues it herself".
 - **File tools read and write only inside the session folder (reads also inside the CLI's
   `plugins/cache`, `plugins/marketplaces` and `skills/`, and the session's own skill packages); Bash asks per command unless a saved rule allows it.** Reads: Read, Grep, Glob and NotebookRead
   are allowed only when every path they would touch (from their own fields, `~` expanded,
